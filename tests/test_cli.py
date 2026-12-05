@@ -219,7 +219,7 @@ def test_edit_crossfade_joins_reports_service_result(tmp_path):
         patch("podcast_mcp.cli.edit.TimelineService", service),
         patch("podcast_mcp.cli.edit.AnalysisService", service),
     ):
-        service.return_value.crossfade_joins.return_value = reply
+        service.return_value.preview_crossfade_joins.return_value = reply
         result = runner.invoke(
             app,
             [
@@ -237,8 +237,8 @@ def test_edit_crossfade_joins_reports_service_result(tmp_path):
 
     assert result.exit_code == 0
     assert json.loads(result.stdout) == reply.model_dump()
-    service.return_value.crossfade_joins.assert_called_once_with(
-        track_id="host", speaker=None, fade_ms=10, dry_run=True
+    service.return_value.preview_crossfade_joins.assert_called_once_with(
+        track_id="host", speaker=None, fade_ms=10
     )
 
 

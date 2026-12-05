@@ -1,12 +1,6 @@
 {
   "writers": [
     {
-      "module": "cli/edit.py",
-      "primitive": "apply_external_document_edit",
-      "count": 22,
-      "reason": "CLI edit commands call service writes inside the legacy external-edit wrapper"
-    },
-    {
       "module": "mcp/tools/clips.py",
       "primitive": "notify_after_mutation",
       "count": 4,
@@ -81,7 +75,7 @@
     {
       "module": "services/document/edit.py",
       "primitive": "ws.mutate",
-      "count": 13,
+      "count": 11,
       "reason": "Service handler body that runs inside the dispatcher and through legacy callers"
     },
     {

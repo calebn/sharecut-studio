@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import logging
+import math
 from collections import Counter
 from collections.abc import Mapping
 from pathlib import Path
@@ -8,6 +10,7 @@ from typing import Any, Literal, cast
 
 import typer
 
+import podcast_mcp.services.document_sync as document_sync
 from podcast_mcp.cli.context import get_progress
 from podcast_mcp.cli.cut_speech import (
     cli_actor,
@@ -23,17 +26,37 @@ from podcast_mcp.edits.tighten_intensity import normalize_tighten_intensity
 from podcast_mcp.models import EditMode, FadeCurve
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import (
+    POOL_WAIT_SEC,
     AnalysisService,
     EditService,
     TimelineService,
     TrimBoundaryTarget,
+    await_room_tone_pools,
+    with_audio_check,
 )
-from podcast_mcp.services.document_sync import apply_external_document_edit
 from podcast_mcp.services.jobs import run_audio_edit
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.project_state import RENDER_LOCK_TIMEOUT_SEC
 
+log = logging.getLogger(__name__)
 edit_app = typer.Typer(help="Transcript-driven cuts for natural language editing.")
+
+
+def _cli_submit(
+    project: Path,
+    command_type: document_sync.DocumentCommandType,
+    payload: dict[str, Any],
+    *,
+    range_policy: str = "propose",
+) -> dict[str, Any]:
+    return document_sync.submit_host_command_result(
+        project,
+        command_type,
+        payload,
+        client_id=cli_actor(),
+        role="cli",
+        range_policy=range_policy,
+    )
 
 
 @edit_app.command("inspect-clip-bleed")
@@ -59,17 +82,16 @@ def restore_clip_bleed_cmd(
 ) -> None:
     """Save Restore for the inspected occurrence without rendering audio."""
     from podcast_mcp.edits.bleed_restore_targets import BleedRestoreTarget
-    from podcast_mcp.services.document_sync import host_command_result, submit_host_document_command
 
     parsed = BleedRestoreTarget.model_validate_json(target.read_text())
-    reply = submit_host_document_command(
+    reply = document_sync.submit_host_document_command(
         project,
         "RestoreClipBleed",
         {"target": parsed.model_dump(mode="json")},
         client_id="cli:host",
         command_id=command_id,
     )
-    typer.echo(json.dumps(host_command_result(reply), indent=2))
+    typer.echo(json.dumps(document_sync.host_command_result(reply), indent=2))
 
 
 @edit_app.command("applied")
@@ -98,10 +120,8 @@ def restore_edit_cmd(
     ),
 ) -> None:
     """Restore applied edits as one History step. Exit 0 ok, 2 conflict, 3 forbidden."""
-    from podcast_mcp.services.document_sync import host_command_result, submit_host_document_command
-
     try:
-        reply = submit_host_document_command(
+        reply = document_sync.submit_host_document_command(
             project,
             "RestoreAppliedEdit",
             {"ids": ids, "dry_run": dry_run},
@@ -111,7 +131,7 @@ def restore_edit_cmd(
     except PermissionError as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(3) from exc
-    result = host_command_result(reply)
+    result = document_sync.host_command_result(reply)
     if as_json:
         typer.echo(json.dumps(result, indent=2))
     else:
@@ -120,6 +140,14 @@ def restore_edit_cmd(
             typer.echo(f"  {conflict['code']}: {conflict['message']}", err=True)
     if result["status"] == "conflict":
         raise typer.Exit(2)
+
+
+def _audit_proposed(project: Path, ids: list[str]) -> tuple[dict[str, str], bool]:
+    try:
+        return EditService(ProjectWorkspace.open(project)).check_proposed(ids)
+    except (OSError, ValueError):
+        log.debug("Advisory edit audit failed", exc_info=True)
+        return {}, False
 
 
 def propose_edits_cmd(
@@ -141,22 +169,22 @@ def propose_edits_cmd(
             intensity = normalize_tighten_intensity(intensity)
         except ValueError as exc:
             raise typer.BadParameter(str(exc), param_hint="--intensity") from exc
-    ws = ProjectWorkspace.open(project)
-    proposal = apply_external_document_edit(
-        ws, lambda: EditService(ws).propose_tighten(edit_mode=edit_mode, intensity=intensity)
+    result = _cli_submit(
+        project, "ProposeTighten", {"edit_mode": edit_mode, "intensity": intensity}
     )
+    held, checked = _audit_proposed(project, [e["id"] for e in result["edits"]])
+    payload = with_audio_check(result, held, checked)
     if as_json:
-        typer.echo(json.dumps(proposal.to_payload(), indent=2, default=str))
+        typer.echo(json.dumps(payload, indent=2, default=str))
         return
-    typer.echo(proposal.summary())
+    typer.echo(payload["summary"])
 
 
 def apply_edits_cmd(
     project: Path = typer.Option(..., "--project"),
 ) -> None:
-    ws = ProjectWorkspace.open(project)
-    n = apply_external_document_edit(ws, lambda: EditService(ws).apply_auto())
-    typer.echo(f"Applied {n} auto edit decisions.")
+    result = _cli_submit(project, "ApplyAutoEdits", {})
+    typer.echo(f"Applied {result['applied_count']} auto edit decisions.")
 
 
 def edit_context_cmd(
@@ -188,17 +216,17 @@ def edit_cut_range_cmd(
     review: bool = typer.Option(True, "--review/--no-review"),
     inaudible_opt: bool = typer.Option(True, "--inaudible-opt/--no-inaudible-opt"),
 ) -> None:
-    ws = ProjectWorkspace.open(project)
-    apply_external_document_edit(
-        ws,
-        lambda: EditService(ws).cut_time_range(
-            track,
-            start,
-            end,
-            reason=reason,
-            review_required=review,
-            use_inaudible_opt=inaudible_opt,
-        ),
+    _cli_submit(
+        project,
+        "StageTimeRangeCut",
+        {
+            "track_id": track,
+            "start": start,
+            "end": end,
+            "reason": reason,
+            "review_required": review,
+            "use_inaudible_opt": inaudible_opt,
+        },
     )
     typer.echo(f"Cut {track} {start}-{end}s")
 
@@ -211,18 +239,18 @@ def edit_cut_text_cmd(
     all_matches: bool = typer.Option(False, "--all"),
     inaudible_opt: bool = typer.Option(True, "--inaudible-opt/--no-inaudible-opt"),
 ) -> None:
-    ws = ProjectWorkspace.open(project)
-    cuts = apply_external_document_edit(
-        ws,
-        lambda: EditService(ws).cut_text_match(
-            query,
-            track_id=track,
-            match_all=all_matches,
-            review_required=True,
-            use_inaudible_opt=inaudible_opt,
-        ),
+    result = _cli_submit(
+        project,
+        "StageTextMatchCut",
+        {
+            "query": query,
+            "track_id": track,
+            "match_all": all_matches,
+            "review_required": True,
+            "use_inaudible_opt": inaudible_opt,
+        },
     )
-    typer.echo(f"Created {len(cuts)} cut(s)")
+    typer.echo(f"Created {len(result['edits'])} cut(s)")
 
 
 @edit_app.command("cut-utterance")
@@ -231,9 +259,10 @@ def edit_cut_utterance_cmd(
     index: int = typer.Option(..., "--index"),
     inaudible_opt: bool = typer.Option(True, "--inaudible-opt/--no-inaudible-opt"),
 ) -> None:
-    ws = ProjectWorkspace.open(project)
-    apply_external_document_edit(
-        ws, lambda: EditService(ws).cut_utterance(index, use_inaudible_opt=inaudible_opt)
+    _cli_submit(
+        project,
+        "StageUtteranceCut",
+        {"utterance_index": index, "review_required": True, "use_inaudible_opt": inaudible_opt},
     )
     typer.echo(f"Cut utterance {index}")
 
@@ -258,29 +287,43 @@ def edit_approve_cmd(
     else:
         edit_ids = [x.strip() for x in (ids or "").split(",") if x.strip()]
 
-    held: list[HeldEdit] = []
-    asked: list[AskedEdits] = []
     # More than one edit is a bulk approve: cuts over an unsure word stay pending (name one with --ids).
-    unsure: list[HeldEdit] = []
     bulk = all_pending or len(set(edit_ids)) > 1
-
-    def approve() -> int | CutSpeechConfirmation:
-        with cli_override(override):
-            return EditService(ws).approve(
-                edit_ids,
-                allow_exact=True,
-                held_out=held,
-                asked_out=asked,
-                unsure_out=unsure if bulk else None,
-            )
-
-    from podcast_mcp.services.document import POOL_WAIT_SEC, await_room_tone_pools
 
     # Measure missing room tone first, outside the project lock, so the cuts fill as they preview (#4874).
     await_room_tone_pools(ws.project, wait_sec=POOL_WAIT_SEC)
-    n = require_cut_applied(lambda: apply_external_document_edit(ws, approve))
+    with cli_override(override):
+        result = _cli_submit(
+            project,
+            "ApproveEdits",
+            {
+                "ids": edit_ids,
+                "hold_blocked": True,
+                "override_audio_checks": override,
+                "skip_unsure": bulk,
+            },
+            range_policy="apply",
+        )
+    if "count" not in result:
+        require_cut_applied(lambda: result)
+    n = int(result["count"])
+    held_all = [
+        HeldEdit(h["id"], h["label"], h["reason"], h.get("code")) for h in result.get("held", [])
+    ]
+    unsure = [h for h in held_all if h.reason == UNSURE_WORD_REASON]
+    held = [h for h in held_all if h.reason != UNSURE_WORD_REASON]
+    asked = (
+        [
+            AskedEdits(
+                tuple(result["confirm_ids"]),
+                CutSpeechConfirmation.model_validate(result["needs_confirmation"]),
+            )
+        ]
+        if "needs_confirmation" in result
+        else []
+    )
     typer.echo(f"Approved {n} edit(s).")
-    _echo_held([*held, *unsure], asked)
+    _echo_held(held_all, asked)
     if unsure:
         typer.echo(
             "Edits over an unsure word stay pending. Check the words (`podcast transcript review`), "
@@ -293,9 +336,9 @@ def edit_approve_cmd(
             "to apply them as they are.",
             err=True,
         )
-    if n == 0 and not (held or asked or unsure):
+    if n == 0 and not (held_all or asked):
         typer.echo("Warning: no edits were approved — check the edit ids.", err=True)
-    if n == 0 and (held or asked or unsure) and not all_pending:
+    if n == 0 and (held_all or asked) and not all_pending:
         raise typer.Exit(1)
 
 
@@ -382,23 +425,28 @@ def edit_apply_suggested_cmd(
     # Every pending sound or several ids is a bulk apply: cuts over an unsure word stay pending
     # (name one with --ids <id>). A revise re-applies the latest batch and keeps its own cuts.
     bulk = not revise and (id_list is None or len(set(id_list)) > 1)
-    from podcast_mcp.services.document import POOL_WAIT_SEC, await_room_tone_pools
-
     await_room_tone_pools(ws.project, wait_sec=POOL_WAIT_SEC)  # outside the lock (#4874)
     with cli_override(override_checks):
-        result = apply_external_document_edit(
-            ws,
-            lambda: EditService(ws).apply_suggested_actions(
-                id_list, overrides=overrides, revise=revise, skip_unsure=bulk
-            ),
+        result = _cli_submit(
+            project,
+            "ApplySuggestedActions",
+            {
+                "ids": id_list,
+                "overrides": overrides,
+                "revise": revise,
+                "override_audio_checks": override_checks,
+                "skip_unsure": bulk,
+            },
         )
-    typer.echo(result.summary)
-    if result.held_unsure:
-        pending = {e.id: e for e in ws.project.edit_decisions}
+    typer.echo(result["summary"])
+    held_unsure = result.get("held_unsure") or []
+    if held_unsure:
+        saved_project = ProjectWorkspace.open(project).project
+        pending = {e.id: e for e in saved_project.edit_decisions}
         _echo_held(
             [
-                HeldEdit(i, cut_label(ws.project, pending[i]), UNSURE_WORD_REASON)
-                for i in result.held_unsure
+                HeldEdit(i, cut_label(saved_project, pending[i]), UNSURE_WORD_REASON)
+                for i in held_unsure
                 if i in pending
             ],
             [],
@@ -415,14 +463,13 @@ def edit_reject_cmd(
     project: Path = typer.Option(..., "--project"),
     ids: str = typer.Option(..., "--ids", help="Comma-separated edit ids"),
 ) -> None:
-    ws = ProjectWorkspace.open(project)
-    n = apply_external_document_edit(
-        ws,
-        lambda: EditService(ws).reject(
-            [x.strip() for x in ids.split(",") if x.strip()], allow_exact=True
-        ),
+    result = _cli_submit(
+        project,
+        "RejectEdits",
+        {"ids": [x.strip() for x in ids.split(",") if x.strip()]},
+        range_policy="apply",
     )
-    typer.echo(f"Removed {n} edit(s).")
+    typer.echo(f"Removed {result['count']} edit(s).")
 
 
 @edit_app.command("list")
@@ -480,8 +527,6 @@ def edit_duck_cmd(
 
     Prints the result as JSON. A dry run also prints each track's points and speech regions.
     """
-    from podcast_mcp.services.document_sync import submit_host_command_result
-
     given = {
         "track_ids": track or None,
         "dialogue_track_ids": dialogue_track or None,
@@ -495,7 +540,7 @@ def edit_duck_cmd(
     }
     payload: dict[str, Any] = {k: v for k, v in given.items() if v is not None}
     payload["dry_run"] = dry_run
-    result = submit_host_command_result(str(project), "ApplyDucking", payload)
+    result = document_sync.submit_host_command_result(str(project), "ApplyDucking", payload)
     typer.echo(json.dumps(result, indent=2))
 
 
@@ -663,20 +708,16 @@ def edit_strip_silence_cmd(
         help="Ignored for strip-silence (API compatibility only).",
     ),
 ) -> None:
-    ws = ProjectWorkspace.open(project)
-    result = apply_external_document_edit(
-        ws,
-        lambda: (
-            AnalysisService(ws)
-            .strip_silence(
-                track_id=track,
-                speaker=speaker,
-                over_voice_floor_db=over_voice_floor_db,
-                min_duration_sec=min_duration,
-                use_inaudible_opt=inaudible_opt,
-            )
-            .model_dump()
-        ),
+    result = _cli_submit(
+        project,
+        "StripSilence",
+        {
+            "track_id": track,
+            "speaker": speaker,
+            "over_voice_floor_db": over_voice_floor_db,
+            "min_duration_sec": min_duration,
+            "use_inaudible_opt": inaudible_opt,
+        },
     )
     typer.echo(json.dumps(result, indent=2))
 
@@ -721,38 +762,34 @@ def edit_ripple_delete_cmd(
     override_checks: bool = override_audio_checks_option(),
 ) -> None:
     """Ripple-delete a range on every dialogue track; the audio checks hold a harsh cut."""
-    ws = ProjectWorkspace.open(project)
-
-    def ripple_text() -> dict:
-        with cli_override(override_checks):
-            return (
-                EditService(ws)
-                .ripple_delete_text(
-                    query or "", use_inaudible_opt=inaudible_opt and not override_checks
-                )
-                .model_dump()
-            )
-
-    def ripple_range() -> dict:
-        with cli_override(override_checks):
-            return (
-                EditService(ws)
-                .cut_range(
-                    start or 0.0,
-                    end or 0.0,
-                    mode=EditMode.RIPPLE,
-                    track_ids=list(track),
-                    use_inaudible_opt=inaudible_opt and not override_checks,
-                )
-                .model_dump()
-            )
-
+    command_type: Literal["RippleDeleteText", "CutRange"]
     if query:
-        result = apply_external_document_edit(ws, lambda: require_cut_applied(ripple_text))
+        command_type = "RippleDeleteText"
+        payload: dict[str, Any] = {
+            "query": query,
+            "use_inaudible_opt": inaudible_opt and not override_checks,
+            "override_audio_checks": override_checks,
+        }
     elif start is not None and end is not None:
-        result = apply_external_document_edit(ws, lambda: require_cut_applied(ripple_range))
+        if not end > start:
+            raise CodedValueError(
+                "timeline_end must be after timeline_start. Pick a timeline_end later than timeline_start.",
+                code="range_end_before_start",
+            )
+        command_type = "CutRange"
+        payload = {
+            "start": start,
+            "end": end,
+            "mode": EditMode.RIPPLE.value,
+            "track_ids": list(track),
+            "use_inaudible_opt": inaudible_opt and not override_checks,
+            "override_audio_checks": override_checks,
+        }
     else:
         raise typer.BadParameter("provide --start and --end, or --query")
+
+    with cli_override(override_checks):
+        result = require_cut_applied(lambda: _cli_submit(project, command_type, payload))
     if as_json:
         typer.echo(json.dumps(result, indent=2))
         return
@@ -768,17 +805,17 @@ def edit_move_cmd(
     from_query: str | None = typer.Option(None, "--from-query"),
     to_query: str | None = typer.Option(None, "--to-after", "--to-query"),
 ) -> None:
-    ws = ProjectWorkspace.open(project)
     if from_query and to_query:
-        result = apply_external_document_edit(
-            ws, lambda: TimelineService(ws).move_by_text(from_query, to_query, "after").model_dump()
+        result = _cli_submit(
+            project,
+            "MoveByText",
+            {"source_query": from_query, "destination_query": to_query, "position": "after"},
         )
     elif source_start is not None and source_end is not None and insert_at is not None:
-        result = apply_external_document_edit(
-            ws,
-            lambda: (
-                TimelineService(ws).move_segment(source_start, source_end, insert_at).model_dump()
-            ),
+        result = _cli_submit(
+            project,
+            "MoveSegment",
+            {"source_start": source_start, "source_end": source_end, "insert_at": insert_at},
         )
     else:
         raise typer.BadParameter("provide time range or --from-query and --to-after")
@@ -794,18 +831,10 @@ def edit_move_clips_cmd(
         help="JSON array of {clip_id, timeline_start, track_id}",
     ),
 ) -> None:
-    ws = ProjectWorkspace.open(project)
     raw = json.loads(clips_json)
     if not isinstance(raw, list):
         raise typer.BadParameter("--clips-json must be a JSON array")
-    typer.echo(
-        json.dumps(
-            apply_external_document_edit(
-                ws, lambda: TimelineService(ws).move_clips(raw).model_dump()
-            ),
-            indent=2,
-        )
-    )
+    typer.echo(json.dumps(_cli_submit(project, "MoveClips", {"clips": raw}), indent=2))
 
 
 @edit_app.command("delete-clips")
@@ -820,11 +849,6 @@ def edit_delete_clips_cmd(
     override_checks: bool = override_audio_checks_option(),
 ) -> None:
     """Delete whole clips; the audio checks hold a harsh ripple unless overridden."""
-    from podcast_mcp.services.document_sync import (
-        host_command_result,
-        submit_host_document_command,
-    )
-
     clip_ids = [x.strip() for x in ids.split(",") if x.strip()]
 
     def delete() -> dict:
@@ -833,8 +857,8 @@ def edit_delete_clips_cmd(
             "mode": mode.value,
             "override_audio_checks": override_checks,
         }
-        return host_command_result(
-            submit_host_document_command(
+        return document_sync.host_command_result(
+            document_sync.submit_host_document_command(
                 project, "DeleteClip", payload, client_id=cli_actor(), role="cli"
             )
         )
@@ -857,10 +881,6 @@ def edit_propose_range_cut_cmd(
     """Propose an exact range cut (leaves a hole); approve it with `edit approve`."""
     from uuid import uuid4
 
-    from podcast_mcp.services.document_sync import (
-        host_command_result,
-        submit_host_document_command,
-    )
     from podcast_mcp.util.tracks import dialogue_track_ids
 
     ws = ProjectWorkspace.open(project)
@@ -870,14 +890,14 @@ def edit_propose_range_cut_cmd(
         else dialogue_track_ids(ws.project)
     )
     target = EditService(ws).selected_range_target(start, end, track_ids)
-    reply = submit_host_document_command(
+    reply = document_sync.submit_host_document_command(
         project,
         "EditSelectedRange",
         {"targets": [target.model_dump(mode="json")], "action": "cut"},
         client_id="cli",
         command_id=command_id or f"cli-range-cut-{uuid4().hex}",
     )
-    typer.echo(json.dumps(host_command_result(reply), indent=2))
+    typer.echo(json.dumps(document_sync.host_command_result(reply), indent=2))
 
 
 @edit_app.command("copy-segment")
@@ -913,13 +933,14 @@ def edit_paste_segment_cmd(
     ),
 ) -> None:
     """Paste a copied range at --at, as Studio Paste does; undoable."""
-    from podcast_mcp.services.document_sync import submit_paste_segment
-
     raw = json.load(clipboard)
     if not isinstance(raw, dict):
         raise typer.BadParameter("--clipboard must hold the object `edit copy-segment` prints")
     typer.echo(
-        json.dumps(submit_paste_segment(project, at, raw, mode=mode, client_id="cli"), indent=2)
+        json.dumps(
+            document_sync.submit_paste_segment(project, at, raw, mode=mode, client_id="cli"),
+            indent=2,
+        )
     )
 
 
@@ -929,15 +950,8 @@ def edit_insert_gap_cmd(
     at: float = typer.Option(..., "--at"),
     duration: float = typer.Option(1.0, "--duration"),
 ) -> None:
-    ws = ProjectWorkspace.open(project)
-    typer.echo(
-        json.dumps(
-            apply_external_document_edit(
-                ws, lambda: TimelineService(ws).insert_gap(at, duration).model_dump()
-            ),
-            indent=2,
-        )
-    )
+    result = _cli_submit(project, "InsertGap", {"at_time": at, "duration_sec": duration})
+    typer.echo(json.dumps(result, indent=2))
 
 
 @edit_app.command("fade-joins")
@@ -952,16 +966,18 @@ def edit_fade_joins_cmd(
     ),
     dry_run: bool = typer.Option(False, "--dry-run"),
 ) -> None:
-    ws = ProjectWorkspace.open(project)
-
-    def fade() -> dict:
-        return (
+    result: Mapping[str, Any]
+    if dry_run:
+        ws = ProjectWorkspace.open(project)
+        result = (
             TimelineService(ws)
-            .fade_joins(track_id=track, speaker=speaker, fade_ms=fade_ms, dry_run=dry_run)
+            .preview_fade_joins(track_id=track, speaker=speaker, fade_ms=fade_ms)
             .model_dump()
         )
-
-    result = fade() if dry_run else apply_external_document_edit(ws, fade)
+    else:
+        result = _cli_submit(
+            project, "FadeJoins", {"track_id": track, "speaker": speaker, "fade_ms": fade_ms}
+        )
     typer.echo(json.dumps(result, indent=2))
 
 
@@ -973,16 +989,20 @@ def edit_crossfade_joins_cmd(
     fade_ms: int | None = typer.Option(None, "--fade-ms"),
     dry_run: bool = typer.Option(False, "--dry-run"),
 ) -> None:
-    ws = ProjectWorkspace.open(project)
-
-    def crossfade() -> dict:
-        return (
+    result: Mapping[str, Any]
+    if dry_run:
+        ws = ProjectWorkspace.open(project)
+        result = (
             TimelineService(ws)
-            .crossfade_joins(track_id=track, speaker=speaker, fade_ms=fade_ms, dry_run=dry_run)
+            .preview_crossfade_joins(track_id=track, speaker=speaker, fade_ms=fade_ms)
             .model_dump()
         )
-
-    result = crossfade() if dry_run else apply_external_document_edit(ws, crossfade)
+    else:
+        result = _cli_submit(
+            project,
+            "CrossfadeJoins",
+            {"track_id": track, "speaker": speaker, "fade_ms": fade_ms},
+        )
     typer.echo(json.dumps(result, indent=2))
 
 
@@ -1015,7 +1035,6 @@ def edit_set_clip_fade_cmd(
         and fade_out_curve is None
     ):
         raise typer.BadParameter("Pass at least one of --fade-in-ms, --fade-out-ms or a curve.")
-    from podcast_mcp.services.document_sync import submit_host_command_result
 
     ws = ProjectWorkspace.open(project)
     current = next((c for c in ws.project.clips if c.id == clip), None)
@@ -1036,7 +1055,9 @@ def edit_set_clip_fade_cmd(
         payload["fade_in_curve"] = fade_in_curve.value
     if fade_out_curve is not None:
         payload["fade_out_curve"] = fade_out_curve.value
-    result = submit_host_command_result(project, "SetClipFade", payload, client_id="cli")
+    result = document_sync.submit_host_command_result(
+        project, "SetClipFade", payload, client_id="cli"
+    )
     typer.echo(json.dumps(result, indent=2))
 
 
@@ -1049,18 +1070,12 @@ def edit_set_clip_join_cmd(
     length_ms: int | None = typer.Option(None, "--length-ms"),
 ) -> None:
     """Set one join's mode and fades (crossfade needs fades to blend)."""
-    ws = ProjectWorkspace.open(project)
-    typer.echo(
-        json.dumps(
-            apply_external_document_edit(
-                ws,
-                lambda: (
-                    TimelineService(ws).set_clip_join(left, right, mode, length_ms).model_dump()
-                ),
-            ),
-            indent=2,
-        )
+    result = _cli_submit(
+        project,
+        "SetClipJoin",
+        {"left_clip_id": left, "right_clip_id": right, "mode": mode, "length_ms": length_ms},
     )
+    typer.echo(json.dumps(result, indent=2))
 
 
 @edit_app.command("trim-clip")
@@ -1081,30 +1096,34 @@ def edit_trim_clip_cmd(
     """Move one clip edge; `play context` suggests the value."""
     if edge not in ("in", "out"):
         raise typer.BadParameter("--edge must be in or out")
+    if not math.isfinite(source_sec):
+        raise CodedValueError("source_sec must be finite", code="source_sec_not_finite")
     trim_edge = cast(Literal["in", "out"], edge)
     ws = ProjectWorkspace.open(project)
+    with ws.transaction():
+        revision = (
+            EditService(ws)
+            .boundary_context(TrimBoundaryTarget(clip_id=clip, edge=trim_edge, mode=mode))
+            .token
+        )
 
-    def trim() -> dict:
-        with cli_override(override_checks), ws.transaction():
-            service = EditService(ws)
-            revision = service.boundary_context(
-                TrimBoundaryTarget(clip_id=clip, edge=trim_edge, mode=mode)
-            ).token
-            return (
-                TimelineService(service.ws)
-                .trim_clip_edge(
-                    clip,
-                    trim_edge,
-                    source_sec,
-                    mode=mode,
-                    expected_token=revision,
-                )
-                .model_dump()
-            )
+    def trim() -> dict[str, Any]:
+        return _cli_submit(
+            project,
+            "TrimClipEdge",
+            {
+                "clip_id": clip,
+                "edge": trim_edge,
+                "source_sec": source_sec,
+                "mode": mode.value,
+                "expected_token": revision,
+                "override_audio_checks": override_checks,
+            },
+        )
 
-    typer.echo(
-        json.dumps(apply_external_document_edit(ws, lambda: require_cut_applied(trim)), indent=2)
-    )
+    with cli_override(override_checks):
+        result = require_cut_applied(trim)
+    typer.echo(json.dumps(result, indent=2))
 
 
 @edit_app.command("roll-join")
@@ -1123,14 +1142,10 @@ def edit_roll_join_cmd(
     step_stop saying where and why.
     """
     from podcast_mcp.services.document import RollBoundaryTarget
-    from podcast_mcp.services.document_sync import (
-        host_command_result,
-        submit_host_document_command,
-    )
 
     ws = ProjectWorkspace.open(project)
     target = RollBoundaryTarget(left_clip_id=left, right_clip_id=right)
-    reply = submit_host_document_command(
+    reply = document_sync.submit_host_document_command(
         project,
         "RollClipJoin",
         {
@@ -1141,7 +1156,7 @@ def edit_roll_join_cmd(
         },
         client_id="cli",
     )
-    typer.echo(json.dumps(host_command_result(reply), indent=2))
+    typer.echo(json.dumps(document_sync.host_command_result(reply), indent=2))
 
 
 @edit_app.command("add-chapter")
@@ -1150,9 +1165,7 @@ def edit_add_chapter_cmd(
     at_time: float = typer.Option(..., "--at-time"),
     title: str = typer.Option(..., "--title"),
 ) -> None:
-    from podcast_mcp.services.document_sync import submit_host_command_result
-
-    result = submit_host_command_result(
+    result = document_sync.submit_host_command_result(
         project, "AddChapter", {"time": at_time, "title": title}, client_id="cli"
     )
     typer.echo(json.dumps(result, indent=2))
@@ -1164,14 +1177,10 @@ def edit_remove_chapter_cmd(
     title: str = typer.Option(..., "--title"),
 ) -> None:
     ws = ProjectWorkspace.open(project)
-    typer.echo(
-        json.dumps(
-            apply_external_document_edit(
-                ws, lambda: TimelineService(ws).remove_chapter(title)
-            ).model_dump(),
-            indent=2,
-        )
-    )
+    times = [c.time for c in ws.project.chapters if c.title == title]
+    for time in times:
+        _cli_submit(project, "DeleteChapter", {"time": time, "title": title})
+    typer.echo(json.dumps({"removed": bool(times), "title": title}, indent=2))
 
 
 @edit_app.command("list-chapters")
@@ -1228,17 +1237,19 @@ def edit_shorten_gaps_cmd(
     inaudible_opt: bool = typer.Option(True, "--inaudible-opt/--no-inaudible-opt"),
     override_checks: bool = override_audio_checks_option(),
 ) -> None:
-    ws = ProjectWorkspace.open(project)
+    def shorten() -> dict[str, Any]:
+        return _cli_submit(
+            project,
+            "ShortenWordGaps",
+            {
+                "max_gap_sec": max_gap,
+                "use_inaudible_opt": inaudible_opt,
+                "override_audio_checks": override_checks,
+            },
+        )
 
-    def shorten() -> dict:
-        with cli_override(override_checks):
-            return (
-                TimelineService(ws)
-                .shorten_word_gaps(max_gap, use_inaudible_opt=inaudible_opt)
-                .model_dump(mode="json")
-            )
-
-    result = apply_external_document_edit(ws, lambda: require_cut_applied(shorten))
+    with cli_override(override_checks):
+        result = require_cut_applied(shorten)
     typer.echo(json.dumps(result, indent=2))
 
 
@@ -1248,13 +1259,10 @@ def edit_analyze_cleanup_cmd(
     track: str | None = typer.Option(None, "--track"),
     speaker: str | None = typer.Option(None, "--speaker"),
 ) -> None:
-    ws = ProjectWorkspace.open(project)
+    svc = AnalysisService(ProjectWorkspace.open(project))
     typer.echo(
         json.dumps(
-            AnalysisService(ws).analyze_cleanup(
-                track_id=track, speaker=speaker, progress=get_progress()
-            ),
-            indent=2,
+            svc.analyze_cleanup(track_id=track, speaker=speaker, progress=get_progress()), indent=2
         )
     )
 
@@ -1267,12 +1275,10 @@ def edit_audio_diagnostics_cmd(
     start: float | None = typer.Option(None, "--start"),
     end: float | None = typer.Option(None, "--end"),
 ) -> None:
-    ws = ProjectWorkspace.open(project)
+    svc = AnalysisService(ProjectWorkspace.open(project))
     typer.echo(
         json.dumps(
-            AnalysisService(ws).audio_diagnostics(
-                track_id=track, speaker=speaker, start_sec=start, end_sec=end
-            ),
+            svc.audio_diagnostics(track_id=track, speaker=speaker, start_sec=start, end_sec=end),
             indent=2,
         )
     )
@@ -1284,13 +1290,8 @@ def edit_recommend_fades_cmd(
     track: str | None = typer.Option(None, "--track"),
     speaker: str | None = typer.Option(None, "--speaker"),
 ) -> None:
-    ws = ProjectWorkspace.open(project)
-    typer.echo(
-        json.dumps(
-            AnalysisService(ws).recommend_fades(track_id=track, speaker=speaker),
-            indent=2,
-        )
-    )
+    svc = AnalysisService(ProjectWorkspace.open(project))
+    typer.echo(json.dumps(svc.recommend_fades(track_id=track, speaker=speaker), indent=2))
 
 
 @edit_app.command("low-audibility")
@@ -1299,12 +1300,10 @@ def edit_low_audibility_cmd(
     track: str | None = typer.Option(None, "--track"),
     speaker: str | None = typer.Option(None, "--speaker"),
 ) -> None:
-    ws = ProjectWorkspace.open(project)
+    svc = AnalysisService(ProjectWorkspace.open(project))
     typer.echo(
         json.dumps(
-            AnalysisService(ws).low_audibility_words(
-                track_id=track, speaker=speaker, progress=get_progress()
-            ),
+            svc.low_audibility_words(track_id=track, speaker=speaker, progress=get_progress()),
             indent=2,
         )
     )
@@ -1316,15 +1315,13 @@ def edit_suppress_low_audibility_cmd(
     track: str | None = typer.Option(None, "--track"),
     speaker: str | None = typer.Option(None, "--speaker"),
 ) -> None:
-    from podcast_mcp.services.document_sync import host_command_result, submit_host_document_command
-
-    reply = submit_host_document_command(
+    reply = document_sync.submit_host_document_command(
         project,
         "SuppressLowAudibility",
         {"track_id": track, "speaker": speaker},
         client_id="cli:host",
     )
-    typer.echo(json.dumps(host_command_result(reply), indent=2))
+    typer.echo(json.dumps(document_sync.host_command_result(reply), indent=2))
 
 
 @edit_app.command("gate-overreach")
@@ -1333,13 +1330,10 @@ def edit_gate_overreach_cmd(
     track: str | None = typer.Option(None, "--track"),
     speaker: str | None = typer.Option(None, "--speaker"),
 ) -> None:
-    ws = ProjectWorkspace.open(project)
+    svc = AnalysisService(ProjectWorkspace.open(project))
     typer.echo(
         json.dumps(
-            AnalysisService(ws).gate_overreach(
-                track_id=track, speaker=speaker, progress=get_progress()
-            ),
-            indent=2,
+            svc.gate_overreach(track_id=track, speaker=speaker, progress=get_progress()), indent=2
         )
     )
 
@@ -1350,13 +1344,10 @@ def edit_audibility_map_cmd(
     track: str | None = typer.Option(None, "--track"),
     speaker: str | None = typer.Option(None, "--speaker"),
 ) -> None:
-    ws = ProjectWorkspace.open(project)
+    svc = AnalysisService(ProjectWorkspace.open(project))
     typer.echo(
         json.dumps(
-            AnalysisService(ws).audibility_map(
-                track_id=track, speaker=speaker, progress=get_progress()
-            ),
-            indent=2,
+            svc.audibility_map(track_id=track, speaker=speaker, progress=get_progress()), indent=2
         )
     )
 
@@ -1367,13 +1358,10 @@ def edit_flagged_words_cmd(
     track: str | None = typer.Option(None, "--track"),
     speaker: str | None = typer.Option(None, "--speaker"),
 ) -> None:
-    ws = ProjectWorkspace.open(project)
+    svc = AnalysisService(ProjectWorkspace.open(project))
     typer.echo(
         json.dumps(
-            AnalysisService(ws).flagged_words(
-                track_id=track, speaker=speaker, progress=get_progress()
-            ),
-            indent=2,
+            svc.flagged_words(track_id=track, speaker=speaker, progress=get_progress()), indent=2
         )
     )
 
@@ -1404,25 +1392,29 @@ def edit_reconcile_transcript_cmd(
     start: float | None = typer.Option(None, "--start", help="Limit to words at/after (sec)"),
     end: float | None = typer.Option(None, "--end", help="Limit to words before (sec)"),
 ) -> None:
-    ws = ProjectWorkspace.open(project)
+    result: Mapping[str, Any]
     if dry_run:
-        dry_run_param: bool | None = True
-    elif apply:
-        dry_run_param = False
-    else:
-        dry_run_param = None
-
-    def reconcile() -> Mapping[str, Any]:
-        return AnalysisService(ws).reconcile_transcript(
+        ws = ProjectWorkspace.open(project)
+        result = AnalysisService(ws).preview_reconcile_transcript(
             track_id=track,
             speaker=speaker,
-            dry_run=dry_run_param,
             start_sec=start,
             end_sec=end,
             progress=get_progress(),
         )
-
-    result = reconcile() if dry_run else apply_external_document_edit(ws, reconcile)
+    else:
+        dry_run_param: Literal[False] | None = False if apply else None
+        result = _cli_submit(
+            project,
+            "ReconcileTranscript",
+            {
+                "track_id": track,
+                "speaker": speaker,
+                "dry_run": dry_run_param,
+                "start_sec": start,
+                "end_sec": end,
+            },
+        )
     typer.echo(json.dumps(result, indent=2))
 
 
@@ -1476,11 +1468,6 @@ def edit_suppress_bleed_cmd(
         raise typer.BadParameter("--words-json must be a JSON array")
     if exclude is not None and not isinstance(exclude, list):
         raise typer.BadParameter("--exclude-words-json must be a JSON array")
-    from podcast_mcp.services.document_sync import (
-        host_command_result,
-        submit_host_document_command,
-        validate_payload,
-    )
 
     payload = {
         "track_id": track,
@@ -1492,7 +1479,7 @@ def edit_suppress_bleed_cmd(
     }
     result: Mapping[str, Any]
     if dry_run:
-        checked = validate_payload("SuppressBleed", payload)
+        checked = document_sync.validate_payload("SuppressBleed", payload)
         ws = ProjectWorkspace.open(project)
         result = AnalysisService(ws).suppress_bleed(
             track_id=track,
@@ -1505,8 +1492,10 @@ def edit_suppress_bleed_cmd(
             progress=get_progress(),
         )
     else:
-        result = host_command_result(
-            submit_host_document_command(project, "SuppressBleed", payload, client_id="cli:host")
+        result = document_sync.host_command_result(
+            document_sync.submit_host_document_command(
+                project, "SuppressBleed", payload, client_id="cli:host"
+            )
         )
     typer.echo(json.dumps(result, indent=2))
 
@@ -1642,9 +1631,8 @@ def edit_bleed_alignment_choice_cmd(
     """Save or reset a source-scoped timing choice, including a preview proposal."""
     if mode not in ("auto", "manual", "declined"):
         raise typer.BadParameter("mode must be auto, manual, or declined", param_hint="--mode")
-    from podcast_mcp.services.document_sync import host_command_result, submit_host_document_command
 
-    reply = submit_host_document_command(
+    reply = document_sync.submit_host_document_command(
         project,
         "SetBleedAlignmentMode",
         {
@@ -1657,4 +1645,4 @@ def edit_bleed_alignment_choice_cmd(
         },
         client_id="cli:host",
     )
-    typer.echo(json.dumps(host_command_result(reply), indent=2))
+    typer.echo(json.dumps(document_sync.host_command_result(reply), indent=2))

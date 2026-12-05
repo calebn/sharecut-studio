@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from typing import TypeGuard
 
-from podcast_mcp.util.coded_error import CodedError
+from pydantic import ValidationError
+
+from podcast_mcp.edits.comments import COMMENT_BODY_MAX
+from podcast_mcp.util.coded_error import CodedError, CodedValueError
 
 
 class DocumentConflictError(CodedError, ValueError):
@@ -42,3 +45,59 @@ def names_missing_target(exc: BaseException) -> TypeGuard[CodedError]:
     if not isinstance(exc, CodedError):
         return False
     return exc.code.endswith("_not_found") or exc.code in _MISSING_TARGET_CODES
+
+
+CODED_PAYLOAD_TYPES = frozenset(
+    {
+        "SuppressBleed",
+        "SuppressLowAudibility",
+        "SetBleedAlignmentMode",
+        "FillRoomTone",
+        "ApplyEditPlan",
+        "ShortenWordGaps",
+        "StripSilence",
+        "ProposeTighten",
+        "MoveClips",
+        "AddComment",
+        "UpdateComment",
+        "ResolveComment",
+        "DeleteComment",
+        "AddReply",
+        "SetActionDone",
+        "AddAction",
+    }
+)
+
+
+def coded_payload_error(command_type: str, exc: ValidationError) -> CodedValueError:
+    errors = exc.errors(include_input=False, include_url=False, include_context=False)
+    if (
+        command_type == "SetBleedAlignmentMode"
+        and errors
+        and all(err["loc"] == ("mode",) for err in errors)
+    ):
+        return CodedValueError(
+            "alignment mode must be auto, manual, or declined", code="invalid_mode"
+        )
+    if (
+        command_type == "MoveClips"
+        and errors
+        and all(err["loc"] == ("clips",) and err["type"] == "too_short" for err in errors)
+    ):
+        return CodedValueError(
+            "clips must be a non-empty list. Pass at least one clip to move.",
+            code="missing_argument",
+        )
+    if (
+        command_type in ("AddComment", "UpdateComment", "AddReply")
+        and errors
+        and all(err["loc"] == ("body",) and err["type"] == "string_too_long" for err in errors)
+    ):
+        kind = "reply" if command_type == "AddReply" else "comment"
+        return CodedValueError(
+            f"{kind} body exceeds {COMMENT_BODY_MAX} characters", code="text_too_long"
+        )
+    problems = "; ".join(
+        f"{'.'.join(str(part) for part in err['loc']) or 'payload'}: {err['msg']}" for err in errors
+    )
+    return CodedValueError(f"{command_type}: {problems}", code="invalid_payload")

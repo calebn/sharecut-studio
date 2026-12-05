@@ -358,22 +358,20 @@ def test_trim_clip_edge_tool_is_undoable(minimal_project: Path) -> None:
 def test_cli_trim_clip(tmp_path: Path) -> None:
     ws = tmp_path / "ep"
     runner.invoke(app, ["episode", "init", "--dir", str(ws)])
+    project = ws / "episode.sharecut"
     with (
         patch("podcast_mcp.cli.edit.EditService") as service,
-        patch("podcast_mcp.cli.edit.TimelineService", service),
-        patch("podcast_mcp.cli.edit.AnalysisService", service),
+        patch("podcast_mcp.services.document_sync.submit_host_command_result") as submit,
     ):
         service.return_value.boundary_context.return_value.token = "current-revision"
-        service.return_value.trim_clip_edge.return_value.model_dump.return_value = {
-            "operation": "trim_clip_edge"
-        }
+        submit.return_value = {"operation": "trim_clip_edge"}
         result = runner.invoke(
             app,
             [
                 "edit",
                 "trim-clip",
                 "--project",
-                str(ws / "episode.sharecut"),
+                str(project),
                 "--clip",
                 "c1",
                 "--edge",
@@ -384,13 +382,15 @@ def test_cli_trim_clip(tmp_path: Path) -> None:
         )
     assert result.exit_code == 0, result.output
     assert json.loads(result.output)["operation"] == "trim_clip_edge"
-    service.return_value.trim_clip_edge.assert_called_once_with(
-        "c1",
-        "in",
-        1575.55,
-        mode=EditMode.RIPPLE,
-        expected_token="current-revision",
-    )
+    assert submit.call_args.args[:2] == (project, "TrimClipEdge")
+    assert submit.call_args.args[2] == {
+        "clip_id": "c1",
+        "edge": "in",
+        "source_sec": 1575.55,
+        "mode": "ripple",
+        "expected_token": "current-revision",
+        "override_audio_checks": False,
+    }
 
 
 def _session_ripple_project(minimal_project: Path) -> Path:
@@ -480,22 +480,20 @@ def test_gap_trim_moves_only_a_track_local_edge(minimal_project: Path) -> None:
 def test_cli_trim_clip_gap_mode(tmp_path: Path) -> None:
     ws = tmp_path / "ep"
     runner.invoke(app, ["episode", "init", "--dir", str(ws)])
+    project = ws / "episode.sharecut"
     with (
         patch("podcast_mcp.cli.edit.EditService") as service,
-        patch("podcast_mcp.cli.edit.TimelineService", service),
-        patch("podcast_mcp.cli.edit.AnalysisService", service),
+        patch("podcast_mcp.services.document_sync.submit_host_command_result") as submit,
     ):
         service.return_value.boundary_context.return_value.token = "current-revision"
-        service.return_value.trim_clip_edge.return_value.model_dump.return_value = {
-            "operation": "trim_clip_edge"
-        }
+        submit.return_value = {"operation": "trim_clip_edge"}
         result = runner.invoke(
             app,
             [
                 "edit",
                 "trim-clip",
                 "--project",
-                str(ws / "episode.sharecut"),
+                str(project),
                 "--clip",
                 "c1",
                 "--edge",
@@ -507,13 +505,15 @@ def test_cli_trim_clip_gap_mode(tmp_path: Path) -> None:
             ],
         )
     assert result.exit_code == 0, result.output
-    service.return_value.trim_clip_edge.assert_called_once_with(
-        "c1",
-        "in",
-        1575.55,
-        mode=EditMode.GAP,
-        expected_token="current-revision",
-    )
+    assert submit.call_args.args[:2] == (project, "TrimClipEdge")
+    assert submit.call_args.args[2] == {
+        "clip_id": "c1",
+        "edge": "in",
+        "source_sec": 1575.55,
+        "mode": "gap",
+        "expected_token": "current-revision",
+        "override_audio_checks": False,
+    }
 
 
 def test_a_peer_that_cannot_reveal_as_much_gets_silence_and_stays_in_sync(

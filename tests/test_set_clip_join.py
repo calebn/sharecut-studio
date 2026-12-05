@@ -259,21 +259,16 @@ def test_mcp_tool_submits_the_document_command():
 def test_cli_set_clip_join(tmp_path):
     ws = tmp_path / "ep"
     runner.invoke(app, ["episode", "init", "--dir", str(ws)])
-    with (
-        patch("podcast_mcp.cli.edit.EditService") as service,
-        patch("podcast_mcp.cli.edit.TimelineService", service),
-        patch("podcast_mcp.cli.edit.AnalysisService", service),
-    ):
-        service.return_value.set_clip_join.return_value.model_dump.return_value = {
-            "operation": "set_clip_join"
-        }
+    project = ws / "episode.sharecut"
+    with patch("podcast_mcp.services.document_sync.submit_host_command_result") as submit:
+        submit.return_value = {"operation": "set_clip_join"}
         result = runner.invoke(
             app,
             [
                 "edit",
                 "set-clip-join",
                 "--project",
-                str(ws / "episode.sharecut"),
+                str(project),
                 "--left",
                 "a",
                 "--right",
@@ -286,7 +281,13 @@ def test_cli_set_clip_join(tmp_path):
         )
     assert result.exit_code == 0
     assert json.loads(result.stdout) == {"operation": "set_clip_join"}
-    service.return_value.set_clip_join.assert_called_once_with("a", "b", "crossfade", 30)
+    assert submit.call_args.args[:2] == (project, "SetClipJoin")
+    assert submit.call_args.args[2] == {
+        "left_clip_id": "a",
+        "right_clip_id": "b",
+        "mode": "crossfade",
+        "length_ms": 30,
+    }
 
 
 def test_cross_track_join_rejected_with_shared_message():
