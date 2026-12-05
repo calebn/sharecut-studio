@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import math
 from collections.abc import Callable, Mapping, Sequence
 from copy import deepcopy
@@ -27,6 +28,8 @@ from podcast_mcp.util.coded_error import CodedValueError
 
 if TYPE_CHECKING:
     from .export_variant import ExportTarget
+
+log = logging.getLogger(__name__)
 
 
 class MasterTargetRecord(TypedDict):
@@ -137,6 +140,7 @@ def export_settings_evidence(
             tuple(_PUBLIC_AUDIO_FORMATS.get(spec.ext, "other") for spec in formats),
         )
     except Exception:
+        log.debug("Failed to build export settings evidence", exc_info=True)
         return None
 
 
@@ -159,6 +163,7 @@ def canonical_settings_evidence(
             formats,
         )
     except Exception:
+        log.debug("Failed to build canonical export settings evidence", exc_info=True)
         return None
 
 
@@ -183,7 +188,7 @@ def read_export_settings(
         if evidence is not None:
             return {"status": "available", "settings": evidence.to_record()}
     except Exception:
-        pass
+        log.debug("Failed to read export settings for %s", path.name, exc_info=True)
     return {"status": "unavailable", "code": "export_settings_unavailable"}
 
 

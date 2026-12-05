@@ -1133,7 +1133,12 @@ class DiagnosticsOutboxService:
         for target_id, status_url, relay_origin in targets:
             try:
                 update = self._fetch_status(status_url, relay_url=relay_origin)
-            except Exception:
+            except Exception as exc:
+                log.debug(
+                    "Diagnostics status poll failed for entry %s (%s)",
+                    target_id,
+                    type(exc).__name__,
+                )
                 continue
             now = self._now()
             with hold_shared_file_lock(self._lock_path(root), timeout=OUTBOX_LOCK_TIMEOUT_SEC):

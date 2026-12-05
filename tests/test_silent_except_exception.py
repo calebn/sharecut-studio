@@ -29,7 +29,7 @@ import pytest
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "podcast_mcp"
 
-# Baseline: 79 -> Slice 1: 46 (27 Keep + 19 Slice 2 convertible).
+# Baseline: 79 -> Slice 1: 46 -> Slice 2: 28 (Permanent Keep only).
 SILENT_BROAD_EXCEPTS: dict[str, int] = {
     # Permanent Keep (4 pinned EVIDENCE_MODULES — do not modify without bumping EVIDENCE_RECORD_REV)
     "engines/ffmpeg/__init__.py": 1,  # pinned evidence module: captures failure for subprocess guard
@@ -41,7 +41,7 @@ SILENT_BROAD_EXCEPTS: dict[str, int] = {
     "project/history/rollback.py": 3,  # helper-logged by _log_recovery_failure(...)
     # Permanent Keep (3 logging-recursion guards inside logging.Filter)
     "gui/log_redaction.py": 3,  # inside logging.Filter.filter(); logging here would recurse
-    # Permanent Keep (11 intentional capture / re-raise / IPC / status boundaries)
+    # Permanent Keep (12 intentional capture / re-raise / IPC / status boundaries)
     "engines/audio_audit.py": 1,  # L336: returns exc from parallel worker to caller
     "engines/play_audit.py": 1,  # captures duration_error for stem staleness decision
     "gui/embedded_boot.py": 1,  # pre-logging boot diagnostics printed directly to stderr
@@ -54,18 +54,6 @@ SILENT_BROAD_EXCEPTS: dict[str, int] = {
     "util/hf_fetch_child.py": 1,  # child IPC: serializes describe(exc) to stdout JSON
     "util/model_manifest.py": 1,  # stores BaseException into Future outcome.set_exception(exc)
     "util/registry_cleanup.py": 1,  # attaches note or preserves first BaseException to re-raise
-    # Slice 2 convertible (19 across gui/ and services/)
-    "gui/server.py": 2,
-    "services/collaboration/review_shares.py": 1,
-    "services/collaboration/share.py": 2,
-    "services/collaboration/share_page.py": 2,
-    "services/document/play_stems.py": 1,
-    "services/pipeline/bootstrap.py": 1,
-    "services/pipeline/config.py": 1,
-    "services/pipeline/export_config.py": 3,
-    "services/record/sessions.py": 2,
-    "services/session_sync/service.py": 2,
-    "services/support/diagnostics_outbox.py": 1,
 }
 
 _BROAD_NAMES = frozenset({"Exception", "BaseException"})
@@ -396,6 +384,172 @@ def test_converted_engines_mcp_and_hardware_fallbacks_log_debug(
     assert hardware._ctranslate2_cuda_devices() == 0
     assert any(
         "CTranslate2 CUDA device probe failed" in rec.message and rec.exc_info is not None
+        for rec in caplog.records
+        if rec.levelno == logging.DEBUG
+    )
+
+
+def test_converted_gui_and_services_fallbacks_preserve_behavior_and_log_debug(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import io
+    import json
+    import zipfile
+
+    import httpx
+
+    from podcast_mcp.gui import server as gui_server
+    from podcast_mcp.services.collaboration import review_shares, share_page
+    from podcast_mcp.services.document import play_stems
+    from podcast_mcp.services.pipeline import config as pipeline_config
+    from podcast_mcp.services.pipeline import export_config
+    from podcast_mcp.services.support import diagnostics_outbox
+    from podcast_mcp.services.support.report_submission import RelayCapabilities, ReportReceipt
+
+    caplog.set_level(logging.DEBUG)
+
+    # 1. services/pipeline/export_config.py -> read_export_settings fallback
+    monkeypatch.setattr(
+        pipeline_config,
+        "run_defaults_for",
+        lambda _p: (_ for _ in ()).throw(RuntimeError("bad defaults")),
+    )
+    assert export_config.read_export_settings(tmp_path / "ep.podcast.json") == {
+        "status": "unavailable",
+        "code": "export_settings_unavailable",
+    }
+    assert any(
+        "Failed to read export settings" in rec.message and rec.exc_info is not None
+        for rec in caplog.records
+        if rec.levelno == logging.DEBUG
+    )
+
+    # 2. services/document/play_stems.py -> _wav_peak_abs fallback
+    caplog.clear()
+    bad_wav = tmp_path / "broken.wav"
+    bad_wav.write_bytes(b"not-a-wav")
+    assert play_stems._wav_peak_abs(bad_wav) is None
+    assert any(
+        "Could not measure WAV peak" in rec.message and rec.exc_info is not None
+        for rec in caplog.records
+        if rec.levelno == logging.DEBUG
+    )
+
+    # 3. services/collaboration/review_shares.py -> resolve_share fallback without leaking token
+    caplog.clear()
+    secret_token = "secret-share-token-never-log"
+    monkeypatch.setattr(
+        review_shares,
+        "get_share_registry",
+        lambda _p=None: (_ for _ in ()).throw(RuntimeError("registry locked")),
+    )
+    assert review_shares.resolve_share(secret_token, registry_path=tmp_path / "reg.sqlite") is None
+    assert any(
+        "Share registry lookup failed" in rec.message and rec.exc_info is not None
+        for rec in caplog.records
+        if rec.levelno == logging.DEBUG
+    )
+    assert secret_token not in caplog.text
+
+    # 4. services/collaboration/share_page.py -> render_share_spa_html version label fallback
+    caplog.clear()
+    monkeypatch.setattr(
+        "podcast_mcp.services.collaboration.share.open_share_workspace",
+        lambda _t: (
+            {"review_version_id": "v1"},
+            SimpleNamespace(project=SimpleNamespace(meta=SimpleNamespace(name="Ep Title"))),
+        ),
+    )
+    monkeypatch.setattr("podcast_mcp.services.share_auth.access_required", lambda _r: False)
+    monkeypatch.setattr(
+        share_page,
+        "get_version",
+        lambda _p, _v: (_ for _ in ()).throw(RuntimeError("missing version")),
+    )
+    monkeypatch.setattr(share_page, "share_audio_url_for_preview", lambda *a, **kw: None)
+    rendered = share_page.render_share_spa_html(
+        secret_token,
+        index_html='<html><head><title>ShareCut</title></head><body><div id="root"></div></body></html>',
+        public_origin="https://share.example",
+    )
+    assert "Review of Ep Title" in rendered
+    assert any(
+        "Share SPA review version label lookup failed" in rec.message and rec.exc_info is not None
+        for rec in caplog.records
+        if rec.levelno == logging.DEBUG
+    )
+    assert secret_token not in caplog.text
+
+    # 5. services/support/diagnostics_outbox.py -> refresh_received_statuses fallback without leaking status_url
+    caplog.clear()
+    monkeypatch.setenv("PODCAST_REPORT_RELAY_URL", "https://relay.example")
+    bundle = tmp_path / "bundle.zip"
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr(
+            "report.json",
+            json.dumps({"app_version": "1.0.0", "created_at": "2026-12-04T00:00:00Z"}),
+        )
+        zf.writestr("README.txt", "Diagnostics bundle for test.\n")
+    bundle.write_bytes(buf.getvalue())
+    secret_status_url = "https://relay.example/api/reports/status?token=secret-status-tok"
+    svc = diagnostics_outbox.DiagnosticsOutboxService(
+        root=tmp_path / "outbox",
+        clock=lambda: 1_760_000_000.0,
+        probe_capabilities=lambda _u: RelayCapabilities(
+            intake_version=1,
+            idempotent_intake=True,
+            support_reference=True,
+            retention_days=30,
+            idempotency_tombstone_days=7,
+        ),
+        send_attempt=lambda **_kw: ReportReceipt(
+            status="received",
+            status_url=secret_status_url,
+            support_reference="R-1",
+            issue_url=None,
+        ),
+        fetch_status=lambda *_a, **_kw: httpx.Response(
+            503, request=httpx.Request("GET", secret_status_url)
+        ).raise_for_status(),
+    )
+    svc.enqueue(
+        bundle,
+        description="Something broke",
+        consent=True,
+        deferred_consent=True,
+        probe_relay=False,
+    )
+    assert svc.process_once() is True
+    caplog.clear()
+    assert svc.refresh_received_statuses() == 0
+    assert any(
+        "Diagnostics status poll failed for entry" in rec.message
+        and "HTTPStatusError" in rec.message
+        and rec.exc_info is None
+        for rec in caplog.records
+        if rec.levelno == logging.DEBUG
+    )
+    assert secret_status_url not in caplog.text
+    assert "secret-status-tok" not in caplog.text
+
+    # 6. gui/server.py -> _project_mismatch_page fallback
+    caplog.clear()
+    index_path = tmp_path / "index.html"
+    index_path.write_text(
+        "<html><head><title>App</title></head><body></body></html>", encoding="utf-8"
+    )
+    served = tmp_path / "my-episode"
+    monkeypatch.setattr(
+        "podcast_mcp.models.load_project",
+        lambda _p: (_ for _ in ()).throw(RuntimeError("unreadable")),
+    )
+    monkeypatch.setattr(gui_server, "page_credential_query", lambda _req: {})
+    resp = gui_server._project_mismatch_page(SimpleNamespace(query_params={}), served, index_path)
+    assert resp.status_code == 403
+    assert b'"name": "my-episode"' in resp.body
+    assert any(
+        "Failed to read project name for mismatch page" in rec.message and rec.exc_info is not None
         for rec in caplog.records
         if rec.levelno == logging.DEBUG
     )

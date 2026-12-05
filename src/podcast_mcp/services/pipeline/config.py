@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import logging
 import threading
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
@@ -46,6 +47,8 @@ from podcast_mcp.util.progress import raise_if_cancel_requested, resolve_progres
 
 if TYPE_CHECKING:
     from podcast_mcp.engines.prosody import ProsodyParams
+
+log = logging.getLogger(__name__)
 
 
 def whitelist_overrides(overrides: Mapping[str, Any] | None) -> Mapping[str, Any]:
@@ -387,6 +390,7 @@ def component_status(*, whisper_model: str | None = None) -> ComponentStatuses:
 
         whisper = model_status("whisper", resolve_whisper_model(requested=whisper_model))
     except Exception as exc:
+        log.debug("Whisper component status probe failed", exc_info=True)
         whisper = {
             "state": "missing",
             "hint": f"faster-whisper unavailable: {exc}",

@@ -218,6 +218,7 @@ def render_share_spa_html(
                 label = (ver.label or "").strip()
                 description = f"Review mix: {label}" if label else f"Review of {title}"
             except Exception:
+                log.debug("Share SPA review version label lookup failed", exc_info=True)
                 description = f"Review of {title}"
             audio_url = share_audio_url_for_preview(
                 token,
@@ -236,6 +237,10 @@ def render_share_spa_html(
                     review_guest_audio_path(ws.project, str(row["review_version_id"]))
                 )
             except Exception:
+                log.debug(
+                    "Share SPA audio media type lookup failed; defaulting to audio/mpeg",
+                    exc_info=True,
+                )
                 audio_type = "audio/mpeg"
     except Exception:
         log.debug("Share SPA meta fallback", exc_info=True)

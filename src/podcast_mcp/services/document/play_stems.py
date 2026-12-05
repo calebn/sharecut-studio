@@ -134,6 +134,7 @@ def _wav_peak_abs(path: Path) -> float | None:
             return None
         return max(abs(s) for s in samples) / 32768.0
     except Exception:
+        log.debug("Could not measure WAV peak for %s", path.name, exc_info=True)
         return None
 
 

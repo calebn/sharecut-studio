@@ -1354,6 +1354,11 @@ def share_episode_name(row: dict[str, Any]) -> str:
     try:
         return str(workspace_from_share_row(row).project.meta.name or "")
     except Exception:
+        log.debug(
+            "Could not read share episode name (kind=%s)",
+            row.get("kind") or "unknown",
+            exc_info=True,
+        )
         return ""
 
 
@@ -2535,6 +2540,11 @@ def share_audition_context_info(
                 entry["wave_path"] = _audition_context_image_url(token, start, end, tid, "wave")
                 entry["spec_path"] = _audition_context_image_url(token, start, end, tid, "spec")
             except Exception:
+                log.debug(
+                    "Share audition context visual generation failed for %s",
+                    tid,
+                    exc_info=True,
+                )
                 entry["error"] = _GUEST_VISUAL_ERROR
             visuals_out.append(entry)
         out["visuals"] = visuals_out

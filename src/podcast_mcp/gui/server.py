@@ -241,6 +241,7 @@ def _project_mismatch_page(request: Request, served: Path, index_path: Path) -> 
     try:
         name = (load_project(served).meta.name or "").strip() or served.name
     except Exception:
+        log.debug("Failed to read project name for mismatch page (%s)", served.name, exc_info=True)
         name = served.name
     payload = json.dumps(
         {
@@ -468,6 +469,11 @@ def create_app(
                     headers={"Cache-Control": "no-cache"},
                 )
             except Exception:
+                log.debug(
+                    "Failed to inject project head tags for %s",
+                    Path(served).name,
+                    exc_info=True,
+                )
                 return FileResponse(
                     index_path,
                     headers={"Cache-Control": "no-cache"},
