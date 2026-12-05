@@ -36,9 +36,17 @@ def guest_job_events_response(
     *,
     lease: GuestStreamLease,
     still_shared: Callable[[], bool],
+    share_id: str | None = None,
 ) -> StreamingResponse:
     return StreamingResponse(
-        stream_guest_job_events(job, project_path, kinds, lease=lease, still_shared=still_shared),
+        stream_guest_job_events(
+            job,
+            project_path,
+            kinds,
+            lease=lease,
+            still_shared=still_shared,
+            share_id=share_id,
+        ),
         media_type="text/event-stream",
         headers=SSE_HEADERS,
         background=BackgroundTask(lease.release),

@@ -29,8 +29,10 @@ class TranscriptRefineService(ReviewGateService):
 
     def gate_status(self) -> Mapping[str, Any]:
         """Gate report plus how many words sit below the unsure-word line."""
-        report = self.status()
-        line = unsure_word_confidence(self.ws.effective_config())
+        self.ws.reload()
+        config = self.ws.effective_config()
+        report = self.gate.report(self.ws.project, config)
+        line = unsure_word_confidence(config)
         return {
             **report,
             "low_confidence_words": len(list_low_confidence(self.ws.project, line)),
@@ -82,6 +84,21 @@ class TranscriptRefineService(ReviewGateService):
             label="mark refine checked",
             before_write=_should_write,
         )
+        return self.gate_status()
+
+    def waive_if_needed(
+        self,
+        *,
+        reason: str,
+        source: ReviewSource = "user",
+    ) -> Mapping[str, Any]:
+        """Record a waiver only while the gate is not clear; returns :meth:`gate_status`."""
+
+        def _should_waive() -> bool:
+            current = self.gate.report(self.ws.project, self.ws.effective_config())
+            return not current["clear"]
+
+        self.waive(reason=reason, source=source, before_write=_should_waive)
         return self.gate_status()
 
     def reopen(self, *, expected_status: str, expected_updated_at: str) -> Mapping[str, Any]:

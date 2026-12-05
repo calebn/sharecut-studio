@@ -126,12 +126,9 @@ def guest_refine_done(
 
 
 def guest_refine_waive(ws: ProjectWorkspace, source: ShareSource, *, reason: str) -> dict[str, Any]:
-    refine = TranscriptRefineService(ws)
-    report = refine.gate_status()
-    if not report["clear"]:
-        refine.waive(reason=_guest_note(reason) or "", source=source)
-        report = refine.gate_status()
-    return _refine_view(report)
+    return _refine_view(
+        TranscriptRefineService(ws).waive_if_needed(reason=_guest_note(reason) or "", source=source)
+    )
 
 
 def guest_replacement_preview(

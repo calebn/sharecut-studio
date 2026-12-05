@@ -136,3 +136,25 @@ def test_a_job_of_another_project_or_kind_is_404(world, monkeypatch) -> None:
         assert res.status_code == 404
         assert res.json() == {"detail": guest_message_for_code("job_not_found")}
         assert res.headers[CODE] == "job_not_found"
+
+
+def test_second_editor_link_cannot_see_first_editors_render_preview_job(world) -> None:
+    from podcast_mcp.services.collaboration.share import lookup_share
+
+    version = lookup_share(world.tokens["editor"])["review_version_id"]
+    editor_b = world.share.create(
+        review_version_id=version, capabilities=capabilities_for_role("editor")
+    )["token"]
+
+    start = world.client.post(f"/api/review/{world.tokens['editor']}/daw/render-preview")
+    assert start.status_code == 202
+    job_id = start.json()["job"]["id"]
+
+    own = world.client.get(f"/api/review/{world.tokens['editor']}/daw/render-preview/{job_id}")
+    assert own.status_code == 200
+    assert own.json()["job"]["id"] == job_id
+
+    other = world.client.get(f"/api/review/{editor_b}/daw/render-preview/{job_id}")
+    assert other.status_code == 404
+    assert other.headers[CODE] == "job_not_found"
+    assert other.json() == {"detail": guest_message_for_code("job_not_found")}

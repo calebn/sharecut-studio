@@ -1110,7 +1110,7 @@ def test_guest_render_preview_strips_host_paths(monkeypatch):
             }
 
     class FakeJobs:
-        def start_render_preview(self, _path):
+        def start_render_preview(self, _path, *, share_id=None):
             return FakeJob()
 
         def get_job(self, _id):
@@ -1161,7 +1161,7 @@ def test_guest_render_preview_busy_is_runtime_error(monkeypatch):
     )
 
     class BusyJobs:
-        def start_render_preview(self, _path):
+        def start_render_preview(self, _path, *, share_id=None):
             raise RuntimeError("another pipeline job is already running")
 
     monkeypatch.setattr("podcast_mcp.services.jobs.shared_job_manager", lambda: BusyJobs())
@@ -1203,7 +1203,7 @@ def test_guest_render_preview_non_dict_ok(monkeypatch):
             }
 
     class FakeJobs:
-        def start_render_preview(self, _path):
+        def start_render_preview(self, _path, *, share_id=None):
             return FakeJob()
 
     monkeypatch.setattr(

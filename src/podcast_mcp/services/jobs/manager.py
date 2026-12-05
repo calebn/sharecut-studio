@@ -24,15 +24,13 @@ from podcast_mcp.services.jobs.job import (
     BootstrapSlotBusyError,
     Job,
     JobKind,
+    JobOrigin,
     JobSlotBusyError,
     cancelled_copy,
     short_fail_message,
 )
 from podcast_mcp.services.jobs.job_results import JobSnapshot
-from podcast_mcp.services.jobs.reporter import (
-    JobProgressReporter,
-    SsePublishReporter,
-)
+from podcast_mcp.services.jobs.reporter import JobProgressReporter, SsePublishReporter
 from podcast_mcp.services.jobs.status_results import JobsStatus
 from podcast_mcp.services.media import (
     BounceRequest,
@@ -173,6 +171,7 @@ class JobManager:
         skip_steps: list[str] | None = None,
         unattended: bool = False,
         config: Mapping[str, Any] | None = None,
+        share_id: str | None = None,
     ) -> Job:
         return self._spawn(
             project_path,
@@ -182,11 +181,14 @@ class JobManager:
             skip_steps=skip_steps,
             unattended=unattended,
             config=None if config is None else dict(config),
+            origin=JobOrigin(share_id=share_id),
         )
 
-    def start_render_preview(self, project_path: Path) -> Job:
+    def start_render_preview(self, project_path: Path, *, share_id: str | None = None) -> Job:
         """Rebuild stems/premix via ``PipelineService.render_preview``."""
-        return self._spawn(project_path, kind="render_preview", label="Render preview")
+        return self._spawn(
+            project_path, kind="render_preview", label="Render preview", origin=JobOrigin(share_id)
+        )
 
     def start_analyze(self, project_path: Path, *, apply: bool) -> Job:
         """Heuristic Analyze via ``analyze_working_set`` (same single-flight slot as pipeline)."""
@@ -200,6 +202,9 @@ class JobManager:
         speaker_count: int,
         names: list[str] | None = None,
         enrollment: dict[str, list[tuple[float, float]]] | None = None,
+        share_id: str | None = None,
+        author: str | None = None,
+        before_commit: Callable[[], None] | None = None,
     ) -> Job:
         """Split a one-track recording into a lane per speaker via ``SpeakerService``.
 
@@ -208,10 +213,7 @@ class JobManager:
 
         def validate_split() -> None:
             SpeakerService(ProjectWorkspace.open(project_path)).check_split(
-                track_id,
-                speaker_count=speaker_count,
-                names=names,
-                enrollment=enrollment,
+                track_id, speaker_count=speaker_count, names=names, enrollment=enrollment
             )
 
         return self._spawn(
@@ -225,6 +227,7 @@ class JobManager:
                 "enrollment": enrollment,
             },
             validate=validate_split,
+            origin=JobOrigin(share_id=share_id, author=author, before_commit=before_commit),
         )
 
     def start_bounce(
@@ -280,6 +283,7 @@ class JobManager:
         target: ExportTarget | None = None,
         range: PartRequest | None = None,
         wait_for_rebuild: bool = True,
+        share_id: str | None = None,
     ) -> Job:
         """Mastered deliverables via ``PipelineService.export_audio``.
 
@@ -318,6 +322,7 @@ class JobManager:
                     kind="export",
                     label="Export deliverables",
                     config=config,
+                    origin=JobOrigin(share_id=share_id),
                 )
             except JobSlotBusyError:
                 if not wait_for_rebuild or self._live_mix_rebuild(scope) is None:
@@ -361,18 +366,18 @@ class JobManager:
             return job
         return None
 
-    def cancel(self, job_id: str | None = None) -> Job | None:
-        with self._catalog._lock:
-            job = self._catalog._job
-            if job is None:
-                return None
-            if job_id is not None and job.id != job_id:
-                return None
-            if job.status not in LIVE_JOB_STATUSES:
-                return job
+    @staticmethod
+    def _cancel_slot(job: Job | None, job_id: str | None) -> Job | None:
+        if job is None or (job_id is not None and job.id != job_id):
+            return None
+        if job.status in LIVE_JOB_STATUSES:
             job.cancel_requested = True
             job.message = "Cancel requested…"
-            return job
+        return job
+
+    def cancel(self, job_id: str | None = None) -> Job | None:
+        with self._catalog._lock:
+            return self._cancel_slot(self._catalog._job, job_id)
 
     @contextmanager
     def host_tool_call(self) -> Iterator[None]:
@@ -483,16 +488,7 @@ class JobManager:
 
     def cancel_bootstrap(self, job_id: str | None = None) -> Job | None:
         with self._catalog._lock:
-            job = self._catalog._bootstrap_job
-            if job is None:
-                return None
-            if job_id is not None and job.id != job_id:
-                return None
-            if job.status not in LIVE_JOB_STATUSES:
-                return job
-            job.cancel_requested = True
-            job.message = "Cancel requested…"
-            return job
+            return self._cancel_slot(self._catalog._bootstrap_job, job_id)
 
     def _run_bootstrap_job(self, job: Job) -> None:
         job.status = "running"
@@ -636,8 +632,8 @@ class JobManager:
                     only_step=state.only_step,
                     skip_steps=list(state.skip_steps),
                     unattended=state.unattended,
-                    retry_source=state,
-                    retry_of=original.id,
+                    retry=(state, original.id),
+                    origin=JobOrigin(share_id=original.share_id),
                     validate=validate,
                     workspace_ref=original._workspace_ref,
                 )
@@ -662,8 +658,8 @@ class JobManager:
         config: dict[str, Any] | None = None,
         label: str | None = None,
         validate: Callable[[], None] | None = None,
-        retry_source: PipelineRunIntent | None = None,
-        retry_of: str | None = None,
+        retry: tuple[PipelineRunIntent, str] | None = None,
+        origin: JobOrigin | None = None,
         workspace_ref: WorkspaceRef | None = None,
     ) -> Job:
         self._catalog.assert_pipeline_slot_available(project_path, busy_message=SLOT_BUSY)
@@ -678,6 +674,8 @@ class JobManager:
                 current = self._catalog._job
                 if current is not None and current.status in TERMINAL_JOB_STATUSES:
                     self._catalog._archive_job(current)
+                retry_source, retry_of = retry if retry is not None else (None, None)
+                src = origin or JobOrigin()
                 job = Job(
                     id=uuid.uuid4().hex[:12],
                     project_path=str(project_path.resolve()),
@@ -688,6 +686,9 @@ class JobManager:
                     skip_steps=list(skip_steps or []),
                     unattended=unattended,
                     config=copy.deepcopy(config),
+                    share_id=src.share_id,
+                    author=src.author,
+                    before_commit=src.before_commit,
                     _retry_source=retry_source,
                     _workspace_ref=WorkspaceRef(
                         workspace.path, workspace.generation, project_path.name
@@ -715,7 +716,7 @@ class JobManager:
             return job
 
     def _run_job(self, job: Job) -> None:
-        with history_author(SYSTEM_AUTHOR):
+        with history_author(job.author or SYSTEM_AUTHOR):
             self._run_job_as_system(job)
 
     def _run_job_as_system(self, job: Job) -> None:
@@ -755,8 +756,6 @@ class JobManager:
                         job.steps[-1].finished_at = job.finished_at
                         job.steps[-1].status = "error" if job.status == "cancelled" else "ok"
             except Exception as exc:
-                from podcast_mcp.util.progress import CancelledProgress
-
                 with job._lock:
                     cancelled = (
                         job.cancel_requested
@@ -811,11 +810,13 @@ class JobManager:
             return "DAW session exported", {"file_ids": [file_id]}
         raw_target = (job.config or {}).get("target") if job.kind == "export" else None
         variant_target = ExportTarget(raw_target) if raw_target is not None else None
+        path = Path(job.project_path)
         if variant_target is not None:
-            ws = ProjectWorkspace.open(Path(job.project_path), adopt=False)
+            ws = ProjectWorkspace.open(path, adopt=False)
+        elif job.author is not None:
+            ws = ProjectWorkspace.open(path, share_author=job.author)
         else:
-            ws = ProjectWorkspace.open(Path(job.project_path))
-        from podcast_mcp.util.progress import CancelledProgress
+            ws = ProjectWorkspace.open(path)
 
         def cancel_check() -> bool:
             return job.cancel_requested
@@ -850,6 +851,7 @@ class JobManager:
                 dry_run=False,
                 progress=reporter,
                 cancel_check=cancel_check,
+                before_commit=job.before_commit,
             )
             return "Split complete", dict(split)
         if job.kind == "analyze":
@@ -877,26 +879,22 @@ class JobManager:
                 )
                 return "Export complete", part.job_result()
             if variant_target is not None:
-                variant_export = svc.export_variant(
+                v = svc.export_variant(
                     variant_target, cfg.get("formats"), cancel_check=cancel_check
                 )
-                variant_job_result: VariantJobResult = {
-                    "file_ids": list(variant_export.file_ids),
-                    "target": variant_export.target.value,
-                    "master": variant_export.master.to_record(),
-                    "edit_head_id": variant_export.edit_head_id,
+                out: VariantJobResult = {
+                    "file_ids": list(v.file_ids),
+                    "target": v.target.value,
+                    "master": v.master.to_record(),
+                    "edit_head_id": v.edit_head_id,
                 }
-                serialized_variant = cast(dict[str, Any], dict(variant_job_result))
-                if variant_export.applied_settings is not None:
-                    serialized_variant["applied_settings"] = (
-                        variant_export.applied_settings.to_record()
-                    )
-                return "Export complete", serialized_variant
+                serialized = cast(dict[str, Any], dict(out))
+                if v.applied_settings is not None:
+                    serialized["applied_settings"] = v.applied_settings.to_record()
+                return "Export complete", serialized
             canonical_export = svc.export_audio(cfg.get("formats"), cancel_check=cancel_check)
             return "Export complete", dict(canonical_export.job_result())
         if job.kind == "render_preview":
-            if job.cancel_requested:
-                raise CancelledProgress(cancelled_copy(job.kind))
             info = svc.render_preview(
                 rerender=True,
                 progress=reporter,

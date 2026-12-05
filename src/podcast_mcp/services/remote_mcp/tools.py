@@ -153,13 +153,8 @@ def guest_list_pending_edits() -> list[dict[str, Any]]:
 
 def guest_list_applied_edits() -> Any:
     _require_tool("guest_list_applied_edits")
-    view = guest_get_project()
-    applied = view.get("applied_edits")
-    if isinstance(applied, dict):
-        return applied
-    if isinstance(applied, list):
-        return applied
-    return {}
+    applied = guest_get_project().get("applied_edits")
+    return applied if isinstance(applied, (dict, list)) else {}
 
 
 GUEST_SEARCH_HIT_FIELDS = (
@@ -394,14 +389,13 @@ def guest_render_preview() -> dict[str, Any]:
     """Rebuild stems/premix (requires ``edit`` + ``PODCAST_GUEST_RENDER=1``)."""
     _require_tool("guest_render_preview")
     from podcast_mcp.services.jobs import GUEST_RENDER_KINDS, guest_job_view
-    from podcast_mcp.util.guest_render import require_guest_render
 
     require_guest_render()
-    ctx = get_remote_mcp_context()
-    jobs = _shared_jobs()
+    ws = get_remote_mcp_context().workspace
+    share_id = getattr(ws, "share_author", None)
     # A busy job slot (``JobSlotBusyError``) is a refusal the guest sees, not a caps deny (-32003).
-    job = jobs.start_render_preview(ctx.workspace.path)
-    projected = guest_job_view(job, ctx.workspace.path, GUEST_RENDER_KINDS)
+    job = _shared_jobs().start_render_preview(ws.path, share_id=share_id)
+    projected = guest_job_view(job, ws.path, GUEST_RENDER_KINDS, share_id=share_id)
     if projected is None:
         raise RuntimeError("Render preview job unavailable")
     return {"job": projected}
@@ -412,8 +406,13 @@ def guest_render_preview_job(job_id: str) -> dict[str, Any]:
     _require_tool("guest_render_preview_job")
     from podcast_mcp.services.jobs import GUEST_RENDER_KINDS, guest_job_view
 
-    ctx = get_remote_mcp_context()
-    job = guest_job_view(_shared_jobs().get_job(job_id), ctx.workspace.path, GUEST_RENDER_KINDS)
+    ws = get_remote_mcp_context().workspace
+    job = guest_job_view(
+        _shared_jobs().get_job(job_id),
+        ws.path,
+        GUEST_RENDER_KINDS,
+        share_id=getattr(ws, "share_author", None),
+    )
     if job is None:
         raise CodedKeyError("Render preview job not found", code="job_not_found")
     return {"job": job}
@@ -462,7 +461,9 @@ def guest_speaker_split(req: GuestSpeakerSplitRequest) -> dict[str, Any]:
     _require_tool("guest_speaker_split")
     require_guest_render()
     ctx = get_remote_mcp_context()
-    return guest_start_speaker_split(_shared_jobs(), ctx.workspace, ctx.author, **req.model_dump())
+    return guest_start_speaker_split(
+        _shared_jobs(), ctx.workspace, ctx.author, token=ctx.token, **req.model_dump()
+    )
 
 
 def guest_speaker_move_lane_span(req: GuestSpeakerMoveLaneSpanRequest) -> dict[str, Any]:
@@ -659,8 +660,6 @@ TOOL_HANDLERS: dict[str, Any] = {
     "guest_edit_impact": guest_edit_impact,
     "guest_social_clips": guest_social_clips,
 }
-
-# Tools whose one argument, ``req``, is a guest request model shared with their HTTP twin.
 
 
 TOOL_DESCRIPTIONS: dict[str, str] = {
