@@ -10,11 +10,14 @@ import { createPortal } from "react-dom";
 import type { CoachHint } from "../system/CoachTip";
 import { CoachTipBubble } from "../system/CoachTipBubble";
 import { useResizeObserver } from "../ui/useResizeObserver";
+import { useStyleObserver } from "../ui/useStyleObserver";
 import type { HitPoint } from "./hitCandidates";
 import {
-  cornerObstacles,
-  floatingCorner,
+  coachObstacleElements,
+  coachObstacles,
   placeTrimHint,
+  type TrimHintInput,
+  trimInnerView,
   visibleLanes,
 } from "./trimHintPlace";
 
@@ -23,6 +26,26 @@ const GAP_REM = 0.25;
 const HANDLE_REM = 0.5;
 
 type Spot = { left: number; top: number; maxWidth: number };
+
+function fitTip(
+  tip: HTMLElement,
+  layout: Omit<TrimHintInput, "tip">,
+  rem: number,
+): Spot | null {
+  const { view } = layout;
+  const maxWidth = Math.min(15 * rem, view.right - view.left);
+  if (maxWidth <= 0) return null;
+  tip.style.maxInlineSize = `${maxWidth}px`;
+  const { width, height } = tip.getBoundingClientRect();
+  // A re-fit must keep the entire note and its dismiss control readable.
+  if (
+    tip.scrollWidth > tip.clientWidth + 1 ||
+    tip.scrollHeight > tip.clientHeight + 1
+  )
+    return null;
+  const at = placeTrimHint({ ...layout, tip: { width, height } });
+  return at && { ...at, maxWidth };
+}
 
 const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
 
@@ -63,39 +86,55 @@ export function TimelineCoachHint({
       getComputedStyle(document.documentElement).fontSize,
     );
     const view = visibleLanes(target, MARGIN_REM * rem);
-    const maxWidth = Math.min(15 * rem, view.right - view.left);
-    tip.style.maxInlineSize = `${maxWidth}px`;
-    const size = tip.getBoundingClientRect();
     const rect = target.getBoundingClientRect();
     const x = rect.left + (point?.x ?? 0);
     const y = rect.top + (point?.y ?? 0);
     // Markers are in the routed region too, just above the visible tracks.
     // Keep their cue beneath the marker lane rather than covering its buttons.
     const tapY = target.closest(".marker-lane") ? Math.max(y, view.top) : y;
-    const at = placeTrimHint({
+    const layout = {
       clip: point ? { left: x, right: x, top: tapY, bottom: tapY } : rect,
       view,
-      tip: { width: size.width, height: size.height },
       handle: point ? 0 : HANDLE_REM * rem,
       gap: GAP_REM * rem,
-      obstacles: cornerObstacles(target),
-    });
+      obstacles: coachObstacles(target),
+    };
+    let at = fitTip(tip, layout, rem);
+    if (!at && !point) {
+      const within = trimInnerView(target, view);
+      if (within) at = fitTip(tip, { ...layout, view: within }, rem);
+    }
     if (at === null) {
       setSpot(null);
       onRelease?.();
       return;
     }
+    const next = at;
     setSpot((prev) =>
       prev &&
-      prev.left === at.left &&
-      prev.top === at.top &&
-      prev.maxWidth === maxWidth
+      prev.left === next.left &&
+      prev.top === next.top &&
+      prev.maxWidth === next.maxWidth
         ? prev
-        : { ...at, maxWidth },
+        : next,
     );
   }, [anchor, onRelease, point]);
   useResizeObserver(
-    () => (anchor.current ? floatingCorner(anchor.current) : null),
+    () =>
+      anchor.current
+        ? [
+            anchor.current,
+            anchor.current.closest(".timeline-scroll"),
+            ...coachObstacleElements(anchor.current),
+          ].filter((el): el is Element => el !== null)
+        : [],
+    place,
+  );
+  useStyleObserver(
+    () =>
+      anchor.current?.closest(".edit-workspace") ??
+      anchor.current?.closest(".phone-edit-lanes, .edit-timeline-col"),
+    () => (anchor.current ? coachObstacleElements(anchor.current) : []),
     place,
   );
   const close = () => {

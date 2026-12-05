@@ -1,3 +1,5 @@
+import { areaRects } from "../ui/anchoredPlacement";
+
 export type Box = { left: number; top: number; right: number; bottom: number };
 
 export type TrimHintInput = {
@@ -65,7 +67,7 @@ export function placeTrimHint(
   return null;
 }
 
-export function floatingCorner(clip: Element): HTMLElement | null {
+function floatingCorner(clip: Element): HTMLElement | null {
   return (
     clip
       .closest(".phone-edit-lanes, .edit-timeline-col")
@@ -73,12 +75,40 @@ export function floatingCorner(clip: Element): HTMLElement | null {
   );
 }
 
-export function cornerObstacles(clip: Element): Box[] {
+/** The lane-local chrome and each selected clip's two real trim strips.
+ * The floating action bar is a sibling of the timeline column. */
+export function coachObstacleElements(clip: Element): Element[] {
   const corner = floatingCorner(clip);
-  if (!corner) return [];
-  const r = corner.getBoundingClientRect();
-  if (r.width <= 0 || r.height <= 0) return [];
-  return [{ left: r.left, top: r.top, right: r.right, bottom: r.bottom }];
+  const workspace = clip.closest(".edit-workspace");
+  const handles = clip
+    .closest(".timeline-scroll")
+    ?.querySelectorAll(".clip-block.selected .trim-handle");
+  return [
+    ...(corner ? [corner] : []),
+    ...(workspace?.querySelectorAll(".sys-actions--floating") ?? []),
+    ...(handles ?? []),
+  ];
+}
+
+export function coachObstacles(clip: Element): Box[] {
+  return areaRects(
+    coachObstacleElements(clip).filter(
+      (element) => getComputedStyle(element).visibility !== "hidden",
+    ),
+  ).map(({ left, top, right, bottom }) => ({ left, top, right, bottom }));
+}
+
+/** On an over-clip fallback a real handle can protrude a pixel beyond the
+ * nominal strip (the clip border). Re-fit between both strips if possible. */
+export function trimInnerView(clip: Element, view: Box): Box | null {
+  const start = clip.querySelector(".trim-handle.in")?.getBoundingClientRect();
+  const end = clip.querySelector(".trim-handle.out")?.getBoundingClientRect();
+  if (!start?.width || !end?.width) return null;
+  const left = Math.max(view.left, start.right);
+  const right = Math.min(view.right, end.left);
+  return right > left && (left > view.left || right < view.right)
+    ? { ...view, left, right }
+    : null;
 }
 
 /** The screen area the lanes show: not under the track headers, the sticky ruler or the viewport edge. */
