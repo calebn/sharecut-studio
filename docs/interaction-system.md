@@ -147,8 +147,10 @@ queue still decides it through `rejectEdits`, which keeps the audio).
    and cleared when the gesture ends or the surface changes. When overlapping
    targets open the chooser, a lift without a pick leaves it open with the
    caption "Tap an item, or tap away", announced once. An active chip takes
-   the caption; keyboard focus movement retires the hint for that open. Tap
-   away or Escape cancels without a selection change.
+   the caption; keyboard focus movement retires the hint for that open. If
+   more than five hits overlap, More and Back reach every ranked hit in the
+   fan after the opening finger lifts, without committing a pick. Tap away
+   or Escape cancels without a selection change.
 4. Mouse acts on press. That is the current desktop grammar and a decision in
    `docs/touch-editor-decisions.md` must say so before any change to it.
 
@@ -573,7 +575,8 @@ not apply is answered "n/a" with the reason in the PR.
       `announceStatus` with `undo`.
 - [ ] A touch chooser that remains open after a lift names its next action
       without implying a picked item, speaks it once, and retains tap-away
-      and keyboard cancellation.
+      and keyboard cancellation. More and Back expose every ranked hit by
+      touch and keyboard without picking a hidden or newly exposed target.
 - [ ] Its feedback clears with its surface. Its error copy names the next
       step and contains no internals.
 - [ ] A caller-owned job result reserves ownership before start, binds only the

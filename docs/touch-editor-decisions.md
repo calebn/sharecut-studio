@@ -841,10 +841,15 @@ and a 10 px slop, after the iOS and Android long-press defaults it cites.
   envelope points, each carries its gain (else its time) as a short tag on the
   chip's outer edge (#4947 F6, Caleb's "Yes",
   cmsg_01JPrLKppEDPeYGwF77MLf6JLF25SYVP4zxPZmoM7TG2Pj). Chips read left to
-  right by real x. The fan draws five: when more crowd the spot it keeps the
-  selected target and the best-ranked of each kind before a second of one kind, and says "showing 5 of
-  N". Press a little nearer or zoom in to reach the others; a stack of six or
-  more same-time comment pins cannot be told apart on touch. One caption names
+  right by real x on the first page. For up to five hits the fan is unchanged;
+  when more crowd the spot it shows the selected target and the best-ranked of
+  each kind first, leaving one chip for More targets (+N remaining). After the
+  opening finger lifts, a fresh tap or keyboard activation of More or Back
+  moves between pages without picking a target. At most five chips occupy the
+  same fan, including navigation; the remaining hits stay in rank order and
+  every ranked hit keeps its original identity (#4947, Caleb's approved
+  overflow route). A slide onto a navigation chip does not change page or
+  commit a target. One caption names
   the chip under the finger, else the focused chip (the first chip when the fan
   opens); after a lift that picks nothing it reads "Tap an item, or tap away"
   instead, and no chip is ringed. It gives way to a chip's label while a finger
@@ -888,7 +893,8 @@ The chooser is a `role="menu"` of `menuitem` chips named "<Kind>, <label>", or
 by the label alone when it starts with "<Kind> at", for example "Trim start at
 00:03.000". The selected target is no longer
 marked on its chip; its label ends ", selected" instead. It announces "N
-targets here" ("N targets here, showing 5 of N" past five) and, once per open,
+targets here" ("N targets here, use More targets for the rest" past five), gives
+the overflow menu its page number, and, once per open,
 "Tap an item, or tap away" after a lift that picks nothing; `pointercancel` and
 a second finger close it without that line. The polite region is single and
 atomic, so a lift right after the open can replace the count before it is read;

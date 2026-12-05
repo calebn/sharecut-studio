@@ -116,17 +116,77 @@ describe("TargetChooser chips", () => {
     expect(chips()).toHaveLength(2);
   });
 
-  it("draws five chips for six targets and leaves the sixth to the host's paging", () => {
-    const six = Array.from({ length: 6 }, (_, i) => ({
+  it("offers every target across five-chip pages without picking navigation controls", async () => {
+    const many = Array.from({ length: 12 }, (_, i) => ({
       ...clip,
       id: `t${i}`,
       label: `Take ${i}`,
     }));
-    render(<TargetChooser {...props({ targets: six })} />);
-    expect(ids()).toEqual(["t0", "t1", "t2", "t3", "t4"]);
+    const onPick = vi.fn();
+    const onCancel = vi.fn();
+    const user = userEvent.setup();
+    render(<TargetChooser {...props({ targets: many, onPick, onCancel })} />);
+    const read = () => ids().filter((id) => id !== null);
+    expect(read()).toEqual(["t0", "t1", "t2", "t3"]);
     expect(
-      screen.getByRole("menu", { name: "Targets here, showing 5 of 6" }),
+      screen.getByRole("menu", { name: "Targets here, 12, page 1 of 4" }),
     ).toBeVisible();
+    await waitFor(() => expect(chips()[0]).toHaveFocus());
+    const reached = [...read()];
+    for (const remaining of [8, 5, 2]) {
+      expect(
+        screen.getByRole("menuitem", {
+          name: `More targets, +${remaining} remaining`,
+        }),
+      ).toBeVisible();
+      await user.keyboard("{End}{Enter}");
+      expect(read().length).toBeGreaterThan(0);
+      reached.push(...read());
+      expect(chips().length).toBeLessThanOrEqual(5);
+      expect(
+        chips().find(
+          (chip) => chip.getAttribute("data-target-id") === read()[0],
+        ),
+      ).toHaveFocus();
+      expect(onPick).not.toHaveBeenCalled();
+      expect(onCancel).not.toHaveBeenCalled();
+    }
+    expect(reached).toEqual(many.map((t) => t.id));
+    expect(
+      screen.queryByRole("menuitem", { name: /^More targets/ }),
+    ).toBeNull();
+    await user.keyboard("{Home}{Enter}");
+    expect(read()).toEqual(["t7", "t8", "t9"]);
+    await user.keyboard("{End}{Enter}");
+    expect(read()).toEqual(["t10", "t11"]);
+    await user.keyboard("{End}{Enter}{Enter}");
+    expect(onPick).toHaveBeenCalledExactlyOnceWith("t11");
+    expect(onCancel).not.toHaveBeenCalled();
+  });
+
+  it("does not page until the original finger lifts", async () => {
+    const many = Array.from({ length: 6 }, (_, i) => ({
+      ...clip,
+      id: `t${i}`,
+    }));
+    const onPick = vi.fn();
+    const { rerender } = render(
+      <TargetChooser {...props({ targets: many, fingerDown: true, onPick })} />,
+    );
+    const more = screen.getByRole("menuitem", {
+      name: "More targets, +2 remaining",
+    });
+    expect(more).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(more);
+    expect(ids()).toEqual(["t0", "t1", "t2", "t3", null]);
+    rerender(
+      <TargetChooser
+        {...props({ targets: many, fingerDown: false, onPick })}
+      />,
+    );
+    fireEvent.click(more);
+    expect(ids()).toEqual([null, "t4", "t5"]);
+    expect(onPick).not.toHaveBeenCalled();
   });
 
   it("uses the data-target-id attribute, and never the create menu's attribute", () => {
@@ -250,6 +310,25 @@ describe("TargetChooser chips", () => {
       "Trim start at 00:03.000",
       "Envelope point, 0.80\u00d7 at 00:10.000",
     ]);
+  });
+
+  it("uses the compact visible time within the accessible name without changing the caption", () => {
+    const tagged = {
+      ...point,
+      label: "0.80× at 00:09.900",
+      accessibleLabel: "0.80× at 0:09.9",
+      tag: "0:09.9",
+    };
+    render(
+      <TargetChooser
+        {...props({ targets: [tagged, comment], over: tagged.id })}
+      />,
+    );
+    expect(chips()[0]).toHaveAccessibleName("Envelope point, 0.80× at 0:09.9");
+    expect(chips()[0]).toHaveAccessibleDescription("0.80× at 00:09.900");
+    expect(
+      document.querySelector(".edit-target-chooser-caption"),
+    ).toHaveTextContent("0.80× at 00:09.900");
   });
 
   it("draws a tag only where the host gave one, hidden from the accessibility tree", () => {

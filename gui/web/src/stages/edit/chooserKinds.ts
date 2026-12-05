@@ -17,6 +17,7 @@ export type ChooserKind =
 
 /** The attribute the host reads to find the chip under a sliding finger. */
 export const TARGET_ID_ATTR = "data-target-id";
+export const CHOOSER_CONTROL_ATTR = "data-chooser-control";
 
 /**
  * One icon per kind. The trim arrows are `SessionTargetChip`'s start and end
