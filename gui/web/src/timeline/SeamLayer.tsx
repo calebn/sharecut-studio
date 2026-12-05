@@ -11,6 +11,8 @@ import { joinKind, markerLabel } from "../utils/editMarkerRegistry";
 import { formatRulerTime } from "../utils/time";
 import { dragMayStart } from "./hitRouting";
 import { hitTargetProps } from "./hitTargets";
+import type { LaneViewportWindow } from "./useLaneViewportWindow";
+import { visibleSeamIndices } from "./visibleLaneItems";
 
 interface SeamLayerProps {
   trackId: string;
@@ -19,6 +21,7 @@ interface SeamLayerProps {
   onRollPreview: (preview: RollPreview | null) => void;
   isMoving: (clipId: string) => boolean;
   onSelectSeam: (seamId: string) => void;
+  viewWindow?: LaneViewportWindow | null;
 }
 
 function drawn(seam: Seam): boolean {
@@ -104,6 +107,7 @@ export const SeamLayer = memo(function SeamLayer({
   onRollPreview,
   isMoving,
   onSelectSeam,
+  viewWindow = null,
 }: SeamLayerProps) {
   const project = useDaw((s) => s.project);
   const selectedId = useDaw((s) =>
@@ -116,30 +120,46 @@ export const SeamLayer = memo(function SeamLayer({
     () => (project ? seamsOnTrack(project, trackId) : []),
     [project, trackId],
   );
+  const drawnSeams = useMemo(
+    () =>
+      seams.filter(
+        (seam) =>
+          drawn(seam) && !isMoving(seam.left.id) && !isMoving(seam.right.id),
+      ),
+    [seams, isMoving],
+  );
+  const visibleSeams = useMemo(() => {
+    if (!viewWindow) {
+      return drawnSeams;
+    }
+    const indices = visibleSeamIndices({
+      seams: drawnSeams,
+      zoomPxPerSec,
+      window: viewWindow,
+      selectedSeamId: selectedId,
+      rollPreview,
+    });
+    return indices.map((i) => drawnSeams[i]!);
+  }, [drawnSeams, viewWindow, zoomPxPerSec, selectedId, rollPreview]);
   return (
     <>
-      {seams
-        .filter(
-          (seam) =>
-            drawn(seam) && !isMoving(seam.left.id) && !isMoving(seam.right.id),
-        )
-        .map((seam) => (
-          <SeamDiamond
-            key={seam.id}
-            seam={seam}
-            zoomPxPerSec={zoomPxPerSec}
-            rolledSec={
-              rollPreview?.leftClipId === seam.left.id &&
-              rollPreview.rightClipId === seam.right.id
-                ? rollPreview.deltaSec
-                : 0
-            }
-            selected={selectedId === seam.id}
-            rollable={canEdit && clipsTouch(seam.left, seam.right)}
-            onSelect={onSelectSeam}
-            onRollPreview={onRollPreview}
-          />
-        ))}
+      {visibleSeams.map((seam) => (
+        <SeamDiamond
+          key={seam.id}
+          seam={seam}
+          zoomPxPerSec={zoomPxPerSec}
+          rolledSec={
+            rollPreview?.leftClipId === seam.left.id &&
+            rollPreview.rightClipId === seam.right.id
+              ? rollPreview.deltaSec
+              : 0
+          }
+          selected={selectedId === seam.id}
+          rollable={canEdit && clipsTouch(seam.left, seam.right)}
+          onSelect={onSelectSeam}
+          onRollPreview={onRollPreview}
+        />
+      ))}
     </>
   );
 });

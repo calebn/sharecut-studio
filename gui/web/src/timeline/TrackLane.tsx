@@ -50,7 +50,12 @@ import { PendingEditOverlay } from "./PendingEditOverlay";
 import { ProsodyOverlay } from "./ProsodyOverlay";
 import { SeamLayer } from "./SeamLayer";
 import { timelineTestIds } from "./selectors";
+import {
+  useLaneViewportWindow,
+  VIRTUALIZE_MIN_CLIPS,
+} from "./useLaneViewportWindow";
 import type { RangeGesture } from "./useRangeGesture";
+import { visibleClipIndices, visibleJoinPairs } from "./visibleLaneItems";
 
 const NOOP = () => undefined;
 
@@ -162,10 +167,19 @@ export function TrackLaneView({
         )
       : false,
   );
+  const activeRippleClipId = useDawStore((s) =>
+    s.rippleTrim?.trackId === track.id ? s.rippleTrim.clipId : null,
+  );
+  const joinDraftClipId = useDawStore((s) => s.joinDraft?.id ?? null);
+  const viewWindow = useLaneViewportWindow(
+    clips.length > VIRTUALIZE_MIN_CLIPS,
+    width,
+  );
   const muteState = useTrackMuteState(track.id, track.muted);
   const [dropOver, setDropOver] = useState(false);
   const [dragFileCount, setDragFileCount] = useState(1);
   const [rollPreview, setRollPreview] = useState<RollPreview | null>(null);
+  const [focusedClipId, setFocusedClipId] = useState<string | null>(null);
   // A trim that ends lets the later clips slide to where it put them.
   const [settling, setSettling] = useState(false);
   const [wasRippling, setWasRippling] = useState(false);
@@ -220,6 +234,63 @@ export function TrackLaneView({
   const joins = useMemo(
     () => joinPairs(clips, rollPreview, isMoving),
     [clips, rollPreview, isMoving],
+  );
+  const retainClipIds = useMemo(() => {
+    const ids = new Set<string>(selectedClipIds);
+    if (selection?.kind === "clip") ids.add(selection.id);
+    for (const id of Object.keys(previewStartById)) ids.add(id);
+    if (hideClipIds) {
+      for (const id of hideClipIds) ids.add(id);
+    }
+    if (rollPreview) {
+      ids.add(rollPreview.leftClipId);
+      ids.add(rollPreview.rightClipId);
+    }
+    if (bleedInspection?.occurrence.trackId === track.id) {
+      ids.add(bleedInspection.occurrence.clipId);
+    }
+    if (focusedClipId) ids.add(focusedClipId);
+    if (activeRippleClipId) ids.add(activeRippleClipId);
+    return ids;
+  }, [
+    selectedClipIds,
+    selection,
+    previewStartById,
+    hideClipIds,
+    rollPreview,
+    bleedInspection,
+    track.id,
+    focusedClipId,
+    activeRippleClipId,
+  ]);
+  const visibleIndices = useMemo(
+    () =>
+      visibleClipIndices({
+        clips,
+        zoomPxPerSec,
+        window: viewWindow,
+        retainIds: retainClipIds,
+      }),
+    [clips, zoomPxPerSec, viewWindow, retainClipIds],
+  );
+  const visibleJoins = useMemo(
+    () =>
+      visibleJoinPairs({
+        joins,
+        zoomPxPerSec,
+        window: viewWindow,
+        retainClipIds,
+        activeJoinRightClipId: joinDraftClipId,
+        rollPreview,
+      }),
+    [
+      joins,
+      zoomPxPerSec,
+      viewWindow,
+      retainClipIds,
+      joinDraftClipId,
+      rollPreview,
+    ],
   );
 
   const clearDrop = () => {
@@ -311,6 +382,18 @@ export function TrackLaneView({
         <div
           className={`lane-inner${settling ? " is-settling" : ""}`}
           style={{ width }}
+          onFocusCapture={(e) => {
+            const clipId =
+              (e.target as Element | null)
+                ?.closest("[data-clip-id]")
+                ?.getAttribute("data-clip-id") ?? null;
+            setFocusedClipId(clipId);
+          }}
+          onBlurCapture={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+              setFocusedClipId(null);
+            }
+          }}
         >
           {selection?.kind === "range" &&
           selection.target.track_ids.includes(track.id)
@@ -328,7 +411,8 @@ export function TrackLaneView({
                 />
               ))
             : null}
-          {clips.map((clip, i) => {
+          {visibleIndices.map((i) => {
+            const clip = clips[i]!;
             const next = clips[i + 1];
             const trimBounds = trimNeighborBounds(clips, i, TRIM_MODE);
             const originId = originTrackId(clip);
@@ -417,7 +501,7 @@ export function TrackLaneView({
           />
           {/* A live roll reshapes both sides, so the seam reads the rolled rows
               ClipBlock draws. */}
-          {joins.map(({ id, left, right }) => (
+          {visibleJoins.map(({ id, left, right }) => (
             <JoinEditor
               key={id}
               left={left}
@@ -436,6 +520,7 @@ export function TrackLaneView({
             onRollPreview={setRollPreview}
             isMoving={isMoving}
             onSelectSeam={selectSeam}
+            viewWindow={viewWindow}
           />
           {/* Move ghosts draw raw media on purpose. A stem is per lane and on
               the timeline clock, so the destination lane's stem read at the
