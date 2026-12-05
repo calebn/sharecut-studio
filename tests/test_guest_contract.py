@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, get_type_hints
@@ -50,6 +50,7 @@ from podcast_mcp.services.record.service import (
 )
 from podcast_mcp.services.record.upload import RecordUploadService
 from podcast_mcp.services.remote_mcp import tools as remote_tools
+from podcast_mcp.services.remote_mcp.limits import reset_host_limiters_for_tests
 from podcast_mcp.services.remote_mcp.progress import GuestMcpProgressContext
 from podcast_mcp.services.remote_mcp.protocol import handle_mcp_jsonrpc
 from podcast_mcp.util.coded_error import (
@@ -675,7 +676,20 @@ def _expand(template: str, world: World) -> str:
     )
 
 
-def _send(client: TestClient, method: str, template: str, world: World) -> Any:
+def _reset_probe_limiters(clock: Callable[[], float] | None = None) -> None:
+    """Give each independent contract probe a fresh host rate-limit bucket."""
+    reset_host_limiters_for_tests(clock=clock)
+
+
+def _send(
+    client: TestClient,
+    method: str,
+    template: str,
+    world: World,
+    *,
+    clock: Callable[[], float] | None = None,
+) -> Any:
+    _reset_probe_limiters(clock)
     spec = dict(PROBES[(method, template)].request)
     record = {"X-Record-Participant": world.participant, "X-Record-Lease": world.lease}
     headers = {**RELAYED, **(record if template == UPLOAD else {})}
@@ -688,6 +702,7 @@ def _socket(client: TestClient, url: str) -> list[object]:
     An admitted socket is fed unparseable frames until the guest malformed-frame limit closes
     it, so the probe ends whether or not admission succeeds.
     """
+    _reset_probe_limiters()
     seen: list[object] = []
     try:
         with client.websocket_connect(url, headers=RELAYED) as sock:
@@ -754,6 +769,7 @@ def test_a_fault_in_any_guest_handler_reads_the_fixed_answer(
             continue
         label = f"{fault_name} tool {tool}"
         since = len(caplog.records)
+        _reset_probe_limiters()
         with monkeypatch.context() as patch:
             hits = _plant(site, fault, patch)
             out = handle_mcp_jsonrpc(
@@ -764,6 +780,29 @@ def test_a_fault_in_any_guest_handler_reads_the_fixed_answer(
         _assert_private(world, label, json.dumps(out))
         assert out == {"jsonrpc": "2.0", "id": 1, "result": fault.tool_result(tool, site)}, label
         assert _logged_secret(caplog, since) is fault.http(site)[2], label
+
+
+def test_http_probes_never_exhaust_mutate_rate_limit_at_frozen_clock(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """All HTTP probes must reach their handlers even with zero clock refill between requests."""
+    fault = _faults(world.workspace / "episode.sharecut")["coded_path"]
+    client = _client(world)
+
+    def frozen() -> float:
+        return 0.0
+
+    try:
+        for (method, template), probe in sorted(PROBES.items()):
+            with monkeypatch.context() as patch:
+                hits = _plant(probe.site, fault, patch)
+                response = _send(client, method, template, world, clock=frozen)
+            assert response.status_code != 429, (
+                f"{method} {template} hit rate limit at frozen clock"
+            )
+            assert hits, f"{method} {template} never reached {probe.site.name}"
+    finally:
+        reset_host_limiters_for_tests()
 
 
 def test_mcp_bridge_maps_a_post_preflight_handler_crash_to_the_guest_error(
@@ -1001,6 +1040,7 @@ def test_record_signal_fault_crosses_the_registered_socket_boundary(
 
 def _socket_after(client: TestClient, url: str, first: str | None) -> list[object]:
     """Like ``_socket``, but sends ``first`` before the malformed frames."""
+    _reset_probe_limiters()
     seen: list[object] = []
     try:
         with client.websocket_connect(url, headers=RELAYED) as sock:
@@ -1102,6 +1142,7 @@ def test_no_guest_route_shows_a_word_of_a_broken_share_folder(
         seen = _socket(client, _expand(template, world))
         _assert_private(world, f"{broken} WS {template}", json.dumps(seen))
     for tool, (_site, arguments) in sorted(TOOLS.items()):
+        _reset_probe_limiters()
         call = _rpc("tools/call", name=tool, arguments=arguments)
         out = handle_mcp_jsonrpc(world.token, call)
         _assert_private(world, f"{broken} tool {tool}", json.dumps(out))
