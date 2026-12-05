@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import type { ClipRow, TrackView } from "../types/project";
 import {
   computeClipMoves,
+  IDLE_LANE_PREVIEW,
   laneMovePreview,
+  laneMovePreviewsByTrack,
   movesDifferFromClips,
   patchClipsMove,
   snapMoveDeltaSec,
@@ -242,6 +244,40 @@ describe("patchClipsMove / laneMovePreview", () => {
     expect(a.ghosts).toHaveLength(0);
     expect(a.hideIds.size).toBe(0);
     expect(Object.keys(a.previewStartById)).toHaveLength(0);
+  });
+
+  it("returns IDLE_LANE_PREVIEW for unaffected tracks during another track drag", () => {
+    const all = [
+      clip("c1", "host", 0),
+      clip("g1", "guest", 1),
+      clip("b1", "bed", 2),
+    ];
+    const placements = [{ clip_id: "c1", timeline_start: 4, track_id: "host" }];
+    const guest = laneMovePreview({
+      trackId: "guest",
+      laneClips: [all[1]!],
+      allClips: all,
+      tracks,
+      placements,
+    });
+    const bed = laneMovePreview({
+      trackId: "bed",
+      laneClips: [all[2]!],
+      allClips: all,
+      tracks,
+      placements,
+    });
+    expect(guest).toBe(IDLE_LANE_PREVIEW);
+    expect(bed).toBe(IDLE_LANE_PREVIEW);
+
+    const byTrack = laneMovePreviewsByTrack({
+      allClips: all,
+      tracks,
+      placements,
+    });
+    expect(byTrack.host?.previewStartById).toEqual({ c1: 4 });
+    expect(byTrack.guest).toBeUndefined();
+    expect(byTrack.bed).toBeUndefined();
   });
 
   it("reports no-op moves", () => {

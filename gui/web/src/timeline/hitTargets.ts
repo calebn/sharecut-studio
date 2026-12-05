@@ -11,12 +11,23 @@ import {
   hitRadiusPx,
   rankHitTargets,
 } from "./hitCandidates";
-import { type HitKind, isHitKind, surfaceTapReach } from "./inputContract";
+import {
+  HIT_KIND_NAMES,
+  type HitKind,
+  isHitKind,
+  surfaceTapReach,
+} from "./inputContract";
 
 const KIND_ATTR = "data-hit-kind";
 const SURFACE_ATTR = "data-hit-surface";
 const OWN_TAP_ATTR = "data-hit-own-tap";
 export const FIXED_ATTR = "data-hit-fixed";
+
+const SURFACE_TAP_SELECTOR = HIT_KIND_NAMES.filter(
+  (kind) => surfaceTapReach(kind) !== undefined,
+)
+  .map((kind) => `[${KIND_ATTR}="${kind}"]`)
+  .join(", ");
 
 export type HitTargetAttrs = {
   "data-hit-kind": HitKind;
@@ -133,6 +144,84 @@ function reachable(root: Element, element: Element, at: HitPoint): boolean {
   return top == null || root.contains(top);
 }
 
+/** Generous overhang/border margin added to hit reach during spatial pruning. */
+const SPATIAL_PAD_PX = 48;
+
+function parseInlinePx(raw: string): number | null {
+  const s = raw.trim();
+  if (s === "0") return 0;
+  if (!s.endsWith("px")) return null;
+  const numStr = s.slice(0, -2);
+  if (numStr.length === 0 || /\s/.test(numStr)) return null;
+  const val = Number(numStr);
+  return Number.isFinite(val) ? val : null;
+}
+
+function laneInnerXOrigin(el: Element): number | null {
+  const box = el.getBoundingClientRect();
+  if (
+    box.width <= 0 ||
+    el.classList.contains("is-settling") ||
+    getComputedStyle(el).direction === "rtl"
+  ) {
+    return null;
+  }
+  return box.left;
+}
+
+function collectTargets(
+  node: Element,
+  pointer: HitPoint,
+  pad: number,
+  hit: Element | null,
+  laneInnerLeft: number | null,
+  out: DomTarget[],
+): void {
+  for (
+    let child = node.firstElementChild;
+    child;
+    child = child.nextElementSibling
+  ) {
+    if (child.classList.contains("lane-row") && !(hit && child.contains(hit))) {
+      const rowBox = child.getBoundingClientRect();
+      if (
+        rowBox.height > 0 &&
+        (pointer.y < rowBox.top - pad || pointer.y > rowBox.bottom + pad)
+      ) {
+        continue;
+      }
+    }
+    let nextLaneInnerLeft = laneInnerLeft;
+    if (child.classList.contains("lane-inner")) {
+      nextLaneInnerLeft = laneInnerXOrigin(child);
+    } else if (
+      laneInnerLeft !== null &&
+      child instanceof HTMLElement &&
+      child.classList.contains("clip-block") &&
+      !(hit && child.contains(hit))
+    ) {
+      const leftPx = parseInlinePx(child.style.left);
+      const widthPx = parseInlinePx(child.style.width);
+      if (leftPx !== null && widthPx !== null) {
+        const approxLeft = laneInnerLeft + leftPx;
+        const approxRight = approxLeft + widthPx;
+        if (pointer.x < approxLeft - pad || pointer.x > approxRight + pad) {
+          continue;
+        }
+      }
+    }
+    if (child.hasAttribute(KIND_ATTR)) {
+      const target = readTarget(child);
+      if (target) {
+        out.push(target);
+      }
+    }
+    if (child.firstElementChild) {
+      collectTargets(child, pointer, pad, hit, nextLaneInnerLeft, out);
+    }
+  }
+}
+
 /**
  * Marked targets under `root` within the pointer's reach, ranked. `hit` is the
  * element the browser hit; its target is always kept. A target that is hidden,
@@ -145,20 +234,18 @@ export function resolveHits(
   pointerType: string,
   hit: Element | null,
 ): ResolvedHit[] {
+  const radius = hitRadiusPx(pointerType);
+  const pad = radius + SPATIAL_PAD_PX;
+  const rootLaneLeft = root.classList.contains("lane-inner")
+    ? laneInnerXOrigin(root)
+    : null;
   const targets: DomTarget[] = [];
-  for (const element of root.querySelectorAll(`[${KIND_ATTR}]`)) {
-    const target = readTarget(element);
-    if (target) {
-      targets.push(target);
-    }
-  }
-  const hitTarget = targets.find((t) => t.element === hit) ?? null;
-  return rankHitTargets(
-    targets,
-    pointer,
-    hitRadiusPx(pointerType),
-    hitTarget,
-    (target, at) => reachable(root, target.element, at),
+  collectTargets(root, pointer, pad, hit, rootLaneLeft, targets);
+  const hitTarget = hit
+    ? (targets.find((t) => t.element === hit) ?? null)
+    : null;
+  return rankHitTargets(targets, pointer, radius, hitTarget, (target, at) =>
+    reachable(root, target.element, at),
   ).map(({ candidate, target }) => ({ candidate, element: target.element }));
 }
 
@@ -169,9 +256,10 @@ export function resolveHits(
  * its lane is taken.
  */
 export function surfaceTapTarget(root: Element, at: HitPoint): Element | null {
+  if (!SURFACE_TAP_SELECTOR) return null;
   let best: Element | null = null;
   let bestDx = Number.POSITIVE_INFINITY;
-  for (const element of root.querySelectorAll(`[${KIND_ATTR}]`)) {
+  for (const element of root.querySelectorAll(SURFACE_TAP_SELECTOR)) {
     const kind = element.getAttribute(KIND_ATTR);
     const reach = isHitKind(kind) ? surfaceTapReach(kind) : undefined;
     if (!reach) continue;

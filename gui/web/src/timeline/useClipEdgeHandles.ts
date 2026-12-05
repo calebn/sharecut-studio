@@ -691,6 +691,7 @@ export function useClipEdgeHandles(context: Context) {
     altHeld,
     fadePreview: draft?.kind === "fade" ? draft.preview : null,
     trimPreview: draft?.kind === "trim" ? draft.preview : null,
+    trimCommitting: draft?.kind === "trim" && draft.phase === "committing",
     active: draft != null,
     onFocus: (handle: ClipHandle, event: FocusEvent<HTMLButtonElement>) => {
       const s = useDawStore.getState();

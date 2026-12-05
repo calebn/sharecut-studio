@@ -215,7 +215,7 @@ export function ClipBlockLive({
     getTicks: () => ticksRef.current,
     onSelect,
   });
-  const { fadePreview, trimPreview } = edgeHandles;
+  const { fadePreview, trimPreview, trimCommitting } = edgeHandles;
   const ripple = useMemo(
     () =>
       trimPreview ? rippleTrimOf(clip, trimPreview, trimPreview.mode) : null,
@@ -224,19 +224,30 @@ export function ClipBlockLive({
   // Every lane the trim ripples draws it from the store; only the clip that
   // published a ripple clears it, so other clips mounting mid-drag cannot.
   const publishedRipple = useRef(false);
+  const wasCommittingRef = useRef(false);
+  useLayoutEffect(() => {
+    if (trimCommitting) wasCommittingRef.current = true;
+  }, [trimCommitting]);
   useLayoutEffect(() => {
     const store = useDawStore.getState();
     if (ripple) {
+      if (!publishedRipple.current) {
+        wasCommittingRef.current = trimCommitting;
+      }
       publishedRipple.current = true;
       store.setRippleTrim(ripple);
     } else if (publishedRipple.current) {
       publishedRipple.current = false;
-      store.setRippleTrim(null);
+      const settle = wasCommittingRef.current;
+      wasCommittingRef.current = false;
+      store.setRippleTrim(null, settle);
     }
-  }, [ripple]);
+  }, [ripple, trimCommitting]);
   useLayoutEffect(
     () => () => {
-      if (publishedRipple.current) useDawStore.getState().setRippleTrim(null);
+      if (publishedRipple.current) {
+        useDawStore.getState().setRippleTrim(null, wasCommittingRef.current);
+      }
     },
     [],
   );

@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 import type { AppliedEditRecord, ClipRow } from "../types/project";
 import { appliedKind, markerVariant } from "../utils/editMarkerRegistry";
 import { appliedEditTicks } from "./appliedEditTicks";
@@ -19,7 +19,7 @@ interface AppliedEditOverlayProps {
  * in an `aria-hidden`, `pointer-events: none` layer; the tests pin this and include an
  * axe check.
  */
-export function AppliedEditOverlay({
+export const AppliedEditOverlay = memo(function AppliedEditOverlay({
   records,
   clips,
   trackId,
@@ -47,4 +47,4 @@ export function AppliedEditOverlay({
       ))}
     </div>
   );
-}
+});

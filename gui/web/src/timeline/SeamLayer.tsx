@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from "react";
+import { memo, useCallback, useMemo } from "react";
 import { commitSeamRoll, seamRollLimits } from "../commands/seamRoll";
 import { clipsTouch } from "../edit/joinRender";
 import { type Seam, seamsOnTrack, seamTitle } from "../edit/seam";
@@ -97,7 +97,7 @@ function SeamDiamond({
   );
 }
 
-export function SeamLayer({
+export const SeamLayer = memo(function SeamLayer({
   trackId,
   zoomPxPerSec,
   rollPreview,
@@ -142,4 +142,4 @@ export function SeamLayer({
         ))}
     </>
   );
-}
+});

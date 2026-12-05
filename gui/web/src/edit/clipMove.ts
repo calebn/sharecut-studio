@@ -38,9 +38,9 @@ export function clipDurationSec(clip: ClipRow): number {
 
 /** Rigid group: dest lane is where the anchor lands; others shift by lane index. */
 export function computeClipMoves(opts: {
-  clips: ClipRow[];
-  trackIds: string[];
-  movingIds: string[];
+  clips: readonly ClipRow[];
+  trackIds: readonly string[];
+  movingIds: readonly string[];
   anchorId: string;
   destTrackId: string;
   deltaSec: number;
@@ -107,7 +107,7 @@ export function snapMoveDeltaSec(opts: {
 }
 
 export function moveSnapTicks(opts: {
-  clips: ClipRow[];
+  clips: readonly ClipRow[];
   movingIds: ReadonlySet<string>;
   playheadSec: number;
   extraTicks?: number[];
@@ -147,8 +147,8 @@ export const MOVE_NOOP_PX = 0.5;
 export const MOVE_NOOP_MAX_SEC = 1e-4;
 
 export function movesDifferFromClips(
-  clips: ClipRow[],
-  moves: ClipMoveItem[],
+  clips: readonly ClipRow[],
+  moves: readonly ClipMoveItem[],
   zoomPxPerSec: number,
 ): boolean {
   const minSec = Math.min(
@@ -228,32 +228,102 @@ export type MoveGhost = {
   trackIndex: number;
 };
 
-const IDLE_LANE_PREVIEW = Object.freeze({
+export type LaneMovePreview = {
+  previewStartById: Readonly<Record<string, number>>;
+  hideIds: ReadonlySet<string>;
+  ghosts: readonly MoveGhost[];
+};
+
+export const IDLE_LANE_PREVIEW: LaneMovePreview = Object.freeze({
   previewStartById: EMPTY_OBJ,
   hideIds: EMPTY_SET,
   ghosts: EMPTY_ARR,
 });
 
+function buildMoveGhost(
+  origin: ClipRow,
+  placement: ClipMoveItem,
+  trackIndex: ReadonlyMap<string, number>,
+): MoveGhost {
+  const dur = clipDurationSec(origin);
+  const originId = originTrackId(origin);
+  return {
+    clip: {
+      ...origin,
+      track_id: placement.track_id,
+      timeline_start: placement.timeline_start,
+      timeline_end: placement.timeline_start + dur,
+      origin_track_id: originId,
+    },
+    originTrackId: originId,
+    trackIndex: trackIndex.get(originId) ?? 0,
+  };
+}
+
+export function laneMovePreviewsByTrack(opts: {
+  allClips: readonly ClipRow[];
+  tracks: readonly TrackView[];
+  placements: readonly ClipMoveItem[] | null;
+  clipById?: ReadonlyMap<string, ClipRow>;
+  trackIndex?: ReadonlyMap<string, number>;
+}): Readonly<Record<string, LaneMovePreview>> {
+  if (!opts.placements?.length) {
+    return EMPTY_OBJ;
+  }
+  const clipById =
+    opts.clipById ?? new Map(opts.allClips.map((c) => [c.id, c]));
+  const trackIndex =
+    opts.trackIndex ?? new Map(opts.tracks.map((t, i) => [t.id, i]));
+  const mutable: Record<
+    string,
+    {
+      previewStartById: Record<string, number>;
+      hideIds: Set<string>;
+      ghosts: MoveGhost[];
+    }
+  > = {};
+  const ensure = (trackId: string) =>
+    (mutable[trackId] ??= {
+      previewStartById: {},
+      hideIds: new Set<string>(),
+      ghosts: [],
+    });
+  for (const p of opts.placements) {
+    const origin = clipById.get(p.clip_id);
+    if (!origin) {
+      continue;
+    }
+    if (origin.track_id === p.track_id) {
+      ensure(p.track_id).previewStartById[origin.id] = p.timeline_start;
+    } else {
+      ensure(origin.track_id).hideIds.add(origin.id);
+      ensure(p.track_id).ghosts.push(buildMoveGhost(origin, p, trackIndex));
+    }
+  }
+  return mutable;
+}
+
 export function laneMovePreview(opts: {
   trackId: string;
-  laneClips: ClipRow[];
-  allClips: ClipRow[];
-  tracks: TrackView[];
-  placements: ClipMoveItem[] | null;
-}): {
-  previewStartById: Readonly<Record<string, number>>;
-  hideIds: ReadonlySet<string>;
-  ghosts: readonly MoveGhost[];
-} {
+  laneClips?: readonly ClipRow[];
+  allClips: readonly ClipRow[];
+  tracks: readonly TrackView[];
+  placements: readonly ClipMoveItem[] | null;
+  clipById?: ReadonlyMap<string, ClipRow>;
+  trackIndex?: ReadonlyMap<string, number>;
+}): LaneMovePreview {
   if (!opts.placements?.length) {
     // Idle: shared empties, so memoized lanes see equal props.
     return IDLE_LANE_PREVIEW;
   }
+  const clipById =
+    opts.clipById ?? new Map(opts.allClips.map((c) => [c.id, c]));
+  const trackIndex =
+    opts.trackIndex ?? new Map(opts.tracks.map((t, i) => [t.id, i]));
   const previewStartById: Record<string, number> = {};
   const hideIds = new Set<string>();
   const ghosts: MoveGhost[] = [];
-  const clipById = new Map(opts.allClips.map((c) => [c.id, c]));
-  const trackIndex = new Map(opts.tracks.map((t, i) => [t.id, i]));
+  let hasStart = false;
   for (const p of opts.placements) {
     const origin = clipById.get(p.clip_id);
     if (!origin) {
@@ -264,22 +334,14 @@ export function laneMovePreview(opts: {
     }
     if (origin.track_id === opts.trackId && p.track_id === opts.trackId) {
       previewStartById[origin.id] = p.timeline_start;
+      hasStart = true;
     }
     if (p.track_id === opts.trackId && origin.track_id !== opts.trackId) {
-      const dur = clipDurationSec(origin);
-      const originId = originTrackId(origin);
-      ghosts.push({
-        clip: {
-          ...origin,
-          track_id: p.track_id,
-          timeline_start: p.timeline_start,
-          timeline_end: p.timeline_start + dur,
-          origin_track_id: originId,
-        },
-        originTrackId: originId,
-        trackIndex: trackIndex.get(originId) ?? 0,
-      });
+      ghosts.push(buildMoveGhost(origin, p, trackIndex));
     }
+  }
+  if (!hasStart && hideIds.size === 0 && ghosts.length === 0) {
+    return IDLE_LANE_PREVIEW;
   }
   return { previewStartById, hideIds, ghosts };
 }
