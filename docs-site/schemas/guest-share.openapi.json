@@ -6071,6 +6071,116 @@
         "title": "GeneratingWaveformEntry",
         "type": "object"
       },
+      "GotoHistoryCommand": {
+        "properties": {
+          "causation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Causation Id"
+          },
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "client_seq": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Seq"
+          },
+          "command_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command Id"
+          },
+          "payload": {
+            "$ref": "#/components/schemas/GotoHistoryPayload"
+          },
+          "role": {
+            "default": "viewer",
+            "enum": [
+              "agent",
+              "viewer",
+              "cli",
+              "guest"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "structural_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Structural Mode"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token"
+          },
+          "type": {
+            "const": "GotoHistory",
+            "default": "GotoHistory",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_id",
+          "payload"
+        ],
+        "title": "GotoHistoryCommand",
+        "type": "object"
+      },
+      "GotoHistoryPayload": {
+        "properties": {
+          "index": {
+            "description": "0-based history snapshot index to jump to (from history_list or podcast history list).",
+            "minimum": 0.0,
+            "title": "Index",
+            "type": "integer"
+          },
+          "rerender": {
+            "default": false,
+            "title": "Rerender",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "index"
+        ],
+        "title": "GotoHistoryPayload",
+        "type": "object"
+      },
       "GuestAuditionClipSkewResponse": {
         "description": "Cross-track clip skew summary in an audition window.",
         "properties": {
@@ -10878,6 +10988,109 @@
           "producer_cap"
         ],
         "title": "RecordBootstrapRoomCapsResponse",
+        "type": "object"
+      },
+      "RecordHistoryCommand": {
+        "properties": {
+          "causation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Causation Id"
+          },
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "client_seq": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Seq"
+          },
+          "command_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command Id"
+          },
+          "payload": {
+            "$ref": "#/components/schemas/RecordHistoryPayload"
+          },
+          "role": {
+            "default": "viewer",
+            "enum": [
+              "agent",
+              "viewer",
+              "cli",
+              "guest"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "structural_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Structural Mode"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token"
+          },
+          "type": {
+            "const": "RecordHistory",
+            "default": "RecordHistory",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_id"
+        ],
+        "title": "RecordHistoryCommand",
+        "type": "object"
+      },
+      "RecordHistoryPayload": {
+        "properties": {
+          "label": {
+            "default": "manual",
+            "description": "Label for the recorded history checkpoint.",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "title": "RecordHistoryPayload",
         "type": "object"
       },
       "RecordRecoveryBootstrapTakeResponse": {
@@ -20640,6 +20853,7 @@
                     "ExtractRoomToneBed": "#/components/schemas/ExtractRoomToneBedCommand",
                     "FadeJoins": "#/components/schemas/FadeJoinsCommand",
                     "FillRoomTone": "#/components/schemas/FillRoomToneCommand",
+                    "GotoHistory": "#/components/schemas/GotoHistoryCommand",
                     "InsertGap": "#/components/schemas/InsertGapCommand",
                     "InsertSegment": "#/components/schemas/InsertSegmentCommand",
                     "LabelSpeakerWindow": "#/components/schemas/LabelSpeakerWindowCommand",
@@ -20650,6 +20864,7 @@
                     "ProposeSocialClips": "#/components/schemas/ProposeSocialClipsCommand",
                     "ProposeTighten": "#/components/schemas/ProposeTightenCommand",
                     "ReconcileTranscript": "#/components/schemas/ReconcileTranscriptCommand",
+                    "RecordHistory": "#/components/schemas/RecordHistoryCommand",
                     "RedoHistory": "#/components/schemas/RedoHistoryCommand",
                     "RejectEdits": "#/components/schemas/RejectEditsCommand",
                     "RejectSocialClips": "#/components/schemas/RejectSocialClipsCommand",
@@ -20734,6 +20949,12 @@
                   },
                   {
                     "$ref": "#/components/schemas/RedoHistoryCommand"
+                  },
+                  {
+                    "$ref": "#/components/schemas/GotoHistoryCommand"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RecordHistoryCommand"
                   },
                   {
                     "$ref": "#/components/schemas/ApproveEditsCommand"

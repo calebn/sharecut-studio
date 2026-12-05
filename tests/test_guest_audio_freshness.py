@@ -572,19 +572,19 @@ def _session(rig: Rig, t: Target) -> None:
             ]
         )
 
-    with write_grant(WriteGrantKind.LEGACY_MCP):
+    with write_grant(WriteGrantKind.DISPATCHER):
         rig.ws.mutate("before stage", "after stage", stage)
 
 
 def _bleed_workspace(root: Path) -> ProjectWorkspace:
     root.mkdir()
-    with write_grant(WriteGrantKind.LEGACY_MCP):
+    with write_grant(WriteGrantKind.DISPATCHER):
         return _bleed_surfaces_workspace(root)
 
 
 def _applied_alignment(rig: Rig, t: Target) -> None:
     window = {"track_id": "uncertain", "start_sec": 0.8, "end_sec": 3.5}
-    with write_grant(WriteGrantKind.LEGACY_MCP):
+    with write_grant(WriteGrantKind.DISPATCHER):
         applied = json.loads(transcript.align_retained_bleed_tool(str(rig.ws.path), **window))
     assert applied["applied_count"] == 1
     rig.ws.reload()
@@ -690,6 +690,7 @@ CASES: dict[str, Case] = {
     "ExtractRoomToneBed": Case(lambda r, t: {"track_id": t.track}, roles=DIALOGUE),
     "FadeJoins": Case(lambda r, t: {"track_id": t.track}),
     "FillRoomTone": Case(lambda r, t: {"track_id": t.track}, _gap),
+    "GotoHistory": Case(lambda r, t: {"index": 0}, _add_effect),
     "InsertGap": _once(lambda r, t: {"at_time": 1.0, "duration_sec": 0.5}),
     "InsertSegment": _once(lambda r, t: {"segment_id": _segment(r), "at": "start"}),
     "MoveByText": _once(
@@ -712,6 +713,7 @@ CASES: dict[str, Case] = {
     "ProposeSocialClips": _once(lambda r, t: {}),
     "ProposeTighten": _once(lambda r, t: {}),
     "ReconcileTranscript": Case(lambda r, t: {"track_id": t.track}, roles=DIALOGUE),
+    "RecordHistory": _once(lambda r, t: {"label": "checkpoint"}),
     "RedoHistory": Case(lambda r, t: {"expected_head_id": r.head()}, _undone_effect),
     "RejectEdits": Case(lambda r, t: {"ids": _pending(r)}, _stage_cut, roles=STAGED_CUT_ROLES),
     "RejectSocialClips": _once(lambda r, t: {"ids": [_first_social_clip(r)]}, _add_social_clip),
@@ -1007,6 +1009,7 @@ CANNOT_MOVE_AUDIO: dict[str, Cannot] = {
     "ApplyDucking": Cannot("the player applies volume envelopes over the artifacts", NON_DIALOGUE),
     "AddTrack": Cannot("a new track has no media and no clips, so no artifact reads it"),
     "CorrectTranscriptWord": Cannot(WORD_TEXT),
+    "RecordHistory": Cannot("records a history checkpoint only; no audio input"),
     "ReorderTrack": Cannot("track order is no artifact's input"),
     "SetBleedAlignmentMode": Cannot(
         "records a choice the next bleed alignment pass reads; no render reads the record"

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+import importlib.util
 import logging
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -9,7 +10,6 @@ from pathlib import Path
 
 import pytest
 
-from podcast_mcp.mcp.tools.agent_notify import notify_after_mutation
 from podcast_mcp.project.store import (
     ProjectStore,
     UnscopedProjectWriteError,
@@ -20,7 +20,6 @@ from podcast_mcp.project.store import (
     write_grant,
     write_guard_mode,
 )
-from podcast_mcp.services.app import ProjectWorkspace
 from script_loader import load_script
 
 
@@ -86,35 +85,16 @@ def test_dispatcher_commit_carries_a_dispatcher_grant(minimal_project) -> None:
     assert "unscoped" not in counts
 
 
-def test_legacy_cli_and_session_accept_grants_are_deleted() -> None:
+def test_only_dispatcher_write_grant_remains_and_legacy_wrappers_are_deleted() -> None:
     import podcast_mcp.services.document_sync as document_sync
 
+    assert list(WriteGrantKind) == [WriteGrantKind.DISPATCHER]
     assert not hasattr(WriteGrantKind, "LEGACY_CLI")
+    assert not hasattr(WriteGrantKind, "LEGACY_MCP")
+    assert not hasattr(WriteGrantKind, "LEGACY_PIPELINE_RUN")
     assert not hasattr(WriteGrantKind, "LEGACY_SESSION_ACCEPT")
     assert not hasattr(document_sync, "apply_external_document_edit")
-
-
-def test_mcp_wrapper_grants_the_tool_call_but_not_the_notify(
-    minimal_project, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    seen: dict[str, object] = {}
-    monkeypatch.setattr(
-        "podcast_mcp.mcp.tools.agent_notify.agent_mutated",
-        lambda project: seen.__setitem__("notify", active_write_grant()),
-    )
-
-    @notify_after_mutation
-    def tool(project_path: str) -> str:
-        seen["tool"] = active_write_grant()
-        ProjectWorkspace.open(project_path).mutate(
-            "before mcp", "after mcp", lambda project: setattr(project, "name", "mcp")
-        )
-        return "ok"
-
-    assert tool(str(minimal_project)) == "ok"
-    assert seen["tool"].kind is WriteGrantKind.LEGACY_MCP  # type: ignore[attr-defined]
-    assert seen["notify"] is None
-    assert write_counts() == {"legacy_mcp": 1}
+    assert importlib.util.find_spec("podcast_mcp.mcp.tools.agent_notify") is None
 
 
 def test_grant_is_isolated_across_threads_and_follows_copy_context(
@@ -151,7 +131,7 @@ def test_grant_does_not_leak_between_asyncio_tasks(store: ProjectStore) -> None:
         checked = asyncio.Event()
 
         async def granted() -> None:
-            with write_grant(WriteGrantKind.LEGACY_MCP):
+            with write_grant(WriteGrantKind.DISPATCHER):
                 inside.set()
                 await checked.wait()
                 store.commit(project)

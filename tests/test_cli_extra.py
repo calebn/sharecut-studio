@@ -84,7 +84,7 @@ def test_history_diff_cli(tmp_path):
 )
 def test_history_move_rerender_failure_prints_the_advice(tmp_path, cli, argv, method, error):
     project = _init_project(tmp_path)
-    with patch("podcast_mcp.cli.history.HistoryService") as svc:
+    with patch("podcast_mcp.services.document_sync.handlers.history.HistoryService") as svc:
         getattr(svc.return_value, method).side_effect = error
         result = runner.invoke(cli, [*argv, "--project", str(project), "--rerender"])
     assert result.exit_code == 1

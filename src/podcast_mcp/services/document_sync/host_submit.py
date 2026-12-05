@@ -7,9 +7,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from podcast_mcp.models import EditMode
+from podcast_mcp.models.history import HISTORY_ROOT_ID
+from podcast_mcp.project.history import StaleHistoryError
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.document import HISTORY_RERENDER_ERRORS
 from podcast_mcp.services.document_sync.commands import (
     PROGRAMMATIC_COMMAND,
+    UNGUARDED_HISTORY_COMMAND,
     Actor,
     ClientRole,
     DocumentCommand,
@@ -37,9 +41,20 @@ def submit_host_document_command(
     range_policy: str = "propose",
     include_snapshot: bool = True,
     actor: Actor | None = None,
+    trusted_context: TrustedCommandContext = PROGRAMMATIC_COMMAND,
 ) -> dict[str, Any]:
     """Apply via DocumentSyncService so the GUI sees the same command log."""
-    validated = validate_payload(command_type, payload)
+    if (
+        trusted_context.allow_unguarded_history_move
+        and command_type in {"UndoHistory", "RedoHistory"}
+        and (payload is None or payload.get("expected_head_id") is None)
+    ):
+        validated = validate_payload(
+            command_type, {**(payload or {}), "expected_head_id": HISTORY_ROOT_ID}
+        )
+        validated.pop("expected_head_id")
+    else:
+        validated = validate_payload(command_type, payload)
     ws = ProjectWorkspace.open(project_path)
     svc = DocumentSyncService(ws)
     resolved_actor = actor if actor is not None else actor_for_host_role(role, client_id)
@@ -58,6 +73,7 @@ def submit_host_document_command(
         cmd,
         actor=resolved_actor,
         range_policy=range_policy,
+        trusted_context=trusted_context,
         include_snapshot=include_snapshot,
     )
 
@@ -75,6 +91,7 @@ def submit_host_command_result(
     client_id: str = "mcp-agent",
     role: ClientRole = "agent",
     range_policy: str = "propose",
+    trusted_context: TrustedCommandContext = PROGRAMMATIC_COMMAND,
 ) -> dict[str, Any]:
     """Submit one host command and return the handler's own result."""
     return host_command_result(
@@ -86,8 +103,38 @@ def submit_host_command_result(
             role=role,
             range_policy=range_policy,
             include_snapshot=False,
+            trusted_context=trusted_context,
         )
     )
+
+
+def submit_host_history_command(
+    project_path: str | Path,
+    command_type: DocumentCommandType,
+    payload: dict[str, Any],
+    *,
+    unguarded: bool = False,
+    client_id: str = "mcp-agent",
+    role: ClientRole = "agent",
+) -> Mapping[str, Any]:
+    """Submit a host history command and restore its domain exception on conflict."""
+    trusted_context = UNGUARDED_HISTORY_COMMAND if unguarded else PROGRAMMATIC_COMMAND
+    try:
+        return submit_host_command_result(
+            project_path,
+            command_type,
+            payload,
+            client_id=client_id,
+            role=role,
+            trusted_context=trusted_context,
+        )
+    except DocumentConflictError as exc:
+        cause = exc.__cause__
+        if isinstance(cause, BaseException) and isinstance(
+            cause, (StaleHistoryError, *HISTORY_RERENDER_ERRORS)
+        ):
+            raise cause from None
+        raise
 
 
 def submit_guest_comment_command(

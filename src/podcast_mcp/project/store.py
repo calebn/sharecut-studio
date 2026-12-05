@@ -337,7 +337,6 @@ def history_index_adoptable(
 
 class WriteGrantKind(StrEnum):
     DISPATCHER = "dispatcher"
-    LEGACY_MCP = "legacy_mcp"
 
 
 class UnscopedProjectWriteError(RuntimeError):
@@ -409,7 +408,7 @@ def _check_write_grant(project_path: Path) -> None:
     if write_guard_mode() == "strict":
         raise UnscopedProjectWriteError(
             f"unscoped project write to {project_path} from {caller}: wrap it in the document "
-            "dispatcher or a legacy write grant"
+            "dispatcher"
         )
     if first:
         log.warning("unscoped_project_write caller=%s path=%s", caller, project_path)

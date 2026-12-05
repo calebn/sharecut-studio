@@ -145,7 +145,7 @@ Propose returns. Guest WS (`GuestWsProgressReporter`) does not close on that nes
 
 ## Choke points (cannot skip)
 
-Wrap **before** registrars run — do not copy opt-in decorators like `notify_after_mutation`.
+Wrap **before** registrars run — do not copy per-tool opt-in decorators.
 
 | Surface | Install |
 |---------|---------|

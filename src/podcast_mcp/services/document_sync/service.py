@@ -48,6 +48,7 @@ from podcast_mcp.services.document_sync.errors import (
     DocumentSequenceConflictError,
     names_missing_target,
 )
+from podcast_mcp.services.document_sync.handlers import history as history_handlers
 from podcast_mcp.services.document_sync.handlers.comments import (
     attach_guest_comment_context,
     guest_comment_repeat,
@@ -917,12 +918,15 @@ class DocumentSyncService:
             return reply
         rerender_lock = (
             render_lock(self.ws.project, timeout=REQUEST_RENDER_LOCK_TIMEOUT_SEC)
-            if command.type in {"UndoHistory", "RedoHistory"}
+            if command.type in {"UndoHistory", "RedoHistory", "GotoHistory"}
             and bool(command.payload.get("rerender"))
             else nullcontext()
         )
         need_snapshot = include_snapshot or get_hub().listener_count(self._project_key) > 0
         with rerender_lock, self._journal_write_lock() as store:
+            command = history_handlers.resolve_unguarded_history_command(
+                command, self.ws.project, trusted_context
+            )
             file_before = _file_wire(self.ws.loaded_file_revision)
             existing = existing_document_command(store, command)
             if existing is not None:
@@ -1154,8 +1158,7 @@ class DocumentSyncService:
             "ShortenWordGaps",
             "StripSilence",
             "ProposeTighten",
-            "UndoHistory",
-            "RedoHistory",
+            *history_handlers.HISTORY_COMMANDS,
         }:
             from podcast_mcp.services.document_sync.payloads import validate_payload
 

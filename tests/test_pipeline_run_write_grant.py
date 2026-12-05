@@ -54,17 +54,16 @@ def test_an_align_run_with_no_grant_saves_its_clipped_start_comments(
     assert all(row["audit"]["outcome"] == "applied" for row in rows)
 
 
-def test_an_align_run_inside_legacy_grant_routes_writes_through_dispatcher_and_restores_grant(
+def test_an_align_run_inside_outer_dispatcher_grant_restores_grant(
     gated: ProjectWorkspace,
 ) -> None:
-    with write_grant(WriteGrantKind.LEGACY_MCP):
+    assert list(WriteGrantKind) == [WriteGrantKind.DISPATCHER]
+    with write_grant(WriteGrantKind.DISPATCHER) as outer:
         _align(gated)
-        active = store.active_write_grant()
-        assert active is not None
-        assert active.kind is WriteGrantKind.LEGACY_MCP
+        assert store.active_write_grant() is outer
 
     assert len(_onset_comments(ProjectWorkspace.open(gated.path))) == 1
     counts = store.write_counts()
     assert counts.get(WriteGrantKind.DISPATCHER.value, 0) > 0
-    assert WriteGrantKind.LEGACY_MCP.value not in counts
+    assert set(counts) == {WriteGrantKind.DISPATCHER.value}
     assert "unscoped" not in counts

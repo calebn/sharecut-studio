@@ -60,6 +60,21 @@ from podcast_mcp.services.document_sync.errors import (
 from podcast_mcp.services.document_sync.errors import (
     coded_payload_error as coded_payload_error,
 )
+from podcast_mcp.services.document_sync.payloads_history import (
+    GotoHistoryPayload as GotoHistoryPayload,
+)
+from podcast_mcp.services.document_sync.payloads_history import (
+    RecordHistoryPayload as RecordHistoryPayload,
+)
+from podcast_mcp.services.document_sync.payloads_history import (
+    RedoHistoryPayload as RedoHistoryPayload,
+)
+from podcast_mcp.services.document_sync.payloads_history import (
+    UndoHistoryPayload as UndoHistoryPayload,
+)
+from podcast_mcp.services.document_sync.payloads_history import (
+    _HistoryMovePayload as _HistoryMovePayload,
+)
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.plain_text import PlainText, require_plain_text
 from podcast_mcp.util.text import has_meaningful_text
@@ -152,26 +167,6 @@ class SetActionDonePayload(BaseModel):
 class AddActionPayload(BaseModel):
     comment_id: str
     text: str
-
-
-class _HistoryMovePayload(BaseModel):
-    rerender: bool = False
-    expected_head_id: str = Field(
-        min_length=1,
-        max_length=64,
-        description='The history head the client saw (history.head_id; "root" for a '
-        "history with no entry yet). Required: the server refuses with 409 history_stale "
-        "unless it is still the head, so a GUI or guest move never reverts an edit the "
-        "client had not seen.",
-    )
-
-
-class UndoHistoryPayload(_HistoryMovePayload):
-    pass
-
-
-class RedoHistoryPayload(_HistoryMovePayload):
-    pass
 
 
 OVERRIDE_DESCRIPTION = (
@@ -1299,6 +1294,16 @@ class RedoHistoryCommand(DocumentCommandEnvelope):
     payload: RedoHistoryPayload
 
 
+class GotoHistoryCommand(DocumentCommandEnvelope):
+    type: Literal["GotoHistory"] = "GotoHistory"
+    payload: GotoHistoryPayload
+
+
+class RecordHistoryCommand(DocumentCommandEnvelope):
+    type: Literal["RecordHistory"] = "RecordHistory"
+    payload: RecordHistoryPayload = Field(default_factory=RecordHistoryPayload)
+
+
 class ApproveEditsCommand(DocumentCommandEnvelope):
     type: Literal["ApproveEdits"] = "ApproveEdits"
     payload: ApproveEditsPayload
@@ -1746,6 +1751,8 @@ DocumentCommandBody = Annotated[
     | AddActionCommand
     | UndoHistoryCommand
     | RedoHistoryCommand
+    | GotoHistoryCommand
+    | RecordHistoryCommand
     | ApproveEditsCommand
     | RejectEditsCommand
     | ApplySuggestedActionsCommand

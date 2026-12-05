@@ -92,6 +92,8 @@ DocumentCommandType = Literal[
     "AddAction",
     "UndoHistory",
     "RedoHistory",
+    "GotoHistory",
+    "RecordHistory",
     "ApproveEdits",
     "RejectEdits",
     "ApplySuggestedActions",
@@ -215,10 +217,12 @@ class TrustedCommandContext:
     reply_id: str | None = None
     review_version_id: str | None = None
     record_guest_receipt: bool = False
+    allow_unguarded_history_move: bool = False
 
 
 PROGRAMMATIC_COMMAND = TrustedCommandContext()
 INTERACTIVE_COMMAND = TrustedCommandContext(boundary_intent=CutIntent.HUMAN_BOUNDARIES)
+UNGUARDED_HISTORY_COMMAND = TrustedCommandContext(allow_unguarded_history_move=True)
 
 
 def command_context_for_role(role: ClientRole) -> TrustedCommandContext:

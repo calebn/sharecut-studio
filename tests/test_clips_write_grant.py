@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import importlib.util
 import json
 import subprocess
 import sys
@@ -15,7 +16,6 @@ from mcp.client import Client
 from mcp.server import MCPServer
 
 from podcast_mcp.mcp import server as mcp_server
-from podcast_mcp.mcp.tools import agent_notify
 from podcast_mcp.mcp.tools import clips as clip_tools
 from podcast_mcp.models import (
     CombinedTranscript,
@@ -54,14 +54,6 @@ def _registered_tools(registrar: Any) -> dict[str, Any]:
     server = MCPServer("check")
     registrar(server)
     return {tool.name: tool.fn for tool in server._tool_manager.list_tools()}
-
-
-def _wrapper_chain(fn: Any) -> list[Any]:
-    chain = [fn]
-    while hasattr(fn, "__wrapped__"):
-        fn = fn.__wrapped__
-        chain.append(fn)
-    return chain
 
 
 def _journal_rows(project_path: str | Path) -> list[dict[str, Any]]:
@@ -137,14 +129,7 @@ def test_no_clip_tool_uses_notify_after_mutation() -> None:
     assert len(tools) == 6
     wrapped = {name for name, fn in tools.items() if hasattr(fn, "__wrapped__")}
     assert wrapped == set()
-    notify_code = agent_notify.notify_after_mutation(lambda: None).__code__
-    live = {tool.name: tool.fn for tool in mcp_server.mcp._tool_manager.list_tools()}
-    notify_wrapped = {
-        name
-        for name in tools
-        if any(getattr(fn, "__code__", None) is notify_code for fn in _wrapper_chain(live[name]))
-    }
-    assert notify_wrapped == set()
+    assert importlib.util.find_spec("podcast_mcp.mcp.tools.agent_notify") is None
 
 
 @pytest.mark.asyncio
