@@ -1,9 +1,13 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-/** The system stylesheet's text, resolved from this file's directory so it does not depend on the cwd. */
+/** The system and expanded Player styles, in their import order. */
 export const systemCss = (): string =>
-  readFileSync(
-    join(import.meta.dirname, "../styles/partials/system.css"),
-    "utf8",
-  );
+  ["system.css", "system-player-expanded.css"]
+    .map((file) =>
+      readFileSync(
+        join(import.meta.dirname, "../styles/partials", file),
+        "utf8",
+      ),
+    )
+    .join("\n");

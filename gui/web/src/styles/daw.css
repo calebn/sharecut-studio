@@ -23,6 +23,7 @@
 @import "./partials/stage-edit.css";
 @import "./partials/stage-hosts.css";
 @import "./partials/system.css";
+@import "./partials/system-player-expanded.css";
 @import "./partials/system-review.css";
 @import "./partials/system-comment.css";
 @import "./partials/system-record.css";
