@@ -2,6 +2,10 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
+import {
+  isProfileFixturePreset,
+  profileFixtureArgs,
+} from "../e2e/editorProfilePresets";
 import { acquireE2ePortLease } from "../e2e/port";
 import { runE2e } from "../e2e/runE2e";
 
@@ -27,15 +31,16 @@ const defaultScenes = allScenes.filter(
   (name) => name !== "seek" && name !== "trim",
 );
 const selected = values.scene?.split(",");
+const preset = values.preset ?? "small";
 if (
   !values.out ||
-  !["small", "large"].includes(values.preset!) ||
+  !isProfileFixturePreset(preset) ||
   !/^\d+$/.test(values.repeat!) ||
   Number(values.repeat) < 1 ||
   selected?.some((name) => !allScenes.includes(name))
 )
   throw new Error(
-    "Usage: profile:remaining -- --preset small|large --repeat N --out NEW_DIRECTORY [--scene NAME[,NAME]] [--trace] [--keep-fixture]",
+    "Usage: profile:remaining -- --preset small|large|three-hour --repeat N --out NEW_DIRECTORY [--scene NAME[,NAME]] [--trace] [--keep-fixture]",
   );
 const output = path.resolve(values.out);
 if (fs.existsSync(output))
@@ -56,18 +61,8 @@ for (let repeat = 1; repeat <= Number(values.repeat); repeat++) {
       fixture,
       "--tone-seconds",
       "20",
+      ...profileFixtureArgs(preset),
     ];
-    if (values.preset === "small")
-      args.push(
-        "--duration",
-        "120",
-        "--clips",
-        "24",
-        "--utterances",
-        "200",
-        "--history",
-        "20",
-      );
     const built = spawnSync("uv", args, { cwd: repo, encoding: "utf8" });
     fs.writeFileSync(
       path.join(root, "fixture-build.log"),

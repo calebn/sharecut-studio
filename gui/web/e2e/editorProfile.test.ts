@@ -5,6 +5,10 @@ import type { CDPSession, Page, TestInfo } from "@playwright/test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createEditorProfiler, readWaveforms } from "./editorProfile";
 import {
+  isProfileFixturePreset,
+  profileFixtureArgs,
+} from "./editorProfilePresets";
+import {
   compatibilityReasons,
   counterDeltas,
   fixtureIdentity,
@@ -107,6 +111,88 @@ describe("editor profile evidence", () => {
       words: 1,
       historyEntries: 1,
     });
+  });
+  it.each([
+    {
+      preset: "small",
+      duration: 120,
+      tracks: 2,
+      clips: 24,
+      utterances: 200,
+      history: 40,
+    },
+    {
+      preset: "large",
+      duration: 7200,
+      tracks: 2,
+      clips: 1200,
+      utterances: 10000,
+      history: 400,
+    },
+    {
+      preset: "three-hour",
+      duration: 10800,
+      tracks: 4,
+      clips: 3600,
+      utterances: 15000,
+      history: 400,
+    },
+  ])(
+    "recognizes the exact $preset fixture shape",
+    ({ preset, duration, tracks, clips, utterances, history }) => {
+      expect(isProfileFixturePreset(preset)).toBe(true);
+      if (!isProfileFixturePreset(preset))
+        throw new Error("unknown fixture preset");
+      expect(profileFixtureArgs(preset)).toEqual([
+        "--duration",
+        String(duration),
+        "--tracks",
+        String(tracks),
+        "--clips",
+        String(clips),
+        "--utterances",
+        String(utterances),
+        "--history",
+        String(history / 2),
+      ]);
+      const shaped = structuredClone(project);
+      shaped.timeline.duration_sec = duration;
+      shaped.timeline.tracks = Array.from(
+        { length: tracks },
+        (_, i) => `track-${i}`,
+      );
+      shaped.timeline.clips = Array.from({ length: clips }, (_, i) => ({
+        id: `clip-${i}`,
+      }));
+      shaped.transcripts.combined.utterances = Array.from(
+        { length: utterances },
+        (_, i) => `word-${i}`,
+      );
+      shaped.transcripts.per_track = [
+        { words: shaped.transcripts.combined.utterances },
+      ];
+      shaped.history.entries = Array.from({ length: history }, (_, i) => ({
+        created_at: "generated",
+        snapshot_file: `history/${i}.json`,
+      }));
+      const fingerprint = fixtureIdentity(
+        JSON.stringify(shaped),
+        "/tmp/one/project.json",
+      );
+      expect(fingerprint.preset).toBe(preset);
+      expect(fingerprint.counts.words).toBe(utterances);
+      shaped.timeline.duration_sec -= 1;
+      const changed = fixtureIdentity(
+        JSON.stringify(shaped),
+        "/tmp/one/project.json",
+      );
+      expect(changed.preset).toBe("custom");
+      expect(changed.canonicalSha256).not.toBe(fingerprint.canonicalSha256);
+    },
+  );
+  it("rejects unrecognized runner preset names", () => {
+    expect(isProfileFixturePreset("custom")).toBe(false);
+    expect(isProfileFixturePreset("3h")).toBe(false);
   });
   it("compares waveform content by ref across generated filenames and detects changed data", () => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), "editor-waveform-test-"));

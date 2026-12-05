@@ -269,6 +269,19 @@ describe("predeclared frame percentile applicability", () => {
 });
 
 describe("frozen diagnostic budget application", () => {
+  it("does not apply a two-track budget to the three-hour fixture", () => {
+    const { baseline, holdout, budget } = cohort();
+    const candidate = evidence("three-hour-candidate", 20, 18);
+    candidate.report.fixture.preset = "three-hour";
+    candidate.report.fixture.canonicalSha256 = "different-three-hour-fixture";
+    expect(
+      budgetCompatibility(baseline[0]!.report, candidate.report),
+    ).toContain("fixture differs");
+    expect(
+      applyDiagnosticBudget(budget, [...baseline, ...holdout], [candidate])
+        .status,
+    ).toBe("invalid");
+  });
   it("rejects budgets frozen under a different protocol without changing frozen limits", () => {
     const { baseline, holdout } = cohort();
     for (const entry of [...baseline, ...holdout]) {

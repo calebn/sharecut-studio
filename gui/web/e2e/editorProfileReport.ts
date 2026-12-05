@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
+import { classifyProfileFixture } from "./editorProfilePresets";
 
 export const FRAME_PERCENTILE_POLICY = {
   minimumIntervals: 2,
@@ -334,26 +335,12 @@ export function fixtureIdentity(
       0,
     historyEntries: project.history?.entries.length ?? 0,
   };
-  const preset =
-    counts.durationSec === 120 &&
-    counts.clips === 24 &&
-    counts.utterances === 200 &&
-    counts.tracks === 2 &&
-    counts.historyEntries === 40
-      ? "small"
-      : counts.durationSec === 7200 &&
-          counts.clips === 1200 &&
-          counts.utterances === 10000 &&
-          counts.tracks === 2 &&
-          counts.historyEntries === 400
-        ? "large"
-        : "custom";
   return {
     canonicalVersion: "fixture-v2",
     canonicalSha256: hash(JSON.stringify({ project: canonical, waveforms })),
     rawSha256: hash(raw),
     counts,
-    preset,
+    preset: classifyProfileFixture(counts),
     waveforms,
     media: "sparse silent media; playback excluded",
   };
