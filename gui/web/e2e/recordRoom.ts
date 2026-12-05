@@ -516,8 +516,10 @@ export async function openHostMore(scope: Page | Locator): Promise<Locator> {
   if (await dialog.isVisible()) {
     return dialog;
   }
-  const page = "page" in scope ? scope.page() : scope;
-  await page.getByRole("button", { name: "More", exact: true }).click();
+  await scope
+    .getByRole("group", { name: "Recording controls" })
+    .getByRole("button", { name: "More", exact: true })
+    .click();
   await expect(dialog).toBeVisible();
   return dialog;
 }
