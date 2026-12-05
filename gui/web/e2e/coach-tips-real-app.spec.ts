@@ -32,7 +32,14 @@ async function shot(page: Page, name: string) {
     const rects = await page.evaluate(() => {
       const shown = (selector: string) =>
         [...document.querySelectorAll(selector)]
-          .filter((el) => getComputedStyle(el).visibility !== "hidden")
+          .filter((el) => {
+            const style = getComputedStyle(el);
+            return (
+              style.visibility !== "hidden" &&
+              (!el.classList.contains("fade-corner") ||
+                style.pointerEvents !== "none")
+            );
+          })
           .map((el) => {
             const r = el.getBoundingClientRect();
             return {
@@ -47,7 +54,7 @@ async function shot(page: Page, name: string) {
       return {
         tip: shown(".sys-coach-tip"),
         controls: shown(
-          ".clip-block.selected .trim-handle, .edit-corner, .sys-actions--floating",
+          ".clip-block.selected .trim-handle, .fade-corner, .edit-corner, .sys-actions--floating",
         ),
       };
     });
@@ -363,7 +370,7 @@ const lanesWindow = (page: Page) =>
     };
   });
 
-/** The tip is whole, on top, inside the frame and the lanes' window, 44 px to close, and clear of the selected clip's start handle. */
+/** The tip is whole, on top, inside the frame and the lanes' window, 44 px to close, and clear of actual trim strips and reachable fade corners. */
 async function expectTipUsable(
   page: Page,
   viewport: { width: number; height: number },
@@ -407,10 +414,18 @@ async function expectTipUsable(
   expect(onTop).toBe(true);
   for (const control of await page
     .locator(
-      ".clip-block.selected .trim-handle, .phone-edit-lanes > .edit-corner, .edit-timeline-col > .edit-corner, .sys-actions--floating",
+      ".clip-block.selected .trim-handle, .fade-corner, .phone-edit-lanes > .edit-corner, .edit-timeline-col > .edit-corner, .sys-actions--floating",
     )
     .all()) {
     if (!(await control.isVisible())) continue;
+    if (
+      await control.evaluate(
+        (el) =>
+          el.classList.contains("fade-corner") &&
+          getComputedStyle(el).pointerEvents === "none",
+      )
+    )
+      continue;
     const cb = await control.boundingBox();
     if (cb && cb.width > 0 && cb.height > 0)
       expect(

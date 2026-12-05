@@ -142,8 +142,27 @@ const STARTS: Record<
     clipAt: 10,
     select: true,
     dragPx: 30,
-    locate: (page, clip) =>
-      centerOf(page, `${lane} [data-clip-id="${clip.id}"] .fade-corner.in`),
+    locate: async (page, clip) => {
+      const selector = `${lane} [data-clip-id="${clip.id}"] .fade-corner.in`;
+      const at = await centerOf(page, selector);
+      // A nearby seam can be the browser's top hit while the routed fade
+      // remains a candidate. The actual top hit is checked below as well.
+      const hits = await page.locator(selector).evaluate(
+        (element, point) => ({
+          target: element.getBoundingClientRect().toJSON(),
+          stack: document.elementsFromPoint(point.x, point.y).map((hit) => ({
+            name: hit.getAttribute("class"),
+            hit: hit === element || element.contains(hit),
+          })),
+        }),
+        at,
+      );
+      expect(
+        hits.stack.some((hit) => hit.hit),
+        JSON.stringify({ at, ...hits }),
+      ).toBe(true);
+      return at;
+    },
   },
   "trim handle": {
     clipAt: 50,
@@ -212,6 +231,7 @@ async function dragThenPinch(
     );
   }, at);
   expect(firstHitIsTimeline, "first touch must hit the timeline").toBe(true);
+  await frame("0-first-target");
   await fingers.down(at);
   await page.waitForTimeout(32);
   const one = { ...at };

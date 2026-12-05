@@ -25,6 +25,9 @@ const boxes = {
   bar: rect(0, 0, 0, 0),
   inHandle: rect(0, 0, 0, 0),
   outHandle: rect(0, 0, 0, 0),
+  inFade: rect(0, 0, 0, 0),
+  outFade: rect(0, 0, 0, 0),
+  tipNarrowHeight: 52,
 };
 
 function Harness({
@@ -32,6 +35,7 @@ function Harness({
   withCorner,
   withBar,
   withTrimHandles,
+  withFadeCorners,
   point,
   marker = false,
 }: {
@@ -39,6 +43,7 @@ function Harness({
   withCorner?: boolean;
   withBar?: boolean;
   withTrimHandles?: boolean;
+  withFadeCorners?: boolean;
   point?: { x: number; y: number };
   marker?: boolean;
 }) {
@@ -61,6 +66,20 @@ function Harness({
             </div>
           ) : (
             <div ref={clip} className="clip-block selected">
+              {withFadeCorners ? (
+                <>
+                  <button
+                    type="button"
+                    className="fade-corner in"
+                    aria-label="Fade in"
+                  />
+                  <button
+                    type="button"
+                    className="fade-corner out"
+                    aria-label="Fade out"
+                  />
+                </>
+              ) : null}
               {withTrimHandles ? (
                 <>
                   <button
@@ -102,6 +121,9 @@ describe("TrimHint", () => {
       bar: rect(0, 0, 0, 0),
       inHandle: rect(0, 0, 0, 0),
       outHandle: rect(0, 0, 0, 0),
+      inFade: rect(0, 0, 0, 0),
+      outFade: rect(0, 0, 0, 0),
+      tipNarrowHeight: 52,
     });
     vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
       function (this: Element) {
@@ -114,11 +136,18 @@ describe("TrimHint", () => {
           return this.classList.contains("in")
             ? boxes.inHandle
             : boxes.outHandle;
+        if (this.classList.contains("fade-corner"))
+          return this.classList.contains("in") ? boxes.inFade : boxes.outFade;
         if (this.classList.contains("sys-coach-tip")) {
           const maxWidth = Number.parseFloat(
             (this as HTMLElement).style.maxInlineSize,
           );
-          return rect(0, 0, Math.max(82, Math.min(194, maxWidth || 194)), 52);
+          return rect(
+            0,
+            0,
+            Math.max(82, Math.min(194, maxWidth || 194)),
+            maxWidth < 192 ? boxes.tipNarrowHeight : 52,
+          );
         }
         return rect(0, 0, 0, 0);
       },
@@ -218,6 +247,35 @@ describe("TrimHint", () => {
     render(<Harness withTrimHandles />);
     expect(note().style.visibility).not.toBe("hidden");
     expect(note().style.left).toBe("9px");
+    expect(note().style.maxInlineSize).toBe("192px");
+  });
+
+  it("re-fits inside the actual fade corners when the over-clip tip would cover one", () => {
+    boxes.clip = rect(100, 20, 400, 80);
+    boxes.scrollerHeight = 100;
+    boxes.inHandle = rect(100, 21, 108, 80);
+    boxes.outHandle = rect(391, 21, 399, 80);
+    boxes.inFade = rect(110, 21, 122, 33);
+    boxes.outFade = rect(377, 21, 389, 33);
+    render(<Harness withTrimHandles withFadeCorners />);
+    expect(note().style.visibility).not.toBe("hidden");
+    expect(note().style.left).toBe("122px");
+  });
+
+  it("uses the full strip-to-strip space below fade corners when the narrower horizontal fit cannot show the note", () => {
+    boxes.clip = rect(0, 20, 210, 80);
+    boxes.scrollerWidth = 210;
+    boxes.scrollerHeight = 100;
+    boxes.inHandle = rect(1, 21, 9, 80);
+    boxes.outHandle = rect(201, 21, 209, 80);
+    boxes.inFade = rect(1, 21, 25, 33);
+    boxes.outFade = rect(185, 21, 209, 33);
+    // The wrapped note needs 52px at the strip-to-strip width, but
+    // cannot fit at the narrower fade-to-fade width.
+    boxes.tipNarrowHeight = 92;
+    render(<Harness withTrimHandles withFadeCorners />);
+    expect(note().style.visibility).not.toBe("hidden");
+    expect([note().style.left, note().style.top]).toEqual(["9px", "33px"]);
     expect(note().style.maxInlineSize).toBe("192px");
   });
 
