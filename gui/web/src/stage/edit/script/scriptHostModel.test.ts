@@ -1,0 +1,119 @@
+import { describe, expect, it } from "vitest";
+import { clipRow, minimalProject, sampleTrack } from "../../../test/fixtures";
+import type { CombinedUtterance, ProjectView } from "../../../types/project";
+import { patchClipTrim } from "../../../utils/ripplePreview";
+import { longUtterances } from "./scriptHostFixtures";
+import { scriptModelFor } from "./scriptHostModel";
+
+function projectWithTranscript(): ProjectView {
+  const utterances = longUtterances(6);
+  return minimalProject({
+    tracks: [
+      sampleTrack({ id: "mira-voice", speaker: "Mira" }),
+      sampleTrack({ id: "tomas-voice", speaker: "Tomas" }),
+    ],
+    clips: {
+      tracks: {
+        "mira-voice": [
+          clipRow({
+            id: "m1",
+            track_id: "mira-voice",
+            source_start: 0,
+            source_end: 10,
+            timeline_start: 0,
+            timeline_end: 10,
+          }),
+        ],
+        "tomas-voice": [
+          clipRow({
+            id: "t1",
+            track_id: "tomas-voice",
+            source_start: 0,
+            source_end: 10,
+            timeline_start: 0,
+            timeline_end: 10,
+          }),
+        ],
+      },
+      clip_count: 2,
+    },
+    transcript: { utterances },
+    edit_boundaries: [],
+    pending_edits: [],
+  });
+}
+
+describe("scriptModelFor memoization", () => {
+  it("returns the exact same ScriptHostModel when only clips, duration, or history change", () => {
+    const base = projectWithTranscript();
+    const first = scriptModelFor(base);
+
+    const trimmed = patchClipTrim(base, "m1", "out", 8, "ripple");
+    expect(trimmed).not.toBe(base);
+    expect(scriptModelFor(trimmed)).toBe(first);
+
+    const relabeledDuration: ProjectView = {
+      ...trimmed,
+      timeline_duration_sec: 123,
+      history: {
+        ...trimmed.history,
+        cursor: trimmed.history.cursor + 1,
+      },
+    };
+    expect(scriptModelFor(relabeledDuration)).toBe(first);
+  });
+
+  it("rebuilds when utterances, boundaries, pending_edits, or tracks change reference", () => {
+    const base = projectWithTranscript();
+    const first = scriptModelFor(base);
+
+    const nextUtterances: CombinedUtterance[] = [
+      ...(base.transcript?.utterances ?? []),
+    ];
+    const withUtterances = {
+      ...base,
+      transcript: { utterances: nextUtterances },
+    };
+    const afterUtterances = scriptModelFor(withUtterances);
+    expect(afterUtterances).not.toBe(first);
+
+    const withBoundaries = {
+      ...base,
+      edit_boundaries: [...(base.edit_boundaries ?? [])],
+    };
+    expect(scriptModelFor(withBoundaries)).not.toBe(first);
+
+    const withPending = {
+      ...base,
+      pending_edits: [...base.pending_edits],
+    };
+    expect(scriptModelFor(withPending)).not.toBe(first);
+
+    const withTracks = {
+      ...base,
+      tracks: [...base.tracks],
+    };
+    expect(scriptModelFor(withTracks)).not.toBe(first);
+  });
+
+  it("keeps distinct empty-transcript projects cached without thrashing", () => {
+    const alpha = minimalProject({
+      project_path: "/tmp/alpha.json",
+      tracks: [sampleTrack({ id: "a", speaker: "Alpha" })],
+    });
+    const beta = minimalProject({
+      project_path: "/tmp/beta.json",
+      tracks: [sampleTrack({ id: "b", speaker: "Beta" })],
+    });
+
+    const alphaModel = scriptModelFor(alpha);
+    const betaModel = scriptModelFor(beta);
+
+    expect(scriptModelFor({ ...alpha, timeline_duration_sec: 50 })).toBe(
+      alphaModel,
+    );
+    expect(scriptModelFor({ ...beta, timeline_duration_sec: 60 })).toBe(
+      betaModel,
+    );
+  });
+});

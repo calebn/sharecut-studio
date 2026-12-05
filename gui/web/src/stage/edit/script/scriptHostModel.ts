@@ -100,20 +100,44 @@ export function scriptHostModelOf(
   };
 }
 
-const modelsByProject = new WeakMap<ProjectView, ScriptHostModel>();
+type TracksModelMap = WeakMap<readonly TrackView[], ScriptHostModel>;
+type PendingModelMap = WeakMap<readonly PendingEditView[], TracksModelMap>;
+type BoundariesModelMap = WeakMap<readonly EditBoundaryView[], PendingModelMap>;
+
+const modelsByInputs = new WeakMap<
+  readonly CombinedUtterance[],
+  BoundariesModelMap
+>();
+
+function getOrCreate<K extends object, V>(
+  map: WeakMap<K, V>,
+  key: K,
+  create: () => V,
+): V {
+  const existing = map.get(key);
+  if (existing !== undefined) return existing;
+  const created = create();
+  map.set(key, created);
+  return created;
+}
 
 export function scriptModelFor(project: ProjectView): ScriptHostModel {
-  const known = modelsByProject.get(project);
-  if (known) return known;
-  const built = scriptHostModelOf(
-    {
-      utterances: project.transcript?.utterances ?? NO_UTTERANCES,
-      boundaries: project.edit_boundaries ?? NO_BOUNDARIES,
-      pending: project.pending_edits,
-      tracks: project.tracks,
-    },
-    personOf(project.tracks),
+  const utterances = project.transcript?.utterances ?? NO_UTTERANCES;
+  const boundaries = project.edit_boundaries ?? NO_BOUNDARIES;
+  const pending = project.pending_edits ?? NO_PENDING;
+  const tracks = project.tracks ?? NO_TRACKS;
+
+  const byBoundaries = getOrCreate(
+    modelsByInputs,
+    utterances,
+    () => new WeakMap(),
   );
-  modelsByProject.set(project, built);
-  return built;
+  const byPending = getOrCreate(byBoundaries, boundaries, () => new WeakMap());
+  const byTracks = getOrCreate(byPending, pending, () => new WeakMap());
+  return getOrCreate(byTracks, tracks, () =>
+    scriptHostModelOf(
+      { utterances, boundaries, pending, tracks },
+      personOf(tracks),
+    ),
+  );
 }

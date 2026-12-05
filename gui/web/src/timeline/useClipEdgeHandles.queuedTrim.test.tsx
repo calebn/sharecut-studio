@@ -8,22 +8,29 @@ import { clipRow, minimalProject, sampleTrack } from "../test/fixtures";
 import { trimNeighborBounds } from "../utils/trimLimits";
 import { useClipEdgeHandles } from "./useClipEdgeHandles";
 
-const { enqueue, none } = vi.hoisted(() => {
+const { enqueue, loadQueue, none } = vi.hoisted(() => {
   const none = async () => undefined;
   return {
     none,
-    enqueue: async () => ({ persisted: true, hadPredecessor: false }),
+    enqueue: vi.fn(async () => ({ persisted: true, hadPredecessor: false })),
+    loadQueue: vi.fn(async () => []),
   };
 });
 vi.mock("../services/offlineQueue/offlineStore", () => ({
   enqueueHostCommand: enqueue,
   enqueueCommand: enqueue,
+  loadHostCommandQueue: loadQueue,
+  loadCommandQueue: loadQueue,
   removeHostQueuedCommand: none,
   removeQueuedCommand: none,
   addHostConflict: none,
   addConflict: none,
   settleHostCommandOutcome: none,
   settleGuestCommandOutcome: none,
+}));
+vi.mock("../services/offlineQueue/requestDrainLazy", () => ({
+  requestHostDrainLazy: vi.fn(),
+  requestGuestDrainLazy: vi.fn(),
 }));
 vi.mock("../api/boundary", async (original) => ({
   ...(await original<typeof import("../api/boundary")>()),
@@ -220,4 +227,66 @@ it("trims again once the host holds the first trim", async () => {
   await dragOut(button);
   expect(boundaryCalls()).toBe(2);
   expect(sourceEnd()).toBe(10);
+});
+
+it("dispatches POST /api/document/command before redisplaying the trim draft", async () => {
+  const events: string[] = [];
+  let sourceEndAtFetch: number | undefined;
+  let resolveFetch!: (res: Response) => void;
+  const fetchGate = new Promise<Response>((resolve) => {
+    resolveFetch = resolve;
+  });
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((input: string | URL | Request) => {
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof URL
+            ? input.href
+            : input.url;
+      if (url.includes("/api/document/command")) {
+        events.push("fetch");
+        sourceEndAtFetch = sourceEnd();
+      }
+      return fetchGate;
+    }),
+  );
+  const unsub = useDawStore.subscribe((state, prev) => {
+    if (state.project !== prev.project) {
+      events.push(
+        `project:${state.project?.clips.tracks.host?.[0]?.source_end}`,
+      );
+    }
+  });
+  try {
+    const button = render(<Harness />).getByRole("button");
+    fireEvent.pointerDown(button, { pointerId: 1, clientX: 150 });
+    fireEvent.pointerMove(button, { pointerId: 1, clientX: 100 });
+    await act(async () => {
+      fireEvent.pointerUp(button, { pointerId: 1, clientX: 100 });
+    });
+    await vi.waitFor(() => expect(sourceEnd()).toBe(11));
+    expect(sourceEndAtFetch).toBe(12);
+    expect(events.slice(0, 2)).toEqual(["fetch", "project:11"]);
+    await act(async () => {
+      resolveFetch(
+        new Response(JSON.stringify({ ok: true, server_seq: 2 }), {
+          status: 200,
+        }),
+      );
+    });
+  } finally {
+    unsub();
+  }
+});
+
+it("displays the trim draft when queued behind a predecessor without sending", async () => {
+  enqueue.mockResolvedValueOnce({ persisted: true, hadPredecessor: true });
+  const fetchSpy = vi.fn();
+  vi.stubGlobal("fetch", fetchSpy);
+  const button = render(<Harness />).getByRole("button");
+  await dragOut(button);
+  expect(fetchSpy).not.toHaveBeenCalled();
+  expect(sourceEnd()).toBe(11);
 });
