@@ -43,11 +43,11 @@ On a touch screen the chevron is not revealed this way; use Expand player.
 Widening the bar can briefly hide a control at the compact spacing breakpoint.
 At 23.5 rem or narrower, the Player bar uses tighter gaps and a smaller clock.
 Just above that width, regular spacing and clock size take more room, so the
-fitter may pick a tighter level. In the Following example with cuts shown,
-Chromium and WebKit both move from fit level 5 to 6 at 376 to 377 CSS px with
-16 px root text, and at 564 to 565 CSS px with 24 px root text. These are the
-Player container widths. The measured controls stay inside the bar and clear
-of one another.
+fitter may pick a tighter level. The original Following example with cuts shown
+recorded a move from fit level 5 to 6 in Chromium and WebKit at 376 to 377 CSS px
+with 16 px root text, and at 564 to 565 CSS px with 24 px root text. The exact
+level depends on the controls in the Player. The measured controls stay inside
+the bar and clear of one another.
 
 A and B give way to the Hear menu at measured fit level 8, allowing the
 bar to keep them below 22 rem when space permits. Comment and Retry are

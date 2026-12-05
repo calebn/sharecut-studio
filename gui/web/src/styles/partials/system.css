@@ -1301,7 +1301,7 @@ html[data-frame-short] .sys-player-expand {
     display: none;
   }
 
-  .sys-player-host > .sys-player .sys-player-pill-text {
+  .sys-player-host .sys-player-pill-text {
     position: absolute;
     inline-size: 1px;
     block-size: 1px;
