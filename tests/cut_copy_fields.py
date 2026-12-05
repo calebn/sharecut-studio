@@ -24,9 +24,14 @@ SHARED_FIELDS: dict[str, str] = {
     "GateFillBefore": ("applied_gate_fill prev_gate_fill track_id"),
     "ReinsertClips": ("anchors duration_sec edges kind pad tracks"),
     "ReinsertPad": ("clip_ids kind offset_from_seam sec"),
+    "RejoinSplit": ("kind pairs"),
     "RestoreGateFill": ("kind tracks"),
     "RestoreTrackLevels": ("kind tracks"),
     "SourceEdge": ("sec source_id"),
+    "SplitClipPair": (
+        "expected_gap_sec left_clip_id original_clip_id original_timing right_clip_id "
+        "source_id split_source_sec track_id"
+    ),
     "TrackLevelBefore": (
         "applied_balance_basis applied_gain_db prev_balance_basis prev_gain_db track_id"
     ),

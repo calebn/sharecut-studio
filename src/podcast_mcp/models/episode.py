@@ -28,6 +28,7 @@ from podcast_mcp.models.edit_inverses import (
     BalanceBasis,
     ClearExtractedBed,
     GateFill,
+    RejoinSplit,
     RestoreGateFill,
     RestoreTrackLevels,
 )
@@ -963,7 +964,12 @@ class UnmuteSource(BaseModel):
 
 
 AppliedEditInverse = Annotated[
-    UnmuteSource | ReinsertClips | RestoreTrackLevels | ClearExtractedBed | RestoreGateFill,
+    UnmuteSource
+    | ReinsertClips
+    | RestoreTrackLevels
+    | ClearExtractedBed
+    | RestoreGateFill
+    | RejoinSplit,
     Field(discriminator="kind"),
 ]
 

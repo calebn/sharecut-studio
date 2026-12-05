@@ -7,6 +7,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from podcast_mcp.models.clip_timing import ClipTiming
+
 
 class BalanceBasis(BaseModel):
     digest: str
@@ -91,3 +93,23 @@ class RestoreGateFill(BaseModel):
 
     kind: Literal["restore_gate_fill"] = "restore_gate_fill"
     tracks: list[GateFillBefore] = Field(min_length=1)
+
+
+class SplitClipPair(BaseModel):
+    """Identity and timing snapshot for one clip split into ``left_clip_id`` and ``right_clip_id``."""
+
+    track_id: str
+    original_clip_id: str
+    left_clip_id: str
+    right_clip_id: str
+    source_id: str | None = None
+    split_source_sec: float = Field(allow_inf_nan=False)
+    expected_gap_sec: float = Field(default=0.0, ge=0.0, allow_inf_nan=False)
+    original_timing: ClipTiming | None = None
+
+
+class RejoinSplit(BaseModel):
+    """Inverse of ``split_clips_at`` and ``approve_split``: rejoin each split clip pair."""
+
+    kind: Literal["rejoin_split"] = "rejoin_split"
+    pairs: list[SplitClipPair] = Field(min_length=1)

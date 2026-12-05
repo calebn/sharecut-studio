@@ -19,6 +19,11 @@ from podcast_mcp.edits.pipeline_restorers import (
     plan_restore_track_levels,
 )
 from podcast_mcp.edits.reinsert import SeamConflict, apply_reinsert, locate_seam
+from podcast_mcp.edits.split_restorer import (
+    SplitConflict,
+    apply_rejoin_split,
+    plan_rejoin_split,
+)
 from podcast_mcp.engines.clips_ops import (
     clips_for_track,
     update_timeline_duration,
@@ -467,7 +472,7 @@ def _apply_unmute(
 
 
 def _to_restore_conflict(record: AppliedEditRecord, conflict: object) -> RestoreConflict | None:
-    if not isinstance(conflict, SeamConflict | TrackStateConflict):
+    if not isinstance(conflict, SeamConflict | TrackStateConflict | SplitConflict):
         return None
     return RestoreConflict(
         code=conflict.code,
@@ -526,6 +531,13 @@ _RESTORERS: dict[str, _Restorer] = {
             project, inverse
         ),
         lambda _record, inverse: tuple(dict.fromkeys(e.track_id for e in inverse.tracks)),
+    ),
+    "rejoin_split": _Restorer(
+        lambda project, record, inverse, batch: _to_restore_conflict(
+            record, plan_rejoin_split(project, record, inverse, batch)
+        ),
+        lambda project, _record, inverse, _defaults, _kept: apply_rejoin_split(project, inverse),
+        lambda _record, inverse: tuple(dict.fromkeys(p.track_id for p in inverse.pairs)),
     ),
 }
 

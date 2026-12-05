@@ -5,8 +5,10 @@ from podcast_mcp.models.edit_inverses import (
     GateFill,
     GateFillBefore,
     GateFillSource,
+    RejoinSplit,
     RestoreGateFill,
     RestoreTrackLevels,
+    SplitClipPair,
     TrackLevelBefore,
 )
 from podcast_mcp.models.episode import (
@@ -168,6 +170,7 @@ __all__ = [
     "RecordSessionRecord",
     "ReinsertClips",
     "ReinsertPad",
+    "RejoinSplit",
     "RenderInvalidation",
     "RenderSection",
     "RestoreGateFill",
@@ -189,6 +192,7 @@ __all__ = [
     "SpeakerSplit",
     "SpeakerSplitCrosstalk",
     "SpeakerTurnRecord",
+    "SplitClipPair",
     "StagedComment",
     "StagedRoomTone",
     "StagedTake",
