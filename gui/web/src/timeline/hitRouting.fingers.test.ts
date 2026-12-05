@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { TARGET_ID_ATTR } from "../stages/edit/chooserKinds";
+import {
+  CHOOSER_CONTROL_ATTR,
+  TARGET_ID_ATTR,
+} from "../stages/edit/chooserKinds";
 import { button, press } from "../test/hitDom";
 import { attachHitRouting, type HitRouter, isReplayed } from "./hitRouting";
 import { hitTargetProps } from "./hitTargets";
@@ -130,6 +133,102 @@ describe("a second finger after the first began on a chooser chip", () => {
     for (const chip of chips) chip.remove();
     expect(log).toEqual([]);
     expect(chooserViews.at(-1)).toBeNull();
+  });
+});
+
+describe("chooser overflow navigation", () => {
+  function withNavigation() {
+    const fixture = crowdedWithChips();
+    const nav = document.createElement("button");
+    nav.setAttribute(CHOOSER_CONTROL_ATTR, "more");
+    document.body.append(nav);
+    const hits = document.elementFromPoint.bind(document);
+    document.elementFromPoint = (x, y) =>
+      y <= 80 && x > 280 ? nav : hits(x, y);
+    return {
+      ...fixture,
+      nav,
+      remove: () => {
+        nav.remove();
+        for (const chip of fixture.chips) chip.remove();
+      },
+    };
+  }
+
+  it("replays one explicit navigation press and suppresses its compatibility click", () => {
+    const { fade, nav, chips, remove } = withNavigation();
+    const navigated = vi.fn();
+    nav.addEventListener("click", navigated);
+    try {
+      openChooser(fade);
+      press(nav, "pointerdown", 300, 40, 9);
+      press(nav, "pointerup", 300, 40, 9);
+      const exposed = vi.fn();
+      chips[1].addEventListener("click", exposed);
+      chips[1].dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }),
+      );
+      expect(exposed).not.toHaveBeenCalled();
+      expect(navigated).toHaveBeenCalledTimes(1);
+      expect(isReplayed(navigated.mock.calls[0][0])).toBe(true);
+      expect(log).toEqual([]);
+      expect(chooserViews.at(-1)).not.toBeNull();
+      press(nav, "pointerdown", 300, 40, 10);
+      press(nav, "pointerup", 300, 40, 10);
+      nav.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }),
+      );
+      expect(navigated).toHaveBeenCalledTimes(2);
+      press(nav, "pointerdown", 300, 40, 11);
+      press(nav, "pointerup", 300, 40, 11);
+      nav.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 }));
+      chips[1].dispatchEvent(
+        new MouseEvent("click", { bubbles: true, detail: 0 }),
+      );
+      expect(navigated).toHaveBeenCalledTimes(4);
+      expect(exposed).toHaveBeenCalledTimes(1);
+    } finally {
+      remove();
+    }
+  });
+
+  it("does not choose or navigate after a navigation press drags onto a target", () => {
+    const { fade, nav, remove } = withNavigation();
+    const navigated = vi.fn();
+    nav.addEventListener("click", navigated);
+    try {
+      openChooser(fade);
+      press(nav, "pointerdown", 300, 40, 9);
+      press(nav, "pointermove", 250, 40, 9);
+      press(nav, "pointerup", 250, 40, 9);
+      nav.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }),
+      );
+      expect(navigated).not.toHaveBeenCalled();
+      expect(log).toEqual([]);
+      expect(chooserViews.at(-1)).not.toBeNull();
+    } finally {
+      remove();
+    }
+  });
+
+  it("counts a navigation press toward existing two-finger cancellation", () => {
+    const { fade, nav, remove } = withNavigation();
+    const navigated = vi.fn();
+    nav.addEventListener("click", navigated);
+    try {
+      openChooser(fade);
+      press(nav, "pointerdown", 300, 40, 9);
+      press(fade, "pointerdown", 204, 117, 10);
+      press(nav, "pointerup", 300, 40, 9);
+      press(fade, "pointerup", 204, 117, 10);
+      expect(restored).toBe(1);
+      expect(navigated).not.toHaveBeenCalled();
+      expect(log).toEqual([]);
+      expect(chooserViews.at(-1)).toBeNull();
+    } finally {
+      remove();
+    }
   });
 });
 

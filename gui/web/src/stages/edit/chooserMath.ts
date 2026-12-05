@@ -2,8 +2,7 @@
  * Where the target chooser's chips sit for a held point (spec-edit
  * POP-CHOOSER): a shallow fan above the press point, below it near the top of
  * the box, and swung away from a side edge. Nothing here imports `timeline/`.
- * Every number is in the leaf's own coordinates: the host converts, and keeps
- * the five best-ranked targets.
+ * Every number is in the leaf's own coordinates: the host converts.
  */
 import type { Bounds, Point } from "./createMenuLayout";
 
@@ -37,8 +36,22 @@ export const CHOOSER_CAPTION_HALF_PX = 120;
 export const CHOOSER_CLEAR_PX = 28;
 /** The root font size the base numbers above are written for. */
 export const CHOOSER_BASE_REM_PX = 16;
-/** The most chips drawn at once; the host keeps the best-ranked. */
+/** The most chips drawn at once, including navigation. */
 export const CHOOSER_MAX_CHIPS = 5;
+
+export function chooserPageSizes(total: number): number[] {
+  if (total <= CHOOSER_MAX_CHIPS) return [total];
+  const edgeCapacity = CHOOSER_MAX_CHIPS - 1;
+  const sizes = [edgeCapacity];
+  let remaining = total - edgeCapacity;
+  while (remaining > edgeCapacity) {
+    const middleCapacity = CHOOSER_MAX_CHIPS - 2;
+    sizes.push(middleCapacity);
+    remaining -= middleCapacity;
+  }
+  sizes.push(remaining);
+  return sizes;
+}
 
 type ChipPlacement = "above" | "below";
 

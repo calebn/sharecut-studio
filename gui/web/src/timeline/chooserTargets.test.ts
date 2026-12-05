@@ -174,7 +174,7 @@ describe("chooserTargetsOf", () => {
     expect(targets.map((t) => t.trackColorIndex)).toEqual([0, 1, 4, 0]);
   });
 
-  it("keeps all of up to five hits and lists the cut ones after them", () => {
+  it("returns every hit including the overflow", () => {
     const hits = Array.from({ length: 7 }, (_, i) =>
       hit(i % 2 ? "trim-in" : "trim-out", { x: 100 - i }),
     );
@@ -183,7 +183,7 @@ describe("chooserTargetsOf", () => {
     expect(new Set(targets.map((t) => t.id)).size).toBe(7);
   });
 
-  it("never cuts the selected target, even as the second of its kind", () => {
+  it("keeps selected target on initial page, even as the second of its kind", () => {
     const hits = [
       hit("envelope-point", { x: 10, detail: "1.00" }),
       hit("roll", { x: 20 }),
@@ -194,14 +194,8 @@ describe("chooserTargetsOf", () => {
       hit("envelope-point", { x: 70, detail: "0.80", selected: true }),
     ];
     const targets = chooserTargetsOf(hits);
-    expect(targets.slice(0, 5).map((t) => t.id)).toEqual([
-      "0",
-      "1",
-      "2",
-      "3",
-      "6",
-    ]);
-    expect(targets.slice(5).map((t) => t.id)).toEqual(["4", "5"]);
+    expect(targets.slice(0, 4).map((t) => t.id)).toEqual(["0", "1", "2", "6"]);
+    expect(targets.slice(4).map((t) => t.id)).toEqual(["3", "4", "5"]);
   });
 
   it("keeps a distinct kind that ranks beyond five hits of one kind", () => {
@@ -210,29 +204,16 @@ describe("chooserTargetsOf", () => {
       hit("roll", { x: 100 }),
     ];
     const targets = chooserTargetsOf(hits);
-    expect(targets.slice(0, 5).map((t) => t.id)).toEqual([
-      "0",
-      "1",
-      "2",
-      "3",
-      "5",
-    ]);
-    expect(targets[5].id).toBe("4");
+    expect(targets.slice(0, 4).map((t) => t.id)).toEqual(["0", "1", "2", "5"]);
+    expect(targets.slice(4).map((t) => t.id)).toEqual(["3", "4"]);
   });
 
-  it("keeps the five best-ranked when the kinds repeat", () => {
+  it("keeps best-ranked first-page slots when the kinds repeat", () => {
     const hits = Array.from({ length: 6 }, (_, i) =>
       hit("trim-in", { x: i * 10 }),
     );
     const targets = chooserTargetsOf(hits);
-    expect(targets.slice(0, 5).map((t) => t.id)).toEqual([
-      "0",
-      "1",
-      "2",
-      "3",
-      "4",
-    ]);
-    expect(targets[5].id).toBe("5");
+    expect(targets.map((t) => t.id)).toEqual(["0", "1", "2", "3", "4", "5"]);
   });
 
   it("keeps a seam's five edge hits as five kinds", () => {
@@ -247,7 +228,7 @@ describe("chooserTargetsOf", () => {
     expect(new Set(targets.map((t) => t.kind)).size).toBe(5);
   });
 
-  it("keeps five distinct kinds over a clip edge and cuts the second envelope point first", () => {
+  it("keeps four distinct kinds over a clip edge and ranks remaining hits for overflow", () => {
     const hits = [
       hit("envelope-point", { x: 10, detail: "1.00" }),
       hit("fade-out", { x: 20 }),
@@ -258,14 +239,13 @@ describe("chooserTargetsOf", () => {
       hit("trim-in", { x: 70 }),
     ];
     const targets = chooserTargetsOf(hits);
-    expect(targets.slice(0, 5).map((t) => t.kind)).toEqual([
+    expect(targets.slice(0, 4).map((t) => t.kind)).toEqual([
       "envelope-point",
       "fade-out",
       "seam",
       "fade-in",
-      "trim-end",
     ]);
-    expect(targets.slice(5).map((t) => t.id)).toEqual(["3", "6"]);
+    expect(targets.slice(4).map((t) => t.id)).toEqual(["3", "5", "6"]);
   });
 });
 
@@ -333,7 +313,7 @@ describe("chooserTargetsOf tags", () => {
     ).toEqual([undefined, undefined]);
   });
 
-  it("never tags a cut point", () => {
+  it("does not tag lone points on different pages", () => {
     const targets = chooserTargetsOf([
       hit("envelope-point", { x: 10, detail: "1.00" }),
       hit("envelope-point", { x: 15, detail: "0.90" }),
@@ -343,7 +323,42 @@ describe("chooserTargetsOf tags", () => {
       hit("social-clip", { x: 50 }),
       hit("trim-in", { x: 60 }),
     ]);
-    expect(targets.slice(5).map((t) => t.tag)).toEqual([undefined, undefined]);
+    expect(targets.every((t) => t.tag === undefined)).toBe(true);
+  });
+
+  it("tags points on an overflow page", () => {
+    const targets = chooserTargetsOf([
+      hit("envelope-point", { x: 10, detail: "1.00" }),
+      hit("roll", { x: 20 }),
+      hit("comment", { x: 30 }),
+      hit("chapter", { x: 40 }),
+      hit("envelope-point", { x: 45, detail: "0.90" }),
+      hit("envelope-point", { x: 50, detail: "0.80" }),
+      hit("envelope-point", { x: 55, detail: "0.70" }),
+    ]);
+    expect(targets.slice(4).map((t) => t.tag)).toEqual([
+      "0.90×",
+      "0.80×",
+      "0.70×",
+    ]);
+  });
+
+  it("provides exact visible compact tags and preserves precise original labels", () => {
+    const targets = chooserTargetsOf([
+      hit("envelope-point", { time: 5.12, detail: "0.80" }),
+      hit("envelope-point", { time: 5.28, detail: "0.80" }),
+    ]);
+    expect(targets.map((t) => t.label)).toEqual([
+      "0.80× at 00:05.120",
+      "0.80× at 00:05.280",
+    ]);
+    expect(targets.map((t) => t.accessibleLabel)).toEqual([
+      "0.80× at 0:05.1",
+      "0.80× at 0:05.2",
+    ]);
+    expect(targets.every((t) => t.accessibleLabel?.includes(t.tag!))).toBe(
+      true,
+    );
   });
 
   it("tags only the points among other kinds", () => {

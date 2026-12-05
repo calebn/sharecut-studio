@@ -2,6 +2,8 @@ import {
   type CSSProperties,
   type FocusEvent,
   memo,
+  useId,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -11,6 +13,7 @@ import { rootFontPx, touchMinPx } from "../../ui/rootFont";
 import { useMenuKeyboard } from "../../ui/useMenuKeyboard";
 import { useStableCallback } from "../../utils/useStableCallback";
 import {
+  CHOOSER_CONTROL_ATTR,
   type ChooserKind,
   KIND_ICONS,
   KIND_NAMES,
@@ -18,8 +21,8 @@ import {
 } from "./chooserKinds";
 import {
   CHOOSER_EDGE_PX,
-  CHOOSER_MAX_CHIPS,
   chooserChipPx,
+  chooserPageSizes,
   layoutChips,
 } from "./chooserMath";
 import type { Bounds, Point } from "./createMenuLayout";
@@ -32,16 +35,17 @@ export type ChooserTarget = {
   trackColorIndex: number;
   /** The caption while the finger is over this chip. */
   label: string;
+  accessibleLabel?: string;
   /**
    * A few characters drawn on the chip's outer edge to tell it from a chip of
-   * the same kind. The host sets it only when the kind repeats in the fan. Not
-   * spoken: the label already carries it.
+   * the same kind. The host sets it only when the kind repeats on a page. The
+   * tag is hidden from AT; its text is in the accessible name.
    */
   tag?: string;
 };
 
 export type TargetChooserProps = {
-  /** At most five are drawn, in this order (left to right); fewer than two draw nothing. */
+  /** The complete ordered targets; pages keep original IDs. Fewer than two draw nothing. */
   targets: readonly ChooserTarget[];
   /** The press point, in the positioned box the leaf is mounted in. */
   anchor: Point;
@@ -51,6 +55,7 @@ export type TargetChooserProps = {
   over?: string | null;
   /** The finger lifted with no pick and no chip is active: the caption reads CHOOSER_LIFTED_HINT. */
   lifted?: boolean;
+  fingerDown?: boolean;
   onPick: (id: string) => void;
   onCancel: () => void;
 };
@@ -61,7 +66,36 @@ export const CHOOSER_LIFTED_HINT = "Tap an item, or tap away";
 type FanProps = Omit<TargetChooserProps, "over" | "lifted"> & {
   over: string | null;
   lifted: boolean;
+  fingerDown: boolean;
 };
+
+type FanItem =
+  | { kind: "target"; target: ChooserTarget }
+  | { kind: "previous"; page: number }
+  | { kind: "more"; page: number; remaining: number };
+
+function fanItems(
+  targets: readonly ChooserTarget[],
+  page: number,
+): {
+  items: FanItem[];
+  pages: number;
+} {
+  const sizes = chooserPageSizes(targets.length);
+  const start = sizes.slice(0, page).reduce((sum, size) => sum + size, 0);
+  const end = start + sizes[page];
+  const items: FanItem[] = targets
+    .slice(start, end)
+    .map((target) => ({ kind: "target", target }));
+  if (page > 0) items.unshift({ kind: "previous", page: page - 1 });
+  if (end < targets.length)
+    items.push({
+      kind: "more",
+      page: page + 1,
+      remaining: targets.length - end,
+    });
+  return { items, pages: sizes.length };
+}
 
 /** The fan in its box; it owns the keyboard hook, so it mounts only for two targets or more. */
 function Fan({
@@ -70,10 +104,25 @@ function Fan({
   bounds,
   over,
   lifted,
+  fingerDown,
   onPick,
   onCancel,
 }: FanProps) {
   const [panel, setPanel] = useState<HTMLDivElement | null>(null);
+  const [page, setPage] = useState(0);
+  const descriptionPrefix = useId();
+  const focusPage = useRef(false);
+  const go = (next: number) => {
+    if (fingerDown) return;
+    panel?.focus();
+    focusPage.current = true;
+    setPage(next);
+  };
+  useLayoutEffect(() => {
+    if (!focusPage.current) return;
+    focusPage.current = false;
+    panel?.querySelector<HTMLElement>(`[${TARGET_ID_ATTR}]`)?.focus();
+  }, [panel, page]);
   const close = useStableCallback(() => onCancel());
   // One pick per open: a lift that also yields a click, or a double
   // activation, must not commit twice. The fan is per mount, so no reset.
@@ -95,7 +144,7 @@ function Fan({
     if (next instanceof Node && event.currentTarget.contains(next)) return;
     close();
   };
-  const shown = targets.slice(0, CHOOSER_MAX_CHIPS);
+  const { items, pages } = fanItems(targets, page);
   // Read once per mount: the fan is transient, so a text-size change while it
   // is open waits for the next open.
   const [{ touchMin, rem }] = useState(() => ({
@@ -103,7 +152,7 @@ function Fan({
     rem: rootFontPx(),
   }));
   const chip = chooserChipPx(
-    shown.length,
+    items.length,
     bounds.right - bounds.left,
     touchMin,
     {
@@ -114,13 +163,16 @@ function Fan({
       rem,
     },
   );
-  const layout = layoutChips(shown.length, anchor, bounds, { chip, rem });
+  const layout = layoutChips(items.length, anchor, bounds, { chip, rem });
+  const showBackTag = chip >= 2 * rem;
   const label =
-    targets.length > CHOOSER_MAX_CHIPS
-      ? `Targets here, showing ${CHOOSER_MAX_CHIPS} of ${targets.length}`
-      : `Targets here, ${shown.length}`;
+    pages > 1
+      ? `Targets here, ${targets.length}, page ${page + 1} of ${pages}`
+      : `Targets here, ${targets.length}`;
   // A blank label draws no caption pill and names its chip by its kind alone.
-  const overTarget = shown.find((target) => target.id === over);
+  const overTarget = items
+    .flatMap((item) => (item.kind === "target" ? [item.target] : []))
+    .find((target) => target.id === over);
   const overLabel = overTarget?.label.trim();
   const caption = overTarget
     ? overLabel || null
@@ -141,14 +193,61 @@ function Fan({
       tabIndex={-1}
       className="edit-target-chooser"
       data-placement={layout.placement}
-      data-tagged={shown.some((target) => target.tag) ? "" : undefined}
+      data-tagged={
+        items.some((item) =>
+          item.kind === "target"
+            ? item.target.tag
+            : item.kind === "more" || showBackTag,
+        )
+          ? ""
+          : undefined
+      }
       style={panelStyle}
       onBlur={leave}
     >
-      {shown.map((target, index) => {
+      {items.map((item, index) => {
         const center = layout.centers[index];
+        if (item.kind !== "target") {
+          const more = item.kind === "more";
+          const name = more
+            ? `More targets, +${item.remaining} remaining`
+            : "Back, previous targets";
+          const style: CSSProperties & Record<"--edit-chooser-ring", string> = {
+            left: center.x,
+            top: center.y,
+            "--edit-chooser-ring": "var(--color-text-on-overlay)",
+          };
+          return (
+            <button
+              key={item.kind}
+              type="button"
+              role="menuitem"
+              tabIndex={-1}
+              aria-label={name}
+              aria-disabled={fingerDown || undefined}
+              className="edit-target-chooser-chip"
+              {...{ [CHOOSER_CONTROL_ATTR]: item.kind }}
+              style={style}
+              onClick={() => go(item.page)}
+            >
+              <SystemIcon
+                name={more ? "chevron-right" : "chevron-left"}
+                size={20}
+              />
+              {more || showBackTag ? (
+                <span className="edit-target-chooser-tag" aria-hidden="true">
+                  {more ? `+${item.remaining}` : "Back"}
+                </span>
+              ) : null}
+            </button>
+          );
+        }
+        const target = item.target;
+        const descriptionId = target.accessibleLabel
+          ? `${descriptionPrefix}-${target.id}`
+          : undefined;
         const kindName = KIND_NAMES[target.kind];
-        const text = target.label.trim();
+        const text = (target.accessibleLabel ?? target.label).trim();
         const name = !text
           ? kindName
           : text.startsWith(`${kindName} at `)
@@ -166,6 +265,7 @@ function Fan({
             role="menuitem"
             tabIndex={-1}
             aria-label={name}
+            aria-describedby={descriptionId}
             className={
               target.id === over
                 ? "edit-target-chooser-chip is-over"
@@ -181,6 +281,11 @@ function Fan({
             {target.tag ? (
               <span className="edit-target-chooser-tag" aria-hidden="true">
                 {target.tag}
+              </span>
+            ) : null}
+            {descriptionId ? (
+              <span id={descriptionId} className="sr-only">
+                {target.label}
               </span>
             ) : null}
           </button>
@@ -224,10 +329,11 @@ function Fan({
 function TargetChooserView({
   over = null,
   lifted = false,
+  fingerDown = false,
   ...props
 }: TargetChooserProps) {
   if (props.targets.length < 2) return null;
-  return <Fan {...props} over={over} lifted={lifted} />;
+  return <Fan {...props} over={over} lifted={lifted} fingerDown={fingerDown} />;
 }
 
 export const TargetChooser = memo(TargetChooserView);

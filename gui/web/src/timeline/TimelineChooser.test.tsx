@@ -302,7 +302,7 @@ describe("TimelineChooser", () => {
     });
   });
 
-  it("shows the five best-ranked of more, and says so", () => {
+  it("shows the preferred first four and More, and announces the route", () => {
     const many = Array.from({ length: 7 }, (_, i) =>
       hit(target(hitTargetProps("chapter", `ch${i}`, i)), {
         kind: "chapter",
@@ -311,15 +311,19 @@ describe("TimelineChooser", () => {
     );
     show({ hits: many });
     expect(chips()).toHaveLength(5);
-    expect(chips().map((c) => c.getAttribute("aria-label"))).toEqual(
-      [0, 1, 2, 3, 4].map((i) => `Chapter, 00:0${i}.000`),
-    );
+    expect(chips().map((c) => c.getAttribute("aria-label"))).toEqual([
+      ...[0, 1, 2, 3].map((i) => `Chapter, 00:0${i}.000`),
+      "More targets, +3 remaining",
+    ]);
     expect(
-      screen.getByRole("menu", { name: "Targets here, showing 5 of 7" }),
+      screen.getByRole("menu", { name: "Targets here, 7, page 1 of 2" }),
     ).toBeVisible();
-    expect(announce).toHaveBeenCalledWith("7 targets here, showing 5 of 7", {
-      toast: false,
-    });
+    expect(announce).toHaveBeenCalledWith(
+      "7 targets here, use More targets for the rest",
+      {
+        toast: false,
+      },
+    );
   });
 
   it("never cuts the selected target, even as the second of its kind", () => {
@@ -344,8 +348,8 @@ describe("TimelineChooser", () => {
       "Trim start at 00:00.000",
       "Seam, 00:01.000",
       "Suggestion, Pending start at 00:02.000",
-      "Comment, 00:03.000",
       "Trim end at 00:06.000, selected",
+      "More targets, +3 remaining",
     ]);
   });
 

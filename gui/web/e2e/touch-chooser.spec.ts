@@ -3,12 +3,14 @@ import {
   type BrowserContext,
   type CDPSession,
   expect,
+  type Locator,
   type Page,
   test,
 } from "@playwright/test";
 import { LONG_PRESS_MS } from "../src/hooks/gestureConstants";
 import { STUDIO_AXE_DISABLED_RULES } from "./axe";
 import { rulerWidthPx } from "./deepZoom";
+import { postDocumentCommand } from "./documentCommand";
 import { e2eProjectPath } from "./env";
 import { pinFixedLaneHeight } from "./laneHeight";
 import {
@@ -113,13 +115,14 @@ const KIND_BY_LABEL: [string, string][] = [
   ["Trim end", "trim-out"],
   ["Seam", "roll"],
   ["Chapter", "chapter"],
+  ["Clip", "clip"],
 ];
 
 function labelTarget(label: string): { kind: string; time: number } {
   const kind = KIND_BY_LABEL.find(
     ([name]) => label.startsWith(name) || label.includes(`, ${name}`),
   )?.[1];
-  const [, mm, ss] = label.match(/(\d+):(\d+\.\d+)(?:, selected)?$/) ?? [];
+  const [, mm, ss] = label.match(/(\d+):(\d+(?:\.\d+)?)(?:, selected)?$/) ?? [];
   if (!kind || mm == null) throw new Error(`unparsed chip label ${label}`);
   return { kind, time: Number(mm) * 60 + Number(ss) };
 }
@@ -131,6 +134,17 @@ async function chipLabels(page: Page): Promise<string[]> {
   return chips(page).evaluateAll((els) =>
     els.map((e) => e.getAttribute("aria-label") ?? ""),
   );
+}
+
+async function preciseTargetLabel(
+  chip: Locator,
+  label: string,
+): Promise<string> {
+  const description = await chip.evaluate((el) => {
+    const id = el.getAttribute("aria-describedby");
+    return id ? document.getElementById(id)?.textContent : null;
+  });
+  return description ? `Envelope point, ${description}` : label;
 }
 
 /** Where a finger lands on each cluster. */
@@ -435,19 +449,29 @@ test("each chip picks its own target", async ({ page }, info) => {
     await setZoom(page, 0);
     const at = await clusterPoint(page, cluster);
     expect(await openAt(cdp, page, at)).toBe(true);
-    const count = await chips(page).count();
-    for (let i = 0; i < count; i += 1) {
-      if (i > 0) {
-        await page.reload();
-        await openTimeline(page, "phone", "dark");
-        await setZoom(page, 0);
-        expect(await openAt(cdp, page, await clusterPoint(page, cluster))).toBe(
-          true,
-        );
+    const labels: string[] = [];
+    for (;;) {
+      labels.push(...(await targetChipsOnPage(page)).map((t) => t.label));
+      if (!(await moreTargets(page).count())) break;
+      await tapChooserControl(cdp, page, moreTargets(page));
+    }
+    expect(new Set(labels).size).toBe(labels.length);
+    for (const label of labels) {
+      await page.reload();
+      await openTimeline(page, "phone", "dark");
+      await setZoom(page, 0);
+      expect(await openAt(cdp, page, await clusterPoint(page, cluster))).toBe(
+        true,
+      );
+      const chip = chooser(page).getByRole("menuitem", {
+        name: label,
+        exact: true,
+      });
+      while (!(await chip.count())) {
+        await expect(moreTargets(page)).toBeVisible();
+        await tapChooserControl(cdp, page, moreTargets(page));
       }
-      const chip = chips(page).nth(i);
-      const label = (await chip.getAttribute("aria-label")) ?? "";
-      const want = labelTarget(label);
+      const want = labelTarget(await preciseTargetLabel(chip, label));
       const id = await page.evaluate(
         ({ kind, time }) =>
           [...document.querySelectorAll(`[data-hit-kind="${kind}"]`)]
@@ -1009,3 +1033,316 @@ test("axe, themes and reduced motion with the chooser open", async ({
     });
   }
 });
+
+async function crowdedFixture(page: Page) {
+  await buildFixture(page);
+  const original = [
+    { id: "env-a", time: 5, value: 1 },
+    { id: "env-edge", time: 10, value: 0.8 },
+    { id: "env-c", time: 16, value: 1 },
+    { id: "env-join", time: 40, value: 1.2 },
+  ];
+  const crowded = [-0.3, -0.2, -0.1, 0.1, 0.2, 0.3].map((offset, i) => ({
+    id: `env-crowd-${i}`,
+    time: 10 + offset,
+    value: 0.8,
+  }));
+  await postDocumentCommand(
+    page,
+    CLIENT_ID,
+    "SetEnvelope",
+    {
+      track_id: "reference",
+      expected_points: original,
+      points: [...original, ...crowded].sort((a, b) => a.time - b.time),
+    },
+    projectPath,
+  );
+}
+
+const moreTargets = (page: Page) =>
+  chooser(page).getByRole("menuitem", { name: /^More targets/ });
+const previousTargets = (page: Page) =>
+  chooser(page).getByRole("menuitem", { name: "Back, previous targets" });
+const realTargets = (page: Page) => chooser(page).locator("[data-target-id]");
+
+async function tapChooserControl(
+  cdp: CDPSession,
+  page: Page,
+  control: Locator,
+) {
+  const box = await control.boundingBox();
+  if (!box) throw new Error("missing chooser control");
+  const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  await touch(cdp, "touchStart", [at]);
+  await touch(cdp, "touchEnd");
+  await page.clock.runFor(250);
+}
+async function targetChipsOnPage(page: Page) {
+  return realTargets(page).evaluateAll((els) =>
+    els.map((e) => ({
+      id: e.getAttribute("data-target-id")!,
+      label: e.getAttribute("aria-label")!,
+    })),
+  );
+}
+
+test("overflow control has an explicit safe touch route", async ({
+  page,
+  context,
+}, info) => {
+  await openProject(page, projectPath);
+  await crowdedFixture(page);
+  const { page: p, cdp } = await newTouchPage(context);
+  await openTimeline(p, "phone", "dark");
+  await setZoom(p, 0);
+  const at = await centerOf(
+    p,
+    `${lane} [data-hit-kind="envelope-point"][data-hit-id="env-edge"]`,
+  );
+  const before = await pickState(p);
+  const writes = watchCommands(p);
+  await touch(cdp, "touchStart", [at]);
+  await p.clock.runFor(HOLD_MS);
+  await expect(chooser(p)).toHaveAttribute(
+    "aria-label",
+    /Targets here, 12, page 1 of/,
+  );
+  await expect(moreTargets(p)).toHaveAttribute("aria-disabled", "true");
+  const box = (await moreTargets(p).boundingBox())!;
+  const nav = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  await touch(cdp, "touchMove", [nav]);
+  await touch(cdp, "touchEnd");
+  await p.clock.runFor(250);
+  await expect(chooser(p)).toHaveAttribute("aria-label", /page 1 of/);
+  await expect(moreTargets(p)).not.toHaveAttribute("aria-disabled", "true");
+  const chip = (await realTargets(p).first().boundingBox())!;
+  const target = { x: chip.x + chip.width / 2, y: chip.y + chip.height / 2 };
+  await touch(cdp, "touchStart", [nav]);
+  await touch(cdp, "touchMove", [target]);
+  await touch(cdp, "touchEnd");
+  await p.clock.runFor(250);
+  await expect(chooser(p)).toHaveAttribute("aria-label", /page 1 of/);
+  await expect
+    .poll(async () => (await pickState(p)).selectedClips)
+    .toEqual(before.selectedClips);
+  const rows = [];
+  for (let i = 1; ; i++) {
+    rows.push(...(await targetChipsOnPage(p)));
+    await shot(info, p, `overflow-page-${i}`);
+    if (!(await moreTargets(p).count())) break;
+    await tapChooserControl(cdp, p, moreTargets(p));
+    await expect(chooser(p)).toHaveAttribute(
+      "aria-label",
+      new RegExp(`page ${i + 1} of`),
+    );
+  }
+  json(info, "overflow-targets", rows);
+  expect(rows).toHaveLength(12);
+  expect(new Set(rows.map((r) => r.id)).size).toBe(rows.length);
+  await tapChooserControl(cdp, p, previousTargets(p));
+  await expect(chooser(p)).toHaveAttribute("aria-label", /page 3 of/);
+  await closeChooser(p);
+  expect(writes).toEqual([]);
+  await p.close();
+});
+
+for (const cell of [
+  {
+    name: "phone",
+    viewport: "phone",
+    size: { width: 390, height: 844 },
+    root: 16,
+    theme: "light",
+  },
+  {
+    name: "tablet",
+    viewport: "tablet",
+    size: { width: 820, height: 1180 },
+    root: 16,
+    theme: "dark",
+  },
+  {
+    name: "short phone 200%",
+    viewport: "phone",
+    size: { width: 320, height: 568 },
+    root: 32,
+    theme: "dark",
+  },
+] as const) {
+  test(`every overflow target is reachable by touch and keys at ${cell.name}`, async ({
+    page,
+    context,
+  }, info) => {
+    await openProject(page, projectPath);
+    await crowdedFixture(page);
+    const { page: p, cdp } = await newTouchPage(context);
+    const writes = watchCommands(p);
+    const openCrowded = async (reload: boolean) => {
+      if (reload) await p.reload();
+      await openTimeline(p, cell.viewport, cell.theme, cell.size);
+      if (cell.root !== 16)
+        await p.locator("html").evaluate((el, root) => {
+          el.style.fontSize = `${root}px`;
+        }, cell.root);
+      await setZoom(p, 0, "keyboard");
+      const at = await centerOf(
+        p,
+        `${lane} [data-hit-kind="envelope-point"][data-hit-id="env-edge"]`,
+      );
+      expect(await openAt(cdp, p, at)).toBe(true);
+    };
+    const nextPage = async (mode: "touch" | "keyboard") => {
+      const more = moreTargets(p);
+      await expect(more).toBeVisible();
+      if (mode === "touch") await tapChooserControl(cdp, p, more);
+      else {
+        await p.keyboard.press("End");
+        await expect(more).toBeFocused();
+        await p.keyboard.press("Enter");
+      }
+      await expect(realTargets(p).first()).toBeFocused();
+    };
+    await openCrowded(false);
+    const totalText = await chooser(p).getAttribute("aria-label");
+    const total = Number(totalText?.match(/Targets here, (\d+), page/)?.[1]);
+    expect(total).toBeGreaterThan(5);
+    const reached: { id: string; label: string }[] = [];
+    for (let n = 1; ; n++) {
+      await expect(chooser(p)).toHaveAttribute(
+        "aria-label",
+        new RegExp(`page ${n} of`),
+      );
+      const geometry = await chips(p).evaluateAll((items) =>
+        items.map((el) => {
+          const rect = el.getBoundingClientRect();
+          const hit = document.elementFromPoint(
+            rect.x + rect.width / 2,
+            rect.y + rect.height / 2,
+          );
+          const nav = el.getAttribute("data-chooser-control");
+          const tag = nav ? el.querySelector(".edit-target-chooser-tag") : null;
+          return {
+            label: el.getAttribute("aria-label"),
+            nav,
+            navTag: tag?.textContent ?? null,
+            navTagFits: !tag || tag.scrollWidth <= tag.clientWidth + 1,
+            rect: rect.toJSON(),
+            full:
+              rect.left >= 0 &&
+              rect.top >= 0 &&
+              rect.right <= innerWidth &&
+              rect.bottom <= innerHeight,
+            hit: hit !== null && el.contains(hit),
+          };
+        }),
+      );
+      expect(
+        geometry.every(
+          (g) =>
+            g.full &&
+            g.hit &&
+            g.rect.width >= 44 &&
+            g.rect.height >= 44 &&
+            g.navTagFits,
+        ),
+      ).toBe(true);
+      for (const g of geometry) {
+        if (g.nav === "more") expect(g.navTag).toMatch(/^\+\d+$/);
+        if (g.nav === "previous")
+          expect(g.navTag).toBe(g.rect.width >= 2 * cell.root ? "Back" : null);
+      }
+      json(info, `page-${n}-geometry`, geometry);
+      await expectPageChooserAxe(p);
+      await shot(info, p, `overflow-page-${n}`);
+      reached.push(...(await targetChipsOnPage(p)));
+      if (!(await moreTargets(p).count())) break;
+      await nextPage("touch");
+    }
+    expect(reached).toHaveLength(total);
+    expect(new Set(reached.map((t) => t.id)).size).toBe(total);
+    expect(new Set(reached.map((t) => t.label)).size).toBe(total);
+    await closeChooser(p);
+    const results = [];
+    for (const mode of ["touch", "keyboard"] as const) {
+      for (const t of reached) {
+        await openCrowded(true);
+        const actual = chooser(p).getByRole("menuitem", {
+          name: t.label,
+          exact: true,
+        });
+        while (!(await actual.count())) {
+          await nextPage(mode);
+        }
+        const want = labelTarget(await preciseTargetLabel(actual, t.label));
+        const id = await p.evaluate(
+          ({ kind, time }) =>
+            [...document.querySelectorAll(`[data-hit-kind="${kind}"]`)]
+              .find(
+                (el) =>
+                  Math.abs(Number(el.getAttribute("data-hit-time")) - time) <
+                  0.001,
+              )
+              ?.getAttribute("data-hit-id") ?? null,
+          want,
+        );
+        expect(id).not.toBeNull();
+        if (mode === "touch") await tapChooserControl(cdp, p, actual);
+        else {
+          const index = (await chipLabels(p)).indexOf(t.label);
+          expect(index).toBeGreaterThanOrEqual(0);
+          await p.keyboard.press("Home");
+          for (let i = 0; i < index; i++) await p.keyboard.press("ArrowRight");
+          await expect(actual).toBeFocused();
+          await p.keyboard.press("Enter");
+        }
+        await expect(chooser(p)).toHaveCount(0);
+        await p.clock.runFor(300);
+        const after = await pickState(p);
+        const focused = await p.evaluate(() => ({
+          kind: document.activeElement?.getAttribute("data-hit-kind"),
+          id: document.activeElement?.getAttribute("data-hit-id"),
+        }));
+        const picked =
+          mode === "keyboard"
+            ? focused.kind === want.kind && focused.id === id
+            : want.kind === "envelope-point"
+              ? after.pressedPointId === id
+              : want.kind === "roll"
+                ? after.selectedJoinId === id
+                : after.selectedClips.includes(id);
+        results.push({ mode, label: t.label, id, picked, after, focused });
+        if (!picked) json(info, "failed-target-picks", results);
+        expect(picked, `${mode} ${t.label}`).toBe(true);
+      }
+    }
+    json(info, "all-target-picks", results);
+    expect(results).toHaveLength(total * 2);
+    await openCrowded(true);
+    await nextPage("keyboard");
+    await p.keyboard.press("Home");
+    await expect(previousTargets(p)).toBeFocused();
+    await p.keyboard.press("Enter");
+    await expect(chooser(p)).toHaveAttribute("aria-label", /page 1 of/);
+    await expect(realTargets(p).first()).toBeFocused();
+    await nextPage("touch");
+    const scrim = p.locator(".timeline-create-scrim");
+    await tapChooserControl(cdp, p, scrim);
+    await expect(chooser(p)).toHaveCount(0);
+    expect(writes).toEqual([]);
+    await p.close();
+  });
+}
+
+async function expectPageChooserAxe(page: Page) {
+  const result = await new AxeBuilder({ page })
+    .include(".edit-target-chooser")
+    .disableRules([...STUDIO_AXE_DISABLED_RULES])
+    .analyze();
+  expect(
+    result.violations.map((v) => ({
+      id: v.id,
+      nodes: v.nodes.map((n) => n.html),
+    })),
+  ).toEqual([]);
+}

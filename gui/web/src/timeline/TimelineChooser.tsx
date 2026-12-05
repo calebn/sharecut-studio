@@ -9,7 +9,10 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-import { TARGET_ID_ATTR } from "../stages/edit/chooserKinds";
+import {
+  CHOOSER_CONTROL_ATTR,
+  TARGET_ID_ATTR,
+} from "../stages/edit/chooserKinds";
 import { CHOOSER_MAX_CHIPS } from "../stages/edit/chooserMath";
 import type { Bounds } from "../stages/edit/createMenuLayout";
 import {
@@ -31,8 +34,15 @@ export interface TimelineChooserProps {
 
 function announcement(total: number): string {
   return total > CHOOSER_MAX_CHIPS
-    ? `${total} targets here, showing ${CHOOSER_MAX_CHIPS} of ${total}`
+    ? `${total} targets here, use More targets for the rest`
     : `${total} targets here`;
+}
+
+function isChooserControl(target: EventTarget | null): boolean {
+  return (
+    target instanceof Element &&
+    target.closest(`[${CHOOSER_CONTROL_ATTR}]`) !== null
+  );
 }
 
 function chipId(target: EventTarget | null): string | null {
@@ -84,7 +94,8 @@ export function TimelineChooser({
     pointerType.current = e.pointerType;
     // No compatibility mousedown: it would land on the timeline once the
     // chooser unmounts and pull focus off the picked target.
-    if (chipId(e.target) !== null) e.preventDefault();
+    if (chipId(e.target) !== null || isChooserControl(e.target))
+      e.preventDefault();
   };
   const onClickCapture = (e: MouseEvent<HTMLDivElement>) => {
     pickType.current =
@@ -96,7 +107,10 @@ export function TimelineChooser({
   const onFocus = (e: FocusEvent<HTMLDivElement>) => {
     const id = chipId(e.target);
     setFocused(id);
-    if (id === null) return;
+    if (id === null) {
+      if (isChooserControl(e.target)) setFocusMoved(true);
+      return;
+    }
     // The chip useMenuKeyboard focused as the fan opened is the anchor; leaving
     // it latches for this open, even if keys later return to it.
     if (openFocus.current === null) openFocus.current = id;
@@ -135,6 +149,7 @@ export function TimelineChooser({
             bounds={bounds}
             over={over}
             lifted={lifted}
+            fingerDown={view.fingerDown}
             onPick={onPick}
             onCancel={router.close}
           />

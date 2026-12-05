@@ -215,24 +215,33 @@ export async function openTimeline(
 }
 
 /** Fit, then `steps` zoom-ins; returns px per second. */
-export async function setZoom(page: Page, steps: number): Promise<number> {
+export async function setZoom(
+  page: Page,
+  steps: number,
+  via: "pointer" | "keyboard" = "pointer",
+): Promise<number> {
   const ruler = page.locator(".sys-ruler-body").first();
-  // A timeline scrolled sideways slides the ruler's start under the pinned
-  // track headers, and a presence flag sits over its start, so click just past
-  // both and seek back to the start.
-  const clear = await ruler.evaluate((el) => {
-    const left = el.getBoundingClientRect().left;
-    const covers = [
-      document.querySelector(".track-headers"),
-      ...document.querySelectorAll(".sys-presence-hit"),
-    ];
-    const edge = Math.max(
-      left,
-      ...covers.map((cover) => cover?.getBoundingClientRect().right ?? left),
-    );
-    return edge - left;
-  });
-  await ruler.click({ position: { x: Math.max(4, clear + 4), y: 4 } });
+  if (via === "keyboard") {
+    await ruler.focus();
+    await expect(ruler).toBeFocused();
+  } else {
+    // A timeline scrolled sideways slides the ruler's start under the pinned
+    // track headers, and a presence flag sits over its start, so click just past
+    // both and seek back to the start.
+    const clear = await ruler.evaluate((el) => {
+      const left = el.getBoundingClientRect().left;
+      const covers = [
+        document.querySelector(".track-headers"),
+        ...document.querySelectorAll(".sys-presence-hit"),
+      ];
+      const edge = Math.max(
+        left,
+        ...covers.map((cover) => cover?.getBoundingClientRect().right ?? left),
+      );
+      return edge - left;
+    });
+    await ruler.click({ position: { x: Math.max(4, clear + 4), y: 4 } });
+  }
   await page.keyboard.press("Home");
   const { viewportPx, fixedPlayhead } = await page
     .locator(".timeline-scroll")

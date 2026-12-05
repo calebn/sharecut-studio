@@ -1,6 +1,6 @@
 import type { ChooserKind } from "../stages/edit/chooserKinds";
 import { KIND_NAMES } from "../stages/edit/chooserKinds";
-import { CHOOSER_MAX_CHIPS } from "../stages/edit/chooserMath";
+import { chooserPageSizes } from "../stages/edit/chooserMath";
 import type { ChooserTarget } from "../stages/edit/TargetChooser";
 import { useDawStore } from "../state/dawStore";
 import { formatTime } from "../utils/time";
@@ -52,9 +52,10 @@ const NAMED_IN_CAPTION: ReadonlySet<ChooserKind> = new Set([
   "fade-out",
 ]);
 
-function labelOf(hit: ResolvedHit): string {
+function labelOf(hit: ResolvedHit, timeOverride?: string): string {
   const name = subName(hit);
-  const time = formatTime(hitTimeSec(hit.element));
+  const sec = hitTimeSec(hit.element);
+  const time = timeOverride ?? formatTime(sec);
   const kind = CHOOSER_KIND[hit.candidate.kind];
   const label =
     name === KIND_NAMES[kind] && !NAMED_IN_CAPTION.has(kind)
@@ -71,11 +72,12 @@ function trackColorOf(element: Element): number {
 }
 
 /**
- * Which hits the chooser keeps when more than five crowd one spot: a selected
- * target is never cut, then the best-ranked of each kind (chips of one kind
- * share an icon), then the rest by rank.
+ * Keep distinct kinds first because chips of one kind share an icon.
  */
-function keptIndices(hits: readonly ResolvedHit[]): number[] {
+function preferredIndices(
+  hits: readonly ResolvedHit[],
+  count: number,
+): number[] {
   const all = hits.map((_, index) => index);
   const seen = new Set<ChooserKind>();
   const firstOfKind = all.filter((index) => {
@@ -89,7 +91,7 @@ function keptIndices(hits: readonly ResolvedHit[]): number[] {
     ...firstOfKind,
     ...all,
   ];
-  return [...new Set(ranked)].slice(0, CHOOSER_MAX_CHIPS);
+  return [...new Set(ranked)].slice(0, count);
 }
 
 /** The caption's time cut to `digits` fractional digits, so a tag never contradicts it. */
@@ -104,8 +106,8 @@ function timeTag(sec: number, digits: number): string {
 }
 
 /**
- * Short tags that tell the kept envelope points apart: each point's gain when
- * every kept point has one and the gains differ, else its time (whole seconds,
+ * Short tags that tell the envelope points on a page apart: each point's gain when
+ * every point has one and the gains differ, else its time (whole seconds,
  * then tenths, then milliseconds, the first that differs), else none when even
  * the caption's time repeats. Scoped to points (#4947 F6; comments and pending
  * edits are follow-ups). Returns a map from hit index to tag, empty unless two
@@ -137,26 +139,44 @@ function pointTags(
 }
 
 /**
- * The router's ranked hits as the leaf's targets: the five it keeps in x order
- * (left to right, as the leaf draws them), then the ones it cuts, so the leaf
- * can say how many there are. An id is the hit's index in `hits`, which the
- * router reads back from a chip.
+ * The router's ranked hits as the leaf's targets. The preferred first page is
+ * in x order; remaining hits stay in rank order. An id is the original hit
+ * index, regardless of page.
  */
 export function chooserTargetsOf(
   hits: readonly ResolvedHit[],
 ): ChooserTarget[] {
-  const kept = keptIndices(hits).sort(
+  const sizes = chooserPageSizes(hits.length);
+  const kept = preferredIndices(hits, sizes[0]).sort(
     (a, b) =>
       hits[a].candidate.x - hits[b].candidate.x ||
       hits[b].candidate.priority - hits[a].candidate.priority,
   );
-  const cut = hits.flatMap((_, index) => (kept.includes(index) ? [] : [index]));
-  const tags = pointTags(kept, hits);
-  return [...kept, ...cut].map((index) => ({
-    id: String(index),
-    kind: CHOOSER_KIND[hits[index].candidate.kind],
-    trackColorIndex: trackColorOf(hits[index].element),
-    label: labelOf(hits[index]),
-    tag: tags.get(index),
-  }));
+  const rest = hits.flatMap((_, index) =>
+    kept.includes(index) ? [] : [index],
+  );
+  const ordered = [...kept, ...rest];
+  const tags = new Map<number, string>();
+  let offset = 0;
+  for (const size of sizes) {
+    for (const [index, tag] of pointTags(
+      ordered.slice(offset, offset + size),
+      hits,
+    )) {
+      tags.set(index, tag);
+    }
+    offset += size;
+  }
+  return ordered.map((index) => {
+    const hit = hits[index];
+    const tag = tags.get(index);
+    return {
+      id: String(index),
+      kind: CHOOSER_KIND[hit.candidate.kind],
+      trackColorIndex: trackColorOf(hit.element),
+      label: labelOf(hit),
+      accessibleLabel: tag?.includes(":") ? labelOf(hit, tag) : undefined,
+      tag,
+    };
+  });
 }
