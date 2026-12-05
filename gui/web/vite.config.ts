@@ -2,7 +2,11 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
 export function shouldInlineAsset(filePath: string, content: Buffer): boolean {
-  if (/\b(?:keeperProcessor|inputMeterProcessor)\.js$/.test(filePath)) {
+  if (
+    /\b(?:keeperProcessor|inputMeterProcessor|pitchStretchProcessor)\.js$/.test(
+      filePath,
+    )
+  ) {
     return false;
   }
   return content.length < 4096;

@@ -23,6 +23,7 @@ import { useDawStore } from "../../state/dawStore";
 import {
   effectiveChosen,
   playbackSpeedRefusal,
+  useProxyPitchStretchAvailable,
 } from "../../state/playbackSpeed";
 import { transportAvailability } from "../../state/transportAvailability";
 import { useDaw } from "../../state/useDaw";
@@ -256,6 +257,9 @@ export function usePlayerProps(
         : undefined;
   const mayComment = canComment(projectPath, guestMode, shareCapabilities);
   const followingName = leader ? rosterDisplayName(leader) : followingClientId;
+  // Subscribe to runtime worklet availability so the speed button updates immediately
+  // if a live link falls back to 1x even when playbackRate was already 1.
+  useProxyPitchStretchAvailable();
   // The phone bar has no room for it; tapping the time opens the expanded card, which does.
   const showSpeed = !(form === "bar" && shellBreakpoint === "phone");
   const speedRefusal = playbackSpeedRefusal({ followingClientId, projectPath });

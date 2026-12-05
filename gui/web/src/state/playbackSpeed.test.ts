@@ -14,7 +14,13 @@ import {
   resetPlaybackSpeedPrefStateForTests,
 } from "../utils/playbackSpeedPref";
 import { useDawStore } from "./dawStore";
-import { effectiveChosen, playbackSpeedAvailable } from "./playbackSpeed";
+import {
+  effectiveChosen,
+  playbackSpeedAvailable,
+  resetProxyPitchStretchForTests,
+  SPEED_UNAVAILABLE_REASON,
+  setProxyPitchStretchAvailable,
+} from "./playbackSpeed";
 
 const s = () => useDawStore.getState();
 const HOST = "/tmp/p.json";
@@ -28,6 +34,7 @@ beforeEach(() => {
   vi.setSystemTime(1_000_000);
   resetShuttleEscalation();
   resetPlaybackSpeedPrefStateForTests();
+  resetProxyPitchStretchForTests();
   rememberFrozenReview("tok", false);
   useDawStore.setState({ chosenPlaybackRate: 1, followingClientId: null });
   hydrateHost();
@@ -36,13 +43,25 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   rememberFrozenReview("tok", false);
+  resetProxyPitchStretchForTests();
   resetPlaybackSpeedPrefStateForTests();
   localStorage.clear();
   useDawStore.setState({ chosenPlaybackRate: 1, playbackRate: 1 });
 });
 
 describe("playbackSpeedAvailable", () => {
-  it("is true for a host path, a frozen review and false for a live share key", () => {
+  it("is true for a host path, a frozen review, and a live share key when pitch stretch is available", () => {
+    expect(playbackSpeedAvailable(HOST)).toBe(true);
+    expect(playbackSpeedAvailable("")).toBe(true);
+    expect(playbackSpeedAvailable(shareProjectKey("tok"))).toBe(true);
+    rememberFrozenReview("tok", true);
+    expect(playbackSpeedAvailable(shareProjectKey("tok"))).toBe(true);
+    rememberFrozenReview("tok", false);
+    expect(playbackSpeedAvailable(shareProjectKey("tok"))).toBe(true);
+  });
+
+  it("is false only on a live share key when the browser cannot run pitch stretch", () => {
+    setProxyPitchStretchAvailable(false);
     expect(playbackSpeedAvailable(HOST)).toBe(true);
     expect(playbackSpeedAvailable("")).toBe(true);
     expect(playbackSpeedAvailable(shareProjectKey("tok"))).toBe(false);
@@ -53,7 +72,11 @@ describe("playbackSpeedAvailable", () => {
   });
 });
 
-describe("a frozen-review flip with no hydrate (confirmDeadLink -> loadReviewBootstrap)", () => {
+describe("a frozen-review flip with no hydrate when pitch stretch is unavailable", () => {
+  beforeEach(() => {
+    setProxyPitchStretchAvailable(false);
+  });
+
   const bootstrap = (frozen: boolean) =>
     vi.stubGlobal(
       "fetch",
@@ -201,14 +224,31 @@ describe("setPlaybackSpeed", () => {
     );
   });
 
-  it("refuses on a live Editor link and never stores", () => {
+  it("works on a live Editor link when pitch stretch is available", () => {
+    s().hydrate(shareProjectKey("tok"), minimalProject());
+    s().setPlaybackSpeed(2);
+    expect([s().chosenPlaybackRate, s().playbackRate]).toEqual([2, 2]);
+    expect(localStorage.getItem(PLAYBACK_SPEED_STORAGE_KEY)).toBe("2");
+    expect(s().statusAnnouncement).toBe("Playback speed 2×");
+  });
+
+  it("refuses on a live link when pitch stretch is unavailable and never stores", () => {
+    setProxyPitchStretchAvailable(false);
     s().hydrate(shareProjectKey("tok"), minimalProject());
     s().setPlaybackSpeed(2);
     expect([s().chosenPlaybackRate, s().playbackRate]).toEqual([1, 1]);
     expect(localStorage.getItem(PLAYBACK_SPEED_STORAGE_KEY)).toBeNull();
-    expect(s().statusAnnouncement).toBe(
-      "Speed isn't available on live-episode links yet.",
-    );
+    expect(s().statusAnnouncement).toBe(SPEED_UNAVAILABLE_REASON);
+  });
+
+  it("clamps a live link back to 1x if pitch stretch becomes unavailable at runtime", () => {
+    s().hydrate(shareProjectKey("tok"), minimalProject());
+    s().setPlaybackSpeed(1.5);
+    expect(s().playbackRate).toBe(1.5);
+    setProxyPitchStretchAvailable(false);
+    expect([s().chosenPlaybackRate, s().playbackRate]).toEqual([1.5, 1]);
+    setProxyPitchStretchAvailable(true);
+    expect([s().chosenPlaybackRate, s().playbackRate]).toEqual([1.5, 1.5]);
   });
 });
 
@@ -276,7 +316,8 @@ describe("a chosen speed survives every reset site", () => {
     expect([s().chosenPlaybackRate, s().playbackRate]).toEqual([1.5, 1.5]);
   });
 
-  it("a same-path refresh that flips the frozen status re-applies the chosen speed", () => {
+  it("a same-path refresh that flips the frozen status re-applies the chosen speed when pitch stretch is unavailable", () => {
+    setProxyPitchStretchAvailable(false);
     const key = shareProjectKey("tok");
     rememberFrozenReview("tok", true);
     s().hydrate(key, minimalProject());
@@ -303,19 +344,29 @@ describe("a chosen speed survives every reset site", () => {
     useDawStore.setState({ followingClientId: null });
   });
 
-  it("hydrate re-evaluates availability for each key: frozen review, live link, host", () => {
+  it("hydrate keeps chosen speed across frozen review, live link, and host, and clamps live links when pitch stretch is unavailable", () => {
     rememberFrozenReview("tok", true);
     s().hydrate(shareProjectKey("tok"), minimalProject());
     expect([s().chosenPlaybackRate, s().playbackRate]).toEqual([1.5, 1.5]);
     rememberFrozenReview("tok", false);
     s().hydrate(shareProjectKey("tok2"), minimalProject());
+    expect([s().chosenPlaybackRate, s().playbackRate]).toEqual([1.5, 1.5]);
+
+    setProxyPitchStretchAvailable(false);
+    s().hydrate(shareProjectKey("tok3"), minimalProject());
     expect([s().chosenPlaybackRate, s().playbackRate]).toEqual([1.5, 1]);
     s().hydrate(HOST, minimalProject());
     expect([s().chosenPlaybackRate, s().playbackRate]).toEqual([1.5, 1.5]);
   });
 
-  it("a live link keeps the engine at 1x through Play and Stop", () => {
+  it("a live link keeps chosen speed through Play and Stop, and clamps to 1x when pitch stretch is unavailable", () => {
     s().hydrate(shareProjectKey("tok2"), minimalProject());
+    s().togglePlaying();
+    expect(s().playbackRate).toBe(1.5);
+    s().stopPlayback();
+    expect(s().playbackRate).toBe(1.5);
+
+    setProxyPitchStretchAvailable(false);
     s().togglePlaying();
     expect(s().playbackRate).toBe(1);
     s().stopPlayback();
@@ -368,7 +419,14 @@ describe("shuttle from a chosen speed", () => {
 });
 
 describe("effectiveChosen", () => {
-  it("is 1x on a live link", () => {
+  it("keeps chosen speed on a live link, falling back to 1x when pitch stretch is unavailable", () => {
+    expect(
+      effectiveChosen({
+        projectPath: shareProjectKey("tok"),
+        chosenPlaybackRate: 2,
+      }),
+    ).toBe(2);
+    setProxyPitchStretchAvailable(false);
     expect(
       effectiveChosen({
         projectPath: shareProjectKey("tok"),
@@ -419,10 +477,14 @@ describe("a speed chosen in another tab", () => {
     expect([s().chosenPlaybackRate, s().playbackRate]).toEqual([2, 1.02]);
   });
 
-  it("keeps 1x on a live Editor link but remembers the choice", () => {
+  it("adopts chosen speed on a live Editor link, and keeps 1x when pitch stretch is unavailable", () => {
     s().hydrate(shareProjectKey("tok"), minimalProject());
     otherTab(PLAYBACK_SPEED_STORAGE_KEY, "1.5");
-    expect([s().chosenPlaybackRate, s().playbackRate]).toEqual([1.5, 1]);
+    expect([s().chosenPlaybackRate, s().playbackRate]).toEqual([1.5, 1.5]);
+
+    setProxyPitchStretchAvailable(false);
+    otherTab(PLAYBACK_SPEED_STORAGE_KEY, "2");
+    expect([s().chosenPlaybackRate, s().playbackRate]).toEqual([2, 1]);
   });
 
   it("reads a value that is not a preset, or cleared storage, as 1x and ignores other keys", () => {

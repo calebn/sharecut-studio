@@ -35,6 +35,7 @@ import {
 } from "../services/offlineQueue/offlineStore";
 import { isShareProjectKey, shareTokenFromKey } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
+import { setProxyPitchStretchAvailable } from "../state/playbackSpeed";
 import { reportStorageFailure, reportStorageOk } from "../state/storageHealth";
 import { pauseFromSystem } from "../state/systemPlayhead";
 import { transportAvailability } from "../state/transportAvailability";
@@ -216,6 +217,18 @@ export function useProxyTransport(): boolean {
     leavePlaybackSession();
   });
 
+  const handlePitchStretchAvailability = useEffectEvent(
+    (available: boolean) => {
+      const state = useDawStore.getState();
+      if (
+        state.projectPath !== projectPath ||
+        state.projectEpoch !== projectEpoch
+      )
+        return;
+      setProxyPitchStretchAvailable(available);
+    },
+  );
+
   // A blocked proxy (a failed chunk fetch, a missing manifest) leaves nothing to retry it,
   // so a second Play would show Pause over a frozen playhead. Each Play after a block asks
   // for a fresh acceptance; if that fails again, block() stops playback with the error.
@@ -264,8 +277,11 @@ export function useProxyTransport(): boolean {
           onEnded: (endSec) => handleEnded(endSec),
           onSinkStopped: () => handleSinkStopped(),
           onSystemPlay: () => handleSystemPlay(),
+          onPitchStretchAvailability: (available) =>
+            handlePitchStretchAvailability(available),
         },
       );
+      engineRef.current.setPlaybackRate(useDawStore.getState().playbackRate);
     } catch (error) {
       queueMicrotask(() => {
         const state = useDawStore.getState();

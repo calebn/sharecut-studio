@@ -10,6 +10,7 @@ import { sessionSecOf } from "../utils/zoom";
 import { afterCutAfterProject } from "./afterCutSlice";
 import {
   effectiveChosen,
+  onProxyPitchStretchAvailabilityChange,
   playbackSpeedAvailable,
   sameProjectRatePatch,
 } from "./playbackSpeed";
@@ -70,10 +71,12 @@ export const createProjectSlice: StateCreator<
   [],
   ProjectSlice
 > = (set, get) => {
-  onFrozenReviewChange(() => {
+  const syncSpeedAvailability = () => {
     const patch = takeAvailabilityFlipPatch(get(), get().projectPath);
     if (Object.keys(patch).length > 0) set(patch);
-  });
+  };
+  onFrozenReviewChange(syncSpeedAvailability);
+  onProxyPitchStretchAvailabilityChange(syncSpeedAvailability);
   return {
     project: null,
     projectPath: "",

@@ -1,15 +1,52 @@
+import { useSyncExternalStore } from "react";
 import { isFrozenReviewKey } from "../frozenReview";
 import { isShareProjectKey } from "../shareMode";
 import type { DawState } from "./types";
 
 export const SPEED_UNAVAILABLE_REASON =
-  "Speed isn't available on live-episode links yet.";
+  "Playback speed isn't available on live links in this browser.";
 
 export const FOLLOWING_REFUSAL = "Speed follows the person you're following.";
 
-// Pure on the key: the proxy's loaded state flips while its manifest loads, and the proxy shifts pitch.
+let proxyPitchStretchAvailable = true;
+const availabilityListeners = new Set<() => void>();
+
+function notifyAvailabilityListeners(): void {
+  for (const listener of [...availabilityListeners]) listener();
+}
+
+export function onProxyPitchStretchAvailabilityChange(
+  listener: () => void,
+): () => void {
+  availabilityListeners.add(listener);
+  return () => availabilityListeners.delete(listener);
+}
+
+export function setProxyPitchStretchAvailable(available: boolean): void {
+  if (proxyPitchStretchAvailable === available) return;
+  proxyPitchStretchAvailable = available;
+  notifyAvailabilityListeners();
+}
+
+export function resetProxyPitchStretchForTests(): void {
+  setProxyPitchStretchAvailable(true);
+}
+
+export function useProxyPitchStretchAvailable(): boolean {
+  return useSyncExternalStore(
+    onProxyPitchStretchAvailabilityChange,
+    () => proxyPitchStretchAvailable,
+    () => proxyPitchStretchAvailable,
+  );
+}
+
+// Host paths and frozen reviews always keep pitch via HTMLAudioElement; live share links
+// use the Web Audio pitch-preserving worklet and fall back to 1x if this browser cannot run it.
 export function playbackSpeedAvailable(projectPath: string): boolean {
-  return !(isShareProjectKey(projectPath) && !isFrozenReviewKey(projectPath));
+  if (isShareProjectKey(projectPath) && !isFrozenReviewKey(projectPath)) {
+    return proxyPitchStretchAvailable;
+  }
+  return true;
 }
 
 // Why the speed cannot change now, else undefined; following wins because the leader's rate is theirs.
@@ -31,7 +68,8 @@ export function effectiveChosen(
   return playbackSpeedAvailable(s.projectPath) ? s.chosenPlaybackRate : 1;
 }
 
-// A same-path refresh can flip the frozen-review status (the bootstrap sets it). When availability flips, apply the new effective chosen speed unless following or scanning above the previous chosen speed.
+// A same-path refresh, frozen-review flip, or worklet availability fallback can flip availability.
+// When availability flips, apply the new effective chosen speed unless following or scanning above the previous chosen speed.
 export function sameProjectRatePatch(
   s: Pick<
     DawState,
