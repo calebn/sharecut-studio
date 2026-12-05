@@ -174,6 +174,18 @@ describe("placeTrimHint obstacles", () => {
     expect(at!.left).toBeGreaterThanOrEqual(clip.left + base.handle);
   });
 
+  it("shifts a point-anchored tip below a fade corner straddling the tap when its first below spot is blocked", () => {
+    const anchor = box(100, 160, 100, 160);
+    expect(
+      placeTrimHint({
+        ...base,
+        clip: anchor,
+        handle: 0,
+        obstacles: [box(94, 154, 106, 170)],
+      }),
+    ).toEqual({ left: 100, top: 170 });
+  });
+
   it("returns null when all three spots are blocked", () => {
     expect(
       placeTrimHint({
@@ -344,7 +356,7 @@ describe("coach tip obstacles", () => {
     expect(coachObstacles(document.getElementById("clip")!)).toEqual([]);
   });
 
-  it("finds the same workspace's floating bar and both selected trim handles, not a different clip's hidden handles", () => {
+  it("finds the same workspace's floating bar and all selected trim and visible fade handles, not hidden handles", () => {
     document.body.innerHTML = `
       <div class="edit-workspace">
         <div class="edit-timeline-col">
@@ -352,8 +364,14 @@ describe("coach tip obstacles", () => {
             <div class="clip-block selected" id="clip">
               <button class="trim-handle in" id="start"></button>
               <button class="trim-handle out" id="end"></button>
+              <button class="fade-corner in" id="fade-in"></button>
+              <button class="fade-corner out" id="fade-out"></button>
             </div>
-            <div class="clip-block"><button class="trim-handle"></button></div>
+            <div class="clip-block">
+              <button class="trim-handle"></button>
+              <button class="fade-corner in" id="other-fade"></button>
+              <button class="fade-corner out" id="hidden-fade" style="pointer-events:none"></button>
+            </div>
           </div>
           <div class="edit-corner" id="corner"></div>
         </div>
@@ -365,7 +383,36 @@ describe("coach tip obstacles", () => {
       coachObstacleElements(document.getElementById("clip")!).map(
         (el) => el.id,
       ),
-    ).toEqual(["corner", "bar", "start", "end"]);
+    ).toEqual([
+      "corner",
+      "bar",
+      "start",
+      "end",
+      "fade-in",
+      "fade-out",
+      "other-fade",
+      "hidden-fade",
+    ]);
+  });
+
+  it("drops inactive fade corners while retaining the visible nonzero fade on an unselected clip", () => {
+    document.body.innerHTML = `<div class="timeline-scroll"><div id="clip" class="clip-block selected">
+      <button class="fade-corner in"></button></div><div class="clip-block">
+      <button class="fade-corner in" id="active-fade"></button>
+      <button class="fade-corner out" style="pointer-events:none"></button></div></div>`;
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
+      function (this: Element) {
+        if (this.classList.contains("fade-corner"))
+          return this.id === "active-fade"
+            ? rectOf(40, 20, 52, 32)
+            : rectOf(10, 20, 22, 32);
+        return rectOf(0, 0, 0, 0);
+      },
+    );
+    expect(coachObstacles(document.getElementById("clip")!)).toEqual([
+      { left: 10, top: 20, right: 22, bottom: 32 },
+      { left: 40, top: 20, right: 52, bottom: 32 },
+    ]);
   });
 
   it("ignores positioned chrome that is not shown", () => {

@@ -374,8 +374,8 @@ region's transient UI without adding a gesture listener.
 
 | Tip | Raised by | Shown at |
 | --- | --- | --- |
-| Drag the edges to trim | the first touch that selects an editable clip | drawn on the screen and portaled to `main`, not inside the clip: at the selected clip's start, above it, else below it, else over it past the handle, held inside the lanes' visible window, clear of selected trim handles, the Edit corner and floating Selection actions (no clear spot: unshown for that tap, shown on the next) |
-| Hold to choose between overlapping items | the first settled touch tap where the same resolver would open the chooser on a hold | beside the tap inside the visible lanes, clear of the tap point, selected trim handles, Edit corner and floating Selection actions; the tap still selects or opens its ordinary target (no clear spot: unshown, not spent) |
+| Drag the edges to trim | the first touch that selects an editable clip | drawn on the screen and portaled to `main`, not inside the clip: at the selected clip's start, above it, else below it, else over it past the handle, held inside the lanes' visible window, clear of selected trim handles, reachable fade corners, the Edit corner and floating Selection actions (no clear spot: unshown for that tap, shown on the next) |
+| Hold to choose between overlapping items | the first settled touch tap where the same resolver would open the chooser on a hold | beside the tap inside the visible lanes, clear of the tap point, selected trim handles, reachable fade corners, Edit corner and floating Selection actions; the tap still selects or opens its ordinary target (no clear spot: unshown, not spent) |
 | Drag the handles to adjust | the first touch selection in the Script | beside the end grip, in the pane's text |
 | Two-finger tap to undo | the first toast that offers history Undo, on the phone shell only | at the header's inline end, below the stage's control bar, so no header control or the surface switch is covered |
 | Drag across a lane to select | the first press that arms the Select range toggle, on the tablet and desktop shells | over the toggle |
@@ -407,13 +407,17 @@ region's transient UI without adding a gesture listener.
    is not spent. The Undo tip covers no control (`e2e-storybook/coach-tip.spec.ts`).
    The trim tip is drawn on the screen, outside the clip, so no lane or the
    ruler hides it. Both timeline tips avoid the actual selected trim strips,
-   the floating Edit corner and the Selection actions bar, not just the clip's
+   reachable fade corners (including nonzero fades on unselected clips), the
+   floating Edit corner and the Selection actions bar, not just the clip's
    nominal start edge. They are re-placed on lane or obstacle resize, scrolling,
-   window resize and placement-style changes of those controls. At large text
-   the trim tip can re-fit between its two handles if the first whole-tip
-   placement would cover one. It can cover part of a neighbouring lane's clip,
-   but never its selected trim handles. With no whole, clear spot the tip
-   releases without spending its cue. The window still does not account for
+   window resize and placement-style changes of those controls. The trim tip
+   can re-fit between its trim strips and fade corners if the first whole-tip
+   placement would cover one; at large text it can also fit between the
+   strips below the fade corners. A hold-to-choose cue can sit immediately
+   below a reachable handle where its first below-tap spot would cover it.
+   A tip can cover part of a neighbouring lane's clip, but never its selected
+   trim handles or reachable fade corners. With no whole, clear spot the tip releases without spending
+   its cue. The window still does not account for
    unrelated bottom sheets. Its close button hands
    focus back to the clip. The hold-to-choose tip shares the fixed timeline bubble
    and hands focus back to the tapped control on close. A press on the bubble

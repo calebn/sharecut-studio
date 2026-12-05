@@ -10,6 +10,8 @@ export type TrimHintInput = {
   /** Width of the start trim handle's strip, at the clip's left edge. */
   handle: number;
   gap: number;
+  /** A lower bound for an over-clip fallback clear of fade corners. */
+  withinTop?: number;
   obstacles?: readonly Box[];
 };
 
@@ -50,16 +52,41 @@ export function placeTrimHint(
     free(beside, below)
   )
     return { left: beside, top: below };
+  // A point-anchored chooser cue can sit a few pixels lower when an
+  // overlapping handle straddles the first below spot. Keep it beside
+  // the tap, with the whole bubble clear of every obstacle.
+  if (clip.left === clip.right && clip.top === clip.bottom) {
+    const clearBelow = Math.max(
+      below,
+      ...(input.obstacles ?? [])
+        .filter(
+          (o) =>
+            o.left < beside + tip.width &&
+            o.right > beside &&
+            o.top < below &&
+            o.bottom > below,
+        )
+        .map((o) => o.bottom),
+    );
+    if (
+      clearBelow > below &&
+      clearBelow >= view.top &&
+      clearBelow + tip.height <= view.bottom &&
+      free(beside, clearBelow)
+    )
+      return { left: beside, top: clearBelow };
+  }
   const inner = clamp(
     clip.left + handle + gap,
     view.left,
     view.right - tip.width,
   );
-  const within = clip.top + gap;
+  const within = Math.max(clip.top + gap, input.withinTop ?? clip.top);
   if (
     inner >= clip.left + handle &&
     inner < clip.right &&
     within >= view.top &&
+    within < clip.bottom &&
     within + tip.height <= view.bottom &&
     free(inner, within)
   )
@@ -75,14 +102,15 @@ function floatingCorner(clip: Element): HTMLElement | null {
   );
 }
 
-/** The lane-local chrome and each selected clip's two real trim strips.
- * The floating action bar is a sibling of the timeline column. */
+/** The lane-local chrome, selected trim strips and fade corners. Nonzero
+ * fades may be visible on unselected clips. Observe inactive corners as well,
+ * so a change in their reachability also re-places the tip. */
 export function coachObstacleElements(clip: Element): Element[] {
   const corner = floatingCorner(clip);
   const workspace = clip.closest(".edit-workspace");
   const handles = clip
     .closest(".timeline-scroll")
-    ?.querySelectorAll(".clip-block.selected .trim-handle");
+    ?.querySelectorAll(".clip-block.selected .trim-handle, .fade-corner");
   return [
     ...(corner ? [corner] : []),
     ...(workspace?.querySelectorAll(".sys-actions--floating") ?? []),
@@ -90,25 +118,58 @@ export function coachObstacleElements(clip: Element): Element[] {
   ];
 }
 
-export function coachObstacles(clip: Element): Box[] {
-  return areaRects(
-    coachObstacleElements(clip).filter(
-      (element) => getComputedStyle(element).visibility !== "hidden",
-    ),
-  ).map(({ left, top, right, bottom }) => ({ left, top, right, bottom }));
+function isShownObstacle(element: Element): boolean {
+  const style = getComputedStyle(element);
+  return (
+    style.visibility !== "hidden" &&
+    (!element.classList.contains("fade-corner") ||
+      style.pointerEvents !== "none")
+  );
 }
 
-/** On an over-clip fallback a real handle can protrude a pixel beyond the
- * nominal strip (the clip border). Re-fit between both strips if possible. */
-export function trimInnerView(clip: Element, view: Box): Box | null {
+export function coachObstacles(clip: Element): Box[] {
+  return areaRects(coachObstacleElements(clip).filter(isShownObstacle)).map(
+    ({ left, top, right, bottom }) => ({ left, top, right, bottom }),
+  );
+}
+
+/** On an over-clip fallback the true trim strips and visible fade corners can
+ * extend inward past the nominal handle. Re-fit between both edges if possible. */
+export function trimInnerView(
+  clip: Element,
+  view: Box,
+  clearFades = true,
+): Box | null {
   const start = clip.querySelector(".trim-handle.in")?.getBoundingClientRect();
   const end = clip.querySelector(".trim-handle.out")?.getBoundingClientRect();
   if (!start?.width || !end?.width) return null;
-  const left = Math.max(view.left, start.right);
-  const right = Math.min(view.right, end.left);
+  const fadeIn = clip.querySelector(".fade-corner.in");
+  const fadeOut = clip.querySelector(".fade-corner.out");
+  const left = Math.max(
+    view.left,
+    start.right,
+    clearFades && fadeIn && isShownObstacle(fadeIn)
+      ? fadeIn.getBoundingClientRect().right
+      : start.right,
+  );
+  const right = Math.min(
+    view.right,
+    end.left,
+    clearFades && fadeOut && isShownObstacle(fadeOut)
+      ? fadeOut.getBoundingClientRect().left
+      : end.left,
+  );
   return right > left && (left > view.left || right < view.right)
     ? { ...view, left, right }
     : null;
+}
+
+/** The first over-clip y that is below every reachable fade on the clip. */
+export function belowFadeCorners(clip: Element): number | null {
+  const bottoms = [...clip.querySelectorAll(".fade-corner")]
+    .filter(isShownObstacle)
+    .map((element) => element.getBoundingClientRect().bottom);
+  return bottoms.length ? Math.max(...bottoms) : null;
 }
 
 /** The screen area the lanes show: not under the track headers, the sticky ruler or the viewport edge. */

@@ -13,6 +13,7 @@ import { useResizeObserver } from "../ui/useResizeObserver";
 import { useStyleObserver } from "../ui/useStyleObserver";
 import type { HitPoint } from "./hitCandidates";
 import {
+  belowFadeCorners,
   coachObstacleElements,
   coachObstacles,
   placeTrimHint,
@@ -103,6 +104,15 @@ export function TimelineCoachHint({
     if (!at && !point) {
       const within = trimInnerView(target, view);
       if (within) at = fitTip(tip, { ...layout, view: within }, rem);
+      if (!at) {
+        // Narrowing to the fade-to-fade span can wrap a large-text note
+        // taller than the lanes. Try between the trim strips, below fades.
+        const withinTop = belowFadeCorners(target);
+        if (withinTop !== null) {
+          const stripView = trimInnerView(target, view, false) ?? view;
+          at = fitTip(tip, { ...layout, view: stripView, withinTop }, rem);
+        }
+      }
     }
     if (at === null) {
       setSpot(null);
