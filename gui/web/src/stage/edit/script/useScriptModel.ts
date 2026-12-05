@@ -5,9 +5,8 @@ import {
   NO_PENDING,
   NO_TRACKS,
   NO_UTTERANCES,
-  personOf,
   type ScriptHostModel,
-  scriptHostModelOf,
+  scriptModelForInputs,
 } from "./scriptHostModel";
 
 /**
@@ -24,11 +23,7 @@ export function useScriptModel(): ScriptHostModel {
   const tracks = useDawStore((s) => s.project?.tracks) ?? NO_TRACKS;
 
   return useMemo(
-    () =>
-      scriptHostModelOf(
-        { utterances, boundaries, pending, tracks },
-        personOf(tracks),
-      ),
+    () => scriptModelForInputs({ utterances, boundaries, pending, tracks }),
     [utterances, boundaries, pending, tracks],
   );
 }

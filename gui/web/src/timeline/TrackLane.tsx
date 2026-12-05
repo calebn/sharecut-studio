@@ -14,6 +14,7 @@ import {
 } from "../ingest/dropLabels";
 import { ingestFiles } from "../ingest/ingestFiles";
 import { canIngestMedia } from "../shareMode";
+import { useDawStore } from "../state/dawStore";
 import { useDaw } from "../state/useDaw";
 import { Lane } from "../system/Lane";
 import { useTrackMuteState } from "../tracks/useTrackMuteState";
@@ -30,11 +31,6 @@ import { trackOutputGainDb } from "../utils/audio";
 import type { RollPreview } from "../utils/clipEdgePreview";
 import { clipIdentityTrack, clipSpeakerLabel } from "../utils/clipLabels";
 import { EMPTY_ARR, EMPTY_OBJ } from "../utils/empty";
-import {
-  laneRipple,
-  rippleMoves,
-  rippleTrackIds,
-} from "../utils/ripplePreview";
 import { originTrackId } from "../utils/timebase";
 import { trimNeighborBounds } from "../utils/trimLimits";
 import { clipMediaRef } from "../waveform/mediaRef";
@@ -47,11 +43,11 @@ import { HIT_SURFACE_PROPS } from "./hitTargets";
 import { JoinEditor } from "./JoinEditor";
 import { joinPairs } from "./joinPairs";
 import { LaneEnvelope } from "./LaneEnvelope";
+import { LaneRippleLayer } from "./LaneRippleLayer";
 import { laneColor, laneColorIndex } from "./laneColors";
 import { laneProps } from "./laneProps";
 import { PendingEditOverlay } from "./PendingEditOverlay";
 import { ProsodyOverlay } from "./ProsodyOverlay";
-import { RippleArrow } from "./RippleArrow";
 import { SeamLayer } from "./SeamLayer";
 import { timelineTestIds } from "./selectors";
 import type { RangeGesture } from "./useRangeGesture";
@@ -149,39 +145,33 @@ export function TrackLaneView({
     shareCapabilities,
     setIngestDropTrackId,
     setPointerTrackId,
-    rippleTrim,
   } = useDaw((s) => ({
     tracks: s.project?.tracks ?? EMPTY_ARR,
-    rippleTrim: s.rippleTrim,
     auditionMode: s.auditionMode,
     guestMode: s.guestMode,
     shareCapabilities: s.shareCapabilities,
     setIngestDropTrackId: s.setIngestDropTrackId,
     setPointerTrackId: s.setPointerTrackId,
   }));
+  const hasLaneRipple = useDawStore((s) =>
+    s.rippleTrim
+      ? (s.project?.tracks ?? EMPTY_ARR).some(
+          (t) =>
+            t.id === track.id &&
+            (t.role === "dialogue" || t.id === s.rippleTrim?.trackId),
+        )
+      : false,
+  );
   const muteState = useTrackMuteState(track.id, track.muted);
   const [dropOver, setDropOver] = useState(false);
   const [dragFileCount, setDragFileCount] = useState(1);
   const [rollPreview, setRollPreview] = useState<RollPreview | null>(null);
-  const ripple = useMemo(
-    () =>
-      rippleTrim
-        ? laneRipple(
-            rippleTrim,
-            track,
-            clips,
-            rippleTrackIds(tracks, [rippleTrim.trackId]),
-          )
-        : null,
-    [rippleTrim, track, clips, tracks],
-  );
-  const rippleMovesHere = rippleMoves(clips, ripple);
   // A trim that ends lets the later clips slide to where it put them.
   const [settling, setSettling] = useState(false);
   const [wasRippling, setWasRippling] = useState(false);
-  if (wasRippling !== (ripple != null)) {
-    setWasRippling(ripple != null);
-    if (!ripple) setSettling(true);
+  if (wasRippling !== hasLaneRipple) {
+    setWasRippling(hasLaneRipple);
+    if (!hasLaneRipple) setSettling(true);
   }
   useEffect(() => {
     if (!settling) return;
@@ -389,7 +379,7 @@ export function TrackLaneView({
           {bleedInspection?.read.state === "ready" &&
           bleedInspection.occurrence.trackId === track.id &&
           !rollPreview &&
-          !ripple &&
+          !hasLaneRipple &&
           onSelectBleed &&
           clips.some(
             (clip) =>
@@ -418,23 +408,11 @@ export function TrackLaneView({
           ) : null}
           {/* Over the clips, the dragged one included: the span this lane
               loses and where its later clips go (#1135). */}
-          {ripple?.cut ? (
-            <span
-              className="clip-trimmed-span"
-              style={{
-                left: ripple.cut.start * zoomPxPerSec,
-                width: (ripple.cut.end - ripple.cut.start) * zoomPxPerSec,
-              }}
-              aria-hidden="true"
-            />
-          ) : null}
-          {rippleMovesHere.map((move) => (
-            <RippleArrow
-              key={`ripple-${move.key}`}
-              from={move.fromSec * zoomPxPerSec}
-              to={move.toSec * zoomPxPerSec}
-            />
-          ))}
+          <LaneRippleLayer
+            track={track}
+            clips={clips}
+            zoomPxPerSec={zoomPxPerSec}
+          />
           {/* A live roll reshapes both sides, so the seam reads the rolled rows
               ClipBlock draws. */}
           {joins.map(({ id, left, right }) => (

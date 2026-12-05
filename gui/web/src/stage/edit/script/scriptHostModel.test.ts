@@ -1,9 +1,16 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { clipRow, minimalProject, sampleTrack } from "../../../test/fixtures";
 import type { CombinedUtterance, ProjectView } from "../../../types/project";
 import { patchClipTrim } from "../../../utils/ripplePreview";
 import { longUtterances } from "./scriptHostFixtures";
-import { scriptModelFor } from "./scriptHostModel";
+import {
+  NO_BOUNDARIES,
+  NO_PENDING,
+  NO_UTTERANCES,
+  scriptModelFor,
+  scriptModelForInputs,
+} from "./scriptHostModel";
+import * as scriptModelModule from "./scriptModel";
 
 function projectWithTranscript(): ProjectView {
   const utterances = longUtterances(6);
@@ -115,5 +122,23 @@ describe("scriptModelFor memoization", () => {
     expect(scriptModelFor({ ...beta, timeline_duration_sec: 60 })).toBe(
       betaModel,
     );
+  });
+
+  it("shares one cache between scriptModelForInputs and scriptModelFor without rebuilding", () => {
+    const buildSpy = vi.spyOn(scriptModelModule, "buildScriptModel");
+    try {
+      const base = projectWithTranscript();
+      const fromInputs = scriptModelForInputs({
+        utterances: base.transcript?.utterances ?? NO_UTTERANCES,
+        boundaries: base.edit_boundaries ?? NO_BOUNDARIES,
+        pending: base.pending_edits ?? NO_PENDING,
+        tracks: base.tracks,
+      });
+
+      expect(scriptModelFor(base)).toBe(fromInputs);
+      expect(buildSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      buildSpy.mockRestore();
+    }
   });
 });

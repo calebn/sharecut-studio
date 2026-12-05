@@ -139,3 +139,92 @@ describe("clips with timing corrections", () => {
       );
   });
 });
+
+describe("large-lane gap and ripple parity", () => {
+  it("computes identical gap and ripple limits on a 150k-clip lane without spread overflow", () => {
+    const count = 150_000;
+    const lane: ClipRow[] = Array.from({ length: count }, (_, i) =>
+      clipRow({
+        id: `c-${i}`,
+        source_id: `src-${i}`,
+        recording_key: `rec-${i}`,
+        source_start: 10,
+        source_end: 11,
+        source_duration_sec: 30,
+        timeline_start: i * 2,
+        timeline_end: i * 2 + 1,
+      }),
+    );
+
+    expect(trimEdgeLimits(lane, 0, "in", "gap")).toEqual({ lo: 10, hi: 10.95 });
+    expect(trimEdgeLimits(lane, 0, "out", "gap")).toEqual({
+      lo: 10.05,
+      hi: 12,
+    });
+    expect(trimEdgeLimits(lane, 75_000, "in", "gap")).toEqual({
+      lo: 9,
+      hi: 10.95,
+    });
+    expect(trimEdgeLimits(lane, 75_000, "out", "gap")).toEqual({
+      lo: 10.05,
+      hi: 12,
+    });
+    expect(trimEdgeLimits(lane, count - 1, "out", "gap")).toEqual({
+      lo: 10.05,
+      hi: 30,
+    });
+
+    expect(trimEdgeLimits(lane, 75_000, "in", "ripple")).toEqual({
+      lo: 0,
+      hi: 10.95,
+    });
+    expect(trimEdgeLimits(lane, 75_000, "out", "ripple")).toEqual({
+      lo: 10.05,
+      hi: 30,
+    });
+  });
+
+  it("caps gap trims to neighboring clips even when lane order is unsorted", () => {
+    const lane = [
+      clipRow({
+        id: "late",
+        source_id: "src-late",
+        recording_key: "rec-late",
+        source_start: 10,
+        source_end: 12,
+        source_duration_sec: 40,
+        timeline_start: 20,
+        timeline_end: 22,
+      }),
+      clipRow({
+        id: "mid",
+        source_id: "src-mid",
+        recording_key: "rec-mid",
+        source_start: 10,
+        source_end: 12,
+        source_duration_sec: 40,
+        timeline_start: 10,
+        timeline_end: 12,
+      }),
+      clipRow({
+        id: "early",
+        source_id: "src-early",
+        recording_key: "rec-early",
+        source_start: 10,
+        source_end: 12,
+        source_duration_sec: 40,
+        timeline_start: 4,
+        timeline_end: 7.5,
+      }),
+    ];
+
+    expect(trimEdgeLimits(lane, 1, "in", "gap")).toEqual({
+      lo: 7.5,
+      hi: 11.95,
+    });
+    expect(trimEdgeLimits(lane, 1, "out", "gap")).toEqual({
+      lo: 10.05,
+      hi: 20,
+    });
+  });
+});
