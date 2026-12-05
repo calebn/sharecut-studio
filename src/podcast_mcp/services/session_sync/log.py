@@ -6,7 +6,7 @@ import json
 import sqlite3
 import threading
 import time
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from pathlib import Path
 from typing import Any, TypeVar, cast
@@ -732,7 +732,7 @@ class SyncStore:
         label: str | None = None,
         acked_server_seq: int | None = None,
         playhead_sec: float | None = None,
-        meta: dict[str, Any] | None = None,
+        meta: Mapping[str, Any] | None = None,
     ) -> None:
         now = time.time_ns()
         prune_cutoff = now - 600_000_000_000
@@ -767,7 +767,7 @@ class SyncStore:
         self,
         client_id: str,
         existing: dict[str, Any],
-        incoming: dict[str, Any] | None,
+        incoming: Mapping[str, Any] | None,
         *,
         now: int,
     ) -> dict[str, Any]:

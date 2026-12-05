@@ -1,0 +1,143 @@
+"""Typed result shapes for ``podcast_mcp.services.session_sync``."""
+
+from collections.abc import Mapping, Sequence
+from typing import Any, Literal, NotRequired
+
+from typing_extensions import TypedDict
+
+TransportRole = Literal["agent", "viewer", "cli"]
+
+CommandType = Literal[
+    "SetPlayhead",
+    "SetPlaying",
+    "SetMode",
+    "SetRegion",
+    "ClearRegion",
+    "SetSelection",
+    "SetMuteSolo",
+    "PlayOsAudio",
+    "AuditionInViewer",
+    "Ack",
+    "PresenceHeartbeat",
+    "FollowUser",
+]
+
+
+class SyncCommandRow(TypedDict):
+    command_id: str
+    client_id: str
+    client_seq: int | None
+    role: TransportRole
+    type: CommandType
+    payload: dict[str, Any]
+    causation_id: str | None
+
+
+class PresenceMetaDict(TypedDict):
+    display_name: NotRequired[str | None]
+    color_index: NotRequired[int | None]
+    cursor: NotRequired[dict[str, Any] | None]
+    selection: NotRequired[dict[str, Any] | None]
+    viewport: NotRequired[dict[str, Any] | None]
+    transport: NotRequired[dict[str, Any] | None]
+    following: NotRequired[str | None]
+    ui: NotRequired[dict[str, Any] | None]
+
+
+class PresenceRowChanges(TypedDict):
+    last_seen_ns: int | None
+    role: NotRequired[str | None]
+    label: NotRequired[str | None]
+    acked_server_seq: NotRequired[int | None]
+    playhead_sec: NotRequired[float | None]
+    followers: NotRequired[int | None]
+    meta: NotRequired[Mapping[str, Any]]
+
+
+class PresenceRosterEvent(TypedDict):
+    type: Literal["Presence"]
+    clients: Sequence[Mapping[str, Any]]
+    roster_version: int
+    server_time_ns: int
+
+
+class PresenceDeltaEvent(TypedDict):
+    type: Literal["PresenceDelta"]
+    author_client_id: str
+    changes: PresenceRowChanges
+    roster_version: int
+    server_time_ns: int
+
+
+class PresenceResyncEvent(TypedDict):
+    type: Literal["PresenceResync"]
+
+
+class AttributionFields(TypedDict):
+    last_command_id: str | None
+    last_client_id: str | None
+    last_role: str | None
+    origin: str
+
+
+class SessionSnapshot(TypedDict):
+    version: int
+    server_seq: int
+    updated_at_ns: int
+    last_command_id: str | None
+    last_client_id: str | None
+    last_role: str | None
+    fields: dict[str, Any]
+    playhead_sec: float
+    is_playing: bool
+    audition_mode: str
+    region: dict[str, float] | None
+    source: str | None
+    track_id: str | None
+    query: str | None
+    match_index: int | None
+    selection: dict[str, Any] | None
+    agent_selection_seq: int
+    viewer_mute: dict[str, bool]
+    solo_tracks: dict[str, bool]
+    tier: str | None
+    dry_run: bool
+    wav: str | None
+    compare_segments: list[dict[str, Any]] | None
+    clients: Sequence[Mapping[str, Any]]
+    origin: str
+
+
+class SessionApiSnapshot(SessionSnapshot):
+    available: bool
+    server_time_ns: NotRequired[int]
+    roster_version: NotRequired[int]
+
+
+class WireSnapshot(TypedDict, total=False):
+    version: int
+    server_seq: int
+    updated_at_ns: int
+    last_command_id: str | None
+    last_client_id: str | None
+    last_role: str | None
+    origin: str
+    available: bool
+    server_time_ns: int
+    roster_version: int
+    playhead_sec: float
+    is_playing: bool
+    audition_mode: str
+    region: dict[str, float] | None
+    source: str | None
+    track_id: str | None
+    query: str | None
+    match_index: int | None
+    selection: dict[str, Any] | None
+    agent_selection_seq: int
+    viewer_mute: dict[str, bool]
+    solo_tracks: dict[str, bool]
+    tier: str | None
+    dry_run: bool
+    wav: str | None
+    compare_segments: list[dict[str, Any]] | None
