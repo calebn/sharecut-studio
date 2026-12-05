@@ -124,6 +124,7 @@ def model_status(
             return record
         path = str(spec.location())
     except Exception as exc:  # huggingface_hub / filesystem surprises: report, never raise
+        logger.debug("Model status lookup failed for %s (%s)", model_id, variant, exc_info=True)
         return {**base, "state": "missing", "hint": str(exc), "bootstrap": spec.fix_command}
     return {**base, "path": path, **{k: v for k, v in record.items() if k not in base}}
 

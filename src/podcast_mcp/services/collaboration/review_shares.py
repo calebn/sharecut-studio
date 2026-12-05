@@ -10,6 +10,7 @@ token back from the registry.
 from __future__ import annotations
 
 import json
+import logging
 import threading
 import uuid
 from collections.abc import Callable, Collection, Iterable, Mapping
@@ -42,6 +43,7 @@ from podcast_mcp.util.datetime_utils import now_iso as _now_iso
 _SHARES_NAME = "shares.json"
 _sidecar_lock = threading.Lock()
 _REGISTRY_ONLY_FIELDS = frozenset({"token", "project_workspace"})
+log = logging.getLogger(__name__)
 
 
 def shares_path(project: EpisodeProject) -> Path:
@@ -461,6 +463,7 @@ def resolve_share(
     try:
         return get_share_registry(registry_path).get_active(token)
     except Exception:
+        log.debug("Share registry lookup failed", exc_info=True)
         return None
 
 

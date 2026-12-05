@@ -80,6 +80,7 @@ def _snapshot(project: EpisodeProject, session_id: str) -> tuple[dict[str, Any],
         snap = service.snapshot()
         choices = service.track_choices()
     except Exception:
+        log.debug("Could not load record session snapshot for %s", session_id, exc_info=True)
         return {}, {}
     return (snap, choices) if snap.get("session_id") == session_id else ({}, {})
 
@@ -716,6 +717,7 @@ def list_record_sessions(
             tombstoned = uploader.tombstoned_takes(sid)
             upload_segments = uploader.status(session_id=sid)["segments"]
         except Exception:
+            log.debug("Could not read upload status for record session %s", sid, exc_info=True)
             tombstoned = set()
             upload_segments = []
         typed_snap: RecordSnapshot | None = None
