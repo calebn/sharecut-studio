@@ -100,6 +100,16 @@
   align-items: center;
 }
 
+.track-meta-kind {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.track-meta-kind:has(.track-meta-wait) {
+  gap: var(--space-1);
+}
+
 .sys-inspector-row:is(
   [data-row="effect-wait"],
   [data-row="social-wait"],
@@ -311,6 +321,34 @@
     flex: 1 1 max-content;
     min-block-size: max(var(--control-height), var(--touch-min));
     white-space: normal;
+  }
+
+  .sys-inspector--takeover .track-meta-kind {
+    align-items: flex-start;
+    max-inline-size: 100%;
+  }
+
+  .sys-inspector--takeover
+    .sys-inspector-row:has(> .sys-inspector-slot > .track-meta-kind) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-1);
+  }
+
+  .sys-inspector--takeover
+    .sys-inspector-row:has(> .sys-inspector-slot > .track-meta-kind)
+    .sys-inspector-slot {
+    min-inline-size: 0;
+    justify-content: flex-start;
+  }
+
+  .sys-inspector--takeover .track-meta-kind .ui-segmented {
+    block-size: auto;
+    flex-wrap: wrap;
+    max-inline-size: 100%;
+  }
+
+  .sys-inspector--takeover .track-meta-kind .ui-control {
+    min-block-size: var(--touch-min);
   }
 
   .sys-inspector--takeover .sys-inspector-row[data-row^="fx-"] {

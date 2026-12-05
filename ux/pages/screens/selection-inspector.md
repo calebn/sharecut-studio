@@ -22,7 +22,7 @@ error inline; timeline handles and phone nudges show the same recovery in a toas
 
 While an Effects save is pending, Track Inspector effect switches are disabled
 with a shared visible wait note that stays in the Effects section’s viewport
-and describes each affected switch. The note clears once the save settles.
+and describes each affected switch. Where the Track metadata controls are shown, one mounted live wait note beside Kind also describes the held Kind buttons and Person choices; the Effects note stays local without repeating the live announcement. Both notes clear once the save settles. In a narrow takeover, the Kind label and choices fit the available width and the note remains reachable by scrolling.
 
 When a fade length change waits to send, the new length stays visible in the
 Inspector and timeline. The status says "Fade kept. It sends when you can reach

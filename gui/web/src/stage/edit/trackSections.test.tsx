@@ -291,7 +291,7 @@ describe("track content", () => {
     ]);
     const kind = screen.getByRole("group", { name: "Kind" });
     const metadata = container.querySelector(
-      '[data-row="track-meta-wait"] [role="status"]',
+      '.track-meta-kind [role="status"]',
     )!;
     const effect = screen.getByRole("switch", { name: "acompressor" });
     expect(metadata).toBeEmptyDOMElement();
@@ -312,7 +312,7 @@ describe("track content", () => {
     );
     expect(localEffect).toBeVisible();
     expect(localEffect).toHaveTextContent(reason);
-    expect(localEffect?.closest('[data-row="effect-wait"]')).not.toBeNull();
+    expect(localEffect).toHaveClass("track-effect-wait");
     expect(effect).toBeDisabled();
     await act(async () => finish());
     expect(metadata).toBeEmptyDOMElement();
@@ -616,14 +616,21 @@ describe("track content", () => {
     const compressor = screen.getByRole("switch", { name: "acompressor" });
     const deesser = screen.getByRole("switch", { name: "deesser" });
     await user.click(compressor);
-    const note = screen.getByText("Wait for the current action to finish.", {
-      exact: true,
-    });
+    const reason = "Wait for the current action to finish.";
+    const note = document.getElementById(
+      compressor.getAttribute("aria-describedby")!,
+    );
     expect(note).toBeVisible();
-    expect(note.closest('[role="status"]')).not.toBeNull();
+    expect(note).toHaveTextContent(reason);
+    expect(note).toHaveClass("track-effect-wait");
+    expect(
+      screen
+        .getAllByRole("status")
+        .filter((status) => status.textContent === reason),
+    ).toHaveLength(1);
     for (const control of [compressor, deesser]) {
       expect(control).toBeDisabled();
-      expect(control).toHaveAccessibleDescription(note.textContent!);
+      expect(control).toHaveAccessibleDescription(reason);
     }
     await user.click(deesser);
     expect(setEffectBypass).toHaveBeenCalledTimes(1);
