@@ -543,12 +543,68 @@ describe("track content", () => {
     expect(screen.getByText("off")).toBeVisible();
   });
 
+  it("explains the wait on both effect switches until a save settles", async () => {
+    const user = userEvent.setup();
+    let finishSave!: () => void;
+    vi.mocked(setEffectBypass).mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        finishSave = resolve;
+      }),
+    );
+    open(hostTrack, [
+      { effect: "acompressor", params: {} },
+      { effect: "deesser", params: {} },
+    ]);
+    const compressor = screen.getByRole("switch", { name: "acompressor" });
+    const deesser = screen.getByRole("switch", { name: "deesser" });
+    await user.click(compressor);
+    const note = screen.getByText("Wait for the current action to finish.", {
+      exact: true,
+    });
+    expect(note).toBeVisible();
+    expect(note.closest('[role="status"]')).not.toBeNull();
+    for (const control of [compressor, deesser]) {
+      expect(control).toBeDisabled();
+      expect(control).toHaveAccessibleDescription(note.textContent!);
+    }
+    await user.click(deesser);
+    expect(setEffectBypass).toHaveBeenCalledTimes(1);
+    await act(async () => finishSave());
+    expect(compressor).toBeEnabled();
+    expect(deesser).toBeEnabled();
+    expect(compressor).not.toHaveAttribute("aria-describedby");
+    expect(deesser).not.toHaveAttribute("aria-describedby");
+    expect(
+      screen.queryByText("Wait for the current action to finish.", {
+        exact: true,
+      }),
+    ).toBeNull();
+  });
+
   it("shows a failed effect toggle as an alert", async () => {
     const user = userEvent.setup();
-    vi.mocked(setEffectBypass).mockRejectedValueOnce(new Error("no write"));
+    let refuseSave!: (error: Error) => void;
+    vi.mocked(setEffectBypass).mockReturnValueOnce(
+      new Promise<void>((_resolve, reject) => {
+        refuseSave = reject;
+      }),
+    );
     open(hostTrack, [{ effect: "acompressor", params: {} }]);
-    await user.click(screen.getByRole("switch", { name: "acompressor" }));
+    const control = screen.getByRole("switch", { name: "acompressor" });
+    await user.click(control);
+    expect(control).toBeDisabled();
+    expect(control).toHaveAccessibleDescription(
+      "Wait for the current action to finish.",
+    );
+    await act(async () => refuseSave(new Error("no write")));
     expect(await screen.findByRole("alert")).toHaveTextContent("no write");
+    expect(control).toBeEnabled();
+    expect(control).not.toHaveAttribute("aria-describedby");
+    expect(
+      screen.queryByText("Wait for the current action to finish.", {
+        exact: true,
+      }),
+    ).toBeNull();
   });
 
   it("warns when a saved chain contains an unsupported effect", () => {

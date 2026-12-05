@@ -20,6 +20,10 @@ The current project shows "This clip changed. Nothing was saved. Adjust the fade
 again." Repeat the gesture against the restored values. The inspector shows the
 error inline; timeline handles and phone nudges show the same recovery in a toast.
 
+While an Effects save is pending, Track Inspector effect switches are disabled
+with a shared visible wait note that stays in the Effects section’s viewport
+and describes each affected switch. The note clears once the save settles.
+
 When a fade length change waits to send, the new length stays visible in the
 Inspector and timeline. The status says "Fade kept. It sends when you can reach
 the host." with no Undo.
