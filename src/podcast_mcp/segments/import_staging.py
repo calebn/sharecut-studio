@@ -190,23 +190,58 @@ class ImportStaging:
             raise self._unknown()
         return path
 
-    def clip(self, token: str, index: int) -> Path:
-        """Clip ``index`` of the staged segment bundle as its own file (copied once)."""
+    def _open_clip_fd(self, dest: Path) -> int:
+        flags = os.O_RDONLY | getattr(os, "O_BINARY", 0)
+        return os.open(dest, flags)
+
+    def _ensure_clip(self, token: str, index: int, *, open_fd: bool) -> tuple[Path, int | None]:
         if self.kind is not SEGMENT_KIND:
             raise AssertionError("Only a staged segment file has clips.")
-        source = self.path(token)
-        dest = self.directory / f"{token}.clip-{index}.flac"
-        if dest.is_file():
-            return dest
+        with _BEGIN:
+            source = self.path(token)
+            dest = self.directory / f"{token}.clip-{index}.flac"
+            if dest.is_file() and not dest.is_symlink():
+                return dest, (self._open_clip_fd(dest) if open_fd else None)
         handle, name = tempfile.mkstemp(prefix=".clip-", dir=self.directory)
-        os.close(handle)
         temp = Path(name)
         try:
-            staged_clip(source, index, temp)
-            os.replace(temp, dest)
+            os.close(handle)
+            try:
+                staged_clip(source, index, temp)
+            except (CodedValueError, FileNotFoundError) as exc:
+                with _BEGIN:
+                    self.path(token)
+                if isinstance(exc, FileNotFoundError) or isinstance(
+                    exc.__cause__, FileNotFoundError
+                ):
+                    raise self._unknown() from None
+                raise
+            with _BEGIN:
+                self.path(token)
+                os.replace(temp, dest)
+                fd = self._open_clip_fd(dest) if open_fd else None
+                return dest, fd
         finally:
             temp.unlink(missing_ok=True)
+
+    def clip(self, token: str, index: int) -> Path:
+        """Clip ``index`` of the staged segment bundle as its own file (copied once)."""
+        dest, _ = self._ensure_clip(token, index, open_fd=False)
         return dest
+
+    def open_clip(self, token: str, index: int) -> BinaryIO:
+        """Open clip ``index`` of the staged segment bundle under the staging lock.
+
+        Opening under ``_BEGIN`` keeps the clip readable even if eviction, cancel or commit
+        unlinks the staged files immediately afterward.
+        """
+        _, fd = self._ensure_clip(token, index, open_fd=True)
+        assert fd is not None
+        try:
+            return os.fdopen(fd, "rb")
+        except BaseException:
+            os.close(fd)
+            raise
 
     def committing(self, token: str) -> bool:
         return (

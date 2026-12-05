@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from podcast_mcp.segments import import_staging
+from podcast_mcp.segments.bundle import export_segments
 from podcast_mcp.segments.import_staging import (
     KIT_KIND,
     MAX_STAGED,
@@ -24,6 +25,7 @@ from podcast_mcp.segments.import_staging import (
 from podcast_mcp.segments.kit import KitStore
 from podcast_mcp.segments.store import SegmentStore
 from podcast_mcp.util.coded_error import CodedValueError
+from segment_helpers import make_segment_dir
 
 KINDS = [SEGMENT_KIND, KIT_KIND]
 
@@ -332,3 +334,109 @@ def test_parallel_begin_finish_claim_and_cancel_never_exceed_cap(
     assert max_observed <= MAX_STAGED
     assert _locked_slot_count(staging) <= MAX_STAGED
     assert recent_tokens
+
+
+def _stage_real_segment(
+    staging: ImportStaging,
+    tmp_path: Path,
+    *,
+    audio: bytes = b"fLaC-clip",
+    mtime: float | None = None,
+) -> str:
+    source_lib = SegmentStore(tmp_path / f"src-{time.time_ns()}")
+    added = source_lib.add(make_segment_dir(tmp_path / f"in-{time.time_ns()}", audio=audio))
+    bundle_path = export_segments(source_lib, [added.id], tmp_path / f"seg-{time.time_ns()}.zip")
+    upload = staging.begin(None)
+    with staging.open_partial(upload) as handle:
+        handle.write(bundle_path.read_bytes())
+    staging.finish(upload)
+    if mtime is not None:
+        os.utime(staging.directory / f"{upload.token}{staging.kind.suffix}", (mtime, mtime))
+    return upload.token
+
+
+@pytest.mark.parametrize("method", ["clip", "open_clip"])
+@pytest.mark.parametrize("cause", ["cancel", "evict", "commit"])
+@pytest.mark.parametrize("remove_before_read", [False, True])
+def test_clip_extraction_racing_removal_returns_unknown_and_leaves_no_stray_clip(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    method: str,
+    cause: str,
+    remove_before_read: bool,
+) -> None:
+    staging = _make_staging(tmp_path, SEGMENT_KIND)
+    token = _stage_real_segment(staging, tmp_path, mtime=time.time() - 500)
+    real_staged_clip = import_staging.staged_clip
+
+    def trigger_removal() -> None:
+        if cause == "cancel":
+            staging.cancel(token)
+        elif cause == "commit":
+            with staging.claim(token):
+                pass
+        else:
+            base = time.time() - 100
+            for idx in range(MAX_STAGED):
+                _stage_finished(staging, mtime=base + idx)
+
+    def racing_staged_clip(source: Path, index: int, dest: Path) -> Path:
+        if remove_before_read:
+            trigger_removal()
+            return real_staged_clip(source, index, dest)
+        out = real_staged_clip(source, index, dest)
+        trigger_removal()
+        return out
+
+    monkeypatch.setattr(import_staging, "staged_clip", racing_staged_clip)
+
+    with pytest.raises(CodedValueError) as raised:
+        if method == "clip":
+            staging.clip(token, 0)
+        else:
+            staging.open_clip(token, 0)
+
+    assert raised.value.code == "segment_import_unknown"
+    entries = sorted(entry.name for entry in staging.directory.iterdir())
+    assert not any(
+        name.startswith(f"{token}.clip-") or name.startswith(".clip-") for name in entries
+    )
+
+
+def test_corrupt_staged_bundle_still_reports_invalid_when_file_remains(
+    tmp_path: Path,
+) -> None:
+    staging = _make_staging(tmp_path, SEGMENT_KIND)
+    token = _stage_finished(staging)
+
+    with pytest.raises(CodedValueError) as raised:
+        staging.open_clip(token, 0)
+
+    assert raised.value.code == "segment_bundle_invalid"
+    entries = sorted(entry.name for entry in staging.directory.iterdir())
+    assert entries == [f"{token}.sharecutseg"]
+
+
+@pytest.mark.parametrize("cause", ["cancel", "evict", "commit"])
+def test_open_clip_stays_readable_after_concurrent_removal(tmp_path: Path, cause: str) -> None:
+    staging = _make_staging(tmp_path, SEGMENT_KIND)
+    token = _stage_real_segment(staging, tmp_path, audio=b"fLaC-survives", mtime=time.time() - 500)
+
+    with staging.open_clip(token, 0) as handle:
+        if cause == "cancel":
+            staging.cancel(token)
+        elif cause == "commit":
+            with staging.claim(token):
+                pass
+        else:
+            base = time.time() - 100
+            for idx in range(MAX_STAGED):
+                _stage_finished(staging, mtime=base + idx)
+        assert not (staging.directory / f"{token}.clip-0.flac").exists()
+        assert handle.read() == b"fLaC-survives"
+
+
+def test_open_clip_refuses_kit_kind(tmp_path: Path) -> None:
+    staging = _make_staging(tmp_path, KIT_KIND)
+    with pytest.raises(AssertionError):
+        staging.open_clip("a" * 32, 0)

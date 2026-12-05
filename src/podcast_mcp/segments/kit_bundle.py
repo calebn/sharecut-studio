@@ -13,7 +13,6 @@ import hashlib
 import re
 import secrets
 import zipfile
-import zlib
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -24,6 +23,8 @@ from podcast_mcp.segments.bundle import (
     MANIFEST,
     MAX_BUNDLE_BYTES,
     MAX_MANIFEST_BYTES,
+    ZIP_CORRUPT_ERRORS,
+    ZIP_READ_ERRORS,
     _checked_entries,
     _invalid,
     _manifest_hashes,
@@ -229,7 +230,9 @@ def _read_entry(archive: zipfile.ZipFile, info: zipfile.ZipInfo, limit: int) -> 
     try:
         with archive.open(info) as source:
             data = source.read(limit + 1)
-    except (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError, RuntimeError) as exc:
+    except CodedValueError:
+        raise
+    except ZIP_READ_ERRORS as exc:
         raise _bundle_error(f"{info.filename} cannot be unpacked.") from exc
     if len(data) > limit:
         raise _bundle_error(f"The bundle entry {info.filename} is larger than it says.")
@@ -296,42 +299,48 @@ def _verify_kit_bundle(path: Path, root: Path) -> _Verified:
     """
     try:
         archive = zipfile.ZipFile(path)
-    except (OSError, zipfile.BadZipFile) as exc:
+    except CodedValueError:
+        raise
+    except ZIP_READ_ERRORS as exc:
         raise _bundle_error(f"{path.name} is not a kit bundle.") from exc
     with archive:
-        json_names = [
-            info.filename
-            for info in archive.infolist()
-            if (m := _MEMBER.fullmatch(info.filename)) and m.group(2) == SEGMENT_JSON
-        ]
-        entries = _checked_entries(
-            archive,
-            max_entries=BUNDLE_MAX_FILES,
-            name_ok=_name_ok,
-            json_names=[KIT_JSON, *json_names],
-            prefix=_PREFIX,
-            ratio_floor=_KIT_RATIO_FLOOR,
-        )
-        if KIT_JSON not in entries or MANIFEST not in entries:
-            raise _bundle_error(f"The bundle needs {KIT_JSON} and {MANIFEST}.")
-        manifest = _read_entry(archive, entries[MANIFEST], MAX_MANIFEST_BYTES)
-        hashes = _manifest_hashes(manifest.decode("utf-8", errors="replace"), "kit_bundle_invalid")
-        if set(hashes) != set(entries) - {MANIFEST}:
-            raise _bundle_error(f"The files in the bundle do not match {MANIFEST}.")
-        kit_raw = _read_entry(archive, entries[KIT_JSON], MAX_SEGMENT_JSON_BYTES)
-        _check_small(KIT_JSON, kit_raw, hashes)
-        kit = _checked_kit(kit_raw)
-        members = _read_members(archive, entries, hashes)
-        mapped = _check_kit_against_members(kit, members)
-        stray = [m.index for m in members if (m.segment.id, m.segment.version) not in set(mapped)]
-        if stray:
-            raise _bundle_error(f"The bundle holds segment {stray[0]} that no kit entry names.")
-        budget = sum(info.file_size for info in entries.values())
-        if bundle.free_bytes(root) < budget:
-            raise _bundle_error(
-                "There is not enough free disk space to check this file.", "kit_no_room"
-            )
         try:
+            json_names = [
+                info.filename
+                for info in archive.infolist()
+                if (m := _MEMBER.fullmatch(info.filename)) and m.group(2) == SEGMENT_JSON
+            ]
+            entries = _checked_entries(
+                archive,
+                max_entries=BUNDLE_MAX_FILES,
+                name_ok=_name_ok,
+                json_names=[KIT_JSON, *json_names],
+                prefix=_PREFIX,
+                ratio_floor=_KIT_RATIO_FLOOR,
+            )
+            if KIT_JSON not in entries or MANIFEST not in entries:
+                raise _bundle_error(f"The bundle needs {KIT_JSON} and {MANIFEST}.")
+            manifest = _read_entry(archive, entries[MANIFEST], MAX_MANIFEST_BYTES)
+            hashes = _manifest_hashes(
+                manifest.decode("utf-8", errors="replace"), "kit_bundle_invalid"
+            )
+            if set(hashes) != set(entries) - {MANIFEST}:
+                raise _bundle_error(f"The files in the bundle do not match {MANIFEST}.")
+            kit_raw = _read_entry(archive, entries[KIT_JSON], MAX_SEGMENT_JSON_BYTES)
+            _check_small(KIT_JSON, kit_raw, hashes)
+            kit = _checked_kit(kit_raw)
+            members = _read_members(archive, entries, hashes)
+            mapped = _check_kit_against_members(kit, members)
+            stray = [
+                m.index for m in members if (m.segment.id, m.segment.version) not in set(mapped)
+            ]
+            if stray:
+                raise _bundle_error(f"The bundle holds segment {stray[0]} that no kit entry names.")
+            budget = sum(info.file_size for info in entries.values())
+            if bundle.free_bytes(root) < budget:
+                raise _bundle_error(
+                    "There is not enough free disk space to check this file.", "kit_no_room"
+                )
             for name, info in entries.items():
                 if (match := _MEMBER.fullmatch(name)) is None:
                     continue
@@ -341,7 +350,9 @@ def _verify_kit_bundle(path: Path, root: Path) -> _Verified:
                 except OSError as exc:
                     raise _os_failure(exc, f"{path.name} cannot be unpacked") from exc
                 budget -= _unpack(archive, info, dest, budget, _PREFIX)
-        except (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError, RuntimeError) as exc:
+        except CodedValueError:
+            raise
+        except ZIP_CORRUPT_ERRORS as exc:
             raise _bundle_error(f"{path.name} cannot be unpacked.") from exc
     for name, expected in hashes.items():
         if (match := _MEMBER.fullmatch(name)) is None:

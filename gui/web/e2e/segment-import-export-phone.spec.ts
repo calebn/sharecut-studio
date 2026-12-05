@@ -260,7 +260,7 @@ for (const { cell, theme, reducedMotion } of withAppearance(CELLS)) {
       await expect(sheet).toHaveCount(0);
       await expectFeedback(page, "Cold open is already in your library");
       expect(mock.commits).toEqual([]);
-      expect(mock.cancels).toEqual([TOKEN]);
+      await expect.poll(() => mock.cancels).toEqual([TOKEN]);
       await expect(
         section
           .getByRole("list", { name: "Segment library" })
@@ -306,7 +306,7 @@ for (const { cell, theme, reducedMotion } of withAppearance(CELLS)) {
       const sheet = importSheet(page);
       await sheet.getByRole("button", { name: "Cancel" }).click();
       await expect(sheet).toHaveCount(0);
-      expect(mock.cancels).toEqual([TOKEN]);
+      await expect.poll(() => mock.cancels).toEqual([TOKEN]);
       expect(mock.commits).toEqual([]);
     });
 

@@ -7,10 +7,12 @@ sizes and hashes are checked, and nothing is read outside a private staging fold
 
 from __future__ import annotations
 
+import lzma
 import re
 import secrets
 import shutil
 import stat
+import struct
 import tempfile
 import zipfile
 import zlib
@@ -45,6 +47,20 @@ _RATIO_FLOOR = 1024 * 1024
 _ENTRY_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _MANIFEST_LINE = re.compile(r"^([0-9a-f]{64})  (\S+)$")
 _CHUNK = 1 << 20
+ZIP_CORRUPT_ERRORS: tuple[type[Exception], ...] = (
+    zipfile.BadZipFile,
+    zipfile.LargeZipFile,
+    zlib.error,
+    lzma.LZMAError,
+    EOFError,
+    NotImplementedError,
+    RuntimeError,
+    struct.error,
+    ValueError,
+    OverflowError,
+)
+ZIP_READ_ERRORS: tuple[type[Exception], ...] = (OSError, *ZIP_CORRUPT_ERRORS)
+_STAGED_CLIP_ERRORS: tuple[type[Exception], ...] = (OSError, KeyError, *ZIP_CORRUPT_ERRORS)
 
 
 def free_bytes(path: Path) -> int:
@@ -184,6 +200,24 @@ def _manifest_hashes(text: str, code: str = "segment_bundle_invalid") -> dict[st
     return hashes
 
 
+def _open_entry(archive: zipfile.ZipFile, info: zipfile.ZipInfo, code: str) -> IO[bytes]:
+    try:
+        return archive.open(info)
+    except CodedValueError:
+        raise
+    except ZIP_READ_ERRORS as exc:
+        raise _invalid(f"{info.filename} cannot be unpacked.", code) from exc
+
+
+def _read_chunk(source: IO[bytes], name: str, size: int, code: str) -> bytes:
+    try:
+        return source.read(size)
+    except CodedValueError:
+        raise
+    except ZIP_READ_ERRORS as exc:
+        raise _invalid(f"{name} cannot be unpacked.", code) from exc
+
+
 def _unpack(
     archive: zipfile.ZipFile,
     info: zipfile.ZipInfo,
@@ -193,17 +227,18 @@ def _unpack(
 ) -> int:
     """Copy one entry, stopping if it holds more than its header said. Returns bytes written."""
     written = 0
+    invalid_code = _bundle_code("segment_bundle_invalid", prefix)
 
     def fill(target: IO[bytes]) -> None:
         nonlocal written
         written = 0
-        with archive.open(info) as source:
-            while block := source.read(_CHUNK):
+        with _open_entry(archive, info, invalid_code) as source:
+            while block := _read_chunk(source, info.filename, _CHUNK, invalid_code):
                 written += len(block)
                 if written > info.file_size or written > budget:
                     raise _invalid(
                         f"The bundle entry {info.filename} is larger than it says.",
-                        _bundle_code("segment_bundle_invalid", prefix),
+                        invalid_code,
                     )
                 target.write(block)
 
@@ -246,19 +281,23 @@ def _verify_bundle(path: Path, root: Path) -> SegmentFile:
     """
     try:
         archive = zipfile.ZipFile(path)
-    except (OSError, zipfile.BadZipFile) as exc:
+    except CodedValueError:
+        raise
+    except ZIP_READ_ERRORS as exc:
         raise _invalid("This file is not a segment bundle.") from exc
     with archive:
-        entries = _checked_entries(archive)
-        if SEGMENT_JSON not in entries or MANIFEST not in entries:
-            raise _invalid(f"The bundle needs {SEGMENT_JSON} and {MANIFEST}.")
-        budget = MAX_TOTAL_BYTES
-        if free_bytes(root) < sum(info.file_size for info in entries.values()):
-            raise _no_room("check this file")
         try:
+            entries = _checked_entries(archive)
+            if SEGMENT_JSON not in entries or MANIFEST not in entries:
+                raise _invalid(f"The bundle needs {SEGMENT_JSON} and {MANIFEST}.")
+            budget = MAX_TOTAL_BYTES
+            if free_bytes(root) < sum(info.file_size for info in entries.values()):
+                raise _no_room("check this file")
             for name, info in entries.items():
                 budget -= _unpack(archive, info, root / name, budget)
-        except (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError, RuntimeError) as exc:
+        except CodedValueError:
+            raise
+        except ZIP_CORRUPT_ERRORS as exc:
             raise _invalid("This segment bundle cannot be unpacked.") from exc
     manifest = read_capped(
         root / MANIFEST, MAX_MANIFEST_BYTES, what=MANIFEST, code="segment_bundle_invalid"
@@ -302,7 +341,9 @@ def staged_clip(path: Path, index: int, dest: Path) -> Path:
             if not 0 <= index < len(segment.clips):
                 raise CodedValueError(f"The segment has no clip {index}.", code="segment_unknown")
             _unpack(archive, archive.getinfo(segment.clips[index].audio), dest, MAX_TOTAL_BYTES)
-    except (OSError, KeyError, zipfile.BadZipFile, zlib.error, EOFError) as exc:
+    except CodedValueError:
+        raise
+    except _STAGED_CLIP_ERRORS as exc:
         raise _invalid(f"{path.name} cannot be read.") from exc
     return dest
 
