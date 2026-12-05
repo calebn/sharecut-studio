@@ -171,13 +171,13 @@ def _propose_pending_edit(monkeypatch, *, fail_after: bool = False) -> None:
     monkeypatch.setattr(PipelineRunner, "run", run)
 
 
-def _next_document_event(queue, loop, timeout_s: float = 2.0) -> dict:
+def _drain_document_events(queue, loop, *, count: int, timeout_s: float = 2.0) -> list[dict]:
     import asyncio
 
-    async def wait() -> dict:
-        return await asyncio.wait_for(queue.get(), timeout_s)
+    async def collect() -> list[dict]:
+        return [await asyncio.wait_for(queue.get(), timeout_s) for _ in range(count)]
 
-    return loop.run_until_complete(wait())
+    return loop.run_until_complete(collect())
 
 
 def test_preview_refresh_pushes_fresh_mix_to_document_subscribers(
@@ -206,12 +206,13 @@ def test_preview_refresh_pushes_fresh_mix_to_document_subscribers(
     try:
         assert pipeline.render_preview()["ok"] is True
         assert premix_is_stale(ws.project, ws.effective_config()) is False
-        event = _next_document_event(queue, loop)
+        event = _drain_document_events(queue, loop, count=1)[0]
     finally:
         get_hub().unsubscribe(key, queue)
         loop.close()
 
     assert event["type"] == "Applied"
+    assert event["command"]["type"] == "SystemMutation"
     assert event["snapshot"]["project"]["render_status"]["premix"]["is_stale"] is False
 
 
@@ -235,14 +236,14 @@ def test_run_pushes_proposed_pending_edits_to_document_subscribers(
         PipelineService(ProjectWorkspace.open(minimal_project)).run(
             only_step="analyze_fillers_pauses"
         )
-        event = _next_document_event(queue, loop)
+        events = _drain_document_events(queue, loop, count=3)
     finally:
         get_hub().unsubscribe(key, queue)
         loop.close()
 
-    assert event["type"] == "Applied"
-    assert event["command"]["type"] == "ExternalMutate"
-    pending = event["snapshot"]["project"]["pending_edits"]
+    assert all(e["type"] == "Applied" for e in events)
+    assert all(e["command"]["type"] == "SystemMutation" for e in events)
+    pending = events[-1]["snapshot"]["project"]["pending_edits"]
     assert [p["reason"] for p in pending] == ["find-hits-proof"]
 
 
@@ -267,12 +268,12 @@ def test_failed_run_still_pushes_the_steps_that_saved(minimal_project: Path, mon
             PipelineService(ProjectWorkspace.open(minimal_project)).run(
                 only_step="analyze_fillers_pauses"
             )
-        event = _next_document_event(queue, loop)
+        events = _drain_document_events(queue, loop, count=2)
     finally:
         get_hub().unsubscribe(key, queue)
         loop.close()
 
-    assert event["command"]["type"] == "ExternalMutate"
-    assert [p["reason"] for p in event["snapshot"]["project"]["pending_edits"]] == [
+    assert all(e["command"]["type"] == "SystemMutation" for e in events)
+    assert [p["reason"] for p in events[-1]["snapshot"]["project"]["pending_edits"]] == [
         "find-hits-proof"
     ]

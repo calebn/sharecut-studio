@@ -2598,17 +2598,23 @@ def test_api_pipeline_run_job_pushes_proposed_edits_to_open_tabs(
         )
         assert res.status_code == 200
 
-        async def next_event() -> dict:
-            return await asyncio.wait_for(queue.get(), 5.0)
+        async def collect_events() -> list[dict]:
+            collected: list[dict] = []
+            while True:
+                event = await asyncio.wait_for(queue.get(), 5.0)
+                collected.append(event)
+                if event["command"]["payload"].get("label") == "after pipeline run":
+                    return collected
 
-        event = loop.run_until_complete(next_event())
+        events = loop.run_until_complete(collect_events())
         _wait_pipeline_idle(client)
     finally:
         get_hub().unsubscribe(key, queue)
         loop.close()
 
-    assert event["command"]["type"] == "ExternalMutate"
-    pending = event["snapshot"]["project"]["pending_edits"]
+    assert events
+    assert all(event["command"]["type"] == "SystemMutation" for event in events)
+    pending = events[-1]["snapshot"]["project"]["pending_edits"]
     assert [p["reason"] for p in pending] == ["find-hits-proof"]
 
 

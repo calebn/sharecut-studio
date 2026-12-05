@@ -132,19 +132,23 @@ def test_background_reconcile_failure_leaves_the_project_stale_without_raising(
 
 
 def _spy_mutations(monkeypatch) -> tuple[list[str | None], list[str]]:
+    from podcast_mcp.services.document_sync import DocumentSyncService
+
     operations: list[str | None] = []
     notified: list[str] = []
     real_mutate = ProjectWorkspace.mutate
+    real_publish = DocumentSyncService._publish_applied
 
     def spy(self, *args, **kwargs):
         operations.append(kwargs.get("operation"))
         return real_mutate(self, *args, **kwargs)
 
+    def spy_publish(self, *args, **kwargs):
+        notified.append("notified")
+        return real_publish(self, *args, **kwargs)
+
     monkeypatch.setattr(ProjectWorkspace, "mutate", spy)
-    monkeypatch.setattr(
-        "podcast_mcp.services.document_sync.after_agent_mutation",
-        lambda _ws: notified.append("notified"),
-    )
+    monkeypatch.setattr(DocumentSyncService, "_publish_applied", spy_publish)
     return operations, notified
 
 
@@ -211,31 +215,37 @@ def test_background_reconcile_does_nothing_when_already_fresh(minimal_project, m
 def test_an_edit_landing_after_the_check_is_not_reconciled_or_marked_fresh(
     minimal_project, monkeypatch
 ) -> None:
+    from podcast_mcp.services.document_sync import DocumentSyncService
+    from podcast_mcp.services.pipeline.service import PipelineService
+
     _ws, fp = _stale_workspace(minimal_project)
     calls: list[str] = []
     monkeypatch.setattr(
         "podcast_mcp.edits.transcript_reconcile.maybe_auto_reconcile", _fake_reconcile(calls)
     )
-    real_mutate = ProjectWorkspace.mutate
+    real_mutate_render = PipelineService._mutate_render_preview
     landed: list[str] = []
 
     def edit(p) -> None:
         p.clips[0].fade_in_ms = 250
 
-    def mutate_after_an_edit(self, *args, **kwargs):
+    def mutate_after_an_edit(self, fn):
         if not landed:
             landed.append("edit")
             other = ProjectWorkspace.open(minimal_project)
             with write_grant(WriteGrantKind.DISPATCHER):
-                real_mutate(other, "before", "after", edit)
-        return real_mutate(self, *args, **kwargs)
+                other.mutate("before", "after", edit)
+        return real_mutate_render(self, fn)
 
-    monkeypatch.setattr(ProjectWorkspace, "mutate", mutate_after_an_edit)
+    monkeypatch.setattr(PipelineService, "_mutate_render_preview", mutate_after_an_edit)
     notified: list[str] = []
-    monkeypatch.setattr(
-        "podcast_mcp.services.document_sync.after_agent_mutation",
-        lambda _ws: notified.append("notified"),
-    )
+    real_publish = DocumentSyncService._publish_applied
+
+    def spy_publish(self, *args, **kwargs):
+        notified.append("notified")
+        return real_publish(self, *args, **kwargs)
+
+    monkeypatch.setattr(DocumentSyncService, "_publish_applied", spy_publish)
 
     rb.reconcile_in_background(Path(minimal_project), fp)
     _STARTED[0].run()

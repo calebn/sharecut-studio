@@ -70,14 +70,12 @@ def _run(project_path: Path, key: str, fingerprint: str) -> None:
 
 def _reconcile_once(project_path: Path, fingerprint: str) -> None:
     from podcast_mcp.services.app import ProjectWorkspace
-    from podcast_mcp.services.document_sync import after_agent_mutation
     from podcast_mcp.services.pipeline.service import PipelineService
     from podcast_mcp.util.process import low_priority
 
     try:
         with low_priority():
             ws = ProjectWorkspace.open(project_path)
-            if PipelineService(ws).reconcile_after_render(fingerprint):
-                after_agent_mutation(ws)
+            PipelineService(ws).reconcile_after_render(fingerprint)
     except Exception:
         log.warning("could not reconcile the transcript in the background", exc_info=True)

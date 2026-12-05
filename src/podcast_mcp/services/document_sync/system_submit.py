@@ -295,6 +295,7 @@ def submit_system_for_service(
     projection: str = "shell",
     history: SystemHistorySpec | None = None,
     skip_if_unchanged: bool = False,
+    on_committed: Callable[[FileRevision | None], None] | None = None,
 ) -> T:
     """Apply a system-job project write on ``svc`` with dispatcher grant, journal row, and audit."""
     actor = Actor.system(client_id, author=author)
@@ -329,6 +330,8 @@ def submit_system_for_service(
                         history=history,
                         skip_if_unchanged=skip_if_unchanged,
                     )
+                    if on_committed is not None:
+                        on_committed(after_rev)
                     log_if_saved_command_dropped(svc.ws.project, command_id)
                     _journal_and_publish(
                         svc,
@@ -360,6 +363,7 @@ def submit_system_mutation(
     projection: str = "shell",
     history: SystemHistorySpec | None = None,
     skip_if_unchanged: bool = False,
+    on_committed: Callable[[FileRevision | None], None] | None = None,
 ) -> T:
     """Apply a system-job project write on ``ws`` through ``DocumentSyncService.submit_system``."""
     return submit_system_for_service(
@@ -372,4 +376,5 @@ def submit_system_mutation(
         projection=projection,
         history=history,
         skip_if_unchanged=skip_if_unchanged,
+        on_committed=on_committed,
     )

@@ -42,7 +42,6 @@ from podcast_mcp.pipeline import PipelineRunner
 from podcast_mcp.pipeline import steps as pipeline_steps
 from podcast_mcp.pipeline.helpers import ffmpeg
 from podcast_mcp.pipeline.results import StepReuseReporter
-from podcast_mcp.project.store import WriteGrantKind, active_write_grant, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.pipeline.export_config import (
     ExportSettingsEvidence,
@@ -55,6 +54,10 @@ from podcast_mcp.services.pipeline.export_variant import (
     capture_variant_checkpoint,
     export_variant_bundle,
     project_commit_guard,
+)
+from podcast_mcp.services.pipeline.mutation import (
+    submit_pipeline_mutation,
+    submit_pipeline_save_merged,
 )
 from podcast_mcp.services.pipeline.preview import render_preview_result, rerender_preview
 from podcast_mcp.services.pipeline.preview_results import PreviewRender
@@ -326,15 +329,11 @@ class PipelineService:
             nonlocal revision, targets_unchanged
             before = transcript_target() if destructive else None
             revision = None
-            # A step's changes, such as the comments Align tracks leaves on clipped word
-            # starts, save under the caller's grant, else a legacy_pipeline_run one (#3827).
-            grant = (
-                nullcontext()
-                if active_write_grant() is not None
-                else write_grant(WriteGrantKind.LEGACY_PIPELINE_RUN)
+            revision = submit_pipeline_save_merged(
+                self.ws,
+                history_label or "pipeline step",
+                history_label=history_label,
             )
-            with grant:
-                revision = self.ws.save_merged(history_label=history_label)
             if before is not None and before != transcript_target():
                 targets_unchanged = False
 
@@ -374,24 +373,19 @@ class PipelineService:
                     targets_unchanged = False
                 save_progress("before pipeline run")
             runner = PipelineRunner(defaults=copy.deepcopy(defaults))
-            try:
-                pipeline_run = runner.run(
-                    self.ws.project,
-                    from_step=from_step,
-                    only_step=only_step,
-                    skip_steps=skip_steps,
-                    on_step_complete=lambda step: save_progress(f"after {step}"),
-                    on_step_reuse=on_step_reuse,
-                    persist=save_progress,
-                    progress=progress,
-                    unattended=unattended,
-                    cancel_check=cancel_check,
-                )
-                save_progress("after pipeline run")
-            finally:
-                from podcast_mcp.services.document_sync import after_agent_mutation
-
-                after_agent_mutation(self.ws)
+            pipeline_run = runner.run(
+                self.ws.project,
+                from_step=from_step,
+                only_step=only_step,
+                skip_steps=skip_steps,
+                on_step_complete=lambda step: save_progress(f"after {step}"),
+                on_step_reuse=on_step_reuse,
+                persist=save_progress,
+                progress=progress,
+                unattended=unattended,
+                cancel_check=cancel_check,
+            )
+            save_progress("after pipeline run")
         except ModelMissing:
             if on_model_wait is not None:
                 state: PipelineRunIntent | PipelineRetryUnavailable
@@ -446,6 +440,16 @@ class PipelineService:
     def set_envelope(self, track_id: str, points: list[dict]) -> int:
         return self.set_envelopes({track_id: points})[track_id]
 
+    @classmethod
+    def apply_envelopes(
+        cls, project: EpisodeProject, envelopes: Mapping[str, list[dict]]
+    ) -> Mapping[str, int]:
+        duration = timeline_duration_sec(project)
+        return {
+            track_id: cls._write_volume_envelope(project, track_id, points, duration)
+            for track_id, points in envelopes.items()
+        }
+
     def set_envelopes(
         self,
         envelopes: Mapping[str, list[dict]],
@@ -453,17 +457,12 @@ class PipelineService:
         operation: str | None = None,
         label: str = "set envelope",
     ) -> Mapping[str, int]:
-        def mutate(p) -> Mapping[str, int]:
-            duration = timeline_duration_sec(p)
-            return {
-                track_id: self._write_volume_envelope(p, track_id, points, duration)
-                for track_id, points in envelopes.items()
-            }
-
-        return self.ws.mutate(
-            f"before {label}",
-            f"after {label} {', '.join(envelopes)}",
-            mutate,
+        return submit_pipeline_mutation(
+            self.ws,
+            label,
+            lambda p: self.apply_envelopes(p, envelopes),
+            before=f"before {label}",
+            after=f"after {label} {', '.join(envelopes)}",
             operation=operation,
         )
 
@@ -501,11 +500,16 @@ class PipelineService:
             )
         return len(pts)
 
+    def _save_merged_callback(self, label: str) -> Callable[[], object]:
+        return lambda: submit_pipeline_save_merged(self.ws, label)
+
     def _mutate_render_preview(self, fn: Callable[[Any], Any]) -> Any:
-        return self.ws.mutate(
-            "before render preview",
-            "after render preview",
+        return submit_pipeline_mutation(
+            self.ws,
+            "render preview",
             fn,
+            before="before render preview",
+            after="after render preview",
             operation="render_preview",
         )
 
@@ -522,6 +526,7 @@ class PipelineService:
             audio_state_fingerprint,
             reconciliation_is_stale,
         )
+        from podcast_mcp.services.document_sync import SkipSystemMutation
         from podcast_mcp.util.project_state import render_lock as hold_render_lock
 
         with hold_render_lock(self.ws.project):
@@ -537,17 +542,16 @@ class PipelineService:
 
             def reconcile(p) -> bool:
                 if not reconciliation_is_stale(p, defaults=defaults):
-                    return False
+                    raise SkipSystemMutation(False)
                 if (
                     fingerprint is not None
                     and audio_state_fingerprint(p, defaults=defaults) != fingerprint
                 ):
-                    return False
+                    raise SkipSystemMutation(False)
                 maybe_auto_reconcile(p, force=True, defaults=defaults)
                 return True
 
-            with write_grant(WriteGrantKind.LEGACY_PIPELINE_RUN):
-                return bool(self._mutate_render_preview(reconcile))
+            return bool(self._mutate_render_preview(reconcile))
 
     def render_preview(
         self,
@@ -574,17 +578,13 @@ class PipelineService:
                     defer_reconcile=defer_reconcile,
                 )
 
-            # mutate() re-reads the saved project under the cross-process lock, so Refresh renders it.
-            # The render lock comes before mutate()'s project locks (lock order, #482).
+            # submit_system_mutation re-reads the saved project under the cross-process lock,
+            # so Refresh renders it. The render lock comes before project locks (lock order, #482).
             # The cancel scope also stops the render between its steps (assemble, mix).
             with render_cancel_scope(cancel_check), render_lock(self.ws.project):
                 result = self._mutate_render_preview(mutate)
-            if result.get("ok"):
-                from podcast_mcp.services.document_sync import after_agent_mutation
-
-                after_agent_mutation(self.ws)
-                if result.get("reconciliation_deferred"):
-                    reconcile_in_background(self.ws.path, result["reconcile_fingerprint"])
+            if result.get("ok") and result.get("reconciliation_deferred"):
+                reconcile_in_background(self.ws.path, result["reconcile_fingerprint"])
             return result
         return cast(
             PreviewRender,
@@ -598,12 +598,13 @@ class PipelineService:
     def render_final(self) -> Path:
         # Lock, then checkpoint: the wait can last minutes and the render must see the
         # project as saved when it ends (#482). The steps' own render_lock re-enters this hold.
+        persist = self._save_merged_callback("render final")
         with render_lock(self.ws.project):
             self.ws.checkpoint()
             PipelineRunner(defaults=self._run_defaults()).run(
-                self.ws.project, from_step="master_loudness", persist=self.ws.save_merged
+                self.ws.project, from_step="master_loudness", persist=persist
             )
-            self.ws.save_merged()
+            persist()
         from podcast_mcp.export.names import sanitize_export_stem
 
         wav = self.ws.project.export_dir() / f"{sanitize_export_stem(self.ws.project.name)}.wav"
@@ -617,6 +618,7 @@ class PipelineService:
     ) -> AudioExportResult:
         defaults = canonical_export_defaults(self._run_defaults(), formats)
         captured: list[tuple[ExportFormatSpec, ...]] = []
+        persist = self._save_merged_callback("export audio")
         from podcast_mcp.export.episode import export_episode_deliverables
         from podcast_mcp.util.progress import raise_if_cancel_requested, resolve_progress_task
 
@@ -643,10 +645,10 @@ class PipelineService:
                     mastered,
                     defaults,
                     cancel_check=cancel_check,
-                    persist_project=self.ws.save_merged,
+                    persist_project=persist,
                     capture_audio_plan=captured.append,
                 )
-            self.ws.save_merged()
+            persist()
             result = AudioExportResult(
                 paths,
                 pipeline_steps.read_master_qc(self.ws.project),

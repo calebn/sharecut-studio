@@ -9,7 +9,7 @@ from podcast_mcp.engines.reconciliation_state import (
     reconciliation_is_stale,
 )
 from podcast_mcp.models import Clip, EpisodeProject, MediaAsset, Track, TrackRole
-from podcast_mcp.project.store import WriteGrantKind, write_grant
+from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.services.pipeline.preview import rerender_preview
 
 
@@ -136,7 +136,6 @@ def _service(minimal_project, monkeypatch, result: dict):
 
     monkeypatch.setattr(svc_module, "rerender_preview", fake_rerender)
     monkeypatch.setattr(svc_module, "reconcile_in_background", fake_schedule)
-    monkeypatch.setattr("podcast_mcp.services.document_sync.after_agent_mutation", lambda _ws: None)
     return PipelineService(ws), ws, rerender_kwargs, scheduled
 
 
@@ -149,8 +148,7 @@ def test_service_schedules_the_reconcile_after_the_render_lock_is_released_when_
         {"ok": True, "path": "p", "reconciliation_deferred": True, "reconcile_fingerprint": "fp"},
     )
 
-    with write_grant(WriteGrantKind.LEGACY_PIPELINE_RUN):
-        service.render_preview(defer_reconcile=True)
+    service.render_preview(defer_reconcile=True)
 
     assert rerender_kwargs[0]["defer_reconcile"] is True
     assert scheduled == [(ws.path, "fp", False)]
@@ -163,8 +161,7 @@ def test_service_does_not_schedule_when_the_render_is_not_ok(minimal_project, mo
         {"ok": False, "path": None, "reconciliation_deferred": True, "reconcile_fingerprint": "fp"},
     )
 
-    with write_grant(WriteGrantKind.LEGACY_PIPELINE_RUN):
-        service.render_preview(defer_reconcile=True)
+    service.render_preview(defer_reconcile=True)
 
     assert scheduled == []
 
@@ -174,8 +171,7 @@ def test_service_does_not_schedule_when_nothing_was_deferred(minimal_project, mo
         minimal_project, monkeypatch, {"ok": True, "path": "p"}
     )
 
-    with write_grant(WriteGrantKind.LEGACY_PIPELINE_RUN):
-        service.render_preview()
+    service.render_preview()
 
     assert rerender_kwargs[0]["defer_reconcile"] is False
     assert scheduled == []
@@ -192,15 +188,17 @@ def test_service_starts_the_reconcile_only_after_the_jobs_own_notification(
     from podcast_mcp.services.pipeline import service as svc_module
 
     order: list[str] = []
-    monkeypatch.setattr(
-        "podcast_mcp.services.document_sync.after_agent_mutation",
-        lambda _ws: order.append("notified"),
-    )
+    real_publish = DocumentSyncService._publish_applied
+
+    def spy_publish(self, *args, **kwargs):
+        order.append("notified")
+        return real_publish(self, *args, **kwargs)
+
+    monkeypatch.setattr(DocumentSyncService, "_publish_applied", spy_publish)
     monkeypatch.setattr(
         svc_module, "reconcile_in_background", lambda *_a: order.append("reconcile-started")
     )
 
-    with write_grant(WriteGrantKind.LEGACY_PIPELINE_RUN):
-        service.render_preview(defer_reconcile=True)
+    service.render_preview(defer_reconcile=True)
 
     assert order == ["notified", "reconcile-started"]
