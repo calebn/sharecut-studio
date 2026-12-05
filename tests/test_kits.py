@@ -78,6 +78,10 @@ def test_kit_id_is_derived_from_the_name_like_a_segment() -> None:
     with pytest.raises(CodedValueError) as err:
         kit_id_for("!!!")
     assert err.value.code == "kit_name_invalid"
+    with pytest.raises(CodedValueError) as nul_err:
+        kit_id_for("Show\x00Kit")
+    assert nul_err.value.code == "kit_name_invalid"
+    assert "NUL" in str(nul_err.value)
 
 
 def test_a_kit_name_with_no_latin_letter_gets_a_kit_prefixed_id() -> None:

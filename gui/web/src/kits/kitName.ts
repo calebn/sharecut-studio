@@ -1,5 +1,8 @@
 import type { KitListRow } from "../api";
 import { isDamagedKit } from "../api";
+import { pyStrip } from "../utils/pyStrip";
+
+export { pyStrip };
 
 /** The server's cap on a kit name (`MAX_NAME_CHARS`). */
 export const KIT_NAME_MAX = 200;
@@ -7,14 +10,6 @@ export const KIT_NAME_MAX = 200;
 export const KIT_NAME_REQUIRED = "Enter a name for the kit.";
 export const KIT_NAME_TOO_LONG = `Use ${KIT_NAME_MAX} characters or fewer.`;
 export const KIT_NAME_NO_LETTER = "Use at least one letter, digit or symbol.";
-
-const PY_EDGE_SPACE =
-  /^[\t-\r\x1c-\x1f \x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+|[\t-\r\x1c-\x1f \x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+$/gu;
-
-/** Python's `str.strip()`: it drops U+001C-001F and U+0085 and keeps U+FEFF, the reverse of `trim`. */
-export function pyStrip(text: string): string {
-  return text.replace(PY_EDGE_SPACE, "");
-}
 
 /**
  * The text the studio hashes into a kit's id (`slug_id_for`): the exact stripped text when

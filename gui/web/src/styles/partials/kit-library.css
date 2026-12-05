@@ -65,10 +65,6 @@
   border-block-end: 1px solid var(--color-border-subtle);
 }
 
-.kit-list > .kit-row[data-damaged] {
-  grid-template-columns: auto minmax(0, 1fr);
-}
-
 .kit-main {
   display: flex;
   flex-wrap: wrap;
@@ -94,7 +90,7 @@
 .kit-name {
   min-inline-size: 0;
   font-weight: 500;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .kit-name--id {
@@ -109,7 +105,7 @@
   inline-size: 100%;
   color: var(--color-text-secondary);
   font-size: var(--font-size-ui);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .kit-more,

@@ -167,6 +167,7 @@ def test_save_by_range_with_kind(client: TestClient, project: Path) -> None:
         ({"time_range": "banana"}, "segment_range_invalid"),
         ({"clip_ids": ["nope"]}, "segment_clip_unknown"),
         ({"clip_ids": ["c1"], "name": "   "}, "segment_name_invalid"),
+        ({"clip_ids": ["c1"], "name": "Warm\x00Intro"}, "segment_name_invalid"),
     ],
 )
 def test_save_errors_carry_the_service_code(

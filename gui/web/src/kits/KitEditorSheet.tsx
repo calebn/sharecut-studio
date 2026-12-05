@@ -26,7 +26,7 @@ import {
   usesOf,
 } from "./kitDraft";
 import { GONE_NAME, healthySegments } from "./kitEditorCopy";
-import { kitNameProblem, matchKitName, nameHint } from "./kitName";
+import { kitNameProblem, matchKitName, nameHint, pyStrip } from "./kitName";
 import { type KitSender, useKitSave } from "./useKitSave";
 
 export const NEW_KIT_LABEL = "New kit";
@@ -209,7 +209,7 @@ export function KitEditorSheet({
       return;
     }
     if (saveReason !== undefined) return;
-    const trimmed = name.trim();
+    const trimmed = pyStrip(name);
     const result = await save({
       name: trimmed,
       entries: entries.map((entry) => ({

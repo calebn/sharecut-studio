@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useRef, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -93,6 +93,30 @@ describe("SaveSegmentCard anchored", () => {
     expect(handlers.onSave).toHaveBeenCalledWith({
       name: "Cold open",
       kind: "sting",
+    });
+    await waitFor(() => expect(handlers.onClose).toHaveBeenCalledTimes(1));
+  });
+
+  it("strips U+001C-001F and U+0085 like Python str.strip(), and refuses names with only those characters", async () => {
+    const handlers = handlersOf();
+    render(<Anchored handlers={handlers} />);
+    const input = await screen.findByRole("textbox", { name: "Name" });
+    fireEvent.change(input, {
+      target: { value: "\u001c\u001d\u001e\u001f\u0085" },
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Enter a name for the segment.",
+    );
+    expect(handlers.onSave).not.toHaveBeenCalled();
+
+    fireEvent.change(input, {
+      target: { value: "\u001c\u0085 Cold open \u001d\u001e\u001f" },
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(handlers.onSave).toHaveBeenCalledWith({
+      name: "Cold open",
+      kind: "intro",
     });
     await waitFor(() => expect(handlers.onClose).toHaveBeenCalledTimes(1));
   });

@@ -1,4 +1,4 @@
-import { type RefObject, useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useRef } from "react";
 import type { KitListRow, KitRow, KitSaveResult, SegmentListRow } from "../api";
 import { exportedMessage } from "../segments/importMessages";
 import { useDawStore } from "../state/dawStore";
@@ -33,8 +33,10 @@ type Props = {
   /** What an export last failed with; held by the section so it outlives an emptied list. */
   failure: string | null;
   onFailure: (message: string | null) => void;
+  /** Whether the New kit sheet is open. */
+  editing: boolean;
   /** Told when the New kit sheet opens or closes, so the section stays while it is open. */
-  onEditingChange?: (editing: boolean) => void;
+  onEditingChange: (editing: boolean) => void;
   /** Takes focus when a refused export leaves the list out of date. */
   focusTarget?: RefObject<HTMLElement | null>;
 };
@@ -44,13 +46,13 @@ export function KitLibraryBody({
   segments,
   failure,
   onFailure,
-  focusTarget,
+  editing,
   onEditingChange,
+  focusTarget,
 }: Props) {
   const { rows, error, reload, reveal, highlightId } = library;
   const exporting = useRef(false);
   const body = useRef<HTMLDivElement>(null);
-  const [editing, setEditing] = useState(false);
   // The saved kit that takes focus once the list shows it.
   const revealed = useRef<string | null>(null);
   const lifetime = useRef<AbortController | null>(null);
@@ -74,11 +76,6 @@ export function KitLibraryBody({
     row?.focus();
   }, [highlightId, rows]);
 
-  const edit = (next: boolean) => {
-    setEditing(next);
-    onEditingChange?.(next);
-  };
-
   const saved = (result: KitSaveResult, name: string, count: number) => {
     revealed.current = result.id;
     reveal(result.id);
@@ -94,6 +91,7 @@ export function KitLibraryBody({
     announceStatus(`Preparing ${row.name} to export…`);
     try {
       const outcome = await exportKitFile(row.id, signal);
+      if (signal?.aborted) return;
       announceStatus(exportedMessage(row.name, outcome));
     } catch (problem) {
       if (signal?.aborted) return;
@@ -107,9 +105,13 @@ export function KitLibraryBody({
       ) {
         const target = focusTarget?.current;
         const active = document.activeElement;
+        const failingRow =
+          active instanceof Element
+            ? active.closest<HTMLElement>("[data-kit-row]")
+            : null;
         if (
           target &&
-          (active === document.body || target.parentElement?.contains(active))
+          (active === document.body || failingRow?.dataset.kitRow === row.id)
         )
           target.focus();
         reload();
@@ -161,13 +163,16 @@ export function KitLibraryBody({
       </p>
       {segments ? (
         <div className="kit-library-actions">
-          <Button className="kit-new-button" onClick={() => edit(true)}>
+          <Button
+            className="kit-new-button"
+            onClick={() => onEditingChange(true)}
+          >
             <SystemIcon name="plus" size={16} />
             {NEW_KIT_LABEL}
           </Button>
           <KitEditorSheet
             open={editing}
-            onClose={() => edit(false)}
+            onClose={() => onEditingChange(false)}
             segments={segments.rows}
             segmentsError={segments.error}
             kits={rows}

@@ -111,7 +111,7 @@ def save_kit_route(body: KitSaveRequest) -> dict[str, str | int]:
 
 @router.get("/api/kits/{kit_id}/export", dependencies=_HOST_GATE)
 def export_kit_route(kit_id: str) -> FileResponse:
-    """The newest version as one ``<name>.sharecutkit`` file, built in a private folder removed afterwards."""
+    """The newest version as one ``<stem>.sharecutkit`` file (``export_stem(kit_id, 'kit')``), built in a private folder removed afterwards."""
     try:
         return export_response(
             f"{export_stem(kit_id, 'kit')}.sharecutkit",

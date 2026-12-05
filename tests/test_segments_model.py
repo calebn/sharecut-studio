@@ -88,7 +88,7 @@ def test_a_fallback_id_differs_from_the_id_of_the_word_segment() -> None:
 
 
 @pytest.mark.parametrize(
-    "name", ["", "   ", "\u3000", "!!!", "\u200b", "\u3002\u3002\u3002", "\x00\x01", "\u200d"]
+    "name", ["", "   ", "\u3000", "!!!", "\u200b", "\u3002\u3002\u3002", "\x01", "\u200d"]
 )
 def test_a_name_with_no_letter_digit_or_symbol_is_refused(name: str) -> None:
     with pytest.raises(CodedValueError) as raised:
@@ -191,3 +191,11 @@ def test_a_name_with_a_lone_surrogate_is_refused_with_a_code(name: str) -> None:
     with pytest.raises(CodedValueError) as raised:
         segment_id_for(name)
     assert raised.value.code == "segment_name_invalid"
+
+
+@pytest.mark.parametrize("name", ["Warm\x00Intro", "\x00", "\x00\x01"])
+def test_a_name_with_a_nul_is_refused_with_a_code(name: str) -> None:
+    with pytest.raises(CodedValueError) as raised:
+        segment_id_for(name)
+    assert raised.value.code == "segment_name_invalid"
+    assert "NUL" in str(raised.value)

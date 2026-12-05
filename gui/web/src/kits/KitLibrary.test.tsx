@@ -59,6 +59,8 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  Reflect.deleteProperty(navigator, "canShare");
+  Reflect.deleteProperty(navigator, "share");
 });
 
 async function ready() {
@@ -104,6 +106,10 @@ describe("KitLibrary", () => {
     expect(within(row).getByText("Can't be read")).toBeVisible();
     expect(within(row).getByText(DAMAGED.problem)).toBeVisible();
     expect(within(row).queryByRole("button")).toBeNull();
+    expect([...row.children].map((el) => el.className)).toEqual([
+      "kit-main",
+      "kit-warn",
+    ]);
   });
 
   it("names the section and its list differently", async () => {
@@ -328,6 +334,69 @@ describe("KitLibrary", () => {
     expect(signal.aborted).toBe(true);
     pending.reject(new DOMException("aborted", "AbortError"));
   });
+
+  it("does not fall back to download or announce when a pending share fails after unmount", async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn(() => ({
+        matches: true,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    );
+    const sharePending = deferred<void>();
+    const share = vi.fn(() => sharePending.promise);
+    Object.assign(navigator, { canShare: () => true, share });
+    const { unmount } = await ready();
+    await exportShowKit(user);
+    await waitFor(() => expect(share).toHaveBeenCalledTimes(1));
+    unmount();
+    sharePending.reject(new DOMException("no gesture", "NotAllowedError"));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(HTMLAnchorElement.prototype.click).not.toHaveBeenCalled();
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
+    expect(useDawStore.getState().statusAnnouncement).toBe(
+      "Preparing Show Kit to export…",
+    );
+  });
+
+  it.each([
+    [404, "kit_unknown", "That kit is not in the library."],
+    [
+      409,
+      "kit_segment_missing",
+      "1 segment of this kit is not in the library.",
+    ],
+  ])(
+    "moves focus on %i when focus is on document.body, but not when focus moved to another row",
+    async (status, code, message) => {
+      const user = userEvent.setup();
+      const firstPending = deferred<typeof FILE>();
+      download.mockReturnValueOnce(firstPending.promise);
+      await ready();
+      await exportShowKit(user);
+      (document.activeElement as HTMLElement | null)?.blur?.();
+      expect(document.activeElement).toBe(document.body);
+      firstPending.reject(new ApiError(message, code, status));
+      await screen.findByRole("alert");
+      expect(screen.getByRole("heading", { name: "Kits" })).toHaveFocus();
+
+      const secondPending = deferred<typeof FILE>();
+      download.mockReturnValueOnce(secondPending.promise);
+      await exportShowKit(user);
+      const otherRowMore = screen.getByRole("button", {
+        name: "More actions for Summer series",
+      });
+      otherRowMore.focus();
+      expect(otherRowMore).toHaveFocus();
+      secondPending.reject(new ApiError(message, code, status));
+      await screen.findByRole("alert");
+      expect(otherRowMore).toHaveFocus();
+      expect(screen.getByRole("heading", { name: "Kits" })).not.toHaveFocus();
+    },
+  );
 
   it("announces the loading state through a status region that is already mounted", async () => {
     const pending = deferred<typeof KITS>();

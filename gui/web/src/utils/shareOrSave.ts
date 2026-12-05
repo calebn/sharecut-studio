@@ -28,23 +28,29 @@ function save(blob: Blob, filename: string): void {
  * because a share needs a recent tap. A share the browser refuses or cannot take falls
  * back to the download, and says so; closing the share sheet is a cancel.
  */
-export async function shareOrSave(file: {
-  blob: Blob;
-  filename: string;
-}): Promise<ExportOutcome> {
+export async function shareOrSave(
+  file: {
+    blob: Blob;
+    filename: string;
+  },
+  signal?: AbortSignal,
+): Promise<ExportOutcome> {
+  if (signal?.aborted) return { kind: "cancelled" };
   const { blob, filename } = file;
   const shareable = new File([blob], filename, { type: FILE_TYPE });
   let afterShare = false;
   if (touchDevice() && navigator.canShare?.({ files: [shareable] })) {
     try {
       await navigator.share({ files: [shareable] });
-      return { kind: "shared" };
+      return signal?.aborted ? { kind: "cancelled" } : { kind: "shared" };
     } catch (failure) {
+      if (signal?.aborted) return { kind: "cancelled" };
       if (failure instanceof DOMException && failure.name === "AbortError")
         return { kind: "cancelled" };
       afterShare = true;
     }
   }
+  if (signal?.aborted) return { kind: "cancelled" };
   save(blob, filename);
   return { kind: "downloaded", filename, afterShare };
 }

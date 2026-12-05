@@ -42,6 +42,10 @@ def slug_id_for(name: str, *, code: str, what: str, fallback: str) -> str:
     change, so the two hash inputs differ on purpose. Do not unify them.
     """
     stripped = name.strip()
+    if "\x00" in name:
+        raise CodedValueError(
+            f"A {what} name cannot hold a NUL character; retype the name.", code=code
+        )
     try:
         stripped.encode("utf-8")
     except UnicodeEncodeError:

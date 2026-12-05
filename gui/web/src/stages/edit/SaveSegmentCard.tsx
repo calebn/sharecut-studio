@@ -11,6 +11,7 @@ import { segmentSaveMessage } from "../../edit/segmentSaveMessages";
 import { SEGMENT_KINDS } from "../../edit/segmentSelection";
 import { Button, Field } from "../../ui";
 import { InlineError } from "../../ui/InlineError";
+import { pyStrip } from "../../utils/pyStrip";
 import { SegmentCardFrame } from "./SegmentCardFrame";
 import { useCrampedSheet } from "./useCrampedSheet";
 
@@ -80,7 +81,7 @@ function useSaveForm(
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (saveInFlight.current) return;
-    const trimmed = name.trim();
+    const trimmed = pyStrip(name);
     if (trimmed === "") {
       setNameError(NAME_REQUIRED);
       field.current?.focus();

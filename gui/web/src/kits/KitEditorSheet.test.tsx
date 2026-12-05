@@ -369,6 +369,28 @@ describe("KitEditorSheet", () => {
     );
   });
 
+  it("strips U+001C-001F and U+0085 like Python str.strip(), and refuses names with only those characters", async () => {
+    const { user, dialog } = await openSheet();
+    await add(user, "Cold open");
+    const input = within(dialog).getByLabelText("Name");
+    fireEvent.change(input, {
+      target: { value: "\u001c\u001d\u001e\u001f\u0085" },
+    });
+    await user.click(screen.getByRole("button", { name: "Save kit" }));
+    expect(saveKit).not.toHaveBeenCalled();
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "Enter a name for the kit.",
+    );
+
+    fireEvent.change(input, {
+      target: { value: "\u001c\u001f Weekly \u001e\u0085" },
+    });
+    await user.click(screen.getByRole("button", { name: "Save kit" }));
+    await waitFor(() => expect(saveKit).toHaveBeenCalledOnce());
+    expect(saveKit.mock.calls[0][0].name).toBe("Weekly");
+    expect(announced()).toBe("Saved the kit Weekly with 1 segment.");
+  });
+
   it("says a same-name save made a new version, and an identical one changed nothing", async () => {
     const { user, dialog } = await openSheet();
     await add(user, "Cold open");
