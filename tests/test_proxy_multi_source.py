@@ -23,7 +23,7 @@ from podcast_mcp.util.hashing import sha256_file
 
 @pytest.fixture(autouse=True)
 def _granted_writes():
-    with write_grant(WriteGrantKind.LEGACY_CLI):
+    with write_grant(WriteGrantKind.DISPATCHER):
         yield
 
 

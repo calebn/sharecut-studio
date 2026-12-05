@@ -674,7 +674,6 @@ def test_export_applied_settings_observe_producer_and_admitted_cache(
     minimal_project, sample_wav, monkeypatch, target, lufs
 ):
     from podcast_mcp.config.defaults import load_defaults
-    from podcast_mcp.project.store import WriteGrantKind, write_grant
     from podcast_mcp.services.pipeline import ExportTarget, PipelineService
     from podcast_mcp.services.pipeline import service as service_module
 
@@ -726,8 +725,7 @@ def test_export_applied_settings_observe_producer_and_admitted_cache(
     formats = [{"ext": "flac"}, {"ext": "m4a"}]
     canonical_before = _canonical_snapshot(workspace)
     if target is None:
-        with write_grant(WriteGrantKind.LEGACY_CLI):
-            result = service.export_audio(formats)
+        result = service.export_audio(formats)
     else:
         result = service.export_variant(ExportTarget(target), formats)
     assert master_args == [{"integrated_lufs": lufs, "true_peak_db": -2.0, "lra": 8.0}]

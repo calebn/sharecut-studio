@@ -78,14 +78,14 @@ def _islands(path: str) -> None:
 
 def _service(path: str, **kwargs) -> StripSilenceResult:
     ws = ProjectWorkspace.open(Path(path))
-    with write_grant(WriteGrantKind.LEGACY_CLI), ws.transaction():
+    with write_grant(WriteGrantKind.DISPATCHER), ws.transaction():
         return AnalysisService(ws).strip_silence(**kwargs)
 
 
 def _handler(path: str, **kwargs) -> dict:
     ws = ProjectWorkspace.open(Path(path))
     payload = validate_payload("StripSilence", kwargs)
-    with write_grant(WriteGrantKind.LEGACY_CLI), ws.transaction():
+    with write_grant(WriteGrantKind.DISPATCHER), ws.transaction():
         return handler(ws, payload)
 
 

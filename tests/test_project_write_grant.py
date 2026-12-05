@@ -21,7 +21,6 @@ from podcast_mcp.project.store import (
     write_guard_mode,
 )
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.document_sync.external_apply import apply_external_document_edit
 from script_loader import load_script
 
 
@@ -87,17 +86,12 @@ def test_dispatcher_commit_carries_a_dispatcher_grant(minimal_project) -> None:
     assert "unscoped" not in counts
 
 
-def test_cli_wrapper_issues_a_legacy_cli_grant(minimal_project) -> None:
-    ws = ProjectWorkspace.open(minimal_project)
+def test_legacy_cli_and_session_accept_grants_are_deleted() -> None:
+    import podcast_mcp.services.document_sync as document_sync
 
-    def edit() -> None:
-        assert active_write_grant() is not None
-        assert active_write_grant().kind is WriteGrantKind.LEGACY_CLI  # type: ignore[union-attr]
-        ws.mutate("before cli", "after cli", lambda project: setattr(project, "name", "cli"))
-
-    apply_external_document_edit(ws, edit)
-    assert write_counts()["legacy_cli"] >= 1
-    assert "unscoped" not in write_counts()
+    assert not hasattr(WriteGrantKind, "LEGACY_CLI")
+    assert not hasattr(WriteGrantKind, "LEGACY_SESSION_ACCEPT")
+    assert not hasattr(document_sync, "apply_external_document_edit")
 
 
 def test_mcp_wrapper_grants_the_tool_call_but_not_the_notify(

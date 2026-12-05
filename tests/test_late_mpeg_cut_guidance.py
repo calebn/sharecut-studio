@@ -13,7 +13,6 @@ from podcast_mcp.edits.cut_placement import CutRejected, CutScopeHold
 from podcast_mcp.edits.source_removals import ScopeChangedAtApproval
 from podcast_mcp.engines.ffmpeg import FFmpegEngine, LateMpegAudioError
 from podcast_mcp.models import Clip, EpisodeProject, MediaAsset, Track, save_project
-from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.util.coded_error import CodedValueError
 
 
@@ -81,20 +80,19 @@ def test_cli_lists_saved_late_mpeg_clips_but_holds_cuts_that_need_audio(tmp_path
     runner = CliRunner()
     status = runner.invoke(app, ["transcript", "refine-status", "--project", str(path)])
     assert status.exit_code == 0, status.output
-    with write_grant(WriteGrantKind.LEGACY_CLI):
-        done = runner.invoke(
-            app,
-            [
-                "transcript",
-                "refine-done",
-                "--project",
-                str(path),
-                "--expected-fingerprint",
-                json.loads(status.stdout)["fingerprint"],
-                "--notes",
-                "Disposable pure-tone fixture has no speech or transcript words.",
-            ],
-        )
+    done = runner.invoke(
+        app,
+        [
+            "transcript",
+            "refine-done",
+            "--project",
+            str(path),
+            "--expected-fingerprint",
+            json.loads(status.stdout)["fingerprint"],
+            "--notes",
+            "Disposable pure-tone fixture has no speech or transcript words.",
+        ],
+    )
     assert done.exit_code == 0, done.output
     with pytest.raises(LateMpegAudioError):
         engine.audio_start_sec(source)

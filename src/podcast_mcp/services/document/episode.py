@@ -170,12 +170,24 @@ class EpisodeService:
                 apply_full_span_media(p, track, store_path=store, audio_path=audio)
                 record_invalidation(p, track_ids=[track_id], reason="other")
 
-            self.ws.mutate(
-                f"before add track {track_id}",
-                f"after add track {track_id}",
+            from podcast_mcp.services.document_sync import (
+                SystemHistorySpec,
+                submit_system_mutation,
+            )
+
+            submit_system_mutation(
+                self.ws,
+                f"add track {track_id}",
                 mutate,
-                operation="add_track",
-                params={"track_id": track_id, "file_path": store},
+                mode="mutate",
+                client_id="system:episode",
+                projection="full",
+                history=SystemHistorySpec(
+                    before=f"before add track {track_id}",
+                    after=f"after add track {track_id}",
+                    operation="add_track",
+                    params={"track_id": track_id, "file_path": store},
+                ),
             )
             track = self.ws.project.track_by_id(track_id)
             if track is not None:
@@ -220,6 +232,16 @@ class EpisodeService:
         return EmptyTrackAddedResult(track_id=track_id, label=label or track_id, role=role)
 
     def set_track_media(self, track_id: str, file_path: str) -> TrackMediaSetResult:
+        """Replace the media backing ``track_id`` and route the commit through ``submit_system``."""
+        return self._apply_set_track_media(track_id, file_path, dispatch_system=True)
+
+    def set_track_media_dispatched(self, track_id: str, file_path: str) -> TrackMediaSetResult:
+        """Replace track media inside an active ``DocumentSyncService.submit`` transaction."""
+        return self._apply_set_track_media(track_id, file_path, dispatch_system=False)
+
+    def _apply_set_track_media(
+        self, track_id: str, file_path: str, *, dispatch_system: bool
+    ) -> TrackMediaSetResult:
         audio_in = Path(file_path).expanduser().resolve()
         if not audio_in.is_file():
             raise CodedFileNotFoundError(
@@ -237,13 +259,34 @@ class EpisodeService:
                 apply_full_span_media(p, track, store_path=store, audio_path=audio)
                 record_invalidation(p, track_ids=[track_id], reason="other")
 
-            self.ws.mutate(
-                f"before set track media {track_id}",
-                f"after set track media {track_id}",
-                mutate,
-                operation="set_track_media",
-                params={"track_id": track_id, "file_path": store},
-            )
+            if dispatch_system:
+                from podcast_mcp.services.document_sync import (
+                    SystemHistorySpec,
+                    submit_system_mutation,
+                )
+
+                submit_system_mutation(
+                    self.ws,
+                    f"set track media {track_id}",
+                    mutate,
+                    mode="mutate",
+                    client_id="system:episode",
+                    projection="full",
+                    history=SystemHistorySpec(
+                        before=f"before set track media {track_id}",
+                        after=f"after set track media {track_id}",
+                        operation="set_track_media",
+                        params={"track_id": track_id, "file_path": store},
+                    ),
+                )
+            else:
+                self.ws.mutate(
+                    f"before set track media {track_id}",
+                    f"after set track media {track_id}",
+                    mutate,
+                    operation="set_track_media",
+                    params={"track_id": track_id, "file_path": store},
+                )
             track = self.ws.project.track_by_id(track_id)
             assert track is not None and track.media is not None
             schedule_track_waveforms(self.ws.project, track, defaults=self.ws.effective_config())

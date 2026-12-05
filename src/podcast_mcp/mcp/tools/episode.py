@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from mcp.server import MCPServer
 
-from podcast_mcp.mcp.tools.agent_notify import notify_after_mutation
 from podcast_mcp.services.app import ProjectWorkspace, resolve_workspace_dir
 from podcast_mcp.services.document import EpisodeService
 from podcast_mcp.services.document_sync import submit_host_command_result
@@ -115,12 +114,8 @@ def track_reorder_tool(project_path: str, track_id: str, index: int) -> dict:
 
 def register(mcp: MCPServer) -> None:
     """Register episode and track tools on the MCP server."""
-    mcp.tool()(episode_create)
-    mutating = {
-        track_add,
-        track_set_media_tool,
-    }
     for fn in (
+        episode_create,
         track_add,
         track_add_empty_tool,
         track_set_media_tool,
@@ -130,4 +125,4 @@ def register(mcp: MCPServer) -> None:
         track_remove_tool,
         track_reorder_tool,
     ):
-        mcp.tool()(notify_after_mutation(fn) if fn in mutating else fn)
+        mcp.tool()(fn)

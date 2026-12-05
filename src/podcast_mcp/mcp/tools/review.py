@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import cast
+
 from mcp.server import MCPServer
 
 from podcast_mcp.mcp.serialize import to_json
@@ -74,14 +76,23 @@ def accept_session_suggestion_tool(
     needs_confirmation until you repeat with override_audio_checks=true (recorded).
     The result lists non-dialogue tracks that did not move (unmoved_track_ids).
     """
-    from podcast_mcp.services.document import SessionSuggestionService
+    from podcast_mcp.services.document import AcceptResult, SessionSuggestionService
+    from podcast_mcp.services.document_sync import submit_host_command_result
 
-    ws = ProjectWorkspace.open(project_path)
-    return to_json(
-        SessionSuggestionService(ws).accept_naming_override(
-            suggestion_id, take_index=take_index, override_audio_checks=override_audio_checks
-        )
+    result = cast(
+        AcceptResult,
+        submit_host_command_result(
+            project_path,
+            "AcceptSessionSuggestion",
+            {
+                "suggestion_id": suggestion_id,
+                "take_index": take_index,
+                "override_audio_checks": override_audio_checks,
+            },
+            client_id="mcp:host",
+        ),
     )
+    return to_json(SessionSuggestionService.with_apply_anyway_hint(result))
 
 
 def list_session_takes_tool(project_path: str, suggestion_id: str) -> str:

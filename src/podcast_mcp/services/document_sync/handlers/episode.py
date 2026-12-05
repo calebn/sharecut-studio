@@ -61,7 +61,7 @@ def set_record_session_name(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str
 def set_track_media(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
     track_id = str(p["track_id"])
     candidate = resolve_workspace_raw_audio(Path(ws.project.workspace_dir), str(p["rel_path"]))
-    return EpisodeService(ws).set_track_media(track_id, str(candidate)).model_dump()
+    return EpisodeService(ws).set_track_media_dispatched(track_id, str(candidate)).model_dump()
 
 
 def set_track_meta(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:

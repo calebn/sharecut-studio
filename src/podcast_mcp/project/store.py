@@ -337,9 +337,7 @@ def history_index_adoptable(
 
 class WriteGrantKind(StrEnum):
     DISPATCHER = "dispatcher"
-    LEGACY_CLI = "legacy_cli"
     LEGACY_MCP = "legacy_mcp"
-    LEGACY_SESSION_ACCEPT = "legacy_session_accept"
 
 
 class UnscopedProjectWriteError(RuntimeError):

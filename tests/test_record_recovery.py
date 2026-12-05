@@ -30,7 +30,7 @@ from podcast_mcp.services.collaboration.review_shares import (
     usable_share_tokens,
 )
 from podcast_mcp.services.collaboration.share_registry import get_share_registry
-from podcast_mcp.services.document import HistoryService, SessionSuggestionService
+from podcast_mcp.services.document import HistoryService
 from podcast_mcp.services.record import (
     CONFLICT_PARTIAL_ALREADY_PLACED,
     CONFLICT_SUGGESTION_CLOSED,
@@ -107,7 +107,7 @@ def _relocate_and_replace(ws):
     source = ws.project.workspace_path()
     target = source.with_name("moved-episode")
     replacement = source.with_name("other-episode")
-    with write_grant(WriteGrantKind.LEGACY_CLI):
+    with write_grant(WriteGrantKind.DISPATCHER):
         ProjectWorkspace.create(replacement, name="Other episode")
     ref = project_ref(ws.project)
 
@@ -652,8 +652,10 @@ def test_closed_staged_suggestion_conflict_skip_and_add(
         target={"kind": "insert", "at_sec": 0.0},
         host_land=True,
     )
+    from podcast_mcp.services.document_sync import submit_host_command_result
+
     sid = room["session_id"]
-    SessionSuggestionService(ws).accept(f"ss-{sid}")
+    submit_host_command_result(ws.path, "AcceptSessionSuggestion", {"suggestion_id": f"ss-{sid}"})
     ShareService(ws).revoke_room(sid)
 
     link = ShareService(ws).create_record_recovery_link(session_id=sid, participant_id=guest_pid)
