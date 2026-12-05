@@ -203,19 +203,28 @@
       status.textContent = "Waiting for host to come online";
       const detail = document.createElement("p");
       detail.textContent = `${count} full-quality audio ${count === 1 ? "file" : "files"} (${formatMb(totalBytes)} MB) ${count === 1 ? "is" : "are"} on this device. Keep this tab open to send automatically when the host is online, or ${count === 1 ? "save a local copy now" : "choose a file to save now"}.`;
+      if (count > 1) {
+        detail.textContent += " While Studio is offline, this page can't tell which of these local recordings belongs to this link. File modified times describe local files and may match. File numbers also appear in download names.";
+      }
       const actions = document.createElement("div");
       actions.className = "offline-recovery-actions";
       for (const [index, entry] of result.files.entries()) {
         const saveBtn = document.createElement("button");
         saveBtn.type = "button";
-        saveBtn.textContent =
-          count === 1
-            ? "Save a local copy"
-            : `Save file ${index + 1} · Take ${entry.takeIndex + 1} segment ${entry.segmentIndex + 1} (${formatMb(entry.file.size)} MB)`;
+        let filename = entry.filename;
+        saveBtn.textContent = "Save a local copy";
+        if (count > 1) {
+          const modified = new Date(entry.file.lastModified);
+          const modifiedLabel = Number.isNaN(modified.getTime())
+            ? "File modified time unavailable"
+            : `File modified ${modified.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "medium" })}`;
+          saveBtn.textContent = `Save file ${index + 1} · Take ${entry.takeIndex + 1} segment ${entry.segmentIndex + 1} (${formatMb(entry.file.size)} MB) · ${modifiedLabel}`;
+          filename = `file-${index + 1}-${entry.filename}`;
+        }
         saveBtn.addEventListener("click", () => {
           void (async () => {
             const exportBlob = await playableWavBlob(entry.file);
-            downloadFile(exportBlob, entry.filename);
+            downloadFile(exportBlob, filename);
           })();
         });
         actions.append(saveBtn);

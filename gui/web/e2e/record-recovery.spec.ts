@@ -63,8 +63,9 @@ async function seedOpfsKeeper(
     participantId: string;
     segmentIndex: number;
     pcmBytes: number;
+    sampleMarker?: number;
   },
-): Promise<{ byteLength: number; fileSha256: string }> {
+): Promise<{ byteLength: number; fileSha256: string; modified: string }> {
   const header = Array.from(
     pcmWavHeader(opts.pcmBytes, KEEPER_SAMPLE_RATE, KEEPER_CHANNELS),
   );
@@ -78,7 +79,7 @@ async function seedOpfsKeeper(
       const wavBytes = new Uint8Array(headerBytes.length + o.pcmBytes);
       wavBytes.set(headerBytes, 0);
       for (let i = headerBytes.length; i < wavBytes.length; i += 4096) {
-        wavBytes[i] = 17;
+        wavBytes[i] = o.sampleMarker ?? 17;
       }
       const wavHandle = await dir.getFileHandle(`${o.segmentIndex}.wav`, {
         create: true,
@@ -110,7 +111,15 @@ async function seedOpfsKeeper(
       const metaStream = await metaHandle.createWritable();
       await metaStream.write(JSON.stringify(meta, null, 2));
       await metaStream.close();
-      return { byteLength: wavBytes.byteLength, fileSha256 };
+      const file = await wavHandle.getFile();
+      return {
+        byteLength: wavBytes.byteLength,
+        fileSha256,
+        modified: new Date(file.lastModified).toLocaleString(undefined, {
+          dateStyle: "medium",
+          timeStyle: "medium",
+        }),
+      };
     },
     { rootName: KEEPER_OPFS_ROOT, headerBytes: header, ...opts },
   );
@@ -481,7 +490,7 @@ test.describe("guest post-session recovery UX", () => {
     await expectReadingSurfaceAxeClean(page);
   });
 
-  test("offline relay identifies saved audio files and downloads only the selected file", async ({
+  test("offline relay identifies saved audio files and downloads only the selected file even with matching positions and sizes", async ({
     page,
   }) => {
     const token = "rec-local-copies";
@@ -511,44 +520,91 @@ test.describe("guest post-session recovery UX", () => {
     await page.goto("/");
     const localFiles = [
       {
+        sessionId: "sess-rec-1",
         take: 0,
         segment: 0,
         pcmBytes: 96_000,
+        sampleMarker: 17,
         label: "Save file 1 · Take 1 segment 1 (0.1 MB)",
-        filename: "full-quality-take-1-segment-1.wav",
+        filename: "file-1-full-quality-take-1-segment-1.wav",
       },
       {
+        sessionId: "sess-rec-1",
         take: 0,
         segment: 1,
         pcmBytes: 192_000,
+        sampleMarker: 17,
         label: "Save file 2 · Take 1 segment 2 (0.2 MB)",
-        filename: "full-quality-take-1-segment-2.wav",
+        filename: "file-2-full-quality-take-1-segment-2.wav",
       },
       {
+        sessionId: "sess-rec-1",
         take: 1,
         segment: 0,
         pcmBytes: 288_000,
+        sampleMarker: 17,
         label: "Save file 3 · Take 2 segment 1 (0.3 MB)",
-        filename: "full-quality-take-2-segment-1.wav",
+        filename: "file-3-full-quality-take-2-segment-1.wav",
+      },
+      {
+        sessionId: "sess-rec-2",
+        take: 0,
+        segment: 0,
+        pcmBytes: 96_000,
+        sampleMarker: 71,
+        label: "Save file 4 · Take 1 segment 1 (0.1 MB)",
+        filename: "file-4-full-quality-take-1-segment-1.wav",
       },
     ];
     const seeds: Awaited<ReturnType<typeof seedOpfsKeeper>>[] = [];
-    for (const { take, segment, pcmBytes } of localFiles) {
+    for (const {
+      sessionId,
+      take,
+      segment,
+      pcmBytes,
+      sampleMarker,
+    } of localFiles) {
       seeds.push(
         await seedOpfsKeeper(page, {
-          sessionId: "sess-rec-1",
+          sessionId,
           participantId: "p_guest",
           takeIndex: take,
           segmentIndex: segment,
           pcmBytes,
+          sampleMarker,
         }),
       );
     }
+    expect(seeds[0]!.byteLength).toBe(seeds[3]!.byteLength);
+    expect(seeds[0]!.fileSha256).not.toBe(seeds[3]!.fileSha256);
 
     await page.goto(`/rec/${token}`);
-    await expect(page.getByText(/3 full-quality audio files/)).toBeVisible();
+    await expect(page.getByText(/4 full-quality audio files/)).toBeVisible();
+    await expect(
+      page.getByText(
+        "While Studio is offline, this page can't tell which of these local recordings belongs to this link.",
+        { exact: false },
+      ),
+    ).toBeVisible();
+    await expect(
+      page.getByText(
+        "File modified times describe local files and may match.",
+        {
+          exact: false,
+        },
+      ),
+    ).toBeVisible();
+    await expect(
+      page.getByText("File numbers also appear in download names.", {
+        exact: false,
+      }),
+    ).toBeVisible();
     const actions = page.getByRole("button", { name: /^Save file / });
-    await expect(actions).toHaveText(localFiles.map((entry) => entry.label));
+    const labels = localFiles.map(
+      (entry, index) =>
+        `${entry.label} · File modified ${seeds[index]!.modified}`,
+    );
+    await expect(actions).toHaveText(labels);
     await setRootFontSize(page, 32);
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
@@ -559,12 +615,12 @@ test.describe("guest post-session recovery UX", () => {
       downloads.push(download.suggestedFilename()),
     );
     const expectedDownloads: string[] = [];
-    for (const index of [1, 0, 2]) {
+    for (const index of [3, 1, 0, 2]) {
       const entry = localFiles[index]!;
       const seed = seeds[index]!;
       const downloadPromise = page.waitForEvent("download");
       await page
-        .getByRole("button", { name: entry.label, exact: true })
+        .getByRole("button", { name: labels[index], exact: true })
         .click();
       const download = await downloadPromise;
       expect(download.suggestedFilename()).toBe(entry.filename);
@@ -578,7 +634,7 @@ test.describe("guest post-session recovery UX", () => {
       expectedDownloads.push(entry.filename);
       expect(downloads).toEqual(expectedDownloads);
     }
-    await expect(actions).toHaveCount(3);
+    await expect(actions).toHaveCount(4);
   });
 
   test("cold-start offline relay HTML reads OPFS, exports lossless WAV, and reloads when Studio returns 200", async ({
