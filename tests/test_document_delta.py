@@ -430,3 +430,176 @@ def test_producer_matches_captured_real_command_vectors(name):
     fixture = Path(__file__).parent / "fixtures" / "document_delta" / f"{name}.json"
     vector = json.loads(fixture.read_text())
     assert diff_projection(vector["before"], vector["after"]) == vector["delta"]["operations"]
+
+
+def test_host_submit_skips_guest_sanitization_without_guest_listeners(minimal_project):
+    import asyncio
+
+    from podcast_mcp.services import collaboration
+    from podcast_mcp.services.collaboration import share as collaboration_share
+    from podcast_mcp.services.document_sync.service import document_hub_key
+    from podcast_mcp.services.session_sync.hub import get_hub
+
+    hub = get_hub()
+    hub.clear_for_tests()
+    svc = DocumentSyncService.open(minimal_project)
+    key = document_hub_key(svc.project)
+    published: list[dict] = []
+    real_publish = hub.publish
+    loop = asyncio.new_event_loop()
+
+    def spy_publish(pub_key, event):
+        published.append(event)
+        return real_publish(pub_key, event)
+
+    try:
+        # 1. Zero listeners on the hub.
+        with (
+            patch.object(
+                collaboration,
+                "sanitize_guest_document_event",
+                wraps=sanitize_guest_document_event,
+            ) as spy_init,
+            patch.object(
+                collaboration_share,
+                "sanitize_guest_document_event",
+                wraps=sanitize_guest_document_event,
+            ) as spy_share,
+            patch.object(hub, "publish", side_effect=spy_publish),
+        ):
+            res1 = svc.submit(comment(1), audience="host")
+        assert spy_init.call_count == 0
+        assert spy_share.call_count == 0
+        assert res1["snapshot"]["delta"]["audience"] == "host"
+        assert "_guest_snapshot" not in published[-1]
+        assert "_frozen_snapshot" not in published[-1]
+        assert sanitize_guest_document_event(published[-1])["snapshot"] == {
+            "server_seq": res1["server_seq"],
+            "resync": True,
+        }
+
+        # 2. Host-only subscriber on the hub.
+        host_q = hub.subscribe(key, loop, audience="host")
+        assert hub.has_guest_listeners(key) is False
+        with (
+            patch.object(
+                collaboration,
+                "sanitize_guest_document_event",
+                wraps=sanitize_guest_document_event,
+            ) as spy_init,
+            patch.object(
+                collaboration_share,
+                "sanitize_guest_document_event",
+                wraps=sanitize_guest_document_event,
+            ) as spy_share,
+            patch.object(hub, "publish", side_effect=spy_publish),
+        ):
+            res2 = svc.submit(comment(2), audience="host")
+        assert spy_init.call_count == 0
+        assert spy_share.call_count == 0
+        assert res2["snapshot"]["delta"]["audience"] == "host"
+        assert "_guest_snapshot" not in published[-1]
+        assert "_frozen_snapshot" not in published[-1]
+        assert sanitize_guest_document_event(published[-1])["snapshot"] == {
+            "server_seq": res2["server_seq"],
+            "resync": True,
+        }
+        hub.unsubscribe(key, host_q)
+    finally:
+        hub.clear_for_tests()
+        loop.close()
+
+
+def test_host_submit_builds_guest_snapshot_when_guest_listener_connected(minimal_project):
+    import asyncio
+
+    from podcast_mcp.services.collaboration.frozen_view import frozen_guest_event
+    from podcast_mcp.services.document_sync.service import document_hub_key
+    from podcast_mcp.services.session_sync.hub import get_hub
+
+    hub = get_hub()
+    hub.clear_for_tests()
+    svc = DocumentSyncService.open(minimal_project)
+    key = document_hub_key(svc.project)
+    published: list[dict] = []
+    real_publish = hub.publish
+    loop = asyncio.new_event_loop()
+
+    def spy_publish(pub_key, event):
+        published.append(event)
+        return real_publish(pub_key, event)
+
+    try:
+        guest_q = hub.subscribe(key, loop)
+        assert hub.has_guest_listeners(key) is True
+        with patch.object(hub, "publish", side_effect=spy_publish):
+            res = svc.submit(comment(1), audience="host")
+        assert res["snapshot"]["delta"]["audience"] == "host"
+        event = published[-1]
+        assert "_guest_snapshot" in event
+        assert "_frozen_snapshot" in event
+        guest_event = sanitize_guest_document_event(event)
+        assert guest_event["snapshot"]["delta"]["audience"] == "guest"
+        frozen = sanitize_guest_document_event(frozen_guest_event(event))
+        assert [c["body"] for c in frozen["snapshot"]["comments"]] == ["comment 1"]
+        hub.unsubscribe(key, guest_q)
+    finally:
+        hub.clear_for_tests()
+        loop.close()
+
+
+def test_guest_submit_builds_guest_snapshot_with_zero_listeners(minimal_project):
+    from podcast_mcp.services.session_sync.hub import get_hub
+
+    hub = get_hub()
+    hub.clear_for_tests()
+    svc = DocumentSyncService.open(minimal_project)
+    published: list[dict] = []
+
+    with patch.object(hub, "publish", side_effect=lambda _k, event: published.append(event)):
+        res = svc.submit(comment(1), audience="guest")
+    assert res["snapshot"]["delta"]["audience"] == "guest"
+    assert str(minimal_project.parent) not in json.dumps(res)
+    assert "_guest_snapshot" in published[-1]
+    assert "_frozen_snapshot" in published[-1]
+
+
+def test_stub_hub_without_has_guest_listeners_fails_closed(minimal_project):
+    class _StubHub:
+        def __init__(self) -> None:
+            self.published: list[dict] = []
+
+        def listener_count(self, _key: str) -> int:
+            return 1
+
+        def publish(self, _key: str, event: dict) -> None:
+            self.published.append(event)
+
+    stub = _StubHub()
+    svc = DocumentSyncService.open(minimal_project)
+    with patch("podcast_mcp.services.document_sync.service.get_hub", return_value=stub):
+        svc.submit(comment(1), audience="host")
+    assert len(stub.published) == 1
+    assert "_guest_snapshot" in stub.published[0]
+    assert "_frozen_snapshot" in stub.published[0]
+
+
+def test_host_submit_delta_failure_without_guest_listeners_recovers_to_resync(minimal_project):
+    from podcast_mcp.services.session_sync.hub import get_hub
+
+    hub = get_hub()
+    hub.clear_for_tests()
+    svc = DocumentSyncService.open(minimal_project)
+    published: list[dict] = []
+
+    with (
+        patch.object(hub, "publish", side_effect=lambda _k, event: published.append(event)),
+        patch(
+            "podcast_mcp.services.document_sync.service._delta_snapshot",
+            side_effect=ValueError("boom"),
+        ),
+    ):
+        res = svc.submit(comment(1), audience="host")
+    assert res["snapshot"] == {"server_seq": 1, "resync": True}
+    assert "_guest_snapshot" not in published[-1]
+    assert "_frozen_snapshot" not in published[-1]

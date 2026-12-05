@@ -501,3 +501,48 @@ def test_undeliverable_background_close_bounds_host_teardown(minimal_project, mo
         assert close_stopped.wait(2)
         assert removed.wait(2)
     assert 0.04 <= elapsed[0] < 1
+
+
+def test_host_ws_subscribes_document_as_host_and_skips_guest_sanitization(
+    minimal_project, monkeypatch
+):
+    from podcast_mcp.services import collaboration
+    from podcast_mcp.services.collaboration import share as collaboration_share
+
+    hub = get_hub()
+    hub.clear_for_tests()
+    document_key = document_hub_key(load_project(minimal_project))
+    calls: list[bool] = []
+    real_sanitize = collaboration_share.sanitize_guest_document_event
+
+    def spy_sanitize(*args, **kwargs):
+        calls.append(True)
+        return real_sanitize(*args, **kwargs)
+
+    monkeypatch.setattr(collaboration, "sanitize_guest_document_event", spy_sanitize)
+    monkeypatch.setattr(collaboration_share, "sanitize_guest_document_event", spy_sanitize)
+
+    client = TestClient(create_app())
+    with client.websocket_connect(_url(minimal_project)) as socket:
+        _hello(socket)
+        assert hub.listener_count(document_key) == 1
+        assert hub.has_guest_listeners(document_key) is False
+        response = client.post(
+            "/api/document/command",
+            params={"path": str(minimal_project)},
+            json={
+                "type": "AddComment",
+                "payload": {"body": "Host only", "author": "Owner", "timeline_start": 1},
+                "client_id": "document-owner",
+                "role": "viewer",
+                "client_seq": 1,
+            },
+        )
+        assert response.status_code == 200
+        frame = receive_host_plane(socket, "document")
+        assert frame["type"] == "Applied"
+        assert frame["snapshot"]["delta"]["audience"] == "host"
+        assert "_guest_snapshot" not in frame
+        assert "_frozen_snapshot" not in frame
+        assert calls == []
+    assert hub.listener_count(document_key) == 0
