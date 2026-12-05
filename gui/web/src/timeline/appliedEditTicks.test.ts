@@ -430,6 +430,23 @@ describe("appliedEditTicks", () => {
     });
     expect(appliedEditTicks([del], TRACK, clips)).toEqual([]);
   });
+
+  it.each(["balance_levels", "extract_room_tone_beds", "fill_gate_holes"])(
+    "draws no point tick for track-wide %s",
+    (operation) => {
+      const clips = [clipRow({ source_start: 0, source_end: 10 })];
+      const rec = appliedEditRecord({
+        id: operation,
+        operation,
+        track_ids: [TRACK],
+        source_start: null,
+        source_end: null,
+        timeline_start: null,
+        timeline_end: null,
+      });
+      expect(appliedEditTicks([rec], TRACK, clips)).toEqual([]);
+    },
+  );
 });
 
 describe("appliedEditTitle", () => {
@@ -459,6 +476,33 @@ describe("appliedEditTitle", () => {
         }),
       ),
     ).toBe("Mute");
+  });
+
+  it("labels pipeline auto-edit operations in plain English", () => {
+    expect(
+      appliedEditTitle(
+        appliedEditRecord({
+          operation: "balance_levels",
+          reason: "target -20 LUFS",
+        }),
+      ),
+    ).toBe("Auto levels: target -20 LUFS");
+    expect(
+      appliedEditTitle(
+        appliedEditRecord({
+          operation: "extract_room_tone_beds",
+          reason: null,
+        }),
+      ),
+    ).toBe("Room-tone bed");
+    expect(
+      appliedEditTitle(
+        appliedEditRecord({
+          operation: "fill_gate_holes",
+          reason: "mode auto",
+        }),
+      ),
+    ).toBe("Gate fill: mode auto");
   });
 
   it("humanizes an unknown operation as a fallback", () => {

@@ -17,6 +17,7 @@ from typing import Any, Literal, TypeGuard
 
 from pydantic import ValidationError
 
+from podcast_mcp.edits.pipeline_restorers import apply_and_archive_gate_fill
 from podcast_mcp.engines import gate_fill as _gate_fill
 from podcast_mcp.engines import room_tone as _room_tone
 from podcast_mcp.engines.gate_fill import GateFillResult
@@ -331,8 +332,7 @@ def fill_gate_holes_with_reuse(project: EpisodeProject, defaults: dict[str, Any]
     tracks = [t for t in project.tracks if t.role == TrackRole.DIALOGUE and t.media]
     if mode == "off":
         cleared = [t.id for t in tracks if t.gate_fill is not None]
-        for track in tracks:
-            track.gate_fill = None
+        apply_and_archive_gate_fill(project, [(t, None) for t in tracks], mode=mode)
         _forget_reuse_sidecar(project)
         return f"off (gate_fill.mode); cleared {len(cleared)} track(s)"
 
@@ -357,8 +357,9 @@ def fill_gate_holes_with_reuse(project: EpisodeProject, defaults: dict[str, Any]
             prog.advance(1, message=f"Measured {track.id} ({done}/{len(tracks)})")
 
     # Applied once every track is measured: a failure mid-loop changes no track or sidecar.
-    for track, _, result in planned:
-        track.gate_fill = result.fill
+    apply_and_archive_gate_fill(
+        project, [(track, result.fill) for track, _, result in planned], mode=mode
+    )
 
     next_tracks: dict[str, Any] = {}
     for track, input_key, result in planned:

@@ -24,6 +24,13 @@ from pydantic import (
 )
 
 from podcast_mcp.models.clip_timing import ClipTiming, VirtualPiece
+from podcast_mcp.models.edit_inverses import (
+    BalanceBasis,
+    ClearExtractedBed,
+    GateFill,
+    RestoreGateFill,
+    RestoreTrackLevels,
+)
 from podcast_mcp.models.feed import FeedSection
 from podcast_mcp.models.history import ProjectHistory
 from podcast_mcp.models.project_format import SUPPORTED_PROJECT_VERSION, require_v2_document
@@ -228,50 +235,12 @@ class ProxyManifestGeneration(BaseModel):
     occurrences: dict[str, ProxyOccurrenceBinding]
 
 
-class BalanceBasis(BaseModel):
-    digest: str
-    measured_lufs: float
-    speech_gated: bool
-
-
 class TranscriptGateScope(SourceSpan):
     """Selected source audio for a transcript gate, retained across timeline edits."""
 
     start_s: float = Field(ge=0, allow_inf_nan=False)
     end_s: float = Field(gt=0, allow_inf_nan=False)
     source_id: str | None = None
-
-
-class GateFillSource(StrEnum):
-    """Where a track's gate fill comes from, in the order tried (never another track)."""
-
-    ROOM_TONE_BED = "room_tone_bed"
-    COMFORT_NOISE = "comfort_noise"
-
-
-class GateFill(BaseModel):
-    """Room tone laid under the track's source-gate holes (#1111).
-
-    A recorder's noise gate (Zoom's per-participant tracks) leaves the track at digital
-    silence between words, so it drops to dead air. ``path`` is the fill on the media's
-    clock: the fill inside each hole, fading in and out within it, and digital silence
-    everywhere else. Render sums it under the media, so own audio is untouched and our
-    own mutes, cuts and pads silence it as they silence the media. It applies only while
-    the media still has ``media_size`` and ``media_mtime_ns``.
-    """
-
-    source: GateFillSource
-    path: str
-    media_size: int = Field(ge=0)
-    media_mtime_ns: int
-    holes: int = Field(ge=0)
-    filled_sec: float = Field(ge=0, allow_inf_nan=False)
-    level_db: float = Field(allow_inf_nan=False)
-    # The track's own noise under its speech, as measured; None for a recorded bed.
-    noise_db: float | None = Field(default=None, allow_inf_nan=False)
-    fade_ms: int = Field(ge=0)
-    # 0 for the first audio stream of multi-stream media; None where it was not recorded.
-    audio_stream: int | None = Field(default=None, ge=0)
 
 
 class RoomToneOrigin(BaseModel):
@@ -993,7 +962,10 @@ class UnmuteSource(BaseModel):
     spans: list[UnmuteSpan] = Field(min_length=1)
 
 
-AppliedEditInverse = Annotated[UnmuteSource | ReinsertClips, Field(discriminator="kind")]
+AppliedEditInverse = Annotated[
+    UnmuteSource | ReinsertClips | RestoreTrackLevels | ClearExtractedBed | RestoreGateFill,
+    Field(discriminator="kind"),
+]
 
 
 class AppliedEditRecord(BaseModel):

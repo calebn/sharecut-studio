@@ -5,7 +5,7 @@ from typing import Any
 
 from podcast_mcp.util.coded_error import CodedValueError
 
-SUPPORTED_PROJECT_VERSION = "2.5"
+SUPPORTED_PROJECT_VERSION = "2.6"
 
 Step = Callable[[dict[str, Any]], None]
 
@@ -34,6 +34,13 @@ def _add_bound_pad_pick(data: dict[str, Any]) -> None:
     """
 
 
+def _add_pipeline_auto_edit_inverses(data: dict[str, Any]) -> None:
+    """2.5 to 2.6: ``AppliedEditInverse`` adds typed inverses for pipeline auto-edits.
+
+    Older files only carry ``unmute`` and ``reinsert_clips`` inverses (or none) and open as-is.
+    """
+
+
 # One entry per released format: the version it moves to, and the edit that moves a document
 # there. Shared by `podcast episode upgrade` and the in-memory migration in `load_project`.
 STEPS: dict[str, tuple[str, Step]] = {
@@ -42,6 +49,7 @@ STEPS: dict[str, tuple[str, Step]] = {
     "2.2": ("2.3", _add_history_entry_authors),
     "2.3": ("2.4", _add_guest_post_receipts),
     "2.4": ("2.5", _add_bound_pad_pick),
+    "2.5": ("2.6", _add_pipeline_auto_edit_inverses),
 }
 
 

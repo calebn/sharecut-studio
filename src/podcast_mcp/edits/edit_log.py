@@ -9,6 +9,15 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, ValidationError
 
 from podcast_mcp.config.defaults import EffectiveConfig
+from podcast_mcp.edits.pipeline_restorers import (
+    TrackStateConflict,
+    apply_clear_extracted_bed,
+    apply_restore_gate_fill,
+    apply_restore_track_levels,
+    plan_clear_extracted_bed,
+    plan_restore_gate_fill,
+    plan_restore_track_levels,
+)
 from podcast_mcp.edits.reinsert import SeamConflict, apply_reinsert, locate_seam
 from podcast_mcp.engines.clips_ops import (
     clips_for_track,
@@ -457,22 +466,25 @@ def _apply_unmute(
                 subtract_source_mute(clip, lo, hi)
 
 
+def _to_restore_conflict(record: AppliedEditRecord, conflict: object) -> RestoreConflict | None:
+    if not isinstance(conflict, SeamConflict | TrackStateConflict):
+        return None
+    return RestoreConflict(
+        code=conflict.code,
+        record_id=record.id,
+        message=conflict.message,
+        track_id=conflict.track_id,
+        blocked_by=list(conflict.blocked_by),
+    )
+
+
 def _plan_reinsert(
     project: EpisodeProject,
     record: AppliedEditRecord,
     inverse: ReinsertClips,
     _batch: frozenset[str],
 ) -> RestoreConflict | None:
-    located = locate_seam(project, record, inverse)
-    if isinstance(located, SeamConflict):
-        return RestoreConflict(
-            code=located.code,
-            record_id=record.id,
-            message=located.message,
-            track_id=located.track_id,
-            blocked_by=list(located.blocked_by),
-        )
-    return None
+    return _to_restore_conflict(record, locate_seam(project, record, inverse))
 
 
 _RESTORERS: dict[str, _Restorer] = {
@@ -487,6 +499,33 @@ _RESTORERS: dict[str, _Restorer] = {
             project, record, inverse, defaults=defaults
         ),
         lambda record, _inverse: tuple(record.track_ids),
+    ),
+    "restore_track_levels": _Restorer(
+        lambda project, record, inverse, _batch: _to_restore_conflict(
+            record, plan_restore_track_levels(project, inverse)
+        ),
+        lambda project, _record, inverse, _defaults, _kept: apply_restore_track_levels(
+            project, inverse
+        ),
+        lambda _record, inverse: tuple(dict.fromkeys(e.track_id for e in inverse.tracks)),
+    ),
+    "clear_extracted_bed": _Restorer(
+        lambda project, record, inverse, batch: _to_restore_conflict(
+            record, plan_clear_extracted_bed(project, record, inverse, batch)
+        ),
+        lambda project, _record, inverse, _defaults, _kept: apply_clear_extracted_bed(
+            project, inverse
+        ),
+        lambda _record, inverse: tuple(dict.fromkeys(e.track_id for e in inverse.tracks)),
+    ),
+    "restore_gate_fill": _Restorer(
+        lambda project, record, inverse, _batch: _to_restore_conflict(
+            record, plan_restore_gate_fill(project, inverse)
+        ),
+        lambda project, _record, inverse, _defaults, _kept: apply_restore_gate_fill(
+            project, inverse
+        ),
+        lambda _record, inverse: tuple(dict.fromkeys(e.track_id for e in inverse.tracks)),
     ),
 }
 

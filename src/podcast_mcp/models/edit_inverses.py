@@ -1,0 +1,93 @@
+"""Typed inverse payloads for pipeline auto-edits stored in ``editorial.edit_log``."""
+
+from __future__ import annotations
+
+from enum import StrEnum
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+
+class BalanceBasis(BaseModel):
+    digest: str
+    measured_lufs: float
+    speech_gated: bool
+
+
+class GateFillSource(StrEnum):
+    """Where a track's gate fill comes from, in the order tried (never another track)."""
+
+    ROOM_TONE_BED = "room_tone_bed"
+    COMFORT_NOISE = "comfort_noise"
+
+
+class GateFill(BaseModel):
+    """Room tone laid under the track's source-gate holes (#1111).
+
+    A recorder's noise gate (Zoom's per-participant tracks) leaves the track at digital
+    silence between words, so it drops to dead air. ``path`` is the fill on the media's
+    clock: the fill inside each hole, fading in and out within it, and digital silence
+    everywhere else. Render sums it under the media, so own audio is untouched and our
+    own mutes, cuts and pads silence it as they silence the media. It applies only while
+    the media still has ``media_size`` and ``media_mtime_ns``.
+    """
+
+    source: GateFillSource
+    path: str
+    media_size: int = Field(ge=0)
+    media_mtime_ns: int
+    holes: int = Field(ge=0)
+    filled_sec: float = Field(ge=0, allow_inf_nan=False)
+    level_db: float = Field(allow_inf_nan=False)
+    # The track's own noise under its speech, as measured; None for a recorded bed.
+    noise_db: float | None = Field(default=None, allow_inf_nan=False)
+    fade_ms: int = Field(ge=0)
+    # 0 for the first audio stream of multi-stream media; None where it was not recorded.
+    audio_stream: int | None = Field(default=None, ge=0)
+
+
+class TrackLevelBefore(BaseModel):
+    """Prior and applied ``gain_db`` and ``balance_basis`` for one track."""
+
+    track_id: str
+    prev_gain_db: float = Field(allow_inf_nan=False)
+    applied_gain_db: float = Field(allow_inf_nan=False)
+    prev_balance_basis: BalanceBasis | None = None
+    applied_balance_basis: BalanceBasis | None = None
+
+
+class RestoreTrackLevels(BaseModel):
+    """Inverse of ``balance_levels``: restore prior staging gains and balance bases."""
+
+    kind: Literal["restore_track_levels"] = "restore_track_levels"
+    tracks: list[TrackLevelBefore] = Field(min_length=1)
+
+
+class ExtractedBedEntry(BaseModel):
+    """Identity of one track's extracted room-tone bed."""
+
+    track_id: str
+    path: str
+    file_sha256: str
+
+
+class ClearExtractedBed(BaseModel):
+    """Inverse of ``extract_room_tone_beds``: clear the extracted bed from these tracks."""
+
+    kind: Literal["clear_extracted_bed"] = "clear_extracted_bed"
+    tracks: list[ExtractedBedEntry] = Field(min_length=1)
+
+
+class GateFillBefore(BaseModel):
+    """Prior and applied ``gate_fill`` for one dialogue track."""
+
+    track_id: str
+    prev_gate_fill: GateFill | None = None
+    applied_gate_fill: GateFill | None = None
+
+
+class RestoreGateFill(BaseModel):
+    """Inverse of ``fill_gate_holes``: restore each track's prior ``gate_fill``."""
+
+    kind: Literal["restore_gate_fill"] = "restore_gate_fill"
+    tracks: list[GateFillBefore] = Field(min_length=1)

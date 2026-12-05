@@ -596,6 +596,7 @@ def apply_sound_actions(project: EpisodeProject, defaults: dict[str, Any]) -> St
 def extract_room_tone_beds(project: EpisodeProject, defaults: dict[str, Any]) -> StepSummary:
     """Cut a room-tone bed for each bedless dialogue track (``room_tone.extract_bed``)."""
     from podcast_mcp.edits.extracted_bed import bedless_reason, register_extracted_bed
+    from podcast_mcp.edits.pipeline_restorers import archive_extracted_beds
     from podcast_mcp.engines.room_tone import SampleAbsent
     from podcast_mcp.engines.room_tone_extract import plan_extracted_bed
     from podcast_mcp.pipeline.meta import step_noop_reason
@@ -606,6 +607,7 @@ def extract_room_tone_beds(project: EpisodeProject, defaults: dict[str, Any]) ->
     tracks = [t for t in project.tracks if t.role == TrackRole.DIALOGUE and t.media]
     live = live_project(project)
     cut: list[str] = []
+    extracted: list[tuple[str, bool]] = []
     kept: list[str] = []
     absent: list[str] = []
     with resolve_progress_task(
@@ -623,14 +625,17 @@ def extract_room_tone_beds(project: EpisodeProject, defaults: dict[str, Any]) ->
                 if isinstance(plan, SampleAbsent):
                     absent.append(f"{track.id}: {plan.cause}")
                 elif (skip := bedless_reason(live, track.id)) is None:
+                    had_bed = track.room_tone is not None
                     reply = register_extracted_bed(project, track.id, plan)
                     if reply["extracted"]:
                         cut.append(f"{track.id} {plan.duration_sec:.1f} s")
+                        extracted.append((track.id, had_bed))
                     else:
                         absent.append(f"{track.id}: {reply['reason']}")
             if skip is not None:
                 kept.append(f"{track.id}: {skip}")
             prog.advance(1, message=f"Done {track.id} ({done}/{len(tracks)})")
+    archive_extracted_beds(project, extracted)
     return (
         f"{len(cut)} beds extracted ({', '.join(cut) or 'none'}); "
         f"{len(kept)} kept ({', '.join(kept) or 'none'}); "
@@ -679,8 +684,8 @@ def balance_tracks(project: EpisodeProject, defaults: dict[str, Any]) -> StepSum
     silence and cut material don't count. A track whose clips keep none of its words
     keeps its ``gain_db``.
     """
+    from podcast_mcp.edits.pipeline_restorers import apply_and_archive_balance
     from podcast_mcp.engines.balance import balance_basis_digest, kept_speech_intervals
-    from podcast_mcp.models.episode import BalanceBasis
     from podcast_mcp.util.loudness import speech_gated_lufs
 
     eng = ffmpeg()
@@ -758,9 +763,7 @@ def balance_tracks(project: EpisodeProject, defaults: dict[str, Any]) -> StepSum
                 )
             )
     # Apply only once every track is measured: a cancel or error mid-loop changes no gain.
-    for track, gain, lufs, gated, digest in staged:
-        track.gain_db = gain
-        track.balance_basis = BalanceBasis(digest=digest, measured_lufs=lufs, speech_gated=gated)
+    apply_and_archive_balance(project, staged, target_lufs=target)
     if skipped:
         log.warning(
             "balance_tracks: no loudness measured for %s; gain_db left unchanged",
