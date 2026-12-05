@@ -14,6 +14,7 @@ import { useBundleDrop } from "../system/importSheet/useBundleDrop";
 import { Skeleton } from "../system/Skeleton";
 import { Button, InlineError } from "../ui";
 import { errorMessage } from "../utils/apiError";
+import { toastCopy } from "../utils/toastCatalog";
 import { stopAudition, toggleAudition, useAudition } from "./audition";
 import { exportSegmentFile } from "./exportSegment";
 import { exportedMessage } from "./importMessages";
@@ -132,7 +133,7 @@ export function SegmentLibraryBody({ library, layout }: Props) {
     setFailure(null);
     const signal = lifetime.current?.signal;
     const { announceStatus } = useDawStore.getState();
-    const preparing = `Preparing ${row.name} to export…`;
+    const preparing = toastCopy("library.preparingExport", row.name);
     announceStatus(preparing);
     try {
       const outcome = await exportSegmentFile(row.id, signal);

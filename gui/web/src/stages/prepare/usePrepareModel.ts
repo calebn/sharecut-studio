@@ -11,6 +11,7 @@ import type { TrackView } from "../../types/project";
 import { errorMessage } from "../../utils/apiError";
 import { getByPath } from "../../utils/configPath";
 import { isPipelineKindJob, isPipelineRunning } from "../../utils/pipeline";
+import { toastCopy } from "../../utils/toastCatalog";
 import type { AdvancedStepsProps } from "./AdvancedSteps";
 import {
   advancedGroups,
@@ -220,10 +221,9 @@ export function usePrepareModel(): PrepareModel {
     if (!takeSoundScanStartFailure(projectPath)) return;
     useDawStore
       .getState()
-      .announceStatus(
-        "Could not confirm this browser's choice for sound actions. Check Advanced before processing. Episode switches reset when ShareCut restarts.",
-        { tone: "error" },
-      );
+      .announceStatus(toastCopy("prepare.soundScanStartUnconfirmed"), {
+        tone: "error",
+      });
   }, [projectPath]);
   const sourceCount = sessions.reduce(
     (sum, one) => sum + one.sources.length,
@@ -364,9 +364,12 @@ export function usePrepareModel(): PrepareModel {
   const failed = (error: unknown) =>
     useDawStore
       .getState()
-      .announceStatus(`Could not save: ${errorMessage(error)}`, {
-        tone: "error",
-      });
+      .announceStatus(
+        toastCopy("prepare.saveSettingsFailed", errorMessage(error)),
+        {
+          tone: "error",
+        },
+      );
   const advancedProps: AdvancedStepsProps = {
     groups: cfg ? advancedGroups(cfg, job, { soundScanStart }, redoStatus) : [],
     selectedId: selectedStep,

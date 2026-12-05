@@ -3,6 +3,7 @@ import { redisplayDrafts } from "../document/applyDocumentUpdate";
 import { currentDocumentSeq } from "../document/cursor";
 import { revertOptimisticIfUnchanged } from "../document/optimisticRevert";
 import { useDawStore } from "../state/dawStore";
+import { toastCopy } from "../utils/toastCatalog";
 
 export type TrackMetaFields = {
   label?: string;
@@ -25,9 +26,7 @@ export async function sendTrackMeta(
   try {
     const result = await sending;
     if (result.queued && useDawStore.getState().projectPath === path) {
-      useDawStore
-        .getState()
-        .announceStatus("Track metadata change queued. Still sending.");
+      useDawStore.getState().announceStatus(toastCopy("trackMeta.queued"));
     }
   } catch (error) {
     if (optimistic) {

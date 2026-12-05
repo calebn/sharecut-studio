@@ -30,6 +30,7 @@ import {
 import { claimTopLayerFloor } from "../ui/topLayerFloor";
 import { errorMessage, isPermanentRejection } from "../utils/apiError";
 import { plainError } from "../utils/plainError";
+import { toastCopy } from "../utils/toastCatalog";
 import { entryPlace } from "./entryUndone";
 import {
   FEEDBACK_FOCUS_ATTRIBUTE,
@@ -320,7 +321,7 @@ export function FeedbackToast({ host = null }: { host?: HTMLElement | null }) {
                 outcome === true
                   ? reopen.done
                   : outcome === false
-                    ? "The transcript check could not be reopened."
+                    ? toastCopy("feedback.reopenCheckFailed")
                     : outcome,
                 outcome === true ? undefined : { tone: "error" },
               );
@@ -328,7 +329,7 @@ export function FeedbackToast({ host = null }: { host?: HTMLElement | null }) {
             useDawStore
               .getState()
               .announceStatus(
-                `The transcript check could not be reopened: ${errorMessage(e)}`,
+                toastCopy("feedback.reopenCheckError", errorMessage(e)),
                 { tone: "error" },
               );
           }
@@ -337,7 +338,7 @@ export function FeedbackToast({ host = null }: { host?: HTMLElement | null }) {
         useDawStore
           .getState()
           .announceStatus(
-            `Undid ${undone} of ${entries.length}. Can't undo the rest: the project changed since.`,
+            toastCopy("feedback.undoPartialStale", undone, entries.length),
             { tone: "error" },
           );
       }
@@ -345,7 +346,12 @@ export function FeedbackToast({ host = null }: { host?: HTMLElement | null }) {
       useDawStore
         .getState()
         .announceStatus(
-          `Undo failed${undone > 0 ? ` after ${undone} of ${entries.length}` : ""}: ${errorMessage(e)}`,
+          toastCopy(
+            "feedback.undoFailed",
+            errorMessage(e),
+            undone,
+            entries.length,
+          ),
           { tone: "error" },
         );
     } finally {
@@ -378,7 +384,7 @@ export function FeedbackToast({ host = null }: { host?: HTMLElement | null }) {
       focusOrigin();
       useDawStore
         .getState()
-        .announceStatus("Too late to undo.", { tone: "error" });
+        .announceStatus(toastCopy("feedback.undoExpired"), { tone: "error" });
       return;
     }
     reversing.current = action;
@@ -394,15 +400,13 @@ export function FeedbackToast({ host = null }: { host?: HTMLElement | null }) {
         useDawStore
           .getState()
           .announceStatus(
-            outcome === false
-              ? "Can't undo: the project changed since. Nothing was undone."
-              : outcome,
+            outcome === false ? toastCopy("feedback.undoStale") : outcome,
             { tone: "error" },
           );
       }
     } catch (e) {
       if (share && !isCurrent()) return;
-      const message = `Undo failed: ${errorMessage(e)}`;
+      const message = toastCopy("feedback.undoFailed", errorMessage(e));
       if (share && Date.now() < share.deadline && !isPermanentRejection(e)) {
         setRetry({ id, message: plainError(message) });
         useDawStore

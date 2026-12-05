@@ -32,6 +32,7 @@ import {
   parseSplitSpeakersResult,
   splitSpeakersDoneCopy,
 } from "../../utils/speakerSplit";
+import { toastCopy } from "../../utils/toastCatalog";
 import { MIN_VOICES, type SplitProgress, sourceTracks } from "./prepareMappers";
 import type { SourceActions } from "./prepareTypes";
 
@@ -175,9 +176,12 @@ export function usePrepareSources(input: {
     }).catch((error: unknown) => {
       useDawStore
         .getState()
-        .announceStatus(`Could not save the name: ${errorMessage(error)}`, {
-          tone: "error",
-        });
+        .announceStatus(
+          toastCopy("prepare.saveTrackNameFailed", errorMessage(error)),
+          {
+            tone: "error",
+          },
+        );
     });
   }, []);
 
@@ -264,7 +268,7 @@ export function usePrepareSources(input: {
         operation.state = { kind: "running", jobId };
         useDawStore
           .getState()
-          .announceStatus("Could not cancel splitting. Try again.", {
+          .announceStatus(toastCopy("prepare.cancelSplitFailed"), {
             tone: "error",
           });
       });
@@ -501,14 +505,12 @@ export function usePrepareSources(input: {
       ? (id, dropped) => {
           const { announceStatus } = useDawStore.getState();
           if (dropped.length > 1) {
-            announceStatus(
-              "Drop one file on a card to replace its audio. Drop several anywhere else to add them as new tracks.",
-            );
+            announceStatus(toastCopy("prepare.dropMultipleOnCard"));
             return;
           }
           const files = audioFilesFromDrop(dropped);
           if (files.length === 0) {
-            announceStatus("Only audio files can replace a track.");
+            announceStatus(toastCopy("prepare.dropNonAudioOnCard"));
           } else {
             void ingestFiles(files, { kind: "track", id });
           }
