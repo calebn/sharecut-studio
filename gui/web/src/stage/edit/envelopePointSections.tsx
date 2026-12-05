@@ -10,6 +10,7 @@ import type { InspectorSection } from "../../system/InspectorSheet";
 import { ScrubField } from "../../system/ScrubField";
 import type { Selection } from "../../types/project";
 import { Button } from "../../ui";
+import { BUSY_REASON, useDisabledReasonNote } from "../../ui/disabledReason";
 import { ENVELOPE_VALUE_MAX, sortedVolumePoints } from "../../utils/envelopes";
 import { note } from "./sheetNote";
 
@@ -40,6 +41,11 @@ export function useEnvelopePointSections(
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
   const mounted = useMountedRef();
+  const wait = useDisabledReasonNote(
+    busy && showLevels ? BUSY_REASON : undefined,
+    "sys-inspector-note envelope-point-wait",
+    true,
+  );
   if (selection?.kind !== "envelopePoint") return null;
   const { trackId, pointId } = selection;
   const points = sortedVolumePoints(project?.envelopes, trackId);
@@ -61,6 +67,8 @@ export function useEnvelopePointSections(
   }
   const editable = canEditEnvelopes(projectPath, guestMode, shareCapabilities);
   const locked = !editable || !showLevels || busy;
+  const waitDescription =
+    editable && showLevels ? wait.describedBy["aria-describedby"] : undefined;
   const shown = failure?.pointId === pointId ? failure : null;
   const run = async (
     write: ReturnType<typeof setEnvelopePoint>,
@@ -96,6 +104,7 @@ export function useEnvelopePointSections(
               min={0}
               max={project?.timeline_duration_sec}
               readOnly={locked}
+              describedBy={waitDescription}
               onCommit={(time) =>
                 void run(setEnvelopePoint(trackId, pointId, { time }))
               }
@@ -116,12 +125,16 @@ export function useEnvelopePointSections(
               max={ENVELOPE_VALUE_MAX}
               defaultValue={1}
               readOnly={locked}
+              describedBy={waitDescription}
               onCommit={(value) =>
                 void run(setEnvelopePoint(trackId, pointId, { value }))
               }
             />
           ),
         },
+        ...(editable && showLevels
+          ? [{ id: "point-wait", control: wait.note }]
+          : []),
         ...(!editable
           ? [
               {

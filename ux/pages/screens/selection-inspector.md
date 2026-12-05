@@ -48,6 +48,8 @@ While a chapter saves, **Title** and **Time** are read-only and marked busy. A n
 
 While a social clip saves, **Title**, **Start** and **End** stay read-only. One wait note beside the fields says to wait for the current action to finish and clears when the save settles. A title draft conflict keeps its own explanation.
 
+While a volume-envelope point saves, **Time** and **Level** stay read-only. One live note beside them explains the wait as their accessible description and clears when the save settles. On a narrow takeover, the labels sit above the numeric fields. The wait note follows the active field in the scrolling content, so it does not cover the value; scroll to see the note when the body is short.
+
 On the phone layout, Inspector Scrub fields keep a 44 px target with a mouse
 or touch. With focus in **Title** or a Scrub field, the keyboard Undo shortcut
 does not undo a saved project change. Move focus out of the field before using
