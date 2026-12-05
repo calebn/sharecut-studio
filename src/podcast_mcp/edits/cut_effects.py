@@ -314,6 +314,7 @@ def _before_occurrences(
     bindings: list[int | None] = [None] * len(new)
     same_old_recording = _same_recording_leaves(old)
     origins_by_recording: dict[tuple[str | None, bool, Path], dict[str | None, list[int]]] = {}
+    parents_by_clip: dict[str | None, list[tuple[PlacedSource, PlacedSource]]] = {}
     for position in sorted(range(len(new)), key=lambda i: new[i].source.is_fill):
         leaf = new[position]
         source = leaf.source
@@ -357,13 +358,7 @@ def _before_occurrences(
                 else containing
             )
         if source.is_fill:
-            parents = [
-                (n, old[binding])
-                for n, binding in zip(new, bindings, strict=True)
-                if not n.source.is_fill
-                and n.source.clip_id == source.clip_id
-                and binding is not None
-            ]
+            parents = parents_by_clip.get(source.clip_id, [])
             matches = [
                 i
                 for i in matches
@@ -387,6 +382,8 @@ def _before_occurrences(
             raise DuplicateSourceOccurrence("ambiguous BEFORE source occurrence")
         if matches:
             bindings[position] = matches[0]
+            if not source.is_fill:
+                parents_by_clip.setdefault(source.clip_id, []).append((leaf, old[matches[0]]))
     earlier_by_binding: dict[int, list[PlacedSource]] = {}
     for i, binding in enumerate(bindings):
         if binding is None:
