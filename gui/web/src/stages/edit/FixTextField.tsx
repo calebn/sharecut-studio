@@ -97,6 +97,8 @@ export function FixTextField({
   const cancelArmed = useRef(false);
   const armTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const errorId = useId();
+  const waitId = useId();
+  const waiting = busy && !error;
 
   useLayoutEffect(() => {
     input.current?.focus();
@@ -215,7 +217,7 @@ export function FixTextField({
         type="text"
         aria-label={label}
         aria-invalid={error ? true : undefined}
-        aria-describedby={error ? errorId : undefined}
+        aria-describedby={error ? errorId : waiting ? waitId : undefined}
         autoComplete="off"
         spellCheck
         readOnly={busy}
@@ -241,6 +243,7 @@ export function FixTextField({
             tabIndex={-1}
             aria-label={cancelLabel}
             aria-disabled={busy || undefined}
+            aria-describedby={waiting ? waitId : undefined}
             title={`${cancelLabel} (Esc)`}
             onMouseDown={(event) => event.preventDefault()}
             onPointerDown={(event) => {
@@ -258,6 +261,11 @@ export function FixTextField({
       ) : (
         field
       )}
+      {waiting ? (
+        <span className="sr-only" id={waitId}>
+          Saving this change…
+        </span>
+      ) : null}
       <InlineError message={error} id={errorId} inline />
     </>
   );

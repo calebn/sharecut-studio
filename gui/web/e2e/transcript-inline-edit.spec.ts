@@ -1,7 +1,9 @@
+import fs from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
 import { expectPageAxeClean } from "./axe";
 import { postDocumentCommand, postHistoryMove } from "./documentCommand";
 import { e2eProjectPath } from "./env";
+import { controlGeometry } from "./inspectorResponsiveEvidence";
 import { expectNoHorizontalScroll } from "./modelsMock";
 import { withShareableProject } from "./shareableProject";
 import { openProject, phone } from "./stageNav";
@@ -237,3 +239,138 @@ test.describe("Phone Fix text", () => {
     });
   });
 });
+
+for (const { name, viewport, touch, short } of [
+  {
+    name: "desktop",
+    viewport: { width: 1280, height: 800 },
+    touch: false,
+    short: false,
+  },
+  {
+    name: "phone",
+    viewport: { width: 390, height: 844 },
+    touch: true,
+    short: false,
+  },
+  {
+    name: "short 200%",
+    viewport: { width: 390, height: 844 },
+    touch: true,
+    short: true,
+  },
+]) {
+  test.describe(`Fix text wait ${name}`, () => {
+    test.use({ viewport, hasTouch: touch, reducedMotion: "reduce" });
+    test("explains an ordinary held correction", async ({ page }, info) => {
+      await withShareableProject(async (projectPath) => {
+        await openProject(page, projectPath);
+        let field;
+        let list;
+        if (touch) {
+          await phone.showText(page);
+          ({ list, field } = await doubleTapFirstMy(page));
+        } else {
+          list = await openScript(page);
+          const word = list
+            .getByRole("button", { name: /^my(?: \(.*\))?$/ })
+            .first();
+          await word.focus();
+          await page.keyboard.press("F2");
+          field = list.getByRole("textbox", { name: "Fix text", exact: true });
+        }
+        await expect(field).toBeFocused();
+        if (short) {
+          await page.setViewportSize({ width: 320, height: 568 });
+          await page.locator("html").evaluate((el) => {
+            el.style.fontSize = "32px";
+          });
+        }
+        await field.fill("My");
+        const before = await controlGeometry(field);
+        let finish!: () => void;
+        const held = new Promise<void>((resolve) => {
+          finish = resolve;
+        });
+        const commands: unknown[] = [];
+        const response = page.waitForResponse(
+          (r) =>
+            r.url().includes("/api/document/command") &&
+            r.request().postDataJSON()?.type === "CorrectTranscriptWord",
+        );
+        await page.route("**/api/document/command**", async (route) => {
+          const command = route.request().postDataJSON();
+          if (command?.type === "CorrectTranscriptWord") {
+            commands.push(command.payload);
+            await held;
+          }
+          await route.continue();
+        });
+        try {
+          await field.press("Enter");
+          await expect.poll(() => commands.length).toBe(1);
+          await expect(field).toHaveJSProperty("readOnly", true);
+          await expect(field).toBeFocused();
+          const wait = list.getByText("Saving this change…", { exact: true });
+          await expect(wait).toHaveClass("sr-only");
+          await expect(field).toHaveAccessibleDescription(
+            "Saving this change…",
+          );
+          const cancel = list.getByRole("button", { name: "Cancel fix" });
+          await expect(cancel).toHaveAccessibleDescription(
+            "Saving this change…",
+          );
+          await expect(cancel).toHaveAttribute("aria-disabled", "true");
+          await field.press("Enter");
+          await field.press("Escape");
+          expect(commands).toHaveLength(1);
+          await expect(field).toHaveValue("My");
+          await expect(field).toBeFocused();
+          const status = page
+            .locator('.sys-save[role="status"]')
+            .filter({ hasText: /^Saving$/ });
+          await expect(status).toHaveCount(1);
+          const ring = status.locator("svg");
+          await expect(ring).toBeVisible();
+          const heldField = await controlGeometry(field);
+          const heldRing = await controlGeometry(ring);
+          await info.attach("held-geometry", {
+            body: JSON.stringify({ before, heldField, heldRing }),
+            contentType: "application/json",
+          });
+          for (const dimension of ["x", "y", "width", "height"] as const) {
+            expect(heldField.rect[dimension]).toBeCloseTo(
+              before.rect[dimension],
+              0,
+            );
+          }
+          expect(heldField.hitsControl).toBe(before.hitsControl);
+          expect(heldField.fullyVisible).toBe(before.fullyVisible);
+          expect(heldRing.fullyVisible).toBe(true);
+          expect(heldRing.hitsControl).toBe(true);
+          await expectPageAxeClean(page, ".sys-script");
+          await page.screenshot({ path: info.outputPath("held.png") });
+        } finally {
+          finish();
+        }
+        expect((await response).ok()).toBe(true);
+        await expect(field).toHaveCount(0);
+        await expect(
+          list.getByText("Saving this change…", {
+            exact: true,
+          }),
+        ).toHaveCount(0);
+        await expect(
+          list.getByRole("button", { name: /^My(?: \(.*\))?$/ }).first(),
+        ).toBeVisible();
+        expect(commands).toHaveLength(1);
+        const doc = JSON.parse(fs.readFileSync(projectPath, "utf8"));
+        expect(
+          doc.transcripts.per_track.find(
+            (item: { track_id: string }) => item.track_id === "reference",
+          ).words[0].text,
+        ).toBe("My");
+      });
+    });
+  });
+}

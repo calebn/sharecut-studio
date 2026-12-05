@@ -425,7 +425,13 @@ describe("FixTextField", () => {
 
     it("does nothing while the host is saving", async () => {
       const user = userEvent.setup();
-      const onDone = vi.fn(() => new Promise<void>(() => undefined));
+      let finish!: (reason: string) => void;
+      const onDone = vi.fn(
+        () =>
+          new Promise<string>((resolve) => {
+            finish = resolve;
+          }),
+      );
       render(
         <FixTextField
           value="small room"
@@ -434,11 +440,27 @@ describe("FixTextField", () => {
           onDone={onDone}
         />,
       );
+      const field = screen.getByRole("textbox", { name: "Fix" });
+      expect(field).not.toHaveAccessibleDescription();
       await user.keyboard("tiny space{Enter}");
+      expect(field).toHaveAccessibleDescription("Saving this change…");
+      expect(field).toHaveFocus();
+      expect(field).toHaveValue("tiny space");
+      expect(field).toHaveAttribute("readonly");
+      expect(screen.getByText("Saving this change…")).toHaveClass("sr-only");
+      expect(screen.queryByRole("status")).toBeNull();
       const cancel = screen.getByRole("button", { name: "Cancel fix" });
       expect(cancel).toHaveAttribute("aria-disabled", "true");
+      expect(cancel).toHaveAccessibleDescription("Saving this change…");
       await user.click(cancel);
+      await user.keyboard("{Enter}{Escape}");
       expect(onDone).toHaveBeenCalledTimes(1);
+      await act(async () => finish("Offline."));
+      expect(field).not.toHaveAttribute("readonly");
+      expect(field).toHaveAccessibleDescription("Offline.");
+      expect(field).toHaveValue("tiny space");
+      expect(cancel).toHaveAccessibleDescription("Cancel fix (Esc)");
+      expect(screen.queryByText("Saving this change…")).toBeNull();
     });
 
     it("discards after a refused commit", async () => {

@@ -129,9 +129,59 @@ for (const { shell, viewport } of SHELLS) {
               name: "Name of the new person",
             });
             await field.fill("Priya");
-            await field.press("Enter");
+            const before = await controlGeometry(field);
+            let release!: () => void;
+            const holding = new Promise<void>((resolve) => {
+              release = resolve;
+            });
+            let sent = 0;
+            await page.route("**/api/document/command**", async (route) => {
+              const command = route.request().postDataJSON();
+              if (command?.type === "SetTrackMeta") {
+                sent += 1;
+                await holding;
+              }
+              await route.continue();
+            });
+            try {
+              await field.press("Enter");
+              await expect.poll(() => sent).toBe(1);
+              await expect(field).toHaveJSProperty("readOnly", true);
+              await expect(field).toBeFocused();
+              await expect(field).toHaveAccessibleDescription(
+                "Saving this change…",
+              );
+              const note = dialog.getByText("Saving this change…", {
+                exact: true,
+              });
+              await expect(note).toHaveClass("sr-only");
+              const geometry = await controlGeometry(field);
+              for (const dimension of ["x", "y", "width", "height"] as const) {
+                expect(geometry.rect[dimension]).toBeCloseTo(
+                  before.rect[dimension],
+                  0,
+                );
+              }
+              expect(geometry.fullyVisible).toBe(before.fullyVisible);
+              expect(geometry.hitsControl).toBe(before.hitsControl);
+              await test.info().attach("add-person-held", {
+                body: JSON.stringify({
+                  before,
+                  field: geometry,
+                }),
+                contentType: "application/json",
+              });
+              await expectPageAxeClean(page, ".sys-inspector");
+              await field.press("Enter");
+              expect(sent).toBe(1);
+            } finally {
+              release();
+            }
             const priya = people.getByRole("radio", { name: /Priya/ });
             await expect(priya).toHaveAttribute("aria-checked", "true");
+            await expect(field).toHaveCount(0);
+            await page.unroute("**/api/document/command**");
+            expect(sent).toBe(1);
             await expectPageAxeClean(page, ".sys-inspector");
 
             await page.keyboard.press("ControlOrMeta+z");
