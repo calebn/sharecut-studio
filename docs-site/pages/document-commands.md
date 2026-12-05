@@ -47,6 +47,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `ApplySuggestedActions` | — | `ids` (array \| null), `override_audio_checks` (boolean), `overrides` (object), `revise` (boolean), `skip_unsure` (boolean) |
 | `ApplyTranscriptCleanup` | `track_id` (string) | `phrases` (array \| null), `words` (array \| null) |
 | `ApproveEdits` | `ids` (array[string]) | `hold_blocked` (boolean), `override_audio_checks` (boolean), `skip_unsure` (boolean) |
+| `ApproveSocialClips` | `ids` (array[string]) | — |
 | `ClearExtractedRoomToneBed` | `track_id` (string) | — |
 | `ClearFeedField` | `key` (string) | — |
 | `CorrectTranscriptPhrase` | `end_word_index` (integer), `start_word_index` (integer), `text` (string), `track_id` (string) | `expected_text` (string \| null), `source_id` (string \| null) |
@@ -74,6 +75,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `ReconcileTranscript` | — | `dry_run` (boolean \| null), `end_sec` (number \| null), `speaker` (string \| null), `start_sec` (number \| null), `track_id` (string \| null) |
 | `RedoHistory` | `expected_head_id` (string) | `rerender` (boolean) |
 | `RejectEdits` | `ids` (array[string]) | — |
+| `RejectSocialClips` | `ids` (array[string]) | — |
 | `RemoveEffect` | `track_id` (string) | `effect` (string \| null) |
 | `RemoveTrack` | `track_id` (string) | — |
 | `RenameProject` | `name` (string) | — |
@@ -126,7 +128,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `UpdateSocialClipDetails` | `id` (string) | `approved` (boolean \| null), `title` (string \| null) |
 | `VerifyTranscript` | `corrections` (array[object]), `track_id` (string) | — |
 
-_Generated 94 command types._
+_Generated 96 command types._
 
 - Regenerate: `make schema-export`
 - CI / pre-commit: `make generated-check`

@@ -2068,6 +2068,113 @@
         "title": "ApproveEditsPayload",
         "type": "object"
       },
+      "ApproveSocialClipsCommand": {
+        "properties": {
+          "causation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Causation Id"
+          },
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "client_seq": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Seq"
+          },
+          "command_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command Id"
+          },
+          "payload": {
+            "$ref": "#/components/schemas/ApproveSocialClipsPayload"
+          },
+          "role": {
+            "default": "viewer",
+            "enum": [
+              "agent",
+              "viewer",
+              "cli",
+              "guest"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "structural_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Structural Mode"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token"
+          },
+          "type": {
+            "const": "ApproveSocialClips",
+            "default": "ApproveSocialClips",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_id",
+          "payload"
+        ],
+        "title": "ApproveSocialClipsCommand",
+        "type": "object"
+      },
+      "ApproveSocialClipsPayload": {
+        "description": "Approve social clip candidates by id in one undo step.",
+        "properties": {
+          "ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "title": "ApproveSocialClipsPayload",
+        "type": "object"
+      },
       "Art": {
         "additionalProperties": false,
         "properties": {
@@ -11415,6 +11522,113 @@
         "title": "RejectEditsPayload",
         "type": "object"
       },
+      "RejectSocialClipsCommand": {
+        "properties": {
+          "causation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Causation Id"
+          },
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "client_seq": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Seq"
+          },
+          "command_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command Id"
+          },
+          "payload": {
+            "$ref": "#/components/schemas/RejectSocialClipsPayload"
+          },
+          "role": {
+            "default": "viewer",
+            "enum": [
+              "agent",
+              "viewer",
+              "cli",
+              "guest"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "structural_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Structural Mode"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token"
+          },
+          "type": {
+            "const": "RejectSocialClips",
+            "default": "RejectSocialClips",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_id",
+          "payload"
+        ],
+        "title": "RejectSocialClipsCommand",
+        "type": "object"
+      },
+      "RejectSocialClipsPayload": {
+        "description": "Reject social clip candidates by id in one undo step.",
+        "properties": {
+          "ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "title": "RejectSocialClipsPayload",
+        "type": "object"
+      },
       "RemoveEffectCommand": {
         "properties": {
           "causation_id": {
@@ -20410,6 +20624,7 @@
                     "ApplySuggestedActions": "#/components/schemas/ApplySuggestedActionsCommand",
                     "ApplyTranscriptCleanup": "#/components/schemas/ApplyTranscriptCleanupCommand",
                     "ApproveEdits": "#/components/schemas/ApproveEditsCommand",
+                    "ApproveSocialClips": "#/components/schemas/ApproveSocialClipsCommand",
                     "ClearExtractedRoomToneBed": "#/components/schemas/ClearExtractedRoomToneBedCommand",
                     "ClearFeedField": "#/components/schemas/ClearFeedFieldCommand",
                     "CorrectTranscriptPhrase": "#/components/schemas/CorrectTranscriptPhraseCommand",
@@ -20437,6 +20652,7 @@
                     "ReconcileTranscript": "#/components/schemas/ReconcileTranscriptCommand",
                     "RedoHistory": "#/components/schemas/RedoHistoryCommand",
                     "RejectEdits": "#/components/schemas/RejectEditsCommand",
+                    "RejectSocialClips": "#/components/schemas/RejectSocialClipsCommand",
                     "RemoveEffect": "#/components/schemas/RemoveEffectCommand",
                     "RemoveTrack": "#/components/schemas/RemoveTrackCommand",
                     "RenameProject": "#/components/schemas/RenameProjectCommand",
@@ -20641,6 +20857,12 @@
                   },
                   {
                     "$ref": "#/components/schemas/ProposeSocialClipsCommand"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ApproveSocialClipsCommand"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RejectSocialClipsCommand"
                   },
                   {
                     "$ref": "#/components/schemas/UpdateSocialClipCommand"

@@ -1,0 +1,140 @@
+"""CommandSpec and surface-decision types for the document command registry."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from typing import Any, Literal
+
+from pydantic import BaseModel
+
+from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.collaboration import ReviewRole
+from podcast_mcp.util.coded_error import CodedValueError
+
+Handler = Callable[[ProjectWorkspace, dict[str, Any]], Mapping[str, Any]]
+Family = Literal["comments", "transcript", "structural"]
+
+
+@dataclass(frozen=True)
+class Named:
+    """The surface performs the edit; ``names`` are what the checker resolves."""
+
+    names: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        if not self.names or not all(n.strip() for n in self.names):
+            raise CodedValueError(
+                "a named surface decision needs at least one nonempty name",
+                code="command_spec_invalid",
+            )
+
+
+@dataclass(frozen=True)
+class Exempt:
+    """The surface deliberately has no twin."""
+
+    reason: str
+
+    def __post_init__(self) -> None:
+        if not self.reason.strip():
+            raise CodedValueError(
+                "an exempt surface decision needs a reason", code="command_spec_invalid"
+            )
+
+
+@dataclass(frozen=True)
+class Gap:
+    """The surface lacks a twin. ``names`` are twins that cover part of the edit (``partial``)."""
+
+    reason: str
+    names: tuple[str, ...] = ()
+    partial: bool = False
+
+    def __post_init__(self) -> None:
+        if not self.reason.strip():
+            raise CodedValueError(
+                "a gap surface decision needs a reason", code="command_spec_invalid"
+            )
+        if self.partial and not self.names:
+            raise CodedValueError(
+                "a partial gap names the twin that covers part of the edit",
+                code="command_spec_invalid",
+            )
+
+
+Decision = Named | Exempt | Gap
+
+
+def named(*names: str) -> Named:
+    return Named(names)
+
+
+def exempt(reason: str) -> Exempt:
+    return Exempt(reason)
+
+
+def gap(reason: str, *names: str, partial: bool = False) -> Gap:
+    return Gap(reason, names, partial)
+
+
+@dataclass(frozen=True)
+class CommandSpec:
+    """Everything the document plane knows about one command type.
+
+    ``guest`` is the least review role that may submit it; ``None`` means no share role runs it
+    through the document gate. ``editor_applies`` is False for a command an Editor only
+    proposes. ``host_only_reason`` marks a host-only command and says why. ``family`` groups
+    commands that share a projection or a guest path. ``generic_refusal`` says why
+    ``submit_document_command_tool`` and ``podcast doc submit`` refuse the type (the named tool
+    does something a bare submit cannot); ``None`` means the generic surfaces accept it.
+    """
+
+    payload: type[BaseModel]
+    handler: Handler
+    gui: Decision
+    mcp: Decision
+    cli: Decision
+    guest: ReviewRole | None = None
+    editor_applies: bool = True
+    host_only_reason: str | None = None
+    family: Family | None = None
+    generic_refusal: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.host_only_reason is not None and not self.host_only_reason.strip():
+            raise CodedValueError("a host-only command needs a reason", code="command_spec_invalid")
+        if self.host_only_reason and self.guest is not None:
+            raise CodedValueError(
+                "a host-only command has no guest role", code="command_spec_invalid"
+            )
+        if self.generic_refusal is not None and not self.generic_refusal.strip():
+            raise CodedValueError(
+                "a refusal of generic submission needs a reason", code="command_spec_invalid"
+            )
+        if not self.editor_applies and self.guest is not ReviewRole.COMMENTER:
+            raise CodedValueError(
+                "only a Commenter-level command can be propose-only", code="command_spec_invalid"
+            )
+        grants = (
+            self.guest is not None,
+            self.host_only_reason is not None,
+            self.family == "comments",
+        )
+        if sum(grants) != 1:
+            raise CodedValueError(
+                "a command needs exactly one of a guest role, a host-only reason or the comments family",
+                code="command_spec_invalid",
+            )
+        if self.family == "comments" and self.guest is not None:
+            raise CodedValueError(
+                "comment commands take the comment path, not a document role",
+                code="command_spec_invalid",
+            )
+
+
+GENERIC_MCP = "submit_document_command_tool"
+GENERIC_CLI = "podcast doc submit"
+
+GUI_SENT = named("gui/web/src")
+NO_GUI_SENDER = exempt("the GUI sends no such command; agents and batch tools do")

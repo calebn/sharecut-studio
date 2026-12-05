@@ -52,6 +52,18 @@ def propose_social_clips(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, A
     return {"proposed": len(clips), "ids": [c.id for c in clips]}
 
 
+def approve_social_clips(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
+    ids = [str(clip_id) for clip_id in p["ids"]]
+    approved = ClipService(ws).approve(ids)
+    return {"approved": approved, "ids": ids}
+
+
+def reject_social_clips(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
+    ids = [str(clip_id) for clip_id in p["ids"]]
+    rejected = ClipService(ws).reject(ids)
+    return {"rejected": rejected, "ids": ids}
+
+
 def update_social_clip(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
     clip = ClipService(ws).update_times(
         str(p["id"]),

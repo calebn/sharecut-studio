@@ -1013,6 +1013,7 @@ EDITOR_PARITY_COMMANDS = [
     "MoveByText",
     "ProposeTighten",
     "ReconcileTranscript",
+    "RejectSocialClips",
     "RemoveEffect",
     "RenameProject",
     "ReplaceTranscriptMatches",

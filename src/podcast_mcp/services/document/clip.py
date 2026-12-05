@@ -137,9 +137,15 @@ class ClipService:
     # builtins.list because the `list` method above shadows the builtin in
     # this class's annotation scope.
     def export(self, ids: Sequence[str] | None = None) -> builtins.list[dict[str, str]]:
-        with self.ws.transaction() as project:
-            exported = export_social_clips(
-                project, self._defaults, ids=list(ids) if ids is not None else None
-            )
-            self.ws.save()
-        return exported
+        from podcast_mcp.services.document_sync import submit_system_mutation
+
+        requested = list(ids) if ids is not None else None
+        return submit_system_mutation(
+            self.ws,
+            "export social clips",
+            lambda project: export_social_clips(project, self._defaults, ids=requested),
+            mode="save",
+            client_id="system:clips",
+            projection="full",
+            skip_if_unchanged=True,
+        )

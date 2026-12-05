@@ -154,6 +154,16 @@ SNAPSHOT: dict[str, tuple[str, str, str]] = {
         "markers.propose_social_clips",
         "host",
     ),
+    "ApproveSocialClips": (
+        "ApproveSocialClipsPayload",
+        "markers.approve_social_clips",
+        "host",
+    ),
+    "RejectSocialClips": (
+        "RejectSocialClipsPayload",
+        "markers.reject_social_clips",
+        "editor",
+    ),
     "UpdateSocialClipDetails": (
         "UpdateSocialClipDetailsPayload",
         "markers.update_social_clip_details",
@@ -250,7 +260,7 @@ def _access(command_type: str) -> str:
 
 def test_snapshot_covers_every_command_type() -> None:
     assert set(SNAPSHOT) == set(get_args(DocumentCommandType))
-    assert len(SNAPSHOT) == 94
+    assert len(SNAPSHOT) == 96
 
 
 @pytest.mark.parametrize("command_type", sorted(SNAPSHOT))
