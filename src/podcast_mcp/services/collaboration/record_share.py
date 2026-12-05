@@ -18,17 +18,23 @@ from podcast_mcp.services.collaboration.share_capabilities import (
     has_capability,
 )
 from podcast_mcp.services.collaboration.share_registry import SHARE_KIND_RECORD
+from podcast_mcp.services.collaboration.share_results import (
+    RecordBootstrapLivePayload,
+    RecordBootstrapPayload,
+    RecordBootstrapRecoveryPayload,
+    RecordRecoveryBootstrapTake,
+)
 from podcast_mcp.util.coded_error import CodedPermissionError
 
 RECORDED_CAP = 4
 PRODUCER_CAP = 2
 
 
-def lookup_record_share(token: str) -> dict[str, Any]:
+def lookup_record_share(token: str) -> Mapping[str, Any]:
     return lookup_share(token, kind=SHARE_KIND_RECORD)
 
 
-def _recovery_bootstrap(row: dict[str, Any]) -> Mapping[str, Any]:
+def _recovery_bootstrap(row: Mapping[str, Any]) -> RecordBootstrapRecoveryPayload:
     from podcast_mcp.services.record import (
         RecordUploadService,
         owed_segments,
@@ -55,7 +61,7 @@ def _recovery_bootstrap(row: dict[str, Any]) -> Mapping[str, Any]:
         take_idx = int(seg["take_index"])
         seg_idx = int(seg["segment_index"])
         have_max_by_take[take_idx] = max(have_max_by_take.get(take_idx, -1), seg_idx)
-    takes = [
+    takes: list[RecordRecoveryBootstrapTake] = [
         {
             "take_index": take.take_index,
             "recording_ms": recording_ms_at(
@@ -71,7 +77,7 @@ def _recovery_bootstrap(row: dict[str, Any]) -> Mapping[str, Any]:
         }
         for take in consented_takes
     ]
-    payload = {
+    payload: RecordBootstrapRecoveryPayload = {
         "mode": "record_recovery",
         "kind": SHARE_KIND_RECORD,
         "token": row.get("token"),
@@ -93,14 +99,14 @@ def _recovery_bootstrap(row: dict[str, Any]) -> Mapping[str, Any]:
     return drop_absolute_path_strings(payload)
 
 
-def record_bootstrap(row: dict[str, Any]) -> dict[str, Any]:
+def record_bootstrap(row: Mapping[str, Any]) -> RecordBootstrapPayload:
     """Guest-safe JSON for the record shell. No host paths; no review data."""
     caps = list(row.get("capabilities") or [])
     if str(row.get("role") or "") == RECORD_ROLE_RECOVERY or (
         has_capability(caps, CAP_RECOVER) and not has_capability(caps, CAP_JOIN)
     ):
-        return dict(_recovery_bootstrap(row))
-    payload = {
+        return _recovery_bootstrap(row)
+    payload: RecordBootstrapLivePayload = {
         "mode": "record",
         "kind": SHARE_KIND_RECORD,
         "token": row.get("token"),

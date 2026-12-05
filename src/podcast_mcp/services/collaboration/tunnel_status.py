@@ -22,10 +22,11 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from pathlib import Path
-from typing import Any, NamedTuple, Protocol
+from typing import Any, NamedTuple, Protocol, cast
 
 from podcast_mcp.config.defaults import cache_dir
 from podcast_mcp.config.runtime import RelayConfig
+from podcast_mcp.services.collaboration.share_results import TunnelStatusRecord
 from podcast_mcp.services.collaboration.tunnel_failure import TunnelFailure
 from podcast_mcp.util.atomic_json import load_json_object, write_json_atomic
 from podcast_mcp.util.process import pid_is_alive
@@ -149,7 +150,7 @@ class TunnelStatus:
             return f"Tunnel failed ({reason}). {hint}".rstrip()
         return "Tunnel stopped"
 
-    def to_record(self) -> dict[str, Any]:
+    def to_record(self) -> TunnelStatusRecord:
         """The persisted and API shape. Tokens never reach it.
 
         ``retry_at`` is the wall-clock time of the next reconnect try, so the GUI can
@@ -337,7 +338,7 @@ def studio_lock_path(cfg: RelayConfig) -> Path:
     return _studio_sibling(cfg, ".lock")
 
 
-def _inactive_record(state: TunnelState, reason: str) -> dict[str, Any]:
+def _inactive_record(state: TunnelState, reason: str) -> TunnelStatusRecord:
     return {
         "schema": RECORD_SCHEMA,
         "phase": None,
@@ -474,13 +475,14 @@ def _prune(path: Path) -> None:
         log.debug("Cannot prune tunnel status %s: %s", path, exc)
 
 
-def _view(entry: _Entry, rule: _Rule) -> dict[str, Any]:
+def _view(entry: _Entry, rule: _Rule) -> TunnelStatusRecord:
     """The record the GUI gets: the file's own, or the rule's inactive state. Never the pid."""
     if rule.state is None:
         shown = {k: v for k, v in entry.record.items() if k != "pid"}
-        return {**shown, "state": _recorded_state(entry).value}
+        return cast(TunnelStatusRecord, {**shown, "state": _recorded_state(entry).value})
     view = _inactive_record(rule.state, rule.reason)
-    view.update(relay_host=entry.record.get("relay_host"), since=entry.record.get("updated_at"))
+    view["relay_host"] = entry.record.get("relay_host")
+    view["since"] = entry.record.get("updated_at")
     return view
 
 
@@ -490,7 +492,7 @@ def read_tunnel_status(
     directory: Path | None = None,
     now: float | None = None,
     pid_alive: Callable[[int], bool] = pid_is_alive,
-) -> dict[str, Any]:
+) -> TunnelStatusRecord:
     """With no snapshot on disk, a host with relay settings reads Off and a local-only
     host reads Not set up. Each file reads through ``_RULES``: a tunnel that stopped,
     whose process is gone, or that nothing has written for ``ABANDONED_AFTER_SEC``

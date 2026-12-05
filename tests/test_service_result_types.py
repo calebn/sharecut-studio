@@ -21,13 +21,7 @@ import pytest
 SERVICES = Path(__file__).resolve().parents[1] / "src" / "podcast_mcp" / "services"
 
 DICT_RETURNS: dict[str, int] = {
-    "collaboration/record_share.py": 2,
-    "collaboration/review.py": 5,
-    "collaboration/review_shares.py": 3,
     "collaboration/share.py": 26,
-    "collaboration/share_registry.py": 4,
-    "collaboration/tunnel.py": 1,
-    "collaboration/tunnel_status.py": 4,
     "document_sync/capabilities.py": 1,
     "document_sync/commands.py": 1,
     "document_sync/handlers/comments.py": 7,
