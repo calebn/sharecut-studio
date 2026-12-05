@@ -1,12 +1,6 @@
 {
   "writers": [
     {
-      "module": "mcp/tools/history.py",
-      "primitive": "notify_after_mutation",
-      "count": 4,
-      "reason": "MCP tools call service writes and notify after the fact through the legacy wrapper"
-    },
-    {
       "module": "services/app/workspace.py",
       "primitive": "_store.commit",
       "count": 5,

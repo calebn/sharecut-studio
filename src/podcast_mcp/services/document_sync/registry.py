@@ -157,6 +157,22 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             mcp=named("history_redo"),
             cli=named("podcast redo"),
         ),
+        "GotoHistory": CommandSpec(
+            payload=p.GotoHistoryPayload,
+            handler=history.goto_history,
+            host_only_reason="jumping to an arbitrary history index rewinds other people's steps; share guests undo and redo only their own edits",
+            gui=NO_GUI_SENDER,
+            mcp=named("history_goto_tool", GENERIC_MCP),
+            cli=named("podcast history goto", GENERIC_CLI),
+        ),
+        "RecordHistory": CommandSpec(
+            payload=p.RecordHistoryPayload,
+            handler=history.record_history,
+            host_only_reason="manual history checkpoints belong to the host's history log, which share guests never read",
+            gui=NO_GUI_SENDER,
+            mcp=named("history_record", GENERIC_MCP),
+            cli=named("podcast history record", GENERIC_CLI),
+        ),
         "ApproveEdits": CommandSpec(
             payload=p.ApproveEditsPayload,
             handler=edits.approve_edits,

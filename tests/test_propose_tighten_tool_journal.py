@@ -140,15 +140,18 @@ def test_a_direct_and_a_registered_call_each_journal_exactly_one_row(tmp_path, m
 
 
 def test_the_tool_does_not_notify_the_agent_mutation_itself(tmp_path, monkeypatch):
-    from podcast_mcp.mcp.tools import agent_notify
+    import importlib.util
+
+    from podcast_mcp.services.document_sync import service as doc_service
 
     assert not hasattr(mcp_edits, "agent_mutated")
+    assert importlib.util.find_spec("podcast_mcp.mcp.tools.agent_notify") is None
 
     def boom(*args, **kwargs):
         raise AssertionError("propose_edits must journal through the command only")
 
-    monkeypatch.setattr(agent_notify, "agent_mutated", boom)
-    monkeypatch.setattr(agent_notify, "after_agent_mutation", boom, raising=False)
+    monkeypatch.setattr(doc_service, "after_agent_mutation", boom)
+    monkeypatch.setattr(doc_service, "notify_document_changed", boom)
     path = _path(tmp_path, monkeypatch)
     _registered({"project_path": path})
     assert "ExternalMutate" not in _journal(path)

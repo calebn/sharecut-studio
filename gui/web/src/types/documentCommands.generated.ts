@@ -33,6 +33,7 @@ export type DocumentCommandType =
   | "ExtractRoomToneBed"
   | "FadeJoins"
   | "FillRoomTone"
+  | "GotoHistory"
   | "InsertGap"
   | "InsertSegment"
   | "LabelSpeakerWindow"
@@ -43,6 +44,7 @@ export type DocumentCommandType =
   | "ProposeSocialClips"
   | "ProposeTighten"
   | "ReconcileTranscript"
+  | "RecordHistory"
   | "RedoHistory"
   | "RejectEdits"
   | "RejectSocialClips"
@@ -132,6 +134,7 @@ export const DocumentCommand = {
   ExtractRoomToneBed: "ExtractRoomToneBed",
   FadeJoins: "FadeJoins",
   FillRoomTone: "FillRoomTone",
+  GotoHistory: "GotoHistory",
   InsertGap: "InsertGap",
   InsertSegment: "InsertSegment",
   LabelSpeakerWindow: "LabelSpeakerWindow",
@@ -142,6 +145,7 @@ export const DocumentCommand = {
   ProposeSocialClips: "ProposeSocialClips",
   ProposeTighten: "ProposeTighten",
   ReconcileTranscript: "ReconcileTranscript",
+  RecordHistory: "RecordHistory",
   RedoHistory: "RedoHistory",
   RejectEdits: "RejectEdits",
   RejectSocialClips: "RejectSocialClips",

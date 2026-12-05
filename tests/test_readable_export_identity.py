@@ -26,7 +26,7 @@ def test_dotted_project_stem_keeps_detailed_and_readable_formats_distinct(
     ensure_combined_transcript(project, defaults=load_defaults())
     save_project(project, minimal_project)
     ws = ProjectWorkspace.open(minimal_project)
-    with write_grant(WriteGrantKind.LEGACY_MCP):
+    with write_grant(WriteGrantKind.DISPATCHER):
         TranscriptService(ws).export(["txt", "readable.txt"])
 
     rows = {row.id: row for row in ExportFilesService(ws).list()}
@@ -57,7 +57,7 @@ def test_dotted_project_stem_keeps_detailed_and_readable_formats_distinct(
         project.transcripts[0].words[0].text = "Changed"
         ensure_combined_transcript(project, defaults=load_defaults())
 
-    with write_grant(WriteGrantKind.LEGACY_MCP):
+    with write_grant(WriteGrantKind.DISPATCHER):
         ws.mutate("before identity test edit", "after identity test edit", edit_transcript)
     stale = {row.id: row for row in ExportFilesService(ws).list()}
     assert stale[f"{stem}.txt"].current is False

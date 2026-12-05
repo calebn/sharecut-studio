@@ -31,6 +31,7 @@ if TYPE_CHECKING:
         submit_guest_comment_command,
         submit_host_command_result,
         submit_host_document_command,
+        submit_host_history_command,
         submit_paste_segment,
         submit_segment_insert,
     )
@@ -135,6 +136,7 @@ __all__ = [
     "submit_guest_comment_command",
     "submit_host_command_result",
     "submit_host_document_command",
+    "submit_host_history_command",
     "submit_paste_segment",
     "submit_segment_insert",
     "submit_system_mutation",
@@ -196,6 +198,7 @@ _MODULE_BY_NAME = {
     "submit_guest_comment_command": "host_submit",
     "submit_host_command_result": "host_submit",
     "submit_host_document_command": "host_submit",
+    "submit_host_history_command": "host_submit",
     "submit_paste_segment": "host_submit",
     "submit_segment_insert": "host_submit",
     "submit_system_mutation": "system_submit",

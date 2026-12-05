@@ -48,6 +48,8 @@ SNAPSHOT: dict[str, tuple[str, str, str]] = {
     "AddAction": ("AddActionPayload", "comments.add_action", "comment"),
     "UndoHistory": ("UndoHistoryPayload", "history.undo_history", "editor"),
     "RedoHistory": ("RedoHistoryPayload", "history.redo_history", "editor"),
+    "GotoHistory": ("GotoHistoryPayload", "history.goto_history", "host"),
+    "RecordHistory": ("RecordHistoryPayload", "history.record_history", "host"),
     "ApproveEdits": ("ApproveEditsPayload", "edits.approve_edits", "editor"),
     "RejectEdits": ("RejectEditsPayload", "edits.reject_edits", "editor"),
     "ApplySuggestedActions": (
@@ -260,7 +262,7 @@ def _access(command_type: str) -> str:
 
 def test_snapshot_covers_every_command_type() -> None:
     assert set(SNAPSHOT) == set(get_args(DocumentCommandType))
-    assert len(SNAPSHOT) == 96
+    assert len(SNAPSHOT) == 98
 
 
 @pytest.mark.parametrize("command_type", sorted(SNAPSHOT))
@@ -451,6 +453,8 @@ AUDITED_TWINS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "ShortenWordGaps": (("shorten_gaps_tool",), ("podcast edit shorten-gaps",)),
     "FadeJoins": (("fade_joins_tool",), ("podcast edit fade-joins",)),
     "CrossfadeJoins": (("crossfade_joins_tool",), ("podcast edit crossfade-joins",)),
+    "GotoHistory": (("history_goto_tool", GENERIC_MCP), ("podcast history goto", GENERIC_CLI)),
+    "RecordHistory": (("history_record", GENERIC_MCP), ("podcast history record", GENERIC_CLI)),
     "SetJoinMode": (("set_join_mode_tool",), ("podcast doc submit",)),
     "InsertGap": (("insert_gap_tool",), ("podcast edit insert-gap",)),
     "MoveByText": (("move_by_text_tool",), ("podcast edit move",)),

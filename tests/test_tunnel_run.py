@@ -310,22 +310,6 @@ async def test_run_reconnects_after_clean_session_end():
     assert calls["n"] == 2
 
 
-def test_notify_after_mutation_decorator(tmp_path: Path):
-    from podcast_mcp.mcp.tools.agent_notify import notify_after_mutation
-
-    calls: list[str] = []
-
-    @notify_after_mutation
-    def tool(project_path: str) -> str:
-        calls.append(project_path)
-        return "ok"
-
-    with patch("podcast_mcp.mcp.tools.agent_notify.agent_mutated") as mutated:
-        assert tool(str(tmp_path)) == "ok"
-        mutated.assert_called_once_with(str(tmp_path))
-    assert calls == [str(tmp_path)]
-
-
 def test_notify_document_changed_oserror(tmp_path: Path):
     from podcast_mcp.services.document_sync.service import notify_document_changed
 

@@ -100,8 +100,7 @@
           "src/podcast_mcp/services/document/clip.py"
         ],
         "exclude": [
-          "src/podcast_mcp/mcp/tools/guest/",
-          "src/podcast_mcp/mcp/tools/agent_notify.py"
+          "src/podcast_mcp/mcp/tools/guest/"
         ]
       }
     },
