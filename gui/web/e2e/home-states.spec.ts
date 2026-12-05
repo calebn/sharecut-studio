@@ -113,6 +113,80 @@ test.describe("Home action focus at enlarged text", () => {
   });
 });
 
+test.describe("Returning Home Start tile fit", () => {
+  test.use({ isMobile: true, hasTouch: true });
+
+  for (const [width, height] of [
+    [320, 568],
+    [360, 640],
+    [390, 844],
+  ]) {
+    test(`both Start labels and targets fit at ${width}px and enlarged text`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height });
+      await mockBootstrap(page);
+      await mockRecents(
+        page,
+        Array.from({ length: 6 }, (_, index) => ({
+          ...RECENT,
+          path: `/tmp/sharecut-e2e-home-states/episode-${index}/episode.sharecut`,
+          name: `Episode ${index + 1}`,
+        })),
+      );
+      await openHome(page);
+      const bar = page.locator(".sys-home-bar");
+      const tiles = bar.getByRole("button");
+      await expect(tiles).toHaveCount(2);
+      await expect(
+        bar.getByRole("button", { name: /^Import audio/ }),
+      ).toBeVisible();
+      await expect(bar.getByRole("button", { name: /^Record/ })).toBeVisible();
+      for (const fontSize of [16, 20, 24, 28, 32]) {
+        await setRootFontSize(page, fontSize);
+        await fontsReady(page);
+        await expectNoHorizontalScroll(page);
+        for (const tile of await tiles.all()) {
+          await expect
+            .poll(() =>
+              tile.evaluate((element) => {
+                const box = element.getBoundingClientRect();
+                const range = document.createRange();
+                range.selectNodeContents(
+                  element.querySelector(".sys-start-title")!,
+                );
+                const viewportBottom =
+                  (visualViewport?.offsetTop ?? 0) +
+                  (visualViewport?.height ?? innerHeight);
+                return (
+                  box.width >= 44 &&
+                  box.height >= 44 &&
+                  box.left >= 0 &&
+                  box.right <= document.documentElement.clientWidth + 0.5 &&
+                  box.bottom <= viewportBottom + 0.5 &&
+                  [...range.getClientRects()].every(
+                    (ink) =>
+                      ink.left >= box.left - 0.5 &&
+                      ink.right <= box.right + 0.5 &&
+                      ink.top >= box.top - 0.5 &&
+                      ink.bottom <= box.bottom + 0.5,
+                  ) &&
+                  element.contains(
+                    document.elementFromPoint(
+                      box.x + box.width / 2,
+                      box.y + box.height / 2,
+                    ),
+                  )
+                );
+              }),
+            )
+            .toBe(true);
+        }
+      }
+    });
+  }
+});
+
 test.describe("Home states", () => {
   test.use({
     viewport: { width: 390, height: 844 },

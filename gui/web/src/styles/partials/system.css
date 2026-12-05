@@ -3901,6 +3901,20 @@ html[data-shell="phone"] .sys-toast-dock {
   background: var(--color-bg-canvas);
 }
 
+@container sys-home (max-width: 16rem) {
+  .sys-home-bar .sys-start--phone-bar {
+    flex-direction: column;
+    padding: var(--space-1);
+    gap: var(--space-1);
+    text-align: center;
+  }
+
+  .sys-home-bar .sys-start--phone-bar .sys-start-text {
+    max-inline-size: 100%;
+    overflow-wrap: anywhere;
+  }
+}
+
 .sys-home[data-narrow] .sys-project,
 .sys-home[data-narrow] .sys-project :is(button, a) {
   scroll-margin-block-end: 8rem;
