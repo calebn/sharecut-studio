@@ -225,6 +225,21 @@ describe("one Import button", () => {
     expect(state.segments.reload).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("dialog", { name: "Import a kit" })).toBeVisible();
   });
+
+  it("clears the file input so the exact same File can be chosen again after cancel", async () => {
+    const state = libraries();
+    const view = render(<Mounted state={state} />);
+    const input = picker(view.container);
+    const file = KIT_FILE();
+    await userEvent.upload(input, file);
+    await screen.findByRole("dialog", { name: "Import a kit" });
+    expect(input.value).toBe("");
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await userEvent.upload(input, file);
+    await screen.findByRole("dialog", { name: "Import a kit" });
+    expect(previewKit).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe("drop anywhere on the window", () => {
@@ -404,6 +419,25 @@ describe("drop anywhere on the window", () => {
     dropOn(document.body, [KIT_FILE()]);
     const again = await screen.findByRole("dialog", { name: "Import a kit" });
     expect(within(again).queryByRole("alert")).toBeNull();
+  });
+
+  it("shows the mixed-drop audio notice inside the segment preview when audio is dropped with a segment", async () => {
+    const onFiles = vi.fn();
+    function Both({ state }: { state: ReturnType<typeof libraries> }) {
+      useWindowFileDrop(true, onFiles);
+      return <Mounted state={state} />;
+    }
+    const state = libraries();
+    render(<Both state={state} />);
+    const wav = new File(["x"], "take.wav", { type: "audio/wav" });
+    dropOn(document.body, [wav, SEGMENT_FILE()]);
+    const sheet = await screen.findByRole("dialog", {
+      name: "Import a segment",
+    });
+    expect(within(sheet).getByRole("alert")).toHaveTextContent(
+      "Audio in the same drop wasn't added. Drop it on its own.",
+    );
+    expect(onFiles).not.toHaveBeenCalled();
   });
 
   it("does not say the audio was left out when the bundle was refused", async () => {
@@ -718,6 +752,64 @@ describe("focus after the sheet closes", () => {
     );
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Import" })).toHaveFocus(),
+    );
+  });
+
+  it("falls back to the Import button when the opener stays in the DOM but becomes disabled", async () => {
+    const state = libraries();
+    const view = render(
+      <BundleImportHost segments={state.segments} kits={state.kits}>
+        <button type="button" disabled={false}>
+          Soon disabled
+        </button>
+        <SegmentLibrary library={state.segments} layout="list" />
+      </BundleImportHost>,
+    );
+    screen.getByRole("button", { name: "Soon disabled" }).focus();
+    dropOn(document.body, [KIT_FILE()]);
+    const sheet = await screen.findByRole("dialog", { name: "Import a kit" });
+    view.rerender(
+      <BundleImportHost segments={state.segments} kits={state.kits}>
+        <button type="button" disabled>
+          Soon disabled
+        </button>
+        <SegmentLibrary library={state.segments} layout="list" />
+      </BundleImportHost>,
+    );
+    await userEvent.click(
+      within(sheet).getByRole("button", { name: "Cancel" }),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Import" })).toHaveFocus(),
+    );
+  });
+
+  it("falls back to the Kits heading when the opener becomes hidden and no Import button is present", async () => {
+    const state = libraries();
+    const view = render(
+      <BundleImportHost segments={state.segments} kits={state.kits}>
+        <button type="button" hidden={false}>
+          Soon hidden
+        </button>
+        <KitLibrary library={state.kits} />
+      </BundleImportHost>,
+    );
+    screen.getByRole("button", { name: "Soon hidden" }).focus();
+    dropOn(document.body, [KIT_FILE()]);
+    const sheet = await screen.findByRole("dialog", { name: "Import a kit" });
+    view.rerender(
+      <BundleImportHost segments={state.segments} kits={state.kits}>
+        <button type="button" hidden>
+          Soon hidden
+        </button>
+        <KitLibrary library={state.kits} />
+      </BundleImportHost>,
+    );
+    await userEvent.click(
+      within(sheet).getByRole("button", { name: "Cancel" }),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "Kits" })).toHaveFocus(),
     );
   });
 });

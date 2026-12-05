@@ -57,6 +57,30 @@ function mainRegion(): HTMLElement | null {
   return main;
 }
 
+function isFocusableCandidate(el: HTMLElement | null): el is HTMLElement {
+  if (!el || !el.isConnected) return false;
+  if (
+    el.hasAttribute("disabled") ||
+    (el as HTMLButtonElement).disabled ||
+    el.matches(":disabled")
+  )
+    return false;
+  if (
+    el.hasAttribute("hidden") ||
+    el.closest("[hidden], [inert], [aria-hidden='true']") !== null
+  )
+    return false;
+  return true;
+}
+
+function focusFirst(candidates: Array<HTMLElement | null>): void {
+  for (const el of candidates) {
+    if (!isFocusableCandidate(el)) continue;
+    el.focus();
+    if (document.activeElement === el) return;
+  }
+}
+
 /**
  * Owns the segment and the kit import for the Library lists below it: one Import button
  * and drop take either kind of file, routed by what is inside, and the one sheet that
@@ -83,6 +107,7 @@ export function BundleImportHost({
   const reloadSegments = segments.reload;
 
   const segmentImport = useSegmentImport({
+    onChanged: reloadSegments,
     onDone: (id, message) => {
       reveal(id);
       useDawStore.getState().announceStatus(message);
@@ -118,10 +143,12 @@ export function BundleImportHost({
       const before = opener.current;
       opener.current = null;
       setAside(null);
-      const target = before?.isConnected
-        ? before
-        : (buttonRef.current ?? kitsHeadingRef.current ?? mainRegion());
-      target?.focus();
+      focusFirst([
+        before,
+        buttonRef.current,
+        kitsHeadingRef.current,
+        mainRegion(),
+      ]);
     }
     wasImporting.current = importing;
   }, [importing]);

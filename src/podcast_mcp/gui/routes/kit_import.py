@@ -50,6 +50,7 @@ def _wire(token: str, preview: KitPreview) -> dict[str, object]:
         "entries": [
             {
                 "position": item.position,
+                "segment_id": item.planned.segment.id,
                 "name": item.planned.segment.name,
                 "kind": item.planned.segment.kind,
                 "duration_sec": item.planned.segment.duration_sec,

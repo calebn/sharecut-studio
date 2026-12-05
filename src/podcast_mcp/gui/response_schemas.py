@@ -368,6 +368,7 @@ class KitImportPreviewEntryResponse(BaseModel):
     """One entry preview in ``POST /api/kits/import/preview``."""
 
     position: int
+    segment_id: str
     name: str
     kind: str
     duration_sec: float

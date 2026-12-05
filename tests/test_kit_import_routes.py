@@ -35,6 +35,7 @@ from podcast_mcp.segments.import_staging import (
 from podcast_mcp.segments.kit import KitEntry, KitFile, KitStore, kit_id_for
 from podcast_mcp.segments.kit_bundle import export_kit
 from podcast_mcp.segments.kit_summary import save_kit
+from podcast_mcp.segments.model import segment_id_for
 from podcast_mcp.segments.store import AddResult, SegmentStore
 from podcast_mcp.util.body_limits import KIT_IMPORT_PREVIEW_PATH
 from podcast_mcp.util.coded_error import CodedValueError
@@ -258,11 +259,19 @@ def test_preview_describes_the_file_and_adds_nothing(
         "counts": {"added": 2, "new_version": 0, "unchanged": 0},
     }
     assert [
-        (e["position"], e["name"], e["kind"], e["at"], e["outcome"], e["version"])
+        (
+            e["position"],
+            e["segment_id"],
+            e["name"],
+            e["kind"],
+            e["at"],
+            e["outcome"],
+            e["version"],
+        )
         for e in body["entries"]
     ] == [
-        (1, "Warm Intro", "intro", "start", "added", 1),
-        (2, "Sign Off", "intro", "end", "added", 1),
+        (1, segment_id_for("Warm Intro"), "Warm Intro", "intro", "start", "added", 1),
+        (2, segment_id_for("Sign Off"), "Sign Off", "intro", "end", "added", 1),
     ]
     assert KitStore().list() == [] and SegmentStore().list() == []
     assert _staged(staging_dir) == [f"{body['token']}.sharecutkit"]

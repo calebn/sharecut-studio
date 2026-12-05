@@ -16,6 +16,7 @@ vi.mock("../api/segments", async (importOriginal) => ({
 const preview = vi.mocked(api.previewSegmentImport);
 const commit = vi.mocked(api.commitSegmentImport);
 const cancel = vi.mocked(api.cancelSegmentImport);
+const onChanged = vi.fn();
 const onDone = vi.fn();
 
 beforeEach(() => {
@@ -24,11 +25,12 @@ beforeEach(() => {
     .mockReset()
     .mockResolvedValue({ status: "added", id: "cold-open-1", version: 1 });
   cancel.mockReset().mockResolvedValue(undefined);
+  onChanged.mockReset();
   onDone.mockReset();
 });
 
 function setup() {
-  return renderHook(() => useSegmentImport({ onDone }));
+  return renderHook(() => useSegmentImport({ onChanged, onDone }));
 }
 
 async function staged() {
@@ -177,6 +179,29 @@ describe("useSegmentImport", () => {
     expect(result.current.state).toMatchObject({
       message: "This import is no longer waiting. Choose the file again.",
     });
+    expect(onChanged).not.toHaveBeenCalled();
+  });
+
+  it("reloads the segment list when an expired retry follows a lost commit reply", async () => {
+    const { result } = await staged();
+    commit
+      .mockRejectedValueOnce(new ApiError("Dropped.", "network_error"))
+      .mockRejectedValueOnce(
+        new ApiError(
+          "This import is no longer waiting. Choose the file again.",
+          "segment_import_unknown",
+          404,
+        ),
+      );
+    act(() => result.current.add());
+    await waitFor(() => expect(result.current.state.phase).toBe("preview"));
+    expect(onChanged).not.toHaveBeenCalled();
+    act(() => result.current.add());
+    await waitFor(() => expect(result.current.state.phase).toBe("error"));
+    expect(result.current.state).toMatchObject({
+      message: "This import is no longer waiting. Choose the file again.",
+    });
+    expect(onChanged).toHaveBeenCalledTimes(1);
   });
 
   it("cancels the waiting file on Cancel", async () => {

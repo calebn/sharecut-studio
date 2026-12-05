@@ -220,6 +220,7 @@ export type KitImportOutcome = "added" | "new_version" | "unchanged";
 /** One segment of a waiting kit file, in the order the kit applies it. */
 export interface KitImportEntry {
   position: number;
+  segment_id: string;
   name: string;
   kind: SegmentKind;
   duration_sec: number;
@@ -320,7 +321,7 @@ export function cancelKitImport(token: string): Promise<void> {
  */
 export function partialImport(
   failure: unknown,
-): { added: number; total: number } | null {
+): { added: number; total: number; ids: readonly string[] } | null {
   if (!(failure instanceof ApiError)) return null;
   const body = failure.body as Partial<KitImportIncompleteBody> | null;
   if (
@@ -330,5 +331,8 @@ export function partialImport(
     typeof body.segments_total !== "number"
   )
     return null;
-  return { added: body.segments_added.length, total: body.segments_total };
+  const ids = body.segments_added
+    .map((item) => item?.id)
+    .filter((id): id is string => typeof id === "string");
+  return { added: body.segments_added.length, total: body.segments_total, ids };
 }

@@ -31,12 +31,20 @@ const result = (statuses: api.KitImportResult["segments"] = []) => ({
   segments: statuses,
 });
 
-function partial(code: string, status: number, added: number, total: number) {
+function partial(
+  code: string,
+  status: number,
+  added: number | readonly string[],
+  total: number,
+) {
+  const ids = Array.isArray(added)
+    ? added
+    : Array.from({ length: added as number }, (_, i) => `seg-${i}`);
   return new ApiError(`Detail for ${code}.`, code, status, null, {
     detail: `Detail for ${code}.`,
-    segments_added: Array.from({ length: added }, (_, i) => ({
+    segments_added: ids.map((id) => ({
       status: "added",
-      id: `seg-${i}`,
+      id,
       version: 1,
     })),
     segments_total: total,
@@ -313,6 +321,36 @@ const abortError = () =>
   new DOMException("The operation was aborted.", "AbortError");
 
 describe("useKitImport after the first try", () => {
+  it("does not needlessly reload when a preview expires with no dropped commit", async () => {
+    commit.mockRejectedValueOnce(
+      new ApiError("Unknown.", "kit_import_unknown", 404),
+    );
+    const { result: hook } = await staged();
+    act(() => hook.current.add());
+    await waitFor(() => expect(hook.current.state.phase).toBe("error"));
+    expect(onChanged).not.toHaveBeenCalled();
+  });
+
+  it("reloads both lists when an expired retry follows a lost commit reply", async () => {
+    commit
+      .mockRejectedValueOnce(
+        new ApiError("Couldn't reach the server.", "network_error"),
+      )
+      .mockRejectedValueOnce(
+        new ApiError("Unknown.", "kit_import_unknown", 404),
+      );
+    const { result: hook } = await staged();
+    act(() => hook.current.add());
+    await waitFor(() => expect(hook.current.state.phase).toBe("preview"));
+    expect(onChanged).not.toHaveBeenCalled();
+    act(() => hook.current.add());
+    await waitFor(() => expect(hook.current.state.phase).toBe("error"));
+    expect(hook.current.state).toMatchObject({
+      message: "That file expired. Choose it again.",
+    });
+    expect(onChanged).toHaveBeenCalledTimes(1);
+  });
+
   it("says how many segments are already in the library when the file expired", async () => {
     commit
       .mockRejectedValueOnce(partial("kit_busy", 409, 2, 5))
@@ -339,7 +377,12 @@ describe("useKitImport after the first try", () => {
           { status: "unchanged", id: "a", version: 1 },
         ]),
       );
-    const { result: hook } = await staged(waitingKit({ entry_count: 3 }));
+    const { result: hook } = await staged(
+      waitingKit({
+        entry_count: 3,
+        counts: { added: 3, new_version: 0, unchanged: 0 },
+      }),
+    );
     act(() => hook.current.add());
     await waitFor(() => expect(hook.current.state.phase).toBe("preview"));
     act(() => hook.current.add());
@@ -356,7 +399,12 @@ describe("useKitImport after the first try", () => {
       .mockResolvedValueOnce(
         result([{ status: "added", id: "late", version: 1 }]),
       );
-    const { result: hook } = await staged(waitingKit({ entry_count: 3 }));
+    const { result: hook } = await staged(
+      waitingKit({
+        entry_count: 3,
+        counts: { added: 2, new_version: 0, unchanged: 1 },
+      }),
+    );
     act(() => hook.current.add());
     await waitFor(() => expect(hook.current.state.phase).toBe("preview"));
     act(() => hook.current.add());
@@ -465,21 +513,27 @@ describe("useKitImport after a partial add", () => {
       entry_count: 3,
       counts: { added: 2, new_version: 1, unchanged: 0 },
       entries: [
-        importEntry({ position: 1, name: "Intro" }),
+        importEntry({ position: 1, segment_id: "seg-0", name: "Intro" }),
         importEntry({
           position: 2,
+          segment_id: "seg-1",
           name: "Sponsor",
           outcome: "new_version",
           version: 2,
         }),
-        importEntry({ position: 3, name: "Outro", at: "end" }),
+        importEntry({
+          position: 3,
+          segment_id: "seg-2",
+          name: "Outro",
+          at: "end",
+        }),
       ],
     });
 
   it("marks the segments that landed first as already there and keeps the rest new", async () => {
     commit
-      .mockRejectedValueOnce(partial("kit_busy", 409, 1, 3))
-      .mockRejectedValueOnce(partial("kit_no_room", 507, 1, 3));
+      .mockRejectedValueOnce(partial("kit_busy", 409, ["seg-0"], 3))
+      .mockRejectedValueOnce(partial("kit_no_room", 507, ["seg-1"], 3));
     const { result: hook } = await staged(threeNew());
     const shown = () =>
       hook.current.state.phase === "preview"
@@ -533,18 +587,24 @@ describe("useKitImport after a partial add", () => {
   it("treats entries naming one segment as one", () => {
     const twice = waitingKit({
       entry_count: 3,
-      counts: { added: 3, new_version: 0, unchanged: 0 },
+      counts: { added: 2, new_version: 0, unchanged: 0 },
       entries: [
-        importEntry({ position: 1, name: "Bed" }),
-        importEntry({ position: 2, name: "Talk" }),
-        importEntry({ position: 3, name: "Bed" }),
+        importEntry({ position: 1, segment_id: "bed-1", name: "Bed" }),
+        importEntry({ position: 2, segment_id: "talk-1", name: "Talk" }),
+        importEntry({ position: 3, segment_id: "bed-1", name: "Bed" }),
       ],
     });
-    expect(markLanded(twice, 1).entries.map((entry) => entry.outcome)).toEqual([
+    const next = markLanded(twice, ["bed-1"]);
+    expect(next.entries.map((entry) => entry.outcome)).toEqual([
       "unchanged",
       "added",
       "unchanged",
     ]);
+    expect(next.counts).toEqual({
+      added: 1,
+      new_version: 0,
+      unchanged: 1,
+    });
   });
 });
 

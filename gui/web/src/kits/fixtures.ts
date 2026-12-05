@@ -74,6 +74,7 @@ export function importEntry(
 ): KitImportEntry {
   return {
     position: 0,
+    segment_id: "cold-open-9f3a",
     name: "Cold open",
     kind: "intro",
     duration_sec: 12.4,
@@ -101,6 +102,7 @@ export function waitingKit(
       importEntry(),
       importEntry({
         position: 1,
+        segment_id: "sign-off-77de",
         name: "Sign off",
         kind: "outro",
         duration_sec: 20,
@@ -121,6 +123,7 @@ export const MIXED_KIT: KitImportPreview = waitingKit({
     importEntry({ outcome: "unchanged" }),
     importEntry({
       position: 1,
+      segment_id: "sponsor-read-2a1b",
       name: "Sponsor read",
       kind: "sponsor",
       duration_sec: 31,
@@ -131,6 +134,7 @@ export const MIXED_KIT: KitImportPreview = waitingKit({
     }),
     importEntry({
       position: 2,
+      segment_id: "sign-off-77de",
       name: "Sign off",
       kind: "outro",
       duration_sec: 20,
@@ -146,6 +150,7 @@ export const UNCHANGED_KIT: KitImportPreview = waitingKit({
     importEntry({ outcome: "unchanged" }),
     importEntry({
       position: 1,
+      segment_id: "sign-off-77de",
       name: "Sign off",
       kind: "outro",
       at: "end",

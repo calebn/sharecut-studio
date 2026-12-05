@@ -1411,6 +1411,7 @@ export interface KitImportCountsResponse {
 /** One entry preview in ``POST /api/kits/import/preview``. */
 export interface KitImportPreviewEntryResponse {
   position: number;
+  segment_id: string;
   name: string;
   kind: string;
   duration_sec: number;
