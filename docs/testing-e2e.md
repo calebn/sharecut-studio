@@ -473,6 +473,28 @@ unchanged seek workload completed on the same canonical fixture: setup 31.453 s,
 driver window 1.785 s, CDP style recalculation 38.71 ms, two long tasks totaling
 862 ms and 33 raw frame intervals (maximum 816.7 ms). These are one Linux cloud
 Chromium sample, not floor-hardware calibration or input-to-visual latency.
+
+The follow-up three-hour trim runs on landed code reached setup and all 23
+native zoom presses, then completed `trim-cancel` with zero commands and exact
+saved geometry/history. The baseline `trim-save` still exceeded the existing
+15 s response wait (driver 24.134 s); its report and command were incomplete.
+A separate Chromium preview-and-cancel diagnostic at a 134.375 px first clip
+attributed 5.823 s of sampled native selector CPU time to the scoped timeline
+corner lookup in selection-anchor measurement. The helper now reads the two
+required direct-child levels, preserving DOM order, scope and live replacement
+without scanning the clip subtree. In an equivalent diagnostic on the candidate,
+that sampled selector node disappeared, total sampled selector time fell from
+5848 to 32 ms, and the marked four-move window fell from 8.933 to 5.331 s. The
+full three-hour candidate run still failed the same save response wait (driver
+18.014 s); cancellation improved from 18.330 to 13.906 s, with saved clips and
+history unchanged. Neither full run qualified durable trim or Undo on this shape.
+
+The unchanged `large` (7200 s, two tracks, 1200 clips, 10000 words, 400 history
+entries) trim workflow did complete on the candidate. The cancel driver window
+was 4.300 s; the save window was 12.907 s, with exactly one durable
+`TrimClipEdge` and exact Undo restoration of saved geometry and history. The
+larger three-hour workflow remains incomplete. These local cloud Chromium
+samples and attribution counters are not input-to-visual latency or p95 acceptance.
 `--tone-seconds 20` adds deterministic nonzero PCM only at the start of each
 source; the remaining full-length payload is sparse silence. This establishes
 actual graph sampling during bounded playback without generating dense long
