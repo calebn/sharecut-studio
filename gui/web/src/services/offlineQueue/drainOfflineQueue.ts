@@ -1,4 +1,5 @@
 import { submitDocumentCommand } from "../../api";
+import { recoverDocument } from "../../document/applyDocumentUpdate";
 import { shareProjectKey } from "../../shareMode";
 import {
   documentSendDone,
@@ -6,7 +7,7 @@ import {
   trackDocumentDrain,
 } from "../../state/documentSendOrder";
 import type { DocumentCommandType } from "../../types/documentCommands.generated";
-import { isPermanentRejection } from "../../utils/apiError";
+import { isClientOutdated, isPermanentRejection } from "../../utils/apiError";
 import { reconcileCommandBeforeReplay } from "../commandQueue";
 import { drainOutbox } from "./drainOutbox";
 import type { QueuedCommand } from "./offlineStore";
@@ -75,6 +76,10 @@ export async function replayQueuedCommands(
         cmd.payload,
       );
     } catch (error) {
+      if (isClientOutdated(error)) {
+        await recoverDocument(0).catch(() => undefined);
+        break;
+      }
       if (isPermanentRejection(error)) continue;
       break;
     }

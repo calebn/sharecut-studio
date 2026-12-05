@@ -126,6 +126,7 @@ export {
   updateSocialClipDetails,
   waiveTranscriptRefine,
 } from "./api/documentEdits";
+export type { DocumentCommandReply } from "./api/documentTransport";
 export { getEditorCutTotal } from "./api/editImpact";
 export type { ExportEvidence } from "./api/exportEvidence";
 export { parseExportEvidence } from "./api/exportEvidence";

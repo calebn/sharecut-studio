@@ -39,6 +39,7 @@ _GUEST_MESSAGES = {
     "auth_provider_unsupported": "That sign-in provider isn't supported.",
     "authentication_required": "Sign in to open this link.",
     "authz_denied": "This action isn't available to you here.",
+    "client_outdated": "This episode changed since your view loaded. Reloading the latest version.",
     "clip_not_found": "That clip is unavailable. Reload the page to see the latest version.",
     "cut_scope_changed": "That edit was not applied. Nothing was changed. Select it again to try another cut, or leave a comment for the host.",
     "empty_text": "Enter some text and try again.",

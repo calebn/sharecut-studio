@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 from uuid import uuid4
 
 from podcast_mcp.models import CutIntent
 from podcast_mcp.services.session_sync import ClientRole
 from podcast_mcp.util.coded_error import CodedValueError
+
+if TYPE_CHECKING:
+    from podcast_mcp.services.document_sync.expected_file import FileStampWire
 
 ActorKind = Literal["host", "agent", "cli", "guest", "system"]
 
@@ -195,6 +198,7 @@ class DocumentCommand:
     )  # None: the server assigns a negative sequence (host MCP/CLI, remote MCP)
     command_id: str = field(default_factory=lambda: uuid4().hex)
     causation_id: str | None = None
+    expected_file: FileStampWire | Mapping[str, int] | None = None
 
     def to_row(self) -> dict[str, Any]:
         return {

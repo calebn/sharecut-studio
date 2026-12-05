@@ -23,7 +23,7 @@ from podcast_mcp.models.project_format import (
     ProjectVersionUnsupportedError,
 )
 from podcast_mcp.project.io import ensure_utf8_path
-from podcast_mcp.services.document_sync import DocumentConflictError
+from podcast_mcp.services.document_sync import CLIENT_OUTDATED_CODE, DocumentConflictError
 from podcast_mcp.services.media import TranscriptContextBusyError
 from podcast_mcp.services.session_sync import (
     HostCredential,
@@ -90,8 +90,11 @@ def document_conflict_error(
 
     Shared by the host and guest document-command routes.
     """
-    detail = exc.guest_message() if for_guest else str(exc)
-    return coded_http_error(409, {"detail": detail, "conflict": True}, code=exc.code)
+    message = exc.guest_message() if for_guest else str(exc)
+    detail: dict[str, Any] = {"detail": message, "conflict": True}
+    if exc.code == CLIENT_OUTDATED_CODE:
+        detail["code"] = exc.code
+    return coded_http_error(409, detail, code=exc.code)
 
 
 def room_tone_measuring_error(exc: Exception, *, for_guest: bool = False) -> HTTPException:

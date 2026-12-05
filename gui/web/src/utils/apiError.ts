@@ -11,6 +11,7 @@ export const FROZEN_REVIEW_VIEW_CODE = "frozen_review_view";
 export const PROXY_ARTIFACT_DAMAGED_CODE = "proxy_artifact_damaged";
 export const CUT_SCOPE_CHANGED_CODE = "cut_scope_changed";
 export const SEGMENT_TIMELINE_CHANGED_CODE = "segment_timeline_changed";
+export const CLIENT_OUTDATED_CODE = "client_outdated";
 
 export const TRANSCRIPT_REFINE_PLAIN =
   "The transcript isn't checked yet. Check it, then try again.";
@@ -202,6 +203,15 @@ export function isRetryLater(error: unknown): boolean {
   );
 }
 
+/** The project file on disk moved ahead of this tab's last loaded file stamp. */
+export function isClientOutdated(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    error.status === 409 &&
+    error.code === CLIENT_OUTDATED_CODE
+  );
+}
+
 /** A 4xx refusal that retrying the same request cannot resolve. */
 export function isPermanentRejection(error: unknown): boolean {
   return (
@@ -209,7 +219,8 @@ export function isPermanentRejection(error: unknown): boolean {
     error.status !== null &&
     error.status >= 400 &&
     error.status < 500 &&
-    !isRetryLater(error)
+    !isRetryLater(error) &&
+    !isClientOutdated(error)
   );
 }
 

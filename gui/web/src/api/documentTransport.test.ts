@@ -127,6 +127,43 @@ describe("postHostDocumentCommand", () => {
       postHostDocumentCommand("/tmp/episode.sharecut", {}),
     ).resolves.toEqual({ ok: true, data: { ok: true, server_seq: 3 } });
   });
+
+  it("forwards expected_file in the JSON body and preserves 409 client_outdated", async () => {
+    const fetchSpy = vi.fn(
+      async (_url: RequestInfo | URL, _init?: RequestInit) =>
+        new Response(
+          JSON.stringify({
+            detail: {
+              detail: "Project changed on disk",
+              conflict: true,
+              code: "client_outdated",
+            },
+          }),
+          {
+            status: 409,
+            headers: { "X-Sharecut-Error-Code": "client_outdated" },
+          },
+        ),
+    );
+    vi.stubGlobal("fetch", fetchSpy);
+    const body = {
+      type: "SetTrackMute",
+      expected_file: { mtime_ns: 1234, size: 567 },
+    };
+    const reply = await postHostDocumentCommand("/tmp/episode.sharecut", body);
+    expect(reply).toMatchObject({
+      ok: false,
+      status: 409,
+      failure: {
+        code: "client_outdated",
+        status: 409,
+        message: "Project changed on disk",
+      },
+    });
+    const init = fetchSpy.mock.calls[0]?.[1];
+    expect(typeof init?.body).toBe("string");
+    expect(JSON.parse(init?.body as string)).toEqual(body);
+  });
 });
 
 describe("long document commands", () => {

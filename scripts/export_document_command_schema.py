@@ -187,7 +187,7 @@ def _page_shell() -> str:
         "document WebSocket, and MCP.\n"
         "\n"
         "Envelope fields on every command: `client_id`, `client_seq`, optional "
-        "`role`, `command_id`, `causation_id`, `token`, `structural_mode`.\n"
+        "`role`, `command_id`, `causation_id`, `token`, `structural_mode`, `expected_file`.\n"
         "\n"
         f"{BEGIN}\n"
         f"{END}\n"

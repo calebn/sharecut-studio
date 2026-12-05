@@ -10,8 +10,12 @@ const guestQueue = vi.fn();
 const removeHostQueuedCommands = vi.fn();
 const removeQueuedCommand = vi.fn();
 const clearSuperseded = vi.fn(async () => {});
+const recoverDocument = vi.fn(async () => null);
 
 vi.mock("../../api", () => ({ submitDocumentCommand: submit }));
+vi.mock("../../document/applyDocumentUpdate", () => ({
+  recoverDocument,
+}));
 vi.mock("./supersededCorrections", () => ({
   clearSupersededCorrectionConflicts: clearSuperseded,
 }));
@@ -700,5 +704,24 @@ describe("replayQueuedCommands", () => {
       load: async () => [correction],
     });
     expect(clearSuperseded).not.toHaveBeenCalled();
+  });
+
+  it("treats 409 client_outdated as recoverable: reloads authority and keeps the queued edit", async () => {
+    const { replayQueuedCommands } = await import("./drainOfflineQueue");
+    recoverDocument.mockReset().mockResolvedValue(null);
+    const settled: string[][] = [];
+    submit.mockRejectedValueOnce(
+      new ApiError("Project changed on disk", "client_outdated", 409),
+    );
+    await replayQueuedCommands({
+      path: "/projects/driver.project.json",
+      load: async () => [rec("a"), rec("b")],
+      settle: async (completed) => {
+        settled.push(completed);
+      },
+    });
+    expect(recoverDocument).toHaveBeenCalledWith(0);
+    expect(submit).toHaveBeenCalledTimes(1);
+    expect(settled).toEqual([[]]);
   });
 });
