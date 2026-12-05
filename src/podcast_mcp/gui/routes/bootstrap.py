@@ -7,6 +7,13 @@ from typing import Any
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import StreamingResponse
 
+from podcast_mcp.gui.response_schemas import (
+    BootstrapJobResponse,
+    BootstrapJobStatusResponse,
+    BootstrapRunResponse,
+    BootstrapStatusResponse,
+    BootstrapUninstallModelResponse,
+)
 from podcast_mcp.gui.routes.deps import (
     bad_request_error,
     coded_exception_error,
@@ -29,7 +36,11 @@ def _jobs(request: Request) -> JobManager:
     return request.app.state.jobs
 
 
-@router.get("/api/bootstrap/status")
+@router.get(
+    "/api/bootstrap/status",
+    response_model=BootstrapStatusResponse,
+    response_model_exclude_unset=True,
+)
 def bootstrap_status(whisper_model: str | None = Query(None)) -> dict[str, Any]:
     try:
         return dict(component_status(whisper_model=whisper_model))
@@ -37,7 +48,7 @@ def bootstrap_status(whisper_model: str | None = Query(None)) -> dict[str, Any]:
         raise bad_request_error(exc) from exc
 
 
-@router.post("/api/bootstrap/run")
+@router.post("/api/bootstrap/run", response_model=BootstrapRunResponse)
 def bootstrap_run(
     req: BootstrapRunRequest,
     request: Request,
@@ -61,7 +72,11 @@ def bootstrap_run(
     return {"job": job.snapshot(), "adopted": adopted}
 
 
-@router.delete("/api/bootstrap/models/{model_id}")
+@router.delete(
+    "/api/bootstrap/models/{model_id}",
+    response_model=BootstrapUninstallModelResponse,
+    response_model_exclude_unset=True,
+)
 def bootstrap_remove_model(
     model_id: str,
     request: Request,
@@ -89,7 +104,7 @@ def bootstrap_remove_model(
         raise coded_exception_error(409 if refused else 400, exc, code="invalid_request") from exc
 
 
-@router.post("/api/bootstrap/cancel")
+@router.post("/api/bootstrap/cancel", response_model=BootstrapJobResponse)
 def bootstrap_cancel(
     req: BootstrapCancelRequest,
     request: Request,
@@ -100,7 +115,7 @@ def bootstrap_cancel(
     return {"job": job.snapshot()}
 
 
-@router.get("/api/bootstrap/status-job")
+@router.get("/api/bootstrap/status-job", response_model=BootstrapJobStatusResponse)
 def bootstrap_job_status(
     request: Request,
     job_id: str | None = Query(None),

@@ -5,6 +5,12 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Request
 
+from podcast_mcp.gui.response_schemas import (
+    CommentActionItemResult,
+    CommentDeletedResult,
+    CommentReplyResult,
+    CommentResponse,
+)
 from podcast_mcp.gui.routes.deps import (
     coded_exception_error,
     coded_http_error,
@@ -52,7 +58,7 @@ def _submit_comment_command(
         raise coded_exception_error(400, exc, code="comment_invalid") from exc
 
 
-@router.post("/api/comments", dependencies=_HOST_GATE)
+@router.post("/api/comments", dependencies=_HOST_GATE, response_model=CommentResponse)
 def create_comment(
     req: CommentCreateRequest,
     request: Request,
@@ -74,7 +80,11 @@ def create_comment(
     return {"comment": comment}
 
 
-@router.patch("/api/comments/{comment_id}", dependencies=_HOST_GATE)
+@router.patch(
+    "/api/comments/{comment_id}",
+    dependencies=_HOST_GATE,
+    response_model=CommentResponse,
+)
 def patch_comment(
     comment_id: str,
     req: CommentPatchRequest,
@@ -122,7 +132,11 @@ def patch_comment(
     return {"comment": comment}
 
 
-@router.post("/api/comments/{comment_id}/actions/{action_id}/done", dependencies=_HOST_GATE)
+@router.post(
+    "/api/comments/{comment_id}/actions/{action_id}/done",
+    dependencies=_HOST_GATE,
+    response_model=CommentActionItemResult,
+)
 def action_done(
     comment_id: str,
     action_id: str,
@@ -142,7 +156,11 @@ def action_done(
     )
 
 
-@router.post("/api/comments/{comment_id}/replies", dependencies=_HOST_GATE)
+@router.post(
+    "/api/comments/{comment_id}/replies",
+    dependencies=_HOST_GATE,
+    response_model=CommentReplyResult,
+)
 def create_reply(
     comment_id: str,
     req: CommentReplyRequest,
@@ -160,7 +178,11 @@ def create_reply(
     )
 
 
-@router.delete("/api/comments/{comment_id}", dependencies=_HOST_GATE)
+@router.delete(
+    "/api/comments/{comment_id}",
+    dependencies=_HOST_GATE,
+    response_model=CommentDeletedResult,
+)
 def remove_comment(
     comment_id: str,
     request: Request,

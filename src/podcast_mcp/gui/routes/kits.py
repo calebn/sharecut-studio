@@ -11,6 +11,11 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from podcast_mcp.gui.response_schemas import (
+    KitAddResultResponse,
+    KitApplyResponse,
+    KitListRowResponse,
+)
 from podcast_mcp.gui.routes.bundle_files import export_response, export_stem
 from podcast_mcp.gui.routes.deps import (
     coded_exception_error,
@@ -87,12 +92,12 @@ def refuse_kit(exc: CodedValueError, statuses: Mapping[str, int] = KIT_STATUS) -
     raise coded_exception_error(statuses.get(exc.code, 400), exc, code="kit_invalid") from exc
 
 
-@router.get("/api/kits", dependencies=_HOST_GATE)
+@router.get("/api/kits", dependencies=_HOST_GATE, response_model=list[KitListRowResponse])
 def list_kits_route() -> list[dict[str, Any]]:
     return kit_rows(KitStore(), SegmentStore())
 
 
-@router.post("/api/kits", dependencies=_HOST_GATE)
+@router.post("/api/kits", dependencies=_HOST_GATE, response_model=KitAddResultResponse)
 def save_kit_route(body: KitSaveRequest) -> dict[str, str | int]:
     """Save a kit from the sheet: ``added``, ``new_version`` or ``unchanged`` (all 200).
 
@@ -131,7 +136,12 @@ def kit_offer_route(path: str, request: Request) -> KitOffer:
         _refuse(exc)
 
 
-@router.post("/api/kits/apply", dependencies=_HOST_GATE)
+@router.post(
+    "/api/kits/apply",
+    dependencies=_HOST_GATE,
+    response_model=KitApplyResponse,
+    response_model_exclude_unset=True,
+)
 def kit_apply_route(body: KitApplyRequest, request: Request) -> dict[str, object]:
     project_path = resolve_project(body.path, request)
     lock = _APPLY_LOCKS.setdefault(Path(project_path), threading.Lock())

@@ -10,6 +10,7 @@ from typing import Any
 from fastapi import APIRouter, Query, Request
 
 from podcast_mcp.feed.urls import is_local_art
+from podcast_mcp.gui.response_schemas import FeedServedResponse
 from podcast_mcp.gui.routes.deps import coded_exception_error, resolve_project
 from podcast_mcp.gui.routes.project import pin_served_if_allowed
 from podcast_mcp.gui.schemas import FeedEditRequest, FeedWriteRequest
@@ -50,7 +51,11 @@ def _name_local_files_only(view: dict[str, Any]) -> None:
         art["src"] = PureWindowsPath(art["src"]).name
 
 
-@router.get("/api/feed")
+@router.get(
+    "/api/feed",
+    response_model=FeedServedResponse,
+    response_model_exclude_unset=True,
+)
 def get_feed(
     request: Request,
     path: str = Query(..., description="Path to episode.sharecut"),
@@ -60,7 +65,11 @@ def get_feed(
     return served(FeedService(ProjectWorkspace.open(project_path)))
 
 
-@router.post("/api/feed/edit")
+@router.post(
+    "/api/feed/edit",
+    response_model=FeedServedResponse,
+    response_model_exclude_unset=True,
+)
 def edit_feed(
     body: FeedEditRequest,
     request: Request,
@@ -76,7 +85,11 @@ def edit_feed(
     return served(FeedService(ProjectWorkspace.open(project_path)))
 
 
-@router.post("/api/feed/write")
+@router.post(
+    "/api/feed/write",
+    response_model=FeedServedResponse,
+    response_model_exclude_unset=True,
+)
 def write_feed_file(
     body: FeedWriteRequest,
     request: Request,

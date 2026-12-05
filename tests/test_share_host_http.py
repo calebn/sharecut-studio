@@ -643,3 +643,83 @@ def test_the_share_page_fallback_logs_without_the_token(
 
     assert "SPA meta fallback" in caplog.text
     assert "velvet" not in caplog.text
+
+
+def test_host_shares_and_record_room_schemas_preserve_pending_revoke_and_conflicts(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch
+) -> None:
+    from podcast_mcp.gui.response_schemas import HostShareRowResponse, RecordLandResultSummary
+
+    monkeypatch.delenv("PODCAST_SESSION_AUTHZ", raising=False)
+    _seed_premix(minimal_project, sample_wav)
+    client = TestClient(create_app(served_project=Path(minimal_project)))
+
+    def fake_list_presented(_self, *, public_base_url: str | None = None):
+        return [
+            {
+                "id": "share123",
+                "token": "cool-pending-token",
+                "url": f"{public_base_url or 'http://localhost'}/r/cool-pending-token",
+                "kind": "review",
+                "role": None,
+                "record_role": None,
+                "session_id": None,
+                "guest_mode": "comment",
+                "docs_role": "commenter",
+                "mcp_url": None,
+                "usable": False,
+                "invite_closed": None,
+                "revoked": True,
+                "revoked_at": "2026-12-05T00:00:00+00:00",
+                "restorable_until": "2026-12-05T00:00:10+00:00",
+                "capabilities": ["play", "comment"],
+                "review_version_id": "v1",
+                "review_version_label": "Share mix",
+                "general_access": "link",
+                "require_sign_in": False,
+                "follow_latest": True,
+                "created_at": "2026-12-05T00:00:00+00:00",
+                "last_used_at": "2026-12-05T00:00:00+00:00",
+                "expires_at": None,
+            }
+        ]
+
+    monkeypatch.setattr(ShareService, "list_presented", fake_list_presented)
+    res = client.get("/api/shares", params={"path": str(minimal_project)})
+    assert res.status_code == 200
+    row = res.json()["shares"][0]
+    assert row["revoked_at"] == "2026-12-05T00:00:00+00:00"
+    assert row["restorable_until"] == "2026-12-05T00:00:10+00:00"
+    validated_row = HostShareRowResponse.model_validate(row)
+    assert validated_row.revoked_at == "2026-12-05T00:00:00+00:00"
+
+    land_summary = RecordLandResultSummary.model_validate(
+        {
+            "session_id": "sess-1",
+            "clips": [],
+            "comments": [],
+            "staged": [],
+            "align_fallback": False,
+            "ingest_suggest": False,
+            "drift_ms": None,
+            "drift": [],
+            "deferred_rollbacks_pending": None,
+            "conflicts": [
+                {
+                    "take_index": 0,
+                    "participant_id": "p1",
+                    "segment_index": 1,
+                    "reason": "partial_already_placed",
+                }
+            ],
+        }
+    )
+    dumped = land_summary.model_dump()
+    assert dumped["conflicts"] == [
+        {
+            "take_index": 0,
+            "participant_id": "p1",
+            "segment_index": 1,
+            "reason": "partial_already_placed",
+        }
+    ]
