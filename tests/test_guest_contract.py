@@ -236,7 +236,9 @@ def _review(name: str) -> Site:
 
 
 SHARE_PAGE = Site(collaboration, "lookup_share")
-MCP_PREFLIGHT = Site(remote_mcp, "share_allows_mcp", not_found="share not found")
+MCP_PREFLIGHT = Site(
+    remote_mcp, "share_allows_mcp", not_found=guest_message_for_code("share_not_found")
+)
 RANGE = {"intervals": [{"start": 0, "end": 1}], "track_ids": ["t"], "clips": [], "media_seals": {}}
 UPLOAD = "/api/rec/{token}/upload"
 WORD_NOT_FOUND = guest_message_for_code("word_not_found")

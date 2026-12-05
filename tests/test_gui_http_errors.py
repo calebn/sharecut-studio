@@ -231,14 +231,14 @@ def test_waveform_route_keeps_no_store_on_a_denied_host(minimal_project, strict_
 def test_unknown_share_token_is_404(client):
     res = client.get("/api/review/definitely-missing/project")
     assert res.status_code == 404
-    assert res.json() == {"detail": "invalid or revoked share token"}
+    assert res.json() == {"detail": guest_message_for_code("share_not_found")}
     assert res.headers[CODE] == "share_not_found"
 
 
 def test_waveform_route_keeps_no_store_on_an_unknown_share(client):
     res = client.get("/api/review/definitely-missing/daw/waveform/status")
     assert res.status_code == 404
-    assert res.json() == {"detail": "invalid or revoked share token"}
+    assert res.json() == {"detail": guest_message_for_code("share_not_found")}
     assert res.headers["Cache-Control"] == "no-store"
     assert res.headers[CODE] == "share_not_found"
 
@@ -258,14 +258,14 @@ def test_share_without_mcp_capability_is_403(minimal_project, sample_wav, tmp_wo
     token = _published_share(minimal_project, sample_wav, capabilities=["play", "view"])
     res = client.get(f"/mcp/{token}")
     assert res.status_code == 403
-    assert res.json() == {"detail": "share does not allow mcp"}
+    assert res.json() == {"detail": guest_message_for_code("share_capability_required")}
     assert res.headers[CODE] == "share_capability_required"
 
 
 def test_unknown_share_on_the_mcp_route_is_404(client):
     res = client.get("/mcp/definitely-missing")
     assert res.status_code == 404
-    assert res.json() == {"detail": "share not found"}
+    assert res.json() == {"detail": guest_message_for_code("share_not_found")}
     assert res.headers[CODE] == "share_not_found"
 
 
@@ -295,7 +295,7 @@ def test_restricted_share_sign_in_and_acl_denials(
         assert anonymous.json() == {
             "detail": {
                 "error": "authentication_required",
-                "message": "This share requires sign-in",
+                "message": guest_message_for_code("authentication_required"),
                 "login_path": "/auth/login",
             }
         }
@@ -307,7 +307,7 @@ def test_restricted_share_sign_in_and_acl_denials(
         other.cookies.set("podcast_share_session", session)
         denied = other.get(f"/api/review/{token}/project")
         assert denied.status_code == 403
-        assert denied.json() == {"detail": "authenticated user is not on this share ACL"}
+        assert denied.json() == {"detail": guest_message_for_code("share_acl_denied")}
         assert denied.headers[CODE] == "share_acl_denied"
     finally:
         reset_identity_store_for_tests()
@@ -467,9 +467,10 @@ def test_guard_refusal_naming_a_host_path_gets_the_code_copy(exc, status, caplog
     assert "secret-episode" in caplog.text
 
 
-def test_guard_refusal_without_a_path_goes_out_as_written():
-    error = guard_http_error(AccessDeniedError("Only the host may do this.", code="authz_denied"))
-    assert error.detail == "Only the host may do this."
+def test_guard_refusal_without_a_path_uses_guest_copy_for_guests_and_keeps_host_text():
+    exc = AccessDeniedError("Only the host may do this.", code="authz_denied")
+    assert guard_http_error(exc).detail == guest_message_for_code("authz_denied")
+    assert guard_http_error(exc, for_guest=False).detail == "Only the host may do this."
 
 
 def test_guard_refusal_with_an_unknown_code_and_a_path_gets_the_generic_copy():
@@ -564,7 +565,7 @@ def test_coded_exception_error_delegates_guard_refusal_and_scrubs_host_paths(
         (SignInRequiredError("Please sign in first."), 401),
     ],
 )
-def test_coded_exception_error_passes_through_guard_refusal_without_host_path(
+def test_coded_exception_error_projects_guard_refusal_without_host_path(
     exc, expected_status, caplog
 ):
     with caplog.at_level(logging.WARNING):
@@ -572,14 +573,15 @@ def test_coded_exception_error_passes_through_guard_refusal_without_host_path(
     assert error.status_code == expected_status
     assert error.headers is not None
     assert error.headers[CODE] == exc.code
+    expected_message = guest_message_for_code(exc.code)
     if expected_status == 401:
         assert error.detail == {
             "error": "authentication_required",
-            "message": "Please sign in first.",
+            "message": expected_message,
             "login_path": "/auth/login",
         }
     else:
-        assert error.detail == str(exc)
+        assert error.detail == expected_message
     assert not caplog.records
 
 

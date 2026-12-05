@@ -7,7 +7,12 @@ from dataclasses import dataclass
 
 from fastapi import HTTPException
 
-from podcast_mcp.gui.routes.deps import coded_http_error
+from podcast_mcp.engines.room_tone import RoomToneMeasuringError
+from podcast_mcp.gui.routes.deps import (
+    coded_http_error,
+    document_conflict_error,
+    room_tone_measuring_error,
+)
 from podcast_mcp.services.document_sync import DocumentConflictError
 from podcast_mcp.services.media import StaleWaveformKeyError, WaveformBusyError
 from podcast_mcp.util.coded_error import GuardRefusal, HostSetupError, coded_cause
@@ -36,7 +41,9 @@ def guest_http_error(
         return coded_http_error(503, refusal.message, code=code)
     cause = coded_cause(exc)
     if isinstance(cause, DocumentConflictError):
-        return coded_http_error(409, {"detail": refusal.message, "conflict": True}, code=code)
+        return document_conflict_error(cause, for_guest=True)
+    if isinstance(cause, RoomToneMeasuringError):
+        return room_tone_measuring_error(cause, for_guest=True)
     if isinstance(cause, WaveformBusyError):
         return coded_http_error(
             503, refusal.message, code=code, headers={"Retry-After": cause.retry_after}

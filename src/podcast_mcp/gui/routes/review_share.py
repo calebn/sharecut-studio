@@ -28,7 +28,7 @@ from podcast_mcp.gui import response_schemas_review as rr
 from podcast_mcp.gui.audio import pending_preview_headers, pinned_audio_response
 from podcast_mcp.gui.middleware_host_binding import origin_is_loopback
 from podcast_mcp.gui.routes.boundary import BoundaryContextInput
-from podcast_mcp.gui.routes.deps import NO_STORE, coded_http_error, room_tone_measuring_error
+from podcast_mcp.gui.routes.deps import NO_STORE, coded_http_error
 from podcast_mcp.gui.routes.document import RangeAudioInput
 from podcast_mcp.gui.routes.feed_routes import served as served_feed
 from podcast_mcp.gui.routes.guest_errors import guest_boundary, guest_http_error, guest_ws_error
@@ -128,7 +128,6 @@ from podcast_mcp.services.document import (
     EditService,
     FeedService,
     PublishedFeedService,
-    RoomToneMeasuringError,
     cross_process_lease,
 )
 from podcast_mcp.services.document_sync import (
@@ -434,7 +433,9 @@ def get_daw_audio(
     with _review_media_operation(token) as workspace:
         if rerender:
             raise coded_http_error(
-                403, "rerender not allowed for shares", code="rerender_not_allowed"
+                403,
+                guest_message_for_code("rerender_not_allowed"),
+                code="rerender_not_allowed",
             )
         with guest_boundary(log, "review request"):
             path = share_daw_audio_path(token, kind=kind, track_id=track_id, requested_version_id=v)
@@ -466,12 +467,9 @@ def get_daw_pending_preview(
     """
     with _review_media_operation(token) as workspace:
         with guest_boundary(log, "review preview cache"):
-            try:
-                cached = share_pending_preview_wav_cached(
-                    token, edit_id=edit_id, mode=mode, pad_sec=pad_sec
-                )
-            except RoomToneMeasuringError as exc:
-                raise room_tone_measuring_error(exc) from exc
+            cached = share_pending_preview_wav_cached(
+                token, edit_id=edit_id, mode=mode, pad_sec=pad_sec
+            )
         if cached is None:
             _rate_limit(token, "mutate")
         with guest_boundary(log, "review request"):
@@ -867,12 +865,13 @@ def _review_ws_denial(
 ) -> GuestWsClose | None:
     decision = authorize_share_token(token=token, expected_token=row.get("token"))
     if not decision.allowed:
-        return GuestWsClose(4403, decision.reason or "forbidden")
+        return GuestWsClose(4403, guest_message_for_code("share_token_mismatch"))
     if access_required(row):
         if not guest_restricted_origin_allowed(websocket.headers.get("origin")):
-            return GuestWsClose(4403, "Origin not allowed")
+            return GuestWsClose(4403, guest_message_for_code("authz_denied"))
         if not _restricted_principal_ok(websocket, token):
-            return GuestWsClose(4401 if admission else 4403, "authentication required")
+            code = "authentication_required" if admission else "authz_denied"
+            return GuestWsClose(4401 if admission else 4403, guest_message_for_code(code))
     if not has_capability(row.get("capabilities"), CAP_VIEW):
         return GuestWsClose(4403, guest_message_for_code("share_capability_required"))
     return None
@@ -1273,7 +1272,7 @@ async def daw_ws(
             elif guard is not None:
                 await guard.close(failure.close_code, failure.close_reason)
             else:
-                await websocket.close(code=failure.close_code, reason=failure.detail)
+                await websocket.close(code=failure.close_code, reason=failure.close_reason)
     finally:
         with CancelScope(shield=True):
             try:
