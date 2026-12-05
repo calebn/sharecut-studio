@@ -254,7 +254,10 @@ There are three overlay primitives.
    protection priority when a clear position fits (`feedback/toastDock.ts`,
    #2199, #2221). On phones the floors include the host Record room's dock
    (#4660) and the visible Edit actions with the Inspect grip above them. If no
-   clear position fits, the fallback can cover a control. See
+   clear position fits, the fallback can cover a control. A floating phone toast
+   covering a Sheet's scrolling tail adds temporary scroll clearance only when
+   a whole touch row and gap remain above it, so its last action can scroll
+   clear. No extra space remains after dismissal. See
    [Feedback toast](gui-mobile.md#feedback-toast) for the measured
    320x300 limit and the Dismiss or resize workaround. The toast region is
    appended to the page body after the app, outside the tree a dialog makes

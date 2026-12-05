@@ -290,7 +290,7 @@ Outside the compact inspector, feedback floats above the bottom chrome when
 there is room. Its position accounts for the card's width, so a comment composer
 beside the card does not push it upward. Visible comment and guest-name fields
 that overlap the card horizontally take priority when a clear position fits.
-On phones, the card also moves clear of Play when space allows.
+On phones, the card also moves clear of Play when space allows. If the floating card covers the bottom of a phone sheet and a touch row still fits above it, scroll the sheet's last action above the card. Dismissing the card removes the extra scrolling space.
 
 A very short window can leave no clear position. At a tested 320×300 viewport,
 the 62 px failure card cannot fit in the 53 px gap between Play and the comment
