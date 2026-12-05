@@ -17,6 +17,7 @@ export type DocumentCommandType =
   | "ApplySuggestedActions"
   | "ApplyTranscriptCleanup"
   | "ApproveEdits"
+  | "ApproveSocialClips"
   | "ClearExtractedRoomToneBed"
   | "ClearFeedField"
   | "CorrectTranscriptPhrase"
@@ -44,6 +45,7 @@ export type DocumentCommandType =
   | "ReconcileTranscript"
   | "RedoHistory"
   | "RejectEdits"
+  | "RejectSocialClips"
   | "RemoveEffect"
   | "RemoveTrack"
   | "RenameProject"
@@ -114,6 +116,7 @@ export const DocumentCommand = {
   ApplySuggestedActions: "ApplySuggestedActions",
   ApplyTranscriptCleanup: "ApplyTranscriptCleanup",
   ApproveEdits: "ApproveEdits",
+  ApproveSocialClips: "ApproveSocialClips",
   ClearExtractedRoomToneBed: "ClearExtractedRoomToneBed",
   ClearFeedField: "ClearFeedField",
   CorrectTranscriptPhrase: "CorrectTranscriptPhrase",
@@ -141,6 +144,7 @@ export const DocumentCommand = {
   ReconcileTranscript: "ReconcileTranscript",
   RedoHistory: "RedoHistory",
   RejectEdits: "RejectEdits",
+  RejectSocialClips: "RejectSocialClips",
   RemoveEffect: "RemoveEffect",
   RemoveTrack: "RemoveTrack",
   RenameProject: "RenameProject",

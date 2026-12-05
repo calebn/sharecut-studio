@@ -1,12 +1,6 @@
 {
   "writers": [
     {
-      "module": "mcp/tools/clips.py",
-      "primitive": "notify_after_mutation",
-      "count": 4,
-      "reason": "MCP tools call service writes and notify after the fact through the legacy wrapper"
-    },
-    {
       "module": "mcp/tools/history.py",
       "primitive": "notify_after_mutation",
       "count": 4,
@@ -34,12 +28,6 @@
       "module": "services/document/clip.py",
       "primitive": "ws.mutate",
       "count": 6,
-      "reason": "Service handler body that runs inside the dispatcher and through legacy callers"
-    },
-    {
-      "module": "services/document/clip.py",
-      "primitive": "ws.save",
-      "count": 1,
       "reason": "Service handler body that runs inside the dispatcher and through legacy callers"
     },
     {

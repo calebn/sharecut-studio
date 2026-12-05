@@ -72,6 +72,8 @@ CODED_PAYLOAD_TYPES = frozenset(
         "SetTrackMute",
         "RemoveTrack",
         "ReorderTrack",
+        "ApproveSocialClips",
+        "RejectSocialClips",
     }
 )
 

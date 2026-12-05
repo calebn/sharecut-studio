@@ -3,9 +3,9 @@ from __future__ import annotations
 from mcp.server import MCPServer
 
 from podcast_mcp.mcp.serialize import to_json
-from podcast_mcp.mcp.tools.agent_notify import notify_after_mutation
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import ClipService
+from podcast_mcp.services.document_sync import submit_host_command_result
 
 
 def propose_social_clips_tool(
@@ -17,9 +17,17 @@ def propose_social_clips_tool(
 
     A rerun keeps approved and manually added clips and replaces the rest.
     """
+    result = submit_host_command_result(
+        project_path,
+        "ProposeSocialClips",
+        {"platform": platform, "max_clips": max_clips},
+    )
+    ids = list(result.get("ids") or [])
+    if not ids:
+        return to_json([])
     ws = ProjectWorkspace.open(project_path)
-    clips = ClipService(ws).propose(platform=platform, max_clips=max_clips)
-    return to_json([c.model_dump() for c in clips])
+    by_id = {c.id: c for c in ws.project.social_clip_candidates}
+    return to_json([by_id[cid].model_dump() for cid in ids if cid in by_id])
 
 
 def list_social_clips_tool(
@@ -34,15 +42,13 @@ def list_social_clips_tool(
 
 def approve_social_clips_tool(project_path: str, ids: list[str]) -> str:
     """Approve social clips by id."""
-    ws = ProjectWorkspace.open(project_path)
-    ClipService(ws).approve(ids)
+    submit_host_command_result(project_path, "ApproveSocialClips", {"ids": ids})
     return f"Approved {len(ids)} clip(s)"
 
 
 def reject_social_clips_tool(project_path: str, ids: list[str]) -> str:
     """Reject social clips by id."""
-    ws = ProjectWorkspace.open(project_path)
-    ClipService(ws).reject(ids)
+    submit_host_command_result(project_path, "RejectSocialClips", {"ids": ids})
     return f"Rejected {len(ids)} clip(s)"
 
 
@@ -61,12 +67,6 @@ def export_social_clips_tool(project_path: str, ids: list[str] | None = None) ->
 
 def register(mcp: MCPServer) -> None:
     """Register social clip tools on the MCP server."""
-    mutating = {
-        propose_social_clips_tool,
-        approve_social_clips_tool,
-        reject_social_clips_tool,
-        export_social_clips_tool,
-    }
     for fn in (
         propose_social_clips_tool,
         list_social_clips_tool,
@@ -75,4 +75,4 @@ def register(mcp: MCPServer) -> None:
         social_clip_report_tool,
         export_social_clips_tool,
     ):
-        mcp.tool()(notify_after_mutation(fn) if fn in mutating else fn)
+        mcp.tool()(fn)

@@ -714,6 +714,18 @@ class ProposeSocialClipsPayload(BaseModel):
     max_clips: int | None = Field(default=None, gt=0)
 
 
+class ApproveSocialClipsPayload(BaseModel):
+    """Approve social clip candidates by id in one undo step."""
+
+    ids: list[str]
+
+
+class RejectSocialClipsPayload(BaseModel):
+    """Reject social clip candidates by id in one undo step."""
+
+    ids: list[str]
+
+
 class UpdateSocialClipPayload(BaseModel):
     id: str
     start: float
@@ -1494,6 +1506,16 @@ class ProposeSocialClipsCommand(DocumentCommandEnvelope):
     payload: ProposeSocialClipsPayload
 
 
+class ApproveSocialClipsCommand(DocumentCommandEnvelope):
+    type: Literal["ApproveSocialClips"] = "ApproveSocialClips"
+    payload: ApproveSocialClipsPayload
+
+
+class RejectSocialClipsCommand(DocumentCommandEnvelope):
+    type: Literal["RejectSocialClips"] = "RejectSocialClips"
+    payload: RejectSocialClipsPayload
+
+
 class UpdateSocialClipCommand(DocumentCommandEnvelope):
     type: Literal["UpdateSocialClip"] = "UpdateSocialClip"
     payload: UpdateSocialClipPayload
@@ -1765,6 +1787,8 @@ DocumentCommandBody = Annotated[
     | ClearFeedFieldCommand
     | AddSocialClipCommand
     | ProposeSocialClipsCommand
+    | ApproveSocialClipsCommand
+    | RejectSocialClipsCommand
     | UpdateSocialClipCommand
     | UpdateSocialClipDetailsCommand
     | DeleteSocialClipCommand

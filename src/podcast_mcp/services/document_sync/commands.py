@@ -133,6 +133,8 @@ DocumentCommandType = Literal[
     "ClearFeedField",
     "AddSocialClip",
     "ProposeSocialClips",
+    "ApproveSocialClips",
+    "RejectSocialClips",
     "UpdateSocialClip",
     "UpdateSocialClipDetails",
     "DeleteSocialClip",
