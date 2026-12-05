@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Mapping
 from typing import Any
 
 from mcp.types import CallToolResult
@@ -28,6 +29,12 @@ from podcast_mcp.services.remote_mcp.context import (
     set_remote_mcp_context,
 )
 from podcast_mcp.services.remote_mcp.progress import GuestMcpProgressContext, McpProgressSink
+from podcast_mcp.services.remote_mcp.results import (
+    JsonRpcErrorObj,
+    JsonRpcErrorResponse,
+    JsonRpcResponse,
+    JsonRpcResultResponse,
+)
 from podcast_mcp.services.remote_mcp.tools import (
     InvalidToolArgumentsError,
     UnknownToolError,
@@ -69,14 +76,14 @@ def negotiate_protocol_version(requested: Any) -> str:
     return PROTOCOL_VERSION
 
 
-def _result(req_id: Any, result: Any) -> dict[str, Any]:
+def _result(req_id: Any, result: Any) -> JsonRpcResultResponse:
     return {"jsonrpc": "2.0", "id": req_id, "result": result}
 
 
 def _error(
-    req_id: Any, code: int, message: str, *, data: dict[str, Any] | None = None
-) -> dict[str, Any]:
-    error: dict[str, Any] = {"code": code, "message": message}
+    req_id: Any, code: int, message: str, *, data: Mapping[str, Any] | None = None
+) -> JsonRpcErrorResponse:
+    error: JsonRpcErrorObj = {"code": code, "message": message}
     if data is not None:
         error["data"] = data
     return {
@@ -86,7 +93,7 @@ def _error(
     }
 
 
-def internal_error(req_id: Any) -> dict[str, Any]:
+def internal_error(req_id: Any) -> JsonRpcErrorResponse:
     """JSON-RPC ``-32603`` for a failure outside any tool; the caller logs the exception."""
     return _error(req_id, -32603, INTERNAL_ERROR)
 
@@ -103,7 +110,7 @@ def _capability_denial(exc: BaseException) -> str | None:
 _WIRE = {"content", "structured_content", "is_error"}
 
 
-def _tool_result(req_id: Any, result: CallToolResult) -> dict[str, Any]:
+def _tool_result(req_id: Any, result: CallToolResult) -> JsonRpcResultResponse:
     return _result(
         req_id, result.model_dump(by_alias=True, exclude_none=True, mode="json", include=_WIRE)
     )
@@ -114,7 +121,7 @@ def handle_mcp_jsonrpc(
     message: dict[str, Any],
     *,
     progress_sink: McpProgressSink | None = None,
-) -> dict[str, Any] | None:
+) -> JsonRpcResponse | None:
     """Handle one MCP JSON-RPC request for *token*.
 
     Returns ``None`` for notifications (no response body required).
@@ -159,7 +166,7 @@ def _dispatch(
     params: dict[str, Any],
     *,
     progress_sink: McpProgressSink | None = None,
-) -> dict[str, Any]:
+) -> JsonRpcResponse:
     if method == "initialize":
         version = negotiate_protocol_version(
             params.get("protocolVersion") if isinstance(params, dict) else None
@@ -216,7 +223,7 @@ def _dispatch(
     return _error(req_id, -32601, f"method not found: {method}")
 
 
-def _tool_failure(req_id: Any, name: str, exc: Exception) -> dict[str, Any]:
+def _tool_failure(req_id: Any, name: str, exc: Exception) -> JsonRpcResponse:
     """The response to a ``tools/call`` that raised (see the module doc)."""
     if isinstance(exc, UnknownToolError):
         return _error(req_id, -32602, str(exc))

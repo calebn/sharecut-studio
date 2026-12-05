@@ -69,11 +69,12 @@ from podcast_mcp.services.document_sync import (
 from podcast_mcp.services.media import UploadChunkDone, UploadChunkPending
 from podcast_mcp.services.remote_mcp.allowlist import tool_allowed
 from podcast_mcp.services.remote_mcp.context import get_remote_mcp_context
-from podcast_mcp.util.coded_error import (
-    CodedError,
-    CodedKeyError,
-    CodedPermissionError,
+from podcast_mcp.services.remote_mcp.results import (
+    GuestAudioInfoResult,
+    GuestCommentResult,
+    GuestJobEnvelopeResult,
 )
+from podcast_mcp.util.coded_error import CodedError, CodedKeyError, CodedPermissionError
 from podcast_mcp.util.guest_render import require_guest_render
 from podcast_mcp.util.plain_text import PlainText, require_plain_text
 from podcast_mcp.util.progress import install_guest_tool_progress
@@ -110,21 +111,21 @@ def _require_tool(name: str) -> None:
         )
 
 
-def guest_get_review_summary() -> dict[str, Any]:
+def guest_get_review_summary() -> Mapping[str, Any]:
     """Project summary (no host paths)."""
     _require_tool("guest_get_review_summary")
     ctx = get_remote_mcp_context()
     return share_project_view(ctx.token)
 
 
-def guest_get_project() -> dict[str, Any]:
+def guest_get_project() -> Mapping[str, Any]:
     """Sanitized ShareCut Studio project view (requires ``view``)."""
     _require_tool("guest_get_project")
     ctx = get_remote_mcp_context()
     return share_daw_project_view(ctx.token)
 
 
-def guest_get_session_presence() -> dict[str, Any]:
+def guest_get_session_presence() -> Mapping[str, Any]:
     """Live roster for this share (requires ``view``). Paths stripped."""
     _require_tool("guest_get_session_presence")
     ctx = get_remote_mcp_context()
@@ -205,7 +206,7 @@ def guest_search_transcript(query: PlainText, limit: int = 20) -> list[dict[str,
     return search_guest_transcript(view.get("transcript"), query, limit)
 
 
-def guest_render_status() -> dict[str, Any]:
+def guest_render_status() -> Mapping[str, Any]:
     _require_tool("guest_render_status")
     view = guest_get_project()
     rs = view.get("render_status")
@@ -219,7 +220,7 @@ def guest_list_comments() -> list[dict[str, Any]]:
     return list(summary.get("comments") or [])
 
 
-def guest_audio_info() -> dict[str, Any]:
+def guest_audio_info() -> GuestAudioInfoResult:
     """Where guests can stream audio - relative share URLs, not host speakers."""
     _require_tool("guest_audio_info")
     ctx = get_remote_mcp_context()
@@ -238,7 +239,7 @@ def guest_pending_preview(
     mode: str = "suggested",
     visual: bool = False,
     pad_sec: float = DEFAULT_PAD_SEC,
-) -> dict[str, Any]:
+) -> Mapping[str, Any]:
     """Listen-first Current / Suggested / A/B URLs, ``pad_sec`` either side (``play`` + ``view``)."""
     _require_tool("guest_pending_preview")
     ctx = get_remote_mcp_context()
@@ -261,7 +262,7 @@ def guest_audition_context(
     start: float,
     end: float,
     visual: bool = True,
-) -> dict[str, Any]:
+) -> Mapping[str, Any]:
     """Windowed captions + wave/spec PNG URLs (``play`` + ``view``)."""
     _require_tool("guest_audition_context")
     ctx = get_remote_mcp_context()
@@ -312,7 +313,7 @@ def guest_add_comment(
     timeline_end: float | None = None,
     edit_decision_id: str | None = None,
     comment_id: str | None = None,
-) -> dict[str, Any]:
+) -> GuestCommentResult:
     _require_tool("guest_add_comment")
     ctx = get_remote_mcp_context()
     return {
@@ -330,7 +331,7 @@ def guest_add_comment(
 
 def guest_add_reply(
     comment_id: str, body: PlainText, author: str, reply_id: str | None = None
-) -> dict[str, Any]:
+) -> Mapping[str, Any]:
     _require_tool("guest_add_reply")
     ctx = get_remote_mcp_context()
     return share_add_reply(ctx.token, comment_id, body=body, author=author, reply_id=reply_id)
@@ -341,7 +342,7 @@ def guest_set_action_done(
     action_id: str,
     done: bool = True,
     completed_by: str = "guest",
-) -> dict[str, Any]:
+) -> Mapping[str, Any]:
     _require_tool("guest_set_action_done")
     ctx = get_remote_mcp_context()
     return share_set_action_done(
@@ -353,7 +354,7 @@ def guest_set_action_done(
     )
 
 
-def guest_submit_document_command(**kwargs: Any) -> dict[str, Any]:
+def guest_submit_document_command(**kwargs: Any) -> Mapping[str, Any]:
     """Submit a document command the share's review role allows (Commenter or Editor).
 
     Arguments match ``DocumentCommandBody`` (type + payload + client envelope).
@@ -385,7 +386,7 @@ def guest_submit_document_command(**kwargs: Any) -> dict[str, Any]:
     return result
 
 
-def guest_render_preview() -> dict[str, Any]:
+def guest_render_preview() -> GuestJobEnvelopeResult:
     """Rebuild stems/premix (requires ``edit`` + ``PODCAST_GUEST_RENDER=1``)."""
     _require_tool("guest_render_preview")
     from podcast_mcp.services.jobs import GUEST_RENDER_KINDS, guest_job_view
@@ -401,7 +402,7 @@ def guest_render_preview() -> dict[str, Any]:
     return {"job": projected}
 
 
-def guest_render_preview_job(job_id: str) -> dict[str, Any]:
+def guest_render_preview_job(job_id: str) -> GuestJobEnvelopeResult:
     """Read a guest render job scoped to the current edit share."""
     _require_tool("guest_render_preview_job")
     from podcast_mcp.services.jobs import GUEST_RENDER_KINDS, guest_job_view
@@ -439,7 +440,7 @@ def _jobs_and_kinds(family: str) -> tuple[JobManager, frozenset[str]]:
     return _shared_jobs(), kinds
 
 
-def guest_pipeline_run(req: GuestPipelineRunRequest) -> dict[str, Any]:
+def guest_pipeline_run(req: GuestPipelineRunRequest) -> Mapping[str, Any]:
     """Start a pipeline run on the host's working-set config (requires ``edit`` + the opt-in)."""
     _require_tool("guest_pipeline_run")
     require_guest_render()
@@ -448,7 +449,7 @@ def guest_pipeline_run(req: GuestPipelineRunRequest) -> dict[str, Any]:
     )
 
 
-def guest_export_start(req: GuestExportRequest) -> dict[str, Any]:
+def guest_export_start(req: GuestExportRequest) -> Mapping[str, Any]:
     """Start the deliverables export into the project's export folder (``edit`` + the opt-in)."""
     _require_tool("guest_export_start")
     require_guest_render()
@@ -456,7 +457,7 @@ def guest_export_start(req: GuestExportRequest) -> dict[str, Any]:
     return guest_start_export(_shared_jobs(), ctx.workspace, ctx.author, req.formats)
 
 
-def guest_speaker_split(req: GuestSpeakerSplitRequest) -> dict[str, Any]:
+def guest_speaker_split(req: GuestSpeakerSplitRequest) -> Mapping[str, Any]:
     """Start a speaker split of one track (requires ``edit`` + the opt-in)."""
     _require_tool("guest_speaker_split")
     require_guest_render()
@@ -466,20 +467,20 @@ def guest_speaker_split(req: GuestSpeakerSplitRequest) -> dict[str, Any]:
     )
 
 
-def guest_speaker_move_lane_span(req: GuestSpeakerMoveLaneSpanRequest) -> dict[str, Any]:
+def guest_speaker_move_lane_span(req: GuestSpeakerMoveLaneSpanRequest) -> Mapping[str, Any]:
     """Move a timeline range between two lanes of one speaker split (requires ``edit``)."""
     _require_tool("guest_speaker_move_lane_span")
     ctx = get_remote_mcp_context()
     return guest_move_lane_span(ctx.workspace, ctx.author, **req.model_dump())
 
 
-def guest_edit_impact(req: GuestEditImpactRequest) -> dict[str, Any]:
+def guest_edit_impact(req: GuestEditImpactRequest) -> Mapping[str, Any]:
     """Seconds cut, edits applied and pending, and the segments behind them (requires ``edit``)."""
     _require_tool("guest_edit_impact")
     return guest_edit_impact_view(get_remote_mcp_context().workspace, markdown=req.markdown)
 
 
-def guest_social_clips(req: GuestSocialClipsRequest) -> dict[str, Any]:
+def guest_social_clips(req: GuestSocialClipsRequest) -> Mapping[str, Any]:
     """The project's social clip candidates, optionally by state (requires ``edit``)."""
     _require_tool("guest_social_clips")
     return guest_social_clip_view(
@@ -492,9 +493,9 @@ def guest_social_clips(req: GuestSocialClipsRequest) -> dict[str, Any]:
 def _job_tools(
     family: str,
 ) -> tuple[
-    Callable[[], dict[str, Any]],
-    Callable[[GuestJobRequest], dict[str, Any]],
-    Callable[[GuestJobRequest], dict[str, Any]],
+    Callable[[], Mapping[str, Any]],
+    Callable[[GuestJobRequest], Mapping[str, Any]],
+    Callable[[GuestJobRequest], Mapping[str, Any]],
 ]:
     """The status, job and cancel handlers of one job family, each the twin of its HTTP row.
 
@@ -507,18 +508,18 @@ def _job_tools(
         f"guest_{family}_job_cancel",
     )
 
-    def status() -> dict[str, Any]:
+    def status() -> Mapping[str, Any]:
         _require_tool(status_name)
         jobs, kinds = _jobs_and_kinds(family)
         return guest_job_status_view(jobs, get_remote_mcp_context().workspace, kinds)
 
-    def job(req: GuestJobRequest) -> dict[str, Any]:
+    def job(req: GuestJobRequest) -> Mapping[str, Any]:
         _require_tool(job_name)
         jobs, kinds = _jobs_and_kinds(family)
         ws = get_remote_mcp_context().workspace
         return guest_projected_job(lookup_guest_job(jobs, ws, req.job_id, kinds), ws, kinds)
 
-    def cancel(req: GuestJobRequest) -> dict[str, Any]:
+    def cancel(req: GuestJobRequest) -> Mapping[str, Any]:
         _require_tool(cancel_name)
         jobs, kinds = _jobs_and_kinds(family)
         ws = get_remote_mcp_context().workspace
@@ -527,22 +528,18 @@ def _job_tools(
     return status, job, cancel
 
 
-(
-    guest_pipeline_status,
-    guest_pipeline_job,
-    guest_pipeline_job_cancel,
-) = _job_tools("pipeline")
+guest_pipeline_status, guest_pipeline_job, guest_pipeline_job_cancel = _job_tools("pipeline")
 guest_export_status, guest_export_job, guest_export_job_cancel = _job_tools("export")
 guest_speaker_status, guest_speaker_job, guest_speaker_job_cancel = _job_tools("speaker")
 
 
-def guest_transcript_vocabulary_get() -> dict[str, Any]:
+def guest_transcript_vocabulary_get() -> Mapping[str, Any]:
     """The project's transcript vocabulary: terms, guest names and revision."""
     _require_tool("guest_transcript_vocabulary_get")
     return guest_vocabulary(get_remote_mcp_context().workspace)
 
 
-def guest_transcript_vocabulary_put(req: GuestVocabularyPutRequest) -> dict[str, Any]:
+def guest_transcript_vocabulary_put(req: GuestVocabularyPutRequest) -> Mapping[str, Any]:
     """Save the vocabulary against the revision last read (requires ``edit``)."""
     _require_tool("guest_transcript_vocabulary_put")
     ctx = get_remote_mcp_context()
@@ -555,13 +552,13 @@ def guest_transcript_vocabulary_put(req: GuestVocabularyPutRequest) -> dict[str,
     )
 
 
-def guest_transcript_refine_status() -> dict[str, Any]:
+def guest_transcript_refine_status() -> Mapping[str, Any]:
     """The transcript check: pending, done or waived (the host's notes are not shown)."""
     _require_tool("guest_transcript_refine_status")
     return guest_refine_status(get_remote_mcp_context().workspace)
 
 
-def guest_transcript_refine_done(req: GuestRefineDoneRequest) -> dict[str, Any]:
+def guest_transcript_refine_done(req: GuestRefineDoneRequest) -> Mapping[str, Any]:
     """Mark the transcript checked as this share (requires ``edit``)."""
     _require_tool("guest_transcript_refine_done")
     ctx = get_remote_mcp_context()
@@ -573,14 +570,16 @@ def guest_transcript_refine_done(req: GuestRefineDoneRequest) -> dict[str, Any]:
     )
 
 
-def guest_transcript_refine_waive(req: GuestRefineWaiveRequest) -> dict[str, Any]:
+def guest_transcript_refine_waive(req: GuestRefineWaiveRequest) -> Mapping[str, Any]:
     """Waive the transcript check as this share, with a short reason (requires ``edit``)."""
     _require_tool("guest_transcript_refine_waive")
     ctx = get_remote_mcp_context()
     return guest_refine_waive(ctx.workspace, ShareSource(ctx.author), reason=req.reason)
 
 
-def guest_transcript_replacement_preview(req: GuestReplacementPreviewRequest) -> dict[str, Any]:
+def guest_transcript_replacement_preview(
+    req: GuestReplacementPreviewRequest,
+) -> Mapping[str, Any]:
     """Preview a find-and-replace on the transcript; writes nothing."""
     _require_tool("guest_transcript_replacement_preview")
     return guest_replacement_preview(
@@ -591,7 +590,9 @@ def guest_transcript_replacement_preview(req: GuestReplacementPreviewRequest) ->
     )
 
 
-def guest_transcript_word_timing_context(req: GuestWordTimingContextRequest) -> dict[str, Any]:
+def guest_transcript_word_timing_context(
+    req: GuestWordTimingContextRequest,
+) -> Mapping[str, Any]:
     """The audio context of one word, checked against the word the guest last saw."""
     _require_tool("guest_transcript_word_timing_context")
     return guest_word_timing_context(
@@ -603,7 +604,7 @@ def guest_transcript_word_timing_context(req: GuestWordTimingContextRequest) -> 
     )
 
 
-def guest_transcript_export(req: GuestTranscriptExportRequest) -> dict[str, Any]:
+def guest_transcript_export(req: GuestTranscriptExportRequest) -> Mapping[str, Any]:
     """Write or preview transcript formats, including the paragraph-style readable.txt, in the project's export folder."""
     _require_tool("guest_transcript_export")
     ctx = get_remote_mcp_context()
@@ -754,7 +755,7 @@ TOOL_DESCRIPTIONS: dict[str, str] = {
 }
 
 
-def tool_input_schema(name: str) -> dict[str, Any]:
+def tool_input_schema(name: str) -> Mapping[str, Any]:
     schemas: dict[str, dict[str, Any]] = {
         "guest_search_transcript": {
             "type": "object",
@@ -875,7 +876,7 @@ def list_tool_defs(caps: list[str] | None) -> list[dict[str, Any]]:
 
 
 @functools.cache
-def _request_models() -> dict[str, type[BaseModel]]:
+def _request_models() -> Mapping[str, type[BaseModel]]:
     """The HTTP twins' request model of each tool whose one argument, ``req``, is that model."""
     return {
         "guest_edit_impact": GuestEditImpactRequest,
@@ -923,8 +924,8 @@ def _arguments_model(handler: Callable[..., Any]) -> type[BaseModel] | None:
 
 
 def _validated_arguments(
-    name: str, handler: Callable[..., Any], arguments: dict[str, Any]
-) -> dict[str, Any]:
+    name: str, handler: Callable[..., Any], arguments: Mapping[str, Any]
+) -> Mapping[str, Any]:
     """Check the guest's arguments against ``handler`` before it runs.
 
     A bad argument is the guest's mistake, reported as ``InvalidToolArgumentsError``; a
