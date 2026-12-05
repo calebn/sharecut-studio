@@ -113,8 +113,9 @@ const AXIS_LOOPS: Record<string, { loops: number; reason: string }> = {
     reason: "the theme equivalence is the subject",
   },
   "touch-chooser.spec.ts": {
-    loops: 2,
-    reason: "axe contrast on the chooser, reduced motion on its own cell",
+    loops: 3,
+    reason:
+      "axe contrast on the chooser, reduced motion on its own cell, and three paired overflow reachability cells for phone, tablet and short phone at 200% (#4947)",
   },
   "touch-grammar.spec.ts": {
     loops: 2,
