@@ -43,7 +43,9 @@ from podcast_mcp.services.support import (
     EpisodeOpenCode,
     OutboxEntrySummary,
     OutboxError,
+    ReportStatusResult,
     ReportSubmissionError,
+    SubmitBundleResult,
     UnopenedEpisode,
     default_bundle_dir,
     get_report_status,
@@ -303,7 +305,7 @@ def _submission_http_error(exc: ReportSubmissionError) -> HTTPException:
 def submit_diagnostics_report(
     body: DiagnosticsSubmitRequest,
     request: Request,
-) -> dict[str, str | None]:
+) -> SubmitBundleResult:
     if not body.consent:
         raise coded_http_error(
             400, "public upload consent is required", code="report_consent_required"
@@ -341,7 +343,7 @@ def submit_diagnostics_report(
 def diagnostics_report_status(
     request: Request,
     url: str,
-) -> dict[str, str | None]:
+) -> ReportStatusResult:
     statuses: set[str] = getattr(request.app.state, "diagnostics_report_statuses", set())
     if (
         url not in statuses

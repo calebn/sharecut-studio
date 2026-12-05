@@ -13,6 +13,7 @@ from urllib.parse import urlparse
 import httpx
 
 from podcast_mcp import settings
+from podcast_mcp.services.support.results import ReportStatusResult, SubmitBundleResult
 from podcast_mcp.util import host_platform
 from podcast_mcp.util.atomic_json import load_json_object, write_json_atomic
 from podcast_mcp.util.coded_error import CodedValueError
@@ -718,7 +719,7 @@ def _submit_bundle_receipt(
 
 def submit_bundle(
     path: Path, *, description: str, allow_recovery_retry: bool = True
-) -> dict[str, str | None]:
+) -> SubmitBundleResult:
     receipt = _submit_bundle_receipt(
         path, description=description, allow_recovery_retry=allow_recovery_retry
     )
@@ -811,13 +812,11 @@ def fetch_report_status(status_url: str, *, relay_url: str | None = None) -> Rep
     support_reference: str | None = raw_ref
     _record_status_update(status_url, status, issue_url, support_reference)
     return ReportStatusUpdate(
-        status=status,
-        issue_url=issue_url,
-        support_reference=support_reference,
+        status=status, issue_url=issue_url, support_reference=support_reference
     )
 
 
-def get_report_status(status_url: str) -> dict[str, str | None]:
+def get_report_status(status_url: str) -> ReportStatusResult:
     update = fetch_report_status(status_url)
     return {
         "status": update.status,

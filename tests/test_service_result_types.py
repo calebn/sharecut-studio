@@ -64,9 +64,6 @@ DICT_RETURNS: dict[str, int] = {
     "share_auth/oauth_flow.py": 2,
     "share_auth/passkeys.py": 4,
     "share_auth/store.py": 13,
-    "support/diagnostics.py": 7,
-    "support/doctor.py": 3,
-    "support/report_submission.py": 2,
 }
 
 

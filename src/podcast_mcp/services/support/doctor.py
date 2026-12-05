@@ -6,7 +6,6 @@ import os
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Literal
 
 from podcast_mcp import settings
 from podcast_mcp.config.defaults import cache_dir
@@ -26,6 +25,14 @@ from podcast_mcp.engines.models.whisper import (
 )
 from podcast_mcp.engines.whisper_device import describe_placement
 from podcast_mcp.models import EpisodeProject
+from podcast_mcp.services.support.results import (
+    DoctorCheckJson,
+    DoctorReportJson,
+    DoctorStatus,
+    FFmpegProbeInfo,
+    FFmpegToolInfo,
+    PythonRuntimeInfo,
+)
 from podcast_mcp.util.asset_sources import ordered_http_urls
 from podcast_mcp.util.binaries import (
     IN_PROCESS_FFMPEG,
@@ -39,8 +46,6 @@ from podcast_mcp.util.binaries import (
 )
 from podcast_mcp.util.hardware import accelerator_preference, hardware_profile
 from podcast_mcp.util.model_assets import rnnoise_override
-
-DoctorStatus = Literal["ok", "fail", "warn"]
 
 
 @dataclass(frozen=True)
@@ -63,13 +68,14 @@ class DoctorReport:
     def passed(self) -> bool:
         return self.error_count == 0
 
-    def to_json(self) -> dict[str, Any]:
+    def to_json(self) -> DoctorReportJson:
+        checks: list[DoctorCheckJson] = [
+            {"status": c.status, "message": c.message, "extra": c.extra} for c in self.checks
+        ]
         return {
             "passed": self.passed,
             "error_count": self.error_count,
-            "checks": [
-                {"status": c.status, "message": c.message, "extra": c.extra} for c in self.checks
-            ],
+            "checks": checks,
         }
 
 
@@ -363,27 +369,47 @@ def _load_project(project: EpisodeProject | Path | None) -> EpisodeProject | Non
     return ep
 
 
-def ffmpeg_probe_info() -> dict[str, Any]:
+def ffmpeg_probe_info() -> FFmpegProbeInfo:
     """Basename-only ffmpeg/ffprobe paths plus version strings."""
     try:
         pair = resolve_ffmpeg_pair()
         if pair.is_in_process:
             problem = in_process_problem()
-            info = {
+            version = IN_PROCESS_LABEL if problem is None else problem
+            build_id = in_process_build_id() if problem is None else None
+            ffmpeg_info: FFmpegToolInfo = {
                 "ok": problem is None,
-                "version": IN_PROCESS_LABEL if problem is None else problem,
-                "build_id": in_process_build_id() if problem is None else None,
+                "version": version,
+                "build_id": build_id,
                 "path": IN_PROCESS_FFMPEG,
                 "source": IN_PROCESS_SOURCE,
             }
-            return {"ffmpeg": info, "ffprobe": {**info, "path": IN_PROCESS_FFPROBE}}
+            ffprobe_info: FFmpegToolInfo = {
+                "ok": problem is None,
+                "version": version,
+                "build_id": build_id,
+                "path": IN_PROCESS_FFPROBE,
+                "source": IN_PROCESS_SOURCE,
+            }
+            return {"ffmpeg": ffmpeg_info, "ffprobe": ffprobe_info}
         ffmpeg, ffprobe = pair.ffmpeg, pair.ffprobe
         engine = FFmpegEngine(ffmpeg, ffprobe)
         ok, ffmpeg_ver = engine.check_available()
     except FFmpegPairResolutionError as exc:
+        err_msg = str(exc)
         return {
-            name: {"ok": False, "version": str(exc), "path": name, "source": "unavailable"}
-            for name in ("ffmpeg", "ffprobe")
+            "ffmpeg": {
+                "ok": False,
+                "version": err_msg,
+                "path": "ffmpeg",
+                "source": "unavailable",
+            },
+            "ffprobe": {
+                "ok": False,
+                "version": err_msg,
+                "path": "ffprobe",
+                "source": "unavailable",
+            },
         }
     probe_ok, probe_ver = engine.check_ffprobe_version()
     return {
@@ -401,7 +427,7 @@ def ffmpeg_probe_info() -> dict[str, Any]:
     }
 
 
-def python_runtime_info() -> dict[str, str]:
+def python_runtime_info() -> PythonRuntimeInfo:
     return {
         "version": sys.version.split()[0],
         "implementation": sys.implementation.name,
