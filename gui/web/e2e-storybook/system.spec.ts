@@ -1255,7 +1255,13 @@ const SHOWN: [string, "fine" | "coarse", number, number, string[]][] = [
   ],
   ["followerrstale", "coarse", 32, 360, ["hear options", "play", "time"]],
   ["followerrstale", "fine", 32, 360, ["hear options", "play", "time"]],
-  ["followmixstale", "coarse", 16, 340, ["hear options", "play", "time"]],
+  [
+    "followmixstale",
+    "coarse",
+    16,
+    340,
+    ["A/B", "comment", "hear options", "play", "time"],
+  ],
 ];
 
 test("System/Player at a few widths the bar shows exactly these controls (#2576)", async ({
