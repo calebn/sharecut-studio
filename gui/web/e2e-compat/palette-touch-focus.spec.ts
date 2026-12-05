@@ -82,7 +82,7 @@ test.describe("palette focus by pointer", () => {
 
     test("a mouse click then ? on Home focuses Search", async ({ page }) => {
       await openHome(page);
-      await page.mouse.click(195, 700);
+      await page.getByRole("banner").click({ position: { x: 350, y: 20 } });
       await page.keyboard.press("?");
       await expect(paletteDialog(page)).toBeVisible();
       await expect(searchBox(page)).toBeFocused();
