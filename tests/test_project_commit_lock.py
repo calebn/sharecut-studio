@@ -4,28 +4,43 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
+import json
 import multiprocessing as mp
 import os
 import queue
 import shutil
+import socket
+import sqlite3
 import sys
+import tempfile
 import threading
 import time
 import traceback
+from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
+import httpx
 import pytest
+import uvicorn
 from fastapi.testclient import TestClient
 from filelock import FileLock, Timeout
 from typer.testing import CliRunner
+from websockets.exceptions import ConnectionClosed
+from websockets.sync.client import ClientConnection
+from websockets.sync.client import connect as ws_connect
 
 from podcast_mcp.cli.main import app
 from podcast_mcp.gui.routes import handoff
+from podcast_mcp.gui.routes.ws_quiescence import WS_CLOSE_RELOCATING
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.mcp.tools.episode import episode_create
 from podcast_mcp.models import (
+    Clip,
+    EpisodeProject,
     MediaAsset,
     ReviewMixVersion,
     Track,
@@ -36,11 +51,32 @@ from podcast_mcp.models import (
 from podcast_mcp.project.history import HistoryManager
 from podcast_mcp.project.io import RETIRED_PROJECT_FILENAME
 from podcast_mcp.project.store import ProjectStore, WriteGrantKind, write_grant
-from podcast_mcp.services.app import ProjectWorkspace, get_quiescence_coordinator
+from podcast_mcp.services.app import (
+    ProjectWorkspace,
+    get_quiescence_coordinator,
+    read_studio_host,
+    recent_projects,
+    reconcile_pending_relocations,
+    studio_host_path,
+)
+from podcast_mcp.services.app import move_project as move_project_mod
 from podcast_mcp.services.app.move_project import MoveRefused
 from podcast_mcp.services.collaboration import review_versions
 from podcast_mcp.services.collaboration.review import ReviewService
-from podcast_mcp.services.collaboration.share import ShareService
+from podcast_mcp.services.collaboration.review_shares import (
+    _load as _load_shares,
+)
+from podcast_mcp.services.collaboration.review_shares import (
+    _save as _save_shares,
+)
+from podcast_mcp.services.collaboration.review_shares import (
+    shares_path,
+)
+from podcast_mcp.services.collaboration.share import ShareService, workspace_from_share_row
+from podcast_mcp.services.collaboration.share_registry import (
+    SqliteShareRegistry,
+    get_share_registry,
+)
 from podcast_mcp.services.document import (
     CommentService,
     cross_process_bridge,
@@ -53,6 +89,10 @@ from podcast_mcp.services.document_sync.service import (
     document_server_seq,
     notify_document_changed,
 )
+from podcast_mcp.services.jobs import JobManager
+from podcast_mcp.services.jobs import setup_runs as setup_runs_mod
+from podcast_mcp.services.jobs.setup_runs import SetupRunQueue
+from podcast_mcp.services.record.participants import RecordParticipantStore
 from podcast_mcp.services.record.service import (
     RecordSessionService,
     reset_record_runtime_for_tests,
@@ -60,8 +100,10 @@ from podcast_mcp.services.record.service import (
 from podcast_mcp.services.session_sync import (
     SessionSyncService,
     cached_sync_store_if_exists,
+    drop_cached_stores_under,
     sync_db_path,
 )
+from podcast_mcp.services.session_sync.commands import SyncCommand
 from podcast_mcp.services.session_sync.log import SyncStore
 from podcast_mcp.util import host_platform, project_state, workspace_admission
 from podcast_mcp.util.coded_error import CodedError, CodedValueError
@@ -77,8 +119,20 @@ from podcast_mcp.util.project_state import (
     project_commit_lock,
     project_commit_lock_path,
 )
+from podcast_mcp.util.relocation_intent import (
+    clear_relocation_intent,
+    list_relocation_intents,
+    record_relocation_intent,
+)
 from podcast_mcp.util.tool_refusal import guest_failure_detail, tool_refusal
-from podcast_mcp.util.workspace_admission import WorkspaceBusyError, exclusive_relocation, operation
+from podcast_mcp.util.workspace_admission import (
+    StaleWorkspaceError,
+    WorkspaceBusyError,
+    WorkspaceRef,
+    exclusive_relocation,
+    operation,
+    project_ref,
+)
 from process_helpers import observe_failed_commit_lock_attempt, reap
 from review_platform import requires_safe_failed_cleanup
 from review_platform import (
@@ -1447,3 +1501,1058 @@ def test_quiesced_workspace_external_uncooperative_handle_refuses_rename_and_res
         get_quiescence_coordinator().reset_for_tests()
         cross_process_bridge().stop_all()
         reset_record_runtime_for_tests()
+
+
+# ---------------------------------------------------------------------------
+# Native owned-NTFS real loopback TCP HTTP+WS Move acceptance suite (#5247)
+# ---------------------------------------------------------------------------
+
+
+def _assert_under_proof_root(path: Path) -> None:
+    if proof_root := os.environ.get("SHARECUT_PROOF_ROOT"):
+        assert path.resolve().is_relative_to(Path(proof_root).resolve())
+
+
+def _reset_ntfs_move_state(*workspaces: Path) -> None:
+    get_quiescence_coordinator().reset_for_tests()
+    cross_process_bridge().stop_all()
+    reset_record_runtime_for_tests()
+    for workspace in workspaces:
+        drop_cached_stores_under(workspace)
+    for intent in list_relocation_intents():
+        clear_relocation_intent(intent.intent_id)
+
+
+@contextlib.contextmanager
+def _run_loopback_studio(app_instance: Any) -> Iterator[tuple[str, str]]:
+    """Run ``app_instance`` on a real loopback TCP socket via uvicorn with event-based startup."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    sock.bind(("127.0.0.1", 0))
+    sock.listen(128)
+    port = int(sock.getsockname()[1])
+    app_instance.state.listen_port = port
+    app_instance.state.listen_host = "127.0.0.1"
+    started = threading.Event()
+    startup_error: list[BaseException] = []
+
+    class _ReadyServer(uvicorn.Server):
+        async def startup(self, sockets: list[socket.socket] | None = None) -> None:
+            try:
+                await super().startup(sockets=sockets)
+            except BaseException as exc:
+                startup_error.append(exc)
+                raise
+            finally:
+                started.set()
+
+    server = _ReadyServer(
+        uvicorn.Config(app_instance, host="127.0.0.1", port=port, log_level="warning")
+    )
+    thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
+    thread.start()
+    try:
+        assert started.wait(timeout=20.0), "loopback Studio uvicorn failed to start"
+        if startup_error:
+            raise startup_error[0]
+        assert server.started, "loopback Studio uvicorn did not enter started state"
+        yield f"http://127.0.0.1:{port}", f"ws://127.0.0.1:{port}"
+    finally:
+        server.should_exit = True
+        thread.join(timeout=20.0)
+        sock.close()
+
+
+def _ws_recv_json(ws: ClientConnection, *, timeout: float = 10.0) -> dict[str, Any]:
+    raw = ws.recv(timeout=timeout)
+    assert isinstance(raw, str)
+    return json.loads(raw)
+
+
+def _ws_send_json(ws: ClientConnection, payload: dict[str, Any]) -> None:
+    ws.send(json.dumps(payload))
+
+
+def _ws_hello(ws: ClientConnection) -> tuple[dict[str, Any], dict[str, Any]]:
+    first, second = _ws_recv_json(ws), _ws_recv_json(ws)
+    assert (first["plane"], first["type"]) == ("session", "Snapshot")
+    assert (second["plane"], second["type"]) == ("document", "Snapshot")
+    return first, second
+
+
+def _ws_drain_until(
+    ws: ClientConnection,
+    predicate: Callable[[dict[str, Any]], bool],
+    *,
+    limit: int = 30,
+) -> dict[str, Any]:
+    for _ in range(limit):
+        frame = _ws_recv_json(ws)
+        if predicate(frame):
+            return frame
+    raise AssertionError("expected websocket frame not received")
+
+
+def _ws_expect_relocating_close(ws: ClientConnection, *, limit: int = 20) -> None:
+    with pytest.raises(ConnectionClosed) as closed:
+        for _ in range(limit):
+            ws.recv(timeout=10.0)
+    assert closed.value.rcvd is not None
+    assert closed.value.rcvd.code == WS_CLOSE_RELOCATING
+
+
+def _sha256_relpaths(root: Path, rel_paths: Iterable[str]) -> dict[str, str]:
+    digests: dict[str, str] = {}
+    for rel in sorted(set(rel_paths)):
+        target = root / rel
+        assert target.is_file(), f"expected file {target}"
+        digests[rel] = hashlib.sha256(target.read_bytes()).hexdigest()
+    return digests
+
+
+def _sqlite_logical_snapshot(
+    db_path: Path, queries: tuple[str, ...]
+) -> list[list[tuple[Any, ...]]]:
+    with contextlib.closing(sqlite3.connect(str(db_path))) as conn:
+        assert conn.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+        assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+        return [conn.execute(sql).fetchall() for sql in queries]
+
+
+def _seed_ntfs_share(project: EpisodeProject, token: str) -> dict[str, Any]:
+    row = {
+        "id": f"id-{token}",
+        "token": token,
+        "project_workspace": str(Path(project.workspace_dir).resolve()),
+        "review_version_id": "v1",
+        "created_at": "2026-01-01T00:00:00+00:00",
+        "last_used_at": "2026-01-01T00:00:00+00:00",
+        "capabilities": ["play"],
+    }
+    get_share_registry().claim_active(row)
+    path = shares_path(project)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _save_shares(path, [*_load_shares(path), row])
+    return row
+
+
+def _make_ntfs_episode(folder: Path, name: str, wav_bytes: bytes) -> Path:
+    (folder / "raw").mkdir(parents=True, exist_ok=True)
+    (folder / "raw" / "host.wav").write_bytes(wav_bytes)
+    project = EpisodeProject.create(name, str(folder))
+    project.tracks.append(
+        Track(
+            id="host",
+            label="Host",
+            role=TrackRole.DIALOGUE,
+            media=MediaAsset(path="raw/host.wav", duration_sec=0.1, sample_rate=48000, channels=1),
+        )
+    )
+    project.clips.append(
+        Clip(id="host-clip", track_id="host", source_start=0, source_end=0.1, timeline_start=0)
+    )
+    project.ensure_dirs()
+    return save_project(project).resolve()
+
+
+def _post_loopback_doc_cmd(
+    client: httpx.Client,
+    project_path: Path,
+    *,
+    cmd_type: str,
+    payload: dict[str, Any],
+    client_id: str,
+    client_seq: int,
+) -> dict[str, Any]:
+    resp = client.post(
+        "/api/document/command",
+        params={"path": str(project_path)},
+        json={
+            "type": cmd_type,
+            "payload": payload,
+            "client_id": client_id,
+            "role": "viewer",
+            "client_seq": client_seq,
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    return resp.json()
+
+
+def _child_stale_mutate_after_ntfs_move(
+    project_path_str: str,
+    loaded: Any,
+    write: Any,
+    result_queue: Any,
+) -> None:
+    """Separate process that opens a workspace before Move and tries to mutate after Move."""
+    ws = ProjectWorkspace.open(Path(project_path_str))
+    loaded.set()
+    if not write.wait(20):
+        raise TimeoutError("parent did not signal stale write")
+    try:
+        with write_grant(WriteGrantKind.DISPATCHER):
+            ws.mutate("stale", "Stale write", lambda p: setattr(p, "name", "Stale Overwrite"))
+    except StaleWorkspaceError as exc:
+        result_queue.put(f"stale:{exc.code}")
+    except BaseException as exc:
+        result_queue.put(f"error:{type(exc).__name__}:{exc}")
+    else:
+        result_queue.put("mutated")
+
+
+_SYNC_SNAPSHOT_QUERIES = (
+    "SELECT server_seq, command_id, client_id, client_seq, role, type, payload "
+    "FROM commands ORDER BY server_seq",
+    "SELECT id, server_seq, data FROM snapshot ORDER BY id",
+)
+_RECORD_PARTICIPANTS_QUERIES = (
+    "SELECT participant_id, session_id, share_id, lease_hash, lease_expires_ns "
+    "FROM record_participant_leases ORDER BY participant_id",
+)
+
+
+@pytest.mark.parametrize("host_connected", [False, True], ids=["idle", "own-host-socket"])
+def test_native_ntfs_loopback_move_idle_and_own_host_socket_full_tree_and_second_move(
+    tmp_path: Path,
+    sample_wav: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    host_connected: bool,
+) -> None:
+    _assert_under_proof_root(tmp_path)
+    wav_bytes = sample_wav.read_bytes()
+    source = _make_ntfs_episode(tmp_path / "full_tree_ep", "Full Tree NTFS", wav_bytes)
+    _assert_under_proof_root(source)
+    dest1 = (tmp_path / "dest_one").resolve()
+    dest2 = (tmp_path / "dest_two").resolve()
+    dest1.mkdir()
+    dest2.mkdir()
+    target1 = (dest1 / source.parent.name / source.name).resolve()
+    target2 = (dest2 / source.parent.name / source.name).resolve()
+
+    _reset_ntfs_move_state(source.parent, target1.parent, target2.parent)
+    monkeypatch.setattr(setup_runs_mod, "_models_ready", lambda _entry: False)
+
+    try:
+        # 1. Seed rich episode tree: history, transcripts, premix, export, document.db, record DB.
+        ws = ProjectWorkspace.open(source)
+        with write_grant(WriteGrantKind.DISPATCHER):
+            ws.mutate("edit1", "First history edit", lambda p: setattr(p, "name", "Full Tree v1"))
+            ws.mutate("edit2", "Second history edit", lambda p: setattr(p, "name", "Full Tree v2"))
+        (source.parent / "transcripts" / "host.json").write_text(
+            json.dumps({"track": "host", "words": [{"word": "hello", "start": 0.0, "end": 0.1}]}),
+            encoding="utf-8",
+        )
+        (source.parent / "artifacts" / "premix.wav").write_bytes(wav_bytes)
+        (source.parent / "export" / "final.wav").write_bytes(wav_bytes)
+
+        doc_seed = DocumentSyncService.open(source).submit(
+            DocumentCommand(
+                type="AddComment",
+                payload={"body": "Seed comment", "author": "Host", "timeline_start": 0.05},
+                client_id="seed-doc",
+                role="viewer",
+                client_seq=1,
+            )
+        )
+        assert doc_seed["ok"]
+
+        proj = load_project(source)
+        record_db_rel = Path("artifacts") / "record" / "participants.db"
+        record_store = RecordParticipantStore(
+            source.parent / record_db_rel, workspace_ref=project_ref(proj)
+        )
+        participant_id, lease = record_store.mint(session_id="rec-ntfs-1", share_id="share-rec-1")
+        assert record_store.verify(
+            participant_id, lease, share_id="share-rec-1", session_id="rec-ntfs-1"
+        )
+
+        # Active + cooldown shares in SqliteShareRegistry and shares.json sidecar.
+        active_share = _seed_ntfs_share(proj, "ntfs-active-slug")
+        cooldown_share = _seed_ntfs_share(proj, "ntfs-cooldown-slug")
+        get_share_registry().demote_to_cooldown(cooldown_share["token"], reason="revoked")
+        recent_projects.record_recent(source)
+
+        studio_app = create_app(served_project=source)
+        assert studio_app.state.setup_runs.enqueue(source)
+
+        with (
+            _run_loopback_studio(studio_app) as (http_base, ws_base),
+            httpx.Client(base_url=http_base, timeout=20.0) as client,
+        ):
+            announced_before = read_studio_host(source)
+            assert announced_before is not None
+            assert announced_before.instance == studio_app.state.studio_host.instance
+
+            get_before = client.get("/api/project", params={"path": str(source)})
+            assert get_before.status_code == 200, get_before.text
+
+            ws1_cm: Any = None
+            ws1: ClientConnection | None = None
+            expected_playhead = 4.25 if host_connected else 2.5
+            try:
+                if host_connected:
+                    ws1_cm = ws_connect(
+                        f"{ws_base}{_host_ws_query(source, client_id='ntfs-tab-1')}"
+                    )
+                    ws1 = ws1_cm.__enter__()
+                    _ws_hello(ws1)
+                    _ws_send_json(
+                        ws1,
+                        {
+                            "plane": "session",
+                            "type": "Command",
+                            "command_type": "SetPlayhead",
+                            "payload": {"playhead_sec": expected_playhead},
+                            "client_seq": 1,
+                        },
+                    )
+                    echo1 = _ws_drain_until(
+                        ws1, lambda m: m.get("plane") == "session" and m.get("type") == "Echo"
+                    )
+                    assert echo1["snapshot"]["playhead_sec"] == expected_playhead
+                else:
+                    sync_svc = SessionSyncService(load_project(source))
+                    sync_svc.submit(
+                        SyncCommand(
+                            type="SetPlayhead",
+                            payload={"playhead_sec": expected_playhead},
+                            client_id="seed-idle",
+                            role="viewer",
+                            client_seq=1,
+                        )
+                    )
+                    sync_svc.store.remove_client("seed-idle")
+
+                # 2. Snapshot full immutable tree SHA-256 and logical SQLite state before Move #1.
+                history_rels = [
+                    p.relative_to(source.parent).as_posix()
+                    for p in sorted((source.parent / "history").rglob("*"))
+                    if p.is_file()
+                ]
+                assert history_rels, "expected history index and snapshots before Move"
+                shares_rel = shares_path(load_project(source)).relative_to(source.parent).as_posix()
+                immutable_rels = [
+                    "raw/host.wav",
+                    "transcripts/host.json",
+                    "artifacts/premix.wav",
+                    "export/final.wav",
+                    shares_rel,
+                    *history_rels,
+                ]
+                hashes_before = _sha256_relpaths(source.parent, immutable_rels)
+                sync_before = _sqlite_logical_snapshot(
+                    sync_db_path(load_project(source)), _SYNC_SNAPSHOT_QUERIES
+                )
+                doc_before = _sqlite_logical_snapshot(
+                    document_db_path(load_project(source)), _SYNC_SNAPSHOT_QUERIES
+                )
+                record_before = _sqlite_logical_snapshot(
+                    source.parent / record_db_rel, _RECORD_PARTICIPANTS_QUERIES
+                )
+
+                # 3. Execute Move #1 over real loopback TCP HTTP.
+                move_body: dict[str, Any] = {"path": str(source), "dest_parent": str(dest1)}
+                if host_connected:
+                    move_body["client_id"] = "ntfs-tab-1"
+                res1 = client.post("/api/project/move", json=move_body)
+                assert res1.status_code == 200, res1.text
+                assert res1.json() == {"project_path": str(target1), "previous_path": str(source)}
+
+                if ws1 is not None:
+                    _ws_expect_relocating_close(ws1)
+            finally:
+                if ws1_cm is not None:
+                    ws1_cm.__exit__(None, None, None)
+
+            # 4. Complete tree, SQLite integrity, registry, handoff, recents & setup_runs checks.
+            assert not source.parent.exists()
+            assert target1.is_file()
+            assert not record_store._connection_finalizer.alive
+            assert _sha256_relpaths(target1.parent, immutable_rels) == hashes_before
+
+            moved1_proj = load_project(target1)
+            assert (
+                _sqlite_logical_snapshot(sync_db_path(moved1_proj), _SYNC_SNAPSHOT_QUERIES)
+                == sync_before
+            )
+            assert (
+                _sqlite_logical_snapshot(document_db_path(moved1_proj), _SYNC_SNAPSHOT_QUERIES)
+                == doc_before
+            )
+            assert (
+                _sqlite_logical_snapshot(
+                    target1.parent / record_db_rel, _RECORD_PARTICIPANTS_QUERIES
+                )
+                == record_before
+            )
+            assert SessionSyncService(moved1_proj).snapshot()["clients"] == []
+
+            registry = get_share_registry()
+            active_row = registry.get_active(active_share["token"])
+            assert active_row is not None
+            assert active_row["project_workspace"] == str(target1.parent)
+            assert workspace_from_share_row(active_row).path == target1
+            assert isinstance(registry, SqliteShareRegistry)
+            cooldown_ws = registry._conn.execute(
+                "SELECT project_workspace FROM cooldown_shares WHERE token = ?",
+                (cooldown_share["token"],),
+            ).fetchone()[0]
+            assert cooldown_ws == str(target1.parent)
+
+            assert studio_app.state.served_project == target1
+            assert studio_host_path(target1).is_file()
+            announced_after = read_studio_host(target1)
+            assert announced_after is not None
+            assert announced_after.instance == studio_app.state.studio_host.instance
+            assert announced_after.port == studio_app.state.studio_host.port
+            assert [e.path for e in recent_projects.read_recent()] == [str(target1)]
+            assert [e.path for e in studio_app.state.setup_runs._read()] == [target1]
+
+            get_after = client.get("/api/project", params={"path": str(target1)})
+            assert get_after.status_code == 200, get_after.text
+
+            # 5. Fresh real WebSocket on target1: heartbeat, edit, undo, redo, render_lock -> Move #2.
+            with ws_connect(f"{ws_base}{_host_ws_query(target1, client_id='ntfs-tab-2')}") as ws2:
+                session_hello, _ = _ws_hello(ws2)
+                assert session_hello["snapshot"]["playhead_sec"] == expected_playhead
+                _ws_send_json(ws2, {"plane": "session", "type": "Presence", "playhead_sec": 5.0})
+                _ws_send_json(
+                    ws2,
+                    {
+                        "plane": "session",
+                        "type": "Command",
+                        "command_type": "SetPlayhead",
+                        "payload": {"playhead_sec": 6.75},
+                        "client_seq": 1,
+                    },
+                )
+                echo2 = _ws_drain_until(
+                    ws2, lambda m: m.get("plane") == "session" and m.get("type") == "Echo"
+                )
+                assert echo2["snapshot"]["playhead_sec"] == 6.75
+
+                _post_loopback_doc_cmd(
+                    client,
+                    target1,
+                    cmd_type="AddComment",
+                    payload={"body": "Post-move edit", "author": "Host", "timeline_start": 0.1},
+                    client_id="doc-ntfs-tab-2",
+                    client_seq=1,
+                )
+                after_add = load_project(target1)
+                assert len(after_add.review.comments) == 2
+                head_after_add = after_add.history.entries[after_add.history.cursor].id
+
+                _post_loopback_doc_cmd(
+                    client,
+                    target1,
+                    cmd_type="UndoHistory",
+                    payload={"expected_head_id": head_after_add},
+                    client_id="doc-ntfs-tab-2",
+                    client_seq=2,
+                )
+                after_undo = load_project(target1)
+                assert len(after_undo.review.comments) == 1
+                head_after_undo = after_undo.history.entries[after_undo.history.cursor].id
+
+                _post_loopback_doc_cmd(
+                    client,
+                    target1,
+                    cmd_type="RedoHistory",
+                    payload={"expected_head_id": head_after_undo},
+                    client_id="doc-ntfs-tab-2",
+                    client_seq=3,
+                )
+                assert len(load_project(target1).review.comments) == 2
+
+                with project_state.render_lock(ProjectWorkspace.open(target1).project):
+                    assert project_state.render_lock_held(ProjectWorkspace.open(target1).project)
+
+                # 6. Execute Move #2 on the SAME running loopback server with live host_ws connected!
+                res2 = client.post(
+                    "/api/project/move",
+                    json={
+                        "path": str(target1),
+                        "dest_parent": str(dest2),
+                        "client_id": "ntfs-tab-2",
+                    },
+                )
+                assert res2.status_code == 200, res2.text
+                assert res2.json() == {"project_path": str(target2), "previous_path": str(target1)}
+                _ws_expect_relocating_close(ws2)
+
+            assert not target1.parent.exists()
+            assert target2.is_file()
+            moved2_proj = load_project(target2)
+            assert SessionSyncService(moved2_proj).snapshot()["clients"] == []
+            assert len(moved2_proj.review.comments) == 2
+            _check_sqlite_integrity(sync_db_path(moved2_proj))
+            _check_sqlite_integrity(document_db_path(moved2_proj))
+            _check_sqlite_integrity(target2.parent / record_db_rel)
+            assert studio_app.state.served_project == target2
+            assert [e.path for e in studio_app.state.setup_runs._read()] == [target2]
+
+            with ws_connect(f"{ws_base}{_host_ws_query(target2, client_id='ntfs-tab-3')}") as ws3:
+                session_hello3, _ = _ws_hello(ws3)
+                assert session_hello3["snapshot"]["playhead_sec"] == 6.75
+                _ws_send_json(
+                    ws3,
+                    {
+                        "plane": "session",
+                        "type": "Command",
+                        "command_type": "SetPlayhead",
+                        "payload": {"playhead_sec": 9.5},
+                        "client_seq": 1,
+                    },
+                )
+                echo3 = _ws_drain_until(
+                    ws3, lambda m: m.get("plane") == "session" and m.get("type") == "Echo"
+                )
+                assert echo3["snapshot"]["playhead_sec"] == 9.5
+    finally:
+        _reset_ntfs_move_state(source.parent, target1.parent, target2.parent)
+
+
+def test_native_ntfs_loopback_move_external_handle_refuses_and_recovers(
+    tmp_path: Path,
+    sample_wav: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _assert_under_proof_root(tmp_path)
+    source = _make_ntfs_episode(
+        tmp_path / "ext_handle_ep", "External Handle Ep", sample_wav.read_bytes()
+    )
+    _assert_under_proof_root(source)
+    dest = (tmp_path / "dest_ext").resolve()
+    dest.mkdir()
+    target = (dest / source.parent.name / source.name).resolve()
+
+    _reset_ntfs_move_state(source.parent, target.parent)
+    ready, release = _CTX.Event(), _CTX.Event()
+    holder: Any = None
+    posix_block = {"armed": not host_platform.current().is_nt}
+    real_rename = os.rename
+
+    if not host_platform.current().is_nt:
+
+        def _posix_simulated_in_use(
+            src: os.PathLike[str] | str, dst: os.PathLike[str] | str
+        ) -> None:
+            if posix_block["armed"] and Path(src) == source.parent:
+                raise PermissionError("simulated external handle on POSIX")
+            real_rename(src, dst)
+
+        monkeypatch.setattr(move_project_mod.os, "rename", _posix_simulated_in_use)
+
+    studio_app = create_app(served_project=source)
+    try:
+        with (
+            _run_loopback_studio(studio_app) as (http_base, ws_base),
+            httpx.Client(base_url=http_base, timeout=20.0) as client,
+        ):
+            with ws_connect(f"{ws_base}{_host_ws_query(source, client_id='ext-tab-1')}") as ws1:
+                _ws_hello(ws1)
+                _ws_send_json(
+                    ws1,
+                    {
+                        "plane": "session",
+                        "type": "Command",
+                        "command_type": "SetPlayhead",
+                        "payload": {"playhead_sec": 3.25},
+                        "client_seq": 1,
+                    },
+                )
+                echo1 = _ws_drain_until(
+                    ws1, lambda m: m.get("plane") == "session" and m.get("type") == "Echo"
+                )
+                assert echo1["snapshot"]["playhead_sec"] == 3.25
+
+                if host_platform.current().is_nt:
+                    held_file = source.parent / "artifacts" / "external_holder.bin"
+                    holder = _CTX.Process(
+                        target=_hold_file_open, args=(str(held_file), ready, release)
+                    )
+                    holder.start()
+                    assert ready.wait(20)
+
+                refused = client.post(
+                    "/api/project/move",
+                    json={
+                        "path": str(source),
+                        "dest_parent": str(dest),
+                        "client_id": "ext-tab-1",
+                    },
+                )
+                assert refused.status_code == 409, refused.text
+                assert refused.headers.get("x-sharecut-error-code") == "move_in_use"
+                _ws_expect_relocating_close(ws1)
+
+            assert source.is_file()
+            assert list(dest.iterdir()) == []
+            assert studio_app.state.served_project == source
+            _check_sqlite_integrity(sync_db_path(load_project(source)))
+
+            # Release the external handle cleanly.
+            if holder is not None:
+                release.set()
+                assert reap(holder, 15)
+                assert holder.exitcode == 0
+                holder = None
+            else:
+                posix_block["armed"] = False
+
+            # Fresh real host_ws heartbeat succeeds (no closed-SQLite bug), then retry Move succeeds!
+            with ws_connect(f"{ws_base}{_host_ws_query(source, client_id='ext-tab-2')}") as ws2:
+                session_hello, _ = _ws_hello(ws2)
+                assert session_hello["snapshot"]["playhead_sec"] == 3.25
+                _ws_send_json(ws2, {"plane": "session", "type": "Presence", "playhead_sec": 4.0})
+                _ws_send_json(
+                    ws2,
+                    {
+                        "plane": "session",
+                        "type": "Command",
+                        "command_type": "SetPlayhead",
+                        "payload": {"playhead_sec": 5.5},
+                        "client_seq": 2,
+                    },
+                )
+                echo2 = _ws_drain_until(
+                    ws2, lambda m: m.get("plane") == "session" and m.get("type") == "Echo"
+                )
+                assert echo2["snapshot"]["playhead_sec"] == 5.5
+
+                recovered = client.post(
+                    "/api/project/move",
+                    json={
+                        "path": str(source),
+                        "dest_parent": str(dest),
+                        "client_id": "ext-tab-2",
+                    },
+                )
+                assert recovered.status_code == 200, recovered.text
+                assert recovered.json() == {
+                    "project_path": str(target),
+                    "previous_path": str(source),
+                }
+                _ws_expect_relocating_close(ws2)
+
+            assert not source.parent.exists()
+            assert target.is_file()
+            assert studio_app.state.served_project == target
+            _check_sqlite_integrity(sync_db_path(load_project(target)))
+    finally:
+        release.set()
+        if holder is not None and holder.pid is not None:
+            reap(holder, 15)
+        _reset_ntfs_move_state(source.parent, target.parent)
+
+
+def test_native_ntfs_move_fences_stale_loaded_process_and_allows_vacated_path_reuse(
+    tmp_path: Path,
+    sample_wav: Path,
+) -> None:
+    _assert_under_proof_root(tmp_path)
+    source = _make_ntfs_episode(
+        tmp_path / "stale_proc_ep", "Original Stale Ep", sample_wav.read_bytes()
+    )
+    _assert_under_proof_root(source)
+    dest = (tmp_path / "dest_stale").resolve()
+    dest.mkdir()
+    target = (dest / source.parent.name / source.name).resolve()
+
+    _reset_ntfs_move_state(source.parent, target.parent)
+    loaded, write = _CTX.Event(), _CTX.Event()
+    result_queue: Any = _CTX.Queue()
+    child = _CTX.Process(
+        target=_child_stale_mutate_after_ntfs_move,
+        args=(str(source), loaded, write, result_queue),
+    )
+    studio_app = create_app(served_project=source)
+    try:
+        child.start()
+        assert loaded.wait(20)
+
+        with (
+            _run_loopback_studio(studio_app) as (http_base, _ws_base),
+            httpx.Client(base_url=http_base, timeout=20.0) as client,
+        ):
+            res = client.post(
+                "/api/project/move",
+                json={"path": str(source), "dest_parent": str(dest)},
+            )
+            assert res.status_code == 200, res.text
+            assert res.json() == {"project_path": str(target), "previous_path": str(source)}
+
+        assert not source.parent.exists()
+        assert target.is_file()
+
+        write.set()
+        outcome = result_queue.get(timeout=20)
+        assert reap(child, 15)
+        assert child.exitcode == 0
+        assert outcome == "stale:project_not_found"
+        assert not source.parent.exists()
+        assert load_project(target).name == "Original Stale Ep"
+
+        # Reuse vacated source.parent path for a brand-new episode (reactivate_vacated).
+        with write_grant(WriteGrantKind.DISPATCHER):
+            fresh_ws = ProjectWorkspace.create(source.parent, name="Vacated Reborn")
+        assert ProjectWorkspace.open(fresh_ws.path).project.name == "Vacated Reborn"
+
+        reborn_app = create_app(served_project=fresh_ws.path)
+        with _run_loopback_studio(reborn_app) as (_reborn_http, reborn_ws):
+            with ws_connect(
+                f"{reborn_ws}{_host_ws_query(fresh_ws.path, client_id='reborn-tab')}"
+            ) as ws_reborn:
+                _ws_hello(ws_reborn)
+                _ws_send_json(
+                    ws_reborn,
+                    {
+                        "plane": "session",
+                        "type": "Command",
+                        "command_type": "SetPlayhead",
+                        "payload": {"playhead_sec": 8.25},
+                        "client_seq": 1,
+                    },
+                )
+                echo = _ws_drain_until(
+                    ws_reborn, lambda m: m.get("plane") == "session" and m.get("type") == "Echo"
+                )
+                assert echo["snapshot"]["playhead_sec"] == 8.25
+
+        # Moved episode at target remains completely independent.
+        assert load_project(target).name == "Original Stale Ep"
+        assert SessionSyncService(load_project(target)).snapshot()["playhead_sec"] != 8.25
+        _check_sqlite_integrity(sync_db_path(load_project(fresh_ws.path)))
+    finally:
+        write.set()
+        if child.pid is not None:
+            reap(child, 15)
+        result_queue.close()
+        _reset_ntfs_move_state(source.parent, target.parent)
+
+
+def test_native_ntfs_move_rollback_eliminates_closed_sqlite_heartbeat_and_preserves_squatter(
+    tmp_path: Path,
+    sample_wav: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _assert_under_proof_root(tmp_path)
+    wav_bytes = sample_wav.read_bytes()
+    source_a = _make_ntfs_episode(tmp_path / "rollback_ep", "Rollback Ep", wav_bytes)
+    dest_a = (tmp_path / "dest_rollback").resolve()
+    dest_a.mkdir()
+    target_a = (dest_a / source_a.parent.name / source_a.name).resolve()
+
+    source_b = _make_ntfs_episode(tmp_path / "squatter_ep", "Squatter Ep", wav_bytes)
+    dest_b = (tmp_path / "dest_squatter").resolve()
+    dest_b.mkdir()
+    target_b = (dest_b / source_b.parent.name / source_b.name).resolve()
+
+    _reset_ntfs_move_state(source_a.parent, target_a.parent, source_b.parent, target_b.parent)
+    real_rebase = SqliteShareRegistry.rebase_workspace
+    fail_once = {"armed": True}
+
+    def _flaky_rebase(self: SqliteShareRegistry, old: str, new: str) -> int:
+        if fail_once["armed"]:
+            fail_once["armed"] = False
+            raise RuntimeError("injected post-rename registry fault")
+        return real_rebase(self, old, new)
+
+    try:
+        # Part A: Post-rename rollback + live host_ws heartbeat/edit recovery + retry succeeds.
+        monkeypatch.setattr(SqliteShareRegistry, "rebase_workspace", _flaky_rebase)
+        app_a = create_app(served_project=source_a)
+        with (
+            _run_loopback_studio(app_a) as (http_base, ws_base),
+            httpx.Client(base_url=http_base, timeout=20.0) as client,
+        ):
+            with ws_connect(f"{ws_base}{_host_ws_query(source_a, client_id='rb-tab-1')}") as ws1:
+                _ws_hello(ws1)
+                _ws_send_json(
+                    ws1,
+                    {
+                        "plane": "session",
+                        "type": "Command",
+                        "command_type": "SetPlayhead",
+                        "payload": {"playhead_sec": 2.75},
+                        "client_seq": 1,
+                    },
+                )
+                echo1 = _ws_drain_until(
+                    ws1, lambda m: m.get("plane") == "session" and m.get("type") == "Echo"
+                )
+                assert echo1["snapshot"]["playhead_sec"] == 2.75
+
+                failed = client.post(
+                    "/api/project/move",
+                    json={
+                        "path": str(source_a),
+                        "dest_parent": str(dest_a),
+                        "client_id": "rb-tab-1",
+                    },
+                )
+                assert failed.status_code == 500, failed.text
+                assert failed.headers.get("x-sharecut-error-code") == "move_failed"
+                _ws_expect_relocating_close(ws1)
+
+            assert source_a.is_file()
+            assert list(dest_a.iterdir()) == []
+            assert app_a.state.served_project == source_a
+            _check_sqlite_integrity(sync_db_path(load_project(source_a)))
+
+            # Fresh real host_ws heartbeat + document edit succeed cleanly (no closed-SQLite bug).
+            with ws_connect(f"{ws_base}{_host_ws_query(source_a, client_id='rb-tab-2')}") as ws2:
+                session_hello, _ = _ws_hello(ws2)
+                assert session_hello["snapshot"]["playhead_sec"] == 2.75
+                _ws_send_json(ws2, {"plane": "session", "type": "Presence", "playhead_sec": 3.5})
+                _ws_send_json(
+                    ws2,
+                    {
+                        "plane": "session",
+                        "type": "Command",
+                        "command_type": "SetPlayhead",
+                        "payload": {"playhead_sec": 5.25},
+                        "client_seq": 2,
+                    },
+                )
+                echo2 = _ws_drain_until(
+                    ws2, lambda m: m.get("plane") == "session" and m.get("type") == "Echo"
+                )
+                assert echo2["snapshot"]["playhead_sec"] == 5.25
+
+                _post_loopback_doc_cmd(
+                    client,
+                    source_a,
+                    cmd_type="AddComment",
+                    payload={
+                        "body": "After rollback edit",
+                        "author": "Host",
+                        "timeline_start": 0.1,
+                    },
+                    client_id="doc-rb-tab-2",
+                    client_seq=1,
+                )
+                assert len(load_project(source_a).review.comments) == 1
+
+                retried = client.post(
+                    "/api/project/move",
+                    json={
+                        "path": str(source_a),
+                        "dest_parent": str(dest_a),
+                        "client_id": "rb-tab-2",
+                    },
+                )
+                assert retried.status_code == 200, retried.text
+                assert retried.json() == {
+                    "project_path": str(target_a),
+                    "previous_path": str(source_a),
+                }
+                _ws_expect_relocating_close(ws2)
+
+            assert not source_a.parent.exists()
+            assert target_a.is_file()
+            assert len(load_project(target_a).review.comments) == 1
+            _check_sqlite_integrity(sync_db_path(load_project(target_a)))
+            _check_sqlite_integrity(document_db_path(load_project(target_a)))
+
+        # Part B: Squatter written into reserved destination before rename survives untouched.
+        monkeypatch.setattr(SqliteShareRegistry, "rebase_workspace", real_rebase)
+        real_reserve = move_project_mod._reserve_owned
+
+        def _reserve_with_squatter(
+            parent: Path, name: str, *, deadline: float
+        ) -> tuple[Path, WorkspaceRef]:
+            reserved_dir, ref = real_reserve(parent, name, deadline=deadline)
+            (reserved_dir / "squatter.txt").write_text("keep-squatter-intact", encoding="utf-8")
+            return reserved_dir, ref
+
+        monkeypatch.setattr(move_project_mod, "_reserve_owned", _reserve_with_squatter)
+        app_b = create_app(served_project=source_b)
+        with (
+            _run_loopback_studio(app_b) as (http_b, _ws_b),
+            httpx.Client(base_url=http_b, timeout=20.0) as client_b,
+        ):
+            squatted = client_b.post(
+                "/api/project/move",
+                json={"path": str(source_b), "dest_parent": str(dest_b)},
+            )
+            assert squatted.status_code == 409, squatted.text
+            assert squatted.headers.get("x-sharecut-error-code") == "move_dest_exists"
+
+        assert source_b.is_file()
+        assert (target_b.parent / "squatter.txt").read_text(encoding="utf-8") == (
+            "keep-squatter-intact"
+        )
+    finally:
+        _reset_ntfs_move_state(source_a.parent, target_a.parent, source_b.parent, target_b.parent)
+
+
+def test_native_ntfs_move_crash_reconciliation_on_owned_volume(
+    tmp_path: Path,
+    sample_wav: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _assert_under_proof_root(tmp_path)
+    wav_bytes = sample_wav.read_bytes()
+    ep1 = _make_ntfs_episode(tmp_path / "crash_repoint_ep", "Crash Repoint Ep", wav_bytes)
+    dest1 = (tmp_path / "dest_crash_1").resolve()
+    dest1.mkdir()
+    target1_dir = (dest1 / ep1.parent.name).resolve()
+    target1_file = (target1_dir / ep1.name).resolve()
+
+    ep2 = _make_ntfs_episode(tmp_path / "crash_ambig_ep", "Crash Ambiguous Ep", wav_bytes)
+    dest2 = (tmp_path / "dest_crash_2").resolve()
+    dest2.mkdir()
+    conflict_dir = (dest2 / ep2.parent.name).resolve()
+
+    _reset_ntfs_move_state(ep1.parent, target1_dir, ep2.parent, conflict_dir)
+    monkeypatch.setattr(setup_runs_mod, "_models_ready", lambda _entry: False)
+
+    try:
+        # Case 1: Repointing crash -> authority, shares, recents, and setup runs reconcile idempotently.
+        ws1 = ProjectWorkspace.open(ep1)
+        assert ws1.project.workspace_ref is not None
+        source_gen1 = ws1.project.workspace_ref.generation
+        source_id1 = workspace_admission._directory_identity(ep1.parent, require_birth=True)
+        assert source_id1 is not None
+
+        share1 = _seed_ntfs_share(ws1.project, "ntfs-crash-repoint")
+        recent_projects.record_recent(ep1)
+        setup_queue = SetupRunQueue(JobManager(), tmp_path / "ntfs-setup-runs.json")
+        assert setup_queue.enqueue(ep1)
+
+        drop_cached_stores_under(ep1.parent)
+        os.rename(ep1.parent, target1_dir)
+        record_relocation_intent(
+            source_path=ep1.parent,
+            target_path=target1_dir,
+            directory_identity=source_id1,
+            source_generation=source_gen1,
+            target_generation="ntfs-recovered-gen",
+            reservation_identity=None,
+            phase="repointing",
+        )
+
+        assert reconcile_pending_relocations(setup_runs=setup_queue) == []
+        assert list_relocation_intents() == []
+        reopened1 = ProjectWorkspace.open(target1_file)
+        assert reopened1.project.workspace_ref is not None
+        assert reopened1.project.workspace_ref.generation == "ntfs-recovered-gen"
+        row1 = get_share_registry().get_active(share1["token"])
+        assert row1 is not None and row1["project_workspace"] == str(target1_dir)
+        assert [e.path for e in recent_projects.read_recent()] == [str(target1_file)]
+        [queued] = setup_queue._read()
+        assert queued.path == target1_file
+        assert queued.generation == "ntfs-recovered-gen"
+
+        # Second reconciliation is an idempotent no-op.
+        assert reconcile_pending_relocations(setup_runs=setup_queue) == []
+        assert [e.path for e in recent_projects.read_recent()] == [str(target1_file)]
+
+        # Case 2: Ambiguous state -> fails closed, deletes nothing, blocks subsequent Move.
+        ws2 = ProjectWorkspace.open(ep2)
+        assert ws2.project.workspace_ref is not None
+        source_id2 = workspace_admission._directory_identity(ep2.parent, require_birth=True)
+        assert source_id2 is not None
+
+        conflict_dir.mkdir()
+        conflict_file = conflict_dir / "conflicting.txt"
+        conflict_file.write_text("keep-ntfs-conflict", encoding="utf-8")
+
+        record_relocation_intent(
+            source_path=ep2.parent,
+            target_path=conflict_dir,
+            directory_identity=source_id2,
+            source_generation=ws2.project.workspace_ref.generation,
+            target_generation="unused-ambig-gen",
+            reservation_identity=None,
+            phase="renamed",
+        )
+
+        ambiguous = reconcile_pending_relocations()
+        assert len(ambiguous) == 1
+        assert ambiguous[0].phase == "ambiguous"
+        assert ep2.is_file()
+        assert conflict_file.read_text(encoding="utf-8") == "keep-ntfs-conflict"
+
+        app2 = create_app(served_project=ep2)
+        with (
+            _run_loopback_studio(app2) as (http_base, _ws_base),
+            httpx.Client(base_url=http_base, timeout=20.0) as client,
+        ):
+            blocked = client.post(
+                "/api/project/move",
+                json={"path": str(ep2), "dest_parent": str(dest2)},
+            )
+            assert blocked.status_code == 500, blocked.text
+            assert blocked.headers.get("x-sharecut-error-code") == "move_failed"
+
+        assert ep2.is_file()
+        assert conflict_file.read_text(encoding="utf-8") == "keep-ntfs-conflict"
+    finally:
+        _reset_ntfs_move_state(ep1.parent, target1_dir, ep2.parent, conflict_dir)
+
+
+def test_native_ntfs_real_cross_volume_refusal(
+    tmp_path: Path,
+    sample_wav: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _assert_under_proof_root(tmp_path)
+    source = _make_ntfs_episode(tmp_path / "xvol_ep", "Cross Volume Ep", sample_wav.read_bytes())
+    _assert_under_proof_root(source)
+    _reset_ntfs_move_state(source.parent)
+
+    is_nt = host_platform.current().is_nt
+    proof_root = os.environ.get("SHARECUT_PROOF_ROOT")
+    created_external_dir: Path | None = None
+
+    try:
+        if is_nt:
+            other_root = Path(os.environ.get("RUNNER_TEMP") or tempfile.gettempdir()).resolve()
+            created_external_dir = Path(
+                tempfile.mkdtemp(prefix="sharecut-xvol-", dir=str(other_root))
+            ).resolve()
+            other_vol_dir = created_external_dir
+            same_volume = source.parent.stat().st_dev == other_vol_dir.stat().st_dev
+            if proof_root:
+                # On Windows CI with mounted SHARECUT_PROOF_ROOT (Z:\proof vs C:\), MUST be real cross-volume.
+                assert not same_volume, (
+                    f"expected distinct volumes for SHARECUT_PROOF_ROOT ({source.parent}) "
+                    f"and temp root ({other_vol_dir})"
+                )
+            elif same_volume:
+                monkeypatch.setattr(
+                    move_project_mod,
+                    "_device_of",
+                    lambda path: 2 if Path(path).resolve() == other_vol_dir else 1,
+                )
+        else:
+            other_vol_dir = (tmp_path / "other_volume").resolve()
+            other_vol_dir.mkdir()
+            monkeypatch.setattr(
+                move_project_mod,
+                "_device_of",
+                lambda path: 2 if Path(path).resolve() == other_vol_dir else 1,
+            )
+
+        studio_app = create_app(served_project=source)
+        with (
+            _run_loopback_studio(studio_app) as (http_base, _ws_base),
+            httpx.Client(base_url=http_base, timeout=20.0) as client,
+        ):
+            refused = client.post(
+                "/api/project/move",
+                json={"path": str(source), "dest_parent": str(other_vol_dir)},
+            )
+            assert refused.status_code == 409, refused.text
+            assert refused.headers.get("x-sharecut-error-code") == "move_cross_volume"
+
+        assert source.is_file()
+        assert list(other_vol_dir.iterdir()) == []
+        assert studio_app.state.served_project == source
+    finally:
+        _reset_ntfs_move_state(source.parent)
+        if created_external_dir is not None:
+            shutil.rmtree(created_external_dir, ignore_errors=True)

@@ -129,8 +129,12 @@ reconciles unfinished intents under both path gates (`reconcile_relocation_autho
   intent `ambiguous`, deletes and renames nothing, and fails closed (`move_failed`) on
   subsequent moves touching those paths until resolved.
 
-Native Windows NTFS direct-rename and uncooperative external-handle proofs run in
-`tests/test_project_commit_lock.py` under `project-commit-lock-windows`.
+Native Windows NTFS acceptance proofs (real loopback TCP HTTP+WS Move in idle and live
+own-host WebSocket modes with full-tree SHA-256/SQLite verification and consecutive second
+Move, uncooperative external handle refusal and recovery, separate-process stale-workspace
+fencing and vacated-path reuse, post-rename rollback without closed-SQLite heartbeats and
+squatter preservation, owned-volume crash reconciliation, and real cross-volume refusal) run
+in `tests/test_project_commit_lock.py` under `project-commit-lock-windows`.
 
 Decided non-speech sounds extend the same store: `editorial.sound_actions` holds one
 `SoundActionRecord` (track, source, source-second span, `lower` or `leave`) per sound
