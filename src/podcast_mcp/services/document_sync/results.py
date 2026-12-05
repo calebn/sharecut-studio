@@ -1,0 +1,204 @@
+"""Typed result shapes for ``podcast_mcp.services.document_sync``."""
+
+from typing import Any, Literal, NotRequired
+
+from typing_extensions import TypedDict
+
+from podcast_mcp.services.session_sync import ClientRole
+
+DocumentCommandType = Literal[
+    "AddComment",
+    "UpdateComment",
+    "ResolveComment",
+    "DeleteComment",
+    "AddReply",
+    "SetActionDone",
+    "AddAction",
+    "UndoHistory",
+    "RedoHistory",
+    "GotoHistory",
+    "RecordHistory",
+    "ApproveEdits",
+    "RejectEdits",
+    "ApplySuggestedActions",
+    "UpdatePendingEdit",
+    "RestoreAppliedEdit",
+    "RestoreClipBleed",
+    "SetClipFade",
+    "SetClipsFade",
+    "SetClipGain",
+    "SetClipsGain",
+    "SetJoinFadeLimit",
+    "TrimClipEdge",
+    "RollClipJoin",
+    "SetJoinMode",
+    "SetClipJoin",
+    "ApplyFadeRecommendations",
+    "ApplyFadeRecommendationList",
+    "SetEffectBypass",
+    "AddEffect",
+    "ReconcileTranscript",
+    "SuppressBleed",
+    "SuppressLowAudibility",
+    "SetBleedAlignmentMode",
+    "RemoveEffect",
+    "ReplaceTranscriptMatches",
+    "CorrectTranscriptWord",
+    "ApplyTranscriptCleanup",
+    "VerifyTranscript",
+    "CorrectTranscriptPhrase",
+    "SetTranscriptWordSuppressed",
+    "SetTranscriptWordAutomatic",
+    "SetTranscriptWordsIgnored",
+    "SetTranscriptWordTiming",
+    "LabelSpeakerWindow",
+    "AddChapter",
+    "UpdateChapter",
+    "DeleteChapter",
+    "SetFeedField",
+    "ClearFeedField",
+    "AddSocialClip",
+    "ProposeSocialClips",
+    "ApproveSocialClips",
+    "RejectSocialClips",
+    "UpdateSocialClip",
+    "UpdateSocialClipDetails",
+    "DeleteSocialClip",
+    "SetEnvelope",
+    "ApplyDucking",
+    "EditSelectedRange",
+    "SuggestPendingEdit",
+    "StageTimeRangeCut",
+    "StageTextMatchCut",
+    "StageUtteranceCut",
+    "StageWordsCut",
+    "SplitAtTime",
+    "DeleteClip",
+    "DuplicateSegment",
+    "MoveSegment",
+    "InsertGap",
+    "InsertSegment",
+    "FillRoomTone",
+    "ExtractRoomToneBed",
+    "ClearExtractedRoomToneBed",
+    "ApplyAutoEdits",
+    "ProposeTighten",
+    "ApplyEditPlan",
+    "ShortenWordGaps",
+    "StripSilence",
+    "FadeJoins",
+    "CrossfadeJoins",
+    "MoveByText",
+    "MoveClips",
+    "PasteSegment",
+    "CutRange",
+    "RippleDeleteText",
+    "RenameProject",
+    "SetRecordSessionName",
+    "AcceptSessionSuggestion",
+    "SkipSessionSuggestion",
+    "SelectSessionTake",
+    "AddTrack",
+    "SetTrackMedia",
+    "SetTrackMeta",
+    "SetTrackFader",
+    "SetTrackMute",
+    "RemoveTrack",
+    "ReorderTrack",
+]
+
+
+class DocumentCommandRow(TypedDict):
+    command_id: str
+    client_id: str
+    client_seq: int | None
+    role: ClientRole
+    type: DocumentCommandType
+    payload: dict[str, Any]
+    causation_id: str | None
+
+
+class SpliceOp(TypedDict):
+    index: int
+    delete: int
+    insert: str | list[Any]
+
+
+class UtteranceTextLiteral(TypedDict):
+    literal: str
+
+
+class UtteranceTextSpan(TypedDict):
+    row: int
+    index: int
+    count: int
+
+
+class InsertedUtterance(TypedDict):
+    header: dict[str, Any]
+    text: UtteranceTextLiteral | UtteranceTextSpan
+    words: NotRequired[list[dict[str, Any]]]
+
+
+class ListDelta(TypedDict):
+    before_count: int
+    splices: list[SpliceOp]
+    updates: list[dict[str, Any]]
+    row_encoding: NotRequired[Literal["predecessor-spans"]]
+
+
+class RecordHistoryResult(TypedDict):
+    id_label: str
+
+
+class ProposeSocialClipsResult(TypedDict):
+    proposed: int
+    ids: list[str]
+
+
+class ApproveSocialClipsResult(TypedDict):
+    approved: int
+    ids: list[str]
+
+
+class RejectSocialClipsResult(TypedDict):
+    rejected: int
+    ids: list[str]
+
+
+class DeleteSocialClipResult(TypedDict):
+    deleted: int
+    id: str
+
+
+class SetEnvelopeResult(TypedDict):
+    track_id: str
+    count: int
+
+
+class TranscriptReplacedResult(TypedDict):
+    replaced: int
+
+
+class CorrectTranscriptWordResult(TypedDict):
+    track_id: str
+    source_id: str | None
+    word_index: int
+    text: str
+
+
+class CorrectTranscriptPhraseResult(TypedDict):
+    track_id: str
+    source_id: str | None
+    start_word_index: int
+    end_word_index: int
+    text: str
+
+
+class TranscriptCleanupResult(TypedDict):
+    track_id: str
+    applied: int
+
+
+class TranscriptVerifiedResult(TypedDict):
+    verified: int

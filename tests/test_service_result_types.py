@@ -22,21 +22,8 @@ SERVICES = Path(__file__).resolve().parents[1] / "src" / "podcast_mcp" / "servic
 
 DICT_RETURNS: dict[str, int] = {
     "collaboration/share.py": 26,
-    "document_sync/capabilities.py": 1,
-    "document_sync/commands.py": 1,
-    "document_sync/handlers/comments.py": 7,
     "document_sync/handlers/edits.py": 42,
-    "document_sync/handlers/episode.py": 9,
-    "document_sync/handlers/feed.py": 2,
-    "document_sync/handlers/history.py": 2,
-    "document_sync/handlers/markers.py": 11,
-    "document_sync/handlers/transcript.py": 9,
-    "document_sync/host_submit.py": 4,
-    "document_sync/payloads.py": 4,
-    "document_sync/projection_delta.py": 5,
-    "document_sync/registry.py": 1,
     "document_sync/service.py": 23,
-    "document_sync/snapshot_cache.py": 1,
 }
 
 

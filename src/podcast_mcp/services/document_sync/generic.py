@@ -137,6 +137,6 @@ def submit_generic_document_command(
         command_id=reply["command"]["command_id"],
         server_seq=reply["server_seq"],
         history_head_id=reply.get("history_head_id"),
-        result=host_command_result(reply),
+        result=dict(host_command_result(reply)),
         needs_confirmation=reply.get("needs_confirmation"),
     )

@@ -41,12 +41,14 @@ def _submit_comment_command(
     payload: dict[str, Any],
 ) -> dict[str, Any]:
     try:
-        return submit_host_command_result(
-            path,
-            command_type,
-            payload,
-            client_id="host-gui",
-            role="viewer",
+        return dict(
+            submit_host_command_result(
+                path,
+                command_type,
+                payload,
+                client_id="host-gui",
+                role="viewer",
+            )
         )
     except DocumentConflictError as exc:
         if exc.code in ("comment_not_found", "action_item_not_found"):

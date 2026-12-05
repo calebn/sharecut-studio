@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import FeedService
 
 
-def set_feed_field(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def set_feed_field(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     return FeedService(ws).set_field(str(p["key"]), p["value"], p.get("by", "person")).model_dump()
 
 
-def clear_feed_field(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def clear_feed_field(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     return FeedService(ws).clear_field(str(p["key"])).model_dump()

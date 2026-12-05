@@ -10,6 +10,7 @@ from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import HistoryService
 from podcast_mcp.services.document_sync.commands import DocumentCommand, TrustedCommandContext
+from podcast_mcp.services.document_sync.results import RecordHistoryResult
 
 HISTORY_COMMANDS: frozenset[str] = frozenset(
     {"UndoHistory", "RedoHistory", "GotoHistory", "RecordHistory"}
@@ -39,7 +40,7 @@ def resolve_unguarded_history_command(
     return command
 
 
-def undo_history(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def undo_history(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     return (
         HistoryService(ws)
         .undo(rerender=bool(p.get("rerender", False)), expected_head_id=str(p["expected_head_id"]))
@@ -47,7 +48,7 @@ def undo_history(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
     )
 
 
-def redo_history(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def redo_history(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     return (
         HistoryService(ws)
         .redo(rerender=bool(p.get("rerender", False)), expected_head_id=str(p["expected_head_id"]))
@@ -63,5 +64,5 @@ def goto_history(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     )
 
 
-def record_history(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
+def record_history(ws: ProjectWorkspace, p: dict[str, Any]) -> RecordHistoryResult:
     return {"id_label": HistoryService(ws).record(str(p.get("label", "manual")))}

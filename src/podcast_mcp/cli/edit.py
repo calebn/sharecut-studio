@@ -49,13 +49,15 @@ def _cli_submit(
     *,
     range_policy: str = "propose",
 ) -> dict[str, Any]:
-    return document_sync.submit_host_command_result(
-        project,
-        command_type,
-        payload,
-        client_id=cli_actor(),
-        role="cli",
-        range_policy=range_policy,
+    return dict(
+        document_sync.submit_host_command_result(
+            project,
+            command_type,
+            payload,
+            client_id=cli_actor(),
+            role="cli",
+            range_policy=range_policy,
+        )
     )
 
 
@@ -857,9 +859,11 @@ def edit_delete_clips_cmd(
             "mode": mode.value,
             "override_audio_checks": override_checks,
         }
-        return document_sync.host_command_result(
-            document_sync.submit_host_document_command(
-                project, "DeleteClip", payload, client_id=cli_actor(), role="cli"
+        return dict(
+            document_sync.host_command_result(
+                document_sync.submit_host_document_command(
+                    project, "DeleteClip", payload, client_id=cli_actor(), role="cli"
+                )
             )
         )
 

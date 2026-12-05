@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any, Literal
 
 from typing_extensions import TypedDict
@@ -14,7 +15,7 @@ from podcast_mcp.services.document_sync.commands import DocumentCommand, Trusted
 from podcast_mcp.util.coded_error import CodedValueError
 
 
-def add_comment(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def add_comment(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     return (
         CommentService(ws)
         .add(
@@ -34,7 +35,7 @@ def add_comment(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
     )
 
 
-def update_comment(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def update_comment(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     return (
         CommentService(ws)
         .update(
@@ -48,7 +49,7 @@ def update_comment(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
     )
 
 
-def resolve_comment(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def resolve_comment(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     return (
         CommentService(ws)
         .resolve(
@@ -60,11 +61,11 @@ def resolve_comment(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
     )
 
 
-def delete_comment(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def delete_comment(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     return CommentService(ws).delete(p["comment_id"]).model_dump()
 
 
-def add_reply(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def add_reply(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     return (
         CommentService(ws)
         .add_reply(
@@ -78,7 +79,7 @@ def add_reply(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
     )
 
 
-def set_action_done(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def set_action_done(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     return (
         CommentService(ws)
         .set_action_done(
@@ -91,7 +92,7 @@ def set_action_done(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
     )
 
 
-def add_action(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def add_action(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     return CommentService(ws).add_action(p["comment_id"], p["text"]).model_dump()
 
 

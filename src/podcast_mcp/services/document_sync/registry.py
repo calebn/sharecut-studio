@@ -934,13 +934,13 @@ def gui_named_types() -> frozenset[str]:
 
 def apply_command(
     ws: ProjectWorkspace, command_type: str, payload: dict[str, Any]
-) -> dict[str, Any]:
+) -> Mapping[str, Any]:
     spec = COMMANDS.get(command_type)
     if spec is None:
         raise CodedValueError(
             f"unknown document command: {command_type}", code="document_command_unknown"
         )
-    return dict(spec.handler(ws, payload))
+    return spec.handler(ws, payload)
 
 
 def edit_surface_commands() -> Mapping[str, Mapping[str, Any]]:

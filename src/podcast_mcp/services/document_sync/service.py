@@ -308,7 +308,7 @@ def dry_run_result(ws: ProjectWorkspace, command: DocumentCommand) -> dict[str, 
     if command.type == "ApplyDucking" and command.payload.get("dry_run"):
         from podcast_mcp.services.document_sync.handlers.markers import plan_ducking_dry_run
 
-        return plan_ducking_dry_run(ws, command.payload)
+        return dict(plan_ducking_dry_run(ws, command.payload))
     return None
 
 
@@ -511,7 +511,7 @@ class DocumentSyncService:
     def _before_snapshot(self, projection: str) -> dict[str, Any]:
         key = self._snapshot_key(projection)
         cached = snapshot_cache.get(key)
-        return cached if cached is not None else self.document_snapshot(projection=projection)
+        return dict(cached) if cached is not None else self.document_snapshot(projection=projection)
 
     def document_snapshot(self, *, projection: str = "shell") -> dict[str, Any]:
         """Comments + history groups + projected ProjectView / patch for peer DAW merge."""
@@ -865,7 +865,7 @@ class DocumentSyncService:
 
             authorize_document_command(capabilities, command.type)
             authorize_document_payload(capabilities, command.type, command.payload)
-            command.payload = stamp_guest_payload(command.type, command.payload)
+            command.payload = dict(stamp_guest_payload(command.type, command.payload))
         if command.type in _APPLIES_CUTS:
             from podcast_mcp.engines.room_tone import APPROVE_POOL_WAIT_SEC, await_room_tone_pools
 
@@ -876,7 +876,7 @@ class DocumentSyncService:
         if command.type in {"SetEnvelope", "FillRoomTone", "ApplyDucking"}:
             from podcast_mcp.services.document_sync.payloads import validate_payload
 
-            command.payload = validate_payload(command.type, command.payload)
+            command.payload = dict(validate_payload(command.type, command.payload))
         snap_proj = projection_for_command(command.type).value
         existing_store = self._existing_store()
         is_retry = (
@@ -1146,7 +1146,8 @@ class DocumentSyncService:
         }:
             from podcast_mcp.services.document_sync.payloads import validate_payload
 
-            command = replace(command, payload=validate_payload(command.type, command.payload))
+            validated = dict(validate_payload(command.type, command.payload))
+            command = replace(command, payload=validated)
         if command.type == "UpdatePendingEdit":
             edit_id = command.payload.get("id")
             target = next((e for e in self.ws.project.edit_decisions if e.id == edit_id), None)
@@ -1166,7 +1167,7 @@ class DocumentSyncService:
         if command.type == "EditSelectedRange":
             from podcast_mcp.services.document_sync.payloads import validate_payload
 
-            payload = validate_payload(command.type, payload)
+            payload = dict(validate_payload(command.type, payload))
             mode = resolve_range_mode(capabilities, range_policy, structural_mode)
             payload["_range_policy"] = mode.value
             payload["_range_reason"] = range_reason(capabilities, range_policy, mode)
@@ -1201,7 +1202,7 @@ class DocumentSyncService:
                 command.role,
                 enabled=payload.get(OVERRIDE_FLAG) is True,
             ):
-                return apply_command(self.ws, command.type, payload)
+                return dict(apply_command(self.ws, command.type, payload))
         except STALE_TARGET_ERRORS as exc:
             from podcast_mcp.services.document_sync.errors import DocumentConflictError
 
@@ -1214,9 +1215,7 @@ class DocumentSyncService:
             raise DocumentConflictError("target not found") from exc
         except ValueError as exc:
             if names_missing_target(exc):
-                from podcast_mcp.services.document_sync.errors import (
-                    DocumentConflictError,
-                )
+                from podcast_mcp.services.document_sync.errors import DocumentConflictError
 
                 raise DocumentConflictError.wrapping(exc, code=exc.code) from exc
             raise
