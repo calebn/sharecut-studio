@@ -54,7 +54,7 @@ from podcast_mcp.util.redact import mentions_host_path
 from podcast_mcp.util.tool_refusal import ToolRefusal, tool_refusal
 from podcast_mcp.util.workspace_admission import StaleWorkspaceError, WorkspaceAuthorityError
 
-SECRET_WITH_PATH = "SECRET_HOST_DIAG_9f3a /Users/alice/private/secret.wav"
+SECRET_WITH_PATH = "SECRET_HOST_DIAG_9f3a /Users/host/private/secret.wav"
 SECRET_NO_PATH = "SECRET_HOST_DIAG_NO_PATH_9f3a"
 SECRETS = [SECRET_WITH_PATH, SECRET_NO_PATH]
 
@@ -89,7 +89,7 @@ def test_guest_message_table_entries_are_safe_actionable_and_path_free() -> None
 def _assert_no_secret(text: str, secret: str) -> None:
     assert secret not in text
     assert "SECRET_HOST_DIAG" not in text
-    assert "/Users/alice" not in text
+    assert "/Users/host" not in text
 
 
 @pytest.mark.parametrize("secret", SECRETS, ids=["with-path", "no-path"])

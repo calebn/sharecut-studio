@@ -7,12 +7,12 @@ from dataclasses import dataclass
 
 from fastapi import HTTPException
 
-from podcast_mcp.engines.room_tone import RoomToneMeasuringError
 from podcast_mcp.gui.routes.deps import (
     coded_http_error,
     document_conflict_error,
     room_tone_measuring_error,
 )
+from podcast_mcp.services.document import RoomToneMeasuringError
 from podcast_mcp.services.document_sync import DocumentConflictError
 from podcast_mcp.services.media import StaleWaveformKeyError, WaveformBusyError
 from podcast_mcp.util.coded_error import GuardRefusal, HostSetupError, coded_cause
