@@ -5,8 +5,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Depends, Query, Request
-from fastapi.responses import JSONResponse
+from fastapi import APIRouter, Depends, Query, Request, Response
 from pydantic import BaseModel
 
 from podcast_mcp.gui.assembler import dump_project_projection
@@ -17,6 +16,18 @@ from podcast_mcp.gui.audio import (
 from podcast_mcp.gui.host_file_dialog import pick_episode_project_path, pick_folder
 from podcast_mcp.gui.host_reveal import REVEAL_UNAVAILABLE, reveal_in_file_manager
 from podcast_mcp.gui.poll_meta import project_meta
+from podcast_mcp.gui.response_schemas_host import (
+    FolderPickResponse,
+    ProjectCloseResponse,
+    ProjectMetaResponse,
+    ProjectMoveResponse,
+    ProjectPathNameResponse,
+    ProjectPickResponse,
+    ProjectRevealResponse,
+    ProsodyOverlayReport,
+    RecentProjectForgetResponse,
+    RecentProjectsResponse,
+)
 from podcast_mcp.gui.response_schemas_media import WaveformSnapWindow
 from podcast_mcp.gui.response_schemas_ops import HealthResponse
 from podcast_mcp.gui.routes.deps import (
@@ -118,7 +129,7 @@ def _open_validated(path_raw: str) -> ProjectWorkspace:
         raise coded_exception_error(400, exc, code="project_open_failed") from exc
 
 
-@router.post("/api/project/create", dependencies=_HOST_GATE)
+@router.post("/api/project/create", dependencies=_HOST_GATE, response_model=ProjectPathNameResponse)
 def create_project(
     body: CreateProjectBody,
     request: Request,
@@ -150,7 +161,12 @@ def create_project(
     return {"project_path": str(ws.path), "name": ws.project.name}
 
 
-@router.post("/api/project/pick", dependencies=_HOST_GATE)
+@router.post(
+    "/api/project/pick",
+    dependencies=_HOST_GATE,
+    response_model=ProjectPickResponse,
+    response_model_exclude_unset=True,
+)
 def pick_project_path(
     request: Request,
 ):
@@ -186,7 +202,12 @@ def pick_project_path(
         _PICK_LOCK.release()
 
 
-@router.post("/api/project/pick-folder", dependencies=_HOST_GATE)
+@router.post(
+    "/api/project/pick-folder",
+    dependencies=_HOST_GATE,
+    response_model=FolderPickResponse,
+    response_model_exclude_unset=True,
+)
 def pick_project_folder(
     request: Request,
 ):
@@ -208,7 +229,7 @@ def pick_project_folder(
     return {"folder": result.path}
 
 
-@router.post("/api/project/open", dependencies=_HOST_GATE)
+@router.post("/api/project/open", dependencies=_HOST_GATE, response_model=ProjectPathNameResponse)
 def open_project_path(
     body: OpenProjectBody,
     request: Request,
@@ -226,7 +247,7 @@ def open_project_path(
     return {"project_path": str(ws.path), "name": ws.project.name}
 
 
-@router.post("/api/project/close", dependencies=_HOST_GATE)
+@router.post("/api/project/close", dependencies=_HOST_GATE, response_model=ProjectCloseResponse)
 def close_project_path(
     request: Request,
 ):
@@ -248,10 +269,11 @@ def _require_recent_access(request: Request) -> None:
         )
 
 
-@router.get("/api/projects/recent", dependencies=_HOST_GATE)
+@router.get("/api/projects/recent", dependencies=_HOST_GATE, response_model=RecentProjectsResponse)
 def list_recent_projects(
     request: Request,
-) -> JSONResponse:
+    response: Response,
+) -> dict[str, Any]:
     """The last opened episodes on this machine as Home cards (host / loopback only)."""
     _require_recent_access(request)
     cards = recent_project_cards(
@@ -260,10 +282,15 @@ def list_recent_projects(
             request.app.state.setup_runs.waiting if request.app.state.setup_runs_enabled else None
         ),
     )
-    return JSONResponse({"projects": cards}, headers={"Cache-Control": "no-store"})
+    response.headers["Cache-Control"] = "no-store"
+    return {"projects": cards}
 
 
-@router.delete("/api/projects/recent", dependencies=_HOST_GATE)
+@router.delete(
+    "/api/projects/recent",
+    dependencies=_HOST_GATE,
+    response_model=RecentProjectForgetResponse,
+)
 def forget_recent_project(
     request: Request,
     path: str = Query(..., description="Path of the entry to drop from the list"),
@@ -273,7 +300,11 @@ def forget_recent_project(
     return {"removed": forget_recent(path)}
 
 
-@router.post("/api/projects/recent/reveal", dependencies=_HOST_GATE)
+@router.post(
+    "/api/projects/recent/reveal",
+    dependencies=_HOST_GATE,
+    response_model=ProjectRevealResponse,
+)
 def reveal_recent_project(
     body: OpenProjectBody,
     request: Request,
@@ -289,7 +320,7 @@ def reveal_recent_project(
     return {"revealed": True}
 
 
-@router.post("/api/project/reveal", dependencies=_HOST_GATE)
+@router.post("/api/project/reveal", dependencies=_HOST_GATE, response_model=ProjectRevealResponse)
 def reveal_project(
     body: OpenProjectBody,
     request: Request,
@@ -305,7 +336,7 @@ def reveal_project(
 _MOVE_STATUS = {"move_dest_invalid": 400, "move_failed": 500}
 
 
-@router.post("/api/project/move", dependencies=_HOST_GATE)
+@router.post("/api/project/move", dependencies=_HOST_GATE, response_model=ProjectMoveResponse)
 def move_project_folder(
     body: MoveProjectBody,
     request: Request,
@@ -356,7 +387,11 @@ def _follow_setup_runs(app: Any, old: Path, new: Path, source: WorkspaceRef | No
         log.warning("Could not move the queued setup run of %s", old, exc_info=True)
 
 
-@router.post("/api/projects/recent/duplicate", dependencies=_HOST_GATE)
+@router.post(
+    "/api/projects/recent/duplicate",
+    dependencies=_HOST_GATE,
+    response_model=ProjectPathNameResponse,
+)
 def duplicate_recent_project(
     body: OpenProjectBody,
     request: Request,
@@ -399,7 +434,12 @@ def get_project(
     return dump_project_projection(ws, projection=projection)
 
 
-@router.get("/api/project/meta", dependencies=_HOST_GATE)
+@router.get(
+    "/api/project/meta",
+    dependencies=_HOST_GATE,
+    response_model=ProjectMetaResponse,
+    response_model_exclude_unset=True,
+)
 def get_project_meta(
     request: Request,
     path: str = Query(..., description="Path to episode.sharecut"),
@@ -435,7 +475,7 @@ def get_waveform_snap(
         raise coded_exception_error(400, exc, code="waveform_snap_invalid") from exc
 
 
-@router.get("/api/project/prosody", dependencies=_HOST_GATE)
+@router.get("/api/project/prosody", dependencies=_HOST_GATE, response_model=ProsodyOverlayReport)
 def get_project_prosody(
     request: Request,
     path: str = Query(..., description="Path to episode.sharecut"),

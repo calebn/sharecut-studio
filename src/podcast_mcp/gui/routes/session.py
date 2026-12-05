@@ -8,6 +8,11 @@ from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
 from podcast_mcp.gui.poll_meta import session_file_meta
+from podcast_mcp.gui.response_schemas_host import (
+    SessionCommandResponse,
+    SessionMetaResponse,
+    SessionStateResponse,
+)
 from podcast_mcp.gui.routes.deps import coded_exception_error, require_authz, resolve_project
 from podcast_mcp.gui.schemas import SessionCommandRequest, ViewerSessionSnapshot
 from podcast_mcp.models import EpisodeProject
@@ -177,7 +182,7 @@ def apply_ws_client_message(
     return None, seq
 
 
-@router.get("/api/session/meta")
+@router.get("/api/session/meta", response_model=SessionMetaResponse)
 def get_session_meta(
     request: Request,
     path: str = Query(..., description="Path to episode.sharecut"),
@@ -187,7 +192,11 @@ def get_session_meta(
     return session_file_meta(project_path)
 
 
-@router.get("/api/session/state")
+@router.get(
+    "/api/session/state",
+    response_model=SessionStateResponse,
+    response_model_exclude_unset=True,
+)
 def get_session_state(
     request: Request,
     path: str = Query(..., description="Path to episode.sharecut"),
@@ -204,7 +213,11 @@ def get_session_state(
     return state
 
 
-@router.post("/api/session/command")
+@router.post(
+    "/api/session/command",
+    response_model=SessionCommandResponse,
+    response_model_exclude_unset=True,
+)
 def post_session_command(
     body: SessionCommandRequest,
     request: Request,
@@ -237,7 +250,11 @@ def post_session_command(
         raise coded_exception_error(400, exc, code="session_command_refused") from exc
 
 
-@router.post("/api/session/state")
+@router.post(
+    "/api/session/state",
+    response_model=SessionStateResponse,
+    response_model_exclude_unset=True,
+)
 def post_session_state(
     body: ViewerSessionSnapshot,
     request: Request,

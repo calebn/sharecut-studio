@@ -8,11 +8,23 @@ from typing import Any
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Request, Response
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 
 from podcast_mcp import settings
 from podcast_mcp.config.runtime import is_loopback_host
+from podcast_mcp.gui.response_schemas_host import (
+    AgentCredentialResponse,
+    AuthLoginOptionsResponse,
+    AuthLogoutResponse,
+    AuthMagicLinkResponse,
+    AuthMeResponse,
+    AuthProvidersResponse,
+    AuthSessionResponse,
+    PasskeyLoginBeginResponse,
+    PasskeyRegisterBeginResponse,
+    PasskeyRegisterFinishResponse,
+)
 from podcast_mcp.gui.routes.deps import coded_exception_error, coded_http_error, peer_host
 from podcast_mcp.gui.routes.guest_errors import guest_boundary
 from podcast_mcp.services.remote_mcp import get_host_limiters, host_rate_limit_enabled
@@ -135,7 +147,7 @@ def _clear_oauth_cookies(response: Response) -> None:
         response.delete_cookie(name, path="/")
 
 
-@router.get("/auth/providers")
+@router.get("/auth/providers", response_model=AuthProvidersResponse)
 def auth_providers() -> dict[str, Any]:
     return {
         "providers": oauth_providers_available(),
@@ -148,7 +160,7 @@ def auth_providers() -> dict[str, Any]:
     }
 
 
-@router.get("/auth/me")
+@router.get("/auth/me", response_model=AuthMeResponse)
 def auth_me(request: Request) -> dict[str, Any]:
     store = get_identity_store()
     raw = request.cookies.get(SESSION_COOKIE)
@@ -162,7 +174,7 @@ def auth_me(request: Request) -> dict[str, Any]:
     return {"user": user}
 
 
-@router.post("/auth/logout")
+@router.post("/auth/logout", response_model=AuthLogoutResponse)
 def auth_logout(request: Request, response: Response) -> dict[str, Any]:
     store = get_identity_store()
     raw = request.cookies.get(SESSION_COOKIE)
@@ -233,7 +245,7 @@ def auth_callback(
     return response
 
 
-@router.post("/auth/password/register")
+@router.post("/auth/password/register", response_model=AuthSessionResponse)
 def auth_password_register(body: PasswordRegisterRequest, response: Response) -> dict[str, Any]:
     store = get_identity_store()
     if len(body.password) < 8:
@@ -254,7 +266,7 @@ def auth_password_register(body: PasswordRegisterRequest, response: Response) ->
     return {"user": store.get_user(user["id"]), "session": session}
 
 
-@router.post("/auth/password/login")
+@router.post("/auth/password/login", response_model=AuthSessionResponse)
 def auth_password_login(
     body: PasswordLoginRequest, request: Request, response: Response
 ) -> dict[str, Any]:
@@ -270,7 +282,7 @@ def auth_password_login(
     return {"user": user, "session": session}
 
 
-@router.post("/auth/magic-link")
+@router.post("/auth/magic-link", response_model=AuthMagicLinkResponse)
 def auth_magic_link(body: MagicLinkRequest, request: Request) -> dict[str, Any]:
     _limit_auth("auth_magic_request", peer_host(request))
     _limit_auth("auth_magic_email", body.email.strip().lower())
@@ -313,7 +325,7 @@ def auth_magic_consume(
     return redirect
 
 
-@router.post("/auth/passkey/register/begin")
+@router.post("/auth/passkey/register/begin", response_model=PasskeyRegisterBeginResponse)
 def passkey_register_begin(request: Request) -> dict[str, Any]:
     store = get_identity_store()
     raw = request.cookies.get(SESSION_COOKIE)
@@ -323,7 +335,7 @@ def passkey_register_begin(request: Request) -> dict[str, Any]:
     return begin_registration(store, user)
 
 
-@router.post("/auth/passkey/register/finish")
+@router.post("/auth/passkey/register/finish", response_model=PasskeyRegisterFinishResponse)
 def passkey_register_finish(body: PasskeyRegisterFinish, request: Request) -> dict[str, Any]:
     store = get_identity_store()
     user = store.resolve_session(request.cookies.get(SESSION_COOKIE))
@@ -343,13 +355,13 @@ def passkey_register_finish(body: PasskeyRegisterFinish, request: Request) -> di
         raise coded_exception_error(400, exc, code="passkey_invalid") from exc
 
 
-@router.post("/auth/passkey/login/begin")
+@router.post("/auth/passkey/login/begin", response_model=PasskeyLoginBeginResponse)
 def passkey_login_begin(body: PasskeyAuthBegin, request: Request) -> dict[str, Any]:
     _limit_auth("auth_passkey_begin", peer_host(request))
     return begin_authentication(get_identity_store(), email=body.email)
 
 
-@router.post("/auth/passkey/login/finish")
+@router.post("/auth/passkey/login/finish", response_model=AuthSessionResponse)
 def passkey_login_finish(
     body: PasskeyAuthFinish, request: Request, response: Response
 ) -> dict[str, Any]:
@@ -372,7 +384,7 @@ def passkey_login_finish(
     return {"user": user, "session": session}
 
 
-@router.post("/auth/agent-credential")
+@router.post("/auth/agent-credential", response_model=AgentCredentialResponse)
 def mint_agent_credential(body: AgentCredentialRequest, request: Request) -> dict[str, Any]:
     """Mint a user-bound agent token for Restricted share MCP (same role/ACL)."""
     _limit_auth("auth_agent_credential", peer_host(request))
@@ -397,18 +409,16 @@ def mint_agent_credential(body: AgentCredentialRequest, request: Request) -> dic
     }
 
 
-@router.get("/auth/login")
-def auth_login_page() -> JSONResponse:
+@router.get("/auth/login", response_model=AuthLoginOptionsResponse)
+def auth_login_page() -> dict[str, Any]:
     """Machine-readable login options (SPA can render buttons)."""
-    return JSONResponse(
-        {
-            "providers": oauth_providers_available(),
-            "paths": {
-                "google": "/auth/login/google",
-                "github": "/auth/login/github",
-                "password": "/auth/password/login",
-                "magic_link": "/auth/magic-link",
-                "passkey": "/auth/passkey/login/begin",
-            },
-        }
-    )
+    return {
+        "providers": oauth_providers_available(),
+        "paths": {
+            "google": "/auth/login/google",
+            "github": "/auth/login/github",
+            "password": "/auth/password/login",
+            "magic_link": "/auth/magic-link",
+            "passkey": "/auth/passkey/login/begin",
+        },
+    }
