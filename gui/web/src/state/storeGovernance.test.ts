@@ -562,6 +562,11 @@ const HOT_FIELD_ALLOWLIST: readonly AllowEntry[] = [
       "hook that reads the scroll chunk itself, for the ruler and presence",
   },
   {
+    file: "timeline/useLaneViewportWindow.ts",
+    reason:
+      "returns a quantized horizontal viewport window string for long lanes so scroll ticks within a chunk never re-render TrackLane",
+  },
+  {
     file: "timeline/TimelineRuler.tsx",
     reason: "leaf that reads the live playhead and scroll itself",
   },
