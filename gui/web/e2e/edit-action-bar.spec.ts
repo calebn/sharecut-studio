@@ -1,14 +1,17 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import { expectPageAxeClean } from "./axe";
 import { e2eProjectPath } from "./env";
 import {
   createRelocatedE2eProject,
   removeRelocatedE2eProject,
 } from "./liveProject";
+import { rememberInspectorDetent } from "./phoneTimeline";
 import { seekTo } from "./playback";
 import { switchE2eProject } from "./shareableProject";
 import {
   goToStage,
   inspectSelection,
+  inspectSelectionByKey,
   openPanel,
   openProject,
   phone,
@@ -838,3 +841,221 @@ test.describe("Action bar follows and stays clear", () => {
     await expect(words.nth(later)).toHaveAttribute("data-selected");
   });
 });
+
+const WORD_WAIT_REASON = "Wait for the current action to finish.";
+
+async function savedWord(page: Page) {
+  const response = await page.request.get(
+    `/api/project?path=${encodeURIComponent(projectPath)}&phase=full`,
+  );
+  expect(response.ok()).toBe(true);
+  const snapshot = (await response.json()) as {
+    transcript: {
+      utterances: {
+        track_id: string;
+        words?: {
+          word_index: number;
+          text: string;
+          start: number;
+          end: number;
+          suppressed?: boolean;
+          ignored?: boolean;
+        }[];
+      }[];
+    };
+  };
+  const word = snapshot.transcript.utterances
+    .filter((utterance) => utterance.track_id === "reference")
+    .flatMap((utterance) => utterance.words ?? [])
+    .find((item) => item.word_index === 3);
+  if (!word) throw new Error("word missing from saved transcript");
+  return word;
+}
+
+for (const { width, touch, short } of [
+  { width: 1440, touch: false, short: false },
+  { width: 390, touch: true, short: false },
+  { width: 320, touch: true, short: true },
+]) {
+  test.describe(`Word Inspector save wait at ${width}`, () => {
+    test.use({
+      viewport: touch
+        ? { width: 390, height: 844 }
+        : { width: 1440, height: 900 },
+      hasTouch: touch,
+      isMobile: touch,
+      reducedMotion: "reduce",
+    });
+    for (const suppress of [true, false]) {
+      test(`explains a held ${suppress ? "Suppress" : "Unsuppress"} save`, async ({
+        page,
+      }, testInfo) => {
+        if (touch) await rememberInspectorDetent(page, "full");
+        await openEdit(page);
+        await openPanel(page, "transcript");
+        const word = page.locator(
+          '.sys-script-word[data-word-key="reference::3"]',
+        );
+        if (touch) await word.tap();
+        else await word.click();
+        await expect(word).toHaveAttribute("data-selected");
+        await inspectSelectionByKey(page);
+        const dialog = page.locator(".sys-inspector");
+        const body = dialog.locator('.sys-inspector-row[data-row="actions"]');
+        const suppressButton = body.getByRole("button", {
+          name: "Suppress",
+          exact: true,
+        });
+        await expect(suppressButton).toBeEnabled();
+        if (!suppress) {
+          if (touch) await suppressButton.tap();
+          else await suppressButton.click();
+          await expect(word).toHaveAttribute("data-state", "muted");
+          const setupToast = page
+            .getByRole("region", { name: "Status messages" })
+            .locator(".ui-toast")
+            .filter({ hasText: "Word dropped from the transcript text" });
+          await expect(setupToast).toBeVisible();
+          await setupToast
+            .getByRole("button", { name: "Dismiss", exact: true })
+            .click();
+          await expect(setupToast).toBeHidden();
+        }
+        if (short) {
+          await page.setViewportSize({ width: 320, height: 568 });
+          await page.locator("html").evaluate((html) => {
+            html.style.fontSize = "32px";
+          });
+          await expect(page.locator(".sys-inspector--takeover")).toBeVisible();
+        }
+        const active = body.getByRole("button", {
+          name: suppress ? "Suppress" : "Unsuppress",
+          exact: true,
+        });
+        await active.scrollIntoViewIfNeeded();
+        await expect(active).toBeEnabled();
+        await expect(active).not.toHaveAttribute("aria-describedby");
+        const status = body.getByRole("status");
+        await expect(status).toHaveCount(1);
+        await expect(status).toHaveText("");
+        expect(
+          await status.evaluate((node) => node.getBoundingClientRect().height),
+        ).toBe(0);
+        const before = await savedWord(page);
+        expect(before.text).toBe("delighted");
+        expect(Boolean(before.suppressed)).toBe(!suppress);
+        let finish!: () => void;
+        const held = new Promise<void>((resolve) => {
+          finish = resolve;
+        });
+        const commands: { type: string; payload: Record<string, unknown> }[] =
+          [];
+        await page.route("**/api/document/command**", async (route) => {
+          const command = route.request().postDataJSON();
+          if (command.type === "SetTranscriptWordSuppressed") {
+            commands.push(command);
+            await held;
+          }
+          await route.continue();
+        });
+        const reply = page.waitForResponse(
+          (response) =>
+            response.url().includes("/api/document/command") &&
+            response.request().postDataJSON()?.type ===
+              "SetTranscriptWordSuppressed",
+        );
+        try {
+          if (touch) await active.tap();
+          else await active.press("Enter");
+          await expect.poll(() => commands.length).toBe(1);
+          await expect(active).toBeDisabled();
+          await expect(status).toHaveText(WORD_WAIT_REASON);
+          const note = status.getByText(WORD_WAIT_REASON, { exact: true });
+          const noteId = await note.getAttribute("id");
+          if (!noteId) throw new Error("wait note lacks a description id");
+          const buttons = body.locator(".modifier-actions").getByRole("button");
+          await expect(buttons).toHaveCount(suppress ? 1 : 2);
+          for (const button of await buttons.all()) {
+            await expect(button).toBeDisabled();
+            await expect(button).toHaveAccessibleDescription(WORD_WAIT_REASON);
+            await expect(button).toHaveAttribute("aria-describedby", noteId);
+          }
+          await status.scrollIntoViewIfNeeded();
+          await expect(note).toBeInViewport({ ratio: 1 });
+          await expect(active).toBeInViewport({ ratio: 1 });
+          for (const target of [note, active]) {
+            expect(
+              await target.evaluate((element) => {
+                const rect = element.getBoundingClientRect();
+                return element.contains(
+                  document.elementFromPoint(
+                    rect.x + rect.width / 2,
+                    rect.y + rect.height / 2,
+                  ),
+                );
+              }),
+            ).toBe(true);
+          }
+          const activeBox = await active.boundingBox();
+          const noteBox = await note.boundingBox();
+          expect(activeBox).not.toBeNull();
+          expect(noteBox).not.toBeNull();
+          expect(noteBox!.y).toBeGreaterThanOrEqual(
+            activeBox!.y + activeBox!.height,
+          );
+          await expectPageAxeClean(page, ".sys-inspector");
+          await page.screenshot({ path: testInfo.outputPath("held.png") });
+        } finally {
+          finish();
+        }
+        expect((await reply).ok()).toBe(true);
+        const recovered = body.getByRole("button", {
+          name: suppress ? "Unsuppress" : "Suppress",
+          exact: true,
+        });
+        await expect(recovered).toBeEnabled();
+        await expect(status).toHaveText("");
+        expect(
+          await status.evaluate((node) => node.getBoundingClientRect().height),
+        ).toBe(0);
+        for (const button of await body
+          .locator(".modifier-actions")
+          .getByRole("button")
+          .all()) {
+          await expect(button).toBeEnabled();
+          await expect(button).not.toHaveAttribute("aria-describedby");
+          await expect(button).not.toHaveAccessibleDescription(
+            WORD_WAIT_REASON,
+          );
+        }
+        expect(commands).toHaveLength(1);
+        expect(commands[0].payload).toEqual({
+          track_id: "reference",
+          word_index: 3,
+          suppressed: suppress,
+          expected_text: "delighted",
+        });
+        const after = await savedWord(page);
+        expect(Boolean(after.suppressed)).toBe(suppress);
+        expect(after).toMatchObject({
+          text: before.text,
+          start: before.start,
+          end: before.end,
+        });
+        expect(Boolean(after.ignored)).toBe(Boolean(before.ignored));
+        if (suppress) await expect(word).toHaveAttribute("data-state", "muted");
+        else await expect(word).not.toHaveAttribute("data-state", "muted");
+        await recovered.focus();
+        await expect(recovered).toBeFocused();
+        await page.keyboard.press("Tab");
+        await expect(
+          body.getByRole("button", {
+            name: "Return to automatic",
+            exact: true,
+          }),
+        ).toBeFocused();
+        await expectPageAxeClean(page, ".sys-inspector");
+      });
+    }
+  });
+}

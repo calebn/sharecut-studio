@@ -9,22 +9,24 @@ import {
   TRANSCRIPT_UNSUPPRESS_TIP,
 } from "../../transcript/transcriptModeCopy";
 import { Button, InlineError } from "../../ui";
-import { BUSY_REASON } from "../../ui/disabledReason";
+import { BUSY_REASON, useDisabledReasonNote } from "../../ui/disabledReason";
 import { useTranscriptWord, useWordTarget, type WordRef } from "./wordTarget";
 
 export function WordActions(ref: WordRef) {
   const t = useWordTarget(ref);
   const { word, wordSpanText, projectPath, busy, error, runForWord } = t;
   const { trackId, sourceId, wordIndex } = ref;
+  const reason = busy ? BUSY_REASON : undefined;
+  const wait = useDisabledReasonNote(reason, "sys-inspector-note", true);
   if (!word) return null;
   const suppressed = Boolean(word.suppressed);
   const locked = Boolean(word.audibility_locked);
-  const reason = busy ? BUSY_REASON : undefined;
   return (
     <div className="inspector edit-sheet-part">
       <div className="modifier-actions">
         <Button
           disabledReason={reason}
+          {...wait.describedBy}
           title={
             suppressed ? TRANSCRIPT_UNSUPPRESS_TIP : TRANSCRIPT_SUPPRESS_TIP
           }
@@ -51,6 +53,7 @@ export function WordActions(ref: WordRef) {
         {locked ? (
           <Button
             disabledReason={reason}
+            {...wait.describedBy}
             title={TRANSCRIPT_RETURN_TO_AUTOMATIC_TIP}
             onClick={() =>
               void (async () => {
@@ -77,6 +80,7 @@ export function WordActions(ref: WordRef) {
             Return to automatic
           </Button>
         ) : null}
+        {wait.note}
       </div>
       <InlineError message={error} />
     </div>
