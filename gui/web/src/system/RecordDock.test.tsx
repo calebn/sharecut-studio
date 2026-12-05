@@ -672,13 +672,59 @@ describe("RecordDock", () => {
       expect(note()).toHaveTextContent("Waiting for Ava to join");
     });
 
-    it("prints nothing for a busy-only reason, with no dangling id", () => {
-      render(
+    it("prints and announces the busy reason until the command settles", () => {
+      const { rerender } = render(<RecordDock seat="host" record={record} />);
+      const status = screen.getByRole("status");
+      expect(status).toBeEmptyDOMElement();
+
+      rerender(
         <RecordDock seat="host" record={{ ...record, busy: true }} labelled />,
       );
-      expect(note()).toBeNull();
+      expect(note()).toBeVisible();
+      expect(status).toHaveTextContent(
+        "Wait for the current action to finish.",
+      );
       expect(recordButton()).toBeDisabled();
+      expect(recordButton()).toHaveAccessibleDescription(
+        "Wait for the current action to finish.",
+      );
+
+      rerender(<RecordDock seat="host" record={record} />);
+      expect(note()).toBeNull();
+      expect(status).toBeEmptyDOMElement();
+      expect(recordButton()).toBeEnabled();
       expect(recordButton()).not.toHaveAttribute("aria-describedby");
+    });
+
+    it("shares the busy reason between Resume and Stop in a paused take", async () => {
+      const onStop = vi.fn();
+      const paused = { ...record, face: "paused" as const };
+      const { rerender } = render(
+        <RecordDock
+          seat="host"
+          record={{ ...paused, busy: true }}
+          onStop={onStop}
+          labelled
+        />,
+      );
+      const resume = screen.getByRole("button", { name: "Resume recording" });
+      const stop = screen.getByRole("button", { name: "Stop take" });
+      for (const button of [resume, stop]) {
+        expect(button).toBeDisabled();
+        expect(button).toHaveAttribute("aria-describedby", note()?.id);
+        expect(button).toHaveAccessibleDescription(
+          "Wait for the current action to finish.",
+        );
+      }
+      await userEvent.click(stop);
+      expect(onStop).not.toHaveBeenCalled();
+
+      rerender(<RecordDock seat="host" record={paused} onStop={onStop} />);
+      expect(resume).toBeEnabled();
+      expect(stop).toBeEnabled();
+      expect(stop).not.toHaveAttribute("aria-describedby");
+      await userEvent.click(stop);
+      expect(onStop).toHaveBeenCalledOnce();
     });
 
     it("shows the explicit reason when busy too", () => {

@@ -436,7 +436,12 @@ the empty state, not a separate discovery task.
   a real total ([progress.md](progress.md)). The control stays disabled with
   the busy reason, and the status clears when the command ends, leaving the
   result toast and its Undo. The Review queue's Cut all and Shorten all use
-  this working line (#1491, #2165). A job that outlives the panel belongs on the Activity chip.
+  this working line (#1491, #2165). While a recording transport command is
+  pending, the host dock prints and announces the available reason, falling
+  back to **Wait for the current action to finish.** The disabled Record button
+  and the paused Stop control refer to the same note, which updates when the
+  command settles (#1686).
+  A job that outlives the panel belongs on the Activity chip.
 - **Destructive list actions get toast-with-undo.** Approve, reject,
   skip, blade, trim: after the mutation, a transient confirmation
   with an Undo action. The History tab is the backstop, not the
