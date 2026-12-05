@@ -13,6 +13,7 @@ ROUTES = [
     ("GET", "/api/clips/c1/bleed"),
     ("GET", "/api/pending-preview"),
     ("POST", "/api/pending-preview/warm"),
+    ("POST", "/api/level-profile/warm"),
     ("POST", "/api/range-audio"),
     ("POST", "/api/export/bounce"),
     ("GET", "/api/export/daw/formats"),

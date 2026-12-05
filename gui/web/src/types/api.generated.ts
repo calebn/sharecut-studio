@@ -1702,6 +1702,10 @@ export interface PopulatedHistoryDiffResult {
   summary: Array<string>;
 }
 
+export interface ProfileWarmResult {
+  status: "ready" | "unavailable" | "deferred";
+}
+
 /** Wire payload for ``POST /api/project/close``. */
 export interface ProjectCloseResponse {
   ok: true;
@@ -3350,6 +3354,7 @@ export interface ApiRouteResponses {
   readonly "POST /api/kits/apply": KitApplyResponse;
   readonly "POST /api/kits/import": KitImportCommitResponse;
   readonly "POST /api/kits/import/preview": KitImportPreviewResponse;
+  readonly "POST /api/level-profile/warm": ProfileWarmResult;
   readonly "POST /api/media/upload": UploadChunkDone | UploadChunkPending;
   readonly "POST /api/pending-preview/warm": WarmPreviewResult;
   readonly "POST /api/pipeline/analyze": PipelineJobResponse;

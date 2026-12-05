@@ -12,6 +12,7 @@ import { useDocumentTitle } from "./hooks/useDocumentTitle";
 import { useFrozenReviewSync } from "./hooks/useFrozenReviewSync";
 import { useGuestSyncAndProjectPoll } from "./hooks/useGuestSyncAndProjectPoll";
 import { useHostSync } from "./hooks/useHostSync";
+import { useLevelProfileWarm } from "./hooks/useLevelProfileWarm";
 import { usePendingMixWarm } from "./hooks/usePendingMixWarm";
 import { usePipelineJob } from "./hooks/usePipelineJob";
 import { usePointerType } from "./hooks/usePointerType";
@@ -211,6 +212,10 @@ export function DawApp({ guestShare = false }: { guestShare?: boolean }) {
   useDawKeymapListener();
   const hostKeeper = useHostKeeperCapture(
     !guestShare && !isShareProjectKey(projectPath),
+  );
+  useLevelProfileWarm(
+    syncEnabled && hasProject,
+    hostKeeper.recordingLocally || hostKeeper.finalizing,
   );
   useHostRecordRecovery(projectPath, syncEnabled && hasProject);
   const hostStartPending = useRecordHostStore((s) => s.startPending);

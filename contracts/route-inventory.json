@@ -401,6 +401,12 @@
     },
     {
       "gate": "host",
+      "handler": "podcast_mcp.gui.routes.document:level_profile_warm",
+      "method": "POST",
+      "path": "/api/level-profile/warm"
+    },
+    {
+      "gate": "host",
       "handler": "podcast_mcp.gui.routes.media:upload_media",
       "method": "POST",
       "path": "/api/media/upload"
