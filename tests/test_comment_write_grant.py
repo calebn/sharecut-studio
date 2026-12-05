@@ -26,6 +26,7 @@ from podcast_mcp.services.collaboration.share import (
 )
 from podcast_mcp.services.document import CommentService
 from podcast_mcp.services.document.comment import run_comment_mutation_with_file_revisions
+from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.util.coded_error import CodedPermissionError
 from podcast_mcp.util.proxy_paths import RELAYED_REQUEST_HEADER
 
@@ -77,6 +78,16 @@ def _seed_on_share(token: str) -> tuple[str, str]:
     return comment.id, comment.action_items[0].id
 
 
+def _only_dispatcher_and_journaled(
+    project: Path, command_type: str, *, client_id: str = "host-gui", role: str = "viewer"
+) -> None:
+    assert write_counts() == {WriteGrantKind.DISPATCHER.value: 1}
+    rows = DocumentSyncService(ProjectWorkspace.open(project)).store.commands_after(0)
+    assert [(r["type"], r["client_id"], r["role"]) for r in rows] == [
+        (command_type, client_id, role)
+    ]
+
+
 def test_the_guard_is_strict_here() -> None:
     assert write_guard_mode() == "strict"
 
@@ -88,7 +99,7 @@ def test_host_post_creates_a_comment(client: TestClient, minimal_project: Path) 
     )
 
     assert res.status_code == 200
-    assert write_counts() == {"legacy_comment": 1}
+    _only_dispatcher_and_journaled(minimal_project, "AddComment")
 
 
 def test_host_patch_resolves(client: TestClient, seeded) -> None:
@@ -99,7 +110,7 @@ def test_host_patch_resolves(client: TestClient, seeded) -> None:
     )
 
     assert res.status_code == 200
-    assert write_counts() == {"legacy_comment": 1}
+    _only_dispatcher_and_journaled(project, "ResolveComment")
 
 
 def test_host_patch_updates_the_body(client: TestClient, seeded) -> None:
@@ -108,7 +119,57 @@ def test_host_patch_updates_the_body(client: TestClient, seeded) -> None:
     res = client.patch(f"/api/comments/{cid}", json={"path": str(project), "body": "new"})
 
     assert res.status_code == 200
-    assert write_counts() == {"legacy_comment": 1}
+    _only_dispatcher_and_journaled(project, "UpdateComment")
+
+
+def test_host_read_only_patch_writes_nothing(client: TestClient, seeded) -> None:
+    project, cid, _ = seeded
+
+    res = client.patch(f"/api/comments/{cid}", json={"path": str(project)})
+
+    assert res.status_code == 200
+    assert res.json()["comment"]["id"] == cid
+    assert write_counts() == {}
+    assert DocumentSyncService(ProjectWorkspace.open(project)).store.commands_after(0) == []
+
+
+def test_host_unknown_track_and_edit_decision_return_400(
+    client: TestClient, minimal_project: Path, seeded
+) -> None:
+    bad_track = client.post(
+        "/api/comments",
+        json={
+            "path": str(minimal_project),
+            "body": "b",
+            "author": "a",
+            "timeline_start": 1.0,
+            "track_ids": ["missing-track"],
+        },
+    )
+    assert bad_track.status_code == 400
+    assert bad_track.headers["X-Sharecut-Error-Code"] == "track_not_found"
+
+    project, cid, _ = seeded
+    bad_patch_track = client.patch(
+        f"/api/comments/{cid}",
+        json={"path": str(project), "track_ids": ["missing-track"]},
+    )
+    assert bad_patch_track.status_code == 400
+    assert bad_patch_track.headers["X-Sharecut-Error-Code"] == "track_not_found"
+
+    bad_edit = client.post(
+        "/api/comments",
+        json={
+            "path": str(minimal_project),
+            "body": "b",
+            "author": "a",
+            "timeline_start": 1.0,
+            "edit_decision_id": "missing-edit",
+        },
+    )
+    assert bad_edit.status_code == 400
+    assert bad_edit.headers["X-Sharecut-Error-Code"] == "edit_not_found"
+    assert write_counts() == {}
 
 
 def test_host_marks_an_action_done(client: TestClient, seeded) -> None:
@@ -120,7 +181,7 @@ def test_host_marks_an_action_done(client: TestClient, seeded) -> None:
     )
 
     assert res.status_code == 200
-    assert write_counts() == {"legacy_comment": 1}
+    _only_dispatcher_and_journaled(project, "SetActionDone")
 
 
 def test_host_replies(client: TestClient, seeded) -> None:
@@ -132,7 +193,7 @@ def test_host_replies(client: TestClient, seeded) -> None:
     )
 
     assert res.status_code == 200
-    assert write_counts() == {"legacy_comment": 1}
+    _only_dispatcher_and_journaled(project, "AddReply")
 
 
 def test_host_deletes(client: TestClient, seeded) -> None:
@@ -141,7 +202,7 @@ def test_host_deletes(client: TestClient, seeded) -> None:
     res = client.delete(f"/api/comments/{cid}", params={"path": str(project)})
 
     assert res.status_code == 200
-    assert write_counts() == {"legacy_comment": 1}
+    _only_dispatcher_and_journaled(project, "DeleteComment")
 
 
 def test_guest_adds_a_comment(minimal_project: Path, sample_wav: Path) -> None:

@@ -59,10 +59,13 @@ def submit_host_command_result(
     payload: dict[str, Any] | None = None,
     *,
     client_id: str = "mcp-agent",
+    role: ClientRole = "agent",
 ) -> dict[str, Any]:
     """Submit one host command and return the handler's own result."""
     return host_command_result(
-        submit_host_document_command(project_path, command_type, payload, client_id=client_id)
+        submit_host_document_command(
+            project_path, command_type, payload, client_id=client_id, role=role
+        )
     )
 
 
