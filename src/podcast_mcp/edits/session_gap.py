@@ -19,11 +19,10 @@ from podcast_mcp.edits.comment_remap import (
     shift_review_anchors_for_insert,
     start_after_insert,
 )
+from podcast_mcp.edits.envelopes import shift_envelopes_for_insert
 from podcast_mcp.edits.ripple import ripple_insert_clips, ripple_remove_clips
-from podcast_mcp.engines.envelope_fades import shift_fade_point_id
 from podcast_mcp.engines.ranges import SPAN_EPS_S
 from podcast_mcp.models import (
-    AutomationEnvelope,
     EpisodeProject,
     InsertAnchor,
     SessionSuggestion,
@@ -35,15 +34,6 @@ _EPS = SPAN_EPS_S
 
 def _moved(value: float, at_sec: float, span_s: float) -> float:
     return start_after_insert(value, at_sec, span_s)
-
-
-def _shift_envelope(env: AutomationEnvelope, at_sec: float, span_s: float) -> AutomationEnvelope:
-    points = []
-    for point in env.points:
-        new_time = max(_moved(point.time, at_sec, span_s), 0.0)
-        new_id = shift_fade_point_id(point.id, point.time, new_time, point.value)
-        points.append(point.model_copy(update={"id": new_id, "time": new_time}))
-    return env.model_copy(update={"points": points})
 
 
 def _shift_anchor(anchor: InsertAnchor | None, at_sec: float, span_s: float) -> InsertAnchor | None:
@@ -81,10 +71,7 @@ def shift_keyed_state_for_insert(
     times of the other pending sessions' anchors. Source-keyed state follows its clips.
     """
     tracks = set(track_ids)
-    project.mix.automation_envelopes = [
-        _shift_envelope(env, at_sec, span_s) if env.track_id in tracks else env
-        for env in project.mix.automation_envelopes
-    ]
+    shift_envelopes_for_insert(project, at_sec, span_s, tracks)
     editorial = project.editorial
     editorial.edit_log = [
         record.model_copy(
