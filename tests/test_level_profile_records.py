@@ -247,3 +247,144 @@ def test_a_new_record_revision_measures_again(
 
     assert measures == [WAVEFORM_SAMPLE_RATE]
     assert set(_records(project)) - before
+
+
+def test_host_prepares_exact_profiles_before_pending_edits(
+    tmp_path: Path, measures: list[int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from fastapi.testclient import TestClient
+
+    from podcast_mcp.gui.server import create_app
+    from podcast_mcp.models import save_project
+
+    project = _project(tmp_path)
+    path = save_project(project)
+    saved = path.read_bytes()
+    raw = tmp_path / "raw" / "host.wav"
+    baseline = {rate: track_level_profile(project, "host", sample_rate=rate) for rate in RATES}
+    assert not _records(project)
+    level_profile._FILE_PROFILES.clear()
+    client = TestClient(create_app())
+    for index, rate in enumerate(RATES, 1):
+        response = client.post(
+            "/api/level-profile/warm",
+            params={"path": str(path)},
+            json={"track_id": "host", "sample_rate": rate},
+        )
+        assert response.json() == {"status": "ready"}, response.text
+        assert len(_records(project)) == index
+        assert path.read_bytes() == saved
+    level_profile._FILE_PROFILES.clear()
+    measures.clear()
+
+    def unexpected_decode(*args, **kwargs):
+        raise AssertionError("exact recorded profile should not decode")
+
+    with monkeypatch.context() as mp:
+        mp.setattr(audio_cache.TrackRmsCache, "from_recording", unexpected_decode)
+        for rate in RATES:
+            assert track_level_profile(project, "host", sample_rate=rate) == baseline[rate]
+        assert not measures
+
+    with wave.open(str(raw), "rb") as handle:
+        params = handle.getparams()
+        quieter = np.frombuffer(handle.readframes(handle.getnframes()), dtype="<i2") // 2
+    with wave.open(str(raw), "wb") as handle:
+        handle.setparams(params)
+        handle.writeframes(quieter.astype("<i2").tobytes())
+    level_profile._FILE_PROFILES.clear()
+    response = client.post(
+        "/api/level-profile/warm",
+        params={"path": str(path)},
+        json={"track_id": "host", "sample_rate": RATES[0]},
+    )
+    assert response.json() == {"status": "ready"}, response.text
+    assert len(_records(project)) == 3
+    assert track_level_profile(project, "host", sample_rate=RATES[0]) != baseline[RATES[0]]
+    assert path.read_bytes() == saved
+
+
+def test_profile_warm_slot_drops_other_work_and_leaves_foreground_readable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    from fastapi.testclient import TestClient
+
+    from podcast_mcp.gui.server import create_app
+    from podcast_mcp.models import save_project
+    from podcast_mcp.util.process import current_niceness
+    from podcast_mcp.util.project_state import render_lock_held
+
+    project = _project(tmp_path)
+    path = save_project(project)
+    started = Event()
+    release = Event()
+    real = audio_cache.track_level_profile
+
+    def hold(proj, track_id, *, sample_rate, record=False):
+        if record:
+            assert current_niceness() == 10
+            assert not render_lock_held(proj)
+            started.set()
+            assert release.wait(10)
+        return real(proj, track_id, sample_rate=sample_rate, record=record)
+
+    monkeypatch.setattr(audio_cache, "track_level_profile", hold)
+    client = TestClient(create_app())
+
+    def prepare(rate):
+        return client.post(
+            "/api/level-profile/warm",
+            params={"path": str(path)},
+            json={"track_id": "host", "sample_rate": rate},
+        )
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        first = pool.submit(prepare, RATES[0])
+        try:
+            assert started.wait(5)
+            assert prepare(RATES[1]).json() == {"status": "deferred"}
+            assert audio_cache.track_level_profile(project, "host", sample_rate=RATES[1]).live
+            assert not first.done()
+        finally:
+            release.set()
+        assert first.result(timeout=5).json() == {"status": "ready"}
+    assert prepare(RATES[1]).json() == {"status": "ready"}
+
+
+def test_profile_warm_defers_suspended_workspace_and_skips_non_dialogue(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from fastapi.testclient import TestClient
+
+    from podcast_mcp.gui.server import create_app
+    from podcast_mcp.models import save_project
+    from podcast_mcp.services.document import profile_warm
+
+    project = _project(tmp_path)
+    project.timeline.tracks.append(
+        Track(
+            id="music",
+            label="music",
+            role=TrackRole.MUSIC,
+            media=MediaAsset(path="raw/host.wav", duration_sec=4),
+        )
+    )
+    path = save_project(project)
+    client = TestClient(create_app())
+
+    def prepare(track_id):
+        return client.post(
+            "/api/level-profile/warm",
+            params={"path": str(path)},
+            json={"track_id": track_id, "sample_rate": 16000},
+        ).json()
+
+    monkeypatch.setattr(profile_warm, "is_workspace_warmup_suspended", lambda _: True)
+    assert prepare("host") == {"status": "deferred"}
+    monkeypatch.setattr(profile_warm, "is_workspace_warmup_suspended", lambda _: False)
+    assert prepare("music") == {"status": "unavailable"}
+    assert prepare("missing") == {"status": "unavailable"}
+    assert not _records(project)

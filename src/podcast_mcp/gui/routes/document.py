@@ -45,6 +45,11 @@ from podcast_mcp.services.document import (
     RoomToneMeasuringError,
     SessionHearResult,
 )
+from podcast_mcp.services.document.profile_warm import (
+    ProfileRate,
+    ProfileWarmResult,
+    warm_level_profile,
+)
 from podcast_mcp.services.document_sync import (
     DocumentConflictError,
     DocumentSyncService,
@@ -194,6 +199,20 @@ def range_audio(
             )
         except RangeChangedError as exc:
             raise coded_exception_error(409, exc, code="range_changed") from exc
+
+
+class LevelProfileWarmRequest(BaseModel):
+    track_id: str
+    sample_rate: ProfileRate
+
+
+@router.post("/api/level-profile/warm", dependencies=_HOST_GATE, response_model=ProfileWarmResult)
+def level_profile_warm(
+    request: Request,
+    body: LevelProfileWarmRequest,
+    path: str = Query(...),
+) -> ProfileWarmResult:
+    return warm_level_profile(resolve_project(path, request), body.track_id, body.sample_rate)
 
 
 @router.post("/api/pending-preview/warm", dependencies=_HOST_GATE, response_model=WarmPreviewResult)
