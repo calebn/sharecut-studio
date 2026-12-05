@@ -131,7 +131,10 @@ def test_changed_target_recomputes_gain_without_measuring(proj):
     assert summary == full_summary
     assert proj.track_by_id("host").gain_db == round(-16.0 - -26.0, 2)
     assert proj.track_by_id("guest").gain_db == round(-16.0 - -23.0, 2)
-    assert _state(proj) == _state(fresh)
+    assert len(proj.editorial.edit_log) == 2
+    assert proj.model_dump(mode="json", exclude={"editorial": {"edit_log"}}) == fresh.model_dump(
+        mode="json", exclude={"editorial": {"edit_log"}}
+    )
 
 
 def _project_copy_of(proj: EpisodeProject) -> EpisodeProject:

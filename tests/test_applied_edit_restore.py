@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from pathlib import Path
 from urllib.parse import quote
 
 import pytest
@@ -1167,3 +1168,402 @@ def test_a_span_without_a_source_shares_one_only_with_another_without(tmp_path):
 
     assert none_pair(tmp_path / "a", "a") == ["ready", "ready"]
     assert none_pair(tmp_path / "n", None) == ["blocked", "history_only"]
+
+
+def _write_mono_wav(path: Path, samples) -> None:
+    import wave
+
+    import numpy as np
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    pcm = np.round(np.clip(samples, -1.0, 1.0) * 32767).astype("<i2")
+    with wave.open(str(path), "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(16_000)
+        handle.writeframes(pcm.tobytes())
+
+
+def _room_tone_samples(seed: int = 13):
+    import numpy as np
+
+    sr = 16_000
+    duration_sec = 10.0
+    samples = np.random.default_rng(seed).normal(0.0, 10 ** (-70.0 / 20), round(duration_sec * sr))
+    i0, i1 = round(1.0 * sr), round(3.0 * sr)
+    t = np.arange(i1 - i0) / sr
+    voice = sum(np.sin(2 * np.pi * 140 * k * t) / k for k in range(1, 8))
+    voice *= 10 ** (-20.0 / 20) / np.sqrt(np.mean(voice**2))
+    samples[i0:i1] += voice
+    return samples
+
+
+def _assert_guest_strips_inverse(ws: ProjectWorkspace) -> None:
+    from podcast_mcp.gui import assembler
+    from podcast_mcp.services.collaboration.share import sanitize_guest_project_view
+
+    view = assembler.build_project_view(ws).model_dump()
+    sanitized = sanitize_guest_project_view(view)
+    records = sanitized["applied_edits"]["records"]
+    assert records
+    for rec in records:
+        assert "inverse" not in rec
+
+
+def _balance_workspace(root: Path, name: str = "bal", *, track_ids: tuple[str, ...] = ("host",)):
+    from unittest.mock import patch
+
+    from podcast_mcp.config.defaults import load_defaults
+    from podcast_mcp.engines.ffmpeg import FFmpegEngine
+    from podcast_mcp.models import EpisodeProject, MediaAsset, Transcript, TranscriptWord
+    from podcast_mcp.pipeline import steps
+    from podcast_mcp.project.store import WriteGrantKind, write_grant
+
+    proj = EpisodeProject.create("balance", str(root / name))
+    for tid in track_ids:
+        _write_mono_wav(proj.workspace_path() / "raw" / f"{tid}.wav", _room_tone_samples())
+        proj.tracks.append(
+            Track(
+                id=tid,
+                label=tid.title(),
+                role=TrackRole.DIALOGUE,
+                speaker=tid,
+                media=MediaAsset(
+                    path=f"raw/{tid}.wav", duration_sec=10.0, sample_rate=16_000, channels=1
+                ),
+            )
+        )
+        proj.clips.append(
+            Clip(id=f"c_{tid}", track_id=tid, source_start=0.0, source_end=10.0, timeline_start=0.0)
+        )
+        proj.transcript_data.per_track.append(
+            Transcript(
+                track_id=tid,
+                words=[
+                    TranscriptWord(text=f"w{i}", start=1.0 + 0.2 * i, end=1.1 + 0.2 * i)
+                    for i in range(6)
+                ],
+            )
+        )
+    proj.tracks[0].gain_db = -1.5
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws = ProjectWorkspace.open(save_project(proj))
+        blocks = [(0.1 * i, -26.0) for i in range(1, 61)]
+        with patch.object(FFmpegEngine, "measure_loudness_blocks", return_value=blocks):
+            steps.balance_tracks(
+                ws.project, {**load_defaults(), "balance": {"dialogue_lufs": -20.0}}
+            )
+        ws.save()
+    return ws
+
+
+def _extract_bed_workspace(root: Path, name: str = "bed"):
+    from podcast_mcp.config.defaults import load_defaults
+    from podcast_mcp.models import EpisodeProject, MediaAsset
+    from podcast_mcp.pipeline import steps
+    from podcast_mcp.project.store import WriteGrantKind, write_grant
+
+    proj = EpisodeProject.create("bed", str(root / name))
+    _write_mono_wav(proj.workspace_path() / "raw" / "host.wav", _room_tone_samples())
+    proj.tracks = [
+        Track(
+            id="host",
+            label="Host",
+            role=TrackRole.DIALOGUE,
+            speaker="host",
+            media=MediaAsset(
+                path="raw/host.wav", duration_sec=10.0, sample_rate=16_000, channels=1
+            ),
+        )
+    ]
+    proj.clips = [
+        Clip(id="c_host", track_id="host", source_start=0.0, source_end=10.0, timeline_start=0.0)
+    ]
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws = ProjectWorkspace.open(save_project(proj))
+        steps.extract_room_tone_beds(ws.project, load_defaults())
+        ws.save()
+    return ws
+
+
+def _gate_fill_workspace(root: Path, name: str = "gf", *, track_ids: tuple[str, ...] = ("host",)):
+    from podcast_mcp.config.defaults import load_defaults
+    from podcast_mcp.models import EpisodeProject, MediaAsset
+    from podcast_mcp.pipeline import steps
+    from podcast_mcp.project.store import WriteGrantKind, write_grant
+    from test_gate_fill import DURATION_SEC, SR, _gated_track
+
+    proj = EpisodeProject.create("gate_fill", str(root / name))
+    for idx, tid in enumerate(track_ids):
+        _write_mono_wav(proj.workspace_path() / "raw" / f"{tid}.wav", _gated_track(seed=1111 + idx))
+        proj.tracks.append(
+            Track(
+                id=tid,
+                label=tid.title(),
+                role=TrackRole.DIALOGUE,
+                speaker=tid,
+                media=MediaAsset(
+                    path=f"raw/{tid}.wav", duration_sec=DURATION_SEC, sample_rate=SR, channels=1
+                ),
+            )
+        )
+        proj.clips.append(
+            Clip(
+                id=f"c_{tid}",
+                track_id=tid,
+                source_start=0.0,
+                source_end=DURATION_SEC,
+                timeline_start=0.0,
+            )
+        )
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws = ProjectWorkspace.open(save_project(proj))
+        steps.fill_gate_holes(ws.project, load_defaults())
+        ws.save()
+    return ws
+
+
+def test_balance_levels_restore_parity_and_idempotent_rerun(tmp_path):
+    from unittest.mock import patch
+
+    from podcast_mcp.config.defaults import load_defaults
+    from podcast_mcp.engines.ffmpeg import FFmpegEngine
+    from podcast_mcp.pipeline import steps
+
+    for surface in [*SURFACES, "service"]:
+        ws = _balance_workspace(tmp_path, surface)
+        with patch.object(
+            FFmpegEngine, "measure_loudness_blocks", side_effect=AssertionError("reused")
+        ):
+            steps.balance_tracks(
+                ws.project, {**load_defaults(), "balance": {"dialogue_lufs": -20.0}}
+            )
+        assert len(ws.project.editorial.edit_log) == 1
+        rec = ws.project.editorial.edit_log[0]
+        assert rec.operation == "balance_levels"
+        assert rec.inverse is not None and rec.inverse.kind == "restore_track_levels"
+        assert _states(ws) == ["ready"]
+        _assert_guest_strips_inverse(ws)
+
+        if surface == "service":
+            result = EditService(ws).revert_applied([rec.id])
+        else:
+            result = _restore(surface, ws, [rec.id])
+        assert result["status"] == "restored"
+        loaded = load_project(ws.path)
+        assert loaded.editorial.edit_log == []
+        host = loaded.track_by_id("host")
+        assert host is not None
+        assert host.gain_db == -1.5
+        assert host.balance_basis is None
+
+
+def test_balance_levels_conflicts_and_consecutive_reverse_restore(tmp_path):
+    from unittest.mock import patch
+
+    from podcast_mcp.config.defaults import load_defaults
+    from podcast_mcp.engines.ffmpeg import FFmpegEngine
+    from podcast_mcp.pipeline import steps
+    from podcast_mcp.project.store import WriteGrantKind, write_grant
+
+    # Track changed -> track_levels_changed, no partial restore
+    ws = _balance_workspace(tmp_path, "changed", track_ids=("host", "guest"))
+    rec_id = ws.project.editorial.edit_log[0].id
+    guest_gain_before = ws.project.track_by_id("guest").gain_db
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws.project.track_by_id("host").gain_db = 9.0
+        ws.save()
+    listed = EditService(ws).list_applied_edits()["records"][0]["restore"]
+    assert listed["state"] == "blocked"
+    assert listed["code"] == "track_levels_changed"
+    conflict = EditService(ws).revert_applied([rec_id])
+    assert conflict["status"] == "conflict"
+    assert conflict["conflicts"][0]["code"] == "track_levels_changed"
+    assert load_project(ws.path).track_by_id("guest").gain_db == guest_gain_before
+
+    # Track missing -> track_missing
+    ws_missing = _balance_workspace(tmp_path, "missing")
+    missing_id = ws_missing.project.editorial.edit_log[0].id
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws_missing.project.tracks = []
+        ws_missing.save()
+    conflict_missing = EditService(ws_missing).revert_applied([missing_id])
+    assert conflict_missing["status"] == "conflict"
+    assert conflict_missing["conflicts"][0]["code"] == "track_missing"
+
+    # Consecutive runs: older alone blocked, both together succeed in reverse order
+    ws2 = _balance_workspace(tmp_path, "consec")
+    blocks = [(0.1 * i, -26.0) for i in range(1, 61)]
+    with write_grant(WriteGrantKind.DISPATCHER):
+        with patch.object(FFmpegEngine, "measure_loudness_blocks", return_value=blocks):
+            steps.balance_tracks(
+                ws2.project, {**load_defaults(), "balance": {"dialogue_lufs": -16.0}}
+            )
+        ws2.save()
+    older, newer = ws2.project.editorial.edit_log
+    assert (
+        EditService(ws2).revert_applied([older.id])["conflicts"][0]["code"]
+        == "track_levels_changed"
+    )
+    both = EditService(ws2).revert_applied([older.id, newer.id])
+    assert both["status"] == "restored"
+    assert both["summary"]["ids"] == [newer.id, older.id]
+    loaded = load_project(ws2.path)
+    assert loaded.editorial.edit_log == []
+    assert loaded.track_by_id("host").gain_db == -1.5
+    assert loaded.track_by_id("host").balance_basis is None
+
+
+def test_extract_room_tone_beds_restore_parity_conflicts_and_consecutive(tmp_path):
+    from podcast_mcp.config.defaults import load_defaults
+    from podcast_mcp.pipeline import steps
+    from podcast_mcp.project.store import WriteGrantKind, write_grant
+
+    for surface in [*SURFACES, "service"]:
+        ws = _extract_bed_workspace(tmp_path, surface)
+        steps.extract_room_tone_beds(ws.project, load_defaults())
+        assert len(ws.project.editorial.edit_log) == 1
+        rec = ws.project.editorial.edit_log[0]
+        assert rec.operation == "extract_room_tone_beds"
+        assert rec.inverse is not None and rec.inverse.kind == "clear_extracted_bed"
+        assert _states(ws) == ["ready"]
+        _assert_guest_strips_inverse(ws)
+
+        if surface == "service":
+            result = EditService(ws).revert_applied([rec.id])
+        else:
+            result = _restore(surface, ws, [rec.id])
+        assert result["status"] == "restored"
+        loaded = load_project(ws.path)
+        assert loaded.editorial.edit_log == []
+        host = loaded.track_by_id("host")
+        assert host is not None
+        assert host.room_tone is None
+        assert host.room_tone_origin is None
+
+    # Swapping/clearing room_tone -> room_tone_changed
+    ws_swap = _extract_bed_workspace(tmp_path, "swap")
+    swap_id = ws_swap.project.editorial.edit_log[0].id
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws_swap.project.track_by_id("host").room_tone_origin = None
+        ws_swap.save()
+    listed = EditService(ws_swap).list_applied_edits()["records"][0]["restore"]
+    assert listed["state"] == "blocked"
+    assert listed["code"] == "room_tone_changed"
+    assert (
+        EditService(ws_swap).revert_applied([swap_id])["conflicts"][0]["code"]
+        == "room_tone_changed"
+    )
+
+    # Track missing -> track_missing
+    ws_missing = _extract_bed_workspace(tmp_path, "bed_missing")
+    missing_id = ws_missing.project.editorial.edit_log[0].id
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws_missing.project.tracks = []
+        ws_missing.save()
+    assert (
+        EditService(ws_missing).revert_applied([missing_id])["conflicts"][0]["code"]
+        == "track_missing"
+    )
+
+    # Replacing an existing extracted bed after audio changed: older blocked, newer stays history-only
+    ws2 = _extract_bed_workspace(tmp_path, "bed_consec")
+    _write_mono_wav(ws2.project.workspace_path() / "raw" / "host.wav", _room_tone_samples(seed=99))
+    with write_grant(WriteGrantKind.DISPATCHER):
+        steps.extract_room_tone_beds(ws2.project, load_defaults())
+        ws2.save()
+    older, newer = ws2.project.editorial.edit_log
+    assert (
+        EditService(ws2).revert_applied([older.id])["conflicts"][0]["code"] == "room_tone_changed"
+    )
+    assert newer.inverse is None
+    assert (
+        EditService(ws2).revert_applied([newer.id])["conflicts"][0]["code"]
+        == "local_restore_requires_history"
+    )
+
+    # Clearing then re-extracting on identical audio: older blocked by newer, newer restores cleanly
+    from podcast_mcp.edits.extracted_bed import clear_extracted_bed
+
+    ws3 = _extract_bed_workspace(tmp_path, "bed_reextract")
+    with write_grant(WriteGrantKind.DISPATCHER):
+        assert clear_extracted_bed(ws3.project, "host")["cleared"] is True
+        steps.extract_room_tone_beds(ws3.project, load_defaults())
+        ws3.save()
+    first, second = ws3.project.editorial.edit_log
+    older_conflict = EditService(ws3).revert_applied([first.id])["conflicts"][0]
+    assert older_conflict["code"] == "room_tone_changed"
+    assert older_conflict["blocked_by"] == [second.id]
+    assert EditService(ws3).revert_applied([second.id])["status"] == "restored"
+    loaded3 = load_project(ws3.path)
+    assert [r.id for r in loaded3.editorial.edit_log] == [first.id]
+    assert loaded3.track_by_id("host").room_tone is None
+
+
+def test_fill_gate_holes_restore_parity_conflicts_and_consecutive(tmp_path):
+    from podcast_mcp.config.defaults import load_defaults
+    from podcast_mcp.pipeline import steps
+    from podcast_mcp.project.store import WriteGrantKind, write_grant
+
+    for surface in [*SURFACES, "service"]:
+        ws = _gate_fill_workspace(tmp_path, surface)
+        steps.fill_gate_holes(ws.project, load_defaults())
+        assert len(ws.project.editorial.edit_log) == 1
+        rec = ws.project.editorial.edit_log[0]
+        assert rec.operation == "fill_gate_holes"
+        assert rec.inverse is not None and rec.inverse.kind == "restore_gate_fill"
+        assert _states(ws) == ["ready"]
+        _assert_guest_strips_inverse(ws)
+
+        if surface == "service":
+            result = EditService(ws).revert_applied([rec.id])
+        else:
+            result = _restore(surface, ws, [rec.id])
+        assert result["status"] == "restored"
+        loaded = load_project(ws.path)
+        assert loaded.editorial.edit_log == []
+        assert loaded.track_by_id("host").gate_fill is None
+
+    # Mutating one track's gate_fill -> gate_fill_changed, no partial restore
+    ws_mut = _gate_fill_workspace(tmp_path, "gf_mut", track_ids=("host", "guest"))
+    mut_id = ws_mut.project.editorial.edit_log[0].id
+    guest_fill_before = ws_mut.project.track_by_id("guest").gate_fill.model_copy(deep=True)
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws_mut.project.track_by_id("host").gate_fill.fade_ms += 5
+        ws_mut.save()
+    listed = EditService(ws_mut).list_applied_edits()["records"][0]["restore"]
+    assert listed["state"] == "blocked"
+    assert listed["code"] == "gate_fill_changed"
+    assert (
+        EditService(ws_mut).revert_applied([mut_id])["conflicts"][0]["code"] == "gate_fill_changed"
+    )
+    assert load_project(ws_mut.path).track_by_id("guest").gate_fill == guest_fill_before
+
+    # Track missing -> track_missing
+    ws_missing = _gate_fill_workspace(tmp_path, "gf_missing")
+    missing_id = ws_missing.project.editorial.edit_log[0].id
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws_missing.project.tracks = []
+        ws_missing.save()
+    assert (
+        EditService(ws_missing).revert_applied([missing_id])["conflicts"][0]["code"]
+        == "track_missing"
+    )
+
+    # Consecutive runs (auto fade_ms=10 then fade_ms=20): older blocked, both restore in reverse order
+    ws2 = _gate_fill_workspace(tmp_path, "gf_consec")
+    with write_grant(WriteGrantKind.DISPATCHER):
+        steps.fill_gate_holes(
+            ws2.project, {**load_defaults(), "gate_fill": {"mode": "auto", "fade_ms": 20}}
+        )
+        ws2.save()
+    older, newer = ws2.project.editorial.edit_log
+    assert (
+        EditService(ws2).revert_applied([older.id])["conflicts"][0]["code"] == "gate_fill_changed"
+    )
+    both = EditService(ws2).revert_applied([older.id, newer.id])
+    assert both["status"] == "restored"
+    assert both["summary"]["ids"] == [newer.id, older.id]
+    loaded2 = load_project(ws2.path)
+    assert loaded2.editorial.edit_log == []
+    assert loaded2.track_by_id("host").gate_fill is None

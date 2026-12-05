@@ -224,6 +224,11 @@ export function recordAnchors(
     case "delete_clips":
       // Recorded by clip id with no source clocks: no tick, and no list shows it since #2293.
       return { kind: "seam", anchors: [] };
+    case "balance_levels":
+    case "extract_room_tone_beds":
+    case "fill_gate_holes":
+      // Track-wide pipeline auto-edits have no point seam tick.
+      return { kind: "edge", anchors: [] };
     default:
       // Unknown or legacy operation: best effort from its source clocks.
       return seamAnchors(record, trackId);
@@ -290,6 +295,9 @@ const OPERATION_LABELS: Record<string, string> = {
   approve_split: "Split",
   roll_clip_join: "Roll join",
   move_clips: "Move",
+  balance_levels: "Auto levels",
+  extract_room_tone_beds: "Room-tone bed",
+  fill_gate_holes: "Gate fill",
 };
 
 /** Human title for a record, e.g. "Ripple delete", "Cut: filler:um", "Mute". */

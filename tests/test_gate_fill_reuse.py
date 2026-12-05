@@ -584,7 +584,10 @@ def test_byte_identical_parity_between_reused_and_forced_fresh_run(
     fresh_summary = gate_fill_engine.fill_gate_holes(fresh_proj, defaults)
 
     assert reused_summary == fresh_summary
-    assert reused_proj.model_dump(mode="json") == fresh_proj.model_dump(mode="json")
+    assert len(reused_proj.editorial.edit_log) == len(proj.editorial.edit_log) + 1
+    assert reused_proj.model_dump(
+        mode="json", exclude={"editorial": {"edit_log"}}
+    ) == fresh_proj.model_dump(mode="json", exclude={"editorial": {"edit_log"}})
     for tid in ("guest", "host"):
         f_fill = fresh_proj.track_by_id(tid).gate_fill
         assert f_fill is not None

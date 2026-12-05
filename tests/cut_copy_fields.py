@@ -13,10 +13,23 @@ SHARED_FIELDS: dict[str, str] = {
         "params reason source_end source_start timeline_end timeline_start track_ids"
     ),
     "AnchorBefore": ("chapter comment end id index kind post_end post_start start"),
+    "BalanceBasis": ("digest measured_lufs speech_gated"),
+    "ClearExtractedBed": ("kind tracks"),
     "EdgeFade": ("fade_ms join_in_mode side source_id source_sec track_id"),
+    "ExtractedBedEntry": ("file_sha256 path track_id"),
+    "GateFill": (
+        "audio_stream fade_ms filled_sec holes level_db media_mtime_ns media_size noise_db path "
+        "source"
+    ),
+    "GateFillBefore": ("applied_gate_fill prev_gate_fill track_id"),
     "ReinsertClips": ("anchors duration_sec edges kind pad tracks"),
     "ReinsertPad": ("clip_ids kind offset_from_seam sec"),
+    "RestoreGateFill": ("kind tracks"),
+    "RestoreTrackLevels": ("kind tracks"),
     "SourceEdge": ("sec source_id"),
+    "TrackLevelBefore": (
+        "applied_balance_basis applied_gain_db prev_balance_basis prev_gain_db track_id"
+    ),
     "TrackSeam": ("post pre removed track_id"),
     "UnmuteSource": ("kind spans"),
     "UnmuteSpan": ("end source_id start track_id"),

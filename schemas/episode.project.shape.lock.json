@@ -1,5 +1,5 @@
 {
-  "project_version": "2.5",
+  "project_version": "2.6",
   "schemas": {
     "serialization": {
       "$defs": {
@@ -145,7 +145,10 @@
                 {
                   "discriminator": {
                     "mapping": {
+                      "clear_extracted_bed": "#/$defs/ClearExtractedBed",
                       "reinsert_clips": "#/$defs/ReinsertClips",
+                      "restore_gate_fill": "#/$defs/RestoreGateFill",
+                      "restore_track_levels": "#/$defs/RestoreTrackLevels",
                       "unmute": "#/$defs/UnmuteSource"
                     },
                     "propertyName": "kind"
@@ -156,6 +159,15 @@
                     },
                     {
                       "$ref": "#/$defs/ReinsertClips"
+                    },
+                    {
+                      "$ref": "#/$defs/RestoreTrackLevels"
+                    },
+                    {
+                      "$ref": "#/$defs/ClearExtractedBed"
+                    },
+                    {
+                      "$ref": "#/$defs/RestoreGateFill"
                     }
                   ]
                 },
@@ -483,6 +495,26 @@
           "required": [
             "time",
             "title"
+          ],
+          "type": "object"
+        },
+        "ClearExtractedBed": {
+          "properties": {
+            "kind": {
+              "const": "clear_extracted_bed",
+              "default": "clear_extracted_bed",
+              "type": "string"
+            },
+            "tracks": {
+              "items": {
+                "$ref": "#/$defs/ExtractedBedEntry"
+              },
+              "minItems": 1,
+              "type": "array"
+            }
+          },
+          "required": [
+            "tracks"
           ],
           "type": "object"
         },
@@ -1340,7 +1372,7 @@
               "$ref": "#/$defs/TranscriptsSection"
             },
             "version": {
-              "default": "2.5",
+              "default": "2.6",
               "type": "string"
             }
           },
@@ -1392,6 +1424,25 @@
             "track_ids",
             "clips",
             "media_seals"
+          ],
+          "type": "object"
+        },
+        "ExtractedBedEntry": {
+          "properties": {
+            "file_sha256": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            },
+            "track_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "track_id",
+            "path",
+            "file_sha256"
           ],
           "type": "object"
         },
@@ -1510,6 +1561,39 @@
             "filled_sec",
             "level_db",
             "fade_ms"
+          ],
+          "type": "object"
+        },
+        "GateFillBefore": {
+          "properties": {
+            "applied_gate_fill": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/GateFill"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "prev_gate_fill": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/GateFill"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "track_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "track_id"
           ],
           "type": "object"
         },
@@ -2468,6 +2552,46 @@
               "type": "boolean"
             }
           },
+          "type": "object"
+        },
+        "RestoreGateFill": {
+          "properties": {
+            "kind": {
+              "const": "restore_gate_fill",
+              "default": "restore_gate_fill",
+              "type": "string"
+            },
+            "tracks": {
+              "items": {
+                "$ref": "#/$defs/GateFillBefore"
+              },
+              "minItems": 1,
+              "type": "array"
+            }
+          },
+          "required": [
+            "tracks"
+          ],
+          "type": "object"
+        },
+        "RestoreTrackLevels": {
+          "properties": {
+            "kind": {
+              "const": "restore_track_levels",
+              "default": "restore_track_levels",
+              "type": "string"
+            },
+            "tracks": {
+              "items": {
+                "$ref": "#/$defs/TrackLevelBefore"
+              },
+              "minItems": 1,
+              "type": "array"
+            }
+          },
+          "required": [
+            "tracks"
+          ],
           "type": "object"
         },
         "RetainedBleedAlignmentDecision": {
@@ -3840,6 +3964,47 @@
           "required": [
             "id",
             "label"
+          ],
+          "type": "object"
+        },
+        "TrackLevelBefore": {
+          "properties": {
+            "applied_balance_basis": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/BalanceBasis"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "applied_gain_db": {
+              "type": "number"
+            },
+            "prev_balance_basis": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/BalanceBasis"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "prev_gain_db": {
+              "type": "number"
+            },
+            "track_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "track_id",
+            "prev_gain_db",
+            "applied_gain_db"
           ],
           "type": "object"
         },
@@ -4489,7 +4654,10 @@
                 {
                   "discriminator": {
                     "mapping": {
+                      "clear_extracted_bed": "#/$defs/ClearExtractedBed",
                       "reinsert_clips": "#/$defs/ReinsertClips",
+                      "restore_gate_fill": "#/$defs/RestoreGateFill",
+                      "restore_track_levels": "#/$defs/RestoreTrackLevels",
                       "unmute": "#/$defs/UnmuteSource"
                     },
                     "propertyName": "kind"
@@ -4500,6 +4668,15 @@
                     },
                     {
                       "$ref": "#/$defs/ReinsertClips"
+                    },
+                    {
+                      "$ref": "#/$defs/RestoreTrackLevels"
+                    },
+                    {
+                      "$ref": "#/$defs/ClearExtractedBed"
+                    },
+                    {
+                      "$ref": "#/$defs/RestoreGateFill"
                     }
                   ]
                 },
@@ -4827,6 +5004,26 @@
           "required": [
             "time",
             "title"
+          ],
+          "type": "object"
+        },
+        "ClearExtractedBed": {
+          "properties": {
+            "kind": {
+              "const": "clear_extracted_bed",
+              "default": "clear_extracted_bed",
+              "type": "string"
+            },
+            "tracks": {
+              "items": {
+                "$ref": "#/$defs/ExtractedBedEntry"
+              },
+              "minItems": 1,
+              "type": "array"
+            }
+          },
+          "required": [
+            "tracks"
           ],
           "type": "object"
         },
@@ -5684,7 +5881,7 @@
               "$ref": "#/$defs/TranscriptsSection"
             },
             "version": {
-              "default": "2.5",
+              "default": "2.6",
               "type": "string"
             }
           },
@@ -5736,6 +5933,25 @@
             "track_ids",
             "clips",
             "media_seals"
+          ],
+          "type": "object"
+        },
+        "ExtractedBedEntry": {
+          "properties": {
+            "file_sha256": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            },
+            "track_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "track_id",
+            "path",
+            "file_sha256"
           ],
           "type": "object"
         },
@@ -5854,6 +6070,39 @@
             "filled_sec",
             "level_db",
             "fade_ms"
+          ],
+          "type": "object"
+        },
+        "GateFillBefore": {
+          "properties": {
+            "applied_gate_fill": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/GateFill"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "prev_gate_fill": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/GateFill"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "track_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "track_id"
           ],
           "type": "object"
         },
@@ -6812,6 +7061,46 @@
               "type": "boolean"
             }
           },
+          "type": "object"
+        },
+        "RestoreGateFill": {
+          "properties": {
+            "kind": {
+              "const": "restore_gate_fill",
+              "default": "restore_gate_fill",
+              "type": "string"
+            },
+            "tracks": {
+              "items": {
+                "$ref": "#/$defs/GateFillBefore"
+              },
+              "minItems": 1,
+              "type": "array"
+            }
+          },
+          "required": [
+            "tracks"
+          ],
+          "type": "object"
+        },
+        "RestoreTrackLevels": {
+          "properties": {
+            "kind": {
+              "const": "restore_track_levels",
+              "default": "restore_track_levels",
+              "type": "string"
+            },
+            "tracks": {
+              "items": {
+                "$ref": "#/$defs/TrackLevelBefore"
+              },
+              "minItems": 1,
+              "type": "array"
+            }
+          },
+          "required": [
+            "tracks"
+          ],
           "type": "object"
         },
         "RetainedBleedAlignmentDecision": {
@@ -8187,6 +8476,47 @@
           ],
           "type": "object"
         },
+        "TrackLevelBefore": {
+          "properties": {
+            "applied_balance_basis": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/BalanceBasis"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "applied_gain_db": {
+              "type": "number"
+            },
+            "prev_balance_basis": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/BalanceBasis"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "prev_gain_db": {
+              "type": "number"
+            },
+            "track_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "track_id",
+            "prev_gain_db",
+            "applied_gain_db"
+          ],
+          "type": "object"
+        },
         "TrackProxy": {
           "properties": {
             "bitrate_kbps": {
@@ -8700,6 +9030,7 @@
     "BoundPad": "forbid",
     "BoundPadLane": "forbid",
     "ChapterMarker": "ignore",
+    "ClearExtractedBed": "ignore",
     "Clip": "ignore",
     "ClipBleedRestore": "ignore",
     "ClipMuteRegion": "ignore",
@@ -8719,8 +9050,10 @@
     "EditorialSection": "ignore",
     "EpisodeProject": "ignore",
     "ExactRangeTarget": "forbid",
+    "ExtractedBedEntry": "ignore",
     "FeedSection": "ignore",
     "GateFill": "ignore",
+    "GateFillBefore": "ignore",
     "HistoryEntry": "ignore",
     "InsertAnchor": "ignore",
     "MediaAsset": "ignore",
@@ -8746,6 +9079,8 @@
     "RenderArtifacts": "ignore",
     "RenderInvalidation": "ignore",
     "RenderSection": "ignore",
+    "RestoreGateFill": "ignore",
+    "RestoreTrackLevels": "ignore",
     "RetainedBleedAlignmentDecision": "ignore",
     "ReviewMixVersion": "ignore",
     "ReviewSection": "ignore",
@@ -8772,6 +9107,7 @@
     "TimelineSection": "ignore",
     "TimingStep": "ignore",
     "Track": "ignore",
+    "TrackLevelBefore": "ignore",
     "TrackProxy": "ignore",
     "TrackSeam": "ignore",
     "Transcript": "ignore",
