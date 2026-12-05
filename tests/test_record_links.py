@@ -14,7 +14,15 @@ from typer.testing import CliRunner
 from podcast_mcp.cli.main import app as cli_app
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.mcp.tools.review import create_record_room_tool, revoke_record_room_tool
-from podcast_mcp.models import Clip, EpisodeProject, Track, TrackRole, load_project, save_project
+from podcast_mcp.models import (
+    Clip,
+    EpisodeProject,
+    SourceRecording,
+    Track,
+    TrackRole,
+    load_project,
+    save_project,
+)
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.record_share import lookup_record_share, record_bootstrap
 from podcast_mcp.services.collaboration.review import ReviewService
@@ -1167,6 +1175,9 @@ def test_minting_a_room_takes_an_insert_or_replace_target(
 
     def build(project):
         project.tracks.append(Track(id="host", label="Host", role=TrackRole.DIALOGUE))
+        project.sources.append(
+            SourceRecording(id="src-base", path="raw/base.wav", duration_sec=10.0)
+        )
         project.clips.append(
             Clip(
                 id="base",

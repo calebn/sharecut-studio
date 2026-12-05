@@ -602,6 +602,6 @@ def test_unknown_track_and_duplicate_clip_ids_refuse(workspace):
     with pytest.raises(BleedRestoreChangedError):
         inspect_clip_bleed(workspace, "selected", track_id="unknown")
     workspace.project.clips[1].id = "selected"
-    workspace.save()
+    save_project(workspace.project, workspace.path)
     with pytest.raises(BleedRestoreChangedError):
         inspect_clip_bleed(workspace, "selected", track_id="host")

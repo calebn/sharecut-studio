@@ -18,11 +18,13 @@ from podcast_mcp.models import (
     Clip,
     RecordSessionRecord,
     SourceClippingRegion,
+    SourceRecording,
+    Track,
     load_project,
     save_project,
 )
 from podcast_mcp.project import store as project_store
-from podcast_mcp.project.store import ProjectStore
+from podcast_mcp.project.store import ProjectStore, WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.share import ShareService
 from podcast_mcp.services.document import HistoryService
@@ -327,10 +329,11 @@ def test_second_session_lands_after_the_existing_episode(
 ):
     _isolate()
     ws = _seed(minimal_project, sample_wav)
-    ws.mutate(
-        "seed episode",
-        "seeded episode",
-        lambda p: p.clips.append(
+
+    def _seed_existing(p) -> None:
+        p.tracks.append(Track(id="existing", label="Existing"))
+        p.sources.append(SourceRecording(id="existing-episode", path="raw/existing.wav"))
+        p.clips.append(
             Clip(
                 id="c-existing",
                 track_id="existing",
@@ -339,8 +342,9 @@ def test_second_session_lands_after_the_existing_episode(
                 source_end=30.0,
                 timeline_start=10.0,
             )
-        ),
-    )
+        )
+
+    ws.mutate("seed episode", "seeded episode", _seed_existing)
     room = ShareService(ws).create_record_room()
     svc, guest = _consent_room(ws, room)
     svc.submit(_cmd("Start"), now_wall_ms=0)
@@ -508,10 +512,11 @@ def test_session_after_a_legacy_unnumbered_session_gets_the_next_number(
 ):
     _isolate()
     ws = _seed(minimal_project, sample_wav)
-    ws.mutate(
-        "seed legacy session",
-        "seeded legacy session",
-        lambda p: p.clips.append(
+
+    def _seed_legacy(p) -> None:
+        p.tracks.append(Track(id="legacy", label="Legacy"))
+        p.sources.append(SourceRecording(id="rec-0123456789ab-0-p_host-0", path="raw/legacy.wav"))
+        p.clips.append(
             Clip(
                 id="c-legacy",
                 track_id="legacy",
@@ -520,8 +525,9 @@ def test_session_after_a_legacy_unnumbered_session_gets_the_next_number(
                 source_end=20.0,
                 timeline_start=0.0,
             )
-        ),
-    )
+        )
+
+    ws.mutate("seed legacy session", "seeded legacy session", _seed_legacy)
     room, landed = _land_session(ws)
     assert landed["clips"][0]["timeline_start"] == pytest.approx(20.0 + TAKE_GAP_MS / 1000)
     assert [(r.session_id, r.number) for r in ws.project.editorial.record_sessions] == [
@@ -551,10 +557,13 @@ def test_legacy_session_landing_again_is_labelled_added_to_session(
     ws = _seed(minimal_project, sample_wav)
     room = ShareService(ws).create_record_room()
     session_id = room["session_id"]
-    ws.mutate(
-        "seed legacy session",
-        "seeded legacy session",
-        lambda p: p.clips.append(
+
+    def _seed_legacy_again(p) -> None:
+        p.tracks.append(Track(id="legacy", label="Legacy"))
+        p.sources.append(
+            SourceRecording(id=f"rec-{session_id}-0-p_host-0", path="raw/legacy-again.wav")
+        )
+        p.clips.append(
             Clip(
                 id="c-legacy",
                 track_id="legacy",
@@ -563,8 +572,9 @@ def test_legacy_session_landing_again_is_labelled_added_to_session(
                 source_end=20.0,
                 timeline_start=0.0,
             )
-        ),
-    )
+        )
+
+    ws.mutate("seed legacy session", "seeded legacy session", _seed_legacy_again)
     svc, guest = _consent_room(ws, room)
     svc.submit(_cmd("Start"), now_wall_ms=0)
     svc.submit(_cmd("Stop"), now_wall_ms=3_000)
@@ -1713,11 +1723,10 @@ def test_missing_acked_source_removed_during_hash_stays_failed(
 
     def remove_source_during_check(path: Path) -> str:
         digest = sha256_file(path)
-        ws.mutate(
-            "before source removal",
-            "after source removal",
-            lambda project: setattr(project, "sources", []),
-        )
+        proj = load_project(ws.path)
+        proj.sources = []
+        with write_grant(WriteGrantKind.DISPATCHER):
+            save_project(proj, ws.path)
         return digest
 
     monkeypatch.setattr(
@@ -1751,11 +1760,10 @@ def test_missing_acked_source_removed_by_another_writer_during_hash_stays_failed
 
     def remove_source_during_check(path: Path) -> str:
         digest = sha256_file(path)
-        ProjectWorkspace.open(minimal_project).mutate(
-            "before source removal",
-            "after source removal",
-            lambda project: setattr(project, "sources", []),
-        )
+        proj = load_project(minimal_project)
+        proj.sources = []
+        with write_grant(WriteGrantKind.DISPATCHER):
+            save_project(proj, minimal_project)
         return digest
 
     monkeypatch.setattr(
@@ -1791,11 +1799,11 @@ def test_reused_raw_source_removed_before_landed_mark_stays_failed(
     def remove_reused_source(*args, **kwargs):
         copied = copy_into_raw(*args, **kwargs)
         raw.unlink()
-        ws.mutate(
-            "before source removal",
-            "after source removal",
-            lambda project: setattr(project, "sources", []),
-        )
+        proj = load_project(ws.path)
+        for src in proj.sources:
+            src.path = "raw/replaced.wav"
+        with write_grant(WriteGrantKind.DISPATCHER):
+            save_project(proj, ws.path)
         return copied
 
     monkeypatch.setattr(landing_module, "_copy_into_raw", remove_reused_source)

@@ -148,6 +148,7 @@ def test_transcript_audio_projection_is_detail_plus_freshness(minimal_project) -
     ws.project.transcripts[0].words[0] = (
         ws.project.transcripts[0].words[0].model_copy(update={"ignored": True})
     )
+    ws.project.timeline.tracks = [Track(id="host", label="Host")]
     ws.project.clips = [
         Clip(id="c1", track_id="host", source_start=0.0, source_end=2.0, timeline_start=0.0)
     ]

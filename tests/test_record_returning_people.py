@@ -13,7 +13,7 @@ from typer.testing import CliRunner
 from podcast_mcp.cli.main import app as cli_app
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.mcp.tools.record import record_assign_track_tool, record_tracks_tool
-from podcast_mcp.models import Clip, Track, TrackRole, load_project, save_project
+from podcast_mcp.models import Clip, SourceRecording, Track, TrackRole, load_project, save_project
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.share import ShareService
 from podcast_mcp.services.document import HistoryService, SessionSuggestionService
@@ -262,6 +262,7 @@ def test_the_host_keeps_their_own_track(minimal_project, sample_wav, tmp_workspa
 
     def seed(p) -> None:
         p.tracks.append(Track(id="p_host", label="Caleb", role=TrackRole.DIALOGUE))
+        p.sources.append(SourceRecording(id="src-h", path="raw/src-h.wav", duration_sec=2.0))
         p.clips.append(
             Clip(
                 id="h1",
@@ -474,6 +475,7 @@ def _sam_project(ws) -> str:
 
     def seed(p) -> None:
         p.tracks.append(Track(id="sam", label="Sam", role=TrackRole.DIALOGUE))
+        p.sources.append(SourceRecording(id="src-s", path="raw/src-s.wav", duration_sec=2.0))
         p.clips.append(
             Clip(
                 id="s1",
@@ -496,6 +498,7 @@ def test_a_renamed_host_and_a_guest_with_the_hosts_old_name_do_not_share_a_track
 
     def seed(p) -> None:
         p.tracks.append(Track(id="p_host", label="Caleb", role=TrackRole.DIALOGUE))
+        p.sources.append(SourceRecording(id="src-h", path="raw/src-h.wav", duration_sec=2.0))
         p.clips.append(
             Clip(
                 id="h1",

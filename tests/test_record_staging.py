@@ -11,6 +11,7 @@ from typer.testing import CliRunner
 
 from podcast_mcp.cli.main import app as cli_app
 from podcast_mcp.edits.comments import add_comment
+from podcast_mcp.edits.record_placement import upsert_source
 from podcast_mcp.edits.ripple import ripple_remove_clips, ripple_track_ids
 from podcast_mcp.edits.session_suggestions import staged_span_s
 from podcast_mcp.mcp.tools.review import (
@@ -608,6 +609,16 @@ def _seed_timeline(ws) -> None:
                 Track(id="music", label="Music", role=TrackRole.MUSIC),
             ]
         )
+        for source_id, speaker in (("src-host", "Host"), ("src-co", "Co"), ("src-music", None)):
+            upsert_source(
+                project,
+                source_id=source_id,
+                rel=f"raw/{source_id}.wav",
+                speaker=speaker,
+                duration_s=10.0,
+                sample_rate=48_000,
+                channels=1,
+            )
         project.clips.extend(
             [
                 Clip(
@@ -898,6 +909,15 @@ def test_accept_at_a_point_in_a_gap_moves_with_the_clip_before_it(
     def build(project: EpisodeProject) -> None:
         project.tracks.append(Track(id="host", label="Host", role=TrackRole.DIALOGUE))
         for clip_id, start in (("a", 0.0), ("b", 6.0)):
+            upsert_source(
+                project,
+                source_id=f"src-{clip_id}",
+                rel=f"raw/src-{clip_id}.wav",
+                speaker="Host",
+                duration_s=10.0,
+                sample_rate=48_000,
+                channels=1,
+            )
             project.clips.append(
                 Clip(
                     id=clip_id,
@@ -1219,6 +1239,15 @@ def test_accept_leaves_a_live_comment_whose_id_belongs_to_another_author(
 def _seed_single_clip(ws, *, start: float = 0.0, end: float = 8.0, source_id: str = "src-a"):
     def build(project: EpisodeProject) -> None:
         project.tracks.append(Track(id="host", label="Host", role=TrackRole.DIALOGUE))
+        upsert_source(
+            project,
+            source_id=source_id,
+            rel=f"raw/{source_id}.wav",
+            speaker="Host",
+            duration_s=max(end, 10.0),
+            sample_rate=48_000,
+            channels=1,
+        )
         project.clips.append(
             Clip(
                 id="a",
@@ -1236,6 +1265,15 @@ def _seed_single_clip(ws, *, start: float = 0.0, end: float = 8.0, source_id: st
 def _seed_replaceable(ws, track_id: str = "ava", label: str = "Ava") -> None:
     def build(project: EpisodeProject) -> None:
         project.tracks.append(Track(id=track_id, label=label, role=TrackRole.DIALOGUE))
+        upsert_source(
+            project,
+            source_id="src-base",
+            rel="raw/src-base.wav",
+            speaker=label,
+            duration_s=10.0,
+            sample_rate=48_000,
+            channels=1,
+        )
         project.clips.append(
             Clip(
                 id="base",
@@ -1327,6 +1365,15 @@ def test_accept_refuses_a_gap_anchor_whose_gap_was_closed(
     def build(project: EpisodeProject) -> None:
         project.tracks.append(Track(id="host", label="Host", role=TrackRole.DIALOGUE))
         for clip_id, start in (("a", 0.0), ("b", 6.0)):
+            upsert_source(
+                project,
+                source_id=f"src-{clip_id}",
+                rel=f"raw/src-{clip_id}.wav",
+                speaker="Host",
+                duration_s=10.0,
+                sample_rate=48_000,
+                channels=1,
+            )
             project.clips.append(
                 Clip(
                     id=clip_id,

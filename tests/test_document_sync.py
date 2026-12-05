@@ -3370,6 +3370,7 @@ def test_a_retry_of_an_ordinary_command_carries_no_ask(minimal_project):
 
 def test_document_set_clips_fade_is_one_command_and_projects_the_clips(minimal_project):
     ws = ProjectWorkspace.open(minimal_project)
+    ws.project.timeline.tracks = [Track(id="host", label="Host")]
     ws.project.timeline.clips = [
         Clip(id=cid, track_id="host", source_start=s, source_end=s + 5.0, timeline_start=s)
         for cid, s in (("c1", 0.0), ("c2", 5.0))

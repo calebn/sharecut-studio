@@ -31,6 +31,7 @@ from podcast_mcp.models import (
     EditDecisionType,
     InsertAnchor,
     SessionSuggestion,
+    SourceRecording,
     Track,
     TrackRole,
 )
@@ -111,6 +112,9 @@ def _episode(ws) -> tuple[dict, str]:
 
     def decorate(project) -> None:
         project.tracks.append(Track(id="music", label="Music", role=TrackRole.MUSIC))
+        project.sources.append(
+            SourceRecording(id="src-music", path="raw/music.wav", duration_sec=2.0)
+        )
         project.clips.append(
             Clip(
                 id="music-1",

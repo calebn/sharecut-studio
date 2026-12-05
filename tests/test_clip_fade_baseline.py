@@ -4,7 +4,7 @@ from contextlib import closing
 import pytest
 
 from history_helpers import history_move
-from podcast_mcp.models import Clip, load_project
+from podcast_mcp.models import Clip, Track, load_project
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import HistoryService
 from podcast_mcp.services.document_sync import DocumentSyncService
@@ -15,6 +15,7 @@ from podcast_mcp.services.document_sync.service import document_db_path
 
 def test_raw_fade_after_undo_refuses_without_persisted_changes(minimal_project):
     ws = ProjectWorkspace.open(minimal_project)
+    ws.project.timeline.tracks = [Track(id="host", label="Host")]
     ws.project.timeline.clips = [
         Clip(
             id="fade",

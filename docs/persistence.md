@@ -395,7 +395,7 @@ or `artifacts/` without updating this catalog, AGENTS.md, and tests.
 
 | Concern | Module |
 |---------|--------|
-| Project load / history commit | `services/app/workspace.py` (`ProjectWorkspace`), `project/history/session.py`, `project/history/rollback.py` |
+| Project load / history commit | `services/app/workspace.py` (`ProjectWorkspace`), `project/store.py` (`ProjectStore`), `project/invariants.py` (`validate_project_invariants`, `ProjectInvariantError`), `project/history/session.py`, `project/history/rollback.py` |
 | Session sync sqlite | `services/session_sync/` (reference for sqlite access patterns) |
 | Share UNIQUE pools | `services/collaboration/share_registry.py` (`ShareRegistryProtocol` / `SqliteShareRegistry`) |
 | Share create / lookup / revoke / registry backup | `services/collaboration/review_shares.py`, `services/collaboration/share.py`, `podcast review backup-registry` |
@@ -437,6 +437,8 @@ while a version already saved in the project retains both.
 An index left ahead of the saved project by a writer killed before its commit is not adopted
 by an empty saved history, on load or in a failed mutation's rollback; the next commit
 rewrites it ([history.md § Storage layout](history.md#storage-layout), #576).
+
+`ProjectStore.commit` runs `validate_project_invariants(project)` (`project/invariants.py`) under `project_commit_lock` before trimming/syncing `history/index.json` or calling `save_project`. The validator is pure O(N) with zero I/O and zero Pydantic re-serialization (measured on a synthetic 3-hour project with 4 tracks, 1200 clips, 60 chapters, 100 comments, 100 edit decisions, and 20 social clip candidates: ~1.31 ms min, ~1.38 ms median, ~1.57 ms p95). Violations raise `ProjectInvariantError` (`CodedValueError`, code `project_invariant_violation`) and fail closed before touching disk: `episode.sharecut` and `history/index.json` stay untouched. Enforced invariants: non-empty unique IDs for tracks, sources, clips, edit decisions, social clip candidates, and comments; clip referential integrity (`clip.track_id` in `tracks`, `clip.source_id` `None` or in `sources`); and finite non-negative/ordered numeric bounds (`clip.source_end > clip.source_start >= 0`, `clip.timeline_start >= 0`, `clip.fade_in_ms >= 0`, `clip.fade_out_ms >= 0`, `clip.gain_db` / `track.gain_db` / `track.fader_db` / `source.offset_sec` finite, `source.duration_sec >= 0`, `timeline.duration_sec >= 0`, `ChapterMarker.time >= 0`, `EditDecision` finite non-negative bounds with `end > start` or `end >= start` for `split` and `crossfade_ms >= 0`, `SocialClipCandidate` `end > start >= 0` and finite `score`, and `TimelineComment` `timeline_start >= 0` with optional `timeline_end >= timeline_start`). Same-track clip overlaps (crossfades, unaligned takes) and historical/tombstone `track_id` / `track_ids` references on comments, edit decisions (`exact_range` / `RemoveTrack`), and social clip candidates stay allowed.
 
 ## Public diagnostics reports (relay)
 
