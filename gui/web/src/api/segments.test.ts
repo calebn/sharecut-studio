@@ -210,17 +210,19 @@ describe("segment insert", () => {
     });
   });
 
-  it("forwards the command options", async () => {
+  it("forwards the command options including command_id", async () => {
     vi.mocked(submitDocumentCommand).mockResolvedValue(envelope(applied));
     await insertSegment(
       "/p",
       { segment_id: "a-1", at: 1 },
       {
         command_id: "cmd-7",
+        refusalInline: "segment_timeline_changed",
       },
     );
     expect(vi.mocked(submitDocumentCommand).mock.calls[0][3]).toEqual({
       command_id: "cmd-7",
+      refusalInline: "segment_timeline_changed",
     });
   });
 

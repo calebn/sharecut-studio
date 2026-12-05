@@ -31,6 +31,10 @@ def _clock(seconds: float) -> str:
     return f"{whole // 60}:{whole % 60:02d}"
 
 
+def _plural(count: int, one: str, many: str) -> str:
+    return f"{count} {one if count == 1 else many}"
+
+
 def _row(segment: SegmentFile) -> str:
     return f"{segment.id}  {segment.kind}  v{segment.version}  {_clock(segment.duration_sec)}  {segment.name}"
 
@@ -167,8 +171,9 @@ def segment_insert_cmd(
         False,
         "--own-lane",
         help="Move nothing: every lane goes on a new track beside what is there, at the level "
-        "the segment was saved with, and nothing ducks it unless you run `podcast edit duck`. "
-        "A dialogue segment is refused (segment_placement_unsupported)",
+        "the segment was saved with, and nothing ducks it unless you run `podcast edit duck`; "
+        "the segment's chapter is added when it has one unless a chapter with the same title "
+        "is already at --at. A dialogue segment is refused (segment_placement_unsupported)",
     ),
     expected_revision: str | None = typer.Option(
         None,
@@ -194,13 +199,19 @@ def segment_insert_cmd(
     if as_json:
         typer.echo(_json(result))
     elif dry_run:
+        clips = result["clips_moved"]
+        chapters = len(result["chapters_moved"])
+        comments = len(result["comments_moved"])
+        pending = result.get("pending_edits_moved", 0)
         typer.echo(
             f"Would insert {result['segment_id']} (v{result['segment_version']}) at "
             f"{result['at']:g} s, {result['duration_sec']:g} s long: the episode would go from "
             f"{result['timeline_duration_before_sec']:g} s to "
-            f"{result['timeline_duration_after_sec']:g} s, {result['clips_moved']} clips, "
-            f"{len(result['chapters_moved'])} chapters and "
-            f"{len(result['comments_moved'])} comments move. Nothing was changed."
+            f"{result['timeline_duration_after_sec']:g} s, "
+            f"{_plural(clips, 'clip', 'clips')}, "
+            f"{_plural(chapters, 'chapter', 'chapters')}, "
+            f"{_plural(comments, 'comment', 'comments')} and "
+            f"{_plural(pending, 'pending edit', 'pending edits')} move. Nothing was changed."
         )
         typer.echo(
             f"Timeline revision {result['timeline_revision']}: insert with "

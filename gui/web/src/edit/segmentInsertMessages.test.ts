@@ -6,11 +6,13 @@ import {
   defaultPlacement,
   INSERT_FAILED,
   insertPreviewLines,
+  PLACEMENT_OPTIONS,
   PREVIEW_FAILED,
   segmentInsertAbandonedMessage,
   segmentInsertedAbandonedMessage,
   segmentInsertedMessage,
   segmentInsertMessage,
+  segmentInsertQueuedAbandonedMessage,
   segmentPreviewMessage,
 } from "./segmentInsertMessages";
 
@@ -35,6 +37,48 @@ describe("segmentInsertMessages", () => {
   it("says a success after leaving went into the episode you left", () => {
     expect(segmentInsertedAbandonedMessage("Cold open")).toBe(
       "Cold open was inserted into the episode you left.",
+    );
+  });
+
+  it("says a queued insert after leaving waits for reconnect on that episode", () => {
+    expect(segmentInsertQueuedAbandonedMessage("Cold open")).toBe(
+      "Insert of Cold open queued for the episode you left. Reconnect to send it.",
+    );
+    expect(segmentInsertQueuedAbandonedMessage("Cold open", "Episode 12")).toBe(
+      "Insert of Cold open queued for Episode 12. Reconnect to send it.",
+    );
+  });
+
+  it("names the episode in abandoned insert messages when known", () => {
+    expect(
+      segmentInsertAbandonedMessage(
+        "Cold open",
+        new ApiError("x", "segment_hash_mismatch", 409),
+        "Episode 12",
+      ),
+    ).toBe("Cold open was not inserted into Episode 12.");
+    expect(
+      segmentInsertAbandonedMessage("Cold open", new Error("boom"), "  "),
+    ).toBe(
+      "Cold open may not have been inserted into the episode you left; check that episode.",
+    );
+    expect(
+      segmentInsertAbandonedMessage(
+        "Cold open",
+        new Error("boom"),
+        "Episode 12",
+      ),
+    ).toBe(
+      "Cold open may not have been inserted into Episode 12; check that episode.",
+    );
+    expect(segmentInsertedAbandonedMessage("Cold open", "Episode 12")).toBe(
+      "Cold open was inserted into Episode 12.",
+    );
+  });
+
+  it("mentions pending edits in the ripple placement hint", () => {
+    expect(PLACEMENT_OPTIONS[0]?.hint).toBe(
+      "Later clips, chapters, comments and pending edits shift by the segment's length.",
     );
   });
 

@@ -10,6 +10,8 @@ import {
   segmentInsertAbandonedMessage,
   segmentInsertedAbandonedMessage,
   segmentInsertedMessage,
+  segmentInsertMessage,
+  segmentInsertQueuedAbandonedMessage,
   segmentInsertQueuedMessage,
 } from "../../edit/segmentInsertMessages";
 import { useViewportClass } from "../../hooks/useViewportClass";
@@ -28,8 +30,10 @@ function OpenInsertSegmentHost() {
   const library = useSegmentLibrary();
   const [held] = useState(() => {
     const s = useDawStore.getState();
+    const episodeTitle = s.project?.meta.name.trim() || null;
     return {
       projectPath: s.projectPath,
+      episodeTitle,
       playheadSec: s.playheadSec,
       timelineEnd: s.project ? timelineEndSec(s.project) : 0,
     };
@@ -48,7 +52,7 @@ function OpenInsertSegmentHost() {
     };
   }, []);
 
-  const { projectPath } = held;
+  const { projectPath, episodeTitle } = held;
   const currentPath = useDawStore((s) => s.projectPath);
   useEffect(() => {
     if (currentPath !== projectPath) setOpen(false);
@@ -61,31 +65,46 @@ function OpenInsertSegmentHost() {
   const onInsert = async ({
     name,
     request,
+    commandId,
   }: {
     name: string;
     request: SegmentInsertRequest;
+    commandId: string;
   }) => {
     const { announceStatus } = useDawStore.getState();
-    const abandoned = () =>
-      !mounted.current || useDawStore.getState().projectPath !== projectPath;
+    const leftEpisode = () =>
+      useDawStore.getState().projectPath !== projectPath;
+    const cardStillOpen = () => mounted.current && !leftEpisode();
     let outcome: Awaited<ReturnType<typeof insertSegment>>;
     try {
       outcome = await insertSegment(projectPath, request, {
+        command_id: commandId,
         refusalInline: SEGMENT_TIMELINE_CHANGED_CODE,
       });
     } catch (error) {
-      if (!abandoned()) throw error;
-      announceStatus(segmentInsertAbandonedMessage(name, error), {
-        tone: "error",
-      });
-      return;
+      if (leftEpisode()) {
+        announceStatus(
+          segmentInsertAbandonedMessage(name, error, episodeTitle),
+          { tone: "error" },
+        );
+        return;
+      }
+      if (!cardStillOpen()) {
+        announceStatus(segmentInsertMessage(error), { tone: "error" });
+        return;
+      }
+      throw error;
     }
     if (outcome.queued) {
-      announceStatus(segmentInsertQueuedMessage(name));
+      announceStatus(
+        leftEpisode()
+          ? segmentInsertQueuedAbandonedMessage(name, episodeTitle)
+          : segmentInsertQueuedMessage(name),
+      );
       return;
     }
-    if (abandoned()) {
-      announceStatus(segmentInsertedAbandonedMessage(name));
+    if (leftEpisode()) {
+      announceStatus(segmentInsertedAbandonedMessage(name, episodeTitle));
       return;
     }
     announceStatus(

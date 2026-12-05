@@ -1487,6 +1487,62 @@ def test_the_cli_hints_at_ducking_for_an_own_lane_insert(tmp_path: Path, project
     assert "level the segment was saved with" in result.output
 
 
+def test_the_cli_own_lane_help_mentions_the_chapter_rule() -> None:
+    result = runner.invoke(app, ["segment", "insert", "--help"])
+    assert result.exit_code == 0, result.output
+    plain = " ".join(re.sub(r"\x1b\[[0-9;]*m", "", result.output).replace("│", " ").split())
+    assert (
+        "the segment's chapter is added when it has one unless a chapter with the same "
+        "title is already at --at"
+    ) in plain
+
+
+def test_the_cli_dry_run_formats_singular_and_plural_move_counts(
+    tmp_path: Path, project: str
+) -> None:
+    from podcast_mcp.models.episode import TimelineComment
+
+    segment = _save(tmp_path, "Counted Intro")
+    proj = load_project(Path(project))
+    proj.review.comments = [
+        TimelineComment(
+            id="cm1", body="note", author="Ana", created_at="2026-11-01", timeline_start=6.0
+        )
+    ]
+    proj.editorial.edit_decisions = [
+        EditDecision(
+            id="ed1", track_id="host", start=5.0, end=5.5, applied=False, timebase="timeline"
+        )
+    ]
+    save_project(proj, Path(project))
+
+    singular = _insert(project, segment.id, 4.0, "--dry-run")
+    assert singular.exit_code == 0, singular.output
+    assert "1 clip, 1 chapter, 1 comment and 1 pending edit move. Nothing was changed." in (
+        singular.output
+    )
+
+    proj = load_project(Path(project))
+    proj.chapters.append(ChapterMarker(time=7.0, title="Endgame"))
+    proj.review.comments.append(
+        TimelineComment(
+            id="cm2", body="note 2", author="Ana", created_at="2026-11-01", timeline_start=7.0
+        )
+    )
+    proj.editorial.edit_decisions.append(
+        EditDecision(
+            id="ed2", track_id="host", start=6.5, end=7.0, applied=False, timebase="timeline"
+        )
+    )
+    save_project(proj, Path(project))
+
+    plural = _insert(project, segment.id, 0.0, "--dry-run")
+    assert plural.exit_code == 0, plural.output
+    assert "2 clips, 2 chapters, 2 comments and 2 pending edits move. Nothing was changed." in (
+        plural.output
+    )
+
+
 def test_the_mcp_tool_takes_a_placement(tmp_path: Path, project: str) -> None:
     from podcast_mcp.mcp.tools import segments as tools
 
