@@ -3952,9 +3952,11 @@ def test_peaks_openapi_lists_every_error_status_and_an_array_of_numbers_for_200(
     op = spec["paths"]["/api/review/{token}/peaks"]["get"]["responses"]
     assert {"400", "403", "404", "429", "500", "503"} <= set(op)
     assert op["200"]["content"]["application/json"]["schema"] == {
-        "type": "array",
-        "items": {"type": "number"},
+        "$ref": "#/components/schemas/ReviewPeaksResponse"
     }
+    resolved = spec["components"]["schemas"]["ReviewPeaksResponse"]
+    assert resolved["type"] == "array"
+    assert resolved["items"] == {"type": "number"}
 
 
 def test_peaks_sidecar_from_an_earlier_process_is_served_without_decoding(
@@ -4173,3 +4175,38 @@ def test_guest_daw_ws_names_the_guest_by_share_id_not_token(
         c.get("label") for c in session["snapshot"].get("clients", []) if c["client_id"] == guest_id
     ]
     assert labels == ["Guest"]
+
+
+def test_guest_review_response_models_omit_host_fields_and_preserve_all_phases(
+    minimal_project, sample_wav, tmp_workspace
+) -> None:
+    from podcast_mcp.gui.response_schemas_review import (
+        GuestDocumentCommandRecordResponse,
+        GuestProjectMetaResponse,
+        GuestReviewVersionResponse,
+    )
+    from podcast_mcp.services.collaboration.share import share_daw_project_view
+    from podcast_mcp.services.document_sync import ViewProjection
+
+    assert not (
+        {"object_store_key", "object_store_uploaded_at"}
+        & set(GuestReviewVersionResponse.model_fields)
+    )
+    assert "path" not in GuestProjectMetaResponse.model_fields
+    assert set(GuestDocumentCommandRecordResponse.model_fields) == {"type"}
+
+    ws = _seed_premix(minimal_project, sample_wav)
+    ver = ReviewService(ws).publish(label="Phases")
+    share = ShareService(ws).create(
+        review_version_id=ver["id"], capabilities=["play", "view", "comment"]
+    )
+    token = share["token"]
+    client = TestClient(create_app())
+
+    for projection in ViewProjection:
+        res = client.get(f"/api/review/{token}/daw/project", params={"phase": projection.value})
+        assert res.status_code == 200, (projection, res.text)
+        body = res.json()
+        expected = share_daw_project_view(token, phase=projection.value)
+        assert set(body.keys()) == set(expected.keys()), projection
+        assert "session_suggestions" not in body

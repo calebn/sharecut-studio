@@ -616,3 +616,22 @@ def test_view_timeline_duration_not_filtered_by_audience_or_projection(
     ws = _duration_workspace(minimal_project, 5.0, _late_clip(), 2.0)
     view = build_project_view(ws, audience=audience, projection=projection)
     assert view.timeline_duration_sec == pytest.approx(12.0)
+
+
+@pytest.mark.parametrize("projection", list(ViewProjection))
+def test_http_project_route_preserves_exact_keys_for_every_projection(
+    minimal_project, projection: ViewProjection
+) -> None:
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+
+    from podcast_mcp.gui.server import create_app
+
+    ws = _with_transcript(minimal_project)
+    client = TestClient(create_app())
+    expected = dump_project_projection(ws, projection=projection)
+    res = client.get(
+        "/api/project", params={"path": str(minimal_project), "phase": projection.value}
+    )
+    assert res.status_code == 200, res.text
+    assert set(res.json().keys()) == set(expected.keys())
