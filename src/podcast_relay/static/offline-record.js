@@ -202,21 +202,24 @@
       status.setAttribute("role", "status");
       status.textContent = "Waiting for host to come online";
       const detail = document.createElement("p");
-      detail.textContent = `${count} full-quality ${count === 1 ? "recording" : "recordings"} (${formatMb(totalBytes)} MB) ${count === 1 ? "is" : "are"} safe on this device. Keep this tab open to send automatically when the host is online, or save a local copy now.`;
+      detail.textContent = `${count} full-quality audio ${count === 1 ? "file" : "files"} (${formatMb(totalBytes)} MB) ${count === 1 ? "is" : "are"} on this device. Keep this tab open to send automatically when the host is online, or ${count === 1 ? "save a local copy now" : "choose a file to save now"}.`;
       const actions = document.createElement("div");
       actions.className = "offline-recovery-actions";
-      const saveBtn = document.createElement("button");
-      saveBtn.type = "button";
-      saveBtn.textContent = "Save a local copy";
-      saveBtn.addEventListener("click", () => {
-        void (async () => {
-          for (const entry of result.files) {
+      for (const [index, entry] of result.files.entries()) {
+        const saveBtn = document.createElement("button");
+        saveBtn.type = "button";
+        saveBtn.textContent =
+          count === 1
+            ? "Save a local copy"
+            : `Save file ${index + 1} · Take ${entry.takeIndex + 1} segment ${entry.segmentIndex + 1} (${formatMb(entry.file.size)} MB)`;
+        saveBtn.addEventListener("click", () => {
+          void (async () => {
             const exportBlob = await playableWavBlob(entry.file);
             downloadFile(exportBlob, entry.filename);
-          }
-        })();
-      });
-      actions.append(saveBtn);
+          })();
+        });
+        actions.append(saveBtn);
+      }
       container.append(heading, status, detail, actions);
       return;
     }

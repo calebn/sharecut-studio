@@ -2775,7 +2775,7 @@ describe("Record stage End room", () => {
     await waitFor(
       () =>
         expect(useAskStore.getState().pending?.question.title).toBe(
-          "End room without Ava's audio?",
+          "End room with Ava's audio still missing?",
         ),
       { timeout: 10000 },
     );

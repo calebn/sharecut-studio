@@ -883,8 +883,10 @@ describe("useEndRoom", () => {
       await endNow(result);
       expect(ask).toHaveBeenCalledTimes(1);
       expect(ask.mock.calls[0]?.[0]).toMatchObject({
-        title: "End room without Ava's audio?",
-        actionLabel: "End room and lose Ava's audio",
+        title: "End room with Ava's audio still missing?",
+        message:
+          "Studio hasn't received all of Ava's audio yet. They may still have a local copy to send later using a recovery link.",
+        actionLabel: "End room with audio still missing",
         keepLabel: "Keep room",
         danger: true,
       });
@@ -961,7 +963,7 @@ describe("useEndRoom", () => {
       expect(ask).not.toHaveBeenCalled();
       await tick(5000);
       expect(ask.mock.calls[0]?.[0]).toMatchObject({
-        title: "End room without Ava and Bea's audio?",
+        title: "End room with Ava and Bea's audio still missing?",
       });
       act(() => result.current.cancel());
     });
@@ -992,7 +994,7 @@ describe("useEndRoom", () => {
       await startEnd(result);
       await waitFor(() => expect(ask).toHaveBeenCalledTimes(1));
       expect(ask.mock.calls[0]?.[0]).toMatchObject({
-        title: "End room without Ava's audio?",
+        title: "End room with Ava's audio still missing?",
       });
       await waitFor(() => expect(endRoom).toHaveBeenCalledTimes(1));
     });
@@ -1010,7 +1012,7 @@ describe("useEndRoom", () => {
       const secondAsk = () => {
         expect(ask).toHaveBeenCalledTimes(2);
         expect(ask.mock.calls[1]?.[0]).toMatchObject({
-          title: "End room without Ava's audio?",
+          title: "End room with Ava's audio still missing?",
         });
       };
 

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { type Browser, expect, type Page, test } from "@playwright/test";
@@ -13,6 +14,7 @@ import {
 import { CHROMIUM_FAKE_MEDIA_ARGS } from "./launchOptions";
 import { LAPTOP, withLiveTake } from "./recordLiveTake";
 import { ensureHostRecordCommand } from "./recordRoom";
+import { setRootFontSize } from "./rootFontSize";
 
 test.use({
   launchOptions: { args: [...CHROMIUM_FAKE_MEDIA_ARGS] },
@@ -479,6 +481,106 @@ test.describe("guest post-session recovery UX", () => {
     await expectReadingSurfaceAxeClean(page);
   });
 
+  test("offline relay identifies saved audio files and downloads only the selected file", async ({
+    page,
+  }) => {
+    const token = "rec-local-copies";
+    await page.route("**/api/relay/offline-record.js", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/javascript; charset=utf-8",
+        body: readOfflineRelayScript(),
+      }),
+    );
+    await page.route(`**/rec/${token}`, (route) =>
+      route.fulfill({
+        status: 503,
+        contentType: "text/html; charset=utf-8",
+        body: buildOfflineRelayHtml(),
+      }),
+    );
+    await page.route(`**/api/rec/${token}/bootstrap`, (route) =>
+      route.fulfill({
+        status: 503,
+        contentType: "application/json",
+        body: JSON.stringify({ detail: "host offline" }),
+      }),
+    );
+
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.goto("/");
+    const localFiles = [
+      {
+        take: 0,
+        segment: 0,
+        pcmBytes: 96_000,
+        label: "Save file 1 · Take 1 segment 1 (0.1 MB)",
+        filename: "full-quality-take-1-segment-1.wav",
+      },
+      {
+        take: 0,
+        segment: 1,
+        pcmBytes: 192_000,
+        label: "Save file 2 · Take 1 segment 2 (0.2 MB)",
+        filename: "full-quality-take-1-segment-2.wav",
+      },
+      {
+        take: 1,
+        segment: 0,
+        pcmBytes: 288_000,
+        label: "Save file 3 · Take 2 segment 1 (0.3 MB)",
+        filename: "full-quality-take-2-segment-1.wav",
+      },
+    ];
+    const seeds: Awaited<ReturnType<typeof seedOpfsKeeper>>[] = [];
+    for (const { take, segment, pcmBytes } of localFiles) {
+      seeds.push(
+        await seedOpfsKeeper(page, {
+          sessionId: "sess-rec-1",
+          participantId: "p_guest",
+          takeIndex: take,
+          segmentIndex: segment,
+          pcmBytes,
+        }),
+      );
+    }
+
+    await page.goto(`/rec/${token}`);
+    await expect(page.getByText(/3 full-quality audio files/)).toBeVisible();
+    const actions = page.getByRole("button", { name: /^Save file / });
+    await expect(actions).toHaveText(localFiles.map((entry) => entry.label));
+    await setRootFontSize(page, 32);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBe(await page.evaluate(() => document.documentElement.clientWidth));
+    await expectReadingSurfaceAxeClean(page);
+    const downloads: string[] = [];
+    page.on("download", (download) =>
+      downloads.push(download.suggestedFilename()),
+    );
+    const expectedDownloads: string[] = [];
+    for (const index of [1, 0, 2]) {
+      const entry = localFiles[index]!;
+      const seed = seeds[index]!;
+      const downloadPromise = page.waitForEvent("download");
+      await page
+        .getByRole("button", { name: entry.label, exact: true })
+        .click();
+      const download = await downloadPromise;
+      expect(download.suggestedFilename()).toBe(entry.filename);
+      const downloadedPath = await download.path();
+      expect(downloadedPath).toBeTruthy();
+      const bytes = readFileSync(downloadedPath!);
+      expect(bytes.byteLength).toBe(seed.byteLength);
+      expect(createHash("sha256").update(bytes).digest("hex")).toBe(
+        seed.fileSha256,
+      );
+      expectedDownloads.push(entry.filename);
+      expect(downloads).toEqual(expectedDownloads);
+    }
+    await expect(actions).toHaveCount(3);
+  });
+
   test("cold-start offline relay HTML reads OPFS, exports lossless WAV, and reloads when Studio returns 200", async ({
     page,
   }) => {
@@ -631,7 +733,7 @@ test.describe("guest post-session recovery UX", () => {
       page.getByText("Waiting for host to come online"),
     ).toBeVisible();
     // Only the real crash WAV is counted; the 44-byte header-only file is ignored.
-    await expect(page.getByText(/1 full-quality recording/)).toBeVisible();
+    await expect(page.getByText(/1 full-quality audio file/)).toBeVisible();
     await expectReadingSurfaceAxeClean(page);
 
     const downloadPromise = page.waitForEvent("download");
