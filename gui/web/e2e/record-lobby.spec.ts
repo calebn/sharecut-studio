@@ -55,7 +55,6 @@ import {
   openPanel,
   openProject,
   phone,
-  setAudition,
   stageTab,
 } from "./stageNav";
 import { trackHeaderButton } from "./trackHeader";
@@ -694,9 +693,23 @@ test.describe("record lobby", () => {
             await expect(more).toBeHidden();
             await expect(invite).toBeHidden();
             await expect(palette).toBeHidden();
-            await expect(audition).toBeHidden();
-            await setAudition(host, "raw");
-            await setAudition(host, "mix");
+            // Since 12f4dc987, A/B stays visible below 22rem whenever measured fit < 8.
+            await expect(audition).toBeVisible();
+            const hearA = audition.getByRole("button", {
+              name: "A",
+              exact: true,
+            });
+            const hearB = audition.getByRole("button", {
+              name: "B",
+              exact: true,
+            });
+            await expect(hearB).toHaveAttribute("aria-pressed", "true");
+            await hearA.click();
+            await expect(hearA).toHaveAttribute("aria-pressed", "true");
+            await expect(hearB).toHaveAttribute("aria-pressed", "false");
+            await hearB.click();
+            await expect(hearB).toHaveAttribute("aria-pressed", "true");
+            await expect(hearA).toHaveAttribute("aria-pressed", "false");
           }
 
           const controls = header
