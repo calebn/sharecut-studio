@@ -438,15 +438,37 @@ def test_a_media_less_lane_with_a_dangling_source_id_but_no_segment_ref_stays_sk
     assert not _stem(proj, "ghost").exists()
 
 
-def test_the_hashless_premix_check_sees_a_lane_fader(episode_path: str, tmp_path: Path) -> None:
+def test_the_hashless_premix_check_marks_an_unmuted_segment_lane_stale(
+    episode_path: str, tmp_path: Path
+) -> None:
     proj = _lane_project(episode_path, tmp_path)
     lane = _lane_id(proj)
     defaults = load_defaults()
     _mix(proj)
     (proj.artifacts_dir() / "premix.hash").unlink()
-    assert premix_stale_vs_mix(proj, defaults) is False
+    assert premix_stale_vs_mix(proj, defaults) is True
     proj.track_by_id(lane).fader_db = -2.0
     assert premix_stale_vs_mix(proj, defaults) is True
+
+
+def test_a_lane_source_oserror_is_a_coded_error(
+    episode_path: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    proj = _lane_project(episode_path, tmp_path)
+    lane = _lane_id(proj)
+    clip = next(c for c in proj.clips if c.track_id == lane)
+    track = next(t for t in proj.tracks if t.id == lane)
+    real_is_file = Path.is_file
+
+    def fail_is_file(self: Path) -> bool:
+        if self.name.startswith("segment-"):
+            raise OSError("permission denied")
+        return real_is_file(self)
+
+    monkeypatch.setattr(Path, "is_file", fail_is_file)
+    with pytest.raises(CodedValueError, match=lane) as caught:
+        _require_segment_sources(proj, track, [clip])
+    assert caught.value.code == "segment_source_missing"
 
 
 def test_the_waveform_candidates_include_a_segment_stem(episode_path: str, tmp_path: Path) -> None:
@@ -668,3 +690,129 @@ def test_a_muted_lane_with_a_stale_stem_is_not_refreshed_by_the_mix(
 
     assert "segment lane" not in summary
     assert _stem(proj, lane).stat().st_mtime_ns == stamp
+
+
+def test_publish_stem_keeps_invalidations_when_asked_but_mix_clears_lane_invalidations(
+    episode_path: str, tmp_path: Path
+) -> None:
+    from podcast_mcp.engines.play_audit import publish_stem
+    from podcast_mcp.engines.render_invalidations import record_invalidation
+
+    proj = _lane_project(episode_path, tmp_path)
+    lane = _lane_id(proj)
+    defaults = load_defaults()
+    _mix(proj)
+
+    record_invalidation(proj, track_ids=[lane], reason="envelope")
+    stem_bytes = _stem(proj, lane).read_bytes()
+    publish_stem(
+        proj,
+        lane,
+        lambda tmp: tmp.write_bytes(stem_bytes),
+        clear_invalidations=False,
+        defaults=defaults,
+    )
+    assert len(proj.render.invalidations) == 1
+
+    _silence_lane(proj, lane)
+    summary = steps.mix_with_music(proj, defaults)
+    assert "1 segment lane stem refreshed" in summary
+    assert proj.render.invalidations == []
+
+
+def test_bare_mix_refreshes_ducked_media_sfx_track_and_clears_invalidation(
+    episode_path: str, tmp_path: Path
+) -> None:
+    import shutil
+
+    from conftest import _lavfi_wav
+    from podcast_mcp.engines.render_invalidations import record_invalidation
+
+    proj = load_project(Path(episode_path))
+    proj.tracks = [t for t in proj.tracks if t.id == "host"]
+    sfx_wav = _lavfi_wav(tmp_path / "sfx.wav", "sine=frequency=660:duration=2")
+    shutil.copy(sfx_wav, proj.workspace_path() / "raw" / "sfx.wav")
+    proj.tracks.append(
+        Track(
+            id="sfx",
+            label="SFX",
+            role=TrackRole.SFX,
+            media=MediaAsset(path="raw/sfx.wav", duration_sec=2.0, sample_rate=48000, channels=1),
+        )
+    )
+    proj.clips.append(
+        Clip(
+            id="c-sfx",
+            track_id="sfx",
+            source_start=0.0,
+            source_end=2.0,
+            timeline_start=1.0,
+        )
+    )
+    save_project(proj, Path(episode_path))
+    proj = load_project(Path(episode_path))
+    defaults = load_defaults()
+    _mix(proj)
+    assert _peak(premix_path(proj), 1.2, 1.8) > 1000
+
+    _silence_lane(proj, "sfx")
+    record_invalidation(proj, track_ids=["sfx"], reason="envelope")
+    assert not stem_is_fresh(proj, "sfx", defaults=defaults)
+
+    summary = steps.mix_with_music(proj, defaults)
+
+    assert "1 segment lane stem refreshed" in summary
+    assert stem_is_fresh(proj, "sfx", defaults=defaults)
+    assert proj.render.invalidations == []
+    assert _peak(_stem(proj, "sfx"), 1.2, 1.8) == 0
+    assert _peak(premix_path(proj), 1.2, 1.8) == 0
+
+
+def test_mix_refresh_non_dialogue_stems_sets_phase_and_honors_cancel(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from podcast_mcp.engines import play_audit
+    from podcast_mcp.pipeline.mix_stems import refresh_non_dialogue_stems
+    from podcast_mcp.util.progress import (
+        CancelledProgress,
+        RecordingProgress,
+        bind_progress,
+        progress_task,
+    )
+    from podcast_mcp.util.project_state import render_cancel_scope
+
+    proj = EpisodeProject.create("t", str(tmp_path / "ws"))
+    ref = SegmentRef(segment_id="s", version=1, content_sha256="0" * 64)
+    proj.tracks = [Track(id="lane", label="L", role=TrackRole.MUSIC)]
+    proj.clips = [
+        Clip(
+            id="c-lane",
+            track_id="lane",
+            source_start=0,
+            source_end=1,
+            timeline_start=0,
+            segment_ref=ref,
+        )
+    ]
+    monkeypatch.setattr(play_audit, "stem_fingerprint", lambda *a, **k: object())
+    monkeypatch.setattr(play_audit, "stem_matches", lambda *a, **k: False)
+    published: list[str] = []
+    monkeypatch.setattr(
+        play_audit,
+        "publish_stem",
+        lambda _p, tid, _r, **_k: published.append(tid) or (tmp_path / f"{tid}.wav"),
+    )
+
+    recorder = RecordingProgress()
+    with bind_progress(recorder), progress_task("mix_with_music", "Mixing") as prog:
+        with render_cancel_scope(lambda: True):
+            with pytest.raises(CancelledProgress):
+                refresh_non_dialogue_stems(
+                    proj,
+                    {},
+                    {"lane": "/old/lane.wav"},
+                    SimpleNamespace(render_dialogue_track=lambda *a, **k: None),
+                    prog=prog,
+                )
+        assert published == []
+        assert any(event.phase == "stems" for event in recorder.events)

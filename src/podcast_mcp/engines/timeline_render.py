@@ -506,7 +506,7 @@ def _require_segment_sources(project: EpisodeProject, track: Track, clips: list[
         source = project.source_by_id(clip.source_id) if clip.source_id else None
         try:
             present = source is not None and resolve_under_workspace(project, source.path).is_file()
-        except ValueError:
+        except (ValueError, OSError):
             present = False
         if not present:
             raise CodedValueError(

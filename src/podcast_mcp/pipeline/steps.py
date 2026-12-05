@@ -42,15 +42,21 @@ from podcast_mcp.pipeline.helpers import (
     replace_effect,
     set_or_replace_chain,
 )
+from podcast_mcp.pipeline.mix_stems import (
+    publish_and_clear_stem,
+)
+from podcast_mcp.pipeline.mix_stems import (
+    refresh_non_dialogue_stems as _refresh_segment_lane_stems,
+)
 from podcast_mcp.pipeline.results import StepOutcome, StepReuse
 from podcast_mcp.util.atomic_json import write_json_atomic, write_text_atomic
 from podcast_mcp.util.atomic_render import render_atomic
 from podcast_mcp.util.batch_scope import batch_scope, frozen_state
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.parallel import run_parallel
-from podcast_mcp.util.progress import ProgressTask, resolve_progress_task
+from podcast_mcp.util.progress import ProgressTask, raise_if_cancel_requested, resolve_progress_task
 from podcast_mcp.util.project_state import current_cancel_check, with_render_lock
-from podcast_mcp.util.tracks import track_has_audio, tracks_with_audio
+from podcast_mcp.util.tracks import tracks_with_audio
 
 log = logging.getLogger(__name__)
 
@@ -593,7 +599,6 @@ def extract_room_tone_beds(project: EpisodeProject, defaults: dict[str, Any]) ->
     from podcast_mcp.engines.room_tone import SampleAbsent
     from podcast_mcp.engines.room_tone_extract import plan_extracted_bed
     from podcast_mcp.pipeline.meta import step_noop_reason
-    from podcast_mcp.util.progress import raise_if_cancel_requested
     from podcast_mcp.util.project_state import live_project
 
     if reason := step_noop_reason("extract_room_tone_beds", defaults):
@@ -1062,46 +1067,12 @@ def _reusable_premix_summary(
     return "reused premix.wav"
 
 
-def _refresh_segment_lane_stems(
-    project: EpisodeProject,
-    defaults: dict[str, Any],
-    rendered: dict[str, Any],
-    eng: Any,
-) -> int:
-    from podcast_mcp.engines.play_audit import publish_stem, stem_fingerprint, stem_matches
-
-    refreshed = 0
-    for track in project.tracks:
-        if (
-            track.media is not None
-            or track.role == TrackRole.DIALOGUE
-            or track.muted
-            or track.id not in rendered
-            or not track_has_audio(project, track)
-        ):
-            continue
-        fingerprint = stem_fingerprint(project, track.id, defaults=defaults)
-        if stem_matches(project, track.id, fingerprint):
-            continue
-        out = publish_stem(
-            project,
-            track.id,
-            functools.partial(eng.render_dialogue_track, project, track, defaults=defaults),
-            clear_invalidations=False,
-            defaults=defaults,
-        )
-        rendered[track.id] = str(out)
-        refreshed += 1
-    return refreshed
-
-
 @with_render_lock
 def mix_with_music(project: EpisodeProject, defaults: dict[str, Any]) -> StepSummary:
     from podcast_mcp.engines.play_audit import (
         clear_premix_hash,
         mix_gains,
         premix_path,
-        publish_stem,
         stem_fingerprint,
         stem_matches,
         write_premix_hash,
@@ -1134,7 +1105,7 @@ def mix_with_music(project: EpisodeProject, defaults: dict[str, Any]) -> StepSum
         "Mixing with music",
         prefer_parent=True,
     ) as prog:
-        lane_refreshed = _refresh_segment_lane_stems(project, defaults, rendered, eng)
+        lane_refreshed = _refresh_segment_lane_stems(project, defaults, rendered, eng, prog=prog)
         prog.set_phase("envelopes", "Building music envelopes…")
         music_envelopes = 0
         duck_stale = 0
@@ -1170,13 +1141,8 @@ def mix_with_music(project: EpisodeProject, defaults: dict[str, Any]) -> StepSum
             if stem_matches(project, track.id, fingerprint):
                 out = stem_path(project, track.id)
             else:
-                out = publish_stem(
-                    project,
-                    track.id,
-                    functools.partial(eng.render_dialogue_track, project, track, defaults=defaults),
-                    clear_invalidations=False,
-                    defaults=defaults,
-                )
+                raise_if_cancel_requested(current_cancel_check())
+                out = publish_and_clear_stem(project, track, eng, defaults=defaults)
                 stems_rendered += 1
             rendered[track.id] = str(out)
             music_envelopes += 1

@@ -145,7 +145,7 @@ def _layout(path: str) -> list[tuple[str, str, float, float]]:
     )
 
 
-def _insert(path: str, segment_id: str, at: float, *extra: str):
+def _insert(path: str, segment_id: str, at: float | str, *extra: str):
     return runner.invoke(app, ["segment", "insert", path, segment_id, "--at", str(at), *extra])
 
 
@@ -1648,6 +1648,17 @@ def test_a_dialogue_segment_insert_marks_reconciliation_stale(tmp_path: Path, pr
     _stamp_fresh(project)
 
     assert _insert(project, segment.id, 4.0).exit_code == 0
+
+    assert _recon(project)["stale"] is True
+
+
+def test_a_dialogue_segment_insert_at_end_marks_reconciliation_stale(
+    tmp_path: Path, project: str
+) -> None:
+    segment = _save(tmp_path, "End Tag", role="dialogue")
+    _stamp_fresh(project)
+
+    assert _insert(project, segment.id, "end").exit_code == 0
 
     assert _recon(project)["stale"] is True
 

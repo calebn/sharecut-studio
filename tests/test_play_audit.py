@@ -582,3 +582,55 @@ def test_media_hashes_resolve_each_source_once_not_each_clip(tmp_path, media_has
     assert resolved.call_count == 2
     (tmp_path / "alt.wav").write_bytes(b"replaced alt take")
     assert media_hash(project, "host", **kwargs) != before
+
+
+def test_hashless_premix_is_stale_for_unmuted_segment_lane_at_zero_db(
+    tmp_path: Path, sample_wav: Path
+) -> None:
+    import os
+
+    from podcast_mcp.engines.play_audit import premix_path, premix_stale_vs_mix
+    from podcast_mcp.models.episode import SegmentRef
+
+    ws = tmp_path / "ws_hashless"
+    (ws / "artifacts" / "tracks").mkdir(parents=True)
+    (ws / "raw").mkdir(parents=True)
+    (ws / "raw" / "host.wav").write_bytes(sample_wav.read_bytes())
+    project = EpisodeProject.create("hashless", str(ws))
+    project.tracks = [
+        Track(
+            id="host",
+            label="Host",
+            role=TrackRole.DIALOGUE,
+            media=MediaAsset(path="raw/host.wav", duration_sec=2.0),
+        )
+    ]
+    project.clips = [
+        Clip(id="c1", track_id="host", source_start=0.0, source_end=2.0, timeline_start=0.0)
+    ]
+    defaults = load_defaults()
+    premix = premix_path(project)
+    premix.write_bytes(sample_wav.read_bytes())
+    assert premix_stale_vs_mix(project, defaults=defaults) is False
+
+    ref = SegmentRef(segment_id="bed", version=1, content_sha256="0" * 64)
+    project.tracks.append(Track(id="bed", label="Bed", role=TrackRole.MUSIC, fader_db=0.0))
+    project.clips.append(
+        Clip(
+            id="c2",
+            track_id="bed",
+            source_id="seg",
+            source_start=0.0,
+            source_end=2.0,
+            timeline_start=0.0,
+            segment_ref=ref,
+        )
+    )
+    bed_stem = stem_path(project, "bed")
+    bed_stem.write_bytes(sample_wav.read_bytes())
+    write_stem_hash(project, "bed", defaults=defaults)
+    assert stem_is_fresh(project, "bed", defaults=defaults)
+    st = premix.stat()
+    os.utime(bed_stem, ns=(st.st_atime_ns, st.st_mtime_ns - 10_000_000))
+
+    assert premix_stale_vs_mix(project, defaults=defaults) is True

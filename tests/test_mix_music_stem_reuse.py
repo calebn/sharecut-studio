@@ -441,3 +441,16 @@ def test_undo_of_an_envelope_edit_then_refresh_matches_a_forced_rerender(warm: E
     assert calls["m1"] == 0
     assert warm.shas()["m1"] == original["m1"]
     warm.assert_matches_forced_rerender()
+
+
+def test_bare_mix_clears_invalidations_when_music_stem_rerenders(warm: Env) -> None:
+    from podcast_mcp.engines.render_invalidations import record_invalidation
+
+    _duck_point(warm)
+    if not warm.project.render.invalidations:
+        record_invalidation(warm.project, track_ids=["m0"], reason="envelope")
+    assert any("m0" in inv.track_ids for inv in warm.project.render.invalidations)
+
+    steps.mix_with_music(warm.project, warm.defaults)
+
+    assert not any("m0" in inv.track_ids for inv in warm.project.render.invalidations)

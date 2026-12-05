@@ -927,6 +927,29 @@ describe("InsertSegmentCard placement", () => {
     }
   });
 
+  it("falls back to Move the rest later when preview refuses own lane", async () => {
+    const loadPreview = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new ApiError("raw", "segment_placement_unsupported", 400),
+      )
+      .mockResolvedValue(insertPreview({ at: 42 }));
+    render(<Anchored handlers={handlersOf({ loadPreview })} rows={rows} />);
+    await pick(/Warm bed/);
+    await screen.findByText(/Preview, from the saved episode/);
+    expect(loadPreview).toHaveBeenNthCalledWith(
+      1,
+      { segment_id: "bed-5c1d", at: 42, placement: "own_lane" },
+      expect.any(AbortSignal),
+    );
+    expect(loadPreview).toHaveBeenNthCalledWith(
+      2,
+      { segment_id: "bed-5c1d", at: 42 },
+      expect.any(AbortSignal),
+    );
+    expect(ripple()).toBeChecked();
+  });
+
   it("falls back to Move the rest later for a music segment the server refuses on its own lane", async () => {
     const onInsert = vi
       .fn()

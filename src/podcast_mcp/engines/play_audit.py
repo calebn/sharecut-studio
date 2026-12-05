@@ -21,7 +21,7 @@ from podcast_mcp.engines.off_speaker_regions import (
 from podcast_mcp.engines.ranges import SPAN_EPS_S
 from podcast_mcp.engines.timed_pieces import expand_timed_clips
 from podcast_mcp.engines.timeline_render import RENDER_SEMANTICS_REV, shell_micro_fade_ms
-from podcast_mcp.models import AutomationEnvelope, Clip, EpisodeProject, Track
+from podcast_mcp.models import AutomationEnvelope, Clip, EpisodeProject, Track, TrackRole
 from podcast_mcp.util.atomic_json import write_text_atomic
 from podcast_mcp.util.atomic_render import render_atomic
 from podcast_mcp.util.batch_scope import frozen
@@ -788,20 +788,20 @@ def clear_premix_hash(project: EpisodeProject) -> None:
 
 
 def premix_stale_vs_mix(project: EpisodeProject, defaults: EffectiveConfig) -> bool:
-    """True when the saved mix settings changed since ``premix.wav`` was mixed.
+    """True when saved mix settings or unhashed segment lanes make ``premix.wav`` stale.
 
-    A premix mixed before this hash existed predates saved volumes, so it's
-    stale once a fader moves off 0 dB. It also counts stale once a track is
-    muted: older mixes skipped muted tracks too, but nothing records which,
-    so a project with a hand-set mute re-mixes once. ``defaults`` is the pipeline config
-    whose ``mix.premix_peak_ceiling_db`` the premix must match.
+    Hashless premixes are stale if muted, non-0 dB, or a media-less non-dialogue lane.
     """
     if not premix_path(project).is_file():
         return False
     stored = read_premix_hash(project)
     if stored is None:
         audible = tracks_with_audio(project)
-        return any(t.fader_db or t.muted for t in project.tracks if t.id in audible)
+        return any(
+            t.fader_db or t.muted or (t.media is None and t.role != TrackRole.DIALOGUE)
+            for t in project.tracks
+            if t.id in audible
+        )
     ceiling = mix_peak_ceiling_db(defaults)
     return stored != mix_render_hash(mix_gains(project), ceiling, defaults=defaults)
 
