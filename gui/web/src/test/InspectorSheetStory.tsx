@@ -22,6 +22,7 @@ export function InspectorSheetStory({ children }: { children: ReactNode }) {
       onClose={() => setOpen(false)}
       backgroundPolicy="interactive"
       title="Inspector"
+      className="bottom-sheet--panel-scroll"
       expanded={expanded}
       onExpandedChange={setExpanded}
     >
