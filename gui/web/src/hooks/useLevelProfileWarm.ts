@@ -1,4 +1,11 @@
-import { useRef } from "react";
+import {
+  createContext,
+  createElement,
+  type ReactNode,
+  useContext,
+  useMemo,
+  useState,
+} from "react";
 import {
   type ProfileRate,
   type ProfileWarmStatus,
@@ -35,6 +42,86 @@ function playbackOrJobBusy(state: ReturnType<typeof useDawStore.getState>) {
   );
 }
 
+type Outcome = ProfileWarmStatus;
+type PreparationPhase =
+  | "waiting"
+  | "running"
+  | "activity"
+  | "pausing"
+  | "paused"
+  | "retry";
+
+export type ProfilePreparation = {
+  phase: PreparationPhase;
+  checked: number;
+  total: number;
+  unavailable: number;
+  onPause: () => void;
+  onResume: () => void;
+  onRetry: () => void;
+};
+
+const ProfilePreparationContext = createContext<ProfilePreparation | null>(
+  null,
+);
+
+export function ProfilePreparationProvider({
+  enabled,
+  recordingBusy,
+  recordBusyNow,
+  children,
+}: {
+  enabled: boolean;
+  recordingBusy: boolean;
+  recordBusyNow: () => boolean;
+  children: ReactNode;
+}) {
+  const value = useLevelProfileWarm(enabled, recordingBusy, recordBusyNow);
+  return createElement(ProfilePreparationContext.Provider, { value }, children);
+}
+
+export function useProfilePreparation() {
+  return useContext(ProfilePreparationContext);
+}
+
+type Preparation = {
+  path: string | null;
+  sources: string;
+  generation: number;
+  paused: boolean;
+  results: ReadonlyMap<string, Outcome>;
+  active: string | null;
+  retry: { key: string; attempts: number } | null;
+};
+
+function reconcile(
+  previous: Preparation,
+  path: string | null,
+  sources: string,
+  keys: Set<string>,
+): Preparation {
+  if (previous.path !== path) {
+    return {
+      path,
+      sources,
+      generation: previous.generation + 1,
+      paused: false,
+      results: new Map(),
+      active: null,
+      retry: null,
+    };
+  }
+  return {
+    ...previous,
+    sources,
+    results: new Map([...previous.results].filter(([key]) => keys.has(key))),
+    active:
+      previous.active && keys.has(previous.active) ? previous.active : null,
+    retry:
+      previous.retry && keys.has(previous.retry.key) ? previous.retry : null,
+  };
+}
+
 // A request can still be decoding after the effect unmounts or switches projects.
 let inFlight: Promise<ProfileWarmStatus> | null = null;
 
@@ -43,30 +130,58 @@ export function useLevelProfileWarm(
   enabled: boolean,
   recordingBusy: boolean,
   recordBusyNow: () => boolean,
-): void {
+): ProfilePreparation | null {
   const projectPath = useDawStore((state) => state.projectPath);
   const sources = useDawStore(sourcesKey);
   const foregroundBusy = useDawStore(playbackOrJobBusy);
-  const completed = useRef(new Set<string>());
+  const units = useMemo<Unit[]>(
+    () =>
+      (JSON.parse(sources) as Source[]).flatMap((source) =>
+        RATES.map((sampleRate) => ({
+          key: JSON.stringify([projectPath, source, sampleRate]),
+          trackId: source[0],
+          sampleRate,
+        })),
+      ),
+    [projectPath, sources],
+  );
+  const [saved, setPreparation] = useState<Preparation>({
+    path: projectPath,
+    sources,
+    generation: 0,
+    paused: false,
+    results: new Map(),
+    active: null,
+    retry: null,
+  });
+  let model = saved;
+  if (model.path !== projectPath || model.sources !== sources) {
+    model = reconcile(
+      model,
+      projectPath,
+      sources,
+      new Set(units.map((unit) => unit.key)),
+    );
+    setPreparation(model);
+  }
+  const eligible = enabled && Boolean(projectPath);
+  const busy = recordingBusy || foregroundBusy;
 
   useTriggerEffect(() => {
-    const units: Unit[] = (JSON.parse(sources) as Source[]).flatMap((source) =>
-      RATES.map((sampleRate) => ({
-        key: JSON.stringify([projectPath, source, sampleRate]),
-        trackId: source[0],
-        sampleRate,
-      })),
-    );
-    const done = completed.current;
-    const keys = new Set(units.map((unit) => unit.key));
-    for (const key of done) {
-      if (!keys.has(key)) done.delete(key);
-    }
-    if (!enabled || recordingBusy || foregroundBusy || !projectPath) return;
+    const unit = units.find((item) => !model.results.has(item.key));
+    if (
+      !eligible ||
+      busy ||
+      model.paused ||
+      model.active ||
+      !projectPath ||
+      !unit
+    )
+      return;
     const path = projectPath;
     let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let attempts = 0;
+    let timer: ReturnType<typeof setTimeout>;
+    const attempts = model.retry?.key === unit.key ? model.retry.attempts : 0;
     const schedule = (delay: number) => {
       if (!cancelled) timer = setTimeout(() => void run(), delay);
     };
@@ -80,8 +195,6 @@ export function useLevelProfileWarm(
         recordBusyNow()
       )
         return;
-      const unit = units.find((item) => !done.has(item.key));
-      if (!unit) return;
       if (inFlight) {
         await inFlight;
         schedule(PROFILE_WARM_IDLE_MS);
@@ -89,31 +202,72 @@ export function useLevelProfileWarm(
       }
       const pending = warmLevelProfile(path, unit.trackId, unit.sampleRate);
       inFlight = pending;
-      const status = await pending;
+      setPreparation((previous) => ({ ...previous, active: unit.key }));
+      const outcome = await pending;
       inFlight = null;
-      if (status === "ready" || status === "unavailable") {
+      setPreparation((previous) => {
         if (
-          sourcesKey(useDawStore.getState()) === sources &&
-          useDawStore.getState().projectPath === path
+          previous.generation !== model.generation ||
+          previous.active !== unit.key
         )
-          done.add(unit.key);
-        attempts = 0;
-        schedule(PROFILE_WARM_IDLE_MS);
-      } else if (++attempts < 3) {
-        schedule(PROFILE_WARM_RETRY_MS);
-      }
+          return previous;
+        if (outcome === "deferred" && attempts < 2) {
+          return {
+            ...previous,
+            active: null,
+            retry: { key: unit.key, attempts: attempts + 1 },
+          };
+        }
+        const results = new Map(previous.results);
+        results.set(unit.key, outcome);
+        return { ...previous, results, active: null, retry: null };
+      });
     };
-    schedule(PROFILE_WARM_IDLE_MS);
+    schedule(attempts ? PROFILE_WARM_RETRY_MS : PROFILE_WARM_IDLE_MS);
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [
-    enabled,
-    recordingBusy,
-    foregroundBusy,
-    projectPath,
-    sources,
-    recordBusyNow,
-  ]);
+  }, [eligible, busy, projectPath, sources, units, model, recordBusyNow]);
+
+  const checked = [...model.results.values()].filter(
+    (outcome) => outcome === "ready",
+  ).length;
+  const unavailable = model.results.size - checked;
+  if (
+    !eligible ||
+    units.length === 0 ||
+    (checked === units.length && unavailable === 0)
+  )
+    return null;
+  const phase: PreparationPhase = model.paused
+    ? model.active
+      ? "pausing"
+      : "paused"
+    : model.active
+      ? "running"
+      : model.results.size === units.length
+        ? "retry"
+        : busy
+          ? "activity"
+          : "waiting";
+  return {
+    phase,
+    checked,
+    total: units.length,
+    unavailable,
+    onPause: () =>
+      setPreparation((previous) => ({ ...previous, paused: true })),
+    onResume: () =>
+      setPreparation((previous) => ({ ...previous, paused: false })),
+    onRetry: () =>
+      setPreparation((previous) => ({
+        ...previous,
+        paused: false,
+        results: new Map(
+          [...previous.results].filter(([, outcome]) => outcome === "ready"),
+        ),
+        retry: null,
+      })),
+  };
 }
