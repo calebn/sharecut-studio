@@ -35,11 +35,7 @@ from podcast_mcp.models.episode import (
 )
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import proxy_media
-from podcast_mcp.services.media.proxy_results import (
-    ProxyDescriptor,
-    ProxyGeometry,
-    ProxyManifest,
-)
+from podcast_mcp.services.media.proxy_results import ProxyDescriptor, ProxyGeometry, ProxyManifest
 from podcast_mcp.util import host_platform
 from podcast_mcp.util.atomic_directory import rename_noreplace
 from podcast_mcp.util.atomic_json import copy_file_atomic
@@ -638,11 +634,22 @@ def _legacy_descriptor(
 
 
 def _save_confirmed(ws: ProjectWorkspace, expected: EpisodeProject) -> None:
+    from podcast_mcp.services.document_sync import submit_system_mutation
+
     try:
-        ws.save()
+        submit_system_mutation(
+            ws,
+            "save proxy manifest",
+            lambda _p: None,
+            mode="save",
+            client_id="system:proxy",
+            projection="shell",
+        )
     except BaseException:
         saved = ws.discard_changes()
-        if saved.model_dump(mode="json") != expected.model_dump(mode="json"):
+        if saved.model_dump(
+            mode="json", exclude={"document_sync": {"last_command"}}
+        ) != expected.model_dump(mode="json", exclude={"document_sync": {"last_command"}}):
             raise
 
 
@@ -825,13 +832,8 @@ def accepted_proxy_chunk_path(
     expected_hash: str | None,
 ) -> Path:
     _safe_id(context_track_id)
-    if (
-        expected_hash is None
-        or not _HASH.fullmatch(expected_hash)
-        or not isinstance(chunk_idx, int)
-        or isinstance(chunk_idx, bool)
-        or chunk_idx < 0
-    ):
+    bad_idx = not isinstance(chunk_idx, int) or isinstance(chunk_idx, bool) or chunk_idx < 0
+    if expected_hash is None or not _HASH.fullmatch(expected_hash) or bad_idx:
         raise _not_found()
     with ws.transaction() as project:
         accepted = _accepted(project)
@@ -880,13 +882,11 @@ def proxy_manifest_payload(
             ],
         }
 
+    urls = legacy_urls or {}
     return {
         "revision": generation.revision,
         "project_basis": generation.project_basis.model_dump(mode="json"),
-        "tracks": {
-            tid: descriptor(artifact, (legacy_urls or {}).get(tid))
-            for tid, artifact in generation.tracks.items()
-        },
+        "tracks": {t: descriptor(a, urls.get(t)) for t, a in generation.tracks.items()},
         "artifacts": {key: descriptor(artifact) for key, artifact in generation.artifacts.items()},
         "occurrences": {
             key: {

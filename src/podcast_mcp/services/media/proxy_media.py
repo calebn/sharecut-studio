@@ -152,10 +152,19 @@ def upload_track_proxy_to_object_store(
             t.proxy.object_store_uploaded_at = uploaded_at
             return {"object_store_prefix": prefix}
 
-        ws.mutate(
-            "before object store upload track proxy",
-            "after object store upload track proxy",
+        from podcast_mcp.services.document_sync import SystemHistorySpec, submit_system_mutation
+
+        submit_system_mutation(
+            ws,
+            "object store upload track proxy",
             mutate,
+            mode="mutate",
+            client_id="system:proxy",
+            projection="shell",
+            history=SystemHistorySpec(
+                before="before object store upload track proxy",
+                after="after object store upload track proxy",
+            ),
         )
         return prefix
 
@@ -224,11 +233,20 @@ def delete_proxy_objects_if_unused(
             t.proxy.object_store_uploaded_at = None
         return {"cleared": True}
 
+    from podcast_mcp.services.document_sync import SystemHistorySpec, submit_system_mutation
+
     try:
-        ws.mutate(
-            "before clear object store proxy keys",
-            "after clear object store proxy keys",
+        submit_system_mutation(
+            ws,
+            "clear object store proxy keys",
             mutate,
+            mode="mutate",
+            client_id="system:proxy",
+            projection="shell",
+            history=SystemHistorySpec(
+                before="before clear object store proxy keys",
+                after="after clear object store proxy keys",
+            ),
         )
     except Exception:
         log.warning("Cleared object storage proxy but failed to update project", exc_info=True)

@@ -94,10 +94,19 @@ def ensure_version_mp3(ws: ProjectWorkspace, version_id: str) -> Path:
         path = encode_version_mp3(p, version_id)
         return {"mp3_relpath": get_version(p, version_id).mp3_relpath, "path": str(path)}
 
-    result = ws.mutate(
-        "before encode review mp3",
-        "after encode review mp3",
+    from podcast_mcp.services.document_sync import SystemHistorySpec, submit_system_mutation
+
+    result = submit_system_mutation(
+        ws,
+        "encode review mp3",
         mutate,
+        mode="mutate",
+        client_id="system:review_media",
+        projection="full",
+        history=SystemHistorySpec(
+            before="before encode review mp3",
+            after="after encode review mp3",
+        ),
     )
     return Path(result["path"])
 
@@ -134,10 +143,19 @@ def upload_review_version_to_object_store(
             v.object_store_uploaded_at = uploaded_at
             return {"object_store_key": key, "object_store_uploaded_at": uploaded_at}
 
-        ws.mutate(
-            "before object store upload review mp3",
-            "after object store upload review mp3",
+        from podcast_mcp.services.document_sync import SystemHistorySpec, submit_system_mutation
+
+        submit_system_mutation(
+            ws,
+            "object store upload review mp3",
             mutate,
+            mode="mutate",
+            client_id="system:review_media",
+            projection="full",
+            history=SystemHistorySpec(
+                before="before object store upload review mp3",
+                after="after object store upload review mp3",
+            ),
         )
         return key
 
@@ -199,11 +217,20 @@ def delete_object_store_object_if_unused(
         v.object_store_uploaded_at = None
         return {"cleared": True}
 
+    from podcast_mcp.services.document_sync import SystemHistorySpec, submit_system_mutation
+
     try:
-        ws.mutate(
-            "before clear object store review key",
-            "after clear object store review key",
+        submit_system_mutation(
+            ws,
+            "clear object store review key",
             mutate,
+            mode="mutate",
+            client_id="system:review_media",
+            projection="full",
+            history=SystemHistorySpec(
+                before="before clear object store review key",
+                after="after clear object store review key",
+            ),
         )
     except Exception:
         log.warning("Cleared object storage object but failed to update project", exc_info=True)

@@ -259,10 +259,19 @@ class SpeakerService:
                 dry_run=True,
                 progress=resolve_progress(progress),
             )
-        return self.ws.mutate(
-            "before speaker gate",
-            "after speaker gate",
+        from podcast_mcp.services.document_sync import SystemHistorySpec, submit_system_mutation
+
+        return submit_system_mutation(
+            self.ws,
+            "speaker gate",
             mutate,
+            mode="mutate",
+            client_id="system:speaker",
+            projection="full",
+            history=SystemHistorySpec(
+                before="before speaker gate",
+                after="after speaker gate",
+            ),
         )
 
     def attribute(
@@ -288,10 +297,19 @@ class SpeakerService:
                 dry_run=True,
                 progress=resolve_progress(progress),
             )
-        return self.ws.mutate(
-            "before speaker attribute",
-            "after speaker attribute",
+        from podcast_mcp.services.document_sync import SystemHistorySpec, submit_system_mutation
+
+        return submit_system_mutation(
+            self.ws,
+            "speaker attribute",
             mutate,
+            mode="mutate",
+            client_id="system:speaker",
+            projection="full",
+            history=SystemHistorySpec(
+                before="before speaker attribute",
+                after="after speaker attribute",
+            ),
         )
 
     def check_split(
@@ -405,17 +423,26 @@ class SpeakerService:
                 room_tone_fill=room_tone_fill,
             )
 
-        result = self.ws.mutate(
-            "before split speakers",
-            "after split speakers",
+        from podcast_mcp.services.document_sync import SystemHistorySpec, submit_system_mutation
+
+        result = submit_system_mutation(
+            self.ws,
+            "split speakers",
             apply_split,
-            operation="split_speakers",
-            params={
-                "track_id": track_id,
-                "speaker_count": count,
-                "crosstalk_mode": crosstalk_mode,
-                "room_tone_fill": room_tone_fill,
-            },
+            mode="mutate",
+            client_id="system:speaker",
+            projection="full",
+            history=SystemHistorySpec(
+                before="before split speakers",
+                after="after split speakers",
+                operation="split_speakers",
+                params={
+                    "track_id": track_id,
+                    "speaker_count": count,
+                    "crosstalk_mode": crosstalk_mode,
+                    "room_tone_fill": room_tone_fill,
+                },
+            ),
         )
         for lane in result["lanes"][1:]:
             track = self.ws.project.track_by_id(lane["track_id"])
@@ -423,9 +450,6 @@ class SpeakerService:
                 schedule_track_waveforms(
                     self.ws.project, track, defaults=self.ws.effective_config()
                 )
-        from podcast_mcp.services.document_sync import after_agent_mutation
-
-        after_agent_mutation(self.ws)
         return {
             **result,
             "history_head_id": self.ws.project.history.head_id(),
@@ -461,16 +485,22 @@ class SpeakerService:
                 )
             source_start, source_end = float(mapped[0][0]), float(mapped[0][1])
         move = LaneSpanMove(from_lane, to_lane, source_start, source_end)
-        result = self.ws.mutate(
-            f"before move lane span on {from_lane}",
-            f"after move lane span to {to_lane}",
-            lambda p: move_lane_span(p, move),
-            operation="move_lane_span",
-            params=asdict(move),
-        )
-        from podcast_mcp.services.document_sync import after_agent_mutation
+        from podcast_mcp.services.document_sync import SystemHistorySpec, submit_system_mutation
 
-        after_agent_mutation(self.ws)
+        result = submit_system_mutation(
+            self.ws,
+            "move lane span",
+            lambda p: move_lane_span(p, move),
+            mode="mutate",
+            client_id="system:speaker",
+            projection="full",
+            history=SystemHistorySpec(
+                before=f"before move lane span on {from_lane}",
+                after=f"after move lane span to {to_lane}",
+                operation="move_lane_span",
+                params=asdict(move),
+            ),
+        )
         return {
             **result,
             "history_head_id": self.ws.project.history.head_id(),

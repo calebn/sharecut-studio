@@ -404,35 +404,25 @@ class IngestService:
                         rel = rel.replace("\\", "/")
                     except ValueError:
                         rel = src_path.name
-                    sid = f"{_track_id(alignment.name)}_src{i}"
-                    content = result.cross_speaker_offsets.get(alignment.name, 0.0)
                     p.sources.append(
                         SourceRecording(
-                            id=sid,
+                            id=f"{_track_id(alignment.name)}_src{i}",
                             path=rel,
                             speaker=alignment.name,
                             label=src_path.name,
-                            offset_sec=content,
+                            offset_sec=result.cross_speaker_offsets.get(alignment.name, 0.0),
                             duration_sec=source_durations[src_path],
                         )
                     )
 
             for name, media in media_by_speaker.items():
                 tid = _track_id(name)
-                track = Track(
-                    id=tid,
-                    label=name,
-                    role=TrackRole.DIALOGUE,
-                    speaker=name,
-                )
+                track = Track(id=tid, label=name, role=TrackRole.DIALOGUE, speaker=name)
                 p.timeline.tracks.append(track)
                 track.media = media
 
                 speaker_sources = [s for s in p.sources if s.speaker == name]
-                durations: list[float] = []
-                for src in speaker_sources:
-                    dur = float(src.duration_sec or 0.0)
-                    durations.append(dur)
+                durations = [float(src.duration_sec or 0.0) for src in speaker_sources]
                 recorded = SpeakerIngestAlignment(
                     session_start_in_file_sec=result.session_start_in_file_sec.get(name, 0.0),
                     content_align_sec=session_content_offset(
@@ -463,14 +453,26 @@ class IngestService:
                 if not clips:
                     assert media.duration_sec is not None
                     set_track_clips(p, tid, [full_span_clip(tid, media.duration_sec)])
-                    refresh_timeline_duration(p)
                     align_meta[name] = recorded.model_copy()
                 else:
                     set_track_clips(p, tid, clips)
-                    refresh_timeline_duration(p)
+                refresh_timeline_duration(p)
             p.meta.ingest_alignment = align_meta or None
 
-        self.ws.mutate("before ingest consolidate", "after ingest consolidate", mutate)
+        from podcast_mcp.services.document_sync import SystemHistorySpec, submit_system_mutation
+
+        submit_system_mutation(
+            self.ws,
+            "ingest consolidate",
+            mutate,
+            mode="mutate",
+            client_id="system:ingest",
+            projection="full",
+            history=SystemHistorySpec(
+                before="before ingest consolidate",
+                after="after ingest consolidate",
+            ),
+        )
         for track in self.ws.project.tracks:
             schedule_track_waveforms(self.ws.project, track, defaults=self.ws.effective_config())
         return AppliedConsolidation(
@@ -915,21 +917,15 @@ def _file_row(row: ScannedFile, speaker_label: str) -> ImportedFileRow:
 
 
 def _next_steps(audio_dir: Path, manifest: Path, *, dry_run: bool = False) -> list[str]:
-    audio = str(audio_dir)
-    man = str(manifest)
-    if dry_run:
-        return [
-            "Re-run without --dry-run to write ingest.yaml, then:",
-            f"podcast ingest suggest --audio-dir {audio!r} --manifest {man!r}",
-            "Merge suggested session_start_in_file_sec values into ingest.yaml (suggest prints a fragment only)",
-            f"podcast ingest consolidate --audio-dir {audio!r} --manifest {man!r} --project {EPISODE_PROJECT_FILENAME}",
-        ]
-    return [
+    audio, man = str(audio_dir), str(manifest)
+    steps = [
         f"podcast ingest suggest --audio-dir {audio!r} --manifest {man!r}",
         "Merge suggested session_start_in_file_sec values into ingest.yaml (suggest prints a fragment only)",
         f"podcast ingest consolidate --audio-dir {audio!r} --manifest {man!r} --project {EPISODE_PROJECT_FILENAME}",
-        "Or run the pipeline after consolidate (transcribe_tracks → align_tracks)",
     ]
+    if dry_run:
+        return ["Re-run without --dry-run to write ingest.yaml, then:", *steps]
+    return [*steps, "Or run the pipeline after consolidate (transcribe_tracks → align_tracks)"]
 
 
 def verify_result_to_dict(result: VerifyResult) -> VerifyPayload:
