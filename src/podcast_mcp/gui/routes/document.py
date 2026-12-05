@@ -42,12 +42,10 @@ from podcast_mcp.services.document import (
     PENDING_PREVIEW_PAD_MIN_SEC,
     SESSION_HEAR_PUBLIC_EXCLUDE,
     ClipBleedInspection,
-    RoomToneMeasuringError,
-    SessionHearResult,
-)
-from podcast_mcp.services.document.profile_warm import (
     ProfileRate,
     ProfileWarmResult,
+    RoomToneMeasuringError,
+    SessionHearResult,
     warm_level_profile,
 )
 from podcast_mcp.services.document_sync import (
@@ -206,7 +204,9 @@ class LevelProfileWarmRequest(BaseModel):
     sample_rate: ProfileRate
 
 
-@router.post("/api/level-profile/warm", dependencies=_HOST_GATE, response_model=ProfileWarmResult)
+@router.post(
+    "/api/document/level-profile/warm", dependencies=_HOST_GATE, response_model=ProfileWarmResult
+)
 def level_profile_warm(
     request: Request,
     body: LevelProfileWarmRequest,

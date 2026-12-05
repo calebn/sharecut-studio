@@ -329,7 +329,7 @@ than its timeline after applied edits; an overlong stem is stale.
 
 Three idioms cache a value derived from project data; pick by how the input changes:
 
-- **Media on disk** — `functools.lru_cache` keyed on `util.project_state.file_revision(path)` plus the other inputs (`engines/asr_silence._cached_silent_fraction`). The file identity changes when the file does.
+- **Media on disk** — `functools.lru_cache` keyed on `util.project_state.file_revision(path)` plus the other inputs (`engines/asr_silence._cached_silent_fraction`). The file identity changes when the file does. `services/document/profile_warm.py` prepares the existing exact raw-dialogue level profile for one track/rate at a time at the request of the idle host UI. It owns a nonblocking background slot and a workspace admission lease, not a foreground render or commit lock. The same profile reader and revision-keyed records serve foreground edits, pipeline analysis and preparation.
 - **Small immutable geometry** — `lru_cache` keyed on the content itself as a tuple (`engines/session_timeline._build_index` on clip keys). Building the key is cheap relative to the value.
 - **Large in-memory data edited in place** — stamp against a bump-on-mutation revision and memo on the object (`Transcript.memoize_words` over `models/words_revision.py`, #729). Hashing the content would cost as much as the value. A path key is wrong here because loads and deep copies build new words without moving the revision. Memoized values must be immutable.
 
@@ -342,8 +342,6 @@ A process-wide memo that outlives one call and is not one of these three (an adm
 ### Transcript replacement plans
 
 `edits/transcript_replace.py` owns literal whole-token phrase matching and an immutable source-keyed replacement plan. It fingerprints the complete candidate set and reuses `transcript_correct.correct_transcript_word` and the pure `build_phrase_replacement` policy on exact source words. Existing manual track correction keeps its current primary-view resolution. `TranscriptService.preview_transcript_replacement` returns a frozen `TranscriptReplacementPreview` (edges dump it with `.model_dump()`); `replace_transcript_matches` recomputes and validates it under one workspace transaction, assembles each source's replacement word list once without repeated full-list copies, leaves the combined transcript to the mutation hook (one re-merge per mutation when it exists), and records one undo action. The host preview route and document-command handler only parse and delegate.
-
-`services/document/profile_warm.py` prepares the existing exact raw-dialogue level profile for one track/rate at a time at the request of the idle host UI. It owns a nonblocking background slot and a workspace admission lease, not a foreground render or commit lock. The same profile reader and revision-keyed records serve foreground edits, pipeline analysis and preparation.
 
 ### Exact-source word timing
 

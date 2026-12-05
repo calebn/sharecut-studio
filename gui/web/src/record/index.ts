@@ -31,7 +31,11 @@ export {
   useHostRoomSelector,
 } from "./hostRoomContext";
 export { hostRoomPhase } from "./hostRoomPhase";
-export { useRecordHostStore } from "./hostStore";
+export {
+  isHostRecordBusy,
+  isHostRecordBusyNow,
+  useRecordHostStore,
+} from "./hostStore";
 export { submitHostRecordTransport } from "./hostTransport";
 export { bindRecordHostSend, sendRecordHostCommand } from "./hostWire";
 export {

@@ -71,6 +71,20 @@ type RecordHostState = {
   bumpRecoveryRefresh: () => void;
 };
 
+export function isHostRecordBusy(state: RecordHostState): boolean {
+  return (
+    state.startPending ||
+    state.preRoll !== null ||
+    state.endingRoom ||
+    state.snapshot?.state === "recording" ||
+    state.snapshot?.state === "paused"
+  );
+}
+
+export function isHostRecordBusyNow(): boolean {
+  return isHostRecordBusy(useRecordHostStore.getState());
+}
+
 const clearViewport = () => {
   timelineViewportRegistry.setVisualPan(null);
   timelineViewportRegistry.setLayoutProjection(null);
