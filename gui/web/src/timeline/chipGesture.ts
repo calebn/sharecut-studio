@@ -19,7 +19,11 @@
  * - Entering another chip, or leaving every chip, starts over there.
  */
 import { CHIP_SETTLE_MS, TOUCH_SLOP_PX } from "../hooks/gestureConstants";
-import type { HitPoint } from "./hitCandidates";
+import {
+  CHOOSER_CONTROL_ATTR,
+  TARGET_ID_ATTR,
+} from "../stages/edit/chooserKinds";
+import { type HitPoint, pointOf, travel } from "./hitCandidates";
 import type { DragAxis } from "./inputContract";
 
 export type ChipFinger =
@@ -124,4 +128,67 @@ export function moveOnChips(
     return { finger: { ...finger, last: at, rest }, grab: true };
   }
   return { finger: arrive(over, at, now), grab: false };
+}
+
+export function chooserItemAt(doc: Document, at: HitPoint): number | null {
+  const id = doc
+    .elementFromPoint?.(at.x, at.y)
+    ?.closest(`[${TARGET_ID_ATTR}]`)
+    ?.getAttribute(TARGET_ID_ATTR);
+  return id == null ? null : Number(id);
+}
+
+type ChooserRelease =
+  | { kind: "navigation"; control: Element | null }
+  | { kind: "target"; index: number }
+  | { kind: "none" };
+
+function chooserControl(target: EventTarget | null): Element | null {
+  return target instanceof Element
+    ? target.closest(`[${CHOOSER_CONTROL_ATTR}]`)
+    : null;
+}
+
+export function releasedChooser(
+  doc: Document,
+  down: PointerEvent | null,
+  event: PointerEvent,
+): ChooserRelease {
+  const at = pointOf(event);
+  const control =
+    down?.pointerId === event.pointerId ? chooserControl(down.target) : null;
+  if (control && down) {
+    return chooserControl(doc.elementFromPoint?.(at.x, at.y) ?? null) ===
+      control && travel(at, pointOf(down)) < TOUCH_SLOP_PX
+      ? { kind: "navigation", control }
+      : { kind: "navigation", control: null };
+  }
+  const index = chooserItemAt(doc, at);
+  return index === null ? { kind: "none" } : { kind: "target", index };
+}
+
+export type GhostPickerScope = "normal" | "create" | "navigation";
+
+export function allowsGhostPickerClick(
+  event: MouseEvent,
+  scope: GhostPickerScope,
+  createItemAttr: string,
+): boolean {
+  if (!(event.target instanceof Element)) return false;
+  const virtual = event.detail === 0;
+  if (scope === "navigation") {
+    return (
+      virtual &&
+      event.target.closest(`[${TARGET_ID_ATTR}],[${CHOOSER_CONTROL_ATTR}]`) !==
+        null
+    );
+  }
+  if (virtual && chooserControl(event.target)) return true;
+  return (
+    event.target.closest(
+      scope === "create"
+        ? `[${TARGET_ID_ATTR}]`
+        : `[${TARGET_ID_ATTR}],[${createItemAttr}]`,
+    ) !== null
+  );
 }

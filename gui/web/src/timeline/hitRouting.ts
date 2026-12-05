@@ -45,14 +45,21 @@ import {
   HANDLE_DRAG_MIN_PX,
   TOUCH_SLOP_PX,
 } from "../hooks/gestureConstants";
-import { TARGET_ID_ATTR } from "../stages/edit/chooserKinds";
+import {
+  CHOOSER_CONTROL_ATTR,
+  TARGET_ID_ATTR,
+} from "../stages/edit/chooserKinds";
 import { PHONE_SHEET_CLASS } from "../ui/compactSheet";
 import {
   AWAY,
+  allowsGhostPickerClick,
   type ChipFinger,
+  chooserItemAt,
+  type GhostPickerScope,
   isArmed,
   moveOnChips,
   pressChip,
+  releasedChooser,
 } from "./chipGesture";
 import {
   boundaryX,
@@ -358,7 +365,7 @@ export function attachHitRouting(
     root.contains(target) ||
     (target instanceof Element &&
       target.closest(
-        `[${TARGET_ID_ATTR}],[${CREATE_ITEM_ATTR}],.${PHONE_SHEET_CLASS}`,
+        `[${TARGET_ID_ATTR}],[${CHOOSER_CONTROL_ATTR}],[${CREATE_ITEM_ATTR}],.${PHONE_SHEET_CLASS}`,
       ) != null);
   let phase: Phase = IDLE;
   const gesture: MultiTouch = {
@@ -367,11 +374,10 @@ export function attachHitRouting(
     restore: null,
   };
   let suppressClickUntil = 0;
-  /** The lift that opened the create menu without picking: its click is a ghost even over an item. */
-  let ghostOverItems = false;
-  const openGhostWindow = () => {
+  let ghostScope: GhostPickerScope = "normal";
+  const openGhostWindow = (scope: GhostPickerScope = "normal") => {
     suppressClickUntil = Date.now() + GHOST_CLICK_MS;
-    ghostOverItems = false;
+    ghostScope = scope;
   };
   let redirectedUntil = 0;
   let redirect: {
@@ -471,13 +477,6 @@ export function attachHitRouting(
     replayPointer("pointerdown", element, down, at);
     replayPointer("pointerup", element, up, at);
     replaceClick(element, up, at, true);
-  };
-  const itemAt = (at: HitPoint): number | null => {
-    const item = doc
-      .elementFromPoint?.(at.x, at.y)
-      ?.closest(`[${TARGET_ID_ATTR}]`)
-      ?.getAttribute(TARGET_ID_ATTR);
-    return item == null ? null : Number(item);
   };
   /**
    * The create item the finger is on, once it has moved past the slop from
@@ -632,7 +631,7 @@ export function attachHitRouting(
       // A finger pressing a chip left open: lift to pick, slide along the
       // target's axis to drag it. Mouse, keys and AT pick through the chip.
       const at = pointOf(event);
-      const over = itemAt(at);
+      const over = chooserItemAt(doc, at);
       if (over === null) return;
       stop(event);
       phase.pointerId = event.pointerId;
@@ -736,7 +735,7 @@ export function attachHitRouting(
         if (event.pointerId !== phase.pointerId || !phase.view.fingerDown)
           return;
         stop(event);
-        const over = itemAt(at);
+        const over = chooserItemAt(doc, at);
         const axis =
           over === null
             ? "none"
@@ -830,15 +829,19 @@ export function attachHitRouting(
       }
       case "open": {
         if (!phase.view.fingerDown) {
-          // A tap on a chip left open: pick while the pointer is live.
-          const over = itemAt(at);
-          if (over !== null) router.choose(over, event.pointerType);
+          const release = releasedChooser(doc, lastDown, event);
+          if (release.kind === "navigation") {
+            stop(event);
+            openGhostWindow("navigation");
+            if (release.control) replayClick(release.control, event, at);
+          } else if (release.kind === "target")
+            router.choose(release.index, event.pointerType);
           return;
         }
         if (event.pointerId !== phase.pointerId) return;
         stop(event);
         setFinger(AWAY);
-        const over = itemAt(at);
+        const over = chooserItemAt(doc, at);
         if (over !== null) {
           router.choose(over, event.pointerType);
           return;
@@ -869,7 +872,7 @@ export function attachHitRouting(
         // Lifting anywhere but an item leaves the menu open to tap. The Sheet
         // can sit under the finger, so the lift's own compat click may land on
         // an item; it is not a choice.
-        ghostOverItems = true;
+        ghostScope = "create";
         phase.view = { ...phase.view, fingerDown: false, over: null };
         emitCreate(phase.view);
         return;
@@ -935,22 +938,12 @@ export function attachHitRouting(
     }
     if (isReplayed(event)) return;
     if (Date.now() >= suppressClickUntil) {
-      ghostOverItems = false;
+      ghostScope = "normal";
       return;
     }
-    // A chip's or create item's own press needs its click.
-    if (
-      event.target instanceof Element &&
-      event.target.closest(
-        ghostOverItems
-          ? `[${TARGET_ID_ATTR}]`
-          : `[${TARGET_ID_ATTR}],[${CREATE_ITEM_ATTR}]`,
-      )
-    ) {
-      return;
-    }
+    if (allowsGhostPickerClick(event, ghostScope, CREATE_ITEM_ATTR)) return;
     suppressClickUntil = 0;
-    ghostOverItems = false;
+    ghostScope = "normal";
     event.stopPropagation();
     event.preventDefault();
   };
@@ -968,7 +961,7 @@ export function attachHitRouting(
     // No click belongs to a pinch: a finger lifting before the other is not
     // a tap. The window closes once the last finger lifts.
     suppressClickUntil = Number.POSITIVE_INFINITY;
-    ghostOverItems = false;
+    ghostScope = "normal";
     for (const [pointerId, down] of gesture.pointers) {
       // Each owner cancels on its own pointer's pointercancel, without saving:
       // whatever the finger pressed, and a target the router replayed it on.
@@ -998,7 +991,7 @@ export function attachHitRouting(
       // the click of the finger that just lifted, which comes before it.
       if (type === "down" && pointers.size === 0 && !gesture.multi) {
         suppressClickUntil = 0;
-        ghostOverItems = false;
+        ghostScope = "normal";
         redirectedUntil = 0;
         if (redirect) {
           clearTimeout(redirect.timer);

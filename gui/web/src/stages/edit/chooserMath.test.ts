@@ -12,6 +12,7 @@ import {
   CHOOSER_ROOM_PX,
   CHOOSER_SAG_PX,
   chooserChipPx,
+  chooserPageSizes,
   layoutChips,
 } from "./chooserMath";
 
@@ -284,4 +285,21 @@ describe("chooserChipPx in a short box", () => {
     expect(top).toBeGreaterThanOrEqual(16 + 48 * 1.5 - 0.001);
     expect(caption.y).toBeLessThan(top);
   });
+});
+
+it("partitions every target into pages that fit their navigation controls", () => {
+  for (let total = 2; total <= 100; total++) {
+    const sizes = chooserPageSizes(total);
+    expect(sizes.reduce((a, b) => a + b, 0)).toBe(total);
+    expect(
+      sizes.every(
+        (size, page) =>
+          size + (page > 0 ? 1 : 0) + (page < sizes.length - 1 ? 1 : 0) <=
+          CHOOSER_MAX_CHIPS,
+      ),
+    ).toBe(true);
+    for (const size of sizes) expect(size).toBeGreaterThan(0);
+    if (total <= 5) expect(sizes).toEqual([total]);
+  }
+  expect(chooserPageSizes(12)).toEqual([4, 3, 3, 2]);
 });
