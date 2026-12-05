@@ -24,25 +24,27 @@ export type KitLibraryState = {
 export function useKitLibrary(enabled: boolean): KitLibraryState {
   const [rows, setRows] = useState<readonly KitListRow[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [reloading, setReloading] = useState(false);
   const [highlightId, setHighlightId] = useState<string | null>(null);
   const pending = useRef<string | null>(null);
-  // Each reload() swaps in a new token, which re-runs the read below.
+  // Each reload() or re-enable swaps in a new token, which re-runs the read below.
   const [readToken, setReadToken] = useState<object>({});
+  const [settledToken, setSettledToken] = useState<object | null>(null);
+  const [wasEnabled, setWasEnabled] = useState(enabled);
+  if (enabled !== wasEnabled) {
+    setWasEnabled(enabled);
+    if (enabled) setReadToken({});
+  }
+  const reloading = enabled && settledToken !== readToken;
 
   useEffect(() => {
-    if (!enabled) {
-      setReloading(false);
-      return;
-    }
+    if (!enabled) return;
     const controller = new AbortController();
     setLoadError(null);
-    setReloading(true);
     loadKits(controller.signal)
       .then((list) => {
         if (controller.signal.aborted) return;
         setRows(list);
-        setReloading(false);
+        setSettledToken(readToken);
         if (pending.current !== null) {
           setHighlightId(pending.current);
           pending.current = null;
@@ -52,7 +54,7 @@ export function useKitLibrary(enabled: boolean): KitLibraryState {
         if (controller.signal.aborted) return;
         setRows(null);
         setLoadError(errorMessage(failure, "Couldn't read the kits."));
-        setReloading(false);
+        setSettledToken(readToken);
       });
     return () => controller.abort();
   }, [enabled, readToken]);

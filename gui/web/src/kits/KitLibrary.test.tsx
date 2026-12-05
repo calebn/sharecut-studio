@@ -202,18 +202,23 @@ describe("KitLibrary", () => {
 
   it("disables Export as file while kits are reloading and re-enables once settled", async () => {
     const user = userEvent.setup();
-    let reloadKits!: () => void;
     function ReloadableSection() {
       const library = useKitLibrary(true);
-      reloadKits = library.reload;
-      return <KitLibrary library={library} />;
+      return (
+        <>
+          <button type="button" onClick={library.reload}>
+            Reload kits
+          </button>
+          <KitLibrary library={library} />
+        </>
+      );
     }
     render(<ReloadableSection />);
     await screen.findByText("Show Kit");
 
     const reloading = deferred<typeof KITS>();
     load.mockReturnValueOnce(reloading.promise);
-    act(() => reloadKits());
+    await user.click(screen.getByRole("button", { name: "Reload kits" }));
 
     await user.click(
       screen.getByRole("button", { name: "More actions for Show Kit" }),
