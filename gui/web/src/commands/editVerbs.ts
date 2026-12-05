@@ -65,6 +65,7 @@ import {
   siblingSplitLanes,
   speakerLaneMoveTarget,
 } from "../utils/speakerSplit";
+import { toastCopy } from "../utils/toastCatalog";
 import {
   bounceRunning,
   cancelBounce,
@@ -464,9 +465,7 @@ async function keep(facts: EditFacts): Promise<ExecuteResult> {
     // History's Undo, which is the honest way to say Keep.
     const opened = await executePointerCommand("edit.history");
     if (opened.status === "ok")
-      useDawStore
-        .getState()
-        .announceStatus("A cut comes back with Undo. History is open.");
+      useDawStore.getState().announceStatus(toastCopy("edit.keepCutHistory"));
     return opened;
   }
   return disabled("Nothing to keep here");
@@ -515,7 +514,7 @@ function selectWordUnderPlayhead(): ExecuteResult {
   s.stopFollow("local");
   s.setIsPlaying(false);
   s.setSelection(wordSelection(word));
-  s.announceStatus(`Selected "${word.text}". Cut it to remove`);
+  s.announceStatus(toastCopy("edit.selectedWord", word.text));
   return OK;
 }
 
@@ -532,7 +531,7 @@ async function approveSocial(): Promise<ExecuteResult> {
     await updateSocialClipDetails(s.projectPath, s.selection.id, {
       approved: true,
     });
-    useDawStore.getState().announceStatus("Social clip approved");
+    useDawStore.getState().announceStatus(toastCopy("edit.socialApproved"));
     return OK;
   } catch (error) {
     return disabled(errorMessage(error));
@@ -549,8 +548,9 @@ async function removeRecord(
   if (!canManageProjects(s.projectPath)) return disabled(hostReason);
   try {
     const undo = await remove(s.projectPath, id);
-    useDawStore.getState().setSelection(null);
-    useDawStore.getState().announceStatus(`${noun} removed`, {
+    const store = useDawStore.getState();
+    store.setSelection(null);
+    store.announceStatus(toastCopy("edit.recordRemoved", noun), {
       undo,
       kind: "delete",
     });
@@ -590,7 +590,7 @@ async function resolveComment(): Promise<ExecuteResult> {
     by,
   });
   if (result.status === "ok")
-    useDawStore.getState().announceStatus("Comment resolved", {
+    useDawStore.getState().announceStatus(toastCopy("edit.commentResolved"), {
       reverse: {
         run: async () => {
           if (useDawStore.getState().projectPath !== s.projectPath)
@@ -602,7 +602,7 @@ async function resolveComment(): Promise<ExecuteResult> {
           });
           return back.status === "ok";
         },
-        done: "Comment reopened",
+        done: toastCopy("edit.commentReopened"),
       },
     });
   return result;
@@ -624,10 +624,7 @@ async function smoothJoins(): Promise<ExecuteResult> {
       s.projectPath,
       selection.trackId,
     );
-    if (joins === 0)
-      useDawStore
-        .getState()
-        .announceStatus("No joins on this track need smoothing");
+    if (joins === 0) s.announceStatus(toastCopy("edit.noJoinsNeedSmoothing"));
     return OK;
   } catch (error) {
     const reason = errorMessage(error);
@@ -645,8 +642,9 @@ async function removeMarker(
       if (!canManageProjects(s.projectPath))
         return disabled("Only the host can remove a chapter");
       await deleteChapter(s.projectPath, selection.time, selection.id);
-      useDawStore.getState().setSelection(null);
-      useDawStore.getState().announceStatus("Chapter removed");
+      const store = useDawStore.getState();
+      store.setSelection(null);
+      store.announceStatus(toastCopy("edit.recordRemoved", "Chapter"));
       return OK;
     }
     const written = await removeEnvelopePoint(

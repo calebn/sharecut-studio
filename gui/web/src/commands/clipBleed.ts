@@ -17,6 +17,7 @@ import { getClipPlacement } from "../edit/clipPlacement";
 import { isShareProjectKey } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
 import { ApiError, errorMessage } from "../utils/apiError";
+import { toastCopy } from "../utils/toastCatalog";
 import { registerCommand } from "./execute";
 import { executePointerCommand } from "./pointer";
 import { enqueueTrackMutate } from "./trackMutation";
@@ -122,17 +123,20 @@ export function registerClipBleedCommands(): void {
           return { status: "disabled", reason: STALE_MESSAGE };
         const receipt = clipBleedSession.getSnapshot()?.undo;
         if (outcome.status === "acknowledged" && receipt) {
-          useDawStore.getState().announceStatus("Restore choice saved", {
-            undo: receipt.expectedHeadId,
-          });
+          useDawStore
+            .getState()
+            .announceStatus(toastCopy("clipBleed.restoreSaved"), {
+              undo: receipt.expectedHeadId,
+            });
           return { status: "ok" };
         }
-        const message =
+        const message = toastCopy(
           outcome.status === "queued"
-            ? "Restore is waiting to save. Refresh regions after the save finishes."
+            ? "clipBleed.restoreQueued"
             : outcome.status === "noop"
-              ? "No Restore choice changed. Refresh regions to check the saved choice."
-              : "Restore could not be confirmed. Refresh regions to check the saved choice.";
+              ? "clipBleed.restoreNoop"
+              : "clipBleed.restoreUnconfirmed",
+        );
         useDawStore
           .getState()
           .announceStatus(
@@ -174,7 +178,9 @@ export async function undoClipBleed(
     if (result.status === "ok") {
       if (!clipBleedSession.finishUndo(ticket))
         return { status: "disabled", reason: STALE_MESSAGE };
-      useDawStore.getState().announceStatus("Restore choice undone");
+      useDawStore
+        .getState()
+        .announceStatus(toastCopy("clipBleed.restoreUndone"));
     } else {
       clipBleedSession.failAction(ticket, {
         state: "error",

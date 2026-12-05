@@ -3,6 +3,7 @@ import { useDawStore } from "../state/dawStore";
 import type { PendingEditView } from "../types/project";
 import { pendingEditTimingFieldId } from "../utils/pendingEditTimingField";
 import { pendingOffersCut } from "../utils/pendingOffersCut";
+import { toastCopy } from "../utils/toastCatalog";
 import type { ExecuteResult } from "./types";
 
 /**
@@ -87,12 +88,9 @@ export function focusPendingTimingField(editId: string): void {
       if (document.activeElement === field) return;
       if (now < until) attempt(until);
       else
-        state.announceStatus(
-          "Source start could not be focused. Try Inspect again.",
-          {
-            tone: "error",
-          },
-        );
+        state.announceStatus(toastCopy("pending.sourceStartFocusFailed"), {
+          tone: "error",
+        });
     });
   attempt(null);
 }

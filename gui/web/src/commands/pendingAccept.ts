@@ -5,6 +5,7 @@ import {
   capturePendingReview,
   finishPendingReview,
 } from "../utils/pendingReviewPass";
+import { toastCopy } from "../utils/toastCatalog";
 import { pendingAcceptRoute } from "./pendingDecision";
 
 export async function acceptPending(
@@ -23,19 +24,19 @@ export async function acceptPending(
   if (live.projectPath !== projectPath || live.projectEpoch !== projectEpoch)
     return { queued: outcome.queued };
   if (outcome.queued) {
-    live.announceStatus("Saved. It sends when you reconnect.");
+    live.announceStatus(toastCopy("pending.savedOffline"));
     return { queued: true };
   }
   if (outcome.appliedCount === 0) {
     // Already handled elsewhere: its history head is not this action's, so no Undo.
-    live.announceStatus("Nothing was applied");
+    live.announceStatus(toastCopy("pending.nothingApplied"));
     const stillPending = live.project?.pending_edits.some(
       (item) => item.id === edit.id,
     );
     if (!stillPending && live.selection === selection) live.setSelection(null);
     return { queued: false };
   }
-  live.announceStatus(outcome.summary ?? "Applied the suggestion", {
+  live.announceStatus(outcome.summary ?? toastCopy("pending.appliedFallback"), {
     undo: outcome.historyHead,
   });
   if (live.selection === selection) live.setSelection(null);

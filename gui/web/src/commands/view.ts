@@ -12,6 +12,7 @@ import {
   STAGE_SHEETS,
   type StageSheet,
 } from "../types/stage";
+import { toastCopy } from "../utils/toastCatalog";
 import {
   clampZoomPxPerSec,
   discreteZoomFactor,
@@ -50,7 +51,7 @@ const isEditSurface = (v: unknown): v is EditSurface =>
 export function announceWaveformAmp(): void {
   const s = useDawStore.getState();
   s.announceStatus(
-    `Waveform amplitude ×${formatWaveformAmp(s.waveformAmpZoom)}`,
+    toastCopy("view.waveformAmplitude", formatWaveformAmp(s.waveformAmpZoom)),
   );
 }
 
@@ -114,7 +115,7 @@ export function registerViewCommands(): void {
     if (!s.project) return NO_PROJECT;
     s.setTimelineFollowPlayhead(true);
     if (playheadScrollRegistry.scrollToPlayhead("timeline")) {
-      s.announceStatus("Following the playhead");
+      s.announceStatus(toastCopy("view.followingPlayhead"));
     }
     return { status: "ok" };
   });
@@ -161,7 +162,7 @@ export function registerViewCommands(): void {
         Object.keys(options).length === 0;
       s.openStage(stage, options);
       if (reselectEdit && playheadScrollRegistry.scrollAllToPlayhead()) {
-        s.announceStatus("Scrolled to playhead");
+        s.announceStatus(toastCopy("view.scrolledToPlayhead"));
       }
       // The phone's Timeline or Script, which only Edit has.
       if (stage === "edit" && isEditSurface(args.surface)) {
@@ -186,7 +187,7 @@ export function registerViewCommands(): void {
     if (!s.project) return NO_PROJECT;
     if (s.stage !== "edit") return NOT_EDIT;
     s.setScriptCollapsed(!s.scriptCollapsed);
-    s.announceStatus(s.scriptCollapsed ? "Script shown" : "Script hidden");
+    s.announceStatus(toastCopy("view.scriptVisibility", s.scriptCollapsed));
     return { status: "ok" };
   });
 
@@ -200,7 +201,7 @@ export function registerViewCommands(): void {
     )
       return { status: "disabled", reason: "Import audio first." };
     s.setScriptFocus(!s.scriptFocus);
-    s.announceStatus(s.scriptFocus ? "Script focus off" : "Script focus on");
+    s.announceStatus(toastCopy("view.scriptFocus", !s.scriptFocus));
     return { status: "ok" };
   });
 
@@ -224,9 +225,7 @@ export function registerViewCommands(): void {
     const s = useDawStore.getState();
     s.toggleFitTracksHeight();
     const mode = useDawStore.getState().laneHeightMode;
-    s.announceStatus(
-      mode === "fit" ? "Tracks fit window height" : "Fixed track height",
-    );
+    s.announceStatus(toastCopy("view.trackHeightMode", mode === "fit"));
     return { status: "ok" };
   });
 
@@ -235,7 +234,7 @@ export function registerViewCommands(): void {
     if (!s.project) return NO_PROJECT;
     const snapEnabled = !s.snapEnabled;
     s.setSnapEnabled(snapEnabled);
-    s.announceStatus(snapEnabled ? "Snap on" : "Snap off");
+    s.announceStatus(toastCopy("view.snap", snapEnabled));
     return { status: "ok" };
   });
 
@@ -243,7 +242,7 @@ export function registerViewCommands(): void {
     const s = useDawStore.getState();
     s.stepLaneHeight("up");
     const px = useDawStore.getState().laneHeightPx;
-    s.announceStatus(`Track height ${px} px`);
+    s.announceStatus(toastCopy("view.trackHeight", px));
     return { status: "ok" };
   });
 
@@ -251,7 +250,7 @@ export function registerViewCommands(): void {
     const s = useDawStore.getState();
     s.stepLaneHeight("down");
     const px = useDawStore.getState().laneHeightPx;
-    s.announceStatus(`Track height ${px} px`);
+    s.announceStatus(toastCopy("view.trackHeight", px));
     return { status: "ok" };
   });
 

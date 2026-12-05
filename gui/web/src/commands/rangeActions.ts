@@ -29,6 +29,7 @@ import type { DawState } from "../state/types";
 import { DocumentCommand } from "../types/documentCommands.generated";
 import type { ExactRangeTarget } from "../types/project";
 import { ApiError, errorMessage, readApiError } from "../utils/apiError";
+import { toastCopy } from "../utils/toastCatalog";
 import { scriptBodyFocused, WAIT_MS } from "./afterCutWindow";
 import { startBounce } from "./bounceRunnerHandle";
 import { openCommentDraft } from "./comments";
@@ -286,7 +287,7 @@ export async function runRangeAction(
         });
       }
       if (result.queued === true)
-        live.announceStatus("Range suggestion queued. Reconnect to send it.");
+        live.announceStatus(toastCopy("range.suggestionQueued"));
       else {
         if (live.selection === selection) live.setSelection(null);
         if (
@@ -326,8 +327,8 @@ export async function runRangeAction(
           shown
             ? shown.message
             : applies
-              ? `Range ${action} applied. Use Undo to restore it.`
-              : "Range suggestion sent for host review",
+              ? toastCopy("range.applied", action)
+              : toastCopy("range.suggestionSent"),
           applies
             ? {
                 undo: replyHistoryHead(result),
@@ -451,7 +452,7 @@ async function fillRoomToneInRange(
   const live = useDawStore.getState();
   if (live.projectEpoch !== epoch) return { status: "ok" };
   if (filled === 0 && queued > 0) {
-    live.announceStatus("Room tone fill queued. Reconnect to send it.");
+    live.announceStatus(toastCopy("range.roomToneQueued"));
     return { status: "ok" };
   }
   if (filled === 0) {
@@ -459,20 +460,15 @@ async function fillRoomToneInRange(
     live.announceStatus(reason, { tone: "error" });
     return { status: "disabled", reason, told: true };
   }
-  const done = `Filled room tone in ${filled} ${filled === 1 ? "place" : "places"}`;
-  const note = stopped
-    ? `Then it stopped: ${stopped}`
-    : skipped.size
-      ? `Not everywhere: ${[...skipped].join("; ")}`
-      : queued > 0
-        ? `${queued} more queued until you reconnect`
-        : null;
   if (live.selection === selection) live.setSelection(null);
-  const undo =
-    filled === 1 ? "Use Undo to restore it." : "Undo restores the last one.";
-  live.announceStatus(`${done}. ${note ? `${note}. ` : ""}${undo}`, {
-    undo: head,
-  });
+  live.announceStatus(
+    toastCopy("range.roomToneFilled", filled, {
+      stopped,
+      skipped: [...skipped],
+      queued,
+    }),
+    { undo: head },
+  );
   return { status: "ok" };
 }
 

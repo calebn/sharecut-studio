@@ -1,5 +1,6 @@
 import { useDawStore } from "../state/dawStore";
 import { errorMessage } from "../utils/apiError";
+import { toastCopy } from "../utils/toastCatalog";
 import type { ExecuteResult } from "./types";
 
 export function announceRefusal(result: ExecuteResult): ExecuteResult {
@@ -18,7 +19,7 @@ export function announceRefusal(result: ExecuteResult): ExecuteResult {
 export function announceFailure(label: string, error: unknown): void {
   useDawStore
     .getState()
-    .announceStatus(`${label} failed: ${errorMessage(error)}`, {
+    .announceStatus(toastCopy("action.failed", label, errorMessage(error)), {
       tone: "error",
     });
 }

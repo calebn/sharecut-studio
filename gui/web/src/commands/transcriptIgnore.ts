@@ -4,6 +4,7 @@ import { useDawStore } from "../state/dawStore";
 import { ignoreTarget } from "../transcript/ignoredWords";
 import { TRANSCRIPT_IGNORE_UNVERIFIED_SUFFIX } from "../transcript/transcriptModeCopy";
 import { errorMessage } from "../utils/apiError";
+import { toastCopy } from "../utils/toastCatalog";
 import { transcriptSpanText } from "../utils/transcript";
 import { registerCommand } from "./execute";
 import { createSingleFlight } from "./singleFlight";
@@ -93,8 +94,7 @@ export function registerTranscriptIgnoreCommands(): void {
             useDawStore
               .getState()
               .announceStatus(
-                (target.ignored ? "Ignored selection" : "Restored selection") +
-                  suffix,
+                toastCopy("transcript.ignored", target.ignored, suffix),
                 { undo: historyHead },
               );
             return { status: "ok" };
@@ -102,7 +102,9 @@ export function registerTranscriptIgnoreCommands(): void {
             const msg = errorMessage(e);
             useDawStore
               .getState()
-              .announceStatus(`Ignore failed: ${msg}`, { tone: "error" });
+              .announceStatus(toastCopy("action.failed", "Ignore", msg), {
+                tone: "error",
+              });
             return { status: "disabled", reason: msg, told: true };
           }
         },

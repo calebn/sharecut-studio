@@ -5,6 +5,7 @@ import {
 import { canManageProjects } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
 import { errorMessage } from "../utils/apiError";
+import { toastCopy } from "../utils/toastCatalog";
 import { registerCommand } from "./execute";
 import { createSingleFlight } from "./singleFlight";
 import type { ExecuteResult } from "./types";
@@ -65,9 +66,9 @@ function target(args: Record<string, unknown>) {
 async function change(
   args: Record<string, unknown>,
   verb: {
-    busy: string;
-    done: string;
-    fail: string;
+    busyKey: "roomTone.cutting" | "roomTone.removing";
+    doneKey: "roomTone.cut" | "roomTone.removed";
+    failAction: string;
     wanted: "extract" | "clear";
   },
 ): Promise<ExecuteResult> {
@@ -81,7 +82,7 @@ async function change(
   const label = track.label || track.id;
   const projectPath = s.projectPath;
   const run = await flight.run(async (): Promise<ExecuteResult> => {
-    s.announceStatus(verb.busy.replace("{label}", label));
+    s.announceStatus(toastCopy(verb.busyKey, label));
     try {
       const outcome =
         verb.wanted === "extract"
@@ -89,7 +90,7 @@ async function change(
           : await clearExtractedRoomToneBedCommand(projectPath, track.id);
       const live = useDawStore.getState();
       if (outcome.done) {
-        live.announceStatus(verb.done.replace("{label}", label), {
+        live.announceStatus(toastCopy(verb.doneKey, label), {
           undo: outcome.historyHead,
         });
         return { status: "ok" };
@@ -101,7 +102,7 @@ async function change(
       const msg = errorMessage(e);
       useDawStore
         .getState()
-        .announceStatus(`${verb.fail.replace("{label}", label)}: ${msg}`, {
+        .announceStatus(toastCopy("action.failed", verb.failAction, msg), {
           tone: "error",
         });
       return { status: "disabled", reason: msg, told: true };
@@ -117,17 +118,17 @@ export function registerRoomToneBedCommands(): void {
   registerCommand("track.extractRoomTone", (args) =>
     change(args, {
       wanted: "extract",
-      busy: "Cutting room tone from {label}…",
-      done: "Cut room tone from {label}",
-      fail: "Room tone failed",
+      busyKey: "roomTone.cutting",
+      doneKey: "roomTone.cut",
+      failAction: "Room tone",
     }),
   );
   registerCommand("track.clearRoomTone", (args) =>
     change(args, {
       wanted: "clear",
-      busy: "Removing room tone from {label}…",
-      done: "Removed room tone from {label}",
-      fail: "Remove room tone failed",
+      busyKey: "roomTone.removing",
+      doneKey: "roomTone.removed",
+      failAction: "Remove room tone",
     }),
   );
 }

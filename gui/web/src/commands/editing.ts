@@ -42,6 +42,7 @@ import { ApiError, errorMessage } from "../utils/apiError";
 import { anySolo } from "../utils/audio";
 import { bladeTrackIds, dialogueTrackIds } from "../utils/bladeTracks";
 import { formatTime } from "../utils/time";
+import { toastCopy } from "../utils/toastCatalog";
 import { openCreateMenu } from "./createMenuHost";
 import { inProject } from "./envelopes";
 import { registerCommand } from "./execute";
@@ -188,14 +189,14 @@ async function runSplitAt(
     }
     const announce = useDawStore.getState().announceStatus;
     if (outcome.kind === "unavailable") {
-      announce("Split result unavailable. Check the timeline.");
+      announce(toastCopy("edit.splitUnavailable"));
       return { status: "ok" };
     }
     const where = outcome.times.map((t) => formatTime(t)).join(" and ");
     if (outcome.kind === "suggested") {
-      announce(`Suggested split at ${where}`);
+      announce(toastCopy("edit.splitSuggested", where));
     } else {
-      announce(`Split at ${where}`, {
+      announce(toastCopy("edit.splitAt", where), {
         undo: outcome.undo,
         kind: "split",
       });
@@ -249,7 +250,6 @@ export async function runDeleteClips(
   if (!project || clipIds.some((id) => !known.has(id))) {
     return { status: "disabled", reason: "Unknown clip" };
   }
-  const noun = clipIds.length === 1 ? "clip" : `${clipIds.length} clips`;
   try {
     const undo = ripple
       ? await rippleDeleteClips(s.projectPath, [...clipIds])
@@ -258,7 +258,7 @@ export async function runDeleteClips(
     const store = useDawStore.getState();
     store.setSelection(null);
     store.announceStatus(
-      ripple ? `Ripple deleted ${noun}` : `Deleted ${noun}`,
+      toastCopy("edit.clipsDeleted", ripple, clipIds.length),
       { undo, kind: "delete" },
     );
     return { status: "ok" };
@@ -267,7 +267,9 @@ export async function runDeleteClips(
     if (inProject(s))
       useDawStore
         .getState()
-        .announceStatus(`Delete failed: ${msg}`, { tone: "error" });
+        .announceStatus(toastCopy("action.failed", "Delete", msg), {
+          tone: "error",
+        });
     return { status: "disabled", reason: msg, told: true };
   }
 }
@@ -385,7 +387,10 @@ export function registerClipboardCommands(): void {
       void navigator.clipboard?.writeText?.(payload.plainText).catch(() => {});
     }
     s.announceStatus(
-      `Copied ${(payload.timelineEnd - payload.timelineStart).toFixed(2)}s`,
+      toastCopy(
+        "edit.copiedDuration",
+        payload.timelineEnd - payload.timelineStart,
+      ),
     );
     return { status: "ok" };
   });
@@ -429,14 +434,19 @@ export function registerClipboardCommands(): void {
       if (!inProject(s)) return { status: "ok" };
       const store = useDawStore.getState();
       store.setSelection(null);
-      store.announceStatus("Cut to clipboard", { undo, kind: "cut" });
+      store.announceStatus(toastCopy("edit.cutToClipboard"), {
+        undo,
+        kind: "cut",
+      });
       return { status: "ok" };
     } catch (e) {
       const msg = errorMessage(e);
       if (inProject(s))
         useDawStore
           .getState()
-          .announceStatus(`Cut failed: ${msg}`, { tone: "error" });
+          .announceStatus(toastCopy("action.failed", "Cut", msg), {
+            tone: "error",
+          });
       return { status: "disabled", reason: msg, told: true };
     }
   });
@@ -478,9 +488,7 @@ export function registerClipboardCommands(): void {
       useDawStore
         .getState()
         .announceStatus(
-          held
-            ? `Pasted at ${formatTime(at)} (same track)`
-            : "Pasted at playhead (same track)",
+          toastCopy("edit.pasted", held ? formatTime(at) : null),
           { undo },
         );
       return { status: "ok" };
@@ -489,7 +497,9 @@ export function registerClipboardCommands(): void {
       if (inProject(s))
         useDawStore
           .getState()
-          .announceStatus(`Paste failed: ${msg}`, { tone: "error" });
+          .announceStatus(toastCopy("action.failed", "Paste", msg), {
+            tone: "error",
+          });
       return { status: "disabled", reason: msg, told: true };
     }
   });
@@ -620,7 +630,9 @@ export function registerClipMoveCommands(): void {
         const undo = await sending;
         if (!isCurrentDocumentScope(scope))
           return { status: "disabled", reason: "The episode changed" };
-        useDawStore.getState().announceStatus("Moved clips", { undo });
+        useDawStore
+          .getState()
+          .announceStatus(toastCopy("edit.movedClips"), { undo });
         return { status: "ok" };
       } catch (e) {
         if (!isCurrentDocumentScope(scope))
@@ -635,7 +647,9 @@ export function registerClipMoveCommands(): void {
         const msg = errorMessage(e);
         useDawStore
           .getState()
-          .announceStatus(`Move failed: ${msg}`, { tone: "error" });
+          .announceStatus(toastCopy("action.failed", "Move", msg), {
+            tone: "error",
+          });
         return { status: "disabled", reason: msg };
       }
     });

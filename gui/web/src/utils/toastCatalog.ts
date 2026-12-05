@@ -8,8 +8,55 @@ type ToastEntry = string | ((...args: never[]) => string);
  * introducing inline literals at `announceStatus(...)` call sites.
  */
 export const TOAST_COPY = {
+  "action.failed": (action: string, detail: string) =>
+    `${action} failed: ${detail}`,
+  "api.redidGuestChange": "Redid a guest's change.",
+  "api.undidGuestChange": "Undid a guest's change.",
+  "chapters.added": (atSec: number) => `Chapter added at ${atSec.toFixed(1)}s`,
+  "chapters.adding": (atSec: number) =>
+    `Adding chapter at ${atSec.toFixed(1)}s…`,
+  "clipBleed.restoreNoop":
+    "No Restore choice changed. Refresh regions to check the saved choice.",
+  "clipBleed.restoreQueued":
+    "Restore is waiting to save. Refresh regions after the save finishes.",
+  "clipBleed.restoreSaved": "Restore choice saved",
+  "clipBleed.restoreUnconfirmed":
+    "Restore could not be confirmed. Refresh regions to check the saved choice.",
+  "clipBleed.restoreUndone": "Restore choice undone",
   "deliver.copyFailed": (what: string) =>
     `Could not copy ${what}. Select it and copy by hand.`,
+  "ducking.lowering": "Lowering music under speech...",
+  "ducking.queued":
+    "Studio is out of reach. Ducking is queued and will try to apply when it is back.",
+  "edit.clipsDeleted": (ripple: boolean, count: number) =>
+    `${ripple ? "Ripple deleted" : "Deleted"} ${count === 1 ? "clip" : `${count} clips`}`,
+  "edit.commentReopened": "Comment reopened",
+  "edit.commentResolved": "Comment resolved",
+  "edit.copiedDuration": (seconds: number) => `Copied ${seconds.toFixed(2)}s`,
+  "edit.cutToClipboard": "Cut to clipboard",
+  "edit.keepCutHistory": "A cut comes back with Undo. History is open.",
+  "edit.movedClips": "Moved clips",
+  "edit.noJoinsNeedSmoothing": "No joins on this track need smoothing",
+  "edit.pasted": (atFormatted?: string | null) =>
+    `Pasted at ${atFormatted ?? "playhead"} (same track)`,
+  "edit.recordRemoved": (noun: string) => `${noun} removed`,
+  "edit.seamRestored": (removedSec: number, trackCount: number) => {
+    const length = removedSec > 0 ? `${removedSec.toFixed(1)} s` : "cut";
+    return trackCount > 1
+      ? `Restored ${length} on ${trackCount} tracks`
+      : `Restored ${length}`;
+  },
+  "edit.selectedWord": (wordText: string) =>
+    `Selected "${wordText}". Cut it to remove`,
+  "edit.socialApproved": "Social clip approved",
+  "edit.splitAt": (where: string) => `Split at ${where}`,
+  "edit.splitSuggested": (where: string) => `Suggested split at ${where}`,
+  "edit.splitUnavailable": "Split result unavailable. Check the timeline.",
+  "envelope.addFailed": (reason: string) => `Point not added: ${reason}`,
+  "envelope.pointAdded": (formattedTime: string) =>
+    `Envelope point added at ${formattedTime}`,
+  "envelope.pointChanged": "Envelope point changed",
+  "envelope.pointRemoved": "Envelope point removed",
   "feedback.reopenCheckError": (detail: string) =>
     `The transcript check could not be reopened: ${detail}`,
   "feedback.reopenCheckFailed": "The transcript check could not be reopened.",
@@ -24,6 +71,17 @@ export const TOAST_COPY = {
     `Undid ${undone} of ${total}. Can't undo the rest: the project changed since.`,
   "feedback.undoStale":
     "Can't undo: the project changed since. Nothing was undone.",
+  "host.guestLinkCopied": "Guest link copied",
+  "host.landedClips": (count: number) =>
+    `Landed ${count} clip(s) on the timeline`,
+  "host.marker": "Marker",
+  "host.mixRefreshed": "Mix preview refreshed",
+  "host.nothingToMix": "Nothing to mix yet. Import audio first.",
+  "host.recordRoomCreated": (copied: boolean, notes?: string) =>
+    `${copied ? "Record room created and guest link copied" : "Record room created"}${notes ? `. ${notes}` : ""}`,
+  "host.refreshFailed": (reason: string) => `Refresh failed: ${reason}`,
+  "host.refreshingMix": "Refreshing mix preview…",
+  "host.roomToneStarted": "Room tone started. Quiet please.",
   "ingest.complete": (skipped: string = "") => `Import complete${skipped}`,
   "ingest.failed": (reason: string, skipped: string = "") =>
     `Import failed: ${reason}${skipped}`,
@@ -48,6 +106,11 @@ export const TOAST_COPY = {
   "models.removeFailed": (name: string, detail: string) =>
     `Couldn't remove ${name}. ${detail}`,
   "models.removed": (name: string) => `${name} removed.`,
+  "pending.appliedFallback": "Applied the suggestion",
+  "pending.nothingApplied": "Nothing was applied",
+  "pending.savedOffline": "Saved. It sends when you reconnect.",
+  "pending.sourceStartFocusFailed":
+    "Source start could not be focused. Try Inspect again.",
   "playback.pausedEpisodeChanged":
     "Playback paused because the episode changed.",
   "prepare.cancelSplitFailed": "Could not cancel splitting. Try again.",
@@ -68,7 +131,56 @@ export const TOAST_COPY = {
   "prepare.soundScanStartUnconfirmed":
     "Could not confirm this browser's choice for sound actions. Check Advanced before processing. Episode switches reset when ShareCut restarts.",
   "prepare.startRunFailed": (detail: string) => `Could not start: ${detail}`,
+  "project.closing": "Closing project…",
+  "project.openFailed": (reason: string) => `Open failed: ${reason}`,
+  "project.switchBlocked": "Stop the take before switching projects",
+  "project.trackRemoved": (label: string) => `Removed ${label}`,
+  "project.trackReordered": "Reordered track",
+  "range.applied": (action: string) =>
+    `Range ${action} applied. Use Undo to restore it.`,
+  "range.roomToneFilled": (
+    filled: number,
+    detail?: {
+      stopped?: string | null;
+      skipped?: readonly string[];
+      queued?: number;
+    },
+  ) => {
+    const done = `Filled room tone in ${filled} ${plural(filled, "place")}`;
+    const note = detail?.stopped
+      ? `Then it stopped: ${detail.stopped}`
+      : detail?.skipped?.length
+        ? `Not everywhere: ${detail.skipped.join("; ")}`
+        : (detail?.queued ?? 0) > 0
+          ? `${detail?.queued} more queued until you reconnect`
+          : null;
+    const undo =
+      filled === 1 ? "Use Undo to restore it." : "Undo restores the last one.";
+    return `${done}. ${note ? `${note}. ` : ""}${undo}`;
+  },
+  "range.roomToneQueued": "Room tone fill queued. Reconnect to send it.",
+  "range.suggestionQueued": "Range suggestion queued. Reconnect to send it.",
+  "range.suggestionSent": "Range suggestion sent for host review",
+  "roomTone.cut": (label: string) => `Cut room tone from ${label}`,
+  "roomTone.cutting": (label: string) => `Cutting room tone from ${label}…`,
+  "roomTone.removed": (label: string) => `Removed room tone from ${label}`,
+  "roomTone.removing": (label: string) => `Removing room tone from ${label}…`,
+  "speaker.movedRange": (label: string) =>
+    `Moved the range to ${label}. Use Undo to restore it.`,
   "trackMeta.queued": "Track metadata change queued. Still sending.",
+  "transcript.ignored": (ignored: boolean, suffix: string = "") =>
+    `${ignored ? "Ignored selection" : "Restored selection"}${suffix}`,
+  "view.followingPlayhead": "Following the playhead",
+  "view.scriptFocus": (on: boolean) => `Script focus ${on ? "on" : "off"}`,
+  "view.scriptVisibility": (shown: boolean) =>
+    `Script ${shown ? "shown" : "hidden"}`,
+  "view.scrolledToPlayhead": "Scrolled to playhead",
+  "view.snap": (on: boolean) => `Snap ${on ? "on" : "off"}`,
+  "view.trackHeight": (px: number) => `Track height ${px} px`,
+  "view.trackHeightMode": (fit: boolean) =>
+    fit ? "Tracks fit window height" : "Fixed track height",
+  "view.waveformAmplitude": (formattedZoom: string) =>
+    `Waveform amplitude ×${formattedZoom}`,
 } as const satisfies Record<string, ToastEntry>;
 
 export type ToastKey = keyof typeof TOAST_COPY;

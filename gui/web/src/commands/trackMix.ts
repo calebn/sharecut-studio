@@ -10,6 +10,7 @@ import { useDawStore } from "../state/dawStore";
 import type { ProjectView, TrackView } from "../types/project";
 import { errorMessage } from "../utils/apiError";
 import { clampFaderDb, trackFaderDb } from "../utils/audio";
+import { toastCopy } from "../utils/toastCatalog";
 import { evaluateWhen } from "./context";
 import { registerCommand } from "./execute";
 import { resolveTrackId } from "./targets";
@@ -194,7 +195,9 @@ async function sendLatest(key: string, lane: MixLane): Promise<void> {
       }
       useDawStore
         .getState()
-        .announceStatus(`Mix change failed: ${reason}`, { tone: "error" });
+        .announceStatus(toastCopy("action.failed", "Mix change", reason), {
+          tone: "error",
+        });
     }
   } finally {
     for (const resolve of waiters) {
