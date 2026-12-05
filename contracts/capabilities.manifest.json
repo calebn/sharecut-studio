@@ -3863,7 +3863,8 @@
         "cli": "podcast segment save"
       },
       "omit": {
-        "keyboard_reason": "Context action with explicit clip or range selection"
+        "keyboard_reason": "Context action with explicit clip or range selection",
+        "guest": true
       },
       "tooltip": "Save the selected clips or range to your segment library",
       "presence": {
@@ -3891,7 +3892,8 @@
         "cli": "podcast segment insert"
       },
       "omit": {
-        "keyboard_reason": "Context action started from the Action bar at the playhead or on a selection"
+        "keyboard_reason": "Context action started from the Action bar at the playhead or on a selection",
+        "guest": true
       },
       "tooltip": "Insert a segment from your library at the start, the end or the playhead",
       "presence": {
