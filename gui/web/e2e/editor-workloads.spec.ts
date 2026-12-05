@@ -53,8 +53,8 @@ async function fullProject(page: Page): Promise<ProjectView> {
   expect(response.ok(), await response.text()).toBe(true);
   return response.json();
 }
-async function open(page: Page) {
-  await openProject(page, e2eProjectPath);
+async function open(page: Page, projectReadyTimeoutMs?: number) {
+  await openProject(page, e2eProjectPath, { projectReadyTimeoutMs });
   await expect(page.getByRole("heading", { level: 1 })).toContainText(
     /large-project benchmark/i,
     { timeout: 300000 },
@@ -62,6 +62,24 @@ async function open(page: Page) {
   await expect(page.locator(".clip-hit").first()).toBeVisible({
     timeout: 300000,
   });
+}
+
+async function openPrepared(page: Page, recorder: Recorder) {
+  if (recorder.report.fixture.preset !== "three-hour") return open(page);
+
+  const projectReadyTimeoutMs = 60_000;
+  const started = performance.now();
+  let status = "incomplete";
+  try {
+    await open(page, projectReadyTimeoutMs);
+    status = "complete";
+  } finally {
+    await recorder.attachJson("project-open-before-workload.json", {
+      status,
+      projectReadyTimeoutMs,
+      elapsedMs: performance.now() - started,
+    });
+  }
 }
 
 async function zoomFirstClip(page: Page, minimumClipWidthPx = 120) {
@@ -692,7 +710,7 @@ test.describe("remaining editor workloads (opt-in)", () => {
           path: recorder.artifactPath("cold-waveform-painted.png"),
         });
       } else {
-        await open(page);
+        await openPrepared(page, recorder);
         if (scene === "clip") await clipDrag(page, recorder);
         else if (scene === "boundary") await boundaryDrag(page, recorder);
         else if (scene === "playback") await playback(page, recorder);

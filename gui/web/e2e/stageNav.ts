@@ -123,7 +123,11 @@ export async function goToStage(page: Page, stage: Stage): Promise<void> {
 export async function openProject(
   page: Page,
   projectPath: string,
-  options: { stage?: Stage; query?: string } = {},
+  options: {
+    stage?: Stage;
+    query?: string;
+    projectReadyTimeoutMs?: number;
+  } = {},
 ): Promise<void> {
   await page.goto(
     `/?project=${encodeURIComponent(projectPath)}${options.query ?? ""}`,
@@ -131,7 +135,9 @@ export async function openProject(
   await waitForFrame(page);
   // The Save indicator mounts once the project has loaded, which is also when
   // the landing stage is picked; a stage chosen before that gets overruled.
-  await expect(saveStatus(page)).toBeAttached();
+  await expect(saveStatus(page)).toBeAttached({
+    timeout: options.projectReadyTimeoutMs,
+  });
   await goToStage(page, options.stage ?? "edit");
 }
 
