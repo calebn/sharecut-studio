@@ -21,6 +21,10 @@ import {
 } from "../services/offlineQueue/offlineStore";
 import { shareProjectKey } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
+import {
+  playbackSpeedAvailable,
+  resetProxyPitchStretchForTests,
+} from "../state/playbackSpeed";
 import { minimalProject, sampleTrack } from "../test/fixtures";
 import { hostProxyManifest } from "../test/proxyManifest";
 import { ApiError } from "../utils/apiError";
@@ -1671,5 +1675,32 @@ describe("useProxyTransport", () => {
 
     expect(useDawStore.getState().playheadSec).toBe(21);
     expect(engine.seek).toHaveBeenLastCalledWith(21);
+  });
+
+  it("falls back to 1x and marks live speed unavailable if the pitch-stretch worklet fails", async () => {
+    try {
+      useDawStore.getState().setPlaybackSpeed(1.5);
+      expect(useDawStore.getState().playbackRate).toBe(1.5);
+      renderHook(() => useProxyTransport());
+      await ready();
+      expect(engine.setPlaybackRate).toHaveBeenCalledWith(1.5);
+
+      const onAvail = vi
+        .mocked(ProxyEngine)
+        .mock.calls.at(-1)?.[2].onPitchStretchAvailability;
+      expect(onAvail).toBeTypeOf("function");
+
+      act(() => onAvail?.(false));
+      expect(playbackSpeedAvailable(shareProjectKey("tok"))).toBe(false);
+      expect(useDawStore.getState().playbackRate).toBe(1);
+      expect(engine.setPlaybackRate).toHaveBeenLastCalledWith(1);
+
+      act(() => onAvail?.(true));
+      expect(playbackSpeedAvailable(shareProjectKey("tok"))).toBe(true);
+      expect(useDawStore.getState().playbackRate).toBe(1.5);
+      expect(engine.setPlaybackRate).toHaveBeenLastCalledWith(1.5);
+    } finally {
+      resetProxyPitchStretchForTests();
+    }
   });
 });

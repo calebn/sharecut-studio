@@ -3,6 +3,11 @@ import { rememberFrozenReview } from "../api/project";
 import { matchKeymapCommands } from "../keymap/registry";
 import { shareProjectKey } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
+import {
+  resetProxyPitchStretchForTests,
+  SPEED_UNAVAILABLE_REASON,
+  setProxyPitchStretchAvailable,
+} from "../state/playbackSpeed";
 import { minimalProject, sampleTrack } from "../test/fixtures";
 import { clearRegisteredCommands, execute } from "./execute";
 import { registerDawCommands } from "./register";
@@ -13,12 +18,14 @@ const ID = "transport.cyclePlaybackSpeed";
 beforeEach(() => {
   clearRegisteredCommands();
   registerDawCommands();
+  resetProxyPitchStretchForTests();
   useDawStore.setState({ chosenPlaybackRate: 1, followingClientId: null });
   s().hydrate("/tmp/p.json", minimalProject({ tracks: [sampleTrack()] }));
 });
 
 afterEach(() => {
   rememberFrozenReview("tok", false);
+  resetProxyPitchStretchForTests();
   useDawStore.setState({ chosenPlaybackRate: 1, playbackRate: 1 });
   localStorage.clear();
 });
@@ -34,22 +41,28 @@ describe(ID, () => {
     expect(s().statusAnnouncement).toBe("Playback speed 1×");
   });
 
-  it("is disabled with its reason on a live-episode link, by key and by press", async () => {
+  it("works on a live-episode link when pitch stretch is available", async () => {
+    s().hydrate(shareProjectKey("tok"), minimalProject());
+    expect((await execute(ID)).status).toBe("ok");
+    expect([s().chosenPlaybackRate, s().playbackRate]).toEqual([1.25, 1.25]);
+  });
+
+  it("is disabled with its reason on a live-episode link when pitch stretch is unavailable, by key and by press", async () => {
+    setProxyPitchStretchAvailable(false);
     s().hydrate(shareProjectKey("tok"), minimalProject());
     const key = await execute(ID);
     expect(key).toMatchObject({
       status: "disabled",
-      reason: "Speed isn't available on live-episode links yet.",
+      reason: SPEED_UNAVAILABLE_REASON,
     });
     const pointer = await execute(ID, {}, { skipWhen: true });
     expect(pointer).toMatchObject({ status: "disabled", told: true });
     expect(s().chosenPlaybackRate).toBe(1);
-    expect(s().statusAnnouncement).toBe(
-      "Speed isn't available on live-episode links yet.",
-    );
+    expect(s().statusAnnouncement).toBe(SPEED_UNAVAILABLE_REASON);
   });
 
-  it("works on a review link that plays a published version", async () => {
+  it("works on a review link that plays a published version even when live pitch stretch is unavailable", async () => {
+    setProxyPitchStretchAvailable(false);
     rememberFrozenReview("tok", true);
     s().hydrate(shareProjectKey("tok"), minimalProject());
     expect((await execute(ID)).status).toBe("ok");

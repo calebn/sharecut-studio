@@ -63,7 +63,7 @@ export type CommandContext = {
   /** Stages the open link's role may enter (all five for the host). */
   allowedStages: readonly StageId[];
   hasProject: boolean;
-  /** The open link plays through elements, so a chosen speed keeps pitch (false on a live Editor link). */
+  /** Whether this link can change playback speed while keeping pitch (false only on a live link whose browser cannot run the pitch processor). */
   playbackSpeedAvailable: boolean;
   historyAvailability: HistoryAvailability;
   fixTextAvailability: FixTextAvailability;

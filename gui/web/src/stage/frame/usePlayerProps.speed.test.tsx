@@ -5,6 +5,11 @@ import { clearRegisteredCommands } from "../../commands/execute";
 import { registerDawCommands } from "../../commands/register";
 import { useDawStore } from "../../state/dawStore";
 import {
+  resetProxyPitchStretchForTests,
+  SPEED_UNAVAILABLE_REASON,
+  setProxyPitchStretchAvailable,
+} from "../../state/playbackSpeed";
+import {
   minimalProject,
   sampleTrack,
   sessionRoster,
@@ -29,6 +34,7 @@ const props = (form: "bar" | "dock" | "expanded" = "bar") =>
 beforeEach(() => {
   clearRegisteredCommands();
   registerDawCommands();
+  resetProxyPitchStretchForTests();
   useDawStore.setState({
     chosenPlaybackRate: 1,
     followingClientId: null,
@@ -39,6 +45,7 @@ beforeEach(() => {
 
 afterEach(() => {
   rememberFrozenReview("tok", false);
+  resetProxyPitchStretchForTests();
   useDawStore.setState({
     chosenPlaybackRate: 1,
     playbackRate: 1,
@@ -98,15 +105,27 @@ describe("usePlayerProps speed", () => {
     });
   });
 
-  it("is disabled with its reason on a link to the live episode", () => {
+  it("is enabled on a link to the live episode when pitch stretch is available, and updates immediately on fallback", () => {
     open("share:tok");
-    expect(props("dock").speed).toMatchObject({
+    const hook = renderHook(() => usePlayerProps("dock", () => undefined));
+    expect(hook.result.current.speed).toMatchObject({
       rate: 1,
-      disabledReason: "Speed isn't available on live-episode links yet.",
+      disabledReason: undefined,
+    });
+    act(() => s().setPlaybackSpeed(1.5));
+    expect(hook.result.current.speed).toMatchObject({
+      rate: 1.5,
+      disabledReason: undefined,
+    });
+    act(() => setProxyPitchStretchAvailable(false));
+    expect(hook.result.current.speed).toMatchObject({
+      rate: 1,
+      disabledReason: SPEED_UNAVAILABLE_REASON,
     });
   });
 
-  it("is enabled on a review link that plays a published version", () => {
+  it("is enabled on a review link that plays a published version even when live pitch stretch is unavailable", () => {
+    setProxyPitchStretchAvailable(false);
     rememberFrozenReview("tok", true);
     open("share:tok");
     s().setPlaybackSpeed(2);

@@ -6,6 +6,7 @@ import {
   gainBreakpoints,
   type VolumePoint,
 } from "./gainCurve";
+import { ProxyPitchStretch } from "./pitchStretchNode";
 import {
   enterPlaybackSession,
   leavePlaybackSession,
@@ -61,6 +62,8 @@ export interface ProxyEngineEvents {
   onSinkStopped: () => void;
   /** The OS resumed the keep-alive after the app had left (a call or Siri ended). */
   onSystemPlay: () => void;
+  /** Whether the pitch-preserving AudioWorklet loaded for this engine's AudioContext. */
+  onPitchStretchAvailability?: (available: boolean) => void;
 }
 
 class ChunkFetchError extends Error {
@@ -119,6 +122,7 @@ export class ProxyEngine {
     ReturnType<typeof createChannelPeakTap>
   >();
   private master: GainNode;
+  private pitchStretch: ProxyPitchStretch;
   private active: ActiveSource[] = [];
   private playing = false;
   /** True once this play's `resume()` settled, so a late `statechange` from the previous pause reads as ours. */
@@ -148,7 +152,12 @@ export class ProxyEngine {
     this.events = events;
     ctx.addEventListener("statechange", this.onContextStateChange);
     this.master = ctx.createGain();
-    this.master.connect(ctx.destination);
+    this.pitchStretch = new ProxyPitchStretch(
+      ctx,
+      this.master,
+      events.onPitchStretchAvailability,
+    );
+    this.pitchStretch.prepare();
   }
 
   setSnapshot(snapshot: ProxyPlaybackSnapshot): void {
@@ -226,18 +235,12 @@ export class ProxyEngine {
     const now = this.ctx.currentTime;
     for (const t of this.tracks) {
       const g = this.trackGains.get(t.id);
-      if (!g) {
-        continue;
-      }
+      if (!g) continue;
       const audible = trackIsAudible(t.id, t.muted, this.listenMute, this.solo);
       const target = audible ? dbToLinear(trackOutputGainDb(t)) : 0;
       g.gain.cancelScheduledValues(now);
-      if (this.playing) {
-        // Glide to a live change so it doesn't click.
-        g.gain.setTargetAtTime(target, now, GAIN_GLIDE_SEC);
-      } else {
-        g.gain.value = target;
-      }
+      if (this.playing) g.gain.setTargetAtTime(target, now, GAIN_GLIDE_SEC);
+      else g.gain.value = target;
     }
   }
 
@@ -246,6 +249,7 @@ export class ProxyEngine {
     this.playing = true;
     this.originTimelineSec = fromTimelineSec;
     this.originCtxTime = this.ctx.currentTime;
+    this.pitchStretch.setRate(this.playbackRate);
     // iPhone mutes Web Audio on the silent switch unless the page is in a playback session.
     enterPlaybackSession(this.sessionEvents);
     this.sinkRunning = false;
@@ -271,6 +275,7 @@ export class ProxyEngine {
     this.originTimelineSec = at;
     this.originCtxTime = this.ctx.currentTime;
     this.playbackRate = rate;
+    this.pitchStretch.setRate(rate);
     if (this.playing) {
       this.stopSources();
       this.schedule(at);
@@ -298,17 +303,12 @@ export class ProxyEngine {
     this.stopSources();
     this.originTimelineSec = timelineSec;
     this.originCtxTime = this.ctx.currentTime;
-    if (wasPlaying) {
-      this.schedule(timelineSec);
-    } else {
-      this.prunePausedBuffers(timelineSec);
-    }
+    if (wasPlaying) this.schedule(timelineSec);
+    else this.prunePausedBuffers(timelineSec);
   }
 
   currentTimeSec(): number {
-    if (!this.playing) {
-      return this.originTimelineSec;
-    }
+    if (!this.playing) return this.originTimelineSec;
     return Math.min(
       this.stopSec,
       this.originTimelineSec +
@@ -357,6 +357,7 @@ export class ProxyEngine {
     this.meterTaps.clear();
     for (const gain of this.trackGains.values()) gain.disconnect();
     this.trackGains.clear();
+    this.pitchStretch.dispose();
     this.master.disconnect();
     void this.ctx.close();
     this.buffers.clear();
@@ -366,6 +367,7 @@ export class ProxyEngine {
 
   private stopSources(): void {
     this.disarm();
+    this.pitchStretch.reset();
     for (const a of this.active) {
       try {
         a.source.stop();
@@ -384,17 +386,12 @@ export class ProxyEngine {
 
   private touchLru(key: string, bytes: number): void {
     const i = this.lru.indexOf(key);
-    if (i >= 0) {
-      this.lru.splice(i, 1);
-    } else {
-      this.decodedBytes += bytes;
-    }
+    if (i >= 0) this.lru.splice(i, 1);
+    else this.decodedBytes += bytes;
     this.lru.push(key);
     while (this.decodedBytes > LRU_BUDGET_BYTES && this.lru.length > 1) {
       const evict = this.lru.shift();
-      if (!evict) {
-        break;
-      }
+      if (!evict) break;
       const buf = this.buffers.get(evict);
       if (buf) {
         this.decodedBytes -= bufferBytes(buf);

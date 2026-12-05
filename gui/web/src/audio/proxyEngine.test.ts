@@ -3343,3 +3343,90 @@ describe("the decoded audio the engine holds", () => {
     expect(r.held().bytes).toBe(0);
   });
 });
+
+describe("ProxyEngine pitch-stretch worklet wiring", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("inserts the pitch-stretch worklet, forwards rate and reset on seek/pause, and stops on dispose", async () => {
+    const posted: unknown[] = [];
+    const workletNodes: Array<{
+      connect: ReturnType<typeof vi.fn>;
+      disconnect: ReturnType<typeof vi.fn>;
+      port: { postMessage: ReturnType<typeof vi.fn> };
+    }> = [];
+    vi.stubGlobal(
+      "AudioWorkletNode",
+      vi.fn(function FakeWorkletNode(this: (typeof workletNodes)[number]) {
+        this.connect = vi.fn();
+        this.disconnect = vi.fn();
+        this.port = {
+          postMessage: vi.fn((msg: unknown) => {
+            posted.push(msg);
+          }),
+        };
+        workletNodes.push(this);
+      }),
+    );
+
+    const handle = makeCtx();
+    const addModule = vi.fn(async () => undefined);
+    Object.assign(handle.ctx, { audioWorklet: { addModule } });
+    const onPitchStretchAvailability = vi.fn();
+    const engine = new ProxyEngine(
+      handle.ctx,
+      async () => new ArrayBuffer(16),
+      engineEvents({ onPitchStretchAvailability }),
+    );
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(addModule).toHaveBeenCalledOnce();
+    expect(onPitchStretchAvailability).toHaveBeenCalledExactlyOnceWith(true);
+    expect(workletNodes).toHaveLength(1);
+    const node = workletNodes[0]!;
+    expect(handle.gains[0]!.connect).toHaveBeenLastCalledWith(node);
+    expect(node.connect).toHaveBeenCalledWith(handle.ctx.destination);
+
+    engine.setPlaybackRate(1.5);
+    expect(posted).toContainEqual({ type: "rate", rate: 1.5 });
+
+    posted.length = 0;
+    engine.seek(12);
+    expect(posted).toContainEqual({ type: "reset" });
+
+    posted.length = 0;
+    engine.pause();
+    expect(posted).toContainEqual({ type: "reset" });
+
+    posted.length = 0;
+    engine.dispose();
+    expect(posted).toContainEqual({ type: "stop" });
+    expect(node.disconnect).toHaveBeenCalledOnce();
+  });
+
+  it("reports unavailable and stays directly connected when addModule rejects", async () => {
+    vi.stubGlobal("AudioWorkletNode", vi.fn());
+    const handle = makeCtx();
+    const addModule = vi.fn(async () => {
+      throw new Error("worklet blocked");
+    });
+    Object.assign(handle.ctx, { audioWorklet: { addModule } });
+    const onPitchStretchAvailability = vi.fn();
+    const engine = new ProxyEngine(
+      handle.ctx,
+      async () => new ArrayBuffer(16),
+      engineEvents({ onPitchStretchAvailability }),
+    );
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(onPitchStretchAvailability).toHaveBeenCalledExactlyOnceWith(false);
+    expect(handle.gains[0]!.connect).toHaveBeenCalledWith(
+      handle.ctx.destination,
+    );
+    engine.dispose();
+  });
+});

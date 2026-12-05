@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { COMMANDS } from "../../commands/catalog";
 import {
   buildCommandContext,
@@ -14,11 +14,14 @@ import {
 import { registerDawCommands } from "../../commands/register";
 import { makeRangeTarget } from "../../edit/rangeSelection";
 import { useDawStore } from "../../state/dawStore";
+import {
+  resetProxyPitchStretchForTests,
+  SPEED_UNAVAILABLE_REASON,
+  setProxyPitchStretchAvailable,
+} from "../../state/playbackSpeed";
 import { minimalProject, sampleTrack } from "../../test/fixtures";
 import { paletteCommands } from "./commandPaletteRows";
 import hostRows from "./hostPaletteRows.json";
-
-const SPEED_REASON = "Speed isn't available on live-episode links yet.";
 
 const ROLES = {
   host: { projectPath: "/tmp/ep", guestMode: null, caps: null },
@@ -116,7 +119,7 @@ const VIEWER_ROWS = [
   ["transport.stop", null],
   ["transport.shuttleBack", null],
   ["transport.shuttleForward", null],
-  ["transport.cyclePlaybackSpeed", SPEED_REASON],
+  ["transport.cyclePlaybackSpeed", null],
   ["stage.review", null],
   ["stage.handoff", null],
   ["navigation.nudgePlayheadBack", null],
@@ -136,7 +139,7 @@ const COMMENTER_ROWS = [
   ["transport.stop", null],
   ["transport.shuttleBack", null],
   ["transport.shuttleForward", null],
-  ["transport.cyclePlaybackSpeed", SPEED_REASON],
+  ["transport.cyclePlaybackSpeed", null],
   ["stage.review", null],
   ["stage.handoff", null],
   ["navigation.nudgePlayheadBack", null],
@@ -159,6 +162,24 @@ describe("a guest link's palette", () => {
   beforeEach(() => {
     clearRegisteredCommands();
     registerDawCommands();
+    resetProxyPitchStretchForTests();
+  });
+
+  afterEach(() => {
+    resetProxyPitchStretchForTests();
+  });
+
+  it("greys Playback speed on live links when pitch stretch is unavailable", () => {
+    setProxyPitchStretchAvailable(false);
+    expect(
+      new Map(rows("viewer", "review")).get("transport.cyclePlaybackSpeed"),
+    ).toBe(SPEED_UNAVAILABLE_REASON);
+    expect(
+      new Map(rows("editor", "edit")).get("transport.cyclePlaybackSpeed"),
+    ).toBe(SPEED_UNAVAILABLE_REASON);
+    expect(
+      new Map(rows("host", "edit")).get("transport.cyclePlaybackSpeed"),
+    ).toBeNull();
   });
 
   it("lists a Viewer only what it can use, with a reason on the two that need a range", () => {
