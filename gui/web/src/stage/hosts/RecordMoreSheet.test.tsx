@@ -90,3 +90,49 @@ describe("RecordMoreSheet Quiet please countdown", () => {
     ).toBeGreaterThan(0);
   });
 });
+
+describe("RecordMoreSheet while a setting is saving", () => {
+  it("shows the wait beside both held settings and does not send another change", () => {
+    const onPreRollChange = vi.fn();
+    const onMicChange = vi.fn();
+    sheet({ busy: true, onPreRollChange, onMicChange });
+    const countdown = screen.getByRole("button", {
+      name: "Quiet please countdown",
+    });
+    const mic = screen.getByRole("button", { name: "Record my mic" });
+    for (const toggle of [countdown, mic]) {
+      expect(toggle).toHaveAttribute("aria-disabled", "true");
+      expect(toggle).toHaveAccessibleDescription(
+        "Wait for the current action to finish.",
+      );
+      fireEvent.click(toggle);
+    }
+    expect(
+      screen
+        .getAllByRole("status")
+        .filter(
+          (status) =>
+            status.textContent === "Wait for the current action to finish.",
+        ),
+    ).toHaveLength(1);
+    expect(onPreRollChange).not.toHaveBeenCalled();
+    expect(onMicChange).not.toHaveBeenCalled();
+  });
+
+  it("keeps the take-specific reasons during a temporary hold", () => {
+    sheet({
+      busy: true,
+      preRollReason: "Only the first take counts down.",
+      micReason: "Stop the take to change this.",
+    });
+    expect(
+      screen.getByRole("button", { name: "Quiet please countdown" }),
+    ).toHaveAccessibleDescription("Only the first take counts down.");
+    expect(
+      screen.getByRole("button", { name: "Record my mic" }),
+    ).toHaveAccessibleDescription("Stop the take to change this.");
+    expect(
+      screen.queryByText("Wait for the current action to finish."),
+    ).not.toBeInTheDocument();
+  });
+});
