@@ -80,7 +80,8 @@ def test_saving_the_same_thing_twice_says_so(project: Path) -> None:
     _save(project, "--clips", "c1")
     again = _save(project, "--clips", "c1")
     assert again.exit_code == 0
-    assert "Already in the library" in again.stdout
+    assert "Already in the library " in again.stdout
+    assert "Already in the library:" not in again.stdout
 
 
 def test_export_then_import_into_an_empty_library(
@@ -97,7 +98,8 @@ def test_export_then_import_into_an_empty_library(
     assert imported.exit_code == 0, imported.output
     assert json.loads(imported.stdout) == {"status": "added", "id": segment_id, "version": 1}
     again = runner.invoke(app, ["segment", "import", str(out)])
-    assert "Already in the library" in again.stdout
+    assert "Already in the library " in again.stdout
+    assert "Already in the library:" not in again.stdout
 
 
 def test_an_empty_library_says_how_to_start() -> None:

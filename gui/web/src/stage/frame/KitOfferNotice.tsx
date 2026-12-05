@@ -16,7 +16,12 @@ import { useTriggerEffect } from "../../hooks/useTriggerEffect";
 import { useDawStore } from "../../state/dawStore";
 import { useDaw } from "../../state/useDaw";
 import { parseHistoryEntryId } from "../../types/project";
-import { ApiError, errorMessage, isAbortError } from "../../utils/apiError";
+import {
+  ApiError,
+  errorMessage,
+  HISTORY_REFUSAL_CODES,
+  isAbortError,
+} from "../../utils/apiError";
 import { isTerminalJobStatus } from "../../utils/pipeline";
 import { readLocal, writeLocal } from "../../utils/storage";
 import {
@@ -27,6 +32,7 @@ import {
   KIT_OFFER_TITLE,
   KIT_UNDO_DWELL_MS,
   offerDetail,
+  partialUndoErrorLine,
   partialUndoLine,
   UNDONE_LINE,
 } from "./kitOfferCopy";
@@ -62,8 +68,11 @@ async function undoKit(
     try {
       landed = await undoHistory(path, { expectedHeadId, scope });
     } catch (error) {
-      if (!(error instanceof ApiError) && undone === 0) throw error;
-      break;
+      if (error instanceof ApiError && HISTORY_REFUSAL_CODES.has(error.code)) {
+        break;
+      }
+      if (undone === 0) throw error;
+      return partialUndoErrorLine(undone, steps, errorMessage(error));
     }
     if (landed === null) break;
     undone += 1;
@@ -97,7 +106,7 @@ export function KitOfferNotice({ guestShare }: { guestShare: boolean }) {
   const enabled = !guestShare && guestMode === null && path !== "";
 
   useTriggerEffect(() => {
-    if (!enabled) return;
+    if (!enabled || sameScope(busy.current, { path, epoch })) return;
     const controller = new AbortController();
     const { signal } = controller;
     void (async () => {
@@ -146,13 +155,18 @@ export function KitOfferNotice({ guestShare }: { guestShare: boolean }) {
       say(appliedLine(target.kit.entries, target.names, report.undo_steps), {
         reverse: {
           run: async () => {
-            if (!isCurrent(path, epoch)) return false;
-            const result = await undoKit(
-              path,
-              report.entries.map((entry) => entry.history_head_id),
-            );
-            reload();
-            return result;
+            if (!isCurrent(path, epoch) || sameScope(busy.current, scope))
+              return false;
+            busy.current = scope;
+            try {
+              return await undoKit(
+                path,
+                report.entries.map((entry) => entry.history_head_id),
+              );
+            } finally {
+              if (busy.current === scope) busy.current = null;
+              reload();
+            }
           },
           done: UNDONE_LINE,
         },

@@ -49,3 +49,9 @@ export const UNDONE_LINE = "Took back your intro and outro.";
 
 export const partialUndoLine = (done: number, total: number) =>
   `Undid ${done} of ${total}; the rest can't be undone because the project changed.`;
+
+export const partialUndoErrorLine = (
+  done: number,
+  total: number,
+  reason: string,
+) => `Undid ${done} of ${total}; couldn't undo the rest: ${reason}`;

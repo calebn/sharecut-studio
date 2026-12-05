@@ -2,6 +2,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../api/segments";
+import { useDawStore } from "../state/dawStore";
 import { BundleImportHost } from "../system/importSheet/BundleImportHost";
 import { expectNoA11yViolations } from "../test/a11y";
 import { deferred } from "../test/deferred";
@@ -15,6 +16,7 @@ vi.mock("../api/segments", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api/segments")>()),
   loadSegments: vi.fn(),
   removeSegment: vi.fn(),
+  downloadSegmentFile: vi.fn(),
 }));
 vi.mock("../sessionAuth", () => ({
   withSessionTokenQuery: (url: string) => `${url}&token=t`,
@@ -22,6 +24,7 @@ vi.mock("../sessionAuth", () => ({
 
 const load = vi.mocked(api.loadSegments);
 const removeSegment = vi.mocked(api.removeSegment);
+const download = vi.mocked(api.downloadSegmentFile);
 
 function Section({
   layout,
@@ -414,5 +417,85 @@ describe("removing a segment", () => {
       }),
     );
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  });
+});
+
+describe("export", () => {
+  const FILE = { blob: new Blob(["zip"]), filename: "cold-open.sharecutseg" };
+
+  beforeEach(() => {
+    download.mockReset().mockResolvedValue(FILE);
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn(() => ({
+        matches: false,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    );
+    URL.createObjectURL = vi.fn(() => "blob:segment");
+    URL.revokeObjectURL = vi.fn();
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    useDawStore.setState({ guestMode: null, statusAnnouncement: "" });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    Reflect.deleteProperty(navigator, "canShare");
+    Reflect.deleteProperty(navigator, "share");
+  });
+
+  async function exportColdOpen(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(
+      screen.getByRole("button", { name: "More actions for Cold open" }),
+    );
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Export as file" }),
+    );
+  }
+
+  it("stops an export when the section goes away", async () => {
+    const user = userEvent.setup();
+    const pending = deferred<typeof FILE>();
+    download.mockReturnValueOnce(pending.promise);
+    const { unmount } = await ready();
+    await exportColdOpen(user);
+    const signal = download.mock.calls[0][1] as AbortSignal;
+    expect(signal.aborted).toBe(false);
+    unmount();
+    expect(signal.aborted).toBe(true);
+    pending.reject(new DOMException("aborted", "AbortError"));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(useDawStore.getState().statusAnnouncement).toBe(
+      "Preparing Cold open to export…",
+    );
+  });
+
+  it("does not fall back to download or announce when a pending share fails after unmount", async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn(() => ({
+        matches: true,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    );
+    const sharePending = deferred<void>();
+    const share = vi.fn(() => sharePending.promise);
+    Object.assign(navigator, { canShare: () => true, share });
+    const { unmount } = await ready();
+    await exportColdOpen(user);
+    await waitFor(() => expect(share).toHaveBeenCalledTimes(1));
+    unmount();
+    sharePending.reject(new DOMException("no gesture", "NotAllowedError"));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(HTMLAnchorElement.prototype.click).not.toHaveBeenCalled();
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
+    expect(useDawStore.getState().statusAnnouncement).toBe(
+      "Preparing Cold open to export…",
+    );
   });
 });

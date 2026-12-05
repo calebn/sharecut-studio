@@ -67,6 +67,12 @@ export function SegmentLibraryBody({ library, layout }: Props) {
   const spoken = useSpokenAudition(rows ?? [], owner);
   const imports = useBundleImport();
   const exporting = useRef(false);
+  const lifetime = useRef<AbortController | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    lifetime.current = controller;
+    return () => controller.abort();
+  }, []);
 
   const drop = useBundleDrop({
     enabled: hosted && rows !== null && imports !== null && !imports.busy,
@@ -124,12 +130,15 @@ export function SegmentLibraryBody({ library, layout }: Props) {
     exporting.current = true;
     setDone(null);
     setFailure(null);
+    const signal = lifetime.current?.signal;
     const { announceStatus } = useDawStore.getState();
     announceStatus(`Preparing ${row.name} to export…`);
     try {
-      const outcome = await exportSegmentFile(row.id);
+      const outcome = await exportSegmentFile(row.id, signal);
+      if (signal?.aborted) return;
       announceStatus(exportedMessage(row.name, outcome));
     } catch (failure) {
+      if (signal?.aborted) return;
       const message = errorMessage(failure, `Couldn't export ${row.name}.`);
       announceStatus(message, { tone: "error" });
       setFailure(message);
