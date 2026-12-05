@@ -41,6 +41,7 @@ from podcast_mcp.project.merge import (
 from podcast_mcp.project.store import (
     ProjectStore,
 )
+from podcast_mcp.services.app.workspace_quiescence import get_quiescence_coordinator
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.project_state import (
     FileRevision,
@@ -156,6 +157,7 @@ class ProjectWorkspace:
             signature = file_revision(path)
             if signature == before:
                 ws._loaded_file_signature = signature
+            get_quiescence_coordinator().reactivate_vacated(resolved.parent)
             return ws
 
     def reload(self) -> EpisodeProject:
@@ -504,4 +506,5 @@ class ProjectWorkspace:
             loaded = store.load()
             HistoryManager(store).record(loaded, "initial", force=True)
             store.commit(loaded)
+            get_quiescence_coordinator().reactivate_vacated(workspace)
             return ProjectWorkspace(path, loaded)

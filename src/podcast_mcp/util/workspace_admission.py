@@ -72,6 +72,13 @@ class WorkspaceAuthorityError(CodedValueError):
     """The local authority cannot safely coordinate access to this location."""
 
 
+class WorkspaceCrossVolumeError(WorkspaceAuthorityError):
+    """The relocation destination resides on a different local NTFS volume."""
+
+    def __init__(self, message: str = "That folder is on a different drive.") -> None:
+        super().__init__(message, code="move_cross_volume")
+
+
 def _unavailable() -> WorkspaceAuthorityError:
     return WorkspaceAuthorityError(
         "This episode's workspace could not be coordinated.", code="project_unreadable"
@@ -81,18 +88,15 @@ def _unavailable() -> WorkspaceAuthorityError:
 def _windows_account_dir() -> Path:
     win_dll = getattr(ctypes, "WinDLL")  # noqa: B009 - available only on Windows
     kernel = win_dll("kernel32", use_last_error=True)
+    c_ptr, c_u32, c_int = ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int
     current = kernel.GetCurrentProcess
-    current.argtypes = ()
-    current.restype = ctypes.c_void_p
+    current.argtypes, current.restype = (), c_ptr
     close = kernel.CloseHandle
-    close.argtypes = (ctypes.c_void_p,)
-    close.restype = ctypes.c_int
+    close.argtypes, close.restype = (c_ptr,), c_int
     open_token = win_dll("advapi32", use_last_error=True).OpenProcessToken
-    open_token.argtypes = (ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p)
-    open_token.restype = ctypes.c_int
+    open_token.argtypes, open_token.restype = (c_ptr, c_u32, c_ptr), c_int
     lookup = win_dll("userenv", use_last_error=True).GetUserProfileDirectoryW
-    lookup.argtypes = (ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_void_p)
-    lookup.restype = ctypes.c_int
+    lookup.argtypes, lookup.restype = (c_ptr, ctypes.c_wchar_p, c_ptr), c_int
     token = ctypes.c_void_p()
     if not open_token(current(), 0x0008, ctypes.byref(token)):  # TOKEN_QUERY
         raise _unavailable()
@@ -109,27 +113,16 @@ def _windows_account_dir() -> Path:
 def _windows_local_ntfs(path: Path) -> str:
     win_dll = getattr(ctypes, "WinDLL")  # noqa: B009 - available only on Windows
     kernel = win_dll("kernel32", use_last_error=True)
+    c_str, c_u32, c_ptr = ctypes.c_wchar_p, ctypes.c_uint32, ctypes.c_void_p
     volume_path = kernel.GetVolumePathNameW
-    volume_path.argtypes = (ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_uint32)
-    volume_path.restype = ctypes.c_int
+    volume_path.argtypes, volume_path.restype = (c_str, c_str, c_u32), ctypes.c_int
     drive_type = kernel.GetDriveTypeW
-    drive_type.argtypes = (ctypes.c_wchar_p,)
-    drive_type.restype = ctypes.c_uint32
+    drive_type.argtypes, drive_type.restype = (c_str,), c_u32
     volume_information = kernel.GetVolumeInformationW
-    volume_information.argtypes = (
-        ctypes.c_wchar_p,
-        ctypes.c_wchar_p,
-        ctypes.c_uint32,
-        ctypes.c_void_p,
-        ctypes.c_void_p,
-        ctypes.c_void_p,
-        ctypes.c_wchar_p,
-        ctypes.c_uint32,
-    )
+    volume_information.argtypes = (c_str, c_str, c_u32, c_ptr, c_ptr, c_ptr, c_str, c_u32)
     volume_information.restype = ctypes.c_int
     volume_name = kernel.GetVolumeNameForVolumeMountPointW
-    volume_name.argtypes = (ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_uint32)
-    volume_name.restype = ctypes.c_int
+    volume_name.argtypes, volume_name.restype = (c_str, c_str, c_u32), ctypes.c_int
     if path.drive.startswith("\\\\"):
         raise _unavailable()
     while not path.exists() and path != path.parent:
@@ -223,6 +216,12 @@ def _directory_identity(path: Path, *, require_birth: bool = False) -> str | Non
     return f"{info.st_dev}:{info.st_ino}:{birth}"
 
 
+def _safe_directory_identity(path: Path) -> str | None:
+    with suppress(OSError, WorkspaceAuthorityError):
+        return _directory_identity(path)
+    return None
+
+
 def _wait_time(deadline: float) -> float:
     return max(0.0, deadline - time.monotonic())
 
@@ -247,10 +246,8 @@ def _connect(root: Path, location: Path, deadline: float) -> sqlite3.Connection:
 
 
 def _read_identity(conn: sqlite3.Connection) -> tuple[str, str] | None:
-    return cast(
-        "tuple[str, str] | None",
-        conn.execute("SELECT directory, generation FROM identity WHERE singleton = 1").fetchone(),
-    )
+    row = conn.execute("SELECT directory, generation FROM identity WHERE singleton = 1").fetchone()
+    return cast("tuple[str, str] | None", row)
 
 
 def _set_identity(conn: sqlite3.Connection, directory: str, generation: str) -> None:
@@ -259,6 +256,11 @@ def _set_identity(conn: sqlite3.Connection, directory: str, generation: str) -> 
         "directory = excluded.directory, generation = excluded.generation",
         (directory, generation),
     )
+
+
+def _clear_identity(conn: sqlite3.Connection) -> None:
+    conn.execute("DELETE FROM identity WHERE singleton = 1")
+    conn.commit()
 
 
 def _busy_or_unavailable(exc: sqlite3.Error) -> WorkspaceAuthorityError | WorkspaceBusyError:
@@ -296,16 +298,12 @@ def _active() -> dict[Path, _Lease]:
         task = None  # No event loop is running in this thread.
     if task is not None:
         # Requests on the same event-loop thread must enter independently.
-        leases_by_task = getattr(_CURRENT, "leases_by_task", None)
-        if leases_by_task is None:
-            leases_by_task = weakref.WeakKeyDictionary()
-            _CURRENT.leases_by_task = leases_by_task
-        return cast("dict[Path, _Lease]", leases_by_task.setdefault(task, {}))
-    leases = getattr(_CURRENT, "leases", None)
-    if leases is None:
-        leases = {}
-        _CURRENT.leases = leases
-    return cast("dict[Path, _Lease]", leases)
+        if not hasattr(_CURRENT, "leases_by_task"):
+            _CURRENT.leases_by_task = weakref.WeakKeyDictionary()
+        return cast("dict[Path, _Lease]", _CURRENT.leases_by_task.setdefault(task, {}))
+    if not hasattr(_CURRENT, "leases"):
+        _CURRENT.leases = {}
+    return cast("dict[Path, _Lease]", _CURRENT.leases)
 
 
 @contextmanager
@@ -716,34 +714,36 @@ def copying(
         source_conn.commit()
 
 
+@dataclass
 class RelocationOwnership:
     """Use the original directory under closed gates while completing or rolling back relocation."""
 
-    def __init__(
-        self,
-        source: WorkspaceRef,
-        target: Path,
-        directory: str,
-        connections: dict[Path, sqlite3.Connection],
-    ) -> None:
-        self._source = source
-        self._target = WorkspaceRef(target, uuid.uuid4().hex, source.entry)
-        self._directory = directory
-        self._connections = connections
-        self._owner_operations = _active()
-        self._closed = False
+    source_ref: WorkspaceRef
+    target_ref: WorkspaceRef
+    source_identity: str
+    _connections: dict[Path, sqlite3.Connection]
+    _owner_operations: dict[Path, _Lease] = field(default_factory=_active)
+    _closed: bool = False
+
+    @property
+    def is_active(self) -> bool:
+        return not self._closed and _active() is self._owner_operations
+
+    def _target_connection(self) -> sqlite3.Connection:
+        return self._connections[self.target_ref.path]
 
     @contextmanager
     def episode_at(self, path: Path) -> Iterator[WorkspaceRef]:
         """Let the owner finish private work without admitting a new operation."""
-        if self._closed or _active() is not self._owner_operations:
+        if not self.is_active:
             raise RuntimeError("relocation ownership is no longer available to this caller")
         location = _location(path)
-        if location not in self._connections:
+        if (
+            location not in self._connections
+            or _directory_identity(location, require_birth=True) != self.source_identity
+        ):
             raise _not_found()
-        if _directory_identity(location, require_birth=True) != self._directory:
-            raise _not_found()
-        ref = self._source if location == self._source.path else self._target
+        ref = self.source_ref if location == self.source_ref.path else self.target_ref
         if not _entry_exists(ref):
             raise _not_found()
         with _install(_Lease(ref, self._connections[location], exclusive=True)):
@@ -751,14 +751,17 @@ class RelocationOwnership:
 
     def _finish(self) -> None:
         self._closed = True
-        source = self._connections[self._source.path]
-        if _directory_identity(self._source.path) != self._directory:
-            source.execute("DELETE FROM identity WHERE singleton = 1")
-            source.commit()
-        if _directory_identity(self._target.path) == self._directory:
-            target = self._connections[self._target.path]
-            _set_identity(target, self._directory, self._target.generation)
+        if _safe_directory_identity(self.source_ref.path) != self.source_identity:
+            _clear_identity(self._connections[self.source_ref.path])
+        target = self._connections[self.target_ref.path]
+        target_id = _safe_directory_identity(self.target_ref.path)
+        if target_id == self.source_identity:
+            _set_identity(target, self.source_identity, self.target_ref.generation)
             target.commit()
+        elif (stored := _read_identity(target)) is not None and (
+            target_id is None or stored[0] != target_id
+        ):
+            _clear_identity(target)
 
 
 @contextmanager
@@ -776,7 +779,7 @@ def exclusive_relocation(
     if source.path == target:
         raise _unavailable()
     if windows and (_windows_local_ntfs(source.path) != _windows_local_ntfs(target)):
-        raise _unavailable()
+        raise WorkspaceCrossVolumeError()
     with _exclusive_paths(
         tuple(sorted((source.path, target))), timeout=timeout, cancel_check=cancel_check
     ) as connections:
@@ -788,7 +791,8 @@ def exclusive_relocation(
             or not _entry_exists(source)
         ):
             raise _not_found()
-        ownership = RelocationOwnership(source, target, directory, connections)
+        target_ref = WorkspaceRef(target, uuid.uuid4().hex, source.entry)
+        ownership = RelocationOwnership(source, target_ref, directory, connections)
         try:
             yield ownership
         finally:

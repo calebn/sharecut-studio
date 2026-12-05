@@ -26,7 +26,7 @@ from podcast_mcp.gui.routes.deps import (
     require_loopback_peer,
     resolve_project,
 )
-from podcast_mcp.gui.routes.handoff import set_served_project
+from podcast_mcp.gui.routes.handoff import finalize_served_project, set_served_project
 from podcast_mcp.project.io import (
     ensure_utf8_path,
     require_episode_project_file,
@@ -313,6 +313,17 @@ def move_project_folder(
     path = _require_episode_path(str(resolve_project(body.path, request)))
     app = request.app
     pinned = getattr(app.state, "served_project", None) is not None
+
+    def _verify_served(expected: Path) -> None:
+        if not pinned:
+            return
+        current = getattr(app.state, "served_project", None)
+        if current is None or Path(current).resolve() != expected:
+            raise MoveRefused(
+                "This episode is no longer the open project.",
+                code="project_path_not_allowed",
+            )
+
     try:
         moved = move_episode_folder(
             path,
@@ -321,6 +332,8 @@ def move_project_folder(
             caller_client_id=body.client_id,
             serve=(lambda target: set_served_project(app, target)) if pinned else (lambda _t: None),
             on_moved=lambda old, new, source: _follow_setup_runs(app, old, new, source),
+            verify_served=_verify_served if pinned else None,
+            finalize_served=(lambda _t: finalize_served_project(app)) if pinned else None,
         )
     except MovePartial as exc:
         detail = {"detail": str(exc), "project_path": str(exc.project_path)}

@@ -600,10 +600,10 @@ class RecordSessionService:
             _LIVE_SERVICES.setdefault(key, weakref.WeakSet()).add(self)
 
     @staticmethod
-    def active_session_id(project: EpisodeProject) -> str | None:
+    def active_session_id(project: EpisodeProject, *, bypass_cache: bool = False) -> str | None:
         cache_key = _workspace_cache_key(project)
         now = time.monotonic()
-        hit = _SID_CACHE.get(cache_key)
+        hit = None if bypass_cache else _SID_CACHE.get(cache_key)
         if hit is not None and now - hit[0] < _SID_TTL_S:
             return hit[1]
         last: str | None = None

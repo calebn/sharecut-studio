@@ -18,6 +18,7 @@ if TYPE_CHECKING:
         MovePartial,
         MoveRefused,
         move_episode_folder,
+        reconcile_pending_relocations,
     )
     from podcast_mcp.services.app.recent_projects import (
         default_workspace_dir,
@@ -128,6 +129,7 @@ __all__ = [
     "quiesce_workspace",
     "read_studio_host",
     "recent_project_cards",
+    "reconcile_pending_relocations",
     "record_recent",
     "resolve_gui_static_root",
     "resolve_workspace_dir",
@@ -150,6 +152,7 @@ _MODULE_BY_NAME = {
     "MovePartial": "move_project",
     "MoveRefused": "move_project",
     "move_episode_folder": "move_project",
+    "reconcile_pending_relocations": "move_project",
     "default_workspace_dir": "recent_projects",
     "default_workspace_reservation": "recent_projects",
     "duplicate_project": "recent_projects",
