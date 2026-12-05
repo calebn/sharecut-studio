@@ -17,6 +17,12 @@ from typing import Any
 from podcast_mcp.edits.review_gate import ShareSource
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.guest_project_ops import guest_only_keys, guest_refusal
+from podcast_mcp.services.collaboration.guest_results import (
+    GuestExportFileEntry,
+    GuestExportTranscriptView,
+    GuestRefineView,
+    GuestVocabularyView,
+)
 from podcast_mcp.services.collaboration.share_capabilities import SHARE_ACTOR_PREFIX
 from podcast_mcp.services.document import (
     ExportBusyError,
@@ -70,7 +76,7 @@ def _guest_note(text: str | None) -> str | None:
     return f"{GUEST_NOTE_PREFIX}{stripped}" if stripped else None
 
 
-def _refine_view(report: Mapping[str, Any]) -> dict[str, Any]:
+def _refine_view(report: Mapping[str, Any]) -> GuestRefineView:
     source = report.get("source")
     guest = isinstance(source, str) and source.startswith(SHARE_ACTOR_PREFIX)
     missing = [key for key in GUEST_REFINE_KEYS if key not in report]
@@ -78,13 +84,34 @@ def _refine_view(report: Mapping[str, Any]) -> dict[str, Any]:
         raise RuntimeError(f"transcript check report lacks {missing}")
     view = {key: report[key] for key in GUEST_REFINE_KEYS}
     # The host's notes are never shown, nor an Editor's own.
-    return {**view, "notes": "", "source": "guest" if guest else source}
+    return {
+        "status": view["status"],
+        "clear": view["clear"],
+        "stale": view["stale"],
+        "mode": view["mode"],
+        "fingerprint": view["fingerprint"],
+        "source": "guest" if guest else source,
+        "notes": "",
+        "updated_at": view["updated_at"],
+        "hint": view["hint"],
+        "low_confidence_words": view["low_confidence_words"],
+        "low_confidence_threshold": view["low_confidence_threshold"],
+    }
 
 
-def guest_vocabulary(ws: ProjectWorkspace) -> dict[str, Any]:
-    return guest_only_keys(
-        TranscriptPrecorrectService.vocabulary_status(ws.path), GUEST_VOCABULARY_KEYS
-    )
+def _vocabulary_view(row: Mapping[str, Any]) -> GuestVocabularyView:
+    view = guest_only_keys(row, GUEST_VOCABULARY_KEYS)
+    return {
+        "terms": view["terms"],
+        "guest_names": view["guest_names"],
+        "prompt_limit": view["prompt_limit"],
+        "revision": view["revision"],
+        "needs_retranscription": view["needs_retranscription"],
+    }
+
+
+def guest_vocabulary(ws: ProjectWorkspace) -> GuestVocabularyView:
+    return _vocabulary_view(TranscriptPrecorrectService.vocabulary_status(ws.path))
 
 
 def guest_save_vocabulary(
@@ -94,7 +121,7 @@ def guest_save_vocabulary(
     terms: list[str],
     guest_names: list[str],
     base_revision: str | None,
-) -> dict[str, Any]:
+) -> GuestVocabularyView:
     try:
         saved = TranscriptPrecorrectService(ws).set_vocabulary(
             terms=terms, guest_names=guest_names, base_revision=base_revision
@@ -102,10 +129,10 @@ def guest_save_vocabulary(
     except VocabularyConflictError as exc:
         raise guest_refusal(409, "vocabulary_conflict") from exc
     log.info("guest vocabulary saved by=%s", who)
-    return guest_only_keys(saved, GUEST_VOCABULARY_KEYS)
+    return _vocabulary_view(saved)
 
 
-def guest_refine_status(ws: ProjectWorkspace) -> dict[str, Any]:
+def guest_refine_status(ws: ProjectWorkspace) -> GuestRefineView:
     return _refine_view(TranscriptRefineService(ws).gate_status())
 
 
@@ -115,7 +142,7 @@ def guest_refine_done(
     *,
     notes: str | None,
     expected_fingerprint: str | None,
-) -> dict[str, Any]:
+) -> GuestRefineView:
     try:
         report = TranscriptRefineService(ws).mark_checked(
             notes=_guest_note(notes), source=source, expected_fingerprint=expected_fingerprint
@@ -125,7 +152,9 @@ def guest_refine_done(
     return _refine_view(report)
 
 
-def guest_refine_waive(ws: ProjectWorkspace, source: ShareSource, *, reason: str) -> dict[str, Any]:
+def guest_refine_waive(
+    ws: ProjectWorkspace, source: ShareSource, *, reason: str
+) -> GuestRefineView:
     return _refine_view(
         TranscriptRefineService(ws).waive_if_needed(reason=_guest_note(reason) or "", source=source)
     )
@@ -133,7 +162,7 @@ def guest_refine_waive(ws: ProjectWorkspace, source: ShareSource, *, reason: str
 
 def guest_replacement_preview(
     ws: ProjectWorkspace, *, search: str, replacement: str, match_case: bool
-) -> dict[str, Any]:
+) -> Mapping[str, Any]:
     return (
         TranscriptService(ws)
         .preview_transcript_replacement(search, replacement, match_case=match_case)
@@ -148,7 +177,7 @@ def guest_word_timing_context(
     expected_text: str,
     expected_start: float,
     expected_end: float,
-) -> dict[str, Any]:
+) -> Mapping[str, Any]:
     try:
         return (
             TranscriptService(ws)
@@ -177,7 +206,7 @@ def guest_export_transcript(
     formats: Sequence[str],
     dry_run: bool,
     with_text: bool,
-) -> dict[str, Any]:
+) -> GuestExportTranscriptView:
     """Writes into the project's export folder; a write is refused, not queued, while two run."""
     writes = not dry_run
     if writes and not EXPORT_SLOTS.acquire(blocking=False):
@@ -201,5 +230,25 @@ def guest_export_transcript(
     if writes:
         log.info("guest transcript export by=%s formats=%s", who, ",".join(formats))
     view = guest_only_keys(asdict(result), GUEST_EXPORT_KEYS)
-    view["files"] = [guest_only_keys(row, GUEST_EXPORT_FILE_KEYS) for row in view["files"]]
-    return view
+    files: list[GuestExportFileEntry] = []
+    for raw_file in view["files"]:
+        file_row = guest_only_keys(raw_file, GUEST_EXPORT_FILE_KEYS)
+        files.append(
+            {
+                "format": file_row["format"],
+                "name": file_row["name"],
+                "bytes": file_row["bytes"],
+                "language": file_row["language"],
+                "written": file_row["written"],
+                "current": file_row["current"],
+            }
+        )
+    return {
+        "language": view["language"],
+        "turns": view["turns"],
+        "duration_sec": view["duration_sec"],
+        "preview": view["preview"],
+        "cue_sample": view["cue_sample"],
+        "files": files,
+        "text": view["text"],
+    }
