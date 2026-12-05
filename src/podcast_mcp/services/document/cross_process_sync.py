@@ -529,7 +529,10 @@ async def cross_process_lease(ws: ProjectWorkspace) -> AsyncIterator[None]:
     try:
         yield
     finally:
-        lease.release()
+        releasing = asyncio.ensure_future(asyncio.to_thread(lease.release))
+        _BACKGROUND_RELEASES.add(releasing)
+        releasing.add_done_callback(_BACKGROUND_RELEASES.discard)
+        await asyncio.shield(releasing)
 
 
 def _release_late_lease(acquiring: asyncio.Future[CrossProcessLease]) -> None:

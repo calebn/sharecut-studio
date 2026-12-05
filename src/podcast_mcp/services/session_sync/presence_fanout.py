@@ -3,15 +3,19 @@
 from __future__ import annotations
 
 import threading
+import time
 from collections.abc import Callable
 from typing import Any
 
+from podcast_mcp.services.app import normalize_workspace_path
 from podcast_mcp.services.session_sync.hub import get_hub
 
 _lock = threading.Lock()
+_cond = threading.Condition(_lock)
 _in_cooldown: set[str] = set()
 _pending: dict[str, Callable[[], list[dict[str, Any]]]] = {}
 _timers: dict[str, threading.Timer] = {}
+_active_timers: dict[str, int] = {}
 _timer_factory: Callable[[float, Callable[[], None]], threading.Timer] = threading.Timer
 
 
@@ -33,6 +37,36 @@ def clear_key(project_key: str) -> None:
         _in_cooldown.discard(project_key)
     if timer is not None:
         timer.cancel()
+
+
+def drain_presence_fanout(workspace: str, *, deadline: float) -> bool:
+    """Cancel pending presence timers under ``workspace`` and wait for running ones."""
+    target = normalize_workspace_path(workspace)
+    timers: list[threading.Timer] = []
+    with _lock:
+        keys = [
+            key
+            for key in (set(_timers) | set(_pending) | set(_in_cooldown))
+            if key == workspace or normalize_workspace_path(key) == target
+        ]
+        for key in keys:
+            timer = _timers.pop(key, None)
+            if timer is not None:
+                timers.append(timer)
+            _pending.pop(key, None)
+            _in_cooldown.discard(key)
+    for timer in timers:
+        timer.cancel()
+    with _cond:
+        while any(
+            count > 0 and (key == workspace or normalize_workspace_path(key) == target)
+            for key, count in _active_timers.items()
+        ):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return False
+            _cond.wait(timeout=remaining)
+    return True
 
 
 def set_timer_factory(
@@ -91,6 +125,7 @@ def _arm(project_key: str, min_interval_s: float) -> None:
                 _in_cooldown.discard(project_key)
                 _timers.pop(project_key, None)
                 return
+            _active_timers[project_key] = _active_timers.get(project_key, 0) + 1
         try:
             _publish_all(project_key, pending())
         except Exception:
@@ -99,7 +134,18 @@ def _arm(project_key: str, min_interval_s: float) -> None:
                 _timers.pop(project_key, None)
                 _pending.pop(project_key, None)
             raise
-        _arm(project_key, min_interval_s)
+        finally:
+            with _cond:
+                remaining = _active_timers.get(project_key, 1) - 1
+                if remaining <= 0:
+                    _active_timers.pop(project_key, None)
+                else:
+                    _active_timers[project_key] = remaining
+                _cond.notify_all()
+        with _lock:
+            still_in_cooldown = project_key in _in_cooldown
+        if still_in_cooldown:
+            _arm(project_key, min_interval_s)
 
     timer = _timer_factory(min_interval_s, on_timer)
     timer.daemon = True
