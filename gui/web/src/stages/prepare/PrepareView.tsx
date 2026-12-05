@@ -7,11 +7,12 @@ import {
   useRef,
   useState,
 } from "react";
+import type { ProfilePreparation } from "../../hooks/useLevelProfileWarm";
 import { DropOverlay } from "../../system/DropOverlay";
 import { StageHandoff } from "../../system/StageHandoff";
 import { StartTile } from "../../system/StartTile";
 import { StatusGlyph } from "../../system/StatusGlyph";
-import type { StatusRowState } from "../../system/StatusRow";
+import { StatusRow, type StatusRowState } from "../../system/StatusRow";
 import { SystemIcon } from "../../system/SystemIcon";
 import { STATUS_ROW_GLYPH } from "../../system/statusText";
 import { useFocusRescue } from "../../system/useFocusRescue";
@@ -55,6 +56,7 @@ export type PrepareViewProps = {
   rows: readonly ReadyRowData[];
   /** The one line the phone shows first: "Getting ready: 2 of 3 done". */
   readySummary: string;
+  profilePreparation?: ProfilePreparation | null;
   /** Names and terms. The speakers come from the named Source cards. */
   terms?: readonly string[];
   onTermsChange?: (terms: string[]) => void;
@@ -151,6 +153,7 @@ export function PrepareView({
   sessions,
   rows,
   readySummary,
+  profilePreparation,
   readyNote,
   terms,
   onTermsChange,
@@ -203,6 +206,12 @@ export function PrepareView({
   const root = useRef<HTMLDivElement>(null);
   const compact = useCompact(root);
   useFocusRescue(root, (target) => {
+    if (target.closest("[data-profile-preparation]")) {
+      return () =>
+        root.current?.querySelector<HTMLElement>(
+          ".sys-prepare-summary, .sys-prepare-tools button",
+        );
+    }
     const near = (items: HTMLElement[], at: number) =>
       items.slice(at + 1).find((item) => item.isConnected) ??
       items
@@ -338,6 +347,11 @@ export function PrepareView({
   const note = readyNote ? (
     <p className="sys-prepare-note">{readyNote}</p>
   ) : null;
+  const profile = profilePreparation ? (
+    <div data-profile-preparation>
+      <ProfilePreparationRow preparation={profilePreparation} />
+    </div>
+  ) : null;
   const ready = compact ? (
     <section className="sys-prepare-ready" aria-labelledby={ids.ready}>
       <h2 id={ids.ready} className="sys-prepare-title">
@@ -355,6 +369,7 @@ export function PrepareView({
           </span>
         </button>
       </h2>
+      {profile}
       <div
         id={ids.readyBody}
         className="sys-prepare-ready-body"
@@ -373,6 +388,7 @@ export function PrepareView({
         </h2>
         {advanced}
       </div>
+      {profile}
       {note}
       <ReadyList rows={rows} onAction={onRow} />
     </section>
@@ -489,5 +505,44 @@ export function PrepareView({
       {overlay}
       {status}
     </div>
+  );
+}
+
+function ProfilePreparationRow({
+  preparation,
+}: {
+  preparation: ProfilePreparation;
+}) {
+  const { phase, checked, total, unavailable, onPause, onResume, onRetry } =
+    preparation;
+  const title = "Checking recordings for edits";
+  const count = `${checked} of ${total} checks complete`;
+  const unsuccessful = unavailable ? ` · ${unavailable} could not finish` : "";
+  const notes = {
+    waiting: "Waiting until idle",
+    running: "",
+    activity: "Waiting until idle",
+    pausing: "Pausing after this check",
+    paused: "Paused",
+    retry: "Some checks could not finish",
+  } satisfies Record<ProfilePreparation["phase"], string>;
+  const detail = [count + unsuccessful, notes[phase]]
+    .filter(Boolean)
+    .join(" · ");
+  const action =
+    phase === "retry"
+      ? { label: "Retry", onAction: onRetry }
+      : phase === "paused" || phase === "pausing"
+        ? { label: "Resume", onAction: onResume }
+        : { label: "Pause", onAction: onPause };
+  return (
+    <StatusRow
+      density="inline"
+      title={title}
+      detail={detail}
+      state={phase === "running" || phase === "pausing" ? "running" : "queued"}
+      progress={checked / total}
+      action={{ ...action, name: `${action.label} recording checks` }}
+    />
   );
 }

@@ -1,4 +1,5 @@
 import { memo, useCallback } from "react";
+import { useProfilePreparation } from "../../hooks/useLevelProfileWarm";
 import { useViewportClass } from "../../hooks/useViewportClass";
 import { usePrepareModel } from "../../stages/prepare/usePrepareModel";
 import { useDawStore } from "../../state/dawStore";
@@ -28,13 +29,14 @@ function PrepareStageAdapter({ loadFailure }: PrepareStageProps) {
     [saveScroll, keepFocusInView],
   );
   const model = usePrepareModel();
+  const profilePreparation = useProfilePreparation();
   return (
     <PrepareStageView
       shell={shell}
       state={hostStateOf(loaded ? true : null, loadFailure)}
       failure={loadFailure}
       scrollRef={scrollRef}
-      view={model.view}
+      view={{ ...model.view, profilePreparation }}
       advanced={model.advanced}
     />
   );
