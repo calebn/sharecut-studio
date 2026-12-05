@@ -87,6 +87,7 @@ from podcast_mcp.models.project_format import (
     ProjectVersionUnsupportedError,
 )
 from podcast_mcp.project.io import adopt_retired_entry_file
+from podcast_mcp.services.app import reconcile_pending_relocations
 from podcast_mcp.services.collaboration import sweep_all_pending
 from podcast_mcp.services.document import cross_process_bridge
 from podcast_mcp.services.jobs import SetupRunQueue, shared_job_manager
@@ -261,6 +262,13 @@ def _project_mismatch_page(request: Request, served: Path, index_path: Path) -> 
     )
 
 
+def _reconcile_relocations(setup_runs: Any) -> None:
+    try:
+        reconcile_pending_relocations(setup_runs=setup_runs)
+    except Exception:
+        log.warning("reconciling pending workspace relocations at start failed", exc_info=True)
+
+
 def _finalize_due_revokes() -> None:
     try:
         sweep_all_pending()
@@ -274,6 +282,7 @@ async def _gui_lifespan(app: FastAPI) -> AsyncIterator[None]:
     local CLIs once the server accepts connections (#1733), then withdraw that and stop the
     cross-process watchers on shutdown (#695)."""
     try:
+        await asyncio.to_thread(_reconcile_relocations, getattr(app.state, "setup_runs", None))
         await asyncio.to_thread(_finalize_due_revokes)
         async with AsyncExitStack() as stack:
             if app.state.setup_runs_enabled:

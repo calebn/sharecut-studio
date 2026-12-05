@@ -417,17 +417,10 @@ class WorkspaceQuiescenceCoordinator:
         admission at generation ``G + 1`` so the original workspace remains immediately usable.
         """
         from podcast_mcp.engines.room_tone import (
-            drain_workspace_room_tone,
-            forget_workspace_pools,
             pause_workspace_room_tone,
             resume_workspace_room_tone,
         )
-        from podcast_mcp.services.document import cross_process_bridge, drain_approval_warm
-        from podcast_mcp.services.record import drain_workspace_runtime
-        from podcast_mcp.services.session_sync import (
-            drain_cached_stores_under,
-            drain_presence_fanout,
-        )
+        from podcast_mcp.services.app.workspace_release import drain_workspace_resources
 
         key = normalize_workspace_path(workspace)
         deadline = time.monotonic() + max(0.0, timeout_sec)
@@ -492,35 +485,14 @@ class WorkspaceQuiescenceCoordinator:
                     raise _timed_out(f"participant {participant.participant_id}")
 
             if drain_local_owners:
-                _check_cancelled(cancel_check)
-                if not drain_approval_warm(key, deadline=deadline, cancel_check=cancel_check):
-                    raise _timed_out("approval warm")
-
-                _check_cancelled(cancel_check)
-                if not drain_workspace_room_tone(key, deadline=deadline, cancel_check=cancel_check):
-                    raise _timed_out("room-tone workers")
-
-                _check_cancelled(cancel_check)
-                if not cross_process_bridge().drain_workspace(
-                    str(key), deadline=deadline, cancel_check=cancel_check
-                ):
-                    raise _timed_out("cross-process watcher")
-
-                _check_cancelled(cancel_check)
-                if not drain_workspace_runtime(
-                    str(key), deadline=deadline, cancel_check=cancel_check
-                ):
-                    raise _timed_out("record runtime")
-
-                _check_cancelled(cancel_check)
-                if not drain_presence_fanout(str(key), deadline=deadline):
-                    raise _timed_out("presence fan-out")
-
-                _check_cancelled(cancel_check)
-                if not drain_cached_stores_under(key, deadline=deadline, cancel_check=cancel_check):
-                    raise _timed_out("workspace SQLite stores")
-
-                forget_workspace_pools(key)
+                timed_out = drain_workspace_resources(
+                    key,
+                    deadline=deadline,
+                    cancel_check=cancel_check,
+                    check_cancelled=lambda: _check_cancelled(cancel_check),
+                )
+                if timed_out is not None:
+                    raise _timed_out(timed_out)
 
             _check_cancelled(cancel_check)
             with self._lock:
@@ -598,8 +570,93 @@ class WorkspaceQuiescenceCoordinator:
                 dest.state = QuiesceState.ACTIVE
                 dest.retired = False
                 dest.warmup_suspended = False
+        resume_workspace_room_tone(source, owner=self._owner_id)
         resume_workspace_room_tone(destination, owner=self._owner_id)
         return new_gen
+
+    def reactivate_vacated(self, workspace: Path | str) -> int | None:
+        """Reopen a retired workspace slot at ``G + 1`` when a fresh episode occupies the path."""
+        from podcast_mcp.engines.room_tone import resume_workspace_room_tone
+
+        key = normalize_workspace_path(workspace)
+        new_gen: int | None = None
+        with self._lock:
+            slot = self._slots.get(key)
+            if slot is not None and slot.retired and slot.state == QuiesceState.DRAINED:
+                slot.generation += 1
+                slot.state = QuiesceState.ACTIVE
+                slot.retired = False
+                slot.warmup_suspended = False
+                new_gen = slot.generation
+        if new_gen is not None:
+            resume_workspace_room_tone(key, owner=self._owner_id)
+        return new_gen
+
+    def suspend_target(self, workspace: Path | str) -> None:
+        """Suspend warmups and announcements on a relocation target until commit or rollback."""
+        from podcast_mcp.engines.room_tone import pause_workspace_room_tone
+
+        key = normalize_workspace_path(workspace)
+        with self._lock:
+            slot = self._slots.get(key)
+            if slot is None:
+                slot = _WorkspaceSlot(workspace=key, warmup_suspended=True)
+                self._slots[key] = slot
+            else:
+                slot.warmup_suspended = True
+        pause_workspace_room_tone(key, owner=self._owner_id)
+
+    def release_target(self, workspace: Path | str) -> None:
+        """Release target warmup suspension after a cancelled or rolled-back relocation."""
+        from podcast_mcp.engines.room_tone import resume_workspace_room_tone
+
+        key = normalize_workspace_path(workspace)
+        with self._lock:
+            slot = self._slots.get(key)
+            if slot is not None:
+                if slot.state != QuiesceState.ACTIVE and not slot.retired:
+                    slot.generation += 1
+                    slot.state = QuiesceState.ACTIVE
+                slot.warmup_suspended = False
+        resume_workspace_room_tone(key, owner=self._owner_id)
+
+    def drain_destination(
+        self,
+        workspace: Path | str,
+        *,
+        deadline: float,
+        cancel_check: Callable[[], bool] | None = None,
+    ) -> bool:
+        """Drain any resources opened under ``workspace`` before reverse rename on rollback."""
+        from podcast_mcp.engines.room_tone import pause_workspace_room_tone
+        from podcast_mcp.services.app.workspace_release import drain_workspace_resources
+
+        key = normalize_workspace_path(workspace)
+        with self._lock:
+            slot = self._slots.get(key)
+            if slot is None:
+                slot = _WorkspaceSlot(
+                    workspace=key, state=QuiesceState.DRAINING, warmup_suspended=True
+                )
+                self._slots[key] = slot
+            else:
+                slot.state = QuiesceState.DRAINING
+                slot.warmup_suspended = True
+            token = WorkspaceGeneration(key, slot.generation)
+            participants = [entry.participant for entry in slot.participants.values()]
+        pause_workspace_room_tone(key, owner=self._owner_id)
+        for participant in participants:
+            participant.request_drain(token, deadline)
+        for participant in participants:
+            if not _wait_participant(
+                participant, token, deadline=deadline, cancel_check=cancel_check
+            ):
+                return False
+        try:
+            timed_out = drain_workspace_resources(key, deadline=deadline, cancel_check=cancel_check)
+        except (QuiesceRefused, CancelledProgress):
+            return False
+        return timed_out is None
 
     def tracks_workspace(self, workspace: Path | str) -> bool:
         key = normalize_workspace_path(workspace)

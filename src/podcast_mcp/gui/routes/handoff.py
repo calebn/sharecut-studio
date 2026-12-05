@@ -268,6 +268,19 @@ def set_served_project(app: Any, project_path: Path | None) -> None:
         queue_room_tone_pools(project_path)
 
 
+def finalize_served_project(app: Any) -> None:
+    """Announce and schedule warmups once the served project's workspace is authoritative."""
+    served = getattr(app.state, "served_project", None)
+    if served is None:
+        return
+    ws = _workspace_of_served(served)
+    if ws is not None and (not is_workspace_admitting(ws) or is_workspace_warmup_suspended(ws)):
+        return
+    _state(app).bind_announcement_participant(ws)
+    _announce(app)
+    queue_room_tone_pools(served)
+
+
 def _announce(app: Any) -> None:
     """Announce the served project to local CLIs, and withdraw the one it replaces."""
     state = _state(app)

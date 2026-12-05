@@ -18,7 +18,7 @@ from podcast_mcp.export.part import PartRequest, check_part_target
 from podcast_mcp.models.episode import ExactRangeTarget
 from podcast_mcp.project.history.author import SYSTEM_AUTHOR, history_author
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.jobs.catalog import JobCatalog
+from podcast_mcp.services.jobs.catalog import JobCatalog, assert_job_workspace_admitted
 from podcast_mcp.services.jobs.events import LIVE_JOB_STATUSES, TERMINAL_JOB_STATUSES
 from podcast_mcp.services.jobs.job import (
     BootstrapSlotBusyError,
@@ -666,18 +666,15 @@ class JobManager:
         retry_of: str | None = None,
         workspace_ref: WorkspaceRef | None = None,
     ) -> Job:
-        with self._catalog._lock:
-            if self._catalog._job is not None and self._catalog._job.status in LIVE_JOB_STATUSES:
-                raise JobSlotBusyError(SLOT_BUSY)
+        self._catalog.assert_pipeline_slot_available(project_path, busy_message=SLOT_BUSY)
         with operation(workspace_ref or project_path.parent) as workspace:
+            assert_job_workspace_admitted(project_path)
             if validate is not None:
                 validate()
             with self._model_removal_lock, self._catalog._lock:
-                if (
-                    self._catalog._job is not None
-                    and self._catalog._job.status in LIVE_JOB_STATUSES
-                ):
-                    raise JobSlotBusyError(SLOT_BUSY)
+                self._catalog.assert_pipeline_slot_available_locked(
+                    project_path, busy_message=SLOT_BUSY
+                )
                 current = self._catalog._job
                 if current is not None and current.status in TERMINAL_JOB_STATUSES:
                     self._catalog._archive_job(current)

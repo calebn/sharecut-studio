@@ -7,13 +7,24 @@ import time
 import uuid
 from pathlib import Path
 
+from podcast_mcp.services.app import WorkspaceQuiescingError, assert_workspace_admitted
 from podcast_mcp.services.jobs.events import LIVE_JOB_STATUSES
-from podcast_mcp.services.jobs.job import Job
+from podcast_mcp.services.jobs.job import Job, JobSlotBusyError
 from podcast_mcp.services.jobs.job_results import JobSnapshot
 from podcast_mcp.services.jobs.status_results import JobsStatus
 
 _AGENT_LIVE_LIMIT = 8
 _BOOTSTRAP_RECENT = 3
+
+
+def assert_job_workspace_admitted(project_path: Path | str) -> None:
+    """Reject job starts or adoptions targeting a quiescing workspace as ``JobSlotBusyError``."""
+    if not project_path:
+        return
+    try:
+        assert_workspace_admitted(Path(project_path).resolve().parent)
+    except WorkspaceQuiescingError as exc:
+        raise JobSlotBusyError(str(exc), code=exc.code) from exc
 
 
 class JobCatalog:
@@ -189,6 +200,20 @@ class JobCatalog:
                 return self._bootstrap_job
             return self._bootstrap_finished.get(job_id)
 
+    def assert_pipeline_slot_available(
+        self, project_path: Path | str, *, busy_message: str
+    ) -> None:
+        assert_job_workspace_admitted(project_path)
+        with self._lock:
+            self.assert_pipeline_slot_available_locked(project_path, busy_message=busy_message)
+
+    def assert_pipeline_slot_available_locked(
+        self, project_path: Path | str, *, busy_message: str
+    ) -> None:
+        assert_job_workspace_admitted(project_path)
+        if self._job is not None and self._job.status in LIVE_JOB_STATUSES:
+            raise JobSlotBusyError(busy_message)
+
     def adopt_agent_job(
         self,
         *,
@@ -198,6 +223,7 @@ class JobCatalog:
         project_path: str = "",
     ) -> Job:
         """Create or reuse an agent job. Does not take the pipeline single-flight lock."""
+        assert_job_workspace_admitted(project_path)
         evicted: list[Job] = []
         with self._lock:
             existing = self._agent_claims.get(claim)

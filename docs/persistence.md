@@ -81,11 +81,20 @@ Relocation ownership requires cooperating builds under one account on one
 machine. Existing project-side locks continue to coordinate the commit, render
 and sidecar work they already protected, including while older binaries are
 present. Older binaries and other accounts or machines do not participate in the
-admission protocol and must be absent for any later relocation rollout. The
-Windows relocation authority refuses known network roots, non-NTFS filesystems,
-and cross-volume destinations. The production Move implementation (`services/app/move_project.py`)
-still uses its existing guards and remains gated until Phase 3 (`#5247`). In-process
-generation-aware draining lives in `services/app/workspace_quiescence.py`
+admission protocol and must be absent for any later relocation rollout. The Windows relocation authority refuses known network roots and non-NTFS filesystems
+(`WorkspaceAuthorityError`), and distinguishes cross-volume local NTFS destinations
+(`WorkspaceCrossVolumeError`, mapped to `move_cross_volume`). Production Move
+(`services/app/move_project.py`, `#5247`) orchestrates in-process quiescence
+(`WorkspaceQuiescenceCoordinator.prepare_and_drain` with a single monotonic deadline,
+destination warmup suspension via `suspend_target`, and rollback drain via
+`drain_destination` / `workspace_release.drain_workspace_resources`) before entering
+cross-process `exclusive_relocation` on both `source` and `target` (never holding in-tree
+`render_lock` or `project_commit_lock` handles across the rename). Job spawns and agent
+job adoption (`services/jobs/manager.py`) check `assert_workspace_admitted`, active
+recording-room checks bypass the 0.5 s `_SID_CACHE`, and `ProjectWorkspace.open` /
+`ProjectWorkspace.create` call `reactivate_vacated` so a vacated source path can host a
+fresh episode at `G + 1` while stale handles still fail with `StaleWorkspaceError`.
+In-process generation-aware draining lives in `services/app/workspace_quiescence.py`
 (`WorkspaceQuiescenceCoordinator`), which fences new store opens, pins, watcher
 acquisitions, background warmups, presence fan-out timers, Studio host
 announcements (`StudioAnnouncementParticipant`), and live WebSockets
@@ -95,8 +104,32 @@ monotonic deadline, waits for in-flight off-loop calls, SQLite operations,
 background workers, the cross-process watcher, and idle record runtime handles
 to drain cleanly before closing SQLite connections (never force-closing active
 transactions or deleting WAL/SHM sidecars), and returns an idempotent
-`QuiescedWorkspace` handle (`resume_original`, `rebind`, `abort`). Native
-Windows NTFS direct-rename and uncooperative external-handle proofs run in
+`QuiescedWorkspace` handle (`resume_original`, `rebind`, `abort`). Studio host
+announcements and destination room-tone warmups are deferred until
+`handoff.finalize_served_project` runs on the authoritative committed or rolled-back path.
+
+Durable relocation intents (`util/relocation_intent.py`) extend the same external
+`workspace-admission-v1/` authority directory via `relocations.sqlite` (opened through
+`open_lock_sqlite` in `DELETE` journal mode; never created on empty reads). Each row
+records `intent_id`,
+`source_path`, `target_path`, `directory_identity`, `source_generation`,
+`target_generation`, `reservation_identity`, `phase` (`prepared`, `renamed`,
+`repointing`, `rolling_back`, or `ambiguous`), `created_at`, and `updated_at`.
+On GUI startup (`_gui_lifespan`) and before any Move, `reconcile_pending_relocations`
+reconciles unfinished intents under both path gates (`reconcile_relocation_authority`):
+- `at_target` (`target` matches `directory_identity` and `source` is gone): clears the
+  `source` lease identity, writes `(directory_identity, target_generation)` at `target`,
+  idempotently reconciles share registry rows, recent projects, and queued setup runs to
+  `target`, and clears the intent.
+- `at_source` (`source` matches `directory_identity` and `target` is absent or is our own
+  empty reservation matching `reservation_identity`): removes only our verified empty
+  reservation if present, restores `(directory_identity, source_generation)` at `source`,
+  idempotently reconciles external links back to `source`, and clears the intent.
+- `ambiguous` (conflicting directories at both paths or non-matching identity): marks the
+  intent `ambiguous`, deletes and renames nothing, and fails closed (`move_failed`) on
+  subsequent moves touching those paths until resolved.
+
+Native Windows NTFS direct-rename and uncooperative external-handle proofs run in
 `tests/test_project_commit_lock.py` under `project-commit-lock-windows`.
 
 Decided non-speech sounds extend the same store: `editorial.sound_actions` holds one
