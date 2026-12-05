@@ -1,3 +1,4 @@
+import { unavailableReason } from "../ui/disabledReason";
 import { KeyCaps } from "./KeyCaps";
 import { SystemIcon } from "./SystemIcon";
 import { verbOf } from "./verbDisplay";
@@ -38,7 +39,7 @@ export function StartTile({
     dragCount === undefined
       ? "Drop to add files"
       : `Drop to add ${dragCount} ${dragCount === 1 ? "file" : "files"}`;
-  const reason = disabled && disabledReason ? disabledReason : null;
+  const reason = disabled ? (unavailableReason(disabledReason) ?? null) : null;
   const note = reason ?? (dragging ? dropLine : line);
   const compact = size === 80 || size === "160x96" || size === "phone-stack";
   const showNote = !compact || reason !== null || dragging;

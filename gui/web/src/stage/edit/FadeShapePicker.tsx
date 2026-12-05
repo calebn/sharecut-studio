@@ -1,7 +1,7 @@
 import { useId } from "react";
 import type { FadeCurve } from "../../types/project";
 import { SegmentedControl, ToggleButton } from "../../ui";
-import { BUSY_REASON } from "../../ui/disabledReason";
+import { BUSY_REASON, unavailableReason } from "../../ui/disabledReason";
 import {
   FADE_CURVES,
   fadeCurveLabel,
@@ -22,14 +22,13 @@ export function FadeShapePicker({
   onPick: (curve: FadeCurve) => void;
 }) {
   const reasonId = useId();
+  const reason = unavailableReason(disabledReason);
   const visibleReason =
-    disabledReason !== undefined && disabledReason !== BUSY_REASON
-      ? disabledReason
-      : undefined;
+    reason !== undefined && reason !== BUSY_REASON ? reason : undefined;
   const description =
     visibleReason !== undefined
       ? reasonId
-      : disabledReason === BUSY_REASON
+      : reason === BUSY_REASON
         ? waitDescription
         : undefined;
   return (
@@ -43,7 +42,7 @@ export function FadeShapePicker({
             title={fadeCurveTitle(option)}
             aria-label={fadeCurveLabel(option)}
             aria-describedby={description}
-            disabledReason={disabledReason}
+            disabledReason={reason}
             onClick={() => onPick(option)}
           >
             {fadeCurveLabel(option)}

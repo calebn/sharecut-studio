@@ -10,6 +10,7 @@ import {
 import { useShortLayoutViewport } from "../hooks/useShortLayoutViewport";
 import { BrandLockup, BrandSymbol, Button } from "../ui";
 import type { DrawerDetent } from "../ui/BottomSheet";
+import { isUnavailable } from "../ui/disabledReason";
 import { Tab, TabList } from "../ui/Tabs";
 import { DeclinedScrim } from "./DeclinedScrim";
 import { NotesRail } from "./NotesRail";
@@ -239,7 +240,7 @@ export function RoomView({
   const endStatusRef = useRef<HTMLSpanElement>(null);
   const endBusy = endRoom?.busy ?? false;
   const endHasCancel = !!endRoom?.onCancel;
-  const endDisabled = !!endRoom?.disabledReason;
+  const endDisabled = isUnavailable(endRoom?.disabledReason);
   // Pressing End room hands focus to the dialog and then to Cancel; a way out of either returns it.
   const endPressed = useRef(false);
   const endCancelFocused = useRef(false);

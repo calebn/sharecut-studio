@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { UNAVAILABLE_REASON } from "../utils/disabledReason";
 import { StageHandoff } from "./StageHandoff";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -62,13 +63,17 @@ describe("StageHandoff", () => {
     expect(onActivate).not.toHaveBeenCalled();
   });
 
-  it("is not disabled by an empty reason", async () => {
-    const { button, onActivate } = setup({ disabledReason: "" });
-    expect(button).not.toHaveAttribute("aria-disabled");
-    expect(button).not.toHaveAttribute("aria-describedby");
-    await userEvent.click(button);
-    expect(onActivate).toHaveBeenCalledOnce();
-  });
+  it.each(["", "   "])(
+    "stays disabled with fallback copy for blank reason %j",
+    async (blank) => {
+      const { button, onActivate } = setup({ disabledReason: blank });
+      expect(button).toHaveAttribute("aria-disabled", "true");
+      expect(button).toHaveAccessibleDescription(UNAVAILABLE_REASON);
+      expect(screen.getByText(UNAVAILABLE_REASON)).toBeVisible();
+      await userEvent.click(button);
+      expect(onActivate).not.toHaveBeenCalled();
+    },
+  );
 
   it("shows Ctrl on other platforms and Cmd on Apple, and binds no key", async () => {
     vi.stubGlobal("navigator", { platform: "Linux x86_64" });

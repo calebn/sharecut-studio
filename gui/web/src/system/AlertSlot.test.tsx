@@ -1,6 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
+import { UNAVAILABLE_REASON } from "../utils/disabledReason";
 import { AlertSlot, type AlertSlotItem } from "./AlertSlot";
 
 const item = (
@@ -44,3 +45,25 @@ it("keeps the live region quiet for text announced through the status line", () 
   render(<AlertSlot alerts={[item("a", { announcedElsewhere: true })]} />);
   expect(screen.getByRole("status")).toHaveAttribute("aria-live", "off");
 });
+
+it.each(["", "   "])(
+  "disables the top action with UNAVAILABLE_REASON for blank %j",
+  async (blank) => {
+    const onAction = vi.fn();
+    render(
+      <AlertSlot
+        alerts={[
+          item("a", {
+            action: { label: "Try again", onAction, disabledReason: blank },
+          }),
+        ]}
+      />,
+    );
+    const btn = screen.getByRole("button", { name: "Try again" });
+    expect(btn).toBeDisabled();
+    expect(btn).toHaveAttribute("title", UNAVAILABLE_REASON);
+    expect(screen.getByText(UNAVAILABLE_REASON)).toBeVisible();
+    await userEvent.click(btn);
+    expect(onAction).not.toHaveBeenCalled();
+  },
+);

@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { FILLER_EXCERPT, FILLER_WAVEFORM } from "../storybook/reviewFixtures";
 import { expectNoA11yViolations } from "../test/a11y";
+import { UNAVAILABLE_REASON } from "../utils/disabledReason";
 import { DecisionCard, type DecisionCardProps } from "./DecisionCard";
 import { Suggestion } from "./Suggestion";
 
@@ -944,4 +945,64 @@ describe("DecisionCard compact fields", () => {
       .map((button) => button.textContent);
     expect(names).toEqual(["Reject", "Approve"]);
   });
+
+  it.each(["", "   "])(
+    "disables unsure-word actions and primary/keep verbs with UNAVAILABLE_REASON for blank %j",
+    async (blank) => {
+      const onFix = vi.fn();
+      const onLooksRight = vi.fn();
+      const onVerb = vi.fn();
+      const onKeep = vi.fn();
+      const onOpenInEdit = vi.fn();
+      const view = render(
+        <DecisionCard
+          {...base()}
+          kind="unsure-word"
+          layout="phone"
+          onOpenInEdit={onOpenInEdit}
+          unsure={{
+            word: "valid",
+            guess: "valet",
+            disabledReason: blank,
+            onFix,
+            onLooksRight,
+          }}
+        />,
+      );
+      const fixText = screen.getByRole("button", { name: "Fix text" });
+      const openInEdit = screen.getByRole("button", { name: "Open in Edit" });
+      for (const btn of [fixText, openInEdit]) {
+        expect(btn).toBeDisabled();
+        expect(btn).toHaveAttribute("title", UNAVAILABLE_REASON);
+      }
+      expect(screen.getAllByText(UNAVAILABLE_REASON).length).toBeGreaterThan(0);
+      expect(openInEdit).toHaveAccessibleDescription(UNAVAILABLE_REASON);
+      await userEvent.click(fixText);
+      await userEvent.click(openInEdit);
+      expect(onFix).not.toHaveBeenCalled();
+      expect(onLooksRight).not.toHaveBeenCalled();
+      expect(onOpenInEdit).not.toHaveBeenCalled();
+
+      view.rerender(
+        <DecisionCard
+          {...base()}
+          verb="cut"
+          verbDisabledReason={blank}
+          keepDisabledReason={blank}
+          onVerb={onVerb}
+          onKeep={onKeep}
+        />,
+      );
+      const cut = screen.getByRole("button", { name: "Cut" });
+      const keep = screen.getByRole("button", { name: "Keep" });
+      for (const btn of [cut, keep]) {
+        expect(btn).toBeDisabled();
+        expect(btn).toHaveAttribute("title", UNAVAILABLE_REASON);
+      }
+      await userEvent.click(cut);
+      await userEvent.click(keep);
+      expect(onVerb).not.toHaveBeenCalled();
+      expect(onKeep).not.toHaveBeenCalled();
+    },
+  );
 });

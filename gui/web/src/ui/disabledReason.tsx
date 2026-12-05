@@ -1,4 +1,7 @@
 import { type ReactNode, useId } from "react";
+import { unavailableReason } from "../utils/disabledReason";
+
+export { isUnavailable, unavailableReason } from "../utils/disabledReason";
 
 /**
  * A shared control is disabled only by giving the reason. Its props omit the
@@ -16,19 +19,10 @@ export type DisabledReasonProps = {
   disabledReason?: string;
 };
 
-export const UNAVAILABLE_REASON = "This action is unavailable right now.";
-
-export function unavailableReason(
-  reason: string | undefined,
-): string | undefined {
-  if (reason === undefined) return undefined;
-  return reason.trim() === "" ? UNAVAILABLE_REASON : reason;
-}
-
 /** Reason for a control that waits on an action already running. */
 export const BUSY_REASON = "Wait for the current action to finish.";
 
-export function disabledAttrs(reason: string | undefined) {
+export function disabledAttrs(reason: string | null | undefined) {
   const normalized = unavailableReason(reason);
   return normalized === undefined ? {} : { disabled: true, title: normalized };
 }
@@ -50,7 +44,7 @@ export function useDisabledReasonNote(
   describedBy: { "aria-describedby": string } | Record<string, never>;
 } {
   const id = useId();
-  const text = unavailableReason(reason ?? undefined);
+  const text = unavailableReason(reason);
   const note =
     text === undefined ? null : (
       <p id={id} className={className}>

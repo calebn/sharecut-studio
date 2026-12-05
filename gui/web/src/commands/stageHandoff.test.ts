@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { matchKeymapCommands } from "../keymap/registry";
 import { useDawStore } from "../state/dawStore";
 import { minimalProject } from "../test/fixtures";
+import { UNAVAILABLE_REASON } from "../utils/disabledReason";
 import { clearRegisteredCommands, execute } from "./execute";
 import { registerDawCommands } from "./register";
 import { offerStageHandoff } from "./stageHandoff";
@@ -45,6 +46,23 @@ describe("stage.handoff", () => {
     expect(run).not.toHaveBeenCalled();
     withdraw();
   });
+
+  it.each(["", "   "])(
+    "refuses to run and returns the fallback reason for blank %j",
+    async (blank) => {
+      const run = vi.fn();
+      const withdraw = offerStageHandoff({
+        run,
+        disabledReason: blank,
+      });
+      expect(await execute("stage.handoff")).toEqual({
+        status: "disabled",
+        reason: UNAVAILABLE_REASON,
+      });
+      expect(run).not.toHaveBeenCalled();
+      withdraw();
+    },
+  );
 
   it("does nothing, and announces nothing, once the stage has withdrawn its hand-off", async () => {
     const run = vi.fn();

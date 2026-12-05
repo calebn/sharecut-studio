@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { expectNoA11yViolations } from "../test/a11y";
 import { barScene, EDIT_SELECTIONS, itemsOf } from "../test/actionBarFixtures";
+import { UNAVAILABLE_REASON } from "../utils/disabledReason";
 import { ActionBar, SelectionCount, SelectionObject } from "./ActionBar";
 import { type BarItem, foldDock } from "./actionBarSlots";
 import { ScopeChip } from "./ScopeChip";
@@ -1004,4 +1005,35 @@ describe("ActionBar dock with a split item", () => {
         .map((item) => item.textContent),
     ).toEqual(["Export", "Export options"]);
   });
+
+  it.each(["dock", "floating"] as const)(
+    "disables and describes blank disabledReason with UNAVAILABLE_REASON in %s form",
+    async (form) => {
+      const onVerb = vi.fn();
+      const anchor = document.createElement("div");
+      document.body.append(anchor);
+      for (const blank of ["", "   "]) {
+        const view = render(
+          <ActionBar
+            placement={
+              form === "dock"
+                ? { form: "dock" }
+                : { form: "floating", anchorRef: { current: anchor } }
+            }
+            items={[{ id: "keep", disabledReason: blank }]}
+            onVerb={onVerb}
+          />,
+        );
+        const keep = screen.getByRole("button", { name: "Keep" });
+        expect(keep).toBeDisabled();
+        expect(keep).toHaveAttribute("title", UNAVAILABLE_REASON);
+        expect(keep).toHaveAccessibleDescription(UNAVAILABLE_REASON);
+        expect(screen.getByText(UNAVAILABLE_REASON)).toBeVisible();
+        await userEvent.click(keep);
+        expect(onVerb).not.toHaveBeenCalled();
+        view.unmount();
+      }
+      anchor.remove();
+    },
+  );
 });

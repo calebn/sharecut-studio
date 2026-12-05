@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { StartTile } from "../../system/StartTile";
+import { UNAVAILABLE_REASON } from "../../utils/disabledReason";
 import { HomeView, type HomeViewProps } from "./HomeView";
 import { RECENTS } from "./homeFixture";
 import { OpenOther } from "./OpenOther";
@@ -898,4 +899,25 @@ describe("StartTile size 80", () => {
     ).toHaveAccessibleName(/Finish the current save first\./);
     expect(screen.getByText("Finish the current save first.")).toBeVisible();
   });
+
+  it.each(["", "   "])(
+    "shows UNAVAILABLE_REASON and blocks activation for blank disabledReason %j",
+    async (blank) => {
+      const onActivate = vi.fn();
+      render(
+        <StartTile
+          kind="record"
+          size={80}
+          state="disabled"
+          disabledReason={blank}
+          onActivate={onActivate}
+        />,
+      );
+      const button = screen.getByRole("button", { name: /^Record/ });
+      expect(button).toHaveAttribute("aria-disabled", "true");
+      expect(screen.getByText(UNAVAILABLE_REASON)).toBeVisible();
+      await userEvent.click(button);
+      expect(onActivate).not.toHaveBeenCalled();
+    },
+  );
 });

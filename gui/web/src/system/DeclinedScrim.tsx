@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef } from "react";
 import { Button } from "../ui";
+import { unavailableReason } from "../ui/disabledReason";
 import {
   DECLINED_TEXT,
   type DeclinedSeat,
@@ -33,6 +34,7 @@ export function DeclinedScrim({
 }: DeclinedScrimProps) {
   const text = DECLINED_TEXT[seat];
   const { disabledReason } = declinedPeek(phase, seat);
+  const reason = unavailableReason(disabledReason);
   const lineId = useId();
   const reasonId = useId();
   const panelRef = useRef<HTMLElement>(null);
@@ -49,7 +51,7 @@ export function DeclinedScrim({
       <div className="sys-declined-scrim" aria-hidden="true" />
       <section
         ref={panelRef}
-        tabIndex={disabledReason ? 0 : -1}
+        tabIndex={reason !== undefined ? 0 : -1}
         className="sys-declined-panel"
         aria-label={text.label}
       >
@@ -65,16 +67,18 @@ export function DeclinedScrim({
             <p id={lineId} className="sys-declined-line">
               {text.line}
             </p>
-            {disabledReason ? (
+            {reason !== undefined ? (
               <p id={reasonId} className="sys-declined-reason">
-                {disabledReason}
+                {reason}
               </p>
             ) : null}
           </div>
           <Button
             variant="primary"
-            disabledReason={disabledReason ?? undefined}
-            aria-describedby={disabledReason ? `${lineId} ${reasonId}` : lineId}
+            disabledReason={reason}
+            aria-describedby={
+              reason !== undefined ? `${lineId} ${reasonId}` : lineId
+            }
             onClick={onJoin}
           >
             {text.join}

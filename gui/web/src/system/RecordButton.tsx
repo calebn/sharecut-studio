@@ -8,7 +8,11 @@ import {
 } from "react";
 import { useInterruptCancel } from "../hooks/useInterruptCancel";
 import { InlineConfirm } from "../ui";
-import { BUSY_REASON, disabledAttrs } from "../ui/disabledReason";
+import {
+  BUSY_REASON,
+  disabledAttrs,
+  unavailableReason,
+} from "../ui/disabledReason";
 import { usePressHint } from "./usePressHint";
 
 /** How long the stop is held. The ring fills in this time. */
@@ -80,7 +84,8 @@ export function RecordButton({
     setConfirming(false);
   }
   const descId = useId();
-  const reason = disabledReason ?? (busy ? BUSY_REASON : undefined);
+  const reason =
+    unavailableReason(disabledReason) ?? (busy ? BUSY_REASON : undefined);
   const caption = face === "live" && reason === undefined;
   const countdown = face === "countdown";
   const described =

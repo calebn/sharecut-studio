@@ -1,6 +1,7 @@
 import { type DragEventHandler, useId } from "react";
 import { StartTile } from "../../system/StartTile";
 import { SystemIcon } from "../../system/SystemIcon";
+import { isUnavailable } from "../../utils/disabledReason";
 
 export interface EmptySessionViewProps {
   over: boolean;
@@ -56,7 +57,7 @@ export function EmptySessionView({
           <StartTile
             kind="record"
             size={tile}
-            state={recordDisabledReason ? "disabled" : "rest"}
+            state={isUnavailable(recordDisabledReason) ? "disabled" : "rest"}
             disabledReason={recordDisabledReason}
             onActivate={onRecord}
           />

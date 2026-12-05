@@ -2,6 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { expectNoA11yViolations } from "../test/a11y";
+import { UNAVAILABLE_REASON } from "../utils/disabledReason";
 import { Dialog } from "./Dialog";
 import { InlineConfirm } from "./InlineConfirm";
 
@@ -118,4 +119,34 @@ describe("InlineConfirm", () => {
       expect(button).toBeDisabled();
     }
   });
+
+  it.each(["", "   "])(
+    "disables both choices with UNAVAILABLE_REASON and lets Escape close for blank %j",
+    async (blank) => {
+      const onKeep = vi.fn();
+      const onConfirm = vi.fn();
+      const onClose = vi.fn();
+      render(
+        <Dialog open onClose={onClose} title="Track">
+          <InlineConfirm
+            prompt={PROMPT}
+            keepLabel="Keep track"
+            actionLabel="Remove track"
+            disabledReason={blank}
+            onKeep={onKeep}
+            onConfirm={onConfirm}
+          />
+        </Dialog>,
+      );
+      for (const button of within(
+        screen.getByRole("group", { name: PROMPT }),
+      ).getAllByRole("button")) {
+        expect(button).toBeDisabled();
+        expect(button).toHaveAttribute("title", UNAVAILABLE_REASON);
+      }
+      await userEvent.keyboard("{Escape}");
+      expect(onKeep).not.toHaveBeenCalled();
+      expect(onClose).toHaveBeenCalledOnce();
+    },
+  );
 });

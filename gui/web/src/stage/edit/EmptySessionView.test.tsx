@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { expectNoA11yViolations } from "../../test/a11y";
+import { UNAVAILABLE_REASON } from "../../utils/disabledReason";
 import { EmptySessionView } from "./EmptySessionView";
 
 function setup(over = false, fileCount = 1) {
@@ -104,4 +105,28 @@ describe("EmptySessionView", () => {
     const { container } = setup();
     await expectNoA11yViolations(container);
   });
+
+  it.each(["", "   "])(
+    "keeps Record disabled with UNAVAILABLE_REASON for blank recordDisabledReason %j",
+    async (blank) => {
+      const onRecord = vi.fn();
+      render(
+        <EmptySessionView
+          over={false}
+          fileCount={1}
+          recordDisabledReason={blank}
+          onDragOver={vi.fn()}
+          onDragLeave={vi.fn()}
+          onDrop={vi.fn()}
+          onImport={vi.fn()}
+          onRecord={onRecord}
+        />,
+      );
+      const record = screen.getByRole("button", { name: /^Record/ });
+      expect(record).toHaveAttribute("aria-disabled", "true");
+      expect(screen.getByText(UNAVAILABLE_REASON)).toBeVisible();
+      await userEvent.click(record);
+      expect(onRecord).not.toHaveBeenCalled();
+    },
+  );
 });

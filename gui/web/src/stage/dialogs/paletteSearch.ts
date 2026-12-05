@@ -11,6 +11,7 @@ import {
 } from "../../commands/gestures";
 import type { CommandCategory } from "../../commands/types";
 import type { SystemIconName } from "../../system/icons";
+import { isUnavailable } from "../../utils/disabledReason";
 
 /**
  * Commands the palette lists under their own group instead of their category:
@@ -108,7 +109,7 @@ export function searchPaletteCommands(
         : 2;
     ranked.push({
       command,
-      rank: match * 2 + (command.disabledReason ? 1 : 0),
+      rank: match * 2 + (isUnavailable(command.disabledReason) ? 1 : 0),
       index,
     });
   });

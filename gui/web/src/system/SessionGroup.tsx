@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Button } from "../ui";
+import { isUnavailable } from "../ui/disabledReason";
 import { InlineEdit } from "./InlineEdit";
 import { clampUnit, percentOf } from "./progress";
 import { type PrepareTarget, SessionTargetChip } from "./SessionTargetChip";
@@ -72,7 +73,7 @@ export function SessionGroup({
   const [renaming, setRenaming] = useState(false);
   const [refocusRename, setRefocusRename] = useState(false);
   const renameButton = useRef<HTMLButtonElement>(null);
-  const renameShut = renameDisabledReason !== undefined;
+  const renameShut = isUnavailable(renameDisabledReason);
   useEffect(() => {
     if (!refocusRename || renaming || renameShut) return;
     setRefocusRename(false);

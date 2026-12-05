@@ -94,6 +94,20 @@ describe("searchPaletteCommands", () => {
   it("finds nothing for a word no command has", () => {
     expect(searchPaletteCommands(COMMANDS, "xylophone")).toEqual([]);
   });
+
+  it.each(["", "   "])(
+    "ranks blank disabledReason %j as unavailable after runnable commands",
+    (blank) => {
+      const list = [
+        cmd("a.blocked", "Export blocked", "ui", { disabledReason: blank }),
+        cmd("b.ready", "Export ready", "ui"),
+      ];
+      expect(ids(searchPaletteCommands(list, "export"))).toEqual([
+        "b.ready",
+        "a.blocked",
+      ]);
+    },
+  );
 });
 
 describe("groupPaletteCommands", () => {

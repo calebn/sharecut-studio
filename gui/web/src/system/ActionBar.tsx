@@ -10,7 +10,11 @@ import {
 } from "react";
 import { Button, Menu, MenuItem, SegmentedControl, ToggleButton } from "../ui";
 import type { AnchorRect } from "../ui/anchoredPlacement";
-import { disabledAttrs, useDisabledReasonNote } from "../ui/disabledReason";
+import {
+  disabledAttrs,
+  isUnavailable,
+  useDisabledReasonNote,
+} from "../ui/disabledReason";
 import { type AnchorExclusion, useAnchoredPanel } from "../ui/useAnchoredPanel";
 import { useResizeObserver } from "../ui/useResizeObserver";
 import {
@@ -227,7 +231,7 @@ function SplitItem({
   const [open, setOpen] = useState(false);
   const chevronRef = useRef<HTMLButtonElement>(null);
   const close = useCallback(() => setOpen(false), []);
-  const gated = item.disabledReason !== undefined;
+  const gated = isUnavailable(item.disabledReason);
   return (
     <span className="sys-actions-split">
       <LookButton look={look} item={item} onClick={() => onVerb(item.id)} />
@@ -534,7 +538,7 @@ function Dock({
     key,
     lost,
   ]);
-  const gated = items.find((item) => item.disabledReason);
+  const gated = items.find((item) => isUnavailable(item.disabledReason));
   const { note, describedBy } = useDisabledReasonNote(
     gated?.disabledReason,
     "sys-actions-reason",
@@ -598,7 +602,7 @@ function Floating({
   placement: Extract<ActionBarPlacement, { form: "floating" }>;
 }) {
   const barRef = useRef<HTMLDivElement>(null);
-  const gated = items.find((item) => item.disabledReason);
+  const gated = items.find((item) => isUnavailable(item.disabledReason));
   const { note, describedBy } = useDisabledReasonNote(
     gated?.disabledReason,
     "sys-actions-reason",

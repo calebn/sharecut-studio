@@ -1,5 +1,6 @@
 import { type KeyboardEvent, useId, useRef } from "react";
 import { ToggleButton } from "../ui";
+import { unavailableReason } from "../ui/disabledReason";
 import { WRITE_REASON } from "./composerBlock";
 import { isImeKey } from "./imeKey";
 import {
@@ -62,8 +63,9 @@ export function NotesRail({
   const input = useRef<HTMLTextAreaElement>(null);
   const reasonId = useId();
   const rows = sortNotes(visibleNotes(items, viewer, selfName));
-  const canSend = canSendNote(draft) && !disabledReason;
-  const reason = disabledReason ?? WRITE_REASON;
+  const blockedReason = unavailableReason(disabledReason);
+  const canSend = canSendNote(draft) && blockedReason === undefined;
+  const reason = blockedReason ?? WRITE_REASON;
   const send = () => {
     if (!canSend) return;
     onSend({ text: draft.trim(), time: draftTime, everyone });
@@ -145,7 +147,7 @@ export function NotesRail({
             rows={1}
             placeholder="Add a comment"
             value={draft}
-            disabled={disabledReason !== undefined}
+            disabled={blockedReason !== undefined}
             aria-describedby={canSend ? undefined : reasonId}
             onChange={(event) => onDraftChange(event.target.value)}
             onKeyDown={onKeyDown}

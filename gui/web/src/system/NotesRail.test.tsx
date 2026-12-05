@@ -4,6 +4,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { SRC_ROOT } from "../test/sourceFiles";
+import { UNAVAILABLE_REASON } from "../utils/disabledReason";
 import { NotesRail, type NotesRailProps } from "./NotesRail";
 import type { NoteItem } from "./notesRailModel";
 
@@ -259,6 +260,25 @@ describe("NotesRail", () => {
     await user.click(send());
     expect(props.onSend).not.toHaveBeenCalled();
   });
+
+  it.each(["", "   "])(
+    "disables the composer with UNAVAILABLE_REASON for blank disabledReason %j",
+    async (blank) => {
+      const user = userEvent.setup();
+      const { props } = setup({
+        draft: "A real note",
+        disabledReason: blank,
+      });
+      expect(field()).toBeDisabled();
+      expect(field()).toHaveAccessibleDescription(UNAVAILABLE_REASON);
+      expect(send()).toHaveAttribute("aria-disabled", "true");
+      expect(send()).toHaveAttribute("title", UNAVAILABLE_REASON);
+      const note = screen.getByText(UNAVAILABLE_REASON);
+      expect(send()).toHaveAttribute("aria-describedby", note.id);
+      await user.click(send());
+      expect(props.onSend).not.toHaveBeenCalled();
+    },
+  );
 
   it("keeps the composer label and placeholder on one field", () => {
     setup();

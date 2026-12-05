@@ -137,9 +137,8 @@ export function RecordDock({
   });
   const recordReason =
     seat === "host"
-      ? unavailableReason(
-          record?.disabledReason ?? (record?.busy ? BUSY_REASON : undefined),
-        )
+      ? (unavailableReason(record?.disabledReason) ??
+        (record?.busy ? BUSY_REASON : undefined))
       : undefined;
   const reasonNote = useDisabledReasonNote(recordReason, "sys-dock-reason");
   const word = (text: string) =>

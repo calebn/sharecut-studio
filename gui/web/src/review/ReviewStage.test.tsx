@@ -18,6 +18,7 @@ import {
   ReviewStageHarness,
   type ReviewStageHarnessProps,
 } from "../storybook/reviewHarness";
+import { UNAVAILABLE_REASON } from "../utils/disabledReason";
 import type { ReviewContent } from "./ReviewQueue";
 import { ReviewStage } from "./ReviewStage";
 import { CHECK_ID, type ReviewEntry } from "./reviewItems";
@@ -678,6 +679,43 @@ describe("ReviewStage", () => {
     expect(
       view.container.querySelector(".sys-decision-excerpt")?.textContent,
     ).toBe("Existing proposal excerpt");
+  });
+
+  it("treats blank unsure.disabledReason as unavailable in ReviewStage", async () => {
+    const onDecide = vi.fn();
+    const item = { ...QUEUE_ITEMS[0], kind: "unsure-word" as const };
+    const baseContent = reviewContent(item);
+    const props = {
+      items: [item],
+      content: () => ({
+        ...baseContent,
+        card: {
+          ...baseContent.card,
+          unsure: {
+            word: "um",
+            guess: "hum",
+            id: item.id,
+            disabledReason: "   ",
+            context: { before: ["and"], focus: "um", after: ["so"] },
+          },
+        },
+      }),
+      duration: 3000,
+      selectedId: item.id,
+      filter: "all" as const,
+      looksRight: new Set<string>(),
+      onSelect: vi.fn(),
+      onFilter: vi.fn(),
+      onDecide,
+      onLooksRight: vi.fn(),
+    };
+    const view = render(<ReviewStage {...props} />);
+    expect(
+      view.container.querySelector(".sys-decision-excerpt strong"),
+    ).toBeNull();
+    expect(screen.getAllByText(UNAVAILABLE_REASON).length).toBeGreaterThan(0);
+    await userEvent.click(screen.getByRole("button", { name: "Fix text" }));
+    expect(onDecide).not.toHaveBeenCalled();
   });
 
   it("opens Edit and comments on the selected item", () => {

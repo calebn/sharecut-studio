@@ -1,6 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import { UNAVAILABLE_REASON } from "../utils/disabledReason";
 import { LinkRow } from "./LinkRow";
 import { middleTruncate } from "./linkText";
 import { RoleChip } from "./RoleChip";
@@ -23,6 +24,21 @@ describe("RoleChip", () => {
     ).toBeInTheDocument();
     expect(screen.queryByText("Commenter")).toBeNull();
   });
+
+  it.each(["", "   "])(
+    "disables role buttons with UNAVAILABLE_REASON title for blank %j",
+    async (blank) => {
+      const onChange = vi.fn();
+      render(
+        <RoleChip access="viewer" onChange={onChange} disabledReason={blank} />,
+      );
+      const editor = screen.getByRole("button", { name: "Editor: can edit" });
+      expect(editor).toBeDisabled();
+      expect(editor).toHaveAttribute("title", UNAVAILABLE_REASON);
+      await userEvent.click(editor);
+      expect(onChange).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe("LinkRow", () => {
@@ -635,4 +651,24 @@ describe("LinkRow pin, people count, More and role", () => {
       screen.getByRole("img", { name: "Commenter: can comment" }),
     ).toBeVisible();
   });
+
+  it.each(["", "   "])(
+    "disables pin with UNAVAILABLE_REASON title for blank %j",
+    async (blank) => {
+      const onChange = vi.fn();
+      render(
+        <LinkRow
+          access="viewer"
+          link={LINK}
+          pin={{ pressed: false, onChange, disabledReason: blank }}
+          onCopy={() => {}}
+        />,
+      );
+      const pin = screen.getByRole("button", { name: "Pin to this version" });
+      expect(pin).toBeDisabled();
+      expect(pin).toHaveAttribute("title", UNAVAILABLE_REASON);
+      await userEvent.click(pin);
+      expect(onChange).not.toHaveBeenCalled();
+    },
+  );
 });

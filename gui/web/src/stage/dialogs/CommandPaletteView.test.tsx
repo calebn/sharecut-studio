@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { expectNoA11yViolations } from "../../test/a11y";
 import { waitForDialogFocus } from "../../test/dialogFocus";
+import { UNAVAILABLE_REASON } from "../../utils/disabledReason";
 import { CommandPaletteView } from "./CommandPaletteView";
 import {
   PALETTE_GESTURES,
@@ -911,5 +912,24 @@ describe("CommandPaletteView", () => {
       });
       expect(groupNames()).toEqual(["Help", "Transport", "Gestures"]);
     });
+
+    it.each(["", "   "])(
+      "treats blank disabledReason %j as disabled with UNAVAILABLE_REASON and wires aria-labelledby",
+      async (blank) => {
+        const user = userEvent.setup();
+        const { props } = renderPalette({
+          commands: [COMMANDS[0], { ...COMMANDS[1], disabledReason: blank }],
+        });
+        const option = screen.getByRole("option", { name: /Blade cut/ });
+        expect(option).toHaveAttribute("aria-disabled", "true");
+        expect(option).toHaveTextContent(UNAVAILABLE_REASON);
+        const note = within(option).getByText(UNAVAILABLE_REASON);
+        expect(option.getAttribute("aria-labelledby")).toContain(note.id);
+        await user.click(option);
+        await user.type(screen.getByRole("combobox"), "blade");
+        await user.keyboard("{ArrowDown}{Enter}");
+        expect(props.onRun).not.toHaveBeenCalled();
+      },
+    );
   });
 });
