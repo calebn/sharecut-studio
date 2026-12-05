@@ -150,6 +150,20 @@ def _tile_at(
     )
 
 
+def _fill_source_path(
+    project: EpisodeProject,
+    track: Track,
+    clip: Clip,
+    source_id: str | None,
+    paths: dict[str | None, Path],
+) -> Path:
+    path = paths.get(source_id)
+    if path is None:
+        path = _source_audio_path(project, track, source_id, owner=f"clip {clip.id} fill")
+        paths[source_id] = path
+    return path
+
+
 def _room_tone_under_mutes(
     project: EpisodeProject,
     track: Track,
@@ -160,6 +174,7 @@ def _room_tone_under_mutes(
     stem_span: tuple[float, float] | None = None,
     grid: TrackGrid | None = None,
     gain_db: float = 0.0,
+    fill_paths: dict[str | None, Path] | None = None,
 ) -> list[At]:
     """The room tone under ``clip``'s filled mutes in the source window ``[src_start, src_end]``.
 
@@ -167,14 +182,15 @@ def _room_tone_under_mutes(
     tone is laid out over that range and cut to the window, so a window plays the stem's tiles
     (their count, length and order depend on the whole fill) rather than its own (#2498).
     """
+    paths = {} if fill_paths is None else fill_paths
     if stem_span is not None:
         return _room_tone_cut_to_window(
-            project, track, clip, src_start, src_end, stem_span, grid, gain_db
+            project, track, clip, src_start, src_end, stem_span, grid, gain_db, paths
         )
     seg_dur = src_end - src_start
     tiles: list[At] = []
     for env, fill in room_tone_fills_for_source_window(clip, src_start, src_end):
-        path = _source_audio_path(project, track, fill.source_id, owner=f"clip {clip.id} fill")
+        path = _fill_source_path(project, track, clip, fill.source_id, paths)
         t, end = max(0.0, env.start), min(seg_dur, env.end)
         repeats = tile_span(fill.start_s, fill.end_s, end - t, seed_sec=fill.start_s)
         for index, tile in enumerate(repeats):
@@ -203,14 +219,15 @@ def _room_tone_cut_to_window(
     src_end: float,
     stem_span: tuple[float, float],
     grid: TrackGrid | None,
-    gain_db: float = 0.0,
+    gain_db: float,
+    paths: dict[str | None, Path],
 ) -> list[At]:
     stem_start, stem_end = stem_span
     stem_dur = stem_end - stem_start
     skip, length = src_start - stem_start, src_end - src_start
     tiles: list[At] = []
     for env, fill in room_tone_fills_for_source_window(clip, stem_start, stem_end):
-        path = _source_audio_path(project, track, fill.source_id, owner=f"clip {clip.id} fill")
+        path = _fill_source_path(project, track, clip, fill.source_id, paths)
         t, end = max(0.0, env.start), min(stem_dur, env.end)
         repeats = tile_span(fill.start_s, fill.end_s, end - t, seed_sec=fill.start_s)
         for index, whole in enumerate(repeats):
@@ -987,6 +1004,7 @@ def placed_track_audio(
     origin_frame = grid.frame(window[0]) if grid and window else 0
     mutes = MuteIndex(project)
     source_paths: dict[str | None, Path] = {}
+    fill_paths: dict[str | None, Path] = {}
     spans, cells, blends, borrow = _spans_and_borrow(
         project, track, sorted_clips, grid, window, origin_frame, mutes, source_paths
     )
@@ -1060,6 +1078,7 @@ def placed_track_audio(
             stem_span=stem_span,
             grid=grid,
             gain_db=clip.gain_db,
+            fill_paths=fill_paths,
         )
         body: Audio = MixAudio(At(0.0, leaf), tuple(tiles)) if tiles else leaf
         if clip.off_speaker_mute_regions:

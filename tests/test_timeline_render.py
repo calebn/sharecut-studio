@@ -30,10 +30,12 @@ from podcast_mcp.engines.timeline_render import (
 from podcast_mcp.models import (
     Clip,
     ClipJoinMode,
+    ClipMuteRegion,
     EditDecision,
     EditDecisionType,
     EpisodeProject,
     MediaAsset,
+    RoomToneFill,
     SourceRecording,
     Track,
     TrackRole,
@@ -1276,6 +1278,61 @@ def test_placement_resolves_each_source_once_per_graph(tmp_path, sample_wav, mon
     source.path = "unavailable.wav"
     with pytest.raises(FileNotFoundError, match=r"unavailable\.wav"):
         placed_track_audio(project, track, project.clips, grid=grid)
+
+
+@pytest.mark.parametrize("window", [None, (0.05, 0.65)], ids=["whole", "window"])
+def test_mute_fill_paths_resolved_once_per_graph(tmp_path, sample_wav, monkeypatch, window):
+    media = tmp_path / "host.wav"
+    bed = tmp_path / "bed.wav"
+    media.write_bytes(sample_wav.read_bytes())
+    bed.write_bytes(sample_wav.read_bytes())
+    project = EpisodeProject.create("fill paths", str(tmp_path))
+    track = Track(
+        id="host",
+        label="Host",
+        role=TrackRole.DIALOGUE,
+        media=MediaAsset(path=media.name, duration_sec=1.0),
+    )
+    project.tracks = [track]
+    source = SourceRecording(id="bed", path=bed.name, speaker="Host", duration_sec=1.0)
+    project.sources = [source]
+    project.clips = [
+        Clip(
+            id=f"c{index}",
+            track_id=track.id,
+            source_start=0.0,
+            source_end=0.25,
+            timeline_start=index * 0.25,
+            mute_regions=[
+                ClipMuteRegion(
+                    start_s=0.08,
+                    end_s=0.18,
+                    fill=RoomToneFill(start_s=0.3, end_s=0.4, source_id=source_id),
+                )
+            ],
+        )
+        for index, source_id in enumerate([None, "bed", "bed"])
+    ]
+    real = timeline_render._source_audio_path
+    calls = []
+
+    def resolve(project, track, source_id, *, owner):
+        if owner.endswith(" fill"):
+            calls.append(source_id)
+        return real(project, track, source_id, owner=owner)
+
+    monkeypatch.setattr(timeline_render, "_source_audio_path", resolve)
+    placed = placed_track_audio(project, track, project.clips, grid=None, window=window)
+    assert calls == [None, "bed"]
+    assert {leaf.path for leaf in sources(placed.audio) if leaf.is_fill} == {
+        media.resolve(),
+        bed.resolve(),
+    }
+
+    source.path = "missing.wav"
+    with pytest.raises(FileNotFoundError, match=r"clip c1 fill.*missing[.]wav"):
+        placed_track_audio(project, track, project.clips, grid=None, window=window)
+    assert calls == [None, "bed", None, "bed"]
 
 
 def test_render_overlapping_multi_source_clips_mixes(sample_wav: Path, tmp_path: Path):
