@@ -102,7 +102,11 @@ describe("social clip content", () => {
     expect(title).toHaveValue("My title");
     expect(title).toHaveFocus();
     expect(title).toHaveAccessibleDescription(/Title changed elsewhere/);
-    expect(screen.getByRole("status")).toHaveTextContent(/Enter/);
+    expect(
+      screen
+        .getAllByRole("status")
+        .filter((status) => status.textContent?.includes("Press Enter")),
+    ).toHaveLength(1);
     await expectNoA11yViolations(container);
 
     title.blur();
@@ -118,6 +122,47 @@ describe("social clip content", () => {
       { title: "My title" },
     );
   });
+
+  it.each(["title", "range"] as const)(
+    "explains all held fields until a %s save settles",
+    async (change) => {
+      let finish = () => {};
+      const waiting = () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        });
+      if (change === "title")
+        vi.mocked(updateSocialClipDetails).mockImplementationOnce(waiting);
+      else vi.mocked(updateSocialClip).mockImplementationOnce(waiting);
+      const { container } = open();
+      const title = screen.getByRole("textbox", { name: "Title" });
+      if (change === "title") {
+        fireEvent.change(title, { target: { value: "New title" } });
+        await act(async () => fireEvent.keyDown(title, { key: "Enter" }));
+      } else await typeScrub("End", "45");
+      const start = screen.getByRole("spinbutton", { name: "Start" });
+      const end = screen.getByRole("spinbutton", { name: "End" });
+      const reason = "Wait for the current action to finish.";
+      expect(title).toHaveProperty("readOnly", true);
+      for (const field of [start, end])
+        expect(field).toHaveAttribute("aria-readonly", "true");
+      for (const field of [title, start, end])
+        expect(field).toHaveAccessibleDescription(reason);
+      expect(
+        screen
+          .getAllByRole("status")
+          .filter((status) => status.textContent === reason),
+      ).toHaveLength(1);
+      await expectNoA11yViolations(container);
+      await act(async () => finish());
+      expect(title).toHaveProperty("readOnly", false);
+      for (const field of [start, end])
+        expect(field).not.toHaveAttribute("aria-readonly");
+      for (const field of [title, start, end])
+        expect(field).not.toHaveAccessibleDescription();
+      expect(screen.queryByText(reason, { exact: true })).toBeNull();
+    },
+  );
 
   it("waits for an explicit retry when a conflicting title save fails", async () => {
     let refuse = () => {};
@@ -136,6 +181,9 @@ describe("social clip content", () => {
     await act(async () => fireEvent.keyDown(title, { key: "Enter" }));
     const discard = screen.getByRole("button", { name: "Use saved title" });
     expect(title).toHaveAttribute("aria-busy", "true");
+    expect(title).toHaveAccessibleDescription(
+      /Wait for the current action to finish.*Title changed elsewhere/,
+    );
     expect(discard).toBeDisabled();
     await user.click(discard);
     expect(title).toHaveValue("My title");

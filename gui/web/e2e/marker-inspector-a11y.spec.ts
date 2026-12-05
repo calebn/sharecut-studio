@@ -390,3 +390,198 @@ for (const { shell, viewport } of SHELLS) {
     });
   }
 }
+
+const SOCIAL_SAVE_REASON = "Wait for the current action to finish.";
+
+for (const viewport of [
+  { width: 1440, height: 900 },
+  { width: 390, height: 844 },
+  { width: 320, height: 568 },
+]) {
+  test.describe(`Social save wait at ${viewport.width}px`, () => {
+    const touch = viewport.width < 500;
+    test.use({ viewport, hasTouch: touch, isMobile: touch });
+    for (const change of ["title", "range"] as const) {
+      test(`explains read-only controls during a ${change} save`, async ({
+        page,
+      }, testInfo) => {
+        await withShareableProject(
+          async (projectPath) => {
+            if (touch) await rememberInspectorDetent(page, "full");
+            await openHostShare(page, projectPath);
+            await openPhoneTimeline(page);
+            if (viewport.width === 320)
+              await page.locator("html").evaluate((html) => {
+                html.style.fontSize = "32px";
+              });
+            await page
+              .getByRole("button", { name: /^Clip idea Inventory social/ })
+              .click();
+            await inspectSelectionByKey(page);
+            const dialog = page.locator(".sys-inspector");
+            if (viewport.width === 320) {
+              await expect(
+                page
+                  .getByRole("dialog", { name: "Inspector", exact: true })
+                  .getByText("Social clip", { exact: true }),
+              ).toBeVisible();
+            } else {
+              await expect(
+                dialog.getByRole("heading", {
+                  name: "Social clip",
+                  exact: true,
+                }),
+              ).toBeVisible();
+            }
+            const title = dialog.getByRole("textbox", {
+              name: "Title",
+              exact: true,
+            });
+            const start = dialog.getByRole("spinbutton", {
+              name: "Start",
+              exact: true,
+            });
+            const end = dialog.getByRole("spinbutton", {
+              name: "End",
+              exact: true,
+            });
+            await expect(title).toHaveValue("Inventory social");
+            await expect(end).toHaveAttribute("aria-valuetext", "24.00 s");
+            const idleGap = () =>
+              dialog.evaluate((node) => {
+                const lastField = node
+                  .querySelector('[data-row="end"]')!
+                  .getBoundingClientRect();
+                const quality = node
+                  .querySelector('[data-row="quality"]')!
+                  .getBoundingClientRect();
+                return quality.top - lastField.bottom;
+              });
+            const beforeGap = await idleGap();
+            const commandType =
+              change === "title"
+                ? "UpdateSocialClipDetails"
+                : "UpdateSocialClip";
+            let finish!: () => void;
+            const held = new Promise<void>((resolve) => {
+              finish = resolve;
+            });
+            const commands: unknown[] = [];
+            await page.route("**/api/document/command**", async (route) => {
+              const command = route.request().postDataJSON();
+              if (command?.type === commandType) {
+                commands.push(command.payload);
+                await held;
+              }
+              await route.continue();
+            });
+            const reply = page.waitForResponse(
+              (response) =>
+                response.url().includes("/api/document/command") &&
+                response.request().postDataJSON()?.type === commandType,
+            );
+            try {
+              if (change === "title") {
+                await title.scrollIntoViewIfNeeded();
+                await title.fill("Fresh social title");
+                await title.press("Enter");
+              } else {
+                await end.scrollIntoViewIfNeeded();
+                if (touch) await end.tap();
+                else await end.click();
+                const input = dialog.getByRole("textbox", {
+                  name: "End",
+                  exact: true,
+                });
+                await input.fill("25");
+                await input.press("Enter");
+              }
+              await expect.poll(() => commands.length).toBe(1);
+              await Promise.all([
+                expect(title).toHaveJSProperty("readOnly", true),
+                expect(start).toHaveAttribute("aria-readonly", "true"),
+                expect(end).toHaveAttribute("aria-readonly", "true"),
+              ]);
+              const active = change === "title" ? title : end;
+              await active.scrollIntoViewIfNeeded();
+              const status = dialog
+                .getByRole("status")
+                .filter({ hasText: SOCIAL_SAVE_REASON });
+              await expect(status).toHaveCount(1);
+              await Promise.all([
+                expect(title).toHaveAccessibleDescription(SOCIAL_SAVE_REASON),
+                expect(start).toHaveAccessibleDescription(SOCIAL_SAVE_REASON),
+                expect(end).toHaveAccessibleDescription(SOCIAL_SAVE_REASON),
+                expect(status).toBeInViewport({ ratio: 1 }),
+                expect(active).toBeInViewport({ ratio: 1 }),
+              ]);
+              for (const target of [status, active]) {
+                expect(
+                  await target.evaluate((element) => {
+                    const rect = element.getBoundingClientRect();
+                    return element.contains(
+                      document.elementFromPoint(
+                        rect.x + rect.width / 2,
+                        rect.y + rect.height / 2,
+                      ),
+                    );
+                  }),
+                ).toBe(true);
+              }
+              if (change === "range") {
+                await expect(end.locator(".sys-scrub-value")).toBeInViewport({
+                  ratio: 1,
+                });
+              }
+              await page.screenshot({ path: testInfo.outputPath("held.png") });
+            } finally {
+              finish();
+            }
+            expect((await reply).ok()).toBe(true);
+            await expect(title).toHaveJSProperty("readOnly", false);
+            await expect(start).not.toHaveAttribute("aria-readonly", "true");
+            await expect(end).not.toHaveAttribute("aria-readonly", "true");
+            for (const field of [title, start, end])
+              await expect(field).toHaveAccessibleDescription("");
+            await expect(
+              dialog.getByText(SOCIAL_SAVE_REASON, { exact: true }),
+            ).toHaveCount(0);
+            await expect.poll(idleGap).toBe(beforeGap);
+            await expectPageAxeClean(page, ".sys-inspector");
+            if (change === "title")
+              await expect(title).toHaveValue("Fresh social title");
+            else await expect(end).toHaveAttribute("aria-valuetext", "25.00 s");
+            expect(commands).toEqual([
+              expect.objectContaining(
+                change === "title"
+                  ? { id: "e2e-social", title: "Fresh social title" }
+                  : { id: "e2e-social", start: 18, end: 25 },
+              ),
+            ]);
+            const response = await page.request.get(
+              `/api/project?path=${encodeURIComponent(projectPath)}&phase=full`,
+            );
+            expect(response.ok()).toBe(true);
+            const project = (await response.json()) as {
+              social_clips: {
+                id: string;
+                start: number;
+                end: number;
+                title_suggestion: string;
+              }[];
+            };
+            expect(
+              project.social_clips.find((c) => c.id === "e2e-social"),
+            ).toMatchObject(
+              change === "title"
+                ? { title_suggestion: "Fresh social title", start: 18, end: 24 }
+                : { title_suggestion: "Inventory social", start: 18, end: 25 },
+            );
+          },
+          undefined,
+          markerProject,
+        );
+      });
+    }
+  });
+}

@@ -10,6 +10,7 @@ import { MARKER_MIN_SPAN } from "../../system/MarkerLane";
 import { ScrubField } from "../../system/ScrubField";
 import { placesOf, roundTo } from "../../system/scrubMath";
 import type { Selection } from "../../types/project";
+import { BUSY_REASON, useDisabledReasonNote } from "../../ui/disabledReason";
 import { shownTitle } from "../../utils/clipTitle";
 import { note } from "./sheetNote";
 
@@ -30,6 +31,13 @@ export function useSocialSections(
   }));
   const duration = project?.timeline_duration_sec ?? 0;
   const { busy, error, setError, run } = useProjectMutation();
+  const editable = !isShareProjectKey(projectPath);
+  const wait = useDisabledReasonNote(
+    editable && busy ? BUSY_REASON : undefined,
+    "sys-inspector-note social-save-wait",
+    true,
+  );
+  const waitDescription = wait.describedBy["aria-describedby"];
   const id = selection?.kind === "social" ? selection.id : null;
   const clip = (project?.social_clips ?? []).find((c) => c.id === id);
   useEffect(() => {
@@ -44,7 +52,6 @@ export function useSocialSections(
       },
     ];
 
-  const editable = !isShareProjectKey(projectPath);
   const minimumSpanRoundoff =
     Number.EPSILON *
     Math.max(MARKER_MIN_SPAN, Math.abs(clip.start), Math.abs(clip.end));
@@ -81,6 +88,7 @@ export function useSocialSections(
       skipUnchanged
       readOnly={!editable || busy}
       busy={busy}
+      describedBy={waitDescription}
       onCommit={(next) =>
         void save(
           which === "start" ? next : clip.start,
@@ -118,6 +126,7 @@ export function useSocialSections(
               maxLength={200}
               onCommit={retitle}
               readOnly={busy}
+              describedBy={waitDescription}
               trim
               className="inspector-text-field"
             />
@@ -135,6 +144,7 @@ export function useSocialSections(
           label: "End",
           control: edge("end", minEnd, maxEnd),
         },
+        ...(editable ? [{ id: "social-wait", control: wait.note }] : []),
         ...(clip.score > 0
           ? [
               {
