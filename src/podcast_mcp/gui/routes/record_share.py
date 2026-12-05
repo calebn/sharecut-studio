@@ -31,7 +31,18 @@ from podcast_mcp.gui.routes.share_common import (
     rate_limit_share,
     share_features_manifest,
 )
-from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.gui.routes.ws_quiescence import (
+    WS_CLOSE_BUSY,
+    WS_CLOSE_BUSY_REASON,
+    WsQuiesceParticipant,
+)
+from podcast_mcp.services.app import (
+    ProjectWorkspace,
+    QuiesceOutcome,
+    QuiesceRefused,
+    WorkspaceQuiescingError,
+    assert_workspace_admitted,
+)
 from podcast_mcp.services.collaboration import (
     CAP_JOIN,
     CAP_MONITOR,
@@ -56,6 +67,7 @@ from podcast_mcp.services.record import (
     filter_record_event_for_guest,
     find_participant,
     guest_upload_consented,
+    invalidate_record_session_cache,
     load_session_recovery_state,
     observer_view,
     parse_participant_id,
@@ -128,6 +140,9 @@ async def record_ws(
         if not session_id:
             await guest_ws_reject(websocket, 4403, "record room missing")
             return
+        ws_raw = row.get("project_workspace")
+        if ws_raw:
+            assert_workspace_admitted(str(ws_raw))
         _row, ws_proj = await run_in_threadpool(open_share_workspace, token, kind=SHARE_KIND_RECORD)
         share_id = share_id_of(row)
         conn = await admit_guest_ws(websocket, token, share_id=share_id, log_label="record ws")
@@ -140,6 +155,7 @@ async def record_ws(
 
     caps = list(row.get("capabilities") or [])
     hub = get_hub()
+    ws_path = ws_proj.project.workspace_path()
     hub_key = record_hub_key(ws_proj.project)
     connection_id = secrets.token_hex(8)
     guest_client_id = client_id or f"rec-{connection_id}"
@@ -151,6 +167,37 @@ async def record_ws(
     send_lock = asyncio.Lock()
     q = None
     guard = None
+    loop = asyncio.get_running_loop()
+
+    def _check_active_room() -> None:
+        if svc is not None:
+            try:
+                active = svc.is_current_room()
+            except WorkspaceQuiescingError:
+                invalidate_record_session_cache(ws_proj.project)
+                active = RecordSessionService.active_session_id(ws_proj.project) == session_id
+        else:
+            invalidate_record_session_cache(ws_proj.project)
+            active = RecordSessionService.active_session_id(ws_proj.project) == session_id
+        if active:
+            raise QuiesceRefused(
+                "A recording room is open for this episode.",
+                code="move_room_open",
+                outcome=QuiesceOutcome.REFUSED,
+                retryable=False,
+            )
+
+    participant = WsQuiesceParticipant(
+        participant_id=f"record-ws:{share_id}:{connection_id}",
+        loop=loop,
+        pre_drain_check=_check_active_room,
+    )
+    try:
+        participant.register(ws_path)
+    except WorkspaceQuiescingError:
+        conn.release()
+        await guest_ws_reject(websocket, WS_CLOSE_BUSY, WS_CLOSE_BUSY_REASON)
+        return
 
     def _connection_valid() -> bool:
         return (
@@ -177,26 +224,27 @@ async def record_ws(
         )
 
     try:
-        svc = await run_in_threadpool(RecordSessionService, ws_proj.project, session_id=session_id)
+        svc = await participant.run_in_threadpool(
+            RecordSessionService, ws_proj.project, session_id=session_id
+        )
         guard = await conn.start(
             _connection_valid,
             send_gate=_participant_runtime_valid,
             invalid_frame=_closed_invite_frame,
         )
-        loop = asyncio.get_running_loop()
         # No cross-process lease (#695): only this GUI process writes record state (WebRTC
         # signaling); `podcast record land` writes the session journal, which the session
         # and daw sockets' watcher already follows.
         q = hub.subscribe(hub_key, loop)
         counted_at = 0
         if watching:
-            stamp = await run_in_threadpool(svc.watch, connection_id, share_id)
+            stamp = await participant.run_in_threadpool(svc.watch, connection_id, share_id)
             counted = stamp is not None
             counted_at = stamp or 0
             if not counted:
-                if not await run_in_threadpool(svc.is_current_room):
+                if not await participant.run_in_threadpool(svc.is_current_room):
                     await guard.close(4403, "record room ended")
-                elif await run_in_threadpool(svc.invite_closed, share_id) is not None:
+                elif await participant.run_in_threadpool(svc.invite_closed, share_id) is not None:
                     await guard.send_json(dict(_INVITE_CLOSED_FRAME))
                     await guard.close(4403, "invite closed")
                 else:
@@ -204,7 +252,7 @@ async def record_ws(
                 return
 
         async def _pump() -> None:
-            assert q is not None
+            assert q is not None and svc is not None and guard is not None
             try:
                 while True:
                     event = await q.get()
@@ -214,7 +262,8 @@ async def record_ws(
                         if (
                             watching
                             and not joined
-                            and await run_in_threadpool(svc.invite_closed, share_id) is not None
+                            and await participant.run_in_threadpool(svc.invite_closed, share_id)
+                            is not None
                         ):
                             # The invite closed: a look gets what a Join gets, and never a
                             # frame that shows the room after the closure.
@@ -248,8 +297,8 @@ async def record_ws(
                         await guard.send_json(view)
                     if guard.closed:
                         return
-            except asyncio.CancelledError:
-                raise
+            except (asyncio.CancelledError, WorkspaceQuiescingError):
+                return
             except Exception:
                 log.exception("record pump failed share=%s", share_id)
                 with contextlib.suppress(Exception):
@@ -258,16 +307,21 @@ async def record_ws(
 
         conn.spawn(_pump())
 
-        while True:
+        while not guard.closed and not participant.is_draining and participant.is_admitting():
             try:
-                text = await websocket.receive_text()
+                text = await participant.receive(websocket.receive_text)
             except WebSocketDisconnect:
                 break
             except RuntimeError:
-                if guard.closed:
+                if guard.closed or participant.is_draining:
                     break
                 raise
-            if guard.closed:
+            if (
+                text is None
+                or guard.closed
+                or participant.is_draining
+                or not participant.is_admitting()
+            ):
                 break
             if not await guard.share_ok_on_frame() or not _participant_runtime_valid():
                 await guard.close_invalid("participant removed or share revoked")
@@ -335,7 +389,7 @@ async def record_ws(
                     # nothing else goes out between the Join and the Snapshot that follows.
                     async with send_lock:
                         try:
-                            echo, snap = await run_in_threadpool(
+                            echo, snap = await participant.run_in_threadpool(
                                 svc.join,
                                 share_id=share_id,
                                 role=role,
@@ -350,6 +404,8 @@ async def record_ws(
                                 client_seq=client_seq,
                                 watching_connection_id=connection_id if counted else None,
                             )
+                        except WorkspaceQuiescingError:
+                            break
                         except Exception:
                             if counted and not await run_in_threadpool(
                                 svc.is_watching, connection_id
@@ -381,7 +437,7 @@ async def record_ws(
                             }
                         )
                     continue
-                echo, _seq = await run_in_threadpool(
+                echo, _seq = await participant.run_in_threadpool(
                     route_record_ws_message,
                     svc,
                     msg,
@@ -398,6 +454,8 @@ async def record_ws(
                     role=role,
                 )
                 await guard.send_json(filtered_echo or echo)
+            except WorkspaceQuiescingError:
+                break
             except LeaseInUseError:
                 await guard.send_json({"plane": "record", "type": "Error", "code": "lease_in_use"})
             except RecordAuthzError as exc:
@@ -426,7 +484,7 @@ async def record_ws(
                         "error_code": failure.code,
                     }
                 )
-    except WebSocketDisconnect:
+    except (WebSocketDisconnect, WorkspaceQuiescingError):
         pass
     except Exception as exc:
         failure = guest_ws_error(exc, logger=log, operation="record socket")
@@ -442,19 +500,25 @@ async def record_ws(
             try:
                 if q is not None:
                     hub.unsubscribe(hub_key, q)
+                await participant.close_for_drain(guard)
                 await conn.stop_tasks()
+                await participant.wait_in_flight()
             finally:
                 try:
                     if svc is not None and counted:
-                        await run_in_threadpool(svc.unwatch, connection_id)
+                        with contextlib.suppress(WorkspaceQuiescingError):
+                            await run_in_threadpool(svc.unwatch, connection_id)
                 finally:
                     try:
                         if svc is not None and participant_id is not None:
-                            await run_in_threadpool(
-                                svc.disconnect, participant_id, connection_id=connection_id
-                            )
+                            with contextlib.suppress(WorkspaceQuiescingError):
+                                await run_in_threadpool(
+                                    svc.disconnect, participant_id, connection_id=connection_id
+                                )
                     finally:
+                        svc = None
                         conn.release()
+                        participant.mark_drained()
 
 
 def _guest_upload_ctx(

@@ -424,7 +424,10 @@ class WorkspaceQuiescenceCoordinator:
         )
         from podcast_mcp.services.document import cross_process_bridge, drain_approval_warm
         from podcast_mcp.services.record import drain_workspace_runtime
-        from podcast_mcp.services.session_sync import drain_cached_stores_under
+        from podcast_mcp.services.session_sync import (
+            drain_cached_stores_under,
+            drain_presence_fanout,
+        )
 
         key = normalize_workspace_path(workspace)
         deadline = time.monotonic() + max(0.0, timeout_sec)
@@ -442,6 +445,20 @@ class WorkspaceQuiescenceCoordinator:
                     outcome=QuiesceOutcome.REFUSED,
                     retryable=exc.code == "project_busy",
                 ) from exc
+
+        _check_cancelled(cancel_check)
+        with self._lock:
+            pre_slot = self._slots.get(key)
+            pre_participants = (
+                [entry.participant for entry in pre_slot.participants.values()]
+                if pre_slot is not None
+                else []
+            )
+        for participant in pre_participants:
+            _check_cancelled(cancel_check)
+            check_allowed = getattr(participant, "check_drain_allowed", None)
+            if check_allowed is not None:
+                check_allowed(key)
 
         _check_cancelled(cancel_check)
         with self._lock:
@@ -494,6 +511,10 @@ class WorkspaceQuiescenceCoordinator:
                     str(key), deadline=deadline, cancel_check=cancel_check
                 ):
                     raise _timed_out("record runtime")
+
+                _check_cancelled(cancel_check)
+                if not drain_presence_fanout(str(key), deadline=deadline):
+                    raise _timed_out("presence fan-out")
 
                 _check_cancelled(cancel_check)
                 if not drain_cached_stores_under(key, deadline=deadline, cancel_check=cancel_check):
@@ -626,10 +647,7 @@ def is_workspace_admitting(workspace: Path | str, *, generation: int | None = No
         return False
     if generation is None:
         return True
-    tracked = [coord for coord in coords if coord.tracks_workspace(workspace)]
-    if tracked:
-        return all(coord.is_admitting(workspace, generation=generation) for coord in tracked)
-    return _COORDINATOR.is_admitting(workspace, generation=generation)
+    return generation == current_workspace_generation(workspace)
 
 
 def assert_workspace_admitted(
@@ -639,17 +657,15 @@ def assert_workspace_admitted(
     coords = _coordinators_snapshot()
     for coord in coords:
         coord.assert_admitted(workspace)
-    if generation is not None:
-        tracked = [coord for coord in coords if coord.tracks_workspace(workspace)]
-        if tracked:
-            token: WorkspaceGeneration | None = None
-            for coord in tracked:
-                token = coord.assert_admitted(workspace, generation=generation)
-            assert token is not None
-            return token
-        return _COORDINATOR.assert_admitted(workspace, generation=generation)
     key = normalize_workspace_path(workspace)
-    return WorkspaceGeneration(key, current_workspace_generation(key))
+    current = current_workspace_generation(key)
+    if generation is not None and generation != current:
+        raise WorkspaceQuiescingError(
+            workspace=key,
+            generation=generation,
+            expected_generation=current,
+        )
+    return WorkspaceGeneration(key, current)
 
 
 def is_workspace_warmup_suspended(workspace: Path | str) -> bool:

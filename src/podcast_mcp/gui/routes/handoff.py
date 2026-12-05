@@ -27,6 +27,7 @@ import socket
 import threading
 import time
 import uuid
+import weakref
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -43,11 +44,14 @@ from podcast_mcp.project.io import resolve_project_path
 from podcast_mcp.services.app import (
     HANDOFF_PROTOCOL,
     HANDOFF_TOKEN_HEADER,
+    ParticipantRegistration,
     StudioHost,
     WorkspaceGeneration,
+    WorkspaceQuiescingError,
     announce_studio_host,
     current_workspace_generation,
     env_differences,
+    get_quiescence_coordinator,
     is_workspace_admitting,
     is_workspace_warmup_suspended,
     new_instance_id,
@@ -91,7 +95,7 @@ class StudioAnnouncementParticipant:
     """``QuiesceParticipant`` pausing Studio host announcements for one workspace."""
 
     def __init__(self, state: StudioHostState, *, participant_id: str | None = None) -> None:
-        self._state = state
+        self._state_ref = weakref.ref(state)
         self._participant_id = participant_id or f"studio-announce:{state.instance}"
 
     @property
@@ -100,10 +104,15 @@ class StudioAnnouncementParticipant:
 
     def request_drain(self, token: WorkspaceGeneration, deadline: float) -> None:
         del deadline
-        self._state.pause_workspace_announcements(token.workspace, generation=token.generation)
+        state = self._state_ref()
+        if state is not None:
+            state.pause_workspace_announcements(token.workspace, generation=token.generation)
 
     def wait_drained(self, token: WorkspaceGeneration, deadline: float) -> bool:
-        return self._state.wait_announcements_drained(token.workspace, deadline=deadline)
+        state = self._state_ref()
+        if state is None:
+            return True
+        return state.wait_announcements_drained(token.workspace, deadline=deadline)
 
 
 class StudioHostState:
@@ -125,9 +134,33 @@ class StudioHostState:
         self._quiesce_cond = threading.Condition(self._quiesce_lock)
         self._in_flight_announcements: dict[Path, int] = {}
         self._paused_workspaces: dict[Path, int] = {}
+        self._announcement_reg: ParticipantRegistration | None = None
         #: Studios whose announcement this one replaced as ended (#2534). One that writes the file
         #: again is alive somewhere (another computer or container), so it is left alone.
         self.replaced: set[str] = set()
+
+    def bind_announcement_participant(self, workspace: Path | None) -> None:
+        """Register this Studio's announcement participant on ``workspace`` (or unregister)."""
+        key = normalize_workspace_path(workspace) if workspace is not None else None
+        old: ParticipantRegistration | None = None
+        with self._quiesce_lock:
+            existing = self._announcement_reg
+            if key is not None and existing is not None and existing.token.workspace == key:
+                return
+            old, self._announcement_reg = existing, None
+        if old is not None:
+            old.unregister()
+        if key is None:
+            return
+        try:
+            reg = get_quiescence_coordinator().register_participant(key, self.quiesce_participant())
+        except WorkspaceQuiescingError:
+            return
+        with self._quiesce_lock:
+            if self._announcement_reg is None:
+                self._announcement_reg = reg
+            else:
+                reg.unregister()
 
     def pause_workspace_announcements(self, workspace: Path, *, generation: int) -> None:
         """Stop new ``studio-host.json`` writes for ``workspace`` at or below ``generation``."""
@@ -224,13 +257,15 @@ def set_served_project(app: Any, project_path: Path | None) -> None:
     """Point this Studio at ``project_path`` (None: none), keeping the announcement true."""
     app.state.served_project = project_path
     app.state.jobs.set_served_project(project_path)
+    ws = _workspace_of_served(project_path) if project_path is not None else None
+    _state(app).bind_announcement_participant(ws)
     _announce(app)
-    if project_path is not None:
-        ws = _workspace_of_served(project_path)
-        if ws is None or (is_workspace_admitting(ws) and not is_workspace_warmup_suspended(ws)):
-            # A project at a new path has no room-tone pool under its key: record it now, ahead of
-            # the idle warms the UI starts once it has loaded the project.
-            queue_room_tone_pools(project_path)
+    if project_path is not None and (
+        ws is None or (is_workspace_admitting(ws) and not is_workspace_warmup_suspended(ws))
+    ):
+        # A project at a new path has no room-tone pool under its key: record it now, ahead of
+        # the idle warms the UI starts once it has loaded the project.
+        queue_room_tone_pools(project_path)
 
 
 def _announce(app: Any) -> None:
@@ -243,6 +278,7 @@ def _announce(app: Any) -> None:
         generation = state._begin_announcement(ws)
         if generation is None:
             return
+        state.bind_announcement_participant(ws)
     try:
         with state.announce_lock:
             _announce_locked(app, state, workspace=ws, generation=generation)
@@ -330,6 +366,7 @@ def keep_announced(app: Any) -> None:
         generation = state._begin_announcement(ws)
         if generation is None:
             return
+        state.bind_announcement_participant(ws)
     try:
         with state.announce_lock:
             served = app.state.served_project
@@ -388,6 +425,7 @@ def listening(app: Any, *, port: int, host: str | None = None) -> None:
 def stopped(app: Any) -> None:
     """The server is going down: withdraw the announcement."""
     state = _state(app)
+    state.bind_announcement_participant(None)
     with state.announce_lock:
         announced, state.announced = state.announced, None
         state.port = None

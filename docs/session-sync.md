@@ -89,6 +89,16 @@ writer completes without sending another close frame. A close attempt already in
 progress retains its own completion deadline. Host teardown removes subscriptions,
 the watcher lease, and presence; reconnect reads the saved session state. Other
 send errors still propagate, and slow consumers retain the existing send timeout.
+When `WorkspaceQuiescenceCoordinator` drains a workspace (`#5246`), live host and
+guest sockets register a `WsQuiesceParticipant` (`gui/routes/ws_quiescence.py`)
+that interrupts idle receives without blocking the event loop, lets in-flight
+off-loop SQLite operations finish cleanly, closes drained sockets with `1001`
+(`workspace relocating`), skips presence deletion from retired generations so a
+late teardown cannot remove replacement (`G + 1`) presence, and refuses new
+connects during drain with `1013` (`workspace busy`). Presence fan-out timers
+(`presence_fanout.drain_presence_fanout`) are cancelled and drained before closing
+SQLite stores; production Move (`services/app/move_project.py`) remains gated
+until Phase 3 (`#5247`).
 
 The `ViewerState` frame (`{"type":"ViewerState","snapshot":{…ViewerSessionSnapshot…}}`) is the WS twin of `POST /api/session/state`: the same `ViewerSessionSnapshot` model and `publish_viewer_snapshot` adapter, so both paths have identical semantics. The server ignores any `client_id` / `label` in the blob and forces the socket's own `client_id` and query `label` (a label-less socket publishes no label), so a socket cannot publish as another client or name. The server runs the adapter off the event loop (worker-thread dispatch, like the sync HTTP route) and, unlike the HTTP route, skips the `PresenceHeartbeat` (the socket carries its own `Presence` frames). It replies to the sender only with an `Echo` carrying `command.client_id`; the durable deltas it journals still fan out `Applied` to every peer through the hub, as with the HTTP route. A malformed blob or a service `ValueError` gets `{"type":"Error","code":"invalid_viewer_state",…}`, a store error gets `code: "viewer_state_failed"`, and the socket stays open, mirroring `client_seq_conflict`. `ViewerState` is host-socket only: `apply_ws_client_message`, which the guest share socket shares, ignores it.
 

@@ -22,17 +22,30 @@ from filelock import FileLock, Timeout
 from typer.testing import CliRunner
 
 from podcast_mcp.cli.main import app
+from podcast_mcp.gui.routes import handoff
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.mcp.tools.episode import episode_create
-from podcast_mcp.models import ReviewMixVersion, load_project, save_project
+from podcast_mcp.models import (
+    MediaAsset,
+    ReviewMixVersion,
+    Track,
+    TrackRole,
+    load_project,
+    save_project,
+)
 from podcast_mcp.project.history import HistoryManager
 from podcast_mcp.project.io import RETIRED_PROJECT_FILENAME
-from podcast_mcp.project.store import ProjectStore
-from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.project.store import ProjectStore, WriteGrantKind, write_grant
+from podcast_mcp.services.app import ProjectWorkspace, get_quiescence_coordinator
+from podcast_mcp.services.app.move_project import MoveRefused
 from podcast_mcp.services.collaboration import review_versions
 from podcast_mcp.services.collaboration.review import ReviewService
 from podcast_mcp.services.collaboration.share import ShareService
-from podcast_mcp.services.document import CommentService
+from podcast_mcp.services.document import (
+    CommentService,
+    cross_process_bridge,
+    queue_room_tone_pools,
+)
 from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.services.document_sync.commands import DocumentCommand
 from podcast_mcp.services.document_sync.service import (
@@ -40,7 +53,15 @@ from podcast_mcp.services.document_sync.service import (
     document_server_seq,
     notify_document_changed,
 )
-from podcast_mcp.services.session_sync import SessionSyncService
+from podcast_mcp.services.record.service import (
+    RecordSessionService,
+    reset_record_runtime_for_tests,
+)
+from podcast_mcp.services.session_sync import (
+    SessionSyncService,
+    cached_sync_store_if_exists,
+    sync_db_path,
+)
 from podcast_mcp.services.session_sync.log import SyncStore
 from podcast_mcp.util import host_platform, project_state, workspace_admission
 from podcast_mcp.util.coded_error import CodedError, CodedValueError
@@ -1119,3 +1140,310 @@ def test_commit_contention_measures_only_file_lock_wait(
         with project_commit_lock(project):
             pytest.fail("contended body ran")
     assert info.value.contention == LockContention(waited_seconds=waited_seconds, holder_pid=4242)
+
+
+def _hold_file_open(path: str, ready, release) -> None:
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with target.open("wb") as handle:
+        handle.write(b"external-holder")
+        handle.flush()
+        ready.set()
+        release.wait(20)
+
+
+def _check_sqlite_integrity(db_path: Path) -> None:
+    import sqlite3
+
+    conn = sqlite3.connect(str(db_path))
+    try:
+        assert conn.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+        assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+    finally:
+        conn.close()
+
+
+def _host_ws_query(project_path: Path, client_id: str = "ntfs-owner") -> str:
+    from urllib.parse import urlencode
+
+    return "/api/host/ws?" + urlencode(
+        {
+            "path": str(project_path),
+            "client_id": client_id,
+            "document_client_id": f"doc-{client_id}",
+        }
+    )
+
+
+def _recv_host_hello(socket) -> tuple[dict, dict]:
+    first, second = socket.receive_json(), socket.receive_json()
+    assert (first["plane"], first["type"]) == ("session", "Snapshot")
+    assert (second["plane"], second["type"]) == ("document", "Snapshot")
+    return first, second
+
+
+def _recv_until(socket, predicate, *, limit: int = 20) -> dict:
+    for _ in range(limit):
+        frame = socket.receive_json()
+        if predicate(frame):
+            return frame
+    raise AssertionError("expected websocket frame not received")
+
+
+def test_quiesced_workspace_with_live_host_ws_allows_direct_rename_and_reopen(
+    minimal_project, sample_wav, tmp_path
+):
+    if host_platform.syscall_kernel() not in ("nt", "linux", "darwin"):
+        pytest.skip("requires a native filesystem with workspace admission")
+    source_file = minimal_project.resolve()
+    if proof_root := os.environ.get("SHARECUT_PROOF_ROOT"):
+        assert source_file.is_relative_to(Path(proof_root).resolve())
+    source_dir = source_file.parent
+    target_dir = tmp_path / "relocated_live_ws"
+
+    # Seed real media, track, history entry, idle record service, room-tone pool, and announcement.
+    raw_wav = source_dir / "raw" / "host.wav"
+    raw_wav.parent.mkdir(parents=True, exist_ok=True)
+    media_bytes = sample_wav.read_bytes()
+    raw_wav.write_bytes(media_bytes)
+    proj = load_project(source_file)
+    proj.tracks.append(
+        Track(
+            id="host",
+            label="Host",
+            role=TrackRole.DIALOGUE,
+            media=MediaAsset(path="raw/host.wav", duration_sec=0.1, sample_rate=48000, channels=1),
+        )
+    )
+    save_project(proj, source_file)
+
+    ws = ProjectWorkspace.open(source_file)
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws.mutate("rename", "Before NTFS rename", lambda p: setattr(p, "name", "Moved NTFS Ep"))
+    history_before = len(HistoryManager(ProjectStore(source_file)).list_entries(ws.project))
+    source_ref = ws.project.workspace_ref
+    assert source_ref is not None
+
+    get_quiescence_coordinator().reset_for_tests()
+    app = create_app(served_project=source_file)
+    app.state.studio_host.port = 9998
+    handoff.keep_announced(app)
+    queue_room_tone_pools(source_file)
+    idle_record = RecordSessionService(load_project(source_file), session_id="idle-room")
+    idle_record_store = idle_record._store
+
+    try:
+        with TestClient(app) as client:
+            old_cm = client.websocket_connect(_host_ws_query(source_file))
+            old_ws = old_cm.__enter__()
+            try:
+                _recv_host_hello(old_ws)
+                old_ws.send_json(
+                    {
+                        "plane": "session",
+                        "type": "Command",
+                        "command_type": "SetPlayhead",
+                        "payload": {"playhead_sec": 4.5},
+                        "client_seq": 10,
+                    }
+                )
+                sess_echo = _recv_until(
+                    old_ws, lambda m: m.get("plane") == "session" and m.get("type") == "Echo"
+                )
+                doc_resp = client.post(
+                    "/api/document/command",
+                    params={"path": str(source_file)},
+                    json={
+                        "type": "AddComment",
+                        "payload": {"body": "NTFS move", "author": "Host", "timeline_start": 0.25},
+                        "client_id": "doc-ntfs-owner",
+                        "role": "viewer",
+                        "client_seq": 1,
+                    },
+                )
+                assert doc_resp.status_code == 200
+                doc_applied = doc_resp.json()
+
+                live_proj = load_project(source_file)
+                sync_store = cached_sync_store_if_exists(
+                    sync_db_path(live_proj), enforce_command_ids=True
+                )
+                doc_store = cached_sync_store_if_exists(
+                    document_db_path(live_proj), enforce_command_ids=False
+                )
+                assert sync_store is not None and doc_store is not None
+                assert sync_store._connection_finalizer.alive
+                assert doc_store._connection_finalizer.alive
+
+                with exclusive_relocation(source_ref, target_dir) as ownership:
+                    quiesced = get_quiescence_coordinator().prepare_and_drain(
+                        source_dir, timeout_sec=5.0
+                    )
+                    assert not sync_store._connection_finalizer.alive
+                    assert not doc_store._connection_finalizer.alive
+                    assert not idle_record_store._connection_finalizer.alive
+                    assert not cross_process_bridge().watching(str(source_dir))
+
+                    # Direct folder rename while the FastAPI host app stays alive (real NTFS on Win).
+                    os.rename(source_dir, target_dir)
+                    with ownership.episode_at(target_dir):
+                        quiesced.rebind(target_dir)
+                    target_file = target_dir / source_file.name
+                    handoff.set_served_project(app, target_file)
+            finally:
+                old_cm.__exit__(None, None, None)
+
+            assert not source_dir.exists()
+            assert target_file.is_file()
+            assert (target_dir / "raw" / "host.wav").read_bytes() == media_bytes
+
+            moved_proj = load_project(target_file)
+            assert moved_proj.name == "Moved NTFS Ep"
+            assert (
+                len(HistoryManager(ProjectStore(target_file)).list_entries(moved_proj))
+                == history_before + 1
+            )
+            _check_sqlite_integrity(sync_db_path(moved_proj))
+            _check_sqlite_integrity(document_db_path(moved_proj))
+
+            reopened_sync = SessionSyncService(moved_proj).store
+            reopened_doc = DocumentSyncService.open(target_file).store
+            assert (
+                reopened_sync.command_at(sess_echo["server_seq"])["command_id"]
+                == sess_echo["command"]["command_id"]
+            )
+            assert (
+                reopened_doc.command_at(doc_applied["server_seq"])["command_id"]
+                == doc_applied["command"]["command_id"]
+            )
+
+            with client.websocket_connect(_host_ws_query(target_file)) as fresh_ws:
+                session_hello, doc_hello = _recv_host_hello(fresh_ws)
+                assert session_hello["snapshot"]["playhead_sec"] == 4.5
+                assert doc_hello["snapshot"]["server_seq"] == doc_applied["server_seq"]
+                fresh_ws.send_json(
+                    {
+                        "plane": "session",
+                        "type": "Command",
+                        "command_type": "SetPlayhead",
+                        "payload": {"playhead_sec": 7.25},
+                        "client_seq": 11,
+                    }
+                )
+                after_echo = _recv_until(
+                    fresh_ws, lambda m: m.get("plane") == "session" and m.get("type") == "Echo"
+                )
+                assert after_echo["snapshot"]["playhead_sec"] == 7.25
+    finally:
+        get_quiescence_coordinator().reset_for_tests()
+        cross_process_bridge().stop_all()
+        reset_record_runtime_for_tests()
+
+
+def test_quiesced_workspace_external_uncooperative_handle_refuses_rename_and_resumes(
+    minimal_project, tmp_path
+):
+    if host_platform.syscall_kernel() not in ("nt", "linux", "darwin"):
+        pytest.skip("requires a native filesystem with workspace admission")
+    source_file = minimal_project.resolve()
+    if proof_root := os.environ.get("SHARECUT_PROOF_ROOT"):
+        assert source_file.is_relative_to(Path(proof_root).resolve())
+    source_dir = source_file.parent
+    target_dir = tmp_path / "relocated_blocked"
+
+    ws = ProjectWorkspace.open(source_file)
+    source_ref = ws.project.workspace_ref
+    assert source_ref is not None
+
+    get_quiescence_coordinator().reset_for_tests()
+    app = create_app(served_project=source_file)
+    ready, release = _CTX.Event(), _CTX.Event()
+    holder = None
+
+    try:
+        with TestClient(app) as client:
+            old_cm = client.websocket_connect(_host_ws_query(source_file, client_id="blocked-ws"))
+            old_ws = old_cm.__enter__()
+            try:
+                _recv_host_hello(old_ws)
+                old_ws.send_json(
+                    {
+                        "plane": "session",
+                        "type": "Command",
+                        "command_type": "SetPlayhead",
+                        "payload": {"playhead_sec": 3.0},
+                        "client_seq": 10,
+                    }
+                )
+                _recv_until(
+                    old_ws, lambda m: m.get("plane") == "session" and m.get("type") == "Echo"
+                )
+
+                if host_platform.current().is_nt:
+                    held_file = source_dir / "artifacts" / "external_holder.bin"
+                    holder = _CTX.Process(
+                        target=_hold_file_open, args=(str(held_file), ready, release)
+                    )
+                    holder.start()
+                    assert ready.wait(20)
+
+                def _attempt_rename() -> None:
+                    try:
+                        if host_platform.current().is_nt:
+                            os.rename(source_dir, target_dir)
+                        else:
+                            raise PermissionError("simulated external uncooperative handle")
+                    except PermissionError as exc:
+                        raise MoveRefused(
+                            "Another program is using this episode's files.", code="move_in_use"
+                        ) from exc
+
+                with exclusive_relocation(source_ref, target_dir):
+                    quiesced = get_quiescence_coordinator().prepare_and_drain(
+                        source_dir, timeout_sec=5.0
+                    )
+                    with pytest.raises(MoveRefused) as refused:
+                        try:
+                            _attempt_rename()
+                        finally:
+                            if not target_dir.exists():
+                                quiesced.resume_original()
+                    assert refused.value.code == "move_in_use"
+            finally:
+                old_cm.__exit__(None, None, None)
+
+            if holder is not None:
+                release.set()
+                assert reap(holder, 15)
+                assert holder.exitcode == 0
+                holder = None
+
+            assert source_dir.is_dir()
+            assert not target_dir.exists()
+            _check_sqlite_integrity(sync_db_path(load_project(source_file)))
+
+            with client.websocket_connect(
+                _host_ws_query(source_file, client_id="resumed-ws")
+            ) as fresh_ws:
+                session_hello, _ = _recv_host_hello(fresh_ws)
+                assert session_hello["snapshot"]["playhead_sec"] == 3.0
+                fresh_ws.send_json(
+                    {
+                        "plane": "session",
+                        "type": "Command",
+                        "command_type": "SetPlayhead",
+                        "payload": {"playhead_sec": 6.5},
+                        "client_seq": 11,
+                    }
+                )
+                echo = _recv_until(
+                    fresh_ws, lambda m: m.get("plane") == "session" and m.get("type") == "Echo"
+                )
+                assert echo["snapshot"]["playhead_sec"] == 6.5
+    finally:
+        release.set()
+        if holder is not None and holder.pid is not None:
+            reap(holder, 15)
+        get_quiescence_coordinator().reset_for_tests()
+        cross_process_bridge().stop_all()
+        reset_record_runtime_for_tests()

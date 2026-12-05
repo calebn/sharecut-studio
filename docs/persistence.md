@@ -83,16 +83,21 @@ and sidecar work they already protected, including while older binaries are
 present. Older binaries and other accounts or machines do not participate in the
 admission protocol and must be absent for any later relocation rollout. The
 Windows relocation authority refuses known network roots, non-NTFS filesystems,
-and cross-volume destinations. The production Move implementation still uses its existing guards. In-process
+and cross-volume destinations. The production Move implementation (`services/app/move_project.py`)
+still uses its existing guards and remains gated until Phase 3 (`#5247`). In-process
 generation-aware draining lives in `services/app/workspace_quiescence.py`
 (`WorkspaceQuiescenceCoordinator`), which fences new store opens, pins, watcher
-acquisitions, background warmups, and Studio host announcements behind a single
-monotonic deadline, waits for in-flight SQLite operations, background workers,
-the cross-process watcher, and idle record runtime handles to drain cleanly
-before closing SQLite connections (never force-closing active transactions or
-deleting WAL/SHM sidecars), and returns an idempotent `QuiescedWorkspace` handle
-(`resume_original`, `rebind`, `abort`). Wiring socket drain, rename, repoint,
-and rollback into production Move remains separate from Slice 1.
+acquisitions, background warmups, presence fan-out timers, Studio host
+announcements (`StudioAnnouncementParticipant`), and live WebSockets
+(`gui/routes/ws_quiescence.py` `WsQuiesceParticipant` for `/api/host/ws`,
+`/api/review/{token}/daw/ws`, and `/api/rec/{token}/ws`) behind a single
+monotonic deadline, waits for in-flight off-loop calls, SQLite operations,
+background workers, the cross-process watcher, and idle record runtime handles
+to drain cleanly before closing SQLite connections (never force-closing active
+transactions or deleting WAL/SHM sidecars), and returns an idempotent
+`QuiescedWorkspace` handle (`resume_original`, `rebind`, `abort`). Native
+Windows NTFS direct-rename and uncooperative external-handle proofs run in
+`tests/test_project_commit_lock.py` under `project-commit-lock-windows`.
 
 Decided non-speech sounds extend the same store: `editorial.sound_actions` holds one
 `SoundActionRecord` (track, source, source-second span, `lower` or `leave`) per sound

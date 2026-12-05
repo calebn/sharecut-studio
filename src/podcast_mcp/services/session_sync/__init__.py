@@ -46,6 +46,7 @@ if TYPE_CHECKING:
         ROSTER_REQUEST,
         is_own_presence_echo,
     )
+    from podcast_mcp.services.session_sync.presence_fanout import drain_presence_fanout
     from podcast_mcp.services.session_sync.service import (
         SessionSyncService,
         best_effort_meta,
@@ -87,6 +88,7 @@ __all__ = [
     "connect_session_db",
     "cross_process_command",
     "drain_cached_stores_under",
+    "drain_presence_fanout",
     "drop_cached_stores_for_tests",
     "drop_cached_stores_under",
     "ensure_non_loopback_session_auth",
@@ -140,6 +142,7 @@ _MODULE_BY_NAME = {
     "connect_session_db": "sqlite",
     "cross_process_command": "log",
     "drain_cached_stores_under": "log",
+    "drain_presence_fanout": "presence_fanout",
     "drop_cached_stores_for_tests": "log",
     "drop_cached_stores_under": "log",
     "open_store_operation": "log",
