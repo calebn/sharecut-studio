@@ -191,16 +191,26 @@ describe("envelope point content", () => {
     );
     open();
     await press("Level", "ArrowUp");
-    expect(screen.getByRole("spinbutton", { name: "Level" })).toHaveAttribute(
-      "aria-readonly",
-      "true",
+    const fields = ["Time", "Level"].map((name) =>
+      screen.getByRole("spinbutton", { name }),
     );
+    for (const field of fields) {
+      expect(field).toHaveAttribute("aria-readonly", "true");
+      expect(field).toHaveAccessibleDescription(
+        "Wait for the current action to finish.",
+      );
+    }
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent("Wait for the current action to finish.");
     await press("Level", "ArrowUp");
+    await press("Time", "ArrowRight");
     expect(api.setEnvelope).toHaveBeenCalledTimes(1);
     await act(async () => release(null));
-    expect(
-      screen.getByRole("spinbutton", { name: "Level" }),
-    ).not.toHaveAttribute("aria-readonly");
+    for (const field of fields) {
+      expect(field).not.toHaveAttribute("aria-readonly");
+      expect(field).not.toHaveAttribute("aria-describedby");
+    }
+    expect(status).toBeEmptyDOMElement();
   });
 
   it("edits for an editor link", async () => {
