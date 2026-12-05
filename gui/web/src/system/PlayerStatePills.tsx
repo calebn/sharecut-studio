@@ -1,0 +1,114 @@
+import type { MouseEvent } from "react";
+import { Button, Pill } from "../ui";
+import type { PlayerProps } from "./Player";
+import { SystemIcon } from "./SystemIcon";
+
+type StatePillsProps = Pick<
+  PlayerProps,
+  | "solo"
+  | "state"
+  | "errorLabel"
+  | "guest"
+  | "following"
+  | "onUnfollow"
+  | "onClearSolo"
+  | "onRetry"
+> & { soloId: string };
+
+/** Status pills shared by the collapsed, expanded and dock Players. */
+export function PlayerStatePills({
+  soloId,
+  solo,
+  state,
+  errorLabel = "Audio error",
+  guest,
+  following,
+  onUnfollow,
+  onClearSolo,
+  onRetry,
+}: StatePillsProps) {
+  const clearSolo = (event: MouseEvent<HTMLButtonElement>) => {
+    const button = event.currentTarget;
+    const host = button.closest(".sys-player-host, .sys-player--expanded");
+    onClearSolo?.();
+    host
+      ?.querySelector<HTMLElement>(".sys-play-btn")
+      ?.focus({ preventScroll: true });
+  };
+  const followingLabel = following ? `Following ${following.name}` : "";
+  return (
+    <>
+      <span className="sr-only" aria-live="polite" data-follow-detail>
+        {following?.detail ?? followingLabel}
+      </span>
+      {following ? (
+        <Pill
+          className="sys-player-pill sys-player-following"
+          title={
+            following.detail
+              ? `${followingLabel} · ${following.detail}`
+              : followingLabel
+          }
+        >
+          <SystemIcon name="locate-fixed" size={12} />
+          <span className="sys-player-pill-text">{followingLabel}</span>
+          {following.detail ? (
+            <span className="sys-player-pill-detail" aria-hidden>
+              · {following.detail}
+            </span>
+          ) : null}
+          {following.detail && onUnfollow ? (
+            <button
+              type="button"
+              className="sys-pill-x"
+              aria-label={`Stop following ${following.name}`}
+              title="Stop following"
+              onClick={onUnfollow}
+            >
+              <SystemIcon name="x" size={12} />
+            </button>
+          ) : null}
+        </Pill>
+      ) : null}
+      {solo && !guest ? (
+        <span id={soloId} hidden>
+          {solo.detail}
+        </span>
+      ) : null}
+      {solo && !guest ? (
+        <Pill className="sys-player-pill sys-player-solo" title={solo.detail}>
+          <SystemIcon name="headphones" size={12} />
+          <span className="sys-player-pill-text">Solo {solo.label}</span>
+          {onClearSolo ? (
+            <button
+              type="button"
+              className="sys-pill-x"
+              aria-label="Clear solo"
+              title="Clear solo"
+              onClick={clearSolo}
+            >
+              <SystemIcon name="x" size={12} />
+            </button>
+          ) : null}
+        </Pill>
+      ) : null}
+      {state === "mix-updating" ? (
+        <Pill className="sys-player-pill sys-player-mix" title="Updating mix">
+          <SystemIcon name="progress-ring" size={12} progress={0.3} />
+          <span className="sys-player-pill-text">Updating mix</span>
+        </Pill>
+      ) : null}
+      {state === "error" ? (
+        <>
+          <Pill className="sys-player-pill sys-pill--danger" title={errorLabel}>
+            <SystemIcon name="octagon-alert" size={12} />
+            <span className="sys-player-pill-text">{errorLabel}</span>
+          </Pill>
+          <Button variant="link" className="sys-player-retry" onClick={onRetry}>
+            Retry
+          </Button>
+        </>
+      ) : null}
+    </>
+  );
+}

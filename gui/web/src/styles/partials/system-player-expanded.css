@@ -1,0 +1,111 @@
+.sys-player--expanded {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-5);
+  padding: var(--space-5);
+  border-radius: var(--radius-xl);
+}
+
+.sys-player-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-5);
+}
+
+.sys-player-head > :first-child {
+  flex: 1;
+  min-inline-size: 0;
+}
+
+.sys-player-title {
+  margin: 0;
+  font-size: var(--font-size-card-title);
+  line-height: 1.2;
+}
+
+.sys-player-chapter {
+  margin: var(--space-0) 0 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-body);
+}
+
+.sys-player-readout {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin: 0;
+}
+
+.sys-player--expanded .sys-player-pill {
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  flex-wrap: wrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.sys-player--expanded .sys-player-pill-detail {
+  max-inline-size: none;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+.sys-player--expanded .sys-player-speed-reason {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.sys-player--expanded .sys-player-status,
+.sys-player--expanded .sys-player-hear {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.sys-player--expanded .sys-player-hear {
+  flex-wrap: wrap;
+}
+
+.sys-player--expanded .sys-pill-x,
+.sys-player--expanded .sys-player-retry,
+.sys-player-expanded-comment {
+  min-inline-size: var(--touch-min);
+  min-block-size: var(--touch-min);
+}
+
+.sys-player-expanded-comment {
+  gap: var(--space-1);
+}
+
+.sys-player--expanded .sys-pill-x {
+  align-items: center;
+  justify-content: center;
+}
+
+.sys-player--expanded .sys-pill-x::after {
+  content: none;
+}
+
+.sys-player-center--large {
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-6);
+}
+
+.sys-player--expanded .sys-play .sys-play-btn {
+  inline-size: var(--target-dock-primary);
+  block-size: var(--target-dock-primary);
+  min-inline-size: var(--target-dock-primary);
+  min-block-size: var(--target-dock-primary);
+}
+
+.sys-player--expanded .sys-play-ring {
+  inline-size: calc(var(--target-dock-primary) + var(--space-6) / 2);
+  block-size: calc(var(--target-dock-primary) + var(--space-6) / 2);
+}
+
+.sys-player--expanded .sys-player-skip {
+  display: inline-flex;
+}

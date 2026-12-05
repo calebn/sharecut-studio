@@ -1,6 +1,5 @@
 import {
   type CSSProperties,
-  type MouseEvent,
   type PointerEvent as ReactPointerEvent,
   type RefObject,
   useEffect,
@@ -12,20 +11,14 @@ import {
 import { useDragInterruptWatch } from "../hooks/useDragInterruptWatch";
 import { useLongPress } from "../hooks/useLongPress";
 import { presenceColorVar } from "../presence/colors";
-import {
-  Button,
-  Menu,
-  MenuSection,
-  Pill,
-  SegmentedControl,
-  ToggleButton,
-} from "../ui";
+import { Menu, MenuSection, Pill, SegmentedControl, ToggleButton } from "../ui";
 import { useResizeObserver } from "../ui/useResizeObserver";
 import { formatPlaybackSpeed } from "../utils/playbackSpeedPref";
 import { SKIP_SEC } from "../utils/time";
 import { HistoryButtons, type HistoryButtonsProps } from "./HistoryButtons";
 import { OverviewStrip, type OverviewTick } from "./OverviewStrip";
 import { PlayerChapters } from "./PlayerChapters";
+import { PlayerStatePills } from "./PlayerStatePills";
 import { SystemIcon } from "./SystemIcon";
 import { TimeGoTo } from "./TimeGoTo";
 import { barFitKey, useBarFit } from "./useBarFit";
@@ -293,107 +286,6 @@ function StatusLine({
   ) : null;
 }
 
-/**
- * Following, solo, mix and error Status pills. On a narrow Player the text
- * hides and the glyph stays; the text is still read.
- */
-function StatePills({
-  soloId,
-  solo,
-  state,
-  errorLabel = "Audio error",
-  guest,
-  following,
-  onUnfollow,
-  onClearSolo,
-  onRetry,
-}: PlayerProps & { soloId: string }) {
-  const clearSolo = (event: MouseEvent<HTMLButtonElement>) => {
-    const button = event.currentTarget;
-    const host = button.closest(".sys-player-host, .sys-player--expanded");
-    onClearSolo?.();
-    host
-      ?.querySelector<HTMLElement>(".sys-play-btn")
-      ?.focus({ preventScroll: true });
-  };
-  const followingLabel = following ? `Following ${following.name}` : "";
-  return (
-    <>
-      <span className="sr-only" aria-live="polite" data-follow-detail>
-        {following?.detail ?? followingLabel}
-      </span>
-      {following ? (
-        <Pill
-          className="sys-player-pill sys-player-following"
-          title={
-            following.detail
-              ? `${followingLabel} · ${following.detail}`
-              : followingLabel
-          }
-        >
-          <SystemIcon name="locate-fixed" size={12} />
-          <span className="sys-player-pill-text">{followingLabel}</span>
-          {following.detail ? (
-            <span className="sys-player-pill-detail" aria-hidden>
-              · {following.detail}
-            </span>
-          ) : null}
-          {following.detail && onUnfollow ? (
-            <button
-              type="button"
-              className="sys-pill-x"
-              aria-label={`Stop following ${following.name}`}
-              title="Stop following"
-              onClick={onUnfollow}
-            >
-              <SystemIcon name="x" size={12} />
-            </button>
-          ) : null}
-        </Pill>
-      ) : null}
-      {solo && !guest ? (
-        <span id={soloId} hidden>
-          {solo.detail}
-        </span>
-      ) : null}
-      {solo && !guest ? (
-        <Pill className="sys-player-pill sys-player-solo" title={solo.detail}>
-          <SystemIcon name="headphones" size={12} />
-          <span className="sys-player-pill-text">Solo {solo.label}</span>
-          {onClearSolo ? (
-            <button
-              type="button"
-              className="sys-pill-x"
-              aria-label="Clear solo"
-              title="Clear solo"
-              onClick={clearSolo}
-            >
-              <SystemIcon name="x" size={12} />
-            </button>
-          ) : null}
-        </Pill>
-      ) : null}
-      {state === "mix-updating" ? (
-        <Pill className="sys-player-pill sys-player-mix" title="Updating mix">
-          <SystemIcon name="progress-ring" size={12} progress={0.3} />
-          <span className="sys-player-pill-text">Updating mix</span>
-        </Pill>
-      ) : null}
-      {state === "error" ? (
-        <>
-          <Pill className="sys-player-pill sys-pill--danger" title={errorLabel}>
-            <SystemIcon name="octagon-alert" size={12} />
-            <span className="sys-player-pill-text">{errorLabel}</span>
-          </Pill>
-          <Button variant="link" className="sys-player-retry" onClick={onRetry}>
-            Retry
-          </Button>
-        </>
-      ) : null}
-    </>
-  );
-}
-
 /** A press on A longer than this is a hold: letting go goes back to what was playing. */
 const HOLD_MS = 250;
 
@@ -644,7 +536,7 @@ function Dock(
             <span className="sys-listen-dock-chapter">{centre}</span>
           ) : null}
           <SpeedReason speed={props.speed} id={props.speedReasonId} />
-          <StatePills {...props} soloId={props.statusId} />
+          <PlayerStatePills {...props} soloId={props.statusId} />
         </div>
         {duration === undefined || duration > 0 ? (
           <span className="sys-listen-dock-total sys-player-total">
@@ -757,7 +649,7 @@ export function Player(props: PlayerProps) {
     const sideStatus = (
       <>
         <StatusLine status={props.status} id={statusId} />
-        <StatePills {...props} soloId={soloId} />
+        <PlayerStatePills {...props} soloId={soloId} />
       </>
     );
     return (
@@ -901,7 +793,7 @@ export function Player(props: PlayerProps) {
         <CutsPill cuts={props.cuts} />
         <SpeedReason speed={props.speed} id={speedReasonId} />
         <StatusLine status={props.status} id={statusId} />
-        <StatePills {...props} soloId={soloId} />
+        <PlayerStatePills {...props} soloId={soloId} />
       </p>
       <div className="sys-player-center sys-player-center--large">
         <PlayCluster {...props} statusId={statusId} soloId={soloId} />
