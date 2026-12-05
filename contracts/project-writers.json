@@ -9,8 +9,8 @@
     {
       "module": "mcp/tools/episode.py",
       "primitive": "notify_after_mutation",
-      "count": 8,
-      "reason": "MCP tools call service writes and notify after the fact through the legacy wrapper"
+      "count": 2,
+      "reason": "Only track_add and track_set_media_tool remain on the legacy notifier (external file import outside raw/)"
     },
     {
       "module": "mcp/tools/history.py",

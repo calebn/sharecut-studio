@@ -5,6 +5,7 @@ from mcp.server import MCPServer
 from podcast_mcp.mcp.tools.agent_notify import notify_after_mutation
 from podcast_mcp.services.app import ProjectWorkspace, resolve_workspace_dir
 from podcast_mcp.services.document import EpisodeService
+from podcast_mcp.services.document_sync import submit_host_command_result
 
 
 def episode_create(workspace_dir: str, name: str = "episode") -> str:
@@ -39,11 +40,10 @@ def track_add_empty_tool(
     label: str | None = None,
 ) -> dict:
     """Add an empty (silent placeholder) track to the project."""
-    ws = ProjectWorkspace.open(project_path)
-    return (
-        EpisodeService(ws)
-        .add_empty_track(track_id, role=role, speaker=speaker, label=label)
-        .model_dump()
+    return submit_host_command_result(
+        project_path,
+        "AddTrack",
+        {"track_id": track_id, "role": role, "speaker": speaker, "label": label},
     )
 
 
@@ -61,11 +61,10 @@ def track_set_meta_tool(
     speaker: str | None = None,
 ) -> dict:
     """Update a track's label, role, or speaker metadata."""
-    ws = ProjectWorkspace.open(project_path)
-    return (
-        EpisodeService(ws)
-        .set_track_meta(track_id, label=label, role=role, speaker=speaker)
-        .model_dump()
+    return submit_host_command_result(
+        project_path,
+        "SetTrackMeta",
+        {"track_id": track_id, "label": label, "role": role, "speaker": speaker},
     )
 
 
@@ -75,8 +74,11 @@ def track_set_volume_tool(project_path: str, track_id: str, fader_db: float) -> 
     The mix plays the track at ``gain_db + fader_db``; the pipeline's balance
     step never changes the fader. Undoable; stales the premix until re-mixed.
     """
-    ws = ProjectWorkspace.open(project_path)
-    return EpisodeService(ws).set_track_volume(track_id, fader_db).model_dump()
+    return submit_host_command_result(
+        project_path,
+        "SetTrackFader",
+        {"track_id": track_id, "fader_db": fader_db},
+    )
 
 
 def track_set_mute_tool(project_path: str, track_id: str, muted: bool) -> dict:
@@ -86,20 +88,29 @@ def track_set_mute_tool(project_path: str, track_id: str, muted: bool) -> dict:
     next re-mix (Refresh). The track stays on the timeline: edits and analysis
     still cover it. Undoable. Solo is a per-listener GUI control, not saved.
     """
-    ws = ProjectWorkspace.open(project_path)
-    return EpisodeService(ws).set_track_mute(track_id, muted).model_dump()
+    return submit_host_command_result(
+        project_path,
+        "SetTrackMute",
+        {"track_id": track_id, "muted": muted},
+    )
 
 
 def track_remove_tool(project_path: str, track_id: str) -> dict:
     """Remove a track from the project."""
-    ws = ProjectWorkspace.open(project_path)
-    return EpisodeService(ws).remove_track(track_id).model_dump()
+    return submit_host_command_result(
+        project_path,
+        "RemoveTrack",
+        {"track_id": track_id},
+    )
 
 
 def track_reorder_tool(project_path: str, track_id: str, index: int) -> dict:
     """Move a track to a new position in the track order."""
-    ws = ProjectWorkspace.open(project_path)
-    return EpisodeService(ws).reorder_track(track_id, index).model_dump()
+    return submit_host_command_result(
+        project_path,
+        "ReorderTrack",
+        {"track_id": track_id, "index": index},
+    )
 
 
 def register(mcp: MCPServer) -> None:
@@ -107,13 +118,7 @@ def register(mcp: MCPServer) -> None:
     mcp.tool()(episode_create)
     mutating = {
         track_add,
-        track_add_empty_tool,
         track_set_media_tool,
-        track_set_meta_tool,
-        track_set_volume_tool,
-        track_set_mute_tool,
-        track_remove_tool,
-        track_reorder_tool,
     }
     for fn in (
         track_add,
