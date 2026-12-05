@@ -63,6 +63,30 @@ Cross-backend agreement (mean symmetric WER): **93%** overall (rehana 33%, vicky
 
 **Takeaway:** whisper.cpp is much faster on Apple Silicon but `ggml-base.en.bin` over-transcribes on this dialogue (especially vicky: 428 words vs 147 reference in 90s). faster-whisper `base` is far more accurate against the existing reference transcripts. A larger whisper.cpp model or tuning may close the gap; speed alone is not enough to swap backends.
 
+## Shipped-default accuracy scorecard
+
+Use the opt-in scorecard to run the production transcription step twice on the same whole-track WAVs, with forced word alignment explicitly off and on. It uses the bundled pipeline defaults (not machine-specific pipeline tuning); the current desktop ASR model is `large-v3-turbo`. Install the shipped Whisper and word-aligner models and supported FFmpeg pair through [Setup](setup.md).
+
+For a public development smoke using the composed LibriSpeech fixture:
+
+```bash
+uv run python scripts/benchmark_transcribe_backends.py --scorecard \
+  --fixture tests/fixtures/aligned_dialogue \
+  --ground-truth tests/fixtures/canned_transcript_aligned.json \
+  --reference-label "LibriSpeech corpus text; composed dialogue, MFA-derived timing; development smoke" \
+  --output /tmp/transcription-scorecard.json
+```
+
+For a hand-checked podcast excerpt, supply the fixture (one WAV per track in `raw/`) and a matching reference JSON with timed words for every track. Alternatively, explicitly choose `--ground-truth-from-fixture` to read its stored transcript JSONs. Describe the reference's provenance in `--reference-label`; a reference taken from ASR output is not independent ground truth. The public fixture is not the hand-checked lab or real-world holdout required by #4455.
+
+The scorecard requires an explicit report path outside the fixture; it creates and removes fresh temporary episode workspaces and does not reuse the fixture's transcripts or caches. It copies the fixture's show glossary and episode vocabulary context when present. The JSON report records the source, provenance label, track audio hashes, bundled transcription options, backend and forced-alignment job results. Per track, it reports:
+
+- **Full-track WER:** compares every recognized token against the reference, including hallucinations outside speech windows.
+- **Windowed WER:** the existing benchmark's time-windowed metric, useful for comparison but not a substitute for full-track WER.
+- **Vocabulary:** normalized phrase occurrence counts for configured terms and guest names in the reference and hypothesis. An absent reference term is distinct from a missed occurrence.
+
+WER is a fraction, so 0.1 represents 10%; there is no pass/fail accuracy threshold. An incomplete run (including missing transcripts, model failure, or a requested alignment that did not successfully align any words on a track) reports the error and exits nonzero, rather than scoring Whisper's fallback as forced alignment. Reports contain transcript text; keep private lab inputs and reports outside the repository. The existing side-by-side backend benchmark and its flags remain unchanged.
+
 ## Silence hallucinations
 
 On any host the whisper.cpp adapter (benchmark-only on a desktop, the pipeline's engine on an iPhone) does not use the VAD / decode options of `transcribe.vad` / `transcribe.decode` (faster-whisper only, #521); whisper-cli's VAD needs a separate ggml VAD model. With the shipped defaults (VAD on, temperatures `[0, 0.2, 0.4]`) the faster-whisper ASR cache key changes, and only input-keyed `{track}_{audio}_{inputs}.json` caches are read. The legacy unkeyed cache fallback is removed. The first ASR after upgrading therefore re-runs Whisper once per track.
@@ -71,7 +95,8 @@ On any host the whisper.cpp adapter (benchmark-only on a desktop, the pipeline's
 
 - `src/podcast_mcp/engines/whisper_cpp.py` — `whisper-cli` wrapper + JSON parser
 - `scripts/benchmark_transcribe_backends.py` — side-by-side timings + WER
-- `src/podcast_mcp/util/wer.py` — windowed WER helpers
+- `scripts/benchmark_transcription_scorecard.py` — shipped-default production-path accuracy scorecard
+- `src/podcast_mcp/util/wer.py` — shared token and WER helpers
 - `tests/test_wer.py` — WER unit tests
 - `tests/test_whisper_cpp.py` — parser unit test + optional slow integration
 
