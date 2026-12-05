@@ -1,18 +1,24 @@
-import { act, renderHook } from "@testing-library/react";
+import { act, render, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   applyDuckingCommand,
   type DuckingPlan,
+  loadPipelineConfig,
   previewDucking,
+  putPipelineConfig,
 } from "../../api";
+import { apiFetch } from "../../api/http";
 import { clearRegisteredCommands, execute } from "../../commands/execute";
 import { registerDawCommands } from "../../commands/register";
 import { useDawStore } from "../../state/dawStore";
+import { duckingReplanCount } from "../../state/duckingReplan";
 import { minimalProject } from "../../test/fixtures";
+import { pipelineConfig } from "../../test/pipelineConfigFixture";
 import type { HistoryEntryId } from "../../types/project";
 import { ApiError } from "../../utils/apiError";
 import {
   DUCKING_PREVIEW_DEBOUNCE_MS,
+  type DuckingPreview,
   useDuckingPreview,
 } from "./useDuckingPreview";
 
@@ -20,6 +26,11 @@ vi.mock("../../api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../api")>()),
   previewDucking: vi.fn(),
   applyDuckingCommand: vi.fn(),
+}));
+
+vi.mock("../../api/http", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../api/http")>()),
+  apiFetch: vi.fn(),
 }));
 
 const plan = (
@@ -221,5 +232,126 @@ describe("useDuckingPreview", () => {
     renderHook(() => useDuckingPreview(false));
     await settle(DUCKING_PREVIEW_DEBOUNCE_MS * 3);
     expect(previewDucking).not.toHaveBeenCalled();
+  });
+
+  it("resets synchronously on re-enable with zero stale frame before effects run", async () => {
+    vi.mocked(previewDucking).mockResolvedValue(plan(true, 0, "first"));
+    const rendered: DuckingPreview[] = [];
+    function Probe({ enabled }: { enabled: boolean }) {
+      const value = useDuckingPreview(enabled);
+      rendered.push(value);
+      return null;
+    }
+
+    const { rerender } = render(<Probe enabled />);
+    await settle();
+    expect(rendered[rendered.length - 1]).toEqual({
+      kind: "ready",
+      plan: plan(true, 0, "first"),
+    });
+
+    rendered.length = 0;
+    rerender(<Probe enabled={false} />);
+    expect(rendered.every((item) => item.kind === "checking")).toBe(true);
+
+    vi.mocked(previewDucking).mockResolvedValue(plan(true, 0, "second"));
+    rendered.length = 0;
+    rerender(<Probe enabled />);
+    expect(rendered[0]).toEqual({ kind: "checking" });
+    expect(rendered.some((item) => item.kind === "ready")).toBe(false);
+
+    await settle();
+    expect(rendered[rendered.length - 1]).toEqual({
+      kind: "ready",
+      plan: plan(true, 0, "second"),
+    });
+  });
+
+  it("re-runs dry run when putPipelineConfig changes music_under_vo_db or resets, not on tighten edits", async () => {
+    vi.mocked(previewDucking)
+      .mockResolvedValueOnce(plan(true, 0, "p1"))
+      .mockResolvedValueOnce(plan(true, 0, "p2"))
+      .mockResolvedValueOnce(plan(true, 0, "p3"));
+    const { result } = renderHook(() => useDuckingPreview(true));
+    await settle();
+    expect(previewDucking).toHaveBeenCalledTimes(1);
+    expect(result.current).toEqual({
+      kind: "ready",
+      plan: plan(true, 0, "p1"),
+    });
+
+    const initialCfg = pipelineConfig({
+      config: {
+        mix: { music_under_vo_db: -18 },
+        tighten: { max_pause_sec: 1.2 },
+      },
+    });
+    vi.mocked(apiFetch).mockResolvedValueOnce(Response.json(initialCfg));
+    await loadPipelineConfig("/tmp/ep.json");
+
+    // Editing an unrelated param on the full working set must not re-run ducking.
+    const countBeforeTighten = duckingReplanCount();
+    vi.mocked(apiFetch).mockResolvedValueOnce(
+      Response.json(
+        pipelineConfig({
+          config: {
+            mix: { music_under_vo_db: -18 },
+            tighten: { max_pause_sec: 2.0 },
+          },
+        }),
+      ),
+    );
+    await act(async () => {
+      await putPipelineConfig("/tmp/ep.json", {
+        config: {
+          mix: { music_under_vo_db: -18 },
+          tighten: { max_pause_sec: 2.0 },
+        },
+      });
+    });
+    await settle();
+    expect(duckingReplanCount()).toBe(countBeforeTighten);
+    expect(previewDucking).toHaveBeenCalledTimes(1);
+
+    // Updating music_under_vo_db triggers a replan.
+    vi.mocked(apiFetch).mockResolvedValueOnce(
+      Response.json(
+        pipelineConfig({
+          config: {
+            mix: { music_under_vo_db: -12 },
+            tighten: { max_pause_sec: 2.0 },
+          },
+        }),
+      ),
+    );
+    await act(async () => {
+      await putPipelineConfig("/tmp/ep.json", {
+        config: {
+          mix: { music_under_vo_db: -12 },
+          tighten: { max_pause_sec: 2.0 },
+        },
+      });
+    });
+    expect(duckingReplanCount()).toBe(countBeforeTighten + 1);
+    expect(result.current).toEqual({ kind: "checking" });
+    await settle();
+    expect(previewDucking).toHaveBeenCalledTimes(2);
+    expect(result.current).toEqual({
+      kind: "ready",
+      plan: plan(true, 0, "p2"),
+    });
+
+    // Resetting pipeline config triggers a replan.
+    vi.mocked(apiFetch).mockResolvedValueOnce(Response.json(initialCfg));
+    await act(async () => {
+      await putPipelineConfig("/tmp/ep.json", { reset: true });
+    });
+    expect(duckingReplanCount()).toBe(countBeforeTighten + 2);
+    await settle();
+    expect(previewDucking).toHaveBeenCalledTimes(3);
+    expect(result.current).toEqual({
+      kind: "ready",
+      plan: plan(true, 0, "p3"),
+    });
   });
 });

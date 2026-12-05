@@ -1,4 +1,5 @@
 import { isShareProjectKey } from "../shareMode";
+import { requestDuckingReplan } from "../state/duckingReplan";
 import type {
   PipelineConfigResponse,
   PipelineEvent,
@@ -20,6 +21,23 @@ export async function loadPipelineSteps(): Promise<string[]> {
   return data.steps;
 }
 
+const knownMusicUnderVoDb = new Map<string, unknown>();
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function readMusicUnderVoDb(config: unknown): unknown {
+  if (!isRecord(config)) return undefined;
+  if (isRecord(config.mix) && "music_under_vo_db" in config.mix) {
+    return config.mix.music_under_vo_db;
+  }
+  if ("music_under_vo_db" in config) {
+    return config.music_under_vo_db;
+  }
+  return undefined;
+}
+
 export async function loadPipelineConfig(
   projectPath: string,
 ): Promise<PipelineConfigResponse> {
@@ -29,7 +47,11 @@ export async function loadPipelineConfig(
   const res = await apiFetch(HOST_KEY, {
     host: `/api/pipeline/config?path=${encodeURIComponent(projectPath)}`,
   });
-  return res.json() as Promise<PipelineConfigResponse>;
+  const data = (await res.json()) as PipelineConfigResponse;
+  const depth = readMusicUnderVoDb(data?.config);
+  if (depth !== undefined) knownMusicUnderVoDb.set(projectPath, depth);
+  else knownMusicUnderVoDb.delete(projectPath);
+  return data;
 }
 
 export async function putPipelineConfig(
@@ -53,7 +75,29 @@ export async function putPipelineConfig(
       body: JSON.stringify({ path: projectPath, ...body }),
     },
   );
-  return res.json() as Promise<PipelineConfigResponse>;
+  const saved = (await res.json()) as PipelineConfigResponse;
+  const hasKnown = knownMusicUnderVoDb.has(projectPath);
+  const prevDepth = knownMusicUnderVoDb.get(projectPath);
+  const sentDepth = readMusicUnderVoDb(body.config);
+  const savedDepth = readMusicUnderVoDb(saved?.config);
+  const nextDepth = savedDepth !== undefined ? savedDepth : sentDepth;
+
+  if (hasKnown) {
+    if (nextDepth !== undefined)
+      knownMusicUnderVoDb.set(projectPath, nextDepth);
+    else if (body.reset) knownMusicUnderVoDb.delete(projectPath);
+  }
+
+  const shouldReplan =
+    body.reset === true ||
+    (sentDepth !== undefined &&
+      (!hasKnown || !Object.is(prevDepth, nextDepth))) ||
+    (hasKnown && savedDepth !== undefined && !Object.is(prevDepth, savedDepth));
+
+  if (shouldReplan) {
+    requestDuckingReplan();
+  }
+  return saved;
 }
 
 export async function enqueueSetupRun(projectPath: string): Promise<boolean> {

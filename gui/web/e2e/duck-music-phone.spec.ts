@@ -162,5 +162,32 @@ for (const { cell, theme, reducedMotion } of withAppearance(CELLS)) {
         await expectNoHorizontalScroll(page);
       });
     });
+
+    test("keeps the ducking row and action visible, clickable, and overflow-free at 200% text", async ({
+      page,
+    }) => {
+      await withShareableProject(async (projectPath) => {
+        await mockDucking(page, 0);
+        const dialog = await openMusicInspector(page, projectPath, theme);
+        await page.evaluate(() => {
+          document.documentElement.style.fontSize = "32px";
+        });
+        const status = dialog.getByText(READY);
+        await status.scrollIntoViewIfNeeded();
+        await expect(status).toBeVisible();
+        const button = dialog.getByRole("button", { name: DUCK, exact: true });
+        await button.scrollIntoViewIfNeeded();
+        await expect(button).toBeVisible();
+        await expect(button).toBeEnabled();
+        await expectTouchTargets(dialog);
+        await expectNoHorizontalScroll(page);
+        await button.tap();
+        await expectFeedback(
+          page,
+          "Music now lowers under speech on 1 music track. Hear it once the mix refreshes, in play or export.",
+        );
+        await expectNoHorizontalScroll(page);
+      });
+    });
   });
 }

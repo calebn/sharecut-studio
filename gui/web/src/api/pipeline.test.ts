@@ -1,8 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { duckingReplanCount } from "../state/duckingReplan";
+import { pipelineConfig } from "../test/pipelineConfigFixture";
 import { apiFetch, HOST_KEY } from "./http";
 import { openJobStream } from "./jobStream";
 import {
+  loadPipelineConfig,
   loadTranscriptLanguageStatus,
+  putPipelineConfig,
   retryPipelineJob,
   waitForPipelineJob,
 } from "./pipeline";
@@ -244,5 +248,101 @@ describe("waitForPipelineJob initial request lifetime", () => {
     expect(active.signal.aborted).toBe(false);
     expect(openJobStream).not.toHaveBeenCalled();
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe("putPipelineConfig ducking replan", () => {
+  beforeEach(() => {
+    vi.mocked(apiFetch).mockReset();
+  });
+
+  it("bumps duckingReplanCount when body.config sets mix.music_under_vo_db or top-level music_under_vo_db", async () => {
+    vi.mocked(apiFetch).mockImplementation(() =>
+      Promise.resolve(Response.json(pipelineConfig())),
+    );
+    const start = duckingReplanCount();
+
+    await putPipelineConfig("/direct-mix", {
+      config: { mix: { music_under_vo_db: -12 } },
+    });
+    expect(duckingReplanCount()).toBe(start + 1);
+
+    await putPipelineConfig("/direct-top", {
+      config: { music_under_vo_db: -10 },
+    });
+    expect(duckingReplanCount()).toBe(start + 2);
+  });
+
+  it("bumps duckingReplanCount on reset: true", async () => {
+    vi.mocked(apiFetch).mockResolvedValue(Response.json(pipelineConfig()));
+    const start = duckingReplanCount();
+
+    await putPipelineConfig("/direct-reset", { reset: true });
+    expect(duckingReplanCount()).toBe(start + 1);
+  });
+
+  it("does not bump duckingReplanCount for unrelated config edits or when music_under_vo_db is unchanged from loaded config", async () => {
+    const start = duckingReplanCount();
+    vi.mocked(apiFetch).mockResolvedValueOnce(Response.json(pipelineConfig()));
+    await putPipelineConfig("/direct-tighten", {
+      config: { tighten: { max_pause_sec: 2.0 } },
+    });
+    expect(duckingReplanCount()).toBe(start);
+
+    const loaded = pipelineConfig({
+      config: {
+        mix: { music_under_vo_db: -18 },
+        tighten: { max_pause_sec: 1.2 },
+      },
+    });
+    vi.mocked(apiFetch).mockResolvedValueOnce(Response.json(loaded));
+    await loadPipelineConfig("/tracked-project");
+
+    vi.mocked(apiFetch).mockResolvedValueOnce(
+      Response.json(
+        pipelineConfig({
+          config: {
+            mix: { music_under_vo_db: -18 },
+            tighten: { max_pause_sec: 2.5 },
+          },
+        }),
+      ),
+    );
+    await putPipelineConfig("/tracked-project", {
+      config: {
+        mix: { music_under_vo_db: -18 },
+        tighten: { max_pause_sec: 2.5 },
+      },
+    });
+    expect(duckingReplanCount()).toBe(start);
+
+    vi.mocked(apiFetch).mockResolvedValueOnce(
+      Response.json(
+        pipelineConfig({
+          config: {
+            mix: { music_under_vo_db: -14 },
+            tighten: { max_pause_sec: 2.5 },
+          },
+        }),
+      ),
+    );
+    await putPipelineConfig("/tracked-project", {
+      config: {
+        mix: { music_under_vo_db: -14 },
+        tighten: { max_pause_sec: 2.5 },
+      },
+    });
+    expect(duckingReplanCount()).toBe(start + 1);
+  });
+
+  it("does not bump duckingReplanCount when putPipelineConfig fails", async () => {
+    vi.mocked(apiFetch).mockRejectedValueOnce(new Error("save refused"));
+    const start = duckingReplanCount();
+    await expect(
+      putPipelineConfig("/direct-fail", {
+        config: { mix: { music_under_vo_db: -12 } },
+      }),
+    ).rejects.toThrow("save refused");
+    expect(duckingReplanCount()).toBe(start);
   });
 });

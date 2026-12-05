@@ -7,11 +7,11 @@ import {
   duckingRefusal,
   duckingRefusedMessage,
 } from "../../commands/duckingCopy";
+import { useTriggerEffect } from "../../hooks/useTriggerEffect";
 import {
   duckingReplanCount,
   subscribeDuckingReplan,
-} from "../../commands/duckingReplan";
-import { useTriggerEffect } from "../../hooks/useTriggerEffect";
+} from "../../state/duckingReplan";
 import { useDaw } from "../../state/useDaw";
 
 /** What the dry run says about the music tracks right now. */
@@ -24,6 +24,27 @@ export type DuckingPreview =
 
 /** Long enough that a burst of edits plans once, short enough to feel live. */
 export const DUCKING_PREVIEW_DEBOUNCE_MS = 500;
+
+interface PreviewKey {
+  enabled: boolean;
+  projectPath: string;
+  headId: string | null;
+  replan: number;
+}
+
+interface PreviewState {
+  key: PreviewKey;
+  preview: DuckingPreview;
+}
+
+function sameKey(a: PreviewKey, b: PreviewKey): boolean {
+  return (
+    a.enabled === b.enabled &&
+    a.projectPath === b.projectPath &&
+    a.headId === b.headId &&
+    a.replan === b.replan
+  );
+}
 
 /**
  * Dry-runs ducking while `enabled`, again whenever the episode's history moves
@@ -39,25 +60,42 @@ export function useDuckingPreview(enabled: boolean): DuckingPreview {
     subscribeDuckingReplan,
     duckingReplanCount,
   );
-  const [preview, setPreview] = useState<DuckingPreview>({ kind: "checking" });
+  const currentKey: PreviewKey = { enabled, projectPath, headId, replan };
+  const [state, setState] = useState<PreviewState>(() => ({
+    key: currentKey,
+    preview: { kind: "checking" },
+  }));
+  const keyChanged = !sameKey(state.key, currentKey);
+  if (keyChanged || (!enabled && state.preview.kind !== "checking")) {
+    setState({ key: currentKey, preview: { kind: "checking" } });
+  }
 
   useTriggerEffect(() => {
     if (!enabled) return;
     let live = true;
     const controller = new AbortController();
-    setPreview({ kind: "checking" });
+    const effectKey: PreviewKey = { enabled, projectPath, headId, replan };
     const timer = setTimeout(() => {
       previewDucking(projectPath, controller.signal).then(
         (plan) => {
-          if (live) setPreview({ kind: duckingKind(plan), plan });
+          if (!live) return;
+          const next: DuckingPreview = { kind: duckingKind(plan), plan };
+          setState((cur) =>
+            sameKey(cur.key, effectKey) ? { ...cur, preview: next } : cur,
+          );
         },
         (error: unknown) => {
           if (!live) return;
           const refusal = duckingRefusal(error);
           const message = duckingRefusedMessage(error);
-          if (refusal) setPreview({ kind: refusal });
-          else if (message !== null) setPreview({ kind: "refused", message });
-          else setPreview({ kind: "unreachable" });
+          const next: DuckingPreview = refusal
+            ? { kind: refusal }
+            : message !== null
+              ? { kind: "refused", message }
+              : { kind: "unreachable" };
+          setState((cur) =>
+            sameKey(cur.key, effectKey) ? { ...cur, preview: next } : cur,
+          );
         },
       );
     }, DUCKING_PREVIEW_DEBOUNCE_MS);
@@ -68,5 +106,5 @@ export function useDuckingPreview(enabled: boolean): DuckingPreview {
     };
   }, [enabled, projectPath, headId, replan]);
 
-  return preview;
+  return !enabled || keyChanged ? { kind: "checking" } : state.preview;
 }

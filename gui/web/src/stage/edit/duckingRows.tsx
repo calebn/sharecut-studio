@@ -45,7 +45,6 @@ function blockerOf(
       return preview.message;
     case "none":
     case "silent":
-    case "changed":
       return duckingRefusalLine(preview.kind);
     case "current":
       return DUCKING_CURRENT;
@@ -64,7 +63,10 @@ export function duckingRows(
     {
       id: "duck",
       label: "Ducking",
-      control: note(statusOf(preview), "status"),
+      control: note(
+        statusOf(preview),
+        preview.kind === "checking" ? undefined : "status",
+      ),
     },
     {
       id: "duckAction",
