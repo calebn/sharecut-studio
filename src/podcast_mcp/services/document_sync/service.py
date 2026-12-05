@@ -243,7 +243,7 @@ def _edit_key(command_type: str, payload: dict[str, Any]) -> str:
     )
 
 
-def _same_edit(row: dict[str, Any], command: DocumentCommand) -> bool:
+def _same_edit(row: Mapping[str, Any], command: DocumentCommand) -> bool:
     return _edit_key(str(row["type"]), dict(row["payload"])) == _edit_key(
         command.type, command.payload
     )
@@ -266,15 +266,15 @@ def existing_document_command(store: SyncStore, command: DocumentCommand) -> dic
                     f"client_seq {command.client_seq} of {command.client_id!r} already names a "
                     "different edit; send a new edit with a new client_seq"
                 )
-            return row
+            return dict(row)
     row = store.find_by_command_id(command.command_id)
     if row is not None and (row["client_id"] != command.client_id or not _same_edit(row, command)):
         # Scoped to the sender: another client's command_id never returns its row (or result).
         raise DocumentSequenceConflictError("command_id already names a different edit")
-    return row
+    return dict(row) if row is not None else None
 
 
-def _stored_asks(row: dict[str, Any]) -> dict[str, Any]:
+def _stored_asks(row: Mapping[str, Any]) -> dict[str, Any]:
     """The confirmation a journaled command asked for, so a retry shows it again.
 
     A command that asked to confirm changed nothing; its first reply carried the ask
@@ -315,7 +315,7 @@ def _journal_server_seq(store: SyncStore) -> int:
     return int((store.get_snapshot() or {}).get("server_seq") or 0)
 
 
-def _journal_snapshot(_snap: dict[str, Any] | None, appended: dict[str, Any]) -> dict[str, Any]:
+def _journal_snapshot(_snap: object, appended: Mapping[str, Any]) -> dict[str, Any]:
     return {
         "server_seq": int(appended["server_seq"]),
         "last_command_id": appended["command_id"],
@@ -376,7 +376,7 @@ def journal_saved_command(store: SyncStore, project: EpisodeProject) -> dict[str
         "Journaled a command saved without its journal row after a crash (#575): %s",
         saved.command_id,
     )
-    return row
+    return dict(row)
 
 
 def log_if_saved_command_dropped(project: EpisodeProject, command_id: str) -> None:
@@ -591,7 +591,7 @@ class DocumentSyncService:
 
     def _publish_applied(
         self,
-        row: dict[str, Any],
+        row: Mapping[str, Any],
         api_snap: dict[str, Any],
         *,
         server_seq: int | None = None,

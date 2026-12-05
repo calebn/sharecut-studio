@@ -8,7 +8,7 @@ import json
 import logging
 import re
 import secrets
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -913,7 +913,7 @@ def _recheck_review_ws(websocket: WebSocket, token: str) -> bool | GuestWsClose:
 
 
 def _guest_session_frame(
-    event: dict[str, Any], *, guest_client_id: str, frozen: bool = False
+    event: Mapping[str, Any], *, guest_client_id: str, frozen: bool = False
 ) -> dict[str, Any]:
     """Sanitize and tag one session-plane event (a hub event, or a direct ``RosterRequest``
     reply) for the guest wire: adds ``plane`` / the guest's assigned ``client_id``."""

@@ -41,8 +41,16 @@ from podcast_mcp.services.session_sync.presence_delta import (
 )
 from podcast_mcp.services.session_sync.presence_fanout import schedule as schedule_presence
 from podcast_mcp.services.session_sync.results import (
+    JournalCommandRow,
     PresenceDeltaEvent,
     PresenceRosterEvent,
+    SessionApiSnapshot,
+    SessionAppliedEvent,
+    SessionMeta,
+    SubmitAppliedResult,
+    SubmitPresenceResult,
+    SubmitResult,
+    WireSessionEvent,
 )
 from podcast_mcp.services.session_sync.snapshot import (
     apply_command,
@@ -217,7 +225,7 @@ def _presence_label(command: SyncCommand) -> str | None:
     return sanitize_display_name(command.payload.get("label"), guest=_is_guest(command))
 
 
-def _is_empty_authority(snap: dict[str, Any] | None) -> bool:
+def _is_empty_authority(snap: Mapping[str, Any] | None) -> bool:
     """True when ``snap`` is missing or has never applied a command.
 
     Single home for the "empty authority" rule: a sync.db that exists (e.g. from
@@ -229,25 +237,25 @@ def _is_empty_authority(snap: dict[str, Any] | None) -> bool:
     return int(snap.get("server_seq") or 0) == 0 and snap.get("last_command_id") is None
 
 
-def _snapshot_size(snap: dict[str, Any]) -> int:
+def _snapshot_size(snap: Mapping[str, Any]) -> int:
     """Byte length of the serialized snapshot row: moves only on a durable commit."""
     return len(json.dumps(snap, separators=(",", ":"), sort_keys=True).encode("utf-8"))
 
 
-def _missing_session_meta(path: str) -> dict[str, Any]:
+def _missing_session_meta(path: str) -> SessionMeta:
     return {"path": path, "mtime_ns": 0, "size": 0, "exists": False, "server_seq": 0}
 
 
 def _applied_session_snapshot(
     resolved: Path, workspace_ref: WorkspaceRef | Path | None = None
-) -> dict[str, Any] | None:
+) -> Mapping[str, Any] | None:
     """Snapshot row of the sync.db at resolved path ``resolved``; ``None`` when missing or empty."""
     store = _existing_store_at(resolved, workspace_ref)
     snap = store.get_snapshot() if store is not None else None
     return None if _is_empty_authority(snap) else snap
 
 
-def _read_session_meta(db_path: Path) -> dict[str, Any]:
+def _read_session_meta(db_path: Path) -> SessionMeta:
     resolved = resolve_meta_path(db_path)
     path = str(resolved)
     snap = _applied_session_snapshot(resolved, store_workspace(db_path, None))
@@ -280,7 +288,7 @@ def session_server_seq_at(
     return best_effort_meta(_read, None, what="session server_seq", path=db_path)
 
 
-def session_meta_at(db_path: Path) -> dict[str, Any]:
+def session_meta_at(db_path: Path) -> SessionMeta:
     """Stat-and-one-row meta for the sync.db at ``db_path``. Never parses the project.
 
     Reports ``mtime_ns`` as the snapshot row's ``updated_at_ns`` rather than a
@@ -305,7 +313,7 @@ def session_meta_at(db_path: Path) -> dict[str, Any]:
     )
 
 
-def session_meta(project_path: str | Path) -> dict[str, Any]:
+def session_meta(project_path: str | Path) -> SessionMeta:
     """Session meta for the project at ``project_path``, without parsing it.
 
     The outer ``best_effort_meta`` covers project-path resolution; ``session_meta_at``
@@ -323,8 +331,8 @@ def session_meta(project_path: str | Path) -> dict[str, Any]:
 
 
 def _applied_event(
-    row: Mapping[str, Any], api_snap: Mapping[str, Any], *, roster_version: int
-) -> dict[str, Any]:
+    row: JournalCommandRow, api_snap: SessionApiSnapshot, *, roster_version: int
+) -> SessionAppliedEvent:
     """The full session ``Applied`` event: ``submit()``'s return value and the HTTP/MCP
     session responses (``author_client_id`` / ``roster_version`` added, full snapshot).
 
@@ -343,20 +351,49 @@ def _applied_event(
     }
 
 
+def _submit_applied_result(
+    event: SessionAppliedEvent, *, idempotent: bool = False
+) -> SubmitAppliedResult:
+    if idempotent:
+        return {
+            "ok": True,
+            "idempotent": True,
+            "type": event["type"],
+            "command": event["command"],
+            "snapshot": event["snapshot"],
+            "server_seq": event["server_seq"],
+            "author_client_id": event["author_client_id"],
+            "roster_version": event["roster_version"],
+        }
+    return {
+        "ok": True,
+        "type": event["type"],
+        "command": event["command"],
+        "snapshot": event["snapshot"],
+        "server_seq": event["server_seq"],
+        "author_client_id": event["author_client_id"],
+        "roster_version": event["roster_version"],
+    }
+
+
 def wire_session_event(
-    row: Mapping[str, Any],
+    row: JournalCommandRow,
     api_snap: Mapping[str, Any],
     *,
     roster_version: int,
     server_seq: int | None = None,
     after: int | None = None,
-) -> dict[str, Any]:
-    server_seq = int(row["server_seq"]) if server_seq is None else server_seq
-    event = _applied_event(row, api_snap, roster_version=roster_version)
-    event["server_seq"] = server_seq
-    event["prev_seq"] = max(0, server_seq - 1)
-    event["snapshot"] = wire_snapshot(api_snap, server_seq=server_seq, after=after)
-    return event
+) -> WireSessionEvent:
+    resolved_seq = int(row["server_seq"]) if server_seq is None else server_seq
+    return {
+        "type": "Applied",
+        "command": row,
+        "snapshot": wire_snapshot(api_snap, server_seq=resolved_seq, after=after),
+        "server_seq": resolved_seq,
+        "author_client_id": row["client_id"],
+        "roster_version": roster_version,
+        "prev_seq": max(0, resolved_seq - 1),
+    }
 
 
 class SessionSyncService:
@@ -391,7 +428,7 @@ class SessionSyncService:
     def _roster_version(self) -> int:
         return get_roster_tracker().version(self._project_key)
 
-    def snapshot(self) -> dict[str, Any]:
+    def snapshot(self) -> SessionApiSnapshot:
         store = self._store_optional()
         if store is None:
             out = flatten_for_api(empty_snapshot(), [])
@@ -401,9 +438,9 @@ class SessionSyncService:
             out = flatten_for_api(snap, clients)
         out["server_time_ns"] = time.time_ns()
         out["roster_version"] = self._roster_version()
-        return dict(out)
+        return out
 
-    def state_or_none(self) -> dict[str, Any] | None:
+    def state_or_none(self) -> SessionApiSnapshot | None:
         """Flattened snapshot, or ``None`` when sync.db is missing or empty.
 
         Single home for the "empty authority" rule: a DB that exists (e.g. from a
@@ -416,11 +453,11 @@ class SessionSyncService:
             return None
         return snap
 
-    def meta(self) -> dict[str, Any]:
+    def meta(self) -> SessionMeta:
         with operation(self._workspace()):
             return session_meta_at(sync_db_path(self.project))
 
-    def publish_cross_process_head(self, after: int | None = None) -> dict[str, Any] | None:
+    def publish_cross_process_head(self, after: int | None = None) -> WireSessionEvent | None:
         """Fan out rows another process committed to sync.db (#695).
 
         The cross-process watcher calls this with ``after``, the head seq it saw on its last
@@ -463,7 +500,7 @@ class SessionSyncService:
             self._fanout_presence_after_commit(clients)
             return event
 
-    def submit(self, command: SyncCommand) -> dict[str, Any]:
+    def submit(self, command: SyncCommand) -> SubmitResult:
         """Append command, materialize snapshot, fanout. Idempotent on client_seq."""
         with operation(self._workspace()):
             if command.client_seq is not None and command.client_seq <= 0:
@@ -484,7 +521,7 @@ class SessionSyncService:
                 return {
                     "ok": True,
                     "type": "Ack",
-                    "server_seq": snap.get("server_seq", 0),
+                    "server_seq": snap["server_seq"],
                     "snapshot": snap,
                     "command": command.to_row(),
                 }
@@ -509,14 +546,17 @@ class SessionSyncService:
             )
             if existing is not None:
                 store.require_same_command_id(existing, command.command_id)
-                api_snap: Mapping[str, Any] = self.snapshot()
+                api_snap = self.snapshot()
+                rv = api_snap.get("roster_version")
                 event = _applied_event(
-                    existing, api_snap, roster_version=api_snap["roster_version"]
+                    existing,
+                    api_snap,
+                    roster_version=rv if rv is not None else self._roster_version(),
                 )
-                return {"ok": True, "idempotent": True, **event}
+                return _submit_applied_result(event, idempotent=True)
 
             with _publish_lock(self._project_key):
-                row, snap, idempotent = store.append_and_apply(
+                row, stored_snap, idempotent = store.append_and_apply(
                     command_id=command.command_id,
                     client_id=command.client_id,
                     client_seq=command.client_seq,
@@ -528,23 +568,23 @@ class SessionSyncService:
                     empty_snap_fn=empty_snapshot,
                 )
                 if idempotent:
-                    api_snap = flatten_for_api(snap, store.list_clients())
+                    api_snap = flatten_for_api(stored_snap, store.list_clients())
                     event = _applied_event(row, api_snap, roster_version=self._roster_version())
-                    return {"ok": True, "idempotent": True, **event}
+                    return _submit_applied_result(event, idempotent=True)
                 store.touch_client(
                     command.client_id,
                     role=command.role,
-                    playhead_sec=normalize_presence_playhead(snap.get("playhead_sec")),
+                    playhead_sec=normalize_presence_playhead(stored_snap.get("playhead_sec")),
                     meta={"display_name": "Agent"} if command.role == "agent" else None,
                 )
                 clients = store.list_clients()
-                api_snap = flatten_for_api(snap, clients)
+                api_snap = flatten_for_api(stored_snap, clients)
                 roster_version = self._roster_version()
                 full_event = _applied_event(row, api_snap, roster_version=roster_version)
                 wire_event = wire_session_event(row, api_snap, roster_version=roster_version)
                 get_hub().publish(self._project_key, wire_event)
             self._fanout_presence_after_commit(clients)
-            return {"ok": True, **full_event}
+            return _submit_applied_result(full_event)
 
     def _presence_events(
         self, live_rows: Sequence[Mapping[str, Any]] | None = None
@@ -603,7 +643,7 @@ class SessionSyncService:
             log.warning("presence fan-out failed for %s", self._project_key, exc_info=True)
             get_roster_tracker().clear_key(self._project_key)
 
-    def roster_event(self) -> dict[str, Any]:
+    def roster_event(self) -> PresenceRosterEvent:
         """A full-roster ``Presence`` for a client's ``RosterRequest`` reply: the tracker's
         last fanned-out rows at their version, read atomically
         (``PresenceRosterTracker.roster``). No version bump while the tracker has a base:
@@ -617,13 +657,13 @@ class SessionSyncService:
                 return store.list_clients() if store is not None else []
 
             rows, version = get_roster_tracker().roster(self._project_key, _live_rows)
-            return dict(presence_roster_event(rows, roster_version=version))
+            return presence_roster_event(rows, roster_version=version)
 
     def _touch_and_fanout(
         self,
         command: SyncCommand,
         meta: Mapping[str, Any] | None,
-    ) -> dict[str, Any]:
+    ) -> SubmitPresenceResult:
         self.store.touch_client(
             command.client_id,
             role=command.role,
@@ -632,14 +672,18 @@ class SessionSyncService:
             meta=meta,
         )
         snap = self.snapshot()
-        event = {
+        clients = snap["clients"]
+        server_time_ns = snap.get("server_time_ns") or time.time_ns()
+        self._fanout_presence_after_commit(list(clients))
+        return {
+            "ok": True,
             "type": "Presence",
-            "clients": snap.get("clients") or [],
-            "server_seq": snap.get("server_seq", 0),
-            "server_time_ns": snap.get("server_time_ns") or time.time_ns(),
+            "clients": clients,
+            "server_seq": snap["server_seq"],
+            "server_time_ns": server_time_ns,
+            "snapshot": snap,
+            "command": command.to_row(),
         }
-        self._fanout_presence_after_commit(list(snap.get("clients") or []))
-        return {"ok": True, **event, "snapshot": snap, "command": command.to_row()}
 
     def claim_client(self, client_id: str) -> int:
         with operation(self._workspace()):
@@ -673,7 +717,7 @@ class SessionSyncService:
         wav: str | Path | None = None,
         compare_segments: list[dict[str, Any]] | None = None,
         selection: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
+    ) -> SubmitResult:
         payload = {
             "timeline_start_sec": float(timeline_start_sec),
             "timeline_end_sec": float(timeline_end_sec),
@@ -706,7 +750,7 @@ class SessionSyncService:
         *,
         client_id: str = "agent-control",
         role: TransportRole = "agent",
-    ) -> dict[str, Any]:
+    ) -> SubmitResult:
         return self.submit(
             SyncCommand(
                 type=ctype,  # type: ignore[arg-type]
@@ -718,6 +762,6 @@ class SessionSyncService:
         )
 
 
-def read_session_state(project: EpisodeProject) -> dict[str, Any] | None:
+def read_session_state(project: EpisodeProject) -> SessionApiSnapshot | None:
     """Current session snapshot, or ``None`` when there is no applied authority."""
     return SessionSyncService(project).state_or_none()

@@ -52,6 +52,7 @@ from podcast_mcp.services.record import (
 )
 from podcast_mcp.services.session_sync import (
     AuthzDecision,
+    SessionApiSnapshot,
     SessionSyncService,
     SyncCommand,
     TransportRole,
@@ -340,7 +341,7 @@ async def host_ws(
                         async with attach_lock:
                             await detach_record()
 
-        def join_session() -> dict[str, Any]:
+        def join_session() -> SessionApiSnapshot:
             nonlocal presence_generation
             assert session is not None
             presence_generation = session.claim_client(client_id)

@@ -15,6 +15,7 @@ from weakref import WeakKeyDictionary, WeakValueDictionary
 from podcast_mcp.models.episode import EPISODE_PROJECT_FILENAME
 from podcast_mcp.services.app import assert_workspace_admitted, normalize_workspace_path
 from podcast_mcp.services.session_sync.commands import presence_color_index
+from podcast_mcp.services.session_sync.results import JournalCommandRow
 from podcast_mcp.services.session_sync.schema import (
     CommandAudit,
     _schema,
@@ -439,7 +440,7 @@ class SyncStore:
         with self._lock:
             close_sqlite_connection(self._conn, self._connection_finalizer)
 
-    def _get_snapshot_unlocked(self) -> dict[str, Any] | None:
+    def _get_snapshot_unlocked(self) -> Mapping[str, Any] | None:
         row = self._conn.execute(self._sql.get_snapshot).fetchone()
         if row is None:
             return None
@@ -448,16 +449,16 @@ class SyncStore:
         data["updated_at_ns"] = int(row["updated_at_ns"])
         return data
 
-    def get_snapshot(self) -> dict[str, Any] | None:
+    def get_snapshot(self) -> Mapping[str, Any] | None:
         with store_access(self._workspace_ref, self._lock):
             return self._get_snapshot_unlocked()
 
-    def _put_snapshot_unlocked(self, server_seq: int, data: dict[str, Any]) -> None:
+    def _put_snapshot_unlocked(self, server_seq: int, data: Mapping[str, Any]) -> None:
         payload = json.dumps(data, separators=(",", ":"))
         now = time.time_ns()
         self._conn.execute(self._sql.put_snapshot, (server_seq, payload, now))
 
-    def put_snapshot(self, server_seq: int, data: dict[str, Any]) -> None:
+    def put_snapshot(self, server_seq: int, data: Mapping[str, Any]) -> None:
         with store_access(self._workspace_ref, self._lock):
             self._put_snapshot_unlocked(server_seq, data)
 
@@ -491,9 +492,9 @@ class SyncStore:
 
     def reset(
         self,
-        empty_snap: dict[str, Any],
+        empty_snap: Mapping[str, Any],
         *,
-        guard: Callable[[dict[str, Any] | None], None] | None = None,
+        guard: Callable[[Any], None] | None = None,
     ) -> None:
         """Drop the command log and clients, then write *empty_snap*."""
         with self.write_transaction():
@@ -506,8 +507,8 @@ class SyncStore:
 
     def mutate_snapshot(
         self,
-        mutator: Callable[[dict[str, Any]], dict[str, Any] | None],
-    ) -> dict[str, Any] | None:
+        mutator: Callable[[dict[str, Any]], Mapping[str, Any] | None],
+    ) -> Mapping[str, Any] | None:
         """Apply *mutator* to the snapshot under the store lock.
 
         Return ``None`` from *mutator* to skip the write.
@@ -525,36 +526,36 @@ class SyncStore:
             updated = mutator(body)
             if updated is None:
                 return snap
-            updated.pop("server_seq", None)
-            updated.pop("updated_at_ns", None)
-            self._put_snapshot_unlocked(seq, updated)
-            out = dict(updated)
-            out["server_seq"] = seq
-            return out
+            copied = dict(updated)
+            copied.pop("server_seq", None)
+            copied.pop("updated_at_ns", None)
+            self._put_snapshot_unlocked(seq, copied)
+            copied["server_seq"] = seq
+            return copied
 
     def _find_by_client_seq_unlocked(
         self, client_id: str, client_seq: int
-    ) -> dict[str, Any] | None:
+    ) -> JournalCommandRow | None:
         row = self._conn.execute(
             self._sql.find_client_seq,
             (client_id, client_seq),
         ).fetchone()
         return self._row_to_cmd(row) if row else None
 
-    def find_by_client_seq(self, client_id: str, client_seq: int) -> dict[str, Any] | None:
+    def find_by_client_seq(self, client_id: str, client_seq: int) -> JournalCommandRow | None:
         with store_access(self._workspace_ref, self._lock):
             return self._find_by_client_seq_unlocked(client_id, client_seq)
 
-    def find_by_command_id(self, command_id: str) -> dict[str, Any] | None:
+    def find_by_command_id(self, command_id: str) -> JournalCommandRow | None:
         with store_access(self._workspace_ref, self._lock):
             return self._find_by_command_id_unlocked(command_id)
 
-    def _find_by_command_id_unlocked(self, command_id: str) -> dict[str, Any] | None:
+    def _find_by_command_id_unlocked(self, command_id: str) -> JournalCommandRow | None:
         row = self._conn.execute(self._sql.find_command_id, (command_id,)).fetchone()
         return self._row_to_cmd(row) if row else None
 
     @staticmethod
-    def require_same_command_id(existing: dict[str, Any], command_id: str) -> None:
+    def require_same_command_id(existing: Mapping[str, Any], command_id: str) -> None:
         if existing["command_id"] != command_id:
             raise ClientSequenceConflictError(
                 "client_id and client_seq already belong to a different command_id"
@@ -570,7 +571,7 @@ class SyncStore:
         type: str,
         payload: dict[str, Any],
         causation_id: str | None,
-    ) -> dict[str, Any]:
+    ) -> JournalCommandRow:
         """Insert command; returns full row including server_seq.
 
         Idempotent on (client_id, client_seq). When enforce_command_ids is set,
@@ -597,7 +598,7 @@ class SyncStore:
         type: str,
         payload: dict[str, Any],
         causation_id: str | None,
-    ) -> dict[str, Any]:
+    ) -> JournalCommandRow:
         existing = (
             self._find_by_client_seq_unlocked(client_id, client_seq)
             if client_seq is not None
@@ -661,10 +662,10 @@ class SyncStore:
         type: str,
         payload: dict[str, Any],
         causation_id: str | None,
-        apply_fn,
-        empty_snap_fn,
-        side_effect_fn: Callable[[sqlite3.Connection, dict[str, Any]], None] | None = None,
-    ) -> tuple[dict[str, Any], dict[str, Any], bool]:
+        apply_fn: Callable[[Any, Any], Mapping[str, Any]],
+        empty_snap_fn: Callable[[], Mapping[str, Any]],
+        side_effect_fn: Callable[[sqlite3.Connection, Any], None] | None = None,
+    ) -> tuple[JournalCommandRow, Mapping[str, Any], bool]:
         """Append (or load the idempotent row), materialize the snapshot and run ``side_effect_fn``
         in one write transaction.
 
@@ -707,12 +708,12 @@ class SyncStore:
             self._put_snapshot_unlocked(int(row["server_seq"]), snap)
             return row, snap, False
 
-    def commands_after(self, server_seq: int) -> list[dict[str, Any]]:
+    def commands_after(self, server_seq: int) -> list[JournalCommandRow]:
         with store_access(self._workspace_ref, self._lock):
             rows = self._conn.execute(self._sql.commands_after, (server_seq,)).fetchall()
         return [self._row_to_cmd(r) for r in rows]
 
-    def command_at(self, server_seq: int) -> dict[str, Any] | None:
+    def command_at(self, server_seq: int) -> JournalCommandRow | None:
         """The journal row at ``server_seq`` (the PK), or ``None``."""
         with store_access(self._workspace_ref, self._lock):
             row = self._conn.execute(self._sql.command_at, (server_seq,)).fetchone()
@@ -770,7 +771,7 @@ class SyncStore:
         incoming: Mapping[str, Any] | None,
         *,
         now: int,
-    ) -> dict[str, Any]:
+    ) -> Mapping[str, Any]:
         merged = dict(existing)
         if incoming is not None:
             patch = dict(incoming)
@@ -840,8 +841,8 @@ class SyncStore:
         return parsed
 
     @staticmethod
-    def _row_to_cmd(row: sqlite3.Row) -> dict[str, Any]:
-        cmd: dict[str, Any] = {
+    def _row_to_cmd(row: sqlite3.Row) -> JournalCommandRow:
+        cmd: JournalCommandRow = {
             "server_seq": int(row["server_seq"]),
             "command_id": row["command_id"],
             "client_id": row["client_id"],
@@ -858,7 +859,7 @@ class SyncStore:
         return cmd
 
 
-def cross_process_command(store: SyncStore, seqs: Iterable[int]) -> dict[str, Any] | None:
+def cross_process_command(store: SyncStore, seqs: Iterable[int]) -> JournalCommandRow | None:
     """The journal row a collapsed cross-process ``Applied`` reports for ``seqs`` (#695).
 
     Returns the newest agent-authored row, else the newest row (``seqs`` ascending), or

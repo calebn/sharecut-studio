@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.session_sync import (
     GUEST_CLIENT_ID_PREFIX,
+    SessionApiSnapshot,
     SessionSyncService,
     normalize_presence_playhead,
 )
@@ -21,7 +23,7 @@ class SessionControlService:
         self.project = workspace.project
         self._sync = SessionSyncService(workspace.project)
 
-    def get_state(self) -> dict[str, Any] | None:
+    def get_state(self) -> SessionApiSnapshot | None:
         return self._sync.state_or_none()
 
     def seek(
@@ -29,7 +31,7 @@ class SessionControlService:
         playhead_sec: float,
         *,
         selection: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
+    ) -> SessionApiSnapshot:
         sec = normalize_presence_playhead(playhead_sec)
         if sec is None:
             raise CodedValueError(
@@ -40,17 +42,17 @@ class SessionControlService:
             payload["selection"] = selection
         return self._sync.submit_control("SetPlayhead", payload)["snapshot"]
 
-    def set_selection(self, selection: dict[str, Any] | None) -> dict[str, Any]:
+    def set_selection(self, selection: dict[str, Any] | None) -> SessionApiSnapshot:
         return self._sync.submit_control("SetSelection", {"selection": selection})["snapshot"]
 
-    def set_playing(self, playing: bool) -> dict[str, Any]:
+    def set_playing(self, playing: bool) -> SessionApiSnapshot:
         return self._sync.submit_control("SetPlaying", {"is_playing": bool(playing)})["snapshot"]
 
-    def stop(self) -> dict[str, Any]:
+    def stop(self) -> SessionApiSnapshot:
         self._sync.submit_control("ClearRegion", {"stop": True})
         return self._sync.submit_control("SetPlaying", {"is_playing": False})["snapshot"]
 
-    def set_mode(self, mode: str) -> dict[str, Any]:
+    def set_mode(self, mode: str) -> SessionApiSnapshot:
         if mode not in _VALID_MODES:
             raise CodedValueError(
                 f"mode must be one of {sorted(_VALID_MODES)}", code="audition_mode_unknown"
@@ -68,7 +70,7 @@ class SessionControlService:
         playing: bool = False,
         query: str | None = None,
         selection: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
+    ) -> SessionApiSnapshot:
         start = normalize_presence_playhead(start_sec)
         end = normalize_presence_playhead(end_sec)
         if start is None or end is None:
@@ -93,7 +95,7 @@ class SessionControlService:
         snap = self._sync.snapshot()
         clients = list(snap.get("clients") or [])
 
-        def sort_key(row: dict[str, Any]) -> tuple[int, str]:
+        def sort_key(row: Mapping[str, Any]) -> tuple[int, str]:
             role = str(row.get("role") or "")
             cid = str(row.get("client_id") or "")
             if role == "agent":
@@ -108,7 +110,8 @@ class SessionControlService:
 
         out: list[dict[str, Any]] = []
         for row in sorted(clients, key=sort_key):
-            meta = row.get("meta") if isinstance(row.get("meta"), dict) else {}
+            raw_meta = row.get("meta")
+            meta: Mapping[str, Any] = raw_meta if isinstance(raw_meta, Mapping) else {}
             out.append(
                 {
                     "client_id": row.get("client_id"),

@@ -1743,7 +1743,7 @@ def _sanitize_frozen_command(command: Mapping[str, Any]) -> Mapping[str, Any]:
 
 
 def sanitize_guest_session_snapshot(
-    snap: dict[str, Any], *, frozen: bool = False
+    snap: Mapping[str, Any], *, frozen: bool = False
 ) -> dict[str, Any]:
     """Belt-and-suspenders: never send host wav paths on the guest session plane."""
     out = dict(snap)

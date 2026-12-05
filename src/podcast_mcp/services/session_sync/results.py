@@ -5,6 +5,8 @@ from typing import Any, Literal, NotRequired
 
 from typing_extensions import TypedDict
 
+from podcast_mcp.services.session_sync.schema import CommandAuditWire
+
 TransportRole = Literal["agent", "viewer", "cli"]
 
 CommandType = Literal[
@@ -141,3 +143,69 @@ class WireSnapshot(TypedDict, total=False):
     dry_run: bool
     wav: str | None
     compare_segments: list[dict[str, Any]] | None
+
+
+class JournalCommandRow(TypedDict):
+    server_seq: int
+    command_id: str
+    client_id: str
+    client_seq: int
+    role: str
+    type: str
+    payload: dict[str, Any]
+    causation_id: str | None
+    ts_ns: int
+    audit: NotRequired[CommandAuditWire]
+
+
+class SessionMeta(TypedDict):
+    path: str
+    mtime_ns: int
+    size: int
+    exists: bool
+    server_seq: int
+
+
+class SessionAppliedEvent(TypedDict):
+    type: Literal["Applied"]
+    command: JournalCommandRow
+    snapshot: SessionApiSnapshot
+    server_seq: int
+    author_client_id: str
+    roster_version: int
+
+
+class WireSessionEvent(TypedDict):
+    type: Literal["Applied"]
+    command: JournalCommandRow
+    snapshot: WireSnapshot
+    server_seq: int
+    author_client_id: str
+    roster_version: int
+    prev_seq: int
+
+
+class SubmitAckResult(TypedDict):
+    ok: Literal[True]
+    type: Literal["Ack"]
+    server_seq: int
+    snapshot: SessionApiSnapshot
+    command: SyncCommandRow
+
+
+class SubmitPresenceResult(TypedDict):
+    ok: Literal[True]
+    type: Literal["Presence"]
+    clients: Sequence[Mapping[str, Any]]
+    server_seq: int
+    server_time_ns: int
+    snapshot: SessionApiSnapshot
+    command: SyncCommandRow
+
+
+class SubmitAppliedResult(SessionAppliedEvent):
+    ok: Literal[True]
+    idempotent: NotRequired[bool]
+
+
+SubmitResult = SubmitAckResult | SubmitPresenceResult | SubmitAppliedResult
