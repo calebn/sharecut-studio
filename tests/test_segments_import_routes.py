@@ -512,7 +512,19 @@ def test_the_unpack_needs_room_for_the_headers_total_size(
     monkeypatch.setattr(bundle, "free_bytes", lambda _path: 1)
     res = client.post(PREVIEW, content=_file(tmp_path), headers=STREAM)
     assert (res.status_code, res.headers[CODE]) == (507, "segment_no_room")
+    assert "to check this file" in res.json()["detail"]
     assert _staged(staging_dir) == []
+
+
+def test_commit_no_room_says_to_add_this_file_and_keeps_staged_file(
+    client: TestClient, tmp_path: Path, staging_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    token = _preview(client, _file(tmp_path))["token"]
+    monkeypatch.setattr(bundle, "free_bytes", lambda _path: 1)
+    res = client.post("/api/segments/import", json={"token": token})
+    assert (res.status_code, res.headers[CODE]) == (507, "segment_no_room")
+    assert "to add this file" in res.json()["detail"]
+    assert _staged(staging_dir) == [f"{token}.sharecutseg"]
 
 
 def test_files_older_than_an_hour_are_swept_on_the_next_preview(

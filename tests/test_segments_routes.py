@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
+import shutil
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -303,3 +306,38 @@ def test_audio_refuses_a_symlinked_media_file(client: TestClient, tmp_path: Path
     clip.symlink_to(real)
     res = client.get(f"/api/segments/{segment_id}/audio")
     assert res.status_code == 400 and res.headers[CODE] == "segment_hash_mismatch"
+
+
+def test_audio_racing_removal_before_open_returns_404(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    segment_id = _add(tmp_path, audio=b"fLaC-one")
+    real_get = SegmentStore.get
+
+    def remove_clip_after_get(
+        self: SegmentStore, seg_id: str, version: int | None = None
+    ) -> object:
+        segment = real_get(self, seg_id, version)
+        (self.path(seg_id, segment.version) / segment.clips[0].audio).unlink()
+        return segment
+
+    monkeypatch.setattr(SegmentStore, "get", remove_clip_after_get)
+    res = client.get(f"/api/segments/{segment_id}/audio")
+    assert (res.status_code, res.headers[CODE]) == (404, "segment_unknown")
+
+
+def test_audio_enospc_in_clip_response_returns_507_and_cleans_temp(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    segment_id = _add(tmp_path, audio=b"fLaC-one")
+    scratch = tmp_path / "clip-tmp"
+    scratch.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(scratch))
+
+    def full(_src: object, _dst: object) -> None:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(shutil, "copyfileobj", full)
+    res = client.get(f"/api/segments/{segment_id}/audio")
+    assert (res.status_code, res.headers[CODE]) == (507, "segment_no_room")
+    assert list(scratch.iterdir()) == []

@@ -284,7 +284,7 @@ class KitPreview:
     plan: KitAddResult
 
 
-def _verify_kit_bundle(path: Path, root: Path) -> _Verified:
+def _verify_kit_bundle(path: Path, root: Path, *, action: str = "check this file") -> _Verified:
     """Check every entry, name and hash of ``path`` and unpack its segments under ``root``.
 
     Order: headers, then ``kit.json``, the manifest and every ``segment.json`` are read
@@ -335,7 +335,7 @@ def _verify_kit_bundle(path: Path, root: Path) -> _Verified:
             budget = sum(info.file_size for info in entries.values())
             if bundle.free_bytes(root) < budget:
                 raise _bundle_error(
-                    "There is not enough free disk space to check this file.", "kit_no_room"
+                    f"There is not enough free disk space to {action}.", "kit_no_room"
                 )
             for name, info in entries.items():
                 if (match := _MEMBER.fullmatch(name)) is None:
@@ -419,7 +419,7 @@ def import_kit_bundle(
     conflict_policy(on_conflict)
     with _staging_dir(_PREFIX) as staging:
         root = Path(staging)
-        verified = _verify_kit_bundle(path, root)
+        verified = _verify_kit_bundle(path, root, action="add this file")
         added: dict[tuple[str, int], AddResult] = {}
         results: list[AddResult] = []
         for member in verified.members:

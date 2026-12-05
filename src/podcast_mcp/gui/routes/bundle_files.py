@@ -8,7 +8,7 @@ import shutil
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
-from typing import TypeVar
+from typing import IO, TypeVar
 
 import anyio
 from fastapi import Request
@@ -17,6 +17,7 @@ from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
 
 from podcast_mcp.gui.routes.deps import NO_STORE
+from podcast_mcp.segments.bundle import os_write_code
 from podcast_mcp.segments.import_staging import ImportStaging, Upload, bundle_too_large
 from podcast_mcp.util.coded_error import CodedValueError
 
@@ -116,6 +117,35 @@ def export_response(filename: str, build: Callable[[Path], Path]) -> FileRespons
         path,
         media_type="application/zip",
         filename=path.name,
+        headers=NO_STORE,
+        background=BackgroundTask(shutil.rmtree, folder, ignore_errors=True),
+    )
+
+
+def clip_audio_response(source: IO[bytes], *, clip: int) -> FileResponse:
+    """Copy an opened clip stream to a private temp file and serve it with cleanup."""
+    folder: Path | None = None
+    try:
+        with source:
+            tmp = tempfile.mkdtemp(prefix="sharecut-clip-")
+            folder = Path(tmp)
+            served = folder / f"clip-{clip}.flac"
+            with served.open("wb") as target:
+                shutil.copyfileobj(source, target)
+    except OSError as exc:
+        if folder is not None:
+            shutil.rmtree(folder, ignore_errors=True)
+        raise CodedValueError(
+            f"The clip could not be prepared: {exc.strerror or exc}.",
+            code=os_write_code(exc),
+        ) from exc
+    except BaseException:
+        if folder is not None:
+            shutil.rmtree(folder, ignore_errors=True)
+        raise
+    return FileResponse(
+        served,
+        media_type="audio/flac",
         headers=NO_STORE,
         background=BackgroundTask(shutil.rmtree, folder, ignore_errors=True),
     )

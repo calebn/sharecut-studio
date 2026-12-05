@@ -186,9 +186,16 @@ def test_a_disk_without_room_to_unpack_is_refused_as_kit_no_room(
 ) -> None:
     monkeypatch.setattr(kit_bundle.bundle, "free_bytes", lambda _path: 1)
     kits, segments = _libraries(tmp_path)
+    bundle_path = hand_made_kit(tmp_path)
     with pytest.raises(CodedValueError) as err:
-        preview_kit_bundle(kits, segments, hand_made_kit(tmp_path))
+        preview_kit_bundle(kits, segments, bundle_path)
     assert err.value.code == "kit_no_room"
+    assert "to check this file" in str(err.value)
+
+    with pytest.raises(CodedValueError) as commit_err:
+        import_kit_bundle(kits, segments, bundle_path)
+    assert commit_err.value.code == "kit_no_room"
+    assert "to add this file" in str(commit_err.value)
 
 
 def test_a_segment_that_fails_midway_reports_what_landed_and_a_retry_finishes(

@@ -16,11 +16,11 @@ from podcast_mcp.gui.response_schemas_media import (
     SegmentListRowResponse,
     SegmentRemovedResponse,
 )
-from podcast_mcp.gui.routes.bundle_files import export_response, export_stem
-from podcast_mcp.gui.routes.deps import NO_STORE, coded_exception_error, resolve_project
+from podcast_mcp.gui.routes.bundle_files import clip_audio_response, export_response, export_stem
+from podcast_mcp.gui.routes.deps import coded_exception_error, resolve_project
 from podcast_mcp.gui.routes.project import pin_served_if_allowed
 from podcast_mcp.gui.schemas import SegmentSaveRequest
-from podcast_mcp.segments.bundle import export_segments
+from podcast_mcp.segments.bundle import export_segments, os_write_code
 from podcast_mcp.segments.model import segment_kind
 from podcast_mcp.segments.position import parse_placement
 from podcast_mcp.segments.store import SegmentStore
@@ -96,9 +96,20 @@ def get_segment_audio(
                 f"The segment {segment_id} has no clip {clip}.", code="segment_unknown"
             )
         path = store.path(segment_id, segment.version) / segment.clips[clip].audio
+        try:
+            source = path.open("rb")
+        except FileNotFoundError as exc:
+            raise CodedValueError(
+                f"No segment named {segment_id!r} is in the library.", code="segment_unknown"
+            ) from exc
+        except OSError as exc:
+            raise CodedValueError(
+                f"The clip could not be prepared: {exc.strerror or exc}.",
+                code=os_write_code(exc),
+            ) from exc
+        return clip_audio_response(source, clip=clip)
     except CodedValueError as exc:
         refuse(exc)
-    return FileResponse(path, media_type="audio/flac", headers=NO_STORE)
 
 
 @router.get("/api/segments/{segment_id}/export")
