@@ -844,6 +844,229 @@ export interface GeneratingWaveformEntry {
   status?: "generating";
 }
 
+/** Cross-track clip skew summary in an audition window. */
+export interface GuestAuditionClipSkewResponse {
+  threshold_sec: number;
+  pairs: Array<GuestAuditionSkewPairResponse>;
+  warnings: Array<string>;
+  any_skewed: boolean;
+}
+
+/** Windowed comment summary in ``GuestAuditionContextResponse``. */
+export interface GuestAuditionCommentResponse {
+  id: string;
+  body: string;
+  author: string;
+  timeline_start: number;
+  timeline_end?: number | null;
+  resolved: boolean;
+  open_action_count: number;
+}
+
+/** Wire payload for ``GET /api/review/{token}/daw/audition-context``. */
+export interface GuestAuditionContextResponse {
+  timeline_start: number;
+  timeline_end: number;
+  mid_sec: number;
+  detail: string;
+  tracks: Array<GuestAuditionTrackResponse>;
+  clip_skew: GuestAuditionClipSkewResponse;
+  comments: Array<GuestAuditionCommentResponse>;
+  edits: GuestAuditionEditsResponse;
+  render_status: GuestAuditionRenderStatusResponse;
+  warnings: Array<string>;
+  summary: string;
+  prosody_notes: Array<string>;
+  note: string;
+  visuals?: Array<GuestAuditionVisualResponse> | null;
+}
+
+/** Pending and applied edits overlapping the audition window. */
+export interface GuestAuditionEditsResponse {
+  pending: Array<Record<string, unknown>>;
+  applied: Array<Record<string, unknown>>;
+}
+
+/** Active (non-bypassed) processing chain effect on a track. */
+export interface GuestAuditionEffectResponse {
+  effect: string;
+  bypass: false;
+  params: Record<string, unknown>;
+}
+
+/** Guest-safe prosody summary (no host rerun hint or exception text). */
+export interface GuestAuditionProsodyResponse {
+  status: string;
+  segments?: Array<Record<string, unknown>> | null;
+  truncated?: boolean | null;
+  error?: string | null;
+}
+
+/** Render freshness summary inside ``GuestAuditionContextResponse``. */
+export interface GuestAuditionRenderStatusResponse {
+  needs_rerender?: boolean | null;
+  tracks: Record<string, GuestAuditionStemStatusResponse>;
+  premix_exists: boolean;
+  reconciliation_stale: boolean;
+}
+
+/** Pairwise track source-clock delta and skew check. */
+export interface GuestAuditionSkewPairResponse {
+  track_a: string;
+  track_b: string;
+  source_delta_sec: number;
+  skew_sec: number;
+  skewed: boolean;
+}
+
+/** Mapped source interval for a track inside an audition window. */
+export interface GuestAuditionSourceSpanResponse {
+  clock: "source";
+  start: number;
+  end: number;
+}
+
+/** Per-track stem existence and freshness in ``GuestAuditionRenderStatusResponse``. */
+export interface GuestAuditionStemStatusResponse {
+  stem_exists?: boolean | null;
+  stem_is_fresh?: boolean | null;
+}
+
+/** Per-track caption and effect summary in ``GuestAuditionContextResponse``. */
+export interface GuestAuditionTrackResponse {
+  track_id: string;
+  kind: "transcript_caption";
+  source_spans: Array<GuestAuditionSourceSpanResponse>;
+  source_at_mid?: number | null;
+  word_count: number;
+  text: string;
+  suppressed_only: boolean;
+  effects: Array<GuestAuditionEffectResponse>;
+  muted: boolean;
+  word_aligner?: string | null;
+  prosody?: GuestAuditionProsodyResponse | null;
+}
+
+/** Per-track relative diagnostic PNG URLs (or generic error) when ``visual=True``. */
+export interface GuestAuditionVisualResponse {
+  track_id: string;
+  wave_path?: string | null;
+  spec_path?: string | null;
+  error?: string | null;
+}
+
+/** Reduced command descriptor returned on guest document commands (type only). */
+export interface GuestDocumentCommandRecordResponse {
+  type: string;
+}
+
+/** Wire payload for ``POST /api/review/{token}/daw/document/command``. */
+export interface GuestDocumentCommandResponse {
+  ok: true;
+  type: "Applied";
+  plane?: "document" | null;
+  command: GuestDocumentCommandRecordResponse;
+  snapshot?: GuestDocumentStateResponse | null;
+  server_seq: number;
+  idempotent?: boolean | null;
+  dry_run?: boolean | null;
+  history_head_id?: string | null;
+  needs_confirmation?: Record<string, unknown> | null;
+  restore_conflicts?: Array<Record<string, unknown>> | null;
+  review_result?: DocumentReviewResultResponse | null;
+  split_outcome?: DocumentSplitOutcomeResponse | null;
+  guest_step?: boolean | null;
+}
+
+/** Wire payload for ``GET /api/review/{token}/daw/document/state`` and command ``snapshot``. */
+export interface GuestDocumentStateResponse {
+  server_seq: number;
+  resync?: boolean | null;
+  state_token?: string | null;
+  comments?: Array<TimelineComment> | null;
+  active_version_id?: string | null;
+  history?: GuestHistoryStateResponse | null;
+  file?: DocumentFileRevisionResponse | null;
+  file_before?: DocumentFileRevisionResponse | null;
+  project?: ProjectView | null;
+  patch?: ProjectProjectionPatchResponse | null;
+  delta?: DocumentDeltaPayloadResponse | null;
+}
+
+/** Sanitized document history state for a guest viewer. */
+export interface GuestHistoryStateResponse {
+  cursor?: number | null;
+  head_id?: string | null;
+  edit_head_id?: string | null;
+  can_undo: boolean;
+  can_redo: boolean;
+  entries?: Array<Record<string, unknown>> | null;
+  groups?: Array<Record<string, unknown>> | null;
+}
+
+/** Summary of the latest published review version when a pinned link is behind. */
+export interface GuestNewerVersionResponse {
+  id: string;
+  label: string;
+}
+
+/** Wire payload for ``GET /api/review/{token}/daw/meta`` (omits host ``path``). */
+export interface GuestProjectMetaResponse {
+  mtime_ns: number;
+  size: number;
+  server_seq?: number | null;
+}
+
+/** CORS probe fallback notice when guests must fetch proxy chunks via the share. */
+export interface GuestProxyCorsBlockedResponse {
+  status: string;
+  origin: string;
+}
+
+/** Published proxy chunk descriptor and relative or signed chunk URLs. */
+export interface GuestProxyDescriptorResponse {
+  hash: string;
+  chunk_sec: number;
+  overlap_ms: number;
+  chunk_count: number;
+  duration_sec: number;
+  urls: Array<string>;
+}
+
+/** Wire payload for ``GET /api/review/{token}/daw/proxy/manifest``. */
+export interface GuestProxyManifestResponse {
+  revision: string;
+  project_basis: ProxyProjectBasis;
+  tracks: Record<string, GuestProxyDescriptorResponse>;
+  artifacts: Record<string, GuestProxyDescriptorResponse>;
+  occurrences: Record<string, GuestProxyOccurrenceResponse>;
+  object_store_cors?: GuestProxyCorsBlockedResponse | null;
+}
+
+/** Per-clip proxy artifact binding in ``GuestProxyManifestResponse``. */
+export interface GuestProxyOccurrenceResponse {
+  artifactId: string;
+  outputTrackId: string;
+  bakesMutes: boolean;
+}
+
+/** Sanitized episode metadata exposed on guest review links. */
+export interface GuestReviewMetaResponse {
+  name?: string | null;
+}
+
+/** Sanitized review mix version metadata (excludes ``object_store_*`` fields). */
+export interface GuestReviewVersionResponse {
+  id: string;
+  label: string;
+  created_at: string;
+  audio_relpath: string;
+  duration_sec?: number | null;
+  sha256?: string | null;
+  source?: string | null;
+  mp3_relpath?: string | null;
+}
+
 /** Wire payload for ``POST /api/handoff/cancel``. */
 export interface HandoffCancelResponse {
   ok: true;
@@ -1378,6 +1601,19 @@ export interface ProjectPickUnavailableResponse {
   detail?: string | null;
 }
 
+/** Partial ``ProjectView`` patch returned by ``?phase=`` slices other than ``full``/``shell``. */
+export interface ProjectProjectionPatchResponse {
+  tracks?: Array<TrackView> | null;
+  comments?: Array<Record<string, unknown>> | null;
+  clips?: Record<string, unknown> | null;
+  effects_by_track?: Record<string, Array<Record<string, unknown>>> | null;
+  envelopes?: Array<Record<string, unknown>> | null;
+  render_status?: Record<string, unknown> | null;
+  transcript?: Record<string, unknown> | null;
+  history?: Record<string, unknown> | null;
+  meta?: Record<string, unknown> | null;
+}
+
 /** Wire payload for ``POST /api/project/reveal`` and ``POST /api/projects/recent/reveal``. */
 export interface ProjectRevealResponse {
   revealed: boolean;
@@ -1460,6 +1696,22 @@ export interface ProsodyOverlayWordWire {
   score: number;
   word_index: number | null;
   timeline_sec: number | null;
+}
+
+export interface ProxyClipBasis {
+  track_id: string;
+  origin_track_id: string;
+  source_id: string | null;
+  source_start: number;
+  source_end: number;
+  timeline_start: number;
+  timeline_end: number;
+}
+
+export interface ProxyProjectBasis {
+  history_head_id: string;
+  render_hashes: Record<string, string>;
+  clips: Record<string, ProxyClipBasis>;
 }
 
 /** ``[start_s, end_s)`` in source seconds that the solver certified quiet. */
@@ -1949,6 +2201,27 @@ export interface RecoveryLinkSummary {
   token: string;
   url: string;
   expires_at: string | null;
+}
+
+/** Wire payload for ``GET /api/review/{token}/peaks`` (512 loudness values 0..1, or ``[]``). */
+export type ReviewPeaksResponse = Array<number>;
+
+/** Wire payload for ``GET /api/review/{token}/project``. */
+export interface ReviewProjectViewResponse {
+  mode: "review";
+  guest_mode: string;
+  reads_transcript_words: boolean;
+  token: string;
+  author: string;
+  meta: GuestReviewMetaResponse;
+  timeline_duration_sec: number;
+  review_version: GuestReviewVersionResponse;
+  frozen_review_view: boolean;
+  link_follows_latest: boolean;
+  newer_version?: GuestNewerVersionResponse | null;
+  comments: Array<TimelineComment>;
+  tracks: Array<TrackView>;
+  capabilities: Array<string>;
 }
 
 export interface RollBoundaryEdit {
@@ -2841,6 +3114,7 @@ export interface ApiRouteResponses {
   readonly "GET /api/pipeline/config": PipelineConfigResponse;
   readonly "GET /api/pipeline/status": PipelineStatusResponse;
   readonly "GET /api/pipeline/steps": PipelineStepsResponse;
+  readonly "GET /api/project": ProjectView | ProjectProjectionPatchResponse;
   readonly "GET /api/project/meta": ProjectMetaResponse;
   readonly "GET /api/project/prosody": ProsodyOverlayReport;
   readonly "GET /api/projects/recent": RecentProjectsResponse;
@@ -2853,7 +3127,20 @@ export interface ApiRouteResponses {
   readonly "GET /api/record/state": RecordStateResponse;
   readonly "GET /api/record/tracks": RecordTracksResponse;
   readonly "GET /api/record/upload": RecordUploadStatusResponse;
+  readonly "GET /api/review/{token}/daw/audition-context": GuestAuditionContextResponse;
+  readonly "GET /api/review/{token}/daw/document/state": GuestDocumentStateResponse;
+  readonly "GET /api/review/{token}/daw/meta": GuestProjectMetaResponse;
+  readonly "GET /api/review/{token}/daw/project":
+    | ProjectView
+    | ProjectProjectionPatchResponse;
+  readonly "GET /api/review/{token}/daw/proxy/manifest": GuestProxyManifestResponse;
   readonly "GET /api/review/{token}/daw/transcript/refine/status": TranscriptRefineStatusView;
+  readonly "GET /api/review/{token}/daw/waveform-snap": WaveformSnapWindow;
+  readonly "GET /api/review/{token}/daw/waveform/status": WaveformStatusResult;
+  readonly "GET /api/review/{token}/features": FeaturesManifestResponse;
+  readonly "GET /api/review/{token}/feed": FeedServedResponse;
+  readonly "GET /api/review/{token}/peaks": ReviewPeaksResponse;
+  readonly "GET /api/review/{token}/project": ReviewProjectViewResponse;
   readonly "GET /api/segments": Array<
     SegmentDetailResponse | DamagedSegmentRowResponse
   >;
@@ -2936,8 +3223,18 @@ export interface ApiRouteResponses {
   readonly "POST /api/record/sessions/{session_id}/land": SessionLandResult;
   readonly "POST /api/record/sessions/{session_id}/recovery-link": RecordRecoveryLinkResponse;
   readonly "POST /api/record/upload": RecordUploadPartResponse;
+  readonly "POST /api/review/{token}/comments": CommentResponse;
+  readonly "POST /api/review/{token}/comments/{comment_id}/actions/{action_id}/done": CommentActionItemResult;
+  readonly "POST /api/review/{token}/comments/{comment_id}/replies": CommentReplyResult;
+  readonly "POST /api/review/{token}/daw/boundary/context": BoundaryContext;
+  readonly "POST /api/review/{token}/daw/document/command": GuestDocumentCommandResponse;
+  readonly "POST /api/review/{token}/daw/media/upload":
+    | UploadChunkDone
+    | UploadChunkPending;
   readonly "POST /api/review/{token}/daw/transcript/refine/done": TranscriptRefineStatusView;
   readonly "POST /api/review/{token}/daw/transcript/refine/waive": TranscriptRefineStatusView;
+  readonly "POST /api/review/{token}/feed/edit": FeedServedResponse;
+  readonly "POST /api/review/{token}/feed/write": FeedServedResponse;
   readonly "POST /api/segments": SegmentAddResultResponse;
   readonly "POST /api/segments/import": SegmentAddResultResponse;
   readonly "POST /api/segments/import/preview": SegmentImportPreviewResponse;

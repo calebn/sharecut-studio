@@ -30,6 +30,7 @@ from podcast_mcp.gui.response_schemas_host import (
 )
 from podcast_mcp.gui.response_schemas_media import WaveformSnapWindow
 from podcast_mcp.gui.response_schemas_ops import HealthResponse
+from podcast_mcp.gui.response_schemas_review import ProjectProjectionPatchResponse, ProjectView
 from podcast_mcp.gui.routes.deps import (
     bad_request_error,
     coded_exception_error,
@@ -415,7 +416,12 @@ def health(request: Request) -> dict[str, bool]:
     return {"ok": True}
 
 
-@router.get("/api/project", dependencies=_HOST_GATE)
+@router.get(
+    "/api/project",
+    dependencies=_HOST_GATE,
+    response_model=ProjectView | ProjectProjectionPatchResponse,
+    response_model_exclude_unset=True,
+)
 def get_project(
     request: Request,
     path: str = Query(..., description="Path to episode.sharecut"),

@@ -16,7 +16,7 @@ from urllib.parse import urlparse
 
 from anyio import CancelScope
 from fastapi import APIRouter, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import JSONResponse, RedirectResponse, Response
+from fastapi.responses import RedirectResponse, Response
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 from starlette.websockets import WebSocketState
@@ -24,6 +24,7 @@ from starlette.websockets import WebSocketState
 from podcast_mcp.feed.fields import guest_pinnable
 from podcast_mcp.feed.model import FeedEdit, SetEdit
 from podcast_mcp.feed.resolve import pin_row
+from podcast_mcp.gui import response_schemas_review as rr
 from podcast_mcp.gui.audio import pending_preview_headers, pinned_audio_response
 from podcast_mcp.gui.middleware_host_binding import origin_is_loopback
 from podcast_mcp.gui.routes.boundary import BoundaryContextInput
@@ -139,7 +140,7 @@ from podcast_mcp.services.document_sync import (
     document_command_from_body,
     document_hub_key,
 )
-from podcast_mcp.services.media import media_type_for_path
+from podcast_mcp.services.media import gui_media_chunk_max_bytes, media_type_for_path
 from podcast_mcp.services.remote_mcp import (
     get_host_limiters,
     host_rate_limit_enabled,
@@ -156,6 +157,7 @@ from podcast_mcp.services.session_sync import (
     is_own_presence_echo,
 )
 from podcast_mcp.services.share_auth import access_required
+from podcast_mcp.util.body_limits import BodyTooLarge, payload_too_large_response, read_body_capped
 from podcast_mcp.util.coded_error import (
     CodedFileNotFoundError,
     CodedKeyError,
@@ -180,10 +182,6 @@ def _check_token(token: str, *, kind: str = SHARE_KIND_REVIEW) -> dict[str, Any]
 
 
 PEAKS_RESPONSES: dict[int | str, dict[str, Any]] = {
-    200: {
-        "description": "512 loudness values 0..1, or [] when unavailable",
-        "content": {"application/json": {"schema": {"type": "array", "items": {"type": "number"}}}},
-    },
     400: {"description": "The request was refused"},
     403: {"description": "The link does not allow playback"},
     404: {"description": "Unknown or expired link, or a version this link does not play"},
@@ -229,7 +227,7 @@ def _audio_file_response(token: str, path: Path, workspace: WorkspaceRef, **kwar
         raise guest_http_error(exc, logger=log, operation="review audio pin") from exc
 
 
-@router.get("/api/review/{token}/project")
+@router.get("/api/review/{token}/project", response_model=rr.ReviewProjectViewResponse)
 def get_review_project(token: str) -> dict[str, Any]:
     _check_token(token)
     _rate_limit(token, "read")
@@ -237,7 +235,7 @@ def get_review_project(token: str) -> dict[str, Any]:
         return share_project_view(token)
 
 
-@router.get("/api/review/{token}/features")
+@router.get("/api/review/{token}/features", response_model=rr.FeaturesManifestResponse)
 def get_review_features(token: str, request: Request) -> dict[str, Any]:
     """Share-scoped feature manifest (relay-safe; guests cannot hit /api/features)."""
     _check_token(token)
@@ -267,15 +265,21 @@ def get_review_audio(token: str, request: Request):
         )
 
 
-@router.get("/api/review/{token}/peaks", responses=PEAKS_RESPONSES)
+@router.get(
+    "/api/review/{token}/peaks",
+    responses=PEAKS_RESPONSES,
+    response_model=rr.ReviewPeaksResponse,
+    response_description="512 loudness values 0..1, or [] when unavailable",
+)
 def get_review_peaks(
     token: str,
+    response: Response,
     version_id: str | None = Query(
         None,
         max_length=128,
         description="The review version the client keys the peaks by; must be the one this link plays.",
     ),
-) -> JSONResponse:
+) -> list[float]:
     """Frozen review mix loudness envelope (``play``): 512 values 0..1, ``[]`` when unavailable.
 
     Checked for ``play`` first, like ``/audio``, then rate limited and held in an audio
@@ -302,16 +306,18 @@ def get_review_peaks(
     finally:
         if slot is not None:
             slot()
-    return JSONResponse(peaks, headers=NO_STORE)
+    response.headers.update(NO_STORE)
+    return peaks
 
 
-@router.get("/api/review/{token}/daw/project")
+@router.get(
+    "/api/review/{token}/daw/project",
+    response_model=rr.ProjectView | rr.ProjectProjectionPatchResponse,
+    response_model_exclude_unset=True,
+)
 def get_daw_project(
     token: str,
-    phase: ViewProjection | None = Query(
-        None,
-        description=VIEW_PROJECTION_QUERY_DESCRIPTION,
-    ),
+    phase: ViewProjection | None = Query(None, description=VIEW_PROJECTION_QUERY_DESCRIPTION),
 ) -> dict[str, Any]:
     _check_token(token)
     _rate_limit(token, "read")
@@ -319,7 +325,11 @@ def get_daw_project(
         return share_daw_project_view(token, phase=None if phase is None else phase.value)
 
 
-@router.get("/api/review/{token}/daw/meta")
+@router.get(
+    "/api/review/{token}/daw/meta",
+    response_model=rr.GuestProjectMetaResponse,
+    response_model_exclude_unset=True,
+)
 def get_daw_meta(token: str) -> dict[str, Any]:
     _check_token(token)
     _rate_limit(token, "read")
@@ -327,8 +337,8 @@ def get_daw_meta(token: str) -> dict[str, Any]:
         return share_daw_meta(token)
 
 
-@router.get("/api/review/{token}/daw/waveform/status")
-def get_daw_waveform_status(token: str) -> JSONResponse:
+@router.get("/api/review/{token}/daw/waveform/status", response_model=rr.WaveformStatusResult)
+def get_daw_waveform_status(token: str, response: Response):
     """Raw-media pyramid status (``view``); same shape as the host status route."""
 
     try:
@@ -337,13 +347,13 @@ def get_daw_waveform_status(token: str) -> JSONResponse:
     except (HTTPException, GuardRefusal) as exc:
         raise no_store_error(exc) from exc
     try:
-        return JSONResponse(
-            share_daw_waveform_status(token).model_dump(mode="json"), headers=NO_STORE
-        )
+        result = share_daw_waveform_status(token)
     except Exception as exc:
         raise no_store_error(
             guest_http_error(exc, logger=log, operation="review waveform status")
         ) from exc
+    response.headers.update(NO_STORE)
+    return result
 
 
 @router.get(
@@ -387,7 +397,7 @@ def get_daw_waveform_tiles(
     return binary_response(body, background=BackgroundTask(slot) if slot is not None else None)
 
 
-@router.get("/api/review/{token}/daw/waveform-snap")
+@router.get("/api/review/{token}/daw/waveform-snap", response_model=rr.WaveformSnapWindow)
 def get_daw_waveform_snap(
     token: str,
     track_id: str = Query(...),
@@ -519,7 +529,11 @@ def get_daw_pending_preview_image(
         )
 
 
-@router.get("/api/review/{token}/daw/audition-context")
+@router.get(
+    "/api/review/{token}/daw/audition-context",
+    response_model=rr.GuestAuditionContextResponse,
+    response_model_exclude_unset=True,
+)
 def get_daw_audition_context(
     token: str,
     start: float = Query(..., description="Timeline start seconds"),
@@ -567,7 +581,11 @@ def get_daw_audition_context_image(
         )
 
 
-@router.get("/api/review/{token}/daw/proxy/manifest")
+@router.get(
+    "/api/review/{token}/daw/proxy/manifest",
+    response_model=rr.GuestProxyManifestResponse,
+    response_model_exclude_unset=True,
+)
 def get_daw_proxy_manifest(token: str, request: Request) -> dict[str, Any]:
     with _review_media_operation(token):
         _rate_limit(token, "read")
@@ -597,7 +615,11 @@ def get_daw_proxy_chunk(token: str, track_id: str, proxy_hash: str, chunk_idx: i
         )
 
 
-@router.get("/api/review/{token}/daw/document/state")
+@router.get(
+    "/api/review/{token}/daw/document/state",
+    response_model=rr.GuestDocumentStateResponse,
+    response_model_exclude_unset=True,
+)
 def get_daw_document_state(
     token: str, phase: str = Query("shell", pattern="^(shell|detail|full)$")
 ) -> dict[str, Any]:
@@ -612,7 +634,11 @@ def get_daw_document_state(
         )["snapshot"]
 
 
-@router.get("/api/review/{token}/feed")
+@router.get(
+    "/api/review/{token}/feed",
+    response_model=rr.FeedServedResponse,
+    response_model_exclude_unset=True,
+)
 def get_review_feed(token: str) -> dict[str, Any]:
     """The podcast listing for a share that can view: the wire view and the item XML."""
     _check_token(token)
@@ -628,15 +654,18 @@ def get_review_feed(token: str) -> dict[str, Any]:
         return served_feed(service, guest=True)
 
 
-@router.post("/api/review/{token}/feed/write")
+@router.post(
+    "/api/review/{token}/feed/write",
+    response_model=rr.FeedServedResponse,
+    response_model_exclude_unset=True,
+)
 def write_feed_file_as_guest(token: str) -> dict[str, Any]:
     """An Editor share may write the feed file. Show settings and local files stay host-only."""
     _check_token(token)
     _rate_limit(token, "mutate")
     with guest_boundary(log, "review request"):
         _row, ws = require_share_edit(token)
-        service = FeedService(ws)
-        service.write()
+        FeedService(ws).write()
         return served_feed(FeedService(ProjectWorkspace.open(ws.path)), guest=True)
 
 
@@ -665,7 +694,11 @@ def require_guest_show_edit(edit: FeedEdit) -> None:
         )
 
 
-@router.post("/api/review/{token}/feed/edit")
+@router.post(
+    "/api/review/{token}/feed/edit",
+    response_model=rr.FeedServedResponse,
+    response_model_exclude_unset=True,
+)
 def edit_feed_show_as_guest(token: str, body: FeedGuestEditRequest) -> dict[str, Any]:
     """An Editor share may change the show's plain values. Episode values use the document route."""
     _check_token(token)
@@ -673,27 +706,28 @@ def edit_feed_show_as_guest(token: str, body: FeedGuestEditRequest) -> dict[str,
     with guest_boundary(log, "review request"):
         _row, ws = require_share_edit(token)
         require_guest_show_edit(body.edit)
-        service = FeedService(ws)
-        service.apply(body.edit, "guest")
+        FeedService(ws).apply(body.edit, "guest")
         return served_feed(FeedService(ProjectWorkspace.open(ws.path)), guest=True)
 
 
-@router.post("/api/review/{token}/daw/boundary/context")
-def post_daw_boundary_context(token: str, body: BoundaryContextInput) -> dict[str, Any]:
+@router.post("/api/review/{token}/daw/boundary/context", response_model=rr.BoundaryContext)
+def post_daw_boundary_context(token: str, body: BoundaryContextInput):
     """Resolve a guarded quick-edit revision for an edit-capable share."""
     _check_token(token)
     _rate_limit(token, "read")
     with guest_boundary(log, "review request"):
         _row, ws = require_share_edit(token)
         with ws.transaction():
-            return (
-                EditService(ws)
-                .boundary_context(body.target, expected_geometry=body.expected_geometry)
-                .model_dump()
+            return EditService(ws).boundary_context(
+                body.target, expected_geometry=body.expected_geometry
             )
 
 
-@router.post("/api/review/{token}/daw/document/command")
+@router.post(
+    "/api/review/{token}/daw/document/command",
+    response_model=rr.GuestDocumentCommandResponse,
+    response_model_exclude_unset=True,
+)
 def post_daw_document_command(token: str, body: DocumentCommandRequest) -> dict[str, Any]:
     """Guest document commands - capability-gated Pass 1-2 / suggest set."""
     _check_token(token)
@@ -716,7 +750,7 @@ def post_daw_document_command(token: str, body: DocumentCommandRequest) -> dict[
         return sanitize_guest_document_event(event, viewer=viewer)
 
 
-@router.post("/api/review/{token}/daw/media/upload")
+@router.post("/api/review/{token}/daw/media/upload", response_model=rr.MediaUploadResponse)
 async def post_daw_media_upload(
     token: str,
     request: Request,
@@ -726,13 +760,6 @@ async def post_daw_media_upload(
     total_chunks: int = Query(1, ge=1),
 ):
     """Editor links only: chunked upload into host ``raw/`` (then SetTrackMedia)."""
-    from podcast_mcp.services.media import gui_media_chunk_max_bytes
-    from podcast_mcp.util.body_limits import (
-        BodyTooLarge,
-        payload_too_large_response,
-        read_body_capped,
-    )
-
     _check_token(token)
     _rate_limit(token, "mutate")
     limit = gui_media_chunk_max_bytes()
@@ -752,37 +779,43 @@ async def post_daw_media_upload(
         )
 
 
-@router.post("/api/review/{token}/comments")
+@router.post("/api/review/{token}/comments", response_model=rr.CommentResponse)
 def post_review_comment(token: str, req: ShareCommentRequest) -> dict[str, Any]:
     _check_token(token)
     _rate_limit(token, "mutate")
     with guest_boundary(log, "review request"):
-        comment = share_add_comment(
-            token,
-            body=req.body,
-            author=req.author,
-            timeline_start=req.timeline_start,
-            timeline_end=req.timeline_end,
-            timeline_spans=req.timeline_spans,
-            edit_decision_id=req.edit_decision_id,
-            track_ids=req.track_ids,
-            comment_id=req.comment_id,
-        )
-    return {"comment": comment}
+        return {
+            "comment": share_add_comment(
+                token,
+                body=req.body,
+                author=req.author,
+                timeline_start=req.timeline_start,
+                timeline_end=req.timeline_end,
+                timeline_spans=req.timeline_spans,
+                edit_decision_id=req.edit_decision_id,
+                track_ids=req.track_ids,
+                comment_id=req.comment_id,
+            )
+        }
 
 
-@router.post("/api/review/{token}/comments/{comment_id}/replies")
+@router.post(
+    "/api/review/{token}/comments/{comment_id}/replies",
+    response_model=rr.CommentReplyResult,
+)
 def post_review_reply(token: str, comment_id: str, req: ShareReplyRequest) -> dict[str, Any]:
     _check_token(token)
     _rate_limit(token, "mutate")
     with guest_boundary(log, "review request"):
-        result = share_add_reply(
+        return share_add_reply(
             token, comment_id, body=req.body, author=req.author, reply_id=req.reply_id
         )
-    return result
 
 
-@router.post("/api/review/{token}/comments/{comment_id}/actions/{action_id}/done")
+@router.post(
+    "/api/review/{token}/comments/{comment_id}/actions/{action_id}/done",
+    response_model=rr.CommentActionItemResult,
+)
 def post_review_action_done(
     token: str,
     comment_id: str,
@@ -793,13 +826,7 @@ def post_review_action_done(
     _check_token(token)
     _rate_limit(token, "mutate")
     with guest_boundary(log, "review request"):
-        return share_set_action_done(
-            token,
-            comment_id,
-            action_id,
-            done=req.done,
-            by=req.by,
-        )
+        return share_set_action_done(token, comment_id, action_id, done=req.done, by=req.by)
 
 
 def _guest_client_id(share_id: str, client_id: str | None) -> str:

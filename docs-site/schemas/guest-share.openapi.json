@@ -2062,6 +2062,44 @@
         "title": "ApproveEditsPayload",
         "type": "object"
       },
+      "Art": {
+        "additionalProperties": false,
+        "properties": {
+          "alt": {
+            "title": "Alt",
+            "type": "string"
+          },
+          "src": {
+            "title": "Src",
+            "type": "string"
+          }
+        },
+        "required": [
+          "src",
+          "alt"
+        ],
+        "title": "Art",
+        "type": "object"
+      },
+      "AudioFile": {
+        "additionalProperties": false,
+        "properties": {
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "mime": {
+            "title": "Mime",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mime",
+          "bytes"
+        ],
+        "title": "AudioFile",
+        "type": "object"
+      },
       "BleedRestoreTarget": {
         "additionalProperties": false,
         "properties": {
@@ -2135,6 +2173,52 @@
         "title": "BleedRestoreTarget",
         "type": "object"
       },
+      "BoundaryContext": {
+        "properties": {
+          "current": {
+            "$ref": "#/components/schemas/BoundaryPosition"
+          },
+          "geometry": {
+            "items": {
+              "$ref": "#/components/schemas/ClipGeometry"
+            },
+            "title": "Geometry",
+            "type": "array"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/BoundaryLimits"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TrimBoundaryTarget"
+              },
+              {
+                "$ref": "#/components/schemas/RollBoundaryTarget"
+              }
+            ],
+            "title": "Target"
+          },
+          "token": {
+            "title": "Token",
+            "type": "string"
+          },
+          "track_id": {
+            "title": "Track Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target",
+          "token",
+          "track_id",
+          "geometry",
+          "current",
+          "limits"
+        ],
+        "title": "BoundaryContext",
+        "type": "object"
+      },
       "BoundaryContextInput": {
         "properties": {
           "expected_geometry": {
@@ -2168,6 +2252,75 @@
           "expected_geometry"
         ],
         "title": "BoundaryContextInput",
+        "type": "object"
+      },
+      "BoundaryLimits": {
+        "properties": {
+          "fine_step_sec": {
+            "default": 0.001,
+            "title": "Fine Step Sec",
+            "type": "number"
+          },
+          "max": {
+            "title": "Max",
+            "type": "number"
+          },
+          "min": {
+            "title": "Min",
+            "type": "number"
+          },
+          "regular_step_sec": {
+            "default": 0.01,
+            "title": "Regular Step Sec",
+            "type": "number"
+          }
+        },
+        "required": [
+          "min",
+          "max"
+        ],
+        "title": "BoundaryLimits",
+        "type": "object"
+      },
+      "BoundaryPosition": {
+        "properties": {
+          "source_sec": {
+            "title": "Source Sec",
+            "type": "number"
+          },
+          "timeline_sec": {
+            "title": "Timeline Sec",
+            "type": "number"
+          }
+        },
+        "required": [
+          "source_sec",
+          "timeline_sec"
+        ],
+        "title": "BoundaryPosition",
+        "type": "object"
+      },
+      "ChooseShow": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "choose",
+            "default": "choose",
+            "title": "Kind",
+            "type": "string"
+          },
+          "shows": {
+            "items": {
+              "$ref": "#/components/schemas/ShowChoice"
+            },
+            "title": "Shows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "shows"
+        ],
+        "title": "ChooseShow",
         "type": "object"
       },
       "ClearExtractedRoomToneBedCommand": {
@@ -2834,6 +2987,170 @@
         "title": "ClipTiming",
         "type": "object"
       },
+      "CommandFix": {
+        "additionalProperties": false,
+        "properties": {
+          "args": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Args"
+          },
+          "command": {
+            "enum": [
+              "export_episode",
+              "create_show",
+              "link_show",
+              "choose_art",
+              "write_feed"
+            ],
+            "title": "Command",
+            "type": "string"
+          },
+          "kind": {
+            "const": "command",
+            "default": "command",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "command"
+        ],
+        "title": "CommandFix",
+        "type": "object"
+      },
+      "CommentActionItem": {
+        "properties": {
+          "completed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "completed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed By"
+          },
+          "done": {
+            "default": false,
+            "title": "Done",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "text"
+        ],
+        "title": "CommentActionItem",
+        "type": "object"
+      },
+      "CommentActionItemResult": {
+        "additionalProperties": false,
+        "properties": {
+          "action_item": {
+            "$ref": "#/components/schemas/CommentActionItem"
+          },
+          "comment_id": {
+            "title": "Comment Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "comment_id",
+          "action_item"
+        ],
+        "title": "CommentActionItemResult",
+        "type": "object"
+      },
+      "CommentReply": {
+        "description": "Flat reply under a timeline comment (v1; no nested parent_reply_id).",
+        "properties": {
+          "author": {
+            "title": "Author",
+            "type": "string"
+          },
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "body",
+          "author",
+          "created_at"
+        ],
+        "title": "CommentReply",
+        "type": "object"
+      },
+      "CommentReplyResult": {
+        "additionalProperties": false,
+        "properties": {
+          "comment_id": {
+            "title": "Comment Id",
+            "type": "string"
+          },
+          "reply": {
+            "$ref": "#/components/schemas/CommentReply"
+          }
+        },
+        "required": [
+          "comment_id",
+          "reply"
+        ],
+        "title": "CommentReplyResult",
+        "type": "object"
+      },
+      "CommentResponse": {
+        "description": "Wire payload for ``POST /api/comments`` and ``PATCH /api/comments/{comment_id}``.",
+        "properties": {
+          "comment": {
+            "$ref": "#/components/schemas/TimelineComment"
+          }
+        },
+        "required": [
+          "comment"
+        ],
+        "title": "CommentResponse",
+        "type": "object"
+      },
       "CorrectTranscriptPhraseCommand": {
         "properties": {
           "causation_id": {
@@ -3115,6 +3432,58 @@
           "text"
         ],
         "title": "CorrectTranscriptWordPayload",
+        "type": "object"
+      },
+      "Credit": {
+        "additionalProperties": false,
+        "properties": {
+          "group": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group"
+          },
+          "href": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Href"
+          },
+          "img": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Img"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "role"
+        ],
+        "title": "Credit",
         "type": "object"
       },
       "CrossfadeJoinsCommand": {
@@ -3858,6 +4227,202 @@
         "title": "DeleteSocialClipPayload",
         "type": "object"
       },
+      "Derived": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "derived",
+            "default": "derived",
+            "title": "Kind",
+            "type": "string"
+          },
+          "rule": {
+            "title": "Rule",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rule"
+        ],
+        "title": "Derived",
+        "type": "object"
+      },
+      "DocumentDeltaPayloadResponse": {
+        "description": "Projection delta operations between two document sequence numbers.",
+        "properties": {
+          "audience": {
+            "title": "Audience",
+            "type": "string"
+          },
+          "base_seq": {
+            "title": "Base Seq",
+            "type": "integer"
+          },
+          "base_token": {
+            "title": "Base Token",
+            "type": "string"
+          },
+          "operations": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Operations",
+            "type": "array"
+          },
+          "projection": {
+            "title": "Projection",
+            "type": "string"
+          }
+        },
+        "required": [
+          "base_seq",
+          "base_token",
+          "audience",
+          "projection",
+          "operations"
+        ],
+        "title": "DocumentDeltaPayloadResponse",
+        "type": "object"
+      },
+      "DocumentFileRevisionResponse": {
+        "description": "Project file stamp inside document sync snapshots.",
+        "properties": {
+          "mtime_ns": {
+            "title": "Mtime Ns",
+            "type": "integer"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "mtime_ns",
+          "size"
+        ],
+        "title": "DocumentFileRevisionResponse",
+        "type": "object"
+      },
+      "DocumentReviewHeldResponse": {
+        "description": "One held edit reported in ``ApproveEdits`` / ``RejectEdits`` replies.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "reason"
+        ],
+        "title": "DocumentReviewHeldResponse",
+        "type": "object"
+      },
+      "DocumentReviewResultResponse": {
+        "description": "Summary of edits approved or rejected by a document command.",
+        "properties": {
+          "approved_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved Ids"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "held": {
+            "items": {
+              "$ref": "#/components/schemas/DocumentReviewHeldResponse"
+            },
+            "title": "Held",
+            "type": "array"
+          }
+        },
+        "required": [
+          "count",
+          "held"
+        ],
+        "title": "DocumentReviewResultResponse",
+        "type": "object"
+      },
+      "DocumentSplitOutcomeResponse": {
+        "description": "Outcome summary attached to ``SplitAtTime`` replies.",
+        "properties": {
+          "kind": {
+            "enum": [
+              "split",
+              "suggested"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "pieces": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/DocumentSplitPieceResponse"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pieces"
+          },
+          "times": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Times",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "times"
+        ],
+        "title": "DocumentSplitOutcomeResponse",
+        "type": "object"
+      },
+      "DocumentSplitPieceResponse": {
+        "description": "One new right-hand clip created by ``SplitAtTime``.",
+        "properties": {
+          "clip_id": {
+            "title": "Clip Id",
+            "type": "string"
+          },
+          "track_id": {
+            "title": "Track Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "track_id",
+          "clip_id"
+        ],
+        "title": "DocumentSplitPieceResponse",
+        "type": "object"
+      },
       "DuplicateSegmentCommand": {
         "properties": {
           "causation_id": {
@@ -3979,6 +4544,40 @@
         ],
         "title": "EditDecisionType",
         "type": "string"
+      },
+      "EditFix": {
+        "additionalProperties": false,
+        "properties": {
+          "edit": {
+            "discriminator": {
+              "mapping": {
+                "set": "#/components/schemas/SetEdit",
+                "unset": "#/components/schemas/UnsetEdit"
+              },
+              "propertyName": "op"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SetEdit"
+              },
+              {
+                "$ref": "#/components/schemas/UnsetEdit"
+              }
+            ],
+            "title": "Edit"
+          },
+          "kind": {
+            "const": "edit",
+            "default": "edit",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "edit"
+        ],
+        "title": "EditFix",
+        "type": "object"
       },
       "EditMode": {
         "description": "What a trim, delete, cut or paste does to the time after it.\n\n``ripple`` closes or opens time on every dialogue track (and the edited track),\nso speakers stay in sync. ``gap`` leaves silence or overwrites in place and moves\nnothing else.",
@@ -4380,6 +4979,423 @@
         "title": "ExtractRoomToneBedPayload",
         "type": "object"
       },
+      "Fact_Art_": {
+        "additionalProperties": false,
+        "properties": {
+          "source": {
+            "discriminator": {
+              "mapping": {
+                "derived": "#/components/schemas/Derived",
+                "inherited": "#/components/schemas/Inherited",
+                "measured": "#/components/schemas/Measured",
+                "minted": "#/components/schemas/Minted",
+                "pending": "#/components/schemas/Pending",
+                "pinned": "#/components/schemas/Pinned"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Derived"
+              },
+              {
+                "$ref": "#/components/schemas/Inherited"
+              },
+              {
+                "$ref": "#/components/schemas/Measured"
+              },
+              {
+                "$ref": "#/components/schemas/Minted"
+              },
+              {
+                "$ref": "#/components/schemas/Pinned"
+              },
+              {
+                "$ref": "#/components/schemas/Pending"
+              }
+            ],
+            "title": "Source"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Art"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "value",
+          "source"
+        ],
+        "title": "Fact[Art]",
+        "type": "object"
+      },
+      "Fact_AudioFile_": {
+        "additionalProperties": false,
+        "properties": {
+          "source": {
+            "discriminator": {
+              "mapping": {
+                "derived": "#/components/schemas/Derived",
+                "inherited": "#/components/schemas/Inherited",
+                "measured": "#/components/schemas/Measured",
+                "minted": "#/components/schemas/Minted",
+                "pending": "#/components/schemas/Pending",
+                "pinned": "#/components/schemas/Pinned"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Derived"
+              },
+              {
+                "$ref": "#/components/schemas/Inherited"
+              },
+              {
+                "$ref": "#/components/schemas/Measured"
+              },
+              {
+                "$ref": "#/components/schemas/Minted"
+              },
+              {
+                "$ref": "#/components/schemas/Pinned"
+              },
+              {
+                "$ref": "#/components/schemas/Pending"
+              }
+            ],
+            "title": "Source"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AudioFile"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "value",
+          "source"
+        ],
+        "title": "Fact[AudioFile]",
+        "type": "object"
+      },
+      "Fact_Union_str__int__float__bool__list_str___": {
+        "additionalProperties": false,
+        "properties": {
+          "source": {
+            "discriminator": {
+              "mapping": {
+                "derived": "#/components/schemas/Derived",
+                "inherited": "#/components/schemas/Inherited",
+                "measured": "#/components/schemas/Measured",
+                "minted": "#/components/schemas/Minted",
+                "pending": "#/components/schemas/Pending",
+                "pinned": "#/components/schemas/Pinned"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Derived"
+              },
+              {
+                "$ref": "#/components/schemas/Inherited"
+              },
+              {
+                "$ref": "#/components/schemas/Measured"
+              },
+              {
+                "$ref": "#/components/schemas/Minted"
+              },
+              {
+                "$ref": "#/components/schemas/Pinned"
+              },
+              {
+                "$ref": "#/components/schemas/Pending"
+              }
+            ],
+            "title": "Source"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "value",
+          "source"
+        ],
+        "title": "Fact[Union[str, int, float, bool, list[str]]]",
+        "type": "object"
+      },
+      "Fact_list_Credit__": {
+        "additionalProperties": false,
+        "properties": {
+          "source": {
+            "discriminator": {
+              "mapping": {
+                "derived": "#/components/schemas/Derived",
+                "inherited": "#/components/schemas/Inherited",
+                "measured": "#/components/schemas/Measured",
+                "minted": "#/components/schemas/Minted",
+                "pending": "#/components/schemas/Pending",
+                "pinned": "#/components/schemas/Pinned"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Derived"
+              },
+              {
+                "$ref": "#/components/schemas/Inherited"
+              },
+              {
+                "$ref": "#/components/schemas/Measured"
+              },
+              {
+                "$ref": "#/components/schemas/Minted"
+              },
+              {
+                "$ref": "#/components/schemas/Pinned"
+              },
+              {
+                "$ref": "#/components/schemas/Pending"
+              }
+            ],
+            "title": "Source"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Credit"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "value",
+          "source"
+        ],
+        "title": "Fact[list[Credit]]",
+        "type": "object"
+      },
+      "Fact_list_FeedChapter__": {
+        "additionalProperties": false,
+        "properties": {
+          "source": {
+            "discriminator": {
+              "mapping": {
+                "derived": "#/components/schemas/Derived",
+                "inherited": "#/components/schemas/Inherited",
+                "measured": "#/components/schemas/Measured",
+                "minted": "#/components/schemas/Minted",
+                "pending": "#/components/schemas/Pending",
+                "pinned": "#/components/schemas/Pinned"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Derived"
+              },
+              {
+                "$ref": "#/components/schemas/Inherited"
+              },
+              {
+                "$ref": "#/components/schemas/Measured"
+              },
+              {
+                "$ref": "#/components/schemas/Minted"
+              },
+              {
+                "$ref": "#/components/schemas/Pinned"
+              },
+              {
+                "$ref": "#/components/schemas/Pending"
+              }
+            ],
+            "title": "Source"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FeedChapter"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "value",
+          "source"
+        ],
+        "title": "Fact[list[FeedChapter]]",
+        "type": "object"
+      },
+      "Fact_list_Soundbite__": {
+        "additionalProperties": false,
+        "properties": {
+          "source": {
+            "discriminator": {
+              "mapping": {
+                "derived": "#/components/schemas/Derived",
+                "inherited": "#/components/schemas/Inherited",
+                "measured": "#/components/schemas/Measured",
+                "minted": "#/components/schemas/Minted",
+                "pending": "#/components/schemas/Pending",
+                "pinned": "#/components/schemas/Pinned"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Derived"
+              },
+              {
+                "$ref": "#/components/schemas/Inherited"
+              },
+              {
+                "$ref": "#/components/schemas/Measured"
+              },
+              {
+                "$ref": "#/components/schemas/Minted"
+              },
+              {
+                "$ref": "#/components/schemas/Pinned"
+              },
+              {
+                "$ref": "#/components/schemas/Pending"
+              }
+            ],
+            "title": "Source"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Soundbite"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "value",
+          "source"
+        ],
+        "title": "Fact[list[Soundbite]]",
+        "type": "object"
+      },
+      "Fact_list_Transcript__": {
+        "additionalProperties": false,
+        "properties": {
+          "source": {
+            "discriminator": {
+              "mapping": {
+                "derived": "#/components/schemas/Derived",
+                "inherited": "#/components/schemas/Inherited",
+                "measured": "#/components/schemas/Measured",
+                "minted": "#/components/schemas/Minted",
+                "pending": "#/components/schemas/Pending",
+                "pinned": "#/components/schemas/Pinned"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Derived"
+              },
+              {
+                "$ref": "#/components/schemas/Inherited"
+              },
+              {
+                "$ref": "#/components/schemas/Measured"
+              },
+              {
+                "$ref": "#/components/schemas/Minted"
+              },
+              {
+                "$ref": "#/components/schemas/Pinned"
+              },
+              {
+                "$ref": "#/components/schemas/Pending"
+              }
+            ],
+            "title": "Source"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Transcript"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "value",
+          "source"
+        ],
+        "title": "Fact[list[Transcript]]",
+        "type": "object"
+      },
       "FadeCurve": {
         "description": "The shape of a clip edge's fade. Linear is the default and is left out of the file.",
         "enum": [
@@ -4554,6 +5570,25 @@
         "title": "FeaturesManifestResponse",
         "type": "object"
       },
+      "FeedChapter": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "number"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "title"
+        ],
+        "title": "FeedChapter",
+        "type": "object"
+      },
       "FeedGuestEditRequest": {
         "additionalProperties": false,
         "description": "One show-level edit from an Editor share; the share link names the episode.",
@@ -4581,6 +5616,113 @@
           "edit"
         ],
         "title": "FeedGuestEditRequest",
+        "type": "object"
+      },
+      "FeedServedResponse": {
+        "description": "Wire payload for ``GET /api/feed``, ``POST /api/feed/edit``, and ``POST /api/feed/write``.",
+        "properties": {
+          "itemXml": {
+            "title": "Itemxml",
+            "type": "string"
+          },
+          "view": {
+            "$ref": "#/components/schemas/FeedView"
+          }
+        },
+        "required": [
+          "view",
+          "itemXml"
+        ],
+        "title": "FeedServedResponse",
+        "type": "object"
+      },
+      "FeedView": {
+        "additionalProperties": false,
+        "properties": {
+          "channel": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Fact_Union_str__int__float__bool__list_str___"
+            },
+            "title": "Channel",
+            "type": "object"
+          },
+          "driftDetail": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Driftdetail"
+          },
+          "file": {
+            "enum": [
+              "none",
+              "current",
+              "stale"
+            ],
+            "title": "File",
+            "type": "string"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/Finding"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "item": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Fact_Union_str__int__float__bool__list_str___"
+            },
+            "title": "Item",
+            "type": "object"
+          },
+          "notesHtml": {
+            "title": "Noteshtml",
+            "type": "string"
+          },
+          "sections": {
+            "$ref": "#/components/schemas/Sections"
+          },
+          "show": {
+            "discriminator": {
+              "mapping": {
+                "choose": "#/components/schemas/ChooseShow",
+                "none": "#/components/schemas/NoShow",
+                "ready": "#/components/schemas/ReadyShow"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NoShow"
+              },
+              {
+                "$ref": "#/components/schemas/ChooseShow"
+              },
+              {
+                "$ref": "#/components/schemas/ReadyShow"
+              }
+            ],
+            "title": "Show"
+          }
+        },
+        "required": [
+          "show",
+          "channel",
+          "item",
+          "sections",
+          "notesHtml",
+          "findings",
+          "file"
+        ],
+        "title": "FeedView",
         "type": "object"
       },
       "FillRoomToneCommand": {
@@ -4725,6 +5867,918 @@
         "title": "FillRoomTonePayload",
         "type": "object"
       },
+      "Finding": {
+        "additionalProperties": false,
+        "properties": {
+          "fix": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "command": "#/components/schemas/CommandFix",
+                    "edit": "#/components/schemas/EditFix",
+                    "input": "#/components/schemas/InputFix"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/EditFix"
+                  },
+                  {
+                    "$ref": "#/components/schemas/InputFix"
+                  },
+                  {
+                    "$ref": "#/components/schemas/CommandFix"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fix"
+          },
+          "key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "platform": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Platform"
+          },
+          "severity": {
+            "enum": [
+              "blocker",
+              "warn",
+              "info"
+            ],
+            "title": "Severity",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "severity",
+          "platform",
+          "message",
+          "fix"
+        ],
+        "title": "Finding",
+        "type": "object"
+      },
+      "GeneratingWaveformEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "const": "generating",
+            "default": "generating",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "title": "GeneratingWaveformEntry",
+        "type": "object"
+      },
+      "GuestAuditionClipSkewResponse": {
+        "description": "Cross-track clip skew summary in an audition window.",
+        "properties": {
+          "any_skewed": {
+            "title": "Any Skewed",
+            "type": "boolean"
+          },
+          "pairs": {
+            "items": {
+              "$ref": "#/components/schemas/GuestAuditionSkewPairResponse"
+            },
+            "title": "Pairs",
+            "type": "array"
+          },
+          "threshold_sec": {
+            "title": "Threshold Sec",
+            "type": "number"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "threshold_sec",
+          "pairs",
+          "warnings",
+          "any_skewed"
+        ],
+        "title": "GuestAuditionClipSkewResponse",
+        "type": "object"
+      },
+      "GuestAuditionCommentResponse": {
+        "description": "Windowed comment summary in ``GuestAuditionContextResponse``.",
+        "properties": {
+          "author": {
+            "title": "Author",
+            "type": "string"
+          },
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "open_action_count": {
+            "title": "Open Action Count",
+            "type": "integer"
+          },
+          "resolved": {
+            "title": "Resolved",
+            "type": "boolean"
+          },
+          "timeline_end": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timeline End"
+          },
+          "timeline_start": {
+            "title": "Timeline Start",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "body",
+          "author",
+          "timeline_start",
+          "resolved",
+          "open_action_count"
+        ],
+        "title": "GuestAuditionCommentResponse",
+        "type": "object"
+      },
+      "GuestAuditionContextResponse": {
+        "description": "Wire payload for ``GET /api/review/{token}/daw/audition-context``.",
+        "properties": {
+          "clip_skew": {
+            "$ref": "#/components/schemas/GuestAuditionClipSkewResponse"
+          },
+          "comments": {
+            "items": {
+              "$ref": "#/components/schemas/GuestAuditionCommentResponse"
+            },
+            "title": "Comments",
+            "type": "array"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "edits": {
+            "$ref": "#/components/schemas/GuestAuditionEditsResponse"
+          },
+          "mid_sec": {
+            "title": "Mid Sec",
+            "type": "number"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "prosody_notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Prosody Notes",
+            "type": "array"
+          },
+          "render_status": {
+            "$ref": "#/components/schemas/GuestAuditionRenderStatusResponse"
+          },
+          "timeline_end": {
+            "title": "Timeline End",
+            "type": "number"
+          },
+          "timeline_start": {
+            "title": "Timeline Start",
+            "type": "number"
+          },
+          "tracks": {
+            "items": {
+              "$ref": "#/components/schemas/GuestAuditionTrackResponse"
+            },
+            "title": "Tracks",
+            "type": "array"
+          },
+          "visuals": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/GuestAuditionVisualResponse"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visuals"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "timeline_start",
+          "timeline_end",
+          "mid_sec",
+          "detail",
+          "tracks",
+          "clip_skew",
+          "comments",
+          "edits",
+          "render_status",
+          "warnings",
+          "summary",
+          "prosody_notes",
+          "note"
+        ],
+        "title": "GuestAuditionContextResponse",
+        "type": "object"
+      },
+      "GuestAuditionEditsResponse": {
+        "description": "Pending and applied edits overlapping the audition window.",
+        "properties": {
+          "applied": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Applied",
+            "type": "array"
+          },
+          "pending": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Pending",
+            "type": "array"
+          }
+        },
+        "required": [
+          "pending",
+          "applied"
+        ],
+        "title": "GuestAuditionEditsResponse",
+        "type": "object"
+      },
+      "GuestAuditionEffectResponse": {
+        "description": "Active (non-bypassed) processing chain effect on a track.",
+        "properties": {
+          "bypass": {
+            "const": false,
+            "title": "Bypass",
+            "type": "boolean"
+          },
+          "effect": {
+            "title": "Effect",
+            "type": "string"
+          },
+          "params": {
+            "additionalProperties": true,
+            "title": "Params",
+            "type": "object"
+          }
+        },
+        "required": [
+          "effect",
+          "bypass",
+          "params"
+        ],
+        "title": "GuestAuditionEffectResponse",
+        "type": "object"
+      },
+      "GuestAuditionProsodyResponse": {
+        "description": "Guest-safe prosody summary (no host rerun hint or exception text).",
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "segments": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Segments"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "truncated": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Truncated"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "GuestAuditionProsodyResponse",
+        "type": "object"
+      },
+      "GuestAuditionRenderStatusResponse": {
+        "description": "Render freshness summary inside ``GuestAuditionContextResponse``.",
+        "properties": {
+          "needs_rerender": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Needs Rerender"
+          },
+          "premix_exists": {
+            "title": "Premix Exists",
+            "type": "boolean"
+          },
+          "reconciliation_stale": {
+            "title": "Reconciliation Stale",
+            "type": "boolean"
+          },
+          "tracks": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/GuestAuditionStemStatusResponse"
+            },
+            "title": "Tracks",
+            "type": "object"
+          }
+        },
+        "required": [
+          "tracks",
+          "premix_exists",
+          "reconciliation_stale"
+        ],
+        "title": "GuestAuditionRenderStatusResponse",
+        "type": "object"
+      },
+      "GuestAuditionSkewPairResponse": {
+        "description": "Pairwise track source-clock delta and skew check.",
+        "properties": {
+          "skew_sec": {
+            "title": "Skew Sec",
+            "type": "number"
+          },
+          "skewed": {
+            "title": "Skewed",
+            "type": "boolean"
+          },
+          "source_delta_sec": {
+            "title": "Source Delta Sec",
+            "type": "number"
+          },
+          "track_a": {
+            "title": "Track A",
+            "type": "string"
+          },
+          "track_b": {
+            "title": "Track B",
+            "type": "string"
+          }
+        },
+        "required": [
+          "track_a",
+          "track_b",
+          "source_delta_sec",
+          "skew_sec",
+          "skewed"
+        ],
+        "title": "GuestAuditionSkewPairResponse",
+        "type": "object"
+      },
+      "GuestAuditionSourceSpanResponse": {
+        "description": "Mapped source interval for a track inside an audition window.",
+        "properties": {
+          "clock": {
+            "const": "source",
+            "title": "Clock",
+            "type": "string"
+          },
+          "end": {
+            "title": "End",
+            "type": "number"
+          },
+          "start": {
+            "title": "Start",
+            "type": "number"
+          }
+        },
+        "required": [
+          "clock",
+          "start",
+          "end"
+        ],
+        "title": "GuestAuditionSourceSpanResponse",
+        "type": "object"
+      },
+      "GuestAuditionStemStatusResponse": {
+        "description": "Per-track stem existence and freshness in ``GuestAuditionRenderStatusResponse``.",
+        "properties": {
+          "stem_exists": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stem Exists"
+          },
+          "stem_is_fresh": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stem Is Fresh"
+          }
+        },
+        "title": "GuestAuditionStemStatusResponse",
+        "type": "object"
+      },
+      "GuestAuditionTrackResponse": {
+        "description": "Per-track caption and effect summary in ``GuestAuditionContextResponse``.",
+        "properties": {
+          "effects": {
+            "items": {
+              "$ref": "#/components/schemas/GuestAuditionEffectResponse"
+            },
+            "title": "Effects",
+            "type": "array"
+          },
+          "kind": {
+            "const": "transcript_caption",
+            "title": "Kind",
+            "type": "string"
+          },
+          "muted": {
+            "title": "Muted",
+            "type": "boolean"
+          },
+          "prosody": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GuestAuditionProsodyResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source_at_mid": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source At Mid"
+          },
+          "source_spans": {
+            "items": {
+              "$ref": "#/components/schemas/GuestAuditionSourceSpanResponse"
+            },
+            "title": "Source Spans",
+            "type": "array"
+          },
+          "suppressed_only": {
+            "title": "Suppressed Only",
+            "type": "boolean"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "track_id": {
+            "title": "Track Id",
+            "type": "string"
+          },
+          "word_aligner": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Word Aligner"
+          },
+          "word_count": {
+            "title": "Word Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "track_id",
+          "kind",
+          "source_spans",
+          "word_count",
+          "text",
+          "suppressed_only",
+          "effects",
+          "muted"
+        ],
+        "title": "GuestAuditionTrackResponse",
+        "type": "object"
+      },
+      "GuestAuditionVisualResponse": {
+        "description": "Per-track relative diagnostic PNG URLs (or generic error) when ``visual=True``.",
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "spec_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spec Path"
+          },
+          "track_id": {
+            "title": "Track Id",
+            "type": "string"
+          },
+          "wave_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wave Path"
+          }
+        },
+        "required": [
+          "track_id"
+        ],
+        "title": "GuestAuditionVisualResponse",
+        "type": "object"
+      },
+      "GuestDocumentCommandRecordResponse": {
+        "description": "Reduced command descriptor returned on guest document commands (type only).",
+        "properties": {
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "title": "GuestDocumentCommandRecordResponse",
+        "type": "object"
+      },
+      "GuestDocumentCommandResponse": {
+        "description": "Wire payload for ``POST /api/review/{token}/daw/document/command``.",
+        "properties": {
+          "command": {
+            "$ref": "#/components/schemas/GuestDocumentCommandRecordResponse"
+          },
+          "dry_run": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dry Run"
+          },
+          "guest_step": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Guest Step"
+          },
+          "history_head_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "History Head Id"
+          },
+          "idempotent": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Idempotent"
+          },
+          "needs_confirmation": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Needs Confirmation"
+          },
+          "ok": {
+            "const": true,
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "plane": {
+            "anyOf": [
+              {
+                "const": "document",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plane"
+          },
+          "restore_conflicts": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Restore Conflicts"
+          },
+          "review_result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DocumentReviewResultResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "server_seq": {
+            "title": "Server Seq",
+            "type": "integer"
+          },
+          "snapshot": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GuestDocumentStateResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "split_outcome": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DocumentSplitOutcomeResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "type": {
+            "const": "Applied",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "type",
+          "command",
+          "server_seq"
+        ],
+        "title": "GuestDocumentCommandResponse",
+        "type": "object"
+      },
+      "GuestDocumentStateResponse": {
+        "description": "Wire payload for ``GET /api/review/{token}/daw/document/state`` and command ``snapshot``.",
+        "properties": {
+          "active_version_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Version Id"
+          },
+          "comments": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/TimelineComment"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comments"
+          },
+          "delta": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DocumentDeltaPayloadResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DocumentFileRevisionResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "file_before": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DocumentFileRevisionResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "history": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GuestHistoryStateResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "patch": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectProjectionPatchResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "project": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "resync": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resync"
+          },
+          "server_seq": {
+            "title": "Server Seq",
+            "type": "integer"
+          },
+          "state_token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State Token"
+          }
+        },
+        "required": [
+          "server_seq"
+        ],
+        "title": "GuestDocumentStateResponse",
+        "type": "object"
+      },
       "GuestExpectedTimingWord": {
         "additionalProperties": false,
         "properties": {
@@ -4777,6 +6831,107 @@
           }
         },
         "title": "GuestExportRequest",
+        "type": "object"
+      },
+      "GuestHistoryStateResponse": {
+        "description": "Sanitized document history state for a guest viewer.",
+        "properties": {
+          "can_redo": {
+            "title": "Can Redo",
+            "type": "boolean"
+          },
+          "can_undo": {
+            "title": "Can Undo",
+            "type": "boolean"
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cursor"
+          },
+          "edit_head_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Edit Head Id"
+          },
+          "entries": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entries"
+          },
+          "groups": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Groups"
+          },
+          "head_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Head Id"
+          }
+        },
+        "required": [
+          "can_undo",
+          "can_redo"
+        ],
+        "title": "GuestHistoryStateResponse",
+        "type": "object"
+      },
+      "GuestNewerVersionResponse": {
+        "description": "Summary of the latest published review version when a pinned link is behind.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label"
+        ],
+        "title": "GuestNewerVersionResponse",
         "type": "object"
       },
       "GuestPipelineRunRequest": {
@@ -4913,6 +7068,173 @@
         "title": "GuestPipelineRunRequest",
         "type": "object"
       },
+      "GuestProjectMetaResponse": {
+        "description": "Wire payload for ``GET /api/review/{token}/daw/meta`` (omits host ``path``).",
+        "properties": {
+          "mtime_ns": {
+            "title": "Mtime Ns",
+            "type": "integer"
+          },
+          "server_seq": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Server Seq"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "mtime_ns",
+          "size"
+        ],
+        "title": "GuestProjectMetaResponse",
+        "type": "object"
+      },
+      "GuestProxyCorsBlockedResponse": {
+        "description": "CORS probe fallback notice when guests must fetch proxy chunks via the share.",
+        "properties": {
+          "origin": {
+            "title": "Origin",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "origin"
+        ],
+        "title": "GuestProxyCorsBlockedResponse",
+        "type": "object"
+      },
+      "GuestProxyDescriptorResponse": {
+        "description": "Published proxy chunk descriptor and relative or signed chunk URLs.",
+        "properties": {
+          "chunk_count": {
+            "title": "Chunk Count",
+            "type": "integer"
+          },
+          "chunk_sec": {
+            "title": "Chunk Sec",
+            "type": "number"
+          },
+          "duration_sec": {
+            "title": "Duration Sec",
+            "type": "number"
+          },
+          "hash": {
+            "title": "Hash",
+            "type": "string"
+          },
+          "overlap_ms": {
+            "title": "Overlap Ms",
+            "type": "integer"
+          },
+          "urls": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Urls",
+            "type": "array"
+          }
+        },
+        "required": [
+          "hash",
+          "chunk_sec",
+          "overlap_ms",
+          "chunk_count",
+          "duration_sec",
+          "urls"
+        ],
+        "title": "GuestProxyDescriptorResponse",
+        "type": "object"
+      },
+      "GuestProxyManifestResponse": {
+        "description": "Wire payload for ``GET /api/review/{token}/daw/proxy/manifest``.",
+        "properties": {
+          "artifacts": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/GuestProxyDescriptorResponse"
+            },
+            "title": "Artifacts",
+            "type": "object"
+          },
+          "object_store_cors": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GuestProxyCorsBlockedResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "occurrences": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/GuestProxyOccurrenceResponse"
+            },
+            "title": "Occurrences",
+            "type": "object"
+          },
+          "project_basis": {
+            "$ref": "#/components/schemas/ProxyProjectBasis"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "tracks": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/GuestProxyDescriptorResponse"
+            },
+            "title": "Tracks",
+            "type": "object"
+          }
+        },
+        "required": [
+          "revision",
+          "project_basis",
+          "tracks",
+          "artifacts",
+          "occurrences"
+        ],
+        "title": "GuestProxyManifestResponse",
+        "type": "object"
+      },
+      "GuestProxyOccurrenceResponse": {
+        "description": "Per-clip proxy artifact binding in ``GuestProxyManifestResponse``.",
+        "properties": {
+          "artifactId": {
+            "title": "Artifactid",
+            "type": "string"
+          },
+          "bakesMutes": {
+            "title": "Bakesmutes",
+            "type": "boolean"
+          },
+          "outputTrackId": {
+            "title": "Outputtrackid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "artifactId",
+          "outputTrackId",
+          "bakesMutes"
+        ],
+        "title": "GuestProxyOccurrenceResponse",
+        "type": "object"
+      },
       "GuestRefineDoneRequest": {
         "additionalProperties": false,
         "description": "Mark the transcript checked; the share, not the body, says who did it.",
@@ -4989,6 +7311,97 @@
           "replacement"
         ],
         "title": "GuestReplacementPreviewRequest",
+        "type": "object"
+      },
+      "GuestReviewMetaResponse": {
+        "description": "Sanitized episode metadata exposed on guest review links.",
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "title": "GuestReviewMetaResponse",
+        "type": "object"
+      },
+      "GuestReviewVersionResponse": {
+        "description": "Sanitized review mix version metadata (excludes ``object_store_*`` fields).",
+        "properties": {
+          "audio_relpath": {
+            "title": "Audio Relpath",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "duration_sec": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Sec"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "mp3_relpath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mp3 Relpath"
+          },
+          "sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sha256"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "created_at",
+          "audio_relpath"
+        ],
+        "title": "GuestReviewVersionResponse",
         "type": "object"
       },
       "GuestSpeakerMoveLaneSpanRequest": {
@@ -5245,6 +7658,157 @@
           }
         },
         "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "InaudibleCutDetails": {
+        "properties": {
+          "absorb_trailing_silence": {
+            "title": "Absorb Trailing Silence",
+            "type": "boolean"
+          },
+          "max_shift_ms": {
+            "title": "Max Shift Ms",
+            "type": "number"
+          },
+          "search_window_ms": {
+            "title": "Search Window Ms",
+            "type": "number"
+          },
+          "strategy": {
+            "title": "Strategy",
+            "type": "string"
+          },
+          "trailing_energy_extended": {
+            "title": "Trailing Energy Extended",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "strategy",
+          "search_window_ms",
+          "max_shift_ms",
+          "trailing_energy_extended",
+          "absorb_trailing_silence"
+        ],
+        "title": "InaudibleCutDetails",
+        "type": "object"
+      },
+      "InaudibleCutPassthroughDetails": {
+        "properties": {
+          "strategy": {
+            "title": "Strategy",
+            "type": "string"
+          }
+        },
+        "required": [
+          "strategy"
+        ],
+        "title": "InaudibleCutPassthroughDetails",
+        "type": "object"
+      },
+      "InaudibleCutPreview": {
+        "properties": {
+          "confidence": {
+            "title": "Confidence",
+            "type": "number"
+          },
+          "details": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InaudibleCutDetails"
+              },
+              {
+                "$ref": "#/components/schemas/InaudibleCutPassthroughDetails"
+              }
+            ],
+            "title": "Details"
+          },
+          "end": {
+            "title": "End",
+            "type": "number"
+          },
+          "mode": {
+            "enum": [
+              "vocal_transcript_guided",
+              "waveform_only"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "shifted_end_ms": {
+            "title": "Shifted End Ms",
+            "type": "number"
+          },
+          "shifted_start_ms": {
+            "title": "Shifted Start Ms",
+            "type": "number"
+          },
+          "start": {
+            "title": "Start",
+            "type": "number"
+          },
+          "timeline_mode": {
+            "title": "Timeline Mode",
+            "type": "boolean"
+          },
+          "track_id": {
+            "title": "Track Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "track_id",
+          "timeline_mode",
+          "start",
+          "end",
+          "mode",
+          "shifted_start_ms",
+          "shifted_end_ms",
+          "confidence",
+          "details"
+        ],
+        "title": "InaudibleCutPreview",
+        "type": "object"
+      },
+      "Inherited": {
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "title": "From",
+            "type": "string"
+          },
+          "kind": {
+            "const": "inherited",
+            "default": "inherited",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from"
+        ],
+        "title": "Inherited",
+        "type": "object"
+      },
+      "InputFix": {
+        "additionalProperties": false,
+        "description": "Only a person can supply the value for ``key``; a surface asks, then sends a set.",
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "const": "input",
+            "default": "input",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "title": "InputFix",
         "type": "object"
       },
       "InsertGapCommand": {
@@ -5667,6 +8231,46 @@
         "title": "McpEndpointDiscoveryResponse",
         "type": "object"
       },
+      "Measured": {
+        "additionalProperties": false,
+        "properties": {
+          "file": {
+            "title": "File",
+            "type": "string"
+          },
+          "kind": {
+            "const": "measured",
+            "default": "measured",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Measured",
+        "type": "object"
+      },
+      "Minted": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "kind": {
+            "const": "minted",
+            "default": "minted",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at"
+        ],
+        "title": "Minted",
+        "type": "object"
+      },
       "MoveByTextCommand": {
         "properties": {
           "causation_id": {
@@ -6000,6 +8604,25 @@
         "title": "MoveSegmentPayload",
         "type": "object"
       },
+      "NoShow": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "none",
+            "default": "none",
+            "title": "Kind",
+            "type": "string"
+          },
+          "suggest": {
+            "$ref": "#/components/schemas/ShowSuggestion"
+          }
+        },
+        "required": [
+          "suggest"
+        ],
+        "title": "NoShow",
+        "type": "object"
+      },
       "PasteExtract": {
         "additionalProperties": true,
         "description": "Clipboard extract for PasteSegment (opaque dict-compatible fields).",
@@ -6169,6 +8792,55 @@
         "title": "PasteSegmentPayload",
         "type": "object"
       },
+      "Pending": {
+        "additionalProperties": false,
+        "properties": {
+          "fix": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "command": "#/components/schemas/CommandFix",
+                    "edit": "#/components/schemas/EditFix",
+                    "input": "#/components/schemas/InputFix"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/EditFix"
+                  },
+                  {
+                    "$ref": "#/components/schemas/InputFix"
+                  },
+                  {
+                    "$ref": "#/components/schemas/CommandFix"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fix"
+          },
+          "kind": {
+            "const": "pending",
+            "default": "pending",
+            "title": "Kind",
+            "type": "string"
+          },
+          "why": {
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "why"
+        ],
+        "title": "Pending",
+        "type": "object"
+      },
       "PendingEditBaseline": {
         "additionalProperties": false,
         "description": "The saved identity and bounds a pending-edit update was based on.",
@@ -6231,6 +8903,310 @@
           "text"
         ],
         "title": "PhraseCorrectionItem",
+        "type": "object"
+      },
+      "Pinned": {
+        "additionalProperties": false,
+        "properties": {
+          "by": {
+            "enum": [
+              "person",
+              "agent",
+              "guest"
+            ],
+            "title": "By",
+            "type": "string"
+          },
+          "drifted": {
+            "default": false,
+            "title": "Drifted",
+            "type": "boolean"
+          },
+          "kind": {
+            "const": "pinned",
+            "default": "pinned",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "by"
+        ],
+        "title": "Pinned",
+        "type": "object"
+      },
+      "ProjectProjectionPatchResponse": {
+        "description": "Partial ``ProjectView`` patch returned by ``?phase=`` slices other than ``full``/``shell``.",
+        "properties": {
+          "clips": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clips"
+          },
+          "comments": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comments"
+          },
+          "effects_by_track": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effects By Track"
+          },
+          "envelopes": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Envelopes"
+          },
+          "history": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "History"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          },
+          "render_status": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Render Status"
+          },
+          "tracks": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/TrackView"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tracks"
+          },
+          "transcript": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transcript"
+          }
+        },
+        "title": "ProjectProjectionPatchResponse",
+        "type": "object"
+      },
+      "ProjectView": {
+        "properties": {
+          "applied_edits": {
+            "additionalProperties": true,
+            "title": "Applied Edits",
+            "type": "object"
+          },
+          "chapters": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Chapters",
+            "type": "array"
+          },
+          "clips": {
+            "additionalProperties": true,
+            "title": "Clips",
+            "type": "object"
+          },
+          "comments": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Comments",
+            "type": "array"
+          },
+          "edit_boundaries": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Edit Boundaries",
+            "type": "array"
+          },
+          "edit_impact": {
+            "additionalProperties": true,
+            "title": "Edit Impact",
+            "type": "object"
+          },
+          "effects_by_track": {
+            "additionalProperties": {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "title": "Effects By Track",
+            "type": "object"
+          },
+          "envelopes": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Envelopes",
+            "type": "array"
+          },
+          "history": {
+            "additionalProperties": true,
+            "title": "History",
+            "type": "object"
+          },
+          "meta": {
+            "additionalProperties": true,
+            "title": "Meta",
+            "type": "object"
+          },
+          "pending_edits": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Pending Edits",
+            "type": "array"
+          },
+          "project_path": {
+            "title": "Project Path",
+            "type": "string"
+          },
+          "render_status": {
+            "additionalProperties": true,
+            "title": "Render Status",
+            "type": "object"
+          },
+          "session_suggestions": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Session Suggestions",
+            "type": "array"
+          },
+          "social_clips": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Social Clips",
+            "type": "array"
+          },
+          "timeline_duration_sec": {
+            "title": "Timeline Duration Sec",
+            "type": "number"
+          },
+          "tracks": {
+            "items": {
+              "$ref": "#/components/schemas/TrackView"
+            },
+            "title": "Tracks",
+            "type": "array"
+          },
+          "transcript": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transcript"
+          }
+        },
+        "required": [
+          "project_path",
+          "meta",
+          "timeline_duration_sec",
+          "tracks",
+          "clips",
+          "chapters",
+          "pending_edits",
+          "applied_edits",
+          "effects_by_track",
+          "envelopes",
+          "render_status",
+          "edit_impact",
+          "history"
+        ],
+        "title": "ProjectView",
         "type": "object"
       },
       "ProposeSocialClipsCommand": {
@@ -6472,6 +9448,90 @@
         "title": "ProposeTightenPayload",
         "type": "object"
       },
+      "ProxyClipBasis": {
+        "properties": {
+          "origin_track_id": {
+            "title": "Origin Track Id",
+            "type": "string"
+          },
+          "source_end": {
+            "exclusiveMinimum": 0.0,
+            "title": "Source End",
+            "type": "number"
+          },
+          "source_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Id"
+          },
+          "source_start": {
+            "minimum": 0.0,
+            "title": "Source Start",
+            "type": "number"
+          },
+          "timeline_end": {
+            "exclusiveMinimum": 0.0,
+            "title": "Timeline End",
+            "type": "number"
+          },
+          "timeline_start": {
+            "minimum": 0.0,
+            "title": "Timeline Start",
+            "type": "number"
+          },
+          "track_id": {
+            "title": "Track Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "track_id",
+          "origin_track_id",
+          "source_id",
+          "source_start",
+          "source_end",
+          "timeline_start",
+          "timeline_end"
+        ],
+        "title": "ProxyClipBasis",
+        "type": "object"
+      },
+      "ProxyProjectBasis": {
+        "properties": {
+          "clips": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ProxyClipBasis"
+            },
+            "title": "Clips",
+            "type": "object"
+          },
+          "history_head_id": {
+            "minLength": 1,
+            "title": "History Head Id",
+            "type": "string"
+          },
+          "render_hashes": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Render Hashes",
+            "type": "object"
+          }
+        },
+        "required": [
+          "history_head_id",
+          "render_hashes",
+          "clips"
+        ],
+        "title": "ProxyProjectBasis",
+        "type": "object"
+      },
       "QuietSpan": {
         "description": "``[start_s, end_s)`` in source seconds that the solver certified quiet.",
         "properties": {
@@ -6529,6 +9589,84 @@
           "end"
         ],
         "title": "RangeInterval",
+        "type": "object"
+      },
+      "ReadyShow": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "ready",
+            "default": "ready",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "ReadyShow",
+        "type": "object"
+      },
+      "ReadyWaveformEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "base_spp": {
+            "title": "Base Spp",
+            "type": "integer"
+          },
+          "bins_per_tile": {
+            "title": "Bins Per Tile",
+            "type": "integer"
+          },
+          "channels": {
+            "title": "Channels",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "level_factor": {
+            "title": "Level Factor",
+            "type": "integer"
+          },
+          "levels": {
+            "items": {
+              "$ref": "#/components/schemas/WaveformLevel"
+            },
+            "title": "Levels",
+            "type": "array"
+          },
+          "sample_rate": {
+            "title": "Sample Rate",
+            "type": "integer"
+          },
+          "status": {
+            "const": "ready",
+            "default": "ready",
+            "title": "Status",
+            "type": "string"
+          },
+          "total_frames": {
+            "title": "Total Frames",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "sample_rate",
+          "channels",
+          "total_frames",
+          "base_spp",
+          "level_factor",
+          "bins_per_tile",
+          "levels"
+        ],
+        "title": "ReadyWaveformEntry",
         "type": "object"
       },
       "ReconcileTranscriptCommand": {
@@ -8455,6 +11593,106 @@
         "title": "RestoreClipBleedPayload",
         "type": "object"
       },
+      "ReviewPeaksResponse": {
+        "description": "Wire payload for ``GET /api/review/{token}/peaks`` (512 loudness values 0..1, or ``[]``).",
+        "items": {
+          "type": "number"
+        },
+        "title": "ReviewPeaksResponse",
+        "type": "array"
+      },
+      "ReviewProjectViewResponse": {
+        "description": "Wire payload for ``GET /api/review/{token}/project``.",
+        "properties": {
+          "author": {
+            "title": "Author",
+            "type": "string"
+          },
+          "capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Capabilities",
+            "type": "array"
+          },
+          "comments": {
+            "items": {
+              "$ref": "#/components/schemas/TimelineComment"
+            },
+            "title": "Comments",
+            "type": "array"
+          },
+          "frozen_review_view": {
+            "title": "Frozen Review View",
+            "type": "boolean"
+          },
+          "guest_mode": {
+            "title": "Guest Mode",
+            "type": "string"
+          },
+          "link_follows_latest": {
+            "title": "Link Follows Latest",
+            "type": "boolean"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/GuestReviewMetaResponse"
+          },
+          "mode": {
+            "const": "review",
+            "title": "Mode",
+            "type": "string"
+          },
+          "newer_version": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GuestNewerVersionResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reads_transcript_words": {
+            "title": "Reads Transcript Words",
+            "type": "boolean"
+          },
+          "review_version": {
+            "$ref": "#/components/schemas/GuestReviewVersionResponse"
+          },
+          "timeline_duration_sec": {
+            "title": "Timeline Duration Sec",
+            "type": "number"
+          },
+          "token": {
+            "title": "Token",
+            "type": "string"
+          },
+          "tracks": {
+            "items": {
+              "$ref": "#/components/schemas/TrackView"
+            },
+            "title": "Tracks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "mode",
+          "guest_mode",
+          "reads_transcript_words",
+          "token",
+          "author",
+          "meta",
+          "timeline_duration_sec",
+          "review_version",
+          "frozen_review_view",
+          "link_follows_latest",
+          "comments",
+          "tracks",
+          "capabilities"
+        ],
+        "title": "ReviewProjectViewResponse",
+        "type": "object"
+      },
       "RippleDeleteTextCommand": {
         "properties": {
           "causation_id": {
@@ -8747,6 +11985,39 @@
           "end_s"
         ],
         "title": "RoomToneFill",
+        "type": "object"
+      },
+      "Sections": {
+        "additionalProperties": false,
+        "properties": {
+          "art": {
+            "$ref": "#/components/schemas/Fact_Art_"
+          },
+          "audio": {
+            "$ref": "#/components/schemas/Fact_AudioFile_"
+          },
+          "chapters": {
+            "$ref": "#/components/schemas/Fact_list_FeedChapter__"
+          },
+          "credits": {
+            "$ref": "#/components/schemas/Fact_list_Credit__"
+          },
+          "soundbites": {
+            "$ref": "#/components/schemas/Fact_list_Soundbite__"
+          },
+          "transcripts": {
+            "$ref": "#/components/schemas/Fact_list_Transcript__"
+          }
+        },
+        "required": [
+          "art",
+          "audio",
+          "chapters",
+          "credits",
+          "transcripts",
+          "soundbites"
+        ],
+        "title": "Sections",
         "type": "object"
       },
       "SegmentRef": {
@@ -11787,6 +15058,75 @@
         "title": "ShortenWordGapsPayload",
         "type": "object"
       },
+      "ShowChoice": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title"
+        ],
+        "title": "ShowChoice",
+        "type": "object"
+      },
+      "ShowSuggestion": {
+        "additionalProperties": false,
+        "properties": {
+          "hosts": {
+            "items": {
+              "$ref": "#/components/schemas/Credit"
+            },
+            "title": "Hosts",
+            "type": "array"
+          },
+          "language": {
+            "title": "Language",
+            "type": "string"
+          }
+        },
+        "required": [
+          "language",
+          "hosts"
+        ],
+        "title": "ShowSuggestion",
+        "type": "object"
+      },
+      "SilenceIslandWire": {
+        "properties": {
+          "duration": {
+            "title": "Duration",
+            "type": "number"
+          },
+          "end": {
+            "title": "End",
+            "type": "number"
+          },
+          "midpoint": {
+            "title": "Midpoint",
+            "type": "number"
+          },
+          "start": {
+            "title": "Start",
+            "type": "number"
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "duration",
+          "midpoint"
+        ],
+        "title": "SilenceIslandWire",
+        "type": "object"
+      },
       "SkipSessionSuggestionCommand": {
         "properties": {
           "causation_id": {
@@ -11888,6 +15228,30 @@
           "suggestion_id"
         ],
         "title": "SkipSessionSuggestionPayload",
+        "type": "object"
+      },
+      "Soundbite": {
+        "additionalProperties": false,
+        "properties": {
+          "end": {
+            "title": "End",
+            "type": "number"
+          },
+          "start": {
+            "title": "Start",
+            "type": "number"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "start",
+          "end"
+        ],
+        "title": "Soundbite",
         "type": "object"
       },
       "SourceSpan": {
@@ -13175,6 +16539,140 @@
         "title": "SuppressLowAudibilityPayload",
         "type": "object"
       },
+      "TimelineComment": {
+        "description": "Review feedback anchored to the session/timeline clock.",
+        "properties": {
+          "action_items": {
+            "items": {
+              "$ref": "#/components/schemas/CommentActionItem"
+            },
+            "title": "Action Items",
+            "type": "array"
+          },
+          "author": {
+            "title": "Author",
+            "type": "string"
+          },
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "edit_decision_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Edit Decision Id"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "replies": {
+            "items": {
+              "$ref": "#/components/schemas/CommentReply"
+            },
+            "title": "Replies",
+            "type": "array"
+          },
+          "resolved": {
+            "default": false,
+            "title": "Resolved",
+            "type": "boolean"
+          },
+          "resolved_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved At"
+          },
+          "resolved_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved By"
+          },
+          "review_version_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Version Id"
+          },
+          "timeline_end": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timeline End"
+          },
+          "timeline_spans": {
+            "items": {
+              "$ref": "#/components/schemas/RangeInterval"
+            },
+            "maxItems": 1000,
+            "title": "Timeline Spans",
+            "type": "array"
+          },
+          "timeline_start": {
+            "title": "Timeline Start",
+            "type": "number"
+          },
+          "track_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Track Ids",
+            "type": "array"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "id",
+          "body",
+          "author",
+          "created_at",
+          "timeline_start"
+        ],
+        "title": "TimelineComment",
+        "type": "object"
+      },
       "TimingStep": {
         "properties": {
           "at": {
@@ -13201,6 +16699,202 @@
           "delta_sec"
         ],
         "title": "TimingStep",
+        "type": "object"
+      },
+      "TrackView": {
+        "properties": {
+          "balance_measured_lufs": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Balance Measured Lufs"
+          },
+          "balance_stale": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Balance Stale"
+          },
+          "balance_ungated": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Balance Ungated"
+          },
+          "duration_sec": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Sec"
+          },
+          "fader_db": {
+            "default": 0.0,
+            "title": "Fader Db",
+            "type": "number"
+          },
+          "fx_count": {
+            "default": 0,
+            "title": "Fx Count",
+            "type": "integer"
+          },
+          "gain_db": {
+            "default": 0.0,
+            "title": "Gain Db",
+            "type": "number"
+          },
+          "has_source_audio": {
+            "default": false,
+            "title": "Has Source Audio",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "media_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Media Path"
+          },
+          "muted": {
+            "default": false,
+            "title": "Muted",
+            "type": "boolean"
+          },
+          "range_media_seal": {
+            "default": "",
+            "title": "Range Media Seal",
+            "type": "string"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "room_tone_kind": {
+            "default": "none",
+            "enum": [
+              "none",
+              "recorded",
+              "extracted"
+            ],
+            "title": "Room Tone Kind",
+            "type": "string"
+          },
+          "speaker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speaker"
+          },
+          "speaker_audio_sec": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speaker Audio Sec"
+          },
+          "speaker_split_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speaker Split Id"
+          },
+          "stem_is_fresh": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stem Is Fresh"
+          },
+          "timeline_empty": {
+            "default": false,
+            "title": "Timeline Empty",
+            "type": "boolean"
+          },
+          "transcribed": {
+            "default": false,
+            "title": "Transcribed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "role"
+        ],
+        "title": "TrackView",
+        "type": "object"
+      },
+      "Transcript": {
+        "additionalProperties": false,
+        "properties": {
+          "format": {
+            "enum": [
+              "VTT",
+              "SRT",
+              "TXT"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "language": {
+            "title": "Language",
+            "type": "string"
+          }
+        },
+        "required": [
+          "format",
+          "language"
+        ],
+        "title": "Transcript",
         "type": "object"
       },
       "TranscriptRefineStatusView": {
@@ -13461,6 +17155,26 @@
           "expected_token"
         ],
         "title": "TrimClipEdgePayload",
+        "type": "object"
+      },
+      "UnavailableWaveformEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "status": {
+            "const": "unavailable",
+            "default": "unavailable",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "UnavailableWaveformEntry",
         "type": "object"
       },
       "UndoHistoryCommand": {
@@ -14252,6 +17966,79 @@
         "title": "UpdateSocialClipPayload",
         "type": "object"
       },
+      "UploadChunkDone": {
+        "properties": {
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "complete": {
+            "const": true,
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "duration_sec": {
+            "title": "Duration Sec",
+            "type": "number"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "rel_path": {
+            "title": "Rel Path",
+            "type": "string"
+          },
+          "upload_id": {
+            "title": "Upload Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rel_path",
+          "filename",
+          "bytes",
+          "duration_sec",
+          "complete",
+          "upload_id"
+        ],
+        "title": "UploadChunkDone",
+        "type": "object"
+      },
+      "UploadChunkPending": {
+        "properties": {
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "chunks_received": {
+            "title": "Chunks Received",
+            "type": "integer"
+          },
+          "complete": {
+            "const": false,
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "total_chunks": {
+            "title": "Total Chunks",
+            "type": "integer"
+          },
+          "upload_id": {
+            "title": "Upload Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "complete",
+          "upload_id",
+          "chunks_received",
+          "total_chunks",
+          "bytes"
+        ],
+        "title": "UploadChunkPending",
+        "type": "object"
+      },
       "ValidationError": {
         "properties": {
           "ctx": {
@@ -14419,6 +18206,120 @@
         ],
         "title": "ViewProjection",
         "type": "string"
+      },
+      "WaveformLevel": {
+        "additionalProperties": false,
+        "properties": {
+          "bins": {
+            "title": "Bins",
+            "type": "integer"
+          },
+          "spp": {
+            "title": "Spp",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "spp",
+          "bins"
+        ],
+        "title": "WaveformLevel",
+        "type": "object"
+      },
+      "WaveformSnapWindow": {
+        "properties": {
+          "end": {
+            "title": "End",
+            "type": "number"
+          },
+          "islands": {
+            "items": {
+              "$ref": "#/components/schemas/SilenceIslandWire"
+            },
+            "title": "Islands",
+            "type": "array"
+          },
+          "preview": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InaudibleCutPreview"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "start": {
+            "title": "Start",
+            "type": "number"
+          },
+          "ticks": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Ticks",
+            "type": "array"
+          },
+          "timeline_mode": {
+            "title": "Timeline Mode",
+            "type": "boolean"
+          },
+          "track_id": {
+            "title": "Track Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "track_id",
+          "start",
+          "end",
+          "timeline_mode",
+          "preview",
+          "islands",
+          "ticks"
+        ],
+        "title": "WaveformSnapWindow",
+        "type": "object"
+      },
+      "WaveformStatusResult": {
+        "additionalProperties": false,
+        "properties": {
+          "format_version": {
+            "title": "Format Version",
+            "type": "integer"
+          },
+          "media": {
+            "additionalProperties": {
+              "discriminator": {
+                "mapping": {
+                  "generating": "#/components/schemas/GeneratingWaveformEntry",
+                  "ready": "#/components/schemas/ReadyWaveformEntry",
+                  "unavailable": "#/components/schemas/UnavailableWaveformEntry"
+                },
+                "propertyName": "status"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/ReadyWaveformEntry"
+                },
+                {
+                  "$ref": "#/components/schemas/GeneratingWaveformEntry"
+                },
+                {
+                  "$ref": "#/components/schemas/UnavailableWaveformEntry"
+                }
+              ]
+            },
+            "title": "Media",
+            "type": "object"
+          }
+        },
+        "required": [
+          "format_version",
+          "media"
+        ],
+        "title": "WaveformStatusResult",
+        "type": "object"
       },
       "WordCorrectionItem": {
         "properties": {
@@ -15007,8 +18908,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "type": "object"
+                  "$ref": "#/components/schemas/CommentResponse"
                 }
               }
             },
@@ -15074,8 +18974,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "type": "object"
+                  "$ref": "#/components/schemas/CommentActionItemResult"
                 }
               }
             },
@@ -15131,8 +19030,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "type": "object"
+                  "$ref": "#/components/schemas/CommentReplyResult"
                 }
               }
             },
@@ -15292,8 +19190,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "type": "object"
+                  "$ref": "#/components/schemas/GuestAuditionContextResponse"
                 }
               }
             },
@@ -15414,8 +19311,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "type": "object"
+                  "$ref": "#/components/schemas/BoundaryContext"
                 }
               }
             },
@@ -15846,8 +19742,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "type": "object"
+                  "$ref": "#/components/schemas/GuestDocumentCommandResponse"
                 }
               }
             },
@@ -15895,8 +19790,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "type": "object"
+                  "$ref": "#/components/schemas/GuestDocumentStateResponse"
                 }
               }
             },
@@ -16468,7 +20362,16 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/UploadChunkDone"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UploadChunkPending"
+                    }
+                  ]
+                }
               }
             },
             "description": "Successful Response"
@@ -16504,8 +20407,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "type": "object"
+                  "$ref": "#/components/schemas/GuestProjectMetaResponse"
                 }
               }
             },
@@ -16930,8 +20832,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "type": "object"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProjectView"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProjectProjectionPatchResponse"
+                    }
+                  ]
                 }
               }
             },
@@ -16968,8 +20876,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "type": "object"
+                  "$ref": "#/components/schemas/GuestProxyManifestResponse"
                 }
               }
             },
@@ -17955,7 +21862,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/WaveformSnapWindow"
+                }
               }
             },
             "description": "Successful Response"
@@ -17991,7 +21900,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/WaveformStatusResult"
+                }
               }
             },
             "description": "Successful Response"
@@ -18114,8 +22025,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "type": "object"
+                  "$ref": "#/components/schemas/FeaturesManifestResponse"
                 }
               }
             },
@@ -18153,8 +22063,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "type": "object"
+                  "$ref": "#/components/schemas/FeedServedResponse"
                 }
               }
             },
@@ -18202,8 +22111,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "type": "object"
+                  "$ref": "#/components/schemas/FeedServedResponse"
                 }
               }
             },
@@ -18241,8 +22149,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "type": "object"
+                  "$ref": "#/components/schemas/FeedServedResponse"
                 }
               }
             },
@@ -18299,10 +22206,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "type": "number"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/ReviewPeaksResponse"
                 }
               }
             },
@@ -18357,8 +22261,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "type": "object"
+                  "$ref": "#/components/schemas/ReviewProjectViewResponse"
                 }
               }
             },
