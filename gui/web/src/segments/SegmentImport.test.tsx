@@ -489,7 +489,7 @@ describe("Export", () => {
     await waitFor(() =>
       expect(announced()).toBe("Saved cold-open.sharecutseg"),
     );
-    expect(download).toHaveBeenCalledWith(HEALTHY.id);
+    expect(download).toHaveBeenCalledWith(HEALTHY.id, expect.any(AbortSignal));
     expect(click).toHaveBeenCalledTimes(1);
     expect(createObjectURL).toHaveBeenCalled();
   });

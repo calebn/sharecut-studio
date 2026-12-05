@@ -1,7 +1,8 @@
 /**
- * A counter the inspector's dry run watches. A refused apply (the plan moved
- * on without the history head moving, for example a changed pipeline setting)
- * bumps it, so the row plans again and shows the fresh state and token
+ * A counter the inspector's dry run watches. `putPipelineConfig` bumps it
+ * proactively when `mix.music_under_vo_db` changes or resets, and a refused
+ * apply (409 when the plan moved on without the history head moving) bumps it
+ * as a fallback, so the row plans again and shows the fresh state and token
  * instead of resending the dead one.
  */
 let count = 0;

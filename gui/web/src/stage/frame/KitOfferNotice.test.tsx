@@ -294,12 +294,44 @@ describe("KitOfferNotice", () => {
       .mockResolvedValueOnce("h1" as never)
       .mockRejectedValueOnce(new Error("network"));
     const reverse = await applied();
-    expect(await reverse.run()).toBe(
-      "Undid 1 of 2; the rest can't be undone because the project changed.",
-    );
+    const partial = await reverse.run();
+    expect(partial).toBe("Undid 1 of 2; couldn't undo the rest: network");
+    expect(String(partial)).not.toContain("project changed");
     vi.mocked(undoHistory).mockRejectedValueOnce(new Error("network"));
     const again = await applied();
     await expect(again.run()).rejects.toThrow("network");
+  });
+
+  it("rethrows a non-history ApiError on the first step instead of blaming a project change", async () => {
+    vi.mocked(undoHistory).mockRejectedValueOnce(
+      new ApiError("Disk full.", "project_write_failed", 500),
+    );
+    const reverse = await applied();
+    await expect(reverse.run()).rejects.toThrow("Disk full.");
+  });
+
+  it("reports the server error on a partial non-history failure without blaming a project change", async () => {
+    vi.mocked(undoHistory)
+      .mockResolvedValueOnce("h1" as never)
+      .mockRejectedValueOnce(
+        new ApiError("Disk full.", "project_write_failed", 500),
+      );
+    const reverse = await applied();
+    const result = await reverse.run();
+    expect(result).toBe("Undid 1 of 2; couldn't undo the rest: Disk full.");
+    expect(String(result)).not.toContain("project changed");
+  });
+
+  it("treats every history refusal code as a project-change stop", async () => {
+    vi.mocked(undoHistory)
+      .mockResolvedValueOnce("h1" as never)
+      .mockRejectedValueOnce(
+        new ApiError("Nothing to undo.", "nothing_to_undo", 409),
+      );
+    const reverse = await applied();
+    expect(await reverse.run()).toBe(
+      "Undid 1 of 2; the rest can't be undone because the project changed.",
+    );
   });
 
   it("stops when a foreign edit sits between the entries and never says Took back", async () => {
@@ -477,5 +509,54 @@ describe("KitOfferNotice", () => {
     expect(vi.mocked(loadKitOffer).mock.calls[1][0]).toBe(
       "/tmp/other.sharecut",
     );
+  });
+
+  it("does not read the offer while applyKit is in flight, and refreshes once settled", async () => {
+    let finish: (value: typeof report) => void = () => {};
+    vi.mocked(applyKit).mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    mount();
+    await userEvent.click(await add());
+    expect(loadKitOffer).toHaveBeenCalledTimes(1);
+    act(() => {
+      useDawStore.setState({
+        activityJob: { id: "job-1", status: "ok", kind: "pipeline" } as never,
+      });
+    });
+    await act(async () => {});
+    expect(loadKitOffer).toHaveBeenCalledTimes(1);
+    await act(async () => finish(report));
+    await waitFor(() => expect(loadKitOffer).toHaveBeenCalledTimes(2));
+  });
+
+  it("does not read the offer while undoHistory is in flight, and refreshes once settled", async () => {
+    let finishStep: (head: string) => void = () => {};
+    vi.mocked(undoHistory).mockReturnValueOnce(
+      new Promise((resolve) => {
+        finishStep = resolve as (head: string) => void;
+      }),
+    );
+    const reverse = await applied();
+    expect(loadKitOffer).toHaveBeenCalledTimes(2);
+    let undoPromise!: Promise<boolean | string>;
+    act(() => {
+      undoPromise = reverse.run();
+    });
+    act(() => {
+      useDawStore.setState({
+        activityJob: { id: "job-2", status: "ok", kind: "pipeline" } as never,
+      });
+    });
+    await act(async () => {});
+    expect(loadKitOffer).toHaveBeenCalledTimes(2);
+    vi.mocked(undoHistory).mockResolvedValueOnce("h0" as never);
+    await act(async () => {
+      finishStep("h1");
+      await undoPromise;
+    });
+    await waitFor(() => expect(loadKitOffer).toHaveBeenCalledTimes(3));
   });
 });

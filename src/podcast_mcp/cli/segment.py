@@ -39,7 +39,7 @@ def _added_text(result: AddResult) -> str:
     verb = {
         "added": "Saved",
         "new_version": "Saved a new version of",
-        "unchanged": "Already in the library:",
+        "unchanged": "Already in the library",
     }[result.status]
     return f"{verb} {result.id} (v{result.version})"
 
