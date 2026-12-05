@@ -183,6 +183,48 @@ describe("HomeView", () => {
     expect(onOpenProject).not.toHaveBeenCalled();
   });
 
+  it("reveals the Import tile after the person removes the last Recent card", async () => {
+    const user = userEvent.setup();
+    const moved = { ...RECENTS[0], folderMissing: true };
+    const onRemoveProject = vi.fn();
+    const view = render(
+      phoneView("ready", [moved], { autoFocusPrimary: true, onRemoveProject }),
+    );
+    await user.click(screen.getByRole("button", { name: /^Remove from list/ }));
+    expect(onRemoveProject).toHaveBeenCalledExactlyOnceWith(moved.id);
+    const rect = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(function (this: HTMLElement) {
+        return this.matches(".sys-start--import")
+          ? new DOMRect(0, -202, 256, 144)
+          : new DOMRect();
+      });
+    const scroll = vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    try {
+      view.rerender(phoneView("empty", [], { autoFocusPrimary: true }));
+      expect(
+        screen.getByRole("button", { name: /^Import audio/ }),
+      ).toHaveFocus();
+      expect(scroll).toHaveBeenCalledOnce();
+    } finally {
+      rect.mockRestore();
+      scroll.mockRestore();
+    }
+  });
+
+  it("leaves the person's new focus alone when the last removal finishes", async () => {
+    const user = userEvent.setup();
+    const moved = { ...RECENTS[0], folderMissing: true };
+    const view = render(
+      phoneView("ready", [moved], { autoFocusPrimary: true }),
+    );
+    await user.click(screen.getByRole("button", { name: /^Remove from list/ }));
+    const menu = screen.getByRole("button", { name: "ShareCut app menu" });
+    menu.focus();
+    view.rerender(phoneView("empty", [], { autoFocusPrimary: true }));
+    expect(menu).toHaveFocus();
+  });
+
   it("speaks the removal in its own polite status, a new node for each announcement", () => {
     const view = render(
       phoneView("ready", RECENTS, {
