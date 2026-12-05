@@ -1,4 +1,5 @@
 import {
+  Fragment,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -57,7 +58,7 @@ import { formatSeconds } from "../../system/seconds";
 import { snapActive } from "../../timeline/snapOverlay";
 import type { PendingEditView } from "../../types/project";
 import { InlineError } from "../../ui";
-import { BUSY_REASON } from "../../ui/disabledReason";
+import { BUSY_REASON, useDisabledReasonNote } from "../../ui/disabledReason";
 import {
   errorMessage,
   TRANSCRIPT_REFINE_REQUIRED_CODE,
@@ -155,7 +156,7 @@ export function PendingEditBody({
     ? (error ?? REFINE_GATE_GUI_MESSAGE)
     : error;
   const {
-    notice: queuedNotice,
+    noticeText: queuedNoticeText,
     queued,
     checking: checkingQueue,
     settlement,
@@ -163,6 +164,14 @@ export function PendingEditBody({
   } = useQueuedReviewNotice(projectPath, edit.id);
   const isSplit = edit.type === "split";
   const timingBusy = busy || queued || checkingQueue;
+  const timingWait = useDisabledReasonNote(
+    queuedNoticeText ?? (canNudge && busy ? BUSY_REASON : undefined),
+    "ui-field-hint",
+    true,
+  );
+  const timingNoteId = canNudge
+    ? timingWait.describedBy["aria-describedby"]
+    : undefined;
   const [previewMode, setPreviewMode] = useState<PreviewMode>(
     edit.suggest_reason ? "current" : "suggested",
   );
@@ -572,9 +581,12 @@ export function PendingEditBody({
           {`${sourceTime(edit.source_start)} – ${sourceTime(edit.source_end)}`}
         </p>
       );
+    const waitNote = (
+      <div className="pending-timing-wait">{timingWait.note}</div>
+    );
     if (isSplit)
       return (
-        <div className="sys-decision-fields">
+        <div className="sys-decision-fields pending-timing-fields">
           <div className="sys-decision-field">
             <span>Cut time</span>
             <span id={pendingEditTimingFieldId(edit.id, "start")}>
@@ -587,10 +599,12 @@ export function PendingEditBody({
                 min={0}
                 skipUnchanged
                 readOnly={timingBusy}
+                describedBy={timingNoteId}
                 onCommit={(value) => void commitSplit(value)}
               />
             </span>
           </div>
+          {waitNote}
           <div className="sys-decision-field">
             <span>Tracks</span>
             <TrackToggleRow
@@ -601,37 +615,42 @@ export function PendingEditBody({
               }))}
               value={edit.track_ids ?? [edit.track_id]}
               disabled={timingBusy}
+              describedBy={timingNoteId}
               onChange={(ids) => void commitSplit(null, ids)}
             />
           </div>
         </div>
       );
     return (
-      <div className="sys-decision-fields">
+      <div className="sys-decision-fields pending-timing-fields">
         {(["start", "end"] as const).map((edge) => (
-          <div key={edge} className="sys-decision-field">
-            <span>{edge === "start" ? "Start" : "End"}</span>
-            <span id={pendingEditTimingFieldId(edit.id, edge)}>
-              <ScrubField
-                label={edge === "start" ? "Source start" : "Source end"}
-                value={shownEdge(edge)}
-                unit="s"
-                step={0.01}
-                decimals={6}
-                min={0}
-                skipUnchanged
-                readOnly={timingBusy}
-                onCommit={(value) => void commitEdge(edge, value)}
-              />
-            </span>
-          </div>
+          <Fragment key={edge}>
+            <div className="sys-decision-field">
+              <span>{edge === "start" ? "Start" : "End"}</span>
+              <span id={pendingEditTimingFieldId(edit.id, edge)}>
+                <ScrubField
+                  label={edge === "start" ? "Source start" : "Source end"}
+                  value={shownEdge(edge)}
+                  unit="s"
+                  step={0.01}
+                  decimals={6}
+                  min={0}
+                  skipUnchanged
+                  readOnly={timingBusy}
+                  describedBy={timingNoteId}
+                  onCommit={(value) => void commitEdge(edge, value)}
+                />
+              </span>
+            </div>
+            {edge === "start" ? waitNote : null}
+          </Fragment>
         ))}
       </div>
     );
   };
 
   return (
-    <aside className="inspector modifier-inspector">
+    <aside className="inspector modifier-inspector pending-edit-inspector">
       <div className="modifier-body">
         {edit.exact_range && !canApply ? (
           <p className="ui-field-hint">{EXACT_RANGE_REVIEW_REASON}</p>
@@ -649,13 +668,18 @@ export function PendingEditBody({
           verbLabel={words.accept}
           keepLabel={words.reject}
           verbDisabledReason={reviewBlockedReason}
+          verbReasonNoteId={timingNoteId}
           keepDisabledReason={reviewBlockedReason}
           onVerb={() => void runAction("approve")}
           onKeep={() => void runAction("reject")}
         >
           {renderTimingFields()}
         </DecisionCard>
-        {queuedNotice}
+        {!canNudge && queuedNoticeText ? (
+          <p className="ui-field-hint" role="status">
+            {queuedNoticeText}
+          </p>
+        ) : null}
         {!isShareProjectKey(projectPath) ? (
           <TranscriptRefineRecovery
             key={edit.id}

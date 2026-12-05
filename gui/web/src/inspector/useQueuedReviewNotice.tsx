@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   loadCommandQueue,
   loadConflicts,
@@ -49,7 +49,7 @@ export function useQueuedReviewNotice(
   projectPath: string,
   timingEditId?: string,
 ): {
-  notice: ReactNode;
+  noticeText: string | undefined;
   queued: boolean;
   checking: boolean;
   settlement: TimingSettlement | null;
@@ -157,14 +157,13 @@ export function useQueuedReviewNotice(
     };
   }, [projectPath, timingEditId, commandId]);
 
-  const notice =
-    queued || checking ? (
-      <p className="ui-field-hint" role="status">
-        {queued ? PENDING_REVIEW_QUEUED_MESSAGE : "Checking queued timing…"}
-      </p>
-    ) : null;
+  const noticeText = queued
+    ? PENDING_REVIEW_QUEUED_MESSAGE
+    : checking
+      ? "Checking queued timing…"
+      : undefined;
   return {
-    notice,
+    noticeText,
     queued,
     checking,
     settlement: currentTiming?.settlement ?? null,
