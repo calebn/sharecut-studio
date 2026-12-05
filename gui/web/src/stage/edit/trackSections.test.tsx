@@ -278,6 +278,53 @@ describe("track content", () => {
     expect(screen.queryByRole("button", { name: "Add person" })).toBeNull();
   });
 
+  it("explains the metadata wait locally and keeps one live announcement with Effects", async () => {
+    const user = userEvent.setup();
+    let finish!: () => void;
+    setTrackMetaCommand.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = () => resolve({});
+      }),
+    );
+    const { container } = open(hostTrack, [
+      { effect: "acompressor", params: {} },
+    ]);
+    const kind = screen.getByRole("group", { name: "Kind" });
+    const metadata = container.querySelector(
+      '[data-row="track-meta-wait"] [role="status"]',
+    )!;
+    const effect = screen.getByRole("switch", { name: "acompressor" });
+    expect(metadata).toBeEmptyDOMElement();
+    await user.click(within(kind).getByRole("button", { name: "Other" }));
+    const reason = "Wait for the current action to finish.";
+    expect(metadata).toHaveTextContent(reason);
+    expect(
+      screen
+        .getAllByRole("status")
+        .filter((status) => status.textContent === reason),
+    ).toEqual([metadata]);
+    for (const button of within(kind).getAllByRole("button")) {
+      expect(button).toBeDisabled();
+      expect(button).toHaveAccessibleDescription(reason);
+    }
+    const localEffect = document.getElementById(
+      effect.getAttribute("aria-describedby")!,
+    );
+    expect(localEffect).toBeVisible();
+    expect(localEffect).toHaveTextContent(reason);
+    expect(localEffect?.closest('[data-row="effect-wait"]')).not.toBeNull();
+    expect(effect).toBeDisabled();
+    await act(async () => finish());
+    expect(metadata).toBeEmptyDOMElement();
+    for (const button of within(kind).getAllByRole("button")) {
+      expect(button).toBeEnabled();
+      expect(button).not.toHaveAttribute("aria-describedby");
+    }
+    expect(effect).toBeEnabled();
+    expect(effect).not.toHaveAttribute("aria-describedby");
+    expect(setTrackMetaCommand).toHaveBeenCalledTimes(1);
+  });
+
   it("sends one speaker write while the first is still saving", async () => {
     const user = userEvent.setup();
     let settle: (value: object) => void = () => undefined;
@@ -292,11 +339,22 @@ describe("track content", () => {
     ]);
     const people = screen.getByRole("radiogroup", { name: "Person" });
     await user.click(within(people).getByRole("radio", { name: /Tomas/ }));
+    const reason = "Wait for the current action to finish.";
+    expect(screen.getByText(reason)).toBeVisible();
+    expect(screen.getByText(reason).closest('[role="status"]')).not.toBeNull();
+    for (const radio of within(people).getAllByRole("radio")) {
+      expect(radio).toBeEnabled();
+      expect(radio).toHaveAccessibleDescription(reason);
+    }
     await user.click(within(people).getByRole("radio", { name: /Priya/ }));
     expect(setTrackMetaCommand).toHaveBeenCalledTimes(1);
     await act(async () => {
       settle({});
     });
+    expect(screen.queryByText(reason)).toBeNull();
+    for (const radio of within(people).getAllByRole("radio")) {
+      expect(radio).not.toHaveAttribute("aria-describedby");
+    }
   });
 
   it("sends nothing when Add person is given the track's own speaker", async () => {
