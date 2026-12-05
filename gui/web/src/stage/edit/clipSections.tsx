@@ -27,7 +27,7 @@ import { ScrubField } from "../../system/ScrubField";
 import { nudgeDriver } from "../../timeline/precision/precisionDrivers";
 import type { ClipRow, FadeCurve, Selection } from "../../types/project";
 import { Button, InspectorSeekFooter } from "../../ui";
-import { BUSY_REASON } from "../../ui/disabledReason";
+import { BUSY_REASON, useDisabledReasonNote } from "../../ui/disabledReason";
 import {
   CLIP_GAIN_MAX_DB,
   CLIP_GAIN_MIN_DB,
@@ -100,6 +100,13 @@ export function useClipSections(
   }));
   const { busy, error, setError, run } = useProjectMutation();
   const readOnlyId = useId();
+  const editable = canApplyPass12(projectPath, guestMode, shareCapabilities);
+  const wait = useDisabledReasonNote(
+    editable && busy ? BUSY_REASON : undefined,
+    "sys-inspector-note clip-save-wait",
+    true,
+  );
+  const waitDescription = wait.describedBy["aria-describedby"];
   const [gainDraft, setGainDraft] = useState<{
     clipId: string;
     db: number;
@@ -163,7 +170,6 @@ export function useClipSections(
     setError,
   ]);
   if (id === null) return null;
-  const editable = canApplyPass12(projectPath, guestMode, shareCapabilities);
   if (selectedIds.length > 1)
     return multiClipSections({
       project,
@@ -284,6 +290,7 @@ export function useClipSections(
         min={stuck ? undefined : limits?.lo}
         max={stuck ? undefined : limits?.hi}
         readOnly={locked || stuck}
+        describedBy={stuck ? undefined : waitDescription}
         onCommit={(value) => void trim(which, value)}
       />
     );
@@ -318,6 +325,7 @@ export function useClipSections(
           : undefined
       }
       readOnly={locked || timed || !outRange}
+      describedBy={timed || !outRange ? undefined : waitDescription}
       onCommit={(next) => void trim("out", clip.source_start + toLength(next))}
     />
   );
@@ -350,6 +358,7 @@ export function useClipSections(
           which === "in" ? clip.fade_out_ms : clip.fade_in_ms,
         )}
         readOnly={locked || atCut}
+        describedBy={atCut ? undefined : waitDescription}
         onCommit={(value) => void fade(which, value)}
       />
     );
@@ -396,6 +405,7 @@ export function useClipSections(
       value={gainDraft?.clipId === clip.id ? gainDraft.db : clipGainDb(clip)}
       skipUnchanged
       readOnly={locked}
+      describedBy={waitDescription}
       onPreview={(db) => {
         setGainDraft({ clipId: clip.id, db });
         if (!locked) showClipGainPreview(clip.id, clipGainDb(clip), db);
@@ -420,7 +430,13 @@ export function useClipSections(
         {
           id: "start",
           label: "Start",
-          control: <ClipStartField clip={clip} disabled={locked} />,
+          control: (
+            <ClipStartField
+              clip={clip}
+              disabled={locked}
+              describedBy={waitDescription}
+            />
+          ),
         },
         { id: "end", label: "End", control: endField },
         { id: "length", label: "Length", control: lengthField },
@@ -431,6 +447,7 @@ export function useClipSections(
         ...curveRows("in"),
         ...curveRows("out"),
         { id: "gain", label: "Gain", control: gainField },
+        ...(editable ? [{ id: "clip-wait", control: wait.note }] : []),
         {
           id: "track",
           label: "Track",
@@ -442,7 +459,7 @@ export function useClipSections(
                 label: t.label || t.id,
               }))}
               disabled={locked}
-              reasonId={editable ? undefined : readOnlyId}
+              reasonId={editable ? waitDescription : readOnlyId}
             />
           ),
         },

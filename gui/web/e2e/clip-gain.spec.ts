@@ -2,9 +2,15 @@ import { randomUUID } from "node:crypto";
 import { expect, type Page, test } from "@playwright/test";
 import { expectPageAxeClean } from "./axe";
 import { e2eProjectPath } from "./env";
+import { openPhoneTimeline, rememberInspectorDetent } from "./phoneTimeline";
 import { withShareableProject } from "./shareableProject";
 import { createReviewShare } from "./shareNavigation";
-import { inspectSelection, openProject, setScrub } from "./stageNav";
+import {
+  inspectSelection,
+  inspectSelectionByKey,
+  openProject,
+  setScrub,
+} from "./stageNav";
 
 type SavedClip = { id: string; gain_db?: number };
 type Command = { type: string; payload: Record<string, unknown> };
@@ -244,3 +250,214 @@ test.describe("Clip gain on a share", () => {
     });
   });
 });
+
+const CLIP_SAVE_REASON = "Wait for the current action to finish.";
+
+for (const { viewport, touch, short } of [
+  { viewport: { width: 1440, height: 900 }, touch: false, short: false },
+  { viewport: { width: 390, height: 844 }, touch: true, short: false },
+  { viewport: { width: 390, height: 844 }, touch: true, short: true },
+]) {
+  test.describe(`Clip save wait at ${short ? "320 large" : viewport.width}`, () => {
+    test.use({
+      viewport,
+      hasTouch: touch,
+      isMobile: touch,
+      reducedMotion: "reduce",
+    });
+    for (const change of ["Gain", "Fade in"] as const) {
+      test(`explains the held ${change} save`, async ({ page }, testInfo) => {
+        await withShareableProject(async (projectPath) => {
+          if (touch) await rememberInspectorDetent(page, "full");
+          await openProject(page, projectPath);
+          await openPhoneTimeline(page);
+          const block = page.locator(".lane-row .clip-block").first();
+          const clipId = await block.getAttribute("data-clip-id");
+          if (!clipId) throw new Error("clip lacks identity");
+          await block.click();
+          await inspectSelectionByKey(page);
+          const dialog = page.locator(".sys-inspector");
+          const active = dialog.getByRole("spinbutton", {
+            name: change,
+            exact: true,
+          });
+          await expect(active).not.toHaveAttribute("aria-readonly", "true");
+          if (short) {
+            await page.setViewportSize({ width: 320, height: 568 });
+            await page.locator("html").evaluate((html) => {
+              html.style.fontSize = "32px";
+            });
+            await expect(
+              page.locator(".sys-inspector--takeover"),
+            ).toBeVisible();
+          }
+          await active.scrollIntoViewIfNeeded();
+          await expect(active).toBeVisible();
+          const fields = dialog.getByRole("spinbutton");
+          await expect(fields).toHaveCount(8);
+          const initiallyReadOnly = await fields.evaluateAll((nodes) =>
+            nodes.map((node) => node.getAttribute("aria-readonly") === "true"),
+          );
+          const idleGap = () =>
+            dialog.evaluate((node) => {
+              const gain = node
+                .querySelector('[data-row="gain"]')!
+                .getBoundingClientRect();
+              const track = node
+                .querySelector('[data-row="track"]')!
+                .getBoundingClientRect();
+              return track.top - gain.bottom;
+            });
+          const tracks = dialog
+            .getByRole("group", { name: "Move to track" })
+            .getByRole("button");
+          for (const button of await tracks.all()) {
+            await expect(button).not.toHaveAttribute("aria-disabled", "true");
+            await expect(button).toHaveAccessibleDescription("");
+          }
+          const beforeGap = await idleGap();
+          const before = Number(await active.getAttribute("aria-valuenow"));
+          const next = before + (change === "Gain" ? 0.5 : 1);
+          const kind = change === "Gain" ? "SetClipGain" : "SetClipFade";
+          let finish!: () => void;
+          const held = new Promise<void>((resolve) => {
+            finish = resolve;
+          });
+          const commands: Command[] = [];
+          await page.route("**/api/document/command**", async (route) => {
+            const command = route.request().postDataJSON() as Command;
+            if (command.type === kind) {
+              commands.push(command);
+              await held;
+            }
+            await route.continue();
+          });
+          const reply = page.waitForResponse(
+            (response) =>
+              response.url().includes("/api/document/command") &&
+              response.request().postDataJSON()?.type === kind,
+          );
+          try {
+            if (touch) {
+              await active.tap();
+              const input = dialog.getByRole("textbox", {
+                name: change,
+                exact: true,
+              });
+              await input.fill(String(next));
+              await input.press("Enter");
+            } else {
+              await active.press("ArrowUp");
+            }
+            await expect.poll(() => commands.length).toBe(1);
+            await expect(active).toHaveAttribute("aria-readonly", "true");
+            const status = dialog
+              .getByRole("status")
+              .filter({ hasText: CLIP_SAVE_REASON });
+            await expect(status).toHaveCount(1);
+            for (let i = 0; i < initiallyReadOnly.length; i++) {
+              await expect(fields.nth(i)).toHaveAttribute(
+                "aria-readonly",
+                "true",
+              );
+              await expect(fields.nth(i)).toHaveAccessibleDescription(
+                initiallyReadOnly[i] ? "" : CLIP_SAVE_REASON,
+              );
+            }
+            for (const button of await tracks.all()) {
+              await expect(button).toHaveAttribute("aria-disabled", "true");
+              await expect(button).toHaveAccessibleDescription(
+                CLIP_SAVE_REASON,
+              );
+            }
+            await active.scrollIntoViewIfNeeded();
+            await expect(active).toBeFocused();
+            const labelGap = await active.evaluate((field) => {
+              const label = field
+                .closest(".sys-inspector-row")!
+                .querySelector(".sys-inspector-label")!;
+              const range = document.createRange();
+              range.selectNodeContents(label);
+              const labelBox = range.getBoundingClientRect();
+              const fieldBox = field.getBoundingClientRect();
+              return Math.max(
+                fieldBox.left - labelBox.right,
+                fieldBox.top - labelBox.bottom,
+              );
+            });
+            expect(labelGap).toBeGreaterThan(0);
+            await expect(status).toBeInViewport({ ratio: 1 });
+            await expect(active).toBeInViewport({ ratio: 1 });
+            for (const target of [status, active]) {
+              expect(
+                await target.evaluate((element) => {
+                  const rect = element.getBoundingClientRect();
+                  return element.contains(
+                    document.elementFromPoint(
+                      rect.x + rect.width / 2,
+                      rect.y + rect.height / 2,
+                    ),
+                  );
+                }),
+              ).toBe(true);
+            }
+            await expect(active.locator(".sys-scrub-value")).toBeInViewport({
+              ratio: 1,
+            });
+            await expectPageAxeClean(page, ".sys-inspector");
+            await page.screenshot({ path: testInfo.outputPath("held.png") });
+          } finally {
+            finish();
+          }
+          expect((await reply).ok()).toBe(true);
+          await expect(active).not.toHaveAttribute("aria-readonly", "true");
+          await expect(active).toHaveAttribute("aria-valuenow", String(next));
+          for (let i = 0; i < initiallyReadOnly.length; i++) {
+            if (initiallyReadOnly[i])
+              await expect(fields.nth(i)).toHaveAttribute(
+                "aria-readonly",
+                "true",
+              );
+            else
+              await expect(fields.nth(i)).not.toHaveAttribute(
+                "aria-readonly",
+                "true",
+              );
+            await expect(fields.nth(i)).toHaveAccessibleDescription("");
+          }
+          for (const button of await tracks.all()) {
+            await expect(button).not.toHaveAttribute("aria-disabled", "true");
+            await expect(button).toHaveAccessibleDescription("");
+          }
+          await expect(
+            dialog.getByText(CLIP_SAVE_REASON, { exact: true }),
+          ).toHaveCount(0);
+          await expect
+            .poll(async () => Math.abs((await idleGap()) - beforeGap))
+            .toBeLessThanOrEqual(0.001);
+          expect(commands).toHaveLength(1);
+          expect(commands[0].payload).toMatchObject(
+            change === "Gain"
+              ? {
+                  clip_id: clipId,
+                  gain_db: next,
+                  expected: { gain_db: before },
+                }
+              : {
+                  clip_id: clipId,
+                  fade_in_ms: next,
+                  expected: { fade_in_ms: before },
+                },
+          );
+          const saved = (await savedClips(page, projectPath)).find(
+            (clip) => clip.id === clipId,
+          );
+          expect(saved).toMatchObject(
+            change === "Gain" ? { gain_db: next } : { fade_in_ms: next },
+          );
+          await expectPageAxeClean(page, ".sys-inspector");
+        });
+      });
+    }
+  });
+}
