@@ -191,6 +191,7 @@ async def record_ws(
         participant_id=f"record-ws:{share_id}:{connection_id}",
         loop=loop,
         pre_drain_check=_check_active_room,
+        threadpool_runner=lambda fn, *a, **kw: run_in_threadpool(fn, *a, **kw),
     )
     try:
         participant.register(ws_path)

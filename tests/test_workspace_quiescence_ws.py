@@ -372,13 +372,13 @@ def test_background_writers_and_studio_announcements_drain_and_rebind(tmp_path: 
     with TestClient(app) as client:
         with client.websocket_connect(_host_ws_url(project_path)) as ws:
             _hello(ws)
-            with exclusive_relocation(source_ref, target_dir) as ownership:
-                quiesced = coord.prepare_and_drain(source_dir, timeout_sec=5.0)
-                os.rename(source_dir, target_dir)
-                with ownership.episode_at(target_dir):
-                    quiesced.rebind(target_dir)
-                target_file = target_dir / project_path.name
-                handoff.set_served_project(app, target_file)
+            with coord.prepare_and_drain(source_dir, timeout_sec=5.0) as quiesced:
+                with exclusive_relocation(source_ref, target_dir) as ownership:
+                    os.rename(source_dir, target_dir)
+                    with ownership.episode_at(target_dir):
+                        quiesced.rebind(target_dir)
+                    target_file = target_dir / project_path.name
+                    handoff.set_served_project(app, target_file)
 
         # Retired path must never be recreated by stale warmers or announcements.
         handoff.keep_announced(app)
@@ -627,17 +627,17 @@ def test_same_path_rollback_with_repoint_fault_preserves_sqlite_history_and_medi
             doc_seq = doc_applied["server_seq"]
 
             # Drain -> rename -> inject repoint failure -> rename back -> resume_original.
-            with exclusive_relocation(source_ref, target_dir) as ownership:
-                quiesced = get_quiescence_coordinator().prepare_and_drain(
-                    source_dir, timeout_sec=5.0
-                )
-                try:
-                    os.rename(source_dir, target_dir)
-                    raise RuntimeError("injected repoint fault")
-                except RuntimeError:
-                    os.rename(target_dir, source_dir)
-                    with ownership.episode_at(source_dir):
-                        quiesced.resume_original()
+            with get_quiescence_coordinator().prepare_and_drain(
+                source_dir, timeout_sec=5.0
+            ) as quiesced:
+                with exclusive_relocation(source_ref, target_dir) as ownership:
+                    try:
+                        os.rename(source_dir, target_dir)
+                        raise RuntimeError("injected repoint fault")
+                    except RuntimeError:
+                        os.rename(target_dir, source_dir)
+                        with ownership.episode_at(source_dir):
+                            quiesced.resume_original()
 
             # Late frame attempt on the drained old socket cannot mutate restored state.
             with contextlib.suppress(Exception):
@@ -936,16 +936,18 @@ def test_disconnecting_initiating_host_socket_does_not_cancel_authoritative_relo
         init_ws = init_cm.__enter__()
         _hello(init_ws)
 
-        with exclusive_relocation(source_ref, target_dir) as ownership:
-            quiesced = get_quiescence_coordinator().prepare_and_drain(source_dir, timeout_sec=5.0)
+        with get_quiescence_coordinator().prepare_and_drain(
+            source_dir, timeout_sec=5.0
+        ) as quiesced:
             # Initiating socket disconnects immediately after drain; relocation MUST finish.
             init_cm.__exit__(None, None, None)
 
-            os.rename(source_dir, target_dir)
-            with ownership.episode_at(target_dir):
-                quiesced.rebind(target_dir)
-            target_file = target_dir / project_path.name
-            handoff.set_served_project(app, target_file)
+            with exclusive_relocation(source_ref, target_dir) as ownership:
+                os.rename(source_dir, target_dir)
+                with ownership.episode_at(target_dir):
+                    quiesced.rebind(target_dir)
+                target_file = target_dir / project_path.name
+                handoff.set_served_project(app, target_file)
 
         assert not source_dir.exists()
         assert target_file.is_file()
@@ -965,3 +967,48 @@ def test_disconnecting_initiating_host_socket_does_not_cancel_authoritative_relo
                 fresh, lambda m: m.get("plane") == "session" and m.get("type") == "Echo"
             )
             assert echo["snapshot"]["playhead_sec"] == 8.0
+
+
+def test_ws_quiesce_participant_wait_in_flight_waits_for_abandoned_worker_thread() -> None:
+    entered = threading.Event()
+    release = threading.Event()
+    finished = threading.Event()
+
+    async def _run() -> None:
+        loop = asyncio.get_running_loop()
+
+        async def _abandoning_runner(fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+            thread = threading.Thread(target=fn, args=args, kwargs=kwargs, daemon=True)
+            thread.start()
+            await asyncio.Event().wait()
+
+        participant = WsQuiesceParticipant(
+            participant_id="abandoned-thread",
+            loop=loop,
+            threadpool_runner=_abandoning_runner,
+        )
+
+        def _work() -> None:
+            entered.set()
+            assert release.wait(_BARRIER_WAIT_SEC)
+            finished.set()
+
+        task = asyncio.create_task(participant.run_in_threadpool(_work))
+        assert await asyncio.to_thread(entered.wait, _BARRIER_WAIT_SEC)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+        wait_task = asyncio.create_task(participant.wait_in_flight())
+        import anyio
+
+        await anyio.lowlevel.checkpoint()
+        assert not wait_task.done()
+        release.set()
+        await asyncio.wait_for(wait_task, timeout=_BARRIER_WAIT_SEC)
+        assert finished.is_set()
+
+    try:
+        asyncio.run(_run())
+    finally:
+        release.set()

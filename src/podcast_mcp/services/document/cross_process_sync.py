@@ -22,6 +22,8 @@ from collections.abc import AsyncIterator, Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from anyio import CancelScope
+
 from podcast_mcp.services.app import (
     ProjectWorkspace,
     WorkspaceQuiescingError,
@@ -532,7 +534,17 @@ async def cross_process_lease(ws: ProjectWorkspace) -> AsyncIterator[None]:
         releasing = asyncio.ensure_future(asyncio.to_thread(lease.release))
         _BACKGROUND_RELEASES.add(releasing)
         releasing.add_done_callback(_BACKGROUND_RELEASES.discard)
-        await asyncio.shield(releasing)
+        cancelled = False
+        with CancelScope(shield=True):
+            while not releasing.done():
+                try:
+                    await asyncio.shield(releasing)
+                except asyncio.CancelledError:
+                    cancelled = True
+        if cancelled:
+            if not releasing.cancelled():
+                releasing.exception()
+            raise asyncio.CancelledError
 
 
 def _release_late_lease(acquiring: asyncio.Future[CrossProcessLease]) -> None:

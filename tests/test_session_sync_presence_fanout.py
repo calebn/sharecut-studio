@@ -244,3 +244,52 @@ def test_presence_fanout_and_tracker_under_thread_contention() -> None:
             get_hub().unsubscribe(key, q)
         loop.close()
         presence_fanout.set_timer_factory(threading.Timer)
+
+
+def test_presence_fanout_skips_schedule_and_timer_when_workspace_not_admitting(tmp_path) -> None:
+    from podcast_mcp.services.app import WorkspaceQuiescingError, get_quiescence_coordinator
+
+    presence_fanout.reset()
+    _FakeTimer.instances = []
+    presence_fanout.set_timer_factory(_FakeTimer)
+    coord = get_quiescence_coordinator()
+    coord.reset_for_tests()
+    ws_dir = tmp_path / "quiesced_fanout"
+    ws_dir.mkdir()
+    key = str(ws_dir)
+    calls: list[str] = []
+    try:
+        # 1. Schedule leading + pending while admitting, then quiesce before timer fires.
+        presence_fanout.schedule(key, lambda: calls.append("lead") or [], min_interval_s=0.1)
+        presence_fanout.schedule(key, lambda: calls.append("trail") or [], min_interval_s=0.1)
+        assert len(_FakeTimer.instances) == 1
+        timer = _FakeTimer.instances[0]
+
+        with coord.prepare_and_drain(ws_dir, drain_local_owners=False) as quiesced:
+            # Schedule while drained is a no-op and arms no timer.
+            presence_fanout.schedule(key, lambda: calls.append("drained") or [], min_interval_s=0.1)
+            assert len(_FakeTimer.instances) == 1
+            # A timer callback firing while drained skips pending() and clears state.
+            timer.fn()
+            assert calls == ["lead"]
+            assert key not in presence_fanout._in_cooldown
+            assert key not in presence_fanout._pending
+            assert key not in presence_fanout._timers
+            quiesced.resume_original()
+
+        # 2. WorkspaceQuiescingError inside trailing callback clears state without raising.
+        _FakeTimer.instances = []
+        presence_fanout.schedule(key, lambda: [], min_interval_s=0.1)
+        presence_fanout.schedule(
+            key,
+            lambda: (_ for _ in ()).throw(WorkspaceQuiescingError()),
+            min_interval_s=0.1,
+        )
+        _FakeTimer.instances[0].fn()
+        assert key not in presence_fanout._in_cooldown
+        assert key not in presence_fanout._pending
+        assert key not in presence_fanout._timers
+    finally:
+        presence_fanout.reset()
+        presence_fanout.set_timer_factory(threading.Timer)
+        coord.reset_for_tests()

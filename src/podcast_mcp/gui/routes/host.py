@@ -141,6 +141,7 @@ async def host_ws(
     participant = WsQuiesceParticipant(
         participant_id=f"host-ws:{connection_id}",
         loop=loop,
+        threadpool_runner=lambda fn, *a, **kw: run_in_threadpool(fn, *a, **kw),
     )
     try:
         participant.register(ws_path)

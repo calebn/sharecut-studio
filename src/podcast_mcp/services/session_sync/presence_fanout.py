@@ -7,7 +7,11 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from podcast_mcp.services.app import normalize_workspace_path
+from podcast_mcp.services.app import (
+    WorkspaceQuiescingError,
+    is_workspace_admitting,
+    normalize_workspace_path,
+)
 from podcast_mcp.services.session_sync.hub import get_hub
 
 _lock = threading.Lock()
@@ -96,6 +100,8 @@ def schedule(
     ``min_interval_s`` late). Never skip the trailing edge because the leading edge
     already ran, or a second commit inside the window is lost.
     """
+    if not is_workspace_admitting(project_key):
+        return
     with _lock:
         if project_key in _in_cooldown:
             _pending[project_key] = build_events
@@ -103,12 +109,29 @@ def schedule(
         _in_cooldown.add(project_key)
     try:
         _publish_all(project_key, (leading or build_events)())
+    except WorkspaceQuiescingError:
+        with _lock:
+            _in_cooldown.discard(project_key)
+            _pending.pop(project_key, None)
+        return
     except Exception:
         with _lock:
             _in_cooldown.discard(project_key)
             _pending.pop(project_key, None)
         raise
-    _arm(project_key, min_interval_s)
+    if is_workspace_admitting(project_key):
+        _arm(project_key, min_interval_s)
+    else:
+        with _lock:
+            _in_cooldown.discard(project_key)
+            _pending.pop(project_key, None)
+
+
+def _drop_key_state(project_key: str) -> None:
+    with _lock:
+        _in_cooldown.discard(project_key)
+        _timers.pop(project_key, None)
+        _pending.pop(project_key, None)
 
 
 def _publish_all(project_key: str, events: list[dict[str, Any]]) -> None:
@@ -119,6 +142,9 @@ def _publish_all(project_key: str, events: list[dict[str, Any]]) -> None:
 
 def _arm(project_key: str, min_interval_s: float) -> None:
     def on_timer() -> None:
+        if not is_workspace_admitting(project_key):
+            _drop_key_state(project_key)
+            return
         with _lock:
             pending = _pending.pop(project_key, None)
             if pending is None:
@@ -127,12 +153,15 @@ def _arm(project_key: str, min_interval_s: float) -> None:
                 return
             _active_timers[project_key] = _active_timers.get(project_key, 0) + 1
         try:
+            if not is_workspace_admitting(project_key):
+                _drop_key_state(project_key)
+                return
             _publish_all(project_key, pending())
+        except WorkspaceQuiescingError:
+            _drop_key_state(project_key)
+            return
         except Exception:
-            with _lock:
-                _in_cooldown.discard(project_key)
-                _timers.pop(project_key, None)
-                _pending.pop(project_key, None)
+            _drop_key_state(project_key)
             raise
         finally:
             with _cond:
@@ -144,8 +173,10 @@ def _arm(project_key: str, min_interval_s: float) -> None:
                 _cond.notify_all()
         with _lock:
             still_in_cooldown = project_key in _in_cooldown
-        if still_in_cooldown:
+        if still_in_cooldown and is_workspace_admitting(project_key):
             _arm(project_key, min_interval_s)
+        elif still_in_cooldown:
+            _drop_key_state(project_key)
 
     timer = _timer_factory(min_interval_s, on_timer)
     timer.daemon = True
