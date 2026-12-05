@@ -1283,6 +1283,12 @@
             "title": "Hold Sec",
             "type": "number"
           },
+          "include_points": {
+            "default": true,
+            "description": "On a dry run, include per-track speech_regions and envelope points; set false for summary-only previews (ignored when dry_run is false).",
+            "title": "Include Points",
+            "type": "boolean"
+          },
           "min_gap_sec": {
             "default": 0.8,
             "description": "Least time the bed must sit at its level between two dips; closer dips merge.",

@@ -811,7 +811,7 @@ export async function previewDucking(
     client_id: documentClientId(),
     command_id: newCommandId(),
     type: DocumentCommand.ApplyDucking,
-    payload: { dry_run: true },
+    payload: { dry_run: true, include_points: false },
   };
   const reply = await postHostDocumentCommand(projectPath, body, signal);
   if (signal?.aborted) throw new DOMException("Aborted", "AbortError");

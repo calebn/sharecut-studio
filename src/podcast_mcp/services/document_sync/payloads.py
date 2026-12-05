@@ -825,6 +825,11 @@ class ApplyDuckingPayload(BaseModel):
         description="Plan only: nothing is written and no history entry is made. The reply "
         "carries plan_token; send it as expected_plan_token to apply exactly that plan.",
     )
+    include_points: bool = Field(
+        default=True,
+        description="On a dry run, include per-track speech_regions and envelope points; "
+        "set false for summary-only previews (ignored when dry_run is false).",
+    )
     expected_plan_token: str | None = Field(
         default=None,
         min_length=1,

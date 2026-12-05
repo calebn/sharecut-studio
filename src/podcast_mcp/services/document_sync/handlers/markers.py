@@ -102,7 +102,11 @@ def set_envelope(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
 def plan_ducking_dry_run(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
     ws.reload()
     plans = plan_ducking(ws.project, p, ws.effective_config())
-    return {**plans.result(with_points=True), "dry_run": True, "applied": False}
+    return {
+        **plans.result(with_points=bool(p.get("include_points", True))),
+        "dry_run": True,
+        "applied": False,
+    }
 
 
 def apply_ducking(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:

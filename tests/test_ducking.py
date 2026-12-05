@@ -785,6 +785,30 @@ class TestCommand:
         assert entries(duck_project) == count
         assert DocumentSyncService.open(duck_project).document_snapshot()["server_seq"] == seq
 
+    def test_a_dry_run_without_points_omits_arrays_and_keeps_counts_and_plan_token(
+        self, duck_project
+    ) -> None:
+        before = envelopes(duck_project)
+        count = entries(duck_project)
+        full = duck(duck_project, dry_run=True)
+        summary = duck(duck_project, dry_run=True, include_points=False)
+        assert summary["dry_run"] is True and summary["applied"] is False
+        assert summary["plan_token"] == full["plan_token"]
+        assert len(summary["tracks"]) == len(full["tracks"])
+        for full_track, summary_track in zip(full["tracks"], summary["tracks"], strict=True):
+            assert "speech_regions" not in summary_track
+            assert "envelope" not in summary_track
+            assert isinstance(summary_track["points"], int)
+            assert isinstance(summary_track["regions"], int)
+            assert summary_track["points"] == full_track["points"] > 0
+            assert summary_track["regions"] == full_track["regions"] > 0
+            for key in ("track_id", "changed", "replaced_generated", "coarsened"):
+                assert summary_track[key] == full_track[key]
+        assert envelopes(duck_project) == before
+        assert entries(duck_project) == count
+        applied = duck(duck_project, expected_plan_token=summary["plan_token"])
+        assert applied["applied"] is True
+
     def test_the_planned_token_applies_and_a_changed_project_refuses_it(self, duck_project) -> None:
         token = duck(duck_project, dry_run=True)["plan_token"]
         assert duck(duck_project, expected_plan_token=token)["applied"] is True
@@ -842,7 +866,25 @@ class TestCommand:
             validate_payload("ApplyDucking", {"depth_db": 3.0})
         with pytest.raises(ValueError):
             validate_payload("ApplyDucking", {"release_sec": 11.0})
+        with pytest.raises(ValueError):
+            validate_payload("ApplyDucking", {"dry_run": True, "include_points": "maybe"})
         assert validate_payload("ApplyDucking", {})["depth_db"] is None
+        assert validate_payload("ApplyDucking", {})["include_points"] is True
+
+    @pytest.mark.parametrize("bad_bool", ["maybe", 2, []])
+    def test_generic_submit_rejects_non_bool_include_points_and_dry_run_with_invalid_payload(
+        self, duck_project, bad_bool
+    ) -> None:
+        from podcast_mcp.services.document_sync.generic import submit_generic_document_command
+
+        for field in ("dry_run", "include_points"):
+            with pytest.raises(CodedValueError) as raised:
+                submit_generic_document_command(
+                    str(duck_project),
+                    "ApplyDucking",
+                    {"dry_run": True, field: bad_bool},
+                )
+            assert raised.value.code == "invalid_payload"
 
     def test_the_command_is_host_only(self) -> None:
         from podcast_mcp.services.document_sync.registry import COMMANDS
