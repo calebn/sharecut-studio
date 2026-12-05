@@ -726,6 +726,51 @@ def test_session_hub_mark_published_is_idempotent() -> None:
     assert list(hub._applied_seqs[key]) == [3, 4, 5]
 
 
+def test_session_hub_tracks_host_and_guest_listeners(tmp_path) -> None:
+    from podcast_mcp.services.session_sync.hub import SessionHub
+
+    hub = SessionHub()
+    ws = str(tmp_path / "ws")
+    doc_key = f"document:{ws}"
+    loop = asyncio.new_event_loop()
+    try:
+        assert hub.has_guest_listeners(doc_key) is False
+
+        host_q1 = hub.subscribe(doc_key, loop, audience="host")
+        assert hub.listener_count(doc_key) == 1
+        assert hub.has_guest_listeners(doc_key) is False
+
+        host_q2 = hub.subscribe(doc_key, loop, audience="host")
+        assert hub.listener_count(doc_key) == 2
+        assert hub.has_guest_listeners(doc_key) is False
+
+        guest_q = hub.subscribe(doc_key, loop)
+        assert hub.listener_count(doc_key) == 3
+        assert hub.has_guest_listeners(doc_key) is True
+
+        hub.unsubscribe(doc_key, guest_q)
+        assert hub.listener_count(doc_key) == 2
+        assert hub.has_guest_listeners(doc_key) is False
+
+        hub.subscribe(doc_key, loop, audience="guest")
+        assert hub.has_guest_listeners(doc_key) is True
+        hub.unsubscribe_workspace(ws)
+        assert hub.listener_count(doc_key) == 0
+        assert hub.has_guest_listeners(doc_key) is False
+        assert host_q1 not in hub._host_queues
+        assert host_q2 not in hub._host_queues
+        assert hub._host_queues == set()
+
+        host_q3 = hub.subscribe(doc_key, loop, audience="host")
+        assert host_q3 in hub._host_queues
+        hub.clear_for_tests()
+        assert hub.listener_count(doc_key) == 0
+        assert hub.has_guest_listeners(doc_key) is False
+        assert hub._host_queues == set()
+    finally:
+        loop.close()
+
+
 def test_sync_store_command_at(minimal_project) -> None:
     proj = load_project(minimal_project)
     store = SyncStore(sync_db_path(proj), enforce_command_ids=True)

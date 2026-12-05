@@ -36,6 +36,10 @@ from podcast_mcp.services.document import (
     HistoryListResult,
     HistoryService,
 )
+from podcast_mcp.services.document_sync.applied_snapshots import (
+    build_applied_snapshots,
+    has_guest_listeners,
+)
 from podcast_mcp.services.document_sync.commands import (
     PROGRAMMATIC_COMMAND,
     Actor,
@@ -768,6 +772,7 @@ class DocumentSyncService:
         before: dict[str, Any] | None,
         file_before: dict[str, int] | None,
         need_snapshot: bool,
+        need_guest_snapshot: bool = True,
         audit: CommandAudit | None = None,
     ) -> tuple[dict[str, Any], dict[str, Any] | None, StepOwners]:
         row, _snap, claimed = store.append_and_apply(
@@ -806,30 +811,17 @@ class DocumentSyncService:
                 api_snap = {"server_seq": row["server_seq"], "resync": True}
                 guest_snapshot = api_snap
             elif before is not None and not api_snap.get("resync"):
-                from podcast_mcp.services.collaboration import sanitize_guest_document_event
-
-                guest_before = sanitize_guest_document_event({"snapshot": before})["snapshot"]
-                guest_after = sanitize_guest_document_event({"snapshot": api_snap})["snapshot"]
-                try:
-                    guest_snapshot = _delta_snapshot(
-                        guest_before, guest_after, snap_proj, audience="guest"
-                    )
-                    api_snap = _delta_snapshot(before, api_snap, snap_proj)
-                except (KeyError, TypeError, ValueError):
-                    log.warning(
-                        "Document delta construction failed; requesting recovery", exc_info=True
-                    )
-                    api_snap = {"server_seq": row["server_seq"], "resync": True}
-                    guest_snapshot = api_snap
-                else:
-                    if snap_proj == ViewProjection.COMMENTS.value or guest_before.get(
-                        "comments"
-                    ) != guest_after.get("comments"):
-                        frozen_snapshot = {
-                            k: v
-                            for k, v in guest_after.items()
-                            if k not in ("project", "patch", "delta")
-                        }
+                built = build_applied_snapshots(
+                    before,
+                    api_snap,
+                    snap_proj=snap_proj,
+                    server_seq=row["server_seq"],
+                    need_guest_snapshot=need_guest_snapshot,
+                    delta_fn=_delta_snapshot,
+                )
+                api_snap = built.api_snap
+                guest_snapshot = built.guest_snapshot
+                frozen_snapshot = built.frozen_snapshot
         history_owners = self._history_owners()
         event = self._publish_applied(
             row,
@@ -1004,6 +996,9 @@ class DocumentSyncService:
                 file_before=file_before,
                 file_after=_file_wire(self.ws.loaded_file_revision),
             )
+            need_guest_snapshot = audience == "guest" or has_guest_listeners(
+                get_hub(), self._project_key
+            )
             event, guest_snapshot, history_owners = self._append_and_publish(
                 store,
                 command,
@@ -1012,6 +1007,7 @@ class DocumentSyncService:
                 before=before,
                 file_before=file_before,
                 need_snapshot=need_snapshot,
+                need_guest_snapshot=need_guest_snapshot,
                 audit=audit,
             )
         confirmation = result_payload.get("needs_confirmation")

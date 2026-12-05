@@ -168,7 +168,7 @@ async def host_ws(
         document_key = document_hub_key(workspace.project)
         session_queue = hub.subscribe(session_key, loop)
         subscriptions.callback(hub.unsubscribe, session_key, session_queue)
-        document_queue = hub.subscribe(document_key, loop)
+        document_queue = hub.subscribe(document_key, loop, audience="host")
         subscriptions.callback(hub.unsubscribe, document_key, document_queue)
         tasks = WsTaskSet(f"host ws client_id={client_id}")
         record_tasks = WsTaskSet(f"host record ws client_id={client_id}")

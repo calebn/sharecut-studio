@@ -8,7 +8,7 @@ import threading
 from collections import deque
 from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from podcast_mcp.models import workspace_artifacts_dir
 from podcast_mcp.services.app import FanoutHub
@@ -45,24 +45,42 @@ class SessionHub(FanoutHub):
         self._applied_seqs: dict[str, deque[int]] = {}
         self._pin_lock = threading.Lock()
         self._cache_pins: dict[asyncio.Queue[dict[str, Any]], tuple[str, StoreCachePin]] = {}
+        self._host_queues: set[asyncio.Queue[dict[str, Any]]] = set()
 
-    def subscribe(self, key: str, loop: asyncio.AbstractEventLoop) -> asyncio.Queue[dict[str, Any]]:
+    def subscribe(
+        self,
+        key: str,
+        loop: asyncio.AbstractEventLoop,
+        *,
+        audience: Literal["host", "guest"] = "guest",
+    ) -> asyncio.Queue[dict[str, Any]]:
         workspace = key.removeprefix("document:").removeprefix("record:")
         session_dir = workspace_artifacts_dir(Path(workspace)) / "session"
         pin = pin_cached_stores((session_dir / "sync.db", session_dir / "document.db"))
         queue = super().subscribe(key, loop)
+        if audience == "host":
+            with self._lock:
+                if queue in self._subs.get(key, ()):
+                    self._host_queues.add(queue)
         with self._pin_lock:
             self._cache_pins[queue] = (key, pin)
         return queue
 
     def unsubscribe(self, key: str, q: asyncio.Queue[dict[str, Any]]) -> None:
         super().unsubscribe(key, q)
+        with self._lock:
+            self._host_queues.discard(q)
         with self._pin_lock:
             owner = self._cache_pins.get(q)
             if owner is None or owner[0] != key:
                 return
             del self._cache_pins[q]
         owner[1].release()
+
+    def has_guest_listeners(self, key: str) -> bool:
+        """Return whether *key* has any non-host subscriber (fail-closed default)."""
+        with self._lock:
+            return any(q not in self._host_queues for q in self._subs.get(key, ()))
 
     def unsubscribe_workspace(self, workspace: str) -> None:
         """Drop every subscriber of one workspace on the session, document and record planes."""
