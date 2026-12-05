@@ -92,6 +92,19 @@ const pick = (name: RegExp | string) =>
 const insertButton = () => screen.getByRole("button", { name: "Insert" });
 
 describe("InsertSegmentCard anchored", () => {
+  afterEach(() => {
+    Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+    vi.restoreAllMocks();
+  });
+
+  it("never scrolls the placement choice when anchored", async () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    render(<Anchored handlers={handlersOf()} rows={PLACEMENT_LIBRARY} />);
+    await pick(/Host read/);
+    expect(scroll).not.toHaveBeenCalled();
+  });
+
   it("lists the library, focuses the list and has no a11y violations", async () => {
     const { baseElement } = render(<Anchored handlers={handlersOf()} />);
     const first = await screen.findByRole("radio", { name: /Cold open/ });
@@ -866,8 +879,13 @@ describe("InsertSegmentCard placement", () => {
     expect(ripple()).toBeChecked();
     const hint =
       "Dialogue segments always move later content. They cannot have their own lane.";
-    expect(screen.getByText(hint)).toBeVisible();
+    const hintEl = screen.getByText(hint);
+    expect(hintEl).toBeVisible();
     expect(own()).toHaveAccessibleDescription(expect.stringContaining(hint));
+    expect(
+      hintEl.compareDocumentPosition(ripple()) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     await waitFor(() =>
       expect(handlers.loadPreview).toHaveBeenLastCalledWith(
         { segment_id: "read-3e8b", at: 42 },
@@ -1191,6 +1209,59 @@ describe("InsertSegmentCard bottom", () => {
     expect(scroll).not.toHaveBeenCalled();
   });
 
+  it("does not leak a tap during an in-flight insert into a later keyboard pick", async () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    let fail!: (error: unknown) => void;
+    const onInsert = vi.fn(
+      () =>
+        new Promise<void>((_resolve, reject) => {
+          fail = reject;
+        }),
+    );
+    const handlers = handlersOf({ onInsert });
+    const view = render(
+      <InsertSegmentCard
+        {...data(PLACEMENT_LIBRARY)}
+        {...handlers}
+        form="bottom"
+        open
+      />,
+    );
+    await pick(/Cold open/);
+    await screen.findByText(/Preview, from the saved episode/);
+    await userEvent.click(insertButton());
+    expect(onInsert).toHaveBeenCalledTimes(1);
+    scroll.mockClear();
+
+    const remaining = PLACEMENT_LIBRARY.filter((row) => row.id !== HEALTHY.id);
+    view.rerender(
+      <InsertSegmentCard
+        {...data(remaining)}
+        {...handlers}
+        form="bottom"
+        open
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("radio", { name: /Warm bed/ }), {
+      detail: 1,
+    });
+
+    await act(async () => fail(new Error("offline")));
+    expect(
+      await screen.findByText("That did not insert. Try again."),
+    ).toBeVisible();
+
+    fireEvent.click(screen.getByRole("radio", { name: /Warm bed/ }), {
+      detail: 0,
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("radio", { name: /Warm bed/ })).toBeChecked(),
+    );
+    expect(scroll).not.toHaveBeenCalled();
+  });
+
   it("aligns the top of a placement choice that is taller than the sheet body", async () => {
     const scroll = vi.fn();
     Element.prototype.scrollIntoView = scroll;
@@ -1212,6 +1283,27 @@ describe("InsertSegmentCard bottom", () => {
     await waitFor(() =>
       expect(scroll).toHaveBeenCalledWith({ block: "start" }),
     );
+  });
+
+  it("falls back to end alignment when the sheet scroll body reports zero clientHeight", async () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    render(
+      <InsertSegmentCard
+        {...data(PLACEMENT_LIBRARY)}
+        {...handlersOf()}
+        form="bottom"
+        open
+      />,
+    );
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(0);
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({
+      height: 160,
+    } as DOMRect);
+    await userEvent.click(
+      await screen.findByRole("radio", { name: /Host read/ }),
+    );
+    await waitFor(() => expect(scroll).toHaveBeenCalledWith({ block: "end" }));
   });
 
   it("keeps the actions in the form on a cramped screen", async () => {

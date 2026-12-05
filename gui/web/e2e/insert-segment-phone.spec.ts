@@ -66,6 +66,15 @@ const LIBRARY = [
     clips: [{ audio: "bed.flac", offset_sec: 0, duration_sec: 90 }],
   },
   {
+    id: "read-3e8b",
+    name: "Host read",
+    kind: "other",
+    role: "dialogue",
+    version: 1,
+    versions: [1],
+    clips: [{ audio: "read.flac", offset_sec: 0, duration_sec: 30 }],
+  },
+  {
     id: "outro-77de",
     version: 2,
     damaged: true,
@@ -135,10 +144,10 @@ async function mockInsert(
   await page.route(
     (url) => /^\/api\/segments\/[^/]+\/insert-preview$/.test(url.pathname),
     async (route) => {
-      mocked.previews.push(new URL(route.request().url()).search);
-      const own =
-        new URL(route.request().url()).searchParams.get("placement") ===
-        "own_lane";
+      const url = new URL(route.request().url());
+      mocked.previews.push(url.search);
+      const own = url.searchParams.get("placement") === "own_lane";
+      const segmentId = url.pathname.split("/")[3];
       await route.fulfill({
         json: own
           ? {
@@ -149,7 +158,14 @@ async function mockInsert(
               tracks_added: ["trk_bed"],
               placement: "own_lane",
             }
-          : PREVIEW,
+          : segmentId === "read-3e8b"
+            ? {
+                ...PREVIEW,
+                segment_id: "read-3e8b",
+                duration_sec: 30,
+                timeline_duration_after_sec: 90,
+              }
+            : PREVIEW,
       });
     },
   );
@@ -344,6 +360,43 @@ for (const { cell, theme, reducedMotion } of withAppearance(CELLS)) {
           placement: "own_lane",
         },
       });
+    });
+
+    test("a dialogue segment disables own lane and shows why above the fold", async ({
+      page,
+    }) => {
+      await mockInsert(page);
+      const size = cell.resize
+        ? { width: cell.width, height: cell.height }
+        : null;
+      const sheet = await openCard(page, theme, size);
+      if (cell.fontPx) await setRootFontSize(page, cell.fontPx);
+      const readRadio = sheet.getByRole("radio", { name: /Host read/ });
+      await readRadio.locator("xpath=ancestor::label[1]").tap();
+      await expect(readRadio).toBeChecked();
+      const rest = sheet.getByRole("radio", { name: /Move the rest later/ });
+      const over = sheet.getByRole("radio", { name: /Play over the episode/ });
+      await expect(rest).toBeChecked();
+      await expect(over).toBeDisabled();
+      const hint = sheet.getByText(
+        "Dialogue segments always move later content. They cannot have their own lane.",
+      );
+      await expect(hint).toBeVisible();
+      const hintId = await hint.getAttribute("id");
+      expect(hintId).toBeTruthy();
+      await expect(over).toHaveAttribute("aria-describedby", hintId as string);
+      if (cell.fits) {
+        const body = await sheet.locator(".sys-sheet-scroll").boundingBox();
+        const rect = await hint.boundingBox();
+        if (!body || !rect) throw new Error("no hint or sheet body box");
+        expect(rect.y).toBeGreaterThanOrEqual(body.y - 1);
+        expect(rect.y + rect.height).toBeLessThanOrEqual(
+          body.y + body.height + 1,
+        );
+        await expect(hint).toBeInViewport({ ratio: 1 });
+      }
+      await expectTouchTargets(sheet);
+      await expectNoHorizontalScroll(page);
     });
 
     test("the first tap in a long list shows the placement choice, later taps and arrow keys keep the scroll", async ({

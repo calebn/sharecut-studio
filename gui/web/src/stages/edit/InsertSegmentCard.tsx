@@ -96,6 +96,7 @@ type PreviewRead = {
 };
 
 type FormState = {
+  busy: RefObject<boolean>;
   rows: readonly SegmentListRow[] | null;
   loadError: string | null;
   onRetryLoad: () => void;
@@ -120,7 +121,7 @@ const usable = (row: SegmentListRow): row is SegmentRow =>
 function useInsertForm(
   props: Common,
   listRef: RefObject<HTMLFieldSetElement | null>,
-): FormState & { busy: RefObject<boolean> } {
+): FormState {
   const busy = useRef(false);
   const { rows, playheadSec, timelineEnd, onInsert, onClose } = props;
   const { loadPreview } = props;
@@ -365,6 +366,11 @@ function PlacementGroup({
   return (
     <fieldset ref={groupRef} className="sys-segment-placement">
       <legend className="ui-field-label">What happens to the episode</legend>
+      {dialogue ? (
+        <p id={hintId} className="sys-segment-summary">
+          {DIALOGUE_OWN_LANE_HINT}
+        </p>
+      ) : null}
       {PLACEMENT_OPTIONS.map((option) => {
         const blocked = dialogue && option.value === "own_lane";
         return (
@@ -383,11 +389,6 @@ function PlacementGroup({
           </label>
         );
       })}
-      {dialogue ? (
-        <p id={hintId} className="sys-segment-summary">
-          {DIALOGUE_OWN_LANE_HINT}
-        </p>
-      ) : null}
     </fieldset>
   );
 }
@@ -441,7 +442,7 @@ function InsertSegmentForm({
   listRef: RefObject<HTMLFieldSetElement | null>;
   firstRadio: RefObject<HTMLInputElement | null>;
 }) {
-  const { rows, selected, current, inserting } = state;
+  const { busy, rows, selected, current, inserting } = state;
   const group = useId();
   const placementGroup = useId();
   const firstUsable = rows?.findIndex(usable) ?? -1;
@@ -455,7 +456,12 @@ function InsertSegmentForm({
     const list = listRef.current;
     if (!list) return;
     const tapped = (event: MouseEvent) => {
-      if (event.detail === 0 || !(event.target instanceof Element)) return;
+      if (
+        busy.current ||
+        event.detail === 0 ||
+        !(event.target instanceof Element)
+      )
+        return;
       const radio = event.target.matches('input[type="radio"]')
         ? event.target
         : event.target.closest("label")?.querySelector('input[type="radio"]');
@@ -465,7 +471,7 @@ function InsertSegmentForm({
     };
     list.addEventListener("click", tapped);
     return () => list.removeEventListener("click", tapped);
-  }, [listed, listRef]);
+  }, [busy, listed, listRef]);
 
   useEffect(() => {
     const previous = shownFor.current;
