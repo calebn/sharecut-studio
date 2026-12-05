@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
+
+from typing_extensions import TypedDict
 
 from podcast_mcp.models import EpisodeProject, TimelineComment
 from podcast_mcp.models.episode import RangeInterval
@@ -146,3 +148,44 @@ def guest_comment_repeat(
         if f"reply:{stored_id}" in project.document_sync.guest_post_receipts:
             raise CodedValueError("This reply was already posted", code="comment_exists")
     return None
+
+
+class GuestRepeatCommandWire(TypedDict):
+    command_id: str
+    client_id: str
+    client_seq: int | None
+    role: str
+    type: str
+    payload: dict[str, Any]
+    server_seq: int
+
+
+class GuestRepeatReply(TypedDict):
+    ok: Literal[True]
+    type: Literal["Applied"]
+    command: GuestRepeatCommandWire
+    server_seq: int
+    idempotent: Literal[True]
+
+
+def guest_repeat_reply(
+    command: DocumentCommand,
+    repeat: TimelineComment | CommentReplyResult,
+    seq: int,
+) -> GuestRepeatReply:
+    """Build the idempotent Applied reply for a repeated guest comment or reply."""
+    return {
+        "ok": True,
+        "type": "Applied",
+        "command": {
+            "command_id": command.command_id,
+            "client_id": command.client_id,
+            "client_seq": command.client_seq,
+            "role": command.role,
+            "type": command.type,
+            "payload": {**command.payload, "result": repeat.model_dump()},
+            "server_seq": seq,
+        },
+        "server_seq": seq,
+        "idempotent": True,
+    }

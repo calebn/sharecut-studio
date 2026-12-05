@@ -21,6 +21,10 @@ if TYPE_CHECKING:
         command_context_for_share,
     )
     from podcast_mcp.services.document_sync.errors import DocumentConflictError
+    from podcast_mcp.services.document_sync.expected_file import (
+        CLIENT_OUTDATED_CODE,
+        FileStampBody,
+    )
     from podcast_mcp.services.document_sync.generic import (
         describe_document_commands,
         document_command_schema,
@@ -82,6 +86,7 @@ if TYPE_CHECKING:
     )
 
 __all__ = [
+    "CLIENT_OUTDATED_CODE",
     "COMMANDS",
     "COMMENT_BODY_MAX",
     "DEFAULT_SHORTEN_GAP_SEC",
@@ -98,6 +103,7 @@ __all__ = [
     "DocumentCommandType",
     "DocumentConflictError",
     "DocumentSyncService",
+    "FileStampBody",
     "SkipSystemMutation",
     "SystemHistorySpec",
     "SystemWriteMode",
@@ -144,6 +150,7 @@ __all__ = [
 ]
 
 _MODULE_BY_NAME = {
+    "CLIENT_OUTDATED_CODE": "expected_file",
     "COMMANDS": "registry",
     "COMMENT_BODY_MAX": "payloads",
     "DEFAULT_SHORTEN_GAP_SEC": "payloads",
@@ -164,6 +171,7 @@ _MODULE_BY_NAME = {
     "TrustedCommandContext": "commands",
     "DocumentConflictError": "errors",
     "DocumentSyncService": "service",
+    "FileStampBody": "expected_file",
     "SkipSystemMutation": "system_submit",
     "SystemHistorySpec": "system_submit",
     "SystemWriteMode": "system_submit",

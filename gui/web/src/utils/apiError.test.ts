@@ -4,6 +4,7 @@ import {
   ApiError,
   errorMessage,
   isAbortError,
+  isClientOutdated,
   isModelNeeded,
   isPermanentRejection,
   isRetryLater,
@@ -329,6 +330,18 @@ it("keeps document replay pending when the pinned published version is unavailab
   expect(isRetryLater(unavailable)).toBe(true);
   expect(isPermanentRejection(unavailable)).toBe(false);
   expect(isRetryLater(new ApiError("x", "document_conflict", 409))).toBe(false);
+});
+
+it("treats 409 client_outdated as recoverable rather than permanent rejection", () => {
+  const outdated = new ApiError("Changed on disk", "client_outdated", 409);
+  expect(isClientOutdated(outdated)).toBe(true);
+  expect(isPermanentRejection(outdated)).toBe(false);
+  expect(isClientOutdated(new ApiError("x", "document_conflict", 409))).toBe(
+    false,
+  );
+  expect(isClientOutdated(new ApiError("x", "client_outdated", 400))).toBe(
+    false,
+  );
 });
 
 describe("isServerTimeoutError", () => {

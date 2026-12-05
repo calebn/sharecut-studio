@@ -60,6 +60,7 @@ from podcast_mcp.services.document_sync.errors import (
 from podcast_mcp.services.document_sync.errors import (
     coded_payload_error as coded_payload_error,
 )
+from podcast_mcp.services.document_sync.expected_file import FileStampBody, expected_file_wire
 from podcast_mcp.services.document_sync.payloads_history import (
     GotoHistoryPayload as GotoHistoryPayload,
 )
@@ -1247,6 +1248,7 @@ class DocumentCommandEnvelope(BaseModel):
     causation_id: str | None = None
     token: str | None = None
     structural_mode: str | None = None
+    expected_file: FileStampBody | None = None
 
 
 class AddCommentCommand(DocumentCommandEnvelope):
@@ -1878,6 +1880,7 @@ def document_command_from_body(body: Any) -> DocumentCommand:
         client_seq=body.client_seq,
         command_id=body.command_id or uuid4().hex,
         causation_id=body.causation_id,
+        expected_file=expected_file_wire(body.expected_file),
     )
 
 

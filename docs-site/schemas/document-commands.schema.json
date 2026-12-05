@@ -43,6 +43,17 @@
           "default": null,
           "title": "Command Id"
         },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "payload": {
           "$ref": "#/$defs/AcceptSessionSuggestionPayload"
         },
@@ -168,6 +179,17 @@
           "default": null,
           "title": "Command Id"
         },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "payload": {
           "$ref": "#/$defs/AddActionPayload"
         },
@@ -281,6 +303,17 @@
           "default": null,
           "title": "Command Id"
         },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "payload": {
           "$ref": "#/$defs/AddChapterPayload"
         },
@@ -393,6 +426,17 @@
           ],
           "default": null,
           "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "payload": {
           "$ref": "#/$defs/AddCommentPayload"
@@ -583,6 +627,17 @@
           "default": null,
           "title": "Command Id"
         },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "payload": {
           "$ref": "#/$defs/AddEffectPayload"
         },
@@ -728,6 +783,17 @@
           "default": null,
           "title": "Command Id"
         },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "payload": {
           "$ref": "#/$defs/AddReplyPayload"
         },
@@ -846,6 +912,17 @@
           ],
           "default": null,
           "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "payload": {
           "$ref": "#/$defs/AddSocialClipPayload"
@@ -976,6 +1053,17 @@
           ],
           "default": null,
           "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "payload": {
           "$ref": "#/$defs/AddTrackPayload"
@@ -1125,6 +1213,17 @@
           "default": null,
           "title": "Command Id"
         },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "payload": {
           "$ref": "#/$defs/ApplyAutoEditsPayload"
         },
@@ -1223,6 +1322,17 @@
           ],
           "default": null,
           "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "payload": {
           "$ref": "#/$defs/ApplyDuckingPayload"
@@ -1444,6 +1554,17 @@
           "default": null,
           "title": "Command Id"
         },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "payload": {
           "$ref": "#/$defs/ApplyEditPlanPayload"
         },
@@ -1572,6 +1693,17 @@
           "default": null,
           "title": "Command Id"
         },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "payload": {
           "$ref": "#/$defs/ApplyFadeRecommendationListPayload"
         },
@@ -1685,6 +1817,17 @@
           "default": null,
           "title": "Command Id"
         },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "payload": {
           "$ref": "#/$defs/ApplyFadeRecommendationsPayload"
         },
@@ -1796,6 +1939,17 @@
           ],
           "default": null,
           "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "payload": {
           "$ref": "#/$defs/ApplySuggestedActionsPayload"
@@ -1946,6 +2100,17 @@
           "default": null,
           "title": "Command Id"
         },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "payload": {
           "$ref": "#/$defs/ApplyTranscriptCleanupPayload"
         },
@@ -2084,6 +2249,17 @@
           "default": null,
           "title": "Command Id"
         },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "payload": {
           "$ref": "#/$defs/ApproveEditsPayload"
         },
@@ -2212,6 +2388,17 @@
           ],
           "default": null,
           "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "payload": {
           "$ref": "#/$defs/ApproveSocialClipsPayload"
@@ -2398,6 +2585,17 @@
           "default": null,
           "title": "Command Id"
         },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "payload": {
           "$ref": "#/$defs/ClearExtractedRoomToneBedPayload"
         },
@@ -2506,6 +2704,17 @@
           ],
           "default": null,
           "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "payload": {
           "$ref": "#/$defs/ClearFeedFieldPayload"
@@ -3041,6 +3250,17 @@
           "default": null,
           "title": "Command Id"
         },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "payload": {
           "$ref": "#/$defs/CorrectTranscriptPhrasePayload"
         },
@@ -3191,6 +3411,17 @@
           "default": null,
           "title": "Command Id"
         },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "payload": {
           "$ref": "#/$defs/CorrectTranscriptWordPayload"
         },
@@ -3337,6 +3568,17 @@
           ],
           "default": null,
           "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "payload": {
           "$ref": "#/$defs/CrossfadeJoinsPayload"
@@ -3489,6 +3731,17 @@
           "default": null,
           "title": "Command Id"
         },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "payload": {
           "$ref": "#/$defs/CutRangePayload"
         },
@@ -3635,6 +3888,17 @@
           "default": null,
           "title": "Command Id"
         },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "payload": {
           "$ref": "#/$defs/DeleteChapterPayload"
         },
@@ -3747,6 +4011,17 @@
           ],
           "default": null,
           "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "payload": {
           "$ref": "#/$defs/DeleteClipPayload"
@@ -3901,6 +4176,17 @@
           "default": null,
           "title": "Command Id"
         },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "payload": {
           "$ref": "#/$defs/DeleteCommentPayload"
         },
@@ -4009,6 +4295,17 @@
           "default": null,
           "title": "Command Id"
         },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "payload": {
           "$ref": "#/$defs/DeleteSocialClipPayload"
         },
@@ -4116,6 +4413,17 @@
           ],
           "default": null,
           "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "payload": {
           "$ref": "#/$defs/DuplicateSegmentPayload"
@@ -4314,6 +4622,17 @@
           ],
           "default": null,
           "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "payload": {
           "$ref": "#/$defs/EditSelectedRangePayload"
@@ -4547,6 +4866,17 @@
           "default": null,
           "title": "Command Id"
         },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "payload": {
           "$ref": "#/$defs/ExtractRoomToneBedPayload"
         },
@@ -4666,6 +4996,17 @@
           "default": null,
           "title": "Command Id"
         },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "payload": {
           "$ref": "#/$defs/FadeJoinsPayload"
         },
@@ -4774,6 +5115,28 @@
       "title": "FadeJoinsPayload",
       "type": "object"
     },
+    "FileStampBody": {
+      "additionalProperties": false,
+      "description": "Client's last observed ``episode.sharecut`` file stamp (``{mtime_ns, size}``).",
+      "properties": {
+        "mtime_ns": {
+          "minimum": 0,
+          "title": "Mtime Ns",
+          "type": "integer"
+        },
+        "size": {
+          "minimum": 0,
+          "title": "Size",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "mtime_ns",
+        "size"
+      ],
+      "title": "FileStampBody",
+      "type": "object"
+    },
     "FillRoomToneCommand": {
       "properties": {
         "causation_id": {
@@ -4816,6 +5179,17 @@
           ],
           "default": null,
           "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "payload": {
           "$ref": "#/$defs/FillRoomTonePayload"
@@ -4968,6 +5342,17 @@
           "default": null,
           "title": "Command Id"
         },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "payload": {
           "$ref": "#/$defs/GotoHistoryPayload"
         },
@@ -5083,6 +5468,17 @@
           "default": null,
           "title": "Command Id"
         },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "payload": {
           "$ref": "#/$defs/InsertGapPayload"
         },
@@ -5195,6 +5591,17 @@
           ],
           "default": null,
           "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "payload": {
           "$ref": "#/$defs/InsertSegmentPayload"
@@ -5357,6 +5764,17 @@
           "default": null,
           "title": "Command Id"
         },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "payload": {
           "$ref": "#/$defs/LabelSpeakerWindowPayload"
         },
@@ -5479,6 +5897,17 @@
           "default": null,
           "title": "Command Id"
         },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "payload": {
           "$ref": "#/$defs/MoveByTextPayload"
         },
@@ -5597,6 +6026,17 @@
           "default": null,
           "title": "Command Id"
         },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "payload": {
           "$ref": "#/$defs/MoveClipsPayload"
         },
@@ -5708,6 +6148,17 @@
           ],
           "default": null,
           "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "payload": {
           "$ref": "#/$defs/MoveSegmentPayload"
@@ -5870,6 +6321,17 @@
           ],
           "default": null,
           "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "payload": {
           "$ref": "#/$defs/PasteSegmentPayload"
@@ -6068,6 +6530,17 @@
           "default": null,
           "title": "Command Id"
         },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "payload": {
           "$ref": "#/$defs/ProposeSocialClipsPayload"
         },
@@ -6194,6 +6667,17 @@
           ],
           "default": null,
           "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "payload": {
           "$ref": "#/$defs/ProposeTightenPayload"
@@ -6361,6 +6845,17 @@
           "default": null,
           "title": "Command Id"
         },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "payload": {
           "$ref": "#/$defs/ReconcileTranscriptPayload"
         },
@@ -6524,6 +7019,17 @@
           "default": null,
           "title": "Command Id"
         },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "payload": {
           "$ref": "#/$defs/RecordHistoryPayload"
         },
@@ -6631,6 +7137,17 @@
           ],
           "default": null,
           "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "payload": {
           "$ref": "#/$defs/RedoHistoryPayload"
@@ -6748,6 +7265,17 @@
           "default": null,
           "title": "Command Id"
         },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "payload": {
           "$ref": "#/$defs/RejectEditsPayload"
         },
@@ -6858,6 +7386,17 @@
           ],
           "default": null,
           "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "payload": {
           "$ref": "#/$defs/RejectSocialClipsPayload"
@@ -6970,6 +7509,17 @@
           ],
           "default": null,
           "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "payload": {
           "$ref": "#/$defs/RemoveEffectPayload"
@@ -7091,6 +7641,17 @@
           "default": null,
           "title": "Command Id"
         },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "payload": {
           "$ref": "#/$defs/RemoveTrackPayload"
         },
@@ -7199,6 +7760,17 @@
           "default": null,
           "title": "Command Id"
         },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "payload": {
           "$ref": "#/$defs/RenameProjectPayload"
         },
@@ -7306,6 +7878,17 @@
           ],
           "default": null,
           "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "payload": {
           "$ref": "#/$defs/ReorderTrackPayload"
@@ -7419,6 +8002,17 @@
           ],
           "default": null,
           "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "payload": {
           "$ref": "#/$defs/ReplaceTranscriptMatchesPayload"
@@ -7561,6 +8155,17 @@
           "default": null,
           "title": "Command Id"
         },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "payload": {
           "$ref": "#/$defs/ResolveCommentPayload"
         },
@@ -7678,6 +8283,17 @@
           ],
           "default": null,
           "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "payload": {
           "$ref": "#/$defs/RestoreAppliedEditPayload"
@@ -7797,6 +8413,17 @@
           "default": null,
           "title": "Command Id"
         },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "payload": {
           "$ref": "#/$defs/RestoreClipBleedPayload"
         },
@@ -7904,6 +8531,17 @@
           ],
           "default": null,
           "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "payload": {
           "$ref": "#/$defs/RippleDeleteTextPayload"
@@ -8030,6 +8668,17 @@
           ],
           "default": null,
           "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "payload": {
           "$ref": "#/$defs/RollClipJoinPayload"
@@ -8214,6 +8863,17 @@
           "default": null,
           "title": "Command Id"
         },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "payload": {
           "$ref": "#/$defs/SelectSessionTakePayload"
         },
@@ -8326,6 +8986,17 @@
           ],
           "default": null,
           "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "payload": {
           "$ref": "#/$defs/SetActionDonePayload"
@@ -8449,6 +9120,17 @@
           ],
           "default": null,
           "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "payload": {
           "$ref": "#/$defs/SetBleedAlignmentModePayload"
@@ -8609,6 +9291,17 @@
           "default": null,
           "title": "Command Id"
         },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "payload": {
           "$ref": "#/$defs/SetClipFadePayload"
         },
@@ -8756,6 +9449,17 @@
           "default": null,
           "title": "Command Id"
         },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "payload": {
           "$ref": "#/$defs/SetClipGainPayload"
         },
@@ -8875,6 +9579,17 @@
           ],
           "default": null,
           "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "payload": {
           "$ref": "#/$defs/SetClipJoinPayload"
@@ -9019,6 +9734,17 @@
           "default": null,
           "title": "Command Id"
         },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "payload": {
           "$ref": "#/$defs/SetClipsFadePayload"
         },
@@ -9132,6 +9858,17 @@
           "default": null,
           "title": "Command Id"
         },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "payload": {
           "$ref": "#/$defs/SetClipsGainPayload"
         },
@@ -9244,6 +9981,17 @@
           ],
           "default": null,
           "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "payload": {
           "$ref": "#/$defs/SetEffectBypassPayload"
@@ -9362,6 +10110,17 @@
           ],
           "default": null,
           "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "payload": {
           "$ref": "#/$defs/SetEnvelopePayload"
@@ -9488,6 +10247,17 @@
           ],
           "default": null,
           "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "payload": {
           "$ref": "#/$defs/SetFeedFieldPayload"
@@ -9634,6 +10404,17 @@
           "default": null,
           "title": "Command Id"
         },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "payload": {
           "$ref": "#/$defs/SetJoinFadeLimitPayload"
         },
@@ -9751,6 +10532,17 @@
           ],
           "default": null,
           "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "payload": {
           "$ref": "#/$defs/SetJoinModePayload"
@@ -9877,6 +10669,17 @@
           "default": null,
           "title": "Command Id"
         },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "payload": {
           "$ref": "#/$defs/SetRecordSessionNamePayload"
         },
@@ -9989,6 +10792,17 @@
           ],
           "default": null,
           "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "payload": {
           "$ref": "#/$defs/SetTrackFaderPayload"
@@ -10105,6 +10919,17 @@
           "default": null,
           "title": "Command Id"
         },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "payload": {
           "$ref": "#/$defs/SetTrackMediaPayload"
         },
@@ -10217,6 +11042,17 @@
           ],
           "default": null,
           "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "payload": {
           "$ref": "#/$defs/SetTrackMetaPayload"
@@ -10362,6 +11198,17 @@
           "default": null,
           "title": "Command Id"
         },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "payload": {
           "$ref": "#/$defs/SetTrackMutePayload"
         },
@@ -10474,6 +11321,17 @@
           ],
           "default": null,
           "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "payload": {
           "$ref": "#/$defs/SetTranscriptWordAutomaticPayload"
@@ -10614,6 +11472,17 @@
           ],
           "default": null,
           "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "payload": {
           "$ref": "#/$defs/SetTranscriptWordSuppressedPayload"
@@ -10760,6 +11629,17 @@
           "default": null,
           "title": "Command Id"
         },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "payload": {
           "$ref": "#/$defs/SetTranscriptWordTimingPayload"
         },
@@ -10884,6 +11764,17 @@
           ],
           "default": null,
           "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "payload": {
           "$ref": "#/$defs/SetTranscriptWordsIgnoredPayload"
@@ -11037,6 +11928,17 @@
           "default": null,
           "title": "Command Id"
         },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "payload": {
           "$ref": "#/$defs/ShortenWordGapsPayload"
         },
@@ -11160,6 +12062,17 @@
           ],
           "default": null,
           "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "payload": {
           "$ref": "#/$defs/SkipSessionSuggestionPayload"
@@ -11287,6 +12200,17 @@
           ],
           "default": null,
           "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "payload": {
           "$ref": "#/$defs/SplitAtTimePayload"
@@ -11442,6 +12366,17 @@
           "default": null,
           "title": "Command Id"
         },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "payload": {
           "$ref": "#/$defs/StageTextMatchCutPayload"
         },
@@ -11596,6 +12531,17 @@
           "default": null,
           "title": "Command Id"
         },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "payload": {
           "$ref": "#/$defs/StageTimeRangeCutPayload"
         },
@@ -11743,6 +12689,17 @@
           "default": null,
           "title": "Command Id"
         },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "payload": {
           "$ref": "#/$defs/StageUtteranceCutPayload"
         },
@@ -11867,6 +12824,17 @@
           ],
           "default": null,
           "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "payload": {
           "$ref": "#/$defs/StageWordsCutPayload"
@@ -12014,6 +12982,17 @@
           ],
           "default": null,
           "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "payload": {
           "$ref": "#/$defs/StripSilencePayload"
@@ -12163,6 +13142,17 @@
           "default": null,
           "title": "Command Id"
         },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "payload": {
           "$ref": "#/$defs/SuggestPendingEditPayload"
         },
@@ -12301,6 +13291,17 @@
           ],
           "default": null,
           "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "payload": {
           "$ref": "#/$defs/SuppressBleedPayload"
@@ -12482,6 +13483,17 @@
           "default": null,
           "title": "Command Id"
         },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "payload": {
           "$ref": "#/$defs/SuppressLowAudibilityPayload"
         },
@@ -12652,6 +13664,17 @@
           "default": null,
           "title": "Command Id"
         },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "payload": {
           "$ref": "#/$defs/TrimClipEdgePayload"
         },
@@ -12792,6 +13815,17 @@
           "default": null,
           "title": "Command Id"
         },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "payload": {
           "$ref": "#/$defs/UndoHistoryPayload"
         },
@@ -12907,6 +13941,17 @@
           ],
           "default": null,
           "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "payload": {
           "$ref": "#/$defs/UpdateChapterPayload"
@@ -13030,6 +14075,17 @@
           ],
           "default": null,
           "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "payload": {
           "$ref": "#/$defs/UpdateCommentPayload"
@@ -13191,6 +14247,17 @@
           "default": null,
           "title": "Command Id"
         },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "payload": {
           "$ref": "#/$defs/UpdatePendingEditPayload"
         },
@@ -13348,6 +14415,17 @@
           "default": null,
           "title": "Command Id"
         },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "payload": {
           "$ref": "#/$defs/UpdateSocialClipPayload"
         },
@@ -13442,6 +14520,17 @@
           ],
           "default": null,
           "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "payload": {
           "$ref": "#/$defs/UpdateSocialClipDetailsPayload"
@@ -13598,6 +14687,17 @@
           ],
           "default": null,
           "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "payload": {
           "$ref": "#/$defs/VerifyTranscriptPayload"

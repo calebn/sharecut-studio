@@ -55,6 +55,7 @@ import {
 } from "../utils/documentClient";
 import { raiseEditStakes } from "../utils/editStakes";
 import { raceTimeout } from "../utils/raceTimeout";
+import { postWithExpectedFile } from "./commandQueueOutdated";
 import {
   clearVolatileOutcome,
   recordVolatileOutcome,
@@ -714,7 +715,7 @@ async function submitThroughQueue(
   opts: ResolvedCommandOptions,
   send: DocumentSend | null,
 ): Promise<Record<string, unknown>> {
-  const { command_id, client_seq, type, payload } = body;
+  const { command_id, client_seq, type } = body;
   let bodyBase = body.bodyBase;
   const side = commandSide(projectPath, type, opts);
   const { namespace: ns } = side;
@@ -725,15 +726,7 @@ async function submitThroughQueue(
     created_at: Date.now(),
   });
 
-  const admitted = await side.admit({
-    command_id,
-    client_id: bodyBase.client_id,
-    client_seq,
-    type,
-    payload,
-    structural_mode,
-    created_at: Date.now(),
-  });
+  const admitted = await side.admit(queued());
   if (admitted.hadPredecessor && !opts.replaying) {
     // A predecessor that is this tab's own live send is not an offline edit:
     // wait for it, then send this command if nothing older remains.
@@ -755,20 +748,21 @@ async function submitThroughQueue(
   // a guest replay, whose caller owns the retry.
   const staysQueued =
     admitted.persisted && !(opts.replaying && side.rethrowUnlandedReplay);
-  let reply: DocumentCommandReply;
-  try {
-    const postPromise = side.post({
-      ...bodyBase,
-      ...(structural_mode ? { structural_mode } : {}),
-      role: side.role,
-    });
-    try {
-      opts.onDispatched?.();
-    } catch {
-      /* display refresh must not fail a sent command */
-    }
-    reply = await postPromise;
-  } catch (err) {
+  const posted = await postWithExpectedFile({
+    projectPath,
+    scope: body.scope,
+    bodyBase,
+    structuralMode: structural_mode,
+    role: side.role,
+    post: (wire) => side.post(wire),
+    onDispatched: opts.onDispatched,
+  });
+  if (posted.kind === "outdated-queued") {
+    if (!opts.replaying) side.requestDrain();
+    if (admitted.persisted) return queuedResult(command_id, client_seq);
+    throw posted.failure;
+  }
+  if (posted.kind === "transport-error") {
     // The request never reached the server, or its reply did not arrive in
     // time.
     const cmd = queued();
@@ -784,8 +778,9 @@ async function submitThroughQueue(
       false,
     );
     if (staysQueued) return queuedResult(command_id, client_seq);
-    throw err;
+    throw posted.error;
   }
+  const reply = posted.reply;
   if (!reply.ok) {
     const { failure, status } = reply;
     const cmd = queued();

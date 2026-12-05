@@ -52,10 +52,12 @@ from podcast_mcp.services.document_sync.errors import (
     DocumentSequenceConflictError,
     names_missing_target,
 )
+from podcast_mcp.services.document_sync.expected_file import check_expected_file
 from podcast_mcp.services.document_sync.handlers import history as history_handlers
 from podcast_mcp.services.document_sync.handlers.comments import (
     attach_guest_comment_context,
     guest_comment_repeat,
+    guest_repeat_reply,
 )
 from podcast_mcp.services.document_sync.projection_delta import diff_projection
 from podcast_mcp.services.document_sync.projection_types import (
@@ -953,22 +955,8 @@ class DocumentSyncService:
                 return retry_reply
             guest_repeat = guest_comment_repeat(self.ws.project, command, trusted_context)
             if guest_repeat is not None:
-                seq = _journal_server_seq(store)
-                return {
-                    "ok": True,
-                    "type": "Applied",
-                    "command": {
-                        "command_id": command.command_id,
-                        "client_id": command.client_id,
-                        "client_seq": command.client_seq,
-                        "role": command.role,
-                        "type": command.type,
-                        "payload": {**command.payload, "result": guest_repeat.model_dump()},
-                        "server_seq": seq,
-                    },
-                    "server_seq": seq,
-                    "idempotent": True,
-                }
+                return dict(guest_repeat_reply(command, guest_repeat, _journal_server_seq(store)))
+            check_expected_file(command.expected_file, file_before)
             before: dict[str, Any] | None = None
             if need_snapshot and command.type not in {"UndoHistory", "RedoHistory", "GotoHistory"}:
                 try:

@@ -41,6 +41,16 @@
             ],
             "title": "Command Id"
           },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "payload": {
             "$ref": "#/components/schemas/AcceptSessionSuggestionPayload"
           },
@@ -160,6 +170,16 @@
             ],
             "title": "Command Id"
           },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "payload": {
             "$ref": "#/components/schemas/AddActionPayload"
           },
@@ -268,6 +288,16 @@
             ],
             "title": "Command Id"
           },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "payload": {
             "$ref": "#/components/schemas/AddChapterPayload"
           },
@@ -375,6 +405,16 @@
               }
             ],
             "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "payload": {
             "$ref": "#/components/schemas/AddCommentPayload"
@@ -555,6 +595,16 @@
             ],
             "title": "Command Id"
           },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "payload": {
             "$ref": "#/components/schemas/AddEffectPayload"
           },
@@ -692,6 +742,16 @@
             ],
             "title": "Command Id"
           },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "payload": {
             "$ref": "#/components/schemas/AddReplyPayload"
           },
@@ -805,6 +865,16 @@
               }
             ],
             "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "payload": {
             "$ref": "#/components/schemas/AddSocialClipPayload"
@@ -929,6 +999,16 @@
               }
             ],
             "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "payload": {
             "$ref": "#/components/schemas/AddTrackPayload"
@@ -1069,6 +1149,16 @@
             ],
             "title": "Command Id"
           },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "payload": {
             "$ref": "#/components/schemas/ApplyAutoEditsPayload"
           },
@@ -1162,6 +1252,16 @@
               }
             ],
             "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "payload": {
             "$ref": "#/components/schemas/ApplyDuckingPayload"
@@ -1374,6 +1474,16 @@
             ],
             "title": "Command Id"
           },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "payload": {
             "$ref": "#/components/schemas/ApplyEditPlanPayload"
           },
@@ -1496,6 +1606,16 @@
             ],
             "title": "Command Id"
           },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "payload": {
             "$ref": "#/components/schemas/ApplyFadeRecommendationListPayload"
           },
@@ -1604,6 +1724,16 @@
             ],
             "title": "Command Id"
           },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "payload": {
             "$ref": "#/components/schemas/ApplyFadeRecommendationsPayload"
           },
@@ -1709,6 +1839,16 @@
               }
             ],
             "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "payload": {
             "$ref": "#/components/schemas/ApplySuggestedActionsPayload"
@@ -1853,6 +1993,16 @@
             ],
             "title": "Command Id"
           },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "payload": {
             "$ref": "#/components/schemas/ApplyTranscriptCleanupPayload"
           },
@@ -1984,6 +2134,16 @@
             ],
             "title": "Command Id"
           },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "payload": {
             "$ref": "#/components/schemas/ApproveEditsPayload"
           },
@@ -2107,6 +2267,16 @@
               }
             ],
             "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "payload": {
             "$ref": "#/components/schemas/ApproveSocialClipsPayload"
@@ -2476,6 +2646,16 @@
             ],
             "title": "Command Id"
           },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "payload": {
             "$ref": "#/components/schemas/ClearExtractedRoomToneBedPayload"
           },
@@ -2579,6 +2759,16 @@
               }
             ],
             "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "payload": {
             "$ref": "#/components/schemas/ClearFeedFieldPayload"
@@ -3304,6 +3494,16 @@
             ],
             "title": "Command Id"
           },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "payload": {
             "$ref": "#/components/schemas/CorrectTranscriptPhrasePayload"
           },
@@ -3446,6 +3646,16 @@
               }
             ],
             "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "payload": {
             "$ref": "#/components/schemas/CorrectTranscriptWordPayload"
@@ -3639,6 +3849,16 @@
             ],
             "title": "Command Id"
           },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "payload": {
             "$ref": "#/components/schemas/CrossfadeJoinsPayload"
           },
@@ -3781,6 +4001,16 @@
             ],
             "title": "Command Id"
           },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "payload": {
             "$ref": "#/components/schemas/CutRangePayload"
           },
@@ -3921,6 +4151,16 @@
             ],
             "title": "Command Id"
           },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "payload": {
             "$ref": "#/components/schemas/DeleteChapterPayload"
           },
@@ -4028,6 +4268,16 @@
               }
             ],
             "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "payload": {
             "$ref": "#/components/schemas/DeleteClipPayload"
@@ -4174,6 +4424,16 @@
             ],
             "title": "Command Id"
           },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "payload": {
             "$ref": "#/components/schemas/DeleteCommentPayload"
           },
@@ -4276,6 +4536,16 @@
               }
             ],
             "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "payload": {
             "$ref": "#/components/schemas/DeleteSocialClipPayload"
@@ -4576,6 +4846,16 @@
             ],
             "title": "Command Id"
           },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "payload": {
             "$ref": "#/components/schemas/DuplicateSegmentPayload"
           },
@@ -4800,6 +5080,16 @@
               }
             ],
             "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "payload": {
             "$ref": "#/components/schemas/EditSelectedRangePayload"
@@ -5027,6 +5317,16 @@
               }
             ],
             "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "payload": {
             "$ref": "#/components/schemas/ExtractRoomToneBedPayload"
@@ -5559,6 +5859,16 @@
             ],
             "title": "Command Id"
           },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "payload": {
             "$ref": "#/components/schemas/FadeJoinsPayload"
           },
@@ -5838,6 +6148,28 @@
         "title": "FeedView",
         "type": "object"
       },
+      "FileStampBody": {
+        "additionalProperties": false,
+        "description": "Client's last observed ``episode.sharecut`` file stamp (``{mtime_ns, size}``).",
+        "properties": {
+          "mtime_ns": {
+            "minimum": 0.0,
+            "title": "Mtime Ns",
+            "type": "integer"
+          },
+          "size": {
+            "minimum": 0.0,
+            "title": "Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "mtime_ns",
+          "size"
+        ],
+        "title": "FileStampBody",
+        "type": "object"
+      },
       "FillRoomToneCommand": {
         "properties": {
           "causation_id": {
@@ -5877,6 +6209,16 @@
               }
             ],
             "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "payload": {
             "$ref": "#/components/schemas/FillRoomTonePayload"
@@ -6110,6 +6452,16 @@
               }
             ],
             "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "payload": {
             "$ref": "#/components/schemas/GotoHistoryPayload"
@@ -8782,6 +9134,16 @@
             ],
             "title": "Command Id"
           },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "payload": {
             "$ref": "#/components/schemas/InsertGapPayload"
           },
@@ -8889,6 +9251,16 @@
               }
             ],
             "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "payload": {
             "$ref": "#/components/schemas/InsertSegmentPayload"
@@ -9043,6 +9415,16 @@
               }
             ],
             "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "payload": {
             "$ref": "#/components/schemas/LabelSpeakerWindowPayload"
@@ -9242,6 +9624,16 @@
             ],
             "title": "Command Id"
           },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "payload": {
             "$ref": "#/components/schemas/MoveByTextPayload"
           },
@@ -9355,6 +9747,16 @@
             ],
             "title": "Command Id"
           },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "payload": {
             "$ref": "#/components/schemas/MoveClipsPayload"
           },
@@ -9461,6 +9863,16 @@
               }
             ],
             "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "payload": {
             "$ref": "#/components/schemas/MoveSegmentPayload"
@@ -9634,6 +10046,16 @@
               }
             ],
             "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "payload": {
             "$ref": "#/components/schemas/PasteSegmentPayload"
@@ -10180,6 +10602,16 @@
             ],
             "title": "Command Id"
           },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "payload": {
             "$ref": "#/components/schemas/ProposeSocialClipsPayload"
           },
@@ -10299,6 +10731,16 @@
               }
             ],
             "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "payload": {
             "$ref": "#/components/schemas/ProposeTightenPayload"
@@ -10639,6 +11081,16 @@
               }
             ],
             "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "payload": {
             "$ref": "#/components/schemas/ReconcileTranscriptPayload"
@@ -11029,6 +11481,16 @@
               }
             ],
             "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "payload": {
             "$ref": "#/components/schemas/RecordHistoryPayload"
@@ -11558,6 +12020,16 @@
             ],
             "title": "Command Id"
           },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "payload": {
             "$ref": "#/components/schemas/RedoHistoryPayload"
           },
@@ -11669,6 +12141,16 @@
             ],
             "title": "Command Id"
           },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "payload": {
             "$ref": "#/components/schemas/RejectEditsPayload"
           },
@@ -11774,6 +12256,16 @@
               }
             ],
             "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "payload": {
             "$ref": "#/components/schemas/RejectSocialClipsPayload"
@@ -11881,6 +12373,16 @@
               }
             ],
             "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "payload": {
             "$ref": "#/components/schemas/RemoveEffectPayload"
@@ -11996,6 +12498,16 @@
             ],
             "title": "Command Id"
           },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "payload": {
             "$ref": "#/components/schemas/RemoveTrackPayload"
           },
@@ -12099,6 +12611,16 @@
             ],
             "title": "Command Id"
           },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "payload": {
             "$ref": "#/components/schemas/RenameProjectPayload"
           },
@@ -12201,6 +12723,16 @@
               }
             ],
             "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "payload": {
             "$ref": "#/components/schemas/ReorderTrackPayload"
@@ -12309,6 +12841,16 @@
               }
             ],
             "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "payload": {
             "$ref": "#/components/schemas/ReplaceTranscriptMatchesPayload"
@@ -12445,6 +12987,16 @@
             ],
             "title": "Command Id"
           },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "payload": {
             "$ref": "#/components/schemas/ResolveCommentPayload"
           },
@@ -12558,6 +13110,16 @@
             ],
             "title": "Command Id"
           },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "payload": {
             "$ref": "#/components/schemas/RestoreAppliedEditPayload"
           },
@@ -12670,6 +13232,16 @@
               }
             ],
             "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "payload": {
             "$ref": "#/components/schemas/RestoreClipBleedPayload"
@@ -12874,6 +13446,16 @@
             ],
             "title": "Command Id"
           },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "payload": {
             "$ref": "#/components/schemas/RippleDeleteTextPayload"
           },
@@ -13017,6 +13599,16 @@
               }
             ],
             "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "payload": {
             "$ref": "#/components/schemas/RollClipJoinPayload"
@@ -13228,6 +13820,16 @@
             ],
             "title": "Command Id"
           },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "payload": {
             "$ref": "#/components/schemas/SelectSessionTakePayload"
           },
@@ -13335,6 +13937,16 @@
               }
             ],
             "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "payload": {
             "$ref": "#/components/schemas/SetActionDonePayload"
@@ -13453,6 +14065,16 @@
               }
             ],
             "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "payload": {
             "$ref": "#/components/schemas/SetBleedAlignmentModePayload"
@@ -13605,6 +14227,16 @@
             ],
             "title": "Command Id"
           },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "payload": {
             "$ref": "#/components/schemas/SetClipFadePayload"
           },
@@ -13745,6 +14377,16 @@
             ],
             "title": "Command Id"
           },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "payload": {
             "$ref": "#/components/schemas/SetClipGainPayload"
           },
@@ -13859,6 +14501,16 @@
               }
             ],
             "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "payload": {
             "$ref": "#/components/schemas/SetClipJoinPayload"
@@ -13997,6 +14649,16 @@
             ],
             "title": "Command Id"
           },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "payload": {
             "$ref": "#/components/schemas/SetClipsFadePayload"
           },
@@ -14104,6 +14766,16 @@
               }
             ],
             "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "payload": {
             "$ref": "#/components/schemas/SetClipsGainPayload"
@@ -14262,6 +14934,16 @@
             ],
             "title": "Command Id"
           },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "payload": {
             "$ref": "#/components/schemas/SetEffectBypassPayload"
           },
@@ -14374,6 +15056,16 @@
               }
             ],
             "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "payload": {
             "$ref": "#/components/schemas/SetEnvelopePayload"
@@ -14495,6 +15187,16 @@
               }
             ],
             "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "payload": {
             "$ref": "#/components/schemas/SetFeedFieldPayload"
@@ -14636,6 +15338,16 @@
             ],
             "title": "Command Id"
           },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "payload": {
             "$ref": "#/components/schemas/SetJoinFadeLimitPayload"
           },
@@ -14748,6 +15460,16 @@
               }
             ],
             "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "payload": {
             "$ref": "#/components/schemas/SetJoinModePayload"
@@ -14869,6 +15591,16 @@
             ],
             "title": "Command Id"
           },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "payload": {
             "$ref": "#/components/schemas/SetRecordSessionNamePayload"
           },
@@ -14976,6 +15708,16 @@
               }
             ],
             "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "payload": {
             "$ref": "#/components/schemas/SetTrackFaderPayload"
@@ -15087,6 +15829,16 @@
             ],
             "title": "Command Id"
           },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "payload": {
             "$ref": "#/components/schemas/SetTrackMediaPayload"
           },
@@ -15194,6 +15946,16 @@
               }
             ],
             "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "payload": {
             "$ref": "#/components/schemas/SetTrackMetaPayload"
@@ -15331,6 +16093,16 @@
             ],
             "title": "Command Id"
           },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "payload": {
             "$ref": "#/components/schemas/SetTrackMutePayload"
           },
@@ -15438,6 +16210,16 @@
               }
             ],
             "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "payload": {
             "$ref": "#/components/schemas/SetTranscriptWordAutomaticPayload"
@@ -15571,6 +16353,16 @@
               }
             ],
             "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "payload": {
             "$ref": "#/components/schemas/SetTranscriptWordSuppressedPayload"
@@ -15710,6 +16502,16 @@
             ],
             "title": "Command Id"
           },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "payload": {
             "$ref": "#/components/schemas/SetTranscriptWordTimingPayload"
           },
@@ -15829,6 +16631,16 @@
               }
             ],
             "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "payload": {
             "$ref": "#/components/schemas/SetTranscriptWordsIgnoredPayload"
@@ -16121,6 +16933,16 @@
             ],
             "title": "Command Id"
           },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "payload": {
             "$ref": "#/components/schemas/ShortenWordGapsPayload"
           },
@@ -16307,6 +17129,16 @@
               }
             ],
             "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "payload": {
             "$ref": "#/components/schemas/SkipSessionSuggestionPayload"
@@ -16532,6 +17364,16 @@
             ],
             "title": "Command Id"
           },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "payload": {
             "$ref": "#/components/schemas/SplitAtTimePayload"
           },
@@ -16677,6 +17519,16 @@
               }
             ],
             "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "payload": {
             "$ref": "#/components/schemas/StageTextMatchCutPayload"
@@ -16824,6 +17676,16 @@
             ],
             "title": "Command Id"
           },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "payload": {
             "$ref": "#/components/schemas/StageTimeRangeCutPayload"
           },
@@ -16964,6 +17826,16 @@
             ],
             "title": "Command Id"
           },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "payload": {
             "$ref": "#/components/schemas/StageUtteranceCutPayload"
           },
@@ -17082,6 +17954,16 @@
               }
             ],
             "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "payload": {
             "$ref": "#/components/schemas/StageWordsCutPayload"
@@ -17223,6 +18105,16 @@
             ],
             "title": "Command Id"
           },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "payload": {
             "$ref": "#/components/schemas/StripSilencePayload"
           },
@@ -17363,6 +18255,16 @@
             ],
             "title": "Command Id"
           },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "payload": {
             "$ref": "#/components/schemas/SuggestPendingEditPayload"
           },
@@ -17495,6 +18397,16 @@
               }
             ],
             "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "payload": {
             "$ref": "#/components/schemas/SuppressBleedPayload"
@@ -17664,6 +18576,16 @@
               }
             ],
             "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "payload": {
             "$ref": "#/components/schemas/SuppressLowAudibilityPayload"
@@ -18400,6 +19322,16 @@
             ],
             "title": "Command Id"
           },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "payload": {
             "$ref": "#/components/schemas/TrimClipEdgePayload"
           },
@@ -18555,6 +19487,16 @@
             ],
             "title": "Command Id"
           },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "payload": {
             "$ref": "#/components/schemas/UndoHistoryPayload"
           },
@@ -18686,6 +19628,16 @@
             ],
             "title": "Command Id"
           },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "payload": {
             "$ref": "#/components/schemas/UpdateChapterPayload"
           },
@@ -18803,6 +19755,16 @@
               }
             ],
             "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "payload": {
             "$ref": "#/components/schemas/UpdateCommentPayload"
@@ -18955,6 +19917,16 @@
             ],
             "title": "Command Id"
           },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "payload": {
             "$ref": "#/components/schemas/UpdatePendingEditPayload"
           },
@@ -19105,6 +20077,16 @@
             ],
             "title": "Command Id"
           },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "payload": {
             "$ref": "#/components/schemas/UpdateSocialClipPayload"
           },
@@ -19194,6 +20176,16 @@
               }
             ],
             "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "payload": {
             "$ref": "#/components/schemas/UpdateSocialClipDetailsPayload"
@@ -19456,6 +20448,16 @@
               }
             ],
             "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "payload": {
             "$ref": "#/components/schemas/VerifyTranscriptPayload"
