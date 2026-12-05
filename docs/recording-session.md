@@ -2644,6 +2644,74 @@ Shipped in `feat/recording-landing`:
 - [x] Host `POST /api/record/land`, CLI `podcast record land`, MCP `record_land_tool` (all refuse an open take).
 - [x] Do **not** add live comments in this PR.
 
+## Opt-in two-hour recording proof (#4458)
+
+The local [quality scorecard](quality-scorecard.md) has a repeatable synthetic
+recording/keeper recovery proof. Run it from a provisioned checkout with a usable
+FFmpeg/FFprobe pair (point the environment at the installed pair if it is not on
+PATH). It never starts a network listener or connects to the public relay:
+
+```bash
+uv run python scripts/benchmark_record_session.py \
+  --output /tmp/record-proof.json --scratch-parent /tmp
+```
+
+The default clocks **7,200 recording seconds** through the normal room Start,
+Pause, Resume and Stop commands, advancing the wall clock rather than waiting
+two hours. Each participant has two one-hour keeper segments at nominal 48 kHz
+mono PCM16, because one uninterrupted two-hour keeper exceeds the normal
+512 MiB assembled-segment cap. The five-second synthetic pause is excluded from
+the recording clock. Parts default to 30 s (2,880,000 bytes at full length);
+limits are validated, not changed. The disposable project, home, config, cache,
+share registry/identity and relay configuration are isolated before importing
+product services. The runner creates only its own scratch room and removes the
+scratch files at exit; the new JSON report is the retained evidence.
+
+The host and guest have deterministic, different low-amplitude sample patterns
+with three unique physical-clock markers per segment. The host clock is exact;
+the guest has a +50 ppm sample clock, declared start offsets of 100/200 ms at
+Start/Resume, and an additional 25 ms physical capture delay. The physical
+markers are sampled against those independent clocks. Initial keeper uploads
+use the production upload service; the guest's final segment stops halfway.
+The normal session service disconnects the guest, lands only completed files,
+and ends the room. Reopening the project must report that the guest's take is
+still missing, and the incomplete keeper must have no source or clip. The
+normal scoped recovery link and local in-process recovery HTTP route then
+read the acknowledged part status and upload the remaining parts, with ordinary
+rate pacing and without changing authorization or upload limits. The final ACK
+must report landed, the read model must report received, and replaying normal
+landing must add no duplicate clips. The proof compares the independent WAV
+hashes with both file-ACKed WAVs and saved raw sources, counts the four source
+and clip registrations on two tracks, and scans the actual landed PCM for each
+physical marker.
+
+The report distinguishes **duration drift hint** (production sample-count vs
+recording-clock observation) from **marker residual** (guest minus host marker
+position through the production clip source-to-timeline mapping). It runs the
+actual bundled `align_tracks` step on the landed *scratch model*, reads the
+alignment artifact, and measures the mapped markers again. It does not invent
+words, time-warp audio, apply a manual compensation, or waive the alignment review
+requirement. The synthetic markers are not dialogue/bleed evidence: a
+transcript-free gap plan, skipped/failed alignment or unmapped marker must not
+be called aligned. The JSON keeps that distinction even when the storage proof
+completes and the measured marker residual misses the proposed 10 ms target or
+20 ms ceiling. `owner_acceptance` is always false for this local proof.
+
+For a quick development replay of the same path:
+
+```bash
+uv run python scripts/benchmark_record_session.py \
+  --segment-seconds 4 --part-seconds 1 --output /tmp/record-proof-short.json
+```
+
+The full run is opt-in, not a mandatory CI job; allow several GiB of temporary
+disk. Unlike the browser capture/OPFS checks, it exercises actual long PCM and
+local persistence/recovery. It does not model device capture, real speech
+alignment, public relay transport, a browser's keeper store, or a real
+network disconnect. The owner real two-device/public relay session, its
+post-transcription alignment proof and the browser long-session proof remain
+outstanding under #4458.
+
 ## Shipped: live comments
 
 Shipped in `feat/recording-producer-live-comments`:
