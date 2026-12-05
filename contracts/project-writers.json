@@ -7,12 +7,6 @@
       "reason": "CLI edit commands call service writes inside the legacy external-edit wrapper"
     },
     {
-      "module": "gui/routes/comments.py",
-      "primitive": "CommentService.write",
-      "count": 6,
-      "reason": "GUI comment routes call CommentService writes directly"
-    },
-    {
       "module": "mcp/tools/clips.py",
       "primitive": "notify_after_mutation",
       "count": 4,
