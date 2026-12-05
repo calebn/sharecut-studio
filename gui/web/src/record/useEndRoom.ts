@@ -57,7 +57,7 @@ export type EndRoomOptions = {
   /** Why the room cannot be ended right now (an Undo is open, a link change is running), read as End is tapped: the take is not stopped for an end the revoke would refuse. */
   blocked?: () => string | null;
   ask?: typeof askConfirm;
-  /** How long a guest must stay gone before the lose-audio question; a dropped socket often returns. */
+  /** How long a guest must stay gone before the missing-audio confirmation; a dropped socket often returns. */
   lostGraceMs?: number;
   /** How long a state read may take before the end fails and the room stays open. */
   readTimeoutMs?: number;
@@ -359,20 +359,19 @@ export function useEndRoom(options: EndRoomOptions) {
     [back, fail, show],
   );
 
-  /** The host chooses to end without people whose recordings can no longer land. */
-  const loseAudioStep = useCallback(
+  const confirmMissingAudioStep = useCallback(
     async (current: Run, people: EndRoomOwed[]): Promise<Step> => {
       const names = people.map((p) => p.name).join(" and ");
       const asked = useRecordHostStore.getState().snapshot;
       const ids = people.map((p) => p.participant_id);
-      const lose = await askYesNo(current, {
-        title: `End room without ${names}'s audio?`,
-        message: `${names} left before their recording saved. Ending the room cannot bring it back.`,
+      const confirmed = await askYesNo(current, {
+        title: `End room with ${names}'s audio still missing?`,
+        message: `Studio hasn't received all of ${names}'s audio yet. They may still have a local copy to send later using a recovery link.`,
         keepLabel: END_ROOM_COPY.keep,
-        actionLabel: `End room and lose ${names}'s audio`,
+        actionLabel: "End room with audio still missing",
         danger: true,
       });
-      if (!lose) return back();
+      if (!confirmed) return back();
       current.excuse = [
         ...current.excuse,
         ...(asked
@@ -451,7 +450,9 @@ export function useEndRoom(options: EndRoomOptions) {
         if (verdict.kind === "failed") return fail(verdict.reason);
         if (verdict.kind === "lost") {
           if (!(await stillLost(current, mark, verdict.people))) continue;
-          if ((await loseAudioStep(current, verdict.people)) === "done") {
+          if (
+            (await confirmMissingAudioStep(current, verdict.people)) === "done"
+          ) {
             return "done";
           }
           continue;
@@ -463,7 +464,7 @@ export function useEndRoom(options: EndRoomOptions) {
     [
       back,
       fail,
-      loseAudioStep,
+      confirmMissingAudioStep,
       refetchUnsaved,
       stillLost,
       revokeStep,

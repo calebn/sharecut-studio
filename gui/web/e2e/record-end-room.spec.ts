@@ -16,6 +16,7 @@ import {
   markSharecutE2e,
   recordParticipantId,
   roomPill,
+  roomTile,
   stopHostTake,
   waitForTakeLanded,
 } from "./recordRoom";
@@ -236,6 +237,44 @@ test.describe("End room from the Record header", () => {
       expect(landedAtRevoke).toHaveLength(2);
       expect(landedAtRevoke[1]!.every(Boolean)).toBe(true);
     });
+  });
+
+  test("End room describes missing audio and possible recovery after a guest leaves", async ({
+    browser,
+  }) => {
+    test.setTimeout(180_000);
+    await withLiveTake(
+      browser,
+      LAPTOP,
+      async ({ host, guest, projectPath, room }) => {
+        await guest.route(`**/api/rec/${room.guest.token}/upload*`, (route) =>
+          route.abort("failed"),
+        );
+        await ensureHostRecordCommand(host, projectPath, "Stop", "stopped");
+        await guest.close();
+        await expect(roomTile(host, "Ava")).toContainText(/Left/);
+
+        await headerEnd(host).click();
+        const dialog = host.getByRole("dialog", {
+          name: "End room with Ava's audio still missing?",
+        });
+        await expect(dialog).toBeVisible({ timeout: 60_000 });
+        await expect(dialog).toContainText(
+          "Studio hasn't received all of Ava's audio yet. They may still have a local copy to send later using a recovery link.",
+        );
+        await expect(
+          dialog.getByRole("button", {
+            name: "End room with audio still missing",
+            exact: true,
+          }),
+        ).toBeVisible();
+        await dialog.getByRole("button", { name: "Keep room" }).click();
+        await expect(dialog).toBeHidden();
+        expect(await distinctRooms(host, projectPath)).toEqual([
+          room.session_id,
+        ]);
+      },
+    );
   });
 
   test("Create record links is held while a take is live with a guest, then creates after the guest leaves and the take has saved, which revokes the old room", async ({
