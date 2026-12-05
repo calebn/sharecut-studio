@@ -107,6 +107,22 @@
   overflow-x: hidden;
 }
 
+.sys-record-target-wait {
+  display: none;
+  margin: var(--space-1) 0 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-ui);
+  overflow-wrap: anywhere;
+}
+
+@container app (inline-size < 13rem) {
+  .sys-room-view[data-seat="host"][data-width="phone"][data-embedded]
+    .sys-room-view-target
+    > .sys-record-target-wait {
+    display: block;
+  }
+}
+
 .stage-host-record-live {
   display: flex;
   flex: 1 1 auto;
