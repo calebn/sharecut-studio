@@ -156,6 +156,64 @@ function expectSameLayout(
   }
 }
 
+/**
+ * While busy, the host dock prints `.sys-dock-reason` above the controls
+ * (growing the horizontal dock upward or shifting the landscape rail rows
+ * downward), while the controls keep their widths, horizontal positions, and
+ * relative alignment and `.sys-record-hint` keeps its exact slot box.
+ */
+function expectBusyLayoutKeptSlot(
+  actual: Awaited<ReturnType<typeof layout>>,
+  expected: Awaited<ReturnType<typeof layout>>,
+  reasonBox: Box,
+) {
+  for (const edge of ["x", "y", "w", "h"] as const) {
+    expect(
+      Math.abs(actual.hint[edge] - expected.hint[edge]),
+      `while busy: hint.${edge} ${actual.hint[edge]} vs ${expected.hint[edge]}`,
+    ).toBeLessThanOrEqual(0.5);
+  }
+  for (const key of ["record", "pause"] as const) {
+    for (const edge of ["x", "w", "h"] as const) {
+      expect(
+        Math.abs(actual[key][edge] - expected[key][edge]),
+        `while busy: ${key}.${edge} ${actual[key][edge]} vs ${expected[key][edge]}`,
+      ).toBeLessThanOrEqual(0.5);
+    }
+    expect(
+      actual[key].y,
+      `while busy: ${key}.y ${actual[key].y} >= ${expected[key].y}`,
+    ).toBeGreaterThanOrEqual(expected[key].y - 0.5);
+  }
+  const actualSpan = actual.pause.y - actual.record.y;
+  const expectedSpan = expected.pause.y - expected.record.y;
+  expect(
+    Math.abs(actualSpan - expectedSpan),
+    `while busy: pause.y - record.y ${actualSpan} vs ${expectedSpan}`,
+  ).toBeLessThanOrEqual(0.5);
+
+  for (const edge of ["x", "w"] as const) {
+    expect(
+      Math.abs(actual.dock[edge] - expected.dock[edge]),
+      `while busy: dock.${edge} ${actual.dock[edge]} vs ${expected.dock[edge]}`,
+    ).toBeLessThanOrEqual(0.5);
+  }
+  const actualBottom = actual.dock.y + actual.dock.h;
+  const expectedBottom = expected.dock.y + expected.dock.h;
+  expect(
+    Math.abs(actualBottom - expectedBottom),
+    `while busy: dock bottom ${actualBottom} vs ${expectedBottom}`,
+  ).toBeLessThanOrEqual(0.5);
+  expect(actual.dock.h).toBeGreaterThanOrEqual(expected.dock.h - 0.5);
+
+  expect(reasonBox.x).toBeGreaterThanOrEqual(actual.dock.x - 0.5);
+  expect(reasonBox.x + reasonBox.w).toBeLessThanOrEqual(
+    actual.dock.x + actual.dock.w + 0.5,
+  );
+  expect(reasonBox.y).toBeGreaterThanOrEqual(actual.dock.y - 0.5);
+  expect(reasonBox.y + reasonBox.h).toBeLessThanOrEqual(actual.record.y + 0.5);
+}
+
 /** The glyphs' own box (the slot is a fixed 4rem wide and the text may spill). */
 async function textBox(page: Page) {
   return caption(page).evaluate((el) => {
@@ -352,10 +410,29 @@ test.describe("a live Stop button", () => {
             await expect.poll(async () => (await look(host)).text).toBe(NBSP);
             expect((await look(host)).nudge).toBe(false);
             await expect(status(host)).toHaveText("");
-            await expect(stopButton(host)).not.toHaveAttribute(
-              "aria-describedby",
+            await expect(stopButton(host)).toBeDisabled();
+            await expect(stopButton(host)).toHaveAccessibleDescription(
+              "Wait for the current action to finish.",
             );
-            expectSameLayout(await layout(host), before, "while busy");
+            await expect(stopButton(host)).not.toHaveAccessibleDescription(
+              /Enter or Space/,
+            );
+            const reason = dock(host).locator(".sys-dock-reason");
+            await expect(reason).toBeVisible();
+            await expect(reason).toHaveText(
+              "Wait for the current action to finish.",
+            );
+            const reasonId = await reason.getAttribute("id");
+            expect(reasonId).toBeTruthy();
+            await expect(stopButton(host)).toHaveAttribute(
+              "aria-describedby",
+              reasonId as string,
+            );
+            expectBusyLayoutKeptSlot(
+              await layout(host),
+              before,
+              await boxOf(reason),
+            );
           } finally {
             release();
           }
