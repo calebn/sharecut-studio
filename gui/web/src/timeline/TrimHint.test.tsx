@@ -25,6 +25,8 @@ const boxes = {
   bar: rect(0, 0, 0, 0),
   inHandle: rect(0, 0, 0, 0),
   outHandle: rect(0, 0, 0, 0),
+  fadeIn: rect(0, 0, 0, 0),
+  fadeOut: rect(0, 0, 0, 0),
 };
 
 function Harness({
@@ -32,6 +34,7 @@ function Harness({
   withCorner,
   withBar,
   withTrimHandles,
+  withFadeCorners,
   point,
   marker = false,
 }: {
@@ -39,6 +42,7 @@ function Harness({
   withCorner?: boolean;
   withBar?: boolean;
   withTrimHandles?: boolean;
+  withFadeCorners?: boolean;
   point?: { x: number; y: number };
   marker?: boolean;
 }) {
@@ -61,6 +65,20 @@ function Harness({
             </div>
           ) : (
             <div ref={clip} className="clip-block selected">
+              {withFadeCorners ? (
+                <>
+                  <button
+                    type="button"
+                    className="fade-corner in"
+                    aria-label="Fade in"
+                  />
+                  <button
+                    type="button"
+                    className="fade-corner out"
+                    aria-label="Fade out"
+                  />
+                </>
+              ) : null}
               {withTrimHandles ? (
                 <>
                   <button
@@ -102,6 +120,8 @@ describe("TrimHint", () => {
       bar: rect(0, 0, 0, 0),
       inHandle: rect(0, 0, 0, 0),
       outHandle: rect(0, 0, 0, 0),
+      fadeIn: rect(0, 0, 0, 0),
+      fadeOut: rect(0, 0, 0, 0),
     });
     vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
       function (this: Element) {
@@ -110,6 +130,8 @@ describe("TrimHint", () => {
         if (this.classList.contains("marker-lane")) return rect(0, 0, 400, 42);
         if (this.classList.contains("edit-corner")) return boxes.corner;
         if (this.classList.contains("sys-actions--floating")) return boxes.bar;
+        if (this.classList.contains("fade-corner"))
+          return this.classList.contains("in") ? boxes.fadeIn : boxes.fadeOut;
         if (this.classList.contains("trim-handle"))
           return this.classList.contains("in")
             ? boxes.inHandle
@@ -241,6 +263,33 @@ describe("TrimHint", () => {
     boxes.outHandle = rect(127, 21, 135, 80);
     const onRelease = vi.fn();
     render(<Harness withTrimHandles onRelease={onRelease} />);
+    expect(note().style.visibility).toBe("hidden");
+    expect(onRelease).toHaveBeenCalled();
+  });
+
+  it("shifts an over-clip tip past a visible fade-in corner", () => {
+    boxes.clip = rect(0, 20, 300, 80);
+    boxes.scrollerHeight = 100;
+    boxes.inHandle = rect(1, 21, 9, 80);
+    boxes.outHandle = rect(291, 21, 299, 80);
+    boxes.fadeIn = rect(1, 21, 13, 33);
+    boxes.fadeOut = rect(287, 21, 299, 33);
+    const onRelease = vi.fn();
+    render(<Harness withTrimHandles withFadeCorners onRelease={onRelease} />);
+    expect(note().style.visibility).not.toBe("hidden");
+    expect(note().style.left).toBe("13px");
+    expect(onRelease).not.toHaveBeenCalled();
+  });
+
+  it("releases unseen when no room fits clear of selected fade corners", () => {
+    boxes.clip = rect(0, 20, 100, 80);
+    boxes.scrollerHeight = 100;
+    boxes.inHandle = rect(1, 21, 9, 80);
+    boxes.outHandle = rect(91, 21, 99, 80);
+    boxes.fadeIn = rect(1, 21, 13, 33);
+    boxes.fadeOut = rect(87, 21, 99, 33);
+    const onRelease = vi.fn();
+    render(<Harness withTrimHandles withFadeCorners onRelease={onRelease} />);
     expect(note().style.visibility).toBe("hidden");
     expect(onRelease).toHaveBeenCalled();
   });

@@ -4,6 +4,7 @@ import {
   coachObstacleElements,
   coachObstacles,
   placeTrimHint,
+  trimInnerView,
   visibleLanes,
 } from "./trimHintPlace";
 
@@ -344,16 +345,21 @@ describe("coach tip obstacles", () => {
     expect(coachObstacles(document.getElementById("clip")!)).toEqual([]);
   });
 
-  it("finds the same workspace's floating bar and both selected trim handles, not a different clip's hidden handles", () => {
+  it("finds the same workspace's floating bar and selected trim and fade handles, not an unselected clip's handles", () => {
     document.body.innerHTML = `
       <div class="edit-workspace">
         <div class="edit-timeline-col">
           <div class="timeline-scroll">
             <div class="clip-block selected" id="clip">
+              <button class="fade-corner in" id="fade-start"></button>
+              <button class="fade-corner out" id="fade-end"></button>
               <button class="trim-handle in" id="start"></button>
               <button class="trim-handle out" id="end"></button>
             </div>
-            <div class="clip-block"><button class="trim-handle"></button></div>
+            <div class="clip-block">
+              <button class="fade-corner in"></button>
+              <button class="trim-handle"></button>
+            </div>
           </div>
           <div class="edit-corner" id="corner"></div>
         </div>
@@ -365,7 +371,28 @@ describe("coach tip obstacles", () => {
       coachObstacleElements(document.getElementById("clip")!).map(
         (el) => el.id,
       ),
-    ).toEqual(["corner", "bar", "start", "end"]);
+    ).toEqual(["corner", "bar", "fade-start", "fade-end", "start", "end"]);
+  });
+
+  it("includes visible selected fade corners in obstacles and ignores hidden or zero-size ones", () => {
+    document.body.innerHTML = `
+      <div class="timeline-scroll">
+        <div class="clip-block selected" id="clip">
+          <button class="fade-corner in" id="fade-visible"></button>
+          <button class="fade-corner out" id="fade-hidden" style="visibility:hidden"></button>
+          <button class="trim-handle in" id="fade-zero"></button>
+        </div>
+      </div>`;
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
+      function (this: Element) {
+        if (this.id === "fade-visible") return rectOf(101, 45, 113, 57);
+        if (this.id === "fade-hidden") return rectOf(287, 45, 299, 57);
+        return rectOf(0, 0, 0, 0);
+      },
+    );
+    expect(coachObstacles(document.getElementById("clip")!)).toEqual([
+      { left: 101, top: 45, right: 113, bottom: 57 },
+    ]);
   });
 
   it("ignores positioned chrome that is not shown", () => {
@@ -377,5 +404,77 @@ describe("coach tip obstacles", () => {
   it("is empty when there is no corner", () => {
     document.body.innerHTML = `<div id="clip"></div>`;
     expect(coachObstacles(document.getElementById("clip")!)).toEqual([]);
+  });
+});
+
+describe("trimInnerView", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    document.body.innerHTML = "";
+  });
+
+  function clipWithHandles(
+    rects: Record<string, DOMRect>,
+    hiddenIds: string[] = [],
+  ) {
+    document.body.innerHTML = `
+      <div class="clip-block selected" id="clip">
+        <button class="fade-corner in" id="fade-in"></button>
+        <button class="fade-corner out" id="fade-out"></button>
+        <button class="trim-handle in" id="trim-in"></button>
+        <button class="trim-handle out" id="trim-out"></button>
+      </div>`;
+    for (const id of hiddenIds) {
+      document.getElementById(id)!.style.visibility = "hidden";
+    }
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
+      function (this: Element) {
+        return rects[this.id] ?? rectOf(0, 0, 0, 0);
+      },
+    );
+    return document.getElementById("clip")!;
+  }
+
+  it("tightens left and right past visible fade corners beyond trim handles", () => {
+    const clip = clipWithHandles({
+      "trim-in": rectOf(101, 21, 109, 80),
+      "trim-out": rectOf(291, 21, 299, 80),
+      "fade-in": rectOf(101, 21, 113, 33),
+      "fade-out": rectOf(287, 21, 299, 33),
+    });
+    expect(trimInnerView(clip, box(64, 8, 380, 300))).toEqual({
+      left: 113,
+      top: 8,
+      right: 287,
+      bottom: 300,
+    });
+  });
+
+  it("ignores hidden or zero-width fade corners", () => {
+    const clip = clipWithHandles(
+      {
+        "trim-in": rectOf(101, 21, 109, 80),
+        "trim-out": rectOf(291, 21, 299, 80),
+        "fade-in": rectOf(0, 0, 0, 0),
+        "fade-out": rectOf(240, 21, 252, 33),
+      },
+      ["fade-out"],
+    );
+    expect(trimInnerView(clip, box(64, 8, 380, 300))).toEqual({
+      left: 109,
+      top: 8,
+      right: 291,
+      bottom: 300,
+    });
+  });
+
+  it("returns null when fade corners leave no inner span", () => {
+    const clip = clipWithHandles({
+      "trim-in": rectOf(101, 21, 109, 80),
+      "trim-out": rectOf(121, 21, 129, 80),
+      "fade-in": rectOf(101, 21, 117, 33),
+      "fade-out": rectOf(115, 21, 127, 33),
+    });
+    expect(trimInnerView(clip, box(64, 8, 380, 300))).toBeNull();
   });
 });

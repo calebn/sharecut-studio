@@ -75,14 +75,16 @@ function floatingCorner(clip: Element): HTMLElement | null {
   );
 }
 
-/** The lane-local chrome and each selected clip's two real trim strips.
+/** The lane-local chrome and each selected clip's trim and fade handles.
  * The floating action bar is a sibling of the timeline column. */
 export function coachObstacleElements(clip: Element): Element[] {
   const corner = floatingCorner(clip);
   const workspace = clip.closest(".edit-workspace");
   const handles = clip
     .closest(".timeline-scroll")
-    ?.querySelectorAll(".clip-block.selected .trim-handle");
+    ?.querySelectorAll(
+      ".clip-block.selected .trim-handle, .clip-block.selected .fade-corner",
+    );
   return [
     ...(corner ? [corner] : []),
     ...(workspace?.querySelectorAll(".sys-actions--floating") ?? []),
@@ -98,14 +100,32 @@ export function coachObstacles(clip: Element): Box[] {
   ).map(({ left, top, right, bottom }) => ({ left, top, right, bottom }));
 }
 
+function visibleHandleBox(clip: Element, selector: string): DOMRect | null {
+  const element = clip.querySelector(selector);
+  if (!element || getComputedStyle(element).visibility === "hidden")
+    return null;
+  const rect = element.getBoundingClientRect();
+  return rect.width > 0 ? rect : null;
+}
+
 /** On an over-clip fallback a real handle can protrude a pixel beyond the
- * nominal strip (the clip border). Re-fit between both strips if possible. */
+ * nominal strip (the clip border), and a fade corner sits inside the top edge.
+ * Re-fit between visible trim and fade handles if possible. */
 export function trimInnerView(clip: Element, view: Box): Box | null {
-  const start = clip.querySelector(".trim-handle.in")?.getBoundingClientRect();
-  const end = clip.querySelector(".trim-handle.out")?.getBoundingClientRect();
-  if (!start?.width || !end?.width) return null;
-  const left = Math.max(view.left, start.right);
-  const right = Math.min(view.right, end.left);
+  const start = visibleHandleBox(clip, ".trim-handle.in");
+  const end = visibleHandleBox(clip, ".trim-handle.out");
+  const fadeIn = visibleHandleBox(clip, ".fade-corner.in");
+  const fadeOut = visibleHandleBox(clip, ".fade-corner.out");
+  const left = Math.max(
+    view.left,
+    start?.right ?? -Infinity,
+    fadeIn?.right ?? -Infinity,
+  );
+  const right = Math.min(
+    view.right,
+    end?.left ?? Infinity,
+    fadeOut?.left ?? Infinity,
+  );
   return right > left && (left > view.left || right < view.right)
     ? { ...view, left, right }
     : null;

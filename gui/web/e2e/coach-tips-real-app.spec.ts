@@ -47,7 +47,7 @@ async function shot(page: Page, name: string) {
       return {
         tip: shown(".sys-coach-tip"),
         controls: shown(
-          ".clip-block.selected .trim-handle, .edit-corner, .sys-actions--floating",
+          ".clip-block.selected .trim-handle, .clip-block.selected .fade-corner, .edit-corner, .sys-actions--floating",
         ),
       };
     });
@@ -363,7 +363,7 @@ const lanesWindow = (page: Page) =>
     };
   });
 
-/** The tip is whole, on top, inside the frame and the lanes' window, 44 px to close, and clear of the selected clip's start handle. */
+/** The tip is whole, on top, inside the frame and the lanes' window, 44 px to close, and clear of selected trim/fade handles, Edit corner, and Selection actions. */
 async function expectTipUsable(
   page: Page,
   viewport: { width: number; height: number },
@@ -407,7 +407,7 @@ async function expectTipUsable(
   expect(onTop).toBe(true);
   for (const control of await page
     .locator(
-      ".clip-block.selected .trim-handle, .phone-edit-lanes > .edit-corner, .edit-timeline-col > .edit-corner, .sys-actions--floating",
+      ".clip-block.selected .trim-handle, .clip-block.selected .fade-corner, .phone-edit-lanes > .edit-corner, .edit-timeline-col > .edit-corner, .sys-actions--floating",
     )
     .all()) {
     if (!(await control.isVisible())) continue;
@@ -483,6 +483,53 @@ test.describe("trim tip", () => {
     [360, 780, 32],
   ]) {
     for (const which of ["first", "last"] as const) {
+      if (width === 360 && root === 32 && which === "last") {
+        test.describe(`${width}x${height} text ${root * 6.25}% ${which} lane`, () => {
+          test.use({
+            viewport: { width, height },
+            hasTouch: true,
+            isMobile: true,
+            reducedMotion: "reduce",
+          });
+          test("releases unseen without spending the cue when fade corners leave no clear spot, then shows on first lane", async ({
+            page,
+          }) => {
+            await withShareableProject(async (projectPath) => {
+              await openProject(page, projectPath);
+              await phone.showTimeline(page);
+              await setRoot(page, root);
+              const last = await tapClip(page, "last");
+              await settled(page);
+              await expect(tip(page, TRIM_TIP)).toHaveCount(0);
+              expect(await seen(page, "trim")).toBeNull();
+              for (const corner of [
+                last.locator(".fade-corner.in"),
+                last.locator(".fade-corner.out"),
+              ]) {
+                await expect(corner).toBeVisible();
+                expect(
+                  await corner.evaluate((el) => {
+                    const r = el.getBoundingClientRect();
+                    return (
+                      document.elementFromPoint(
+                        r.x + r.width / 2,
+                        r.y + r.height / 2,
+                      ) === el
+                    );
+                  }),
+                ).toBe(true);
+              }
+              await tapClip(page, "first");
+              await settled(page);
+              const t = await expectTipUsable(page, { width, height }, root);
+              await page.touchscreen.tap(width / 2, height - 8);
+              await expect(t).toHaveCount(0);
+              expect(await seen(page, "trim")).toBe("1");
+            });
+          });
+        });
+        continue;
+      }
       test.describe(`${width}x${height} text ${root * 6.25}% ${which} lane`, () => {
         test.use({
           viewport: { width, height },
