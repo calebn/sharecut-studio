@@ -8,7 +8,6 @@ errors carry the ``kit_`` codes.
 
 from __future__ import annotations
 
-import errno
 import hashlib
 import re
 import secrets
@@ -155,9 +154,7 @@ def export_kit(kits: KitStore, segments: SegmentStore, kit_id: str, out_path: Pa
         )
         size = written.stat().st_size
     except OSError as exc:
-        raise _bundle_error(
-            f"{out_path} could not be written: {exc.strerror or exc}.", "kit_write_failed"
-        ) from exc
+        raise _os_failure(exc, f"{out_path} could not be written") from exc
     try:
         with zipfile.ZipFile(written) as made:
             _checked_entries(
@@ -185,9 +182,7 @@ def export_kit(kits: KitStore, segments: SegmentStore, kit_id: str, out_path: Pa
     try:
         return publish_completed_file(written, out_path)
     except OSError as exc:
-        raise _bundle_error(
-            f"{out_path} could not be written: {exc.strerror or exc}.", "kit_write_failed"
-        ) from exc
+        raise _os_failure(exc, f"{out_path} could not be written") from exc
 
 
 def _export_refusal(position: int, entry: KitEntry, exc: CodedValueError) -> CodedValueError:
@@ -203,8 +198,9 @@ def _export_refusal(position: int, entry: KitEntry, exc: CodedValueError) -> Cod
 
 def _os_failure(exc: OSError, what: str) -> CodedValueError:
     """A raw disk error, said in the kit's retryable codes (``kit_no_room`` when the disk is full)."""
-    code = "kit_no_room" if exc.errno == errno.ENOSPC else "kit_write_failed"
-    return CodedValueError(f"{what}: {exc.strerror or exc}.", code=code)
+    return CodedValueError(
+        f"{what}: {exc.strerror or exc}.", code=bundle.os_write_code(exc, _PREFIX)
+    )
 
 
 def _text_sha(text: str) -> str:
@@ -302,7 +298,7 @@ def _verify_kit_bundle(path: Path, root: Path) -> _Verified:
     except CodedValueError:
         raise
     except ZIP_READ_ERRORS as exc:
-        raise _bundle_error(f"{path.name} is not a kit bundle.") from exc
+        raise _bundle_error("This file is not a kit bundle.") from exc
     with archive:
         try:
             json_names = [
@@ -348,12 +344,12 @@ def _verify_kit_bundle(path: Path, root: Path) -> _Verified:
                 try:
                     dest.parent.mkdir(exist_ok=True)
                 except OSError as exc:
-                    raise _os_failure(exc, f"{path.name} cannot be unpacked") from exc
+                    raise _os_failure(exc, "This kit bundle cannot be unpacked") from exc
                 budget -= _unpack(archive, info, dest, budget, _PREFIX)
         except CodedValueError:
             raise
         except ZIP_CORRUPT_ERRORS as exc:
-            raise _bundle_error(f"{path.name} cannot be unpacked.") from exc
+            raise _bundle_error("This kit bundle cannot be unpacked.") from exc
     for name, expected in hashes.items():
         if (match := _MEMBER.fullmatch(name)) is None:
             continue
@@ -361,6 +357,8 @@ def _verify_kit_bundle(path: Path, root: Path) -> _Verified:
         try:
             actual = sha256_file(source)
         except CodedValueError as exc:
+            if isinstance(exc.__cause__, OSError):
+                raise _os_failure(exc.__cause__, f"{name} cannot be checked") from exc
             raise _bundle_error(str(exc), "kit_write_failed") from exc
         except OSError as exc:
             raise _os_failure(exc, f"{name} cannot be checked") from exc

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import re
 import shutil
 import tempfile
@@ -16,7 +17,7 @@ from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
 
 from podcast_mcp.gui.routes.deps import NO_STORE
-from podcast_mcp.segments.import_staging import ImportStaging, Upload
+from podcast_mcp.segments.import_staging import ImportStaging, Upload, bundle_too_large
 from podcast_mcp.util.coded_error import CodedValueError
 
 _WRITE_BLOCK = 1 << 20
@@ -25,11 +26,7 @@ T = TypeVar("T")
 
 
 def too_large(staging: ImportStaging, max_bytes: int) -> CodedValueError:
-    return CodedValueError(
-        f"This file is larger than the {max_bytes // 1024**2} MiB a {staging.kind.name} "
-        "file can be.",
-        code=staging.kind.code("upload_too_large"),
-    )
+    return bundle_too_large(staging.kind, max_bytes)
 
 
 def declared_length(request: Request) -> int | None:
@@ -74,7 +71,7 @@ async def stage_upload(
     try:
         if declared is not None and declared > max_bytes:
             raise too_large(staging, max_bytes)
-        upload = await run_in_threadpool(staging.begin, declared)
+        upload = await run_in_threadpool(staging.begin, declared, max_bytes=max_bytes)
         await receive(request, staging, upload, max_bytes=max_bytes)
         found = await run_in_threadpool(check, upload.partial)
         if await request.is_disconnected():
@@ -85,9 +82,10 @@ async def stage_upload(
         finished = True
         return upload.token, found
     except OSError as exc:
+        stem = "no_room" if exc.errno == errno.ENOSPC else "write_failed"
         raise CodedValueError(
             f"The file could not be stored: {exc.strerror or exc}.",
-            code=staging.kind.code("write_failed"),
+            code=staging.kind.code(stem),
         ) from exc
     finally:
         if upload is not None and not finished:

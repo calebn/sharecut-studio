@@ -161,6 +161,19 @@ def test_export_is_the_file_the_command_line_writes(client: TestClient, tmp_path
         assert all(got.read(name) == want.read(name) for name in want.namelist())
 
 
+def test_export_enospc_returns_507_kit_no_room(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    kit_id = _library_kit(tmp_path)
+
+    def full(*_args: object, **_kwargs: object) -> Path:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(kit_bundle, "write_zip_atomic", full)
+    res = client.get(f"/api/kits/{kit_id}/export")
+    assert (res.status_code, res.headers[CODE]) == (507, "kit_no_room")
+
+
 def test_export_of_an_unknown_kit_is_a_404(client: TestClient) -> None:
     res = client.get("/api/kits/nothing-00000000/export")
     assert (res.status_code, res.headers[CODE]) == (404, "kit_unknown")
@@ -634,7 +647,24 @@ def test_a_file_that_is_not_a_bundle_is_refused_with_the_service_message(
 ) -> None:
     res = client.post(PREVIEW, content=b"not a zip at all", headers=STREAM)
     assert (res.status_code, res.headers[CODE]) == (422, "kit_bundle_invalid")
-    assert "is not a kit bundle" in res.json()["detail"]
+    detail = res.json()["detail"]
+    assert detail == "This file is not a kit bundle."
+    assert ".partial" not in detail and ".claim-" not in detail
+    assert _staged(staging_dir) == []
+
+
+def test_corrupt_staged_kit_on_commit_does_not_leak_claim_filename(
+    client: TestClient, tmp_path: Path, staging_dir: Path
+) -> None:
+    token = _preview(client, _file(tmp_path))["token"]
+    staged = staging_dir / f"{token}.sharecutkit"
+    staged.write_bytes(b"corrupt")
+
+    res = client.post("/api/kits/import", json={"token": token})
+    assert (res.status_code, res.headers[CODE]) == (422, "kit_bundle_invalid")
+    detail = res.json()["detail"]
+    assert detail == "This file is not a kit bundle."
+    assert ".claim-" not in detail and token not in detail
     assert _staged(staging_dir) == []
 
 
@@ -815,7 +845,7 @@ def test_a_full_staging_folder_of_uploads_in_progress_answers_429(staging_dir: P
 def test_the_staging_full_refusal_is_a_429_over_http(
     client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def full(self: ImportStaging, declared: int | None) -> object:
+    def full(self: ImportStaging, declared: int | None, *, max_bytes: int | None = None) -> object:
         raise CodedValueError("busy", code="kit_staging_full")
 
     monkeypatch.setattr(ImportStaging, "begin", full)
@@ -869,8 +899,8 @@ def test_the_unpack_needs_room_for_the_headers_total_size(
 
 
 def _begin_without_room_check(real: Any) -> Any:
-    def begin(self: ImportStaging, declared: int | None) -> object:
-        return real(self, None)
+    def begin(self: ImportStaging, declared: int | None, *, max_bytes: int | None = None) -> object:
+        return real(self, None, max_bytes=max_bytes)
 
     return begin
 
@@ -879,11 +909,23 @@ def test_a_write_failure_while_staging_is_a_500_with_the_kit_code(
     client: TestClient, tmp_path: Path, staging_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def broken(self: ImportStaging, upload: object) -> None:
-        raise OSError(28, "No space left on device")
+        raise OSError(errno.EIO, "Input/output error")
 
     monkeypatch.setattr(ImportStaging, "finish", broken)
     res = client.post(PREVIEW, content=_file(tmp_path), headers=STREAM)
     assert (res.status_code, res.headers[CODE]) == (500, "kit_write_failed")
+    assert _staged(staging_dir) == []
+
+
+def test_enospc_while_staging_is_a_507_kit_no_room(
+    client: TestClient, tmp_path: Path, staging_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def full(self: ImportStaging, upload: object) -> None:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(ImportStaging, "finish", full)
+    res = client.post(PREVIEW, content=_file(tmp_path), headers=STREAM)
+    assert (res.status_code, res.headers[CODE]) == (507, "kit_no_room")
     assert _staged(staging_dir) == []
 
 
@@ -1096,7 +1138,11 @@ def test_corrupt_kit_zip_streams_return_422_and_leave_nothing_staged(
     bad = corrupt_zip_entry(
         good, tmp_path / f"bad-{entry_name}-{kind}.sharecutkit", entry_name, kind
     )
-    _expect(client, bad.read_bytes(), 422, "kit_bundle_invalid", staging_dir)
+    res = client.post(PREVIEW, content=bad.read_bytes(), headers=STREAM)
+    assert (res.status_code, res.headers[CODE]) == (422, "kit_bundle_invalid")
+    assert ".partial" not in res.json()["detail"] and ".claim-" not in res.json()["detail"]
+    assert _staged(staging_dir) == []
+    assert KitStore().list() == [] and SegmentStore().list() == []
 
 
 @pytest.mark.parametrize(
@@ -1142,9 +1188,9 @@ def test_kit_infolist_corrupt_error_returns_422_and_preserves_coded_errors(
     _expect(client, data, 409, "kit_busy", staging_dir)
 
 
-def test_enospc_during_kit_unpack_write_still_returns_500_kit_write_failed(
+def test_enospc_during_kit_unpack_write_returns_507_kit_no_room(
     client: TestClient, tmp_path: Path, staging_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     data = _file(tmp_path)
     monkeypatch.setattr(bundle, "atomic_write", enospc_atomic_write)
-    _expect(client, data, 500, "kit_write_failed", staging_dir)
+    _expect(client, data, 507, "kit_no_room", staging_dir)

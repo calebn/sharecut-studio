@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import zipfile
 from pathlib import Path
 
@@ -327,3 +328,55 @@ def test_the_kit_staging_folder_is_not_a_kit(tmp_path: Path) -> None:
     (kits.directory / ".staging").mkdir(parents=True)
     (kits.directory / ".staging" / ("a" * 32 + ".sharecutkit")).write_bytes(b"x")
     assert kits.scan().kits == [] and kits.scan().damaged == []
+
+
+def test_corrupt_kit_errors_do_not_leak_staging_filenames(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    kits, segments = _libraries(tmp_path)
+    non_zip = tmp_path / "deadbeef.partial"
+    non_zip.write_text("not a zip")
+    with pytest.raises(CodedValueError) as non_zip_err:
+        preview_kit_bundle(kits, segments, non_zip)
+    assert non_zip_err.value.code == "kit_bundle_invalid"
+    assert str(non_zip_err.value) == "This file is not a kit bundle."
+    assert ".partial" not in str(non_zip_err.value)
+
+    good = hand_made_kit(tmp_path)
+    claim_copy = tmp_path / ".claim-deadbeef"
+    claim_copy.write_bytes(good.read_bytes())
+
+    real_mkdir = Path.mkdir
+
+    def fail_mkdir(
+        self: Path, mode: int = 0o777, parents: bool = False, exist_ok: bool = False
+    ) -> None:
+        if self.name.startswith("seg0"):
+            raise OSError(errno.ENOSPC, "No space left on device")
+        real_mkdir(self, mode=mode, parents=parents, exist_ok=exist_ok)
+
+    monkeypatch.setattr(Path, "mkdir", fail_mkdir)
+    with pytest.raises(CodedValueError) as mkdir_err:
+        import_kit_bundle(kits, segments, claim_copy)
+    assert mkdir_err.value.code == "kit_no_room"
+    assert str(mkdir_err.value).startswith("This kit bundle cannot be unpacked:")
+    assert ".claim-" not in str(mkdir_err.value)
+
+
+@pytest.mark.parametrize(
+    ("errno_", "code"),
+    [(errno.ENOSPC, "kit_no_room"), (errno.EIO, "kit_write_failed")],
+)
+@pytest.mark.parametrize("hook", ["write_zip_atomic", "publish_completed_file"])
+def test_export_kit_maps_oserror_to_no_room_or_write_failed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, errno_: int, code: str, hook: str
+) -> None:
+    kits, segments, kit_id = _exportable(tmp_path)
+
+    def broken(*_args: object, **_kwargs: object) -> Path:
+        raise OSError(errno_, "disk failure")
+
+    monkeypatch.setattr(kit_bundle, hook, broken)
+    with pytest.raises(CodedValueError) as err:
+        export_kit(kits, segments, kit_id, tmp_path / "out.sharecutkit")
+    assert err.value.code == code

@@ -73,6 +73,14 @@ def bundle_no_room(kind: StagedKind = SEGMENT_KIND) -> CodedValueError:
     )
 
 
+def bundle_too_large(kind: StagedKind, max_bytes: int) -> CodedValueError:
+    limit = f"{max_bytes // 1024**2} MiB" if max_bytes >= 1024**2 else f"{max_bytes} bytes"
+    return CodedValueError(
+        f"This file is larger than the {limit} a {kind.name} file can be.",
+        code=kind.code("upload_too_large"),
+    )
+
+
 class ImportStaging:
     def __init__(self, store: SegmentStore | KitStore, kind: StagedKind = SEGMENT_KIND) -> None:
         self.directory = store.directory / STAGING_DIRNAME
@@ -131,15 +139,22 @@ class ImportStaging:
                 continue
         return [entry for _, entry in sorted(aged, key=lambda pair: pair[0])]
 
-    def begin(self, declared_bytes: int | None) -> Upload:
+    def begin(self, declared_bytes: int | None, *, max_bytes: int | None = None) -> Upload:
         """Make room for one upload and create its partial file, under the shared staging lock.
 
         When every slot is taken the oldest staged file goes, so abandoned previews never
         lock the person out. Raises ``<kind>_staging_full`` when every slot is an upload
-        or commit still in progress, and ``<kind>_no_room`` for a file the disk cannot take.
+        or commit still in progress, ``<kind>_upload_too_large`` when ``declared_bytes``
+        exceeds ``max_bytes`` (default ``kind.max_bytes``), and ``<kind>_no_room`` for a
+        file the disk cannot take.
         """
+        cap = self.kind.max_bytes if max_bytes is None else max_bytes
+        if cap <= 0:
+            raise ValueError("max_bytes must be positive")
+        if declared_bytes is not None and declared_bytes > cap:
+            raise bundle_too_large(self.kind, cap)
         self._ensure()
-        needed = _ROOM_FACTOR * min(declared_bytes or 0, self.kind.max_bytes)
+        needed = _ROOM_FACTOR * min(declared_bytes or 0, cap)
         if needed and bundle.free_bytes(self.directory) < needed:
             raise bundle_no_room(self.kind)
         with _BEGIN:
