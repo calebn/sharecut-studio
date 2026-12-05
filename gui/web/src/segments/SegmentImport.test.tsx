@@ -734,7 +734,7 @@ describe("Export, host only and honest", () => {
     Reflect.deleteProperty(navigator, "share");
   });
 
-  it("replaces the preparing line with the failure", async () => {
+  it("clears the preparing toast and shows the failure in the alert", async () => {
     download.mockRejectedValue(
       new ApiError("There is no segment called x.", "segment_unknown", 404),
     );
@@ -742,8 +742,9 @@ describe("Export, host only and honest", () => {
     await user.click(
       await screen.findByRole("menuitem", { name: "Export as file" }),
     );
-    await waitFor(() =>
-      expect(announced()).toBe("There is no segment called x."),
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "There is no segment called x.",
     );
+    expect(useDawStore.getState().feedbackToast).toBeNull();
   });
 });
