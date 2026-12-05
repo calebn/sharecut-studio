@@ -103,7 +103,8 @@
 .sys-inspector-row:is(
   [data-row="effect-wait"],
   [data-row="social-wait"],
-  [data-row="clip-wait"]
+  [data-row="clip-wait"],
+  [data-row="multi-clip-wait"]
 ) {
   min-block-size: 0;
   position: sticky;
@@ -111,7 +112,7 @@
   background: var(--color-bg-overlay);
 }
 
-.sys-inspector-row[data-row="clip-wait"] {
+.sys-inspector-row:is([data-row="clip-wait"], [data-row="multi-clip-wait"]) {
   z-index: var(--z-local-chrome);
 }
 
@@ -124,6 +125,7 @@
   [data-row="effect-wait"],
   [data-row="social-wait"],
   [data-row="clip-wait"],
+  [data-row="multi-clip-wait"],
   [data-row="point-wait"]
 ):not(
   :has(
@@ -140,6 +142,7 @@
     [data-row="effect-wait"],
     [data-row="social-wait"],
     [data-row="clip-wait"],
+    [data-row="multi-clip-wait"],
     [data-row="point-wait"]
   )
   .sys-inspector-slot {
@@ -212,28 +215,50 @@
   }
 
   .sys-inspector--takeover
-    .sys-inspector-row:has(~ [data-row="clip-wait"]):has(
-      > .sys-inspector-slot > .sys-scrub
-    ) {
+    .sys-inspector-row:has(
+      ~ :is([data-row="clip-wait"], [data-row="multi-clip-wait"])
+    ):has(> .sys-inspector-slot > .sys-scrub) {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--space-1);
     overflow-wrap: anywhere;
   }
 
   .sys-inspector--takeover
-    .sys-inspector-row:has(~ [data-row="clip-wait"])
+    .sys-inspector-row:has(
+      ~ :is([data-row="clip-wait"], [data-row="multi-clip-wait"])
+    )
     > .sys-inspector-slot:has(> .sys-scrub) {
     justify-content: flex-start;
     min-inline-size: 0;
   }
 
   .sys-inspector--takeover
-    .sys-inspector-row:has(~ [data-row="clip-wait"])
+    .sys-inspector-row:has(
+      ~ :is([data-row="clip-wait"], [data-row="multi-clip-wait"])
+    )
     > .sys-inspector-slot
     > .sys-scrub
     .sys-scrub-box {
     min-inline-size: 0;
     padding-inline: var(--space-1);
+  }
+
+  .sys-inspector--takeover
+    .sys-inspector-rows:has(> [data-row="multi-clip-wait"])
+    .fade-shape
+    > .ui-segmented {
+    flex-wrap: wrap;
+    block-size: auto;
+  }
+
+  .sys-inspector--takeover
+    .sys-inspector-rows:has(> [data-row="multi-clip-wait"])
+    .fade-shape
+    > .ui-segmented
+    > .ui-control {
+    flex: 1 1 max-content;
+    min-block-size: max(var(--control-height), var(--touch-min));
+    white-space: normal;
   }
 
   .sys-inspector--takeover .sys-inspector-row[data-row^="fx-"] {

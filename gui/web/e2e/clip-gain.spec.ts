@@ -1,9 +1,12 @@
 import { randomUUID } from "node:crypto";
+import fs from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
 import { expectPageAxeClean } from "./axe";
 import { e2eProjectPath } from "./env";
+import { controlGeometry, wheelInspector } from "./inspectorResponsiveEvidence";
+import { createRelocatedE2eProject } from "./liveProject";
 import { openPhoneTimeline, rememberInspectorDetent } from "./phoneTimeline";
-import { withShareableProject } from "./shareableProject";
+import { switchE2eProject, withShareableProject } from "./shareableProject";
 import { createReviewShare } from "./shareNavigation";
 import {
   inspectSelection,
@@ -12,7 +15,14 @@ import {
   setScrub,
 } from "./stageNav";
 
-type SavedClip = { id: string; gain_db?: number };
+type SavedClip = {
+  id: string;
+  gain_db?: number;
+  fade_in_ms: number;
+  fade_out_ms: number;
+  fade_in_curve?: string;
+  fade_out_curve?: string;
+};
 type Command = { type: string; payload: Record<string, unknown> };
 
 async function savedTracks(page: Page, path = e2eProjectPath) {
@@ -457,6 +467,295 @@ for (const { viewport, touch, short } of [
           );
           await expectPageAxeClean(page, ".sys-inspector");
         });
+      });
+    }
+  });
+}
+
+function mixedClipsProject(prefix: string) {
+  const copy = createRelocatedE2eProject(prefix);
+  const doc = JSON.parse(fs.readFileSync(copy.projectPath, "utf8")) as {
+    timeline: { clips: SavedClip[] };
+  };
+  doc.timeline.clips.forEach((clip, i) => {
+    clip.gain_db = i;
+    clip.fade_in_ms = (i + 1) * 10;
+  });
+  fs.writeFileSync(copy.projectPath, JSON.stringify(doc));
+  return copy;
+}
+
+for (const { viewport, touch, short } of [
+  { viewport: { width: 1440, height: 900 }, touch: false, short: false },
+  { viewport: { width: 390, height: 844 }, touch: true, short: false },
+  { viewport: { width: 390, height: 844 }, touch: true, short: true },
+]) {
+  test.describe(`Multi clip save wait at ${short ? "320 large" : viewport.width}`, () => {
+    test.use({
+      viewport,
+      hasTouch: touch,
+      isMobile: touch,
+      reducedMotion: "reduce",
+    });
+    for (const change of ["Gain", "Fade in", "Fade in shape"] as const) {
+      test(`explains the held ${change} save`, async ({ page }, info) => {
+        await withShareableProject(
+          async (projectPath) => {
+            if (touch) await rememberInspectorDetent(page, "full");
+            await openProject(page, projectPath);
+            await openPhoneTimeline(page);
+            const first = page
+              .locator(".lane-row")
+              .nth(0)
+              .locator(".clip-block")
+              .first();
+            const other = page
+              .locator(".lane-row")
+              .nth(1)
+              .locator(".clip-block")
+              .first();
+            const ids = [
+              await first.getAttribute("data-clip-id"),
+              await other.getAttribute("data-clip-id"),
+            ];
+            await first.click();
+            await other.click({ modifiers: ["Shift"] });
+            await inspectSelectionByKey(page);
+            const dialog = page.locator(".sys-inspector");
+            const shape = change === "Fade in shape";
+            const fields = dialog.getByRole("spinbutton");
+            const curves = dialog
+              .getByRole("group", { name: /Fade (in|out) shape/ })
+              .getByRole("button");
+            const active = shape
+              ? dialog
+                  .getByRole("group", { name: "Fade in shape" })
+                  .getByRole("button", { name: "Equal power" })
+              : dialog.getByRole("spinbutton", { name: change, exact: true });
+            await expect(fields).toHaveCount(3);
+            await expect(curves).toHaveCount(6);
+            await expect(
+              dialog.getByRole("spinbutton", { name: "Fade in", exact: true }),
+            ).toHaveAttribute("aria-valuetext", "Mixed");
+            await expect(
+              dialog.getByRole("spinbutton", { name: "Gain", exact: true }),
+            ).toHaveAttribute("aria-valuetext", "Mixed");
+            const before = (await savedClips(page, projectPath)).filter(
+              (clip) => ids.includes(clip.id),
+            );
+            expect(before).toHaveLength(2);
+            expect(
+              before.map((clip) => clip.fade_in_ms).sort((a, b) => a - b),
+            ).toEqual([10, 20]);
+            expect(
+              before.map((clip) => clip.gain_db ?? 0).sort((a, b) => a - b),
+            ).toEqual([0, 1]);
+            const status = dialog.locator(
+              '[data-row="multi-clip-wait"] [role="status"]',
+            );
+            const note = status.locator("p");
+            await expect(status).toHaveCount(1);
+            await expect(status).toBeEmpty();
+            if (short) {
+              await page.setViewportSize({ width: 320, height: 568 });
+              await page.locator("html").evaluate((node) => {
+                node.style.fontSize = "32px";
+              });
+              await expect(
+                page.locator(".sys-inspector--takeover"),
+              ).toBeVisible();
+            }
+            if (short && shape) {
+              await curves.first().focus();
+              for (let i = 0; i < 6; i++) {
+                const button = curves.nth(i);
+                await expect(button).toBeFocused();
+                await expect
+                  .poll(
+                    async () => (await controlGeometry(button)).fullyVisible,
+                  )
+                  .toBe(true);
+                await page.keyboard.press("Tab");
+              }
+              await expect(fields.last()).toBeFocused();
+            }
+            await active.scrollIntoViewIfNeeded();
+            const beforeGeometry = await controlGeometry(active);
+            let finish!: () => void;
+            const hold = new Promise<void>((resolve) => {
+              finish = resolve;
+            });
+            const commands: Command[] = [];
+            const kind = change === "Gain" ? "SetClipsGain" : "SetClipsFade";
+            await page.route("**/api/document/command**", async (route) => {
+              const command = route.request().postDataJSON() as Command;
+              if (
+                command.type === "SetClipsGain" ||
+                command.type === "SetClipsFade"
+              ) {
+                commands.push(command);
+                await hold;
+              }
+              await route.continue();
+            });
+            const reply = page.waitForResponse(
+              (response) =>
+                response.url().includes("/api/document/command") &&
+                response.request().postDataJSON()?.type === kind,
+            );
+            try {
+              if (shape) await active.click();
+              else if (touch) {
+                await active.tap();
+                const input = dialog.getByRole("textbox", {
+                  name: change,
+                  exact: true,
+                });
+                await input.fill(change === "Gain" ? "4" : "1");
+                await input.press("Enter");
+              } else
+                await setScrub(page, active, change === "Gain" ? "4" : "1");
+              await expect.poll(() => commands.length).toBe(1);
+              await expect(note).toHaveText(CLIP_SAVE_REASON);
+              await expect(
+                dialog
+                  .getByRole("status")
+                  .filter({ hasText: CLIP_SAVE_REASON }),
+              ).toHaveCount(1);
+              for (const field of await fields.all()) {
+                await expect(field).toHaveAttribute("aria-readonly", "true");
+                await expect(field).toHaveAccessibleDescription(
+                  CLIP_SAVE_REASON,
+                );
+              }
+              for (const curve of await curves.all()) {
+                await expect(curve).toBeDisabled();
+                await expect(curve).toHaveAccessibleDescription(
+                  CLIP_SAVE_REASON,
+                );
+              }
+              if (!shape) {
+                await expect(active).toBeFocused();
+                await active.press("ArrowUp");
+                await expect(active).toBeFocused();
+              }
+              const initialActive = await controlGeometry(active);
+              const initialNote = await controlGeometry(note);
+              if (
+                short &&
+                initialActive.rect.bottom > initialNote.rect.top &&
+                initialActive.rect.top < initialNote.rect.bottom
+              ) {
+                await wheelInspector(
+                  page,
+                  [],
+                  Math.ceil(initialActive.rect.bottom - initialNote.rect.top),
+                );
+              }
+              const activeGeometry = await controlGeometry(active);
+              const noteGeometry = await controlGeometry(note);
+              await info.attach("wait-geometry", {
+                body: JSON.stringify(
+                  {
+                    beforeGeometry,
+                    initialActive,
+                    initialNote,
+                    activeGeometry,
+                    noteGeometry,
+                  },
+                  null,
+                  2,
+                ),
+                contentType: "application/json",
+              });
+              await page.screenshot({ path: info.outputPath("held.png") });
+              expect(
+                activeGeometry.fullyVisible,
+                JSON.stringify(activeGeometry),
+              ).toBe(true);
+              expect(
+                activeGeometry.hitsControl,
+                JSON.stringify(activeGeometry),
+              ).toBe(true);
+              expect(
+                noteGeometry.fullyVisible,
+                JSON.stringify(noteGeometry),
+              ).toBe(true);
+              expect(
+                noteGeometry.hitsControl,
+                JSON.stringify(noteGeometry),
+              ).toBe(true);
+              expect(activeGeometry.rect.bottom).toBeLessThanOrEqual(
+                noteGeometry.rect.top,
+              );
+              if (!shape) {
+                await expect(active).toBeFocused();
+                expect(
+                  (await controlGeometry(active.locator(".sys-scrub-value")))
+                    .fullyVisible,
+                ).toBe(true);
+              }
+              await expectPageAxeClean(page, ".sys-inspector");
+            } finally {
+              finish();
+            }
+            expect((await reply).ok()).toBe(true);
+            for (const field of await fields.all()) {
+              await expect(field).not.toHaveAttribute("aria-readonly", "true");
+              await expect(field).toHaveAccessibleDescription("");
+            }
+            for (const curve of await curves.all())
+              await expect(curve).not.toBeDisabled();
+            await expect(status).toBeEmpty();
+            await expect(
+              dialog.getByText(/A fade changes by the amount you scrub/),
+            ).toBeVisible();
+            expect(commands).toHaveLength(1);
+            expect(commands[0].type).toBe(kind);
+            const expected = before.map((clip) =>
+              change === "Gain"
+                ? {
+                    clip_id: clip.id,
+                    gain_db: 4,
+                    expected: { gain_db: clip.gain_db ?? 0 },
+                  }
+                : {
+                    clip_id: clip.id,
+                    fade_in_ms: clip.fade_in_ms + (shape ? 0 : 1),
+                    fade_out_ms: clip.fade_out_ms,
+                    ...(shape ? { fade_in_curve: "equal_power" } : {}),
+                    expected: {
+                      fade_in_ms: clip.fade_in_ms,
+                      fade_out_ms: clip.fade_out_ms,
+                      fade_in_curve: clip.fade_in_curve ?? "linear",
+                      fade_out_curve: clip.fade_out_curve ?? "linear",
+                    },
+                  },
+            );
+            expect(commands[0].payload).toEqual(
+              change === "Gain" ? { gains: expected } : { fades: expected },
+            );
+            const after = (await savedClips(page, projectPath)).filter((clip) =>
+              ids.includes(clip.id),
+            );
+            expect(after).toHaveLength(2);
+            for (let i = 0; i < before.length; i++) {
+              expect(after[i]).toMatchObject(
+                change === "Gain"
+                  ? { id: before[i].id, gain_db: 4 }
+                  : {
+                      id: before[i].id,
+                      fade_in_ms: before[i].fade_in_ms + (shape ? 0 : 1),
+                      fade_out_ms: before[i].fade_out_ms,
+                      ...(shape ? { fade_in_curve: "equal_power" } : {}),
+                    },
+              );
+            }
+            await expectPageAxeClean(page, ".sys-inspector");
+          },
+          switchE2eProject,
+          mixedClipsProject,
+        );
       });
     }
   });
