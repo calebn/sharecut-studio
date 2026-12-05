@@ -54,7 +54,7 @@ from podcast_mcp.engines.mute_regions import (
 )
 from podcast_mcp.engines.ranges import SPAN_EPS_S
 from podcast_mcp.engines.render_clock import read_render_clock
-from podcast_mcp.engines.room_tone_tiles import Tile, tile_span
+from podcast_mcp.engines.room_tone_tiles import Tile, tile_at, tile_span
 from podcast_mcp.engines.session_timeline import clip_timeline_overlap_to_source
 from podcast_mcp.engines.timed_pieces import TimingHole, expand_timed_pieces
 from podcast_mcp.models import Clip, ClipJoinMode, EpisodeProject, FadeCurve, Track
@@ -117,39 +117,6 @@ def _source_audio_path(
     return resolve_under_workspace(project, track.media.path)
 
 
-def _tile_at(
-    path: Path,
-    tile: Tile,
-    start_sec: float,
-    *,
-    clip_id: str,
-    source_id: str | None,
-    edge_in: float,
-    edge_out: float,
-    gain_db: float = 0.0,
-    stored_fades: StoredFillFades | None = None,
-) -> At:
-    """A room-tone tile; a tile edge that blends into its neighbour ramps over the blend, any
-    other edge takes ``edge_in`` / ``edge_out``."""
-    return At(
-        start_sec,
-        SourceAudio(
-            path=path,
-            src_start=tile.source_start - tile.reach_in,
-            src_end=tile.source_start + tile.length + tile.reach_out,
-            fade_in_sec=2 * tile.reach_in if tile.reach_in > 0 else edge_in,
-            fade_out_sec=2 * tile.reach_out if tile.reach_out > 0 else edge_out,
-            clip_id=clip_id,
-            source_id=source_id,
-            is_fill=True,
-            reach_in=tile.reach_in,
-            reach_out=tile.reach_out,
-            gain_db=gain_db,
-            stored_fill_fades=stored_fades,
-        ),
-    )
-
-
 def _fill_source_path(
     project: EpisodeProject,
     track: Track,
@@ -196,7 +163,7 @@ def _room_tone_under_mutes(
         for index, tile in enumerate(repeats):
             last = index + 1 == len(repeats)
             tiles.append(
-                _tile_at(
+                tile_at(
                     path,
                     tile,
                     t - tile.reach_in,
@@ -248,7 +215,7 @@ def _room_tone_cut_to_window(
                 elapsed -= seek.first_sample(whole_start, grid.rate)
                 stored_fades = StoredFillFades(whole_end - whole_start, elapsed, edge_in, edge_out)
             tiles.append(
-                _tile_at(
+                tile_at(
                     path,
                     tile,
                     start_sec,
@@ -404,7 +371,7 @@ def _hole_room_tone(
                 2 * whole.reach_out if whole.reach_out else fade,
             )
         ats.append(
-            _tile_at(
+            tile_at(
                 path,
                 tile,
                 start_sec,
@@ -982,6 +949,25 @@ def _stem_leaf_bounds(
     return clip.source_start - borrow_in, clip.source_end + borrow_out
 
 
+def _apply_off_speaker_mutes(
+    body: Audio,
+    leaf: SourceAudio,
+    clip: Clip,
+    bypass_regions: dict[str, tuple[tuple[float, float], ...]] | None,
+) -> Audio:
+    if not clip.off_speaker_mute_regions:
+        return body
+    return OffSpeakerAudio(
+        body,
+        leaf,
+        tuple(
+            SourceMuteEnvelope(r.start_s, r.end_s, r.fade_out_ms / 1000, r.fade_in_ms / 1000)
+            for r in clip.off_speaker_mute_regions
+        ),
+        (bypass_regions or {}).get(clip.id, ()),
+    )
+
+
 def placed_track_audio(
     project: EpisodeProject,
     track: Track,
@@ -1081,18 +1067,7 @@ def placed_track_audio(
             fill_paths=fill_paths,
         )
         body: Audio = MixAudio(At(0.0, leaf), tuple(tiles)) if tiles else leaf
-        if clip.off_speaker_mute_regions:
-            body = OffSpeakerAudio(
-                body,
-                leaf,
-                tuple(
-                    SourceMuteEnvelope(
-                        r.start_s, r.end_s, r.fade_out_ms / 1000, r.fade_in_ms / 1000
-                    )
-                    for r in clip.off_speaker_mute_regions
-                ),
-                (bypass_regions or {}).get(clip.id, ()),
-            )
+        body = _apply_off_speaker_mutes(body, leaf, clip, bypass_regions)
         if removed_regions and clip.id in removed_regions:
             windows = tuple(
                 (start, end)

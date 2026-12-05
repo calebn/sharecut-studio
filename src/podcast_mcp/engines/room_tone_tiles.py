@@ -11,6 +11,9 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from pathlib import Path
+
+from podcast_mcp.engines.audio import At, SourceAudio, StoredFillFades
 
 CROSSFADE_REACH_SEC = 0.02
 CROSSFADE_MS = round(2 * CROSSFADE_REACH_SEC * 1000)
@@ -106,3 +109,36 @@ def _slot_step(count: int) -> int:
 def seed_fraction(seed_sec: float) -> float:
     key = round(seed_sec * 1000.0)
     return ((key * _HASH_MULTIPLIER) % _HASH_MODULUS) / _HASH_MODULUS
+
+
+def tile_at(
+    path: Path,
+    tile: Tile,
+    start_sec: float,
+    *,
+    clip_id: str,
+    source_id: str | None,
+    edge_in: float,
+    edge_out: float,
+    gain_db: float = 0.0,
+    stored_fades: StoredFillFades | None = None,
+) -> At:
+    """A room-tone tile; a tile edge that blends into its neighbour ramps over the blend, any
+    other edge takes ``edge_in`` / ``edge_out``."""
+    return At(
+        start_sec,
+        SourceAudio(
+            path=path,
+            src_start=tile.source_start - tile.reach_in,
+            src_end=tile.source_start + tile.length + tile.reach_out,
+            fade_in_sec=2 * tile.reach_in if tile.reach_in > 0 else edge_in,
+            fade_out_sec=2 * tile.reach_out if tile.reach_out > 0 else edge_out,
+            clip_id=clip_id,
+            source_id=source_id,
+            is_fill=True,
+            reach_in=tile.reach_in,
+            reach_out=tile.reach_out,
+            gain_db=gain_db,
+            stored_fill_fades=stored_fades,
+        ),
+    )
