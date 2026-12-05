@@ -193,6 +193,37 @@ describe("SessionTargetChip", () => {
     });
   });
 
+  it("links an explicitly supplied explanation only when unlocked", () => {
+    const { rerender } = render(
+      <>
+        <p id="wait-reason">Waiting for the last change</p>
+        <SessionTargetChip
+          target="end"
+          disabledReason="Waiting for the last change"
+          describedBy="wait-reason"
+        />
+      </>,
+    );
+    const trigger = screen.getByRole("button");
+    expect(trigger).toHaveAttribute("aria-describedby", "wait-reason");
+    expect(trigger).toHaveAccessibleDescription("Waiting for the last change");
+    rerender(
+      <>
+        <p id="wait-reason">Waiting for the last change</p>
+        <SessionTargetChip
+          target="end"
+          locked
+          disabledReason="Waiting for the last change"
+          describedBy="wait-reason"
+        />
+      </>,
+    );
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(
+      screen.getByRole("group", { name: "Where this session goes" }),
+    ).toHaveAccessibleDescription("Set when the first take landed");
+  });
+
   it("marks the trigger unavailable with its reason", () => {
     render(
       <SessionTargetChip

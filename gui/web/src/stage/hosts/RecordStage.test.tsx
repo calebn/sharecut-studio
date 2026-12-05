@@ -3686,6 +3686,35 @@ describe("Record stage session target", () => {
     );
   });
 
+  it("associates the local target wait while preserving one target save", async () => {
+    withClip();
+    setRoom({ target: { kind: "end" } });
+    let finish: (value: { status: "ok" }) => void = () => undefined;
+    exec.mockImplementationOnce(
+      () => new Promise((resolve) => (finish = resolve)),
+    );
+    const { container } = mount();
+    const target = chip("Lands at the end · after 52:10");
+    await userEvent.click(target);
+    await userEvent.click(
+      screen.getByRole("menuitemradio", { name: "At the start" }),
+    );
+    await waitFor(() => expect(target).toBeDisabled());
+    const local = container.querySelector(".sys-record-target-wait");
+    expect(local).toHaveTextContent("Wait for the current action to finish.");
+    expect(local).not.toHaveAttribute("role", "status");
+    expect(target).toHaveAttribute("aria-describedby", local?.id);
+    expect(target).toHaveAccessibleDescription(
+      "Wait for the current action to finish.",
+    );
+    expect(setTargetCalls()).toHaveLength(1);
+    await act(async () => finish({ status: "ok" }));
+    await waitFor(() => expect(target).toBeEnabled());
+    expect(target).not.toHaveAttribute("aria-describedby");
+    expect(container.querySelector(".sys-record-target-wait")).toBeNull();
+    expect(setTargetCalls()).toHaveLength(1);
+  });
+
   it("locks once a take has landed", async () => {
     withClip();
     setRoom({
