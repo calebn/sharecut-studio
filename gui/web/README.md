@@ -268,6 +268,11 @@ helper, keymap listener, and WebMCP adapter.
 
 Run GUI browser tests through `npm run test:e2e` or `npm run test:e2e:compat`.
 The wrapper owns private registry and identity files under its cleanup manifest.
+Before it creates a new manifest it finishes cleanup for previously killed
+wrappers whose recorded PID is known to be gone; live, unconfirmed and legacy
+pid-less manifests are left untouched. Wrapper unit tests inject the reaper;
+the reaper tests use a private temporary root rather than scanning ambient
+temporary files.
 Direct Playwright GUI startup without that manifest is refused.
 `make ux-demo-screens` copies the existing showcase project and seeds guest shares
 through the same launcher and registry. It leaves caller fixture and token files

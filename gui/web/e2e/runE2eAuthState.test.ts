@@ -5,6 +5,7 @@ import { expect, it, vi } from "vitest";
 import { createE2eCleanupManifest } from "./cleanupManifest";
 import { runE2e, type SignalLifecycle } from "./runE2e";
 import { e2eRuntimeEnv } from "./runtimeEnv";
+import { noOrphanReap } from "./testWorkspace";
 
 function invocationFile(directory: string, file: string | undefined) {
   if (!file) return false;
@@ -82,6 +83,8 @@ it("passes distinct private invocation auth stores through runtimeEnv and cleans
         },
         () => manifest,
         async () => ({ port: 43210 + index, release: vi.fn() }),
+        undefined,
+        noOrphanReap,
       );
       expect(result).toBe(23);
       expect(fs.existsSync(manifest.manifestDir)).toBe(false);
@@ -157,6 +160,7 @@ it("retains invocation auth stores when process shutdown cannot be confirmed", a
       () => manifest,
       async () => ({ port: 43210, release: vi.fn() }),
       lifecycle,
+      noOrphanReap,
     );
     await vi.waitFor(() => expect(handlers.size).toBe(2));
     handlers.get("SIGTERM")?.();

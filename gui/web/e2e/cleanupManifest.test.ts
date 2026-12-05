@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   cleanupE2eManifest,
   createE2eCleanupManifest,
@@ -135,28 +135,65 @@ describe("managedTmpWorkspace", () => {
 });
 
 describe("reapOrphanedE2eManifests", () => {
-  it("removes the workspaces of a dead run and leaves a live run alone", async () => {
-    const dead = createE2eCleanupManifest();
-    const live = createE2eCleanupManifest();
-    removeAfterTest(dead.manifestDir);
-    removeAfterTest(live.manifestDir);
-    const orphan = tempWorkspace("sharecut-e2e-test-");
-    const running = tempWorkspace("sharecut-e2e-test-");
-    registerE2eCleanupWorkspace(orphan, dead.manifestPath);
-    registerE2eCleanupWorkspace(running, live.manifestPath);
-    const manifest = JSON.parse(fs.readFileSync(dead.manifestPath, "utf8"));
-    fs.writeFileSync(
-      dead.manifestPath,
-      `${JSON.stringify({ ...manifest, pid: 2 ** 22 + 1 })}\n`,
-    );
+  it("cleans only a known dead run and retains live, legacy pid-less and unconfirmed runs", async () => {
+    const root = tempWorkspace("sharecut-e2e-reaper-root-");
+    const tmp = vi.spyOn(os, "tmpdir").mockReturnValue(root);
+    const deadPid = 101;
+    const livePid = 102;
+    const unknownPid = 103;
+    // All process results are modeled; the test never probes an actual PID.
+    const probe = vi.spyOn(process, "kill").mockImplementation((pid) => {
+      if (pid === deadPid) {
+        throw Object.assign(new Error("no such process"), { code: "ESRCH" });
+      }
+      if (pid === unknownPid) {
+        throw Object.assign(new Error("cannot confirm liveness"), {
+          code: "EPERM",
+        });
+      }
+      return true;
+    });
+    try {
+      const fixture = (pid?: number) => {
+        const manifest = createE2eCleanupManifest();
+        const workspace = tempWorkspace("sharecut-e2e-test-");
+        expect(
+          registerE2eCleanupWorkspace(workspace, manifest.manifestPath),
+        ).toBe(true);
+        const record = {
+          workspaces: [workspace],
+          ...(pid === undefined ? {} : { pid }),
+        };
+        fs.writeFileSync(manifest.manifestPath, JSON.stringify(record));
+        return { manifest, workspace, record };
+      };
+      const dead = fixture(deadPid);
+      const live = fixture(livePid);
+      const legacy = fixture();
+      const unconfirmed = fixture(unknownPid);
 
-    const deadDir = fs.realpathSync(dead.manifestDir);
-    const reaped = await reapOrphanedE2eManifests();
-
-    expect(reaped).toContain(deadDir);
-    expect(fs.existsSync(orphan)).toBe(false);
-    expect(fs.existsSync(dead.manifestDir)).toBe(false);
-    expect(fs.existsSync(running)).toBe(true);
-    expect(fs.existsSync(live.manifestDir)).toBe(true);
+      const deadDir = fs.realpathSync(dead.manifest.manifestDir);
+      expect(await reapOrphanedE2eManifests()).toEqual([deadDir]);
+      expect(probe).toHaveBeenCalledTimes(3);
+      expect(probe.mock.calls).toEqual(
+        expect.arrayContaining([
+          [deadPid, 0],
+          [livePid, 0],
+          [unknownPid, 0],
+        ]),
+      );
+      expect(fs.existsSync(dead.workspace)).toBe(false);
+      expect(fs.existsSync(dead.manifest.manifestDir)).toBe(false);
+      for (const retained of [live, legacy, unconfirmed]) {
+        expect(fs.existsSync(retained.workspace)).toBe(true);
+        expect(fs.existsSync(retained.manifest.manifestDir)).toBe(true);
+        expect(
+          JSON.parse(fs.readFileSync(retained.manifest.manifestPath, "utf8")),
+        ).toEqual(retained.record);
+      }
+    } finally {
+      probe.mockRestore();
+      tmp.mockRestore();
+    }
   });
 });
