@@ -830,12 +830,40 @@ fn open_share_url(app: tauri::AppHandle, url: String) -> Result<&'static str, St
     open_allowed_share(&app, &url)
 }
 
-#[tauri::command]
-fn take_pending_project_file_cmd(app: tauri::AppHandle) -> Option<String> {
-    let state = app.try_state::<PendingProjectFile>()?;
-    let mut slot = state.0.lock().ok()?;
-    slot.mark_ready_and_take()
-        .and_then(|path| path.to_str().map(str::to_owned))
+fn on_main_page_load(webview: &tauri::Webview, payload: &tauri::webview::PageLoadPayload<'_>) {
+    if webview.label() != "main" {
+        return;
+    }
+    let app = webview.app_handle();
+    let Some(state) = app.try_state::<PendingProjectFile>() else {
+        return;
+    };
+    match payload.event() {
+        tauri::webview::PageLoadEvent::Started => {
+            if let Ok(mut slot) = state.0.lock() {
+                slot.mark_navigating();
+            }
+        }
+        tauri::webview::PageLoadEvent::Finished => {
+            let port = app
+                .try_state::<EnginePortState>()
+                .and_then(|port_state| port_state.0.lock().ok().and_then(|guard| *guard));
+            let pending = match state.0.lock() {
+                Ok(mut slot) => slot.on_page_finished(payload.url().as_str(), port),
+                Err(_) => None,
+            };
+            // Drop the slot lock before evaluating JavaScript in the WebView.
+            if let Some(text) = pending.as_deref().and_then(std::path::Path::to_str) {
+                if let Ok(json) = serde_json::to_string(text) {
+                    if let Err(err) =
+                        webview.eval(sharecut::project_file::open_project_script(&json))
+                    {
+                        eprintln!("Sharecut Studio: could not deliver pending project file: {err}");
+                    }
+                }
+            }
+        }
+    }
 }
 
 fn start_sidecar(app: &tauri::AppHandle) -> Result<(), String> {
@@ -1002,21 +1030,8 @@ fn main() {
                 }
             }
         })
-        .on_page_load(|webview, payload| {
-            if matches!(payload.event(), tauri::webview::PageLoadEvent::Started)
-                && webview.label() == "main"
-            {
-                if let Some(state) = webview.app_handle().try_state::<PendingProjectFile>() {
-                    if let Ok(mut slot) = state.0.lock() {
-                        slot.mark_navigating();
-                    }
-                }
-            }
-        })
-        .invoke_handler(tauri::generate_handler![
-            open_share_url,
-            take_pending_project_file_cmd
-        ])
+        .on_page_load(on_main_page_load)
+        .invoke_handler(tauri::generate_handler![open_share_url])
         .setup(move |app| {
             setup_deep_links(app)?;
             if let Ok(cwd) = std::env::current_dir() {

@@ -287,8 +287,8 @@ pub fn is_allowed_webview_navigation(url: &str, engine_port: Option<u16>) -> boo
 /// True when `url` is the packaged engine (`http://127.0.0.1:{port}`).
 ///
 /// Splash / `tauri://` / `localhost` / `[::1]` are not engine origins.
-fn is_discovered_engine_origin(url: &str, engine_port: Option<u16>) -> bool {
-    let Some(port) = engine_port else {
+pub(crate) fn is_discovered_engine_origin(url: &str, engine_port: Option<u16>) -> bool {
+    let Some(port) = engine_port.filter(|&port| port != 0) else {
         return false;
     };
     let u = url.trim();

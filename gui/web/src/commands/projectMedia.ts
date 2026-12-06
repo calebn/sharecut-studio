@@ -169,6 +169,148 @@ function closeProjectAndGoHome(failure: string): ExecuteResult {
   return { status: "ok" };
 }
 
+function takeQueuedProjectOpen(): string | null {
+  const next = queuedProjectOpenPath;
+  queuedProjectOpenPath = null;
+  return next;
+}
+
+async function restoreServerPin(displayedProjectPath: string): Promise<void> {
+  if (displayedProjectPath && !isShareProjectKey(displayedProjectPath)) {
+    try {
+      await openEpisodeProject(displayedProjectPath);
+    } catch {
+      // Best-effort re-pin of the displayed episode after a superseded open moved the server pin.
+    }
+  } else if (!displayedProjectPath) {
+    try {
+      await closeEpisodeProject();
+    } catch {
+      // Best-effort unpin when no episode is displayed.
+    }
+  }
+}
+
+type OpenTargetOutcome =
+  | { kind: "path"; path: string }
+  | { kind: "navigated" }
+  | { kind: "done" };
+
+async function resolveOpenTarget(given: string): Promise<OpenTargetOutcome> {
+  if (given) {
+    return { kind: "path", path: given };
+  }
+  let picked: Awaited<ReturnType<typeof pickEpisodeProject>>;
+  try {
+    picked = await pickEpisodeProject();
+  } catch (err) {
+    if (queuedProjectOpenPath === null) {
+      const reason = openPathFailure(err) ?? errorMessage(err);
+      useDawStore
+        .getState()
+        .announceStatus(toastCopy("project.openFailed", reason), {
+          tone: "error",
+        });
+    }
+    return { kind: "done" };
+  }
+  if (queuedProjectOpenPath !== null) {
+    return { kind: "done" };
+  }
+  if ("cancelled" in picked && picked.cancelled) {
+    if (picked.detail) {
+      useDawStore.getState().announceStatus(picked.detail);
+    }
+    return { kind: "done" };
+  }
+  if ("unavailable" in picked && picked.unavailable) {
+    // No OS folder picker here: Home's Open other asks for the folder in a path field.
+    window.location.assign(homeUrl(window.location.href, { openOther: true }));
+    return { kind: "navigated" };
+  }
+  if ("project_path" in picked && picked.project_path.trim()) {
+    return { kind: "path", path: picked.project_path.trim() };
+  }
+  return { kind: "done" };
+}
+
+async function drainProjectOpens(initialGiven: string): Promise<void> {
+  let currentGiven: string | null = initialGiven;
+  let serverPinMoved = false;
+  let navigated = false;
+  try {
+    while (currentGiven !== null) {
+      inFlightProjectOpenPath = currentGiven || null;
+      const target = await resolveOpenTarget(currentGiven);
+      if (target.kind === "navigated") {
+        navigated = true;
+        break;
+      }
+      if (target.kind !== "path") {
+        currentGiven = takeQueuedProjectOpen();
+        continue;
+      }
+      inFlightProjectOpenPath = target.path;
+      if (desktopCloseGuardArmed()) {
+        queuedProjectOpenPath = null;
+        useDawStore
+          .getState()
+          .announceStatus(PROJECT_SWITCH_BLOCKED, { tone: "error" });
+        break;
+      }
+      try {
+        const out = await openEpisodeProject(target.path);
+        const displayedPath = useDawStore.getState().projectPath;
+        serverPinMoved = out.project_path !== displayedPath;
+        if (queuedProjectOpenPath !== null) {
+          currentGiven = takeQueuedProjectOpen();
+          continue;
+        }
+        if (desktopCloseGuardArmed()) {
+          useDawStore
+            .getState()
+            .announceStatus(PROJECT_SWITCH_BLOCKED, { tone: "error" });
+          break;
+        }
+        // The engine resolves the path; the file may already be the open project.
+        if (out.project_path === displayedPath) {
+          useDawStore
+            .getState()
+            .announceStatus(toastCopy("project.alreadyOpen"));
+          currentGiven = takeQueuedProjectOpen();
+          continue;
+        }
+        window.location.assign(
+          projectUrl(window.location.href, out.project_path),
+        );
+        navigated = true;
+        break;
+      } catch (err) {
+        if (queuedProjectOpenPath === null) {
+          const reason = openPathFailure(err) ?? errorMessage(err);
+          useDawStore
+            .getState()
+            .announceStatus(toastCopy("project.openFailed", reason), {
+              tone: "error",
+            });
+        }
+        currentGiven = takeQueuedProjectOpen();
+      }
+    }
+    if (!navigated && serverPinMoved) {
+      inFlightProjectOpenPath = null;
+      await restoreServerPin(useDawStore.getState().projectPath);
+    }
+  } finally {
+    projectOpenInFlight = false;
+    inFlightProjectOpenPath = null;
+    const next = takeQueuedProjectOpen();
+    if (next !== null) {
+      runProjectOpen(next);
+    }
+  }
+}
+
 function runProjectOpen(given: string): ExecuteResult {
   if (desktopCloseGuardArmed()) {
     useDawStore
@@ -177,96 +319,18 @@ function runProjectOpen(given: string): ExecuteResult {
     return { status: "disabled", reason: PROJECT_SWITCH_BLOCKED, told: true };
   }
   if (projectOpenInFlight) {
-    if (given && given !== inFlightProjectOpenPath) {
-      queuedProjectOpenPath = given;
+    if (given) {
+      queuedProjectOpenPath = given === inFlightProjectOpenPath ? null : given;
     }
+    return { status: "ok" };
+  }
+  if (given && useDawStore.getState().projectPath === given) {
+    useDawStore.getState().announceStatus(toastCopy("project.alreadyOpen"));
     return { status: "ok" };
   }
   projectOpenInFlight = true;
   inFlightProjectOpenPath = given || null;
-  void (async () => {
-    try {
-      let path: string | null = given || null;
-      try {
-        const picked = given ? null : await pickEpisodeProject();
-        if (picked == null) {
-          // A given path needs no picker.
-        } else if ("cancelled" in picked && picked.cancelled) {
-          if (picked.detail) {
-            useDawStore.getState().announceStatus(picked.detail);
-          }
-          return;
-        } else if ("unavailable" in picked && picked.unavailable) {
-          // No OS folder picker here: Home's Open other asks for the folder in a path field.
-          if (queuedProjectOpenPath !== null) {
-            return;
-          }
-          window.location.assign(
-            homeUrl(window.location.href, { openOther: true }),
-          );
-          return;
-        } else if ("project_path" in picked) {
-          path = picked.project_path;
-        }
-      } catch (err) {
-        const reason = openPathFailure(err) ?? errorMessage(err);
-        useDawStore
-          .getState()
-          .announceStatus(toastCopy("project.openFailed", reason), {
-            tone: "error",
-          });
-        return;
-      }
-      if (!path?.trim()) {
-        return;
-      }
-      const trimmedPath = path.trim();
-      inFlightProjectOpenPath = trimmedPath;
-      if (desktopCloseGuardArmed()) {
-        useDawStore
-          .getState()
-          .announceStatus(PROJECT_SWITCH_BLOCKED, { tone: "error" });
-        return;
-      }
-      try {
-        const out = await openEpisodeProject(trimmedPath);
-        if (queuedProjectOpenPath !== null) {
-          return;
-        }
-        if (desktopCloseGuardArmed()) {
-          useDawStore
-            .getState()
-            .announceStatus(PROJECT_SWITCH_BLOCKED, { tone: "error" });
-          return;
-        }
-        // The engine resolves the path; the file may already be the open project.
-        if (out.project_path === useDawStore.getState().projectPath) {
-          useDawStore
-            .getState()
-            .announceStatus(toastCopy("project.alreadyOpen"));
-          return;
-        }
-        window.location.assign(
-          projectUrl(window.location.href, out.project_path),
-        );
-      } catch (err) {
-        const reason = openPathFailure(err) ?? errorMessage(err);
-        useDawStore
-          .getState()
-          .announceStatus(toastCopy("project.openFailed", reason), {
-            tone: "error",
-          });
-      }
-    } finally {
-      projectOpenInFlight = false;
-      inFlightProjectOpenPath = null;
-      const next = queuedProjectOpenPath;
-      queuedProjectOpenPath = null;
-      if (next !== null) {
-        runProjectOpen(next);
-      }
-    }
-  })();
+  void drainProjectOpens(given);
   return { status: "ok" };
 }
 

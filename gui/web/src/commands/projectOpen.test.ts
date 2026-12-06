@@ -405,14 +405,16 @@ describe("project.open", () => {
       expect(assign).not.toHaveBeenCalled();
     });
 
-    it("does not switch if the guard arms before the open answers", async () => {
+    it("does not switch if the guard arms before the open answers and re-pins the displayed episode", async () => {
       let finishOpen!: (v: { project_path: string; name: string }) => void;
-      openMock.mockImplementationOnce(
-        () =>
-          new Promise((resolve) => {
-            finishOpen = resolve;
-          }),
-      );
+      openMock
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              finishOpen = resolve;
+            }),
+        )
+        .mockResolvedValueOnce({ project_path: "/tmp/ep", name: "ep" });
       expect((await execute("project.open", { path: "/p/show" })).status).toBe(
         "ok",
       );
@@ -426,6 +428,8 @@ describe("project.open", () => {
           "Stop the take before switching projects",
         ),
       );
+      await waitFor(() => expect(openMock).toHaveBeenCalledTimes(2));
+      expect(openMock).toHaveBeenNthCalledWith(2, "/tmp/ep");
       expect(assign).not.toHaveBeenCalled();
     });
 
@@ -508,7 +512,7 @@ describe("project.open", () => {
       expect(opened.searchParams.get("project")).toBe("/p/c");
     });
 
-    it("still opens a queued path if the in-flight open fails", async () => {
+    it("still opens a queued path if the in-flight open fails without announcing the superseded error", async () => {
       let rejectA!: (reason?: unknown) => void;
       openMock
         .mockImplementationOnce(
@@ -518,6 +522,7 @@ describe("project.open", () => {
             }),
         )
         .mockResolvedValueOnce({ project_path: "/p/b", name: "b" });
+      const announce = vi.spyOn(useDawStore.getState(), "announceStatus");
       await execute("project.open", { path: "/p/a" });
       await execute("project.open", { path: "/p/b" });
       await waitFor(() => expect(openMock).toHaveBeenCalledTimes(1));
@@ -531,19 +536,236 @@ describe("project.open", () => {
       await waitFor(() => expect(assign).toHaveBeenCalledTimes(1));
       const opened = new URL(String(assign.mock.calls[0]?.[0]));
       expect(opened.searchParams.get("project")).toBe("/p/b");
+      expect(announce).not.toHaveBeenCalled();
     });
 
-    it("announces Episode already open when engine resolves to the current project unless superseded", async () => {
-      openMock.mockResolvedValueOnce({ project_path: "/tmp/ep", name: "ep" });
+    it("lets in-flight A win when A -> B -> A arrives while A is in flight", async () => {
+      let finishA!: (v: { project_path: string; name: string }) => void;
+      openMock.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishA = resolve;
+          }),
+      );
+      await execute("project.open", { path: "/p/a" });
+      await execute("project.open", { path: "/p/b" });
+      await execute("project.open", { path: "/p/a" });
+      await waitFor(() => expect(openMock).toHaveBeenCalledTimes(1));
+
+      await act(async () => {
+        finishA({ project_path: "/p/a", name: "a" });
+      });
+
+      await waitFor(() => expect(assign).toHaveBeenCalledTimes(1));
+      expect(openMock).toHaveBeenCalledTimes(1);
+      expect(openMock).toHaveBeenCalledWith("/p/a");
+      const opened = new URL(String(assign.mock.calls[0]?.[0]));
+      expect(opened.searchParams.get("project")).toBe("/p/a");
+    });
+
+    it("queues currently open X while A is in flight, skips navigating to A, and re-pins X", async () => {
+      let finishA!: (v: { project_path: string; name: string }) => void;
+      openMock
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              finishA = resolve;
+            }),
+        )
+        .mockResolvedValueOnce({ project_path: "/tmp/ep", name: "ep" });
+      await execute("project.open", { path: "/p/a" });
       await execute("project.open", { path: "/tmp/ep" });
+      await waitFor(() => expect(openMock).toHaveBeenCalledTimes(1));
+
+      await act(async () => {
+        finishA({ project_path: "/p/a", name: "a" });
+      });
+
+      await waitFor(() => expect(openMock).toHaveBeenCalledTimes(2));
+      expect(openMock).toHaveBeenNthCalledWith(2, "/tmp/ep");
       await waitFor(() =>
         expect(useDawStore.getState().statusAnnouncement).toBe(
           "Episode already open",
         ),
       );
       expect(assign).not.toHaveBeenCalled();
+    });
+
+    it("suppresses picker result, cancel detail, and error when a file open arrives while picking", async () => {
+      let finishPick!: (
+        v:
+          | { project_path: string }
+          | { cancelled: true; detail?: string }
+          | { unavailable: true },
+      ) => void;
+      let rejectPick!: (err: Error) => void;
+      const announce = vi.spyOn(useDawStore.getState(), "announceStatus");
+
+      // Case 1: picker resolves with another path after B is queued.
+      pickMock.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishPick = resolve;
+          }),
+      );
+      openMock.mockResolvedValueOnce({ project_path: "/p/b", name: "b" });
+      await execute("project.open");
+      await waitFor(() => expect(pickMock).toHaveBeenCalledTimes(1));
+      await execute("project.open", { path: "/p/b" });
+      await act(async () => {
+        finishPick({ project_path: "/p/picked" });
+      });
+      await waitFor(() => expect(assign).toHaveBeenCalledTimes(1));
+      expect(openMock).toHaveBeenCalledExactlyOnceWith("/p/b");
+      expect(announce).not.toHaveBeenCalled();
+
+      // Case 2: picker cancels with detail after C is queued.
+      _resetProjectOpenInFlightForTests();
+      assign.mockReset();
+      openMock.mockReset();
+      openMock.mockResolvedValueOnce({ project_path: "/p/c", name: "c" });
+      pickMock.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishPick = resolve;
+          }),
+      );
+      await execute("project.open");
+      await execute("project.open", { path: "/p/c" });
+      await act(async () => {
+        finishPick({ cancelled: true, detail: "File dialog timed out." });
+      });
+      await waitFor(() => expect(assign).toHaveBeenCalledTimes(1));
+      expect(openMock).toHaveBeenCalledExactlyOnceWith("/p/c");
+      expect(announce).not.toHaveBeenCalled();
+
+      // Case 3: picker rejects after D is queued.
+      _resetProjectOpenInFlightForTests();
+      assign.mockReset();
+      openMock.mockReset();
+      openMock.mockResolvedValueOnce({ project_path: "/p/d", name: "d" });
+      pickMock.mockImplementationOnce(
+        () =>
+          new Promise((_, reject) => {
+            rejectPick = reject;
+          }),
+      );
+      await execute("project.open");
+      await execute("project.open", { path: "/p/d" });
+      await act(async () => {
+        rejectPick(new Error("picker crashed"));
+      });
+      await waitFor(() => expect(assign).toHaveBeenCalledTimes(1));
+      expect(openMock).toHaveBeenCalledExactlyOnceWith("/p/d");
+      expect(announce).not.toHaveBeenCalled();
+    });
+
+    it("re-pins the displayed episode when a superseded open moved the server pin and the queued open fails", async () => {
+      let finishA!: (v: { project_path: string; name: string }) => void;
+      openMock
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              finishA = resolve;
+            }),
+        )
+        .mockRejectedValueOnce(new Error("missing B"))
+        .mockResolvedValueOnce({ project_path: "/tmp/ep", name: "ep" });
+      await execute("project.open", { path: "/p/a" });
+      await execute("project.open", { path: "/p/b" });
+      await waitFor(() => expect(openMock).toHaveBeenCalledTimes(1));
+
+      await act(async () => {
+        finishA({ project_path: "/p/a", name: "a" });
+      });
+
+      await waitFor(() => expect(openMock).toHaveBeenCalledTimes(3));
+      expect(openMock).toHaveBeenNthCalledWith(1, "/p/a");
+      expect(openMock).toHaveBeenNthCalledWith(2, "/p/b");
+      expect(openMock).toHaveBeenNthCalledWith(3, "/tmp/ep");
+      expect(useDawStore.getState().statusAnnouncement).toBe(
+        "Open failed: missing B",
+      );
+      expect(assign).not.toHaveBeenCalled();
+    });
+
+    it("unpins the server when Home is displayed, a superseded open moved the pin, and the queued open fails", async () => {
+      useDawStore.setState({ projectPath: "" });
+      let finishA!: (v: { project_path: string; name: string }) => void;
+      openMock
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              finishA = resolve;
+            }),
+        )
+        .mockRejectedValueOnce(new Error("missing B"));
+      await execute("project.open", { path: "/p/a" });
+      await execute("project.open", { path: "/p/b" });
+      await waitFor(() => expect(openMock).toHaveBeenCalledTimes(1));
+
+      await act(async () => {
+        finishA({ project_path: "/p/a", name: "a" });
+      });
+
+      await waitFor(() => expect(closeMock).toHaveBeenCalledTimes(1));
+      expect(openMock).toHaveBeenCalledTimes(2);
+      expect(useDawStore.getState().statusAnnouncement).toBe(
+        "Open failed: missing B",
+      );
+      expect(assign).not.toHaveBeenCalled();
+    });
+
+    it("re-pins the displayed episode when the close guard arms before a queued open runs", async () => {
+      let finishA!: (v: { project_path: string; name: string }) => void;
+      openMock
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              finishA = resolve;
+            }),
+        )
+        .mockResolvedValueOnce({ project_path: "/tmp/ep", name: "ep" });
+      await execute("project.open", { path: "/p/a" });
+      await execute("project.open", { path: "/p/b" });
+      await waitFor(() => expect(openMock).toHaveBeenCalledTimes(1));
+
+      vi.stubGlobal("location", { href: GUARDED, assign });
+      await act(async () => {
+        finishA({ project_path: "/p/a", name: "a" });
+      });
+
+      await waitFor(() => expect(openMock).toHaveBeenCalledTimes(2));
+      expect(openMock).toHaveBeenNthCalledWith(2, "/tmp/ep");
+      expect(useDawStore.getState().statusAnnouncement).toBe(
+        "Stop the take before switching projects",
+      );
+      expect(assign).not.toHaveBeenCalled();
+    });
+
+    it("short-circuits idle requests for the currently open path without calling the server", async () => {
+      await execute("project.open", { path: "/tmp/ep" });
+      expect(openMock).not.toHaveBeenCalled();
+      expect(useDawStore.getState().statusAnnouncement).toBe(
+        "Episode already open",
+      );
+      expect(assign).not.toHaveBeenCalled();
+    });
+
+    it("announces Episode already open when engine resolves to the current project unless superseded", async () => {
+      useDawStore.getState().endGestureFeedback();
+      openMock.mockResolvedValueOnce({ project_path: "/tmp/ep", name: "ep" });
+      await execute("project.open", { path: "/tmp/link-ep" });
+      await waitFor(() =>
+        expect(useDawStore.getState().statusAnnouncement).toBe(
+          "Episode already open",
+        ),
+      );
+      expect(openMock).toHaveBeenCalledExactlyOnceWith("/tmp/link-ep");
+      expect(assign).not.toHaveBeenCalled();
 
       useDawStore.setState({ statusAnnouncement: "" });
+      useDawStore.getState().endGestureFeedback();
       let finishSame!: (v: { project_path: string; name: string }) => void;
       openMock
         .mockImplementationOnce(
@@ -553,7 +775,7 @@ describe("project.open", () => {
             }),
         )
         .mockResolvedValueOnce({ project_path: "/p/next", name: "next" });
-      await execute("project.open", { path: "/tmp/ep" });
+      await execute("project.open", { path: "/tmp/link-ep" });
       await execute("project.open", { path: "/p/next" });
       await act(async () => {
         finishSame({ project_path: "/tmp/ep", name: "ep" });

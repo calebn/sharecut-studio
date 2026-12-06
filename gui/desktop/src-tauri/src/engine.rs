@@ -50,6 +50,12 @@ pub fn engine_navigation_allowed(url: &str, engine_port: Option<u16>) -> bool {
     cfg!(debug_assertions) && is_allowed_webview_navigation(url, Some(FALLBACK_PORT))
 }
 
+/// True when `url` is a loaded engine page on the active loopback port (never a splash page).
+pub fn is_engine_page_url(url: &str, engine_port: Option<u16>) -> bool {
+    crate::share_url::is_discovered_engine_origin(url, engine_port)
+        && engine_navigation_allowed(url, engine_port)
+}
+
 /// Variables that put a packaged engine on an ephemeral port behind a boot token.
 pub fn engine_environment(
     boot_token: &str,
@@ -191,6 +197,26 @@ mod tests {
             engine_navigation_allowed("http://127.0.0.1:8765/", None),
             cfg!(debug_assertions)
         );
+    }
+
+    #[test]
+    fn engine_page_url_requires_a_live_engine_origin_and_rejects_splash() {
+        assert!(is_engine_page_url("http://127.0.0.1:51234/", Some(51234)));
+        assert!(is_engine_page_url(
+            "http://127.0.0.1:51234/?project=%2Fa%2Fb",
+            Some(51234)
+        ));
+        assert!(!is_engine_page_url("tauri://localhost/", Some(51234)));
+        assert!(!is_engine_page_url("http://tauri.localhost/", Some(51234)));
+        assert!(!is_engine_page_url(
+            "https://asset.localhost/index.html",
+            Some(51234)
+        ));
+        assert!(!is_engine_page_url("about:blank", Some(51234)));
+        assert!(!is_engine_page_url("http://127.0.0.1:9999/", Some(51234)));
+        assert!(!is_engine_page_url("http://127.0.0.1:0/", Some(0)));
+        assert!(!is_engine_page_url("http://127.0.0.1:51234/", None));
+        assert!(!is_engine_page_url("http://127.0.0.1:8765/", None));
     }
 
     #[test]
