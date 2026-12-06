@@ -22,7 +22,6 @@ SERVICES = Path(__file__).resolve().parents[1] / "src" / "podcast_mcp" / "servic
 
 DICT_RETURNS: dict[str, int] = {
     "collaboration/share.py": 26,
-    "document_sync/handlers/edits.py": 42,
     "document_sync/service.py": 23,
 }
 
