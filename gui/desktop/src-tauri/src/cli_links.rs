@@ -442,6 +442,20 @@ mod tests {
     use super::*;
 
     #[cfg(unix)]
+    fn run_wrapper_output(cmd: &mut Command) -> std::process::Output {
+        for attempt in 0..25 {
+            match cmd.output() {
+                Ok(output) => return output,
+                Err(err) if err.kind() == io::ErrorKind::ExecutableFileBusy && attempt < 24 => {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                Err(err) => panic!("failed to execute wrapper: {err}"),
+            }
+        }
+        unreachable!()
+    }
+
+    #[cfg(unix)]
     fn scratch(label: &str) -> PathBuf {
         let root = std::env::temp_dir().join(format!(
             "clilinks-{label}-{}-{}",
@@ -530,10 +544,7 @@ mod tests {
             .unwrap()
             .file_type()
             .is_symlink());
-        let output = Command::new(bin.join("podcast"))
-            .arg("hi")
-            .output()
-            .unwrap();
+        let output = run_wrapper_output(Command::new(bin.join("podcast")).arg("hi"));
         assert_eq!(
             String::from_utf8_lossy(&output.stdout).trim(),
             format!("launcher {} hi", launcher.display())
@@ -843,10 +854,8 @@ mod tests {
             assert_eq!(states(&bin, &tools)[0], State::Current);
         }
         assert_eq!(fs::read_dir(&bin).unwrap().count(), 2);
-        let output = Command::new(bin.join("podcast"))
-            .arg("an argument with spaces")
-            .output()
-            .unwrap();
+        let output =
+            run_wrapper_output(Command::new(bin.join("podcast")).arg("an argument with spaces"));
         assert!(output.status.success());
         assert_eq!(output.stdout, b"--cli\nan argument with spaces\n");
 

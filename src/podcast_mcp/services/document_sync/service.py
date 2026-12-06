@@ -960,7 +960,7 @@ class DocumentSyncService:
             guest_repeat = guest_comment_repeat(self.ws.project, command, trusted_context)
             if guest_repeat is not None:
                 return guest_repeat_reply(command, guest_repeat, _journal_server_seq(store))
-            check_expected_file(command.expected_file, file_before)
+            check_expected_file(command.expected_file, file_before, project_path=self.ws.path)
             before: sr.DocumentSnapshot | None = None
             if need_snapshot and command.type not in {"UndoHistory", "RedoHistory", "GotoHistory"}:
                 try:

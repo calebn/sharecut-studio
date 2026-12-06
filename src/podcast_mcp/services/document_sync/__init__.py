@@ -36,6 +36,7 @@ if TYPE_CHECKING:
     from podcast_mcp.services.document_sync.expected_file import (
         CLIENT_OUTDATED_CODE,
         FileStampBody,
+        note_render_metadata_save,
     )
     from podcast_mcp.services.document_sync.generic import (
         describe_document_commands,
@@ -249,6 +250,7 @@ __all__ = [
     "host_command_result",
     "host_document_event",
     "list_delta",
+    "note_render_metadata_save",
     "notify_document_changed",
     "parse_document_command",
     "parse_view_projection",
@@ -367,6 +369,7 @@ _MODULE_BY_NAME = {
     "host_command_result": "host_submit",
     "host_document_event": "service",
     "list_delta": "projection_delta",
+    "note_render_metadata_save": "expected_file",
     "notify_document_changed": "service",
     "parse_document_command": "payloads",
     "parse_view_projection": "projection_types",
