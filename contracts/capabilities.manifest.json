@@ -3850,7 +3850,7 @@
       "service": "services/document save_segment (library write, not project history)",
       "industry_standard_key": false,
       "gates": [
-        "editStage"
+        "editStageSaveSegment"
       ],
       "surfaces": {
         "command": "segment.save",
@@ -3863,7 +3863,7 @@
         "cli": "podcast segment save"
       },
       "omit": {
-        "keyboard_reason": "Context action with explicit clip or range selection",
+        "keyboard_reason": "Context action with explicit clip or range selection; also in the command palette",
         "guest": true
       },
       "tooltip": "Save the selected clips or range to your segment library",
@@ -3879,7 +3879,7 @@
       "service": "services/document insert_saved_segment (InsertSegment document command, one undo step)",
       "industry_standard_key": false,
       "gates": [
-        "editStage"
+        "editStageInsertSegment"
       ],
       "surfaces": {
         "command": "segment.insert",
@@ -3892,7 +3892,7 @@
         "cli": "podcast segment insert"
       },
       "omit": {
-        "keyboard_reason": "Context action started from the Action bar at the playhead or on a selection",
+        "keyboard_reason": "Context action at the playhead or on a selection; also in the command palette",
         "guest": true
       },
       "tooltip": "Insert a segment from your library at the start, the end or the playhead",
