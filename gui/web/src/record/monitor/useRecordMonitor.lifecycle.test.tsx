@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { deferred } from "../../test/deferred";
 import type { RecordSnapshot } from "../types";
 import { OUTPUT_KEY, useOutputDevice } from "../useOutputDevice";
-import type { RecordMeshOpts } from "./mesh";
+import type { MeshIceDiagnostics, RecordMeshOpts } from "./mesh";
 import { emitRecordSignal } from "./signalBus";
 import { useRecordMonitor } from "./useRecordMonitor";
 
@@ -26,6 +26,12 @@ const fixture = vi.hoisted(() => ({
   departOnDispose: [] as string[],
   tapRead: vi.fn(),
   signal: vi.fn<() => Promise<void>>(),
+  updateIceServers: vi.fn(),
+  diagnostics: {
+    peers: {},
+    viaRelay: false,
+    restartCount: 0,
+  } as MeshIceDiagnostics,
 }));
 
 vi.mock("./mesh", () => ({
@@ -43,6 +49,15 @@ vi.mock("./mesh", () => ({
     syncPeers() {}
     setLocalStream() {}
     setSendEnabled() {}
+    updateIceServers(
+      servers: RTCIceServer[] | undefined,
+      expiresAtMs: number | null = null,
+    ) {
+      fixture.updateIceServers(servers, expiresAtMs);
+    }
+    getDiagnostics(): MeshIceDiagnostics {
+      return fixture.diagnostics;
+    }
     handleSignal() {
       return fixture.signal();
     }
@@ -149,6 +164,8 @@ beforeEach(() => {
   fixture.departOnDispose.length = 0;
   fixture.tapRead.mockClear();
   fixture.signal.mockReset().mockResolvedValue(undefined);
+  fixture.updateIceServers.mockClear();
+  fixture.diagnostics = { peers: {}, viaRelay: false, restartCount: 0 };
   localStorage.clear();
 });
 afterEach(() => {
@@ -407,5 +424,95 @@ describe("monitor resource original lifecycle", () => {
     expect(result.current.remoteCount).toBe(0);
     unmount();
     expect(fixture.contexts[1]!.close).toHaveBeenCalledTimes(1);
+  });
+
+  it("forwards ICE servers, updates them live, and exposes sanitized relay diagnostics", async () => {
+    const initialServers: RTCIceServer[] = [
+      { urls: ["stun:stun.example.test:3478"] },
+    ];
+    const nextServers: RTCIceServer[] = [
+      { urls: ["stun:stun.example.test:3478"] },
+      {
+        urls: ["turns:turn.example.test:443?transport=tcp"],
+        username: "u1",
+        credential: "c1",
+      },
+    ];
+    const refresh = vi.fn(async () => ({
+      iceServers: nextServers,
+      expiresAtMs: 900_000,
+    }));
+
+    const initial: Args = {
+      ...args(),
+      iceServers: initialServers,
+      iceExpiresAtMs: null,
+      refreshIceServers: refresh,
+    };
+    const { result, rerender, unmount } = renderHook(
+      (input: Args) => useRecordMonitor(input),
+      { initialProps: initial },
+    );
+
+    expect(fixture.meshes).toHaveLength(1);
+    expect(fixture.meshes[0]!.iceServers).toEqual(initialServers);
+    expect(fixture.meshes[0]!.iceExpiresAtMs).toBeNull();
+    expect(result.current.viaRelay).toBe(false);
+    expect(result.current.iceDiagnostics).toEqual({
+      peers: {},
+      viaRelay: false,
+      restartCount: 0,
+    });
+
+    // Updating iceServers updates the live mesh without recreating it.
+    rerender({
+      ...initial,
+      iceServers: nextServers,
+      iceExpiresAtMs: 900_000,
+    });
+    expect(fixture.meshes).toHaveLength(1);
+    expect(fixture.updateIceServers).toHaveBeenLastCalledWith(
+      nextServers,
+      900_000,
+    );
+
+    // Refresh callback delegates through latest inputs.
+    await expect(fixture.meshes[0]!.refreshIceServers?.()).resolves.toEqual({
+      iceServers: nextServers,
+      expiresAtMs: 900_000,
+    });
+    expect(refresh).toHaveBeenCalledTimes(1);
+
+    // Candidate path updates surface viaRelay and iceDiagnostics, and clear on disable.
+    fixture.diagnostics = {
+      peers: {
+        peer: {
+          peerId: "peer",
+          localType: "relay",
+          remoteType: "srflx",
+          viaRelay: true,
+          rttMs: 40,
+          jitterMs: 5,
+          packetsLost: 0,
+          observedAtMs: 1234,
+        },
+      },
+      viaRelay: true,
+      restartCount: 1,
+    };
+    act(() =>
+      fixture.meshes[0]!.onCandidatePath?.(fixture.diagnostics.peers.peer!),
+    );
+    expect(result.current.viaRelay).toBe(true);
+    expect(result.current.iceDiagnostics.restartCount).toBe(1);
+
+    rerender({ ...initial, enabled: false });
+    expect(result.current.viaRelay).toBe(false);
+    expect(result.current.iceDiagnostics).toEqual({
+      peers: {},
+      viaRelay: false,
+      restartCount: 0,
+    });
+    unmount();
   });
 });

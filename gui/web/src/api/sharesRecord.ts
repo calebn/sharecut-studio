@@ -1,4 +1,5 @@
 import { hostFetch } from "../api/documentTransport";
+import { resolveEffectiveIceServers } from "../record/monitor/icePolicy";
 import type {
   LandConflictMode,
   LandConflictReason,
@@ -24,8 +25,8 @@ import type {
   MintedRecordRoom,
   ShareRole,
 } from "../types/shares";
-import { ApiError, readApiFailure } from "../utils/apiError";
-import { apiFetch, HOST_KEY } from "./http";
+import { ApiError, isAbortError, readApiFailure } from "../utils/apiError";
+import { apiFetch, HOST_KEY, recordProjectKey } from "./http";
 
 export async function listHostShares(
   projectPath: string,
@@ -504,4 +505,97 @@ export async function restoreHostRoom(
       body: JSON.stringify({ path: projectPath }),
     },
   );
+}
+
+export type RecordIceServersPayload = {
+  iceServers: RTCIceServer[];
+  expiresAtMs: number | null;
+  hasTurn: boolean;
+  ok: boolean;
+};
+
+type RawIceServersResponse = {
+  ice_servers?: unknown;
+  expires_at_ms?: unknown;
+  has_turn?: unknown;
+};
+
+function fallbackIceServers(): RecordIceServersPayload {
+  return {
+    iceServers: resolveEffectiveIceServers(null, null, Date.now()),
+    expiresAtMs: null,
+    hasTurn: false,
+    ok: false,
+  };
+}
+
+function parseIceServersResponse(
+  raw: RawIceServersResponse | null | undefined,
+): RecordIceServersPayload {
+  if (!raw || !Array.isArray(raw.ice_servers)) {
+    return fallbackIceServers();
+  }
+  const expiresAtMs =
+    typeof raw.expires_at_ms === "number" && Number.isFinite(raw.expires_at_ms)
+      ? raw.expires_at_ms
+      : null;
+  const iceServers = resolveEffectiveIceServers(
+    raw.ice_servers as RTCIceServer[],
+    expiresAtMs,
+    Date.now(),
+  );
+  return {
+    iceServers,
+    expiresAtMs,
+    hasTurn: Boolean(raw.has_turn),
+    ok: true,
+  };
+}
+
+/** Fetch ephemeral STUN/TURN servers for the host's live recording room. */
+export async function loadHostIceServers(
+  projectPath: string,
+  signal?: AbortSignal,
+): Promise<RecordIceServersPayload> {
+  if (!projectPath || isShareProjectKey(projectPath)) {
+    return fallbackIceServers();
+  }
+  try {
+    const res = await apiFetch(
+      HOST_KEY,
+      {
+        host: `/api/record/ice-servers?path=${encodeURIComponent(projectPath)}`,
+      },
+      { signal },
+    );
+    return parseIceServersResponse((await res.json()) as RawIceServersResponse);
+  } catch (error) {
+    if (isAbortError(error)) {
+      throw error;
+    }
+    return fallbackIceServers();
+  }
+}
+
+/** Refresh ephemeral STUN/TURN servers for a guest or producer in a live recording room. */
+export async function loadGuestIceServers(
+  token: string,
+  signal?: AbortSignal,
+): Promise<RecordIceServersPayload> {
+  if (!token) {
+    return fallbackIceServers();
+  }
+  try {
+    const res = await apiFetch(
+      recordProjectKey(token),
+      { guest: "/ice-servers" },
+      { signal },
+    );
+    return parseIceServersResponse((await res.json()) as RawIceServersResponse);
+  } catch (error) {
+    if (isAbortError(error)) {
+      throw error;
+    }
+    return fallbackIceServers();
+  }
 }

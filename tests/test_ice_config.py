@@ -123,6 +123,8 @@ def test_resolve_ice_servers_empty_stun_or_incomplete_turn_falls_back_to_stun_on
         ("javascript:alert(1)", None),
         ("turn:user:pass@turn.example.test:3478", None),
         ("turn:///slash-prefix", None),
+        ("turn:host/path:3478", None),
+        ("stun:example.test/extra?transport=udp", None),
         ("stun:host:99999", None),
         ("stun:host:0", None),
         ("stun:host with space", None),

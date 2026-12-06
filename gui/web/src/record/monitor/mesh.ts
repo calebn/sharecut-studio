@@ -1,9 +1,16 @@
 import type { RecordRole } from "../types";
+import {
+  DEFAULT_ICE_SERVERS,
+  extractSelectedCandidatePair,
+  type MeshIceDiagnostics,
+  nextRelayProbeDelayMs,
+  type PeerCandidatePath,
+  resolveEffectiveIceServers,
+  shouldRefreshIceServers,
+} from "./icePolicy";
 import type { RecordSignal, SignalPayload } from "./signalBus";
 
-export const DEFAULT_ICE_SERVERS: RTCIceServer[] = [
-  { urls: "stun:stun.l.google.com:19302" },
-];
+export { DEFAULT_ICE_SERVERS, type MeshIceDiagnostics, type PeerCandidatePath };
 
 const PENDING_ICE_MAX = 64;
 
@@ -12,6 +19,23 @@ export type PeerFactory = (config: RTCConfiguration) => RTCPeerConnection;
 export type MeshPeerRef = {
   id: string;
   gen: number;
+};
+
+export type IceServerRefreshResult = {
+  iceServers: RTCIceServer[];
+  expiresAtMs: number | null;
+  ok?: boolean;
+};
+
+export type IceRestartReason =
+  | "relay-promote"
+  | "ice-state"
+  | "network-change"
+  | "manual";
+
+type NetworkConnectionTarget = {
+  addEventListener?: (type: string, listener: EventListener) => void;
+  removeEventListener?: (type: string, listener: EventListener) => void;
 };
 
 export type RecordMeshOpts = {
@@ -23,6 +47,13 @@ export type RecordMeshOpts = {
   onRemoteGone: (peerId: string) => void;
   onError?: (err: unknown) => void;
   iceServers?: RTCIceServer[];
+  iceExpiresAtMs?: number | null;
+  refreshIceServers?: () => Promise<IceServerRefreshResult | null>;
+  onCandidatePath?: (path: PeerCandidatePath) => void;
+  now?: () => number;
+  random?: () => number;
+  /** Test-only option; never pass `"relay"` in production code. */
+  iceTransportPolicy?: RTCIceTransportPolicy;
   createPeer?: PeerFactory;
 };
 
@@ -34,6 +65,8 @@ type PeerSlot = {
   pendingIce: RTCIceCandidateInit[];
   chain: Promise<void>;
   dead: boolean;
+  relayAttempts: number;
+  relayTimer: ReturnType<typeof setTimeout> | null;
 };
 
 export class RecordMesh {
@@ -43,16 +76,28 @@ export class RecordMesh {
   private readonly onRemoteTrack: (peerId: string, stream: MediaStream) => void;
   private readonly onRemoteGone: (peerId: string) => void;
   private readonly onError?: (err: unknown) => void;
-  private readonly iceServers: RTCIceServer[];
+  private readonly refreshIceServers?: () => Promise<IceServerRefreshResult | null>;
+  private readonly onCandidatePath?: (path: PeerCandidatePath) => void;
+  private readonly now: () => number;
+  private readonly random: () => number;
+  private readonly iceTransportPolicy?: RTCIceTransportPolicy;
   private readonly createPeer: PeerFactory;
+  private iceServers: RTCIceServer[];
+  private iceExpiresAtMs: number | null;
+  private refreshInFlight: Promise<void> | null = null;
   private localStream: MediaStream | null;
   private sendEnabled = true;
   private readonly peers = new Map<string, PeerSlot>();
   private readonly wanted = new Set<string>();
   private readonly gens = new Map<string, number>();
   private readonly reconnecting = new Set<string>();
+  private readonly restarting = new Set<string>();
   private readonly dirtyGens = new Set<string>();
   private readonly flightGen = new Map<string, number | undefined>();
+  private readonly paths = new Map<string, PeerCandidatePath>();
+  private restartCount = 0;
+  private networkConnection: NetworkConnectionTarget | null = null;
+  private networkBound = false;
   private closed = false;
 
   constructor(opts: RecordMeshOpts) {
@@ -63,9 +108,20 @@ export class RecordMesh {
     this.onRemoteTrack = opts.onRemoteTrack;
     this.onRemoteGone = opts.onRemoteGone;
     this.onError = opts.onError;
-    this.iceServers = opts.iceServers ?? DEFAULT_ICE_SERVERS;
+    this.refreshIceServers = opts.refreshIceServers;
+    this.onCandidatePath = opts.onCandidatePath;
+    this.now = opts.now ?? (() => Date.now());
+    this.random = opts.random ?? (() => Math.random());
+    this.iceTransportPolicy = opts.iceTransportPolicy;
+    this.iceExpiresAtMs = opts.iceExpiresAtMs ?? null;
+    this.iceServers = resolveEffectiveIceServers(
+      opts.iceServers,
+      this.iceExpiresAtMs,
+      this.now(),
+    );
     this.createPeer =
       opts.createPeer ?? ((config) => new RTCPeerConnection(config));
+    this.bindNetworkListeners();
   }
 
   setLocalStream(stream: MediaStream | null): void {
@@ -79,6 +135,103 @@ export class RecordMesh {
   setSendEnabled(enabled: boolean): void {
     this.sendEnabled = enabled;
     this.applySendEnabled();
+  }
+
+  updateIceServers(
+    servers: RTCIceServer[] | undefined,
+    expiresAtMs: number | null = null,
+  ): void {
+    if (this.closed) {
+      return;
+    }
+    this.iceExpiresAtMs = expiresAtMs;
+    this.iceServers = resolveEffectiveIceServers(
+      servers,
+      expiresAtMs,
+      this.now(),
+    );
+    const config = this.buildPeerConfig();
+    for (const slot of this.peers.values()) {
+      if (slot.dead) {
+        continue;
+      }
+      try {
+        slot.pc.setConfiguration?.(config);
+      } catch {
+        // Keep active connections intact if setConfiguration rejects.
+      }
+    }
+  }
+
+  async restartPeerIce(
+    peerId: string,
+    _reason: IceRestartReason = "manual",
+  ): Promise<boolean> {
+    if (this.closed || this.restarting.has(peerId)) {
+      return false;
+    }
+    const slot = this.peers.get(peerId);
+    if (!slot || slot.dead) {
+      return false;
+    }
+    this.restarting.add(peerId);
+    try {
+      await this.maybeRefreshIceServers();
+      if (this.closed || slot.dead || this.peers.get(peerId) !== slot) {
+        return false;
+      }
+      let restarted = false;
+      await this.enqueue(slot, async () => {
+        if (this.closed || slot.dead || slot.pc.signalingState !== "stable") {
+          return;
+        }
+        this.restartCount += 1;
+        slot.makingOffer = true;
+        try {
+          slot.pc.restartIce?.();
+          const offer = await slot.pc.createOffer({ iceRestart: true });
+          await slot.pc.setLocalDescription(offer);
+          const description = slot.pc.localDescription;
+          if (description && !slot.dead && !this.closed) {
+            this.send(
+              this.outbound(peerId, {
+                description: {
+                  type: description.type,
+                  sdp: description.sdp ?? "",
+                },
+              }),
+            );
+            restarted = true;
+          }
+        } catch (err) {
+          if (!this.closed && !slot.dead) {
+            this.onError?.(err);
+          }
+          restarted = false;
+        } finally {
+          slot.makingOffer = false;
+        }
+      });
+      return restarted;
+    } finally {
+      this.restarting.delete(peerId);
+    }
+  }
+
+  getDiagnostics(): MeshIceDiagnostics {
+    const peers: Record<string, PeerCandidatePath> = {};
+    let viaRelay = false;
+    for (const [peerId, path] of this.paths) {
+      peers[peerId] = { ...path };
+      if (path.viaRelay) {
+        viaRelay = true;
+      }
+    }
+    return {
+      peers,
+      viaRelay,
+      restartCount: this.restartCount,
+    };
   }
 
   syncPeers(peers: Array<string | MeshPeerRef>): void {
@@ -173,18 +326,178 @@ export class RecordMesh {
 
   dispose(): void {
     this.closed = true;
+    this.unbindNetworkListeners();
     this.wanted.clear();
     this.reconnecting.clear();
+    this.restarting.clear();
     this.dirtyGens.clear();
     this.flightGen.clear();
     this.gens.clear();
     for (const id of [...this.peers.keys()]) {
       this.closePeer(id);
     }
+    this.paths.clear();
+  }
+
+  private effectiveIceServers(): RTCIceServer[] {
+    return resolveEffectiveIceServers(
+      this.iceServers,
+      this.iceExpiresAtMs,
+      this.now(),
+    );
+  }
+
+  private buildPeerConfig(): RTCConfiguration {
+    const iceServers = this.effectiveIceServers();
+    return this.iceTransportPolicy
+      ? { iceServers, iceTransportPolicy: this.iceTransportPolicy }
+      : { iceServers };
+  }
+
+  private async maybeRefreshIceServers(): Promise<void> {
+    if (!shouldRefreshIceServers(this.iceExpiresAtMs, this.now())) {
+      return;
+    }
+    if (this.refreshInFlight) {
+      await this.refreshInFlight;
+      return;
+    }
+    const run = (async () => {
+      if (this.refreshIceServers) {
+        try {
+          const refreshed = await this.refreshIceServers();
+          if (refreshed && refreshed.ok !== false && !this.closed) {
+            this.updateIceServers(refreshed.iceServers, refreshed.expiresAtMs);
+            return;
+          }
+        } catch {
+          // Fall through to local expiry enforcement (STUN-only if expired).
+        }
+      }
+      if (
+        !this.closed &&
+        this.iceExpiresAtMs != null &&
+        this.now() >= this.iceExpiresAtMs
+      ) {
+        this.updateIceServers(this.iceServers, this.iceExpiresAtMs);
+      }
+    })();
+    this.refreshInFlight = run;
+    try {
+      await run;
+    } finally {
+      if (this.refreshInFlight === run) {
+        this.refreshInFlight = null;
+      }
+    }
+  }
+
+  private readonly onNetworkChange = (): void => {
+    if (this.closed) {
+      return;
+    }
+    for (const [peerId, slot] of this.peers) {
+      if (slot.dead) {
+        continue;
+      }
+      this.clearRelayTimer(slot);
+      slot.relayAttempts = 0;
+      void this.restartPeerIce(peerId, "network-change");
+    }
+  };
+
+  private bindNetworkListeners(): void {
+    if (this.networkBound || typeof window === "undefined") {
+      return;
+    }
+    window.addEventListener("online", this.onNetworkChange);
+    const conn =
+      typeof navigator !== "undefined"
+        ? (navigator as { connection?: NetworkConnectionTarget }).connection
+        : undefined;
+    if (conn?.addEventListener) {
+      conn.addEventListener("change", this.onNetworkChange);
+      this.networkConnection = conn;
+    }
+    this.networkBound = true;
+  }
+
+  private unbindNetworkListeners(): void {
+    if (!this.networkBound) {
+      return;
+    }
+    if (typeof window !== "undefined") {
+      window.removeEventListener("online", this.onNetworkChange);
+    }
+    this.networkConnection?.removeEventListener?.(
+      "change",
+      this.onNetworkChange,
+    );
+    this.networkConnection = null;
+    this.networkBound = false;
+  }
+
+  private clearRelayTimer(slot: PeerSlot): void {
+    if (slot.relayTimer !== null) {
+      clearTimeout(slot.relayTimer);
+      slot.relayTimer = null;
+    }
+  }
+
+  private scheduleRelayProbe(peerId: string, slot: PeerSlot): void {
+    if (this.closed || slot.dead || slot.relayTimer !== null) {
+      return;
+    }
+    const delayMs = nextRelayProbeDelayMs(slot.relayAttempts, this.random);
+    slot.relayAttempts += 1;
+    slot.relayTimer = setTimeout(() => {
+      slot.relayTimer = null;
+      if (this.closed || slot.dead || this.peers.get(peerId) !== slot) {
+        return;
+      }
+      void this.restartPeerIce(peerId, "relay-promote").then((restarted) => {
+        if (
+          !restarted &&
+          !this.closed &&
+          !slot.dead &&
+          this.peers.get(peerId) === slot &&
+          this.paths.get(peerId)?.viaRelay
+        ) {
+          this.scheduleRelayProbe(peerId, slot);
+        }
+      });
+    }, delayMs);
+  }
+
+  private async inspectPeerPath(peerId: string, slot: PeerSlot): Promise<void> {
+    if (this.closed || slot.dead || typeof slot.pc.getStats !== "function") {
+      return;
+    }
+    let stats: RTCStatsReport;
+    try {
+      stats = await slot.pc.getStats();
+    } catch {
+      return;
+    }
+    if (this.closed || slot.dead || this.peers.get(peerId) !== slot) {
+      return;
+    }
+    const path = extractSelectedCandidatePair(peerId, stats, this.now());
+    if (!path) {
+      return;
+    }
+    this.paths.set(peerId, path);
+    this.onCandidatePath?.(path);
+    if (path.viaRelay) {
+      this.scheduleRelayProbe(peerId, slot);
+    } else {
+      this.clearRelayTimer(slot);
+      slot.relayAttempts = 0;
+    }
   }
 
   private openPeer(peerId: string): PeerSlot {
-    const pc = this.createPeer({ iceServers: this.iceServers });
+    const pc = this.createPeer(this.buildPeerConfig());
     const slot: PeerSlot = {
       pc,
       polite: this.localId > peerId,
@@ -193,6 +506,8 @@ export class RecordMesh {
       pendingIce: [],
       chain: Promise.resolve(),
       dead: false,
+      relayAttempts: 0,
+      relayTimer: null,
     };
     this.peers.set(peerId, slot);
     pc.onicecandidate = (ev) => {
@@ -215,6 +530,17 @@ export class RecordMesh {
     };
     pc.onnegotiationneeded = () => {
       void this.attachAndMaybeOffer(peerId, slot);
+    };
+    pc.oniceconnectionstatechange = () => {
+      if (this.closed || slot.dead) {
+        return;
+      }
+      const state = pc.iceConnectionState;
+      if (state === "connected" || state === "completed") {
+        void this.inspectPeerPath(peerId, slot);
+      } else if (state === "disconnected" || state === "failed") {
+        void this.restartPeerIce(peerId, "ice-state");
+      }
     };
     if (this.role === "producer") {
       pc.addTransceiver("audio", { direction: "recvonly" });
@@ -409,16 +735,20 @@ export class RecordMesh {
       this.flightGen.delete(peerId);
       this.gens.delete(peerId);
     }
+    this.restarting.delete(peerId);
+    this.paths.delete(peerId);
     const slot = this.peers.get(peerId);
     if (!slot) {
       return;
     }
     slot.dead = true;
+    this.clearRelayTimer(slot);
     slot.pendingIce.length = 0;
     this.peers.delete(peerId);
     slot.pc.onicecandidate = null;
     slot.pc.ontrack = null;
     slot.pc.onnegotiationneeded = null;
+    slot.pc.oniceconnectionstatechange = null;
     slot.pc.close();
     this.onRemoteGone(peerId);
   }

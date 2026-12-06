@@ -324,6 +324,7 @@ export type {
   HostRevoked,
   HostRevokeOptions,
   HostSessionLand,
+  RecordIceServersPayload,
   RestoreRefusalCode,
 } from "./api/sharesRecord";
 export {
@@ -333,6 +334,8 @@ export {
   hostRecordUploadTransport,
   landHostRecordSession,
   listHostShares,
+  loadGuestIceServers,
+  loadHostIceServers,
   loadHostRecordSessions,
   loadHostRecordState,
   mintRecordRecoveryLink,

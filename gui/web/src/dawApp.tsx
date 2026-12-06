@@ -1,5 +1,6 @@
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { registerDawWebMcpTools } from "./agentic/webmcp";
+import { loadHostIceServers } from "./api/sharesRecord";
 import { runPointerCommand } from "./commands/pointer";
 import { registerDawCommands } from "./commands/register";
 import { useDesktopCloseGuard } from "./desktop/useDesktopCloseGuard";
@@ -229,6 +230,41 @@ export function DawApp({ guestShare = false }: { guestShare?: boolean }) {
     "host",
     hostKeeper.snapshot !== null,
   );
+  const recordSessionId = hostKeeper.snapshot?.session_id ?? null;
+  const hostIceKey =
+    syncEnabled && recordSessionId && projectPath
+      ? `${projectPath}\0${recordSessionId}`
+      : null;
+  const [hostIce, setHostIce] = useState<{
+    key: string;
+    iceServers: RTCIceServer[];
+    expiresAtMs: number | null;
+  } | null>(null);
+  useEffect(() => {
+    if (!hostIceKey || !projectPath) {
+      return;
+    }
+    const controller = new AbortController();
+    void loadHostIceServers(projectPath, controller.signal)
+      .then((bundle) => {
+        if (!controller.signal.aborted) {
+          setHostIce({
+            key: hostIceKey,
+            iceServers: bundle.iceServers,
+            expiresAtMs: bundle.expiresAtMs,
+          });
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      controller.abort();
+    };
+  }, [hostIceKey, projectPath]);
+  const activeHostIce = hostIce?.key === hostIceKey ? hostIce : null;
+  const refreshHostIceServers = useCallback(async () => {
+    const bundle = await loadHostIceServers(projectPath);
+    return bundle.ok ? bundle : null;
+  }, [projectPath]);
   const hostMonitor = useRecordMonitor({
     enabled: hostKeeper.monitorEnabled,
     localId: hostKeeper.snapshot ? "p_host" : null,
@@ -237,6 +273,9 @@ export function DawApp({ guestShare = false }: { guestShare?: boolean }) {
     localStream: hostKeeper.stream,
     muted: hostKeeper.muted,
     send: (payload) => sendRecordHostCommand("Signal", payload),
+    iceServers: activeHostIce?.iceServers,
+    iceExpiresAtMs: activeHostIce?.expiresAtMs ?? null,
+    refreshIceServers: hostIceKey ? refreshHostIceServers : undefined,
   });
   const hostOutput = useOutputDevice(hostMonitor);
   const setHostPeerLevels = useRecordHostStore((s) => s.setPeerLevels);

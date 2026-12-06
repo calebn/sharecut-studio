@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { loadGuestIceServers } from "../api/sharesRecord";
 import { useDesktopCloseGuard } from "../desktop/useDesktopCloseGuard";
 import type { HeadphonesChoice } from "../system/joinSheetModel";
 import { readRecordName, writeRecordName } from "../utils/recordNamePref";
@@ -13,6 +14,7 @@ import { useKeeperCapture } from "./keeper/useKeeperCapture";
 import { useRecordMonitor } from "./monitor/useRecordMonitor";
 import {
   type BootFailure,
+  isRecordRecoveryBootstrap,
   loadRecordBootstrap,
   type RecordBootstrap,
   type RecordLiveBootstrap,
@@ -325,6 +327,12 @@ export function useGuestRoom(
     "guest",
     snapshot !== null,
   );
+  const liveBootstrap =
+    bootstrap && !isRecordRecoveryBootstrap(bootstrap) ? bootstrap : null;
+  const refreshGuestIceServers = useCallback(async () => {
+    const bundle = await loadGuestIceServers(token);
+    return bundle.ok ? bundle : null;
+  }, [token]);
   const monitor = useRecordMonitor({
     enabled: !!bootstrap?.build.monitor && !!me && connected && !accessEnded,
     localId: me?.participant_id ?? null,
@@ -333,6 +341,9 @@ export function useGuestRoom(
     localStream: producer || consented !== true ? null : mic.stream,
     muted: me?.muted ?? false,
     send: (payload) => send("Signal", payload),
+    iceServers: liveBootstrap?.ice_servers,
+    iceExpiresAtMs: liveBootstrap?.ice_expires_at_ms ?? null,
+    refreshIceServers: refreshGuestIceServers,
   });
   const output = useOutputDevice(monitor);
   const uploadParticipantId = me?.participant_id;

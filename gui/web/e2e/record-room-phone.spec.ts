@@ -725,6 +725,94 @@ test.describe("record room on a phone", () => {
       await expect(toggle).toHaveAttribute("aria-pressed", "true");
     });
   });
+
+  test("390x844 phone join receives no-store ice_servers and leaks zero ICE/TURN credentials to DOM, storage, or console", async ({
+    browser,
+  }: {
+    browser: Browser;
+  }) => {
+    await inRoom(
+      browser,
+      { guest: phoneAt(390, 844) },
+      async ({ guest, room }) => {
+        const consoleLines: string[] = [];
+        guest.on("console", (msg) => consoleLines.push(msg.text()));
+
+        let bootCacheControl: string | null = null;
+        let bootIceServers: Array<{
+          urls?: string | string[];
+          username?: string;
+          credential?: string;
+        }> | null = null;
+
+        const bootResponsePromise = guest.waitForResponse(
+          (res) =>
+            res.url().includes(`/api/rec/${room.guest.token}/bootstrap`) &&
+            res.status() === 200,
+        );
+
+        await joinAsGuest(guest, room.guest.token, "Ava");
+        const bootResponse = await bootResponsePromise;
+        bootCacheControl = bootResponse.headers()["cache-control"] ?? null;
+        const bootBody = (await bootResponse.json()) as {
+          ice_servers?: Array<{
+            urls?: string | string[];
+            username?: string;
+            credential?: string;
+          }>;
+        };
+        bootIceServers = bootBody.ice_servers ?? null;
+
+        expect(bootCacheControl).toBe("no-store");
+        expect(Array.isArray(bootIceServers)).toBe(true);
+        expect(bootIceServers?.length ?? 0).toBeGreaterThan(0);
+
+        const refreshRes = await guest.request.get(
+          `/api/rec/${encodeURIComponent(room.guest.token)}/ice-servers`,
+        );
+        expect(refreshRes.status()).toBe(200);
+        expect(refreshRes.headers()["cache-control"]).toBe("no-store");
+        const refreshBody = (await refreshRes.json()) as {
+          ice_servers?: unknown[];
+        };
+        expect(Array.isArray(refreshBody.ice_servers)).toBe(true);
+        expect(refreshBody.ice_servers?.length ?? 0).toBeGreaterThan(0);
+
+        await expectOwnTile(guest, "Ava");
+
+        const leakSurface = await guest.evaluate(() => ({
+          domText: document.body.innerText,
+          localStorageDump: JSON.stringify(Object.entries(localStorage)),
+          sessionStorageDump: JSON.stringify(Object.entries(sessionStorage)),
+        }));
+        const allText = [
+          leakSurface.domText,
+          leakSurface.localStorageDump,
+          leakSurface.sessionStorageDump,
+          consoleLines.join("\n"),
+        ].join("\n");
+
+        for (const entry of bootIceServers ?? []) {
+          const urls = Array.isArray(entry.urls)
+            ? entry.urls
+            : entry.urls
+              ? [entry.urls]
+              : [];
+          for (const url of urls) {
+            expect(allText).not.toContain(url);
+          }
+          if (entry.username) {
+            expect(allText).not.toContain(entry.username);
+          }
+          if (entry.credential) {
+            expect(allText).not.toContain(entry.credential);
+          }
+        }
+        expect(leakSurface.localStorageDump).not.toContain("ice_servers");
+        expect(leakSurface.sessionStorageDump).not.toContain("ice_servers");
+      },
+    );
+  });
 });
 
 function page(p: Page) {
