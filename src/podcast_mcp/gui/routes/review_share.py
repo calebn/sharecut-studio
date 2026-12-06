@@ -16,7 +16,7 @@ from urllib.parse import urlparse
 
 from anyio import CancelScope
 from fastapi import APIRouter, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import RedirectResponse, Response
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 from starlette.websockets import WebSocketState
@@ -208,7 +208,9 @@ def _review_media_operation(token: str) -> Iterator[WorkspaceRef]:
         yield workspace
 
 
-def _audio_file_response(token: str, path: Path, workspace: WorkspaceRef, **kwargs: Any):
+def _audio_file_response(
+    token: str, path: Path, workspace: WorkspaceRef, **kwargs: Any
+) -> Response:
     """Pin authorized media before returning; hold the slot until streaming ends."""
     cache_audio = kwargs.pop("cache_audio", False)
     slot = _audio_slot(token)
@@ -244,7 +246,7 @@ def get_review_features(token: str, request: Request) -> dict[str, Any]:
 
 
 @router.get("/api/review/{token}/audio")
-def get_review_audio(token: str, request: Request):
+def get_review_audio(token: str, request: Request) -> Response:
     with _review_media_operation(token) as workspace:
         with guest_boundary(log, "review request"):
             # The loopback GUI only permits same-origin or blob URLs for media.
@@ -337,7 +339,7 @@ def get_daw_meta(token: str) -> Mapping[str, Any]:
 
 
 @router.get("/api/review/{token}/daw/waveform/status", response_model=rr.WaveformStatusResult)
-def get_daw_waveform_status(token: str, response: Response):
+def get_daw_waveform_status(token: str, response: Response) -> rr.WaveformStatusResult:
     """Raw-media pyramid status (``view``); same shape as the host status route."""
 
     try:
@@ -404,7 +406,7 @@ def get_daw_waveform_snap(
     end: float = Query(...),
     timeline: bool = Query(False),
     focus: float | None = Query(None),
-):
+) -> rr.WaveformSnapWindow:
     _check_token(token)
     _rate_limit(token, "read")
     with guest_boundary(log, "review request"):
@@ -428,7 +430,7 @@ def get_daw_audio(
         None,
         description="Published review version id for frozen premix or review audio.",
     ),
-):
+) -> Response:
     """Guest DAW audio - kind whitelist; ``rerender`` is always rejected."""
     with _review_media_operation(token) as workspace:
         if rerender:
@@ -460,7 +462,7 @@ def get_daw_pending_preview(
         ge=PENDING_PREVIEW_PAD_MIN_SEC,
         le=PENDING_PREVIEW_PAD_MAX_SEC,
     ),
-):
+) -> Response:
     """Listen-first Current / Suggested / A/B WAV, ``pad_sec`` either side (``play`` + ``view``).
 
     The ``X-Preview-*`` headers say where the file sits, as on the host route.
@@ -503,7 +505,7 @@ def get_daw_pending_preview_image(
         ge=PENDING_PREVIEW_PAD_MIN_SEC,
         le=PENDING_PREVIEW_PAD_MAX_SEC,
     ),
-):
+) -> Response:
     """Waveform or spectrogram of a listen-first extract (``play`` + ``view``)."""
     with _review_media_operation(token) as workspace:
         with guest_boundary(log, "review preview cache"):
@@ -555,7 +557,7 @@ def get_daw_audition_context_image(
     end: float = Query(...),
     track_id: str = Query(...),
     kind: str = Query("wave"),
-):
+) -> Response:
     """Waveform or spectrogram of a timeline window (``play`` + ``view``)."""
     with _review_media_operation(token) as workspace:
         with guest_boundary(log, "review preview cache"):
@@ -592,7 +594,7 @@ def get_daw_proxy_manifest(token: str, request: Request) -> Mapping[str, Any]:
 
 
 @router.get("/api/review/{token}/daw/proxy/{track_id}/{proxy_hash}/{chunk_idx}")
-def get_daw_proxy_chunk(token: str, track_id: str, proxy_hash: str, chunk_idx: int):
+def get_daw_proxy_chunk(token: str, track_id: str, proxy_hash: str, chunk_idx: int) -> Response:
     with _review_media_operation(token) as workspace:
         _rate_limit(token, "read")
         with guest_boundary(log, "review request"):
@@ -709,7 +711,7 @@ def edit_feed_show_as_guest(token: str, body: FeedGuestEditRequest) -> dict[str,
 
 
 @router.post("/api/review/{token}/daw/boundary/context", response_model=rr.BoundaryContext)
-def post_daw_boundary_context(token: str, body: BoundaryContextInput):
+def post_daw_boundary_context(token: str, body: BoundaryContextInput) -> rr.BoundaryContext:
     """Resolve a guarded quick-edit revision for an edit-capable share."""
     _check_token(token)
     _rate_limit(token, "read")
@@ -756,7 +758,7 @@ async def post_daw_media_upload(
     upload_id: str | None = Query(None),
     chunk_index: int = Query(0, ge=0),
     total_chunks: int = Query(1, ge=1),
-):
+) -> Mapping[str, Any] | JSONResponse:
     """Editor links only: chunked upload into host ``raw/`` (then SetTrackMedia)."""
     _check_token(token)
     _rate_limit(token, "mutate")
@@ -1288,7 +1290,7 @@ async def daw_ws(
 
 
 @router.post("/api/review/{token}/daw/range-audio")
-def guest_range_audio(token: str, body: RangeAudioInput):
+def guest_range_audio(token: str, body: RangeAudioInput) -> Response:
     with _review_media_operation(token) as workspace:
         _rate_limit(token, "read")
         with guest_boundary(log, "review request"):

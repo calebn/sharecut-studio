@@ -4,7 +4,7 @@ import logging
 import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 
@@ -93,7 +93,7 @@ def breath_level_band(noise_floor_rms: float, speech_rms: float) -> LevelBand | 
     return LevelBand(lo=lo, hi=hi)
 
 
-def _breath_cfg(defaults: EffectiveConfig) -> dict:
+def _breath_cfg(defaults: EffectiveConfig) -> dict[str, Any]:
     cfg = defaults.get("tighten", {}).get("breath_handling", {})
     return {
         "enabled": bool(cfg.get("enabled", True)),
@@ -594,7 +594,7 @@ def classify_breath_samples(
 
 
 def detect_adjacent_breath(
-    project,
+    project: EpisodeProject,
     track_id: str,
     cut_start: float,
     cut_end: float,
@@ -741,7 +741,7 @@ def _edge_evidence(
     *,
     sample_rate: int,
     profile: LevelProfile,
-    cfg: dict,
+    cfg: dict[str, Any],
     keep_out: Sequence[tuple[float, float]],
     defaults: EffectiveConfig,
 ) -> _ClearEdge | _CompleteEdgeBreath | _UncertainEdge:
@@ -937,7 +937,7 @@ def _mostly_breath(
     read: Callable[[float, float], np.ndarray],
     words: CutWordIndex,
     profile: LevelProfile,
-    cfg: dict,
+    cfg: dict[str, Any],
     sample_rate: int,
     defaults: EffectiveConfig,
 ) -> bool:

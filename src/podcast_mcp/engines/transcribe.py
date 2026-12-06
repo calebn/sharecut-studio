@@ -547,7 +547,7 @@ class TranscriptionEngine:
         self.options = (
             options if options is not None else AsrOptions.from_defaults(defaults=defaults)
         )
-        self._model = None
+        self._model: Any = None
         self._model_is_ours = False
         self._model_path: str | None = None
         # Job labels whose silence filter could not decode the audio (step summary).
@@ -567,7 +567,7 @@ class TranscriptionEngine:
         # the first time a scored transcript needs them.
         self._speech_levels: SpeechLevels | None = None
 
-    def _get_model(self):
+    def _get_model(self) -> Any:
         if self._model is None:
             import ctranslate2
             from faster_whisper import WhisperModel
@@ -746,14 +746,14 @@ class TranscriptionEngine:
         clone.take_run_state()
         return clone
 
-    def take_run_state(self) -> dict[str, list]:
+    def take_run_state(self) -> dict[str, list[Any]]:
         """The per-job reports gathered so far; this engine starts again from empty lists."""
         taken = {name: getattr(self, name) for name in _RUN_STATE}
         for name in _RUN_STATE:
             setattr(self, name, [])
         return taken
 
-    def absorb_run_state(self, state: Mapping[str, list]) -> None:
+    def absorb_run_state(self, state: Mapping[str, list[Any]]) -> None:
         for name in _RUN_STATE:
             getattr(self, name).extend(state[name])
 
@@ -1035,7 +1035,7 @@ class TranscriptionEngine:
                 progress_task_id=progress_task_id,
             )
         model = self._get_model()
-        kwargs: dict = {
+        kwargs: dict[str, Any] = {
             "language": language,
             "word_timestamps": True,
             **self.options.transcribe_kwargs(initial_prompt),

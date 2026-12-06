@@ -4,7 +4,7 @@ import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, Literal, NamedTuple
+from typing import Any, Literal, NamedTuple, cast
 
 from pydantic import ValidationError
 
@@ -214,13 +214,13 @@ def _write_ripple_delete(
     removal: RippleRemoval,
     *,
     record_log: bool = True,
-    params: dict | None = None,
+    params: dict[str, Any] | None = None,
     cut_speech: CutSpeech | None = None,
     defaults: EffectiveConfig,
     remap_anchors: bool = True,
     restorable: bool = True,
     spans_out: list[RippledSpan] | None = None,
-) -> dict:
+) -> dict[str, Any]:
     """Ripple-remove ``removal`` on every :func:`ripple_track_ids` track.
 
     Spans apply latest first, each with its transcript archive, comment remap and
@@ -294,11 +294,11 @@ def ripple_delete_range(
     removal: RippleRemoval,
     *,
     record_log: bool = True,
-    params: dict | None = None,
+    params: dict[str, Any] | None = None,
     cut_speech: CutSpeech | None = None,
     defaults: EffectiveConfig,
     remap_anchors: bool = False,
-) -> dict:
+) -> dict[str, Any]:
     """Ripple-remove ``removal`` for a caller that remaps comments and rebuilds on its own."""
     return _write_ripple_delete(
         project,
@@ -319,7 +319,7 @@ def _write_punch_delete(
     *,
     record_log: bool = True,
     defaults: EffectiveConfig,
-) -> dict:
+) -> dict[str, Any]:
     """Remove audio on one track only; leave a silence hole (no peer ripple).
 
     Like :func:`_write_ripple_delete`, the returned summary echoes the held
@@ -399,7 +399,7 @@ def insert_gap(
     *,
     defaults: EffectiveConfig,
     shift_anchors: bool = False,
-) -> dict:
+) -> dict[str, Any]:
     tracks = ripple_track_ids(project)
     ripple_insert_clips(project, at_time, duration_sec, tracks, defaults=defaults)
     if shift_anchors:
@@ -422,7 +422,7 @@ def move_segment(
     insert_at: float,
     *,
     defaults: EffectiveConfig,
-) -> dict:
+) -> dict[str, Any]:
     if source_end <= source_start:
         raise CodedValueError(
             "source_end must be after source_start. Pick a source_end later than source_start.",
@@ -464,18 +464,21 @@ def move_segment(
     )
 
 
-def _tightest_timeline_match(matches: list, *, label: str, query: str):
+def _tightest_timeline_match(
+    matches: list[TranscriptMatch], *, label: str, query: str
+) -> TranscriptMatch:
     """Prefer the shortest mapped span (word-level over containing utterances)."""
-    candidates = [m for m in matches if m.timeline_start is not None and m.timeline_end is not None]
+    candidates = [
+        (float(m.timeline_start), float(m.timeline_end), m)
+        for m in matches
+        if m.timeline_start is not None and m.timeline_end is not None
+    ]
     if not candidates:
         raise CodedValueError(
             f"{label} match for {query!r} falls in removed timeline material. Search for a phrase that is still on the timeline.",
             code="transcript_match_removed",
         )
-    return min(
-        candidates,
-        key=lambda m: (float(m.timeline_end) - float(m.timeline_start), float(m.timeline_start)),
-    )
+    return min(candidates, key=lambda c: (c[1] - c[0], c[0]))[2]
 
 
 def _exact_phrase_match(project: EpisodeProject, query: str) -> TranscriptMatch | None:
@@ -524,7 +527,7 @@ def _exact_phrase_match(project: EpisodeProject, query: str) -> TranscriptMatch 
 
 def _resolve_move_match(
     project: EpisodeProject, query: str, *, label: str, defaults: EffectiveConfig
-):
+) -> TranscriptMatch:
     exact = _exact_phrase_match(project, query)
     if exact is not None:
         return exact
@@ -541,12 +544,12 @@ def move_by_text(
     position: str = "after",
     *,
     defaults: EffectiveConfig,
-) -> dict:
+) -> dict[str, Any]:
     src = _resolve_move_match(project, source_query, label="source", defaults=defaults)
     dst = _resolve_move_match(project, destination_query, label="destination", defaults=defaults)
-    insert_at = float(dst.timeline_end) if position == "after" else float(dst.timeline_start)
-    src_start = float(src.timeline_start)
-    src_end = float(src.timeline_end)
+    insert_at = cast(float, dst.timeline_end if position == "after" else dst.timeline_start)
+    src_start = cast(float, src.timeline_start)
+    src_end = cast(float, src.timeline_end)
     # Destination inside the moved span is a no-op after insert-point collapse;
     # fail loudly so agents pick a destination outside the source.
     if src_start < insert_at < src_end:
@@ -565,7 +568,7 @@ def split_clip(
     *,
     defaults: EffectiveConfig,
     pairs_out: list[SplitClipPair] | None = None,
-) -> dict:
+) -> dict[str, Any]:
     clips = clips_for_track(project, track_id)
     new_clips: list[Clip] = []
     pieces: list[dict[str, str]] = []
@@ -602,7 +605,7 @@ def split_clips_at(
     record_log: bool = True,
     defaults: EffectiveConfig,
     pairs_out: list[SplitClipPair] | None = None,
-) -> dict:
+) -> dict[str, Any]:
     """Split clips on one or more tracks at a shared timeline timecode.
 
     Tracks with no clip at *at_time* are skipped. Raises if none split.
@@ -685,7 +688,7 @@ def _write_ripple_delete_clips(
     record_log: bool = True,
     cut_speech: CutSpeech | None = None,
     defaults: EffectiveConfig,
-) -> dict:
+) -> dict[str, Any]:
     """Ripple-delete the selected clips' spans on every :func:`ripple_track_ids` track."""
     track_ids = sorted({c.track_id for c in _clips_by_id(project, clip_ids)})
     report = _write_ripple_delete(
@@ -726,7 +729,7 @@ def _write_punch_delete_clips(
     *,
     record_log: bool = True,
     defaults: EffectiveConfig,
-) -> dict:
+) -> dict[str, Any]:
     """Delete the selected clips and leave silence in their place; nothing else moves."""
     clips = _clips_by_id(project, clip_ids)
     track_ids = sorted({c.track_id for c in clips})
@@ -766,7 +769,7 @@ def _write_punch_delete_range(
     track_ids: list[str],
     *,
     defaults: EffectiveConfig,
-) -> dict:
+) -> dict[str, Any]:
     """Leave silence over ``[timeline_start, timeline_end)`` on ``track_ids``; nothing moves."""
     if timeline_end <= timeline_start:
         raise CodedValueError(
@@ -802,7 +805,7 @@ def duplicate_segment(
     insert_at: float,
     *,
     defaults: EffectiveConfig,
-) -> dict:
+) -> dict[str, Any]:
     duration = source_end - source_start
     tracks = ripple_track_ids(project)
     extracted_by_track: dict[str, list[Clip]] = {}
@@ -828,7 +831,7 @@ def copy_segment(
     start: float,
     end: float,
     track_ids: list[str] | None = None,
-) -> dict:
+) -> dict[str, Any]:
     """The clipboard Studio Copy holds for ``[start, end)``: ``duration`` + ``extracts``.
 
     Mirrors ``extractClipsInRange`` (``gui/web/src/edit/selectionClipboard.ts``) in copy
@@ -884,7 +887,7 @@ DEFAULT_SHORTEN_GAP_SEC = 0.35
 _PASTE_EDGE_TOLERANCE_SEC = 1e-3
 
 
-def _paste_number(raw: dict, key: str, index: int) -> float:
+def _paste_number(raw: dict[str, Any], key: str, index: int) -> float:
     try:
         value = float(raw[key])
     except (KeyError, TypeError, ValueError):
@@ -912,7 +915,7 @@ def _pasted_gain_db(raw: object) -> float:
     return round(min(CLIP_GAIN_MAX_DB, max(CLIP_GAIN_MIN_DB, float(raw))), 2)
 
 
-def _pasted_fade_curve(raw: dict, key: str, index: int) -> FadeCurve:
+def _pasted_fade_curve(raw: dict[str, Any], key: str, index: int) -> FadeCurve:
     value = raw.get(key, FadeCurve.LINEAR.value)
     try:
         return FadeCurve(value)
@@ -923,7 +926,7 @@ def _pasted_fade_curve(raw: dict, key: str, index: int) -> FadeCurve:
 
 
 def _clips_from_paste(
-    project: EpisodeProject, extracts: list[dict], *, mode: EditMode
+    project: EpisodeProject, extracts: list[dict[str, Any]], *, mode: EditMode
 ) -> dict[str, list[Clip]]:
     roles = (
         (TrackRole.DIALOGUE, TrackRole.MUSIC, TrackRole.SFX)
@@ -1017,11 +1020,11 @@ def paste_segment(
     project: EpisodeProject,
     insert_at: float,
     duration: float,
-    extracts: list[dict],
+    extracts: list[dict[str, Any]],
     *,
     mode: EditMode,
     defaults: EffectiveConfig,
-) -> dict:
+) -> dict[str, Any]:
     """Paste pre-extracted clips at ``insert_at`` on their own tracks.
 
     Ripple opens ``duration`` of time on every :func:`ripple_track_ids` track first.
@@ -1076,11 +1079,10 @@ def set_clip_fade(
     *,
     fade_in_curve: FadeCurve | None = None,
     fade_out_curve: FadeCurve | None = None,
-) -> dict:
+) -> dict[str, Any]:
     """Set one clip's edge fades. A manual edit: only the clip bounds apply, and the result
     reports the applied lengths and whether they were clamped to the clip.
     """
-
     clip = next((c for c in project.clips if c.id == clip_id), None)
     if not clip:
         raise CodedValueError(f"unknown clip_id: {clip_id!r}", code="clip_not_found")
@@ -1095,9 +1097,8 @@ def set_clip_fade(
     )
 
 
-def set_clips_fade(project: EpisodeProject, fades: Sequence[ClipFadeEdit]) -> dict:
+def set_clips_fade(project: EpisodeProject, fades: Sequence[ClipFadeEdit]) -> dict[str, Any]:
     """Set every edit's fades and curves as ``set_clip_fade`` does; an unknown clip changes none."""
-
     by_id = {c.id: c for c in project.clips}
     missing = next((f.clip_id for f in fades if f.clip_id not in by_id), None)
     if missing is not None:
@@ -1156,7 +1157,7 @@ def _write_clip_fade(
     )
 
 
-def set_clip_gain(project: EpisodeProject, clip_id: str, gain_db: float) -> dict:
+def set_clip_gain(project: EpisodeProject, clip_id: str, gain_db: float) -> dict[str, Any]:
     clip = next((c for c in project.clips if c.id == clip_id), None)
     if not clip:
         raise CodedValueError(f"unknown clip_id: {clip_id!r}", code="clip_not_found")
@@ -1164,7 +1165,7 @@ def set_clip_gain(project: EpisodeProject, clip_id: str, gain_db: float) -> dict
     return change_summary(project, operation="set_clip_gain", affected_tracks=[clip.track_id])
 
 
-def set_clips_gain(project: EpisodeProject, gains: Sequence[tuple[str, float]]) -> dict:
+def set_clips_gain(project: EpisodeProject, gains: Sequence[tuple[str, float]]) -> dict[str, Any]:
     by_id = {c.id: c for c in project.clips}
     missing = next((cid for cid, _ in gains if cid not in by_id), None)
     if missing is not None:
@@ -1193,7 +1194,7 @@ def _write_trim_clip_edge(
     *,
     cut_speech: CutSpeech | None = None,
     defaults: EffectiveConfig,
-) -> dict:
+) -> dict[str, Any]:
     """Apply a :func:`~podcast_mcp.edits.ripple.plan_trim` plan on an unpublished candidate.
 
     Rippling trims move every scope track by the same amount, so the episode stays in
@@ -1241,7 +1242,9 @@ def _write_trim_clip_edge(
     )
 
 
-def move_clips(project: EpisodeProject, clips: list[dict], *, defaults: EffectiveConfig) -> dict:
+def move_clips(
+    project: EpisodeProject, clips: list[dict[str, Any]], *, defaults: EffectiveConfig
+) -> dict[str, Any]:
     """Reposition clips (session timeline + optional track). Not MoveSegment."""
 
     if not isinstance(clips, list) or not clips:
@@ -1303,7 +1306,7 @@ def roll_clip_join(
     delta_sec: float,
     *,
     defaults: EffectiveConfig,
-) -> dict:
+) -> dict[str, Any]:
     left = next((c for c in project.clips if c.id == left_clip_id), None)
     right = next((c for c in project.clips if c.id == right_clip_id), None)
     if not left or not right:
@@ -1385,11 +1388,11 @@ def list_clips(
     secret: bytes,
     include_timing_steps: bool = False,
     defaults: EffectiveConfig | None = None,
-) -> dict:
+) -> dict[str, Any]:
     clips = project.clips
     if track_id:
         clips = [c for c in clips if c.track_id == track_id]
-    by_track: dict[str, list[dict]] = {}
+    by_track: dict[str, list[dict[str, Any]]] = {}
     sources = {s.id: s for s in project.sources}
     prev_by_track: dict[str, Clip] = {}
     mutes = MuteIndex(project)
@@ -1474,7 +1477,7 @@ def fill_with_room_tone(
     min_gap_sec: float = JOIN_GAP_TOLERANCE_SEC,
     within: tuple[float, float] | None = None,
     defaults: EffectiveConfig,
-) -> dict:
+) -> dict[str, Any]:
     """Fill timeline gaps between clips with the track's room tone (``engines/room_tone.py``).
 
     ``within`` limits the fill to the clip-free time inside ``[start, end)``; clips are
@@ -1901,7 +1904,7 @@ def _tiled_fill_clips(
 
 def insert_bound_room_tone_pad(
     project: EpisodeProject, pad: RoomTonePad, *, defaults: EffectiveConfig
-) -> dict:
+) -> dict[str, Any]:
     """Insert one common gap and tile exactly the samples already measured."""
     at_time, duration_sec = pad.at_time, pad.seconds
     insert_gap(project, at_time, duration_sec, defaults=defaults, shift_anchors=True)
@@ -1952,7 +1955,7 @@ def insert_room_tone_pad(
     sample_duration_sec: float | None = None,
     avoid: Mapping[str, Sequence[tuple[float, float]]] | None = None,
     defaults: EffectiveConfig,
-) -> dict:
+) -> dict[str, Any]:
     """Open a timeline hole at ``at_time`` and fill it with room-tone clips.
 
     Used after filler/NL ripple deletes when ``replace_gap_sec`` is set so the

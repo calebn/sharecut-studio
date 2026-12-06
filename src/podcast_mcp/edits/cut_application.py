@@ -155,7 +155,7 @@ def _completed_holds(
     candidate: EpisodeProject,
     ids: frozenset[str],
     *,
-    defaults: dict,
+    defaults: dict[str, Any],
     manual_ids: frozenset[str] = frozenset(),
     pauses: Mapping[str, cut_safety.HeldPause | cut_placement.CutRejected | None] | None = None,
     contributors_by_clip: Mapping[str, frozenset[str]] | None = None,
@@ -250,7 +250,7 @@ def _checked_trim(
     *,
     application_intent: CutIntent,
     defaults: EffectiveConfig,
-) -> tuple[EpisodeProject, dict, list[CutScopeHold]]:
+) -> tuple[EpisodeProject, dict[str, Any], list[CutScopeHold]]:
     """The project with ``plan`` applied, the change report, and what the audio checks hold."""
     candidate = _cut_copy(project)
     speech = assess_cut_speech(project, plan.removal, defaults=defaults) if plan.removal else None
@@ -293,7 +293,7 @@ def apply_trim(
     *,
     application_intent: CutIntent,
     defaults: EffectiveConfig,
-) -> dict:
+) -> dict[str, Any]:
     candidate, report, held = _checked_trim(
         project, plan, application_intent=application_intent, defaults=defaults
     )
@@ -316,9 +316,9 @@ def apply_timeline_cut(
     request: TimelineCut,
     *,
     application_intent: CutIntent,
-    params: dict,
+    params: dict[str, Any],
     defaults: EffectiveConfig,
-) -> dict:
+) -> dict[str, Any]:
     candidate = _cut_copy(project)
     speech = (
         assess_cut_speech(project, request.removal, defaults=defaults)
@@ -471,7 +471,7 @@ def lay_pad_for_binding(
 
 
 class _PadWrite(NamedTuple):
-    samples: list[dict]
+    samples: list[dict[str, Any]]
     pad: PadEdges | None
 
 
@@ -684,16 +684,17 @@ class SourceRemoved(NamedTuple):
     timeline_start: float
     timeline_end: float
     track_ids: list[str]
-    params: dict
+    params: dict[str, Any]
     cuts: list[RippledSpan]
 
     @property
-    def cut(self) -> tuple:
+    def cut(self) -> tuple[Any, ...]:
         """The part a cached verdict must reproduce; the cuts carry ids minted per run."""
         return tuple(self[:4])
 
 
 _Decided = tuple[EpisodeProject, SourceRemoved] | CutSpeechConfirmation | CutScopeHold
+_MuteOut = tuple[float, float, list[str], dict[str, Any], UnmuteSource | None]
 
 
 def _apply_source_remove(
@@ -1143,9 +1144,8 @@ def _write_join_fades(
     decisions: list[EditDecision],
     *,
     defaults: EffectiveConfig,
-) -> dict:
-    pad_origins = cut_effects.native_pad_origins()
-    pad_origin_ids: set[str | None] = {*pad_origins}
+) -> dict[str, Any]:
+    pad_origin_ids: set[str | None] = {*cut_effects.native_pad_origins()}
     by_track: dict[str, list[EditDecision]] = {}
     for d in decisions:
         if d.track_id is not None:
@@ -1206,9 +1206,7 @@ def _apply_mute_edit(
     *,
     application_intent: CutIntent = CutIntent.PROGRAMMATIC,
     defaults: EffectiveConfig,
-) -> (
-    tuple[EpisodeProject, tuple[float, float, list[str], dict, UnmuteSource | None]] | CutScopeHold
-):
+) -> tuple[EpisodeProject, _MuteOut] | CutScopeHold:
     """Mute ``edit``'s source span in place, with the fill and fades a ripple pad gets.
 
     The region spans the edit plus its fades, so the edit itself is silent: the clip
@@ -1622,7 +1620,7 @@ def archive_removal(
     *,
     operation: str,
     track_ids: list[str],
-    params: dict,
+    params: dict[str, Any],
     cuts: Sequence[RippledSpan],
 ) -> None:
     """One applied-edit record per removed span, each with the inverse that puts it back.
@@ -1647,7 +1645,7 @@ def _apply_auto_removes(
     removes: list[EditDecision],
     *,
     config_key: str,
-    defaults: dict,
+    defaults: dict[str, Any],
 ) -> tuple[EpisodeProject, set[str]]:
     """Ripple ``removes`` right to left, each counting the others as chosen.
 
@@ -2081,7 +2079,7 @@ def apply_ranges(
 
 @batch_scope()
 def assess_offer(
-    project: EpisodeProject, edit: EditDecision, *, defaults: dict
+    project: EpisodeProject, edit: EditDecision, *, defaults: dict[str, Any]
 ) -> list[CutScopeHold]:
     if edit.exact_range is not None:
         try:
@@ -2101,7 +2099,9 @@ def assess_offer(
     return []
 
 
-def assess_source_offer(project: EpisodeProject, edit: EditDecision, *, defaults: dict) -> None:
+def assess_source_offer(
+    project: EpisodeProject, edit: EditDecision, *, defaults: dict[str, Any]
+) -> None:
     if edit.boundary_intent is CutIntent.HUMAN_BOUNDARIES or _pending_ops.is_non_source(edit):
         return
     holds = assess_offer(project, edit, defaults=defaults)

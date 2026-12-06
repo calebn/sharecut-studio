@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, Query, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from podcast_mcp.gui.response_schemas import RecordLandResultSummary
@@ -242,7 +243,7 @@ async def post_host_record_upload(
     clipping: ClippingParam = None,
     clipping_truncated: ClippingTruncatedParam = False,
     kind: UploadKindParam = None,
-):
+) -> dict[str, Any] | JSONResponse:
     uploader, session_id, ws = _host_upload(request, path)
     try:
         return await ingest_record_upload_request(

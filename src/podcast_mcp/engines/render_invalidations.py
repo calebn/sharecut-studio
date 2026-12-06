@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Iterable
 from datetime import UTC, datetime
+from typing import Any
 
 from podcast_mcp.models import AppliedEditRecord, EpisodeProject, RenderInvalidation
 from podcast_mcp.util.tracks import dialogue_track_ids
@@ -188,5 +189,5 @@ def record_after_audio_mutation(
     return created
 
 
-def invalidations_as_dicts(project: EpisodeProject) -> list[dict]:
+def invalidations_as_dicts(project: EpisodeProject) -> list[dict[str, Any]]:
     return [inv.model_dump() for inv in project.render.invalidations]

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import math
+from typing import Any
 
 from podcast_mcp.config.defaults import (
     EffectiveConfig,
@@ -115,7 +116,7 @@ def cap_fade_ms(
 
 def set_join_fade_limit(
     project: EpisodeProject, ms: int | None, *, defaults: EffectiveConfig
-) -> dict:
+) -> dict[str, Any]:
     """Store the episode's Longest automatic join fade; ``None`` returns to the app default.
 
     Rewrites no existing fade: only the automatic join writers read it afterwards.
@@ -143,7 +144,7 @@ def set_clip_join_mode(
     project: EpisodeProject,
     clip_id: str,
     mode: ClipJoinMode | str,
-) -> dict:
+) -> dict[str, Any]:
     """Set join_in_mode on one clip (incoming join at its timeline_start); mode only.
 
     Fades are left as they are, so a crossfade with no fades renders as a plain join.
@@ -180,7 +181,7 @@ def set_clip_join(
     *,
     length_ms: int | None = None,
     defaults: EffectiveConfig,
-) -> dict:
+) -> dict[str, Any]:
     """Set the join between two neighbouring clips: mode plus the fades render reads.
 
     ``crossfade`` sets ``left.fade_out_ms`` and ``right.fade_in_ms`` to ``length_ms``
@@ -252,7 +253,7 @@ def fade_joins(
     fade_ms: int | None = None,
     defaults: EffectiveConfig,
     dry_run: bool = False,
-) -> dict:
+) -> dict[str, Any]:
     """Set abutting joins to fade mode with declick micro-fades (no overlap).
 
     An automatic writer: fades are capped at the Longest automatic join fade and never shrink an
@@ -320,7 +321,7 @@ def crossfade_joins(
     fade_ms: int | None = None,
     defaults: EffectiveConfig,
     dry_run: bool = False,
-) -> dict:
+) -> dict[str, Any]:
     """Set joins with no timeline gap to crossfade mode: each join edge gets the longer of its fade and
     ``fade_ms`` (default ``tighten.crossfade_ms``), then ``clamp_clip_fades`` fits both clips.
 

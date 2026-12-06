@@ -191,7 +191,7 @@ def _is_pause(edit: EditDecision) -> bool:
 
 
 def _held_pause_span(
-    project: EpisodeProject, edit: EditDecision, span: tuple[float, float], defaults: dict
+    project: EpisodeProject, edit: EditDecision, span: tuple[float, float], defaults: dict[str, Any]
 ) -> HeldPauseSpan | None:
     """The span a held pause is observed over; ``None`` for any other edit or a rejected pause."""
     if not _is_pause(edit) or edit.track_id is None:
@@ -206,7 +206,7 @@ def _reach_sec(
     project: EpisodeProject,
     edit: EditDecision,
     span: tuple[float, float],
-    defaults: dict,
+    defaults: dict[str, Any],
     seen: HeldPauseSpan | None,
 ) -> float:
     reach = READ_SEC + fade_reach_sec(project, edit, defaults, slack_sec=READ_SEC)
@@ -222,7 +222,7 @@ def check_reach_sec(
     project: EpisodeProject,
     edit: EditDecision,
     span: tuple[float, float],
-    defaults: dict,
+    defaults: dict[str, Any],
 ) -> float:
     """How far from its cut a check reads."""
     return _reach_sec(
@@ -234,7 +234,7 @@ def suggested_preview_words(
     project: EpisodeProject,
     edit: EditDecision,
     span: tuple[float, float],
-    defaults: dict,
+    defaults: dict[str, Any],
 ) -> list[TranscriptWord] | None:
     """Words to fingerprint in full for a source-backed session remove's Suggested preview.
 
@@ -325,7 +325,7 @@ def batch_cuts_read(
     project: EpisodeProject,
     edit: EditDecision,
     span: tuple[float, float],
-    defaults: dict,
+    defaults: dict[str, Any],
     batch: Mapping[str, SourceExtent],
 ) -> frozenset[str] | None:
     """Which cuts of ``batch`` the check of ``edit`` reads as removed: the ones the key hashes.
@@ -353,7 +353,7 @@ def verdict_key(
     project: EpisodeProject,
     edit: EditDecision,
     *,
-    defaults: dict,
+    defaults: dict[str, Any],
     manual: bool,
     batch: Sequence[SourceExtent],
     span: tuple[float, float],
@@ -384,7 +384,7 @@ def key_parts(
     project: EpisodeProject,
     edit: EditDecision,
     *,
-    defaults: dict,
+    defaults: dict[str, Any],
     manual: bool,
     batch: Sequence[SourceExtent],
     span: tuple[float, float],
@@ -403,7 +403,7 @@ def key_parts(
 def _payload(
     project: EpisodeProject,
     edit: EditDecision,
-    defaults: dict,
+    defaults: dict[str, Any],
     manual: bool,
     batch: Sequence[SourceExtent],
     span: tuple[float, float],
@@ -664,7 +664,7 @@ def _join_folds(
     track_id: str,
     heard_ids: set[str],
     mutes: Callable[[], MuteIndex],
-    defaults: dict,
+    defaults: dict[str, Any],
     window_start: float,
 ) -> list[_JoinFold] | None:
     """Fold adjacent pieces, declining a key when a join before the window can reach it."""

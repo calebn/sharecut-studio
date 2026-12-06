@@ -77,6 +77,7 @@ import logging
 import wave
 from collections.abc import Iterator, Mapping
 from dataclasses import asdict, dataclass, field
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -572,7 +573,7 @@ def _snap(lanes: _Lanes, moved: Mapping[int, float]) -> None:
 
 def timeline_levels(project: EpisodeProject, lanes: list[str]) -> Levels:
     """Both envelopes of each lane where it now sits, from one read of its audio."""
-    sources: dict = {}
+    sources: dict[Path, np.ndarray] = {}
     grid: dict[str, np.ndarray] = {}
     attack: dict[str, np.ndarray] = {}
     references: dict[str, float] = {}

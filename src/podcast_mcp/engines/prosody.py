@@ -66,8 +66,8 @@ try:  # pragma: no cover - exercised via ProsodyUnavailable / importorskip paths
     import parselmouth
     from parselmouth.praat import call as praat_call
 except ImportError:  # pragma: no cover
-    parselmouth = None  # type: ignore[assignment]
-    praat_call = None  # type: ignore[assignment]
+    parselmouth = None
+    praat_call = None
 
 # De Jong & Wempe (2009) syllable-nucleus defaults: intensity peaks at least
 # MIN_DIP_DB above the preceding trough, within SILENCE_CEILING_DB of the

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.requests import Request
 from starlette.responses import Response
 
@@ -39,7 +39,7 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     no Referer, so no URL leaves the engine's origin.
     """
 
-    async def dispatch(self, request: Request, call_next) -> Response:
+    async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
         response = await call_next(request)
         if host_platform.current().loopback_is_trusted:
             response.headers.setdefault("Content-Security-Policy", GUI_CSP)

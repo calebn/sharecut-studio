@@ -11,6 +11,7 @@ from typing import Any
 
 from anyio import CancelScope
 from fastapi import APIRouter, Header, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 from starlette.websockets import WebSocketState
 
@@ -128,6 +129,15 @@ def _record_still_valid(token: str) -> bool:
     return has_capability(row.get("capabilities"), CAP_MONITOR)
 
 
+def _parse_record_role(raw: object) -> RecordRole | None:
+    text = str(raw or "guest")
+    if text == "guest":
+        return "guest"
+    if text == "producer":
+        return "producer"
+    return None
+
+
 @router.websocket("/api/rec/{token}/ws")
 async def record_ws(
     websocket: WebSocket,
@@ -143,11 +153,10 @@ async def record_ws(
         if not has_capability(row.get("capabilities"), CAP_MONITOR):
             await guest_ws_reject(websocket, 4403, "monitor capability required")
             return
-        role_raw = str(row.get("role") or "guest")
-        if role_raw not in ("guest", "producer"):
+        role = _parse_record_role(row.get("role"))
+        if role is None:
             await guest_ws_reject(websocket, 4403, "invalid record role")
             return
-        role: RecordRole = role_raw  # type: ignore[assignment]
         session_id = str(row.get("session_id") or "")
         if not session_id:
             await guest_ws_reject(websocket, 4403, "record room missing")
@@ -679,7 +688,7 @@ async def post_record_upload(
     kind: UploadKindParam = None,
     x_record_participant: str = Header(..., alias="X-Record-Participant"),
     x_record_lease: str | None = Header(None, alias="X-Record-Lease"),
-):
+) -> dict[str, Any] | JSONResponse:
     check_share_token(token, kind=SHARE_KIND_RECORD)
     rate_limit_share(token, "mutate")
     with guest_boundary(log, "record upload"):

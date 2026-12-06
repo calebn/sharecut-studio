@@ -500,7 +500,9 @@ def _profile_from_levels(
     )
 
 
-def _analysis_span(project: EpisodeProject, start_sec: float, end_sec: float, cfg: EchoConfig):
+def _analysis_span(
+    project: EpisodeProject, start_sec: float, end_sec: float, cfg: EchoConfig
+) -> tuple[float, float]:
     st = SessionTimeline(project)
     extents = [st.timeline_extent(tid) for tid in dialogue_track_ids(project)]
     total = max((float(e[0]) for e in extents if e is not None), default=0.0)

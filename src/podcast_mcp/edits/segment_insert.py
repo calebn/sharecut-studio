@@ -11,6 +11,7 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Any
 
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.chapters import has_chapter_at
@@ -202,7 +203,7 @@ def insert_segment(
     *,
     defaults: EffectiveConfig,
     placement: Placement = "ripple",
-) -> dict:
+) -> dict[str, Any]:
     """Insert ``segment`` at timeline second ``at``, moving later content by its length.
 
     With ``placement="own_lane"`` nothing moves: no ripple, no split clip, no shifted chapter,

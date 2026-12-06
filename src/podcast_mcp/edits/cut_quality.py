@@ -9,6 +9,7 @@ from podcast_mcp.edits.audio_cache import JUMP_SAMPLE_RATE, TrackAudioCache, tra
 from podcast_mcp.edits.inaudible_cuts import (
     CutWordIndex,
     InaudibleCutConfig,
+    OptimizedCutRange,
     _distance_to_nearest_boundary,
     _retained_word_boundaries,
     optimize_source_cut_range,
@@ -46,7 +47,7 @@ def _tighten_cfg(defaults: EffectiveConfig) -> dict[str, Any]:
 
 
 def word_margin_violation_sec(
-    project,
+    project: EpisodeProject,
     track_id: str,
     start: float,
     end: float,
@@ -70,7 +71,7 @@ def word_margin_violation_sec(
 
 
 def measure_join_jump_db(
-    project,
+    project: EpisodeProject,
     track_id: str,
     join_time: float,
     *,
@@ -95,7 +96,7 @@ JumpCache = dict[tuple[str, float], "float | None"]
 
 
 def _measure_join_jump_cached(
-    project,
+    project: EpisodeProject,
     track_id: str,
     join_time: float,
     cache: JumpCache | None,
@@ -117,7 +118,7 @@ def _measure_join_jump_cached(
 
 
 def recommend_cut_fade_ms(
-    project,
+    project: EpisodeProject,
     track_id: str,
     start: float,
     end: float,
@@ -150,7 +151,7 @@ def recommend_cut_fade_ms(
 
 
 def _resume_edge_rms_db(
-    project,
+    project: EpisodeProject,
     track_id: str,
     source_resume_sec: float,
     start_off: float,
@@ -246,7 +247,7 @@ def _fit_before_burst_ms(
 
 
 def recommend_post_pad_fade_in_ms(
-    project,
+    project: EpisodeProject,
     track_id: str,
     source_resume_sec: float,
     *,
@@ -311,7 +312,7 @@ def recommend_post_pad_fade_in_ms(
 
 
 def recommend_prev_word_lead_out_ms(
-    project,
+    project: EpisodeProject,
     track_id: str,
     prev_end_sec: float,
     *,
@@ -368,7 +369,7 @@ def recommend_prev_word_lead_out_ms(
 
 
 def assess_cut_risk(
-    project,
+    project: EpisodeProject,
     track_id: str,
     start: float,
     end: float,
@@ -427,7 +428,7 @@ def assess_cut_risk(
 
 
 def optimize_and_assess(
-    project,
+    project: EpisodeProject,
     track_id: str,
     start: float,
     end: float,
@@ -438,7 +439,7 @@ def optimize_and_assess(
     cache: JumpCache | None = None,
     audio_cache: TrackAudioCache | None = None,
     word_index: CutWordIndex | None = None,
-):
+) -> tuple[OptimizedCutRange, CutRisk]:
     tighten = _tighten_cfg(defaults)
     use_opt = tighten.get("inaudible_opt", True)
     if force_enabled is None:

@@ -404,7 +404,7 @@ def split_track_by_speaker(
     crosstalk_mode: SpeakerSplitCrosstalk = "owner",
     room_tone_fill: bool = False,
     fade_ms: int = SPLIT_FADE_MS,
-) -> dict:
+) -> dict[str, Any]:
     """Turn ``track_id`` into one lane per speaker of ``attribution``; mutates ``project``.
 
     The original track becomes the first speaker's lane, keeping its id, transcript

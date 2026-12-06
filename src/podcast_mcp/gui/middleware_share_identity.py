@@ -4,9 +4,8 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Callable
 
-from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
@@ -26,7 +25,7 @@ _MCP_PUBLIC = re.compile(r"^/mcp/([^/]+)(?:/|$)")
 
 
 class ShareIdentityMiddleware(BaseHTTPMiddleware):
-    async def dispatch(self, request: Request, call_next: Callable) -> Response:
+    async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
         path = request.url.path
         m = _REVIEW_API.match(path) or _MCP_SHARE_ALIAS.match(path) or _MCP_PUBLIC.match(path)
         if m is None or request.method == "OPTIONS":
