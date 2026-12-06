@@ -24,6 +24,7 @@ class PeerSpeechIndex:
     starts: tuple[float, ...]
     first: tuple[tuple[str | None, float], ...]
     second: tuple[tuple[str | None, float], ...]
+    spans: tuple[tuple[float, float, str], ...] = ()
 
     @classmethod
     def build(cls, spans: Iterable[tuple[float, float, str]]) -> PeerSpeechIndex:
@@ -48,7 +49,12 @@ class PeerSpeechIndex:
                 second_track, second_end = track_id, end
             first.append((first_track, first_end))
             second.append((second_track, second_end))
-        return cls(tuple(start for start, _end, _track in ordered), tuple(first), tuple(second))
+        return cls(
+            tuple(start for start, _end, _track in ordered),
+            tuple(first),
+            tuple(second),
+            tuple(ordered),
+        )
 
     def overlaps_except(self, track_id: str, start: float, end: float) -> bool:
         if end <= start:
@@ -61,6 +67,33 @@ class PeerSpeechIndex:
             return self.second[before - 1][1] > start
         return first_end > start
 
+    def has_substantive_speech_except(
+        self,
+        track_id: str,
+        start: float,
+        end: float,
+        *,
+        min_duration_sec: float = 1.2,
+        min_words: int = 3,
+    ) -> bool:
+        """True when any peer track has substantive speech strictly inside ``(start, end)``."""
+        if end <= start or not self.spans:
+            return False
+        idx = bisect_left(self.starts, start - 1e-6)
+        total_words = 0
+        total_dur = 0.0
+        for pos in range(idx, len(self.spans)):
+            w_start, w_end, w_track = self.spans[pos]
+            if w_start >= end - 1e-6:
+                break
+            if w_track == track_id or w_end <= w_start:
+                continue
+            total_words += 1
+            total_dur += min(w_end, end) - max(w_start, start)
+            if total_words >= min_words or total_dur >= min_duration_sec:
+                return True
+        return False
+
 
 @dataclass(frozen=True)
 class PeerTrackSpeechIndex:
@@ -69,6 +102,22 @@ class PeerTrackSpeechIndex:
 
     def overlaps(self, start: float, end: float) -> bool:
         return self.shared.overlaps_except(self.track_id, start, end)
+
+    def has_substantive_speech(
+        self,
+        start: float,
+        end: float,
+        *,
+        min_duration_sec: float = 1.2,
+        min_words: int = 3,
+    ) -> bool:
+        return self.shared.has_substantive_speech_except(
+            self.track_id,
+            start,
+            end,
+            min_duration_sec=min_duration_sec,
+            min_words=min_words,
+        )
 
 
 def peer_speech_indexes(project: EpisodeProject) -> dict[str, PeerTrackSpeechIndex]:

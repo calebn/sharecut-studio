@@ -19,6 +19,7 @@ REPETITION_REASON_PREFIX = "repetition:"
 RESTART_REASON_PREFIX = "restart:"
 RESTART_PARTIAL_REASON_PREFIX = f"{RESTART_REASON_PREFIX}partial:"
 RESTART_PHRASE_REASON_PREFIX = f"{RESTART_REASON_PREFIX}phrase:"
+RESTART_RETAKE_REASON_PREFIX = f"{RESTART_REASON_PREFIX}retake:"
 PAUSE_REASON_PREFIX = "pause:"
 FILLER_REASON_PREFIX = "filler:"
 REPEATED_WORD_REASON_PREFIX = f"{REPETITION_REASON_PREFIX}word:"
@@ -82,7 +83,9 @@ def reason_flags(reason: str | None) -> frozenset[str]:
     if text.startswith(REPEATED_WORD_REASON_PREFIX):
         word = repeated_word(text)
         start = len(parts) if word is None else 2 + word.count(":") + 1
-    elif text.startswith((RESTART_PARTIAL_REASON_PREFIX, RESTART_PHRASE_REASON_PREFIX)):
+    elif text.startswith(
+        (RESTART_PARTIAL_REASON_PREFIX, RESTART_PHRASE_REASON_PREFIX, RESTART_RETAKE_REASON_PREFIX)
+    ):
         start = 3
     else:
         start = 2

@@ -18,7 +18,14 @@ from podcast_mcp.edits.filler_pacing import (
 from podcast_mcp.edits.peer_copy_lag import PeerCopyLags
 from podcast_mcp.edits.shared_pause import PauseClaim, shared_pause_twins
 from podcast_mcp.edits.tighten_intensity import with_tighten_intensity
-from podcast_mcp.edits.tighten_reasons import is_pause_reason
+from podcast_mcp.edits.tighten_reasons import (
+    FILLER_REASON_PREFIX,
+    PAUSE_REASON_PREFIX,
+    REPETITION_REASON_PREFIX,
+    RESTART_REASON_PREFIX,
+    RESTART_RETAKE_REASON_PREFIX,
+    is_pause_reason,
+)
 from podcast_mcp.engines.mute_regions import (
     muted_source_spans,
     source_span_is_muted,
@@ -53,6 +60,62 @@ from podcast_mcp.edits.tighten.collect import (
 from podcast_mcp.edits.tighten.prepare import (
     analyze_candidates,
 )
+
+_RETAKE_CONTAINABLE_PREFIXES = (
+    FILLER_REASON_PREFIX,
+    PAUSE_REASON_PREFIX,
+    REPETITION_REASON_PREFIX,
+    RESTART_REASON_PREFIX,
+)
+
+
+def _drop_retake_overlapping_cuts(
+    pairs: Sequence[tuple[_CutCandidate, _AnalyzedCut | None]],
+    skip_counts: dict[str, int] | None,
+) -> set[int]:
+    """Drop same-track filler/pause/repetition/restart cuts overlapping a surviving retake."""
+    retake_spans: dict[str, list[tuple[float, float, float, float]]] = {}
+    for candidate, result in pairs:
+        if result is not None and candidate.reason.startswith(RESTART_RETAKE_REASON_PREFIX):
+            retake_spans.setdefault(candidate.track_id, []).append(
+                (result.start, result.end, candidate.start, candidate.end)
+            )
+    if not retake_spans:
+        return set()
+    dropped: set[int] = set()
+    for idx, (candidate, result) in enumerate(pairs):
+        if result is None or candidate.reason.startswith(RESTART_RETAKE_REASON_PREFIX):
+            continue
+        if not candidate.reason.startswith(_RETAKE_CONTAINABLE_PREFIXES):
+            continue
+        spans = retake_spans.get(candidate.track_id, ())
+        if any(
+            min(result.end, r_end) - max(result.start, r_start) > 1e-6
+            or (c_start - 1e-6 <= candidate.start and candidate.end <= c_end + 1e-6)
+            for r_start, r_end, c_start, c_end in spans
+        ):
+            _count_skip(skip_counts, "retake:overlaps_cut")
+            dropped.add(idx)
+    return dropped
+
+
+def _word_overlap_index(
+    pairs: Sequence[tuple[_CutCandidate, _AnalyzedCut | None]],
+    dropped: set[int],
+) -> dict[str, HalfOpenIntervalIndex]:
+    word_spans: dict[str, list[tuple[float, float]]] = {}
+    for idx, (candidate, result) in enumerate(pairs):
+        if (
+            idx not in dropped
+            and result is not None
+            and candidate.cut_kind != "pause"
+            and (
+                not candidate.strictly_bounded
+                or candidate.reason.startswith(RESTART_RETAKE_REASON_PREFIX)
+            )
+        ):
+            word_spans.setdefault(candidate.track_id, []).append((result.start, result.end))
+    return {tid: HalfOpenIntervalIndex.build(spans) for tid, spans in word_spans.items()}
 
 
 def _resolve_analyzed_cuts(
@@ -139,16 +202,14 @@ def _resolve_analyzed_cuts(
         if result is not None:
             held_ids.add(result.hit_id)
         pairs.append((candidate, result))
-    word_spans: dict[str, list[tuple[float, float]]] = {}
-    for candidate, result in pairs:
-        if result is not None and candidate.cut_kind != "pause" and not candidate.strictly_bounded:
-            word_spans.setdefault(candidate.track_id, []).append((result.start, result.end))
-    word_index = {tid: HalfOpenIntervalIndex.build(spans) for tid, spans in word_spans.items()}
+    dropped = _drop_retake_overlapping_cuts(pairs, skip_counts)
+    word_index = _word_overlap_index(pairs, dropped)
 
-    dropped: set[int] = set()
     bounded_spans: dict[str, list[tuple[float, float]]] = {}
     for idx, (candidate, result) in enumerate(pairs):
-        if not candidate.strictly_bounded or result is None:
+        if idx in dropped or not candidate.strictly_bounded or result is None:
+            continue
+        if candidate.reason.startswith(RESTART_RETAKE_REASON_PREFIX):
             continue
         index = word_index.get(candidate.track_id)
         if index is not None and index.overlaps(result.start, result.end):
@@ -161,7 +222,7 @@ def _resolve_analyzed_cuts(
     }
 
     for idx, (candidate, result) in enumerate(pairs):
-        if result is None or candidate.cut_kind != "pause":
+        if idx in dropped or result is None or candidate.cut_kind != "pause":
             continue
         index = bounded_index.get(candidate.track_id)
         if index is not None and index.overlaps(result.start, result.end):
