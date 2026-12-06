@@ -9,6 +9,7 @@ import {
   undoHistory,
 } from "../../api";
 import { useDawStore } from "../../state/dawStore";
+import { at, first } from "../../test/at";
 import { minimalProject } from "../../test/fixtures";
 import { ApiError } from "../../utils/apiError";
 import { FrameAlerts } from "./FrameAlerts";
@@ -506,7 +507,7 @@ describe("KitOfferNotice", () => {
     });
     await act(async () => answer(offer));
     await waitFor(() => expect(loadKitOffer).toHaveBeenCalledTimes(2));
-    expect(vi.mocked(loadKitOffer).mock.calls[1][0]).toBe(
+    expect(first(at(vi.mocked(loadKitOffer).mock.calls, 1))).toBe(
       "/tmp/other.sharecut",
     );
   });

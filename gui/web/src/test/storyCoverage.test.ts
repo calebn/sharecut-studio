@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { at } from "./at";
 
 /**
  * Every non-interaction surface in the UI inventory and the story titles that
@@ -244,7 +245,7 @@ function inventoryIds(): string[] {
   for (const row of surfaces.matchAll(
     /^\| ([A-Z]+-[A-Z0-9-]+) \| (?!Retired)/gm,
   )) {
-    ids.add(row[1]);
+    ids.add(at(row, 1));
   }
   return [...ids].sort();
 }

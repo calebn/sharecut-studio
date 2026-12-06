@@ -8,6 +8,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { first } from "../../test/at";
 
 const wire = vi.hoisted(() => ({
   post: vi.fn(),
@@ -350,7 +351,9 @@ describe("Review host comments", () => {
     });
     expect(server.comments.find((c) => c.id === "c1")?.resolved).toBe(true);
     await userEvent.click(
-      within(await decided()).getAllByRole("button", { name: /Resolved/ })[0],
+      first(
+        within(await decided()).getAllByRole("button", { name: /Resolved/ }),
+      ),
     );
     expect(screen.getByRole("button", { name: "Reopen" })).toBeInTheDocument();
   });

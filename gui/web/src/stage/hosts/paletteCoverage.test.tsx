@@ -21,6 +21,7 @@ import { useRecordHostStore } from "../../record/hostStore";
 import { useDawStore } from "../../state/dawStore";
 import { presenceProjectInitial } from "../../state/presenceSlice";
 import { DawProvider } from "../../state/store";
+import { recordAt } from "../../test/at";
 import { fakeExportServer } from "../../test/fakeExportServer";
 import {
   minimalProject,
@@ -498,7 +499,7 @@ describe("palette coverage of the removed menus", () => {
     "%s: %s is still a catalog command the palette lists (%s)",
     (_surface, _label, id) => {
       expect(COMMANDS[id as string], `${id} left the catalog`).toBeDefined();
-      expect(COMMANDS[id as string].paletteRunnable).not.toBe(false);
+      expect(recordAt(COMMANDS, id as string).paletteRunnable).not.toBe(false);
       expect(paletteIds.has(id as string), `${id} is not in the palette`).toBe(
         true,
       );

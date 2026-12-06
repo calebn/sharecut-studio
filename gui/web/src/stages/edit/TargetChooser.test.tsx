@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { SYSTEM_ICON_NAMES } from "../../system/icons";
 import { SystemIcon } from "../../system/SystemIcon";
 import { expectNoA11yViolations } from "../../test/a11y";
+import { at, first } from "../../test/at";
 import { keymapHandoff, overlayOpen } from "../../ui/modalGate";
 import {
   type ChooserKind,
@@ -356,10 +357,10 @@ describe("TargetChooser chips", () => {
     ]);
     for (const tag of tags) expect(tag).toHaveAttribute("aria-hidden", "true");
     expect(screen.getByRole("menu")).toHaveAttribute("data-tagged");
-    expect(chips()[0].getAttribute("aria-label")).toBe(
+    expect(first(chips()).getAttribute("aria-label")).toBe(
       "Envelope point, 1.00\u00d7 at 00:09.800",
     );
-    expect(chips()[1].querySelector(".edit-target-chooser-tag")).toBeNull();
+    expect(at(chips(), 1).querySelector(".edit-target-chooser-tag")).toBeNull();
     unmount();
     render(<TargetChooser {...props()} />);
     expect(screen.getByRole("menu")).not.toHaveAttribute("data-tagged");
@@ -391,7 +392,7 @@ describe("TargetChooser chips", () => {
   it("opens below the point near the top of the box", () => {
     render(<TargetChooser {...props({ anchor: { x: 300, y: 40 } })} />);
     expect(screen.getByRole("menu")).toHaveAttribute("data-placement", "below");
-    expect(chips()[1].style.top).toBe("96px");
+    expect(at(chips(), 1).style.top).toBe("96px");
   });
 
   it("has no accessibility violations", async () => {
@@ -428,7 +429,7 @@ describe("TargetChooser caption", () => {
       false,
       true,
     ]);
-    expect(chips()[2].getAttribute("data-over")).toBe("");
+    expect(at(chips(), 2).getAttribute("data-over")).toBe("");
     rerender(<TargetChooser {...props({ over: null })} />);
     expect(screen.getByRole("menu").querySelector(".is-over")).toBeNull();
   });
@@ -554,7 +555,7 @@ describe("TargetChooser picking", () => {
   it("reports the chip's id on a click", async () => {
     const onPick = vi.fn();
     render(<TargetChooser {...props({ onPick })} />);
-    await userEvent.click(chips()[1]);
+    await userEvent.click(at(chips(), 1));
     expect(onPick.mock.calls).toEqual([["comment-1"]]);
   });
 });
@@ -606,8 +607,8 @@ describe("TargetChooser keyboard and focus", () => {
   it("picks once per open: a second activation after the first does nothing", async () => {
     const onPick = vi.fn();
     render(<TargetChooser {...props({ onPick })} />);
-    await userEvent.click(chips()[0]);
-    await userEvent.click(chips()[1]);
+    await userEvent.click(first(chips()));
+    await userEvent.click(at(chips(), 1));
     expect(onPick.mock.calls).toEqual([["clip-1"]]);
   });
 
@@ -628,9 +629,9 @@ describe("TargetChooser keyboard and focus", () => {
         <button type="button">Outside</button>
       </>,
     );
-    fireEvent.blur(chips()[0], { relatedTarget: chips()[1] });
+    fireEvent.blur(first(chips()), { relatedTarget: at(chips(), 1) });
     expect(onCancel).not.toHaveBeenCalled();
-    fireEvent.blur(chips()[1], {
+    fireEvent.blur(at(chips(), 1), {
       relatedTarget: screen.getByRole("button", { name: "Outside" }),
     });
     expect(onCancel).toHaveBeenCalledTimes(1);

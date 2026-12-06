@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { first } from "../../test/at";
 import type { ClipRow } from "../../types/project";
 import {
   movableParticipants,
@@ -91,10 +92,10 @@ describe("recordRemapModel", () => {
     });
 
     it("does not mistake rec-s1- for rec-s10-", () => {
-      expect(sessionHandoff({ t2: [tracks.t2[0]] }, "s1")).toBeNull();
-      expect(sessionHandoff({ t2: [tracks.t2[0]] }, "s10")?.clipIds).toEqual([
-        "c5",
-      ]);
+      expect(sessionHandoff({ t2: [first(tracks.t2)] }, "s1")).toBeNull();
+      expect(
+        sessionHandoff({ t2: [first(tracks.t2)] }, "s10")?.clipIds,
+      ).toEqual(["c5"]);
     });
 
     it("is null without clips or tracks", () => {

@@ -6,6 +6,7 @@ import type {
   RecordSessionSummary,
 } from "../../record";
 import { expectNoA11yViolations } from "../../test/a11y";
+import { at, first } from "../../test/at";
 import type { TunnelStatus } from "../../types/tunnel";
 import { BUSY_REASON } from "../../ui/disabledReason";
 import { EndedSessionCard } from "./EndedSessionCard";
@@ -260,7 +261,7 @@ describe("EndedSessionCard", () => {
         "false",
       ]);
       await expectNoA11yViolations(baseElement);
-      await userEvent.click(items[1]);
+      await userEvent.click(at(items, 1));
       expect(onRemap).toHaveBeenCalledWith("a", "t2");
       expect(screen.queryByRole("menu")).not.toBeInTheDocument();
     });
@@ -284,7 +285,7 @@ describe("EndedSessionCard", () => {
     it("stays plain text when not landed, with one track, without clips or without a handler", () => {
       const cases: [Partial<RecordSessionSummary>, object][] = [
         [{ landed: false }, {}],
-        [{}, { tracks: [tracks[0]] }],
+        [{}, { tracks: [first(tracks)] }],
         [{}, { movable: new Set<string>() }],
         [{}, { onRemap: undefined }],
       ];
@@ -298,7 +299,7 @@ describe("EndedSessionCard", () => {
     it("shows the track label, not New track, when no clips were found", () => {
       menuMount({}, { movable: new Set<string>() });
       expect(screen.queryByRole("button")).not.toBeInTheDocument();
-      expect(screen.getAllByRole("listitem")[0].textContent).toBe(
+      expect(first(screen.getAllByRole("listitem")).textContent).toBe(
         "Ava → to Ava Received",
       );
     });
@@ -307,7 +308,7 @@ describe("EndedSessionCard", () => {
       const onNewTrack = vi.fn();
       const { baseElement } = menuMount(
         {},
-        { tracks: [tracks[0]], onNewTrack },
+        { tracks: [first(tracks)], onNewTrack },
       );
       await userEvent.click(
         screen.getByRole("button", { name: "Track for Ava: Ava" }),
@@ -535,7 +536,7 @@ describe("EndedSessionCard", () => {
       expect(screen.getByText("Needs attention")).toBeVisible();
       // Producer has no recovery pill.
       const rows = screen.getAllByRole("listitem");
-      expect(rows[4].textContent).not.toContain("Received");
+      expect(at(rows, 4).textContent).not.toContain("Received");
       await expectNoA11yViolations(container);
     });
 
@@ -748,7 +749,7 @@ describe("EndedSessionCard", () => {
         />,
       );
 
-      expect(screen.getAllByRole("listitem")[0].textContent).toBe(
+      expect(first(screen.getAllByRole("listitem")).textContent).toBe(
         "Ava → to Ava",
       );
       expect(

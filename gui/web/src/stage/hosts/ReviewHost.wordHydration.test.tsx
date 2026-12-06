@@ -18,6 +18,7 @@ import { resetDocumentAuthority } from "../../document/authorityState";
 import type { DocumentSnapshot } from "../../document/projectPatch";
 import { ReviewStage } from "../../review/ReviewStage";
 import { useDawStore } from "../../state/dawStore";
+import { at, first, recordAt } from "../../test/at";
 import { deferred } from "../../test/deferred";
 import {
   minimalProject,
@@ -160,7 +161,7 @@ function project(ready = true, changed = false, rolled = !ready) {
           track_id: "host",
           source_id: null,
           word_index: i,
-          text: words[i].text,
+          text: at(words, i).text,
           confidence: 0.4,
         })),
       }),
@@ -210,20 +211,21 @@ function restorationProject(restored: string | null, ready = true, offset = 0) {
   const result = project(ready);
   const leftEnd = restored === null ? 2 : 2.12;
   const rightStart = leftEnd + 0.2;
-  result.clips.tracks.host = result.clips.tracks.host.map((clip, index) =>
-    index === 0
-      ? {
-          ...clip,
-          source_end: leftEnd,
-          timeline_start: offset,
-          timeline_end: leftEnd + offset,
-        }
-      : {
-          ...clip,
-          source_start: rightStart,
-          timeline_start: leftEnd + offset,
-          timeline_end: 59.8 + offset,
-        },
+  result.clips.tracks.host = recordAt(result.clips.tracks, "host").map(
+    (clip, index) =>
+      index === 0
+        ? {
+            ...clip,
+            source_end: leftEnd,
+            timeline_start: offset,
+            timeline_end: leftEnd + offset,
+          }
+        : {
+            ...clip,
+            source_start: rightStart,
+            timeline_start: leftEnd + offset,
+            timeline_end: 59.8 + offset,
+          },
   );
   result.pending_edits = [];
   const word = (
@@ -829,15 +831,17 @@ it.each(["pending", "failed"])(
       });
       if (phase === "pending") {
         const fresh = project(true, false, true);
-        fresh.clips.tracks.host = fresh.clips.tracks.host.map((clip) => ({
-          ...clip,
-          timeline_start: clip.timeline_start + 5.4,
-          timeline_end: clip.timeline_end + 5.4,
-        }));
+        fresh.clips.tracks.host = recordAt(fresh.clips.tracks, "host").map(
+          (clip) => ({
+            ...clip,
+            timeline_start: clip.timeline_start + 5.4,
+            timeline_end: clip.timeline_end + 5.4,
+          }),
+        );
         fresh.transcript = {
           utterances: [
             {
-              ...fresh.transcript!.utterances[0],
+              ...first(fresh.transcript!.utterances),
               timeline_start: 6.9,
               timeline_end: 8.6,
               timeline_spans: [{ start: 6.9, end: 8.6 }],

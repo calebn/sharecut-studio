@@ -2,6 +2,7 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useDawStore } from "../../../state/dawStore";
+import { at, first } from "../../../test/at";
 import {
   scriptUtterance,
   scriptWord,
@@ -99,7 +100,7 @@ describe("ScriptHost single Replace", () => {
     await userEvent.click(screen.getByRole("button", { name: "Next match" }));
     await userEvent.click(screen.getByRole("button", { name: "Replace" }));
     await waitFor(() => expect(replace).toHaveBeenCalled());
-    expect(replace.mock.calls[0][3]).toBe(0);
+    expect(at(first(replace.mock.calls), 3)).toBe(0);
   });
 
   it("refuses a hit the preview no longer lists", async () => {
@@ -411,6 +412,6 @@ describe("ScriptHost single Replace", () => {
     await openReplace("maya", "Maia");
     await userEvent.click(screen.getByRole("button", { name: "Replace" }));
     await waitFor(() => expect(replace).toHaveBeenCalled());
-    expect(replace.mock.calls[0][3]).toBe(1);
+    expect(at(first(replace.mock.calls), 3)).toBe(1);
   });
 });

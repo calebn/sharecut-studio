@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { at } from "../../test/at";
 import { clearClearance, keepTargetClear } from "./keepTargetClear";
 
 function place(el: Element, top: number, bottom: number) {
@@ -81,7 +82,7 @@ describe("keepTargetClear", () => {
       place(body, 100, 700);
       document
         .querySelectorAll("[data-selected]")
-        .forEach((word, i) => place(word, ...words[i]));
+        .forEach((word, i) => place(word, ...at(words, i)));
       place(document.querySelector(".bottom-sheet-root")!, 0, 748);
       Object.defineProperty(
         document.querySelector(".sys-inspector--phone"),

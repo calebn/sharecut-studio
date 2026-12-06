@@ -19,6 +19,7 @@ import { SEGMENT_FILE, waiting } from "../../segments/fixtures";
 import { SegmentLibrary } from "../../segments/SegmentLibrary";
 import type { SegmentLibraryState } from "../../segments/useSegmentLibrary";
 import { useDawStore } from "../../state/dawStore";
+import { first } from "../../test/at";
 import { deferred } from "../../test/deferred";
 import { stubViewportShell } from "../../test/viewportShell";
 import { zipFile } from "../../test/zipFile";
@@ -123,7 +124,7 @@ describe("one Import button", () => {
     const view = render(<Mounted state={state} />);
     await userEvent.upload(picker(view.container), KIT_FILE());
     await screen.findByRole("dialog", { name: "Import a kit" });
-    expect(previewKit.mock.calls[0][0].name).toBe("show-kit.sharecutkit");
+    expect(first(previewKit.mock.calls)[0].name).toBe("show-kit.sharecutkit");
     expect(previewSegment).not.toHaveBeenCalled();
   });
 
@@ -541,7 +542,7 @@ describe("unmounting", () => {
     const view = render(<Mounted state={state} />);
     dropOn(document.body, [KIT_FILE()]);
     await waitFor(() => expect(previewKit).toHaveBeenCalledTimes(1));
-    const signal = previewKit.mock.calls[0][1] as AbortSignal;
+    const signal = first(previewKit.mock.calls)[1] as AbortSignal;
     view.unmount();
     expect(signal.aborted).toBe(true);
     await act(async () => pending.resolve(waitingKit()));

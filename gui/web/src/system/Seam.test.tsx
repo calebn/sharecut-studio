@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { first } from "../test/at";
 import {
   dragInterrupts,
   pageRotations,
@@ -34,7 +35,7 @@ describe("Seam as a diamond", () => {
     await user.tab();
     await user.keyboard("{ArrowRight}");
     expect(onKeyDown).toHaveBeenCalledOnce();
-    expect(onKeyDown.mock.calls[0][0].key).toBe("ArrowRight");
+    expect(first(first(onKeyDown.mock.calls)).key).toBe("ArrowRight");
   });
 
   it("takes the tab index its host gives it, and is a tab stop of its own without one", () => {

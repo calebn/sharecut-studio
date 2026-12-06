@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { first } from "../../test/at";
 import {
   CHAPTERS,
   CLEAR_FACTS,
@@ -245,7 +246,7 @@ describe("export contract", () => {
       when: "now",
       exported: wrote,
     } as const;
-    expect(currentExportState(cancelled, edits[0])).toMatchObject({
+    expect(currentExportState(cancelled, first(edits))).toMatchObject({
       phase: "stale",
       staleReason: "edits",
     });

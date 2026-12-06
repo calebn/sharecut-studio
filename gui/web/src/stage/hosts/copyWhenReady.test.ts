@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { first, recordAt } from "../../test/at";
 import { copyWhenReady } from "./copyWhenReady";
 
 function setClipboard(value: unknown) {
@@ -66,10 +67,10 @@ describe("copyWhenReady", () => {
       }),
     );
     expect(write).toHaveBeenCalledOnce();
-    const item = write.mock.calls[0][0][0] as FakeItem;
+    const item = first(first(first(write.mock.calls))) as FakeItem;
     arrive("https://x.test/r/a");
     await copying;
-    expect(await (await item.items["text/plain"]).text()).toBe(
+    expect(await (await recordAt(item.items, "text/plain")).text()).toBe(
       "https://x.test/r/a",
     );
     expect(writeText).not.toHaveBeenCalled();

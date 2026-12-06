@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { at, first } from "../../test/at";
 import type { Finding } from "../../types/feedView";
 import { CHECKS, DRIFTED, PENDING, READY } from "./feedFixture";
 import {
@@ -173,7 +174,9 @@ describe("formatting", () => {
   });
 
   it("keeps markup inside CDATA as content, across lines", () => {
-    const [one, two] = xmlLines("<d><![CDATA[<p>hi\n</p>]]></d>");
+    const lines = xmlLines("<d><![CDATA[<p>hi\n</p>]]></d>");
+    const one = first(lines);
+    const two = at(lines, 1);
     expect(one.segments.map((s) => [s.text, s.tag])).toEqual([
       ["<d>", true],
       ["<![CDATA[", true],

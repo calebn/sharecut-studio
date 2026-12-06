@@ -13,6 +13,7 @@ import {
   setOutboxSending,
   waitingSlot,
 } from "../../state/outboxStore";
+import { first } from "../../test/at";
 import { composing, noComposer } from "../../test/composerStore";
 import { stubIndexedDb } from "../../test/fakeIndexedDb";
 import {
@@ -114,7 +115,7 @@ describe("a comment kept for the host", () => {
     await appendOutbox("tok", keptComment());
     render(<ReviewHost guestShare />);
     expect(await screen.findAllByText("Waiting words")).not.toHaveLength(0);
-    await userEvent.click(screen.getAllByText("Waiting words")[0]);
+    await userEvent.click(first(screen.getAllByText("Waiting words")));
     expect(
       await screen.findByRole("button", { name: "Don't send: comment by Ana" }),
     ).toBeEnabled();
@@ -125,7 +126,7 @@ describe("a comment kept for the host", () => {
     join();
     await appendOutbox("tok", keptComment());
     render(<ReviewHost guestShare />);
-    await userEvent.click((await screen.findAllByText("Waiting words"))[0]);
+    await userEvent.click(first(await screen.findAllByText("Waiting words")));
     const card = (
       await screen.findByRole("button", { name: "Don't send: comment by Ana" })
     ).closest(".sys-comment");
@@ -159,7 +160,7 @@ describe("a comment kept for the host", () => {
     join();
     await appendOutbox("tok", keptComment());
     render(<ReviewHost guestShare />);
-    await userEvent.click((await screen.findAllByText("Waiting words"))[0]);
+    await userEvent.click(first(await screen.findAllByText("Waiting words")));
     await screen.findByRole("button", { name: "Don't send: comment by Ana" });
     act(() => setOutboxSending("tok", KEY, true));
     expect(await screen.findAllByText("Sending…")).not.toHaveLength(0);
@@ -173,7 +174,7 @@ describe("a comment kept for the host", () => {
     join();
     await appendOutbox("tok", keptComment());
     render(<ReviewHost guestShare />);
-    await user.click((await screen.findAllByText("Waiting words"))[0]);
+    await user.click(first(await screen.findAllByText("Waiting words")));
     await user.click(
       await screen.findByRole("button", { name: "Don't send: comment by Ana" }),
     );
@@ -207,7 +208,7 @@ describe("a comment kept for the host", () => {
       }),
     );
     render(<ReviewHost guestShare />);
-    await user.click((await screen.findAllByText("Waiting words"))[0]);
+    await user.click(first(await screen.findAllByText("Waiting words")));
     await user.click(
       await screen.findByRole("button", { name: "Don't send: comment by Ana" }),
     );
@@ -237,7 +238,7 @@ describe("a comment kept for the host", () => {
       }),
     );
     render(<ReviewHost guestShare />);
-    await userEvent.click((await screen.findAllByText("Host note"))[0]);
+    await userEvent.click(first(await screen.findAllByText("Host note")));
     const replies = await screen.findByRole("list", { name: "1 reply" });
     expect(within(replies).getByText("Waiting reply")).toBeVisible();
     expect(within(replies).getByText("Waiting to send")).toBeVisible();
@@ -310,9 +311,11 @@ describe("Needs attention for kept and refused comments", () => {
     render(<ReviewHost guestShare />);
     const group = await screen.findByRole("group", { name: /Needs attention/ });
     await user.click(
-      within(group).getAllByRole("button", {
-        name: /^Dismiss your comment/,
-      })[0],
+      first(
+        within(group).getAllByRole("button", {
+          name: /^Dismiss your comment/,
+        }),
+      ),
     );
     await waitFor(() =>
       expect(within(group).queryByText("First refused")).toBeNull(),

@@ -43,6 +43,7 @@ import {
 import { type HostRoomCapture, useHostRoom } from "../../record/useHostRoom";
 import { useDawStore } from "../../state/dawStore";
 import { expectNoA11yViolations } from "../../test/a11y";
+import { first } from "../../test/at";
 import {
   minimalProject,
   recordParticipant,
@@ -918,7 +919,7 @@ describe("Record stage", () => {
       vi.mocked(loadHostRecordSessions).mockResolvedValue([
         {
           ...ended,
-          participants: [{ ...ended.participants[0], track_id: "t_ava" }],
+          participants: [{ ...first(ended.participants), track_id: "t_ava" }],
         },
       ]);
       mount();
@@ -975,7 +976,7 @@ describe("Record stage", () => {
       vi.mocked(loadHostRecordSessions).mockResolvedValueOnce([
         {
           ...ended,
-          participants: [{ ...ended.participants[0], track_id: "t_ava" }],
+          participants: [{ ...first(ended.participants), track_id: "t_ava" }],
         },
       ]);
       mount();
@@ -984,7 +985,7 @@ describe("Record stage", () => {
       vi.mocked(loadHostRecordSessions).mockResolvedValue([
         {
           ...ended,
-          participants: [{ ...ended.participants[0], track_id: "t_host" }],
+          participants: [{ ...first(ended.participants), track_id: "t_host" }],
         },
       ]);
       act(() => seedClips("t_host", "t_ava"));
@@ -1003,7 +1004,7 @@ describe("Record stage", () => {
       vi.mocked(loadHostRecordSessions).mockResolvedValue([
         {
           ...ended,
-          participants: [{ ...ended.participants[0], track_id: "t_ava" }],
+          participants: [{ ...first(ended.participants), track_id: "t_ava" }],
         },
       ]);
       mount();
@@ -1041,7 +1042,7 @@ describe("Record stage", () => {
       vi.mocked(loadHostRecordSessions).mockResolvedValue([
         {
           ...ended,
-          participants: [{ ...ended.participants[0], track_id: "t_ava" }],
+          participants: [{ ...first(ended.participants), track_id: "t_ava" }],
         },
       ]);
       mount();
@@ -1086,7 +1087,7 @@ describe("Record stage", () => {
       vi.mocked(loadHostRecordSessions).mockResolvedValue([
         {
           ...ended,
-          participants: [{ ...ended.participants[0], track_id: "t_ava" }],
+          participants: [{ ...first(ended.participants), track_id: "t_ava" }],
           ...over,
         },
       ]);
@@ -1454,7 +1455,7 @@ describe("Record stage", () => {
         number: 1,
         participants: [
           {
-            ...ended.participants[0],
+            ...first(ended.participants),
             recovery_status: "incomplete" as const,
             missing_takes: [0],
             landed_takes: [],
@@ -1511,7 +1512,7 @@ describe("Record stage", () => {
         ...ended,
         participants: [
           {
-            ...ended.participants[0],
+            ...first(ended.participants),
             recovery_status: "incomplete" as const,
             missing_takes: [0],
             landed_takes: [],
@@ -1523,7 +1524,7 @@ describe("Record stage", () => {
         ...ended,
         participants: [
           {
-            ...ended.participants[0],
+            ...first(ended.participants),
             recovery_status: "incomplete" as const,
             missing_takes: [0],
             landed_takes: [],
@@ -1593,7 +1594,7 @@ describe("Record stage", () => {
         target_kind: "end" as const,
         participants: [
           {
-            ...ended.participants[0],
+            ...first(ended.participants),
             recovery_status: "needs_attention" as const,
             missing_takes: [0],
             landed_takes: [],

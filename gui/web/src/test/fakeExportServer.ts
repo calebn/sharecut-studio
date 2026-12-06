@@ -11,6 +11,7 @@ import type {
   PipelineJobSnapshot,
 } from "../types/pipeline";
 import type { HostShareRow } from "../types/shares";
+import { at } from "./at";
 
 export const EXPORT_PATH = "/tmp/ep/episode.sharecut";
 
@@ -206,8 +207,8 @@ export function fakeExportServer() {
         const target =
           /\/api\/shares\/(?:(rooms)\/)?([^/]+)\/(revoke|restore)/.exec(url);
         if (target) {
-          const [, rooms, rawId, action] = target;
-          const id = decodeURIComponent(rawId);
+          const [, rooms, , action] = target;
+          const id = decodeURIComponent(at(target, 2));
           const matches = (row: HostShareRow) =>
             rooms ? row.session_id === id : row.token === id;
           if (action === "restore") {

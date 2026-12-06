@@ -11,6 +11,7 @@ import {
   playPendingPreview,
   playSessionPreview,
 } from "../../audio/pendingPreview";
+import { at, first } from "../../test/at";
 
 const heard = vi.hoisted(() => ({
   calls: [] as { mode: string; audition: string }[],
@@ -155,7 +156,7 @@ describe("Review card and player bar share one A/B state", () => {
     expect(audition()).toBe("raw");
     await waitFor(() => expect(heard.calls).toHaveLength(1));
     expect(heard.calls[0]).toEqual({ mode: "current", audition: "raw" });
-    expect(vi.mocked(playPendingPreview).mock.calls[0][3]).toEqual({
+    expect(at(first(vi.mocked(playPendingPreview).mock.calls), 3)).toEqual({
       padSec: 3,
       side: "A",
     });

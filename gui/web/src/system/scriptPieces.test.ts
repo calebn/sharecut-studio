@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { at, first as firstItem } from "../test/at";
 import {
   CUT,
   cutMark,
@@ -21,7 +22,9 @@ import {
   wordLabel,
 } from "./scriptPieces";
 
-const [first, second, third] = SCRIPT_TURNS;
+const first = firstItem(SCRIPT_TURNS);
+const second = at(SCRIPT_TURNS, 1);
+const third = at(SCRIPT_TURNS, 2);
 
 describe("piecesOf", () => {
   it("keeps plain words as one piece each", () => {
@@ -37,7 +40,7 @@ describe("piecesOf", () => {
   });
 
   it("collapses a cut run into one pill with the length the host measured", () => {
-    const [turn] = patchWords([first], spanPatch(1, 3, { mark: CUT }));
+    const turn = firstItem(patchWords([first], spanPatch(1, 3, { mark: CUT })));
     const pieces = piecesOf(turn.words, false);
     expect(pieces[1]).toEqual({
       kind: "cut",
@@ -52,10 +55,12 @@ describe("piecesOf", () => {
   });
 
   it("keeps two neighbouring cuts apart when their ids differ", () => {
-    const [turn] = patchWords([first], {
-      ...spanPatch(1, 2, { mark: cutMark("a", 0.5) }),
-      ...spanPatch(3, 4, { mark: cutMark("b", 0.7) }),
-    });
+    const turn = firstItem(
+      patchWords([first], {
+        ...spanPatch(1, 2, { mark: cutMark("a", 0.5) }),
+        ...spanPatch(3, 4, { mark: cutMark("b", 0.7) }),
+      }),
+    );
     const cuts = piecesOf(turn.words, false).filter((p) => p.kind === "cut");
     expect(
       cuts.map((c) => [
@@ -69,10 +74,12 @@ describe("piecesOf", () => {
   });
 
   it("keeps two neighbouring suggestions apart when their ids differ", () => {
-    const [turn] = patchWords([first], {
-      ...spanPatch(6, 6, { mark: suggestedMark("s1") }),
-      ...spanPatch(7, 7, { mark: suggestedMark("s2") }),
-    });
+    const turn = firstItem(
+      patchWords([first], {
+        ...spanPatch(6, 6, { mark: suggestedMark("s1") }),
+        ...spanPatch(7, 7, { mark: suggestedMark("s2") }),
+      }),
+    );
     const runs = piecesOf(turn.words, false).filter(
       (p) => p.kind === "suggestion",
     );
@@ -83,16 +90,15 @@ describe("piecesOf", () => {
   });
 
   it("shows cut words as words when the text shows", () => {
-    const [turn] = patchWords([first], spanPatch(1, 3, { mark: CUT }));
+    const turn = firstItem(patchWords([first], spanPatch(1, 3, { mark: CUT })));
     const pieces = piecesOf(turn.words, true);
     expect(pieces).toHaveLength(20);
     expect(pieces[2]).toMatchObject({ kind: "word", word: { text: "to" } });
   });
 
   it("keeps a suggested run as one piece even when the cut text shows", () => {
-    const [turn] = patchWords(
-      [first],
-      spanPatch(6, 7, { mark: suggestedMark("s1") }),
+    const turn = firstItem(
+      patchWords([first], spanPatch(6, 7, { mark: suggestedMark("s1") })),
     );
     expect(piecesOf(turn.words, true)[6]).toEqual({
       kind: "suggestion",
@@ -104,10 +110,12 @@ describe("piecesOf", () => {
   });
 
   it("does not merge runs of different marks", () => {
-    const [turn] = patchWords([first], {
-      ...spanPatch(2, 3, { mark: CUT }),
-      ...spanPatch(4, 5, { mark: suggestedMark("s1") }),
-    });
+    const turn = firstItem(
+      patchWords([first], {
+        ...spanPatch(2, 3, { mark: CUT }),
+        ...spanPatch(4, 5, { mark: suggestedMark("s1") }),
+      }),
+    );
     const kinds = piecesOf(turn.words, false)
       .slice(2, 4)
       .map((piece) => [piece.kind, pieceStart(piece), pieceEnd(piece)]);
@@ -118,8 +126,10 @@ describe("piecesOf", () => {
   });
 
   it("groups muted words and keeps each word inside", () => {
-    const [turn] = patchWords([first], spanPatch(12, 14, { mark: MUTED }));
-    const piece = piecesOf(turn.words, false)[12];
+    const turn = firstItem(
+      patchWords([first], spanPatch(12, 14, { mark: MUTED })),
+    );
+    const piece = at(piecesOf(turn.words, false), 12);
     expect(piece.kind).toBe("muted");
     expect([pieceStart(piece), pieceEnd(piece)]).toEqual([12, 14]);
     expect(piece.kind === "muted" && piece.words.map((w) => w.text)).toEqual([
@@ -130,14 +140,16 @@ describe("piecesOf", () => {
   });
 
   it("keeps one muted run across locked and unlocked words", () => {
-    const [turn] = patchWords([first], {
-      ...spanPatch(12, 14, { mark: MUTED }),
-      12: { mark: MUTED, locked: true },
-      14: { mark: MUTED, locked: true },
-    });
+    const turn = firstItem(
+      patchWords([first], {
+        ...spanPatch(12, 14, { mark: MUTED }),
+        12: { mark: MUTED, locked: true },
+        14: { mark: MUTED, locked: true },
+      }),
+    );
     const pieces = piecesOf(turn.words, false);
     expect(pieces.filter((p) => p.kind === "muted")).toHaveLength(1);
-    const run = pieces[12];
+    const run = at(pieces, 12);
     expect([pieceStart(run), pieceEnd(run)]).toEqual([12, 14]);
   });
 });
@@ -183,13 +195,15 @@ describe("linkCuts", () => {
 
 describe("stopsOf", () => {
   it("makes one stop for a pill, one for a run and one for each muted word", () => {
-    const [turn] = patchWords([third], {
-      40: { mark: cutMark("c", 0.4) },
-      41: { mark: cutMark("c", 0.4) },
-      42: { mark: suggestedMark("s") },
-      43: { mark: MUTED },
-      44: { mark: MUTED },
-    });
+    const turn = firstItem(
+      patchWords([third], {
+        40: { mark: cutMark("c", 0.4) },
+        41: { mark: cutMark("c", 0.4) },
+        42: { mark: suggestedMark("s") },
+        43: { mark: MUTED },
+        44: { mark: MUTED },
+      }),
+    );
     expect(stopsOf(piecesOf(turn.words, false))).toEqual([
       { kind: "cut", start: 40, end: 41, id: "c" },
       { kind: "suggestion", start: 42, end: 42, id: "s" },
@@ -199,7 +213,9 @@ describe("stopsOf", () => {
   });
 
   it("finds the stop that holds a word inside a pill", () => {
-    const [turn] = patchWords([third], spanPatch(41, 43, { mark: CUT }));
+    const turn = firstItem(
+      patchWords([third], spanPatch(41, 43, { mark: CUT })),
+    );
     const stops = stopsOf(piecesOf(turn.words, false));
     expect(stopContaining(stops, 42)).toEqual({
       kind: "cut",

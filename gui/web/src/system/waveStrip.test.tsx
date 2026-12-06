@@ -1,5 +1,6 @@
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import { at, first } from "../test/at";
 import { bucketPeaks } from "./peakBuckets";
 import { PeakStrip } from "./waveStrip";
 
@@ -47,7 +48,7 @@ describe("PeakStrip", () => {
     expect(container.querySelector("svg")?.getAttribute("viewBox")).toBe(
       "0 0 100 1",
     );
-    expect(bars[50].getAttribute("height")).toBe("1");
-    expect(bars[0].getAttribute("height")).toBe("0.1");
+    expect(at(bars, 50).getAttribute("height")).toBe("1");
+    expect(first(bars).getAttribute("height")).toBe("0.1");
   });
 });

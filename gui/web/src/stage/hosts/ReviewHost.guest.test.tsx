@@ -14,6 +14,7 @@ import { resolveCommentAnchor } from "../../comments/commentAnchor";
 import { useDawStore } from "../../state/dawStore";
 import { collectUnsent } from "../../state/unsentText";
 import { expectNoA11yViolations } from "../../test/a11y";
+import { at, first } from "../../test/at";
 import { composing, noComposer } from "../../test/composerStore";
 import { deferred } from "../../test/deferred";
 import {
@@ -240,7 +241,7 @@ describe("Review queue for a guest", () => {
     const user = userEvent.setup();
     join("edit", []);
     render(<ReviewHost guestShare />);
-    await user.click(screen.getAllByRole("button", { name: /^Cut/ })[0]);
+    await user.click(first(screen.getAllByRole("button", { name: /^Cut/ })));
     await waitFor(() =>
       expect(postGuest).toHaveBeenCalledWith(
         "tok",
@@ -277,7 +278,9 @@ describe("Review queue for a guest", () => {
     ).toBeNull();
     await userEvent.type(field(), "Lovely{Enter}");
     await waitFor(() => expect(createComment).toHaveBeenCalledTimes(1));
-    expect(createComment.mock.calls[0][1]).toMatchObject({ actionTexts: [] });
+    expect(at(first(createComment.mock.calls), 1)).toMatchObject({
+      actionTexts: [],
+    });
   });
 
   it("pins the guest's chip on typing and lets it follow again when the field is emptied", async () => {

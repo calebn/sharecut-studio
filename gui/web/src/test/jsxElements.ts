@@ -1,3 +1,5 @@
+import { at } from "./at";
+
 /**
  * Source scans of JSX host elements, for governance tests: each element is
  * the text from its `<tag ` to the next one, so an attribute belongs to the
@@ -34,8 +36,8 @@ export function ownsPointerDown(element: JsxElement): boolean {
  * argument of each `hitTargetProps(…)`, a ternary's branches included.
  */
 export function markedKinds(element: JsxElement): string[] {
-  return [...element.text.matchAll(/hitTargetProps\(([^,]+),/g)].flatMap(
-    ([, kind]) => [...kind.matchAll(/"([a-z-]+)"/g)].map((match) => match[1]),
+  return [...element.text.matchAll(/hitTargetProps\(([^,]+),/g)].flatMap((m) =>
+    [...at(m, 1).matchAll(/"([a-z-]+)"/g)].map((match) => at(match, 1)),
   );
 }
 

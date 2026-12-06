@@ -4,6 +4,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { expectNoA11yViolations } from "../test/a11y";
+import { first } from "../test/at";
 import { notesNaming, readableText } from "../test/readableText";
 import { SRC_ROOT } from "../test/sourceFiles";
 import { stubViewportShell } from "../test/viewportShell";
@@ -140,9 +141,9 @@ describe("RoomView", () => {
     renderRoom({ onSelfPress });
     const presses = screen.getAllByRole("button", { name: "Devices" });
     expect(presses).toHaveLength(1);
-    const tile = presses[0].closest(".sys-room-tile");
+    const tile = first(presses).closest(".sys-room-tile");
     expect(tile).toHaveTextContent("Jon");
-    await userEvent.click(presses[0]);
+    await userEvent.click(first(presses));
     expect(onSelfPress).toHaveBeenCalledTimes(1);
   });
 

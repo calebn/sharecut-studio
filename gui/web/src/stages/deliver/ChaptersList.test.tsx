@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
+import { at, first as firstItem } from "../../test/at";
 import { ChaptersList } from "./ChaptersList";
 import { CHAPTERS, TOTAL } from "./deliverFixture";
 import { type Chapter, retimeChapter, retitleChapter } from "./deliverLogic";
@@ -29,7 +30,8 @@ function setup(accept: boolean) {
   return { onRetitle, user: userEvent.setup() };
 }
 
-const first = () => screen.getAllByRole("textbox", { name: /^Title of/ })[0];
+const first = () =>
+  firstItem(screen.getAllByRole("textbox", { name: /^Title of/ }));
 
 describe("ChaptersList title edit", () => {
   it("Escape puts the old title back, sends nothing and keeps focus", async () => {
@@ -59,16 +61,21 @@ describe("ChaptersList title edit", () => {
     await user.click(first());
     await user.tab();
     expect(onRetitle).toHaveBeenCalledTimes(2);
-    expect(onRetitle.mock.calls[1][1]).toBe(onRetitle.mock.calls[0][1]);
+    expect(at(at(onRetitle.mock.calls, 1), 1)).toBe(
+      at(firstItem(onRetitle.mock.calls), 1),
+    );
   });
 
   it("commits a title being typed when another chapter is retimed past it, with no remount", async () => {
     const { user, onRetitle } = setup(true);
     const [a, b] = screen.getAllByRole("textbox", { name: /^Title of/ });
     expect(a).toBeDefined();
+    if (!b) throw new Error("Expected second title textbox");
     await user.click(b);
     await user.keyboard(" draft");
-    const time = screen.getAllByRole("spinbutton", { name: /^Time of/ })[0];
+    const time = firstItem(
+      screen.getAllByRole("spinbutton", { name: /^Time of/ }),
+    );
     await user.click(time);
     await user.keyboard("30:00{Enter}");
     expect(onRetitle).toHaveBeenCalledTimes(1);

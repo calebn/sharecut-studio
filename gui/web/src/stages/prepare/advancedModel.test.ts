@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { at, first, recordAt } from "../../test/at";
 import { pipelineJobSnapshot } from "../../test/fixtures";
 import { pipelineConfig } from "../../test/pipelineConfigFixture";
 import {
@@ -47,15 +48,15 @@ describe("advancedGroups", () => {
   it("reads switches from the enabled steps, and values with their defaults", () => {
     const steps = advancedGroups(cfg, null).flatMap((g) => g.steps);
     const byId = Object.fromEntries(steps.map((s) => [s.id, s]));
-    expect(byId.fill_gate_holes.enabled).toBe(true);
-    expect(byId.analyze_fillers_pauses.enabled).toBe(false);
-    expect(byId.analyze_fillers_pauses.optional).toBe(true);
-    expect(byId.align_tracks.params[0]).toMatchObject({
+    expect(recordAt(byId, "fill_gate_holes").enabled).toBe(true);
+    expect(recordAt(byId, "analyze_fillers_pauses").enabled).toBe(false);
+    expect(recordAt(byId, "analyze_fillers_pauses").optional).toBe(true);
+    expect(recordAt(byId, "align_tracks").params[0]).toMatchObject({
       kind: "scrub",
       value: 4,
       defaultValue: 1,
     });
-    expect(byId.transcribe_tracks.params[0]).toMatchObject({
+    expect(recordAt(byId, "transcribe_tracks").params[0]).toMatchObject({
       kind: "language",
       value: "en",
     });
@@ -66,12 +67,16 @@ describe("advancedGroups", () => {
       config: { transcribe: { language: null } },
       defaults: { transcribe: { language: "en" } },
     });
-    const language = advancedGroups(auto, null)[0].steps[0].params[0];
+    const language = first(
+      first(first(advancedGroups(auto, null)).steps).params,
+    );
     expect(language).toMatchObject({ value: "auto", defaultValue: "en" });
   });
 
   it("words the language help for an English default", () => {
-    const language = advancedGroups(cfg, null)[0].steps[0].params[0];
+    const language = first(
+      first(first(advancedGroups(cfg, null)).steps).params,
+    );
     expect(language).toMatchObject({ value: "en", defaultValue: "en" });
     expect(language.help).toBe(
       "What the speakers talk in. English is the default. For another language, choose it from the list. Use Detect automatically when the language varies.",
@@ -85,7 +90,9 @@ describe("advancedGroups", () => {
       recorded,
     });
     const note = (status: Parameters<typeof advancedGroups>[3]) =>
-      advancedGroups(cfg, null, undefined, status)[0].steps[0].params[0];
+      first(
+        first(first(advancedGroups(cfg, null, undefined, status)).steps).params,
+      );
 
     it("says nothing without a stale transcript", () => {
       expect(note(null)).not.toHaveProperty("note", expect.any(String));
@@ -157,7 +164,7 @@ describe("advancedGroups", () => {
         },
       ],
     });
-    const gaps = advancedGroups(cfg, job)[2].steps.find(
+    const gaps = at(advancedGroups(cfg, job), 2).steps.find(
       (step) => step.id === "fill_gate_holes",
     );
     expect(gaps?.result).toBe("12 gaps filled");
@@ -166,7 +173,7 @@ describe("advancedGroups", () => {
 
 describe("the sound scan row", () => {
   const scan = (config = cfg, personal?: { soundScanStart: boolean }) =>
-    advancedGroups(config, null, personal)[3].steps[1];
+    at(at(advancedGroups(config, null, personal), 3).steps, 1);
 
   it("is the second optional step under Find suggestions, off unless the project turned it on", () => {
     expect(scan()).toMatchObject({
@@ -208,7 +215,9 @@ describe("the sound scan row", () => {
         },
       ],
     });
-    expect(advancedGroups(on, job)[3].steps[1].result).toBe("3 sounds lowered");
+    expect(at(at(advancedGroups(on, job), 3).steps, 1).result).toBe(
+      "3 sounds lowered",
+    );
   });
 
   it("carries the person's own start choice, on unless they turned it off", () => {

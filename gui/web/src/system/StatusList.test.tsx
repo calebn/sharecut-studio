@@ -2,6 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
+import { at, first } from "../test/at";
 import { StatusList } from "./StatusList";
 import { StatusRow } from "./StatusRow";
 
@@ -47,7 +48,9 @@ describe("StatusList", () => {
         <StatusRow state="failed" title="Transcribe" />
       </StatusList>,
     );
-    const [needs, failed] = screen.getAllByRole("listitem");
+    const items = screen.getAllByRole("listitem");
+    const needs = first(items);
+    const failed = at(items, 1);
     expect(within(needs).getByText("Needs you")).toBeInTheDocument();
     expect(within(failed).getByText("Failed")).toBeInTheDocument();
   });

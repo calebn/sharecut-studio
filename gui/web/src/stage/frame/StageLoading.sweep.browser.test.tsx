@@ -1,6 +1,7 @@
 import { composeStories } from "@storybook/react-vite";
 import { afterEach, describe, expect, it } from "vitest";
 import { page } from "vitest/browser";
+import { at, first, last } from "../../test/at";
 import * as loadingStories from "./StageLoading.stories";
 
 const { Edit, EditDark, EditPhone, EditTablet } =
@@ -111,20 +112,20 @@ describe("Edit loading geometry in Chromium", () => {
             `timeline block ${index} has rendered width`,
           ).toBeGreaterThan(0);
           if (index > 0) {
-            expect(rect.top).toBeGreaterThan(rects[index - 1].top);
-            expect(rect.left).toBeCloseTo(rects[0].left, 0);
-            expect(rect.width).toBeCloseTo(rects[0].width, 0);
+            expect(rect.top).toBeGreaterThan(at(rects, index - 1).top);
+            expect(rect.left).toBeCloseTo(first(rects).left, 0);
+            expect(rect.width).toBeCloseTo(first(rects).width, 0);
           }
-          const style = getComputedStyle(timeline[index]);
+          const style = getComputedStyle(at(timeline, index));
           expect(style.backgroundColor).toBe(theme.expectedFill);
           expect(style.backgroundImage).toBe("none");
           expect(style.animationName).toBe("none");
         }
 
         const scriptRect = script.getBoundingClientRect();
-        const timelineBottom = rects[rects.length - 1].bottom;
+        const timelineBottom = last(rects).bottom;
         if (viewport.layout === "wide") {
-          expect(scriptRect.left).toBeGreaterThanOrEqual(rects[0].right);
+          expect(scriptRect.left).toBeGreaterThanOrEqual(first(rects).right);
           expect(scriptRect.top).toBeLessThan(timelineBottom);
         } else if (viewport.layout === "stacked") {
           expect(scriptRect.top).toBeGreaterThanOrEqual(timelineBottom);

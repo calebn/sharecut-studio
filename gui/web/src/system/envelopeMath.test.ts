@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { at } from "../test/at";
 import {
   clampDb,
   DOT_RADIUS_PX,
@@ -251,8 +252,8 @@ function driftPx(from: number, to: number, span: number, height: number) {
   }
   let worst = 0;
   for (let i = 1; i < verts.length; i += 1) {
-    const [ax, ay] = verts[i - 1];
-    const [bx, by] = verts[i];
+    const [ax, ay] = at(verts, i - 1);
+    const [bx, by] = at(verts, i);
     if (ax >= span) break;
     for (let k = 0; k <= 4; k += 1) {
       const x = ax + ((bx - ax) * k) / 4;

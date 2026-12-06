@@ -14,6 +14,7 @@ import { saveClipEdge, TRIM_MODE } from "../../edit/clipEdgeSave";
 import { getClipPlacement } from "../../edit/clipPlacement";
 import { useDawStore } from "../../state/dawStore";
 import { expectNoA11yViolations } from "../../test/a11y";
+import { first } from "../../test/at";
 import {
   editBoundaries,
   minimalProject,
@@ -71,7 +72,7 @@ const second: ClipRow = {
 function open(
   clips: ClipRow[] = [clip],
   trackOverrides: Parameters<typeof sampleTrack>[0] = {},
-  selected = clips[0],
+  selected = first(clips),
   tracks = [sampleTrack({ id: "host", speaker: "Mira", ...trackOverrides })],
 ) {
   useDawStore.getState().hydrate(

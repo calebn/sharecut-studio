@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { at } from "../../test/at";
 import {
   chapterOps,
   clipOps,
@@ -261,7 +262,7 @@ describe("editHeadOf", () => {
       operation: string | null;
     }[] = [];
     for (let i = 0; i < entries.length; i += 1) {
-      const entry = entries[i];
+      const entry = at(entries, i);
       const next = entries[i + 1];
       if (
         next &&

@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import { at } from "../test/at";
 import { PersonPicker } from "./PersonPicker";
 import { ALIKE, PEOPLE } from "./prepareFixtures";
 
@@ -48,7 +49,7 @@ describe("PersonPicker", () => {
     for (const fix of fixes) {
       expect(fix.closest("label")).toBeNull();
     }
-    await userEvent.click(fixes[1]);
+    await userEvent.click(at(fixes, 1));
     expect(onRename).toHaveBeenCalledWith("anneke");
   });
 
@@ -60,7 +61,9 @@ describe("PersonPicker", () => {
   it("tells two people with the same name apart and keys them by id", async () => {
     const onPick = vi.fn();
     render(<PersonPicker people={ALIKE} currentId="sam-a" onPick={onPick} />);
-    const [first, second] = screen.getAllByRole("radio", { name: /^Sam/ });
+    const radios = screen.getAllByRole("radio", { name: /^Sam/ });
+    const first = at(radios, 0);
+    const second = at(radios, 1);
     expect(first).toHaveAccessibleName(/Track 1/);
     expect(second).toHaveAccessibleName(/Track 2/);
     expect(first).toBeChecked();

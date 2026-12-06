@@ -8,6 +8,7 @@ import {
 } from "../../api";
 import { ModelsContext } from "../../models/useModels";
 import { useDawStore } from "../../state/dawStore";
+import { at, first } from "../../test/at";
 import {
   minimalProject,
   pipelineJobSnapshot,
@@ -197,7 +198,7 @@ describe("a language change with audio added to a project that already ran", () 
     });
     const { result } = render();
     await waitFor(() =>
-      expect(result.current.view.rows[1].detail).toBe(
+      expect(at(result.current.view.rows, 1).detail).toBe(
         "Priya and 1 earlier track · re-transcribing in Spanish · 1 kept · Hand fixes kept in English",
       ),
     );
@@ -211,7 +212,7 @@ describe("a language change with audio added to a project that already ran", () 
     await waitFor(() =>
       expect(loadTranscriptLanguageStatus).toHaveBeenCalled(),
     );
-    expect(result.current.view.rows[1].detail).toBe("Priya only · 2 kept");
+    expect(at(result.current.view.rows, 1).detail).toBe("Priya only · 2 kept");
   });
 });
 
@@ -230,8 +231,9 @@ describe("a staged language with hand-fixed transcripts in another language", ()
   it("hands the answer to Advanced as the Language note", async () => {
     const { result } = render();
     await waitFor(() => {
-      const [language] =
-        result.current.advanced.props.groups[0].steps[0].params;
+      const language = first(
+        first(first(result.current.advanced.props.groups).steps).params,
+      );
       expect(language).toMatchObject({
         note: "Hand fixes kept in English.",
       });
@@ -252,7 +254,7 @@ describe("a staged language with hand-fixed transcripts in another language", ()
     const { result } = render();
     await waitFor(() =>
       expect(
-        result.current.advanced.props.groups[0].steps[0].params[0],
+        first(first(first(result.current.advanced.props.groups).steps).params),
       ).toHaveProperty("note"),
     );
     await act(async () => result.current.view.onRetranscribe?.());
@@ -293,7 +295,7 @@ describe("the language claims follow the run", () => {
       "Priya’s audio is new. The other 2 tracks keep their transcripts.",
     );
     expect(
-      result.current.advanced.props.groups[0].steps[0].params[0],
+      first(first(first(result.current.advanced.props.groups).steps).params),
     ).not.toHaveProperty("note", expect.any(String));
   });
 
@@ -301,7 +303,7 @@ describe("the language claims follow the run", () => {
     const result = note();
     await waitFor(() =>
       expect(
-        result.current.advanced.props.groups[0].steps[0].params[0],
+        first(first(first(result.current.advanced.props.groups).steps).params),
       ).toHaveProperty(
         "note",
         "2 transcripts were made in English. The next run re-transcribes them in Spanish.",
@@ -314,7 +316,7 @@ describe("the language claims follow the run", () => {
       }),
     );
     expect(
-      result.current.advanced.props.groups[0].steps[0].params[0],
+      first(first(first(result.current.advanced.props.groups).steps).params),
     ).not.toHaveProperty("note", expect.any(String));
     act(() =>
       useDawStore.setState({
@@ -350,7 +352,7 @@ describe("audio added to a project that already ran", () => {
 
   it("marks the new Source card and the session", () => {
     const { view } = render().result.current;
-    const [session] = view.sessions;
+    const session = first(view.sessions);
     expect(session.status).toBe("new");
     expect(session.sources.map((s) => s.state)).toEqual([
       "ready",
@@ -364,8 +366,8 @@ describe("audio added to a project that already ran", () => {
     expect(result.current.view.handoff).toEqual({ label: "Process new audio" });
     await act(async () => result.current.view.onHandoff());
     expect(start).toHaveBeenCalledOnce();
-    expect(start.mock.calls[0][1]).toMatchObject({ fromStep: undefined });
-    expect(start.mock.calls[0][1]?.skipSteps).toBeUndefined();
+    expect(first(start.mock.calls)[1]).toMatchObject({ fromStep: undefined });
+    expect(first(start.mock.calls)[1]?.skipSteps).toBeUndefined();
   });
 
   it("skips a row for this run only, and Include puts it back", async () => {
@@ -376,16 +378,16 @@ describe("audio added to a project that already ran", () => {
       action: { label: "Include" },
     });
     act(() => result.current.view.onRowAction("align", "include"));
-    expect(result.current.view.rows[2].detail).toBe(
+    expect(at(result.current.view.rows, 2).detail).toBe(
       "All 3 tracks, Priya joins",
     );
     act(() => result.current.view.onRowAction("align", "skip"));
     act(() => result.current.view.onRowAction("suggest", "skip"));
     await act(async () => result.current.view.onHandoff());
-    expect(start.mock.calls[0][1]?.skipSteps).toEqual(
+    expect(first(start.mock.calls)[1]?.skipSteps).toEqual(
       expect.arrayContaining(["align_tracks", "analyze_fillers_pauses"]),
     );
-    expect(start.mock.calls[0][1]?.skipSteps).not.toContain(
+    expect(first(start.mock.calls)[1]?.skipSteps).not.toContain(
       "transcribe_tracks",
     );
   });
@@ -441,7 +443,7 @@ describe("audio added to a project that already ran", () => {
   it("drops a skip whenever the plan is not on screen, not only when audio changes", () => {
     const { result } = render();
     act(() => result.current.view.onRowAction("clean", "skip"));
-    expect(result.current.view.rows[3].detail).toMatch(/^Skipped/);
+    expect(at(result.current.view.rows, 3).detail).toMatch(/^Skipped/);
     act(() =>
       useDawStore.setState({
         pipelineJob: pipelineJobSnapshot({ id: "other", status: "running" }),
@@ -450,7 +452,7 @@ describe("audio added to a project that already ran", () => {
     expect(result.current.view.phase).not.toBe("new-audio");
     act(() => useDawStore.setState({ pipelineJob: null }));
     expect(result.current.view.phase).toBe("new-audio");
-    expect(result.current.view.rows[3].detail).toBe("All 3 tracks");
+    expect(at(result.current.view.rows, 3).detail).toBe("All 3 tracks");
   });
 
   it("goes back to the usual rows once the run covers the new audio", async () => {
@@ -467,7 +469,7 @@ describe("audio added to a project that already ran", () => {
     );
     expect(result.current.view.phase).toBe("transcribing");
     expect(result.current.view.readyNote).toBeUndefined();
-    expect(result.current.view.sessions[0].status).toBe("running");
+    expect(first(result.current.view.sessions).status).toBe("running");
   });
 
   it("says what the run reused, and hands off to Review", async () => {
@@ -501,8 +503,8 @@ describe("audio added to a project that already ran", () => {
     );
     const { view } = result.current;
     expect(view.phase).toBe("done");
-    expect(view.sessions[0].status).toBe("done");
-    expect(view.sessions[0].sources.map((s) => s.state)).toEqual([
+    expect(first(view.sessions).status).toBe("done");
+    expect(first(view.sessions).sources.map((s) => s.state)).toEqual([
       "ready",
       "ready",
       "ready",
@@ -510,7 +512,7 @@ describe("audio added to a project that already ran", () => {
     expect(view.readyNote).toBe(
       "Done in 1 min 12 s. Reused 4 of 6 reported results.",
     );
-    expect(view.rows[1].detail).toBe("1 new · 2 reused");
+    expect(at(view.rows, 1).detail).toBe("1 new · 2 reused");
   });
 
   it("offers nothing new when no run reported reuse", async () => {
@@ -643,8 +645,8 @@ describe("the saved steps in the new-audio plan", () => {
         result.current.view.rows.find((r) => r.id === row)?.action,
       ).toBeUndefined();
       await act(async () => result.current.view.onHandoff());
-      expect(start.mock.calls[0][1]?.enabledSteps).toEqual(saved);
-      expect(start.mock.calls[0][1]?.enabledSteps).not.toContain(step);
+      expect(first(start.mock.calls)[1]?.enabledSteps).toEqual(saved);
+      expect(first(start.mock.calls)[1]?.enabledSteps).not.toContain(step);
       expect(config.enabled).toEqual(saved);
     },
   );
@@ -663,7 +665,7 @@ describe("the saved steps in the new-audio plan", () => {
     );
     act(() => result.current.view.onRowAction("clean", "include"));
     await act(async () => result.current.view.onHandoff());
-    expect(start.mock.calls[0][1]?.enabledSteps).toEqual(config.enabled);
+    expect(first(start.mock.calls)[1]?.enabledSteps).toEqual(config.enabled);
   });
 
   it("does not claim alignment when only its review gate is enabled", () => {
@@ -719,7 +721,7 @@ describe("the saved steps in the new-audio plan", () => {
       result.current.view.rows.find((r) => r.id === "suggest")?.detail,
     ).toBe("Off in Advanced");
     await act(async () => result.current.view.onHandoff());
-    expect(start.mock.calls[0][1]?.enabledSteps).not.toContain(
+    expect(first(start.mock.calls)[1]?.enabledSteps).not.toContain(
       "analyze_fillers_pauses",
     );
   });
@@ -736,10 +738,10 @@ describe("the plan's sound action and recovery controls", () => {
       "Skipped this time. Filler and pause analysis and sound actions are skipped.",
     );
     await act(async () => result.current.view.onHandoff());
-    expect(start.mock.calls[0][1]?.skipSteps).toEqual(
+    expect(first(start.mock.calls)[1]?.skipSteps).toEqual(
       expect.arrayContaining(["apply_sound_actions", "analyze_fillers_pauses"]),
     );
-    expect(start.mock.calls[0][1]?.config).toMatchObject({
+    expect(first(start.mock.calls)[1]?.config).toMatchObject({
       tighten: { enabled: true, apply_non_speech: true },
     });
   });
@@ -800,7 +802,7 @@ describe("the plan's sound action and recovery controls", () => {
       result.current.view.rows.find((r) => r.id === "clean")?.action,
     ).toBeUndefined();
     await act(async () => result.current.view.onHandoff());
-    expect(start.mock.calls[0][1]?.enabledSteps).toEqual(config.enabled);
+    expect(first(start.mock.calls)[1]?.enabledSteps).toEqual(config.enabled);
   });
 
   it("retries a failed settings load through Advanced", () => {
@@ -856,7 +858,7 @@ it("finishes real selected work without ASR, then shows a plan when more media a
     runDisposition: "omitted",
     detail: "Skipped this run",
   });
-  expect(result.current.view.rows[1].action).toBeUndefined();
+  expect(at(result.current.view.rows, 1).action).toBeUndefined();
   act(() =>
     useDawStore.setState({
       project: project(

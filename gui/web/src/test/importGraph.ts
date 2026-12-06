@@ -1,4 +1,5 @@
 import { posix } from "node:path";
+import { at } from "./at";
 
 /**
  * How a module is pulled in: `import` / `export ... from` / a bare side-effect
@@ -154,13 +155,13 @@ export function importEdges(rel: string, text: string): ImportEdge[] {
     }
   };
   for (const m of code.matchAll(FROM_CLAUSE)) {
-    add(m[4], m[1] || isAllTypeSpecifiers(m[2]) ? "type" : "static");
+    add(at(m, 4), m[1] || isAllTypeSpecifiers(at(m, 2)) ? "type" : "static");
   }
   for (const m of code.matchAll(SIDE_EFFECT)) {
-    add(m[2], "static");
+    add(at(m, 2), "static");
   }
   for (const m of code.matchAll(DYNAMIC)) {
-    add(m[3], m[1] ? "type" : "dynamic");
+    add(at(m, 3), m[1] ? "type" : "dynamic");
   }
   return edges;
 }

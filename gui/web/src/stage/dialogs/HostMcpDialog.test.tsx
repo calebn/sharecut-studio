@@ -9,6 +9,7 @@ import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fetchHostMcpActivity } from "../../api/hostMcp";
 import { expectNoA11yViolations } from "../../test/a11y";
+import { at, first } from "../../test/at";
 import { ApiError } from "../../utils/apiError";
 import { HostMcpDialog } from "./HostMcpDialog";
 import {
@@ -919,8 +920,8 @@ describe("HostMcpDialog last-used line", () => {
     );
     await act(async () => {});
     expect(activityMock).toHaveBeenCalledTimes(2);
-    expect(activityMock.mock.calls[0][0]?.aborted).toBe(true);
-    expect(activityMock.mock.calls[1][0]?.aborted).toBe(false);
+    expect(first(first(activityMock.mock.calls))?.aborted).toBe(true);
+    expect(first(at(activityMock.mock.calls, 1))?.aborted).toBe(false);
 
     await act(async () => finishDiscarded(used(0)));
     expect(line()).toBe(

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { at } from "../test/at";
 import {
   contrastRatio,
   resolveToken,
@@ -35,7 +36,9 @@ function hex(c: Rgb): string {
 function over(top: string, bottom: string, alpha: number): string {
   const [a, b] = [rgb(top), rgb(bottom)];
   return hex(
-    [0, 1, 2].map((i) => a[i] * alpha + b[i] * (1 - alpha)) as unknown as Rgb,
+    [0, 1, 2].map(
+      (i) => at(a, i) * alpha + at(b, i) * (1 - alpha),
+    ) as unknown as Rgb,
   );
 }
 
@@ -54,7 +57,7 @@ function gripBar(): { ink: string; alpha: number } {
   if (match == null) {
     throw new Error("--color-sheet-grip is not a color-mix wash");
   }
-  return { ink: match[1], alpha: Number.parseFloat(match[2]) / 100 };
+  return { ink: at(match, 1), alpha: Number.parseFloat(at(match, 2)) / 100 };
 }
 
 function rest(theme: ThemeName, surface = "--color-bg-overlay") {

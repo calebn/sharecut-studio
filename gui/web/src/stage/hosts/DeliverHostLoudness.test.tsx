@@ -15,6 +15,7 @@ import { registerDawCommands } from "../../commands/register";
 import { PENDING } from "../../stages/deliver/feedFixture";
 import { useDawStore } from "../../state/dawStore";
 import { expectNoA11yViolations } from "../../test/a11y";
+import { at, first } from "../../test/at";
 import { deferred } from "../../test/deferred";
 import {
   EXPORT_FINISHED,
@@ -163,7 +164,7 @@ function choice(name: string | RegExp) {
 describe("Reveal in desktop Deliver", () => {
   async function revealButton() {
     vi.stubGlobal("isTauri", true);
-    server.files = [ENTRIES[0]];
+    server.files = [first(ENTRIES)];
     render(<Host />);
     return screen.findByRole("button", { name: /^Reveal episode\.mp3/ });
   }
@@ -259,7 +260,7 @@ describe("host export loudness", () => {
   });
 
   it("marks a completed default export out of date after choosing Broadcast", async () => {
-    server.files = [ENTRIES[0]];
+    server.files = [first(ENTRIES)];
     render(<Host />);
     const exportButton = await exportReady();
     await userEvent.click(exportButton);
@@ -719,7 +720,7 @@ describe("host export loudness", () => {
   });
 
   it("marks a resumed Broadcast export stale when the MP3 bitrate alone changes", async () => {
-    server.files = [ENTRIES[2]];
+    server.files = [at(ENTRIES, 2)];
     const { land } = renderWithLanding(<Host />, {
       status: modelStatus(registryRows()),
     });
@@ -786,7 +787,7 @@ describe("host export loudness", () => {
   });
 
   it("distinguishes canonical settings changes from an episode edit", async () => {
-    server.files = [ENTRIES[0]];
+    server.files = [first(ENTRIES)];
     render(<Host />);
     await userEvent.click(await exportReady());
     await waitFor(() => expect(server.watchers()).toBe(1));
@@ -897,7 +898,7 @@ describe("host export loudness", () => {
       },
     });
     server.config = configAtLra(11);
-    server.files = [ENTRIES[0]];
+    server.files = [first(ENTRIES)];
     render(<Host />);
     await userEvent.click(await exportReady());
     await waitFor(() => expect(server.watchers()).toBe(1));
@@ -956,7 +957,7 @@ describe("host export loudness", () => {
         config: { export: { wav: false, formats: [low, high] } },
       };
       server.config = original;
-      server.files = [ENTRIES[0]];
+      server.files = [first(ENTRIES)];
       render(<Host />);
       await userEvent.click(await exportReady());
       await waitFor(() => expect(server.watchers()).toBe(1));
@@ -1130,7 +1131,7 @@ describe("host export loudness", () => {
   });
 
   it("does not infer an edit from an audio inventory stale flag", async () => {
-    server.files = [{ ...ENTRIES[0], current: false }];
+    server.files = [{ ...first(ENTRIES), current: false }];
     render(<Host />);
     const link = await screen.findByRole("link", {
       name: "Download episode.mp3, 64 B",

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { at, first } from "../../test/at";
 import {
   CHOOSER_CAPTION_HALF_PX,
   CHOOSER_CHIP_PX,
@@ -55,8 +56,8 @@ describe("layoutChips", () => {
   it("puts two chips 52 px apart, centred on the point", () => {
     const { centers } = layoutChips(2, finger, bounds);
     expect(centers.map((c) => c.x)).toEqual([134, 186]);
-    expect(centers[0].y).toBe(250);
-    expect(centers[1].y).toBe(250);
+    expect(first(centers).y).toBe(250);
+    expect(at(centers, 1).y).toBe(250);
   });
 
   it("keeps every chip's lower edge at least 28 px above the point, exactly 28 for the outermost of 2 to 5", () => {
@@ -68,7 +69,7 @@ describe("layoutChips", () => {
       const lowest = Math.max(...centers.map((c) => c.y));
       expect(finger.y - (lowest + HALF_CHIP)).toBeCloseTo(28, 10);
     }
-    const middle = layoutChips(3, finger, bounds).centers[1];
+    const middle = at(layoutChips(3, finger, bounds).centers, 1);
     expect(finger.y - (middle.y + HALF_CHIP)).toBe(34);
   });
 
@@ -94,10 +95,10 @@ describe("layoutChips", () => {
 
   it("clamps the fan 16 px inside the box at a side edge", () => {
     const left = layoutChips(3, { x: 5, y: 300 }, bounds).centers;
-    expect(left[0].x - HALF_CHIP).toBe(16);
+    expect(first(left).x - HALF_CHIP).toBe(16);
     expect(left.map((c) => c.x)).toEqual([38, 90, 142]);
     const right = layoutChips(3, { x: 318, y: 300 }, bounds).centers;
-    expect(right[2].x + HALF_CHIP).toBe(320 - 16);
+    expect(at(right, 2).x + HALF_CHIP).toBe(320 - 16);
   });
 
   it("opens below the point when the room above cannot hold the rise, the chip and the caption", () => {
@@ -107,8 +108,8 @@ describe("layoutChips", () => {
     expect(layoutChips(3, { x: 160, y: edge }, bounds).placement).toBe("above");
     const below = layoutChips(3, { x: 160, y: edge - 1 }, bounds);
     expect(below.placement).toBe("below");
-    expect(below.centers[1].y).toBe(edge - 1 + 56);
-    expect(below.centers[0].y).toBe(edge - 1 + 56 - 6);
+    expect(at(below.centers, 1).y).toBe(edge - 1 + 56);
+    expect(first(below.centers).y).toBe(edge - 1 + 56 - 6);
   });
 
   it("takes the roomier side when neither holds the fan", () => {
@@ -174,21 +175,28 @@ describe("layoutChips at a larger chip and root", () => {
         const scale = chip / 44;
         for (const x of xs) {
           const box = { left: 0, top: 0, right: 393, bottom: 600 };
-          const at = { x, y: 300 };
-          const { centers, caption, captionMax } = layoutChips(count, at, box, {
-            chip,
-            rem,
-          });
+          const origin = { x, y: 300 };
+          const { centers, caption, captionMax } = layoutChips(
+            count,
+            origin,
+            box,
+            {
+              chip,
+              rem,
+            },
+          );
           for (let i = 1; i < centers.length; i++) {
-            const dx = centers[i].x - centers[i - 1].x;
-            const dy = centers[i].y - centers[i - 1].y;
+            const dx = at(centers, i).x - at(centers, i - 1).x;
+            const dy = at(centers, i).y - at(centers, i - 1).y;
             expect(Math.hypot(dx, dy)).toBeGreaterThanOrEqual(
               chip + 8 * scale - 0.001,
             );
           }
-          const outer = Math.max(...centers.map((c) => Math.abs(c.y - at.y)));
+          const outer = Math.max(
+            ...centers.map((c) => Math.abs(c.y - origin.y)),
+          );
           const lowest = Math.min(
-            ...centers.map((c) => Math.abs(c.y - at.y) - chip / 2),
+            ...centers.map((c) => Math.abs(c.y - origin.y) - chip / 2),
           );
           expect(lowest).toBeGreaterThanOrEqual(28 - 0.001);
           expect(outer).toBeGreaterThan(0);
@@ -212,9 +220,9 @@ describe("layoutChips at a larger chip and root", () => {
       { left: 0, top: 0, right: 393, bottom: 600 },
       { chip: 66, rem: 24 },
     );
-    expect(300 - centers[0].y - 33).toBeCloseTo(28, 5);
-    expect(300 - centers[1].y).toBeCloseTo(70, 5);
-    expect(centers[1].x - centers[0].x).toBe(78);
+    expect(300 - first(centers).y - 33).toBeCloseTo(28, 5);
+    expect(300 - at(centers, 1).y).toBeCloseTo(70, 5);
+    expect(at(centers, 1).x - first(centers).x).toBe(78);
   });
 
   it("needs the scaled rise, half a chip and the caption room before it opens above", () => {

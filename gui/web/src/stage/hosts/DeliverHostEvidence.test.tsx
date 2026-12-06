@@ -15,6 +15,7 @@ import { registerDawCommands } from "../../commands/register";
 import { FeaturesContext } from "../../extensions/FeaturesContext";
 import { FEATURE_SHARE_UI_MENU } from "../../extensions/features";
 import { useDawStore } from "../../state/dawStore";
+import { at, first } from "../../test/at";
 import { deferred } from "../../test/deferred";
 import { fakeExportServer } from "../../test/fakeExportServer";
 import { minimalProject, sampleTrack } from "../../test/fixtures";
@@ -65,7 +66,7 @@ const RECEIPT = {
 };
 const FILES = [
   {
-    id: FILE_IDS[0],
+    id: first(FILE_IDS),
     name: "audio.wav",
     kind: "audio",
     label: "Podcast (-16 LUFS) · WAV",
@@ -74,7 +75,7 @@ const FILES = [
     ticket: "podcast-wav-ticket",
   },
   {
-    id: FILE_IDS[1],
+    id: at(FILE_IDS, 1),
     name: "audio.mp3",
     kind: "audio",
     label: "Podcast (-16 LUFS) · MP3",
@@ -327,7 +328,7 @@ it("ignores a pending settings reply after leaving and revisiting the same recei
 
   act(() => useDawStore.setState({ stage: "edit" }));
   expect(screen.getByText("another stage")).toBeVisible();
-  expect(server.settingsRequests[0].signal?.aborted).toBe(true);
+  expect(first(server.settingsRequests).signal?.aborted).toBe(true);
   const newer = deferred<Response>();
   server.readSettings = () => newer.promise;
   act(() => useDawStore.setState({ stage: "deliver" }));

@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import { first as firstItem } from "../../test/at";
 import { ClipsRow } from "./ClipsRow";
 import { CLIPS, TOTAL } from "./deliverFixture";
 
@@ -36,7 +37,7 @@ describe("ClipsRow editable", () => {
     renderRow({ editable: false });
     expect(screen.queryAllByRole("textbox", { name: /^Title of/ })).toEqual([]);
     expect(screen.queryAllByRole("button", { name: /^Approve / })).toEqual([]);
-    expect(screen.getByText(CLIPS[0].title)).toBeVisible();
+    expect(screen.getByText(firstItem(CLIPS).title)).toBeVisible();
   });
 });
 
@@ -91,7 +92,10 @@ describe("ClipsRow commitTitles", () => {
     expect(onRetitle).not.toHaveBeenCalled();
     await userEvent.keyboard("{Enter}");
     expect(onRetitle).toHaveBeenCalledOnce();
-    expect(onRetitle).toHaveBeenCalledWith(CLIPS[0].id, `${CLIPS[0].title}ab`);
+    expect(onRetitle).toHaveBeenCalledWith(
+      firstItem(CLIPS).id,
+      `${firstItem(CLIPS).title}ab`,
+    );
     await userEvent.keyboard("{Backspace}{Backspace}");
     await userEvent.tab();
     expect(onRetitle).toHaveBeenCalledTimes(1);

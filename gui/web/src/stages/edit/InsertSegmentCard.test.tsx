@@ -20,6 +20,7 @@ import {
   segment,
 } from "../../segments/fixtures";
 import { expectNoA11yViolations } from "../../test/a11y";
+import { at, first } from "../../test/at";
 import { ApiError } from "../../utils/apiError";
 import {
   INSERT_EMPTY_LIBRARY,
@@ -1201,8 +1202,8 @@ describe("InsertSegmentCard bottom", () => {
       />,
     );
     await screen.findByRole("dialog", { name: "Insert segment" });
-    await userEvent.click(screen.getAllByText(/outro-77de/)[0]);
-    const usable = screen.getAllByRole("radio")[1];
+    await userEvent.click(first(screen.getAllByText(/outro-77de/)));
+    const usable = at(screen.getAllByRole("radio"), 1);
     usable.focus();
     await waitFor(() => expect(usable).toHaveFocus());
     await userEvent.keyboard("{ArrowDown}");

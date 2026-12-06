@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { first as firstItem, at as indexAt } from "../test/at";
 import { CUT, patchWords, SCRIPT_TURNS, spanPatch } from "./scriptFixtures";
 import type { ScriptPiece, ScriptStop, ScriptTurn } from "./scriptPieces";
 import {
@@ -149,7 +150,7 @@ describe("spanOf", () => {
 });
 
 describe("sentenceSpan", () => {
-  const first = SCRIPT_TURNS[0].words;
+  const first = firstItem(SCRIPT_TURNS).words;
   it("runs from after the previous full stop to the next one", () => {
     expect(sentenceSpan(first, 12)).toEqual({ start: 5, end: 19 });
     expect(sentenceSpan(first, 2)).toEqual({ start: 0, end: 4 });
@@ -157,7 +158,7 @@ describe("sentenceSpan", () => {
     expect(sentenceSpan(first, 5)).toEqual({ start: 5, end: 19 });
   });
   it("takes a turn with no stop as one sentence and ignores an index outside it", () => {
-    const words = SCRIPT_TURNS[3].words;
+    const words = indexAt(SCRIPT_TURNS, 3).words;
     expect(sentenceSpan(words, 47)).toEqual({ start: 45, end: 53 });
     expect(sentenceSpan(words, 9)).toBeNull();
   });
@@ -372,37 +373,45 @@ describe("navigate by line", () => {
 
 describe("dragEdge", () => {
   it("moves the start or the end onto the place it is dragged to", () => {
-    expect(dragEdge(stops, words(1, 5), "start", stops[0])).toEqual(
+    expect(dragEdge(stops, words(1, 5), "start", firstItem(stops))).toEqual(
       words(0, 5),
     );
-    expect(dragEdge(stops, words(1, 5), "end", stops[5])).toEqual(words(1, 8));
-    expect(dragEdge(stops, words(5, 8), "start", stops[2])).toEqual(
+    expect(dragEdge(stops, words(1, 5), "end", indexAt(stops, 5))).toEqual(
+      words(1, 8),
+    );
+    expect(dragEdge(stops, words(5, 8), "start", indexAt(stops, 2))).toEqual(
       words(2, 8),
     );
-    expect(dragEdge(stops, words(0, 1), "end", stops[4])).toEqual(words(0, 7));
+    expect(dragEdge(stops, words(0, 1), "end", indexAt(stops, 4))).toEqual(
+      words(0, 7),
+    );
   });
 
   it("stops the start on the last place and the end on the first", () => {
-    expect(dragEdge(stops, words(1, 5), "start", stops[5])).toEqual(
+    expect(dragEdge(stops, words(1, 5), "start", indexAt(stops, 5))).toEqual(
       words(5, 5),
     );
-    expect(dragEdge(stops, words(1, 5), "end", stops[0])).toEqual(words(1, 1));
+    expect(dragEdge(stops, words(1, 5), "end", firstItem(stops))).toEqual(
+      words(1, 1),
+    );
   });
 
   it("keeps which side the anchor is on", () => {
-    expect(dragEdge(stops, words(5, 1), "start", stops[0])).toEqual(
+    expect(dragEdge(stops, words(5, 1), "start", firstItem(stops))).toEqual(
       words(5, 0),
     );
-    expect(dragEdge(stops, words(5, 1), "end", stops[5])).toEqual(words(8, 1));
+    expect(dragEdge(stops, words(5, 1), "end", indexAt(stops, 5))).toEqual(
+      words(8, 1),
+    );
   });
 
   it("reports nothing when the edge stays or the selection is not words", () => {
-    expect(dragEdge(stops, words(1, 5), "start", stops[1])).toBeNull();
-    expect(dragEdge(stops, words(1, 1), "start", stops[3])).toBeNull();
+    expect(dragEdge(stops, words(1, 5), "start", indexAt(stops, 1))).toBeNull();
+    expect(dragEdge(stops, words(1, 1), "start", indexAt(stops, 3))).toBeNull();
     expect(
-      dragEdge(stops, { kind: "cut", id: "c" }, "end", stops[5]),
+      dragEdge(stops, { kind: "cut", id: "c" }, "end", indexAt(stops, 5)),
     ).toBeNull();
-    expect(dragEdge(stops, null, "end", stops[5])).toBeNull();
+    expect(dragEdge(stops, null, "end", indexAt(stops, 5))).toBeNull();
   });
 });
 
@@ -453,7 +462,10 @@ describe("marginStep", () => {
 
 describe("trackSpans", () => {
   const two = (speakers: string[]): ScriptTurn[] =>
-    SCRIPT_TURNS.map((turn, at) => ({ ...turn, speakerId: speakers[at] }));
+    SCRIPT_TURNS.map((turn, at) => ({
+      ...turn,
+      speakerId: indexAt(speakers, at),
+    }));
 
   it("covers each speaker's words on that speaker's track when a span crosses a speaker change", () => {
     expect(trackSpans(SCRIPT_TURNS, { start: 17, end: 42 })).toEqual([
@@ -477,10 +489,12 @@ describe("trackSpans", () => {
   });
 
   it("gives a track that speaks on both sides of another one a single run", () => {
-    const [a, b] = trackSpans(two(["a", "b", "a", "b"]), {
+    const spans = trackSpans(two(["a", "b", "a", "b"]), {
       start: 18,
       end: 41,
     });
+    const a = firstItem(spans);
+    const b = indexAt(spans, 1);
     expect([a.speakerId, a.startIndex, a.endIndex, a.turnIds]).toEqual([
       "a",
       18,
@@ -545,8 +559,8 @@ describe("right-to-left lines", () => {
       end: i,
     }));
     const reached = nearestStop(rtl, 100, 10) ?? 0;
-    expect(extendTo(0, stops[reached])).toEqual(words(0, 2));
-    expect(extendTo(2, stops[nearestStop(rtl, 220, 10) ?? 0])).toEqual(
+    expect(extendTo(0, indexAt(stops, reached))).toEqual(words(0, 2));
+    expect(extendTo(2, indexAt(stops, nearestStop(rtl, 220, 10) ?? 0))).toEqual(
       words(2, 0),
     );
   });

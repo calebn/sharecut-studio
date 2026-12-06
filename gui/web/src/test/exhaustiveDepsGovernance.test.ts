@@ -12,8 +12,8 @@ function findSuppressions(
   for (const { rel, text } of files) {
     if (rel === SELF) continue;
     const lines = text.split("\n");
-    for (let i = 0; i < lines.length; i += 1) {
-      if (SUPPRESSION_PATTERN.test(lines[i])) {
+    for (const [i, line] of lines.entries()) {
+      if (SUPPRESSION_PATTERN.test(line)) {
         hits.push(`${rel}:${i + 1}`);
       }
       SUPPRESSION_PATTERN.lastIndex = 0;

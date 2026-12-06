@@ -3,7 +3,10 @@
  * Throws a clear error when an expected element or key is missing.
  */
 
-export function at<T>(list: ArrayLike<T>, index: number): T {
+export function at<T>(
+  list: ArrayLike<T>,
+  index: number,
+): Exclude<T, undefined> {
   const normalized = index < 0 ? list.length + index : index;
   if (normalized < 0 || normalized >= list.length) {
     throw new Error(
@@ -14,21 +17,21 @@ export function at<T>(list: ArrayLike<T>, index: number): T {
   if (value === undefined) {
     throw new Error(`Expected defined item at index ${String(index)}`);
   }
-  return value;
+  return value as Exclude<T, undefined>;
 }
 
-export function first<T>(list: ArrayLike<T>): T {
+export function first<T>(list: ArrayLike<T>): Exclude<T, undefined> {
   return at(list, 0);
 }
 
-export function last<T>(list: ArrayLike<T>): T {
+export function last<T>(list: ArrayLike<T>): Exclude<T, undefined> {
   return at(list, -1);
 }
 
 export function recordAt<V>(
   record: Readonly<Record<string, V>>,
   key: string,
-): V {
+): Exclude<V, undefined> {
   if (!Object.hasOwn(record, key)) {
     throw new Error(`Expected key "${key}" on record`);
   }
@@ -36,5 +39,5 @@ export function recordAt<V>(
   if (value === undefined) {
     throw new Error(`Expected defined value for key "${key}"`);
   }
-  return value;
+  return value as Exclude<V, undefined>;
 }

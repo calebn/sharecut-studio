@@ -1,6 +1,7 @@
 import { composeStories } from "@storybook/react-vite";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
+import { first } from "../../test/at";
 import * as stories from "./ReviewHost.stories";
 
 const { GuestCommenterTranscriptPending, GuestCommenterTranscriptFailure } =
@@ -23,9 +24,9 @@ afterEach(() => {
 
 async function expectWholeControl(element: HTMLElement) {
   const ratio = await new Promise<number>((resolve) => {
-    const observer = new IntersectionObserver(([entry]) => {
+    const observer = new IntersectionObserver((entries) => {
       observer.disconnect();
-      resolve(entry.intersectionRatio);
+      resolve(first(entries).intersectionRatio);
     });
     observer.observe(element);
   });
@@ -37,7 +38,7 @@ async function expectWholeControl(element: HTMLElement) {
     [rect.left + rect.width / 2, rect.bottom - 2],
     [rect.left + 2, rect.top + rect.height / 2],
     [rect.left + rect.width / 2, rect.top + rect.height / 2],
-  ]) {
+  ] as const) {
     const painted = document.elementFromPoint(x, y);
     expect(painted === element || element.contains(painted)).toBe(true);
   }

@@ -1,6 +1,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../../api";
+import { first } from "../../test/at";
 import { useTranscriptFlow } from "./useTranscriptFlow";
 
 vi.mock("../../api", async (importOriginal) => ({
@@ -168,10 +169,11 @@ describe("useTranscriptFlow", () => {
     );
     const { result, rerender } = mount({ projectPath: "/a", revision: 1 });
     await waitFor(() => expect(api.exportTranscript).toHaveBeenCalledTimes(1));
-    const first = vi.mocked(api.exportTranscript).mock.calls[0][2]?.signal;
-    expect(first?.aborted).toBe(false);
+    const firstSignal = first(vi.mocked(api.exportTranscript).mock.calls)[2]
+      ?.signal;
+    expect(firstSignal?.aborted).toBe(false);
     rerender({ projectPath: "/a", revision: 2 });
-    expect(first?.aborted).toBe(true);
+    expect(firstSignal?.aborted).toBe(true);
     await waitFor(() => expect(result.current.preview.kind).toBe("ready"));
     await act(async () =>
       finish({
@@ -180,7 +182,7 @@ describe("useTranscriptFlow", () => {
       }),
     );
     const preview = result.current.preview;
-    expect(preview.kind === "ready" && preview.preview.shown[0].text).toBe(
+    expect(preview.kind === "ready" && first(preview.preview.shown).text).toBe(
       "Hi.",
     );
   });

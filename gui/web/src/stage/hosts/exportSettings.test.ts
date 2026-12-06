@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { first } from "../../test/at";
 import { SRC_ROOT } from "../../test/sourceFiles";
 import {
   exportResultCopy,
@@ -148,13 +149,13 @@ describe("exportSettingsFromConfig", () => {
       export: { formats: [configured] },
     });
     expect(settings.choices.map((c) => c.key)).toEqual(["m4a", "flac"]);
-    expect(settings.choices[0].spec).toEqual(configured);
-    expect(settings.choices[0].label).toBe("M4A");
+    expect(first(settings.choices).spec).toEqual(configured);
+    expect(first(settings.choices).label).toBe("M4A");
   });
 
   it("labels M4A as AAC only when the codec is AAC", () => {
     const label = (spec: Record<string, unknown>) =>
-      exportSettingsFromConfig({ export: { formats: [spec] } }).choices[0]
+      first(exportSettingsFromConfig({ export: { formats: [spec] } }).choices)
         .label;
     expect(label({ ext: "m4a" })).toBe("M4A (AAC) · 128 kbps");
     expect(label({ ext: "m4a", bitrate_kbps: 96 })).toBe("M4A (AAC) · 96 kbps");
@@ -175,7 +176,7 @@ describe("exportSettingsFromConfig", () => {
       const settings = exportSettingsFromConfig({
         export: { formats: [entry] },
       });
-      expect(settings.choices[0].spec).toEqual(M4A_PRESET);
+      expect(first(settings.choices).spec).toEqual(M4A_PRESET);
       expect(selectedFormats(settings, ["m4a"])).toEqual([M4A_PRESET]);
     }
   });
@@ -184,8 +185,8 @@ describe("exportSettingsFromConfig", () => {
     const custom = exportSettingsFromConfig({
       export: { formats: [{ ext: "m4a", codec: "alac" }] },
     });
-    expect(custom.choices[0].spec).toEqual({ ext: "m4a", codec: "alac" });
-    expect(custom.choices[0].label).toBe("M4A");
+    expect(first(custom.choices).spec).toEqual({ ext: "m4a", codec: "alac" });
+    expect(first(custom.choices).label).toBe("M4A");
   });
 
   it("sends every checked format, M4A and FLAC together", () => {
@@ -299,7 +300,7 @@ describe("resolved hosted output settings", () => {
     ({ aliases, expected }) => {
       const settings = config([{ ...aliases, ...mp3Encoding }]);
       expect.soft(settings.configured).toEqual(["mp3"]);
-      expect.soft(settings.choices[0].label).toBe("MP3 · 128 kbps");
+      expect.soft(first(settings.choices).label).toBe("MP3 · 128 kbps");
       expect(resolveExport(settings, ["mp3"])).toEqual([
         { ...expected, ...mp3Encoding },
       ]);
@@ -434,7 +435,7 @@ describe("resolved hosted output settings", () => {
   it("snapshots nested submitted specs and preserves unavailable settings and explicit empty formats", () => {
     const settings = config([mp3]);
     const options = structuredClone(mp3.options);
-    settings.choices[0].spec.options = options;
+    first(settings.choices).spec.options = options;
     const resolved = resolveExport(settings, ["mp3"]);
     options.metadata.title = "Revised";
     options.flags.reverse();

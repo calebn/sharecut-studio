@@ -32,12 +32,14 @@ function sources(theme: ThemeName): string[] {
   }
 }
 
+import { at } from "./at";
+
 /** The theme's custom properties as declared, later declarations winning. */
 export function themeTokens(theme: ThemeName): Map<string, string> {
   const tokens = new Map<string, string>();
   for (const text of sources(theme)) {
     for (const m of text.matchAll(/(--[\w-]+)\s*:\s*([^;{}]+);/g)) {
-      tokens.set(m[1], m[2].trim());
+      tokens.set(at(m, 1), at(m, 2).trim());
     }
   }
   return tokens;
@@ -54,7 +56,7 @@ export function resolveToken(
     throw new Error(`Unresolved token ${name}`);
   }
   const ref = value.match(/^var\((--[\w-]+)\)$/);
-  return ref ? resolveToken(tokens, ref[1], depth + 1) : value;
+  return ref ? resolveToken(tokens, at(ref, 1), depth + 1) : value;
 }
 
 function channel(c: number): number {
@@ -67,7 +69,7 @@ function luminance(hex: string): number {
   if (m == null) {
     throw new Error(`Not a #rrggbb color: ${hex}`);
   }
-  const n = Number.parseInt(m[1], 16);
+  const n = Number.parseInt(at(m, 1), 16);
   return (
     0.2126 * channel((n >> 16) & 255) +
     0.7152 * channel((n >> 8) & 255) +
@@ -77,6 +79,9 @@ function luminance(hex: string): number {
 
 /** WCAG 2.x contrast ratio of two #rrggbb colors. */
 export function contrastRatio(a: string, b: string): number {
-  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  const aLum = luminance(a);
+  const bLum = luminance(b);
+  const hi = Math.max(aLum, bLum);
+  const lo = Math.min(aLum, bLum);
   return (hi + 0.05) / (lo + 0.05);
 }

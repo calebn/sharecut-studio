@@ -19,6 +19,7 @@ import {
   SHARE_DEFAULTS,
 } from "../../stages/deliver/shareLogic";
 import { useDawStore } from "../../state/dawStore";
+import { first, recordAt } from "../../test/at";
 import { recordParticipant, recordSnapshot } from "../../test/fixtures";
 import type { HostShareRow } from "../../types/shares";
 import { ApiError } from "../../utils/apiError";
@@ -362,8 +363,10 @@ describe("creating a link", () => {
     expect(createHostShare).toHaveBeenCalledOnce();
     expect(write).toHaveBeenCalledOnce();
     await act(async () => minted.resolve(liveRow));
-    const item = write.mock.calls[0][0][0] as FakeItem;
-    expect(await (await item.items["text/plain"]).text()).toBe(liveRow.url);
+    const item = first(first(first(write.mock.calls))) as FakeItem;
+    expect(await (await recordAt(item.items, "text/plain")).text()).toBe(
+      liveRow.url,
+    );
     await waitFor(() =>
       expect(announcement()).toBe("Review link created and copied"),
     );
@@ -462,8 +465,10 @@ describe("creating a link", () => {
     createHostShare.mockReturnValue(minted.promise);
     mount();
     act(() => flow.create());
-    const item = write.mock.calls[0][0][0] as FakeItem;
-    const refused = expect(item.items["text/plain"]).rejects.toThrow();
+    const item = first(first(first(write.mock.calls))) as FakeItem;
+    const refused = expect(
+      recordAt(item.items, "text/plain"),
+    ).rejects.toThrow();
     leaveDeliver();
     await act(async () => minted.resolve(liveRow));
     await refused;
@@ -1874,7 +1879,7 @@ describe("stopping a link", () => {
     await waitFor(() => expect(announcement()).toBe("Link stopped."));
     expect(toast()?.reverse).not.toBeNull();
     expect(toast()?.dwellMs).toBe(9500);
-    await waitFor(() => expect(flow.rows[0].usable).toBe(false));
+    await waitFor(() => expect(first(flow.rows).usable).toBe(false));
   });
 
   it("restores the link on Undo and lists again", async () => {
@@ -2861,8 +2866,8 @@ describe("creating record links with a current room", () => {
       act(() => flow.createRecord());
       expect(write).toHaveBeenCalledOnce();
       await waitFor(() => expect(createHostRecordRoom).toHaveBeenCalledOnce());
-      const item = write.mock.calls[0][0][0] as FakeItem;
-      expect(await (await item.items["text/plain"]).text()).toBe(
+      const item = first(first(first(write.mock.calls))) as FakeItem;
+      expect(await (await recordAt(item.items, "text/plain")).text()).toBe(
         minted.guest.url,
       );
     });
@@ -2875,8 +2880,10 @@ describe("creating record links with a current room", () => {
       await mountRoom();
       act(() => flow.createRecord());
       expect(write).toHaveBeenCalledOnce();
-      const item = write.mock.calls[0][0][0] as FakeItem;
-      await expect(item.items["text/plain"]).rejects.toThrow(CREATE_HELD_LIVE);
+      const item = first(first(first(write.mock.calls))) as FakeItem;
+      await expect(recordAt(item.items, "text/plain")).rejects.toThrow(
+        CREATE_HELD_LIVE,
+      );
       await held(CREATE_HELD_LIVE);
     });
   });

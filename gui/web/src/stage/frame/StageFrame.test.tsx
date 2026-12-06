@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearRegisteredCommands } from "../../commands/execute";
 import { registerDawCommands } from "../../commands/register";
 import { useDawStore } from "../../state/dawStore";
+import { first } from "../../test/at";
 import { blockStorage } from "../../test/blockStorage";
 import {
   minimalProject,
@@ -55,7 +56,7 @@ function saveDot(header: HTMLElement) {
 }
 
 function bar() {
-  return screen.getAllByRole("tablist", { name: "Stages" })[0];
+  return first(screen.getAllByRole("tablist", { name: "Stages" }));
 }
 
 function seedTrack() {
@@ -188,7 +189,7 @@ describe("StageFrame header", () => {
         shareCapabilities: caps ? [...caps] : null,
       });
       mount();
-      const header = screen.getAllByRole("banner")[0];
+      const header = first(screen.getAllByRole("banner"));
       await waitFor(() => expect(saveDot(header)).toHaveTextContent(text));
     },
   );
@@ -203,7 +204,7 @@ describe("StageFrame header", () => {
     });
     mount();
     expect(document.querySelector(".stage-frame--phone")).not.toBeNull();
-    const header = screen.getAllByRole("banner")[0];
+    const header = first(screen.getAllByRole("banner"));
     await waitFor(() => expect(saveDot(header)).toHaveTextContent(/^Saved$/));
   });
 });
@@ -750,7 +751,7 @@ describe("StageFrame undo tip", () => {
     cut({ undo: head });
     const note = screen.getByRole("note");
     expect(note).toHaveTextContent("Two-finger tap to undo");
-    const header = screen.getAllByRole("banner")[0];
+    const header = first(screen.getAllByRole("banner"));
     expect(header).toContainElement(note);
     expect(note.closest(".sys-coach")).toContainElement(
       within(header).getByRole("button", { name: "Undo" }),

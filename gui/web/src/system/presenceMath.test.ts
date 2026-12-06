@@ -364,7 +364,8 @@ describe("coveredTicks", () => {
   it("covers a label whose ink the flag overlaps, and no other", () => {
     const tick = labelled[1];
     expect(tick).toBeDefined();
-    const x = Math.round(tick?.x ?? 0);
+    if (!tick) throw new Error("Expected tick");
+    const x = Math.round(tick.x);
     const covered = coveredTicks(ticks, [flagAt(x)], rem);
     expect([...covered]).toEqual([tickKey(tick)]);
   });
