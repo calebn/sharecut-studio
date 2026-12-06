@@ -756,6 +756,7 @@ describe("HelpDialog fallback", () => {
         expect(screen.queryByRole("dialog", { name: REPORT_TITLE })).toBeNull(),
       );
       await user.click(screen.getByRole("button", { name: "Open help" }));
+      await waitForDialogFocus();
       await toReport();
       expect(await screen.findByLabelText("Describe the problem")).toHaveValue(
         "Opening an episode fails",
@@ -798,6 +799,7 @@ describe("HelpDialog fallback", () => {
     rerender(
       <HelpDialog open initialStep="report" onClose={() => undefined} />,
     );
+    await waitForDialogFocus();
     await user.click(await screen.findByRole("button", { name: CREATE_LABEL }));
     expect(await screen.findByLabelText("Describe the problem")).toHaveValue(
       "",
@@ -836,6 +838,7 @@ describe("HelpDialog fallback", () => {
     rerender(
       <HelpDialog open initialStep="report" onClose={() => undefined} />,
     );
+    await waitForDialogFocus();
     const field = await (async () => {
       await user.click(
         await screen.findByRole("button", { name: CREATE_LABEL }),
@@ -884,6 +887,7 @@ describe("HelpDialog fallback", () => {
     rerender(
       <HelpDialog open initialStep="report" onClose={() => undefined} />,
     );
+    await waitForDialogFocus();
     await user.click(await screen.findByRole("button", { name: CREATE_LABEL }));
     expect(await screen.findByLabelText("Describe the problem")).toHaveValue(
       "",
@@ -1406,6 +1410,7 @@ describe("HelpDialog offline outbox and Reports view", () => {
       <HelpDialog open={false} initialStep="menu" onClose={() => undefined} />,
     );
     rerender(<HelpDialog open initialStep="menu" onClose={() => undefined} />);
+    await waitForDialogFocus();
     await waitFor(() => {
       const btn = screen.getByRole("button", { name: "Reports" });
       expect(btn.textContent).toBe("Reports");

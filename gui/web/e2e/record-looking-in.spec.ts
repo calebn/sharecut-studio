@@ -87,6 +87,7 @@ for (const size of SIZES) {
           )
           .toBe(true);
       } finally {
+        await context.unrouteAll({ behavior: "ignoreErrors" });
         await context.close();
       }
     });
@@ -162,9 +163,11 @@ test.describe("looking in, against the real server", () => {
           guest.locator(".sys-room-looking-in", { hasText: ONE }),
         ).toBeHidden();
       } finally {
-        await hostCtx.close();
-        await guestCtx.close();
-        await lookerCtx.close();
+        await Promise.all([
+          hostCtx.close(),
+          guestCtx.close(),
+          lookerCtx.close(),
+        ]);
       }
     });
   });
