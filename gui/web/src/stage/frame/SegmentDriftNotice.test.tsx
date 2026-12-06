@@ -80,6 +80,40 @@ describe("SegmentDriftNotice", () => {
     expect(await screen.findByText(title)).toBeTruthy();
   });
 
+  it("keeps each acknowledged version dismissed when other segments appear or leave", async () => {
+    const other: SegmentDriftRow = {
+      ...row,
+      ref: { ...row.ref, segment_id: "outro-2" },
+      clips: ["clip-2"],
+    };
+    const both = [
+      ...library(),
+      { id: "outro-2", name: "Sign off", version: 2 },
+    ] as SegmentListRow[];
+    mount();
+    expect(await screen.findByText(title)).toBeTruthy();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Keep current audio" }),
+    );
+    vi.mocked(loadSegmentDrift).mockResolvedValue([row, other]);
+    vi.mocked(loadSegments).mockResolvedValue(both);
+    act(() => announceLibraryChanged());
+    expect(
+      await screen.findByText("Sign off has a newer version"),
+    ).toBeTruthy();
+    expect(screen.queryByText(title)).toBeNull();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Keep current audio" }),
+    );
+    vi.mocked(loadSegmentDrift).mockResolvedValue([row]);
+    vi.mocked(loadSegments).mockResolvedValue(library());
+    act(() => announceLibraryChanged());
+    await waitFor(() => expect(loadSegments).toHaveBeenCalledTimes(3));
+    expect(screen.queryByText(title)).toBeNull();
+    act(() => open(PATH, 2));
+    expect(await screen.findByText(title)).toBeTruthy();
+  });
+
   it("does not report current, changed, missing or damaged as newer", async () => {
     vi.mocked(loadSegmentDrift).mockResolvedValue(
       (["current", "changed", "missing", "damaged"] as const).map((state) => ({
