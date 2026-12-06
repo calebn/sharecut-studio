@@ -470,9 +470,10 @@ export async function ensureHostRecordCommand(
 }
 
 /**
- * Click a host transport button and confirm it POSTed `/api/record/command`,
- * unless the state was already reached (a race with the previous click). The
- * request listener is removed before returning, so nothing outlives the call.
+ * Click a host transport button, confirm it POSTed `/api/record/command`
+ * (unless the state was already reached), and wait for any in-flight command
+ * POST to settle before returning or issuing the fallback command. All request
+ * listeners are removed before returning, so nothing outlives the call.
  */
 export async function clickHostTransport(
   host: Page,
@@ -483,15 +484,33 @@ export async function clickHostTransport(
   { postTimeout = 5_000 }: { postTimeout?: number } = {},
 ): Promise<void> {
   let fired = false;
+  const inFlight = new Set<Request>();
   const onRequest = (req: Request) => {
     if (req.method() === "POST" && req.url().includes("/api/record/command")) {
       fired = true;
+      inFlight.add(req);
     }
   };
+  const onSettled = (req: Request) => {
+    inFlight.delete(req);
+  };
+  const waitForInFlight = async () => {
+    await expect
+      .poll(() => inFlight.size, {
+        message: "host transport POST /api/record/command did not settle",
+        timeout: postTimeout,
+      })
+      .toBe(0);
+  };
   host.on("request", onRequest);
+  host.on("requestfinished", onSettled);
+  host.on("requestfailed", onSettled);
   try {
     await button.click();
     if ((await hostRecordState(host, projectPath)) === expectedState) {
+      if (inFlight.size > 0) {
+        await waitForInFlight();
+      }
       return;
     }
     await expect
@@ -500,8 +519,11 @@ export async function clickHostTransport(
         timeout: postTimeout,
       })
       .toBe(true);
+    await waitForInFlight();
   } finally {
     host.off("request", onRequest);
+    host.off("requestfinished", onSettled);
+    host.off("requestfailed", onSettled);
   }
   await ensureHostRecordCommand(host, projectPath, commandType, expectedState);
 }
