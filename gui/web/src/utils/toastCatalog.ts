@@ -64,6 +64,10 @@ export const TOAST_COPY = {
   "edit.splitAt": (where: string) => `Split at ${where}`,
   "edit.splitSuggested": (where: string) => `Suggested split at ${where}`,
   "edit.splitUnavailable": "Split result unavailable. Check the timeline.",
+  "edit.trackAutoEditRestored": (title: string, trackCount: number) =>
+    trackCount > 1
+      ? `Restored ${title} on ${trackCount} tracks`
+      : `Restored ${title}`,
   "envelope.addFailed": (reason: string) => `Point not added: ${reason}`,
   "envelope.pointAdded": (formattedTime: string) =>
     `Envelope point added at ${formattedTime}`,

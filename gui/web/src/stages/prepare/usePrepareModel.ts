@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
-import { runPointerCommand } from "../../commands/pointer";
+import {
+  executePointerCommand,
+  runPointerCommand,
+} from "../../commands/pointer";
 import { offerStageHandoff } from "../../commands/stageHandoff";
 import { usePipelineWorkingSet } from "../../hooks/usePipelineWorkingSet";
 import { ingestFiles, pickAudioFiles } from "../../ingest/ingestFiles";
@@ -22,6 +25,10 @@ import {
 } from "./advancedModel";
 import { takeSoundScanStartFailure } from "./applySoundScanStart";
 import type { PrepareViewProps } from "./PrepareView";
+import {
+  enrichCleanRowWithAutoEditLink,
+  firstRestorableTrackAutoEditTrackId,
+} from "./prepareAutoEditLinks";
 import {
   countSourceFiles,
   handoffProps,
@@ -273,26 +280,29 @@ export function usePrepareModel(): PrepareModel {
         soundScanTime: scanTime,
       }
     : null;
-  const rows = readyRows({
-    sourceCount,
-    fileCount: countSourceFiles(sourcesNow),
-    enabledSteps: cfg?.enabled_steps,
-    ingestBusy,
-    transcribed: sourceCount > 0 && untranscribed.length === 0,
-    jobCoversMedia,
-    starting: run.starting,
-    waiting: run.waiting,
-    waitingForSetup,
-    startError: run.startError,
-    job,
-    pendingSuggestions: project?.edit_impact.pending_review_count ?? 0,
-    model: run.model,
-    approximateTiming: run.approximateTiming,
-    wordTimingUnsupported: run.wordTimingUnsupported,
-    keepFixes: run.keepFixes,
-    plan,
-    soundScanTime: scanTime,
-  });
+  const rows = enrichCleanRowWithAutoEditLink(
+    readyRows({
+      sourceCount,
+      fileCount: countSourceFiles(sourcesNow),
+      enabledSteps: cfg?.enabled_steps,
+      ingestBusy,
+      transcribed: sourceCount > 0 && untranscribed.length === 0,
+      jobCoversMedia,
+      starting: run.starting,
+      waiting: run.waiting,
+      waitingForSetup,
+      startError: run.startError,
+      job,
+      pendingSuggestions: project?.edit_impact.pending_review_count ?? 0,
+      model: run.model,
+      approximateTiming: run.approximateTiming,
+      wordTimingUnsupported: run.wordTimingUnsupported,
+      keepFixes: run.keepFixes,
+      plan,
+      soundScanTime: scanTime,
+    }),
+    project,
+  );
   const stoppedRun: StoppedRun | undefined =
     !planShown &&
     !run.starting &&
@@ -353,6 +363,16 @@ export function usePrepareModel(): PrepareModel {
       case "replace":
         run.replaceFixes();
         break;
+      case "inspect-auto-edits": {
+        const trackId = firstRestorableTrackAutoEditTrackId(project);
+        if (trackId) {
+          const daw = useDawStore.getState();
+          daw.setSelection({ kind: "track", trackId });
+          daw.setInspectorOpen(true);
+        }
+        void executePointerCommand("stage.edit");
+        break;
+      }
       default:
         break;
     }
