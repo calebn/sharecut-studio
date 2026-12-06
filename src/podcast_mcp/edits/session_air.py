@@ -51,6 +51,7 @@ from podcast_mcp.engines.lane_window import (
     primary_media,
 )
 from podcast_mcp.engines.level_profile import LEVEL_FRAME_SEC, speech_level_db
+from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.dsp import (
@@ -464,11 +465,13 @@ class SessionAir:
         audio_caches: Mapping[str, TrackAudioCache] | None = None,
         word_indexes: Mapping[str, CutWordIndex] | None = None,
         sample_rate: int = 16000,
+        timeline: SessionTimeline | None = None,
     ) -> None:
         self._project = project
         self._caches = audio_caches or {}
         self._word_indexes = word_indexes or {}
         self.sample_rate = sample_rate
+        self.timeline = timeline
         self._lock = threading.RLock()
         self._levels: dict[tuple[str, Path | None, str], BandLevels | None] = {}
         self._words: dict[tuple[str, str | None, Path | None], CutWordIndex] = {}

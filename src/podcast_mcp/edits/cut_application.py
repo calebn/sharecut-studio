@@ -2153,16 +2153,15 @@ def record_suggested_cut_speech(
     *,
     defaults: EffectiveConfig,
     timeline_caches: TrackRmsCacheSet | None = None,
+    timeline: SessionTimeline | None = None,
 ) -> None:
     """Record on a suggested session ripple the other speech it would cut.
 
-    Programmatic approval holds that speech for trusted interactive review
-    as changed.
+    Programmatic approval holds that speech for trusted interactive review as changed.
     """
     if decision.type != EditDecisionType.REMOVE:
         return
-
-    span = cut_placement.inspect_source_remove_placement(project, decision)
+    span = cut_placement.inspect_source_remove_placement(project, decision, timeline=timeline)
     if isinstance(span, CutScopeHold):
         return
     decision.cut_speech = assess_cut_speech(
@@ -2173,6 +2172,7 @@ def record_suggested_cut_speech(
             float(span[1]),
             edited_track_ids=[_pending_ops.require_track_id(decision)],
             use_inaudible_opt=False,
+            timeline=timeline,
             defaults=defaults,
         ),
         defaults=defaults,
@@ -2409,18 +2409,18 @@ def inspect_source_remove(
     audio_caches: Mapping[str, TrackAudioCache] | None = None,
     placement: tuple[TimelineSec, TimelineSec] | None = None,
     pause_air: Callable[[], SessionAir] | None = None,
+    timeline: SessionTimeline | None = None,
 ) -> tuple[float, float] | CutScopeHold:
     """Assess final SOURCE bounds, optionally sharing pause evidence from the same project state."""
-    span: tuple[TimelineSec, TimelineSec] | CutScopeHold
-    span = (
+    span: tuple[TimelineSec, TimelineSec] | CutScopeHold = (
         placement
         if placement is not None
-        else cut_placement.inspect_source_remove_placement(project, edit)
+        else cut_placement.inspect_source_remove_placement(project, edit, timeline=timeline)
     )
     if isinstance(span, CutScopeHold):
         return span
     if is_pause_reason(edit.reason):
-        timeline = SessionTimeline(project)
+        st = timeline or SessionTimeline(project)
         loss = float(span[1] - span[0]) - (edit.replace_gap_sec or 0.0)
         if loss <= 0:
             return CutScopeHold(edit.id, (), "pause_not_shorter")
@@ -2445,7 +2445,7 @@ def inspect_source_remove(
             if before is not None and after is not None:
                 heard = sum(
                     float(e - s)
-                    for s, e in timeline.map_source_span(tid, SourceSec(before), SourceSec(after))
+                    for s, e in st.map_source_span(tid, SourceSec(before), SourceSec(after))
                 )
             else:
                 heard = float(span[1] - span[0])

@@ -225,5 +225,8 @@ class _AnalyzedCut:
     decision_type: str = "remove"
     # A pause trim: how long nobody speaks around it, the pause a listener hears shorten.
     pause_sec: float | None = None
+    # True when pause_sec equals SessionAir.silence_around on the exact timeline span, so
+    # inspect_source_remove in _resolve_analyzed_cuts matches coalesce_edits identically.
+    pause_verified_for_coalesce: bool = False
     # Another track speaks over the cut, so approving the ripple asks to confirm it.
     peers_speaking: bool = False

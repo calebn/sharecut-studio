@@ -21,6 +21,7 @@ from podcast_mcp.edits.cut_policy import decision_policy, review_fields
 from podcast_mcp.edits.cut_proof import shared_timeline_rms_caches
 from podcast_mcp.edits.pause_floor import peer_speech_indexes
 from podcast_mcp.edits.peer_copy_lag import PeerCopyLags
+from podcast_mcp.edits.session_air import SessionAir
 from podcast_mcp.edits.tighten.acoustic_scan import (
     AcousticGapPairs,
     _add_acoustic_candidates,
@@ -55,6 +56,7 @@ from podcast_mcp.edits.tighten_reasons import (
 from podcast_mcp.engines.lane_window import pin_ignored_word_regions
 from podcast_mcp.engines.models.whisper import ENGLISH_ONLY_PROBE_SKIP, WhisperWeightsMissingError
 from podcast_mcp.engines.mute_regions import muted_source_spans
+from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import EditDecision, EpisodeProject, Transcript
 from podcast_mcp.util.batch_scope import batch_scope
 from podcast_mcp.util.hardware import cpu_budget
@@ -218,19 +220,27 @@ def _apply_and_coalesce_cuts(
     timeline_caches: Any,
     audio_caches: Mapping[str, TrackAudioCache],
     skip_counts: dict[str, int],
+    session_air: SessionAir | None = None,
 ) -> tuple[list[EditDecision], list[EditDecision]]:
     """Apply resolved cuts on a working copy, coalesce per track, and flag possible words."""
+    timeline = session_air.timeline if session_air is not None else None
     initial = retained if retained is not None else project.edit_decisions
     working = _working_edit_decisions_copy(project, initial)
     pin_ignored_word_regions(working)
     # Apply serially, in the same order the candidates were gathered, so decision
     # ordering/coalescing behavior is identical to the fully-serial path.
     proposed: list[EditDecision] = [
-        _apply_analyzed_cut(working, result, defaults=defaults, timeline_caches=timeline_caches)
+        _apply_analyzed_cut(
+            working, result, defaults=defaults, timeline_caches=timeline_caches, timeline=timeline
+        )
         for result in resolved
     ]
     proposed_ids = {decision.id for decision in proposed}
-    verified_ids = {d.id for d in proposed if not is_pause_reason(d.reason)}
+    verified_ids = {
+        d.id
+        for d, result in zip(proposed, resolved, strict=True)
+        if not is_pause_reason(d.reason) or result.pause_verified_for_coalesce
+    }
     # Transcript order, not a set: coalescing moves each track's decisions to the
     # end, so the proposal's order must not depend on string hashing.
     for track_id in dict.fromkeys(t.track_id for t in project.transcripts):
@@ -241,6 +251,8 @@ def _apply_and_coalesce_cuts(
             skip_counts=skip_counts,
             merge_ids=proposed_ids,
             verified_ids=verified_ids,
+            timeline=timeline,
+            session_air=session_air,
         )
     this_run = [e for e in working.edit_decisions if e.id in proposed_ids]
     _flag_possible_words(project, cfg, this_run, audio_caches, skip_counts)
@@ -274,6 +286,7 @@ def propose_tighten_edits(
     # and the working-copy apply/coalesce (only working.edit_decisions mutates; #2364).
     with batch_scope():
         pin_ignored_word_regions(project)
+        timeline = SessionTimeline(project, frozen=True)
         acoustic_cfg = AcousticGapConfig.from_tighten(cfg.get("tighten"))
         # The iterator only reads transcript words. Each gather owns its iterator
         # after this first peek, including the first gap it found.
@@ -312,6 +325,7 @@ def propose_tighten_edits(
                 project=project,
                 skip_counts=counts,
                 peer_indexes=peer_indexes,
+                timeline=timeline,
             )
             if gaps is not None:
                 found = _add_acoustic_candidates(
@@ -338,45 +352,6 @@ def propose_tighten_edits(
             for key, n in counts.items():
                 skip_counts[key] = skip_counts.get(key, 0) + n
 
-        if candidates:
-            if not has_acoustic_gaps:
-                audio_caches = build_track_audio_caches(
-                    project, track_ids, max_workers=audio_cache_workers
-                )
-            speaker_context = _speaker_cut_context(project)
-            # The automatic count is cpu_budget, not the pool default of cpu_budget + 2: the
-            # extra threads only oversubscribe the ONNX session's own intra-op threads, and on a
-            # 1-2 core machine they buy nothing.
-            analysis_workers = configured_workers or (
-                min(8, cpu_budget())
-                if speaker_context is not None and speaker_context.profiles
-                else 1
-            )
-            word_indexes = _word_indexes(project, candidates)
-            # Built here on the caller's thread (a pool worker would wait on the project lock
-            # that ``mutate`` holds, #1471) and shared with the apply below, whose
-            # cut-speech assessment would otherwise re-read each window from disk (#2364).
-            timeline_caches = shared_timeline_rms_caches(project, defaults=cfg)
-            results = analyze_candidates(
-                project,
-                candidates,
-                cfg,
-                audio_caches=audio_caches,
-                speaker_context=speaker_context,
-                peer_indexes=peer_indexes,
-                word_indexes=word_indexes,
-                timeline_caches=timeline_caches,
-                max_workers=analysis_workers,
-            )
-            resolved = _resolve_analyzed_cuts(
-                candidates,
-                results,
-                existing=retained if retained is not None else list(project.edit_decisions),
-                muted=muted_source_spans(project),
-                skip_counts=skip_counts,
-                project=project,
-            )
-
         if not candidates:
             # Commit the same replacement policy after gathering succeeds.
             # Keeping all rows uses the copied list the ordinary path would publish.
@@ -385,6 +360,46 @@ def propose_tighten_edits(
             )
             return TightenProposal(decisions=[], skip_counts=dict(skip_counts))
 
+        if not has_acoustic_gaps:
+            audio_caches = build_track_audio_caches(
+                project, track_ids, max_workers=audio_cache_workers
+            )
+        speaker_context = _speaker_cut_context(project)
+        # The automatic count is cpu_budget, not the pool default of cpu_budget + 2: the
+        # extra threads only oversubscribe the ONNX session's own intra-op threads, and on a
+        # 1-2 core machine they buy nothing.
+        analysis_workers = configured_workers or (
+            min(8, cpu_budget()) if speaker_context is not None and speaker_context.profiles else 1
+        )
+        word_indexes = _word_indexes(project, candidates)
+        session_air = SessionAir(
+            project, audio_caches=audio_caches, word_indexes=word_indexes, timeline=timeline
+        )
+        # Built here on the caller's thread (a pool worker would wait on the project lock
+        # that ``mutate`` holds, #1471) and shared with the apply below, whose
+        # cut-speech assessment would otherwise re-read each window from disk (#2364).
+        timeline_caches = shared_timeline_rms_caches(project, defaults=cfg)
+        results = analyze_candidates(
+            project,
+            candidates,
+            cfg,
+            audio_caches=audio_caches,
+            speaker_context=speaker_context,
+            peer_indexes=peer_indexes,
+            word_indexes=word_indexes,
+            timeline_caches=timeline_caches,
+            session_air=session_air,
+            max_workers=analysis_workers,
+        )
+        resolved = _resolve_analyzed_cuts(
+            candidates,
+            results,
+            existing=retained if retained is not None else list(project.edit_decisions),
+            muted=muted_source_spans(project),
+            skip_counts=skip_counts,
+            project=project,
+            timeline=timeline,
+        )
         edit_decisions, this_run = _apply_and_coalesce_cuts(
             project,
             resolved,
@@ -394,6 +409,7 @@ def propose_tighten_edits(
             timeline_caches=timeline_caches,
             audio_caches=audio_caches,
             skip_counts=skip_counts,
+            session_air=session_air,
         )
     project.edit_decisions = edit_decisions
     return TightenProposal(decisions=this_run, skip_counts=dict(skip_counts))

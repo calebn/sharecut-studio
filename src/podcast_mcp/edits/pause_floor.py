@@ -131,6 +131,8 @@ def peer_speaking_in_gap(
     gap_start: float,
     gap_end: float,
     peer_indexes: dict[str, PeerTrackSpeechIndex] | None = None,
+    *,
+    timeline: SessionTimeline | None = None,
 ) -> bool:
     """True when another dialogue transcript has audible words in the gap.
 
@@ -146,11 +148,10 @@ def peer_speaking_in_gap(
         if shared is None:
             return False
         index = PeerTrackSpeechIndex(shared.shared, track_id)
+    st = timeline or SessionTimeline(project)
     return any(
         index.overlaps(float(start), float(end))
-        for start, end in SessionTimeline(project).map_source_span(
-            track_id, SourceSec(gap_start), SourceSec(gap_end)
-        )
+        for start, end in st.map_source_span(track_id, SourceSec(gap_start), SourceSec(gap_end))
     )
 
 
@@ -161,6 +162,8 @@ def retained_pause_floor_sec(
     gap_end: float,
     defaults: dict[str, Any],
     peer_indexes: dict[str, PeerTrackSpeechIndex] | None = None,
+    *,
+    timeline: SessionTimeline | None = None,
 ) -> tuple[float, bool]:
     """How much pause air to keep; solo thinking pauses keep more than turn gaps.
 
@@ -173,6 +176,6 @@ def retained_pause_floor_sec(
     solo_floor = float(tighten.get("min_retained_solo_pause_sec", 0.55))
     if solo_floor < turn_floor:
         solo_floor = turn_floor
-    if peer_speaking_in_gap(project, track_id, gap_start, gap_end, peer_indexes):
+    if peer_speaking_in_gap(project, track_id, gap_start, gap_end, peer_indexes, timeline=timeline):
         return turn_floor, False
     return solo_floor, True

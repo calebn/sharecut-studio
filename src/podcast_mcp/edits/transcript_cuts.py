@@ -484,6 +484,8 @@ def coalesce_edits(
     merge_ids: set[str] | None = None,
     allow_primary_witness_completion: bool = False,
     verified_ids: set[str] | None = None,
+    timeline: SessionTimeline | None = None,
+    session_air: SessionAir | None = None,
 ) -> int:
     """Merge overlapping/adjacent same-track REMOVE/MUTE decisions with matching boundary modes.
 
@@ -509,12 +511,11 @@ def coalesce_edits(
 
     # Only copied decisions change during this loop. Keep the speaking index local
     # to these reads of the current clips and transcripts.
-    air: SessionAir | None = None
+    air: SessionAir | None = session_air
 
     def pause_air() -> SessionAir:
         nonlocal air
-        if air is None:
-            air = SessionAir(project)
+        air = air or SessionAir(project)
         return air
 
     for rows in _merge_groups(
@@ -525,7 +526,7 @@ def coalesce_edits(
         if skip_counts is None:
             for row in rows:
                 if (
-                    row.type == EditDecisionType.REMOVE
+                    row.type is EditDecisionType.REMOVE
                     and not row.applied
                     and row.timebase == "source"
                 ):
@@ -543,16 +544,15 @@ def coalesce_edits(
             survivor.replace_gap_sec = _merged_pad_sec(project, group, defaults)
             if any(row.source_timeline_span is not None for row in group):
                 tid = pending_ops.require_track_id(survivor)
-                timeline = SessionTimeline(project)
+                st = timeline or SessionTimeline(project)
                 has_lane_clips = any(clip_plays_lane(project, clip, tid) for clip in project.clips)
                 selected_source_ids = project.equivalent_source_ids(tid, survivor.source_id)
+                s_lo, s_hi = SourceSec(survivor.start), SourceSec(survivor.end)
                 if None in selected_source_ids and not has_lane_clips:
-                    merged_spans = timeline.map_source_span(
-                        tid, SourceSec(survivor.start), SourceSec(survivor.end)
-                    )
+                    merged_spans = st.map_source_span(tid, s_lo, s_hi)
                 elif has_lane_clips:
-                    merged_spans = timeline.map_placements_source_span(
-                        tid, selected_source_ids, SourceSec(survivor.start), SourceSec(survivor.end)
+                    merged_spans = st.map_placements_source_span(
+                        tid, selected_source_ids, s_lo, s_hi
                     )
                 else:
                     merged_spans = []
@@ -582,7 +582,9 @@ def coalesce_edits(
                 if len(group) > 1:
                     require_source_remove(project, survivor)
             elif len(group) > 1 or verified_ids is None or survivor.id not in verified_ids:
-                assessment = inspect_source_remove(project, survivor, pause_air=pause_air)
+                assessment = inspect_source_remove(
+                    project, survivor, pause_air=pause_air, timeline=timeline
+                )
                 if isinstance(assessment, CutScopeHold):
                     skip_counts[assessment.reason] = skip_counts.get(assessment.reason, 0) + 1
                     continue
@@ -696,23 +698,20 @@ def cut_text_match(
     )
     if not matches:
         return []
-    selected = matches if match_all else [matches[0]]
-    decisions: list[EditDecision] = []
-    for m in selected:
-        decisions.append(
-            _cut_transcript_source_range(
-                project,
-                m.track_id,
-                m.source_id,
-                m.start,
-                m.end,
-                reason=f"{NL_MATCH_REASON_PREFIX}{query[:40]}",
-                review_required=review_required,
-                use_inaudible_opt=use_inaudible_opt,
-                defaults=defaults,
-            )
+    return [
+        _cut_transcript_source_range(
+            project,
+            m.track_id,
+            m.source_id,
+            m.start,
+            m.end,
+            reason=f"{NL_MATCH_REASON_PREFIX}{query[:40]}",
+            review_required=review_required,
+            use_inaudible_opt=use_inaudible_opt,
+            defaults=defaults,
         )
-    return decisions
+        for m in (matches if match_all else [matches[0]])
+    ]
 
 
 def cut_utterance(
@@ -723,8 +722,9 @@ def cut_utterance(
     use_inaudible_opt: bool | None = None,
     defaults: EffectiveConfig,
 ) -> EditDecision:
-    combined = ensure_combined_transcript(project, defaults=defaults)
-    tid, source_id, start, end, text = time_range_from_utterance(combined, utterance_index)
+    tid, source_id, start, end, text = time_range_from_utterance(
+        ensure_combined_transcript(project, defaults=defaults), utterance_index
+    )
     return _cut_transcript_source_range(
         project,
         tid,
@@ -803,7 +803,7 @@ def _cut_transcript_source_range(
 
 def format_transcript_timestamps(project: EpisodeProject, *, defaults: EffectiveConfig) -> str:
     combined = ensure_combined_transcript(project, defaults=defaults)
-    lines: list[str] = []
-    for i, u in enumerate(combined.utterances):
-        lines.append(f"[{i}] {u.start:.2f}-{u.end:.2f}s {u.speaker} ({u.track_id}): {u.text}")
-    return "\n".join(lines)
+    return "\n".join(
+        f"[{i}] {u.start:.2f}-{u.end:.2f}s {u.speaker} ({u.track_id}): {u.text}"
+        for i, u in enumerate(combined.utterances)
+    )

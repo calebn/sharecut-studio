@@ -901,7 +901,7 @@ def pause_air_span(
         return PauseAirSkip.NO_AIR
     if not _breath_cfg(defaults)["enabled"]:
         return PauseAir(start, end)
-    timeline = SessionTimeline(project)
+    timeline = (session_air.timeline if session_air else None) or SessionTimeline(project)
     regions = timeline.map_source_span(track_id, SourceSec(start), SourceSec(end))
     if not regions:
         return PauseAirSkip.NO_AIR

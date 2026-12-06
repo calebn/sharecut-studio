@@ -256,9 +256,8 @@ def _gate_cut_edges(
         return CutRejected("inaudible")
     admissible_spans = None
     if checks.peer_scoped and candidate.cut_kind != "pause":
-        span = SessionTimeline(project).exact_source_span(
-            track_id, SourceSec(cut_start), SourceSec(cut_end)
-        )
+        st = (session_air.timeline if session_air else None) or SessionTimeline(project)
+        span = st.exact_source_span(track_id, SourceSec(cut_start), SourceSec(cut_end))
         if span is None:
             return CutRejected("source_geometry")
         admissible_spans = ((float(span[0]), float(span[1])),)

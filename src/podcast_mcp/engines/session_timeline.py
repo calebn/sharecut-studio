@@ -14,20 +14,17 @@ from __future__ import annotations
 
 import itertools
 import math
+import threading
 from bisect import bisect_right
 from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import asdict, dataclass
 from functools import lru_cache, partial
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Protocol, TypeVar, cast
 
 from podcast_mcp.models import Clip, EpisodeProject
 from podcast_mcp.util.coded_error import CodedValueError
-from podcast_mcp.util.intervals import (
-    HalfOpenIntervalIndex,
-    merge_intervals,
-    subtract_intervals,
-)
+from podcast_mcp.util.intervals import HalfOpenIntervalIndex, merge_intervals, subtract_intervals
 from podcast_mcp.util.media_identity import same_recording
 from podcast_mcp.util.timebase import SourceSec, TimelineSec
 from podcast_mcp.util.tracks import dialogue_track_ids
@@ -62,10 +59,8 @@ def word_source_span(start: float, end: float) -> tuple[SourceSec, SourceSec]:
 
 def _clip_source_path(project: EpisodeProject, clip: Clip) -> str | None:
     """Path of the source recording ``clip.source_id`` names, else ``None``."""
-    if not clip.source_id:
-        return None
-    src = project.source_by_id(clip.source_id)
-    return src.path if src is not None and src.path else None
+    src = project.source_by_id(clip.source_id) if clip.source_id else None
+    return src.path if src and src.path else None
 
 
 def origin_resolver(project: EpisodeProject) -> Callable[[Clip], str]:
@@ -507,11 +502,7 @@ def _hard_mutes_on_timeline(clip: Clip) -> list[tuple[float, float]]:
             automatic, [(r.start_s, r.end_s) for r in clip.bleed_restore.regions]
         )
     hard = [(r.start_s, r.end_s) for r in clip.mute_regions if r.gain_db is None]
-    return [
-        span
-        for start, end in [*automatic, *hard]
-        for span in source_span_on_timeline(clip, start, end)
-    ]
+    return [span for s, e in (*automatic, *hard) for span in source_span_on_timeline(clip, s, e)]
 
 
 def audible_source_duration(clips: Iterable[Clip]) -> float:
@@ -581,10 +572,7 @@ def same_source_timeline_overlaps(
                 if overlap > tolerance_sec + _EPS:
                     stacks.append(
                         SourceStack(
-                            track_ids=(a.track_id, b.track_id),
-                            media=media,
-                            clip_ids=(a.id, b.id),
-                            overlap_sec=round(overlap, 3),
+                            (a.track_id, b.track_id), media, (a.id, b.id), round(overlap, 3)
                         )
                     )
     return sorted(
@@ -596,7 +584,7 @@ def same_source_timeline_overlaps(
     )
 
 
-def _clips_by_id(clips: list[Clip]) -> dict[str, list[Clip]]:
+def _clips_by_id(clips: Sequence[Clip]) -> dict[str, list[Clip]]:
     """Group clips by id so membership tests compare only clips that can be equal."""
     grouped: dict[str, list[Clip]] = {}
     for clip in clips:
@@ -609,36 +597,66 @@ def _has_equal_clip(grouped: dict[str, list[Clip]], clip: Clip) -> bool:
     return any(other is clip or other == clip for other in grouped.get(clip.id, ()))
 
 
+_T = TypeVar("_T")
+
+
+def _frozen_cached(
+    method: Callable[[SessionTimeline, str], _T],
+) -> Callable[[SessionTimeline, str], _T]:
+    name = method.__name__
+
+    def wrapped(self: SessionTimeline, track_id: str) -> _T:
+        if not self._frozen:
+            return method(self, track_id)
+        key = (name, track_id)
+        with self._lock:
+            if key in self._cache:
+                return cast(_T, self._cache[key])
+        value = method(self, track_id)
+        with self._lock:
+            return cast(_T, self._cache.setdefault(key, value))
+
+    return wrapped
+
+
 class SessionTimeline:
     """Bidirectional mapping between source media time and session timeline time.
 
     A track with no clips maps identically (source == timeline), matching how
-    ingest treats un-clipped tracks.
+    ingest treats un-clipped tracks. ``frozen=True`` caches per-track clip
+    lookups across threads for a read-only pass.
     """
 
-    def __init__(self, project: EpisodeProject) -> None:
+    def __init__(self, project: EpisodeProject, *, frozen: bool = False) -> None:
         self._project = project
+        self._frozen = frozen
+        self._lock = threading.Lock()
         self._indexes: dict[str, tuple[tuple[_ClipKey, ...], _TrackIndex | None]] = {}
+        self._cache: dict[tuple[str, str], Any] = {}
 
+    @_frozen_cached
     def _index(self, track_id: str) -> _TrackIndex | None:
         origin = origin_resolver(self._project)
         keys = _clip_keys(c for c in self._project.clips if origin(c) == track_id)
         track = self._project.track_by_id(track_id)
         if not keys and track is not None and track.timeline_empty:
             return _build_index(())
-        cached = self._indexes.get(track_id)
+        with self._lock:
+            cached = self._indexes.get(track_id)
         if cached is not None and cached[0] == keys:
             return cached[1]
         index = _build_index(keys) if keys else None
-        self._indexes[track_id] = (keys, index)
+        with self._lock:
+            self._indexes[track_id] = (keys, index)
         return index
 
-    def _recording_clips(self, track_id: str) -> list[Clip]:
+    @_frozen_cached
+    def _recording_clips(self, track_id: str) -> tuple[Clip, ...]:
         track = self._project.track_by_id(track_id)
         if track is None or track.media is None or not track.media.path:
-            return [clip for clip in self._project.clips if clip.track_id == track_id]
+            return tuple(c for c in self._project.clips if c.track_id == track_id)
         media = resolve_under_workspace(self._project, track.media.path)
-        placements = []
+        placements: list[Clip] = []
         resolved: dict[str, Path | ValueError] = {}
         matches: dict[str, bool] = {}
         for clip in self._project.clips:
@@ -646,7 +664,7 @@ class SessionTimeline:
                 path = _clip_source_path(self._project, clip)
             else:
                 lane = self._project.track_by_id(clip.track_id)
-                path = lane.media.path if lane is not None and lane.media is not None else None
+                path = lane.media.path if lane and lane.media else None
             if not path:
                 continue
             if path not in resolved:
@@ -663,8 +681,9 @@ class SessionTimeline:
                 matches[path] = same_recording(candidate, media)
             if matches[path]:
                 placements.append(clip)
-        return placements
+        return tuple(placements)
 
+    @_frozen_cached
     def _implicit_recording_lanes(self, track_id: str) -> frozenset[str]:
         track = self._project.track_by_id(track_id)
         if track is None or track.media is None or not track.media.path:
@@ -676,8 +695,7 @@ class SessionTimeline:
             if (
                 lane.id in stored_lanes
                 or lane.timeline_empty
-                or lane.media is None
-                or not lane.media.path
+                or not (lane.media and lane.media.path)
             ):
                 continue
             try:
@@ -690,8 +708,9 @@ class SessionTimeline:
                 lanes.add(lane.id)
         return frozenset(lanes)
 
+    @_frozen_cached
     def _exact_index(self, track_id: str) -> _TrackIndex | None:
-        keys = _clip_keys(clip for clip in self._recording_clips(track_id))
+        keys = _clip_keys(self._recording_clips(track_id))
         track = self._project.track_by_id(track_id)
         if not keys and track is not None and track.timeline_empty:
             return _build_index(())
@@ -709,11 +728,10 @@ class SessionTimeline:
     ) -> list[TimelineSec | None]:
         """Batch :meth:`source_to_timeline` against one fresh clip index."""
         idx = self._index(track_id)
-        out: list[TimelineSec | None] = []
-        for sec in secs:
-            best = self._source_point(idx, float(sec))
-            out.append(TimelineSec(best) if best is not None else None)
-        return out
+        return [
+            TimelineSec(best) if (best := self._source_point(idx, float(sec))) is not None else None
+            for sec in secs
+        ]
 
     @classmethod
     def _source_point(cls, idx: _TrackIndex | None, sec: float) -> float | None:
@@ -721,7 +739,7 @@ class SessionTimeline:
         if idx is None:
             return sec
         match = cls._source_point_match(idx, sec)
-        return match[0] if match is not None else None
+        return None if match is None else match[0]
 
     @staticmethod
     def _source_point_match(idx: _TrackIndex, sec: float) -> tuple[float, _Span] | None:
@@ -796,10 +814,11 @@ class SessionTimeline:
         self, track_id: str, *, source_ids: Collection[str | None] | None = None
     ) -> SourceSpanMapper:
         """Map spans against a snapshot of one track or its selected placements."""
-        if source_ids is None:
-            index = self._index(track_id)
-        else:
-            index = self._placements_index(track_id, source_ids) or _build_index(())
+        index = (
+            self._index(track_id)
+            if source_ids is None
+            else (self._placements_index(track_id, source_ids) or _build_index(()))
+        )
         return partial(self._map_source_span, index)
 
     def exact_source_span(
@@ -818,17 +837,15 @@ class SessionTimeline:
             if (
                 track is None
                 or track.timeline_empty
-                or any(c.track_id == track_id for c in self._project.clips)
                 or duration is None
                 or not math.isfinite(duration)
                 or start < 0
                 or end > duration
+                or any(c.track_id == track_id for c in self._project.clips)
             ):
                 return None
             return TimelineSec(float(start)), TimelineSec(float(end))
-        source_cursor = float(start)
-        timeline_start: float | None = None
-        timeline_cursor: float | None = None
+        source_cursor, timeline_start, timeline_cursor = float(start), None, None
         for span in _candidates_source(idx, float(start), float(end)):
             lo = max(float(start), span.source_start)
             hi = min(float(end), span.source_end)
@@ -841,8 +858,7 @@ class SessionTimeline:
                 return None
             if timeline_start is None:
                 timeline_start = tl_start
-            source_cursor = hi
-            timeline_cursor = tl_start + (hi - lo)
+            source_cursor, timeline_cursor = hi, tl_start + (hi - lo)
         if (
             abs(source_cursor - float(end)) > _EPS
             or timeline_start is None
@@ -852,10 +868,8 @@ class SessionTimeline:
         track = self._project.track_by_id(track_id)
         if track is None:
             return None
-        media = resolve_under_workspace(
-            self._project,
-            track.media.path if track.media and track.media.path else f"track:{track_id}",
-        )
+        path = track.media.path if track.media and track.media.path else f"track:{track_id}"
+        media = resolve_under_workspace(self._project, path)
         placement_cursor = timeline_start
         recording_clips = _clips_by_id(self._recording_clips(track_id))
         for clip in sorted(
@@ -875,13 +889,11 @@ class SessionTimeline:
             if clip.source_id and _clip_source_path(self._project, clip) is None:
                 return None
             if abs(lo - placement_cursor) > _EPS or not same_recording(
-                resolve_under_workspace(self._project, clip_media_key(self._project, clip)),
-                media,
+                resolve_under_workspace(self._project, clip_media_key(self._project, clip)), media
             ):
                 return None
             source_at_lo = clip_source_at_timeline(clip, lo)
-            expected_source = float(start) + (lo - timeline_start)
-            if abs(source_at_lo - expected_source) > _EPS:
+            if abs(source_at_lo - (float(start) + (lo - timeline_start))) > _EPS:
                 return None
             placement_cursor = hi
         if abs(placement_cursor - timeline_cursor) > _EPS:
@@ -945,15 +957,15 @@ class SessionTimeline:
     ) -> list[list[tuple[TimelineSec, TimelineSec]]]:
         """Map a recording's word batch against one selected-placement index."""
         index = self._selected_index(track_id, source_id)
-        if index is None:
-            return [[] for _ in spans]
-        return [self._map_source_span(index, start, end) for start, end in spans]
+        return (
+            [[] for _ in spans]
+            if index is None
+            else [self._map_source_span(index, s, e) for s, e in spans]
+        )
 
     def _selected_index(self, track_id: str, source_id: str | None) -> _TrackIndex | None:
         keys = _clip_keys(
-            clip
-            for clip in self._project.clips
-            if clip.track_id == track_id and clip.source_id == source_id
+            c for c in self._project.clips if c.track_id == track_id and c.source_id == source_id
         )
         return _build_index(keys) if keys else None
 
@@ -965,9 +977,9 @@ class SessionTimeline:
         A clip moved to another lane keeps playing its origin lane's recording.
         """
         keys = _clip_keys(
-            clip
-            for clip in self._project.clips
-            if clip.source_id in source_ids and clip_plays_lane(self._project, clip, track_id)
+            c
+            for c in self._project.clips
+            if c.source_id in source_ids and clip_plays_lane(self._project, c, track_id)
         )
         return _build_index(keys) if keys else None
 
@@ -994,9 +1006,7 @@ class SessionTimeline:
     ) -> list[list[tuple[TimelineSec, TimelineSec]]]:
         """Map words through the clips naming any of ``source_ids``."""
         index = self._placements_index(track_id, source_ids)
-        if index is None:
-            return [[] for _ in words]
-        return self._map_word_spans(index, words)
+        return [[] for _ in words] if index is None else self._map_word_spans(index, words)
 
     def map_word_spans(
         self, track_id: str, words: Sequence[tuple[float, float]]
@@ -1016,9 +1026,7 @@ class SessionTimeline:
     ) -> list[list[tuple[TimelineSec, TimelineSec]]]:
         """Map words only through placements of the selected recording."""
         index = self._selected_index(track_id, source_id)
-        if index is None:
-            return [[] for _ in words]
-        return self._map_word_spans(index, words)
+        return [[] for _ in words] if index is None else self._map_word_spans(index, words)
 
     @classmethod
     def _map_word_spans(
@@ -1060,8 +1068,8 @@ class SessionTimeline:
     ) -> list[tuple[SourceSec, SourceSec]]:
         """Source intervals backing a timeline span (gaps omitted, merged)."""
         source_spans = [
-            (float(span.source_start), float(span.source_end))
-            for span in self.map_timeline_spans(track_id, start, end)
+            (float(s.source_start), float(s.source_end))
+            for s in self.map_timeline_spans(track_id, start, end)
         ]
         return [
             (SourceSec(s), SourceSec(e)) for s, e in merge_intervals(source_spans, gap=_MERGE_EPS)
@@ -1079,27 +1087,22 @@ class SessionTimeline:
             return []
         idx = self._index(track_id)
         if idx is None:
-            return [
-                TimelineSourceSpan(
-                    timeline_start=start,
-                    timeline_end=end,
-                    source_start=SourceSec(float(start)),
-                    source_end=SourceSec(float(end)),
-                )
-            ]
+            return [TimelineSourceSpan(start, end, SourceSec(float(start)), SourceSec(float(end)))]
         out: list[TimelineSourceSpan] = []
         for span in _candidates_timeline(idx, float(start), float(end)):
-            ov_start = max(float(start), span.timeline_start)
-            ov_end = min(float(end), span.timeline_end)
+            ov_start, ov_end = (
+                max(float(start), span.timeline_start),
+                min(float(end), span.timeline_end),
+            )
             if ov_end <= ov_start + _EPS:
                 continue
             src_start = span.source_start + (ov_start - span.timeline_start)
             out.append(
                 TimelineSourceSpan(
-                    timeline_start=TimelineSec(ov_start),
-                    timeline_end=TimelineSec(ov_end),
-                    source_start=SourceSec(src_start),
-                    source_end=SourceSec(src_start + (ov_end - ov_start)),
+                    TimelineSec(ov_start),
+                    TimelineSec(ov_end),
+                    SourceSec(src_start),
+                    SourceSec(src_start + (ov_end - ov_start)),
                 )
             )
         return out
@@ -1108,11 +1111,11 @@ class SessionTimeline:
         """Clip placements on the current lane, retaining selected media identity."""
         return [
             TimelineClipSpan(
-                timeline_start=TimelineSec(tl_a),
-                timeline_end=TimelineSec(tl_a + (src_b - src_a)),
-                source_start=SourceSec(src_a),
-                source_end=SourceSec(src_b),
-                clip=clip,
+                TimelineSec(tl_a),
+                TimelineSec(tl_a + (src_b - src_a)),
+                SourceSec(src_a),
+                SourceSec(src_b),
+                clip,
             )
             for clip in self._project.clips
             if clip.track_id == track_id
@@ -1125,10 +1128,9 @@ class SessionTimeline:
         """Lanes playing this origin in the window, including proven implicit media."""
         if end <= start:
             return frozenset()
-        explicit = self._recording_clips(origin_track_id)
         lanes = {
             clip.track_id
-            for clip in explicit
+            for clip in self._recording_clips(origin_track_id)
             if min(float(end), clip.timeline_end) > max(float(start), clip.timeline_start) + _EPS
         }
         if float(end) > max(float(start), 0.0) + _EPS:
@@ -1176,17 +1178,20 @@ class SessionTimeline:
         tr = self._project.transcript_for_track(track_id)
         if not tr or tl_end <= tl_start:
             return []
-        raw: list[tuple[float, float]] = []
-        words = (w for w in tr.words if include_suppressed or not w.suppressed)
         spans = self.map_source_spans(
-            track_id, [(SourceSec(w.start), SourceSec(w.end)) for w in words]
+            track_id,
+            [
+                (SourceSec(w.start), SourceSec(w.end))
+                for w in tr.words
+                if include_suppressed or not w.suppressed
+            ],
         )
-        for mapped in spans:
-            for s, e in mapped:
-                cs = max(float(s), float(tl_start))
-                ce = min(float(e), float(tl_end))
-                if ce > cs + _EPS:
-                    raw.append((cs, ce))
+        raw = [
+            (cs, ce)
+            for mapped in spans
+            for s, e in mapped
+            if (ce := min(float(e), float(tl_end))) > (cs := max(float(s), float(tl_start))) + _EPS
+        ]
         return [
             (TimelineSec(s), TimelineSec(e)) for s, e in merge_intervals(raw, gap=merge_gap_sec)
         ]
@@ -1204,19 +1209,16 @@ class SessionTimeline:
     def is_identity(self, track_id: str) -> bool:
         """True when source and timeline clocks coincide for this track."""
         idx = self._index(track_id)
-        if idx is None:
-            return True
-        return all(abs(clip_source_to_timeline_shift(s)) <= _EPS for s in idx.by_timeline)
+        return idx is None or all(
+            abs(clip_source_to_timeline_shift(s)) <= _EPS for s in idx.by_timeline
+        )
 
     def max_drift(self, track_id: str) -> float:
         """Largest absolute source-vs-timeline offset across the track's clips."""
         idx = self._index(track_id)
         if idx is None:
             return 0.0
-        return max(
-            (abs(clip_source_to_timeline_shift(s)) for s in idx.by_timeline),
-            default=0.0,
-        )
+        return max((abs(clip_source_to_timeline_shift(s)) for s in idx.by_timeline), default=0.0)
 
     def clip_relative_drift(self, clip: Clip, reference_track_id: str) -> float:
         """Signed drift(clip) - drift(reference) with the largest magnitude over the clip.
@@ -1240,29 +1242,28 @@ class SessionTimeline:
         edges.update(b for tl_a, tl_b, _ in own_pieces for b in (tl_a, tl_b) if start < b < end)
         ref_idx = self._index(reference_track_id)
         if ref_idx is not None:
-            for span in _candidates_timeline(ref_idx, start, end):
-                for b in (span.timeline_start, span.timeline_end):
-                    if start < b < end:
-                        edges.add(b)
-        ordered = sorted(edges)
+            edges.update(
+                b
+                for span in _candidates_timeline(ref_idx, start, end)
+                for b in (span.timeline_start, span.timeline_end)
+                if start < b < end
+            )
         pieces = [
-            (a, b) for a, b in itertools.pairwise(ordered) if b - a >= _REL_DRIFT_MIN_PIECE_SEC
+            (a, b)
+            for a, b in itertools.pairwise(sorted(edges))
+            if b - a >= _REL_DRIFT_MIN_PIECE_SEC
         ] or [(start, end)]
         worst = 0.0
         for a, b in pieces:
             mid = TimelineSec((a + b) / 2.0)
             own = -_piece_shift_at(own_pieces, mid) if own_pieces else own_constant
             ref_src = self.timeline_to_source(reference_track_id, mid)
-            if ref_src is not None:
-                candidates = [float(ref_src) - float(mid)]
-            elif ref_idx is not None:
-                candidates = _gap_neighbor_drifts(ref_idx, float(mid))
-            else:
-                candidates = []
-            if not candidates:
-                continue
-            rel = min((own - d for d in candidates), key=abs)
-            if abs(rel) > abs(worst):
+            cands = (
+                [float(ref_src) - float(mid)]
+                if ref_src is not None
+                else (_gap_neighbor_drifts(ref_idx, float(mid)) if ref_idx is not None else [])
+            )
+            if cands and abs(rel := min((own - d for d in cands), key=abs)) > abs(worst):
                 worst = rel
         return worst
 
@@ -1287,10 +1288,7 @@ def timebase_qc_report(project: EpisodeProject) -> dict[str, Any]:
     tracks: dict[str, dict[str, float | int]] = {}
     issues: list[str] = []
     warnings: list[str] = []
-
-    track_ids = {c.track_id for c in project.clips}
-    for tr in project.transcripts:
-        track_ids.add(tr.track_id)
+    track_ids = {c.track_id for c in project.clips} | {tr.track_id for tr in project.transcripts}
 
     for track_id in sorted(track_ids):
         drift = st.max_drift(track_id)
