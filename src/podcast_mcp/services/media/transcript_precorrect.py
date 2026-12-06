@@ -250,34 +250,18 @@ class TranscriptPrecorrectService:
         self.ws.reload()
         return self.report(str(reply["command"]["command_id"]))
 
-    def apply_named(self) -> PrecorrectReportReference:
-        """Run the existing correction inside the dispatcher-owned history mutation."""
-        saved = self.ws.project.document_sync.last_command
-        if saved is None or saved.type != "PrecorrectTranscript":
-            raise RuntimeError("Precorrection requires its named document command")
-        command_id = saved.command_id
-        ref = precorrect_report_reference(command_id)
+    def apply_named(self, project: EpisodeProject, command_id: str) -> PrecorrectReportReference:
+        """Compute the correction and stage its report inside the named mutation."""
         defaults = self.ws.effective_config()
-        ctx = self.load_context()
-
-        def mutate(project: EpisodeProject) -> PrecorrectReportReference:
-            result = run_precorrect_transcript(
-                project,
-                dry_run=False,
-                policy=AnalysisPolicy.from_defaults(defaults),
-                progress=resolve_progress(),
-                context=ctx,
-                defaults=defaults,
-            )
-            return save_precorrect_report(project, command_id, dict(result.to_dict()))
-
-        return self.ws.mutate(
-            "before transcript precorrect",
-            "after transcript precorrect",
-            mutate,
-            operation="precorrect_transcript",
-            params={**ref, "command_id": command_id},
+        result = run_precorrect_transcript(
+            project,
+            dry_run=False,
+            policy=AnalysisPolicy.from_defaults(defaults),
+            progress=resolve_progress(),
+            context=self.load_context(),
+            defaults=defaults,
         )
+        return save_precorrect_report(project, command_id, dict(result.to_dict()))
 
     def report(self, command_id: str) -> Mapping[str, Any]:
         """Read an already-applied result; failure never reruns the edit."""
