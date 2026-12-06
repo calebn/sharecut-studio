@@ -621,7 +621,7 @@ describe("TargetChooser keyboard and focus", () => {
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
 
-  it("cancels when focus leaves the fan (Tab), and not for focus moving between chips", () => {
+  it("cancels when focus leaves the fan (Tab), and not for focus moving between chips or null relatedTarget", () => {
     const onCancel = vi.fn();
     render(
       <>
@@ -630,6 +630,7 @@ describe("TargetChooser keyboard and focus", () => {
       </>,
     );
     fireEvent.blur(first(chips()), { relatedTarget: at(chips(), 1) });
+    fireEvent.blur(first(chips()), { relatedTarget: null });
     expect(onCancel).not.toHaveBeenCalled();
     fireEvent.blur(at(chips(), 1), {
       relatedTarget: screen.getByRole("button", { name: "Outside" }),

@@ -85,11 +85,30 @@ export function TimelineChooser({
       .announceStatus(announcement(total), { toast: false });
   }, [total]);
 
+  const hostRef = useRef<HTMLDivElement | null>(null);
   const [focused, setFocused] = useState<string | null>(null);
   const openFocus = useRef<string | null>(null);
   const [focusMoved, setFocusMoved] = useState(false);
   const pointerType = useRef("");
   const pickType = useRef("virtual");
+  const clearPointerType = useCallback(() => {
+    pointerType.current = "";
+  }, []);
+  useEffect(() => {
+    const onWindowPointerUp = (e: globalThis.PointerEvent) => {
+      const insideControl =
+        e.target instanceof Node &&
+        Boolean(hostRef.current?.contains(e.target)) &&
+        (chipId(e.target) !== null || isChooserControl(e.target));
+      if (!insideControl) pointerType.current = "";
+    };
+    window.addEventListener("pointerup", onWindowPointerUp, true);
+    window.addEventListener("pointercancel", clearPointerType, true);
+    return () => {
+      window.removeEventListener("pointerup", onWindowPointerUp, true);
+      window.removeEventListener("pointercancel", clearPointerType, true);
+    };
+  }, [clearPointerType]);
   const onPointerDownCapture = (e: PointerEvent<HTMLDivElement>) => {
     pointerType.current = e.pointerType;
     // No compatibility mousedown: it would land on the timeline once the
@@ -137,8 +156,10 @@ export function TimelineChooser({
     <div ref={attachLayer} popover={popover} className="timeline-chooser-layer">
       <Scrim router={router} phone={false} />
       <div
+        ref={hostRef}
         className="timeline-chooser-host"
         onPointerDownCapture={onPointerDownCapture}
+        onPointerCancelCapture={clearPointerType}
         onClickCapture={onClickCapture}
         onFocus={onFocus}
       >

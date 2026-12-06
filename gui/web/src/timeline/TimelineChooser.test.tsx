@@ -11,6 +11,7 @@ import { useDawStore } from "../state/dawStore";
 import { expectNoA11yViolations } from "../test/a11y";
 import { at, first as firstItem } from "../test/at";
 import { minimalProject, sampleTrack } from "../test/fixtures";
+import * as chooserTargets from "./chooserTargets";
 import type { HitCandidate } from "./hitCandidates";
 import type { ChooserView, HitRouter } from "./hitRouting";
 import { hitTargetProps, type ResolvedHit } from "./hitTargets";
@@ -364,14 +365,47 @@ describe("TimelineChooser", () => {
     show();
     const chip = chipFor(/Envelope point/);
     fireEvent.pointerDown(chip, { pointerType: "touch" });
+    fireEvent.pointerUp(chip, { pointerType: "touch" });
     fireEvent.click(chip, { detail: 1 });
     expect(router.choose).toHaveBeenCalledWith(1, "touch");
+  });
+
+  it("clears stale pointerType when a press lifts outside the fan or cancels", () => {
+    show();
+    const chip = chipFor(/Envelope point/);
+    fireEvent.pointerDown(chip, { pointerType: "touch" });
+    fireEvent.pointerUp(document.body, { pointerType: "touch" });
+    fireEvent.click(chip, { detail: 1 });
+    expect(router.choose).toHaveBeenLastCalledWith(1, "virtual");
+
+    cleanup();
+    vi.mocked(router.choose).mockClear();
+    show();
+    const nextChip = chipFor(/Envelope point/);
+    fireEvent.pointerDown(nextChip, { pointerType: "touch" });
+    fireEvent.pointerCancel(nextChip, { pointerType: "touch" });
+    fireEvent.click(nextChip, { detail: 1 });
+    expect(router.choose).toHaveBeenLastCalledWith(1, "virtual");
   });
 
   it("treats a click with no press inside the chooser as assistive technology", () => {
     show();
     fireEvent.click(chipFor(/Envelope point/), { detail: 1 });
     expect(router.choose).toHaveBeenCalledWith(1, "virtual");
+  });
+
+  it("memoizes chooserTargetsOf on view.hits", () => {
+    const spy = vi.spyOn(chooserTargets, "chooserTargetsOf");
+    try {
+      const { rerender } = show();
+      expect(spy).toHaveBeenCalledTimes(1);
+      rerender(tree({ over: 0, fingerDown: false }));
+      expect(spy).toHaveBeenCalledTimes(1);
+      rerender(tree({ hits: [...view.hits], over: null, fingerDown: true }));
+      expect(spy).toHaveBeenCalledTimes(2);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("keeps the compat mousedown of a chip press from reaching the timeline", () => {
@@ -390,19 +424,30 @@ describe("TimelineChooser", () => {
     expect(router.choose).toHaveBeenCalledOnce();
   });
 
-  it("closes on Escape and when focus leaves the fan, and not on a pick", async () => {
+  it("closes on Escape and when focus leaves the fan to an outside control, and not on null blur or pick", async () => {
     show();
     await waitFor(() => expect(chips()[0]).toHaveFocus());
     fireEvent.keyDown(window, { key: "Escape" });
     expect(router.close).toHaveBeenCalledOnce();
     vi.mocked(router.close).mockClear();
     cleanup();
-    show();
+
+    render(
+      <>
+        {tree()}
+        <button type="button">Outside</button>
+      </>,
+    );
     await waitFor(() => expect(chips()[0]).toHaveFocus());
-    firstItem(chips()).blur();
+    fireEvent.blur(firstItem(chips()), { relatedTarget: null });
+    expect(router.close).not.toHaveBeenCalled();
+    fireEvent.blur(firstItem(chips()), {
+      relatedTarget: screen.getByRole("button", { name: "Outside" }),
+    });
     expect(router.close).toHaveBeenCalledOnce();
     vi.mocked(router.close).mockClear();
     cleanup();
+
     show();
     fireEvent.click(chipFor(/Trim start/));
     expect(router.close).not.toHaveBeenCalled();
