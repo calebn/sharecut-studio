@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { expectNoA11yViolations } from "../test/a11y";
+import { first } from "../test/at";
 import {
   InspectorSeekFooterView,
   type InspectorSeekFooterViewProps,
@@ -214,11 +215,11 @@ describe("InspectorSeekFooterView", () => {
     expect(notes).toHaveLength(1);
     expect(screen.getByRole("button", { name: "A/B" })).toHaveAttribute(
       "aria-describedby",
-      notes[0].id,
+      first(notes).id,
     );
     expect(screen.getByRole("button", { name: "Play around" })).toHaveAttribute(
       "aria-describedby",
-      notes[0].id,
+      first(notes).id,
     );
   });
 

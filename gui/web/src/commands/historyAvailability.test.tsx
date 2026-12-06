@@ -4,6 +4,7 @@ import * as api from "../api";
 import { HistoryPanel } from "../panels/HistoryPanel";
 import { useHistoryControls } from "../stage/frame/useHistoryControls";
 import { useDawStore } from "../state/dawStore";
+import { recordAt } from "../test/at";
 import { minimalProject } from "../test/fixtures";
 import { COMMANDS } from "./catalog";
 import { buildCommandContext, evaluateWhen } from "./context";
@@ -130,8 +131,12 @@ describe("historyAvailability", () => {
     ({ role, flags, undo, redo }) => {
       enter(role, flags[0], flags[1]);
       const ctx = buildCommandContext();
-      expect(evaluateWhen(COMMANDS["history.undo"].when, ctx)).toEqual(undo);
-      expect(evaluateWhen(COMMANDS["history.redo"].when, ctx)).toEqual(redo);
+      expect(
+        evaluateWhen(recordAt(COMMANDS, "history.undo").when, ctx),
+      ).toEqual(undo);
+      expect(
+        evaluateWhen(recordAt(COMMANDS, "history.redo").when, ctx),
+      ).toEqual(redo);
 
       const header = renderHook(() => useHistoryControls()).result.current
         .history;

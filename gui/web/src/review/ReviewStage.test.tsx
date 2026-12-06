@@ -18,6 +18,7 @@ import {
   ReviewStageHarness,
   type ReviewStageHarnessProps,
 } from "../storybook/reviewHarness";
+import { first } from "../test/at";
 import { UNAVAILABLE_REASON } from "../utils/disabledReason";
 import type { ReviewContent } from "./ReviewQueue";
 import { ReviewStage } from "./ReviewStage";
@@ -683,7 +684,7 @@ describe("ReviewStage", () => {
 
   it("treats blank unsure.disabledReason as unavailable in ReviewStage", async () => {
     const onDecide = vi.fn();
-    const item = { ...QUEUE_ITEMS[0], kind: "unsure-word" as const };
+    const item = { ...first(QUEUE_ITEMS), kind: "unsure-word" as const };
     const baseContent = reviewContent(item);
     const props = {
       items: [item],

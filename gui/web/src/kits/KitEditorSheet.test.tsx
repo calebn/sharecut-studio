@@ -12,6 +12,7 @@ import type { SegmentListRow } from "../api/segments";
 import { DAMAGED, HEALTHY, MULTI_VERSION, segment } from "../segments/fixtures";
 import { useDawStore } from "../state/dawStore";
 import { expectNoA11yViolations } from "../test/a11y";
+import { at, first as firstItem } from "../test/at";
 import { deferred } from "../test/deferred";
 import { stubViewportShell } from "../test/viewportShell";
 import { ApiError } from "../utils/apiError";
@@ -227,9 +228,9 @@ describe("KitEditorSheet", () => {
     const pressed = (row: HTMLElement) =>
       within(row).getByRole("button", { pressed: true }).textContent;
     expect(rows.map(pressed)).toEqual(["Start", "End", "End"]);
-    expect(within(rows[0]).getByText("Cold open")).toBeVisible();
-    expect(within(rows[0]).getByText("Intro")).toBeVisible();
-    expect(within(rows[0]).getByText("0:12")).toBeVisible();
+    expect(within(firstItem(rows)).getByText("Cold open")).toBeVisible();
+    expect(within(firstItem(rows)).getByText("Intro")).toBeVisible();
+    expect(within(firstItem(rows)).getByText("0:12")).toBeVisible();
     expect(
       within(dialog).getByText("Added Sign off at position 3."),
     ).toBeInTheDocument();
@@ -250,10 +251,10 @@ describe("KitEditorSheet", () => {
     await add(user, "Cold open");
     await add(user, "Acme sponsor read");
     await add(user, "Sign off");
-    const down = within(entries(dialog)[0]).getByRole("button", {
+    const down = within(firstItem(entries(dialog))).getByRole("button", {
       name: "Move Cold open down",
     });
-    const first = within(entries(dialog)[0]);
+    const first = within(firstItem(entries(dialog)));
     const up = first.getByRole("button", { name: "Move Cold open up" });
     // The reason is on the page for a touch or keyboard user, and the button points at it.
     expect(up).toHaveAccessibleDescription("Already first.");
@@ -264,31 +265,33 @@ describe("KitEditorSheet", () => {
     ).toBeInTheDocument();
     expect(
       entries(dialog).map(
-        (row) => within(row).getAllByText(/./)[1].textContent,
+        (row) => at(within(row).getAllByText(/./), 1).textContent,
       ),
     ).toEqual(["Acme sponsor read", "Cold open", "Sign off"]);
     expect(
-      within(entries(dialog)[1]).getByRole("button", {
+      within(at(entries(dialog), 1)).getByRole("button", {
         name: "Move Cold open down",
       }),
     ).toHaveFocus();
     await user.click(
-      within(entries(dialog)[1]).getByRole("button", {
+      within(at(entries(dialog), 1)).getByRole("button", {
         name: "Move Cold open down",
       }),
     );
     // At the end the Down button is disabled, so focus goes to Up.
     expect(
-      within(entries(dialog)[2]).getByRole("button", {
+      within(at(entries(dialog), 2)).getByRole("button", {
         name: "Move Cold open up",
       }),
     ).toHaveFocus();
     expect(
-      within(entries(dialog)[2]).getByRole("button", {
+      within(at(entries(dialog), 2)).getByRole("button", {
         name: "Move Cold open down",
       }),
     ).toHaveAccessibleDescription("Already last.");
-    expect(within(entries(dialog)[2]).getByText("Already last.")).toBeVisible();
+    expect(
+      within(at(entries(dialog), 2)).getByText("Already last."),
+    ).toBeVisible();
   });
 
   it("removes an entry and puts focus on the next one's Remove", async () => {
@@ -320,13 +323,13 @@ describe("KitEditorSheet", () => {
     const { user, dialog } = await openSheet();
     await add(user, "Cold open");
     await add(user, "Cold open");
-    const second = entries(dialog)[1];
+    const second = at(entries(dialog), 1);
     expect(
       within(second).getByText(
         "Start entries apply one after another, so Cold open will land ahead of Cold open. Set one of them to End, or leave it if that order is what you want.",
       ),
     ).toBeVisible();
-    expect(within(entries(dialog)[0]).queryByRole("note")).toBeNull();
+    expect(within(firstItem(entries(dialog))).queryByRole("note")).toBeNull();
     await user.click(within(second).getByRole("button", { name: "End" }));
     expect(within(second).queryByRole("note")).toBeNull();
   });
@@ -337,7 +340,7 @@ describe("KitEditorSheet", () => {
     await add(user, "Sign off");
     await add(user, "Cold open");
     await user.click(
-      within(entries(dialog)[1]).getByRole("button", {
+      within(at(entries(dialog), 1)).getByRole("button", {
         name: "Move Cold open up",
       }),
     );
@@ -348,7 +351,7 @@ describe("KitEditorSheet", () => {
     await user.type(within(dialog).getByLabelText("Name"), "  Weekly ");
     await user.click(screen.getByRole("button", { name: "Save kit" }));
     expect(saveKit).toHaveBeenCalledTimes(1);
-    expect(saveKit.mock.calls[0][0]).toEqual({
+    expect(firstItem(saveKit.mock.calls)[0]).toEqual({
       name: "Weekly",
       entries: [
         { segment_id: "intro-9f3a", at: "start" },
@@ -387,7 +390,7 @@ describe("KitEditorSheet", () => {
     });
     await user.click(screen.getByRole("button", { name: "Save kit" }));
     await waitFor(() => expect(saveKit).toHaveBeenCalledOnce());
-    expect(saveKit.mock.calls[0][0].name).toBe("Weekly");
+    expect(firstItem(saveKit.mock.calls)[0].name).toBe("Weekly");
     expect(announced()).toBe("Saved the kit Weekly with 1 segment.");
   });
 
@@ -509,10 +512,12 @@ describe("KitEditorSheet", () => {
     await user.type(within(dialog).getByLabelText("Name"), "Weekly");
     view.rerender(<Section rows={[HEALTHY, MULTI_VERSION]} />);
     const rows = entries(dialog);
-    expect(within(rows[1]).getByText("A removed segment")).toBeVisible();
+    expect(within(at(rows, 1)).getByText("A removed segment")).toBeVisible();
     expect(screen.queryByText(/outro-4d2e/)).toBeNull();
     expect(screen.queryByRole("button", { name: /outro-4d2e/ })).toBeNull();
-    expect(within(rows[1]).getByText(/no longer in the library/)).toBeVisible();
+    expect(
+      within(at(rows, 1)).getByText(/no longer in the library/),
+    ).toBeVisible();
     const save = screen.getByRole("button", { name: "Save kit" });
     expect(save).toBeDisabled();
     expect(save).toHaveAttribute(

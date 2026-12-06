@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { at, first } from "../test/at";
 import {
   appliedEditRecord,
   clipRow,
@@ -48,7 +49,7 @@ function project(
 ): ProjectView {
   const rows =
     boundaries ??
-    clips.slice(1).map((right, i) => editBoundary(clips[i], right));
+    clips.slice(1).map((right, i) => editBoundary(at(clips, i), right));
   return minimalProject({
     clips: { tracks: { [TRACK]: clips }, clip_count: clips.length },
     edit_boundaries: rows,
@@ -86,7 +87,7 @@ const SPLIT_R = clipRow({
 });
 
 function onlyCut(seams: readonly { kind: string }[]): CutSeam {
-  const seam = seams[0];
+  const seam = first(seams);
   if (seam.kind !== "cut") throw new Error("expected a cut seam");
   return seam as CutSeam;
 }
@@ -95,11 +96,12 @@ describe("seamsOnTrack", () => {
   it("reads a seam with no cutaway and no record as a split", () => {
     const seams = seamsOnTrack(project([SPLIT_L, SPLIT_R]), TRACK);
     expect(seams).toHaveLength(1);
-    expect(seams[0].kind).toBe("split");
-    expect(seams[0].id).toBe("eb:s1:s2");
-    expect(seams[0].joinSec).toBe(5);
-    expect(seams[0].abuts).toBe(true);
-    expect(seamTitle(seams[0])).toBe("Split at 0:05.0");
+    const seam = first(seams);
+    expect(seam.kind).toBe("split");
+    expect(seam.id).toBe("eb:s1:s2");
+    expect(seam.joinSec).toBe(5);
+    expect(seam.abuts).toBe(true);
+    expect(seamTitle(seam)).toBe("Split at 0:05.0");
   });
 
   it("reads a cutaway with one record as a cut that carries the record", () => {
@@ -192,14 +194,14 @@ describe("seamsOnTrack", () => {
 
   it("marks a gapped pair as not abutting", () => {
     const gapped = { ...B, timeline_start: 6, timeline_end: 9.6 };
-    expect(seamsOnTrack(project([A, gapped]), TRACK)[0].abuts).toBe(false);
+    expect(first(seamsOnTrack(project([A, gapped]), TRACK)).abuts).toBe(false);
   });
 
   it("takes the join second from the clip rows when the boundary row is stale", () => {
     const stale = editBoundary(SPLIT_L, SPLIT_R, { timeline_join_sec: 1 });
     const rolled = { ...SPLIT_L, timeline_end: 5.2 };
     const seams = seamsOnTrack(project([rolled, SPLIT_R], [], [stale]), TRACK);
-    expect(seams[0].joinSec).toBe(5.2);
+    expect(first(seams).joinSec).toBe(5.2);
   });
 
   it("returns the same array while the inputs keep their identity", () => {

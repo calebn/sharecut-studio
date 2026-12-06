@@ -11,6 +11,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { at } from "../test/at";
 import {
   jsxElements,
   markedKinds,
@@ -117,7 +118,7 @@ function isDeniedGesturePackage(name: string): boolean {
 /** Module specifiers a source file imports, requires or dynamically imports. */
 function importedModules(text: string): string[] {
   const specifier = /\b(?:from|import|require)\s*\(?\s*["']([^"']+)["']/g;
-  return [...text.matchAll(specifier)].map((match) => match[1]);
+  return [...text.matchAll(specifier)].map((match) => at(match, 1));
 }
 
 describe("gesture package governance", () => {

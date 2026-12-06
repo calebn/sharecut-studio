@@ -12,6 +12,7 @@ import {
   resetDocumentAuthority,
 } from "../document/authorityState";
 import { useDawStore } from "../state/dawStore";
+import { at, first, last } from "../test/at";
 import { deferred } from "../test/deferred";
 import { minimalProject, sampleTrack } from "../test/fixtures";
 import {
@@ -114,15 +115,15 @@ function harness(activeOccurrence = occurrence) {
   const ready = async () => {
     const opening = session.open(activeOccurrence);
     const value = inspection(activeOccurrence.clipId);
-    reads.at(-1)!.response.resolve(value);
+    last(reads).response.resolve(value);
     await opening;
     return value;
   };
   const selected = async () => {
     const value = await ready();
-    expect(session.select(bleedAttenuationRegionKey(value.regions[0]))).toBe(
-      true,
-    );
+    expect(
+      session.select(bleedAttenuationRegionKey(first(value.regions))),
+    ).toBe(true);
     return session.currentTarget()!;
   };
   return { session, reads, load, ready, selected };
@@ -148,7 +149,7 @@ describe("clip bleed occurrence session", () => {
     expect(session.select(null)).toBe(true);
     expect(session.getSnapshot()?.selectedKey).toBeNull();
     expect(session.currentTarget()).toBeNull();
-    const key = bleedAttenuationRegionKey(inspection().regions[0]);
+    const key = bleedAttenuationRegionKey(first(inspection().regions));
     expect(session.select(key)).toBe(true);
     expect(session.beginRestore(target)).not.toBeNull();
     expect(session.select(null)).toBe(false);
@@ -178,12 +179,13 @@ describe("clip bleed occurrence session", () => {
     expect(session.currentTarget()).toBeNull();
     expect(session.select("forged-key")).toBe(false);
     expect(session.getSnapshot()?.selectedKey).toBeNull();
-    const key = bleedAttenuationRegionKey(value.regions[0]);
+    const firstRegion = first(value.regions);
+    const key = bleedAttenuationRegionKey(firstRegion);
     expect(session.select(key)).toBe(true);
     const captured = session.currentTarget()!;
     expect(captured.target).toBe(
-      value.regions[0].restore.state === "available"
-        ? value.regions[0].restore.target
+      firstRegion.restore.state === "available"
+        ? firstRegion.restore.target
         : null,
     );
     expect(session.currentTarget(captured)?.target).toBe(captured.target);
@@ -200,7 +202,7 @@ describe("clip bleed occurrence session", () => {
     expect(session.currentTarget(captured)).toBeNull();
     expect(session.getSnapshot()?.selectedKey).toBeNull();
     const replacement = inspection();
-    reads[1].response.resolve(replacement);
+    at(reads, 1).response.resolve(replacement);
     await refresh;
     expect(session.getSnapshot()?.read).toEqual({
       state: "ready",
@@ -208,7 +210,7 @@ describe("clip bleed occurrence session", () => {
     });
     expect(session.getSnapshot()?.selectedKey).toBeNull();
     expect(session.currentTarget()).toBeNull();
-    session.select(bleedAttenuationRegionKey(replacement.regions[0]));
+    session.select(bleedAttenuationRegionKey(first(replacement.regions)));
     expect(session.currentTarget(captured)).toBeNull();
   });
   it.each(["success", "error"] as const)(
@@ -217,13 +219,13 @@ describe("clip bleed occurrence session", () => {
       const { session, reads } = harness();
       const old = session.open(occurrence);
       const fresh = session.refresh();
-      expect(reads[0].signal.aborted).toBe(true);
+      expect(first(reads).signal.aborted).toBe(true);
       const latest = inspection();
-      reads[1].response.resolve(latest);
+      at(reads, 1).response.resolve(latest);
       await fresh;
       const accepted = session.getSnapshot();
-      if (result === "success") reads[0].response.resolve(inspection());
-      else reads[0].response.reject(new Error("old request failed"));
+      if (result === "success") first(reads).response.resolve(inspection());
+      else first(reads).response.reject(new Error("old request failed"));
       await old;
       expect(session.getSnapshot()).toBe(accepted);
       expect(accepted?.read).toEqual({ state: "ready", inspection: latest });
@@ -236,14 +238,14 @@ describe("clip bleed occurrence session", () => {
     resetDocumentAuthority(path);
     expect(documentScope().generation).toBeGreaterThan(oldScope.generation);
     expect(useDawStore.getState().projectEpoch).toBe(7);
-    expect(reads[0].signal.aborted).toBe(true);
+    expect(first(reads).signal.aborted).toBe(true);
     expect(session.getSnapshot()).toBeNull();
     const fresh = session.open(occurrence);
-    reads[0].response.resolve(inspection());
+    first(reads).response.resolve(inspection());
     await old;
     expect(session.getSnapshot()?.read.state).toBe("loading");
     const latest = inspection();
-    reads[1].response.resolve(latest);
+    at(reads, 1).response.resolve(latest);
     await fresh;
     expect(session.getSnapshot()?.read).toEqual({
       state: "ready",
@@ -264,8 +266,8 @@ describe("clip bleed occurrence session", () => {
       const { session, reads } = harness();
       const pending = session.open(occurrence);
       replaceProject(project([clip(changes)]));
-      expect(reads[0].signal.aborted).toBe(true);
-      reads[0].response.resolve(inspection());
+      expect(first(reads).signal.aborted).toBe(true);
+      first(reads).response.resolve(inspection());
       await pending;
       expect(session.getSnapshot()).toBeNull();
       expect(session.currentTarget()).toBeNull();
@@ -275,9 +277,9 @@ describe("clip bleed occurrence session", () => {
     const { session, reads } = harness();
     const pending = session.open(occurrence);
     replaceProject({ ...currentProject() });
-    expect(reads[0].signal.aborted).toBe(false);
+    expect(first(reads).signal.aborted).toBe(false);
     const value = inspection();
-    reads[0].response.resolve(value);
+    first(reads).response.resolve(value);
     await pending;
     expect(session.getSnapshot()?.read).toEqual({
       state: "ready",
@@ -292,7 +294,7 @@ describe("clip bleed occurrence session", () => {
       ...current,
       meta: { ...current.meta, hydration: { transcript_words: true } },
     } as ProjectView);
-    reads[0].response.resolve(inspection());
+    first(reads).response.resolve(inspection());
     await pending;
     expect(session.getSnapshot()?.read.state).toBe("ready");
   });
@@ -300,7 +302,7 @@ describe("clip bleed occurrence session", () => {
     const { session, reads } = harness();
     const pending = session.open(occurrence);
     setHead(peerHead);
-    reads[0].response.resolve(inspection());
+    first(reads).response.resolve(inspection());
     await pending;
     expect(session.getSnapshot()?.read.state).toBe("error");
     expect(session.currentTarget()).toBeNull();
@@ -323,7 +325,7 @@ describe("clip bleed occurrence session", () => {
     });
     const next = { ...project([materialized]), tracks: [lane] };
     replaceProject({ ...next, history: { ...next.history, head_id: head } });
-    reads[0].response.resolve(inspection(implicit.clipId));
+    first(reads).response.resolve(inspection(implicit.clipId));
     await pending;
     expect(session.getSnapshot()).toBeNull();
   });
@@ -369,7 +371,7 @@ describe("clip bleed occurrence session", () => {
   it("reports a read error and allows explicit refresh", async () => {
     const { session, reads } = harness();
     const pending = session.open(occurrence);
-    reads[0].response.reject(new Error("Evidence unavailable"));
+    first(reads).response.reject(new Error("Evidence unavailable"));
     await pending;
     expect(session.getSnapshot()?.read).toEqual({
       state: "error",
@@ -377,7 +379,7 @@ describe("clip bleed occurrence session", () => {
     });
     expect(session.currentTarget()).toBeNull();
     const retry = session.refresh();
-    reads[1].response.resolve(inspection());
+    at(reads, 1).response.resolve(inspection());
     await retry;
     expect(session.getSnapshot()?.read.state).toBe("ready");
   });

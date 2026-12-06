@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LONG_PRESS_MS } from "../hooks/gestureConstants";
+import { at, first as firstItem } from "../test/at";
 import type { HitRouter } from "./hitRouting";
 import { useTouchPress } from "./useTouchPress";
 
@@ -314,17 +315,17 @@ describe("useTouchPress", () => {
   it("keeps text selection off until every instance has released it", () => {
     const first = render(<Lanes />);
     const second = render(<Lanes />);
-    fireEvent.pointerDown(first.getAllByTestId("target")[0], touch);
-    fireEvent.pointerDown(second.getAllByTestId("target")[1], {
+    fireEvent.pointerDown(firstItem(first.getAllByTestId("target")), touch);
+    fireEvent.pointerDown(at(second.getAllByTestId("target"), 1), {
       ...touch,
       pointerId: 4,
     });
-    fireEvent.pointerUp(first.getAllByTestId("target")[0], touch);
+    fireEvent.pointerUp(firstItem(first.getAllByTestId("target")), touch);
     act(() => {
       vi.advanceTimersByTime(1000);
     });
     expect(document.documentElement.style.userSelect).toBe("none");
-    fireEvent.pointerUp(second.getAllByTestId("target")[1], {
+    fireEvent.pointerUp(at(second.getAllByTestId("target"), 1), {
       ...touch,
       pointerId: 4,
     });

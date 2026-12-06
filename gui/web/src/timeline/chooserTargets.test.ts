@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { KIND_NAMES } from "../stages/edit/chooserKinds";
 import { useDawStore } from "../state/dawStore";
+import { first } from "../test/at";
 import { minimalProject, sampleTrack } from "../test/fixtures";
 import { chooserTargetsOf } from "./chooserTargets";
 import type { HitCandidate } from "./hitCandidates";
@@ -86,13 +87,13 @@ describe("chooserTargetsOf", () => {
 
   it("maps every hit kind to a chooser kind", () => {
     for (const kind of HIT_KIND_NAMES) {
-      const [target] = chooserTargetsOf([hit(kind)]);
+      const target = first(chooserTargetsOf([hit(kind)]));
       expect(target.kind, kind).toBeTruthy();
     }
     const kinds = Object.fromEntries(
       HIT_KIND_NAMES.map((kind) => [
         kind,
-        chooserTargetsOf([hit(kind)])[0].kind,
+        first(chooserTargetsOf([hit(kind)])).kind,
       ]),
     );
     expect(kinds).toMatchObject({
@@ -169,9 +170,11 @@ describe("chooserTargetsOf", () => {
   });
 
   it("cuts a long author name so the time stays last", () => {
-    const [target] = chooserTargetsOf([
-      hit("comment", { time: 5, detail: "Ada Lovelace-Smithson the Third" }),
-    ]);
+    const target = first(
+      chooserTargetsOf([
+        hit("comment", { time: 5, detail: "Ada Lovelace-Smithson the Third" }),
+      ]),
+    );
     expect(target.label).toBe("Ada Lovelace-Sm… at 00:05.000");
   });
 

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { first } from "../test/at";
 import { ApiError } from "../utils/apiError";
 import { documentClientId } from "../utils/documentClient";
 import { apiFetch, HOST_KEY } from "./http";
@@ -41,7 +42,7 @@ describe("kit routes", () => {
     };
     vi.mocked(apiFetch).mockResolvedValue(json(offer));
     expect(await loadKitOffer("/p/my ep&x.sharecut")).toEqual(offer);
-    const call = vi.mocked(apiFetch).mock.calls[0];
+    const call = first(vi.mocked(apiFetch).mock.calls);
     expect(call[0]).toBe(HOST_KEY);
     expect(call[1]).toEqual({
       host: "/api/kits/offer?path=%2Fp%2Fmy%20ep%26x.sharecut",
@@ -59,7 +60,7 @@ describe("kit routes", () => {
     expect(
       await applyKit("/p/ep.sharecut", { id: "show-1", version: 3 }),
     ).toEqual(report);
-    const [key, route, init] = vi.mocked(apiFetch).mock.calls[0];
+    const [key, route, init] = first(vi.mocked(apiFetch).mock.calls);
     expect(key).toBe(HOST_KEY);
     expect(route).toEqual({ host: "/api/kits/apply" });
     expect(init?.method).toBe("POST");
@@ -105,7 +106,7 @@ describe("kit library routes", () => {
     const list = await loadKits();
     expect(list).toEqual(rows);
     expect(list.map(isDamagedKit)).toEqual([false, true]);
-    const call = vi.mocked(apiFetch).mock.calls[0];
+    const call = first(vi.mocked(apiFetch).mock.calls);
     expect(call[0]).toBe(HOST_KEY);
     expect(call[1]).toEqual({ host: "/api/kits" });
   });
@@ -121,7 +122,7 @@ describe("kit library routes", () => {
     const { blob, filename } = await downloadKitFile("show-kit-1a2b");
     expect(filename).toBe("show-kit.sharecutkit");
     expect(await blob.text()).toBe("zip");
-    expect(vi.mocked(apiFetch).mock.calls[0][1]).toEqual({
+    expect(first(vi.mocked(apiFetch).mock.calls)[1]).toEqual({
       host: "/api/kits/show-kit-1a2b/export",
     });
   });
@@ -143,7 +144,7 @@ describe("kit import routes", () => {
     vi.mocked(apiFetch).mockResolvedValue(json({ token: "t" }));
     const controller = new AbortController();
     await previewKitImport(file, controller.signal);
-    const [key, route, init] = vi.mocked(apiFetch).mock.calls[0];
+    const [key, route, init] = first(vi.mocked(apiFetch).mock.calls);
     expect(key).toBe(HOST_KEY);
     expect(route).toEqual({ host: "/api/kits/import/preview" });
     expect(init?.method).toBe("POST");
@@ -159,7 +160,7 @@ describe("kit import routes", () => {
       json({ kit: { status: "added", id: "k", version: 1 }, segments: [] }),
     );
     await commitKitImport("tok");
-    const [, route, init] = vi.mocked(apiFetch).mock.calls[0];
+    const [, route, init] = first(vi.mocked(apiFetch).mock.calls);
     expect(route).toEqual({ host: "/api/kits/import" });
     expect(init?.method).toBe("POST");
     expect(JSON.parse(init?.body as string)).toEqual({ token: "tok" });
@@ -181,7 +182,7 @@ describe("kit import routes", () => {
   it("cancels with a keepalive DELETE on the escaped token", async () => {
     vi.mocked(apiFetch).mockResolvedValue(json({ cancelled: "a/b" }));
     await cancelKitImport("a/b");
-    const [, route, init] = vi.mocked(apiFetch).mock.calls[0];
+    const [, route, init] = first(vi.mocked(apiFetch).mock.calls);
     expect(route).toEqual({ host: "/api/kits/import/a%2Fb" });
     expect(init).toEqual({ method: "DELETE", keepalive: true });
   });
@@ -304,7 +305,7 @@ describe("kit save route", () => {
       id: "show-kit-1a2b",
       version: 1,
     });
-    const [key, route, init] = vi.mocked(apiFetch).mock.calls[0];
+    const [key, route, init] = first(vi.mocked(apiFetch).mock.calls);
     expect(key).toBe(HOST_KEY);
     expect(route).toEqual({ host: "/api/kits" });
     expect(init?.method).toBe("POST");

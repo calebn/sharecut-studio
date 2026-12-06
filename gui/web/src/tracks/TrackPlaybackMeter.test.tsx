@@ -10,6 +10,7 @@ import {
 import { bindPlaybackMeterSource } from "../audio/playbackMeterSource";
 import { useDawStore } from "../state/dawStore";
 import { expectNoA11yViolations } from "../test/a11y";
+import { at, first } from "../test/at";
 import { minimalProject, sampleTrack } from "../test/fixtures";
 import { TrackPlaybackMeter } from "./TrackPlaybackMeter";
 
@@ -154,11 +155,11 @@ describe("track playback peak meter", () => {
     const controls = screen.getAllByRole("button", {
       name: "Clear clip light for Mira",
     });
-    expect(controls[0]).toBeEnabled();
-    expect(controls[1]).toHaveTextContent("Clear clip light");
-    await userEvent.click(controls[1]);
-    expect(controls[0]).toBeDisabled();
-    expect(controls[1]).toHaveAttribute("aria-disabled", "true");
+    expect(first(controls)).toBeEnabled();
+    expect(at(controls, 1)).toHaveTextContent("Clear clip light");
+    await userEvent.click(at(controls, 1));
+    expect(first(controls)).toBeDisabled();
+    expect(at(controls, 1)).toHaveAttribute("aria-disabled", "true");
     for (const meter of screen.getAllByRole("meter")) {
       expect(meter).toHaveAttribute("aria-valuetext", "Playback stopped");
     }

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BootstrapStatus } from "../api";
 import * as api from "../api";
 import { expectNoA11yViolations } from "../test/a11y";
+import { at, first } from "../test/at";
 import { IOS_HOST, IOS_WHISPER_CATALOG } from "../test/iosFixtures";
 import {
   modelRow,
@@ -827,7 +828,9 @@ describe("ModelsSheet on an iPhone", () => {
     ).toHaveAttribute("aria-pressed", "false");
     expect(screen.queryByRole("button", { name: /^Fast/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Best/ })).toBeNull();
-    expect(screen.getByText(IOS_WHISPER_CATALOG[0].description)).toBeVisible();
+    expect(
+      screen.getByText(first(IOS_WHISPER_CATALOG).description),
+    ).toBeVisible();
     await userEvent.click(
       screen.getByRole("button", { name: "Less accurate 60 MB" }),
     );
@@ -840,7 +843,7 @@ describe("ModelsSheet on an iPhone", () => {
     });
     expect(
       screen.getByRole("group", { name: "Size" }),
-    ).toHaveAccessibleDescription(IOS_WHISPER_CATALOG[0].description);
+    ).toHaveAccessibleDescription(first(IOS_WHISPER_CATALOG).description);
   });
 
   it("shows the description of the chosen size only", () => {
@@ -851,8 +854,12 @@ describe("ModelsSheet on an iPhone", () => {
         }),
       ),
     });
-    expect(screen.getByText(IOS_WHISPER_CATALOG[1].description)).toBeVisible();
-    expect(screen.queryByText(IOS_WHISPER_CATALOG[0].description)).toBeNull();
+    expect(
+      screen.getByText(at(IOS_WHISPER_CATALOG, 1).description),
+    ).toBeVisible();
+    expect(
+      screen.queryByText(first(IOS_WHISPER_CATALOG).description),
+    ).toBeNull();
   });
 
   it("names a download of the other size by its label, not its id", () => {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SegmentKind } from "../api";
+import { first } from "../test/at";
 import {
   type DraftAction,
   defaultAt,
@@ -76,7 +77,7 @@ describe("draftReducer", () => {
 
   it("sets Start or End on one entry and resets to empty", () => {
     const draft = run(add("a"), { type: "setAt", uid: 1, at: "start" });
-    expect(draft.entries[0].at).toBe("start");
+    expect(first(draft.entries).at).toBe("start");
     expect(run(add("a"), { type: "reset" })).toBe(EMPTY_DRAFT);
   });
 });

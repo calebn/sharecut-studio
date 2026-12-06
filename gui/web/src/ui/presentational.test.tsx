@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { expectNoA11yViolations } from "../test/a11y";
+import { at, first } from "../test/at";
 import {
   EmptyState,
   Pill,
@@ -51,9 +52,9 @@ describe("Pill", () => {
         <Pill>Neutral</Pill>
       </>,
     );
-    const [ok, neutral] = container.querySelectorAll(".pill");
-    expect(ok).toHaveClass("pill", "ok");
-    expect(neutral.className).toBe("pill");
+    const pills = container.querySelectorAll(".pill");
+    expect(first(pills)).toHaveClass("pill", "ok");
+    expect(at(pills, 1).className).toBe("pill");
   });
 
   it("shares the tone mapping with action pills", () => {

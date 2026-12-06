@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { first } from "../test/at";
 import { clipRow, minimalProject, sampleTrack } from "../test/fixtures";
 import type {
   ClipRow,
@@ -409,7 +410,7 @@ describe("exact range wire seals", () => {
       rangeIsCurrent(p, { ...wire, clips: [...wire.clips].reverse() }),
     ).toBe(false);
     expect(
-      rangeTargetsEqual(wire, { ...wire, intervals: [wire.intervals[0]] }),
+      rangeTargetsEqual(wire, { ...wire, intervals: [first(wire.intervals)] }),
     ).toBe(false);
     expect(
       rangeTargetsEqual(wire, {

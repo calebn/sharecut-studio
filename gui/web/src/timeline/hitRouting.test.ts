@@ -5,6 +5,7 @@ import {
   TOUCH_SLOP_PX,
 } from "../hooks/gestureConstants";
 import { TARGET_ID_ATTR } from "../stages/edit/chooserKinds";
+import { at, first } from "../test/at";
 import { button, press } from "../test/hitDom";
 import type { HitPoint } from "./hitCandidates";
 import {
@@ -722,7 +723,7 @@ describe("touch input grammar", () => {
       return chip;
     });
     document.elementFromPoint = (x: number, y: number) =>
-      y > 80 ? null : x < 240 ? chips[0] : chips[1];
+      y > 80 ? null : x < 240 ? first(chips) : at(chips, 1);
     return chips;
   }
 
@@ -784,14 +785,14 @@ describe("touch input grammar", () => {
     press(fade, "pointerup", 204, 117);
     expect(views.at(-1)).toMatchObject({ fingerDown: false });
 
-    press(chips[1], "pointerdown", 250, 40, 9);
+    press(at(chips, 1), "pointerdown", 250, 40, 9);
     expect(views.at(-1)).toMatchObject({
       fingerDown: true,
       over: 1,
       armed: true,
     });
-    press(chips[1], "pointermove", 262, 40, 9);
-    press(chips[1], "pointerup", 270, 41, 9);
+    press(at(chips, 1), "pointermove", 262, 40, 9);
+    press(at(chips, 1), "pointerup", 270, 41, 9);
     vi.runAllTimers();
     for (const chip of chips) chip.remove();
 
@@ -808,9 +809,9 @@ describe("touch input grammar", () => {
     press(fade, "pointerdown", 204, 117);
     router.longPress();
     press(fade, "pointerup", 204, 117);
-    press(chips[0], "pointerdown", 200, 40, 9);
-    press(chips[0], "pointermove", 204, 41, 9);
-    press(chips[0], "pointerup", 204, 41, 9);
+    press(first(chips), "pointerdown", 200, 40, 9);
+    press(first(chips), "pointermove", 204, 41, 9);
+    press(first(chips), "pointerup", 204, 41, 9);
     vi.runAllTimers();
     for (const chip of chips) chip.remove();
 

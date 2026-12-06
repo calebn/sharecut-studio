@@ -15,6 +15,7 @@ import {
   type MockInstance,
   vi,
 } from "vitest";
+import { at } from "../test/at";
 import { stubRaf } from "../test/raf";
 import { LiveSimulation } from "./LevelMeter.stories";
 import {
@@ -26,7 +27,7 @@ import { RecordRoster } from "./ParticipantMeter.stories";
 function peakDb(frame: ArrayLike<number>): number {
   let peak = 0;
   for (let i = 0; i < frame.length; i++)
-    peak = Math.max(peak, Math.abs(frame[i]));
+    peak = Math.max(peak, Math.abs(at(frame, i)));
   return 20 * Math.log10(peak);
 }
 
@@ -101,8 +102,8 @@ describe("synthetic meter source ownership", () => {
     expect(first).toBeInstanceOf(Float32Array);
     expect(first).toHaveLength(2048);
     expect(first[0]).toBe(0);
-    expect(first[128]).toBeGreaterThan(0);
-    expect(first[384]).toBeCloseTo(-first[128], 8);
+    expect(at(first, 128)).toBeGreaterThan(0);
+    expect(at(first, 384)).toBeCloseTo(-at(first, 128), 8);
     expect(first[512]).toBeCloseTo(0, 8);
     expect(scripted.read()).toBe(first);
     expect(noise).toHaveBeenCalledTimes(2);
@@ -111,8 +112,8 @@ describe("synthetic meter source ownership", () => {
     const second = participant.read();
     expect(second).toHaveLength(1024);
     expect(second).not.toBe(first);
-    expect(second[256]).toBeLessThan(0);
-    expect(second[768]).toBeCloseTo(-second[256], 8);
+    expect(at(second, 256)).toBeLessThan(0);
+    expect(at(second, 768)).toBeCloseTo(-at(second, 256), 8);
     expect(second[512]).toBeCloseTo(0, 8);
     expect(participant.read()).toBe(second);
     expect(noise).toHaveBeenCalledTimes(4);

@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { createRef, type RefObject, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
+import { at, first as firstItem } from "../test/at";
 import { useOutsidePointerDown } from "./useOutsidePointerDown";
 
 function Harness({
@@ -151,8 +152,8 @@ describe("useOutsidePointerDown", () => {
     );
     expect(registrations).toHaveLength(2);
     expect(removals).toHaveLength(1);
-    expect(removals[0][1]).toBe(registrations[0][1]);
-    expect(removals[0][2]).toEqual({ capture: false });
+    expect(at(firstItem(removals), 1)).toBe(at(firstItem(registrations), 1));
+    expect(at(firstItem(removals), 2)).toEqual({ capture: false });
     fireEvent.pointerDown(document.body);
     expect(first).not.toHaveBeenCalled();
     expect(next).toHaveBeenCalledOnce();

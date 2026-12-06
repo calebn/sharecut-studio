@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { first as firstItem } from "../test/at";
 import { commandLocks } from "../test/commandLocks";
 import type { QueuedCommand } from "./offlineQueue/offlineStore";
 
@@ -182,7 +183,7 @@ it.each(["host", "guest"])(
     const { replayQueuedCommands } = await import(
       "./offlineQueue/drainOfflineQueue"
     );
-    const history = storage.rows[0];
+    const history = firstItem(storage.rows);
     const source = {
       path,
       load: async () => [

@@ -5,6 +5,7 @@ import {
   resetDocumentAuthority,
 } from "../document/authorityState";
 import { useDawStore } from "../state/dawStore";
+import { first } from "../test/at";
 import { clipRow, minimalProject } from "../test/fixtures";
 import { submitQueuedDocumentCommand } from "./commandQueue";
 import { replayQueuedCommands } from "./offlineQueue/drainOfflineQueue";
@@ -189,9 +190,9 @@ describe.each(paths)("fade recovery for %s", (path) => {
           status: 409,
         });
       else await replay(path);
-      expect(
-        useDawStore.getState().project?.clips.tracks.host[0],
-      ).toMatchObject({
+      const hostClips = useDawStore.getState().project?.clips.tracks.host;
+      if (!hostClips) throw new Error("Missing host clips");
+      expect(first(hostClips)).toMatchObject({
         fade_in_ms: 0,
         fade_out_ms: 0,
       });
@@ -220,9 +221,9 @@ describe.each(paths)("fade recovery for %s", (path) => {
         });
       else await replay(path);
       expectRefused(path, posted);
-      expect(
-        useDawStore.getState().project?.clips.tracks.host[0].fade_in_ms,
-      ).toBe(1);
+      const hostClips = useDawStore.getState().project?.clips.tracks.host;
+      if (!hostClips) throw new Error("Missing host clips");
+      expect(first(hostClips).fade_in_ms).toBe(1);
     },
   );
 
@@ -256,9 +257,9 @@ describe.each(paths)("fade recovery for %s", (path) => {
         { client_id: "c", command_id: "curve", client_seq: 9 },
       ),
     ).rejects.toMatchObject({ code: "clip_fade_changed" });
-    expect(
-      useDawStore.getState().project?.clips.tracks.host[0],
-    ).not.toHaveProperty("fade_out_curve");
+    const hostClips = useDawStore.getState().project?.clips.tracks.host;
+    if (!hostClips) throw new Error("Missing host clips");
+    expect(first(hostClips)).not.toHaveProperty("fade_out_curve");
   });
 
   it("continues replay past the permanent refusal when refresh fails", async () => {
@@ -345,7 +346,9 @@ describe.each(paths)("fade recovery for %s", (path) => {
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     expect(useDawStore.getState().project).toBe(current);
     expect(queues.get(keyFor(path))).toEqual([]);
-    expect(conflicts.get(keyFor(path))?.[0].reason).toBe(refusal);
+    const pathConflicts = conflicts.get(keyFor(path));
+    if (!pathConflicts) throw new Error("Missing conflicts");
+    expect(first(pathConflicts).reason).toBe(refusal);
   });
 
   it("does not refresh an inactive project's refusal", async () => {

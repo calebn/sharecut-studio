@@ -13,6 +13,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { first } from "../test/at";
 import { SRC_ROOT, sourceFiles } from "../test/sourceFiles";
 import { COMMANDS } from "./catalog";
 
@@ -67,6 +68,7 @@ function renderedCommands(): Rendered[] {
     for (const m of text.matchAll(RENDERED)) {
       const kind: RenderKind = m[1] ? (m[1] as RenderKind) : "label";
       const commandId = m[2] ?? m[3];
+      if (!commandId) continue;
       found.set(`${rel}#${kind}#${commandId}`, { file: rel, kind, commandId });
     }
   }
@@ -115,7 +117,7 @@ describe("manifest surfaces", () => {
     );
     const stale: string[] = [];
     for (const [key, ids] of Object.entries(FILE_SURFACES)) {
-      if (!files.has(key.split("#")[0])) {
+      if (!files.has(first(key.split("#")))) {
         stale.push(key);
       }
       stale.push(

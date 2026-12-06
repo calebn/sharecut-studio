@@ -6,6 +6,7 @@ import * as api from "../api/segments";
 import { KITS } from "../kits/fixtures";
 import { useDawStore } from "../state/dawStore";
 import { expectNoA11yViolations } from "../test/a11y";
+import { first } from "../test/at";
 import { deferred } from "../test/deferred";
 import { stubViewportShell } from "../test/viewportShell";
 import { stopAudition } from "./audition";
@@ -215,7 +216,7 @@ describe("SegmentLibrarySheet", () => {
     await user.click(screen.getByRole("button", { name: "Remove" }));
     await user.keyboard("{Escape}");
     expect(onClose).not.toHaveBeenCalled();
-    load.mockResolvedValue([LIBRARY[0]]);
+    load.mockResolvedValue([first(LIBRARY)]);
     await act(async () => pending.resolve());
     expect(
       await screen.findByText("Removed Acme sponsor read from the library."),

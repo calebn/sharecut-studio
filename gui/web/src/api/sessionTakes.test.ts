@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { first } from "../test/at";
 
 const hostFetch = vi.hoisted(() => vi.fn());
 vi.mock("./documentTransport", () => ({ hostFetch }));
@@ -15,7 +16,7 @@ describe("loadSessionTakes", () => {
     );
     const reply = await loadSessionTakes("/tmp/ep", "ss-1");
     expect(reply.suggestion_id).toBe("ss-1");
-    const [url] = hostFetch.mock.calls[0];
+    const [url] = first(hostFetch.mock.calls);
     expect(url).toBe(
       "/api/session-suggestion/takes?path=%2Ftmp%2Fep&suggestion_id=ss-1",
     );

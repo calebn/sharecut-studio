@@ -12,6 +12,7 @@ import { clipBleedSession } from "../edit/clipBleedSession";
 import { beginClipPlacement, cancelClipPlacement } from "../edit/clipPlacement";
 import { useDawStore } from "../state/dawStore";
 import { trackEditSave } from "../state/documentSendOrder";
+import { at, first } from "../test/at";
 import { deferred } from "../test/deferred";
 import { minimalProject, sampleTrack } from "../test/fixtures";
 import {
@@ -97,8 +98,8 @@ const inspection: ClipBleedInspection = {
     },
   ],
 };
-const key = bleedAttenuationRegionKey(inspection.regions[0]);
-const otherKey = bleedAttenuationRegionKey(inspection.regions[1]);
+const key = bleedAttenuationRegionKey(first(inspection.regions));
+const otherKey = bleedAttenuationRegionKey(at(inspection.regions, 1));
 
 function setHead(next = head) {
   const project = useDawStore.getState().project!;
@@ -173,7 +174,7 @@ describe("edit.restoreClipBleed", () => {
     });
     expect(await execute("edit.restoreClipBleed")).toEqual({ status: "ok" });
     expect(restoreClipBleed).toHaveBeenCalledExactlyOnceWith(path, target);
-    expect(vi.mocked(restoreClipBleed).mock.calls[0][1]).toBe(target);
+    expect(at(first(vi.mocked(restoreClipBleed).mock.calls), 1)).toBe(target);
     expect(useDawStore.getState().feedbackToast).toMatchObject({
       message: "Restore choice saved",
       undo: head,
@@ -194,8 +195,8 @@ describe("edit.restoreClipBleed", () => {
     vi.mocked(loadClipBleedInspection).mockResolvedValue({
       ...inspection,
       regions: [
-        { ...inspection.regions[0], restore: { state: "saved" } },
-        inspection.regions[1],
+        { ...first(inspection.regions), restore: { state: "saved" } },
+        at(inspection.regions, 1),
       ],
     });
     await selectRegion();

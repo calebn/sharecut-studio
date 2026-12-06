@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { at, first } from "../test/at";
 import {
   importEdges,
   isTestOrStoryFile,
@@ -221,9 +222,9 @@ describe("README rule: one Zustand store", () => {
     for (const { rel, text } of production(files)) {
       const code = stripComments(text);
       const makes = [...code.matchAll(ZUSTAND_IMPORT)].some((m) =>
-        m[1]
+        at(m, 1)
           .split(",")
-          .map((s) => s.trim().split(/\s+as\s+/)[0])
+          .map((s) => first(s.trim().split(/\s+as\s+/)))
           .some((name) => FACTORIES.has(name)),
       );
       if (makes) {

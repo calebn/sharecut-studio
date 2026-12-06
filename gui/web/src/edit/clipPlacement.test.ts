@@ -10,6 +10,7 @@ import {
 import { beginDocumentDraft } from "../document/pendingDrafts";
 import { submitQueuedDocumentCommand } from "../services/commandQueue";
 import { useDawStore } from "../state/dawStore";
+import { first } from "../test/at";
 import { minimalProject, sampleTrack } from "../test/fixtures";
 import { movingLikeTheQueue } from "../test/queueDraft";
 import type { ClipRow } from "../types/project";
@@ -66,6 +67,11 @@ function deferred() {
     resolve = () => done(null);
   });
   return { promise, resolve };
+}
+function trackClips(trackId: string): ClipRow[] {
+  const clips = useDawStore.getState().project?.clips.tracks[trackId];
+  if (!clips) throw new Error(`Missing clips for track ${trackId}`);
+  return clips;
 }
 beforeEach(() => {
   cancelClipPlacement();
@@ -124,9 +130,7 @@ describe("local clip placement owner", () => {
       { clip_id: "b", timeline_start: 27, track_id: "third" },
     ]);
     expect(
-      useDawStore
-        .getState()
-        .project?.clips.tracks.third.map((row) => [row.id, row.timeline_start]),
+      trackClips("third").map((row) => [row.id, row.timeline_start]),
     ).toEqual([
       ["c", 1],
       ["b", 27],
@@ -150,9 +154,10 @@ describe("local clip placement owner", () => {
       },
       undefined,
     );
-    expect(useDawStore.getState().project?.clips.tracks.guest[0]).toMatchObject(
-      { id: "a", timeline_start: 7 },
-    );
+    expect(first(trackClips("guest"))).toMatchObject({
+      id: "a",
+      timeline_start: 7,
+    });
     expect(useDawStore.getState().project?.history).toBe(history);
     expect(getClipPlacement()).toEqual({ kind: "idle" });
   });
@@ -176,9 +181,7 @@ describe("local clip placement owner", () => {
     const token = begin();
     updateClipPlacement(token, "7.00001", "host");
     await applyClipPlacement(token);
-    expect(
-      useDawStore.getState().project?.clips.tracks.host[0].timeline_start,
-    ).toBe(7.00001);
+    expect(first(trackClips("host")).timeline_start).toBe(7.00001);
   });
   it("cancel and unchanged Apply leave the project and delivery untouched", async () => {
     const before = useDawStore.getState().project;
@@ -205,9 +208,7 @@ describe("local clip placement owner", () => {
       });
       updateClipPlacement(token, "7", "guest");
       await applyClipPlacement(token);
-      expect(
-        useDawStore.getState().project?.clips.tracks.guest[0].timeline_start,
-      ).toBe(7);
+      expect(first(trackClips("guest")).timeline_start).toBe(7);
     },
   );
   it.each([
@@ -348,9 +349,7 @@ describe("local clip placement owner", () => {
       error: "Save refused",
     });
     await applyClipPlacement(token);
-    expect(
-      useDawStore.getState().project?.clips.tracks.guest[0].timeline_start,
-    ).toBe(7);
+    expect(first(trackClips("guest")).timeline_start).toBe(7);
   });
   it("late rejection cannot clear a draft on a replacement project", async () => {
     const held = deferred();
@@ -379,9 +378,7 @@ describe("local clip placement owner", () => {
       capture: { token: replacement },
       start: "9",
     });
-    expect(
-      useDawStore.getState().project?.clips.tracks.guest[0].timeline_start,
-    ).toBe(7);
+    expect(first(trackClips("guest")).timeline_start).toBe(7);
   });
   it("late success cannot clear a replacement owner", async () => {
     const held = deferred();

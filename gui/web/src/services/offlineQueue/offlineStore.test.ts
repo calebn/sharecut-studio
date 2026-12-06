@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { first } from "../../test/at";
 import {
   addConflict,
   addHostConflict,
@@ -478,7 +479,7 @@ describe("guest queue order", () => {
       "prior-12",
       "new-1",
     ]);
-    expect(queue[0].payload).toEqual({ label: "prior-9" });
+    expect(first(queue).payload).toEqual({ label: "prior-9" });
   });
 });
 

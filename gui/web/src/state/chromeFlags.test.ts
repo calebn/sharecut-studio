@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { recordAt } from "../test/at";
 import { setChrome } from "../test/chrome";
 import { minimalProject } from "../test/fixtures";
 import { useDawStore } from "./dawStore";
@@ -68,12 +69,13 @@ describe("dawStore chrome flags", () => {
     "%s opens and closes through its setter without touching the others",
     (flag, setter) => {
       const call = (open: boolean) =>
-        (
+        recordAt(
           useDawStore.getState() as unknown as Record<
             string,
             (open: boolean) => void
-          >
-        )[setter](open);
+          >,
+          setter,
+        )(open);
       call(true);
       expect(readAll()).toEqual({ ...allClosed(), [flag]: true });
       call(false);

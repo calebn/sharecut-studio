@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { first } from "../test/at";
 import { JOB_STREAM_RECHECK_MS, openJobStream } from "./jobStream";
 
 class FakeEventSource {
@@ -32,13 +33,13 @@ describe("openJobStream", () => {
     });
     const onError = vi.fn();
     openJobStream<{ n: number }>({ url: "/x", onFrame, onError });
-    const es = FakeEventSource.instances[0];
+    const es = first(FakeEventSource.instances);
     es.onmessage?.({ data: "{nope" });
     es.onmessage?.({ data: '{"n":1}' });
     es.onmessage?.({ data: "null" });
     es.onerror?.();
     expect(onFrame).toHaveBeenCalledTimes(2);
-    expect(onFrame.mock.calls[0][0]).toEqual({ n: 1 });
+    expect(first(first(onFrame.mock.calls))).toEqual({ n: 1 });
     expect(onError).toHaveBeenCalledTimes(1);
   });
 
@@ -55,7 +56,7 @@ describe("openJobStream", () => {
     await vi.advanceTimersByTimeAsync(JOB_STREAM_RECHECK_MS);
     expect(onResult).toHaveBeenCalledWith(7);
     stream.close();
-    expect(FakeEventSource.instances[0].closed).toBe(true);
+    expect(first(FakeEventSource.instances).closed).toBe(true);
     expect(vi.getTimerCount()).toBe(0);
   });
 });

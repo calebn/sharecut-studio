@@ -3,6 +3,7 @@ import {
   CHOOSER_CONTROL_ATTR,
   TARGET_ID_ATTR,
 } from "../stages/edit/chooserKinds";
+import { at, first } from "../test/at";
 import { button, press } from "../test/hitDom";
 import { attachHitRouting, type HitRouter, isReplayed } from "./hitRouting";
 import { hitTargetProps } from "./hitTargets";
@@ -83,7 +84,7 @@ function crowdedWithChips() {
     return chip;
   });
   document.elementFromPoint = (x: number, y: number) =>
-    y > 80 ? null : x < 240 ? chips[0] : chips[1];
+    y > 80 ? null : x < 240 ? first(chips) : at(chips, 1);
   return { trim, fade, chips };
 }
 
@@ -100,8 +101,8 @@ describe("a second finger after the first began on a chooser chip", () => {
   it("cancels the armed target and puts the selection back, so the chip's lift saves nothing", () => {
     const { fade, chips } = crowdedWithChips();
     openChooser(fade);
-    press(chips[1], "pointerdown", 250, 40, 9);
-    press(chips[1], "pointermove", 266, 40, 9);
+    press(at(chips, 1), "pointerdown", 250, 40, 9);
+    press(at(chips, 1), "pointermove", 266, 40, 9);
     expect(log).toEqual(["fade:pointerdown", "fade:pointermove"]);
     press(fade, "pointerdown", 300, 140, 10);
     expect(log).toEqual([
@@ -110,7 +111,7 @@ describe("a second finger after the first began on a chooser chip", () => {
       "fade:pointercancel",
     ]);
     expect(restored).toBe(1);
-    press(chips[1], "pointerup", 250, 40, 9);
+    press(at(chips, 1), "pointerup", 250, 40, 9);
     press(fade, "pointerup", 300, 140, 10);
     vi.runAllTimers();
     for (const chip of chips) chip.remove();
@@ -124,10 +125,10 @@ describe("a second finger after the first began on a chooser chip", () => {
   it("drops the chip pick when the second finger lands before it rests", () => {
     const { fade, chips } = crowdedWithChips();
     openChooser(fade);
-    press(chips[1], "pointerdown", 250, 40, 9);
+    press(at(chips, 1), "pointerdown", 250, 40, 9);
     press(fade, "pointerdown", 300, 140, 10);
     expect(restored).toBe(1);
-    press(chips[1], "pointerup", 250, 40, 9);
+    press(at(chips, 1), "pointerup", 250, 40, 9);
     press(fade, "pointerup", 300, 140, 10);
     vi.runAllTimers();
     for (const chip of chips) chip.remove();
@@ -164,13 +165,13 @@ describe("chooser overflow navigation", () => {
       press(nav, "pointerdown", 300, 40, 9);
       press(nav, "pointerup", 300, 40, 9);
       const exposed = vi.fn();
-      chips[1].addEventListener("click", exposed);
-      chips[1].dispatchEvent(
+      at(chips, 1).addEventListener("click", exposed);
+      at(chips, 1).dispatchEvent(
         new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }),
       );
       expect(exposed).not.toHaveBeenCalled();
       expect(navigated).toHaveBeenCalledTimes(1);
-      expect(isReplayed(navigated.mock.calls[0][0])).toBe(true);
+      expect(isReplayed(first(first(navigated.mock.calls)))).toBe(true);
       expect(log).toEqual([]);
       expect(chooserViews.at(-1)).not.toBeNull();
       press(nav, "pointerdown", 300, 40, 10);
@@ -182,7 +183,7 @@ describe("chooser overflow navigation", () => {
       press(nav, "pointerdown", 300, 40, 11);
       press(nav, "pointerup", 300, 40, 11);
       nav.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 }));
-      chips[1].dispatchEvent(
+      at(chips, 1).dispatchEvent(
         new MouseEvent("click", { bubbles: true, detail: 0 }),
       );
       expect(navigated).toHaveBeenCalledTimes(4);

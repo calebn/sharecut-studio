@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { loadDocumentState } from "../api/project";
 import { useDawStore } from "../state/dawStore";
+import { first } from "../test/at";
 import { minimalProject, sampleTrack } from "../test/fixtures";
 import {
   applyDocumentResult,
@@ -135,7 +136,9 @@ describe("one document authority", () => {
         project: { ...initial(), tracks: [...initial().tracks].reverse() },
       },
     });
-    expect(useDawStore.getState().project?.tracks[0].id).toBe("b");
+    const tracks = useDawStore.getState().project?.tracks;
+    if (!tracks) throw new Error("Missing tracks");
+    expect(first(tracks).id).toBe("b");
   });
   it("rejects late snapshot, detail and command replies after leaving and returning to the same project", async () => {
     const oldScope = activateDocumentScope(path);
@@ -169,8 +172,11 @@ describe("one document authority", () => {
       });
     finishDocumentDraft("fader0");
     applyDocumentSnapshot(labelDelta(0, "Peer"));
-    expect(documentAuthority.project?.tracks[0].fader_db).not.toBe(-4.99);
-    expect(useDawStore.getState().project?.tracks[0].fader_db).toBe(-4.99);
+    const authTracks = documentAuthority.project?.tracks;
+    const storeTracks = useDawStore.getState().project?.tracks;
+    if (!authTracks || !storeTracks) throw new Error("Missing tracks");
+    expect(first(authTracks).fader_db).not.toBe(-4.99);
+    expect(first(storeTracks).fader_db).toBe(-4.99);
   });
   it("invalidates a captured scope synchronously across actual store navigation before React effects run", () => {
     const oldScope = activateDocumentScope(path);

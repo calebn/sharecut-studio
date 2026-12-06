@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { at, first } from "../test/at";
 import {
   previewTranscriptReplacement,
   replaceTranscriptMatches,
@@ -77,7 +78,7 @@ describe("single match replace wire", () => {
   const sent = async (only?: number) => {
     submit.mockClear();
     await replaceTranscriptMatches("/tmp/ep", options, "a".repeat(64), only);
-    return submit.mock.calls[0][2] as Record<string, unknown>;
+    return at(first(submit.mock.calls), 2) as Record<string, unknown>;
   };
 
   it("sends only: 0 as a real position", async () => {

@@ -26,6 +26,7 @@ import { selectedClipIdsOf } from "../state/selection";
 import { DawProvider } from "../state/store";
 import { timelineViewportRegistry } from "../state/timelineViewportRegistry";
 import { expectNoA11yViolations } from "../test/a11y";
+import { first } from "../test/at";
 import {
   minimalProject,
   recordSnapshot,
@@ -1195,7 +1196,7 @@ describe("TimelineView lane fit", () => {
     const header = container.querySelector(".track-headers") as Element;
     const watching2 = watchers(scroller);
     expect(watching2).toHaveLength(1);
-    expect(watching2[0].targets).toEqual([scroller, header]);
+    expect(first(watching2).targets).toEqual([scroller, header]);
     expect(watchers(header)).toEqual(watching2);
   });
 
@@ -1757,8 +1758,8 @@ describe("TimelineView lane fit", () => {
         fireEvent.pointerMove(hit, at(496));
         fireEvent.pointerUp(hit, at(496));
         const call = execute.mock.calls.find(([id]) => id === "edit.moveClips");
-        return (call?.[1] as { clips: { timeline_start: number }[] }).clips[0]
-          .timeline_start;
+        const moved = call?.[1] as { clips: { timeline_start: number }[] };
+        return first(moved.clips).timeline_start;
       };
 
       it("pulls the dropped clip to the neighbour's start while Snap is on", () => {

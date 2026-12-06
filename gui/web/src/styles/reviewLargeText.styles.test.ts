@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { at, first } from "../test/at";
 
 const partials = join(dirname(fileURLToPath(import.meta.url)), "partials");
 const read = (name: string) => readFileSync(join(partials, name), "utf8");
@@ -30,7 +31,7 @@ function rulesFor(source: string, selector: RegExp): string[] {
   const out: string[] = [];
   const re = /([^{}]+)\{([^{}]*)\}/g;
   for (let m = re.exec(source); m; m = re.exec(source)) {
-    if (selector.test(m[1].trim())) out.push(m[2]);
+    if (selector.test(at(m, 1).trim())) out.push(at(m, 2));
   }
   return out;
 }
@@ -52,7 +53,8 @@ describe("Review stage at 150 to 300% text (#4999)", () => {
 
   it("splits on the container width alone, in rem, with no height clause", () => {
     expect(split).toHaveLength(1);
-    const header = split[0].slice(0, split[0].indexOf("{"));
+    const splitBlock = first(split);
+    const header = splitBlock.slice(0, splitBlock.indexOf("{"));
     expect(header).not.toMatch(/height/);
     expect(header).not.toMatch(/\d\s*px/);
     expect(strippedComments).not.toMatch(/@container[^{]*\d\s*px/);

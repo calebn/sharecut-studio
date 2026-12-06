@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { first } from "../test/at";
 import { minimalProject } from "../test/fixtures";
 import type { ProjectView } from "../types/project";
 import { applyProjectionDelta, parseProjectionDelta } from "./projectionDelta";
@@ -31,8 +32,11 @@ describe("closed projection deltas", () => {
       expect(result).toEqual(after);
       expect(before).toEqual(saved);
       if (name === "small-move") {
-        expect(result.clips.tracks.host.find((row) => row.id === "c5")).toBe(
-          before.clips.tracks.host.find((row) => row.id === "c5"),
+        const resultHost = result.clips.tracks.host;
+        const beforeHost = before.clips.tracks.host;
+        if (!resultHost || !beforeHost) throw new Error("Missing host clips");
+        expect(resultHost.find((row) => row.id === "c5")).toBe(
+          beforeHost.find((row) => row.id === "c5"),
         );
         expect(result.effects_by_track).toBe(before.effects_by_track);
       }
@@ -98,7 +102,9 @@ describe("closed projection deltas", () => {
       parseProjectionDelta({ ...header, operations: [remove, remove] }),
     ).toThrow();
     const { before } = vector("small-word");
-    const utterance = before.transcript!.utterances[0];
+    const utterances = before.transcript?.utterances;
+    if (!utterances) throw new Error("Missing utterances");
+    const utterance = first(utterances);
     utterance.text = "x".repeat(100_000);
     const saved = structuredClone(before);
     const parsed = parseProjectionDelta({

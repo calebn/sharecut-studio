@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { at } from "../../test/at";
 import {
   decidePrecision,
   decisionText,
@@ -111,7 +112,7 @@ describe("direct drag ballistics", () => {
     const speeds = Array.from({ length: 41 }, (_, i) => i * 0.02);
     const gains = speeds.map((v) => velocityGain(v, 0.3));
     for (let i = 1; i < gains.length; i += 1) {
-      expect(gains[i]).toBeGreaterThanOrEqual(gains[i - 1]);
+      expect(at(gains, i)).toBeGreaterThanOrEqual(at(gains, i - 1));
     }
     expect(Math.max(...gains)).toBe(1);
     expect(Math.min(...gains)).toBeCloseTo(0.075, 9);

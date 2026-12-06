@@ -1,6 +1,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../api/segments";
+import { at, first } from "../test/at";
 import { deferred } from "../test/deferred";
 import { ApiError } from "../utils/apiError";
 import { HEALTHY, LIBRARY } from "./fixtures";
@@ -90,10 +91,10 @@ describe("useSegmentLibrary", () => {
     load.mockResolvedValue([HEALTHY]);
     let reason: string | null = "unset";
     await act(async () => {
-      reason = await result.current.remove(LIBRARY[1].id);
+      reason = await result.current.remove(at(LIBRARY, 1).id);
     });
     expect(reason).toBeNull();
-    expect(removeSegment).toHaveBeenCalledWith(LIBRARY[1].id);
+    expect(removeSegment).toHaveBeenCalledWith(at(LIBRARY, 1).id);
     await waitFor(() => expect(result.current.rows).toEqual([HEALTHY]));
     expect(load).toHaveBeenCalledTimes(2);
   });
@@ -104,7 +105,7 @@ describe("useSegmentLibrary", () => {
     await waitFor(() => expect(result.current.rows).toEqual(LIBRARY));
     let reason: string | null = null;
     await act(async () => {
-      reason = await result.current.remove(LIBRARY[0].id);
+      reason = await result.current.remove(first(LIBRARY).id);
     });
     expect(reason).toBe(SEGMENT_BUSY_MESSAGE);
     expect(result.current.rows).toEqual(LIBRARY);
@@ -119,7 +120,7 @@ describe("useSegmentLibrary", () => {
     load.mockResolvedValue(LIBRARY.slice(1));
     let reason: string | null = "unset";
     await act(async () => {
-      reason = await result.current.remove(LIBRARY[0].id);
+      reason = await result.current.remove(first(LIBRARY).id);
     });
     expect(reason).toBeNull();
     await waitFor(() => expect(result.current.rows).toEqual(LIBRARY.slice(1)));
@@ -133,7 +134,7 @@ describe("useSegmentLibrary", () => {
     await waitFor(() => expect(result.current.rows).toEqual(LIBRARY));
     let reason: string | null = null;
     await act(async () => {
-      reason = await result.current.remove(LIBRARY[0].id);
+      reason = await result.current.remove(first(LIBRARY).id);
     });
     expect(reason).toBe("Disk is read-only.");
   });

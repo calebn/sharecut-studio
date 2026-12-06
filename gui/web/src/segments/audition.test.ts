@@ -11,6 +11,7 @@ import {
 } from "vitest";
 import type { SegmentRow } from "../api/segments";
 import { useDawStore } from "../state/dawStore";
+import { first, last } from "../test/at";
 import { stopAudition, toggleAudition, useAudition } from "./audition";
 
 vi.mock("../sessionAuth", () => ({
@@ -37,7 +38,7 @@ function row(id: string, clips = 1, version = 1): SegmentRow {
   };
 }
 
-const audioElement = () => instances[0];
+const audioElement = () => first(instances);
 
 beforeAll(() => {
   class FakeAudio extends EventTarget {
@@ -259,7 +260,7 @@ describe("audition", () => {
     const added = add.mock.calls.filter(([type]) => type === "pagehide");
     const removed = remove.mock.calls.filter(([type]) => type === "pagehide");
     expect(added.length).toBeGreaterThan(0);
-    expect(removed.at(-1)?.[1]).toBe(added[0][1]);
+    expect(last(removed)[1]).toBe(first(added)[1]);
     add.mockRestore();
     remove.mockRestore();
   });

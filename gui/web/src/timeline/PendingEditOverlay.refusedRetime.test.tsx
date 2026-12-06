@@ -11,6 +11,7 @@ import { resetDocumentAuthority } from "../document/authorityState";
 import { hasDocumentDrafts } from "../document/pendingDrafts";
 import { useWaveformSnapTicks } from "../hooks/useWaveformSnapTicks";
 import { useDawStore } from "../state/dawStore";
+import { at, first } from "../test/at";
 import { clipRow, minimalProject, pendingEditView } from "../test/fixtures";
 import type { ClipRow, PendingEditView } from "../types/project";
 import { PendingEditOverlay } from "./PendingEditOverlay";
@@ -205,7 +206,7 @@ async function idle() {
   });
 }
 
-const CONFLICT = REFUSALS[0];
+const CONFLICT = first(REFUSALS);
 
 function overlayStyle(): string {
   return (document.querySelector(".pending-overlay") as HTMLElement).style
@@ -440,7 +441,7 @@ describe("a refused edge-drag save on a pending edit (#4373)", () => {
       drag("end", 30, 8);
       // Sends go out in order, so the second waits for the first to land.
       await act(async () => {
-        answers[0](new TypeError("Failed to fetch"));
+        first(answers)(new TypeError("Failed to fetch"));
       });
       await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
       await idle();
@@ -449,7 +450,7 @@ describe("a refused edge-drag save on a pending edit (#4373)", () => {
       await idle();
       expect(fetch).toHaveBeenCalledTimes(2);
       await act(async () => {
-        answers[1](new Response(JSON.stringify({}), { status: 200 }));
+        at(answers, 1)(new Response(JSON.stringify({}), { status: 200 }));
         await new Promise((resolve) => setTimeout(resolve, 20));
       });
       expect(useDawStore.getState().pendingRetimeInFlight).toBeNull();

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { at, first } from "../test/at";
 import {
   type ContractClip,
   type ContractSource,
@@ -93,9 +94,11 @@ describe("a trim preview matches what the trim saves (contracts/ripple-scope.jso
     const project = caseProject(c);
     const { clip_id, edge, source_sec, mode } = c.trim;
     const trackId = Object.keys(c.clips).find((id) =>
-      c.clips[id].some(([cid]) => cid === clip_id),
+      c.clips[id]?.some(([cid]) => cid === clip_id),
     )!;
-    const clip = project.clips.tracks[trackId].find((r) => r.id === clip_id)!;
+    const lane = project.clips.tracks[trackId];
+    if (!lane) throw new Error(`Missing lane ${trackId}`);
+    const clip = lane.find((r) => r.id === clip_id)!;
 
     if (c.error !== undefined) {
       const before = structuredClone(project);
@@ -116,8 +119,10 @@ describe("a trim preview matches what the trim saves (contracts/ripple-scope.jso
       mode,
     );
     for (const [id, rows] of Object.entries(c.lanes)) {
+      const draftedLane = drafted.clips.tracks[id];
+      if (!draftedLane) throw new Error(`Missing drafted lane ${id}`);
       expect(
-        drafted.clips.tracks[id].map((r) => [
+        draftedLane.map((r) => [
           r.timeline_start,
           r.timeline_end,
           r.source_start,
@@ -128,6 +133,7 @@ describe("a trim preview matches what the trim saves (contracts/ripple-scope.jso
     }
     for (const [id, ids] of Object.entries(c.clip_ids ?? {})) {
       const rows = drafted.clips.tracks[id];
+      if (!rows) throw new Error(`Missing drafted rows ${id}`);
       expect(
         rows.map((row) => row.id),
         id,
@@ -150,12 +156,14 @@ describe("a trim preview matches what the trim saves (contracts/ripple-scope.jso
       const arrows = rippleMoves(lane, ripple).map((m) => [m.fromSec, m.toSec]);
       expect(arrows, track.id).toEqual(near(c.arrows[track.id] ?? []));
       const cut = ripple?.cut ? [ripple.cut.start, ripple.cut.end] : null;
+      const expectedCut = c.cuts[track.id];
       expect(cut, track.id).toEqual(
-        c.cuts[track.id] ? near([c.cuts[track.id]])[0] : null,
+        expectedCut ? first(near([expectedCut])) : null,
       );
       // Each arrow lands where the saved trim puts a clip.
       const starts = c.lanes[track.id]?.map(([start]) => start) ?? [];
-      for (const [, to] of arrows) {
+      for (const pair of arrows) {
+        const to = at(pair, 1);
         expect(
           starts.some((s) => Math.abs(s - to) < 1e-9),
           track.id,
@@ -191,7 +199,7 @@ describe("ripple preview on a multi-track project (#1135)", () => {
 
   it("shortening a clip's end moves every dialogue lane's later clips by the same amount", () => {
     const trim = rippleTrimOf(
-      lanes.host[0],
+      first(lanes.host),
       { edge: "out", sourceStart: 0, sourceEnd: 8 },
       "ripple",
     );
@@ -223,7 +231,7 @@ describe("ripple preview on a multi-track project (#1135)", () => {
 
   it("lengthening a start opens the same time on the other lanes", () => {
     const trim = rippleTrimOf(
-      { ...lanes.host[2], source_start: 30, source_end: 35 },
+      { ...at(lanes.host, 2), source_start: 30, source_end: 35 },
       { edge: "in", sourceStart: 27, sourceEnd: 35 },
       "ripple",
     );
@@ -242,7 +250,7 @@ describe("ripple preview on a multi-track project (#1135)", () => {
   it("a gap trim moves nothing downstream", () => {
     expect(
       rippleTrimOf(
-        lanes.host[0],
+        first(lanes.host),
         { edge: "out", sourceStart: 0, sourceEnd: 8 },
         "gap",
       ),
@@ -253,7 +261,7 @@ describe("ripple preview on a multi-track project (#1135)", () => {
   it("moves nothing for a trim back to where it started", () => {
     expect(
       rippleTrimOf(
-        lanes.host[1],
+        at(lanes.host, 1),
         { edge: "out", sourceStart: 10, sourceEnd: 20 },
         "ripple",
       ),
@@ -281,9 +289,9 @@ describe("ripple preview on a multi-track project (#1135)", () => {
     });
 
     const drafted = trimDraft(project, "host", "anchor", "out", 9.97, "ripple");
-    const moved = drafted.clips.tracks.host.find(
-      (clip) => clip.id === "follower",
-    );
+    const hostClips = drafted.clips.tracks.host;
+    if (!hostClips) throw new Error("Missing drafted host clips");
+    const moved = hostClips.find((clip) => clip.id === "follower");
 
     expect(moved).toMatchObject({
       id: "follower",
@@ -321,8 +329,10 @@ describe("ripple preview on a multi-track project (#1135)", () => {
       },
     });
     const drafted = trimDraft(project, "host", "a", "out", 8, "ripple");
+    const guestClips = drafted.clips.tracks.guest;
+    if (!guestClips) throw new Error("Missing drafted guest clips");
     expect(
-      drafted.clips.tracks.guest.map((c) => [
+      guestClips.map((c) => [
         c.id,
         c.timeline_start,
         c.timeline_end,
@@ -356,8 +366,10 @@ describe("ripple preview on a multi-track project (#1135)", () => {
       },
     });
     const drafted = trimDraft(project, "host", "a", "in", 12, "ripple");
+    const guestClips = drafted.clips.tracks.guest;
+    if (!guestClips) throw new Error("Missing drafted guest clips");
     expect(
-      drafted.clips.tracks.guest.map((c) => [
+      guestClips.map((c) => [
         c.id,
         c.timeline_start,
         c.timeline_end,
@@ -455,6 +467,7 @@ it.each([
     });
     const draft = trimDraft(project, "host", "a", "out", target, "ripple");
     const peers = draft.clips.tracks.peer;
+    if (!peers) throw new Error("Missing peer clips");
     expect(
       peers.map((c) => [
         c.source_start,

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { first } from "../test/at";
 import { exportTranscript } from "./transcript";
 
 const apiFetch = vi.fn();
@@ -18,7 +19,7 @@ describe("transcript api", () => {
       dry_run: true,
       with_text: true,
     });
-    const [, target, init] = apiFetch.mock.calls[0];
+    const [, target, init] = first(apiFetch.mock.calls);
     expect(target).toEqual({ host: "/api/transcript/export" });
     expect(init.method).toBe("POST");
     expect(JSON.parse(init.body)).toEqual({

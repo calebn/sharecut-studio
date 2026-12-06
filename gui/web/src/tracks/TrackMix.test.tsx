@@ -5,6 +5,7 @@ import { execute } from "../commands/execute";
 import { useDawStore } from "../state/dawStore";
 import { DawProvider } from "../state/store";
 import { expectNoA11yViolations } from "../test/a11y";
+import { at, first } from "../test/at";
 import { partial, rule } from "../test/cssRules";
 import { minimalProject, sampleTrack } from "../test/fixtures";
 import { TrackMix } from "./TrackMix";
@@ -94,10 +95,10 @@ describe("TrackMix", () => {
     expect(
       rows.map((row) => row.querySelector(".track-mix-name")?.textContent),
     ).toEqual(["Mira voice", "music"]);
-    expect(rows[0].querySelector(".track-mix-identity")).toHaveTextContent(
+    expect(first(rows).querySelector(".track-mix-identity")).toHaveTextContent(
       "MV",
     );
-    expect(rows[1].style.getPropertyValue("--track-identity-color")).toBe(
+    expect(at(rows, 1).style.getPropertyValue("--track-identity-color")).toBe(
       "var(--color-clip-music)",
     );
     expect(
@@ -111,9 +112,11 @@ describe("TrackMix", () => {
   });
   it("orders each row name, Mute, Solo, Volume so the phone name can sit on its own line", () => {
     setup();
-    const [row] = within(
-      screen.getByRole("list", { name: "Track mix" }),
-    ).getAllByRole("listitem");
+    const row = first(
+      within(screen.getByRole("list", { name: "Track mix" })).getAllByRole(
+        "listitem",
+      ),
+    );
     const name = row.querySelector(".track-mix-name") as HTMLElement;
     const sequence = [
       name,
@@ -123,7 +126,7 @@ describe("TrackMix", () => {
     ];
     for (const [i, next] of sequence.slice(1).entries())
       expect(
-        sequence[i].compareDocumentPosition(next) &
+        at(sequence, i).compareDocumentPosition(next) &
           Node.DOCUMENT_POSITION_FOLLOWING,
       ).toBeTruthy();
   });

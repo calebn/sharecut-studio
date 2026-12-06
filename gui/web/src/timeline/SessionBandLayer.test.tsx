@@ -4,6 +4,7 @@ import { loadHostRecordSessions } from "../api";
 import { seekTransport } from "../commands/seek";
 import { useDawStore } from "../state/dawStore";
 import { expectNoA11yViolations } from "../test/a11y";
+import { at, first } from "../test/at";
 import { FakeResizeObserver, stubResizeObserver } from "../test/resizeObserver";
 import {
   RECORDED_SESSIONS_RESPONSE,
@@ -157,8 +158,8 @@ describe("session bands on the Edit ruler", () => {
     render(<Ruler />);
     await pill(/^S2, Session 2 - Pickups:/);
     vi.mocked(loadHostRecordSessions).mockResolvedValue([
-      RECORDED_SESSIONS_RESPONSE.sessions[0],
-      { ...RECORDED_SESSIONS_RESPONSE.sessions[1], name: "Retakes" },
+      first(RECORDED_SESSIONS_RESPONSE.sessions),
+      { ...at(RECORDED_SESSIONS_RESPONSE.sessions, 1), name: "Retakes" },
     ]);
     advanceHistory("h2");
     expect(await pill(/^S2, Session 2 - Retakes:/)).toBeVisible();
@@ -194,7 +195,9 @@ describe("session bands on the Edit ruler", () => {
         await screen.findAllByRole("button", { name: /^S\d,/ })
       ).map((b) => Number.parseFloat(b.style.insetInlineStart));
       expect(lefts.length).toBeGreaterThan(1);
-      expect(lefts[1]).toBeGreaterThanOrEqual(lefts[0] + pillWidthPx("S1", 32));
+      expect(at(lefts, 1)).toBeGreaterThanOrEqual(
+        first(lefts) + pillWidthPx("S1", 32),
+      );
     } finally {
       document.documentElement.style.fontSize = "";
     }

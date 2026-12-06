@@ -1,4 +1,5 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
+import { at } from "../test/at";
 import {
   CAPABILITIES,
   RECORD_ROLE_CAPABILITIES,
@@ -13,8 +14,8 @@ import { REVIEW_ROLES, type ShareRole } from "./shares";
 describe("generated roles", () => {
   it("makes each review role a strict superset of the one before", () => {
     for (let i = 1; i < REVIEW_ROLE_IDS.length; i++) {
-      const lower = REVIEW_ROLE_CAPABILITIES[REVIEW_ROLE_IDS[i - 1]];
-      const higher = REVIEW_ROLE_CAPABILITIES[REVIEW_ROLE_IDS[i]];
+      const lower = REVIEW_ROLE_CAPABILITIES[at(REVIEW_ROLE_IDS, i - 1)];
+      const higher = REVIEW_ROLE_CAPABILITIES[at(REVIEW_ROLE_IDS, i)];
       for (const cap of lower) expect(higher).toContain(cap);
       expect(higher.length).toBeGreaterThan(lower.length);
     }

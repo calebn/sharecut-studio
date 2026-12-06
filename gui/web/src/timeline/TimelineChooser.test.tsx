@@ -9,6 +9,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useDawStore } from "../state/dawStore";
 import { expectNoA11yViolations } from "../test/a11y";
+import { at, first as firstItem } from "../test/at";
 import { minimalProject, sampleTrack } from "../test/fixtures";
 import type { HitCandidate } from "./hitCandidates";
 import type { ChooserView, HitRouter } from "./hitRouting";
@@ -148,7 +149,7 @@ describe("TimelineChooser", () => {
   it("names each target by kind, name and time, in real-x order, and announces the count", () => {
     show();
     const menu = screen.getByRole("menu", { name: "Targets here, 2" });
-    expect(menu).toContainElement(chips()[0]);
+    expect(menu).toContainElement(firstItem(chips()));
     expect(chips().map((c) => c.getAttribute("aria-label"))).toEqual([
       "Envelope point, 0.80× at 00:02.000, selected",
       "Trim start at 00:02.000",
@@ -272,7 +273,7 @@ describe("TimelineChooser", () => {
       await waitFor(() => expect(chips()[0]).toHaveFocus());
       rerender(tree({ fingerDown: false }));
       expect(caption()).toBe(HINT);
-      act(() => chips()[1].focus());
+      act(() => at(chips(), 1).focus());
       expect(caption()).toBe("Trim start at 00:02.000");
       expect(chips()[1]).toHaveClass("is-over");
       expect(document.querySelector("[data-hint]")).toBeNull();
@@ -398,7 +399,7 @@ describe("TimelineChooser", () => {
     cleanup();
     show();
     await waitFor(() => expect(chips()[0]).toHaveFocus());
-    chips()[0].blur();
+    firstItem(chips()).blur();
     expect(router.close).toHaveBeenCalledOnce();
     vi.mocked(router.close).mockClear();
     cleanup();

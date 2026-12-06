@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { at, first as firstItem } from "../test/at";
 import { minimalProject } from "../test/fixtures";
 import type {
   CombinedUtterance,
@@ -138,7 +139,7 @@ describe("shownTranscriptOf", () => {
     expect(kinds(shown)).toEqual(["held", "waiting", "held"]);
     expect(shown.refreshing).toBe(true);
     expect(shown.drawn).toBe(true);
-    const held = shown.rows[2];
+    const held = at(shown.rows, 2);
     if (held.kind !== "held") throw new Error("expected a held row");
     expect(textsOf(held.utterance)).toEqual(["five", "six"]);
     expect(
@@ -158,7 +159,7 @@ describe("shownTranscriptOf", () => {
       settledOf([lead]),
       GRANT,
     );
-    const held = shown.rows[0];
+    const held = firstItem(shown.rows);
     if (held.kind !== "held") throw new Error("expected a held row");
     expect(held.lead).toBe(1);
     expect(textsOf(held.utterance)).toEqual(["hello"]);
@@ -209,7 +210,7 @@ describe("shownTranscriptOf", () => {
       GRANT,
     );
     expect(kinds(removed)[0]).toBe("waiting");
-    expect(removed.rows[0].utterance.words).toBeUndefined();
+    expect(firstItem(removed.rows).utterance.words).toBeUndefined();
     // ignore added: the row waits, so no word is struck out by an old index
     const added = shownOf(
       transcriptOf([
@@ -220,7 +221,7 @@ describe("shownTranscriptOf", () => {
       GRANT,
     );
     expect(kinds(added)).toEqual(["held", "waiting"]);
-    expect(added.rows[1].utterance.words).toBeUndefined();
+    expect(at(added.rows, 1).utterance.words).toBeUndefined();
     // the same words with the list renumbered by a cut: waiting
     const renumbered = shownOf(
       transcriptOf([
@@ -238,7 +239,7 @@ describe("shownTranscriptOf", () => {
       GRANT,
     );
     expect(kinds(same)[0]).toBe("held");
-    expect(textsOf(same.rows[0].utterance)).toEqual(["two"]);
+    expect(textsOf(firstItem(same.rows).utterance)).toEqual(["two"]);
   });
 
   it("consumes duplicate takes in order, with a live row between", () => {
@@ -246,7 +247,9 @@ describe("shownTranscriptOf", () => {
     const takeB = row(0, ["same", "line"], 5);
     const taken = (marks: string[]) => {
       let n = 0;
-      return takeA.words?.map((w) => ({ ...w, text: marks[n++ % 2] })) ?? [];
+      return (
+        takeA.words?.map((w) => ({ ...w, text: at(marks, n++ % 2) })) ?? []
+      );
     };
     const settledA = { ...takeA, words: taken(["A1", "A2"]) };
     const settledB = { ...takeB, words: taken(["B1", "B2"]) };
@@ -261,8 +264,8 @@ describe("shownTranscriptOf", () => {
       GRANT,
     );
     expect(kinds(shown)).toEqual(["held", "live", "held"]);
-    expect(textsOf(shown.rows[0].utterance)).toEqual(["A1", "A2"]);
-    expect(textsOf(shown.rows[2].utterance)).toEqual(["B1", "B2"]);
+    expect(textsOf(firstItem(shown.rows).utterance)).toEqual(["A1", "A2"]);
+    expect(textsOf(at(shown.rows, 2).utterance)).toEqual(["B1", "B2"]);
   });
 
   it("draws all-waiting rows as bars once this guest has seen words", () => {
@@ -364,7 +367,7 @@ describe("shownTranscriptOf", () => {
       settledOf([messy]),
       GRANT,
     );
-    expect(textsOf(shown.rows[0].utterance)).toEqual(["a", "f"]);
+    expect(textsOf(firstItem(shown.rows).utterance)).toEqual(["a", "f"]);
   });
 
   it("holds only words the memory drew, whatever the edit (random edits)", () => {

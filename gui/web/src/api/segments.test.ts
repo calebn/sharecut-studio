@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { at, first } from "../test/at";
 import { ApiError } from "../utils/apiError";
 import { submitDocumentCommand } from "./documentEdits";
 import { apiFetch, HOST_KEY } from "./http";
@@ -57,8 +58,8 @@ describe("segment routes", () => {
     const ok = { id: "a-1", versions: [1, 2] } as unknown as SegmentRow;
     vi.mocked(apiFetch).mockResolvedValue(json([ok, damaged]));
     const rows = await loadSegments();
-    expect(vi.mocked(apiFetch).mock.calls[0][0]).toBe(HOST_KEY);
-    expect(vi.mocked(apiFetch).mock.calls[0][1]).toEqual({
+    expect(first(vi.mocked(apiFetch).mock.calls)[0]).toBe(HOST_KEY);
+    expect(first(vi.mocked(apiFetch).mock.calls)[1]).toEqual({
       host: "/api/segments",
     });
     expect(rows.map(isDamagedSegment)).toEqual([false, true]);
@@ -69,15 +70,15 @@ describe("segment routes", () => {
     await loadSegment("a/b");
     await removeSegment("a/b");
     const calls = vi.mocked(apiFetch).mock.calls;
-    expect(calls[0][1]).toEqual({ host: "/api/segments/a%2Fb" });
-    expect(calls[1][1]).toEqual({ host: "/api/segments/a%2Fb" });
-    expect(calls[1][2]).toMatchObject({ method: "DELETE" });
+    expect(first(calls)[1]).toEqual({ host: "/api/segments/a%2Fb" });
+    expect(at(calls, 1)[1]).toEqual({ host: "/api/segments/a%2Fb" });
+    expect(at(calls, 1)[2]).toMatchObject({ method: "DELETE" });
   });
 
   it("loads drift for one project, escaping its path", async () => {
     vi.mocked(apiFetch).mockResolvedValue(json([]));
     expect(await loadSegmentDrift("/p/my ep&x.sharecut")).toEqual([]);
-    const call = vi.mocked(apiFetch).mock.calls[0];
+    const call = first(vi.mocked(apiFetch).mock.calls);
     expect(call[0]).toBe(HOST_KEY);
     expect(call[1]).toEqual({
       host: "/api/segments/drift?path=%2Fp%2Fmy%20ep%26x.sharecut",
@@ -94,7 +95,7 @@ describe("segment routes", () => {
       clip_ids: ["c1"],
     });
     expect(result).toEqual({ status: "added", id: "a-1", version: 1 });
-    const init = vi.mocked(apiFetch).mock.calls[0][2];
+    const init = first(vi.mocked(apiFetch).mock.calls)[2];
     expect(init?.method).toBe("POST");
     expect(JSON.parse(init?.body as string)).toEqual({
       path: "/p/ep.sharecut",
@@ -204,7 +205,7 @@ describe("segment insert", () => {
       queued: true,
       historyHead: null,
     });
-    expect(vi.mocked(submitDocumentCommand).mock.calls[0][2]).toEqual({
+    expect(first(vi.mocked(submitDocumentCommand).mock.calls)[2]).toEqual({
       segment_id: "a-1",
       at: 3.5,
     });
@@ -220,7 +221,7 @@ describe("segment insert", () => {
         refusalInline: "segment_timeline_changed",
       },
     );
-    expect(vi.mocked(submitDocumentCommand).mock.calls[0][3]).toEqual({
+    expect(first(vi.mocked(submitDocumentCommand).mock.calls)[3]).toEqual({
       command_id: "cmd-7",
       refusalInline: "segment_timeline_changed",
     });
@@ -271,7 +272,7 @@ describe("segment insert", () => {
     expect(Object.keys(result).sort()).toEqual(
       SEGMENT_INSERT_PREVIEW_KEYS.filter((k) => k !== "placement").sort(),
     );
-    const call = vi.mocked(apiFetch).mock.calls[0];
+    const call = first(vi.mocked(apiFetch).mock.calls);
     expect(call[0]).toBe(HOST_KEY);
     expect(call[1]).toEqual({
       host: "/api/segments/a%2Fb/insert-preview?path=%2Fp%2Fmy+ep%26x.sharecut&at=4&version=3",
@@ -292,7 +293,7 @@ describe("segment insert", () => {
   it("previews the end of the episode on the newest version", async () => {
     vi.mocked(apiFetch).mockResolvedValue(json(preview));
     await previewSegmentInsert("/p", { segment_id: "a-1", at: "end" });
-    expect(vi.mocked(apiFetch).mock.calls[0][1]).toEqual({
+    expect(first(vi.mocked(apiFetch).mock.calls)[1]).toEqual({
       host: "/api/segments/a-1/insert-preview?path=%2Fp&at=end",
     });
   });
@@ -367,7 +368,7 @@ describe("segment file routes", () => {
     const preview = await previewSegmentImport(file, controller.signal);
 
     expect(preview).toEqual(waiting);
-    const [key, route, init] = vi.mocked(apiFetch).mock.calls[0];
+    const [key, route, init] = first(vi.mocked(apiFetch).mock.calls);
     expect(key).toBe(HOST_KEY);
     expect(route).toEqual({ host: "/api/segments/import/preview" });
     expect(init?.method).toBe("POST");
@@ -403,16 +404,18 @@ describe("segment file routes", () => {
       id: "a-1",
       version: 1,
     });
-    expect(vi.mocked(apiFetch).mock.calls[0][1]).toEqual({
+    expect(first(vi.mocked(apiFetch).mock.calls)[1]).toEqual({
       host: "/api/segments/import",
     });
-    expect(vi.mocked(apiFetch).mock.calls[0][2]?.body).toBe('{"token":"tok"}');
+    expect(first(vi.mocked(apiFetch).mock.calls)[2]?.body).toBe(
+      '{"token":"tok"}',
+    );
 
     await cancelSegmentImport("tok");
-    expect(vi.mocked(apiFetch).mock.calls[1][1]).toEqual({
+    expect(at(vi.mocked(apiFetch).mock.calls, 1)[1]).toEqual({
       host: "/api/segments/import/tok",
     });
-    expect(vi.mocked(apiFetch).mock.calls[1][2]?.method).toBe("DELETE");
+    expect(at(vi.mocked(apiFetch).mock.calls, 1)[2]?.method).toBe("DELETE");
   });
 
   it("addresses a staged clip like a library clip", () => {
@@ -432,7 +435,7 @@ describe("segment file routes", () => {
     const { blob, filename } = await downloadSegmentFile("cold-open-1a2b3c4d");
     expect(filename).toBe("cold-open.sharecutseg");
     expect(await blob.text()).toBe("zip");
-    expect(vi.mocked(apiFetch).mock.calls[0][1]).toEqual({
+    expect(first(vi.mocked(apiFetch).mock.calls)[1]).toEqual({
       host: "/api/segments/cold-open-1a2b3c4d/export",
     });
   });

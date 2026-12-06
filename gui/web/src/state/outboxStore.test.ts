@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { first } from "../test/at";
 import { stubIndexedDb } from "../test/fakeIndexedDb";
 import { markLinkEnded } from "../utils/linkEnded";
 import {
@@ -75,7 +76,7 @@ describe("the outbox", () => {
     await appendOutbox("tok", { ...comment(1), body: "changed" });
     const stored = await loadOutbox("tok");
     expect(stored).toHaveLength(1);
-    expect(stored[0].body).toBe("note 1");
+    expect(first(stored).body).toBe("note 1");
   });
 
   it("hands back a removed row and puts it back where its time says", async () => {

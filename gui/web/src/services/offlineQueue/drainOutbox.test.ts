@@ -7,6 +7,7 @@ import {
   type OutboxRow,
   removeOutbox,
 } from "../../state/outboxStore";
+import { at, first } from "../../test/at";
 import { stubIndexedDb } from "../../test/fakeIndexedDb";
 import { sampleComment } from "../../test/fixtures";
 import { ApiError } from "../../utils/apiError";
@@ -142,7 +143,7 @@ describe("drainOutbox", () => {
       return sent;
     });
     await drainOutbox("tok");
-    expect(send.mock.calls[1][2]).toBe(`g-abc-${hex(1)}`);
+    expect(at(send.mock.calls, 1)[2]).toBe(`g-abc-${hex(1)}`);
     expect(await ids()).toEqual([]);
   });
 
@@ -156,7 +157,7 @@ describe("drainOutbox", () => {
       .mockResolvedValueOnce(sent);
     await drainOutbox("tok");
     await drainOutbox("tok");
-    expect(send.mock.calls[1][2]).toBe(`g-${hex(1)}`);
+    expect(at(send.mock.calls, 1)[2]).toBe(`g-${hex(1)}`);
     expect(await ids()).toEqual([]);
     expect(await loadReturnedPosts("tok")).toEqual([]);
   });
@@ -237,7 +238,7 @@ describe("drainOutbox", () => {
     );
     expect(send).not.toHaveBeenCalled();
     expect(queued).toHaveLength(1);
-    await queued[0]();
+    await first(queued)();
     expect(send).toHaveBeenCalledOnce();
     expect(await ids()).toEqual([]);
   });

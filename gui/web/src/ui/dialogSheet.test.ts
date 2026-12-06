@@ -6,6 +6,7 @@
  * use writes `reason` in the anchor it passes, as a literal at the call site.
  */
 import { describe, expect, it } from "vitest";
+import { at, first } from "../test/at";
 import { jsxElements } from "../test/jsxElements";
 import { sourceFiles } from "../test/sourceFiles";
 
@@ -21,7 +22,10 @@ export function dialogSheetOptouts(rel: string, text: string): Optout[] {
     const anchor = /\banchor=\{\{([\s\S]*?)\}\}/.exec(element.text);
     if (!/\banchor=/.test(element.text)) continue;
     const reason = anchor
-      ? (/\breason:\s*(?:"([^"]*)"|'([^']*)'|`([^`]*)`)/.exec(anchor[1]) ?? [])
+      ? (
+          /\breason:\s*(?:"([^"]*)"|'([^']*)'|`([^`]*)`)/.exec(at(anchor, 1)) ??
+          []
+        )
           .slice(1)
           .find((part) => part !== undefined)
       : undefined;
@@ -42,8 +46,8 @@ describe("dialog sheet opt-out", () => {
     expect(dialogSheetOptouts("a.tsx", withReason)).toEqual([
       { where: "a.tsx:1", reason: "stays beside the seam it is about" },
     ]);
-    expect(dialogSheetOptouts("a.tsx", without)[0].reason).toBeNull();
-    expect(dialogSheetOptouts("a.tsx", passedIn)[0].reason).toBeNull();
+    expect(first(dialogSheetOptouts("a.tsx", without)).reason).toBeNull();
+    expect(first(dialogSheetOptouts("a.tsx", passedIn)).reason).toBeNull();
     expect(dialogSheetOptouts("a.tsx", sheet)).toEqual([]);
   });
 

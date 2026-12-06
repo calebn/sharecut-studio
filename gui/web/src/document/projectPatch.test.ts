@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { at, first as firstItem } from "../test/at";
 import {
   clipRow,
   minimalProject,
@@ -179,13 +180,17 @@ describe("patchTracksOrder / patchTrackMeta", () => {
         transcript: { utterances: [source, other] },
       });
       const next = patchTrackMeta(previous, "host", { speaker });
-      expect(next.transcript?.utterances[0]).toEqual({
+      const nextUtterances = next.transcript?.utterances;
+      const prevUtterances = previous.transcript?.utterances;
+      if (!nextUtterances || !prevUtterances)
+        throw new Error("Missing utterances");
+      expect(firstItem(nextUtterances)).toEqual({
         ...source,
         speaker: speaker ?? "host",
       });
-      expect(next.transcript?.utterances[0].words).toBe(words);
-      expect(next.transcript?.utterances[1]).toBe(other);
-      expect(previous.transcript?.utterances[0].speaker).toBe("Host");
+      expect(firstItem(nextUtterances).words).toBe(words);
+      expect(at(nextUtterances, 1)).toBe(other);
+      expect(firstItem(prevUtterances).speaker).toBe("Host");
       expect(patchTrackMeta(next, "host", { speaker })).toBe(next);
       expect(patchTrackMeta(previous, "missing", { speaker })).toBe(previous);
     },
@@ -308,7 +313,9 @@ describe("projectFromDocumentSnapshot", () => {
     });
     const next = projectFromDocumentSnapshot(previous, { project: shell });
     expect(next?.meta.hydration?.transcript_words).toBe(false);
-    expect(next?.transcript?.utterances[0].words).toBeUndefined();
+    const nextUtterances = next?.transcript?.utterances;
+    if (!nextUtterances) throw new Error("Missing utterances");
+    expect(firstItem(nextUtterances).words).toBeUndefined();
   });
 
   it.each([
@@ -1777,13 +1784,37 @@ describe("projectFromDocumentSnapshot", () => {
     // lists it under both rows. SHELL strips `words` from every row, so each
     // overlaid listing comes from the same previous snapshot. This pins the
     // invariant that keeps transcriptSpanText's disagreement branch defensive.
-    const straddlingRows = (first: string, second: string) => [
+    const straddlingRows = (
+      firstText: string,
+      secondText: string,
+    ): [
+      ReturnType<typeof minimalProject> extends never
+        ? never
+        : {
+            track_id: string;
+            speaker: string;
+            start: number;
+            end: number;
+            text: string;
+            timeline_start: number;
+            timeline_end: number;
+          },
+      {
+        track_id: string;
+        speaker: string;
+        start: number;
+        end: number;
+        text: string;
+        timeline_start: number;
+        timeline_end: number;
+      },
+    ] => [
       {
         track_id: "host",
         speaker: "Host",
         start: 0,
         end: 2,
-        text: first,
+        text: firstText,
         timeline_start: 0,
         timeline_end: 2,
       },
@@ -1792,13 +1823,15 @@ describe("projectFromDocumentSnapshot", () => {
         speaker: "Host",
         start: 1,
         end: 3,
-        text: second,
+        text: secondText,
         timeline_start: 1,
         timeline_end: 3,
       },
     ];
     const hydratedPrev = () => {
-      const [a, b] = straddlingRows("the quick", "quick fox");
+      const rows = straddlingRows("the quick", "quick fox");
+      const a = firstItem(rows);
+      const b = at(rows, 1);
       return minimalProject({
         meta: {
           name: "Test",
@@ -2131,7 +2164,7 @@ describe("patchPendingEdit", () => {
     clips: { tracks: { host: lane }, clip_count: 1 },
     pending_edits: [edit, pendingEditView({ id: "p2", track_id: "host" })],
   });
-  const first = (project: ProjectView) => project.pending_edits[0];
+  const first = (project: ProjectView) => firstItem(project.pending_edits);
 
   it("moves the end bound, its timeline fields and the last span only", () => {
     expect(first(patchPendingEdit(base, "p1", undefined, 25))).toEqual({

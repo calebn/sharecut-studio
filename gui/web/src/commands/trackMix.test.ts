@@ -9,6 +9,7 @@ import {
   setPreviewDraft,
 } from "../document/pendingDrafts";
 import { useDawStore } from "../state/dawStore";
+import { at, first as firstItem } from "../test/at";
 import { deferred } from "../test/deferred";
 import {
   COMMENTER_CAPABILITIES,
@@ -85,7 +86,7 @@ describe("track mix commands (#386)", () => {
     if (project) {
       documentAuthority.project = {
         ...project,
-        tracks: [{ ...project.tracks[0], ...fields }],
+        tracks: [{ ...firstItem(project.tracks), ...fields }],
       };
       refreshDocumentDisplay();
     }
@@ -119,9 +120,9 @@ describe("track mix commands (#386)", () => {
     expect(hostTrack()?.muted).toBe(false);
     expect(api.setTrackMuteCommand).toHaveBeenCalledTimes(1);
 
-    held[0].resolve({});
+    firstItem(held).resolve({});
     await vi.waitFor(() => expect(held).toHaveLength(2));
-    held[1].resolve({});
+    at(held, 1).resolve({});
     await Promise.all([first, second]);
     expect(vi.mocked(api.setTrackMuteCommand).mock.calls).toEqual([
       ["/tmp/ep", "host", true],
@@ -139,7 +140,7 @@ describe("track mix commands (#386)", () => {
       if (project) {
         useDawStore.getState().setProject({
           ...project,
-          tracks: [{ ...project.tracks[0], muted: args[2] }],
+          tracks: [{ ...firstItem(project.tracks), muted: args[2] }],
         });
       }
       return {};
@@ -147,10 +148,10 @@ describe("track mix commands (#386)", () => {
     void execute("track.muteToggle");
     await vi.waitFor(() => expect(held).toHaveLength(1));
     void execute("track.muteToggle");
-    held[0].resolve({});
+    firstItem(held).resolve({});
     await vi.waitFor(() => expect(held).toHaveLength(2));
     expect(hostTrack()?.muted).toBe(false);
-    held[1].resolve({});
+    at(held, 1).resolve({});
   });
 
   it("reverts only the failed field to its saved value", async () => {
@@ -209,10 +210,10 @@ describe("track mix commands (#386)", () => {
     expect(held).toHaveLength(1);
     void execute("track.setVolume", { db: -6 });
     await vi.advanceTimersByTimeAsync(VOLUME_SAVE_DELAY_MS);
-    held[0].reject(new Error("rate limited"));
+    firstItem(held).reject(new Error("rate limited"));
     await vi.waitFor(() => expect(held).toHaveLength(2));
     expect(hostTrack()?.fader_db).toBe(-6);
-    held[1].resolve({});
+    at(held, 1).resolve({});
   });
 
   it("keeps an unsaved value shown over another reply", async () => {
@@ -254,9 +255,9 @@ describe("track mix commands (#386)", () => {
     const first = execute("track.muteToggle");
     await vi.waitFor(() => expect(held).toHaveLength(1));
     const second = execute("track.muteToggle");
-    held[0].resolve({ queued: true });
+    firstItem(held).resolve({ queued: true });
     await vi.waitFor(() => expect(held).toHaveLength(2));
-    held[1].resolve({});
+    at(held, 1).resolve({});
     await Promise.all([first, second]);
     expect(vi.mocked(api.setTrackMuteCommand).mock.calls).toEqual([
       ["/tmp/ep", "host", true],
@@ -270,7 +271,7 @@ describe("track mix commands (#386)", () => {
     void execute("track.setVolume", { db: -6 });
     await vi.advanceTimersByTimeAsync(VOLUME_SAVE_DELAY_MS);
     serverSends({ fader_db: -9 });
-    held[0].reject(new Error("nope"));
+    firstItem(held).reject(new Error("nope"));
     await vi.waitFor(() => expect(hostTrack()?.fader_db).toBe(-9));
   });
 

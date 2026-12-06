@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bindPlaybackClock } from "../audio/playbackClock";
 import { useFollowUi } from "../hooks/useFollowUi";
 import { useDawStore } from "../state/dawStore";
+import { last } from "../test/at";
 import { minimalProject, sessionRoster } from "../test/fixtures";
 import { setPresenceCursor, setPresenceCursorSink } from "./followSync";
 import { usePresencePublisher } from "./usePresencePublisher";
@@ -10,7 +11,7 @@ import { usePresencePublisher } from "./usePresencePublisher";
 function lastUi(sent: Record<string, unknown>[]): Record<string, unknown> {
   const frames = sent.filter((f) => (f.meta as { ui?: unknown }).ui != null);
   expect(frames.length).toBeGreaterThan(0);
-  return (frames[frames.length - 1].meta as { ui: Record<string, unknown> }).ui;
+  return (last(frames).meta as { ui: Record<string, unknown> }).ui;
 }
 
 describe("usePresencePublisher", () => {

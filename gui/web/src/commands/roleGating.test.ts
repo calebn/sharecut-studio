@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../api";
 import { useDawStore } from "../state/dawStore";
+import { recordAt } from "../test/at";
 import { minimalProject } from "../test/fixtures";
 import { COMMANDS } from "./catalog";
 import { buildCommandContext, evaluateWhen } from "./context";
@@ -77,7 +78,7 @@ function enterRole(role: Role) {
 function enabledIds(): string[] {
   const ctx = buildCommandContext();
   return listRegisteredIds().filter(
-    (id) => evaluateWhen(COMMANDS[id].when, ctx).ok,
+    (id) => evaluateWhen(recordAt(COMMANDS, id).when, ctx).ok,
   );
 }
 
@@ -154,9 +155,13 @@ describe("role gating of history commands", () => {
   });
 
   it("offers history-related mutating commands only to host and Editor", () => {
-    const historyMutating = (id: string) =>
-      COMMANDS[id].category === "history" ||
-      (COMMANDS[id].mutates === true && /undo|redo|history/i.test(id));
+    const historyMutating = (id: string) => {
+      const def = recordAt(COMMANDS, id);
+      return (
+        def.category === "history" ||
+        (def.mutates === true && /undo|redo|history/i.test(id))
+      );
+    };
     for (const role of ROLE_NAMES) {
       enterRole(role);
       const offered = enabledIds().filter(

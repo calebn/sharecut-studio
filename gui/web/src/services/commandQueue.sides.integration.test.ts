@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { at } from "../test/at";
 import { commandLocks } from "../test/commandLocks";
 import type { DocumentCommandType } from "../types/documentCommands.generated";
 import { ApiError } from "../utils/apiError";
@@ -362,7 +363,7 @@ describe.each([
     async (_name, replaying, arrange, expected) => {
       arrange();
       const { result, thrown } = await run(replaying);
-      const want = expected[col];
+      const want = at(expected, col);
       expect(settled()).toEqual({ kind: want.kind, remove: want.remove });
       if (want.end === "throws") {
         expect(thrown).toBeInstanceOf(Error);

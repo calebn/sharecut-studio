@@ -235,7 +235,8 @@ function lanes() {
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
     function (this: Element) {
       const key = [...this.classList].find((c) => boxes[c]);
-      return key ? boxes[key] : rectOf(0, 0, 0, 0);
+      const found = key ? boxes[key] : undefined;
+      return found ?? rectOf(0, 0, 0, 0);
     },
   );
   const scroller = document.querySelector(".timeline-scroll") as HTMLElement;

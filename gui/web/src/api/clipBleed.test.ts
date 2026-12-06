@@ -5,6 +5,7 @@ vi.mock("../services/commandQueue", () => ({
 }));
 
 import { submitQueuedDocumentCommand } from "../services/commandQueue";
+import { first } from "../test/at";
 import { ApiError } from "../utils/apiError";
 import { loadClipBleedInspection, restoreClipBleed } from "./clipBleed";
 
@@ -132,9 +133,15 @@ function load(value: unknown = fixture()) {
 
 async function loadedTarget() {
   const inspection = await load();
-  const restore = inspection.regions[0].restore;
+  const restore = first(inspection.regions).restore;
   if (restore.state !== "available") throw new Error("Missing fixture target");
   return restore.target;
+}
+
+function firstWireTarget(wire: ReturnType<typeof fixture>) {
+  const target = first(wire.regions).target;
+  if (!target) throw new Error("Missing fixture target");
+  return target;
 }
 
 beforeEach(() => {
@@ -176,9 +183,9 @@ describe("loadClipBleedInspection", () => {
         { restore: { state: "saved" } },
       ],
     });
-    const restore = inspection.regions[0].restore;
+    const restore = first(inspection.regions).restore;
     expect(restore.state === "available" && restore.target).toBe(
-      wire.regions[0].target,
+      firstWireTarget(wire),
     );
     expect(submitQueuedDocumentCommand).not.toHaveBeenCalled();
   });
@@ -237,10 +244,10 @@ describe("loadClipBleedInspection", () => {
     const inspection = await load({
       ...wire,
       regions: [
-        { ...wire.regions[0], restore_state: "unavailable", target: null },
+        { ...first(wire.regions), restore_state: "unavailable", target: null },
       ],
     });
-    expect(inspection.regions[0].restore).toEqual({
+    expect(first(inspection.regions).restore).toEqual({
       state: "unavailable",
       reason: expect.any(String),
     });
@@ -279,7 +286,7 @@ describe("loadClipBleedInspection", () => {
       { restore_state: "unavailable" },
     ].map((region) => ({
       ...fixture(),
-      regions: [{ ...fixture().regions[0], ...region }],
+      regions: [{ ...first(fixture().regions), ...region }],
     })),
   ])("refuses malformed inspection %#", async (wire) => {
     await expect(load(wire)).rejects.toThrow(/reduction response/i);
@@ -303,8 +310,8 @@ describe("loadClipBleedInspection", () => {
           ...wire,
           regions: [
             {
-              ...wire.regions[0],
-              target: { ...wire.regions[0].target, ...target },
+              ...first(wire.regions),
+              target: { ...firstWireTarget(wire), ...target },
             },
           ],
         }),
@@ -320,10 +327,10 @@ describe("loadClipBleedInspection", () => {
     "expected_head_id",
   ])("refuses a target missing its required %s", async (field) => {
     const wire = fixture();
-    const target: Record<string, unknown> = { ...wire.regions[0].target };
+    const target: Record<string, unknown> = { ...firstWireTarget(wire) };
     delete target[field];
     await expect(
-      load({ ...wire, regions: [{ ...wire.regions[0], target }] }),
+      load({ ...wire, regions: [{ ...first(wire.regions), target }] }),
     ).rejects.toThrow(/reduction response/i);
     expect(submitQueuedDocumentCommand).not.toHaveBeenCalled();
   });
@@ -352,8 +359,8 @@ describe("loadClipBleedInspection", () => {
         ...wire,
         regions: [
           {
-            ...wire.regions[0],
-            target: { ...wire.regions[0].target, ...fields },
+            ...first(wire.regions),
+            target: { ...firstWireTarget(wire), ...fields },
           },
         ],
       }),
@@ -365,13 +372,13 @@ describe("loadClipBleedInspection", () => {
     "refuses a target clip missing its required %s",
     async (field) => {
       const wire = fixture();
-      const target = wire.regions[0].target;
-      const clip: Record<string, unknown> = { ...target?.clip };
+      const target = firstWireTarget(wire);
+      const clip: Record<string, unknown> = { ...target.clip };
       delete clip[field];
       await expect(
         load({
           ...wire,
-          regions: [{ ...wire.regions[0], target: { ...target, clip } }],
+          regions: [{ ...first(wire.regions), target: { ...target, clip } }],
         }),
       ).rejects.toThrow(/reduction response/i);
       expect(submitQueuedDocumentCommand).not.toHaveBeenCalled();
@@ -387,14 +394,14 @@ describe("loadClipBleedInspection", () => {
     { join_in_mode: null },
   ])("refuses malformed target clip fields %#", async (fields) => {
     const wire = fixture();
-    const target = wire.regions[0].target;
+    const target = firstWireTarget(wire);
     await expect(
       load({
         ...wire,
         regions: [
           {
-            ...wire.regions[0],
-            target: { ...target, clip: { ...target?.clip, ...fields } },
+            ...first(wire.regions),
+            target: { ...target, clip: { ...target.clip, ...fields } },
           },
         ],
       }),
@@ -406,8 +413,7 @@ describe("loadClipBleedInspection", () => {
     "preserves the backend's valid join mode %s without filling defaults",
     async (joinMode) => {
       const wire = fixture();
-      const target = wire.regions[0].target;
-      if (!target) throw new Error("Missing fixture target");
+      const target = firstWireTarget(wire);
       const clip: Record<string, unknown> = { ...target.clip };
       if (joinMode === undefined) delete clip.join_in_mode;
       else clip.join_in_mode = joinMode;
@@ -415,9 +421,9 @@ describe("loadClipBleedInspection", () => {
       const before = JSON.stringify(original);
       const inspection = await load({
         ...wire,
-        regions: [{ ...wire.regions[0], target: original }],
+        regions: [{ ...first(wire.regions), target: original }],
       });
-      const restore = inspection.regions[0].restore;
+      const restore = first(inspection.regions).restore;
       expect(restore.state === "available" && restore.target).toBe(original);
       expect(JSON.stringify(original)).toBe(before);
     },
@@ -426,7 +432,7 @@ describe("loadClipBleedInspection", () => {
   it("preserves a required-only backend target without imposing digest or default rules", async () => {
     const wire = fixture();
     const target: Record<string, unknown> = {
-      ...wire.regions[0].target,
+      ...firstWireTarget(wire),
       media_seal: "",
       dependencies_digest: "",
       plan_digest: "",
@@ -443,9 +449,9 @@ describe("loadClipBleedInspection", () => {
     const before = JSON.stringify(target);
     const inspection = await load({
       ...wire,
-      regions: [{ ...wire.regions[0], target }],
+      regions: [{ ...first(wire.regions), target }],
     });
-    const restore = inspection.regions[0].restore;
+    const restore = first(inspection.regions).restore;
     expect(restore.state === "available" && restore.target).toBe(target);
     expect(JSON.stringify(target)).toBe(before);
   });
@@ -485,10 +491,11 @@ describe("loadClipBleedInspection", () => {
 describe("restoreClipBleed", () => {
   it("forwards the untouched opaque target through the existing command journal", async () => {
     const wire = fixture();
-    const before = structuredClone(wire.regions[0].target);
-    const beforeJson = JSON.stringify(wire.regions[0].target);
+    const target = firstWireTarget(wire);
+    const before = structuredClone(target);
+    const beforeJson = JSON.stringify(target);
     const inspection = await load(wire);
-    const restore = inspection.regions[0].restore;
+    const restore = first(inspection.regions).restore;
     if (restore.state !== "available")
       throw new Error("Missing fixture target");
     vi.mocked(fetch).mockClear();
@@ -504,14 +511,14 @@ describe("restoreClipBleed", () => {
     expect(submitQueuedDocumentCommand).toHaveBeenCalledExactlyOnceWith(
       request.projectPath,
       "RestoreClipBleed",
-      { target: wire.regions[0].target },
+      { target },
       undefined,
     );
     expect(
-      vi.mocked(submitQueuedDocumentCommand).mock.calls[0][2]?.target,
-    ).toBe(wire.regions[0].target);
-    expect(wire.regions[0].target).toEqual(before);
-    expect(JSON.stringify(wire.regions[0].target)).toBe(beforeJson);
+      first(vi.mocked(submitQueuedDocumentCommand).mock.calls)[2]?.target,
+    ).toBe(target);
+    expect(target).toEqual(before);
+    expect(JSON.stringify(target)).toBe(beforeJson);
     expect(fetch).not.toHaveBeenCalled();
   });
 
