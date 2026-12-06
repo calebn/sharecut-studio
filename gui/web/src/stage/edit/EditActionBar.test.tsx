@@ -23,6 +23,7 @@ import {
   JONAS,
   MIRA,
 } from "../../test/actionBarFixtures";
+import { EXPORT_PRESETS } from "../../test/exportPresets";
 import {
   COMMENTER_CAPABILITIES,
   clipRow,
@@ -34,6 +35,7 @@ import {
   stubResizeObserver,
 } from "../../test/resizeObserver";
 import { BounceRunContext } from "../hosts/bounceRunnerContext";
+import { ExportPresetContext } from "../hosts/exportFlowContext";
 import { EditActionBar } from "./EditActionBar";
 
 vi.mock("../../api/speakerMoveLaneSpan", () => ({
@@ -99,17 +101,29 @@ describe("EditActionBar on the phone dock", () => {
 
   it("opens the Export options from More with the saved source and MP3", async () => {
     host(EDIT_SELECTIONS.playhead);
-    render(<EditActionBar form="dock" root={null} />);
+    const onRan = vi.fn();
+    render(
+      <ExportPresetContext.Provider
+        value={{
+          catalogue: EXPORT_PRESETS,
+          projectPath: "/tmp/episode.sharecut",
+          projectEpoch: 0,
+        }}
+      >
+        <EditActionBar form="dock" root={null} onRan={onRan} />
+      </ExportPresetContext.Provider>,
+    );
     await userEvent.click(screen.getByRole("button", { name: "More" }));
     await userEvent.click(
       await screen.findByRole("menuitem", { name: "Export options" }),
     );
     const sheet = await screen.findByRole("dialog", { name: "Export options" });
+    expect(onRan).not.toHaveBeenCalled();
     expect(
       within(sheet).getByRole("button", { name: "Full mix" }),
     ).toHaveAttribute("aria-pressed", "true");
     expect(
-      within(sheet).getByRole("button", { name: "Also MP3" }),
+      within(sheet).getByRole("button", { name: "MP3 · 192 kbps" }),
     ).toHaveAttribute("aria-pressed", "false");
   });
 

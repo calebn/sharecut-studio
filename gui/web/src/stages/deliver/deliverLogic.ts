@@ -12,15 +12,18 @@ export type FormatOption = {
   id: FormatId;
   label: string;
   bytesPerSecond: number;
+  unavailableReason?: string;
+  guidance?: string;
 };
 
+export const WAV_BYTES_PER_SECOND = 176_400;
 export const LOSSLESS_BYTES_PER_SECOND = 97_000;
 export const COMPRESSED_BYTES_PER_SECOND = 16_000;
 
 /** Bytes per second of the written file; the server gives exact sizes after export. */
 export const FORMATS: readonly FormatOption[] = [
   { id: "mp3", label: "MP3", bytesPerSecond: COMPRESSED_BYTES_PER_SECOND },
-  { id: "wav", label: "WAV", bytesPerSecond: 176_400 },
+  { id: "wav", label: "WAV", bytesPerSecond: WAV_BYTES_PER_SECOND },
   { id: "flac", label: "FLAC", bytesPerSecond: LOSSLESS_BYTES_PER_SECOND },
 ];
 
@@ -497,7 +500,12 @@ export function exportBlocker(
   const formats = host.formats;
   if (
     formats &&
-    settings.formats.some((key) => !formats.some((format) => format.id === key))
+    settings.formats.some(
+      (key) =>
+        !formats.some(
+          (format) => format.id === key && !format.unavailableReason,
+        ),
+    )
   )
     return "Remove unavailable formats before exporting.";
   if (

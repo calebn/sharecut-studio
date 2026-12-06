@@ -176,6 +176,24 @@ class PipelineForcedAlignmentResponse(BaseModel):
     reason: str
 
 
+class ExportPresetResponse(BaseModel):
+    """One ordinary audio format offered by the server, not a configured recipe."""
+
+    key: Literal["wav", "mp3", "flac", "m4a"]
+    spec: dict[str, Any]
+    encoder: str
+    muxer: str
+    label: str
+    guidance: str
+    available: bool
+    unavailable_reason: str | None
+
+
+class ExportPresetCatalogueResponse(BaseModel):
+    deliver: list[ExportPresetResponse]
+    bounce: list[ExportPresetResponse]
+
+
 class PipelineConfigResponse(BaseModel):
     """Wire payload for ``GET /api/pipeline/config`` and ``PUT /api/pipeline/config``."""
 
@@ -189,6 +207,7 @@ class PipelineConfigResponse(BaseModel):
     forced_alignment: PipelineForcedAlignmentResponse
     whisper_models: list[BootstrapWhisperModelChoiceResponse]
     step_names: list[str]
+    export_presets: ExportPresetCatalogueResponse
 
 
 class PipelineStatusResponse(BaseModel):

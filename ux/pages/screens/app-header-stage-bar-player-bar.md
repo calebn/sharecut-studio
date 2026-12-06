@@ -81,7 +81,7 @@ without mastering or captions, in place: the stage does not change. It exports
 the selected range, the selected tracks or the whole episode. A chevron beside
 it (a More row on the phone dock) opens Export options: Source is Full mix,
 Selected tracks or Soloed, each greyed with its reason when it has no tracks
-(for example "Solo one or more tracks first."), and Also write MP3. Only the
+(for example "Solo one or more tracks first."), and server-supplied WAV (default), MP3 and M4A (AAC) format choices, with at least one selected. Only the
 Full mix leaves out muted tracks; selected and soloed tracks are exported as
 chosen. A range that holds no clip says "Nothing audible in this range."
 `Mod+E` with a range or words selected runs the same export; with none it opens

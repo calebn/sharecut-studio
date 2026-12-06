@@ -41,6 +41,7 @@ import { jobResultPaths } from "../../utils/pipeline";
 import { toastCopy } from "../../utils/toastCatalog";
 import { bounceResultAction, fileIdsOf } from "./bounceResultAction";
 import { type BounceRun, BounceRunContext, IDLE } from "./bounceRunnerContext";
+import { type ExportPresetScope, useExportPresets } from "./exportFlowContext";
 import { hostFileAccess } from "./useDeliverFiles";
 import { useStallAnnouncement } from "./useStallAnnouncement";
 
@@ -52,6 +53,29 @@ type BounceModelNeed = ModelNeeded & {
 
 const ALREADY_RUNNING = "Export is already running";
 const CUE_DWELL_MS = 600_000;
+
+function formatBlocker(
+  presets: ExportPresetScope | null,
+  path: string,
+  epoch: number,
+  request: BounceRequest,
+): string | undefined {
+  if (
+    !presets ||
+    presets.projectPath !== path ||
+    presets.projectEpoch !== epoch
+  )
+    return "Export formats are not ready.";
+  if (!request.formats.length) return "Choose a format first.";
+  for (const key of request.formats) {
+    const preset = presets.catalogue.bounce.find((row) => row.key === key);
+    if (!preset?.available)
+      return (
+        preset?.unavailable_reason ??
+        `Choose an available export format instead of ${key.toUpperCase()}.`
+      );
+  }
+}
 
 type ReturnFocus = () => HTMLElement | null;
 
@@ -73,6 +97,7 @@ function stopOrphan(jobId: string): void {
 
 /** Runs outside any stage so it outlives them. */
 export function BounceRunnerProvider({ children }: { children: ReactNode }) {
+  const presets = useExportPresets();
   const projectPath = useDawStore((s) => s.projectPath);
   const projectEpoch = useDawStore((s) => s.projectEpoch);
   const activityJob = useDawStore((s) => s.activityJob);
@@ -278,6 +303,14 @@ export function BounceRunnerProvider({ children }: { children: ReactNode }) {
           status: "disabled",
           reason: path ? "Only the host can export" : "Open a project",
         });
+      const formatsBlocked = formatBlocker(
+        presets,
+        path,
+        s.projectEpoch,
+        request,
+      );
+      if (formatsBlocked)
+        return Promise.resolve({ status: "disabled", reason: formatsBlocked });
       if (runRef.current.kind === "running")
         return Promise.resolve({ status: "disabled", reason: ALREADY_RUNNING });
       const busy = exportBusyReason(s.activityJob);
@@ -286,7 +319,7 @@ export function BounceRunnerProvider({ children }: { children: ReactNode }) {
       clear();
       return launch(request, path, s.projectEpoch);
     },
-    [launch, clear],
+    [launch, clear, presets],
   );
 
   restart.current = (need) => {
@@ -297,6 +330,16 @@ export function BounceRunnerProvider({ children }: { children: ReactNode }) {
       runRef.current.kind === "running"
     )
       return;
+    const formatsBlocked = formatBlocker(
+      presets,
+      need.projectPath,
+      need.projectEpoch,
+      need.request,
+    );
+    if (formatsBlocked) {
+      current.announceStatus(formatsBlocked, { tone: "error" });
+      return;
+    }
     retried.current = need.id;
     void launch(need.request, need.projectPath, need.projectEpoch);
   };

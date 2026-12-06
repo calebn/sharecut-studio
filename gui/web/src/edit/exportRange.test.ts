@@ -68,19 +68,19 @@ describe("export range choices", () => {
   it("defaults to the full mix as WAV only", () => {
     expect(readExportRangeChoices()).toEqual({
       source: "mix",
-      includeMp3: false,
+      formats: ["wav"],
     });
-    expect(EXPORT_RANGE_DEFAULTS).toEqual({ source: "mix", includeMp3: false });
+    expect(EXPORT_RANGE_DEFAULTS).toEqual({ source: "mix", formats: ["wav"] });
   });
 
   it("round-trips through localStorage", () => {
-    writeExportRangeChoices({ source: "soloed", includeMp3: true });
+    writeExportRangeChoices({ source: "soloed", formats: ["wav", "mp3"] });
     expect(localStorage.getItem(EXPORT_RANGE_STORAGE_KEY)).toBe(
-      '{"source":"soloed","includeMp3":true}',
+      '{"source":"soloed","formats":["wav","mp3"]}',
     );
     expect(readExportRangeChoices()).toEqual({
       source: "soloed",
-      includeMp3: true,
+      formats: ["wav", "mp3"],
     });
   });
 
@@ -100,7 +100,7 @@ describe("export range choices", () => {
     );
     expect(readExportRangeChoices()).toEqual({
       source: "mix",
-      includeMp3: true,
+      formats: ["wav", "mp3"],
     });
   });
 });
@@ -217,7 +217,7 @@ describe("bounceTracks", () => {
 
 describe("bounceRequestOf", () => {
   const project = episode();
-  const choices = { source: "mix", includeMp3: false } as const;
+  const choices = { source: "mix", formats: ["wav"] } as const;
 
   it("builds the range from the audible tracks for the full mix", () => {
     const made = bounceRequestOf(project, rangeScope(["host"]), choices, {});
@@ -232,7 +232,7 @@ describe("bounceRequestOf", () => {
         range: expected,
         trackIds: ["host", "guest", "bed"],
         source: "mix",
-        includeMp3: false,
+        formats: ["wav"],
       },
     });
     expect(expected?.track_ids).toEqual(["host", "guest", "bed"]);
@@ -242,11 +242,11 @@ describe("bounceRequestOf", () => {
     const made = bounceRequestOf(
       project,
       rangeScope(["host", "muted"]),
-      { source: "selected", includeMp3: true },
+      { source: "selected", formats: ["wav", "mp3"] },
       {},
     );
     expect(made.ok && made.request.range?.track_ids).toEqual(["host", "muted"]);
-    expect(made.ok && made.request.includeMp3).toBe(true);
+    expect(made.ok && made.request.formats).toEqual(["wav", "mp3"]);
   });
 
   it("leaves the range null for the whole episode", () => {
@@ -256,7 +256,7 @@ describe("bounceRequestOf", () => {
         range: null,
         trackIds: null,
         source: "mix",
-        includeMp3: false,
+        formats: ["wav"],
       },
     });
   });
@@ -270,7 +270,7 @@ describe("bounceRequestOf", () => {
         range: null,
         trackIds: ["guest"],
         source: "selected",
-        includeMp3: false,
+        formats: ["wav"],
       },
     });
   });
@@ -279,7 +279,7 @@ describe("bounceRequestOf", () => {
     const made = bounceRequestOf(
       project,
       wholeScope(),
-      { source: "soloed", includeMp3: false },
+      { source: "soloed", formats: ["wav"] },
       { bed: true },
     );
     expect(made.ok && made.request.trackIds).toEqual(["bed"]);
@@ -301,7 +301,7 @@ describe("bounceRequestOf", () => {
       bounceRequestOf(
         project,
         wholeScope(),
-        { source: "soloed", includeMp3: false },
+        { source: "soloed", formats: ["wav"] },
         {},
       ),
     ).toEqual({ ok: false, reason: "Solo one or more tracks first." });
@@ -318,7 +318,7 @@ describe("bounceBody", () => {
     range: null,
     trackIds: null,
     source: "mix",
-    includeMp3: false,
+    formats: ["wav"],
     ...over,
   });
 
@@ -333,7 +333,7 @@ describe("bounceBody", () => {
   });
 
   it("sends no track ids for the whole mix", () => {
-    expect(bounceBody(request({ includeMp3: true }))).toEqual({
+    expect(bounceBody(request({ formats: ["wav", "mp3"] }))).toEqual({
       track_ids: null,
       start_s: null,
       end_s: null,
@@ -366,7 +366,7 @@ describe("bounceResultCopy", () => {
         range,
         trackIds: ["host"],
         source: "mix",
-        includeMp3: false,
+        formats: ["wav"],
       }),
     ).toBe("Exported 12:04–17:04 (full mix) as WAV");
   });
@@ -377,7 +377,7 @@ describe("bounceResultCopy", () => {
         range,
         trackIds: ["host"],
         source: "selected",
-        includeMp3: true,
+        formats: ["wav", "mp3"],
       }),
     ).toBe("Exported 12:04–17:04 (selected tracks) as WAV and MP3");
   });
@@ -388,7 +388,7 @@ describe("bounceResultCopy", () => {
         range: null,
         trackIds: null,
         source: "mix",
-        includeMp3: false,
+        formats: ["wav"],
       }),
     ).toBe("Exported the full mix as WAV");
     expect(
@@ -396,7 +396,7 @@ describe("bounceResultCopy", () => {
         range: null,
         trackIds: ["bed"],
         source: "soloed",
-        includeMp3: true,
+        formats: ["wav", "mp3"],
       }),
     ).toBe("Exported the soloed tracks as WAV and MP3");
   });
@@ -415,7 +415,7 @@ describe("bounceSubject", () => {
         range,
         trackIds: ["host"],
         source: "mix",
-        includeMp3: false,
+        formats: ["wav"],
       }),
     ).toBe("12:04–17:04 (full mix)");
   });
@@ -426,7 +426,7 @@ describe("bounceSubject", () => {
         range: null,
         trackIds: null,
         source: "mix",
-        includeMp3: true,
+        formats: ["wav", "mp3"],
       }),
     ).toBe("the full mix");
   });
@@ -437,7 +437,7 @@ describe("bounceSubject", () => {
         range: null,
         trackIds: ["host"],
         source: "selected",
-        includeMp3: false,
+        formats: ["wav"],
       }),
     ).toBe("the selected tracks");
   });
@@ -451,18 +451,23 @@ describe("usableChoices", () => {
       usableChoices(
         project,
         wholeScope(),
-        { source: "soloed", includeMp3: true },
+        { source: "soloed", formats: ["wav", "mp3"] },
         { bed: true },
       ),
-    ).toEqual({ source: "soloed", includeMp3: true });
+    ).toEqual({ source: "soloed", formats: ["wav", "mp3"] });
   });
 
   it.each(["soloed", "selected"] as const)(
     "falls back to the full mix when %s has no tracks, keeping MP3",
     (source) => {
       expect(
-        usableChoices(project, wholeScope(), { source, includeMp3: true }, {}),
-      ).toEqual({ source: "mix", includeMp3: true });
+        usableChoices(
+          project,
+          wholeScope(),
+          { source, formats: ["wav", "mp3"] },
+          {},
+        ),
+      ).toEqual({ source: "mix", formats: ["wav", "mp3"] });
     },
   );
 });

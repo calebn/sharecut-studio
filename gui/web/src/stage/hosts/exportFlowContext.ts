@@ -3,6 +3,7 @@ import type {
   ExportRequest,
   ExportSettingsStatus,
 } from "../../stages/deliver/deliverLogic";
+import type { ExportPresetCatalogueResponse } from "../../types/api.generated";
 import type { LoudnessId, PipelineJobSnapshot } from "../../types/pipeline";
 import type { ModelNeeded } from "../../utils/apiError";
 import type { ExportReceipt, WholeExportReceipt } from "./exportReceipt";
@@ -59,6 +60,19 @@ export type ExportFlow = {
 };
 
 export const Flow = createContext<ExportFlow | null>(null);
+
+export type ExportPresetScope = {
+  catalogue: ExportPresetCatalogueResponse;
+  projectPath: string;
+  projectEpoch: number;
+};
+export const ExportPresetContext = createContext<ExportPresetScope | null>(
+  null,
+);
+
+export function useExportPresets(): ExportPresetScope | null {
+  return useContext(ExportPresetContext);
+}
 
 export function useExportFlow(): ExportFlow {
   const flow = useContext(Flow);

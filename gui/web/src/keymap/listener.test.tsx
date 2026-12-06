@@ -1275,7 +1275,7 @@ it("Mod+E with one range selected exports it in place and does not request the e
     range: target,
     trackIds: ["a"],
     source: "mix",
-    includeMp3: false,
+    formats: ["wav"],
   });
   expect(s.chrome.exportRequested).toBe(false);
 });

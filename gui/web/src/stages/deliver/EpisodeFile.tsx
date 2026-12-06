@@ -202,9 +202,15 @@ export function EpisodeFile({
             <ToggleButton
               key={format.id}
               pressed={settings.formats.includes(format.id)}
+              disabledReason={
+                !settings.formats.includes(format.id)
+                  ? format.unavailableReason
+                  : undefined
+              }
               onClick={() => toggleFormat(format.id)}
             >
               {format.label}
+              {format.unavailableReason ? " · unavailable" : ""}
               <span className="sys-mono dv-chip-size">
                 {formatBytes(estimateBytes(format.id, seconds, formats))}
               </span>
@@ -212,6 +218,19 @@ export function EpisodeFile({
           ))}
         </div>
       )}
+      {formats
+        .filter(
+          (format) =>
+            format.unavailableReason ||
+            (settings.formats.includes(format.id) && format.guidance),
+        )
+        .map((format) => (
+          <p key={format.id} className="dv-note">
+            {format.unavailableReason
+              ? `${format.label}: ${format.unavailableReason}`
+              : format.guidance}
+          </p>
+        ))}
       {options.wavAlwaysWritten && !options.loading ? (
         <p id={wavNote} className="dv-note">
           {named

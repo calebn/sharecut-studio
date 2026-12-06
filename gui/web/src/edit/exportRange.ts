@@ -15,11 +15,11 @@ export type BounceSource = "mix" | "selected" | "soloed";
 
 export type ExportRangeChoices = {
   source: BounceSource;
-  includeMp3: boolean;
+  formats: readonly string[];
 };
 
 export const EXPORT_RANGE_DEFAULTS: Readonly<ExportRangeChoices> =
-  Object.freeze({ source: "mix", includeMp3: false });
+  Object.freeze({ source: "mix", formats: Object.freeze(["wav"]) });
 
 export const EXPORT_RANGE_STORAGE_KEY = "sharecut.exportRange";
 
@@ -40,12 +40,23 @@ export function readExportRangeChoices(): ExportRangeChoices {
     const parsed: unknown = JSON.parse(raw);
     if (typeof parsed !== "object" || parsed === null)
       return { ...EXPORT_RANGE_DEFAULTS };
-    const { source, includeMp3 } = parsed as Record<string, unknown>;
+    const { source, formats, includeMp3 } = parsed as Record<string, unknown>;
+    const selected = Array.isArray(formats)
+      ? [
+          ...new Set(
+            formats.filter(
+              (key): key is string => typeof key === "string" && key !== "",
+            ),
+          ),
+        ]
+      : includeMp3 === true
+        ? ["wav", "mp3"]
+        : [...EXPORT_RANGE_DEFAULTS.formats];
     return {
       source: SOURCES.includes(source as BounceSource)
         ? (source as BounceSource)
         : EXPORT_RANGE_DEFAULTS.source,
-      includeMp3: includeMp3 === true,
+      formats: selected.length ? selected : EXPORT_RANGE_DEFAULTS.formats,
     };
   } catch {
     return { ...EXPORT_RANGE_DEFAULTS };
@@ -57,7 +68,7 @@ export function writeExportRangeChoices(choices: ExportRangeChoices): void {
     EXPORT_RANGE_STORAGE_KEY,
     JSON.stringify({
       source: choices.source,
-      includeMp3: choices.includeMp3,
+      formats: choices.formats,
     }),
   );
 }
@@ -133,7 +144,7 @@ export type BounceRequest = {
   range: ExactRangeTarget | null;
   trackIds: string[] | null;
   source: BounceSource;
-  includeMp3: boolean;
+  formats: readonly string[];
 };
 
 /** Tracks selected without a range export those tracks, not the full mix. */
@@ -167,7 +178,8 @@ export function bounceRequestOf(
   const source = sourceFor(scope, choices.source);
   const tracks = bounceTracks(project, scope, source, solo);
   if (!tracks.ok) return tracks;
-  const { includeMp3 } = choices;
+  const { formats } = choices;
+  if (!formats.length) return { ok: false, reason: "Choose a format first." };
   if (scope.intervals === null) {
     return {
       ok: true,
@@ -175,7 +187,7 @@ export function bounceRequestOf(
         range: null,
         trackIds: source === "mix" ? null : tracks.trackIds,
         source,
-        includeMp3,
+        formats,
       },
     };
   }
@@ -184,7 +196,7 @@ export function bounceRequestOf(
     return { ok: false, reason: "Nothing audible in this range." };
   return {
     ok: true,
-    request: { range, trackIds: tracks.trackIds, source, includeMp3 },
+    request: { range, trackIds: tracks.trackIds, source, formats },
   };
 }
 
@@ -211,7 +223,7 @@ type BounceBody = {
 };
 
 export function bounceBody(request: BounceRequest): BounceBody {
-  const formats = request.includeMp3 ? ["wav", "mp3"] : ["wav"];
+  const formats = [...request.formats];
   if (request.range) {
     return {
       track_ids: null,
@@ -244,6 +256,10 @@ export function bounceSubject(request: BounceRequest): string {
 }
 
 export function bounceResultCopy(request: BounceRequest): string {
-  const formats = request.includeMp3 ? "WAV and MP3" : "WAV";
+  const names = request.formats.map((key) => key.toUpperCase());
+  const formats =
+    names.length > 1
+      ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`
+      : names[0];
   return `Exported ${bounceSubject(request)} as ${formats}`;
 }

@@ -3,6 +3,8 @@ from typing import Any, Literal, NotRequired
 
 from typing_extensions import TypedDict
 
+from podcast_mcp.export.presets import ExportPresetCatalogue
+
 
 class FfmpegStatus(TypedDict):
     state: Literal["installed", "missing"]
@@ -33,6 +35,7 @@ class ConfigPayload(TypedDict):
     forced_alignment: dict[str, Any]
     whisper_models: list[dict[str, Any]]
     step_names: list[str]
+    export_presets: ExportPresetCatalogue
 
 
 class Reason(TypedDict):

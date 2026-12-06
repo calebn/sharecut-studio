@@ -137,6 +137,42 @@ async function setPart(page: Page, start: number, end: number) {
   await expect(out).toHaveAttribute("aria-valuenow", String(end));
 }
 
+test("phone 200% text: Deliver exposes and writes all four server presets", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await withShareableProject(async (projectPath) => {
+    await openProject(page, projectPath);
+    await goToStage(page, "deliver");
+    await setRootFontSize(page, 32);
+    const formats = episodeFile(page).getByRole("group", {
+      name: "Formats",
+      exact: true,
+    });
+    await expect(formats.getByRole("button")).toHaveCount(4);
+    const wav = formats.getByRole("button", { name: /^WAV/ });
+    const mp3 = formats.getByRole("button", { name: /^MP3/ });
+    const flac = formats.getByRole("button", { name: /^FLAC/ });
+    const m4a = formats.getByRole("button", { name: /^M4A.*AAC/ });
+    await expect(wav).toHaveAttribute("aria-pressed", "true");
+    if ((await mp3.getAttribute("aria-pressed")) === "false") await mp3.click();
+    await flac.click();
+    await m4a.click();
+    await expect(m4a).toHaveAttribute("aria-pressed", "true");
+    await expect(flac).toHaveAttribute("aria-pressed", "true");
+    await expectNoHorizontalScroll(page);
+    await refreshMix(page);
+    const response = await clickExport(page);
+    await finishJob(page, response);
+    const emitted = fs.readdirSync(
+      path.join(path.dirname(projectPath), "export"),
+    );
+    for (const extension of ["wav", "mp3", "flac", "m4a"]) {
+      expect(emitted.some((name) => name.endsWith(`.${extension}`))).toBe(true);
+    }
+  });
+});
+
 test("desktop Episode file exports an unnamed range as the next numbered Part", async ({
   page,
 }) => {

@@ -136,8 +136,8 @@ describe("Export on the Deliver stage", () => {
     const mp3 = formats.getByRole("button", { name: /^MP3/ });
     expect(mp3).toHaveAttribute("aria-pressed", "true");
     expect
-      .soft(formats.queryByRole("button", { name: "WAV" }))
-      .not.toBeInTheDocument();
+      .soft(formats.getByRole("button", { name: /^WAV/ }))
+      .toHaveAttribute("aria-pressed", "false");
     expect
       .soft(screen.queryByText(/written with every export/))
       .not.toBeInTheDocument();

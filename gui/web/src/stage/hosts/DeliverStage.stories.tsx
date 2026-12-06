@@ -7,6 +7,7 @@ import {
   viewportStoryParameters,
 } from "../../storybook/storyLayout";
 import { episode } from "../../test/episodeFixture";
+import { EXPORT_PRESETS } from "../../test/exportPresets";
 import { episodeBeforeEach, withEpisode } from "../../test/withEpisode";
 import { StageFrame } from "../frame/StageFrame";
 import { ExportFlowProvider } from "./exportFlow";
@@ -14,6 +15,7 @@ import { StageHost, type StageHostProps } from "./StageHost";
 import { ShareFlowProvider } from "./shareFlow";
 
 const PIPELINE = {
+  export_presets: EXPORT_PRESETS,
   config: {
     export: {
       wav: true,

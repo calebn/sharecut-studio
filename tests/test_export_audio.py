@@ -584,6 +584,60 @@ def test_the_m4a_preset_encodes_aac_lc_that_decodes_to_the_same_length(
     assert _decoded_pcm_bytes(eng.ffmpeg, paths[0]) == _decoded_pcm_bytes(eng.ffmpeg, source)
 
 
+@pytest.mark.parametrize("channels", [1, 2])
+def test_all_ordinary_presets_write_and_decode_their_exact_format_pair(
+    tmp_path: Path, channels: int
+):
+    from podcast_mcp.export.presets import preset_catalogue
+
+    eng = FFmpegEngine()
+    if not eng.check_available()[0]:
+        pytest.skip("ffmpeg not available")
+    catalogue = preset_catalogue(eng)
+    source = tmp_path / "source.wav"
+    subprocess.run(
+        [
+            eng.ffmpeg,
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:duration=3:sample_rate=44100",
+            "-ac",
+            str(channels),
+            "-metadata",
+            "title=Ep",
+            "-metadata",
+            "album=Show",
+            str(source),
+        ],
+        check=True,
+    )
+    expected_codecs = {"wav": "pcm_s16le", "mp3": "mp3", "flac": "flac", "m4a": "aac"}
+    original = _decoded_pcm_bytes(eng.ffmpeg, source)
+    for surface, rows in catalogue.items():
+        specs = [ExportFormatSpec.from_dict(row["spec"]) for row in rows]
+        assert all(row["available"] for row in rows)
+        paths = write_audio_formats(
+            eng, source, tmp_path / surface / "ep", specs, metadata={"title": "Ep", "album": "Show"}
+        )
+        assert {p.suffix[1:] for p in paths} == {row["key"] for row in rows}
+        for path in paths:
+            key = path.suffix[1:]
+            info = _probe(eng.ffprobe, path)
+            stream = info["streams"][0]
+            assert stream["codec_name"] == expected_codecs[key]
+            assert (stream["channels"], stream["sample_rate"]) == (channels, "44100")
+            tags = {name.lower(): value for name, value in info["format"]["tags"].items()}
+            assert (tags["title"], tags["album"]) == ("Ep", "Show")
+            if key == "m4a":
+                assert stream["profile"] == "LC" and tags["major_brand"].strip() == "M4A"
+            if key == "wav":
+                assert path.read_bytes() == source.read_bytes()
+            assert _decoded_pcm_bytes(eng.ffmpeg, path) == original
+
+
 def test_the_studio_export_publishes_chapters_through_the_same_exporter(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):

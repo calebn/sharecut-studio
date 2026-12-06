@@ -3,6 +3,7 @@ import type {
   PipelineParamField,
   PipelineStepMeta,
 } from "../types/pipeline";
+import { EXPORT_PRESETS } from "./exportPresets";
 
 function step(
   overrides: Partial<PipelineStepMeta> & Pick<PipelineStepMeta, "id" | "title">,
@@ -174,6 +175,7 @@ export function pipelineConfig(
       whisper: { state: "installed", label: "Whisper" },
     },
     step_names: STEPS.map((s) => s.id),
+    export_presets: EXPORT_PRESETS,
     ...overrides,
   };
 }

@@ -37,6 +37,8 @@ import {
 import { editHeadOf } from "./deliverModel";
 import {
   type ExportFlow,
+  ExportPresetContext,
+  type ExportPresetScope,
   type ExportRun,
   Flow,
   type WholeExportCompletion,
@@ -49,6 +51,7 @@ import {
 import {
   type ExportSettings,
   exportSettingsFromConfig,
+  hasMissingFormats,
   hasUnavailableFormats,
   resolveExport,
   sameExportFormats,
@@ -135,6 +138,7 @@ export function ExportFlowProvider({ children }: { children: ReactNode }) {
   const [ownedRun, setRun] = useState<OwnedRun>({ kind: "idle" });
   const run = ownedRun.kind === "done" ? ownedRun.result : ownedRun;
   const [settings, setSettings] = useState<ExportSettings | null>(null);
+  const [presets, setPresets] = useState<ExportPresetScope | null>(null);
   const [settingsError, setSettingsError] = useState<string | null>(null);
   const [controls, setControls] = useState(initialControls);
   const currentControls = useRef(controls);
@@ -220,6 +224,7 @@ export function ExportFlowProvider({ children }: { children: ReactNode }) {
     activeRun.current = null;
     setRun({ kind: "idle" });
     setSettings(null);
+    setPresets(null);
     setSettingsError(null);
     transitionControls({ kind: "reset" });
     setRequest(null);
@@ -260,12 +265,20 @@ export function ExportFlowProvider({ children }: { children: ReactNode }) {
     loadPipelineConfig(projectPath)
       .then((res) => {
         if (!ownsCatalog()) return;
-        const next = exportSettingsFromConfig(res.config);
+        const next = exportSettingsFromConfig(res.config, res.export_presets);
+        setPresets({
+          catalogue: res.export_presets,
+          projectPath,
+          projectEpoch,
+        });
         setSettingsError(null);
         setSettings(next);
       })
       .catch((err: unknown) => {
-        if (ownsCatalog()) setSettingsError(errorMessage(err));
+        if (ownsCatalog()) {
+          setPresets(null);
+          setSettingsError(errorMessage(err));
+        }
       })
       .finally(() => {
         if (ownsCatalog()) setLoadedGeneration(reloads);
@@ -516,7 +529,7 @@ export function ExportFlowProvider({ children }: { children: ReactNode }) {
     const target = completed.request.namedTarget ?? null;
     if (
       target !== loudness ||
-      (settings && hasUnavailableFormats(settings, selected))
+      (settings && hasMissingFormats(settings, selected))
     )
       intent = "different";
     else if (catalogReady) {
@@ -672,5 +685,18 @@ export function ExportFlowProvider({ children }: { children: ReactNode }) {
       reload,
     ],
   );
-  return <Flow.Provider value={value}>{children}</Flow.Provider>;
+  return (
+    <ExportPresetContext.Provider
+      value={
+        guestMode === null &&
+        loadedGeneration === reloads &&
+        presets?.projectPath === projectPath &&
+        presets.projectEpoch === projectEpoch
+          ? presets
+          : null
+      }
+    >
+      <Flow.Provider value={value}>{children}</Flow.Provider>
+    </ExportPresetContext.Provider>
+  );
 }

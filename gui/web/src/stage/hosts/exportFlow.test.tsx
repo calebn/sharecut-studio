@@ -9,6 +9,7 @@ import {
 import { useDawStore } from "../../state/dawStore";
 import { at, first } from "../../test/at";
 import { deferred } from "../../test/deferred";
+import { EXPORT_PRESETS } from "../../test/exportPresets";
 import {
   EXPORT_FINISHED,
   EXPORT_MODEL_NEEDED,
@@ -338,6 +339,33 @@ describe("the export flow over the server's routes", () => {
     },
   );
 
+  it.each(["mp3", "wav"])(
+    "keeps an unchanged rendered recipe current after the %s capability becomes unavailable",
+    async (key) => {
+      mount();
+      await loaded();
+      await completeCanonical();
+      await waitFor(() => expect(flow.settingsStatus).toBe("match"));
+      const catalogue = structuredClone(EXPORT_PRESETS);
+      const row = catalogue.deliver.find((row) => row.key === key)!;
+      row.available = false;
+      row.unavailable_reason = `This FFmpeg build cannot write ${key.toUpperCase()}.`;
+      server.config = {
+        config: { export: { wav: true, formats: [MP3] } },
+        export_presets: catalogue,
+      };
+      act(() => {
+        flow.reload();
+      });
+      await waitFor(() => expect(flow.loadedGeneration).toBe(1));
+      await waitFor(() => expect(flow.settingsStatus).toBe("match"));
+      expect(flow.selected).toEqual(["mp3"]);
+      const previousWrites = server.exportRequests.length;
+      act(() => flow.start(flow.selected, REQUEST));
+      expect(server.exportRequests).toHaveLength(previousWrites);
+    },
+  );
+
   it("cannot recertify an export by filtering missing intent and restores it with a fresh read", async () => {
     server.config = {
       config: { export: { formats: [MP3, { ext: "opus", codec: "libopus" }] } },
@@ -359,7 +387,13 @@ describe("the export flow over the server's routes", () => {
     expect(flow.settingsStatus).toBe("different");
     act(() => flow.setSelected(["mp3"]));
     await waitFor(() => expect(flow.settingsStatus).toBe("match"));
-    server.config = { config: { export: { wav: true, formats: [] } } };
+    // MP3 is now an ordinary preset even after removing an explicit recipe.
+    // A changed configured recipe must still invalidate the prior receipt.
+    server.config = {
+      config: {
+        export: { wav: true, formats: [{ ...MP3, bitrate_kbps: 192 }] },
+      },
+    };
     act(() => {
       flow.reload();
     });

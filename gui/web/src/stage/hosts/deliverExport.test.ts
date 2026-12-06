@@ -1,10 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ExportRequest } from "../../stages/deliver/deliverLogic";
+import { EXPORT_PRESETS } from "../../test/exportPresets";
 import type { PipelineJobSnapshot } from "../../types/pipeline";
 import type { ModelNeeded } from "../../utils/apiError";
 import { exportOptionsOf, exportStateOf } from "./deliverExport";
 import type { ExportFlow, ExportRun } from "./exportFlowContext";
-import { exportSettingsFromConfig } from "./exportSettings";
+import { exportSettingsFromConfig as settingsFromConfig } from "./exportSettings";
+
+const exportSettingsFromConfig = (config: Record<string, unknown>) =>
+  settingsFromConfig(config, EXPORT_PRESETS);
 
 const SETTINGS = exportSettingsFromConfig({
   export: {
@@ -105,8 +109,20 @@ describe("exportOptionsOf", () => {
     expect(options).toEqual({
       formats: [
         { id: "mp3", label: "MP3 · 192 kbps", bytesPerSecond: 24_000 },
-        { id: "m4a", label: "M4A (AAC) · 128 kbps", bytesPerSecond: 16_000 },
-        { id: "flac", label: "FLAC · lossless", bytesPerSecond: 97_000 },
+        {
+          id: "m4a",
+          label: "M4A (AAC) · 128 kbps",
+          bytesPerSecond: 16_000,
+          guidance: EXPORT_PRESETS.deliver.find((row) => row.key === "m4a")
+            ?.guidance,
+        },
+        {
+          id: "flac",
+          label: "FLAC · lossless",
+          bytesPerSecond: 97_000,
+          guidance: EXPORT_PRESETS.deliver.find((row) => row.key === "flac")
+            ?.guidance,
+        },
       ],
       wavAlwaysWritten: true,
       selected: ["mp3"],

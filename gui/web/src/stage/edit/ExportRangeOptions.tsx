@@ -15,6 +15,7 @@ import { useDawStore } from "../../state/dawStore";
 import type { ProjectView } from "../../types/project";
 import { SegmentedControl } from "../../ui/SegmentedControl";
 import { ToggleButton } from "../../ui/ToggleButton";
+import { useExportPresets } from "../hosts/exportFlowContext";
 
 const SOURCES: readonly { id: BounceSource; label: string }[] = [
   { id: "mix", label: "Full mix" },
@@ -48,6 +49,7 @@ export function ExportRangeOptions() {
   const [saved, setSaved] = useState<ExportRangeChoices>(
     readExportRangeChoices,
   );
+  const presets = useExportPresets()?.catalogue.bounce;
   const noteId = useId();
   const scope = useMemo(() => {
     const found = project ? exportScopeOf(project, selection) : null;
@@ -91,12 +93,80 @@ export function ExportRangeOptions() {
           {reasons.map((r) => `${r.label}: ${r.reason}`).join(" ")}
         </p>
       ) : null}
-      <ToggleButton
-        pressed={saved.includeMp3}
-        onClick={() => choose({ ...saved, includeMp3: !saved.includeMp3 })}
-      >
-        Also MP3
-      </ToggleButton>
+      {presets ? (
+        <>
+          <div
+            className="export-dialog-formats"
+            role="group"
+            aria-label="Formats"
+          >
+            {presets.map((preset) => {
+              const selected = saved.formats.includes(preset.key);
+              const last = selected && saved.formats.length === 1;
+              return (
+                <ToggleButton
+                  key={preset.key}
+                  pressed={selected}
+                  disabledReason={
+                    last
+                      ? "Choose another format first."
+                      : !selected
+                        ? (preset.unavailable_reason ?? undefined)
+                        : undefined
+                  }
+                  onClick={() =>
+                    choose({
+                      ...saved,
+                      formats: selected
+                        ? saved.formats.filter((key) => key !== preset.key)
+                        : [...saved.formats, preset.key],
+                    })
+                  }
+                >
+                  {preset.label}
+                </ToggleButton>
+              );
+            })}
+            {saved.formats
+              .filter((key) => !presets.some((preset) => preset.key === key))
+              .map((key) => (
+                <ToggleButton
+                  key={key}
+                  pressed
+                  disabledReason={
+                    saved.formats.length === 1
+                      ? "Choose another format first."
+                      : undefined
+                  }
+                  onClick={() =>
+                    choose({
+                      ...saved,
+                      formats: saved.formats.filter((value) => value !== key),
+                    })
+                  }
+                >
+                  {key.toUpperCase()} · unavailable
+                </ToggleButton>
+              ))}
+          </div>
+          {presets
+            .filter(
+              (preset) =>
+                !preset.available || saved.formats.includes(preset.key),
+            )
+            .map((preset) => (
+              <p key={preset.key} className="export-dialog-note">
+                {preset.unavailable_reason
+                  ? `${preset.label}: ${preset.unavailable_reason}`
+                  : preset.guidance}
+              </p>
+            ))}
+        </>
+      ) : (
+        <p className="export-dialog-note" role="status">
+          Export formats are not ready.
+        </p>
+      )}
     </>
   );
 }

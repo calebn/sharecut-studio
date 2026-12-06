@@ -11,6 +11,7 @@ import type { Question } from "../../feedback/ask";
 import { useDawStore } from "../../state/dawStore";
 import { answerQuestions } from "../../test/ask";
 import { first } from "../../test/at";
+import { EXPORT_PRESETS } from "../../test/exportPresets";
 import { minimalProject, pendingEditView } from "../../test/fixtures";
 import {
   modelStatus,
@@ -45,6 +46,7 @@ const config = (intensity = "aggressive") =>
     params: [],
     components: {},
     step_names: [],
+    export_presets: EXPORT_PRESETS,
   }) as PipelineConfigResponse;
 
 const job = (over: Partial<PipelineJobSnapshot> = {}): PipelineJobSnapshot => ({

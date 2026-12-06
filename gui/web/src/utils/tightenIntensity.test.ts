@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { EXPORT_PRESETS } from "../test/exportPresets";
 import type {
   PipelineConfigResponse,
   PipelineJobSnapshot,
@@ -33,6 +34,7 @@ function cfg(config: Record<string, unknown> = {}): PipelineConfigResponse {
     ],
     components: {},
     step_names: [],
+    export_presets: EXPORT_PRESETS,
   };
 }
 

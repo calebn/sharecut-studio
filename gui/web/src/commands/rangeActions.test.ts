@@ -350,7 +350,7 @@ describe("shared range action policy and commands", () => {
       range: target,
       trackIds: ["a"],
       source: "mix",
-      includeMp3: false,
+      formats: ["wav"],
     });
     expect(useDawStore.getState().stage).toBe("edit");
   });

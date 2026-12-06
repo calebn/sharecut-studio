@@ -20,6 +20,7 @@ import {
   SelectionCount,
   SelectionObject,
 } from "../../system/ActionBar";
+import { SPLIT_OPTIONS_ARG } from "../../system/actionBarSlots";
 import type { BarId } from "../../system/editActionSets";
 import { ScopeChip } from "../../system/ScopeChip";
 import { SystemIcon } from "../../system/SystemIcon";
@@ -301,7 +302,9 @@ function EditActionBarImpl({
     (id: BarId, arg?: string) => {
       const live = factsRef.current;
       if (live) void runEditVerb(id, live, arg);
-      onRan?.(id);
+      // Options opens a nested sheet; it has not run the action. Keep the
+      // folded Tools parent mounted until the user runs an actual verb.
+      if (id !== "export" || arg !== SPLIT_OPTIONS_ARG) onRan?.(id);
     },
     [onRan],
   );
