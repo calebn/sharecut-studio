@@ -8,11 +8,14 @@ silence). These helpers enforce that policy for tighten proposals and NL removes
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.models import EpisodeProject, Transcript, TranscriptWord
 from podcast_mcp.util.coded_error import CodedValueError
+
+if TYPE_CHECKING:
+    from podcast_mcp.edits.audio_cache import TrackAudioCache
 
 FillerPadMode = Literal["silence", "room_tone"]
 FILLER_PAD_MODES: tuple[FillerPadMode, ...] = ("silence", "room_tone")
@@ -235,6 +238,7 @@ def apply_filler_pacing(
     allow_gap_expand: bool = True,
     keeps_time: bool = False,
     transcript: Transcript | None = None,
+    audio_cache: TrackAudioCache | None = None,
 ) -> FillerPacingResult | None:
     """Enforce post-filler pacing; return adjusted cut or ``None`` to skip.
 
@@ -301,6 +305,7 @@ def apply_filler_pacing(
                 track_id,
                 prev.end,
                 defaults=defaults,
+                audio_cache=audio_cache,
                 # Don't chew past the next retained word's lead-in budget.
                 max_available_sec=max(0.0, inter_word - end_margin - 0.02),
             )

@@ -216,3 +216,81 @@ def test_carry_context_var_snapshots_and_resets_extra_vars(
     with carried(state):
         assert extra.get() == "outer"
     assert extra.get() is None
+
+
+def test_scoped_is_thread_safe_for_same_key_and_concurrent_distinct_keys() -> None:
+    from podcast_mcp.util.batch_scope import scoped
+    from podcast_mcp.util.parallel import run_parallel
+
+    same_key_builds = 0
+    same_key_lock = threading.Lock()
+    start_same = threading.Barrier(4, timeout=5)
+
+    def build_same(idx: int) -> object:
+        start_same.wait()
+
+        def make() -> object:
+            nonlocal same_key_builds
+            with same_key_lock:
+                same_key_builds += 1
+            return object()
+
+        return scoped("shared-key", make)
+
+    distinct_barrier = threading.Barrier(2, timeout=5)
+
+    def build_distinct(key: str) -> str:
+        def make() -> str:
+            # Both distinct keys must enter make() concurrently or this barrier times out.
+            distinct_barrier.wait()
+            return f"built:{key}"
+
+        return scoped(("distinct", key), make)
+
+    with batch_scope():
+        same_results = run_parallel([0, 1, 2, 3], build_same, max_workers=4)
+        distinct_results = run_parallel(["a", "b"], build_distinct, max_workers=2)
+
+    assert same_key_builds == 1
+    assert all(result is same_results[0] for result in same_results)
+    assert distinct_results == ["built:a", "built:b"]
+
+
+def test_scoped_nested_parallel_workers_and_error_recovery_do_not_deadlock() -> None:
+    from podcast_mcp.util.batch_scope import scoped
+    from podcast_mcp.util.parallel import run_parallel
+
+    attempts = 0
+    attempts_lock = threading.Lock()
+    fail_first_entered = threading.Event()
+    release_fail = threading.Event()
+
+    def build_nested() -> list[int]:
+        return run_parallel([1, 2], lambda i: scoped(("inner", i), lambda: i * 10), max_workers=2)
+
+    def flaky(idx: int) -> str:
+        def make() -> str:
+            nonlocal attempts
+            with attempts_lock:
+                attempts += 1
+                current = attempts
+            if current == 1:
+                fail_first_entered.set()
+                release_fail.wait(timeout=5)
+                raise ValueError("transient boom")
+            return "recovered"
+
+        if idx == 1:
+            assert fail_first_entered.wait(timeout=5)
+            release_fail.set()
+        try:
+            return scoped("flaky", make)
+        except ValueError:
+            return "failed"
+
+    with batch_scope():
+        assert scoped("outer", build_nested) == [10, 20]
+        outcomes = run_parallel([0, 1], flaky, max_workers=2)
+
+    assert sorted(outcomes) == ["failed", "recovered"]
+    assert attempts == 2

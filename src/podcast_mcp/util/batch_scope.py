@@ -7,18 +7,89 @@ from collections.abc import Callable, Hashable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any, TypeVar, cast
 
 from podcast_mcp.util.fingerprint import file_stamp
 
 T = TypeVar("T")
+_MISSING = object()
+
+
+class _ScopeStore:
+    """Thread-safe key/value store for one batch scope or frozen block.
+
+    Uses per-key single-flight events so concurrent worker threads share one
+    computation for the same key while distinct keys (including nested worker
+    calls spawned from inside ``make``) proceed concurrently without deadlocking.
+    """
+
+    __slots__ = ("_data", "_inflight", "_lock")
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._data: dict[Hashable, Any] = {}
+        self._inflight: dict[Hashable, tuple[int, threading.Event]] = {}
+
+    def __iter__(self) -> Iterator[Hashable]:
+        with self._lock:
+            keys = list(self._data)
+        return iter(keys)
+
+    def __len__(self) -> int:
+        with self._lock:
+            return len(self._data)
+
+    def __contains__(self, key: object) -> bool:
+        with self._lock:
+            return key in self._data
+
+    def get(self, key: Hashable, default: Any = None) -> Any:
+        with self._lock:
+            return self._data.get(key, default)
+
+    def get_or_make(self, key: Hashable, make: Callable[[], T]) -> T:
+        # _data is append-only while the scope lives, so a hit avoids lock overhead.
+        cached = self._data.get(key, _MISSING)
+        if cached is not _MISSING:
+            return cast(T, cached)
+        tid = threading.get_ident()
+        while True:
+            with self._lock:
+                if key in self._data:
+                    return cast(T, self._data[key])
+                pending = self._inflight.get(key)
+                if pending is None:
+                    event = threading.Event()
+                    self._inflight[key] = (tid, event)
+                    owner = True
+                elif pending[0] == tid:
+                    return make()
+                else:
+                    event = pending[1]
+                    owner = False
+            if owner:
+                try:
+                    value = make()
+                except BaseException:
+                    with self._lock:
+                        self._inflight.pop(key, None)
+                        event.set()
+                    raise
+                with self._lock:
+                    self._data[key] = value
+                    self._inflight.pop(key, None)
+                    event.set()
+                return value
+            event.wait()
+
+
 # A batch scope, a frozen block, and registered extra context var values.
 BatchState = tuple[
-    dict[Hashable, Any] | None,
-    dict[Hashable, Any] | None,
+    _ScopeStore | None,
+    _ScopeStore | None,
     tuple[tuple[ContextVar[Any], Any], ...],
 ]
-_scope: ContextVar[dict[Hashable, Any] | None] = ContextVar("batch_scope", default=None)
+_scope: ContextVar[_ScopeStore | None] = ContextVar("batch_scope", default=None)
 _extra_vars: list[ContextVar[Any]] = []
 # Values that batches running at the same time share; the last batch to end frees them.
 _shared: dict[Hashable, Any] = {}
@@ -41,7 +112,7 @@ def batch_scope() -> Iterator[None]:
         yield
         return
     global _open_batches
-    token = _scope.set({})
+    token = _scope.set(_ScopeStore())
     with _shared_lock:
         _open_batches += 1
     try:
@@ -73,9 +144,7 @@ def scoped(key: Hashable, make: Callable[[], T]) -> T:
     scope = _scope.get()
     if scope is None:
         return make()
-    if key not in scope:
-        scope[key] = make()
-    return scope[key]
+    return scope.get_or_make(key, make)
 
 
 def shared_while_batching(key: Hashable, make: Callable[[], T]) -> T:
@@ -115,7 +184,7 @@ def scoped_by_file_if_held(kind: str, path: Path, extra: Hashable) -> Any | None
     return scope.get((kind, str(path), stamp.mtime_ns, stamp.size, extra))
 
 
-_frozen: ContextVar[dict[Hashable, Any] | None] = ContextVar("frozen_state", default=None)
+_frozen: ContextVar[_ScopeStore | None] = ContextVar("frozen_state", default=None)
 
 
 @contextmanager
@@ -131,7 +200,7 @@ def frozen_state(*, fresh: bool = False) -> Iterator[None]:
     if not fresh and _frozen.get() is not None:
         yield
         return
-    token = _frozen.set({})
+    token = _frozen.set(_ScopeStore())
     try:
         yield
     finally:
@@ -147,9 +216,7 @@ def frozen(key: Hashable, make: Callable[[], T], *, keep: object = None) -> T:
     block = _frozen.get()
     if block is None:
         return make()
-    if key not in block:
-        block[key] = (keep, make())
-    return block[key][1]
+    return cast(T, block.get_or_make(key, lambda: (keep, make()))[1])
 
 
 def carry_context_var(var: ContextVar[Any]) -> None:

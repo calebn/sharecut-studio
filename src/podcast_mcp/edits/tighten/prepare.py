@@ -204,10 +204,10 @@ def _prepare_candidate(
         cut_end,
         defaults=defaults,
         cut_kind=candidate.cut_kind,
-        # Bounded candidates never widen onto the rest of the gap or get a pad,
-        # so the pause left behind is never longer than the original.
+        # Bounded candidates never widen or add a pad (pause never grows).
         allow_gap_expand=not candidate.strictly_bounded,
         keeps_time=mute_mode,
+        audio_cache=audio_cache,
     )
     if paced is None:
         return CutRejected("pacing")

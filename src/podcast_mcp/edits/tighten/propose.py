@@ -219,10 +219,8 @@ def propose_tighten_edits(
         [e for e in project.edit_decisions if _keep_on_reproposal(e)] if replace_existing else None
     )
 
-    # Gathering and analysing only read the project and its files, so one batch scope shares
-    # each path resolution, recording identity and file decode across every candidate (and
-    # its workers) instead of repeating them per candidate (#2364). The apply below mutates a
-    # copy, so it runs outside the scope, as before.
+    # Share path resolutions, recording stats, and file decodes across gather, analysis,
+    # and the working-copy apply/coalesce (only working.edit_decisions mutates; #2364).
     with batch_scope():
         acoustic_cfg = AcousticGapConfig.from_tighten(cfg.get("tighten"))
         # The iterator only reads transcript words. Each gather owns its iterator
@@ -320,36 +318,38 @@ def propose_tighten_edits(
                 project=project,
             )
 
-    if not candidates:
-        # Commit the same replacement policy after gathering succeeds.
-        # Keeping all rows uses the copied list the ordinary path would publish.
-        project.edit_decisions = (
-            retained if retained is not None else deepcopy(project.edit_decisions)
-        )
-        return TightenProposal(decisions=[], skip_counts=dict(skip_counts))
+        if not candidates:
+            # Commit the same replacement policy after gathering succeeds.
+            # Keeping all rows uses the copied list the ordinary path would publish.
+            project.edit_decisions = (
+                retained if retained is not None else deepcopy(project.edit_decisions)
+            )
+            return TightenProposal(decisions=[], skip_counts=dict(skip_counts))
 
-    working = project.model_copy(deep=True)
-    if retained is not None:
-        working.edit_decisions = retained
-    # Apply serially, in the same order the candidates were gathered, so decision
-    # ordering/coalescing behavior is identical to the fully-serial path.
-    proposed: list[EditDecision] = [
-        _apply_analyzed_cut(working, result, defaults=defaults, timeline_caches=timeline_caches)
-        for result in resolved
-    ]
-    proposed_ids = {decision.id for decision in proposed}
-    # Transcript order, not a set: coalescing moves each track's decisions to the
-    # end, so the proposal's order must not depend on string hashing.
-    for track_id in dict.fromkeys(t.track_id for t in project.transcripts):
-        transcript_cuts.coalesce_edits(
-            working,
-            track_id=track_id,
-            defaults=cfg,
-            skip_counts=skip_counts,
-            merge_ids=proposed_ids,
-        )
-    this_run = [e for e in working.edit_decisions if e.id in proposed_ids]
-    _flag_possible_words(project, cfg, this_run, audio_caches, skip_counts)
+        working = project.model_copy(deep=True)
+        if retained is not None:
+            working.edit_decisions = retained
+        # Apply serially, in the same order the candidates were gathered, so decision
+        # ordering/coalescing behavior is identical to the fully-serial path.
+        proposed: list[EditDecision] = [
+            _apply_analyzed_cut(working, result, defaults=defaults, timeline_caches=timeline_caches)
+            for result in resolved
+        ]
+        proposed_ids = {decision.id for decision in proposed}
+        verified_ids = {d.id for d in proposed if not is_pause_reason(d.reason)}
+        # Transcript order, not a set: coalescing moves each track's decisions to the
+        # end, so the proposal's order must not depend on string hashing.
+        for track_id in dict.fromkeys(t.track_id for t in project.transcripts):
+            transcript_cuts.coalesce_edits(
+                working,
+                track_id=track_id,
+                defaults=cfg,
+                skip_counts=skip_counts,
+                merge_ids=proposed_ids,
+                verified_ids=verified_ids,
+            )
+        this_run = [e for e in working.edit_decisions if e.id in proposed_ids]
+        _flag_possible_words(project, cfg, this_run, audio_caches, skip_counts)
     project.edit_decisions = working.edit_decisions
     return TightenProposal(decisions=this_run, skip_counts=dict(skip_counts))
 

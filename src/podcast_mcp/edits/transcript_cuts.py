@@ -483,6 +483,7 @@ def coalesce_edits(
     skip_counts: dict[str, int] | None = None,
     merge_ids: set[str] | None = None,
     allow_primary_witness_completion: bool = False,
+    verified_ids: set[str] | None = None,
 ) -> int:
     """Merge overlapping/adjacent same-track REMOVE/MUTE decisions with matching boundary modes.
 
@@ -580,7 +581,7 @@ def coalesce_edits(
             if skip_counts is None:
                 if len(group) > 1:
                     require_source_remove(project, survivor)
-            else:
+            elif len(group) > 1 or verified_ids is None or survivor.id not in verified_ids:
                 assessment = inspect_source_remove(project, survivor, pause_air=pause_air)
                 if isinstance(assessment, CutScopeHold):
                     skip_counts[assessment.reason] = skip_counts.get(assessment.reason, 0) + 1

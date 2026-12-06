@@ -28,6 +28,7 @@ from podcast_mcp.models import (
     ClipOffSpeakerMuteRegion,
     EpisodeProject,
     RoomToneFill,
+    Transcript,
 )
 
 REGION_TOUCH_SEC = 1e-6
@@ -284,6 +285,19 @@ def room_tone_fills_for_source_window(
     )
 
 
+def _ignored_spans_for_transcript(transcript: Transcript | None) -> tuple[tuple[float, float], ...]:
+    if transcript is None:
+        return ()
+    return transcript.memoize_words(
+        "mute_regions.ignored_word_spans",
+        lambda: tuple(
+            (float(w.start), float(w.end))
+            for w in transcript.words
+            if w.ignored and w.end > w.start
+        ),
+    )
+
+
 class IgnoredWordRegions:
     """Ignored-word spans (#633) per clip, computed at render time.
 
@@ -301,16 +315,9 @@ class IgnoredWordRegions:
         cached = self._raw.get(key)
         if cached is None:
             transcript = self._project.transcript_for_source(track_id, source_id)
-            cached = (
-                [
-                    ClipMuteRegion(start_s=w.start, end_s=w.end)
-                    for w in transcript.words
-                    if w.ignored and w.end > w.start
-                ]
-                if transcript is not None
-                else []
-            )
-            self._raw[key] = cached
+            spans = _ignored_spans_for_transcript(transcript)
+            cached = [ClipMuteRegion(start_s=s, end_s=e) for s, e in spans] if spans else []
+            cached = self._raw.setdefault(key, cached)
         return cached
 
     def raw_for_source(self, track_id: str, source_id: str | None) -> list[ClipMuteRegion]:
