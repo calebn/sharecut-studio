@@ -45,6 +45,8 @@ export type ExportedInventory = {
   archive: ExportArchiveEntry | null;
   /** Host listing only: the export folder by name, such as `Field Notes/export`; never a path. */
   folder: string | null;
+  /** ISO-8601 UTC timestamp of the newest canonical episode audio file, or null. */
+  lastExportedAt: string | null;
 };
 
 /** A share key reaches the files through the review routes; a project path through the host's. */
@@ -61,6 +63,7 @@ function inventoryOf(body: {
   files?: ExportedFileEntry[];
   archive?: ExportArchiveEntry | null;
   folder?: unknown;
+  last_exported_at?: unknown;
 }): ExportedInventory | null {
   if (!Array.isArray(body.files)) return null;
   return {
@@ -69,6 +72,10 @@ function inventoryOf(body: {
     folder:
       typeof body.folder === "string" && body.folder !== ""
         ? body.folder
+        : null,
+    lastExportedAt:
+      typeof body.last_exported_at === "string" && body.last_exported_at !== ""
+        ? body.last_exported_at
         : null,
   };
 }

@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Generator, Mapping
 from dataclasses import asdict
+from datetime import UTC, datetime
 from pathlib import PurePath
 from typing import Any
 from urllib.parse import quote
@@ -20,6 +21,7 @@ from podcast_mcp.gui.routes import export_ticket
 from podcast_mcp.gui.routes.deps import coded_http_error, require_loopback_peer
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import (
+    CLIPS_DIRNAME,
     ArchivePlan,
     ExportFilesService,
     ListedFiles,
@@ -63,11 +65,12 @@ def export_folder_label(ws: ProjectWorkspace) -> str | None:
 def list_exported_files(
     ws: ProjectWorkspace, *, ticketed: bool = False, host_files: bool = False
 ) -> dict[str, Any]:
-    """``{files: [...], archive: {name, count, bytes, ticket?} | None}``; names only, never a host path.
+    """``{files: [...], archive: {name, count, bytes, ticket?} | None, last_exported_at}``; names only, never a host path.
 
     With *ticketed* each entry also carries a ``ticket`` that downloads that file as listed,
     and the archive one for the whole archive. *host_files* includes range exports and editable
-    DAW packages.
+    DAW packages. ``last_exported_at`` is the ISO-8601 UTC timestamp of the newest canonical
+    episode audio file, or ``None`` when no canonical episode audio file exists.
     """
     listed = ExportFilesService(ws, host_files=host_files).listed()
     files = []
@@ -84,7 +87,20 @@ def list_exported_files(
             archive["ticket"] = export_ticket.mint(
                 ws.path, export_ticket.ARCHIVE_SUBJECT, plan.digest
             )
-    return {"files": files, "archive": archive}
+    audio_mtimes = [
+        served.mtime_ns
+        for entry, served in listed
+        if entry.kind == "audio" and not entry.id.startswith(f"{CLIPS_DIRNAME}/")
+    ]
+    last_exported_at = (
+        datetime.fromtimestamp(max(audio_mtimes) / 1_000_000_000, UTC)
+        .replace(microsecond=0)
+        .isoformat()
+        .replace("+00:00", "Z")
+        if audio_mtimes
+        else None
+    )
+    return {"files": files, "archive": archive, "last_exported_at": last_exported_at}
 
 
 def download_exported_file(

@@ -62,6 +62,7 @@ if TYPE_CHECKING:
     )
     from podcast_mcp.services.document.episode import EpisodeService
     from podcast_mcp.services.document.export_files import (
+        CLIPS_DIRNAME,
         ArchivePlan,
         ExportedFile,
         ExportedFileKind,
@@ -257,6 +258,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "APPROVE_POOL_WAIT_SEC",
+    "CLIPS_DIRNAME",
     "DEFAULT_LIMIT",
     "HISTORY_RERENDER_ERRORS",
     "LISTEN_DIRNAME",
@@ -493,6 +495,7 @@ _MODULE_BY_NAME = {
     "SuggestedEdit": "edit_wire_results",
     "with_audio_check": "edit",
     "EpisodeService": "episode",
+    "CLIPS_DIRNAME": "export_files",
     "ExportFilesService": "export_files",
     "ExportedFile": "export_files",
     "ExportedFileKind": "export_files",

@@ -32,6 +32,8 @@ import {
 import { type ListenFixture, listenOf } from "./listenFixture";
 
 const MOD_E = isApplePlatform() ? "{Meta>}e{/Meta}" : "{Control>}e{/Control}";
+const REOPENED_NOW_MS = Date.parse("2026-06-01T14:00:00Z");
+const REOPENED_AT_ISO = "2026-06-01T12:00:00Z";
 
 /** The stage's props, and the plain fields the host's Listen link row is built from. */
 type StoryArgs = DeliverStageProps & {
@@ -359,4 +361,35 @@ export const PhoneExported: Story = {
     link: { url: LINK },
   },
   parameters: isolatedStoryParameters,
+};
+
+export const ReopenedExported: Story = {
+  args: {
+    exportState: NEVER,
+    files: {
+      ...exportedFilesOf(REQUEST, "reveal"),
+      lastExportedAt: REOPENED_AT_ISO,
+      onReveal: fn(),
+    },
+    lastExportNowMs: REOPENED_NOW_MS,
+    facts: MEASURED_FACTS,
+    link: { url: null },
+  },
+  play: playInCanvas(async ({ canvasElement, args }) => {
+    const view = within(canvasElement);
+    const section = view.getByRole("region", { name: "Last export" });
+    const inSection = within(section);
+    await expect(
+      inSection.getByRole("heading", { name: "Last export" }),
+    ).toBeInTheDocument();
+    await expect(
+      inSection.getByText("Last export 2 h ago"),
+    ).toBeInTheDocument();
+    await userEvent.click(
+      inSection.getByRole("button", {
+        name: "Reveal last export, field-notes.mp3",
+      }),
+    );
+    await expect(args.files?.onReveal).toHaveBeenCalledOnce();
+  }),
 };

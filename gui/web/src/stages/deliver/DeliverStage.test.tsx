@@ -5474,3 +5474,68 @@ describe("Deliver asynchronous section composition", () => {
     },
   );
 });
+
+describe("Last export history section", () => {
+  const FIXED_NOW = Date.parse("2026-06-01T14:00:00Z");
+  const TWO_HOURS_AGO = "2026-06-01T12:00:00Z";
+
+  it("omits the Last export section on a never-exported project", () => {
+    setup({ exportState: NEVER });
+    expect(screen.queryByRole("region", { name: "Last export" })).toBeNull();
+  });
+
+  it("renders Last export in the right column with Reveal when reopened in desktop mode", async () => {
+    const onReveal = vi.fn();
+    const { container } = setup({
+      exportState: NEVER,
+      lastExportNowMs: FIXED_NOW,
+      files: {
+        ...exportedFilesOf(REQUEST, "reveal"),
+        lastExportedAt: TWO_HOURS_AGO,
+        onReveal,
+      },
+    });
+    const section = screen.getByRole("region", { name: "Last export" });
+    const cols = container.querySelectorAll(".dv-col");
+    expect(cols[1]?.contains(section)).toBe(true);
+    expect(
+      within(section).getByText("Last export 2 h ago"),
+    ).toBeInTheDocument();
+    await userEvent.click(
+      within(section).getByRole("button", {
+        name: "Reveal last export, field-notes.mp3",
+      }),
+    );
+    expect(onReveal).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "field-notes.mp3" }),
+    );
+    // Keep EpisodeFile's per-file Reveal button uniquely named across the page.
+    expect(
+      screen.getAllByRole("button", { name: /^Reveal field-notes\.mp3/ }),
+    ).toHaveLength(1);
+  });
+
+  it("renders Download all in the Last export section when reopened in browser mode", () => {
+    setup({
+      exportState: DONE,
+      lastExportNowMs: FIXED_NOW,
+      files: {
+        ...exportedFilesOf(REQUEST, "download"),
+        lastExportedAt: TWO_HOURS_AGO,
+      },
+    });
+    const section = screen.getByRole("region", { name: "Last export" });
+    expect(
+      within(section).getByText("Last export 2 h ago"),
+    ).toBeInTheDocument();
+    expect(
+      within(section).getByRole("link", {
+        name: /^Last export: Download all /,
+      }),
+    ).toHaveAttribute("href", "#archive");
+    // Keep ExportButton's primary Download all link uniquely named across the page.
+    expect(
+      screen.getAllByRole("link", { name: /^Download all / }),
+    ).toHaveLength(1);
+  });
+});

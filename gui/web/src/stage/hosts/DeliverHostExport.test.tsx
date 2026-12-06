@@ -986,4 +986,59 @@ describe("the export command", () => {
     release();
     await waitFor(() => expect(server.exportRequests).toHaveLength(1));
   });
+
+  it("shows the persisted Last export section in the right column when reopened in desktop or browser mode", async () => {
+    desktop.tauri = true;
+    server.lastExportedAt = new Date(
+      Date.now() - 2 * 3600 * 1000,
+    ).toISOString();
+    server.files = [
+      {
+        id: "ep.mp3",
+        name: "ep.mp3",
+        kind: "audio",
+        label: "Listening file",
+        bytes: 5_000_000,
+        current: true,
+      },
+    ];
+    const desktopView = render(<Host />);
+    const desktopSection = await screen.findByRole("region", {
+      name: "Last export",
+    });
+    const cols = desktopView.container.querySelectorAll(".dv-col");
+    expect(cols[1]?.contains(desktopSection)).toBe(true);
+    expect(
+      within(desktopSection).getByText("Last export 2 h ago"),
+    ).toBeInTheDocument();
+    expect(
+      within(desktopSection).getByRole("button", {
+        name: "Reveal last export, ep.mp3",
+      }),
+    ).toBeEnabled();
+    desktopView.unmount();
+
+    desktop.tauri = false;
+    server.archive = {
+      name: "ep-export.zip",
+      count: 1,
+      bytes: 5_000_000,
+      ticket: "archive-ticket",
+    };
+    render(<Host />);
+    const browserSection = await screen.findByRole("region", {
+      name: "Last export",
+    });
+    expect(
+      within(browserSection).getByText("Last export 2 h ago"),
+    ).toBeInTheDocument();
+    expect(
+      within(browserSection).getByRole("link", {
+        name: /^Last export: Download all 1 file/,
+      }),
+    ).toHaveAttribute(
+      "href",
+      `/api/export/archive?path=${encodeURIComponent(PATH)}&ticket=archive-ticket`,
+    );
+  });
 });

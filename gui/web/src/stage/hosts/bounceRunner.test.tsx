@@ -187,6 +187,7 @@ describe("BounceRunnerProvider", () => {
       ],
       archive: null,
       folder: null,
+      lastExportedAt: null,
     });
     const clicked: string[] = [];
     const click = vi

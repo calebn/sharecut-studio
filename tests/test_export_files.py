@@ -1339,6 +1339,7 @@ def test_the_listing_offers_the_archive_only_when_something_current_exists(
     assert nothing == {
         "files": [],
         "archive": None,
+        "last_exported_at": None,
         "folder": f"{ws.project.export_dir().parent.name}/export",
     }
 
@@ -2093,3 +2094,69 @@ def test_a_listing_that_recovers_also_removes_a_crashed_parts_temp(ws, folder) -
 
     assert not crashed.exists()
     assert episode_temp.exists()
+
+
+def test_host_listing_exposes_last_exported_at_from_newest_canonical_audio(
+    ws, folder, client
+) -> None:
+    stem = sanitize_export_stem(ws.project.name)
+    older_ns = 1_700_000_000 * 1_000_000_000
+    newer_ns = 1_700_007_200 * 1_000_000_000
+    clip_newer_ns = 1_700_099_999 * 1_000_000_000
+    os.utime(folder / f"{stem}.wav", ns=(older_ns, older_ns))
+    os.utime(folder / f"{stem}.mp3", ns=(newer_ns, newer_ns))
+    os.utime(folder / "clips" / "cold-open_c1.wav", ns=(clip_newer_ns, clip_newer_ns))
+    os.utime(folder / "bounces" / "range.wav", ns=(clip_newer_ns, clip_newer_ns))
+
+    res = client.get("/api/export/files", params={"path": str(ws.path)})
+
+    assert res.status_code == 200
+    body = res.json()
+    assert body["last_exported_at"] == "2023-11-15T00:13:20Z"
+    assert str(ws.path.parent) not in res.text
+
+
+def test_host_listing_sets_last_exported_at_none_without_canonical_audio(ws, client) -> None:
+    export = ws.project.export_dir()
+    stem = sanitize_export_stem(ws.project.name)
+    export.mkdir(parents=True, exist_ok=True)
+    (export / f"{stem}.chapters.json").write_text(
+        render_chapters_json(_chapters()), encoding="utf-8"
+    )
+    (export / "clips").mkdir()
+    (export / "clips" / "cold-open_c1.wav").write_bytes(WAV[:512])
+    (export / "bounces").mkdir()
+    (export / "bounces" / "range.wav").write_bytes(WAV[:64])
+    (export / f"{stem} - Part 1.mp3").write_bytes(MP3)
+    TranscriptService(ws).export(["md", "srt"])
+
+    res = client.get("/api/export/files", params={"path": str(ws.path)})
+
+    assert res.status_code == 200
+    body = res.json()
+    assert body["files"]
+    assert body["last_exported_at"] is None
+
+
+def test_editor_listing_exposes_last_exported_at_and_updates_revision_on_audio_mtime_change(
+    world,
+) -> None:
+    stem = sanitize_export_stem(world.ws.project.name)
+    export = world.ws.project.export_dir()
+    first_ns = 1_700_000_000 * 1_000_000_000
+    second_ns = 1_700_003_600 * 1_000_000_000
+    os.utime(export / f"{stem}.wav", ns=(first_ns, first_ns))
+    os.utime(export / f"{stem}.mp3", ns=(first_ns, first_ns))
+
+    host_body = world.client.get("/api/export/files", params={"path": str(world.ws.path)}).json()
+    base = GUEST.format(token=world.tokens["editor"])
+    guest_initial = world.client.get(base, params={"after": ""}).json()
+
+    assert guest_initial["last_exported_at"] == host_body["last_exported_at"]
+    assert guest_initial["last_exported_at"] == "2023-11-14T22:13:20Z"
+
+    os.utime(export / f"{stem}.mp3", ns=(second_ns, second_ns))
+    guest_updated = world.client.get(base, params={"after": guest_initial["revision"]}).json()
+
+    assert guest_updated["revision"] != guest_initial["revision"]
+    assert guest_updated["last_exported_at"] == "2023-11-14T23:13:20Z"

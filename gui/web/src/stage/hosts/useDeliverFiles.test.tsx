@@ -30,7 +30,12 @@ const ENTRY = {
 
 beforeEach(() => {
   mocks.tauri = false;
-  mocks.list.mockReset().mockResolvedValue({ files: [ENTRY], archive: null });
+  mocks.list.mockReset().mockResolvedValue({
+    files: [ENTRY],
+    archive: null,
+    folder: null,
+    lastExportedAt: "2026-06-01T12:00:00Z",
+  });
   mocks.guest.mockReset();
   mocks.reveal.mockReset().mockResolvedValue(undefined);
   useDawStore.setState({ statusMessage: null } as never);
@@ -89,5 +94,13 @@ describe("useDeliverFiles", () => {
   it("reads nothing for a null path", () => {
     renderHook(() => useDeliverFiles(null, { access: "download" }));
     expect(mocks.list).not.toHaveBeenCalled();
+  });
+
+  it("forwards lastExportedAt from the listing onto DeliverFiles", async () => {
+    const { result } = renderHook(() =>
+      useDeliverFiles(PATH, { access: "reveal" }),
+    );
+    await waitFor(() => expect(result.current.load).toBe("ready"));
+    expect(result.current.lastExportedAt).toBe("2026-06-01T12:00:00Z");
   });
 });

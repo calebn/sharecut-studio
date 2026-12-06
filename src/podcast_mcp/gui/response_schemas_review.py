@@ -350,6 +350,7 @@ class GuestExportFilesResponse(BaseModel):
 
     files: list[GuestExportedFileRowResponse]
     archive: GuestExportArchiveInfoResponse | None
+    last_exported_at: str | None = None
     exporting: bool
     guest_render: bool
     revision: str | None = None

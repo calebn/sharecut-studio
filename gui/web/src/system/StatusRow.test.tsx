@@ -290,4 +290,52 @@ describe("StatusRow unavailable", () => {
       "export:primary export:retry export:run",
     );
   });
+
+  it("renders a native download link when linkAction is enabled and a disabled button when disabledReason is set", async () => {
+    const onClick = vi.fn();
+    const { container, rerender } = render(
+      <StatusRow
+        state="done"
+        title="Last export 2 h ago"
+        linkAction={{
+          label: "Download",
+          name: "Download ep.mp3",
+          icon: "download",
+          href: "/api/export/files/ep.mp3",
+          download: "ep.mp3",
+          onClick,
+        }}
+      />,
+    );
+    const link = screen.getByRole("link", { name: "Download ep.mp3" });
+    expect(link).toHaveAttribute("href", "/api/export/files/ep.mp3");
+    expect(link).toHaveAttribute("download", "ep.mp3");
+    expect(link).toHaveClass("ui-control", "modifier-action");
+    link.addEventListener("click", (event) => event.preventDefault());
+    await userEvent.click(link);
+    expect(onClick).toHaveBeenCalledOnce();
+    await expectNoA11yViolations(container);
+
+    rerender(
+      <StatusRow
+        state="done"
+        title="Last export 2 h ago"
+        linkAction={{
+          label: "Download",
+          name: "Download ep.mp3",
+          icon: "download",
+          href: "/api/export/files/ep.mp3",
+          download: "ep.mp3",
+          disabledReason: "Exporting now.",
+          onClick,
+        }}
+      />,
+    );
+    expect(screen.queryByRole("link")).toBeNull();
+    const button = screen.getByRole("button", { name: "Download ep.mp3" });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAccessibleDescription("Exporting now.");
+    expect(screen.getByText("Exporting now.")).toBeInTheDocument();
+    await expectNoA11yViolations(container);
+  });
 });

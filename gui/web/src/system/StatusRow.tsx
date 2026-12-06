@@ -34,6 +34,16 @@ export type StatusRowProps = {
     focusKey?: string;
     focusThen?: string;
   };
+  /** A native download link action, rendered as `<a download>` when enabled or disabled `<Button>`. */
+  linkAction?: {
+    label: string;
+    name?: string;
+    icon?: SystemIconName;
+    href: string;
+    download: string;
+    disabledReason?: string;
+    onClick?: () => void;
+  };
   /** A quieter action beside the main one, such as Save a copy next to Resume saving. */
   secondaryAction?: {
     label: string;
@@ -62,6 +72,7 @@ export function StatusRow({
   valueText,
   barLabel,
   action,
+  linkAction,
   secondaryAction,
   tertiaryAction,
   titleRole,
@@ -73,7 +84,9 @@ export function StatusRow({
 }: StatusRowProps) {
   const childrenId = useId();
   const detailsId = useId();
-  const reason = useDisabledReasonNote(action?.disabledReason);
+  const reason = useDisabledReasonNote(
+    action?.disabledReason ?? linkAction?.disabledReason,
+  );
   const [detailsOpen, setDetailsOpen] = useState(false);
   const cause = details?.trim();
   const showDetails = Boolean(cause);
@@ -108,7 +121,11 @@ export function StatusRow({
         ) : (
           <span className="sys-status-text">{text}</span>
         )}
-        {action || secondaryAction || tertiaryAction || showDetails ? (
+        {action ||
+        linkAction ||
+        secondaryAction ||
+        tertiaryAction ||
+        showDetails ? (
           <div className="sys-status-actions">
             {showDetails ? (
               <Button
@@ -146,6 +163,33 @@ export function StatusRow({
                 ) : null}
                 {action.label}
               </Button>
+            ) : null}
+            {linkAction ? (
+              linkAction.disabledReason ? (
+                <Button
+                  aria-label={linkAction.name}
+                  disabledReason={linkAction.disabledReason}
+                  {...reason.describedBy}
+                >
+                  {linkAction.icon ? (
+                    <SystemIcon name={linkAction.icon} size={14} />
+                  ) : null}
+                  {linkAction.label}
+                </Button>
+              ) : (
+                <a
+                  className="ui-control modifier-action"
+                  href={linkAction.href}
+                  download={linkAction.download}
+                  aria-label={linkAction.name}
+                  onClick={linkAction.onClick}
+                >
+                  {linkAction.icon ? (
+                    <SystemIcon name={linkAction.icon} size={14} />
+                  ) : null}
+                  {linkAction.label}
+                </a>
+              )
             ) : null}
             {tertiaryAction ? (
               <Button
