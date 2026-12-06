@@ -272,6 +272,37 @@ describe("chooserTargetsOf", () => {
     ]);
     expect(targets.slice(4).map((t) => t.id)).toEqual(["3", "5", "6"]);
   });
+
+  it("dedupes preferredHits by chooser kind rather than raw hit kind", () => {
+    const hits = [
+      hit("pending-start", { x: 10 }),
+      hit("pending-end", { x: 20 }),
+      hit("pending-flag", { x: 30 }),
+      hit("bleed-attenuation", { x: 40 }),
+      hit("trim-in", { x: 50 }),
+      hit("trim-out", { x: 60 }),
+      hit("fade-in", { x: 70 }),
+      hit("fade-out", { x: 80 }),
+      hit("roll", { x: 90 }),
+      hit("comment", { x: 100 }),
+    ];
+    const targets = chooserTargetsOf(hits);
+    expect(targets.slice(0, 4).map((t) => t.kind)).toEqual([
+      "suggestion",
+      "trim-start",
+      "trim-end",
+      "fade-in",
+    ]);
+    expect(targets.slice(0, 4).map((t) => t.id)).toEqual(["0", "4", "5", "6"]);
+    expect(targets.slice(4).map((t) => t.id)).toEqual([
+      "1",
+      "2",
+      "3",
+      "7",
+      "8",
+      "9",
+    ]);
+  });
 });
 
 describe("chooserTargetsOf tags", () => {

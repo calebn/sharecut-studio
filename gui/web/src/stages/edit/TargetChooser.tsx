@@ -143,7 +143,9 @@ function Fan({
 
   const leave = (event: FocusEvent<HTMLDivElement>) => {
     const next = event.relatedTarget;
-    if (next instanceof Node && event.currentTarget.contains(next)) return;
+    // Keep the fan open on transient null-relatedTarget blurs (app switch, notification shade, keyboard hide).
+    if (!next || (next instanceof Node && event.currentTarget.contains(next)))
+      return;
     close();
   };
   const { items, pages } = fanItems(targets, page);
