@@ -196,6 +196,45 @@ class TightenProposal:
         }
 
 
+def _apply_and_coalesce_cuts(
+    project: EpisodeProject,
+    resolved: list[Any],
+    *,
+    retained: list[EditDecision] | None,
+    defaults: dict[str, Any],
+    cfg: dict[str, Any],
+    timeline_caches: Any,
+    audio_caches: Mapping[str, TrackAudioCache],
+    skip_counts: dict[str, int],
+) -> tuple[list[EditDecision], list[EditDecision]]:
+    """Apply resolved cuts on a working copy, coalesce per track, and flag possible words."""
+    working = project.model_copy(deep=True)
+    if retained is not None:
+        working.edit_decisions = retained
+    # Apply serially, in the same order the candidates were gathered, so decision
+    # ordering/coalescing behavior is identical to the fully-serial path.
+    proposed: list[EditDecision] = [
+        _apply_analyzed_cut(working, result, defaults=defaults, timeline_caches=timeline_caches)
+        for result in resolved
+    ]
+    proposed_ids = {decision.id for decision in proposed}
+    verified_ids = {d.id for d in proposed if not is_pause_reason(d.reason)}
+    # Transcript order, not a set: coalescing moves each track's decisions to the
+    # end, so the proposal's order must not depend on string hashing.
+    for track_id in dict.fromkeys(t.track_id for t in project.transcripts):
+        transcript_cuts.coalesce_edits(
+            working,
+            track_id=track_id,
+            defaults=cfg,
+            skip_counts=skip_counts,
+            merge_ids=proposed_ids,
+            verified_ids=verified_ids,
+        )
+    this_run = [e for e in working.edit_decisions if e.id in proposed_ids]
+    _flag_possible_words(project, cfg, this_run, audio_caches, skip_counts)
+    return working.edit_decisions, this_run
+
+
 def propose_tighten_edits(
     project: EpisodeProject,
     defaults: dict[str, Any],
@@ -228,9 +267,15 @@ def propose_tighten_edits(
         scans = [(t, _eligible_acoustic_gaps(t, acoustic_cfg)) for t in project.transcripts]
         has_acoustic_gaps = any(gaps is not None for _, gaps in scans)
         track_ids = {*dialogue_track_ids(project), *(t.track_id for t in project.transcripts)}
+        configured_workers = cfg.get("performance", {}).get("max_workers") or 0
+        audio_cache_workers = configured_workers or None
         # Acoustic gathering and candidate analysis may need the dialogue peers.
         # Decode their raw audio once on the caller's thread, when first needed.
-        audio_caches = build_track_audio_caches(project, track_ids) if has_acoustic_gaps else {}
+        audio_caches = (
+            build_track_audio_caches(project, track_ids, max_workers=audio_cache_workers)
+            if has_acoustic_gaps
+            else {}
+        )
         copy_lags = (
             PeerCopyLags(project)
             if any(gaps is not None and t.track_id in audio_caches for t, gaps in scans)
@@ -240,7 +285,6 @@ def propose_tighten_edits(
         # Serial unless the user sets N >= 2 or enrolled speaker profiles are loaded: on the
         # 4-CPU synthetic benchmark threads lost at 150 to 2400 words because the analysis is
         # GIL-bound Python (#2364), but the speaker-embedding model releases the GIL.
-        configured_workers = cfg.get("performance", {}).get("max_workers") or 0
         max_workers = configured_workers or 1
 
         def _gather(
@@ -283,7 +327,9 @@ def propose_tighten_edits(
 
         if candidates:
             if not has_acoustic_gaps:
-                audio_caches = build_track_audio_caches(project, track_ids)
+                audio_caches = build_track_audio_caches(
+                    project, track_ids, max_workers=audio_cache_workers
+                )
             speaker_context = _speaker_cut_context(project)
             # The automatic count is cpu_budget, not the pool default of cpu_budget + 2: the
             # extra threads only oversubscribe the ONNX session's own intra-op threads, and on a
@@ -326,31 +372,17 @@ def propose_tighten_edits(
             )
             return TightenProposal(decisions=[], skip_counts=dict(skip_counts))
 
-        working = project.model_copy(deep=True)
-        if retained is not None:
-            working.edit_decisions = retained
-        # Apply serially, in the same order the candidates were gathered, so decision
-        # ordering/coalescing behavior is identical to the fully-serial path.
-        proposed: list[EditDecision] = [
-            _apply_analyzed_cut(working, result, defaults=defaults, timeline_caches=timeline_caches)
-            for result in resolved
-        ]
-        proposed_ids = {decision.id for decision in proposed}
-        verified_ids = {d.id for d in proposed if not is_pause_reason(d.reason)}
-        # Transcript order, not a set: coalescing moves each track's decisions to the
-        # end, so the proposal's order must not depend on string hashing.
-        for track_id in dict.fromkeys(t.track_id for t in project.transcripts):
-            transcript_cuts.coalesce_edits(
-                working,
-                track_id=track_id,
-                defaults=cfg,
-                skip_counts=skip_counts,
-                merge_ids=proposed_ids,
-                verified_ids=verified_ids,
-            )
-        this_run = [e for e in working.edit_decisions if e.id in proposed_ids]
-        _flag_possible_words(project, cfg, this_run, audio_caches, skip_counts)
-    project.edit_decisions = working.edit_decisions
+        edit_decisions, this_run = _apply_and_coalesce_cuts(
+            project,
+            resolved,
+            retained=retained,
+            defaults=defaults,
+            cfg=cfg,
+            timeline_caches=timeline_caches,
+            audio_caches=audio_caches,
+            skip_counts=skip_counts,
+        )
+    project.edit_decisions = edit_decisions
     return TightenProposal(decisions=this_run, skip_counts=dict(skip_counts))
 
 

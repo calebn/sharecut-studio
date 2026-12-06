@@ -3,10 +3,12 @@ and the band levels of ``edits/audio_cache.py``."""
 
 from __future__ import annotations
 
+import logging
 import os
 import time
 import wave
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -424,11 +426,92 @@ def test_track_audio_cache_bands_share_one_window_pass_and_match_standalone(
 
 
 def test_build_track_audio_caches_decodes_in_parallel_dedups_and_skips_broken(
-    tmp_path: Path, monkeypatch
+    tmp_path: Path, monkeypatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     import threading
 
     from podcast_mcp.edits import audio_cache as audio_cache_module
+
+    project = _decoded_project(tmp_path, "host", _speech_over_room(2))
+    guest_path = tmp_path / "raw" / "guest.wav"
+    with wave.open(str(guest_path), "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(RATE)
+        handle.writeframes(np.rint(_speech_over_room(2) * 32767).astype("<i2").tobytes())
+    corrupt_path = tmp_path / "raw" / "corrupt.wav"
+    corrupt_path.write_bytes(b"not-a-wav")
+    missing_path = tmp_path / "raw" / "does_not_exist.wav"
+    project.timeline.tracks.extend(
+        [
+            Track(
+                id="guest",
+                label="guest",
+                role=TrackRole.DIALOGUE,
+                media=MediaAsset(path="raw/guest.wav", duration_sec=2.0),
+            ),
+            Track(
+                id="guest_alias",
+                label="guest_alias",
+                role=TrackRole.DIALOGUE,
+                media=MediaAsset(path="raw/guest.wav", duration_sec=2.0),
+            ),
+            Track(
+                id="corrupt",
+                label="corrupt",
+                role=TrackRole.DIALOGUE,
+                media=MediaAsset(path="raw/corrupt.wav", duration_sec=2.0),
+            ),
+            Track(
+                id="missing",
+                label="missing",
+                role=TrackRole.DIALOGUE,
+                media=MediaAsset(path="raw/does_not_exist.wav", duration_sec=2.0),
+            ),
+        ]
+    )
+
+    real_decode = audio_cache_module.decode_track
+    barrier = threading.Barrier(2, timeout=5.0)
+    decoded_paths: list[Path] = []
+    lock = threading.Lock()
+
+    def concurrent_decode(path: Path, *, max_workers: int | None = None):
+        if path.name in {"host.wav", "guest.wav"}:
+            barrier.wait()
+        with lock:
+            decoded_paths.append(path)
+        return real_decode(path, max_workers=max_workers)
+
+    monkeypatch.setattr(audio_cache_module, "decode_track", concurrent_decode)
+
+    with caplog.at_level(logging.DEBUG, logger="podcast_mcp.edits.audio_cache"):
+        caches = build_track_audio_caches(
+            project,
+            ["host", "missing", "corrupt", "guest", "guest_alias", "host", "unknown_track"],
+        )
+
+    assert list(caches) == ["host", "guest", "guest_alias"]
+    assert caches["guest"] is caches["guest_alias"]
+    # host.wav, guest.wav, and corrupt.wav each attempted once; missing skipped before decode_track.
+    assert len(decoded_paths) == 3
+    assert corrupt_path in decoded_paths
+    assert missing_path not in decoded_paths
+    assert any(
+        "audio cache skipped for track missing" in rec.getMessage()
+        and "not found" in rec.getMessage()
+        for rec in caplog.records
+    )
+    assert any(
+        "audio cache decode failed for" in rec.getMessage()
+        and str(corrupt_path) in rec.getMessage()
+        and rec.exc_info is not None
+        for rec in caplog.records
+    )
+
+
+def test_build_track_audio_caches_skips_thread_pool_for_missing_or_serial(tmp_path: Path) -> None:
+    from concurrent.futures import ThreadPoolExecutor
 
     project = _decoded_project(tmp_path, "host", _speech_over_room(2))
     guest_path = tmp_path / "raw" / "guest.wav"
@@ -446,12 +529,6 @@ def test_build_track_audio_caches_decodes_in_parallel_dedups_and_skips_broken(
                 media=MediaAsset(path="raw/guest.wav", duration_sec=2.0),
             ),
             Track(
-                id="guest_alias",
-                label="guest_alias",
-                role=TrackRole.DIALOGUE,
-                media=MediaAsset(path="raw/guest.wav", duration_sec=2.0),
-            ),
-            Track(
                 id="missing",
                 label="missing",
                 role=TrackRole.DIALOGUE,
@@ -460,25 +537,17 @@ def test_build_track_audio_caches_decodes_in_parallel_dedups_and_skips_broken(
         ]
     )
 
-    real_decode = audio_cache_module.decode_track
-    barrier = threading.Barrier(2, timeout=5.0)
-    decoded_paths: list[Path] = []
-    lock = threading.Lock()
+    pools: list[int | None] = []
 
-    def concurrent_decode(path: Path):
-        if path.exists():
-            barrier.wait()
-        with lock:
-            decoded_paths.append(path)
-        return real_decode(path)
+    def recording_pool(*args, **kwargs):
+        pools.append(kwargs.get("max_workers"))
+        return ThreadPoolExecutor(*args, **kwargs)
 
-    monkeypatch.setattr(audio_cache_module, "decode_track", concurrent_decode)
+    with patch("podcast_mcp.util.parallel.ThreadPoolExecutor", side_effect=recording_pool):
+        missing_only = build_track_audio_caches(project, ["missing"], max_workers=None)
+        assert missing_only == {}
+        assert pools == []
 
-    caches = build_track_audio_caches(
-        project, ["host", "missing", "guest", "guest_alias", "host", "unknown_track"]
-    )
-
-    assert list(caches) == ["host", "guest", "guest_alias"]
-    assert caches["guest"] is caches["guest_alias"]
-    # host.wav, guest.wav, and does_not_exist.wav each attempted once (guest_alias & duplicate host deduped).
-    assert len(decoded_paths) == 3
+        serial = build_track_audio_caches(project, ["host", "guest"], max_workers=1)
+        assert list(serial) == ["host", "guest"]
+        assert pools == []

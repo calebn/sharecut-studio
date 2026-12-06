@@ -282,11 +282,12 @@ def record_track_level_profiles(project: EpisodeProject) -> None:
                 log.debug("level profile not recorded for %s", track_id, exc_info=True)
 
 
-def decode_track(path: Path) -> TrackAudioCache:
+def decode_track(path: Path, *, max_workers: int | None = None) -> TrackAudioCache:
     """Both rates of a raw recording, each decoded once per process while the file is unchanged."""
     jump, waveform = run_parallel(
         [JUMP_SAMPLE_RATE, WAVEFORM_SAMPLE_RATE],
         lambda rate: TrackRmsCache.from_recording(path, sample_rate=rate),
+        max_workers=max_workers,
     )
     return TrackAudioCache(jump=jump, waveform=waveform)
 
@@ -304,7 +305,10 @@ def recording_audio_cache(path: Path) -> TrackAudioCache:
 
 
 def build_track_audio_caches(
-    project: EpisodeProject, track_ids: Iterable[str]
+    project: EpisodeProject,
+    track_ids: Iterable[str],
+    *,
+    max_workers: int | None = None,
 ) -> dict[str, TrackAudioCache]:
     """Decode each track's raw source audio once, for reuse across many
     per-candidate window reads. Build this once up front (e.g. before a
@@ -328,18 +332,31 @@ def build_track_audio_caches(
         except Exception as exc:
             log.debug("audio cache skipped for track %s: %s", tid, exc)
             continue
+        if not path.is_file():
+            log.debug("audio cache skipped for track %s: %s not found", tid, path)
+            continue
         resolved.append((tid, path))
         unique_paths.setdefault(path, None)
 
+    if not unique_paths:
+        return {}
+
     def _decode_or_none(path: Path) -> TrackAudioCache | None:
         try:
-            return scoped_by_file("track_audio_cache", path, None, partial(decode_track, path))
+            return scoped_by_file(
+                "track_audio_cache",
+                path,
+                None,
+                partial(decode_track, path, max_workers=max_workers),
+            )
         except Exception:
             log.debug("audio cache decode failed for %s", path, exc_info=True)
             return None
 
     paths = list(unique_paths)
-    decoded = dict(zip(paths, run_parallel(paths, _decode_or_none), strict=True))
+    decoded = dict(
+        zip(paths, run_parallel(paths, _decode_or_none, max_workers=max_workers), strict=True)
+    )
     caches: dict[str, TrackAudioCache] = {}
     for tid, path in resolved:
         cache = decoded[path]
