@@ -6,7 +6,7 @@ from shlex import split
 
 import pytest
 
-from github_yaml import load_github_yaml
+from github_yaml import is_pinned_action, load_github_yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = REPO_ROOT / ".github/workflows/storybook.yml"
@@ -100,7 +100,7 @@ def test_storybook_sweep_retains_diagnostics_when_tests_fail() -> None:
         f"--attachmentsDir={relative_report.parent}",
     ]
 
-    assert upload["uses"] == "actions/upload-artifact@v7"
+    assert is_pinned_action(upload["uses"], "actions/upload-artifact")
     assert upload["with"]["name"] == "storybook-sweep-shard-${{ matrix.shard }}"
     assert upload["with"]["path"].splitlines() == [
         str(report),

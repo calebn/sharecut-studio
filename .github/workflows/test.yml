@@ -20,7 +20,6 @@ on:
 
 permissions:
   contents: read
-  packages: read
 
 concurrency:
   group: ${{ github.event_name == 'pull_request' && github.run_attempt == 1 && format('test-pr-{0}', github.event.pull_request.number) || github.event_name == 'push' && github.run_attempt == 1 && github.ref == 'refs/heads/main' && 'test-main' || github.event_name == 'push' && github.run_attempt == 1 && github.ref == 'refs/heads/develop' && 'test-develop' || format('test-run-{0}', github.run_id) }}
@@ -39,7 +38,7 @@ jobs:
       pytest: ${{ steps.plan.outputs.pytest }}
       playwright-image: ${{ steps.playwright.outputs.image }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # the PR merge base
           persist-credentials: false
@@ -63,11 +62,11 @@ jobs:
           tmpdir="$(mktemp -d /var/tmp/sharecut-ci.XXXXXX)"
           printf 'TMPDIR=%s\n' "$tmpdir" >> "$GITHUB_ENV"
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # docs-sync needs the PR merge base and its commit messages
 
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
           cache: pip
@@ -149,11 +148,11 @@ jobs:
           tmpdir="$(mktemp -d /var/tmp/sharecut-ci.XXXXXX)"
           printf 'TMPDIR=%s\n' "$tmpdir" >> "$GITHUB_ENV"
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # tests read git history
 
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
           cache: pip
@@ -161,7 +160,8 @@ jobs:
             pyproject.toml
             uv.lock
 
-      - uses: actions/setup-node@v7 # tests run workflow JS predicates under node
+      # tests run workflow JS predicates under node
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
 
@@ -318,7 +318,7 @@ jobs:
 
       - name: Upload coverage data
         if: always() && env.PYTEST_SCOPE == 'full'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pytest-coverage-${{ matrix.shard }}
           path: cov/
@@ -328,7 +328,7 @@ jobs:
 
       - name: Upload pytest reports
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pytest-reports-${{ matrix.shard }}
           path: test-results/
@@ -356,12 +356,12 @@ jobs:
               ;;
           esac
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: always()
 
       - name: Download pytest reports
         if: always() && needs.changes.outputs.pytest != 'quick'
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: pytest-reports-*
           path: test-results/
@@ -375,7 +375,7 @@ jobs:
             python3 scripts/test_area_summary.py junit --area python --report "$report" --label "shard ${dir##*-}"
           done
 
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         if: needs.changes.outputs.pytest == 'full'
         with:
           python-version: "3.14"
@@ -388,7 +388,7 @@ jobs:
 
       - name: Download coverage data
         if: needs.changes.outputs.pytest == 'full'
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: pytest-coverage-*
           path: cov/
@@ -404,7 +404,7 @@ jobs:
 
       - name: Upload coverage.xml
         if: always() && needs.changes.outputs.pytest == 'full'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-xml
           path: coverage.xml
@@ -418,9 +418,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
           cache: pip
@@ -450,13 +450,13 @@ jobs:
       run:
         working-directory: gui/web
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
           cache: npm
@@ -550,9 +550,9 @@ jobs:
           tmpdir="$(mktemp -d /var/tmp/sharecut-ci.XXXXXX)"
           printf 'TMPDIR=%s\n' "$tmpdir" >> "$GITHUB_ENV"
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
 
@@ -561,7 +561,7 @@ jobs:
         with:
           owner-cdn-base: ${{ vars.SHARECUT_OWNER_CDN_BASE }}
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
           cache: npm
@@ -606,7 +606,7 @@ jobs:
 
       - name: Upload Playwright JSON reports
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playwright-reports-${{ matrix.name }}
           path: gui/web/playwright-report/
@@ -615,7 +615,7 @@ jobs:
 
       - name: Upload Playwright traces, screenshots and error contexts
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playwright-test-results-${{ matrix.name }}
           path: gui/web/test-results/

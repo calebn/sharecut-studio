@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 from packaging.version import Version
 
-from github_yaml import load_github_yaml
+from github_yaml import is_pinned_action, load_github_yaml
 
 ROOT = Path(__file__).parents[1]
 WORKFLOW = ROOT / ".github/workflows/test.yml"
@@ -120,7 +120,7 @@ def test_workflow_keeps_installs_checks_and_pinned_prebuilt_consumers() -> None:
     )
     reports = next(step for step in pytest_steps if step.get("name") == "Upload pytest reports")
     assert reports["if"] == "always()"
-    assert reports["uses"] == "actions/upload-artifact@v7"
+    assert is_pinned_action(reports["uses"], "actions/upload-artifact")
     assert reports["with"] == {
         "name": "pytest-reports-${{ matrix.shard }}",
         "path": "test-results/",
@@ -253,7 +253,7 @@ def test_python_jobs_install_the_versions_uv_lock_pins() -> None:
     bootstrap, cache, install = action["runs"]["steps"]
     assert bootstrap["shell"] == install["shell"] == "bash"
     assert "python -m pip install --upgrade pip uv" in bootstrap["run"]
-    assert cache["uses"] == "actions/cache@v6"
+    assert is_pinned_action(cache["uses"], "actions/cache")
     assert cache["with"] == {
         "path": "${{ steps.installer.outputs.cache-dir }}",
         "key": "uv-${{ runner.os }}-${{ runner.arch }}-py${{ steps.installer.outputs.python-version }}-uv${{ steps.installer.outputs.uv-version }}-${{ hashFiles('uv.lock', 'pyproject.toml') }}-${{ steps.installer.outputs.extras-key }}",

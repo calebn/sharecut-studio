@@ -277,9 +277,22 @@ cd gui/web && npm audit --omit=dev --audit-level=high
 
 Dependabot alerts and automatic security updates are a per-repository GitHub
 setting, not something this config controls; check Settings → Code security for
-their current state. A `github-actions` **major** version bump (for example
-`actions/checkout@v6` → `@v7`) also needs every pinned-ref contract test updated
-to match; find them with `git grep -n 'actions/checkout@v' tests/`.
+their current state. Routine `github-actions` SHA updates from Dependabot preserve
+the 40-hex commit SHA format and trailing `# <version>` comment, and workflow
+contract tests match `<owner>/<repo>@<40-hex-sha>` rather than hardcoding tags.
+
+#### Workflow permissions and action pinning
+
+Every workflow under `.github/workflows/` declares an explicit top-level
+`permissions:` mapping with least-privilege scopes (`contents: read` unless a
+workflow or specific job explicitly requires a write grant). Every external
+`uses:` reference across `.github/workflows/*.yml` and `.github/actions/*/action.yml`
+pins a full 40-character lowercase hex commit SHA with a trailing `# <version>`
+comment (for example `actions/checkout@<40-hex-sha> # v7.0.1`), using one
+consistent SHA per action across the repository; local `./.github/...` references
+stay unpinned. `tests/test_workflow_security.py` enforces these permission
+allowlists, SHA pinning, and trailing version comments on every change, and
+`.github/dependabot.yml` keeps the pinned SHAs updated weekly.
 
 CI installs from `uv.lock`, so a new upstream release reaches the required checks only
 when the lock changes: through the weekly `uv` Dependabot group, or
