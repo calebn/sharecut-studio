@@ -6744,7 +6744,7 @@ EXPECTED_SHAPES: dict[tuple[str, str], Any] = {
         "code": "session_suggestion_not_found",
         "message": "unknown session suggestion: ss-nope. List the "
         "staged sessions to see their ids.",
-        "raised": "CodedKeyError",
+        "raised": "DocumentConflictError",
     },
     ("select-unknown-id", "service"): {
         "code": "session_suggestion_not_found",
@@ -6776,7 +6776,7 @@ EXPECTED_SHAPES: dict[tuple[str, str], Any] = {
     ("select-unknown-take", "mcp"): {
         "code": "take_not_found",
         "message": "Session 1 has no take 9. Pick one of: 0, 1, 2.",
-        "raised": "CodedValueError",
+        "raised": "DocumentConflictError",
     },
     ("select-unknown-take", "service"): {
         "code": "take_not_found",
@@ -7052,7 +7052,7 @@ EXPECTED_SHAPES: dict[tuple[str, str], Any] = {
         "code": "session_suggestion_not_found",
         "message": "unknown session suggestion: ss-nope. List the staged "
         "sessions to see their ids.",
-        "raised": "CodedKeyError",
+        "raised": "DocumentConflictError",
     },
     ("skip-unknown-id", "service"): {
         "code": "session_suggestion_not_found",
