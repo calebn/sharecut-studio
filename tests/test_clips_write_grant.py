@@ -14,7 +14,9 @@ from unittest.mock import patch
 import pytest
 from mcp.client import Client
 from mcp.server import MCPServer
+from typer.testing import CliRunner
 
+from podcast_mcp.cli.main import app
 from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.mcp.tools import clips as clip_tools
 from podcast_mcp.models import (
@@ -212,6 +214,66 @@ async def test_propose_approve_reject_and_export_mcp_tools_use_dispatcher_and_au
     assert saved.social_clip_candidates[0].exported_path is not None
     assert saved.social_clip_candidates[1].exported_path is None
     assert len(saved.history.entries) == history_before_export
+
+
+def test_named_cli_proposes_and_approves_social_clips(seeded_clip_project: str) -> None:
+    runner = CliRunner()
+
+    def invoke(*args: str):
+        result = runner.invoke(app, ["clips", *args, "--project", seeded_clip_project])
+        assert result.exit_code == 0, result.output
+        return result
+
+    history_before = len(load_project(Path(seeded_clip_project)).history.entries)
+    proposed = invoke("propose", "--platform", "tiktok", "--max", "2")
+    assert proposed.stdout == "Proposed 2 social clip(s).\n"
+    saved = load_project(Path(seeded_clip_project))
+    ids = [c.id for c in saved.social_clip_candidates]
+    assert len(ids) == 2
+    assert all(not c.approved and c.review_required for c in saved.social_clip_candidates)
+    history_after_propose = len(saved.history.entries)
+    assert [entry.label for entry in saved.history.entries[history_before:]] == [
+        "before propose social clips",
+        "after propose social clips",
+    ]
+
+    approved = invoke("approve", "--ids", f" {ids[0]}, ,{ids[1]} ")
+    assert approved.stdout == "Approved clips.\n"
+    saved = load_project(Path(seeded_clip_project))
+    assert [c.id for c in saved.social_clip_candidates] == ids
+    assert all(c.approved and not c.review_required for c in saved.social_clip_candidates)
+    assert len(saved.history.entries) == history_after_propose + 1
+    listed = json.loads(invoke("list", "--approved").stdout)
+    assert [row["id"] for row in listed] == ids
+    assert "Social clip" in invoke("report").stdout
+
+    rerun = invoke("propose", "--max", "0")
+    assert rerun.stdout == "Proposed 1 social clip(s).\n"
+    saved = load_project(Path(seeded_clip_project))
+    assert [c.id for c in saved.social_clip_candidates[:2]] == ids
+    assert all(c.approved for c in saved.social_clip_candidates[:2])
+    assert not saved.social_clip_candidates[2].approved
+
+    rows = _journal_rows(seeded_clip_project)
+    assert [row["type"] for row in rows] == [
+        "ProposeSocialClips",
+        "ApproveSocialClips",
+        "ProposeSocialClips",
+    ]
+    assert all(row["role"] == "cli" for row in rows)
+    assert all(row["audit"]["actor_kind"] == "cli" for row in rows)
+    assert rows[0]["payload"]["platform"] == "tiktok"
+    assert rows[0]["payload"]["max_clips"] == 2
+    assert rows[1]["payload"]["ids"] == ids
+    assert rows[2]["payload"]["max_clips"] is None
+
+    before = Path(seeded_clip_project).read_bytes()
+    rejected = runner.invoke(
+        app, ["clips", "propose", "--project", seeded_clip_project, "--max", "-1"]
+    )
+    assert rejected.exit_code != 0
+    assert Path(seeded_clip_project).read_bytes() == before
+    assert _journal_rows(seeded_clip_project) == rows
 
 
 def test_approve_and_reject_social_clips_tools_preserve_single_undo_step_batch_behavior(

@@ -5,8 +5,10 @@ from pathlib import Path
 
 import typer
 
+from podcast_mcp.cli.cut_speech import cli_actor
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import ClipService
+from podcast_mcp.services.document_sync import submit_host_command_result
 
 clips_app = typer.Typer(help="Social clip candidates and export.")
 
@@ -15,11 +17,18 @@ clips_app = typer.Typer(help="Social clip candidates and export.")
 def clips_propose_cmd(
     project: Path = typer.Option(..., "--project"),
     platform: str | None = typer.Option(None, "--platform"),
-    max_clips: int | None = typer.Option(None, "--max"),
+    max_clips: int | None = typer.Option(
+        None, "--max", min=0, help="Maximum new candidates (0 uses the configured limit)."
+    ),
 ) -> None:
-    ws = ProjectWorkspace.open(project)
-    clips = ClipService(ws).propose(platform=platform, max_clips=max_clips)
-    typer.echo(f"Proposed {len(clips)} social clip(s).")
+    result = submit_host_command_result(
+        project,
+        "ProposeSocialClips",
+        {"platform": platform, "max_clips": max_clips or None},
+        client_id=cli_actor(),
+        role="cli",
+    )
+    typer.echo(f"Proposed {result['proposed']} social clip(s).")
 
 
 @clips_app.command("list")
@@ -58,8 +67,13 @@ def clips_approve_cmd(
     project: Path = typer.Option(..., "--project"),
     ids: str = typer.Option(..., "--ids"),
 ) -> None:
-    ws = ProjectWorkspace.open(project)
-    ClipService(ws).approve([x.strip() for x in ids.split(",") if x.strip()])
+    submit_host_command_result(
+        project,
+        "ApproveSocialClips",
+        {"ids": [x.strip() for x in ids.split(",") if x.strip()]},
+        client_id=cli_actor(),
+        role="cli",
+    )
     typer.echo("Approved clips.")
 
 
