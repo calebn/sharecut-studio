@@ -41,7 +41,7 @@ _ADAPTER_EXCEPTIONS = {
 
 _DOMAIN_PACKAGES = ("podcast_mcp.edits", "podcast_mcp.engines", "podcast_mcp.pipeline")
 _ADAPTER_NAMES = ("gui", "cli", "mcp")
-_ADAPTER_DOMAIN_ALLOWLIST_SIZE = 32
+_ADAPTER_DOMAIN_ALLOWLIST_SIZE = 31
 _ADAPTER_DOMAIN_ALLOWLIST: dict[str, set[str]] = {
     "podcast_mcp.cli.cut_speech": {
         "podcast_mcp.edits.audio_check_override",
@@ -65,7 +65,6 @@ _ADAPTER_DOMAIN_ALLOWLIST: dict[str, set[str]] = {
         "podcast_mcp.edits.speaker_split",
     },
     "podcast_mcp.cli.transcript_cmd": {
-        "podcast_mcp.edits.transcript_correct",
         "podcast_mcp.edits.transcript_timing",
     },
     "podcast_mcp.gui.assembler": {

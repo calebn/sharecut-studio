@@ -14,8 +14,7 @@ from podcast_mcp.cli.cut_speech import cli_actor
 from podcast_mcp.export.transcript import CaptionLimits, format_clock, resolve_caption_limits
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import TranscriptService
-from podcast_mcp.services.document_sync import submit_host_command_result
-from podcast_mcp.services.document_sync.errors import DocumentConflictError
+from podcast_mcp.services.document_sync import DocumentConflictError, submit_host_command_result
 from podcast_mcp.services.media import (
     TranscriptContextBusyError,
     TranscriptPrecorrectService,
