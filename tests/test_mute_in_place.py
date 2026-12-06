@@ -807,7 +807,7 @@ def test_two_mute_spans_and_degenerate_chain(tmp_path, sample_wav):
 
 
 def test_update_pending_mute_and_split_at_bounds(minimal_project):
-    from podcast_mcp.edits.decisions import update_pending_edit
+    from podcast_mcp.edits.decision_updates import update_pending_edit
 
     ws = ProjectWorkspace.open(minimal_project)
     decision = EditDecision(
@@ -865,7 +865,7 @@ def test_extract_and_rebuild_clips_keep_mute_regions():
 
 
 def test_update_pending_split_track_ids():
-    from podcast_mcp.edits.decisions import update_pending_edit
+    from podcast_mcp.edits.decision_updates import update_pending_edit
     from podcast_mcp.edits.transcript_cuts import append_split_decision
 
     project = EpisodeProject.create("p", "/tmp/ws")

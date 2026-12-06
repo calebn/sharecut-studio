@@ -25,6 +25,7 @@ from podcast_mcp.edits import (
     propose_tighten_edits,
     reject_edits,
     search_transcript,
+    update_pending_edit,
     verdict_cache,
 )
 from podcast_mcp.edits.cut_application import apply_suggested_to_project, cut_copy
@@ -35,7 +36,6 @@ from podcast_mcp.edits.decisions import (
     HeldEdit,
     PendingEditBaseline,
     require_pending_edit_baseline,
-    update_pending_edit,
 )
 from podcast_mcp.edits.edit_reasons import NL_RANGE_REASON
 from podcast_mcp.edits.envelopes import volume_envelope_baseline

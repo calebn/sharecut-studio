@@ -4,14 +4,15 @@ from podcast_mcp.util.lazy_exports import resolve_export
 
 if TYPE_CHECKING:
     from podcast_mcp.edits.context import build_edit_context, build_edit_context_json
-    from podcast_mcp.edits.cut_application import apply_auto_edits, apply_edit_plan, approve_edits
+    from podcast_mcp.edits.cut_application import apply_auto_edits, approve_edits
+    from podcast_mcp.edits.decision_updates import update_pending_edit
     from podcast_mcp.edits.decisions import (
         edit_impact_report,
         format_edit_impact_markdown,
         list_edit_decisions,
         reject_edits,
-        update_pending_edit,
     )
+    from podcast_mcp.edits.edit_plan import apply_edit_plan
     from podcast_mcp.edits.tighten import (
         TightenProposal,
         analyze_fillers_and_pauses,
@@ -64,13 +65,13 @@ _MODULE_BY_NAME = {
     "build_edit_context": "context",
     "build_edit_context_json": "context",
     "apply_auto_edits": "cut_application",
-    "apply_edit_plan": "cut_application",
+    "apply_edit_plan": "edit_plan",
     "approve_edits": "cut_application",
     "edit_impact_report": "decisions",
     "format_edit_impact_markdown": "decisions",
     "list_edit_decisions": "decisions",
     "reject_edits": "decisions",
-    "update_pending_edit": "decisions",
+    "update_pending_edit": "decision_updates",
     "TightenProposal": "tighten",
     "analyze_fillers_and_pauses": "tighten",
     "apply_tighten_decisions": "tighten",

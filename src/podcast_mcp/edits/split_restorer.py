@@ -6,6 +6,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from podcast_mcp.edits.edit_log_archive import archive_decision
 from podcast_mcp.engines.clips_ops import (
     clips_for_track,
     set_track_clips,
@@ -77,8 +78,6 @@ def archive_split_decision(
     split_pairs: Sequence[SplitClipPair],
 ) -> AppliedEditRecord:
     """Record an approved split decision with its ``RejoinSplit`` inverse."""
-    from podcast_mcp.edits.edit_log import archive_decision
-
     at_time = float(edit.start)
     tids = list(edit.track_ids) if edit.track_ids else ([edit.track_id] if edit.track_id else [])
     affected = list(split_report.get("affected_tracks") or tids)
