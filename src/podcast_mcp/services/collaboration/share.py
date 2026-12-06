@@ -19,6 +19,7 @@ from typing_extensions import TypedDict
 
 from podcast_mcp.config.runtime import ready_relay_config
 from podcast_mcp.edits.comments import comments_for_view
+from podcast_mcp.edits.edit_reasons import guest_edit_reason
 from podcast_mcp.edits.pending_preview import DEFAULT_PAD_SEC, PendingPreviewSpan
 from podcast_mcp.engines.play_audit import premix_path
 from podcast_mcp.engines.timeline_render import timeline_duration_sec
@@ -1583,7 +1584,13 @@ def sanitize_guest_project_view(
         out["applied_edits"] = {
             **applied,
             "records": [
-                {k: v for k, v in row.items() if k != "inverse"} if isinstance(row, dict) else row
+                {
+                    k: (guest_edit_reason(v) if k == "reason" else v)
+                    for k, v in row.items()
+                    if k != "inverse"
+                }
+                if isinstance(row, dict)
+                else row
                 for row in applied["records"]
             ],
         }
@@ -1602,11 +1609,18 @@ def sanitize_guest_project_view(
             hydra["transcript_words"] = False
             meta["hydration"] = hydra
             out["meta"] = meta
-    if words is not GuestWords.SELECTABLE and isinstance(out.get("pending_edits"), list):
+    if isinstance(out.get("pending_edits"), list):
         # Word text, indices and scores follow the grant to select words, not to read them;
-        # the count alone says a cut needs a look.
+        # the count alone says a cut needs a look. Host-internal reasons map across all modes.
+        drop_words = words is not GuestWords.SELECTABLE
         out["pending_edits"] = [
-            {k: v for k, v in row.items() if k != "unsure_words"} if isinstance(row, dict) else row
+            {
+                k: (guest_edit_reason(v) if k == "reason" else v)
+                for k, v in row.items()
+                if not (drop_words and k == "unsure_words")
+            }
+            if isinstance(row, dict)
+            else row
             for row in out["pending_edits"]
         ]
     if "render_status" in out:

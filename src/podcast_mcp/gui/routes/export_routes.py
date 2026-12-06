@@ -45,6 +45,7 @@ from podcast_mcp.gui.schemas import (
     TranscriptExportRequest,
 )
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.collaboration import export_slot
 from podcast_mcp.services.document import ExportBusyError, TranscriptEmptyError, TranscriptService
 from podcast_mcp.services.jobs import JobManager
 from podcast_mcp.services.media import daw_format_blocker
@@ -181,9 +182,10 @@ def export_transcript(
     """Write (or, with ``dry_run``, preview) the edited transcript. Synchronous, not a job."""
     ws = ProjectWorkspace.open(resolve_project(body.path, request))
     try:
-        result = TranscriptService(ws).export(
-            body.formats, dry_run=body.dry_run, with_text=body.with_text
-        )
+        with export_slot(guest=False, active=not body.dry_run):
+            result = TranscriptService(ws).export(
+                body.formats, dry_run=body.dry_run, with_text=body.with_text
+            )
     except ExportBusyError as exc:
         raise coded_exception_error(503, exc, code="export_busy") from exc
     except TranscriptEmptyError as exc:

@@ -124,6 +124,11 @@ def guest_route(name: str) -> Callable[[str], ProjectWorkspace]:
     return _named(dependency, name)
 
 
+def guest_scope_route(name: str) -> Callable[[str], tuple[dict[str, Any], ProjectWorkspace]]:
+    """Like ``guest_route``, also returning the resolved share row."""
+    return _named(_share_scope(name), name)
+
+
 @dataclass(frozen=True)
 class GuestActor:
     ws: ProjectWorkspace
@@ -246,8 +251,12 @@ SpeakerEventsScope = Annotated[
 SpeakerCancelScope = Annotated[
     GuestJobScope, Depends(guest_job_route("speaker_job_cancel", GUEST_SPEAKER_KINDS))
 ]
-EditImpactWorkspace = Annotated[ProjectWorkspace, Depends(guest_route("edit_impact"))]
-SocialClipsWorkspace = Annotated[ProjectWorkspace, Depends(guest_route("social_clips"))]
+EditImpactScope = Annotated[
+    tuple[dict[str, Any], ProjectWorkspace], Depends(guest_scope_route("edit_impact"))
+]
+SocialClipsScope = Annotated[
+    tuple[dict[str, Any], ProjectWorkspace], Depends(guest_scope_route("social_clips"))
+]
 SpeakerMoveLaneSpanActor = Annotated[
     GuestActor, Depends(guest_actor_route("speaker_move_lane_span"))
 ]
@@ -646,11 +655,12 @@ def post_daw_speaker_move_lane_span(
     response_model_exclude_unset=True,
 )
 def get_daw_edit_impact(
-    req: Annotated[GuestEditImpactRequest, Query()], ws: EditImpactWorkspace
+    req: Annotated[GuestEditImpactRequest, Query()], scope: EditImpactScope
 ) -> GuestEditImpactResult:
     """The host's edit impact report, without a field that can name a host path."""
+    row, ws = scope
     with guest_boundary(log, "review edit impact"):
-        return guest_edit_impact_view(ws, markdown=req.markdown)
+        return guest_edit_impact_view(ws, markdown=req.markdown, row=row)
 
 
 @router.get(
@@ -658,12 +668,13 @@ def get_daw_edit_impact(
     response_model=rr.GuestSocialClipsResponse,
 )
 def get_daw_social_clips(
-    req: Annotated[GuestSocialClipsRequest, Query()], ws: SocialClipsWorkspace
+    req: Annotated[GuestSocialClipsRequest, Query()], scope: SocialClipsScope
 ) -> GuestSocialClipsView:
     """The project's social clip candidates; an exported clip says so and never where."""
+    row, ws = scope
     with guest_boundary(log, "review social clips"):
         return guest_social_clip_view(
-            ws, approved=req.approved, review_required=req.review_required
+            ws, approved=req.approved, review_required=req.review_required, row=row
         )
 
 

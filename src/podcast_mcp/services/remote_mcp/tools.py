@@ -477,16 +477,16 @@ def guest_speaker_move_lane_span(req: GuestSpeakerMoveLaneSpanRequest) -> Mappin
 def guest_edit_impact(req: GuestEditImpactRequest) -> Mapping[str, Any]:
     """Seconds cut, edits applied and pending, and the segments behind them (requires ``edit``)."""
     _require_tool("guest_edit_impact")
-    return guest_edit_impact_view(get_remote_mcp_context().workspace, markdown=req.markdown)
+    ctx = get_remote_mcp_context()
+    return guest_edit_impact_view(ctx.workspace, markdown=req.markdown, row=ctx.row)
 
 
 def guest_social_clips(req: GuestSocialClipsRequest) -> Mapping[str, Any]:
     """The project's social clip candidates, optionally by state (requires ``edit``)."""
     _require_tool("guest_social_clips")
+    ctx = get_remote_mcp_context()
     return guest_social_clip_view(
-        get_remote_mcp_context().workspace,
-        approved=req.approved,
-        review_required=req.review_required,
+        ctx.workspace, approved=req.approved, review_required=req.review_required, row=ctx.row
     )
 
 

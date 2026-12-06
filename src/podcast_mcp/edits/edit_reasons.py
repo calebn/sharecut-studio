@@ -16,6 +16,29 @@ NL_MANUAL_REASON = "nl:manual"
 NL_WORDS_REASON = "nl:words"
 NL_MATCH_REASON_PREFIX = "nl:match:"
 NL_UTTERANCE_REASON_PREFIX = "nl:utterance:"
+GUEST_HOST_EDIT_REASON = "Edited by host"
+_HOST_INTERNAL_REASON_PREFIXES: tuple[str, ...] = (
+    "nl:",
+    "agent:",
+    "host:",
+    "focus:",
+    "pipeline:",
+)
+
+
+def guest_edit_reason(reason: str | None) -> str | None:
+    """Map host-internal edit reason prefixes to ``GUEST_HOST_EDIT_REASON``.
+
+    Keeps ``None`` and ``""`` unchanged, preserves guest/tighten/auto reasons
+    and plain human reasons, and hides host-only internal prefixes (``nl:*``,
+    ``agent:*``, ``host:*``, ``focus:*``, ``pipeline:*``).
+    """
+    if not reason:
+        return reason
+    if reason.startswith(_HOST_INTERNAL_REASON_PREFIXES):
+        return GUEST_HOST_EDIT_REASON
+    return reason
+
 
 LABELLED_REASON_CODES: tuple[str, ...] = (
     GUEST_SUGGEST_REASON,

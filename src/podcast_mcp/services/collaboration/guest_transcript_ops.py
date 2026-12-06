@@ -10,7 +10,8 @@ from __future__ import annotations
 
 import logging
 import threading
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import asdict
 from typing import Any
 
@@ -67,8 +68,35 @@ GUEST_REFINE_KEYS = (
 )
 GUEST_EXPORT_KEYS = ("language", "turns", "duration_sec", "preview", "cue_sample", "files", "text")
 GUEST_EXPORT_FILE_KEYS = ("format", "name", "bytes", "language", "written", "current")
-# A transcript write is refused, not queued, while two are running; a dry run writes nothing.
+# A transcript write is refused, not queued, while two are running; guests may hold at most
+# one of the two global slots so a host write is never starved. A dry run writes nothing.
 EXPORT_SLOTS = threading.BoundedSemaphore(2)
+GUEST_EXPORT_SLOTS = threading.BoundedSemaphore(1)
+
+
+@contextmanager
+def export_slot(*, guest: bool, active: bool = True) -> Iterator[None]:
+    """Acquire a transcript-export concurrency slot (guest cap 1 of global 2) when *active*."""
+    if not active:
+        yield
+        return
+    guest_slots = GUEST_EXPORT_SLOTS
+    global_slots = EXPORT_SLOTS
+    if guest and not guest_slots.acquire(blocking=False):
+        raise guest_refusal(503, "export_busy")
+    if not global_slots.acquire(blocking=False):
+        if guest:
+            guest_slots.release()
+            raise guest_refusal(503, "export_busy")
+        raise ExportBusyError(
+            "Another export of this project is running. Try again when it finishes."
+        )
+    try:
+        yield
+    finally:
+        global_slots.release()
+        if guest:
+            guest_slots.release()
 
 
 def _guest_note(text: str | None) -> str | None:
@@ -207,14 +235,15 @@ def guest_export_transcript(
     dry_run: bool,
     with_text: bool,
 ) -> GuestExportTranscriptView:
-    """Writes into the project's export folder; a write is refused, not queued, while two run."""
+    """Writes into the project's export folder; guests cap at 1 of 2 global slots so host stays free."""
     writes = not dry_run
-    if writes and not EXPORT_SLOTS.acquire(blocking=False):
-        raise guest_refusal(503, "export_busy")
     try:
-        with resolve_progress_task(
-            "guest_transcript_export", "Exporting transcript", prefer_parent=True
-        ) as task:
+        with (
+            export_slot(guest=True, active=writes),
+            resolve_progress_task(
+                "guest_transcript_export", "Exporting transcript", prefer_parent=True
+            ) as task,
+        ):
             task.set_phase(
                 "write" if writes else "preview",
                 "Writing transcript files…" if writes else "Previewing transcript export…",
@@ -224,9 +253,6 @@ def guest_export_transcript(
         raise guest_refusal(503, "export_busy") from exc
     except TranscriptEmptyError as exc:
         raise guest_refusal(409, "transcript_empty") from exc
-    finally:
-        if writes:
-            EXPORT_SLOTS.release()
     if writes:
         log.info("guest transcript export by=%s formats=%s", who, ",".join(formats))
     view = guest_only_keys(asdict(result), GUEST_EXPORT_KEYS)
