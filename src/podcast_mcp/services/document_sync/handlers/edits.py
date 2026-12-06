@@ -14,6 +14,7 @@ from podcast_mcp.edits.clip_fades import ClipFadeBaseline, ClipFadeEdit
 from podcast_mcp.edits.clip_gain import ClipGainBaseline
 from podcast_mcp.edits.cut_speech import CutSpeechConfirmation
 from podcast_mcp.edits.decisions import AskedEdits, HeldEdit, PendingEditBaseline
+from podcast_mcp.edits.edit_log import RestoreResult
 from podcast_mcp.edits.range_edits import RangeEditResult
 from podcast_mcp.models import CutIntent, EditMode, FadeCurve
 from podcast_mcp.services.app import ProjectWorkspace
@@ -147,6 +148,16 @@ def update_pending_edit(ws: ProjectWorkspace, p: dict[str, Any]) -> UpdatePendin
         boundary_intent=CutIntent(p.get("_boundary_intent", CutIntent.PROGRAMMATIC)),
     )
     return {"edit": edit.model_dump(exclude={"bound_pad"})}
+
+
+def preview_restore_applied_edit(
+    ws: ProjectWorkspace, p: Mapping[str, Any]
+) -> Mapping[str, Any] | None:
+    """Plan a ``RestoreAppliedEdit`` without mutating or journaling on dry-run or conflict."""
+    planned = RestoreResult.model_validate(EditService(ws).revert_applied(p["ids"], dry_run=True))
+    if p.get("dry_run") or planned.status == "conflict":
+        return planned.model_dump()
+    return None
 
 
 def restore_applied_edit(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:

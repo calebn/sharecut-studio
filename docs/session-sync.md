@@ -559,7 +559,9 @@ cutting other speech carries no count and no `review_result`. A retry returns th
 ### Document command types
 
 Every command type has one `CommandSpec` in `services/document_sync/registry.py`: its payload
-model, handler, least guest role (`guest`, `editor_applies`, `host_only_reason`), projection
+model, handler, optional read-only `preview` hook (`PreviewHandler`, used by `dry_run_result`
+for non-mutating, non-journaling dry-run and conflict previews on `RestoreAppliedEdit` and
+`ApplyDucking`), least guest role (`guest`, `editor_applies`, `host_only_reason`), projection
 `family`, and a required decision for each of the GUI, MCP and CLI surfaces (`named(...)`,
 `exempt(reason)` or `gap(reason)`). Handlers live in `services/document_sync/handlers/`.
 `registry.apply_command` dispatches by it, `payloads.validate_payload` reads the models

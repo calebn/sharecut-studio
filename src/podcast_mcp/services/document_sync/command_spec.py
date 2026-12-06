@@ -13,6 +13,7 @@ from podcast_mcp.services.collaboration import ReviewRole
 from podcast_mcp.util.coded_error import CodedValueError
 
 Handler = Callable[[ProjectWorkspace, dict[str, Any]], Mapping[str, Any]]
+PreviewHandler = Callable[[ProjectWorkspace, Mapping[str, Any]], Mapping[str, Any] | None]
 Family = Literal["comments", "transcript", "structural"]
 
 
@@ -88,6 +89,8 @@ class CommandSpec:
     commands that share a projection or a guest path. ``generic_refusal`` says why
     ``submit_document_command_tool`` and ``podcast doc submit`` refuse the type (the named tool
     does something a bare submit cannot); ``None`` means the generic surfaces accept it.
+    ``preview`` is an optional read-only hook returning a preview result without mutating or
+    journaling, or ``None`` when the command should run as a real edit.
     """
 
     payload: type[BaseModel]
@@ -100,6 +103,7 @@ class CommandSpec:
     host_only_reason: str | None = None
     family: Family | None = None
     generic_refusal: str | None = None
+    preview: PreviewHandler | None = None
 
     def __post_init__(self) -> None:
         if self.host_only_reason is not None and not self.host_only_reason.strip():

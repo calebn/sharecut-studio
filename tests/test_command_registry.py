@@ -614,3 +614,63 @@ def test_an_unknown_command_type_is_refused_by_dispatch_and_validation(minimal_p
     with pytest.raises(CodedValueError) as validate:
         validate_payload("NotACommand", {})
     assert validate.value.code == "document_command_unknown"
+
+
+def test_preview_hooks_are_registered_only_on_previewable_commands() -> None:
+    from podcast_mcp.services.document_sync.handlers import edits, markers
+
+    expected = {
+        "RestoreAppliedEdit": edits.preview_restore_applied_edit,
+        "ApplyDucking": markers.preview_apply_ducking,
+    }
+    wired = {t: s.preview for t, s in COMMANDS.items() if s.preview is not None}
+    assert wired == expected
+
+
+def test_dry_run_result_dispatches_exclusively_through_command_spec_preview(
+    minimal_project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import inspect
+
+    from podcast_mcp.services.document_sync import service as sync_service
+    from podcast_mcp.services.document_sync.commands import DocumentCommand
+
+    source = inspect.getsource(sync_service.dry_run_result)
+    assert "RestoreAppliedEdit" not in source
+    assert "ApplyDucking" not in source
+
+    ws = ProjectWorkspace.open(minimal_project)
+    assert (
+        sync_service.dry_run_result(
+            ws,
+            DocumentCommand(
+                type="AddComment",
+                payload={"body": "x", "author": "a", "timeline_start": 1.0},
+                client_id="c1",
+                client_seq=1,
+                role="viewer",
+            ),
+        )
+        is None
+    )
+
+    seen: list[tuple[ProjectWorkspace, dict[str, Any]]] = []
+
+    def fake_preview(proj_ws: ProjectWorkspace, payload: Any) -> dict[str, Any]:
+        seen.append((proj_ws, dict(payload)))
+        return {"previewed": True}
+
+    patched = {**COMMANDS, "AddComment": replace(COMMANDS["AddComment"], preview=fake_preview)}
+    monkeypatch.setattr(sync_service, "COMMANDS", patched)
+    result = sync_service.dry_run_result(
+        ws,
+        DocumentCommand(
+            type="AddComment",
+            payload={"body": "x", "author": "a", "timeline_start": 1.0},
+            client_id="c1",
+            client_seq=2,
+            role="viewer",
+        ),
+    )
+    assert result == {"previewed": True}
+    assert seen == [(ws, {"body": "x", "author": "a", "timeline_start": 1.0})]

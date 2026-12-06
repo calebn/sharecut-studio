@@ -61,6 +61,9 @@ from podcast_mcp.services.document_sync.command_spec import (
     Named as Named,
 )
 from podcast_mcp.services.document_sync.command_spec import (
+    PreviewHandler as PreviewHandler,
+)
+from podcast_mcp.services.document_sync.command_spec import (
     exempt as exempt,
 )
 from podcast_mcp.services.document_sync.command_spec import (
@@ -208,6 +211,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
         "RestoreAppliedEdit": CommandSpec(
             payload=p.RestoreAppliedEditPayload,
             handler=edits.restore_applied_edit,
+            preview=edits.preview_restore_applied_edit,
             guest=ReviewRole.EDITOR,
             gui=GUI_SENT,
             mcp=named("revert_applied_edit_tool"),
@@ -562,6 +566,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
         "ApplyDucking": CommandSpec(
             payload=p.ApplyDuckingPayload,
             handler=markers.apply_ducking,
+            preview=markers.preview_apply_ducking,
             host_only_reason="writes volume envelopes on several tracks at once",
             gui=GUI_SENT,
             mcp=named("apply_ducking_tool"),

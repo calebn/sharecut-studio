@@ -3399,3 +3399,121 @@ def test_document_set_clips_fade_is_one_command_and_projects_the_clips(minimal_p
     assert faded["ok"]
     lane = _current_projection(svc, faded)["patch"]["clips"]["tracks"]["host"]
     assert [(c["fade_in_ms"], c["fade_out_ms"]) for c in lane] == [(12, 3), (12, 3)]
+
+
+def test_document_sync_preview_commands_never_create_db_or_journal(tmp_path: Path) -> None:
+    from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
+    from podcast_mcp.models import Transcript, TranscriptWord
+    from podcast_mcp.services.document import EditService
+    from podcast_mcp.services.document_sync import document_db_path
+    from source_review_helpers import _cut, _project
+
+    project = _project(tmp_path / "preview-restore")
+    mute = _cut("m1", 1.0, 2.0, reason="filler:um")
+    mute.type = EditDecisionType.MUTE
+    project.edit_decisions = [mute]
+    REFINE_GATE.mark_done(project, notes="Known synthetic fixture; no real-project acceptance")
+    ws = ProjectWorkspace.open(save_project(project))
+    assert EditService(ws).approve(["m1"]) == 1
+    record_id = ws.project.editorial.edit_log[0].id
+    db_path = document_db_path(load_project(ws.path))
+    assert not db_path.exists()
+
+    svc = DocumentSyncService.open(ws.path)
+    dry_reply = svc.submit(
+        DocumentCommand(
+            type="RestoreAppliedEdit",
+            payload={"ids": [record_id], "dry_run": True},
+            client_id="c1",
+            role="viewer",
+            client_seq=1,
+        )
+    )
+    assert dry_reply["ok"] is True
+    assert dry_reply["dry_run"] is True
+    assert dry_reply["command"]["payload"]["result"]["status"] == "planned"
+    assert dry_reply["command"]["payload"]["result"]["summary"]["ids"] == [record_id]
+    assert not db_path.exists()
+
+    conflict_reply = svc.submit(
+        DocumentCommand(
+            type="RestoreAppliedEdit",
+            payload={"ids": ["alog_missing"], "dry_run": False},
+            client_id="c1",
+            role="viewer",
+            client_seq=2,
+        )
+    )
+    assert conflict_reply["ok"] is True
+    assert "dry_run" not in conflict_reply
+    assert conflict_reply["command"]["payload"]["result"]["status"] == "conflict"
+    assert conflict_reply["restore_conflicts"][0]["code"] == "applied_edit_not_found"
+    assert not db_path.exists()
+
+    # ApplyDucking preview (with include_points True and False) also leaves no document.db.
+    duck_project = _project(tmp_path / "preview-duck")
+    duck_project.timeline.tracks = [
+        Track(id="host", label="Host", role=TrackRole.DIALOGUE),
+        Track(
+            id="music",
+            label="Music",
+            role=TrackRole.MUSIC,
+            media=MediaAsset(path="raw/music.wav"),
+        ),
+    ]
+    duck_project.timeline.clips = [
+        Clip(id="c_host", track_id="host", source_start=0.0, source_end=10.0, timeline_start=0.0),
+        Clip(
+            id="c_music",
+            track_id="music",
+            source_start=0.0,
+            source_end=10.0,
+            timeline_start=0.0,
+        ),
+    ]
+    duck_project.transcript_data.per_track = [
+        Transcript(
+            track_id="host",
+            words=[TranscriptWord(text="hello", start=2.0, end=4.0)],
+        )
+    ]
+    duck_path = save_project(duck_project)
+    duck_db = document_db_path(load_project(duck_path))
+    assert not duck_db.exists()
+
+    duck_svc = DocumentSyncService.open(duck_path)
+    full_duck = duck_svc.submit(
+        DocumentCommand(
+            type="ApplyDucking",
+            payload={"dry_run": True, "include_points": True},
+            client_id="c1",
+            role="viewer",
+            client_seq=1,
+        )
+    )
+    assert full_duck["ok"] is True
+    assert full_duck["dry_run"] is True
+    full_res = full_duck["command"]["payload"]["result"]
+    assert full_res["dry_run"] is True
+    assert full_res["applied"] is False
+    assert full_res["tracks"][0]["envelope"] and full_res["tracks"][0]["speech_regions"]
+    assert not duck_db.exists()
+
+    summary_duck = duck_svc.submit(
+        DocumentCommand(
+            type="ApplyDucking",
+            payload={"dry_run": True, "include_points": False},
+            client_id="c1",
+            role="viewer",
+            client_seq=2,
+        )
+    )
+    assert summary_duck["ok"] is True
+    assert summary_duck["dry_run"] is True
+    summary_res = summary_duck["command"]["payload"]["result"]
+    assert summary_res["dry_run"] is True
+    assert summary_res["applied"] is False
+    assert summary_res["plan_token"] == full_res["plan_token"]
+    assert "envelope" not in summary_res["tracks"][0]
+    assert "speech_regions" not in summary_res["tracks"][0]
+    assert not duck_db.exists()
