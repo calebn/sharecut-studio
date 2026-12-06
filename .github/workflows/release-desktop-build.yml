@@ -842,10 +842,17 @@ jobs:
 
       - name: Tauri bundle (Windows NSIS)
         if: matrix.bundle == 'nsis'
-        working-directory: gui/desktop
+        env:
+          SHARECUT_SKIP_DISTRIBUTION_CONFIG: "1"
+          SHARECUT_SKIP_WEB_BUILD: "1"
+          SHARECUT_SKIP_SIDECAR: "1"
+          SHARECUT_SKIP_DESKTOP_INSTALL: "1"
+          SHARECUT_SKIP_UPDATER_ARTIFACTS: "1"
+          SHARECUT_TAURI_BUNDLES: nsis
         run: |
           set +x
-          npm run tauri -- build --bundles nsis --config "$PODCAST_DISTRIBUTION_TAURI_COMPACT_CONFIG"
+          export PODCAST_DISTRIBUTION_TAURI_CONFIG="$PODCAST_DISTRIBUTION_TAURI_COMPACT_CONFIG"
+          ./scripts/desktop/build_desktop.sh
 
       - name: Sign Windows NSIS installer
         if: ${{ needs.verify-source.outputs.trusted == 'true' && inputs.sign && matrix.bundle == 'nsis' && steps.signing.outputs.windows == 'yes' }}
@@ -865,16 +872,23 @@ jobs:
 
       - name: Tauri bundle (macOS app)
         if: matrix.bundle == 'app'
-        working-directory: gui/desktop
         env:
           APPLE_SIGN_ENABLED: ${{ steps.signing.outputs.apple }}
+          SHARECUT_SKIP_DISTRIBUTION_CONFIG: "1"
+          SHARECUT_SKIP_WEB_BUILD: "1"
+          SHARECUT_SKIP_SIDECAR: "1"
+          SHARECUT_SKIP_DESKTOP_INSTALL: "1"
+          SHARECUT_SKIP_DMG: "1"
+          SHARECUT_SKIP_UPDATER_ARTIFACTS: "1"
+          SHARECUT_TAURI_BUNDLES: app
         run: |
           set +x
           if [[ "${APPLE_SIGN_ENABLED}" == "yes" ]]; then
-            npm run tauri -- build --bundles app --config "$PODCAST_DISTRIBUTION_TAURI_CONFIG"
+            export PODCAST_DISTRIBUTION_TAURI_CONFIG="$PODCAST_DISTRIBUTION_TAURI_CONFIG"
           else
-            npm run tauri -- build --bundles app --config "$PODCAST_DISTRIBUTION_TAURI_UNSIGNED_CONFIG"
+            export PODCAST_DISTRIBUTION_TAURI_CONFIG="$PODCAST_DISTRIBUTION_TAURI_UNSIGNED_CONFIG"
           fi
+          ./scripts/desktop/build_desktop.sh
 
       - name: Pack DMG
         if: matrix.bundle == 'app'
@@ -908,8 +922,14 @@ jobs:
 
       - name: Linux Debian package
         if: matrix.bundle == 'appimage'
-        working-directory: gui/desktop
-        run: npm run tauri -- build --bundles deb --config "$PODCAST_DISTRIBUTION_TAURI_CONFIG"
+        env:
+          SHARECUT_SKIP_DISTRIBUTION_CONFIG: "1"
+          SHARECUT_SKIP_WEB_BUILD: "1"
+          SHARECUT_SKIP_SIDECAR: "1"
+          SHARECUT_SKIP_DESKTOP_INSTALL: "1"
+          SHARECUT_SKIP_UPDATER_ARTIFACTS: "1"
+          SHARECUT_TAURI_BUNDLES: deb
+        run: ./scripts/desktop/build_desktop.sh
 
       - name: Verify Debian CLI paths
         if: matrix.bundle == 'appimage'

@@ -25,7 +25,7 @@ def test_cli_launchers_are_bundled_and_release_staged() -> None:
     assert 'for stem in ("sharecut-sidecar", "podcast", "podcast-mcp"):' in workflow
     assert '"gui/desktop/binaries/podcast-${triple}.exe"' in workflow
     assert '"gui/desktop/binaries/podcast-mcp-${triple}.exe"' in workflow
-    assert "--bundles deb" in workflow
+    assert "SHARECUT_TAURI_BUNDLES: deb" in workflow
     assert "sharecut-linux-deb" in workflow
     assert 'grep -Eq "(^|[[:space:]])(\\./)?usr/bin/${stem}$"' in workflow
     smoke = (ROOT / "scripts/desktop/smoke_linux_appimage.sh").read_text(encoding="utf-8")
