@@ -3,11 +3,16 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
 from podcast_mcp.services.document_sync.projection_types import ViewProjection
+from podcast_mcp.services.document_sync.service_results import (
+    DocumentCommandSnapshot,
+    DocumentDeltaSnapshot,
+    DocumentResyncSnapshot,
+)
 
 log = logging.getLogger(__name__)
 
@@ -16,8 +21,8 @@ log = logging.getLogger(__name__)
 class AppliedSnapshots:
     """Host and optional guest/frozen snapshots produced for one applied command."""
 
-    api_snap: dict[str, Any]
-    guest_snapshot: dict[str, Any] | None = None
+    api_snap: DocumentCommandSnapshot
+    guest_snapshot: DocumentDeltaSnapshot | DocumentResyncSnapshot | None = None
     frozen_snapshot: dict[str, Any] | None = None
 
 
@@ -28,13 +33,13 @@ def has_guest_listeners(hub: Any, key: str) -> bool:
 
 
 def build_applied_snapshots(
-    before: dict[str, Any],
-    api_snap: dict[str, Any],
+    before: Mapping[str, Any],
+    api_snap: Mapping[str, Any],
     *,
     snap_proj: str,
     server_seq: int,
     need_guest_snapshot: bool,
-    delta_fn: Callable[..., dict[str, Any]],
+    delta_fn: Callable[..., DocumentDeltaSnapshot | DocumentResyncSnapshot],
 ) -> AppliedSnapshots:
     """Build host delta and, when needed, sanitized guest delta and frozen comment snapshot."""
     guest_before: dict[str, Any] | None = None
@@ -44,7 +49,7 @@ def build_applied_snapshots(
 
         guest_before = sanitize_guest_document_event({"snapshot": before})["snapshot"]
         guest_after = sanitize_guest_document_event({"snapshot": api_snap})["snapshot"]
-    guest_snapshot: dict[str, Any] | None = None
+    guest_snapshot: DocumentDeltaSnapshot | DocumentResyncSnapshot | None = None
     frozen_snapshot: dict[str, Any] | None = None
     try:
         if guest_before is not None and guest_after is not None:
@@ -52,7 +57,7 @@ def build_applied_snapshots(
         host_delta = delta_fn(before, api_snap, snap_proj)
     except (KeyError, TypeError, ValueError):
         log.warning("Document delta construction failed; requesting recovery", exc_info=True)
-        resync: dict[str, Any] = {"server_seq": server_seq, "resync": True}
+        resync: DocumentResyncSnapshot = {"server_seq": server_seq, "resync": True}
         return AppliedSnapshots(
             api_snap=resync,
             guest_snapshot=resync if need_guest_snapshot else None,

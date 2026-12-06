@@ -11,10 +11,8 @@ from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager, nullcontext, suppress
 from dataclasses import replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, TypeVar
+from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast
 from uuid import uuid4
-
-from typing_extensions import TypedDict
 
 from podcast_mcp.edits.audio_check_override import OVERRIDE_FLAG, audio_check_override
 from podcast_mcp.edits.bleed_restore_targets import BleedRestoreChangedError
@@ -35,6 +33,7 @@ from podcast_mcp.services.document import (
     HistoryListResult,
     HistoryService,
 )
+from podcast_mcp.services.document_sync import service_results as sr
 from podcast_mcp.services.document_sync.applied_snapshots import (
     build_applied_snapshots,
     has_guest_listeners,
@@ -83,6 +82,7 @@ from podcast_mcp.services.document_sync.snapshot_cache import (
 )
 from podcast_mcp.services.session_sync import (
     CommandAudit,
+    JournalCommandRow,
     SyncStore,
     best_effort_meta,
     cached_sync_store,
@@ -220,7 +220,7 @@ def dump_projection_in_place(
     )
 
 
-def _file_wire(revision: FileRevision | None) -> dict[str, int] | None:
+def _file_wire(revision: FileRevision | None) -> sr.DocumentFileWire | None:
     """{mtime_ns, size} of the project JSON; must equal ``gui.poll_meta.project_meta``'s
     fields (pinned by ``test_document_snapshot_file_matches_project_meta``, #657)."""
     if revision is None:
@@ -229,7 +229,7 @@ def _file_wire(revision: FileRevision | None) -> dict[str, int] | None:
     return {"mtime_ns": mtime_ns, "size": size}
 
 
-def _history_wire(hist: HistoryListResult, edit_head_id: str) -> dict[str, Any]:
+def _history_wire(hist: HistoryListResult, edit_head_id: str) -> sr.DocumentHistoryWire:
     return {
         "cursor": hist.cursor,
         "head_id": hist.head_id,
@@ -254,7 +254,9 @@ def _same_edit(row: Mapping[str, Any], command: DocumentCommand) -> bool:
     )
 
 
-def existing_document_command(store: SyncStore, command: DocumentCommand) -> dict[str, Any] | None:
+def existing_document_command(
+    store: SyncStore, command: DocumentCommand
+) -> JournalCommandRow | None:
     """The journal row a retry of ``command`` names, or None for a new edit (#377).
 
     Explicit ``client_seq``: the row at ``(client_id, client_seq)`` is a retry when it has
@@ -271,15 +273,15 @@ def existing_document_command(store: SyncStore, command: DocumentCommand) -> dic
                     f"client_seq {command.client_seq} of {command.client_id!r} already names a "
                     "different edit; send a new edit with a new client_seq"
                 )
-            return dict(row)
+            return row
     row = store.find_by_command_id(command.command_id)
     if row is not None and (row["client_id"] != command.client_id or not _same_edit(row, command)):
         # Scoped to the sender: another client's command_id never returns its row (or result).
         raise DocumentSequenceConflictError("command_id already names a different edit")
-    return dict(row) if row is not None else None
+    return row
 
 
-def _stored_asks(row: Mapping[str, Any]) -> dict[str, Any]:
+def _stored_asks(row: Mapping[str, Any]) -> sr.StoredConfirmationAsk:
     """The confirmation a journaled command asked for, so a retry shows it again.
 
     A command that asked to confirm changed nothing; its first reply carried the ask
@@ -290,7 +292,7 @@ def _stored_asks(row: Mapping[str, Any]) -> dict[str, Any]:
     return {"needs_confirmation": ask} if ask is not None else {}
 
 
-def dry_run_result(ws: ProjectWorkspace, command: DocumentCommand) -> dict[str, Any] | None:
+def dry_run_result(ws: ProjectWorkspace, command: DocumentCommand) -> Mapping[str, Any] | None:
     """What ``command`` returns without changing anything, or None when it is a real edit.
 
     Dispatches declaratively through ``CommandSpec.preview``: a dry run, or a Restore that
@@ -304,16 +306,11 @@ def dry_run_result(ws: ProjectWorkspace, command: DocumentCommand) -> dict[str, 
     return dict(planned) if planned is not None else None
 
 
-class GuestDocumentState(TypedDict):
-    snapshot: dict[str, Any]
-    _history_owners: StepOwners
-
-
 def _journal_server_seq(store: SyncStore) -> int:
     return int((store.get_snapshot() or {}).get("server_seq") or 0)
 
 
-def _journal_snapshot(_snap: object, appended: Mapping[str, Any]) -> dict[str, Any]:
+def _journal_snapshot(_snap: object, appended: Mapping[str, Any]) -> sr.DocumentJournalSnapshot:
     return {
         "server_seq": int(appended["server_seq"]),
         "last_command_id": appended["command_id"],
@@ -321,11 +318,11 @@ def _journal_snapshot(_snap: object, appended: Mapping[str, Any]) -> dict[str, A
     }
 
 
-def _empty_journal_snapshot() -> dict[str, Any]:
+def _empty_journal_snapshot() -> sr.DocumentJournalSnapshot:
     return {"server_seq": 0}
 
 
-def journal_saved_command(store: SyncStore, project: EpisodeProject) -> dict[str, Any] | None:
+def journal_saved_command(store: SyncStore, project: EpisodeProject) -> JournalCommandRow | None:
     """Reconcile a command a crash saved to the project without its journal row (#575).
 
     The row keeps the saved command's own client_id/role/causation_id (whichever client
@@ -374,7 +371,7 @@ def journal_saved_command(store: SyncStore, project: EpisodeProject) -> dict[str
         "Journaled a command saved without its journal row after a crash (#575): %s",
         saved.command_id,
     )
-    return dict(row)
+    return row
 
 
 def log_if_saved_command_dropped(project: EpisodeProject, command_id: str) -> None:
@@ -395,7 +392,7 @@ def log_if_saved_command_dropped(project: EpisodeProject, command_id: str) -> No
         )
 
 
-def _projected_state(snapshot: dict[str, Any]) -> dict[str, Any]:
+def _projected_state(snapshot: Mapping[str, Any]) -> Mapping[str, Any]:
     view = dict(snapshot.get("project") or snapshot.get("patch") or {})
     for key in ("comments", "history"):
         if key in snapshot:
@@ -404,9 +401,13 @@ def _projected_state(snapshot: dict[str, Any]) -> dict[str, Any]:
 
 
 def _delta_snapshot(
-    before: dict[str, Any], after: dict[str, Any], projection: str, *, audience: str = "host"
-) -> dict[str, Any]:
-    operations = diff_projection(_projected_state(before), _projected_state(after))
+    before: Mapping[str, Any],
+    after: Mapping[str, Any],
+    projection: str,
+    *,
+    audience: str = "host",
+) -> sr.DocumentDeltaSnapshot | sr.DocumentResyncSnapshot:
+    operations = diff_projection(dict(_projected_state(before)), dict(_projected_state(after)))
     envelope: dict[str, Any] = {
         key: after[key]
         for key in ("server_seq", "file", "file_before", "active_version_id", "state_token")
@@ -414,22 +415,20 @@ def _delta_snapshot(
     }
     if len(json.dumps(operations, separators=(",", ":")).encode()) > 256 * 1024:
         return {"server_seq": after["server_seq"], "resync": True}
-    return {
-        **envelope,
-        "delta": {
-            "base_seq": before["server_seq"],
-            "base_token": before["state_token"],
-            "audience": audience,
-            "projection": projection,
-            "operations": operations,
-        },
+    delta: sr.DocumentDeltaPayload = {
+        "base_seq": before["server_seq"],
+        "base_token": before["state_token"],
+        "audience": audience,
+        "projection": projection,
+        "operations": operations,
     }
+    return cast(sr.DocumentDeltaSnapshot, {**envelope, "delta": delta})
 
 
 _GUEST_ONLY_KEYS = frozenset({"_guest_snapshot", "_frozen_snapshot", "_history_owners"})
 
 
-def host_document_event(event: dict[str, Any]) -> dict[str, Any]:
+def host_document_event(event: Mapping[str, Any]) -> Mapping[str, Any]:
     return {key: value for key, value in event.items() if key not in _GUEST_ONLY_KEYS}
 
 
@@ -500,12 +499,14 @@ class DocumentSyncService:
             projection_dependencies(self.ws),
         )
 
-    def _before_snapshot(self, projection: str) -> dict[str, Any]:
+    def _before_snapshot(self, projection: str) -> sr.DocumentSnapshot:
         key = self._snapshot_key(projection)
         cached = snapshot_cache.get(key)
-        return dict(cached) if cached is not None else self.document_snapshot(projection=projection)
+        if cached is not None:
+            return cast(sr.DocumentSnapshot, cached)
+        return self.document_snapshot(projection=projection)
 
-    def document_snapshot(self, *, projection: str = "shell") -> dict[str, Any]:
+    def document_snapshot(self, *, projection: str = "shell") -> sr.DocumentSnapshot:
         """Comments + history groups + projected ProjectView / patch for peer DAW merge."""
         from podcast_mcp.gui.assembler import dump_project_projection
 
@@ -529,7 +530,7 @@ class DocumentSyncService:
                 api_snap["file"] = file_wire
             if proj is ViewProjection.COMMENTS:
                 self._stage_snapshot(certificate, api_snap)
-                return api_snap
+                return cast(sr.DocumentSnapshot, api_snap)
             dumped = dump_project_projection(self.ws, projection=proj, history=hist)
             if proj in (ViewProjection.FULL, ViewProjection.SHELL):
                 api_snap["project"] = {
@@ -537,7 +538,7 @@ class DocumentSyncService:
                     "history": {**dumped["history"], "edit_head_id": edit_head_id},
                 }
                 self._stage_snapshot(certificate, api_snap)
-                return api_snap
+                return cast(sr.DocumentSnapshot, api_snap)
             if proj in (
                 ViewProjection.DETAIL,
                 ViewProjection.TRANSCRIPT_AUDIO,
@@ -545,7 +546,7 @@ class DocumentSyncService:
                 dumped = {**dumped, "history": history}
             api_snap["patch"] = dumped
             self._stage_snapshot(certificate, api_snap)
-            return api_snap
+            return cast(sr.DocumentSnapshot, api_snap)
 
     def _stage_snapshot(self, key: SnapshotKey, snapshot: dict[str, Any]) -> None:
         if key != self._snapshot_key(key.projection):
@@ -559,11 +560,11 @@ class DocumentSyncService:
         else:
             snapshot_cache.put(key, snapshot)
 
-    def comments_snapshot(self) -> dict[str, Any]:
+    def comments_snapshot(self) -> sr.DocumentSnapshot:
         """Comments + history groups without a ProjectView dump."""
         return self.document_snapshot(projection="comments")
 
-    def _snapshot_or_resync(self, projection: str, server_seq: int) -> dict[str, Any]:
+    def _snapshot_or_resync(self, projection: str, server_seq: int) -> sr.DocumentSnapshot:
         """``projection`` snapshot, else SHELL, else a ``resync`` marker at ``server_seq``."""
         try:
             return self.document_snapshot(projection=projection)
@@ -589,26 +590,29 @@ class DocumentSyncService:
 
     def _publish_applied(
         self,
-        row: Mapping[str, Any],
-        api_snap: dict[str, Any],
+        row: JournalCommandRow,
+        api_snap: sr.DocumentCommandSnapshot,
         *,
         server_seq: int | None = None,
-        guest_snapshot: dict[str, Any] | None = None,
-        frozen_snapshot: dict[str, Any] | None = None,
+        guest_snapshot: Mapping[str, Any] | None = None,
+        frozen_snapshot: Mapping[str, Any] | None = None,
         history_owners: StepOwners | None = None,
-    ) -> dict[str, Any]:
+    ) -> sr.DocumentAppliedEvent:
         """Fan out ``Applied`` for journal ``row``. Call under the project lock (and, for a
         write, the journal write lock) so in-process subscribers see events in
         ``server_seq`` order. publish only schedules (test_hub_publish_only_schedules_delivery).
         ``server_seq`` overrides the row's seq: a collapsed cross-process event reports the head."""
-        event = {
+        event: sr.DocumentAppliedEvent = {
             "type": "Applied",
             "plane": "document",
             "command": row,
             "snapshot": api_snap,
             "server_seq": row["server_seq"] if server_seq is None else server_seq,
         }
-        published = {**event, "_history_owners": history_owners or self._history_owners()}
+        published: dict[str, Any] = {
+            **event,
+            "_history_owners": history_owners or self._history_owners(),
+        }
         if guest_snapshot is not None:
             published["_guest_snapshot"] = guest_snapshot
         if frozen_snapshot is not None:
@@ -616,7 +620,7 @@ class DocumentSyncService:
         get_hub().publish(self._project_key, published)
         return event
 
-    def guest_document_state(self, *, projection: str) -> GuestDocumentState:
+    def guest_document_state(self, *, projection: str) -> sr.GuestDocumentState:
         """A guest's document snapshot and, read under the same lock, who owns the next Undo
         and Redo (``_history_owners``, which ``sanitize_guest_document_event`` turns into the
         viewer's two flags)."""
@@ -709,7 +713,7 @@ class DocumentSyncService:
         trusted_context: TrustedCommandContext = PROGRAMMATIC_COMMAND,
         include_snapshot: bool = True,
         actor: Actor | None = None,
-    ) -> dict[str, Any]:
+    ) -> sr.DocumentSubmitResult:
         """Apply ``command``; a disk-full, read-only or I/O failure raises ``ProjectWriteFailedError``."""
         try:
             with operation(project_ref(self.project)):
@@ -760,15 +764,15 @@ class DocumentSyncService:
         self,
         store: SyncStore,
         command: DocumentCommand,
-        result_payload: dict[str, Any],
+        result_payload: Mapping[str, Any],
         *,
         snap_proj: str,
-        before: dict[str, Any] | None,
-        file_before: dict[str, int] | None,
+        before: sr.DocumentSnapshot | None,
+        file_before: sr.DocumentFileWire | None,
         need_snapshot: bool,
         need_guest_snapshot: bool = True,
         audit: CommandAudit | None = None,
-    ) -> tuple[dict[str, Any], dict[str, Any] | None, StepOwners]:
+    ) -> tuple[sr.DocumentAppliedEvent, Mapping[str, Any] | None, StepOwners]:
         row, _snap, claimed = store.append_and_apply(
             command_id=command.command_id,
             client_id=command.client_id,
@@ -790,24 +794,28 @@ class DocumentSyncService:
         if claimed:
             raise RuntimeError("document journal row was claimed outside the project transaction")
         if audit is not None:
-            row = {**row, "audit": audit.to_wire()}
-        guest_snapshot = None
-        frozen_snapshot = None
+            row["audit"] = audit.to_wire()
+        guest_snapshot: Mapping[str, Any] | None = None
+        frozen_snapshot: Mapping[str, Any] | None = None
         if not need_snapshot:
-            api_snap: dict[str, Any] = {"server_seq": row["server_seq"], "resync": True}
+            api_snap: sr.DocumentCommandSnapshot = {"server_seq": row["server_seq"], "resync": True}
         else:
-            api_snap = self._snapshot_or_resync(
+            snap = self._snapshot_or_resync(
                 snap_proj if before is not None else "shell", int(row["server_seq"])
             )
-            if file_before is not None and not api_snap.get("resync"):
-                api_snap["file_before"] = file_before
+            if file_before is not None and "resync" not in snap:
+                snap["file_before"] = file_before
             if before is not None and before.get("resync"):
-                api_snap = {"server_seq": row["server_seq"], "resync": True}
-                guest_snapshot = api_snap
-            elif before is not None and not api_snap.get("resync"):
+                resync: sr.DocumentResyncSnapshot = {
+                    "server_seq": row["server_seq"],
+                    "resync": True,
+                }
+                api_snap = resync
+                guest_snapshot = resync
+            elif before is not None and "resync" not in snap:
                 built = build_applied_snapshots(
                     before,
-                    api_snap,
+                    snap,
                     snap_proj=snap_proj,
                     server_seq=row["server_seq"],
                     need_guest_snapshot=need_guest_snapshot,
@@ -816,6 +824,8 @@ class DocumentSyncService:
                 api_snap = built.api_snap
                 guest_snapshot = built.guest_snapshot
                 frozen_snapshot = built.frozen_snapshot
+            else:
+                api_snap = snap
         history_owners = self._history_owners()
         event = self._publish_applied(
             row,
@@ -838,7 +848,7 @@ class DocumentSyncService:
         trusted_context: TrustedCommandContext,
         include_snapshot: bool = True,
         actor: Actor | None = None,
-    ) -> dict[str, Any]:
+    ) -> sr.DocumentSubmitResult:
         resolved_actor = (
             actor
             if actor is not None
@@ -901,8 +911,8 @@ class DocumentSyncService:
             if audience == "guest":
                 from podcast_mcp.services.collaboration import sanitize_guest_document_event
 
-                return dict(sanitize_guest_document_event(reply))
-            return reply
+                return cast(sr.GuestDocumentSubmitReply, sanitize_guest_document_event(reply))
+            return cast(sr.DocumentDryRunReply, reply)
         rerender_lock = (
             render_lock(self.ws.project, timeout=REQUEST_RENDER_LOCK_TIMEOUT_SEC)
             if command.type in {"UndoHistory", "RedoHistory", "GotoHistory"}
@@ -917,15 +927,15 @@ class DocumentSyncService:
             file_before = _file_wire(self.ws.loaded_file_revision)
             existing = existing_document_command(store, command)
             if existing is not None:
-                retry_snap: dict[str, Any] = (
+                retry_snap: sr.DocumentSnapshot = (
                     self.document_snapshot(projection="shell")
                     if need_snapshot
                     else {"server_seq": existing["server_seq"], "resync": True}
                 )
-                if need_snapshot and file_before is not None:
+                if need_snapshot and file_before is not None and "resync" not in retry_snap:
                     retry_snap["file_before"] = file_before
                 payload = existing.get("payload") or {}
-                retry_reply = {
+                retry_reply: dict[str, Any] = {
                     "ok": True,
                     "type": "Applied",
                     "command": existing,
@@ -941,16 +951,17 @@ class DocumentSyncService:
                 if audience == "guest":
                     from podcast_mcp.services.collaboration import sanitize_guest_document_event
 
-                    return {
-                        **sanitize_guest_document_event(retry_reply),
-                        "_history_owners": self._history_owners(),
-                    }
-                return retry_reply
+                    sanitized = sanitize_guest_document_event(retry_reply)
+                    return cast(
+                        sr.GuestDocumentSubmitReply,
+                        {**sanitized, "_history_owners": self._history_owners()},
+                    )
+                return cast(sr.DocumentRetryReply, retry_reply)
             guest_repeat = guest_comment_repeat(self.ws.project, command, trusted_context)
             if guest_repeat is not None:
-                return dict(guest_repeat_reply(command, guest_repeat, _journal_server_seq(store)))
+                return guest_repeat_reply(command, guest_repeat, _journal_server_seq(store))
             check_expected_file(command.expected_file, file_before)
-            before: dict[str, Any] | None = None
+            before: sr.DocumentSnapshot | None = None
             if need_snapshot and command.type not in {"UndoHistory", "RedoHistory", "GotoHistory"}:
                 try:
                     before = self._before_snapshot(snap_proj)
@@ -970,12 +981,17 @@ class DocumentSyncService:
                 trusted_context=trusted_context,
             )
             head_after = self.ws.project.history.head_id()
+            file_after = _file_wire(self.ws.loaded_file_revision)
             audit = CommandAudit(
                 actor_kind=resolved_actor.kind,
                 actor_author=resolved_actor.author,
                 outcome="unchanged" if result_payload.get("unchanged") is True else "applied",
-                file_before=file_before,
-                file_after=_file_wire(self.ws.loaded_file_revision),
+                file_before={"mtime_ns": file_before["mtime_ns"], "size": file_before["size"]}
+                if file_before
+                else None,
+                file_after={"mtime_ns": file_after["mtime_ns"], "size": file_after["size"]}
+                if file_after
+                else None,
             )
             need_guest_snapshot = audience == "guest" or has_guest_listeners(
                 get_hub(), self._project_key
@@ -992,7 +1008,9 @@ class DocumentSyncService:
                 audit=audit,
             )
         confirmation = result_payload.get("needs_confirmation")
-        asks = {"needs_confirmation": confirmation} if confirmation is not None else {}
+        asks: dict[str, Any] = (
+            {"needs_confirmation": confirmation} if confirmation is not None else {}
+        )
         asks.update(_restore_conflicts(command, result_payload, audience))
         asks.update(_review_reply_facts(command.type, result_payload, audience))
         asks.update(
@@ -1004,23 +1022,13 @@ class DocumentSyncService:
         if audience == "guest":
             from podcast_mcp.services.collaboration import sanitize_guest_document_event
 
-            return {
-                "ok": True,
-                **sanitize_guest_document_event(
-                    {
-                        **event,
-                        **(
-                            {"_guest_snapshot": guest_snapshot}
-                            if guest_snapshot is not None
-                            else {}
-                        ),
-                    }
-                ),
-                "_history_owners": history_owners,
-                **asks,
-                **moved,
-            }
-        return {"ok": True, **event, **asks, **moved}
+            guest_snap = {"_guest_snapshot": guest_snapshot} if guest_snapshot is not None else {}
+            sanitized = sanitize_guest_document_event({**event, **guest_snap})
+            return cast(
+                sr.GuestDocumentSubmitReply,
+                {"ok": True, **sanitized, "_history_owners": history_owners, **asks, **moved},
+            )
+        return cast(sr.DocumentSubmitAppliedReply, {"ok": True, **event, **asks, **moved})
 
     def publish_document_changed(
         self,
@@ -1028,7 +1036,7 @@ class DocumentSyncService:
         projection: str = "shell",
         role: ClientRole = "agent",
         file_revisions: tuple[FileRevision | None, FileRevision | None, int | None] | None = None,
-    ) -> dict[str, Any]:
+    ) -> sr.DocumentAppliedEvent:
         """Journal an out-of-band project mutate as an ``ExternalMutate`` row, then fan it
         out (#661).
 
@@ -1060,18 +1068,21 @@ class DocumentSyncService:
                 empty_snap_fn=_empty_journal_snapshot,
             )
             api_snap = self._snapshot_or_resync(projection, int(row["server_seq"]))
-            if file_revisions is not None and not api_snap.get("resync"):
+            if file_revisions is not None and "resync" not in api_snap:
                 before, after, after_ctime_ns = file_revisions
                 if (
                     before is not None
                     and after is not None
                     and self.ws.loaded_file_revision == after
                     and file_certificate(self.ws.path) == (*after, after_ctime_ns)
+                    and (before_wire := _file_wire(before)) is not None
                 ):
-                    api_snap["file_before"] = _file_wire(before)
+                    api_snap["file_before"] = before_wire
             return self._publish_applied(row, api_snap)
 
-    def publish_cross_process_head(self, after: int | None = None) -> dict[str, Any] | None:
+    def publish_cross_process_head(
+        self, after: int | None = None
+    ) -> sr.DocumentAppliedEvent | None:
         """Fan out rows another process journaled to document.db (#695).
 
         The cross-process watcher calls this with ``after``, the head seq it saw on its last
@@ -1111,7 +1122,7 @@ class DocumentSyncService:
         structural_mode: str | None = None,
         author: str | None = None,
         trusted_context: TrustedCommandContext = PROGRAMMATIC_COMMAND,
-    ) -> dict[str, Any]:
+    ) -> Mapping[str, Any]:
         from podcast_mcp.services.document_sync.capabilities import STRUCTURAL_COMMANDS
         from podcast_mcp.services.document_sync.policy import (
             AUTHORED_COMMANDS,
@@ -1230,7 +1241,7 @@ class DocumentSyncService:
         structural_mode: str | None = None,
         author: str | None = None,
         trusted_context: TrustedCommandContext = PROGRAMMATIC_COMMAND,
-    ) -> dict[str, Any]:
+    ) -> Mapping[str, Any]:
         """Apply ``command``, saving it as ``document_sync.last_command`` on the same commit.
 
         A crash between this commit and the journal INSERT/COMMIT leaves the saved
@@ -1348,14 +1359,14 @@ def document_server_seq(project_path: str | Path) -> int | None:
     )
 
 
-def document_poll_meta(project_path: Path) -> dict[str, Any]:
+def document_poll_meta(project_path: Path) -> sr.DocumentPollMeta:
     """Poll meta shared by host ``GET /api/project/meta`` and guest ``.../daw/meta``.
 
     mtime/size of episode.sharecut plus document.db's ``server_seq``, which is
     omitted when document.db cannot be read, so the client poll skips that tick.
     """
     size, mtime_ns = file_stamp(project_path).content
-    meta: dict[str, Any] = {"mtime_ns": mtime_ns, "size": size}
+    meta: sr.DocumentPollMeta = {"mtime_ns": mtime_ns, "size": size}
     seq = document_server_seq(project_path)
     if seq is not None:
         meta["server_seq"] = seq

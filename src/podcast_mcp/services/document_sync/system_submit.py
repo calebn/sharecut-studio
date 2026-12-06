@@ -28,6 +28,10 @@ from podcast_mcp.services.document_sync.service import (
     journal_saved_command,
     log_if_saved_command_dropped,
 )
+from podcast_mcp.services.document_sync.service_results import (
+    DocumentCommandSnapshot,
+    DocumentFileWire,
+)
 from podcast_mcp.services.document_sync.snapshot_cache import file_certificate, snapshot_cache
 from podcast_mcp.services.session_sync import (
     CommandAudit,
@@ -247,15 +251,19 @@ def _journal_and_publish(
     actor: Actor,
     payload: Mapping[str, Any],
     projection: str,
-    file_before: Mapping[str, int] | None,
-    file_after: Mapping[str, int] | None,
+    file_before: DocumentFileWire | None,
+    file_after: DocumentFileWire | None,
 ) -> None:
     audit = CommandAudit(
         actor_kind=actor.kind,
         actor_author=actor.author,
         outcome="applied",
-        file_before=dict(file_before) if file_before is not None else None,
-        file_after=dict(file_after) if file_after is not None else None,
+        file_before={"mtime_ns": file_before["mtime_ns"], "size": file_before["size"]}
+        if file_before is not None
+        else None,
+        file_after={"mtime_ns": file_after["mtime_ns"], "size": file_after["size"]}
+        if file_after is not None
+        else None,
     )
     row, _snap, claimed = store.append_and_apply(
         command_id=command_id,
@@ -273,14 +281,15 @@ def _journal_and_publish(
     )
     if claimed:
         raise RuntimeError("document journal row was claimed outside the project transaction")
-    row = {**row, "audit": audit.to_wire()}
+    row["audit"] = audit.to_wire()
     need_snapshot = get_hub().listener_count(svc._project_key) > 0
     if not need_snapshot:
-        api_snap: dict[str, Any] = {"server_seq": row["server_seq"], "resync": True}
+        api_snap: DocumentCommandSnapshot = {"server_seq": row["server_seq"], "resync": True}
     else:
-        api_snap = svc._snapshot_or_resync(projection, int(row["server_seq"]))
-        if file_before is not None and not api_snap.get("resync"):
-            api_snap["file_before"] = dict(file_before)
+        snap = svc._snapshot_or_resync(projection, int(row["server_seq"]))
+        if file_before is not None and "resync" not in snap:
+            snap["file_before"] = file_before
+        api_snap = snap
     svc._publish_applied(row, api_snap)
 
 

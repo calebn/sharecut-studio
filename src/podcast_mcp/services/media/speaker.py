@@ -143,7 +143,7 @@ class SpeakerService:
                     progress=None,
                 )
                 if prof:
-                    enrolled.append(tid)
+                    enrolled.append(prof.speaker_id)
                 task.advance(1, total=len(tracks))
         return {"enrolled": enrolled, "backend": backend.name()}
 

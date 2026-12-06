@@ -20,9 +20,7 @@ import pytest
 
 SERVICES = Path(__file__).resolve().parents[1] / "src" / "podcast_mcp" / "services"
 
-DICT_RETURNS: dict[str, int] = {
-    "document_sync/service.py": 23,
-}
+DICT_RETURNS: dict[str, int] = {}
 
 
 def _is_dict(annotation: ast.expr | None) -> bool:

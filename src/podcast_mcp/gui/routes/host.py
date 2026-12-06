@@ -192,8 +192,6 @@ async def host_ws(
                     event = await queue.get()
                     if plane == "session" and is_own_presence_echo(event, client_id):
                         continue
-                    if plane == "document":
-                        event = host_document_event(event)
                     if plane == "record":
                         filtered = filter_record_event_for_guest(
                             event, participant_id=HOST_PARTICIPANT_ID, role="host"
@@ -201,7 +199,7 @@ async def host_ws(
                         if filtered is not None:
                             await send(filtered, plane)
                         continue
-                    await send(event, plane)
+                    await send(host_document_event(event) if plane == "document" else event, plane)
             except asyncio.CancelledError:
                 raise
             except Exception:
