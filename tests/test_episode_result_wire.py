@@ -7,9 +7,12 @@ import json
 from typer.testing import CliRunner
 
 from podcast_mcp.cli.episode import episode_app
+from podcast_mcp.cli.main import app
 from podcast_mcp.mcp.tools import episode as tools
+from podcast_mcp.models import load_project
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.document import EpisodeService
+from podcast_mcp.services.document import EpisodeService, HistoryService
+from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.services.document_sync.registry import apply_command
 
 
@@ -89,3 +92,103 @@ def test_cli_prints_the_same_json_keys(minimal_project):
         "track_ids": ["b", "a"],
     }
     assert run("mark-streams-current") == {"analysis_reads_first_audio_stream": True}
+
+
+def test_cli_episode_edits_journal_the_named_commands_and_undo(minimal_project):
+    p = str(minimal_project)
+    ws = ProjectWorkspace.open(p)
+    EpisodeService(ws).add_empty_track("a")
+    EpisodeService(ws).add_empty_track("b")
+    store = DocumentSyncService.open(minimal_project).store
+    start = len(store.commands_after(0))
+    baseline = HistoryService(ProjectWorkspace.open(p)).list_entries()
+    runner = CliRunner()
+
+    def run(command, *args):
+        result = runner.invoke(app, ["episode", command, "--project", p, *args])
+        assert result.exit_code == 0, result.output
+        return json.loads(result.stdout)
+
+    steps = [
+        (
+            "set-track-volume",
+            ["--id", "a", "--db", "-6.125"],
+            "SetTrackFader",
+            {"track_id": "a", "fader_db": -6.12, "output_gain_db": -6.12},
+        ),
+        (
+            "set-track-mute",
+            ["--id", "a", "--muted"],
+            "SetTrackMute",
+            {"track_id": "a", "muted": True},
+        ),
+        (
+            "reorder-track",
+            ["--id", "b", "--index", "-99"],
+            "ReorderTrack",
+            {"track_id": "b", "index": 0, "track_ids": ["b", "a"]},
+        ),
+        ("set-join-fade-limit", ["--ms", "75"], "SetJoinFadeLimit", None),
+        ("set-join-fade-limit", ["--reset"], "SetJoinFadeLimit", None),
+    ]
+    results = []
+    for command, args, _, expected in steps:
+        result = run(command, *args)
+        if expected is not None:
+            assert result == expected
+            assert list(result) == list(expected)
+        results.append(result)
+    assert results[3]["stored_ms"] == 75
+    assert results[3]["join_fade_limit_ms"] == 75
+    assert results[4]["stored_ms"] is None
+    assert results[4]["join_fade_limit_ms"] == 40
+    saved = load_project(minimal_project)
+    assert [track.id for track in saved.tracks] == ["b", "a"]
+    assert saved.tracks[1].fader_db == -6.12
+    assert saved.tracks[1].muted
+    assert saved.timeline.join_fade_max_ms is None
+
+    rows = store.commands_after(0)[start:]
+    assert [row["type"] for row in rows] == [step[2] for step in steps]
+    assert all(row["role"] == "cli" for row in rows)
+    assert all(row["client_id"].startswith("cli:") for row in rows)
+    assert [row["payload"]["result"] for row in rows] == results
+    assert rows[0]["payload"]["fader_db"] == -6.125
+    assert rows[2]["payload"]["index"] == -99
+    assert rows[4]["payload"]["ms"] is None
+
+    history = HistoryService(ProjectWorkspace.open(p)).list_entries()
+    assert [group.operation for group in history.groups[len(baseline.groups) :]] == [
+        "set_track_volume",
+        "set_track_mute",
+        "reorder_track",
+        "set_join_fade_limit",
+        "set_join_fade_limit",
+    ]
+    for _ in steps:
+        undo = runner.invoke(app, ["undo", "--project", p])
+        assert undo.exit_code == 0, undo.output
+    saved = load_project(minimal_project)
+    assert [track.id for track in saved.tracks] == ["a", "b"]
+    assert saved.tracks[0].fader_db == 0
+    assert not saved.tracks[0].muted
+    assert saved.timeline.join_fade_max_ms is None
+
+
+def test_cli_episode_edit_refusals_do_not_record_or_mutate(minimal_project):
+    p = str(minimal_project)
+    EpisodeService(ProjectWorkspace.open(p)).add_empty_track("a")
+    store = DocumentSyncService.open(minimal_project).store
+    before, rows = minimal_project.read_bytes(), store.commands_after(0)
+    runner = CliRunner()
+    for command, args, code in (
+        ("set-track-volume", ["--id", "a", "--db", "13"], "out_of_range"),
+        ("set-track-volume", ["--id", "missing", "--db", "0"], "track_not_found"),
+        ("set-track-mute", ["--id", "missing"], "track_not_found"),
+        ("reorder-track", ["--id", "missing", "--index", "0"], "track_not_found"),
+    ):
+        result = runner.invoke(app, ["episode", command, "--project", p, *args])
+        assert result.exit_code == 1
+        assert f"(code {code})" in result.stderr
+        assert minimal_project.read_bytes() == before
+        assert store.commands_after(0) == rows

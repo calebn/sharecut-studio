@@ -13,7 +13,6 @@ from podcast_mcp.engines.waveform_pyramid import wait_pyramid_jobs
 from podcast_mcp.models.episode import load_project
 from podcast_mcp.project.io import RETIRED_PROJECT_FILENAME
 from podcast_mcp.services.document import HistoryService
-from podcast_mcp.services.document.episode_results import TrackReorderedResult
 from podcast_mcp.services.document.join_fade_results import CrossfadeJoinsResult
 from podcast_mcp.services.pipeline import PipelineService
 from podcast_mcp.util.project_state import ProjectBusyError, RenderBusyError
@@ -170,34 +169,6 @@ def test_document_track_commands_refuse_unsavable_metadata(
     assert "(code invalid_request)" in result.stderr
     assert "private" not in result.stderr
     assert "UnicodeEncodeError" not in result.stderr
-
-
-def test_episode_reorder_track_reports_service_result(tmp_path):
-    ws = tmp_path / "ep"
-    runner.invoke(app, ["episode", "init", "--dir", str(ws)])
-    project = ws / "episode.sharecut"
-
-    with patch("podcast_mcp.cli.episode.EpisodeService") as service:
-        service.return_value.reorder_track.return_value = TrackReorderedResult(
-            track_id="guest", index=0, track_ids=["guest"]
-        )
-        result = runner.invoke(
-            app,
-            [
-                "episode",
-                "reorder-track",
-                "--project",
-                str(project),
-                "--id",
-                "guest",
-                "--index",
-                "0",
-            ],
-        )
-
-    assert result.exit_code == 0
-    assert json.loads(result.stdout) == {"track_id": "guest", "index": 0, "track_ids": ["guest"]}
-    service.return_value.reorder_track.assert_called_once_with("guest", 0)
 
 
 def test_edit_crossfade_joins_reports_service_result(tmp_path):

@@ -5,9 +5,11 @@ from pathlib import Path
 
 import typer
 
+from podcast_mcp.cli.cut_speech import cli_actor
 from podcast_mcp.project.upgrade import upgrade_workspace
 from podcast_mcp.services.app import ProjectWorkspace, resolve_workspace_dir
-from podcast_mcp.services.document import EpisodeService, TimelineService, TranscriptService
+from podcast_mcp.services.document import EpisodeService, TranscriptService
+from podcast_mcp.services.document_sync import submit_host_command_result
 from podcast_mcp.services.pipeline import WHISPER_MODEL_IDS
 
 episode_app = typer.Typer(help="Manage episode projects.")
@@ -89,9 +91,14 @@ def track_reorder(
     id: str = typer.Option(..., "--id", help="Track id"),
     index: int = typer.Option(..., "--index", help="0-based destination index"),
 ) -> None:
-    ws = ProjectWorkspace.open(project)
-    out = EpisodeService(ws).reorder_track(id, index)
-    typer.echo(json.dumps(out.model_dump()))
+    out = submit_host_command_result(
+        project,
+        "ReorderTrack",
+        {"track_id": id, "index": index},
+        client_id=cli_actor(),
+        role="cli",
+    )
+    typer.echo(json.dumps(dict(out)))
 
 
 @episode_app.command("set-track-volume")
@@ -102,8 +109,14 @@ def track_set_volume(
         ..., "--db", help="Saved volume in dB (-60 to +12), on top of staging gain"
     ),
 ) -> None:
-    ws = ProjectWorkspace.open(project)
-    typer.echo(json.dumps(EpisodeService(ws).set_track_volume(id, db).model_dump()))
+    out = submit_host_command_result(
+        project,
+        "SetTrackFader",
+        {"track_id": id, "fader_db": db},
+        client_id=cli_actor(),
+        role="cli",
+    )
+    typer.echo(json.dumps(dict(out)))
 
 
 @episode_app.command("set-join-fade-limit")
@@ -120,8 +133,14 @@ def set_join_fade_limit(
 ) -> None:
     if reset == (ms is not None):
         raise typer.BadParameter("Pass exactly one of --ms or --reset.")
-    ws = ProjectWorkspace.open(project)
-    typer.echo(json.dumps(dict(TimelineService(ws).set_join_fade_limit(None if reset else ms))))
+    out = submit_host_command_result(
+        project,
+        "SetJoinFadeLimit",
+        {"ms": None if reset else ms},
+        client_id=cli_actor(),
+        role="cli",
+    )
+    typer.echo(json.dumps(dict(out)))
 
 
 @episode_app.command("upgrade")
@@ -147,8 +166,14 @@ def track_set_mute(
     id: str = typer.Option(..., "--id", help="Track id"),
     muted: bool = typer.Option(True, "--muted/--unmuted", help="Saved mix mute"),
 ) -> None:
-    ws = ProjectWorkspace.open(project)
-    typer.echo(json.dumps(EpisodeService(ws).set_track_mute(id, muted).model_dump()))
+    out = submit_host_command_result(
+        project,
+        "SetTrackMute",
+        {"track_id": id, "muted": muted},
+        client_id=cli_actor(),
+        role="cli",
+    )
+    typer.echo(json.dumps(dict(out)))
 
 
 @episode_app.command("mark-streams-current")
