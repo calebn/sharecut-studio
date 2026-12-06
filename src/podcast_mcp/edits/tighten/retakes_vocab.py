@@ -645,6 +645,13 @@ def _ends_clean_sentence(raw_text: str) -> bool:
     return _ends_sentence(raw_text)
 
 
+def _ends_clause(raw_text: str) -> bool:
+    if _ends_restart_marker(raw_text):
+        return False
+    stripped = raw_text.strip().rstrip("\"'\u201d\u2019)]")
+    return stripped.endswith((",", ":")) or _ends_sentence(raw_text)
+
+
 def _contains_phrase(tokens: tuple[str, ...], phrases: tuple[tuple[str, ...], ...]) -> bool:
     n = len(tokens)
     for phrase in phrases:
