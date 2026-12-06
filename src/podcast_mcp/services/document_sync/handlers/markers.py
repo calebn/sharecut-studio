@@ -134,7 +134,7 @@ def set_envelope(ws: ProjectWorkspace, p: dict[str, Any]) -> SetEnvelopeResult:
     return {"track_id": track_id, "count": n}
 
 
-def plan_ducking_dry_run(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
+def plan_ducking_dry_run(ws: ProjectWorkspace, p: Mapping[str, Any]) -> Mapping[str, Any]:
     ws.reload()
     plans = plan_ducking(ws.project, p, ws.effective_config())
     return {
@@ -142,6 +142,11 @@ def plan_ducking_dry_run(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str
         "dry_run": True,
         "applied": False,
     }
+
+
+def preview_apply_ducking(ws: ProjectWorkspace, p: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    """Return the ducking dry-run plan when ``dry_run`` is true, else ``None``."""
+    return plan_ducking_dry_run(ws, p) if p.get("dry_run") else None
 
 
 def apply_ducking(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:

@@ -22,7 +22,6 @@ from podcast_mcp.edits.clip_fades import ClipFadeChangedError
 from podcast_mcp.edits.clip_gain import ClipGainChangedError
 from podcast_mcp.edits.comments import comments_for_view
 from podcast_mcp.edits.decisions import PendingEditChangedError
-from podcast_mcp.edits.edit_log import RestoreResult
 from podcast_mcp.edits.range_target import RangeChangedError
 from podcast_mcp.edits.transcript_correct import TranscriptTextChangedError
 from podcast_mcp.edits.transcript_timing import TranscriptTimingChangedError
@@ -64,7 +63,7 @@ from podcast_mcp.services.document_sync.projection_types import (
     ViewProjection,
     parse_view_projection,
 )
-from podcast_mcp.services.document_sync.registry import apply_command
+from podcast_mcp.services.document_sync.registry import COMMANDS, apply_command
 from podcast_mcp.services.document_sync.reply_facts import (
     RestoreConflictsAsk as RestoreConflictsAsk,
 )
@@ -294,22 +293,15 @@ def _stored_asks(row: Mapping[str, Any]) -> dict[str, Any]:
 def dry_run_result(ws: ProjectWorkspace, command: DocumentCommand) -> dict[str, Any] | None:
     """What ``command`` returns without changing anything, or None when it is a real edit.
 
-    A dry run, and a Restore that plans to a conflict, read the project and write nothing,
-    so neither leaves a journal row or advances ``server_seq``.
+    Dispatches declaratively through ``CommandSpec.preview``: a dry run, or a Restore that
+    plans to a conflict, reads the project and writes nothing, so neither leaves a journal
+    row or advances ``server_seq``.
     """
-    if command.type == "RestoreAppliedEdit":
-        from podcast_mcp.services.document import EditService
-
-        planned = RestoreResult.model_validate(
-            EditService(ws).revert_applied(command.payload["ids"], dry_run=True)
-        )
-        if command.payload.get("dry_run") or planned.status == "conflict":
-            return planned.model_dump()
-    if command.type == "ApplyDucking" and command.payload.get("dry_run"):
-        from podcast_mcp.services.document_sync.handlers.markers import plan_ducking_dry_run
-
-        return dict(plan_ducking_dry_run(ws, command.payload))
-    return None
+    spec = COMMANDS.get(command.type)
+    if spec is None or spec.preview is None:
+        return None
+    planned = spec.preview(ws, command.payload)
+    return dict(planned) if planned is not None else None
 
 
 class GuestDocumentState(TypedDict):
@@ -880,7 +872,8 @@ class DocumentSyncService:
         snap_proj = projection_for_command(command.type).value
         existing_store = self._existing_store()
         is_retry = (
-            command.type == "RestoreAppliedEdit"
+            (spec := COMMANDS.get(command.type)) is not None
+            and spec.preview is not None
             and not command.payload.get("dry_run")
             and existing_store is not None
             and existing_document_command(existing_store, command) is not None
