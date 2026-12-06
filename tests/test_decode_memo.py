@@ -1409,6 +1409,8 @@ def test_reader_joining_after_cancel_decision_retries_exact_build(
 ) -> None:
     from concurrent.futures import ThreadPoolExecutor
 
+    from tests.polling import wait_for
+
     from podcast_mcp.util.progress import CancelledProgress
 
     path = _recording(tmp_path)
@@ -1430,14 +1432,12 @@ def test_reader_joining_after_cancel_decision_retries_exact_build(
         try:
             assert committed.wait(5)
             normal = pool.submit(TrackRmsCache.from_recording, path, sample_rate=RATE)
-            deadline = time.monotonic() + 5
-            while time.monotonic() < deadline:
+
+            def joined() -> bool:
                 with decode_memo._MEMO._lock:
-                    if any(flight.users == 2 for flight in decode_memo._MEMO._building.values()):
-                        break
-                time.sleep(0.01)
-            else:
-                pytest.fail("foreground never joined the cancelled builder")
+                    return any(flight.users == 2 for flight in decode_memo._MEMO._building.values())
+
+            assert wait_for(joined, timeout=5), "foreground never joined the cancelled builder"
         finally:
             release.set()
         with pytest.raises(CancelledProgress):

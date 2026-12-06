@@ -634,7 +634,9 @@ def test_a_record_that_is_read_is_the_newest_and_outlives_an_unread_one(
 
 # Bump evidence_records.RECORD_REV and this pin together whenever the code that decides what the
 # evidence is changes: a record of the old code is otherwise read as if it were the new code's.
-EVIDENCE_CODE_PIN = "2a15cbe33fe19814"
+# #5498: optional speculative cancellation in ungated_audio retains the same samples/key or
+# aborts without a result; successful real-decoder PCM and profile equality hold at both rates.
+EVIDENCE_CODE_PIN = "40a64f347ebac8c3"
 EVIDENCE_RECORD_REV_PIN = 2
 
 

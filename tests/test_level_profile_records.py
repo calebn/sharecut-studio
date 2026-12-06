@@ -401,6 +401,7 @@ def test_active_profile_cancel_preserves_foreground_and_exact_records(
     from threading import Event
 
     from fastapi.testclient import TestClient
+    from tests.polling import wait_for
 
     from podcast_mcp.engines import decode_memo
     from podcast_mcp.engines.ffmpeg import runtime
@@ -457,16 +458,14 @@ def test_active_profile_cancel_preserves_foreground_and_exact_records(
                 foreground = pool.submit(
                     audio_cache.TrackRmsCache.from_recording, raw, sample_rate=rate
                 )
-                deadline = time.monotonic() + 5
-                while time.monotonic() < deadline:
+
+                def joined() -> bool:
                     with decode_memo._MEMO._lock:
-                        if any(
+                        return any(
                             flight.users == 2 for flight in decode_memo._MEMO._building.values()
-                        ):
-                            break
-                    time.sleep(0.01)
-                else:
-                    pytest.fail("foreground never joined the same decode")
+                        )
+
+                assert wait_for(joined, timeout=5), "foreground never joined the same decode"
             # A late cancellation for an earlier operation cannot stop this check.
             stale = client.post(
                 "/api/document/level-profile/cancel",
