@@ -16,6 +16,7 @@ from pydantic import BaseModel
 from typing_extensions import TypedDict
 
 from podcast_mcp.config.defaults import EffectiveConfig
+from podcast_mcp.edits import speech_energy_guard, windowed_source_cache
 from podcast_mcp.edits.ripple import RippleRemoval, ripple_track_ids
 from podcast_mcp.edits.speech_energy_guard import (
     guard_min_overlap_sec,
@@ -228,6 +229,14 @@ def assess_cut_speech(
     min_overlap = guard_min_overlap_sec(defaults)
     scope = ripple_track_ids(project, removal.edited_track_ids)
     guard_on = speech_energy_guard_enabled(defaults)
+    if guard_on and timeline_caches is None:
+        windowed_source_cache.prefetch_peer_profiles(
+            project,
+            [t.id for t in project.timeline.tracks],
+            None,
+            fallback=speech_energy_guard.track_level_profile,
+            max_workers=(defaults.get("performance") or {}).get("max_workers"),
+        )
     words: dict[str, list[CutSpeechWord]] = {}
     sound: dict[str, list[RangeInterval]] = {}
     unlabeled: list[tuple[str, list[tuple[float, float]]]] = []

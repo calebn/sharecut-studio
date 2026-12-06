@@ -736,10 +736,6 @@ def _voice_refs(
     move when one track alone is scaled (#1529).
     """
     tracks = list(dict.fromkeys(track_ids))
-    all_tracks = [*tracks, *(t.id for t in project.timeline.tracks)]
-    windowed_source_cache.prefetch_peer_profiles(
-        project, all_tracks, caches, fallback=track_level_profile
-    )
     references = {tid: _track_voice_db(project, tid, caches) for tid in tracks}
     if any(reference is None for reference in references.values()):
         return dict.fromkeys(tracks, 0.0)

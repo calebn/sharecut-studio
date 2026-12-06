@@ -637,7 +637,9 @@ def test_a_record_that_is_read_is_the_newest_and_outlives_an_unread_one(
 # #5498: optional speculative cancellation in ungated_audio retains the same samples/key or
 # aborts without a result; successful real-decoder PCM and profile equality hold at both rates.
 # #5500: strict mypy annotations in EVIDENCE_MODULES preserve identical evaluated samples.
-EVIDENCE_CODE_PIN = "93100402594d968c"
+# #4461: windowed_recording_rms_cache in windowed_rms is an additive held-source helper unused
+# by track_evidence; recorded track-evidence samples and keys are unchanged.
+EVIDENCE_CODE_PIN = "51bc1142c08893f9"
 EVIDENCE_RECORD_REV_PIN = 2
 
 

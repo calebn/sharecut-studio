@@ -3,11 +3,12 @@ from __future__ import annotations
 import hashlib
 import json
 from collections import OrderedDict
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from threading import RLock
-from typing import Any
+from typing import Any, Protocol
 
 from podcast_mcp.util.fingerprint import file_stamp
 
@@ -19,6 +20,64 @@ def file_certificate(path: Path) -> FileCertificate | None:
         return file_stamp(path)
     except FileNotFoundError:
         return None
+
+
+class _WorkspaceFile(Protocol):
+    path: Path
+
+    @property
+    def loaded_file_revision(self) -> tuple[int, int, int, int] | None: ...
+
+
+class OwnershipGuard:
+    """Tracks the certified on-disk file stamp across nested project transactions."""
+
+    def __init__(self) -> None:
+        self.certificate: FileCertificate | None = None
+        self._committed: FileCertificate | None = None
+
+    def needs_reload(self, path: Path) -> bool:
+        return file_certificate(path) != self.certificate
+
+    def record_commit(
+        self,
+        path: Path,
+        before_loaded: tuple[int, int, int, int] | None,
+        after_loaded: tuple[int, int, int, int] | None,
+    ) -> None:
+        """Record the on-disk certificate only when this workspace committed a new revision."""
+        if after_loaded is None or after_loaded == before_loaded:
+            return
+        cert = file_certificate(path)
+        if cert is not None and cert[:4] == after_loaded:
+            self._committed = cert
+
+    @contextmanager
+    def scope(self, ws: _WorkspaceFile) -> Iterator[None]:
+        adopted = file_certificate(ws.path)
+        before_loaded = ws.loaded_file_revision
+        previous_committed = self._committed
+        self._committed = None
+        try:
+            yield
+        finally:
+            committed = self._committed
+            self._committed = previous_committed
+            current = file_certificate(ws.path)
+            after_loaded = ws.loaded_file_revision
+            if current == adopted:
+                self.certificate = adopted
+            elif (
+                current is not None
+                and committed is not None
+                and current == committed
+                and after_loaded is not None
+                and after_loaded != before_loaded
+                and after_loaded == current[:4]
+            ):
+                self.certificate = current
+            else:
+                self.certificate = None
 
 
 @dataclass(frozen=True)
