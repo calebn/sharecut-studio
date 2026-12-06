@@ -2502,3 +2502,58 @@ def test_positive_comma_and_unpunctuated_clause_retakes_detected(
     assert hit.end >= words[take2_start_idx - 1].end - 0.08
     assert hit.end <= words[take2_start_idx].start
     assert _kept_words(words, retakes) == expected_kept
+
+
+def test_retake_prefilter_skips_sequence_matcher_on_disjoint_units_and_keeps_exact_hits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from podcast_mcp.edits.tighten import retakes as retakes_module
+    from podcast_mcp.edits.tighten import retakes_guards as guards_module
+
+    # Dense transcript: unrelated distractor sentences mixed with an uncued retake, a cued
+    # short redo, and a two-sentence retake.
+    distractor_words = _build_words(
+        [
+            (["Alpha", "beta", "gamma", "delta."], 0.8),
+            (["Epsilon", "zeta", "eta", "theta."], 0.8),
+            (["Iota", "kappa", "lambda", "mu."], 0.8),
+            (["Nu", "xi", "omicron", "pi."], 0.8),
+            (["Rho", "sigma", "tau", "upsilon."], 0.8),
+        ]
+    )
+    sm_calls = 0
+    real_sm = guards_module.SequenceMatcher
+
+    def counting_sm(*args, **kwargs):
+        nonlocal sm_calls
+        sm_calls += 1
+        return real_sm(*args, **kwargs)
+
+    monkeypatch.setattr(guards_module, "SequenceMatcher", counting_sm)
+
+    tighten_cfg = _defaults_no_pauses()["tighten"]
+    assert retakes_module._collect_retake_candidates(distractor_words, "host", tighten_cfg) == []
+    assert sm_calls == 0
+
+    mixed_words = _build_words(
+        [
+            (["Alpha", "beta", "gamma", "delta."], 0.8),
+            (["We", "built", "this", "microphone", "preamp."], 0.9),
+            (["We", "built", "this", "microphone", "preamp", "yesterday."], 0.8),
+            (["Epsilon", "zeta", "eta", "theta."], 0.8),
+            (["I", "really", "love", "podcasts."], 0.8),
+            (["Wait,", "I", "really", "love", "podcasts."], 0.8),
+            (["Iota", "kappa", "lambda", "mu."], 0.8),
+            (["Good", "rooms", "make", "clean", "recordings."], 0.3),
+            (["Bad", "rooms", "ruin", "vocal", "clarity."], 1.1),
+            (["Good", "rooms", "make", "clean", "recordings."], 0.3),
+            (["Bad", "rooms", "ruin", "vocal", "clarity."], 0.5),
+        ]
+    )
+    hits = retakes_module._collect_retake_candidates(mixed_words, "host", tighten_cfg)
+    assert len(hits) == 3
+    assert [h.reason for h in hits] == [
+        "restart:retake:we built this microphone",
+        "restart:retake:i really love podcasts",
+        "restart:retake:good rooms make clean",
+    ]

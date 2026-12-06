@@ -383,3 +383,102 @@ def test_profile_frame_fallback_preserves_stream_reduction(monkeypatch, layout):
         (samples[i : i + chunk] for i in range(0, samples.size, chunk)), frame, frame
     )
     assert np.array_equal(frame_levels_db(samples, 8000), expected)
+
+
+@pytest.mark.parametrize(("seconds", "expected_reads"), [(10.0, 1), (60.0, 3), (75.0, 3)])
+def test_track_audio_cache_bands_share_one_window_pass_and_match_standalone(
+    monkeypatch, seconds: float, expected_reads: int
+) -> None:
+    from podcast_mcp.edits.audio_cache import TrackAudioCache
+    from podcast_mcp.engines.pcm_cache import TrackRmsCache
+
+    samples = (
+        _signal(seconds)
+        if seconds >= 31.0
+        else np.random.default_rng(9).standard_normal(round(seconds * RATE)).astype(np.float32)
+        * 0.001
+    )
+    waveform = TrackRmsCache(samples=samples, sample_rate=RATE)
+    jump = TrackRmsCache(samples=samples[::2], sample_rate=8000)
+    cache = TrackAudioCache(jump=jump, waveform=waveform)
+
+    calls: list[tuple[float, float]] = []
+    real_window = TrackAudioCache.window
+
+    def counting_window(self, t_start: float, t_end: float) -> np.ndarray:
+        calls.append((t_start, t_end))
+        return real_window(self, t_start, t_end)
+
+    monkeypatch.setattr(TrackAudioCache, "window", counting_window)
+
+    speech = cache.band_levels.all_levels()
+    low = cache.low_band_levels.all_levels()
+
+    assert speech is not None and low is not None
+    assert len(calls) == expected_reads
+    expected_speech = BandLevels(_reader(samples), RATE, SPEECH_BAND).all_levels()
+    expected_low = BandLevels(_reader(samples), RATE, LOW_BAND).all_levels()
+    assert expected_speech is not None and expected_low is not None
+    assert np.array_equal(speech, expected_speech)
+    assert np.array_equal(low, expected_low)
+
+
+def test_build_track_audio_caches_decodes_in_parallel_dedups_and_skips_broken(
+    tmp_path: Path, monkeypatch
+) -> None:
+    import threading
+
+    from podcast_mcp.edits import audio_cache as audio_cache_module
+
+    project = _decoded_project(tmp_path, "host", _speech_over_room(2))
+    guest_path = tmp_path / "raw" / "guest.wav"
+    with wave.open(str(guest_path), "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(RATE)
+        handle.writeframes(np.rint(_speech_over_room(2) * 32767).astype("<i2").tobytes())
+    project.timeline.tracks.extend(
+        [
+            Track(
+                id="guest",
+                label="guest",
+                role=TrackRole.DIALOGUE,
+                media=MediaAsset(path="raw/guest.wav", duration_sec=2.0),
+            ),
+            Track(
+                id="guest_alias",
+                label="guest_alias",
+                role=TrackRole.DIALOGUE,
+                media=MediaAsset(path="raw/guest.wav", duration_sec=2.0),
+            ),
+            Track(
+                id="missing",
+                label="missing",
+                role=TrackRole.DIALOGUE,
+                media=MediaAsset(path="raw/does_not_exist.wav", duration_sec=2.0),
+            ),
+        ]
+    )
+
+    real_decode = audio_cache_module.decode_track
+    barrier = threading.Barrier(2, timeout=5.0)
+    decoded_paths: list[Path] = []
+    lock = threading.Lock()
+
+    def concurrent_decode(path: Path):
+        if path.exists():
+            barrier.wait()
+        with lock:
+            decoded_paths.append(path)
+        return real_decode(path)
+
+    monkeypatch.setattr(audio_cache_module, "decode_track", concurrent_decode)
+
+    caches = build_track_audio_caches(
+        project, ["host", "missing", "guest", "guest_alias", "host", "unknown_track"]
+    )
+
+    assert list(caches) == ["host", "guest", "guest_alias"]
+    assert caches["guest"] is caches["guest_alias"]
+    # host.wav, guest.wav, and does_not_exist.wav each attempted once (guest_alias & duplicate host deduped).
+    assert len(decoded_paths) == 3
