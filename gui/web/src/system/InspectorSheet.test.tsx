@@ -618,6 +618,48 @@ describe("InspectorSheet phone", () => {
     expect(onDismiss).not.toHaveBeenCalled();
   });
 
+  it("settles against the lifted 19 rem half height on a 430 px phone container", () => {
+    const onClose = vi.fn();
+    const onDetentChange = vi.fn();
+    const onDismiss = vi.fn();
+    render(
+      <div data-testid="short-host">
+        <InspectorSheet
+          form="phone"
+          icon="sliders-horizontal"
+          name="Maya"
+          sections={sections}
+          dock={<button type="button">Hear</button>}
+          detent="half"
+          onClose={onClose}
+          onDetentChange={onDetentChange}
+          onDismiss={onDismiss}
+        />
+      </div>,
+    );
+    Object.defineProperty(screen.getByTestId("short-host"), "clientHeight", {
+      value: 430,
+    });
+    const sheet = screen.getByRole("dialog", { name: "Maya" });
+    sheet.getBoundingClientRect = () => ({ height: 304 }) as DOMRect;
+
+    // Small downward nudge (304 -> 260) stays on half instead of snapping to dock.
+    fireEvent.pointerDown(grip(), at(300));
+    moveTo(308, 0);
+    moveTo(352, 200);
+    expect(height(sheet)).toBe("260px");
+    releaseAt(352, 200);
+    expect(onDetentChange).not.toHaveBeenCalled();
+
+    // Dragging down to 160 px (closer to dock 64 than half 304) settles on dock.
+    fireEvent.pointerDown(grip(), at(300));
+    moveTo(308, 250);
+    moveTo(452, 450);
+    expect(height(sheet)).toBe("160px");
+    releaseAt(452, 450);
+    expect(onDetentChange.mock.calls).toEqual([["dock"]]);
+  });
+
   it("has no axe violations at the dock and at half", async () => {
     const first = phone();
     await expectNoA11yViolations(first.container);
