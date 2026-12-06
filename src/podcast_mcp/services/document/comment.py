@@ -15,7 +15,7 @@ from podcast_mcp.edits.comments import (
     set_action_item_done,
     update_comment,
 )
-from podcast_mcp.models.episode import RangeInterval, TimelineComment
+from podcast_mcp.models.episode import EpisodeProject, RangeInterval, TimelineComment
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document.comment_results import (
     CommentActionItemResult,
@@ -59,7 +59,7 @@ class CommentService:
         review_version_id: str | None = None,
         record_guest_receipt: bool = False,
     ) -> TimelineComment:
-        def mutate(p) -> TimelineComment:
+        def mutate(p: EpisodeProject) -> TimelineComment:
             comment = add_comment(
                 p,
                 body=body,
@@ -88,7 +88,7 @@ class CommentService:
         timeline_start: float | None = None,
         timeline_end: float | None = None,
     ) -> TimelineComment:
-        def mutate(p) -> TimelineComment:
+        def mutate(p: EpisodeProject) -> TimelineComment:
             comment = update_comment(
                 p,
                 comment_id,
@@ -108,7 +108,7 @@ class CommentService:
         by: str,
         resolved: bool = True,
     ) -> TimelineComment:
-        def mutate(p) -> TimelineComment:
+        def mutate(p: EpisodeProject) -> TimelineComment:
             comment = resolve_comment(p, comment_id, resolved=resolved, by=by)
             return comment
 
@@ -120,7 +120,7 @@ class CommentService:
         )
 
     def delete(self, comment_id: str) -> CommentDeletedResult:
-        def mutate(p) -> CommentDeletedResult:
+        def mutate(p: EpisodeProject) -> CommentDeletedResult:
             ok = delete_comment(p, comment_id)
             if not ok:
                 raise CodedKeyError(f"comment not found: {comment_id}", code="comment_not_found")
@@ -136,7 +136,7 @@ class CommentService:
         done: bool,
         by: str,
     ) -> CommentActionItemResult:
-        def mutate(p) -> CommentActionItemResult:
+        def mutate(p: EpisodeProject) -> CommentActionItemResult:
             item = set_action_item_done(p, comment_id, action_id, done=done, by=by)
             return CommentActionItemResult(comment_id=comment_id, action_item=item)
 
@@ -147,7 +147,7 @@ class CommentService:
         )
 
     def add_action(self, comment_id: str, text: str) -> CommentActionItemResult:
-        def mutate(p) -> CommentActionItemResult:
+        def mutate(p: EpisodeProject) -> CommentActionItemResult:
             item = add_action_item(p, comment_id, text)
             return CommentActionItemResult(comment_id=comment_id, action_item=item)
 
@@ -166,7 +166,7 @@ class CommentService:
         reply_id: str | None = None,
         record_guest_receipt: bool = False,
     ) -> CommentReplyResult:
-        def mutate(p) -> CommentReplyResult:
+        def mutate(p: EpisodeProject) -> CommentReplyResult:
             reply = add_reply(p, comment_id, body=body, author=author, reply_id=reply_id)
             if record_guest_receipt:
                 p.document_sync.guest_post_receipts[f"reply:{reply.id}"] = True

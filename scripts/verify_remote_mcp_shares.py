@@ -598,9 +598,9 @@ def _run(project: Path, base: str, *, revoke: bool) -> int:
     print("\n=== Summary ===")
     failed = 0
     for report in reports:
-        status = "PASS" if report.ok else "FAIL"
+        tier_status = "PASS" if report.ok else "FAIL"
         n_fail = sum(1 for c in report.checks if not c.ok)
-        print(f"  {status} {report.tier} ({n_fail} failed checks)")
+        print(f"  {tier_status} {report.tier} ({n_fail} failed checks)")
         if not report.ok:
             failed += 1
             for c in report.checks:

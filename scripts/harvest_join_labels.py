@@ -19,18 +19,20 @@ import argparse
 import sys
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from podcast_mcp.config.defaults import load_defaults
+from podcast_mcp.edits.cut_safety import assess_proposed_cut
 from podcast_mcp.edits.join_continuity import (
     JoinContinuityConfig,
+    JoinContinuityReport,
     assess_existing_join,
-    assess_proposed_cut,
 )
 from podcast_mcp.edits.join_labels import load_labels, record_label
-from podcast_mcp.models import load_project
+from podcast_mcp.models import EpisodeProject, load_project
 from podcast_mcp.models.episode import project_file_path
 from podcast_mcp.util.tracks import dialogue_track_ids
 
@@ -41,7 +43,7 @@ def _cfg() -> JoinContinuityConfig:
     return replace(JoinContinuityConfig.from_defaults(load_defaults()), calibrate=False)
 
 
-def _feats(rep) -> dict:
+def _feats(rep: JoinContinuityReport) -> dict[str, Any]:
     return {
         "risk": rep.risk,
         "detectors": {h.name: h.score for h in rep.detectors},
@@ -70,7 +72,7 @@ def _resolve_project_path(raw: Path) -> Path:
     return path
 
 
-def _harvest_pass_joins(project, *, limit: int) -> int:
+def _harvest_pass_joins(project: EpisodeProject, *, limit: int) -> int:
     cfg = _cfg()
     defaults = load_defaults()
     n = 0
@@ -104,7 +106,7 @@ def _harvest_pass_joins(project, *, limit: int) -> int:
     return n
 
 
-def _harvest_fail_from_edit_log(project, *, limit: int) -> int:
+def _harvest_fail_from_edit_log(project: EpisodeProject, *, limit: int) -> int:
     cfg = _cfg()
     defaults = load_defaults()
     n = 0
@@ -112,7 +114,7 @@ def _harvest_fail_from_edit_log(project, *, limit: int) -> int:
         if n >= limit:
             break
         reason = rec.reason or ""
-        tid = (rec.track_ids or [None])[0]
+        tid = rec.track_ids[0] if rec.track_ids else None
         start = rec.source_start
         end = rec.source_end
         if tid is None or start is None or end is None or end <= start:
@@ -154,7 +156,7 @@ def _harvest_fail_from_edit_log(project, *, limit: int) -> int:
     return n
 
 
-def _synthesize_fail_seeds(project, *, limit: int) -> int:
+def _synthesize_fail_seeds(project: EpisodeProject, *, limit: int) -> int:
     """Pad fail labels with scored mid-clips, then bulk synthetic feature rows."""
     cfg = _cfg()
     defaults = load_defaults()

@@ -14,7 +14,7 @@ from podcast_mcp.util.atomic_json import write_json_atomic
 from script_loader import load_script
 
 benchmark = load_script("benchmark_transcribe_backends", register=True)
-scorecard = sys.modules["benchmark_transcription_scorecard"]
+scorecard = sys.modules["scripts.benchmark_transcription_scorecard"]
 
 
 def _word(text: str, start: float) -> TranscriptWord:

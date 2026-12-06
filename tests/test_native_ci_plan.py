@@ -13,7 +13,7 @@ from github_yaml import load_github_yaml
 from script_loader import load_script
 
 cp = load_script("ci_plan", register=True)
-native = sys.modules["ci_native"]
+native = sys.modules["scripts.ci_native"]
 ROOT = Path(__file__).resolve().parents[1]
 
 

@@ -19,8 +19,8 @@ EXEMPTIONS = ROOT / "contracts" / "progress-exemptions.json"
 RICHNESS = ROOT / "contracts" / "progress-richness.json"
 SCHEMA = ROOT / "schemas" / "progress-exemptions.schema.json"
 RICH_SCHEMA = ROOT / "schemas" / "progress-richness.schema.json"
-if str(ROOT / "scripts") not in sys.path:
-    sys.path.insert(0, str(ROOT / "scripts"))
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 
 def _mode() -> str:
@@ -55,7 +55,7 @@ def _load_richness() -> set[str]:
 
 
 def _mcp_tools() -> set[str]:
-    from mcp_tool_discovery import discover_mcp_tool_names
+    from scripts.mcp_tool_discovery import discover_mcp_tool_names
 
     return discover_mcp_tool_names()
 
@@ -65,7 +65,7 @@ def _cli_commands() -> set[str]:
 
     names: set[str] = set()
 
-    def walk(typer_app, prefix: str = "") -> None:
+    def walk(typer_app: Any, prefix: str = "") -> None:
         for cmd in getattr(typer_app, "registered_commands", []) or []:
             name = getattr(cmd, "name", None)
             if not name:

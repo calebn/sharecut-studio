@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 from podcast_mcp.config.defaults import mix_peak_ceiling_db
 from podcast_mcp.engines.ffmpeg import MIX_SEMANTICS_REV, FFmpegEngine
@@ -202,7 +203,7 @@ class _PlayFollow(_PlayStems):
                 code="follow_transcript_needs_dialogue",
             )
 
-        segments: list[dict] = []
+        segments: list[dict[str, Any]] = []
         last_wav: Path | None = None
         last_cmd: list[str] | None = None
 

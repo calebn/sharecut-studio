@@ -348,6 +348,7 @@ class Suite:
         shutil.copytree(FIXTURE, workspace)
         project = load_project(workspace / "episode.sharecut")
         track = project.track_by_id("caleb")
+        assert track is not None
         rendered = self.engine.render_dialogue_track(
             project, track, self.out("dialogue.wav"), load_defaults()
         )

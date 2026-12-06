@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from typing import Any
 
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.transcript_reconcile import maybe_auto_reconcile
@@ -48,7 +49,7 @@ def rerender_preview(
     )
     run_reconcile = bool(should_reconcile and reconciliation_is_stale(project, defaults=defaults))
     defer = defer_reconcile and run_reconcile and not reconcile_before_gate
-    reconciliation_result: dict | None = None
+    reconciliation_result: dict[str, Any] | None = None
     reconciled_fingerprint: str | None = None
     with resolve_progress_task(
         "render",

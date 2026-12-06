@@ -18,10 +18,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from biome_format import biome_format_ts
-from export_document_command_schema import _command_type_name, _schema
-
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from scripts.biome_format import biome_format_ts
+from scripts.export_document_command_schema import _command_type_name, _schema
+
 TYPES = ROOT / "gui" / "web" / "src" / "types"
 PROJECT_OUT = TYPES / "project.generated.ts"
 COMMANDS_OUT = TYPES / "documentCommands.generated.ts"

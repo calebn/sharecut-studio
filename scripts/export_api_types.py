@@ -17,9 +17,8 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
-_SCRIPTS = str(Path(__file__).resolve().parent)
-if _SCRIPTS not in sys.path:
-    sys.path.insert(0, _SCRIPTS)
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 _SRC = str(ROOT / "src")
 if _SRC not in sys.path:
     sys.path.insert(0, _SRC)
@@ -278,7 +277,7 @@ def _declaration(name: str, node: dict[str, Any]) -> str:
 
 
 def _openapi_schema() -> dict[str, Any]:
-    import check_route_inventory
+    from scripts import check_route_inventory
 
     return dict(check_route_inventory.build_app().openapi())
 

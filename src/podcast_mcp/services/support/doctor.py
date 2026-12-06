@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import os
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from podcast_mcp import settings
 from podcast_mcp.config.defaults import cache_dir
@@ -349,7 +351,11 @@ def _kit_library_checks() -> list[DoctorCheck]:
         return [DoctorCheck("warn", f"kit library: cannot be read: {exc}", err=True)]
 
 
-def echo_doctor_report(report: DoctorReport, echo, echo_err) -> None:
+def echo_doctor_report(
+    report: DoctorReport,
+    echo: Callable[[str], Any],
+    echo_err: Callable[[str], Any],
+) -> None:
     """Print checks with the historical `podcast doctor` stream split."""
     for check in report.checks:
         writer = echo_err if check.err else echo

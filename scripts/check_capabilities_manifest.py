@@ -17,8 +17,8 @@ EDIT_SURFACE = ROOT / "contracts" / "edit-surface.json"
 EDIT_SURFACE_SCHEMA = ROOT / "schemas" / "edit-surface.schema.json"
 DOCUMENT_COMMAND_SCHEMA = ROOT / "schemas" / "document-commands.schema.json"
 GUI_SRC = ROOT / "gui" / "web" / "src"
-if str(ROOT / "scripts") not in sys.path:
-    sys.path.insert(0, str(ROOT / "scripts"))
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 
 def _command_ids() -> set[str]:
@@ -133,7 +133,7 @@ def _touch_gestures() -> list[str]:
     return re.findall(r'^\s+"?([a-z][a-z-]*)"?:', block, re.M)
 
 
-def touch_errors(caps: list[dict], schema: dict | None) -> list[str]:
+def touch_errors(caps: list[dict[str, Any]], schema: dict[str, Any] | None) -> list[str]:
     """The touch column names only the grammar's gestures, on command rows.
 
     Which commands each gesture runs is derived from the grammar itself and
@@ -165,7 +165,7 @@ def touch_errors(caps: list[dict], schema: dict | None) -> list[str]:
 
 
 def _mcp_tools() -> set[str]:
-    from mcp_tool_discovery import discover_mcp_tool_names
+    from scripts.mcp_tool_discovery import discover_mcp_tool_names
 
     return discover_mcp_tool_names()
 
@@ -199,7 +199,7 @@ def _cli_entry_error(entry: str, root: Any) -> str | None:
     return None
 
 
-def cli_surface_errors(cap: dict, root: Any) -> list[str]:
+def cli_surface_errors(cap: dict[str, Any], root: Any) -> list[str]:
     """Each ``surfaces.cli`` entry must resolve in the Typer tree, like MCP names."""
     cid = cap.get("id", "<unknown>")
     errors: list[str] = []
@@ -269,7 +269,7 @@ def _as_list(value: object) -> list[str]:
     raise TypeError(f"expected str|list, got {type(value)}")
 
 
-def presence_errors(cap: dict) -> list[str]:
+def presence_errors(cap: dict[str, Any]) -> list[str]:
     """GUI surfaces must declare Look/Hear/Do via a presence block."""
     cid = cap.get("id", "<unknown>")
     surfaces = cap.get("surfaces") or {}
@@ -293,7 +293,7 @@ def presence_errors(cap: dict) -> list[str]:
     return errors
 
 
-def mcp_surface_errors(cap: dict) -> list[str]:
+def mcp_surface_errors(cap: dict[str, Any]) -> list[str]:
     """Host MCP names only, each listed once per row.
 
     One tool may serve several capabilities (approve_edits_tool applies one tighten
@@ -316,7 +316,7 @@ def mcp_surface_errors(cap: dict) -> list[str]:
 EFFECTS = frozenset({"project", "session", "view"})
 
 
-def agent_parity_errors(cap: dict) -> list[str]:
+def agent_parity_errors(cap: dict[str, Any]) -> list[str]:
     """An ``effect: project`` capability needs MCP or CLI, or an approved omit.agent_reason."""
     cid = cap.get("id", "<unknown>")
     effect = cap.get("effect")
@@ -357,10 +357,14 @@ def gui_document_command_types(schema_types: set[str]) -> set[str]:
 
 
 def edit_surface_errors(
-    data: dict, gui_types: set[str], schema_types: set[str], live_mcp: set[str], cli_root: Any
+    data: dict[str, Any],
+    gui_types: set[str],
+    schema_types: set[str],
+    live_mcp: set[str],
+    cli_root: Any,
 ) -> list[str]:
     """Each GUI-sent command type has an edit-surface entry with resolving MCP and CLI twins, a gap or an exemption."""
-    commands: dict[str, dict] = data.get("commands") or {}
+    commands: dict[str, dict[str, Any]] = data.get("commands") or {}
     errors = [
         f"edit-surface: GUI sends {t} but contracts/edit-surface.json does not list it"
         for t in sorted(gui_types - set(commands))
@@ -398,7 +402,7 @@ def edit_surface_errors(
 
 
 def manifest_twin_errors(
-    caps: list[dict], without_cli: list[str], without_mcp: list[str]
+    caps: list[dict[str, Any]], without_cli: list[str], without_mcp: list[str]
 ) -> list[str]:
     """A project GUI row needs MCP and CLI or a listing; a stale listing fails."""
     rows = {c["id"]: c for c in caps}
@@ -432,7 +436,7 @@ def manifest_twin_errors(
     return errors
 
 
-def _needs_twins(cap: dict) -> bool:
+def _needs_twins(cap: dict[str, Any]) -> bool:
     reason = ((cap.get("omit") or {}).get("agent_reason") or "").strip()
     return (
         cap.get("effect") == "project"
@@ -463,7 +467,7 @@ def registry_errors(gui_types: set[str], schema_types: set[str]) -> list[str]:
     return errors
 
 
-def edit_surface_data() -> dict:
+def edit_surface_data() -> dict[str, Any]:
     """contracts/edit-surface.json plus the per-command decisions the registry holds."""
     from podcast_mcp.services.document_sync import edit_surface_commands
 
@@ -471,13 +475,15 @@ def edit_surface_data() -> dict:
     return {**data, "commands": edit_surface_commands()}
 
 
-def _edit_surface_file_errors(caps: list[dict], live_mcp: set[str], cli_root: Any) -> list[str]:
+def _edit_surface_file_errors(
+    caps: list[dict[str, Any]], live_mcp: set[str], cli_root: Any
+) -> list[str]:
     """Check the registry against the GUI, then run the per-command and row rules on its decisions."""
     if not EDIT_SURFACE.is_file():
         return [f"missing {EDIT_SURFACE.relative_to(ROOT)}"]
     data = edit_surface_data()
     try:
-        import jsonschema  # type: ignore
+        import jsonschema
 
         jsonschema.validate(data, json.loads(EDIT_SURFACE_SCHEMA.read_text(encoding="utf-8")))
     except ImportError:
@@ -505,7 +511,7 @@ def main() -> int:
 
     if SCHEMA.is_file():
         try:
-            import jsonschema  # type: ignore
+            import jsonschema
 
             schema = json.loads(SCHEMA.read_text(encoding="utf-8"))
             jsonschema.validate(data, schema)

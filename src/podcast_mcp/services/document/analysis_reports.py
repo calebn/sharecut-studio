@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import cast
+from typing import Any, cast
 
 from podcast_mcp.edits.audio_quality import (
     audio_diagnostics_report,
@@ -84,7 +84,7 @@ class AnalysisReportService(EffectsService):
         *,
         track_id: str | None = None,
         speaker: str | None = None,
-    ) -> list[dict]:
+    ) -> list[dict[str, Any]]:
         tid: str | None = None
         if track_id or speaker:
             tid = self._resolve(track_id, speaker)
@@ -98,7 +98,7 @@ class AnalysisReportService(EffectsService):
         track_id: str | None = None,
         speaker: str | None = None,
         progress: ProgressReporter | None = None,
-    ) -> list[dict]:
+    ) -> list[dict[str, Any]]:
         tid: str | None = None
         if track_id or speaker:
             tid = self._resolve(track_id, speaker)
@@ -114,7 +114,7 @@ class AnalysisReportService(EffectsService):
         start_sec: float | None = None,
         end_sec: float | None = None,
         progress: ProgressReporter | None = None,
-    ) -> list[dict]:
+    ) -> list[dict[str, Any]]:
         tid: str | None = None
         if track_id or speaker:
             tid = self._resolve(track_id, speaker)
@@ -165,7 +165,7 @@ class AnalysisReportService(EffectsService):
         track_id: str | None = None,
         speaker: str | None = None,
         progress: ProgressReporter | None = None,
-    ) -> list[dict]:
+    ) -> list[dict[str, Any]]:
         tid: str | None = None
         if track_id or speaker:
             tid = self._resolve(track_id, speaker)
@@ -179,7 +179,7 @@ class AnalysisReportService(EffectsService):
         track_id: str | None = None,
         speaker: str | None = None,
         progress: ProgressReporter | None = None,
-    ) -> list[dict]:
+    ) -> list[dict[str, Any]]:
         tid: str | None = None
         if track_id or speaker:
             tid = self._resolve(track_id, speaker)

@@ -73,7 +73,9 @@ def _spec(pin: PinnedSnapshot, cache_dir: Path, spec_dir: Path) -> Path:
     return path
 
 
-def _start(python: str, spec: Path, log: Path, env: dict[str, str]) -> process.Popen[bytes]:
+def _start(
+    python: str, spec: Path, log: Path, env: dict[str, str]
+) -> process.Child | process.Popen[Any]:
     with log.open("wb") as err:
         return process.popen(
             [python, "-P", "-m", "podcast_mcp.util.hf_fetch_child", str(spec)],
@@ -98,9 +100,10 @@ def _blob_bytes(cache_dir: Path) -> int:
 def check_download(python: str, pin: PinnedSnapshot, work: Path, env: dict[str, str]) -> None:
     cache = work / "full"
     proc = _start(python, _spec(pin, cache, work), work / "full.log", env)
-    assert proc.stdout is not None
+    stdout = proc.stdout
+    assert stdout is not None
     lines: list[bytes] = []
-    reader = threading.Thread(target=lambda: lines.extend(proc.stdout), daemon=True)  # type: ignore[arg-type]
+    reader = threading.Thread(target=lambda: lines.extend(stdout), daemon=True)
     reader.start()
     try:
         code = proc.wait(timeout=RUN_TIMEOUT_SEC)
@@ -132,11 +135,11 @@ def check_kill(python: str, pin: PinnedSnapshot, work: Path, env: dict[str, str]
     cache = work / "killed"
     sha = dict(pin.file_sha256)["model.bin"]
     blobs = cache / f"models--{pin.hf_repo.replace('/', '--')}" / "blobs"
-    children: list[process.Child] = []
+    children: list[process.Child | process.Popen[Any]] = []
     real_popen = process.popen
     seen = {"partial": False, "cancelled_at": 0.0}
 
-    def recording(*args: Any, **kwargs: Any) -> process.Child:
+    def recording(*args: Any, **kwargs: Any) -> process.Child | process.Popen[Any]:
         child = real_popen(*args, **kwargs)
         children.append(child)
         return child
@@ -154,7 +157,7 @@ def check_kill(python: str, pin: PinnedSnapshot, work: Path, env: dict[str, str]
     patched = (model_manifest._POLL_SEC, model_manifest._child_argv, process.popen)
     model_manifest._POLL_SEC = POLL_SEC
     model_manifest._child_argv = lambda spec: [python, *patched[1](spec)[1:]]
-    process.popen = recording  # type: ignore[assignment]
+    process.popen = recording
     try:
         model_manifest.download_pinned_snapshot(pin, cache, on_progress=sink)
         raise InconclusiveError("the download finished before Cancel could land")

@@ -194,7 +194,7 @@ schema-export:
 	uv run python scripts/export_roles.py
 	uv run python scripts/export_api_types.py
 
-# Static type checks; global strict across src/podcast_mcp and src/podcast_relay (see [tool.mypy]).
+# Static type checks; global strict across src/podcast_mcp, src/podcast_relay, and scripts (see [tool.mypy]).
 typecheck:
 	uv run mypy 2>/dev/null || .venv/bin/mypy 2>/dev/null || mypy
 

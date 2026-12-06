@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from stat import S_ISDIR
-from typing import Literal
+from typing import Any, Literal
 
 from podcast_mcp.export.audio import AUDIO_EXPORT_MEDIA
 from podcast_mcp.export.chapters import render_chapters_json
@@ -411,9 +411,9 @@ class ExportFilesService:
         )
         chapters_text = render_chapters_json(project.chapters) if project.chapters else None
         feed_current: bool | None = None
-        record: dict | None = None
+        record: dict[str, Any] | None = None
         record_read = False
-        parts: dict[str, dict] | None = None
+        parts: dict[str, dict[str, Any]] | None = None
         edit_head: str | None = None
         first_entry: str | None = None
         out: ListedFiles = []
@@ -517,7 +517,7 @@ def _baseline_entry_id(entries: list[HistoryEntry]) -> str | None:
 
 
 def _canonical_audio_current(
-    record: dict, found: ServedFile, edit_head: str, first_entry: str | None
+    record: dict[str, Any], found: ServedFile, edit_head: str, first_entry: str | None
 ) -> bool:
     stamp = record["files"].get(found.id)
     if stamp is None:

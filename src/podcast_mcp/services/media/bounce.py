@@ -8,12 +8,13 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
-from podcast_mcp.config.defaults import mix_peak_ceiling_db
+from podcast_mcp.config.defaults import EffectiveConfig, mix_peak_ceiling_db
 from podcast_mcp.edits.range_target import resolve_range
+from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.timeline_render import timeline_duration_sec
 from podcast_mcp.export.audio import specs_from_extensions, write_audio_formats
 from podcast_mcp.export.names import BOUNCES_DIRNAME, sanitize_export_stem
-from podcast_mcp.models import Track, TrackRole
+from podcast_mcp.models import EpisodeProject, Track, TrackRole
 from podcast_mcp.models.episode import ExactRangeTarget
 from podcast_mcp.pipeline.helpers import ffmpeg
 from podcast_mcp.services.app import ProjectWorkspace
@@ -52,7 +53,7 @@ def _slug(parts: list[str]) -> str:
     return sanitize_export_stem(raw, fallback="bounce", replacement="-", ascii_only=True)
 
 
-def _bounceable_tracks(project, wanted: set[str] | None) -> list[Track]:
+def _bounceable_tracks(project: EpisodeProject, wanted: set[str] | None) -> list[Track]:
     tracks: list[Track] = []
     audible = tracks_with_audio(project)
     for track in project.tracks:
@@ -67,12 +68,12 @@ def _bounceable_tracks(project, wanted: set[str] | None) -> list[Track]:
 
 
 def _render_private_stems(
-    project,
+    project: EpisodeProject,
     tracks: list[Track],
     stem_dir: Path,
     *,
-    defaults: dict,
-    eng,
+    defaults: EffectiveConfig,
+    eng: FFmpegEngine,
     on_stem: Callable[[str, int, int], None] | None = None,
 ) -> list[tuple[Path, float]]:
     """Render bounce stems into ``stem_dir`` — never touch shared ``artifacts/tracks/``.

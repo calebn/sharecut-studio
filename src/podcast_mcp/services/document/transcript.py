@@ -232,7 +232,7 @@ class TranscriptService(WorkspaceService):
             job_count = 1 if track_id else len(dialogue_transcribe_jobs(self.ws.project))
             self._engine.load_word_aligner(job_count=job_count)
 
-        def mutate(p) -> list[str]:
+        def mutate(p: EpisodeProject) -> list[str]:
             jobs = [track_transcribe_job(p, track_id)] if track_id else dialogue_transcribe_jobs(p)
             # An explicit transcribe is an attended overwrite: edited transcripts are
             # replaced with a warning, never silently, and nothing else is touched.
@@ -252,7 +252,7 @@ class TranscriptService(WorkspaceService):
 
         return self.ws.mutate("before transcribe", "after transcribe", mutate)
 
-    def seed(self, canned: dict) -> list[str]:
+    def seed(self, canned: dict[str, Any]) -> list[str]:
         """Replace the transcripts with canned ``per_track`` JSON (plus ``combined`` when given)."""
         per = [Transcript.model_validate(t) for t in canned.get("per_track", [])]
         with self.ws.transaction() as p:
@@ -700,7 +700,7 @@ class TranscriptService(WorkspaceService):
             )
         )
 
-    def low_confidence_words(self, threshold: float | None = None) -> list[dict]:
+    def low_confidence_words(self, threshold: float | None = None) -> list[dict[str, Any]]:
         """Unsure words; ``None`` uses the project's ``analysis.unsure_word_confidence``."""
         return list_low_confidence(
             self.ws.project, self.unsure_threshold() if threshold is None else threshold
@@ -723,7 +723,7 @@ class TranscriptService(WorkspaceService):
         track_id: str,
         corrections: list[dict[str, Any]],
     ) -> int:
-        def mutate(p) -> int:
+        def mutate(p: EpisodeProject) -> int:
             return verify_words(p, track_id, corrections)
 
         return self.ws.mutate(
@@ -741,7 +741,7 @@ class TranscriptService(WorkspaceService):
     ) -> int:
         """History-safe batch: word + phrase corrections in one undo step."""
 
-        def mutate(p) -> int:
+        def mutate(p: EpisodeProject) -> int:
             return apply_transcript_corrections(p, track_id, words=words, phrases=phrases)
 
         return self.ws.mutate(

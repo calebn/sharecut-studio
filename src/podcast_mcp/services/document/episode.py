@@ -18,6 +18,7 @@ from podcast_mcp.models import (
     FADER_MIN_DB,
     PROJECT_NAME_MAX_CHARS,
     RECORD_SESSION_NAME_MAX_CHARS,
+    EpisodeProject,
     Track,
     TrackRole,
 )
@@ -103,7 +104,7 @@ class EpisodeService:
         """Set the project's display name; the folder and files keep their names."""
         cleaned = _clean_project_name(name)
 
-        def mutate(p) -> None:
+        def mutate(p: EpisodeProject) -> None:
             p.meta.name = cleaned
 
         self.ws.mutate(
@@ -125,7 +126,7 @@ class EpisodeService:
                 f"no landed record session: {session_id}", code="record_session_unknown"
             )
 
-        def mutate(p) -> None:
+        def mutate(p: EpisodeProject) -> None:
             for row in p.editorial.record_sessions:
                 if row.session_id == session_id:
                     row.name = cleaned
@@ -158,7 +159,7 @@ class EpisodeService:
         with operation(project_ref(self.ws.project)):
             audio, store = ensure_audio_in_workspace(Path(self.ws.project.workspace_dir), audio_in)
 
-            def mutate(p) -> None:
+            def mutate(p: EpisodeProject) -> None:
                 track = Track(
                     id=track_id,
                     label=label or track_id,
@@ -211,7 +212,7 @@ class EpisodeService:
             raise CodedValueError(f"track already exists: {track_id}", code="track_exists")
         _validate_track_names(label=label, speaker=speaker)
 
-        def mutate(p) -> None:
+        def mutate(p: EpisodeProject) -> None:
             p.tracks.append(
                 Track(
                     id=track_id,
@@ -252,7 +253,7 @@ class EpisodeService:
         with operation(project_ref(self.ws.project)):
             audio, store = ensure_audio_in_workspace(Path(self.ws.project.workspace_dir), audio_in)
 
-            def mutate(p) -> None:
+            def mutate(p: EpisodeProject) -> None:
                 track = p.track_by_id(track_id)
                 if track is None:
                     raise unknown_track(track_id)
@@ -315,7 +316,7 @@ class EpisodeService:
             )
         _validate_track_names(label=label, speaker=speaker)
 
-        def mutate(p) -> None:
+        def mutate(p: EpisodeProject) -> None:
             track = p.track_by_id(track_id)
             if track is None:
                 raise unknown_track(track_id)
@@ -358,7 +359,7 @@ class EpisodeService:
             )
         value = round(value, 2)
 
-        def mutate(p) -> None:
+        def mutate(p: EpisodeProject) -> None:
             track = p.track_by_id(track_id)
             if track is None:
                 raise unknown_track(track_id)
@@ -387,7 +388,7 @@ class EpisodeService:
         if self.ws.project.track_by_id(track_id) is None:
             raise unknown_track(track_id)
 
-        def mutate(p) -> None:
+        def mutate(p: EpisodeProject) -> None:
             track = p.track_by_id(track_id)
             if track is None:
                 raise unknown_track(track_id)
@@ -409,7 +410,7 @@ class EpisodeService:
         if self.ws.project.track_by_id(track_id) is None:
             raise unknown_track(track_id)
 
-        def mutate(p) -> None:
+        def mutate(p: EpisodeProject) -> None:
             p.tracks = [t for t in p.tracks if t.id != track_id]
             p.clips = [c for c in p.clips if c.track_id != track_id]
             p.transcripts = [t for t in p.transcripts if t.track_id != track_id]
@@ -476,7 +477,7 @@ class EpisodeService:
         if self.ws.project.track_by_id(track_id) is None:
             raise unknown_track(track_id)
 
-        def mutate(p) -> None:
+        def mutate(p: EpisodeProject) -> None:
             tracks = list(p.tracks)
             current = next(i for i, t in enumerate(tracks) if t.id == track_id)
             track = tracks.pop(current)

@@ -9,7 +9,9 @@ the host's own agents are told apart by surface.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from enum import StrEnum
+from typing import Any
 
 from podcast_mcp.edits.edit_reasons import GUEST_SUGGEST_REASON
 from podcast_mcp.services.document_sync.capabilities import (
@@ -144,7 +146,7 @@ def range_reason(
     return "host:range" if range_policy == "apply" else "agent:range"
 
 
-def structural_mode_from_payload(payload: dict) -> StructuralMutationMode:
+def structural_mode_from_payload(payload: Mapping[str, Any]) -> StructuralMutationMode:
     """Read injected ``_structural_mode`` (set by DocumentSyncService.submit)."""
     raw = payload.get("_structural_mode", StructuralMutationMode.APPLY.value)
     try:

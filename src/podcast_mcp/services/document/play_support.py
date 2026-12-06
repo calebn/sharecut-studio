@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from podcast_mcp.models import Track
 from podcast_mcp.util.fingerprint import mtime_ns_if_file
@@ -34,7 +35,7 @@ class PlayResult:
     start_sec: float
     end_sec: float
     tier: str
-    compare_segments: list[dict] | None = None
+    compare_segments: list[dict[str, Any]] | None = None
     render_busy: bool = False
 
 

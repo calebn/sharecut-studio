@@ -5,10 +5,15 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import sys
 import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
+
+_REPO = str(Path(__file__).resolve().parents[1])
+if _REPO not in sys.path:
+    sys.path.insert(0, _REPO)
 
 
 @contextmanager
@@ -67,7 +72,7 @@ def main(argv: list[str] | None = None) -> int:
         with tempfile.TemporaryDirectory(prefix="record-proof-", dir=args.scratch_parent) as tmp:
             scratch = Path(tmp)
             with isolated_state(scratch):
-                from record_session_proof import (
+                from scripts.record_session_proof import (
                     DEFAULT_PART_SECONDS,
                     DEFAULT_SEGMENT_SECONDS,
                     KEEPER_SAMPLE_RATE,

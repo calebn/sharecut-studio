@@ -22,6 +22,7 @@ from podcast_mcp.effects.results import (
 )
 from podcast_mcp.engines.effect_filters import is_supported_effect, supported_effect_names
 from podcast_mcp.engines.models.registry import require_model
+from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.document.service_base import WorkspaceService
 from podcast_mcp.util.coded_error import CodedValueError
 
@@ -63,7 +64,7 @@ class EffectsService(WorkspaceService):
         if needs_model:
             require_model("rnnoise")
 
-        def mutate(p) -> AddEffectResult:
+        def mutate(p: EpisodeProject) -> AddEffectResult:
             if preset and specs is not None:
                 chain = apply_specs_to_chain(p, tid, specs)
             elif effect:
@@ -83,7 +84,7 @@ class EffectsService(WorkspaceService):
     ) -> RemoveEffectResult:
         tid = self._resolve(track_id, speaker)
 
-        def mutate(p) -> RemoveEffectResult:
+        def mutate(p: EpisodeProject) -> RemoveEffectResult:
             removed = remove_effect(p, tid, effect)
             return RemoveEffectResult(track_id=tid, removed=removed)
 

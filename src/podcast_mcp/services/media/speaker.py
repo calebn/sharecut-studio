@@ -240,7 +240,7 @@ class SpeakerService:
         backend = resolve_speaker_backend()
         track_ids = [track_id] if track_id else None
 
-        def mutate(p):
+        def mutate(p: EpisodeProject) -> Mapping[str, Any]:
             return label_track_home_speaker(
                 p,
                 ctx.speaker_id,
@@ -282,7 +282,7 @@ class SpeakerService:
     ) -> Mapping[str, Any]:
         ctx = load_transcript_context(self.ws.project.workspace_path())
 
-        def mutate(p):
+        def mutate(p: EpisodeProject) -> Mapping[str, Any]:
             return run_speaker_attribution(
                 p,
                 ctx,

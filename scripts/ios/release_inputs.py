@@ -173,6 +173,7 @@ def read_private_file(path: Path, checkout: Path) -> tuple[dict[str, str], list[
     if problems:
         return {}, [InputProblem(path.name, source, why) for why in problems]
     values: dict[str, str] = {}
+    parse_problems: list[InputProblem] = []
     for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
         text = line.strip()
         if not text or text.startswith("#"):
@@ -180,14 +181,14 @@ def read_private_file(path: Path, checkout: Path) -> tuple[dict[str, str], list[
         name, equals, value = text.partition("=")
         name = name.strip()
         if not equals or name not in SECRET_NAMES:
-            problems.append(
+            parse_problems.append(
                 InputProblem(
                     f"{path.name} line {number}", source, "is not NAME=value for a known name"
                 )
             )
             continue
         values[name] = value.strip().strip("'\"")
-    return values, problems
+    return values, parse_problems
 
 
 def private_values(

@@ -81,13 +81,17 @@ _MAX_WINDOWS_PID = 0xFFFFFFFF
 
 
 def _kernel32() -> tuple[Any, Callable[[], int]] | None:
+    win_dll = getattr(ctypes, "WinDLL", None)
+    get_last_error = getattr(ctypes, "get_last_error", None)
+    if win_dll is None or not callable(get_last_error):
+        return None
     try:
-        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
+        kernel32 = win_dll("kernel32", use_last_error=True)
         kernel32.OpenProcess.restype = ctypes.c_void_p
         kernel32.OpenProcess.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32]
         kernel32.GetExitCodeProcess.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
         kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
-        return kernel32, ctypes.get_last_error  # type: ignore[attr-defined]
+        return kernel32, cast(Callable[[], int], get_last_error)
     except (AttributeError, ImportError, OSError):
         return None
 
@@ -517,7 +521,7 @@ class InProcessChild:
     ``/dev/null`` here, never inherited from the parent as ``Popen`` would.
     """
 
-    pid = None
+    pid: int | None = None
 
     def __init__(
         self,
@@ -745,16 +749,14 @@ def _spawn(
     cwd: str | Path | None = None,
     env: Mapping[str, str] | None = None,
     start_new_session: bool = False,
-) -> subprocess.Popen[Any]:
+) -> Child | subprocess.Popen[Any]:
     if cmd[0] in _IN_PROCESS_TOOLS:
         backend = (
             _in_process_whisper_backend if cmd[0] == IN_PROCESS_WHISPER else _in_process_backend
         )
         if host_platform.current().media_tools != "in_process" or backend is None:
             raise SpawnUnavailableError(errno.ENOSYS, "In-process media tools are not available.")
-        return InProcessChild(  # type: ignore[return-value]
-            cmd, backend, stdin=stdin, stdout=stdout, stderr=stderr, text=text
-        )
+        return InProcessChild(cmd, backend, stdin=stdin, stdout=stdout, stderr=stderr, text=text)
     if not host_platform.current().can_spawn_processes:
         raise SpawnUnavailableError(errno.ENOSYS, "This device can't start other programs.")
     cmd = _with_niceness(cmd)
@@ -798,14 +800,12 @@ def using_runner(runner: Runner) -> Iterator[None]:
     The installer owns what ``_spawn`` does on desktop: the ``can_spawn_processes`` gate,
     niceness and the ``detached_children`` registry do not apply to a runner's children, and
     ``kill_detached_children`` does not see them.
-
-    The ``type: ignore`` exists because a runner returns a ``Child``, not a ``Popen``.
     """
     global _spawn
     with _runner_lock:
         if _spawn is not _DESKTOP_SPAWN:
             raise RuntimeError("a runner is already installed")
-        _spawn = runner  # type: ignore[assignment]
+        _spawn = runner
     try:
         yield
     finally:
@@ -873,7 +873,7 @@ def popen(
     cwd: str | Path | None = None,
     env: Mapping[str, str] | None = None,
     start_new_session: bool = False,
-) -> subprocess.Popen[Any]:
+) -> Child | subprocess.Popen[Any]:
     return _spawn(
         _check_argv(argv),
         stdin=stdin,

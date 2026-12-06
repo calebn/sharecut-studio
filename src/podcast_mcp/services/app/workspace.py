@@ -432,7 +432,7 @@ class ProjectWorkspace:
         fn: Callable[[EpisodeProject], T],
         *,
         operation: str | None = None,
-        params: dict | None = None,
+        params: dict[str, Any] | None = None,
         on_failure: Callable[[RollbackOutcome], None] | None = None,
     ) -> T:
         """Run ``fn`` on the saved project as an undoable mutation and commit it, inside ``transaction()``.

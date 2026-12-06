@@ -49,7 +49,7 @@ from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
 from podcast_mcp.edits.transcript_search import TranscriptMatch
 from podcast_mcp.edits.unsure_words import NothingLeftToApply, hold_unsure_actions, hold_unsure_cuts
 from podcast_mcp.engines.render_status import render_status_report
-from podcast_mcp.models import CutIntent, EditDecision, EditMode
+from podcast_mcp.models import CutIntent, EditDecision, EditMode, EpisodeProject
 from podcast_mcp.models.episode import ExactRangeTarget
 from podcast_mcp.project.history.manager import (
     apply_snapshot_to_project,
@@ -240,7 +240,7 @@ class EditService(PendingOpsServiceMixin, CutMutatingService):
     ) -> int:
         self._require_refine_clear()
 
-        def mutate(p) -> int:
+        def mutate(p: EpisodeProject) -> int:
             created = apply_edit_plan(
                 p,
                 edits,
@@ -409,7 +409,7 @@ class EditService(PendingOpsServiceMixin, CutMutatingService):
             if not ids:
                 return 0  # nothing left to apply: nothing to save or undo
 
-        def mutate(p) -> int:
+        def mutate(p: EpisodeProject) -> int:
             nonlocal ids
             if unsure_out is not None:  # a save since the check above can add an unsure word
                 ids = hold_unsure_cuts(p, ids, line, unsure_out)
@@ -561,7 +561,7 @@ class EditService(PendingOpsServiceMixin, CutMutatingService):
         return SuggestedActionsApplied.from_result(result)
 
     def reject(self, ids: list[str], *, allow_exact: bool = False) -> int:
-        def mutate(p) -> int:
+        def mutate(p: EpisodeProject) -> int:
             if not allow_exact and any(
                 e.id in ids and e.exact_range is not None for e in p.edit_decisions
             ):
@@ -584,7 +584,7 @@ class EditService(PendingOpsServiceMixin, CutMutatingService):
         expected: PendingEditBaseline | None = None,
         boundary_intent: CutIntent = CutIntent.PROGRAMMATIC,
     ) -> EditDecision:
-        def mutate(p) -> EditDecision:
+        def mutate(p: EpisodeProject) -> EditDecision:
             return update_pending_edit(
                 p,
                 edit_id,
@@ -640,7 +640,7 @@ class EditService(PendingOpsServiceMixin, CutMutatingService):
     ) -> TightenProposal:
         self._require_refine_clear()
 
-        def mutate(p) -> TightenProposal:
+        def mutate(p: EpisodeProject) -> TightenProposal:
             return propose_tighten_edits(
                 p, self.ws.effective_config(), edit_mode=edit_mode, intensity=intensity
             )
@@ -683,7 +683,7 @@ class EditService(PendingOpsServiceMixin, CutMutatingService):
                 return 0
             snapshot = snapshot_from_project(staged)
 
-            def mutate(p) -> int:
+            def mutate(p: EpisodeProject) -> int:
                 apply_snapshot_to_project(p, snapshot)
                 return applied
 

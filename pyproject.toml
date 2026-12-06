@@ -177,8 +177,10 @@ addopts = [
 ]
 
 [tool.mypy]
-files = ["src/podcast_mcp", "src/podcast_relay"]
+files = ["src/podcast_mcp", "src/podcast_relay", "scripts"]
 python_version = "3.12"
+explicit_package_bases = true
+mypy_path = ["src"]
 # Platform checks live in util/host_platform.py, which mypy cannot narrow on, so every
 # machine checks the Linux view CI checks (os.listxattr, fcntl and the like exist there).
 platform = "linux"
@@ -198,51 +200,15 @@ module = [
     "botocore.*",
     "ctranslate2.*",
     "faster_whisper.*",
+    "jsonschema.*",
     "onnxruntime.*",
     "parselmouth.*",
+    "soundfile.*",
+    "speechbrain.*",
+    "torch.*",
     "yaml.*",
 ]
 ignore_missing_imports = true
-
-# Shrink-only legacy allowlist for modules that predate global strict typing.
-# Every new module in src/ and every unlisted module runs full strict checks from day 1.
-# Ratcheted by tests/test_strict_typing_ratchet.py; remove entries as modules are annotated.
-[[tool.mypy.overrides]]
-module = [
-    "podcast_mcp.services.app.workspace",
-    "podcast_mcp.services.collaboration.guest_requests",
-    "podcast_mcp.services.collaboration.review_peaks",
-    "podcast_mcp.services.document.analysis",
-    "podcast_mcp.services.document.analysis_reports",
-    "podcast_mcp.services.document.clip",
-    "podcast_mcp.services.document.comment",
-    "podcast_mcp.services.document.edit",
-    "podcast_mcp.services.document.edit_suggest",
-    "podcast_mcp.services.document.effects",
-    "podcast_mcp.services.document.episode",
-    "podcast_mcp.services.document.export_files",
-    "podcast_mcp.services.document.play",
-    "podcast_mcp.services.document.play_follow",
-    "podcast_mcp.services.document.play_support",
-    "podcast_mcp.services.document.timeline",
-    "podcast_mcp.services.document.transcript",
-    "podcast_mcp.services.document_sync.policy",
-    "podcast_mcp.services.media.bounce",
-    "podcast_mcp.services.media.ingest",
-    "podcast_mcp.services.media.speaker",
-    "podcast_mcp.services.media.transcript_precorrect",
-    "podcast_mcp.services.pipeline.preview",
-    "podcast_mcp.services.pipeline.service",
-    "podcast_mcp.services.record.service",
-    "podcast_mcp.services.share_auth.oauth_flow",
-    "podcast_mcp.services.support.doctor",
-    "podcast_mcp.util.dsp",
-]
-disallow_untyped_defs = false
-disallow_incomplete_defs = false
-disallow_any_generics = false
-strict_equality = false
-warn_unused_ignores = false
 
 [tool.basedpyright]
 pythonVersion = "3.12"

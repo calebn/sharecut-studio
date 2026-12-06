@@ -208,6 +208,7 @@ def violations(path: Path) -> list[tuple[int, str, str]]:
     for node in ast.walk(tree):
         if _is_negative_number(node):
             assert isinstance(node, ast.UnaryOp) and isinstance(node.operand, ast.Constant)
+            assert isinstance(node.operand.value, (int, float))
             compared, names = _context(node, parents, direct=False)
             literal = f"-{node.operand.value}"
             levels = [name for name in names if _reads_as(name, LEVEL_TOKENS)]
