@@ -12,6 +12,7 @@ TRACK_SLICE_COMMANDS: frozenset[str] = frozenset({"ReorderTrack"})
 TRANSCRIPT_AUDIO_COMMANDS: frozenset[str] = frozenset(
     {
         "ApplyTranscriptCleanup",
+        "PrecorrectTranscript",
         "CorrectTranscriptPhrase",
         "ReplaceTranscriptMatches",
         "SetTranscriptWordAutomatic",

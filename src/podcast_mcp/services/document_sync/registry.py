@@ -396,6 +396,16 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             mcp=named("apply_transcript_cleanup_tool"),
             cli=named("podcast transcript cleanup-batch"),
         ),
+        "PrecorrectTranscript": CommandSpec(
+            payload=p.PrecorrectTranscriptPayload,
+            handler=transcript.precorrect_transcript,
+            host_only_reason="uses the host's transcript context and correction reports",
+            family="transcript",
+            gui=NO_GUI_SENDER,
+            mcp=named("precorrect_transcript_tool"),
+            cli=named("podcast transcript precorrect --apply"),
+            generic_refusal="Use precorrect_transcript_tool or podcast transcript precorrect --apply to receive the detailed report.",
+        ),
         "VerifyTranscript": CommandSpec(
             payload=p.VerifyTranscriptPayload,
             handler=transcript.verify_transcript,

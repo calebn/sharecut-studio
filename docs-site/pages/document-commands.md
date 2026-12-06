@@ -71,6 +71,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `MoveClips` | `clips` (array[object]) | — |
 | `MoveSegment` | `insert_at` (number), `source_end` (number), `source_start` (number) | — |
 | `PasteSegment` | `duration` (number), `insert_at` (number), `mode` (ripple \| gap) | `extracts` (array[object]) |
+| `PrecorrectTranscript` | — | — |
 | `ProposeChapter` | `time` (number), `title` (string) | `end` (number \| null), `reason` (string), `url` (string \| null) |
 | `ProposeDucking` | — | `attack_sec` (number), `depth_db` (number \| null), `dialogue_track_ids` (array \| null), `expected_plan_token` (string \| null), `expected_points` (array \| null), `hold_sec` (number), `min_gap_sec` (number), `min_speech_sec` (number), `reason` (string), `release_sec` (number), `track_ids` (array \| null) |
 | `ProposeEnvelope` | `track_id` (string) | `expected_points` (array \| null), `points` (array[object]), `reason` (string) |

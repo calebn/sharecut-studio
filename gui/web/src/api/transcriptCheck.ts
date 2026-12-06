@@ -66,3 +66,22 @@ export async function markTranscriptChecked(
   );
   return response.json() as Promise<TranscriptCheckStatus>;
 }
+
+export type CorrectionReportResult =
+  | { report_status: "available"; report: Record<string, unknown> }
+  | { report_status: "unavailable" };
+
+export async function loadCorrectionReport(
+  projectPath: string,
+  commandId: string,
+): Promise<CorrectionReportResult> {
+  requireHost(projectPath);
+  const params = new URLSearchParams({
+    path: projectPath,
+    command_id: commandId,
+  });
+  const response = await apiFetch(HOST_KEY, {
+    host: `/api/transcript/precorrect/report?${params}`,
+  });
+  return response.json() as Promise<CorrectionReportResult>;
+}

@@ -129,6 +129,13 @@ def precorrect_transcript_tool(
     )
 
 
+def precorrect_report_tool(project_path: str, command_id: str) -> str:
+    """Read a saved correction report without applying the edit again."""
+    return to_json(
+        TranscriptPrecorrectService(ProjectWorkspace.open(project_path)).report(command_id)
+    )
+
+
 def transcript_refine_status_tool(project_path: str) -> str:
     """Report the transcript-refine gate status (blocking approve_edits while open)."""
     ws = ProjectWorkspace.open(project_path)
@@ -708,6 +715,7 @@ def register(mcp: MCPServer) -> None:
         export_transcript,
         list_exported_transcripts,
         precorrect_transcript_tool,
+        precorrect_report_tool,
         transcript_refine_status_tool,
         transcript_refine_brief_tool,
         transcript_refine_done_tool,

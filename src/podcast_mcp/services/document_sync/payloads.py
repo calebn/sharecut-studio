@@ -13,6 +13,7 @@ from uuid import uuid4
 from pydantic import (
     BaseModel,
     BeforeValidator,
+    ConfigDict,
     Field,
     SerializerFunctionWrapHandler,
     StrictInt,
@@ -554,6 +555,10 @@ class ApplyTranscriptCleanupPayload(BaseModel):
     track_id: str
     words: list[WordCorrectionItem] | None = None
     phrases: list[PhraseCorrectionItem] | None = None
+
+
+class PrecorrectTranscriptPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
 
 
 class VerifyTranscriptPayload(BaseModel):
@@ -1377,6 +1382,11 @@ class ApplyTranscriptCleanupCommand(DocumentCommandEnvelope):
     payload: ApplyTranscriptCleanupPayload
 
 
+class PrecorrectTranscriptCommand(DocumentCommandEnvelope):
+    type: Literal["PrecorrectTranscript"] = "PrecorrectTranscript"
+    payload: PrecorrectTranscriptPayload
+
+
 class VerifyTranscriptCommand(DocumentCommandEnvelope):
     type: Literal["VerifyTranscript"] = "VerifyTranscript"
     payload: VerifyTranscriptPayload
@@ -1732,6 +1742,7 @@ DocumentCommandBody = Annotated[
     | CorrectTranscriptWordCommand
     | ApplyTranscriptCleanupCommand
     | VerifyTranscriptCommand
+    | PrecorrectTranscriptCommand
     | CorrectTranscriptPhraseCommand
     | SetTranscriptWordSuppressedCommand
     | SetTranscriptWordAutomaticCommand

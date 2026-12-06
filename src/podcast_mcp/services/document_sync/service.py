@@ -26,6 +26,7 @@ from podcast_mcp.edits.transcript_timing import TranscriptTimingChangedError
 from podcast_mcp.models import EpisodeProject, SavedDocumentCommand
 from podcast_mcp.models.history import StepOwners
 from podcast_mcp.project.history import StaleHistoryError
+from podcast_mcp.project.precorrect_report import precorrect_report_reference
 from podcast_mcp.project.store import WriteGrantKind, commit_landed, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import (
@@ -368,7 +369,14 @@ def journal_saved_command(store: SyncStore, project: EpisodeProject) -> JournalC
         client_seq=saved.client_seq,
         role=saved.role,
         type=saved.type,
-        payload={**saved.payload, "result": None},
+        payload={
+            **saved.payload,
+            "result": (
+                precorrect_report_reference(saved.command_id)
+                if saved.type == "PrecorrectTranscript"
+                else None
+            ),
+        },
         causation_id=saved.causation_id,
         apply_fn=_journal_snapshot,
         empty_snap_fn=_empty_journal_snapshot,
@@ -439,6 +447,18 @@ class DocumentSyncService:
         return self._store or _existing_store_at(
             document_db_path(self.project), project_ref(self.project)
         )
+
+    def has_precorrect_report(self, command_id: str) -> bool:
+        """A committed edit can name a result even before journal recovery."""
+        if any(
+            entry.operation == "precorrect_transcript"
+            and (entry.params or {}).get("command_id") == command_id
+            for entry in self.ws.project.history.entries
+        ):
+            return True
+        store = self._existing_store()
+        row = None if store is None else store.find_by_command_id(command_id)
+        return row is not None and row["type"] == "PrecorrectTranscript"
 
     def _current_server_seq(self) -> int:
         store = self._existing_store()

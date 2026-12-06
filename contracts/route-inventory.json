@@ -1290,6 +1290,12 @@
     },
     {
       "gate": "host",
+      "handler": "podcast_mcp.gui.routes.transcript:precorrect_report",
+      "method": "GET",
+      "path": "/api/transcript/precorrect/report"
+    },
+    {
+      "gate": "host",
       "handler": "podcast_mcp.gui.routes.transcript:transcript_refine_done",
       "method": "POST",
       "path": "/api/transcript/refine/done"

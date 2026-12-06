@@ -421,8 +421,20 @@ def transcript_precorrect_cmd(
     result = TranscriptPrecorrectService(ws).precorrect(
         dry_run=dry_run,
         progress=get_progress(),
+        client_id=cli_actor(),
+        cli=True,
     )
     typer.echo(json.dumps(result, indent=2))
+
+
+@transcript_app.command("precorrect-report")
+def transcript_precorrect_report_cmd(
+    project: Path = typer.Option(..., "--project"),
+    command_id: str = typer.Option(..., "--command-id"),
+) -> None:
+    """Read a saved correction report without applying the edit again."""
+    ws = ProjectWorkspace.open(project)
+    typer.echo(json.dumps(TranscriptPrecorrectService(ws).report(command_id), indent=2))
 
 
 @transcript_app.command("refine-status")

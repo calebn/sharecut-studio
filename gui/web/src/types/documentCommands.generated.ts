@@ -41,6 +41,7 @@ export type DocumentCommandType =
   | "MoveClips"
   | "MoveSegment"
   | "PasteSegment"
+  | "PrecorrectTranscript"
   | "ProposeChapter"
   | "ProposeDucking"
   | "ProposeEnvelope"
@@ -147,6 +148,7 @@ export const DocumentCommand = {
   MoveClips: "MoveClips",
   MoveSegment: "MoveSegment",
   PasteSegment: "PasteSegment",
+  PrecorrectTranscript: "PrecorrectTranscript",
   ProposeChapter: "ProposeChapter",
   ProposeDucking: "ProposeDucking",
   ProposeEnvelope: "ProposeEnvelope",

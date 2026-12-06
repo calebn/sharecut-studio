@@ -1,21 +1,27 @@
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
 from filelock import Timeout
+from pydantic import TypeAdapter
 from typing_extensions import TypedDict
 
-from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.transcript_precorrect import PrecorrectOutcome, run_precorrect_transcript
 from podcast_mcp.edits.transcript_reuse import language_changed
 from podcast_mcp.engines.analysis_policy import AnalysisPolicy
 from podcast_mcp.engines.asr_options import normalize_language
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.project.io import open_project, read_transcript_vocabulary_state
+from podcast_mcp.project.precorrect_report import (
+    PrecorrectReportReference,
+    load_precorrect_report,
+    precorrect_report_reference,
+    save_precorrect_report,
+)
 from podcast_mcp.project.store import TranscriptVocabularyState
 from podcast_mcp.project.transcript_context import (
     DEFAULT_PROMPT_PRIMER,
@@ -33,7 +39,7 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media.transcript_precorrect_results import TranscriptVocabularyView
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.plain_text import require_plain_term
-from podcast_mcp.util.progress import ProgressReporter, resolve_progress
+from podcast_mcp.util.progress import ProgressReporter, bind_progress, resolve_progress
 from podcast_mcp.util.project_state import TRANSCRIPT_CONTEXT_BUSY_MESSAGE
 
 
@@ -215,48 +221,81 @@ class TranscriptPrecorrectService:
         *,
         dry_run: bool = True,
         progress: ProgressReporter | None = None,
-        defaults: EffectiveConfig | None = None,
-    ) -> PrecorrectOutcome:
-        defaults = defaults if defaults is not None else self.ws.effective_config()
-        ctx = self.load_context()
-        policy = AnalysisPolicy.from_defaults(defaults)
-
-        def mutate(p: EpisodeProject) -> PrecorrectOutcome:
-            result = run_precorrect_transcript(
-                p,
-                dry_run=False,
-                policy=policy,
-                progress=resolve_progress(progress),
-                context=ctx,
-                defaults=defaults,
-            )
-            return result.to_dict()
-
+        client_id: str = "mcp-agent",
+        cli: bool = False,
+    ) -> Mapping[str, Any]:
         if dry_run:
+            defaults = self.ws.effective_config()
             result = run_precorrect_transcript(
                 self.ws.project,
                 dry_run=True,
-                policy=policy,
+                policy=AnalysisPolicy.from_defaults(defaults),
                 progress=resolve_progress(progress),
-                context=ctx,
+                context=self.load_context(),
                 defaults=defaults,
             )
             return result.to_dict()
 
-        from podcast_mcp.services.document_sync import SystemHistorySpec, submit_system_mutation
+        from podcast_mcp.services.document_sync import submit_host_document_command
 
-        return submit_system_mutation(
-            self.ws,
-            "transcript precorrect",
+        with bind_progress(resolve_progress(progress)):
+            reply = submit_host_document_command(
+                self.ws.path,
+                "PrecorrectTranscript",
+                {},
+                client_id=client_id,
+                role="cli" if cli else "agent",
+                include_snapshot=False,
+            )
+        self.ws.reload()
+        return self.report(str(reply["command"]["command_id"]))
+
+    def apply_named(self) -> PrecorrectReportReference:
+        """Run the existing correction inside the dispatcher-owned history mutation."""
+        saved = self.ws.project.document_sync.last_command
+        if saved is None or saved.type != "PrecorrectTranscript":
+            raise RuntimeError("Precorrection requires its named document command")
+        command_id = saved.command_id
+        ref = precorrect_report_reference(command_id)
+        defaults = self.ws.effective_config()
+        ctx = self.load_context()
+
+        def mutate(project: EpisodeProject) -> PrecorrectReportReference:
+            result = run_precorrect_transcript(
+                project,
+                dry_run=False,
+                policy=AnalysisPolicy.from_defaults(defaults),
+                progress=resolve_progress(),
+                context=ctx,
+                defaults=defaults,
+            )
+            return save_precorrect_report(project, command_id, dict(result.to_dict()))
+
+        return self.ws.mutate(
+            "before transcript precorrect",
+            "after transcript precorrect",
             mutate,
-            mode="mutate",
-            client_id="system:transcript_precorrect",
-            projection="full",
-            history=SystemHistorySpec(
-                before="before transcript precorrect",
-                after="after transcript precorrect",
-            ),
+            operation="precorrect_transcript",
+            params={**ref, "command_id": command_id},
         )
+
+    def report(self, command_id: str) -> Mapping[str, Any]:
+        """Read an already-applied result; failure never reruns the edit."""
+        from podcast_mcp.services.document_sync import DocumentSyncService
+
+        self.ws.reload()
+        ref = precorrect_report_reference(command_id)
+        if not DocumentSyncService(self.ws).has_precorrect_report(command_id):
+            raise CodedValueError("Correction report not found", code="precorrect_report_unknown")
+        try:
+            raw = load_precorrect_report(self.ws.project, command_id)
+            report = None if raw is None else TypeAdapter(PrecorrectOutcome).validate_python(raw)
+        except ValueError:
+            report = None
+        identity = {**ref, "command_id": command_id}
+        if report is None:
+            return {**identity, "report_status": "unavailable"}
+        return {**report, **identity, "report_status": "available"}
 
 
 def _clean_vocabulary(values: list[str]) -> list[str]:

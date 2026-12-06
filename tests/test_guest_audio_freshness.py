@@ -50,6 +50,7 @@ from podcast_mcp.models.episode import (
     TrackRole,
 )
 from podcast_mcp.project.store import WriteGrantKind, write_grant
+from podcast_mcp.project.transcript_context import SpeakerIdConfig, TranscriptContext
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import sanitize_guest_document_event
 from podcast_mcp.services.document import FeedService, TranscriptService, preview_segment_update
@@ -63,12 +64,12 @@ from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.services.document_sync.commands import DocumentCommand
 from podcast_mcp.services.document_sync.projection_delta import split
 from podcast_mcp.services.document_sync.registry import COMMANDS
-from podcast_mcp.services.media import proxy_variants
+from podcast_mcp.services.media import TranscriptPrecorrectService, proxy_variants
 from podcast_mcp.util.batch_scope import batch_scope, frozen_state, unscoped
 from podcast_mcp.util.hashing import sha256_file
 from podcast_mcp.util.project_state import file_revision
 from test_bleed_alignment_surfaces import _workspace as _bleed_surfaces_workspace
-from test_combined_commit_contract import _speaker_seams
+from test_combined_commit_contract import _ContractBackend, _speaker_seams
 from test_room_tone_extract import (
     FLOOR_DB,
     SPEECH_THEN_ROOM,
@@ -426,6 +427,24 @@ def _link_feed_show(rig: Rig, t: Target) -> None:
 
 def _add_action_item(rig: Rig, t: Target) -> None:
     rig.host("AddComment", {**COMMENT, "action_texts": ["do"]})
+
+
+def _precorrect_bleed(rig: Rig, _target: Target) -> None:
+    tr = rig.ws.project.transcript_for_track("host")
+    assert tr is not None
+    tr.words[0] = tr.words[0].model_copy(update={"audibility_status": "bleed"})
+    with write_grant(WriteGrantKind.DISPATCHER):
+        save_project(rig.ws.project, rig.ws.path)
+    TranscriptPrecorrectService(rig.ws).set_context(
+        TranscriptContext(speaker_id=SpeakerIdConfig(mode="always", auto_suppress=True))
+    )
+
+
+def _precorrect_seams(monkeypatch: pytest.MonkeyPatch) -> None:
+    _speaker_seams(monkeypatch)
+    monkeypatch.setattr(
+        "podcast_mcp.engines.speaker_id.resolve_speaker_backend", lambda: _ContractBackend()
+    )
 
 
 def _suppressed_word(rig: Rig, t: Target) -> None:
@@ -856,6 +875,7 @@ CASES: dict[str, Case] = {
     ),
     "SetFeedField": _once(lambda r, t: {"key": "item.title", "value": "d"}),
     "SetFeedShow": _once(lambda r, t: {"show_id": None}, _link_feed_show),
+    "PrecorrectTranscript": _once(lambda r, t: {}, _precorrect_bleed, seams=_precorrect_seams),
     "SetJoinFadeLimit": _once(lambda r, t: {"ms": 100}),
     "SetJoinMode": Case(lambda r, t: {"clip_id": t.right, "join_in_mode": "cut"}),
     "SetRecordSessionName": _once(

@@ -355,6 +355,7 @@ export type {
 } from "./api/transcript";
 export { exportTranscript } from "./api/transcript";
 export {
+  loadCorrectionReport,
   loadTranscriptCheck,
   markTranscriptChecked,
   reopenTranscriptCheck,

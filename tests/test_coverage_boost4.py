@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from pathlib import Path
-from unittest.mock import patch
 
 import pytest
 from fastapi.testclient import TestClient
@@ -126,15 +125,12 @@ def test_history_cli(minimal_project):
 def test_precorrect_mutate_path(minimal_project):
     ws = ProjectWorkspace.open(minimal_project)
     svc = TranscriptPrecorrectService(ws)
-    with patch("podcast_mcp.services.media.transcript_precorrect.run_precorrect_transcript") as run:
-        result = type("R", (), {"to_dict": lambda self: {"n": 1}})()
-        run.return_value = result
-        out = svc.precorrect(dry_run=True)
-        assert out["n"] == 1
-        with patch.object(ws, "mutate", return_value={"n": 2}) as mut:
-            out2 = svc.precorrect(dry_run=False)
-            assert out2["n"] == 2
-            mut.assert_called_once()
+    dry = svc.precorrect(dry_run=True)
+    assert dry["applied"] is False
+    applied = svc.precorrect(dry_run=False)
+    assert applied["report_status"] == "available"
+    assert applied["report"]["dry_run"] is False
+    assert svc.report(applied["command_id"]) == applied
 
 
 def test_document_command_to_row():

@@ -10349,6 +10349,112 @@
         "title": "Pinned",
         "type": "object"
       },
+      "PrecorrectTranscriptCommand": {
+        "properties": {
+          "causation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Causation Id"
+          },
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "client_seq": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Seq"
+          },
+          "command_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "payload": {
+            "$ref": "#/components/schemas/PrecorrectTranscriptPayload"
+          },
+          "role": {
+            "default": "viewer",
+            "enum": [
+              "agent",
+              "viewer",
+              "cli",
+              "guest"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "structural_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Structural Mode"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token"
+          },
+          "type": {
+            "const": "PrecorrectTranscript",
+            "default": "PrecorrectTranscript",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_id",
+          "payload"
+        ],
+        "title": "PrecorrectTranscriptCommand",
+        "type": "object"
+      },
+      "PrecorrectTranscriptPayload": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "PrecorrectTranscriptPayload",
+        "type": "object"
+      },
       "ProjectProjectionPatchResponse": {
         "description": "Partial ``ProjectView`` patch returned by ``?phase=`` slices other than ``full``/``shell``.",
         "properties": {
@@ -22785,6 +22891,7 @@
                     "MoveClips": "#/components/schemas/MoveClipsCommand",
                     "MoveSegment": "#/components/schemas/MoveSegmentCommand",
                     "PasteSegment": "#/components/schemas/PasteSegmentCommand",
+                    "PrecorrectTranscript": "#/components/schemas/PrecorrectTranscriptCommand",
                     "ProposeChapter": "#/components/schemas/ProposeChapterCommand",
                     "ProposeDucking": "#/components/schemas/ProposeDuckingCommand",
                     "ProposeEnvelope": "#/components/schemas/ProposeEnvelopeCommand",
@@ -22968,6 +23075,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/VerifyTranscriptCommand"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PrecorrectTranscriptCommand"
                   },
                   {
                     "$ref": "#/components/schemas/CorrectTranscriptPhraseCommand"
