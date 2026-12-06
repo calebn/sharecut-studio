@@ -1504,3 +1504,73 @@ it("restores when the listener unmounts mid-hold", async () => {
     expect(runs()).toEqual([[{ on: true }], [{ on: false }]]),
   );
 });
+
+describe("Commands and shortcuts (/ and ?)", () => {
+  it("opens on bare / and ?, and ignores Mod+/ and Alt+/", async () => {
+    render(<KeymapHost />);
+    const canvas = screen.getByTestId("canvas");
+    expect(await press(canvas, { key: "/", code: "Slash" })).toEqual([
+      "ui.toggleCommandPalette",
+    ]);
+    expect(
+      await press(canvas, { key: "?", code: "Slash", shiftKey: true }),
+    ).toEqual(["ui.toggleCommandPalette"]);
+    expect(
+      await press(canvas, { key: "/", code: "Period", shiftKey: true }),
+    ).toEqual(["ui.toggleCommandPalette"]);
+
+    for (const mods of [
+      { metaKey: true },
+      { ctrlKey: true },
+      { altKey: true },
+    ]) {
+      expect(await press(canvas, { key: "/", code: "Slash", ...mods })).toEqual(
+        [],
+      );
+    }
+  });
+
+  it("leaves / to <input>, <textarea>, contentEditable, and an open palette dialog", async () => {
+    const { rerender } = render(
+      <>
+        <KeymapHost />
+        <input aria-label="Search commands" />
+        <textarea aria-label="Notes" />
+        <div
+          contentEditable
+          suppressContentEditableWarning
+          data-testid="rich"
+        />
+      </>,
+    );
+    Object.defineProperty(screen.getByTestId("rich"), "isContentEditable", {
+      value: true,
+    });
+    for (const target of [
+      screen.getByRole("textbox", { name: "Search commands" }),
+      screen.getByRole("textbox", { name: "Notes" }),
+      screen.getByTestId("rich"),
+    ]) {
+      expect(await press(target, { key: "/", code: "Slash" })).toEqual([]);
+    }
+
+    rerender(
+      <>
+        <KeymapHost />
+        <Dialog open title="Commands and shortcuts" onClose={() => undefined}>
+          <input aria-label="Search commands" />
+        </Dialog>
+      </>,
+    );
+    const search = await screen.findByRole("textbox", {
+      name: "Search commands",
+    });
+    expect(await press(search, { key: "/", code: "Slash" })).toEqual([]);
+    expect(
+      await press(screen.getByRole("button", { name: "Close" }), {
+        key: "/",
+        code: "Slash",
+      }),
+    ).toEqual([]);
+  });
+});

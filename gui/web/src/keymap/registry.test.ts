@@ -779,9 +779,9 @@ describe("Shift+. across keyboard layouts", () => {
       ["edit.more"],
     ],
     [
-      "AZERTY Shift+Period types / and is help only",
+      "AZERTY Shift+Period types / and is palette only",
       { key: "/", code: "Period", shiftKey: true },
-      ["help.shortcuts"],
+      ["ui.toggleCommandPalette"],
     ],
     [
       "German Shift+Period types : and falls back to speed",
@@ -805,10 +805,10 @@ describe("Shift+. across keyboard layouts", () => {
     ],
   ])("%s", (_name, e, expected) => {
     const got = ids(e);
-    if (expected[0] === "help.shortcuts") {
+    if (expected[0] === "ui.toggleCommandPalette") {
+      expect(got).toEqual(["ui.toggleCommandPalette"]);
       expect(got).not.toContain(SPEED);
       expect(got).not.toContain("edit.more");
-      expect(got.length).toBeGreaterThan(0);
     } else {
       expect(got).toEqual(expected);
     }
@@ -840,5 +840,48 @@ describe("Shift+. across keyboard layouts", () => {
     expect(
       ids({ key: ":", code: "Period", shiftKey: true, ctrlKey: true }),
     ).not.toContain(SPEED);
+  });
+});
+
+describe("Commands and shortcuts (/ and ?)", () => {
+  const SPEED = "transport.cyclePlaybackSpeed";
+  const matchedIds = (e: Partial<KeyboardEvent>) =>
+    matchKeymapCommands(keyEvent(e), false).map((c) => c.id);
+
+  it("matches bare /, ?, and AZERTY Shift+Period to ui.toggleCommandPalette without matching Speed or More", () => {
+    for (const event of [
+      { key: "/", code: "Slash", shiftKey: false },
+      { key: "?", code: "Slash", shiftKey: true },
+      { key: "/", code: "Period", shiftKey: true },
+    ]) {
+      const got = matchedIds(event);
+      expect(got).toEqual(["ui.toggleCommandPalette"]);
+      expect(got).not.toContain(SPEED);
+      expect(got).not.toContain("edit.more");
+    }
+  });
+
+  it("ignores Mod+/ and Alt+/", () => {
+    for (const event of [
+      { key: "/", code: "Slash", metaKey: true },
+      { key: "/", code: "Slash", ctrlKey: true },
+      { key: "/", code: "Slash", altKey: true },
+      { key: "/", code: "Slash", metaKey: true, altKey: true },
+    ]) {
+      expect(matchedIds(event)).toEqual([]);
+    }
+  });
+
+  it("formats / as the primary shortcut and treats / as a bare-key conflict", () => {
+    const palette = keymapCommandById("ui.toggleCommandPalette")!;
+    expect(formatShortcutKeys(palette)).toBe("/");
+    expect(displayShortcutKeys(palette, true)).toBe("/");
+    expect(displayShortcutKeys(palette, false)).toBe("/");
+    expect(displayShortcutFor("ui.toggleCommandPalette", true)).toBe("/");
+    expect(ariaKeyShortcutsFor("ui.toggleCommandPalette", true)).toBe("/");
+    expect(bareKeyConflict("edit.split", "/")?.id).toBe(
+      "ui.toggleCommandPalette",
+    );
+    expect(bareKeyConflict("ui.toggleCommandPalette", "/")).toBeUndefined();
   });
 });

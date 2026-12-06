@@ -494,7 +494,6 @@ export const VERBS = [
     surfaces: ["app-header"],
     status: "bound",
     commandId: "ui.toggleCommandPalette",
-    note: "? is live; / is new.",
   },
   {
     id: "propose",
