@@ -1,0 +1,58 @@
+"""Bulk edit-plan staging and approval above the cut-application and transcript-cut layers."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from podcast_mcp.config.defaults import EffectiveConfig
+from podcast_mcp.edits import cut_application
+from podcast_mcp.edits.transcript_cuts import add_remove_decision
+from podcast_mcp.models import EditDecision, EpisodeProject
+from podcast_mcp.project import merge as project_merge
+from podcast_mcp.util.batch_scope import batch_scope
+
+
+@batch_scope()
+def apply_edit_plan(
+    project: EpisodeProject,
+    edits: list[dict[str, Any]],
+    *,
+    crossfade_ms: int = 10,
+    review_required: bool = True,
+    use_inaudible_opt: bool | None = None,
+    defaults: EffectiveConfig,
+) -> list[EditDecision]:
+    """Stage and optionally approve a bulk list of edit-plan cuts atomically."""
+    candidate = cut_application.cut_copy(project)
+    created: list[EditDecision] = []
+    requested: set[str] = set()
+    for raw in edits:
+        apply_now = bool(raw.get("applied", False))
+        prior_ids = {row.id for row in candidate.edit_decisions}
+        merge_ids = {
+            row.id for row in candidate.edit_decisions if (row.id in requested) == apply_now
+        }
+        decision = add_remove_decision(
+            candidate,
+            str(raw["track_id"]),
+            float(raw["start"]),
+            float(raw["end"]),
+            reason=str(raw.get("reason", "agent:plan")),
+            review_required=review_required
+            if raw.get("review_required") is None
+            else bool(raw["review_required"]),
+            crossfade_ms=int(raw.get("crossfade_ms", crossfade_ms)),
+            use_inaudible_opt=raw.get("use_inaudible_opt", use_inaudible_opt),
+            merge_ids=merge_ids,
+            defaults=defaults,
+        )
+        merged = prior_ids - {row.id for row in candidate.edit_decisions}
+        created = [decision if row.id in merged else row for row in created]
+        created.append(decision)
+        requested -= merged
+        if apply_now:
+            requested.add(decision.id)
+    if requested:
+        cut_application.approve_edits(candidate, sorted(requested), defaults=defaults)
+    project_merge.adopt_project_state(project, candidate)
+    return [row.model_copy(update={"applied": row.id in requested}) for row in created]

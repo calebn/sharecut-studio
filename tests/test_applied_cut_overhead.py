@@ -15,14 +15,13 @@ from pathlib import Path
 import pytest
 from pydantic import BaseModel
 
-from podcast_mcp.edits import cut_application, cut_effects, edit_log
+from podcast_mcp.edits import cut_application, cut_effects, edit_log_archive
 from podcast_mcp.edits.cut_application import (
     TimelineCut,
     _apply_mute_edit,
     _checked_trim,
     _cut_copy,
     _range_candidate,
-    apply_edit_plan,
     apply_lower,
     apply_prefix_edits,
     apply_ranges,
@@ -30,6 +29,7 @@ from podcast_mcp.edits.cut_application import (
     apply_trim,
 )
 from podcast_mcp.edits.cut_placement import CutScopeHold
+from podcast_mcp.edits.edit_plan import apply_edit_plan
 from podcast_mcp.edits.range_target import range_geometry, range_media_seal
 from podcast_mcp.edits.ripple import RippleRemoval, TrackExtent, plan_trim
 from podcast_mcp.edits.source_removals import ScopeChangedAtApproval
@@ -766,7 +766,7 @@ def test_apply_prefix_edits_cut_copy_matches_deep_copy_output(tmp_path, monkeypa
         def now(_tz=None):
             return fixed_now
 
-    monkeypatch.setattr(edit_log, "datetime", FixedDatetime)
+    monkeypatch.setattr(edit_log_archive, "datetime", FixedDatetime)
 
     def run_deterministic(project: EpisodeProject) -> int:
         counter = 0

@@ -39,14 +39,16 @@ assessment; `edits/cut_placement.py` owns source-placement checks and original-r
 pad eligibility. Only `edits/cut_application.py` and the read-only projection in
 `edits/timeline_span.py` call `inspect_source_remove_placement` directly. Preview and
 audition share that projection. `inspect_source_remove` and `require_source_remove`
-live in `cut_application.py` and are still called from `decisions`,
-`transcript_cuts` and `tighten/apply` (#1813). The measurement modules retain PCM,
+live in `cut_application.py` and are called from `decision_updates`
+(`update_pending_edit`) and `transcript_cuts` (#1813), while `apply_edit_plan` lives in
+`edits/edit_plan.py` so `edits/` forms a runtime import DAG. The measurement modules retain PCM,
 level, word, and join measurements. The owner checks
 physical recording identity, once-only source occurrences, registered beds, and pad
 receipts. `source_removals` and `fillers` consume those results without forwarding
 implementations. General `SessionTimeline` geometry remains independent.
 `tests/test_source_remove_geometry.py::test_cut_safety_boundary_owns_remove_placement_and_guard_imports`
-checks direct, aliased, module-qualified, and private access to the removed APIs.
+checks direct, aliased, relative, star, `getattr`/`importlib`, and per-file occurrence
+counts for the restricted placement and safety APIs.
 
 `assess_held_source` classifies fixed source edges and mute fade footprints with the
 same decoded PCM, word index, voiced-frame thresholds and breath evidence used by

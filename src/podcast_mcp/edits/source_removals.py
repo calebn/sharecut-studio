@@ -3,15 +3,15 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Literal
 
+from podcast_mcp.edits.cut_labels import cut_label as cut_label
+from podcast_mcp.edits.cut_labels import speakers_by_track as speakers_by_track
 from podcast_mcp.edits.cut_placement import CutScopeHold
 from podcast_mcp.edits.cut_quality import long_fade_reach_sec
 from podcast_mcp.edits.cut_safety import hold_is_overridable
 from podcast_mcp.edits.ripple import RippleRemoval
-from podcast_mcp.edits.tighten_reasons import is_pause_reason
 from podcast_mcp.edits.timeline_ops import LaneUnavailable
 from podcast_mcp.models import (
     EditDecision,
-    EditDecisionType,
     EpisodeProject,
 )
 from podcast_mcp.util.coded_error import CodedError, guest_message_for_code
@@ -98,30 +98,6 @@ def _lane_problem(lane: LaneUnavailable, name: str) -> str:
 STALE_REASON = "its audio was already cut away, so it no longer plays"
 
 
-def cut_label(project: EpisodeProject, edit: EditDecision) -> str:
-    """People's name for a pending edit: whose, what kind and where in the recording."""
-    speakers = speakers_by_track(project)
-    if edit.type == EditDecisionType.ADD_CHAPTER:
-        title = edit.chapter_proposal.title if edit.chapter_proposal else "chapter"
-        return f"Chapter “{title}” at {clock_label(edit.start)}"
-    if edit.type == EditDecisionType.APPLY_DUCKING:
-        tracks = edit.track_ids or ([edit.track_id] if edit.track_id else [])
-        who = ", ".join(speakers.get(tid, tid) for tid in tracks) if tracks else "music"
-        return f"Duck {who}"
-    if edit.type == EditDecisionType.SET_ENVELOPE:
-        tid = edit.track_id or ""
-        who = speakers.get(tid, tid) if tid else "track"
-        return f"{who}'s volume envelope"
-    if edit.exact_range is not None:
-        who = " and ".join(speakers.get(tid, tid) for tid in edit.exact_range.track_ids)
-        kind = "mute" if edit.type is EditDecisionType.MUTE else "cut"
-    else:
-        tid = edit.track_id or ""
-        who = speakers.get(tid, tid)
-        kind = "pause trim" if is_pause_reason(edit.reason) else "cut"
-    return f"{who}'s {kind} at {clock_label(edit.start)}"
-
-
 def removal_label(project: EpisodeProject, removal: RippleRemoval | None) -> str | None:
     """People's name for a range cut with no pending edit: whose and where, or None unnamed."""
     if removal is None or not removal.selected:
@@ -131,10 +107,6 @@ def removal_label(project: EpisodeProject, removal: RippleRemoval | None) -> str
         dict.fromkeys(speakers.get(e.track_id, e.track_id) for e in removal.selected)
     )
     return f"{who}'s cut at {clock_label(min(e.start for e in removal.selected))}"
-
-
-def speakers_by_track(project: EpisodeProject) -> dict[str, str]:
-    return {t.id: t.speaker or t.label or t.id for t in project.tracks}
 
 
 def plain_label(label: str | None) -> str:

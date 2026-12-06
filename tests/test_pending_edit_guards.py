@@ -73,7 +73,7 @@ def _command(*, expected=BASELINE, command_id="accept-suggestion", client_seq=1)
 def test_acceptance_uses_exact_bounds_once_and_one_undo_restores_them(pending_project):
     service = DocumentSyncService.open(pending_project)
     command = _command()
-    with patch("podcast_mcp.edits.decisions.optimize_source_cut_range") as optimize:
+    with patch("podcast_mcp.edits.decision_updates.optimize_source_cut_range") as optimize:
         reply = service.submit(command)
         before_retry = pending_project.read_bytes()
         history = HistoryService(ProjectWorkspace.open(pending_project)).list_entries()

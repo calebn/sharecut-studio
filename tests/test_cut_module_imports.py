@@ -1,4 +1,4 @@
-"""The cut modules form a DAG with every import at the top of the file (#1813)."""
+"""The cut modules form a runtime DAG with every import at the top of the file (#1813)."""
 
 from __future__ import annotations
 
@@ -8,21 +8,35 @@ from pathlib import Path
 _SRC = Path(__file__).resolve().parents[1] / "src"
 _EDITS = _SRC / "podcast_mcp" / "edits"
 
-# Modules whose function-level imports are all gone. decisions keeps its lazy imports in
-# update_pending_edit (cut_application imports decisions at the top); cut_application keeps one.
+# Cut and cycle-broken modules whose function-level imports are all gone.
 _NO_INLINE_IMPORTS = (
+    "cut_application",
     "cut_effects",
+    "cut_labels",
     "cut_placement",
     "cut_policy",
     "cut_safety",
+    "cut_speech",
+    "decision_updates",
+    "decisions",
+    "edit_log",
+    "edit_log_archive",
+    "edit_plan",
+    "join_ranker",
     "pause_floor",
+    "pending_ops",
+    "pipeline_restorers",
     "range_edits",
     "range_target",
     "source_removals",
+    "speech_energy_guard",
+    "split_restorer",
+    "suggested_actions",
     "timeline_ops",
     "timeline_span",
     "transcript_cuts",
     "transcript_search",
+    "windowed_source_cache",
     "tighten/apply",
     "tighten/candidate",
     "tighten/collect",
@@ -37,26 +51,66 @@ def _module_name(path: Path) -> str:
     return ".".join(parts[:-1] if parts[-1] == "__init__" else parts)
 
 
-def _top_level_imports(tree: ast.Module, known: set[str]) -> set[str]:
+def _is_type_checking_if(node: ast.AST) -> bool:
+    if not isinstance(node, ast.If):
+        return False
+    test = node.test
+    return (isinstance(test, ast.Name) and test.id == "TYPE_CHECKING") or (
+        isinstance(test, ast.Attribute) and test.attr == "TYPE_CHECKING"
+    )
+
+
+def _resolve_import_from(node: ast.ImportFrom, pkg_parts: tuple[str, ...]) -> str:
+    mod = node.module or ""
+    if node.level == 0:
+        return mod
+    up = node.level - 1
+    if up > len(pkg_parts):
+        return ""
+    prefix = ".".join(pkg_parts[: len(pkg_parts) - up])
+    if prefix and mod:
+        return f"{prefix}.{mod}"
+    return prefix or mod
+
+
+def _collect_imports(node: ast.AST, pkg_parts: tuple[str, ...], known: set[str]) -> set[str]:
     found: set[str] = set()
-    for node in tree.body:
-        if isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
-            if node.module in known:
-                found.add(node.module)
-            found.update(
-                f"{node.module}.{a.name}" for a in node.names if f"{node.module}.{a.name}" in known
-            )
-        elif isinstance(node, ast.Import):
-            found.update(a.name for a in node.names if a.name in known)
+    if isinstance(node, ast.ImportFrom):
+        base = _resolve_import_from(node, pkg_parts)
+        if base in known:
+            found.add(base)
+        found.update(
+            f"{base}.{a.name}".strip(".")
+            for a in node.names
+            if f"{base}.{a.name}".strip(".") in known
+        )
+    elif isinstance(node, ast.Import):
+        found.update(a.name for a in node.names if a.name in known)
     return found
 
 
-def test_edits_modules_import_each_other_without_a_cycle() -> None:
-    paths = {_module_name(p): p for p in _EDITS.rglob("*.py")}
-    graph = {
-        name: _top_level_imports(ast.parse(path.read_text(encoding="utf-8")), set(paths)) - {name}
-        for name, path in paths.items()
-    }
+def _top_level_imports(tree: ast.Module, pkg_parts: tuple[str, ...], known: set[str]) -> set[str]:
+    found: set[str] = set()
+    for node in tree.body:
+        found.update(_collect_imports(node, pkg_parts, known))
+    return found
+
+
+def _runtime_imports(tree: ast.Module, pkg_parts: tuple[str, ...], known: set[str]) -> set[str]:
+    found: set[str] = set()
+
+    def walk(node: ast.AST) -> None:
+        if _is_type_checking_if(node):
+            return
+        found.update(_collect_imports(node, pkg_parts, known))
+        for child in ast.iter_child_nodes(node):
+            walk(child)
+
+    walk(tree)
+    return found
+
+
+def _assert_acyclic(graph: dict[str, set[str]], *, label: str) -> None:
     state: dict[str, int] = {}
     stack: list[str] = []
 
@@ -74,7 +128,44 @@ def test_edits_modules_import_each_other_without_a_cycle() -> None:
 
     for name in sorted(graph):
         if name not in state and (cycle := visit(name)):
-            raise AssertionError("import cycle among edits modules: " + " -> ".join(cycle))
+            raise AssertionError(f"{label}: " + " -> ".join(cycle))
+
+
+def _edits_package_parts(mod: str, path: Path) -> tuple[str, ...]:
+    if path.name == "__init__.py":
+        return tuple(mod.split("."))
+    return tuple(mod.rsplit(".", 1)[0].split("."))
+
+
+def test_edits_modules_import_each_other_without_a_cycle() -> None:
+    paths = {_module_name(p): p for p in _EDITS.rglob("*.py")}
+    known = set(paths)
+    graph = {
+        name: _top_level_imports(
+            ast.parse(path.read_text(encoding="utf-8")),
+            _edits_package_parts(name, path),
+            known,
+        )
+        - {name}
+        for name, path in paths.items()
+    }
+    _assert_acyclic(graph, label="import cycle among edits modules")
+
+
+def test_edits_modules_have_no_runtime_import_cycle() -> None:
+    """All runtime imports (top-level and inline, excluding TYPE_CHECKING) form a DAG."""
+    paths = {_module_name(p): p for p in _EDITS.rglob("*.py")}
+    known = set(paths)
+    graph = {
+        name: _runtime_imports(
+            ast.parse(path.read_text(encoding="utf-8")),
+            _edits_package_parts(name, path),
+            known,
+        )
+        - {name}
+        for name, path in paths.items()
+    }
+    _assert_acyclic(graph, label="runtime import cycle among edits modules")
 
 
 def test_cut_modules_have_no_function_level_imports() -> None:
@@ -92,21 +183,6 @@ def test_cut_modules_have_no_function_level_imports() -> None:
     assert not offenders, "move these imports to the top of the file:\n" + "\n".join(
         sorted(set(offenders))
     )
-
-
-_CUT_APPLICATION_LAZY = {"podcast_mcp.edits.transcript_cuts"}
-
-
-def test_cut_application_keeps_only_the_transcript_cuts_import_lazy() -> None:
-    # transcript_cuts imports cut_application at the top, so this one cannot move up yet.
-    tree = ast.parse((_EDITS / "cut_application.py").read_text(encoding="utf-8"))
-    lazy: set[str] = set()
-    for fn in ast.walk(tree):
-        if isinstance(fn, ast.FunctionDef | ast.AsyncFunctionDef):
-            lazy.update(
-                node.module or "" for node in ast.walk(fn) if isinstance(node, ast.ImportFrom)
-            )
-    assert lazy == _CUT_APPLICATION_LAZY
 
 
 def _modules_calling(name: str) -> set[str]:
@@ -132,7 +208,7 @@ _PLACEMENT_GUARD_USERS = {
         "edits/cut_application",
         "edits/timeline_span",
     },
-    "require_source_remove": {"edits/decisions", "edits/transcript_cuts"},
+    "require_source_remove": {"edits/decision_updates", "edits/transcript_cuts"},
 }
 
 

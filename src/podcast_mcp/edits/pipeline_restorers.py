@@ -6,6 +6,7 @@ import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from podcast_mcp.edits.edit_log_archive import archive_timeline_op
 from podcast_mcp.edits.extracted_bed import clear_extracted_bed
 from podcast_mcp.models import (
     AppliedEditRecord,
@@ -186,8 +187,6 @@ def apply_and_archive_balance(
         )
     if not entries:
         return None
-    from podcast_mcp.edits.edit_log import archive_timeline_op
-
     return archive_timeline_op(
         project,
         operation="balance_levels",
@@ -218,8 +217,6 @@ def archive_extracted_beds(
                 file_sha256=track.room_tone_origin.file_sha256,
             )
         )
-    from podcast_mcp.edits.edit_log import archive_timeline_op
-
     record: AppliedEditRecord | None = None
     if exact_entries:
         record = archive_timeline_op(
@@ -265,8 +262,6 @@ def apply_and_archive_gate_fill(
         )
     if not entries:
         return None
-    from podcast_mcp.edits.edit_log import archive_timeline_op
-
     return archive_timeline_op(
         project,
         operation="fill_gate_holes",
