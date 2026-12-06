@@ -1,9 +1,11 @@
+import { renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { parseWavHeader } from "../../audio/wavHeader";
 import { deferred } from "../../test/deferred";
 import { uploadKeeperWav } from "../upload/pump";
 import { inspectKeeperRecovery } from "../upload/recovery";
 import { memoryUploadTransport } from "../upload/transport";
+import { useRecordUpload } from "../upload/useRecordUpload";
 import { sha256Hex } from "./fingerprint";
 import { KEEPER_SAMPLE_RATE, toKeeperPcm } from "./pcm";
 import type { KeeperGate } from "./segments";
@@ -125,6 +127,84 @@ describe("transparent host keeper continuation", () => {
       first.meta.fileSha256,
     );
   });
+
+  it("polls the completed keeper prefix while the same take's tail is pending", async () => {
+    const sink = new MemorySink();
+    const session = new KeeperSession(sink, undefined, {
+      maxSegmentSamples: 96,
+    });
+    const memory = memoryUploadTransport();
+    const transport = {
+      async status() {
+        const status = await memory.status();
+        return {
+          segments: status.segments.map((row) => ({
+            ...row,
+            participant_id: ids.participantId,
+          })),
+        };
+      },
+      put: vi.fn(async (args: Parameters<typeof memory.put>[0]) => ({
+        ...(await memory.put(args)),
+        participant_id: ids.participantId,
+      })),
+    };
+    const input = {
+      ...ids,
+      takeIndex: 0,
+      enabled: true,
+      roomState: "recording" as const,
+      captureSettled: false,
+      transport,
+      sink,
+    };
+    const { result, unmount } = renderHook(() => useRecordUpload(input));
+    try {
+      await vi.waitFor(() => expect(result.current.pending).toBe(false));
+      await session.apply(gate({ recordingMs: 37 }));
+      const readBlob = vi.spyOn(sink, "readBlob");
+      const read = vi.spyOn(sink, "read");
+      session.push(packet(128), rate);
+      await session.flush();
+      await vi.waitFor(
+        () =>
+          expect(result.current.segments).toEqual([
+            {
+              take: 0,
+              segment: 0,
+              state: "saved",
+              chunks: null,
+              landFailed: false,
+            },
+          ]),
+        { timeout: 5_000 },
+      );
+      expect(session.isWriting).toBe(true);
+      expect(transport.put).toHaveBeenCalledTimes(1);
+      expect(transport.put.mock.calls[0]?.[0]).toMatchObject({
+        takeIndex: 0,
+        segmentIndex: 0,
+        joinOffsetMs: 37,
+        final: true,
+      });
+      const rows = (await transport.status()).segments;
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        segment_index: 0,
+        file_ack: true,
+        landed: true,
+        byte_length: 44 + 96 * 2,
+      });
+      expect(readBlob.mock.calls.map(([p]) => p)).not.toContain(path(1));
+      expect(read.mock.calls.map(([p]) => p)).not.toContain(path(1));
+      const pending = parseKeeperMeta(await sink.read(keeperMetaPath(path(1))));
+      expect(pending).toMatchObject({ complete: false, joinOffsetMs: 39 });
+      expect((await sink.read(path(1)))?.length).toBe(44 + 32 * 2);
+    } finally {
+      unmount();
+      await session.dispose();
+    }
+  }, 10_000);
 
   it("seals an exact full segment while still recording without reserving an empty tail", async () => {
     const sink = new MemorySink();
