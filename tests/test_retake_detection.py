@@ -1440,3 +1440,377 @@ def test_negative_peer_speech_inside_multi_sentence_take2_rejected(tmp_path: Pat
     project = _project_with_audio(tmp_path, host_words, guest_words=guest_words)
     proposal = propose_tighten_edits(project, _defaults_no_pauses())
     assert _retake_decisions(proposal.decisions) == []
+
+
+@pytest.mark.parametrize(
+    "segments",
+    [
+        # Bookend / inclusio (k=2, m=2)
+        [
+            (
+                [
+                    "Good",
+                    "audio",
+                    "quality",
+                    "is",
+                    "built",
+                    "in",
+                    "the",
+                    "room",
+                    "before",
+                    "you",
+                    "press",
+                    "record.",
+                ],
+                0.3,
+            ),
+            (["Bare", "drywall", "ruins", "room", "sound."], 0.8),
+            (
+                [
+                    "Good",
+                    "audio",
+                    "quality",
+                    "is",
+                    "built",
+                    "in",
+                    "the",
+                    "room",
+                    "before",
+                    "you",
+                    "press",
+                    "record.",
+                ],
+                0.3,
+            ),
+            (["Now", "let's", "choose", "your", "first", "microphone."], 0.5),
+        ],
+        # Parallel 2-sentence refrain (k=2, m=2)
+        [
+            (
+                [
+                    "Here",
+                    "is",
+                    "the",
+                    "single",
+                    "biggest",
+                    "lesson",
+                    "we",
+                    "learned",
+                    "from",
+                    "producing",
+                    "weekly",
+                    "podcasts.",
+                ],
+                0.3,
+            ),
+            (["Bad", "cables", "ruin", "podcast", "sessions."], 0.8),
+            (
+                [
+                    "Here",
+                    "is",
+                    "the",
+                    "single",
+                    "biggest",
+                    "lesson",
+                    "we",
+                    "learned",
+                    "from",
+                    "producing",
+                    "weekly",
+                    "podcasts.",
+                ],
+                0.3,
+            ),
+            (["Clear", "outlines", "save", "podcast", "hours."], 0.5),
+        ],
+        # Unrelated middle sentence (k=3, m=2)
+        [
+            (["Today", "we", "are", "talking", "about", "studio", "microphone", "placement."], 0.3),
+            (["Grab", "your", "coffee", "first."], 0.3),
+            (["Distance", "controls", "proximity", "effect", "in", "vocals."], 0.8),
+            (["Today", "we", "are", "talking", "about", "studio", "microphone", "placement."], 0.3),
+            (["Distance", "controls", "proximity", "effect", "in", "vocals."], 0.5),
+        ],
+        # Unrelated middle sentence sharing a token with sentence 1 (k=3, m=2)
+        [
+            (["Today", "we", "are", "talking", "about", "studio", "microphone", "placement."], 0.3),
+            (["Studio", "acoustics", "matter", "too."], 0.3),
+            (["Distance", "controls", "proximity", "effect", "in", "vocals."], 0.8),
+            (["Today", "we", "are", "talking", "about", "studio", "microphone", "placement."], 0.3),
+            (["Distance", "controls", "proximity", "effect", "in", "vocals."], 0.5),
+        ],
+        # Multi-sentence numeral contrast (k=2, m=2)
+        [
+            (["We", "tested", "this", "microphone", "in", "our", "studio."], 0.3),
+            (["Channel", "one", "sounded", "clean", "and", "warm."], 0.8),
+            (["We", "tested", "this", "microphone", "in", "our", "studio."], 0.3),
+            (["Channel", "two", "sounded", "clean", "and", "warm."], 0.5),
+        ],
+        # Multi-sentence ordinal contrast (k=3, m=3)
+        [
+            (["Audio", "editing", "takes", "real", "patience."], 0.3),
+            (["First", "we", "clean", "background", "hum."], 0.3),
+            (["Every", "cut", "should", "sound", "invisible."], 0.8),
+            (["Audio", "editing", "takes", "real", "patience."], 0.3),
+            (["Second", "we", "level", "dialogue", "tracks."], 0.3),
+            (["Every", "cut", "should", "sound", "invisible."], 0.5),
+        ],
+        # Long sentence 1 cannot piggyback a divergent 3-word-prefix sentence 2
+        [
+            (
+                [
+                    "Here",
+                    "is",
+                    "the",
+                    "single",
+                    "biggest",
+                    "lesson",
+                    "we",
+                    "learned",
+                    "from",
+                    "producing",
+                    "weekly",
+                    "narrative",
+                    "podcasts",
+                    "together.",
+                ],
+                0.3,
+            ),
+            (["Podcast", "editing", "takes", "patience", "and", "clean", "rooms."], 0.8),
+            (
+                [
+                    "Here",
+                    "is",
+                    "the",
+                    "single",
+                    "biggest",
+                    "lesson",
+                    "we",
+                    "learned",
+                    "from",
+                    "producing",
+                    "weekly",
+                    "narrative",
+                    "podcasts",
+                    "together.",
+                ],
+                0.3,
+            ),
+            (["Podcast", "editing", "takes", "software", "plugins", "and", "EQ."], 0.5),
+        ],
+    ],
+)
+def test_negative_multi_sentence_piggyback_and_unit_contrasts_rejected(
+    tmp_path: Path, segments: list[tuple[list[str], float]]
+) -> None:
+    words = _build_words(segments)
+    project = _project_with_audio(tmp_path, words)
+    proposal = propose_tighten_edits(project, _defaults_no_pauses())
+    assert _retake_decisions(proposal.decisions) == []
+
+
+@pytest.mark.parametrize(
+    "segments",
+    [
+        # Cardinals, ordinals, digits, years, temporal order, and multiplicatives
+        [
+            (["Channel", "one", "sounded", "clean", "and", "warm."], 0.8),
+            (["Channel", "two", "sounded", "clean", "and", "warm."], 0.5),
+        ],
+        [
+            (["Step", "one", "sets", "the", "microphone", "gain."], 0.7),
+            (["Step", "two", "sets", "the", "microphone", "gain."], 0.7),
+            (["Step", "three", "sets", "the", "microphone", "gain."], 0.5),
+        ],
+        [
+            (["The", "1st", "take", "sounded", "warm", "and", "clear."], 0.8),
+            (["The", "2nd", "take", "sounded", "warm", "and", "clear."], 0.5),
+        ],
+        [
+            (["We", "launched", "podcast", "editing", "tools", "in", "2025."], 0.8),
+            (["We", "launched", "podcast", "editing", "tools", "in", "2026."], 0.5),
+        ],
+        [
+            (["We", "started", "this", "podcast", "project", "last", "year."], 0.8),
+            (["We", "started", "this", "podcast", "project", "next", "year."], 0.5),
+        ],
+        [
+            (["We", "check", "dialogue", "levels", "once", "before", "export."], 0.8),
+            (["We", "check", "dialogue", "levels", "twice", "before", "export."], 0.5),
+        ],
+        # Chiasmus / antimetabole and semantic inversions
+        [
+            (
+                [
+                    "Great",
+                    "podcast",
+                    "hosts",
+                    "always",
+                    "learn",
+                    "from",
+                    "great",
+                    "podcast",
+                    "guests.",
+                ],
+                0.8,
+            ),
+            (
+                [
+                    "Great",
+                    "podcast",
+                    "guests",
+                    "always",
+                    "learn",
+                    "from",
+                    "great",
+                    "podcast",
+                    "hosts.",
+                ],
+                0.5,
+            ),
+        ],
+        [
+            (["You", "make", "great", "narrative", "audio", "shows", "for", "listeners."], 0.8),
+            (["Listeners", "make", "great", "narrative", "audio", "shows", "for", "you."], 0.5),
+        ],
+        [
+            (["Step", "one", "always", "feeds", "step", "two", "cleanly."], 0.8),
+            (["Step", "two", "always", "feeds", "step", "one", "cleanly."], 0.5),
+        ],
+        [
+            (["You", "love", "editing", "audio", "and", "I", "love", "mixing", "audio."], 0.8),
+            (["I", "love", "editing", "audio", "and", "you", "love", "mixing", "audio."], 0.5),
+        ],
+        [
+            (["We", "started", "this", "project", "last", "year."], 0.3),
+            (["Great", "podcast", "audio", "hosts", "always", "learn", "from", "guests."], 0.8),
+            (["We", "started", "this", "project", "last", "year."], 0.3),
+            (["Great", "podcast", "audio", "guests", "always", "learn", "from", "hosts."], 0.5),
+        ],
+        # Rhetorical openers ("Again,", "Yes,", "Indeed,", "Actually,")
+        [
+            (["Good", "audio", "quality", "is", "built", "in", "the", "room."], 0.8),
+            (["Again,", "good", "audio", "quality", "is", "not", "built", "in", "post."], 0.5),
+        ],
+        [
+            (["Good", "audio", "quality", "starts", "in", "the", "room."], 0.8),
+            (["Again,", "good", "audio", "quality", "starts", "in", "the", "room."], 0.5),
+        ],
+        [
+            (["Good", "audio", "quality", "starts", "in", "the", "room."], 0.8),
+            (["Again."], 0.8),
+            (["Good", "audio", "quality", "starts", "in", "the", "room."], 0.5),
+        ],
+        [
+            (["Good", "audio", "quality", "starts", "in", "the", "room."], 0.8),
+            (["Yes,", "good", "audio", "quality", "starts", "in", "the", "room."], 0.5),
+        ],
+        [
+            (["Good", "audio", "quality", "starts", "in", "the", "room."], 0.8),
+            (["Indeed,", "good", "audio", "quality", "starts", "in", "the", "room."], 0.5),
+        ],
+        [
+            (["Good", "audio", "quality", "is", "built", "in", "the", "room."], 0.8),
+            (["Actually,", "good", "audio", "quality", "is", "not", "built", "in", "post."], 0.5),
+        ],
+    ],
+)
+def test_negative_numerals_chiasmus_and_rhetorical_openers_rejected(
+    tmp_path: Path, segments: list[tuple[list[str], float]]
+) -> None:
+    words = _build_words(segments)
+    project = _project_with_audio(tmp_path, words)
+    proposal = propose_tighten_edits(project, _defaults_no_pauses())
+    assert _retake_decisions(proposal.decisions) == []
+
+
+@pytest.mark.parametrize(
+    ("segments", "expected_kept", "take2_start_idx"),
+    [
+        (
+            [
+                (["Good", "audio", "quality", "starts", "in", "the", "room."], 0.8),
+                (
+                    [
+                        "Let",
+                        "me",
+                        "try",
+                        "that",
+                        "again,",
+                        "good",
+                        "audio",
+                        "quality",
+                        "starts",
+                        "in",
+                        "the",
+                        "room.",
+                    ],
+                    0.5,
+                ),
+            ],
+            ["good", "audio", "quality", "starts", "in", "the", "room."],
+            12,
+        ),
+        (
+            [
+                (["Good", "audio", "quality", "starts", "in", "the", "room."], 0.8),
+                (
+                    ["Try", "again,", "good", "audio", "quality", "starts", "in", "the", "room."],
+                    0.5,
+                ),
+            ],
+            ["good", "audio", "quality", "starts", "in", "the", "room."],
+            9,
+        ),
+        (
+            [
+                (["Channel", "one", "sounded", "clean", "and", "warm."], 0.8),
+                (["Sorry,", "channel", "two", "sounded", "clean", "and", "warm."], 0.5),
+            ],
+            ["channel", "two", "sounded", "clean", "and", "warm."],
+            7,
+        ),
+    ],
+)
+def test_positive_explicit_retake_phrases_and_cued_numeral_correction_detected(
+    tmp_path: Path,
+    segments: list[tuple[list[str], float]],
+    expected_kept: list[str],
+    take2_start_idx: int,
+) -> None:
+    words = _build_words(segments)
+    project = _project_with_audio(tmp_path, words)
+    proposal = propose_tighten_edits(project, _defaults_no_pauses())
+    retakes = _retake_decisions(proposal.decisions)
+
+    assert len(retakes) == 1
+    hit = retakes[0]
+    assert hit.review_required is True
+    assert hit.applied is False
+    assert hit.start <= words[0].start + 0.08
+    assert hit.end >= words[take2_start_idx - 1].end - 0.08
+    assert hit.end <= words[take2_start_idx].start
+    assert _kept_words(words, retakes) == expected_kept
+
+
+def test_positive_three_sentence_retake(tmp_path: Path) -> None:
+    words = _build_words(
+        [
+            (["We", "started", "this", "project", "last", "year."], 0.3),
+            (["It", "grew", "faster", "than", "anyone", "expected."], 0.3),
+            (["Now", "hundreds", "of", "hosts", "use", "it."], 1.4),
+            (["We", "started", "this", "project", "last", "year."], 0.3),
+            (["It", "grew", "faster", "than", "anyone", "expected."], 0.3),
+            (["Now", "hundreds", "of", "hosts", "use", "it."], 0.5),
+        ]
+    )
+    project = _project_with_audio(tmp_path, words)
+    proposal = propose_tighten_edits(project, _defaults_no_pauses())
+    retakes = _retake_decisions(proposal.decisions)
+
+    assert len(retakes) == 1
+    assert retakes[0].review_required is True
+    assert retakes[0].applied is False
+    assert retakes[0].start <= words[0].start + 0.08
+    assert retakes[0].end >= words[17].end - 0.08
+    assert retakes[0].end <= words[18].start

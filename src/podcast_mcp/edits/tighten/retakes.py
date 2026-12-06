@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
-from difflib import SequenceMatcher
 from typing import TYPE_CHECKING, Any
 
 from podcast_mcp.config.defaults import bounded_float
@@ -19,26 +18,25 @@ from podcast_mcp.edits.tighten.lexicon import (
     _span_confidence,
 )
 from podcast_mcp.edits.tighten.repeats import _bounded_repeat_start
+from podcast_mcp.edits.tighten.retakes_guards import (
+    _has_modality_flip,
+    _has_opening_anchor,
+    _is_excluded_or_interjection_unit,
+    _retake_similarity,
+    _verify_multi_sentence_alignment,
+)
 from podcast_mcp.edits.tighten.retakes_vocab import (
     _BASE_CUE_PHRASES,
     _BASE_CUE_WORDS,
     _NEGATIVE_ANSWER_WORDS,
     _NON_CONTENT_WORDS,
     _RESTART_MARKER_RE,
-    _STOPWORDS,
     _TRAILING_STUMBLE_STOPWORDS,
     _contains_explicit_retake_phrase,
     _contains_repair_cue,
-    _count_non_shared_after_prefix,
     _ends_clean_sentence,
     _ends_question,
     _ends_sentence,
-    _has_closed_class_contrast,
-    _has_modality_flip,
-    _has_negation_mismatch,
-    _has_opening_anchor,
-    _is_excluded_or_interjection_unit,
-    _ordered_coverage,
 )
 from podcast_mcp.edits.tighten_reasons import RESTART_RETAKE_REASON_PREFIX
 from podcast_mcp.engines.session_timeline import SessionTimeline
@@ -206,87 +204,18 @@ def _has_intra_take_gap(take_units: Sequence[_Unit], max_gap_sec: float) -> bool
     )
 
 
-def _retake_similarity(
-    tokens_a: tuple[str, ...],
-    tokens_b: tuple[str, ...],
-    *,
-    has_repair_cue: bool = False,
-    take1_clean_end: bool = False,
-    multi_sentence_redo: bool = False,
-) -> tuple[float, float] | None:
-    """Return ``(ordered_coverage, seq_ratio)`` when ``tokens_a`` is a retake of ``tokens_b``."""
-    if len(tokens_a) < 3 or len(tokens_b) < 3:
-        return None
-    if len(set(tokens_a)) < 2 or len(set(tokens_b)) < 2:
-        return None
-    content_a = [t for t in tokens_a if t not in _NON_CONTENT_WORDS]
-    content_b = [t for t in tokens_b if t not in _NON_CONTENT_WORDS]
-    counts_b = Counter(content_b)
-    shared_content = sum((Counter(content_a) & counts_b).values())
-    shared_tokens = sum((Counter(tokens_a) & Counter(tokens_b)).values())
-
-    prefix_len = 0
-    for a, b in zip(tokens_a, tokens_b, strict=False):
-        if a != b:
-            break
-        prefix_len += 1
-    prefix_content = sum(1 for t in tokens_a[:prefix_len] if t not in _NON_CONTENT_WORDS)
-
-    non_stop_a = [t for t in tokens_a if t not in _STOPWORDS]
-    non_stop_b = [t for t in tokens_b if t not in _STOPWORDS]
-    non_shared_after_prefix = _count_non_shared_after_prefix(tokens_a, non_stop_b, prefix_len)
-    non_shared_b_after_prefix = _count_non_shared_after_prefix(tokens_b, non_stop_a, prefix_len)
-
-    # Parallel / anaphora contrast guard: "A + X." -> "A + Y." without an explicit repair cue.
-    if (
-        not has_repair_cue
-        and take1_clean_end
-        and not multi_sentence_redo
-        and non_shared_after_prefix >= 1
-        and non_shared_b_after_prefix >= 1
-    ):
-        return None
-    if not has_repair_cue and _has_negation_mismatch(
-        tokens_a, tokens_b, take1_clean_end=take1_clean_end
-    ):
-        return None
-    if not has_repair_cue and take1_clean_end and _has_closed_class_contrast(tokens_a, tokens_b):
-        return None
-
-    cue_short_redo = (
-        has_repair_cue and prefix_len >= 3 and prefix_content >= 1 and shared_tokens >= 3
-    )
-    if not cue_short_redo and (len(set(content_a)) < 2 or len(set(content_b)) < 2):
-        return None
-    # Rhetorical / anaphora guard: short opening stem followed by divergent endings.
-    if (
-        not cue_short_redo
-        and prefix_len <= 4
-        and (non_shared_after_prefix >= 2 or (non_shared_after_prefix >= 1 and shared_content < 2))
-    ):
-        return None
-
-    if not cue_short_redo and shared_content < 2:
-        return None
-
-    ordered_cov = _ordered_coverage(tokens_a, tokens_b)
-    seq_ratio = SequenceMatcher(None, tokens_a, tokens_b, autojunk=False).ratio()
-    content_overlap = shared_content / max(1, len(content_a))
-
-    prefix_redo = (
-        prefix_len >= 3
-        and (prefix_content >= 2 or prefix_len >= 4 or cue_short_redo)
-        and ordered_cov >= 0.70
-    )
-    refined_redo = (
-        (seq_ratio >= 0.72 or ordered_cov >= 0.75)
-        and content_overlap >= 0.65
-        and shared_content >= 3
-        and _has_opening_anchor(tokens_a, tokens_b, content_a)
-    )
-    if not (prefix_redo or refined_redo):
-        return None
-    return ordered_cov, seq_ratio
+def _group_logical_sentences(take_units: Sequence[_Unit]) -> list[tuple[tuple[str, ...], bool]]:
+    """Merge mid-sentence pause-split fragments into logical ``(tokens, clean_end)`` entries."""
+    grouped: list[tuple[tuple[str, ...], bool]] = []
+    pending: list[str] = []
+    for unit in take_units:
+        pending.extend(unit.tokens)
+        if _ends_clean_sentence(unit.raw_texts[-1]):
+            grouped.append((tuple(pending), True))
+            pending = []
+    if pending:
+        grouped.append((tuple(pending), False))
+    return grouped
 
 
 def _unit_shares_tokens(unit: _Unit, other_tokens: tuple[str, ...]) -> bool:
@@ -381,17 +310,12 @@ def _score_take2_window(
     ):
         return None
     tokens_b = tuple(tok for unit in take2_units for tok in unit.tokens)
-    if k >= 2 and not (
-        _unit_shares_tokens(take1_units[0], tokens_b)
-        and _unit_shares_tokens(take1_units[-1], tokens_b)
-    ):
+    if k >= 2 and not all(_unit_shares_tokens(unit, tokens_b) for unit in take1_units):
         return None
-    if (
-        k > m
-        and _ends_clean_sentence(take1_units[0].raw_texts[-1])
-        and not (
-            {t for t in take1_units[-1].tokens if t not in _NON_CONTENT_WORDS} <= set(tokens_b)
-        )
+    sents_a = _group_logical_sentences(take1_units)
+    sents_b = _group_logical_sentences(take2_units)
+    if len(sents_a) >= 2 and not _verify_multi_sentence_alignment(
+        sents_a, sents_b, has_repair_cue=has_repair_cue
     ):
         return None
     if m >= 2:
@@ -414,17 +338,7 @@ def _score_take2_window(
                 is None
             ):
                 return None
-    multi_sentence_redo = (
-        k >= 2
-        and m >= 2
-        and _retake_similarity(
-            take1_units[0].tokens,
-            take2_units[0].tokens,
-            has_repair_cue=has_repair_cue,
-            take1_clean_end=_ends_clean_sentence(take1_units[0].raw_texts[-1]),
-        )
-        is not None
-    )
+    multi_sentence_redo = len(sents_a) >= 2 and len(sents_b) >= 2
     sim = _retake_similarity(
         tokens_a,
         tokens_b,
