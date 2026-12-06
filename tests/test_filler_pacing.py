@@ -908,43 +908,55 @@ def test_cut_time_range_applies_pacing(monkeypatch):
     assert d.end - d.start > 0.9  # expanded across hesitation
 
 
-def test_clips_cli_approve_and_export_paths(tmp_path, monkeypatch):
-    """Cover previously untested clips approve/export CLI handlers."""
+def test_clips_cli_approve_and_export_paths(minimal_project):
+    import json
+    from pathlib import Path
+
     from typer.testing import CliRunner
 
     from podcast_mcp.cli.clips import clips_app
+    from podcast_mcp.models import SocialClipCandidate, load_project, save_project
+    from podcast_mcp.services.document_sync import DocumentSyncService
 
-    project = tmp_path / "episode.sharecut"
-    project.write_text("{}")
-
-    class FakeWS:
-        @staticmethod
-        def open(path):
-            return object()
-
-    class FakeClipService:
-        def __init__(self, ws):
-            self.ws = ws
-
-        def approve(self, ids):
-            assert ids == ["a", "b"]
-
-        def export(self, ids):
-            if ids == ["bad"]:
-                raise ValueError("nope")
-            return [{"id": "a", "path": "/tmp/a.wav"}]
-
-    monkeypatch.setattr("podcast_mcp.cli.clips.ProjectWorkspace", FakeWS)
-    monkeypatch.setattr("podcast_mcp.cli.clips.ClipService", FakeClipService)
     runner = CliRunner()
-    r = runner.invoke(clips_app, ["approve", "--project", str(project), "--ids", "a,b"])
-    assert r.exit_code == 0
-    assert "Approved" in r.stdout
-    r = runner.invoke(clips_app, ["export", "--project", str(project), "--ids", "a"])
-    assert r.exit_code == 0
-    assert "a.wav" in r.stdout
-    r = runner.invoke(clips_app, ["export", "--project", str(project), "--ids", "bad"])
-    assert r.exit_code == 1
+    project_path = str(minimal_project)
+    failed = runner.invoke(clips_app, ["export", "--project", project_path, "--ids", "a"])
+    assert failed.exit_code == 1
+    assert "No audio source found" in failed.stderr
+    assert DocumentSyncService.open(minimal_project).store.commands_after(0) == []
+
+    project = load_project(minimal_project)
+    project.tracks = [
+        Track(
+            id="host",
+            label="Host",
+            role=TrackRole.DIALOGUE,
+            media=MediaAsset(path="raw/host.wav", duration_sec=2.0),
+        )
+    ]
+    project.timeline.duration_sec = 2.0
+    project.social_clip_candidates = [
+        SocialClipCandidate(id="a", track_id="host", start=0.1, end=0.6),
+        SocialClipCandidate(id="b", track_id="host", start=0.8, end=1.4),
+    ]
+    save_project(project, minimal_project)
+
+    result = runner.invoke(clips_app, ["approve", "--project", project_path, "--ids", "a,b"])
+    assert result.exit_code == 0, result.output
+    assert result.stdout == "Approved clips.\n"
+    saved = load_project(minimal_project)
+    assert all(clip.approved and not clip.review_required for clip in saved.social_clip_candidates)
+    rows = DocumentSyncService.open(minimal_project).store.commands_after(0)
+    assert [row["type"] for row in rows] == ["ApproveSocialClips"]
+    assert rows[0]["payload"]["ids"] == ["a", "b"]
+
+    exported = runner.invoke(clips_app, ["export", "--project", project_path, "--ids", "a"])
+    assert exported.exit_code == 0, exported.output
+    outputs = json.loads(exported.stdout)
+    assert [output["id"] for output in outputs] == ["a"]
+    assert Path(outputs[0]["wav"]).is_file()
+    assert Path(outputs[0]["json"]).is_file()
+    assert json.loads(Path(outputs[0]["json"]).read_text())["id"] == "a"
 
 
 def test_session_selection_tool(monkeypatch, tmp_path):
