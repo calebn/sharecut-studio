@@ -2323,7 +2323,7 @@ export interface RecordTracksResponse {
   participants: Array<RecordTrackMatchResponse>;
 }
 
-/** Wire payload for ``POST /api/record/upload`` and ``POST /api/rec/{token}/upload``. */
+/** Wire payload for ``POST /api/record/upload``, ``POST /api/rec/{token}/upload``, and ``POST /api/rec/{token}/upload/commit``. */
 export interface RecordUploadPartResponse {
   acked: boolean;
   take_index: number;
@@ -2337,6 +2337,15 @@ export interface RecordUploadPartResponse {
   kind: string;
   land_conflict_reason?: string | null;
   clips?: Array<Record<string, unknown>> | null;
+}
+
+/** Wire payload for ``POST /api/rec/{token}/upload/presign``. */
+export interface RecordUploadPresignResponse {
+  mode: "direct" | "relay";
+  url?: string | null;
+  headers?: Record<string, string> | null;
+  object_key?: string | null;
+  expires_at_ms?: number | null;
 }
 
 /** Wire payload for ``DELETE /api/record/upload`` and ``DELETE /api/rec/{token}/upload``. */
@@ -3410,6 +3419,8 @@ export interface ApiRouteResponses {
   readonly "POST /api/projects/recent/duplicate": ProjectPathNameResponse;
   readonly "POST /api/projects/recent/reveal": ProjectRevealResponse;
   readonly "POST /api/rec/{token}/upload": RecordUploadPartResponse;
+  readonly "POST /api/rec/{token}/upload/commit": RecordUploadPartResponse;
+  readonly "POST /api/rec/{token}/upload/presign": RecordUploadPresignResponse;
   readonly "POST /api/record/assign-track": RecordAssignTrackResponse;
   readonly "POST /api/record/command": RecordSnapshotResponse;
   readonly "POST /api/record/discard-take": RecordDiscardTakeResponse;

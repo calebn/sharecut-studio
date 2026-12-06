@@ -1149,3 +1149,50 @@ def test_mentions_host_path_is_linear_on_adversarial_text(text: str) -> None:
     mentions_host_path(text)
     elapsed = time.perf_counter() - started
     assert elapsed < 10.0, f"{elapsed:.1f}s: quadratic would take minutes at this size"
+
+
+def test_sigv4_query_params_are_redacted_in_sanitize_and_redact_secrets() -> None:
+    session_token = "sample_session_" + "0" * 16 + "%3D%3D"
+    presigned = (
+        "https://bucket.s3.example.test/rec-uploads/s/keeper/p_a/0/0/0-abc.part"
+        "?X-Amz-Algorithm=AWS4-HMAC-SHA256"
+        "&X-Amz-Credential=AKIAIOSFODNN7EXAMPLE%2F20261206%2Fus-east-1%2Fs3%2Faws4_request"
+        "&X-Amz-Date=20261206T120000Z"
+        "&X-Amz-Expires=600"
+        "&X-Amz-SignedHeaders=content-length%3Bcontent-type%3Bhost"
+        f"&X-Amz-Security-Token={session_token}"
+        "&X-Amz-Signature=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    )
+    sanitized = sanitize(f"PUT {presigned} failed", home=Path("/Users/host"))
+    redacted = redact_secrets(f"PUT {presigned} failed", [])
+    for out in (sanitized, redacted):
+        assert "AKIAIOSFODNN7EXAMPLE" not in out
+        assert "sample_session_" not in out
+        assert "0123456789abcdef0123456789abcdef" not in out
+        assert "X-Amz-Credential=<redacted>" in out
+        assert "X-Amz-Security-Token=<redacted>" in out
+        assert "X-Amz-Signature=<redacted>" in out
+        assert "X-Amz-Expires=600" in out
+        assert "X-Amz-Date=20261206T120000Z" in out
+
+    lower = "https://s3.example.test/obj?x-amz-signature=deadbeef&x-amz-credential=ak/d&other=ok"
+    out_lower = redact_secrets(lower, [])
+    assert "deadbeef" not in out_lower
+    assert "ak/d" not in out_lower
+    assert "other=ok" in out_lower
+
+    encoded = (
+        "https://app.example.test/jump?next=https%3A%2F%2Fs3.example.test%2Fobj"
+        "%3FX-Amz-Credential%3DAKIAENCODED%252F2026"
+        "%26X-Amz-Security-Token%3DSecTokEncoded"
+        "%26X-Amz-Signature%3Ddeadbeefcafe"
+        "%26X-Amz-Expires%3D600"
+    )
+    for out_enc in (sanitize(encoded, home=Path("/Users/host")), redact_secrets(encoded, [])):
+        assert "AKIAENCODED" not in out_enc
+        assert "SecTokEncoded" not in out_enc
+        assert "deadbeefcafe" not in out_enc
+        assert "X-Amz-Credential%3D<redacted>" in out_enc
+        assert "X-Amz-Security-Token%3D<redacted>" in out_enc
+        assert "X-Amz-Signature%3D<redacted>" in out_enc
+        assert "X-Amz-Expires%3D600" in out_enc

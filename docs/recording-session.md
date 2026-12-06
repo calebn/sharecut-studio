@@ -619,6 +619,14 @@ Host-side ICE settings live in the optional `ice:` section of `relay.yaml` or in
 
 In practice, most home broadband pairs connect directly over STUN, so only a subset of sessions ever consume TURN bytes. Managed TURN (e.g. Cloudflare Realtime TURN via `PODCAST_TURN_PROVIDER_URL`) gives global anycast POPs and port-443 TLS with zero server maintenance; self-hosted `coturn` keeps traffic on operator-controlled infrastructure with predictable fixed hosting cost.
 
+## Direct-to-object-storage recording upload
+
+When the host configures an S3-compatible object store (`object_store:` in `relay.yaml` or `PODCAST_OBJECT_STORE_*`) whose bucket CORS allows `PUT` with `Content-Type` from the public share origin (`podcast relay bucket-setup`), guests can upload full-quality recording parts directly to the bucket instead of streaming multi-megabyte part payloads through the host tunnel:
+
+- **Presign (`POST /api/rec/{token}/upload/presign`, `Cache-Control: no-store`):** Authenticates the guest (`join` + lease + consent, or bound `recover` link + consent), validates `1 <= byte_length <= record_upload_body_limit(kind)`, `part_seq < 256`, and 64-hex `sha256`, builds the deterministic key `rec-uploads/{session_id}/{kind}/{participant_id}/{take_index}/{segment_index}/{part_seq}-{sha256[:16]}.part`, signs a 10-minute `presigned_put_url` pinned to `ContentLength` and `Content-Type: application/octet-stream` on the writable store endpoint (never `cdn_endpoint`), and probes `PUT` CORS via `cached_guest_put_cors` (verifying `Access-Control-Allow-Origin`, `PUT` in `Access-Control-Allow-Methods`, and `Content-Type` or `*` in `Access-Control-Allow-Headers`). When the request arrives directly on loopback (not relayed), object storage is unconfigured, signing fails, or `PUT` CORS is not `"ok"` (`"blocked"` or `"unknown"`), the endpoint fails closed and returns `{"mode": "relay"}` so recording falls back seamlessly to `POST /api/rec/{token}/upload`.
+- **Commit (`POST /api/rec/{token}/upload/commit`):** Re-verifies guest/recovery auth, checks `verify_direct_upload_key(...)` in constant time (`400 record_upload_refused` on any key mismatch before touching storage), gates size with `head_object_size` (`404 record_upload_object_missing` if absent, `413` + delete if oversized), streams with `download_bytes(max_bytes=limit)` (aborting immediately on `ObjectTooLargeError` even if `ContentLength` lied), re-checks consent/lease, runs the shared `complete_record_upload_part` path (`sha256` / `file_sha256` verification, WAV assembly, idempotent ACK, and `RecordLandingService.land()`), and always deletes the transient bucket object in `finally` (logging only exception type on delete failure).
+- **Log safety:** `util.redact` masks AWS SigV4 query parameters (`X-Amz-Signature`, `X-Amz-Credential`, `X-Amz-Security-Token`) in both `sanitize` and `redact_secrets`.
+
 ## Keeper file spec
 
 WAV 48 kHz / 16-bit / mono. Files are keyed

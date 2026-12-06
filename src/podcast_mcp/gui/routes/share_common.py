@@ -8,6 +8,7 @@ from typing import Any
 
 from fastapi import Request
 
+from podcast_mcp.gui.middleware_host_binding import origin_is_loopback
 from podcast_mcp.gui.routes.guest_errors import guest_http_error
 from podcast_mcp.services.collaboration import SHARE_KIND_REVIEW, lookup_share
 from podcast_mcp.services.remote_mcp import (
@@ -17,9 +18,15 @@ from podcast_mcp.services.remote_mcp import (
 )
 from podcast_mcp.services.session_sync import authorize_share_token
 from podcast_mcp.util.coded_error import AccessDeniedError, UnknownShareError
+from podcast_mcp.util.proxy_paths import is_relayed_request
 from podcast_mcp.util.rate_limit_http import rate_limited_error
 
 log = logging.getLogger(__name__)
+
+
+def is_direct_loopback(request: Request) -> bool:
+    """True when the request arrived directly on loopback rather than via the relay tunnel."""
+    return not is_relayed_request(request.headers) and origin_is_loopback(str(request.base_url))
 
 
 def share_features_manifest(request: Request) -> dict[str, Any]:

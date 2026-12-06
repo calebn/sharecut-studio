@@ -417,6 +417,9 @@ def _no_object_store_cors_probe(monkeypatch: pytest.MonkeyPatch) -> None:
     from podcast_mcp.services.media import object_store_cors
 
     monkeypatch.setattr(object_store_cors, "_fetch_headers", lambda url, origin: None)
+    monkeypatch.setattr(
+        object_store_cors, "_fetch_put_preflight_headers", lambda url, origin, **_kw: None
+    )
 
 
 @pytest.fixture(autouse=True)

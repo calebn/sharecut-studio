@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from podcast_mcp.gui.response_schemas import RecordLandResultSummary
 from podcast_mcp.gui.schemas import ProjectView
 from podcast_mcp.services.record import (
+    CLIPPING_PARAM_MAX_CHARS,
     RecordRole,
     RecoveryLinkSummary,
     RecoveryStatus,
@@ -284,7 +285,7 @@ class RecordUploadStatusResponse(BaseModel):
 
 
 class RecordUploadPartResponse(BaseModel):
-    """Wire payload for ``POST /api/record/upload`` and ``POST /api/rec/{token}/upload``."""
+    """Wire payload for ``POST /api/record/upload``, ``POST /api/rec/{token}/upload``, and ``POST /api/rec/{token}/upload/commit``."""
 
     acked: bool
     take_index: int
@@ -298,6 +299,44 @@ class RecordUploadPartResponse(BaseModel):
     kind: str
     land_conflict_reason: str | None = None
     clips: list[dict[str, Any]] | None = None
+
+
+class RecordUploadPresignRequest(BaseModel):
+    """Request body for ``POST /api/rec/{token}/upload/presign``."""
+
+    take_index: int = Field(ge=0)
+    segment_index: int = Field(ge=0)
+    part_seq: int = Field(ge=0)
+    byte_length: int
+    sha256: str
+    kind: Literal["keeper", "room_tone"] | None = None
+
+
+class RecordUploadPresignResponse(BaseModel):
+    """Wire payload for ``POST /api/rec/{token}/upload/presign``."""
+
+    mode: Literal["direct", "relay"]
+    url: str | None = None
+    headers: dict[str, str] | None = None
+    object_key: str | None = None
+    expires_at_ms: int | None = None
+
+
+class RecordUploadCommitRequest(BaseModel):
+    """Request body for ``POST /api/rec/{token}/upload/commit``."""
+
+    object_key: str
+    take_index: int = Field(ge=0)
+    segment_index: int = Field(ge=0)
+    part_seq: int = Field(ge=0)
+    sha256: str = ""
+    file_sha256: str | None = None
+    final: bool = False
+    expected_parts: int | None = Field(default=None, ge=1)
+    join_offset_ms: int | None = None
+    clipping: str | None = Field(default=None, max_length=CLIPPING_PARAM_MAX_CHARS)
+    clipping_truncated: bool = False
+    kind: Literal["keeper", "room_tone"] | None = None
 
 
 class RecordUploadRevokedResponse(BaseModel):
@@ -669,7 +708,10 @@ __all__ = [
     "RecordTrackCandidateResponse",
     "RecordTrackMatchResponse",
     "RecordTracksResponse",
+    "RecordUploadCommitRequest",
     "RecordUploadPartResponse",
+    "RecordUploadPresignRequest",
+    "RecordUploadPresignResponse",
     "RecordUploadRevokedResponse",
     "RecordUploadStatusResponse",
 ]

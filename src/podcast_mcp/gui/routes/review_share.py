@@ -26,7 +26,6 @@ from podcast_mcp.feed.model import FeedEdit, SetEdit
 from podcast_mcp.feed.resolve import pin_row
 from podcast_mcp.gui import response_schemas_review as rr
 from podcast_mcp.gui.audio import pending_preview_headers, pinned_audio_response
-from podcast_mcp.gui.middleware_host_binding import origin_is_loopback
 from podcast_mcp.gui.routes.boundary import BoundaryContextInput
 from podcast_mcp.gui.routes.deps import NO_STORE, coded_http_error
 from podcast_mcp.gui.routes.document import RangeAudioInput
@@ -47,6 +46,7 @@ from podcast_mcp.gui.routes.share_common import (
 )
 from podcast_mcp.gui.routes.share_common import (
     check_share_token,
+    is_direct_loopback,
     rate_limit_share,
     share_features_manifest,
 )
@@ -165,7 +165,6 @@ from podcast_mcp.util.coded_error import (
     GuardRefusal,
     guest_message_for_code,
 )
-from podcast_mcp.util.proxy_paths import is_relayed_request
 from podcast_mcp.util.workspace_admission import WorkspaceRef, operation, project_ref
 from podcast_mcp.util.ws_limits import GUEST_FRAME_MAX_BYTES
 
@@ -192,10 +191,6 @@ PEAKS_RESPONSES: dict[int | str, dict[str, Any]] = {
 
 def _rate_limit(token: str, kind: str) -> None:
     rate_limit_share(token, kind)
-
-
-def _is_direct_loopback(request: Request) -> bool:
-    return not is_relayed_request(request.headers) and origin_is_loopback(str(request.base_url))
 
 
 @contextlib.contextmanager
@@ -250,7 +245,7 @@ def get_review_audio(token: str, request: Request) -> Response:
     with _review_media_operation(token) as workspace:
         with guest_boundary(log, "review request"):
             # The loopback GUI only permits same-origin or blob URLs for media.
-            if not _is_direct_loopback(request):
+            if not is_direct_loopback(request):
                 redirect = resolve_share_audio_redirect(token)
                 if redirect:
                     return RedirectResponse(url=redirect, status_code=302)
@@ -590,7 +585,7 @@ def get_daw_proxy_manifest(token: str, request: Request) -> Mapping[str, Any]:
     with _review_media_operation(token):
         _rate_limit(token, "read")
         with guest_boundary(log, "review request"):
-            return share_proxy_manifest(token, loopback_page=_is_direct_loopback(request))
+            return share_proxy_manifest(token, loopback_page=is_direct_loopback(request))
 
 
 @router.get("/api/review/{token}/daw/proxy/{track_id}/{proxy_hash}/{chunk_idx}")

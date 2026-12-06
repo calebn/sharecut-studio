@@ -61,6 +61,7 @@ class CollaborationExtension:
         from podcast_mcp.gui.middleware_share_identity import ShareIdentityMiddleware
         from podcast_mcp.gui.routes import (
             record_share,
+            record_upload_direct,
             remote_mcp,
             review_editor,
             review_share,
@@ -74,6 +75,7 @@ class CollaborationExtension:
             review_editor.router,
             review_share.router,
             record_share.router,
+            record_upload_direct.router,
             remote_mcp.router,
         ):
             registry.add_router(router, source=self.name, feature_id=None)

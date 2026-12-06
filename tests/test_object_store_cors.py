@@ -74,8 +74,150 @@ def test_cached_probe_asks_the_store_once_per_host_and_origin() -> None:
 def test_rule_and_message_name_the_origin() -> None:
     rule = cors.cors_rule(ORIGIN)
     assert rule[0]["AllowedOrigins"] == [ORIGIN]
-    assert rule[0]["AllowedMethods"] == ["GET", "HEAD"]
+    assert rule[0]["AllowedMethods"] == ["GET", "HEAD", "PUT"]
+    assert "Content-Type" in rule[0]["AllowedHeaders"]
+    assert "ETag" in rule[0]["ExposeHeaders"]
     assert ORIGIN in cors.cors_blocked_message(ORIGIN)
+
+
+def test_probe_put_cors_requires_origin_put_method_and_content_type_header() -> None:
+    ok = cors.probe_guest_put_cors(
+        URL,
+        ORIGIN,
+        fetch=_headers(
+            Access_Control_Allow_Origin=ORIGIN,
+            Access_Control_Allow_Methods="GET, HEAD, PUT",
+            Access_Control_Allow_Headers="Range, Content-Type",
+        ),
+    )
+    assert ok.status == "ok"
+
+    wildcard = cors.probe_guest_put_cors(
+        URL,
+        ORIGIN,
+        fetch=_headers(
+            Access_Control_Allow_Origin="*",
+            Access_Control_Allow_Methods="*",
+            Access_Control_Allow_Headers="*",
+        ),
+    )
+    assert wildcard.status == "ok"
+
+    mixed_case_header = cors.probe_guest_put_cors(
+        URL,
+        ORIGIN,
+        fetch=_headers(
+            Access_Control_Allow_Origin=ORIGIN,
+            Access_Control_Allow_Methods="put",
+            Access_Control_Allow_Headers="X-Custom, CONTENT-TYPE",
+        ),
+    )
+    assert mixed_case_header.status == "ok"
+
+    missing_allow_headers = cors.probe_guest_put_cors(
+        URL,
+        ORIGIN,
+        fetch=_headers(
+            Access_Control_Allow_Origin=ORIGIN,
+            Access_Control_Allow_Methods="GET, HEAD, PUT",
+        ),
+    )
+    assert missing_allow_headers.blocked
+    assert "Content-Type" in missing_allow_headers.detail
+
+    without_content_type = cors.probe_guest_put_cors(
+        URL,
+        ORIGIN,
+        fetch=_headers(
+            Access_Control_Allow_Origin=ORIGIN,
+            Access_Control_Allow_Methods="GET, HEAD, PUT",
+            Access_Control_Allow_Headers="Range, Authorization",
+        ),
+    )
+    assert without_content_type.blocked
+    assert "Content-Type" in without_content_type.detail
+
+    get_only = cors.probe_guest_put_cors(
+        URL,
+        ORIGIN,
+        fetch=_headers(
+            Access_Control_Allow_Origin=ORIGIN,
+            Access_Control_Allow_Methods="GET, HEAD",
+            Access_Control_Allow_Headers="content-type",
+        ),
+    )
+    assert get_only.blocked
+    assert "PUT" in get_only.detail
+
+    wrong_origin = cors.probe_guest_put_cors(
+        URL,
+        ORIGIN,
+        fetch=_headers(
+            Access_Control_Allow_Origin="https://other.example.test",
+            Access_Control_Allow_Methods="PUT",
+            Access_Control_Allow_Headers="content-type",
+        ),
+    )
+    assert wrong_origin.blocked
+
+    unknown = cors.probe_guest_put_cors(URL, ORIGIN, fetch=lambda _u, _o: None)
+    assert unknown.status == "unknown"
+
+
+def test_cached_put_probe_caches_separately_from_get(monkeypatch) -> None:
+    put_url = "https://put-cache.example.test/obj"
+    calls: list[str] = []
+
+    def fetch_put(url: str, _origin: str):
+        calls.append(url)
+        return {
+            "access-control-allow-origin": ORIGIN,
+            "access-control-allow-methods": "GET, HEAD",
+            "access-control-allow-headers": "content-type",
+        }
+
+    assert (
+        cors.cached_guest_cors(
+            put_url, ORIGIN, fetch=lambda _u, _o: {"access-control-allow-origin": ORIGIN}
+        ).status
+        == "ok"
+    )
+    t = [0.0]
+    assert (
+        cors.cached_guest_put_cors(put_url, ORIGIN, fetch=fetch_put, now=lambda: t[0]) == "blocked"
+    )
+    assert (
+        cors.cached_guest_put_cors(put_url, ORIGIN, fetch=fetch_put, now=lambda: t[0]) == "blocked"
+    )
+    assert len(calls) == 1
+    t[0] = cors._FAIL_TTL_SEC + 1.0
+    assert (
+        cors.cached_guest_put_cors(
+            put_url,
+            ORIGIN,
+            fetch=lambda _u, _o: {
+                "access-control-allow-origin": ORIGIN,
+                "access-control-allow-methods": "PUT",
+                "access-control-allow-headers": "content-type",
+            },
+            now=lambda: t[0],
+        )
+        == "ok"
+    )
+
+    monkeypatch.undo()
+    monkeypatch.setattr(
+        "urllib.request.urlopen",
+        _raise_http(
+            403,
+            {
+                "Access-Control-Allow-Origin": ORIGIN,
+                "Access-Control-Allow-Methods": "GET, PUT",
+                "Access-Control-Allow-Headers": "Range, Content-Type",
+            },
+        ),
+    )
+    assert cors.probe_guest_put_cors(URL, ORIGIN, timeout_s=1.0).status == "ok"
 
 
 def _store(monkeypatch: pytest.MonkeyPatch) -> None:

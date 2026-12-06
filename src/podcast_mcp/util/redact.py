@@ -31,8 +31,14 @@ _BOOT_TOKEN = re.compile(
 )
 _AUTH_HEADER = re.compile(r"(?i)(authorization\s*:\s*)(\S.+)")
 _COOKIE_HEADER = re.compile(r"(?i)(cookie\s*:\s*)(.+)")
+_SIGV4_QUERY_PARAM = re.compile(
+    r"(?i)((?:(?<![A-Za-z0-9_-])|%(?:25)?(?:3[Ff]|26))"
+    r"X-Amz-(?:Signature|Credential|Security-Token)"
+    r"(?:=|%(?:25)?3[Dd]))"
+    r"(?:(?!&|%(?:25)?26)[^\s\"'<>])+"
+)
 _SECRET_ASSIGN = re.compile(
-    r"(?i)(secret|password|api[_-]?key|token|credential)=(\S+)",
+    r"(?i)(?<!x-amz-)(?<!x-amz-security-)(secret|password|api[_-]?key|token|credential)=(\S+)",
 )
 _JSON_SECRET_FIELD = re.compile(
     r"""(?i)(["'](?:credential|turn_secret|turn_provider_token|podcast_turn_secret|podcast_turn_provider_token)["']\s*:\s*)(["'])((?:\\.|(?!\2).)*)\2"""
@@ -277,6 +283,7 @@ def sanitize(
     out = _COOKIE_HEADER.sub(r"\1<redacted>", out)
     out = _JSON_SECRET_FIELD.sub(r"\1\2<redacted>\2", out)
     out = _TURN_SECRET_KV.sub(r"\1<redacted>", out)
+    out = _SIGV4_QUERY_PARAM.sub(r"\1<redacted>", out)
     out = _SECRET_ASSIGN.sub(lambda m: f"{m.group(1)}=<redacted>", out)
     out = _HOST_SESSION.sub(r"\1<redacted>", out)
     out = redact_share_paths(out)
@@ -354,6 +361,7 @@ def compile_secret_redactor(
         out = _AUTH_HEADER.sub(r"\1<redacted>", out)
         out = _JSON_SECRET_FIELD.sub(r"\1\2<redacted>\2", out)
         out = _TURN_SECRET_KV.sub(r"\1<redacted>", out)
+        out = _SIGV4_QUERY_PARAM.sub(r"\1<redacted>", out)
         out = _SECRET_ASSIGN.sub(lambda m: f"{m.group(1)}=<redacted>", out)
         out = _HOST_SESSION.sub(r"\1<redacted>", out)
         out = redact_share_paths(out)
