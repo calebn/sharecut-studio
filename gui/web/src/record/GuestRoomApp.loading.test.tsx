@@ -11,7 +11,8 @@ type Pending = {
 };
 
 const pending = vi.hoisted((): Pending[] => []);
-vi.mock("./recordBootstrap", () => ({
+vi.mock("./recordBootstrap", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./recordBootstrap")>()),
   loadRecordBootstrap: vi.fn(
     (_token: string, signal?: AbortSignal) =>
       new Promise<BootOutcome>((resolve, reject) => {
