@@ -638,6 +638,15 @@ describe("TargetChooser keyboard and focus", () => {
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
 
+  it("cancels once on Tab even with no focusable element after the fan", async () => {
+    const user = userEvent.setup();
+    const onCancel = vi.fn();
+    render(<TargetChooser {...props({ onCancel })} />);
+    await waitFor(() => expect(chips()[0]).toHaveFocus());
+    await user.tab();
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
   it("returns focus to where it was when it closes", async () => {
     function Host() {
       const [open, setOpen] = useState(false);

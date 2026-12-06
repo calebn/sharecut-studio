@@ -35,12 +35,14 @@ export function useMenuKeyboard({
   close,
   fallbackTrigger,
   orientation = "vertical",
+  closeOnTab = false,
 }: {
   open: boolean;
   panel: HTMLElement | null;
   close: () => void;
   fallbackTrigger?: HTMLElement | null;
   orientation?: "vertical" | "horizontal";
+  closeOnTab?: boolean;
 }): void {
   const focusFirst = useEffectEvent(() => {
     if (!panel) return;
@@ -102,6 +104,16 @@ export function useMenuKeyboard({
         e.preventDefault();
         closeForSession();
         target?.focus();
+        return;
+      }
+      if (
+        closeOnTab &&
+        e.key === "Tab" &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey
+      ) {
+        closeForSession();
         return;
       }
       const items = menuItems(panel);

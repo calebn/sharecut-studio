@@ -125,7 +125,14 @@ function Fan({
     focusPage.current = false;
     panel?.querySelector<HTMLElement>(`[${TARGET_ID_ATTR}]`)?.focus();
   }, [panel, page]);
-  const close = useStableCallback(() => onCancel());
+  // One cancel per open: Tab keydown closes even when focus cannot move past a
+  // portaled fan, and a focusout that follows must not fire onCancel twice.
+  const closed = useRef(false);
+  const close = useStableCallback(() => {
+    if (closed.current) return;
+    closed.current = true;
+    onCancel();
+  });
   // One pick per open: a lift that also yields a click, or a double
   // activation, must not commit twice. The fan is per mount, so no reset.
   const picked = useRef(false);
@@ -139,6 +146,7 @@ function Fan({
     panel,
     close,
     orientation: "horizontal",
+    closeOnTab: true,
   });
 
   const leave = (event: FocusEvent<HTMLDivElement>) => {
