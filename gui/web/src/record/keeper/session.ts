@@ -2,7 +2,7 @@ import { pcmWavHeader } from "../../audio/wavHeader";
 import { raceTimeout } from "../../utils/raceTimeout";
 import { ClipRegionTracker, type KeeperClipRegion } from "./clipRegions";
 import { keeperFileFingerprint } from "./fingerprint";
-import { encodeKeeperPcm, KEEPER_SAMPLE_RATE } from "./pcm";
+import { encodeKeeperPcm, KEEPER_SAMPLE_RATE, resampleLinear } from "./pcm";
 import {
   emptyKeeperCursor,
   type KeeperGate,
@@ -40,6 +40,22 @@ export const KEEPER_STALL_MESSAGE = "this device's storage couldn't keep up.";
 
 const WAV_HEADER_BYTES = 44;
 const BYTES_PER_SAMPLE = 2;
+const KEEPER_SEGMENT_SAMPLES = KEEPER_SAMPLE_RATE * 60 * 20;
+
+type SegmentWriter = {
+  readonly open: OpenSegment;
+  readonly sessionId: string;
+  readonly participantId: string;
+  readonly wavPath: string;
+  readonly clipping: ClipRegionTracker;
+  accepted: number;
+  samples: number;
+  pending: Int16Array[];
+  pendingSamples: number;
+  stream: ByteStream | null;
+  pendingMeta: Promise<void> | null;
+  pendingMetaFailed: boolean;
+};
 
 /** Clipping in the open segment (segment-relative): a region opened, the open one grew by CLIP_REGION_EMIT_STEP_MS, the cap was hit, or the segment closed. */
 export type KeeperClipEvent = {
@@ -56,6 +72,7 @@ export type KeeperSessionOptions = {
   /** A segment's first samples are on disk: `segments` with audio so far this take. */
   onSegmentOpen?: (takeIndex: number, segments: number) => void;
   maxQueuedSamples?: number;
+  maxSegmentSamples?: number;
   operationTimeoutMs?: number;
   closeBytesPerMs?: number;
 };
@@ -84,30 +101,17 @@ function pcmBytes(chunks: Int16Array[], samples: number): Uint8Array {
 
 export class KeeperSession {
   private cursor = emptyKeeperCursor();
-  /** PCM samples committed to the open segment. */
-  private samples = 0;
   private writing = false;
   private muted = false;
-  private current: OpenSegment | null = null;
-  private stream: ByteStream | null = null;
-  private wavPath: string | null = null;
-  private sessionId = "";
-  private participantId = "";
-  private pending: Int16Array[] = [];
+  private segments: SegmentWriter[] = [];
+  private tail: SegmentWriter | null = null;
+  private sealed: Promise<void> | null = null;
   private pendingSamples = 0;
   private inFlightSamples = 0;
   private draining = false;
   private drain: Promise<void> = Promise.resolve();
-  /**
-   * The only staleness token for asynchronous OPFS work. It advances whenever
-   * the open segment is released (clearOpenSegment) or capture fails (fail),
-   * so a write started under an older epoch can never advance the current
-   * segment, even if its timed-out promise settles much later.
-   */
   private epoch = 0;
   private failure: Error | null = null;
-  /** In-flight `complete:false` metadata write for the open segment. */
-  private pendingMeta: Promise<void> | null = null;
   private lastGate:
     | (KeeperGate & {
         sessionId: string;
@@ -116,7 +120,6 @@ export class KeeperSession {
     | null = null;
   private readonly onFailure?: (error: Error) => void;
   private mutex: Promise<void> = Promise.resolve();
-  private readonly clipping = new ClipRegionTracker();
   private readonly onClipping?: (event: KeeperClipEvent) => void;
   private readonly onSegmentOpen?: (
     takeIndex: number,
@@ -125,6 +128,7 @@ export class KeeperSession {
   readonly files: KeeperMeta[] = [];
   private readonly sink: ByteSink;
   private readonly maxQueuedSamples: number;
+  private readonly maxSegmentSamples: number;
   private readonly operationTimeoutMs: number;
   private readonly closeBytesPerMs: number;
 
@@ -139,6 +143,16 @@ export class KeeperSession {
     this.onSegmentOpen = options.onSegmentOpen;
     this.maxQueuedSamples =
       options.maxQueuedSamples ?? KEEPER_MAX_QUEUED_SAMPLES;
+    this.maxSegmentSamples =
+      options.maxSegmentSamples ?? KEEPER_SEGMENT_SAMPLES;
+    if (
+      !Number.isSafeInteger(this.maxSegmentSamples) ||
+      this.maxSegmentSamples <= 0 ||
+      this.maxSegmentSamples % (KEEPER_SAMPLE_RATE / 1000) !== 0 ||
+      this.maxSegmentSamples > KEEPER_SEGMENT_SAMPLES
+    ) {
+      throw new RangeError("Invalid keeper segment sample limit");
+    }
     this.operationTimeoutMs =
       options.operationTimeoutMs ?? KEEPER_OPERATION_TIMEOUT_MS;
     this.closeBytesPerMs = options.closeBytesPerMs ?? KEEPER_CLOSE_BYTES_PER_MS;
@@ -180,8 +194,6 @@ export class KeeperSession {
       ) {
         next -= 1;
       }
-      this.sessionId = sessionId;
-      this.participantId = participantId;
       this.cursor = {
         takeIndex,
         nextSegmentIndex: next,
@@ -239,14 +251,12 @@ export class KeeperSession {
   }
 
   push(pcm: Float32Array, sourceRate: number): void {
-    if (!this.writing || !this.current || !this.stream) {
-      return;
-    }
-    const { pcm: int16, hot } = encodeKeeperPcm(pcm, sourceRate, {
-      muted: this.muted,
-    });
-    const queued = this.pendingSamples + this.inFlightSamples;
-    if (queued + int16.length > this.maxQueuedSamples) {
+    if (!this.writing || !this.tail) return;
+    const resampled = resampleLinear(pcm, sourceRate, KEEPER_SAMPLE_RATE);
+    if (
+      this.pendingSamples + this.inFlightSamples + resampled.length >
+      this.maxQueuedSamples
+    ) {
       this.fail(
         new KeeperStallError(
           `full-quality recording backlog exceeded ${this.maxQueuedSamples} samples`,
@@ -254,18 +264,82 @@ export class KeeperSession {
       );
       return;
     }
-    if (hot) {
-      const base = this.samples + queued;
-      if (this.clipping.observe(base + hot.first, base + hot.last)) {
-        this.emitClipping();
+    let at = 0;
+    while (at < resampled.length) {
+      const previous = this.tail;
+      if (!previous) return;
+      let segment = previous;
+      if (previous.accepted === this.maxSegmentSamples) {
+        const open: OpenSegment = {
+          takeIndex: previous.open.takeIndex,
+          segmentIndex: previous.open.segmentIndex + 1,
+          joinOffsetMs:
+            previous.open.joinOffsetMs +
+            (this.maxSegmentSamples * 1000) / KEEPER_SAMPLE_RATE,
+        };
+        segment = this.addSegment(
+          open,
+          previous.sessionId,
+          previous.participantId,
+        );
       }
+      const count = Math.min(
+        resampled.length - at,
+        this.maxSegmentSamples - segment.accepted,
+      );
+      const { pcm: int16, hot } = encodeKeeperPcm(
+        resampled.subarray(at, at + count),
+        KEEPER_SAMPLE_RATE,
+        { muted: this.muted },
+      );
+      if (
+        hot &&
+        segment.clipping.observe(
+          segment.accepted + hot.first,
+          segment.accepted + hot.last,
+        )
+      ) {
+        this.emitClipping(segment);
+      }
+      segment.accepted += count;
+      segment.pending.push(int16);
+      segment.pendingSamples += count;
+      this.pendingSamples += count;
+      at += count;
     }
-    this.pending.push(int16);
-    this.pendingSamples += int16.length;
-    if (!this.draining) {
+    if (!this.draining && this.pendingSamples > 0) {
       this.draining = true;
-      this.drain = this.drainPending(this.stream, this.epoch);
+      this.drain = this.drainPending(this.epoch);
     }
+  }
+
+  private addSegment(
+    open: OpenSegment,
+    sessionId: string,
+    participantId: string,
+  ): SegmentWriter {
+    const segment: SegmentWriter = {
+      open,
+      sessionId,
+      participantId,
+      wavPath: keeperWavPath({
+        sessionId,
+        participantId,
+        takeIndex: open.takeIndex,
+        segmentIndex: open.segmentIndex,
+      }),
+      clipping: new ClipRegionTracker(),
+      accepted: 0,
+      samples: 0,
+      pending: [],
+      pendingSamples: 0,
+      stream: null,
+      pendingMeta: null,
+      pendingMetaFailed: false,
+    };
+    this.segments.push(segment);
+    this.tail = segment;
+    return segment;
   }
 
   async flush(): Promise<void> {
@@ -307,53 +381,96 @@ export class KeeperSession {
     await run;
   }
 
-  /**
-   * Single writer for the open segment. Chunks that queue while a write is in
-   * flight are coalesced into the next write, so a stall costs one bounded
-   * write (and one timer) rather than one per 128-frame chunk.
-   */
-  private async drainPending(stream: ByteStream, epoch: number): Promise<void> {
+  private async drainPending(epoch: number): Promise<void> {
     try {
-      while (epoch === this.epoch && this.pending.length > 0) {
-        const chunks = this.pending;
-        const count = this.pendingSamples;
-        this.pending = [];
-        this.pendingSamples = 0;
+      while (epoch === this.epoch) {
+        const segment = this.segments[0];
+        if (!segment || segment.pendingSamples === 0) return;
+        if (!segment.stream) {
+          const open = segment.open;
+          this.cursor = {
+            ...this.cursor,
+            open,
+            nextSegmentIndex: open.segmentIndex + 1,
+          };
+          await this.openWriter(segment, epoch);
+        }
+        if (epoch !== this.epoch || !segment.stream) return;
+        const chunks = segment.pending;
+        const count = segment.pendingSamples;
+        segment.pending = [];
+        segment.pendingSamples = 0;
+        this.pendingSamples -= count;
         this.inFlightSamples = count;
-        const offset = WAV_HEADER_BYTES + this.samples * BYTES_PER_SAMPLE;
+        const offset = WAV_HEADER_BYTES + segment.samples * BYTES_PER_SAMPLE;
         await this.bounded(
-          stream.write(pcmBytes(chunks, count), offset),
+          segment.stream.write(pcmBytes(chunks, count), offset),
           "write",
         );
-        if (epoch !== this.epoch) {
-          return;
-        }
-        const first = this.samples === 0;
-        this.samples += count;
+        if (epoch !== this.epoch) return;
+        const first = segment.samples === 0;
+        segment.samples += count;
         this.inFlightSamples = 0;
-        if (first && this.current) {
+        if (first) {
           this.onSegmentOpen?.(
-            this.current.takeIndex,
-            this.current.segmentIndex + 1,
+            segment.open.takeIndex,
+            segment.open.segmentIndex + 1,
+          );
+        }
+        if (segment.samples === this.maxSegmentSamples) {
+          if (this.sealed) await this.sealed;
+          if (epoch !== this.epoch) return;
+          this.segments.shift();
+          this.sealed = this.finalizeWriter(segment, true).catch(
+            (error: unknown) => this.fail(error),
           );
         }
       }
     } catch (error) {
-      if (epoch === this.epoch) {
-        this.fail(error);
-      }
+      if (epoch === this.epoch) this.fail(error);
     } finally {
-      if (epoch === this.epoch) {
-        this.draining = false;
-      }
+      if (epoch === this.epoch) this.draining = false;
     }
+  }
+
+  private async openWriter(
+    segment: SegmentWriter,
+    epoch: number,
+  ): Promise<void> {
+    let opened: Promise<ByteStream> | null = null;
+    try {
+      opened = this.sink.open(segment.wavPath);
+      segment.stream = await this.bounded(opened, "open");
+      if (epoch !== this.epoch) return;
+      await this.bounded(
+        segment.stream.write(pcmWavHeader(0, KEEPER_SAMPLE_RATE, 1), 0),
+        "header write",
+      );
+    } catch (error) {
+      this.fail(error);
+      if (segment.stream) {
+        await this.closeBounded(segment.stream, 0);
+        segment.stream = null;
+      } else if (opened) {
+        void opened.then(
+          (late) => this.closeBounded(late, 0),
+          () => undefined,
+        );
+      }
+      throw error;
+    }
+    if (epoch !== this.epoch) return;
+    segment.pendingMeta = this.writeMeta(segment, 0, false).catch(
+      (error: unknown) => {
+        segment.pendingMetaFailed = true;
+        this.fail(error);
+      },
+    );
   }
 
   private async applyLocked(
     gate: KeeperGate & { sessionId: string; participantId: string },
   ): Promise<void> {
-    this.sessionId = gate.sessionId;
-    this.participantId = gate.participantId;
     if (this.failure) {
       this.writing = false;
       return;
@@ -374,67 +491,43 @@ export class KeeperSession {
     this.cursor = plan.cursor;
     this.muted = plan.muted;
     if (plan.open) {
-      this.current = plan.open;
-      this.samples = 0;
-      this.clipping.reset();
-      const wavPath = keeperWavPath({
-        sessionId: this.sessionId,
-        takeIndex: plan.open.takeIndex,
-        participantId: this.participantId,
-        segmentIndex: plan.open.segmentIndex,
-      });
-      this.wavPath = wavPath;
-      let opened: Promise<ByteStream> | null = null;
+      const segment = this.addSegment(
+        plan.open,
+        gate.sessionId,
+        gate.participantId,
+      );
       try {
-        opened = this.sink.open(wavPath);
-        this.stream = await this.bounded(opened, "open");
-        await this.bounded(
-          this.stream.write(pcmWavHeader(0, KEEPER_SAMPLE_RATE, 1), 0),
-          "header write",
-        );
+        await this.openWriter(segment, this.epoch);
       } catch (error) {
-        this.fail(error);
-        if (this.stream) {
-          await this.closeBounded(this.stream, 0);
-        } else if (opened) {
-          // An open that lands after its deadline still holds a writable.
-          void opened.then(
-            (late) => this.closeBounded(late, 0),
-            () => undefined,
-          );
-        }
         this.clearOpenSegment();
         throw error;
       }
-      // Record the pending segment without holding capture closed: samples
-      // pushed while this OPFS round trip runs are kept. finalizeOpen awaits
-      // it so it can never land after (and overwrite) the complete record.
-      this.pendingMeta = this.writeMeta(wavPath, plan.open, 0, false).catch(
-        (error: unknown) => this.fail(error),
-      );
     }
-    this.writing = plan.write;
+    this.writing = plan.write && !this.failure;
   }
 
   private async finalizeOpen(): Promise<void> {
-    const open = this.current;
-    const stream = this.stream;
-    const wavPath = this.wavPath;
-    if (!open || !stream || !wavPath) {
-      this.clearOpenSegment();
-      return;
-    }
-    // A bounded pending-metadata write must settle before the complete record
-    // so it can never land after (and overwrite) it.
-    await this.pendingMeta;
-    this.pendingMeta = null;
-    // Pushes stop before finalize (writing is false), so this drain is at most
-    // the in-flight write plus one coalesced write, each individually bounded.
     await this.flush();
-    const samplesWritten = this.samples;
-    if (this.failure) {
-      await this.closeBounded(stream, samplesWritten);
+    await this.sealed;
+    this.sealed = null;
+    const segment = this.segments[0];
+    try {
+      if (segment?.stream) await this.finalizeWriter(segment);
+    } finally {
       this.clearOpenSegment();
+    }
+  }
+
+  private async finalizeWriter(
+    segment: SegmentWriter,
+    full = false,
+  ): Promise<void> {
+    const { open, stream, wavPath, samples: samplesWritten } = segment;
+    if (!stream) return;
+    await segment.pendingMeta;
+    segment.pendingMeta = null;
+    if (segment.pendingMetaFailed || (!full && this.failure)) {
+      await this.closeBounded(stream, samplesWritten);
       return;
     }
     if (samplesWritten === 0) {
@@ -469,7 +562,6 @@ export class KeeperSession {
           .then(() => stream.abort?.())
           .catch(() => undefined);
       }
-      this.clearOpenSegment();
       return;
     }
     try {
@@ -487,17 +579,11 @@ export class KeeperSession {
           "The finalized full-quality recording changed before its details were saved.",
         );
       }
-      await this.writeMeta(wavPath, open, samplesWritten, true, fingerprint);
+      await this.writeMeta(segment, samplesWritten, true, fingerprint);
     } catch (error) {
-      // The WAV is already closed and complete, so metadata that lands after
-      // the deadline still forms a consistent pair that upload may pick up.
-      // This is only safe because applyLocked reserves the segment index
-      // before opening it: no later segment can ever share this path.
       this.fail(error);
-      this.clearOpenSegment();
       throw error;
     }
-    this.clearOpenSegment();
   }
 
   /**
@@ -517,10 +603,8 @@ export class KeeperSession {
       void Promise.resolve()
         .then(() => stream.abort?.())
         .catch(() => undefined);
-      this.clearOpenSegment();
       return;
     }
-    this.clearOpenSegment();
     // The WAV goes first: the index scan counts WAVs, so a failed removal must
     // leave the meta that lets a reload recognise and drop the empty pair.
     if (
@@ -532,16 +616,16 @@ export class KeeperSession {
   }
 
   private async writeMeta(
-    wavPath: string,
-    open: OpenSegment,
+    segment: SegmentWriter,
     samplesWritten: number,
     complete: boolean,
     fingerprint?: Pick<KeeperMeta, "fileSha256" | "byteLength">,
   ): Promise<void> {
+    const { open, sessionId, participantId, wavPath, clipping } = segment;
     const meta: KeeperMeta = {
-      sessionId: this.sessionId,
+      sessionId,
       takeIndex: open.takeIndex,
-      participantId: this.participantId,
+      participantId,
       segmentIndex: open.segmentIndex,
       sampleRate: KEEPER_SAMPLE_RATE,
       joinOffsetMs: open.joinOffsetMs,
@@ -550,8 +634,8 @@ export class KeeperSession {
       ...fingerprint,
       ...(complete
         ? {
-            clippingRegions: this.clipping.regionsMs(),
-            ...(this.clipping.truncated ? { clippingTruncated: true } : {}),
+            clippingRegions: clipping.regionsMs(),
+            ...(clipping.truncated ? { clippingTruncated: true } : {}),
           }
         : {}),
     };
@@ -561,19 +645,18 @@ export class KeeperSession {
     );
     if (complete) {
       this.files.push(meta);
-      this.emitClipping();
+      this.emitClipping(segment);
     }
   }
 
-  private emitClipping(): void {
-    const open = this.current;
-    if (!open || !this.onClipping) return;
+  private emitClipping({ open, clipping }: SegmentWriter): void {
+    if (!this.onClipping) return;
     this.onClipping({
       takeIndex: open.takeIndex,
       segmentIndex: open.segmentIndex,
       joinOffsetMs: open.joinOffsetMs,
-      regions: this.clipping.regionsMs(),
-      truncated: this.clipping.truncated,
+      regions: clipping.regionsMs(),
+      truncated: clipping.truncated,
     });
   }
 
@@ -629,17 +712,17 @@ export class KeeperSession {
   }
 
   private clearOpenSegment(): void {
-    this.current = null;
-    this.stream = null;
-    this.wavPath = null;
-    this.samples = 0;
     this.resetQueue();
+    this.segments = [];
+    this.tail = null;
   }
 
-  /** Drop queued PCM and invalidate any in-flight write. */
   private resetQueue(): void {
     this.epoch += 1;
-    this.pending = [];
+    for (const segment of this.segments) {
+      segment.pending = [];
+      segment.pendingSamples = 0;
+    }
     this.pendingSamples = 0;
     this.inFlightSamples = 0;
     this.draining = false;

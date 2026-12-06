@@ -616,9 +616,18 @@ Relay never stores audio, but keeper chunks may transit the tunnel. The full-qua
 chunked upload and host ingest **ACK** (sha256 + byte length per chunk, then
 per file) and confirmed timeline landing. Upload is progressive per **segment**, not per sample: a segment's
 chunks are sent only after its writable closes and its metadata says
-`complete: true`, so a long uninterrupted take uploads after Stop (or at the
-next pause). An open segment is never read or uploaded while capture may
-still be writing it. Assembled WAV lands in `artifacts/record/acked/` until landing copies it into
+`complete: true`. During an uninterrupted take, the keeper rolls at exactly
+57,600,000 encoded 48 kHz samples (20 minutes, 115,200,044 bytes including the
+WAV header). The previous segment closes and fingerprints while the continuation
+keeps capturing on the same take and participant, without a transport pause or
+microphone restart. A continuation's join offset advances by the full segment's
+1,200,000 ms of encoded audio, not the wall time spent closing or hashing; the
+sample at the boundary belongs to exactly one segment. A full segment is
+eligible for upload before Stop, and Stop or Pause finalizes the remaining
+nonempty tail. An exact-boundary Stop creates no extra empty segment. Explicit
+pause/resume and existing failure/recovery behavior retain their recording-clock
+offsets; existing per-take segment census and storage limits still apply.
+An open segment is never read or uploaded while capture may still be writing it. Assembled WAV lands in `artifacts/record/acked/` until landing copies it into
 `raw/` and registers clips.
 
 Guest upload operations project pre-ACK service failures through the shared
