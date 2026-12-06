@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import TypedDict, cast
+from typing import cast
+
+from typing_extensions import TypedDict
 
 from podcast_mcp.edits.ducking import (
     DuckingPlans as DuckingPlans,
@@ -55,10 +57,17 @@ def validate_ducking_timing(timing: object) -> DuckingTimingOverrides:
             f"Unknown ducking timing key(s): {', '.join(unknown)}. Allowed keys: {allowed}.",
             code="ducking_bad_param",
         )
-    return cast(
-        DuckingTimingOverrides,
-        {str(key): value for key, value in timing.items() if value is not None},
-    )
+    cleaned: dict[str, object] = {}
+    for key, value in timing.items():
+        if value is None:
+            continue
+        if isinstance(value, bool):
+            raise CodedValueError(
+                f"Ducking timing {key!r} must be a number, not a boolean.",
+                code="ducking_bad_param",
+            )
+        cleaned[str(key)] = value
+    return cast(DuckingTimingOverrides, cleaned)
 
 
 def check_plan_token(plans: DuckingPlans, expected: str | None) -> None:

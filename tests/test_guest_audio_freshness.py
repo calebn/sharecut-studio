@@ -710,6 +710,18 @@ CASES: dict[str, Case] = {
             ],
         }
     ),
+    "ProposeChapter": _once(lambda r, t: {"time": 1.0, "title": "Intro"}),
+    "ProposeDucking": Case(lambda r, t: {"track_ids": [t.track]}, roles=NON_DIALOGUE),
+    "ProposeEnvelope": Case(
+        lambda r, t: {
+            "track_id": t.track,
+            "points": [
+                {"id": "p1", "time": 0.0, "value": 1.0},
+                {"id": "p2", "time": 1.0, "value": 0.5},
+            ],
+            "expected_points": [],
+        }
+    ),
     "ProposeSocialClips": _once(lambda r, t: {}),
     "ProposeTighten": _once(lambda r, t: {}),
     "ReconcileTranscript": Case(lambda r, t: {"track_id": t.track}, roles=DIALOGUE),
@@ -972,6 +984,9 @@ CANNOT_MOVE_AUDIO: dict[str, Cannot] = {
     **dict.fromkeys(
         [
             "ApplyEditPlan",
+            "ProposeChapter",
+            "ProposeDucking",
+            "ProposeEnvelope",
             "ProposeTighten",
             "RejectEdits",
             "SelectSessionTake",
