@@ -35,8 +35,17 @@ from podcast_mcp.services.document import (
 )
 from podcast_mcp.services.document_sync import service_results as sr
 from podcast_mcp.services.document_sync.applied_snapshots import (
+    _delta_snapshot as _delta_snapshot,
+)
+from podcast_mcp.services.document_sync.applied_snapshots import (
+    _projected_state as _projected_state,
+)
+from podcast_mcp.services.document_sync.applied_snapshots import (
     build_applied_snapshots,
     has_guest_listeners,
+)
+from podcast_mcp.services.document_sync.applied_snapshots import (
+    host_document_event as host_document_event,
 )
 from podcast_mcp.services.document_sync.commands import (
     PROGRAMMATIC_COMMAND,
@@ -57,7 +66,6 @@ from podcast_mcp.services.document_sync.handlers.comments import (
     guest_comment_repeat,
     guest_repeat_reply,
 )
-from podcast_mcp.services.document_sync.projection_delta import diff_projection
 from podcast_mcp.services.document_sync.projection_types import (
     ViewProjection,
     parse_view_projection,
@@ -70,9 +78,18 @@ from podcast_mcp.services.document_sync.reply_facts import (
     ReviewReplyAsk as ReviewReplyAsk,
 )
 from podcast_mcp.services.document_sync.reply_facts import (
-    _restore_conflicts,
-    _review_reply_facts,
-    _split_reply_facts,
+    _review_reply_facts as _review_reply_facts,
+)
+from podcast_mcp.services.document_sync.reply_facts import (
+    _split_reply_facts as _split_reply_facts,
+)
+from podcast_mcp.services.document_sync.reply_facts import (
+    _stored_asks as _stored_asks,
+)
+from podcast_mcp.services.document_sync.reply_facts import (
+    build_applied_reply,
+    build_dry_run_reply,
+    build_retry_reply,
 )
 from podcast_mcp.services.document_sync.snapshot_cache import (
     FileCertificate,
@@ -283,17 +300,6 @@ def existing_document_command(
     return row
 
 
-def _stored_asks(row: Mapping[str, Any]) -> sr.StoredConfirmationAsk:
-    """The confirmation a journaled command asked for, so a retry shows it again.
-
-    A command that asked to confirm changed nothing; its first reply carried the ask
-    beside the event, and a retry that lost that reply (a timeout) must get it too.
-    """
-    result = (row.get("payload") or {}).get("result")
-    ask = result.get("needs_confirmation") if isinstance(result, dict) else None
-    return {"needs_confirmation": ask} if ask is not None else {}
-
-
 def dry_run_result(ws: ProjectWorkspace, command: DocumentCommand) -> Mapping[str, Any] | None:
     """What ``command`` returns without changing anything, or None when it is a real edit.
 
@@ -392,46 +398,6 @@ def log_if_saved_command_dropped(project: EpisodeProject, command_id: str) -> No
             "record; a crash before its journal row cannot be recovered (#575)",
             command_id,
         )
-
-
-def _projected_state(snapshot: Mapping[str, Any]) -> Mapping[str, Any]:
-    view = dict(snapshot.get("project") or snapshot.get("patch") or {})
-    for key in ("comments", "history"):
-        if key in snapshot:
-            view[key] = snapshot[key]
-    return view
-
-
-def _delta_snapshot(
-    before: Mapping[str, Any],
-    after: Mapping[str, Any],
-    projection: str,
-    *,
-    audience: str = "host",
-) -> sr.DocumentDeltaSnapshot | sr.DocumentResyncSnapshot:
-    operations = diff_projection(dict(_projected_state(before)), dict(_projected_state(after)))
-    envelope: dict[str, Any] = {
-        key: after[key]
-        for key in ("server_seq", "file", "file_before", "active_version_id", "state_token")
-        if key in after
-    }
-    if len(json.dumps(operations, separators=(",", ":")).encode()) > 256 * 1024:
-        return {"server_seq": after["server_seq"], "resync": True}
-    delta: sr.DocumentDeltaPayload = {
-        "base_seq": before["server_seq"],
-        "base_token": before["state_token"],
-        "audience": audience,
-        "projection": projection,
-        "operations": operations,
-    }
-    return cast(sr.DocumentDeltaSnapshot, {**envelope, "delta": delta})
-
-
-_GUEST_ONLY_KEYS = frozenset({"_guest_snapshot", "_frozen_snapshot", "_history_owners"})
-
-
-def host_document_event(event: Mapping[str, Any]) -> Mapping[str, Any]:
-    return {key: value for key, value in event.items() if key not in _GUEST_ONLY_KEYS}
 
 
 class DocumentSyncService:
@@ -905,28 +871,7 @@ class DocumentSyncService:
         planned = None if is_retry else dry_run_result(self.ws, command)
         if planned is not None:
             seq = _journal_server_seq(existing_store) if existing_store is not None else 0
-            reply: dict[str, Any] = {
-                "ok": True,
-                "type": "Applied",
-                "command": {
-                    "command_id": command.command_id,
-                    "client_id": command.client_id,
-                    "client_seq": command.client_seq,
-                    "role": command.role,
-                    "type": command.type,
-                    "payload": {**command.payload, "result": planned},
-                    "server_seq": seq,
-                },
-                "server_seq": seq,
-                **_restore_conflicts(command, planned, audience),
-            }
-            if command.payload.get("dry_run"):
-                reply["dry_run"] = True
-            if audience == "guest":
-                from podcast_mcp.services.collaboration import sanitize_guest_document_event
-
-                return cast(sr.GuestDocumentSubmitReply, sanitize_guest_document_event(reply))
-            return cast(sr.DocumentDryRunReply, reply)
+            return build_dry_run_reply(command, planned, server_seq=seq, audience=audience)
         rerender_lock = (
             render_lock(self.ws.project, timeout=REQUEST_RENDER_LOCK_TIMEOUT_SEC)
             if command.type in {"UndoHistory", "RedoHistory", "GotoHistory"}
@@ -948,29 +893,12 @@ class DocumentSyncService:
                 )
                 if need_snapshot and file_before is not None and "resync" not in retry_snap:
                     retry_snap["file_before"] = file_before
-                payload = existing.get("payload") or {}
-                retry_reply: dict[str, Any] = {
-                    "ok": True,
-                    "type": "Applied",
-                    "command": existing,
-                    "snapshot": retry_snap,
-                    "server_seq": existing["server_seq"],
-                    "idempotent": True,
-                    **_stored_asks(existing),
-                    **_review_reply_facts(str(existing["type"]), payload.get("result"), audience),
-                    **_split_reply_facts(
-                        str(existing["type"]), payload.get("result"), payload.get("track_ids")
-                    ),
-                }
-                if audience == "guest":
-                    from podcast_mcp.services.collaboration import sanitize_guest_document_event
-
-                    sanitized = sanitize_guest_document_event(retry_reply)
-                    return cast(
-                        sr.GuestDocumentSubmitReply,
-                        {**sanitized, "_history_owners": self._history_owners()},
-                    )
-                return cast(sr.DocumentRetryReply, retry_reply)
+                return build_retry_reply(
+                    existing,
+                    retry_snap,
+                    audience=audience,
+                    history_owners_fn=self._history_owners,
+                )
             guest_repeat = guest_comment_repeat(self.ws.project, command, trusted_context)
             if guest_repeat is not None:
                 return guest_repeat_reply(command, guest_repeat, _journal_server_seq(store))
@@ -1021,28 +949,16 @@ class DocumentSyncService:
                 need_guest_snapshot=need_guest_snapshot,
                 audit=audit,
             )
-        confirmation = result_payload.get("needs_confirmation")
-        asks: dict[str, Any] = (
-            {"needs_confirmation": confirmation} if confirmation is not None else {}
+        return build_applied_reply(
+            command,
+            event,
+            result_payload,
+            audience=audience,
+            head_before=head_before,
+            head_after=head_after,
+            guest_snapshot=guest_snapshot,
+            history_owners=history_owners,
         )
-        asks.update(_restore_conflicts(command, result_payload, audience))
-        asks.update(_review_reply_facts(command.type, result_payload, audience))
-        asks.update(
-            _split_reply_facts(command.type, result_payload, command.payload.get("track_ids"))
-        )
-        moved = {"history_head_id": head_after if head_after != head_before else None}
-        if result_payload.get("guest_step") is True:
-            asks["guest_step"] = True
-        if audience == "guest":
-            from podcast_mcp.services.collaboration import sanitize_guest_document_event
-
-            guest_snap = {"_guest_snapshot": guest_snapshot} if guest_snapshot is not None else {}
-            sanitized = sanitize_guest_document_event({**event, **guest_snap})
-            return cast(
-                sr.GuestDocumentSubmitReply,
-                {"ok": True, **sanitized, "_history_owners": history_owners, **asks, **moved},
-            )
-        return cast(sr.DocumentSubmitAppliedReply, {"ok": True, **event, **asks, **moved})
 
     def publish_document_changed(
         self,

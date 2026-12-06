@@ -46,6 +46,8 @@ from podcast_mcp.services.document_sync import (
     document_poll_meta,
     host_document_event,
 )
+from podcast_mcp.services.document_sync import applied_snapshots as applied_mod
+from podcast_mcp.services.document_sync import reply_facts as reply_mod
 from podcast_mcp.services.document_sync import service as service_mod
 from podcast_mcp.services.document_sync import service_results as results_mod
 from podcast_mcp.services.session_sync import JournalCommandRow
@@ -107,6 +109,7 @@ def test_document_sync_service_has_zero_bare_dict_returns() -> None:
     assert "document_sync/service.py" not in counts
     assert "document_sync/service_results.py" not in counts
     assert "document_sync/applied_snapshots.py" not in counts
+    assert "document_sync/reply_facts.py" not in counts
 
 
 def test_typeddict_required_and_optional_keys() -> None:
@@ -200,6 +203,25 @@ def test_document_sync_service_runtime_type_hints() -> None:
         == DocumentDeltaSnapshot | DocumentResyncSnapshot
     )
     assert typing.get_type_hints(host_document_event)["return"] == Mapping[str, Any]
+    assert typing.get_type_hints(applied_mod._projected_state)["return"] == Mapping[str, Any]
+    assert (
+        typing.get_type_hints(applied_mod._delta_snapshot)["return"]
+        == DocumentDeltaSnapshot | DocumentResyncSnapshot
+    )
+    assert typing.get_type_hints(applied_mod.host_document_event)["return"] == Mapping[str, Any]
+    assert typing.get_type_hints(reply_mod._stored_asks)["return"] is StoredConfirmationAsk
+    assert (
+        typing.get_type_hints(reply_mod.build_dry_run_reply)["return"]
+        == DocumentDryRunReply | GuestDocumentSubmitReply
+    )
+    assert (
+        typing.get_type_hints(reply_mod.build_retry_reply)["return"]
+        == DocumentRetryReply | GuestDocumentSubmitReply
+    )
+    assert (
+        typing.get_type_hints(reply_mod.build_applied_reply)["return"]
+        == DocumentSubmitAppliedReply | GuestDocumentSubmitReply
+    )
     assert typing.get_type_hints(document_poll_meta)["return"] is DocumentPollMeta
 
     assert typing.get_type_hints(DocumentSyncService._before_snapshot)["return"] == DocumentSnapshot
@@ -385,3 +407,173 @@ def test_journal_saved_command_wire_parity(minimal_project: Path) -> None:
     recovered = service_mod.journal_saved_command(svc.store, proj)
     assert recovered is not None
     _strict_validate(JournalCommandRow, recovered)
+
+
+def test_extracted_snapshot_and_reply_builders_host_and_guest() -> None:
+    from podcast_mcp.edits.edit_log import (
+        GUEST_LOCAL_RESTORE_MESSAGE,
+        LOCAL_RESTORE_REQUIRES_HISTORY,
+    )
+
+    assert service_mod._projected_state is applied_mod._projected_state
+    assert service_mod._delta_snapshot is applied_mod._delta_snapshot
+    assert service_mod.host_document_event is applied_mod.host_document_event
+    assert service_mod._stored_asks is reply_mod._stored_asks
+
+    before_snap = {
+        "server_seq": 1,
+        "state_token": "tok-1",
+        "project": {"tracks": [{"id": "t1"}]},
+        "comments": [],
+        "history": {"cursor": 0},
+    }
+    after_snap = {
+        "server_seq": 2,
+        "state_token": "tok-2",
+        "active_version_id": None,
+        "project": {"tracks": [{"id": "t1"}]},
+        "comments": [{"id": "c1", "body": "hi"}],
+        "history": {"cursor": 1},
+    }
+    assert applied_mod._projected_state(after_snap) == {
+        "tracks": [{"id": "t1"}],
+        "comments": [{"id": "c1", "body": "hi"}],
+        "history": {"cursor": 1},
+    }
+    host_delta = applied_mod._delta_snapshot(before_snap, after_snap, "shell")
+    _strict_validate(DocumentDeltaSnapshot, host_delta)
+    assert host_delta["delta"]["audience"] == "host"
+    guest_delta = applied_mod._delta_snapshot(before_snap, after_snap, "shell", audience="guest")
+    _strict_validate(DocumentDeltaSnapshot, guest_delta)
+    assert guest_delta["delta"]["audience"] == "guest"
+
+    huge_after = {
+        **after_snap,
+        "comments": [{"id": f"c{i}", "body": "x" * 2048} for i in range(200)],
+    }
+    resync_delta = applied_mod._delta_snapshot(before_snap, huge_after, "shell")
+    _strict_validate(DocumentResyncSnapshot, resync_delta)
+    assert resync_delta == {"server_seq": 2, "resync": True}
+
+    restore_cmd = DocumentCommand(
+        type="RestoreAppliedEdit",
+        payload={"ids": ["e1"], "dry_run": True},
+        client_id="client-1",
+        role="host",
+        client_seq=1,
+    )
+    planned_conflict = {
+        "status": "conflict",
+        "conflicts": [{"id": "e1", "code": LOCAL_RESTORE_REQUIRES_HISTORY, "message": "host msg"}],
+    }
+    host_dry = reply_mod.build_dry_run_reply(
+        restore_cmd, planned_conflict, server_seq=4, audience="host"
+    )
+    _strict_validate(DocumentDryRunReply, host_dry)
+    assert host_dry["dry_run"] is True
+    assert host_dry["restore_conflicts"][0]["message"] == "host msg"
+
+    guest_dry = reply_mod.build_dry_run_reply(
+        restore_cmd, planned_conflict, server_seq=4, audience="guest"
+    )
+    _strict_validate(GuestDocumentSubmitReply, guest_dry)
+    assert guest_dry["command"] == {"type": "RestoreAppliedEdit"}
+    assert guest_dry["restore_conflicts"][0]["message"] == GUEST_LOCAL_RESTORE_MESSAGE
+
+    existing_row: JournalCommandRow = {
+        "server_seq": 5,
+        "command_id": "cmd-5",
+        "client_id": "client-1",
+        "client_seq": 2,
+        "role": "host",
+        "type": "ApproveEdits",
+        "payload": {
+            "ids": ["e1"],
+            "result": {
+                "count": 1,
+                "held": [],
+                "approved_ids": ["e1"],
+                "needs_confirmation": {"ok": False},
+            },
+        },
+        "causation_id": None,
+        "ts_ns": 123,
+    }
+    retry_snap: DocumentSnapshot = {"server_seq": 5, "resync": True}
+    owners_called = 0
+
+    def _owners() -> StepOwners:
+        nonlocal owners_called
+        owners_called += 1
+        return StepOwners("host", None)
+
+    host_retry = reply_mod.build_retry_reply(
+        existing_row, retry_snap, audience="host", history_owners_fn=_owners
+    )
+    _strict_validate(DocumentRetryReply, host_retry)
+    assert owners_called == 0
+    assert host_retry["needs_confirmation"] == {"ok": False}
+    assert host_retry["review_result"] == {"count": 1, "held": [], "approved_ids": ["e1"]}
+
+    guest_retry = reply_mod.build_retry_reply(
+        existing_row, retry_snap, audience="guest", history_owners_fn=_owners
+    )
+    _strict_validate(GuestDocumentSubmitReply, guest_retry)
+    assert owners_called == 1
+    assert guest_retry["command"] == {"type": "ApproveEdits"}
+    assert guest_retry["_history_owners"] == StepOwners("host", None)
+
+    split_cmd = DocumentCommand(
+        type="SplitAtTime",
+        payload={"at_time": 1.5, "track_ids": ["t1"]},
+        client_id="client-1",
+        role="host",
+        client_seq=3,
+    )
+    applied_event: DocumentAppliedEvent = {
+        "type": "Applied",
+        "plane": "document",
+        "command": {**existing_row, "server_seq": 6, "type": "SplitAtTime"},
+        "snapshot": {"server_seq": 6, "resync": True},
+        "server_seq": 6,
+    }
+    split_result = {
+        "operation": "split_clips_at",
+        "at_time": 1.5,
+        "first_right_pieces": [{"track_id": "t1", "clip_id": "c2"}],
+        "guest_step": True,
+    }
+    host_applied = reply_mod.build_applied_reply(
+        split_cmd,
+        applied_event,
+        split_result,
+        audience="host",
+        head_before="h1",
+        head_after="h2",
+        guest_snapshot=None,
+        history_owners=StepOwners("guest", None),
+    )
+    _strict_validate(DocumentSubmitAppliedReply, host_applied)
+    assert host_applied["history_head_id"] == "h2"
+    assert host_applied["guest_step"] is True
+    assert host_applied["split_outcome"] == {
+        "kind": "split",
+        "times": [1.5],
+        "pieces": [{"track_id": "t1", "clip_id": "c2"}],
+    }
+
+    guest_applied = reply_mod.build_applied_reply(
+        split_cmd,
+        applied_event,
+        split_result,
+        audience="guest",
+        head_before="h1",
+        head_after="h1",
+        guest_snapshot=guest_delta,
+        history_owners=StepOwners("guest", None),
+    )
+    _strict_validate(GuestDocumentSubmitReply, guest_applied)
+    assert guest_applied["history_head_id"] is None
+    assert guest_applied["command"] == {"type": "SplitAtTime"}
+    assert guest_applied["snapshot"]["delta"]["audience"] == "guest"
+    assert guest_applied["_history_owners"] == StepOwners("guest", None)

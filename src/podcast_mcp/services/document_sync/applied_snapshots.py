@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
+from podcast_mcp.services.document_sync.projection_delta import diff_projection
 from podcast_mcp.services.document_sync.projection_types import ViewProjection
 from podcast_mcp.services.document_sync.service_results import (
     DocumentCommandSnapshot,
+    DocumentDeltaPayload,
     DocumentDeltaSnapshot,
     DocumentResyncSnapshot,
 )
@@ -78,3 +81,43 @@ def build_applied_snapshots(
         guest_snapshot=guest_snapshot,
         frozen_snapshot=frozen_snapshot,
     )
+
+
+def _projected_state(snapshot: Mapping[str, Any]) -> Mapping[str, Any]:
+    view = dict(snapshot.get("project") or snapshot.get("patch") or {})
+    for key in ("comments", "history"):
+        if key in snapshot:
+            view[key] = snapshot[key]
+    return view
+
+
+def _delta_snapshot(
+    before: Mapping[str, Any],
+    after: Mapping[str, Any],
+    projection: str,
+    *,
+    audience: str = "host",
+) -> DocumentDeltaSnapshot | DocumentResyncSnapshot:
+    operations = diff_projection(dict(_projected_state(before)), dict(_projected_state(after)))
+    envelope: dict[str, Any] = {
+        key: after[key]
+        for key in ("server_seq", "file", "file_before", "active_version_id", "state_token")
+        if key in after
+    }
+    if len(json.dumps(operations, separators=(",", ":")).encode()) > 256 * 1024:
+        return {"server_seq": after["server_seq"], "resync": True}
+    delta: DocumentDeltaPayload = {
+        "base_seq": before["server_seq"],
+        "base_token": before["state_token"],
+        "audience": audience,
+        "projection": projection,
+        "operations": operations,
+    }
+    return cast(DocumentDeltaSnapshot, {**envelope, "delta": delta})
+
+
+_GUEST_ONLY_KEYS = frozenset({"_guest_snapshot", "_frozen_snapshot", "_history_owners"})
+
+
+def host_document_event(event: Mapping[str, Any]) -> Mapping[str, Any]:
+    return {key: value for key, value in event.items() if key not in _GUEST_ONLY_KEYS}
