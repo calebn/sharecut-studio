@@ -600,7 +600,7 @@ to get a live link from the host. The Player plays the published mix when it
 can load the matching timeline. If the pinned version or timeline is unavailable,
 the guest sees the published-version unavailable cover. Publish a new mix and
 send a new link to restore access.
-Disjoint islands preserve timeline distance as silence. Export runs in place from the Edit action bar (range, selected tracks or, with nothing selected, the whole episode) and writes to `export/bounces/` without leaving the stage; the chevron beside Export (More on the phone) chooses Full mix, Selected tracks or Soloed, and Also MP3. Comment carries exact islands and lanes into its draft.
+Disjoint islands preserve timeline distance as silence. Export runs in place from the Edit action bar (range, selected tracks or, with nothing selected, the whole episode) and writes to `export/bounces/` without leaving the stage; the chevron beside Export (More on the phone) chooses Full mix, Selected tracks or Soloed, and available WAV (default), MP3 and M4A (AAC) formats. Comment carries exact islands and lanes into its draft.
 Host and Editor Cut/Mute apply; Commenters create one pending action
 (Suggest cut / Suggest mute). Offline guest range edits replay as proposals. A
 guest MCP agent follows its share's role (Editor applies, Commenter proposes); host MCP

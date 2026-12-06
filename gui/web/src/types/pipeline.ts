@@ -1,3 +1,5 @@
+import type { ExportPresetCatalogueResponse } from "./api.generated";
+
 export type LoudnessId = "podcast" | "broadcast" | "streaming";
 
 export type PartExportRange = {
@@ -160,4 +162,5 @@ export interface PipelineConfigResponse {
   params: PipelineParamField[];
   components: Record<string, PipelineComponentStatus>;
   step_names: string[];
+  export_presets: ExportPresetCatalogueResponse;
 }

@@ -710,6 +710,23 @@ export interface ExportMasterTarget {
   lra: number;
 }
 
+export interface ExportPresetCatalogueResponse {
+  deliver: Array<ExportPresetResponse>;
+  bounce: Array<ExportPresetResponse>;
+}
+
+/** One ordinary audio format offered by the server, not a configured recipe. */
+export interface ExportPresetResponse {
+  key: "wav" | "mp3" | "flac" | "m4a";
+  spec: Record<string, unknown>;
+  encoder: string;
+  muxer: string;
+  label: string;
+  guidance: string;
+  available: boolean;
+  unavailable_reason: string | null;
+}
+
 export interface ExportQcLimits {
   lufs_tolerance_lu: number;
   true_peak_tolerance_db: number;
@@ -1616,6 +1633,7 @@ export interface PipelineConfigResponse {
   forced_alignment: PipelineForcedAlignmentResponse;
   whisper_models: Array<BootstrapWhisperModelChoiceResponse>;
   step_names: Array<string>;
+  export_presets: ExportPresetCatalogueResponse;
 }
 
 /** FFmpeg readiness block inside ``PipelineConfigResponse.components``. */

@@ -1,8 +1,10 @@
+import { readdir } from "node:fs/promises";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import type { PipelineJobSnapshot } from "../src/types/pipeline";
 import { registerClipCurrentnessSmoke } from "./clipCurrentnessSmoke";
 import { e2eProjectPath } from "./env";
-import { bouncedWavs } from "./exportFiles";
+import { bounceDir, bouncedWavs } from "./exportFiles";
+import { setRootFontSize } from "./rootFontSize";
 import { withShareableProject } from "./shareableProject";
 import {
   goToStage,
@@ -62,7 +64,7 @@ test("the Export options choose the source and add an MP3", async ({
     await expect(
       options.getByRole("button", { name: "Soloed" }),
     ).toBeDisabled();
-    await options.getByRole("button", { name: "Also MP3" }).click();
+    await options.getByRole("button", { name: "MP3 · 192 kbps" }).click();
     await page.keyboard.press("Escape");
     await actionBar(page)
       .getByRole("button", { name: "Export", exact: true })
@@ -73,6 +75,77 @@ test("the Export options choose the source and add an MP3", async ({
       { timeout: 60_000 },
     );
     await expect.poll(() => bouncedWavs(projectPath)).toHaveLength(1);
+  });
+});
+
+for (const formats of [["m4a"], ["mp3"], ["mp3", "m4a"]]) {
+  test(`a range can export the server-supplied ${formats.join("+")} presets without WAV`, async ({
+    page,
+  }) => {
+    await withShareableProject(async (projectPath) => {
+      await openProject(page, projectPath);
+      await selectRangeSec(page, "1", "3");
+      await actionBar(page)
+        .getByRole("button", { name: "Export options", exact: true })
+        .click();
+      const options = page.getByRole("dialog", { name: "Export options" });
+      for (const format of formats) {
+        const button = options.getByRole("button", {
+          name: format === "m4a" ? /M4A.*AAC/ : /MP3/,
+        });
+        await expect(button).toBeEnabled();
+        await button.click();
+      }
+      await options.getByRole("button", { name: /WAV/ }).click();
+      await page.keyboard.press("Escape");
+      await actionBar(page)
+        .getByRole("button", { name: "Export", exact: true })
+        .click();
+      await expect(toast(page)).toContainText(
+        `Exported 0:01–0:03 (full mix) as ${formats.map((format) => format.toUpperCase()).join(" and ")}`,
+        { timeout: 60_000 },
+      );
+      const names = (await readdir(bounceDir(projectPath))).filter(
+        (name) => !name.startsWith("."),
+      );
+      expect(names.map((name) => name.split(".").at(-1)).sort()).toEqual(
+        [...formats].sort(),
+      );
+    });
+  });
+}
+
+test("phone 200% text can select M4A in Edit Export options", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await withShareableProject(async (projectPath) => {
+    await openProject(page, projectPath);
+    await setRootFontSize(page, 32);
+    await openToolsIfFolded(page);
+    const dock = page
+      .getByRole("dialog", { name: "Tools" })
+      .locator(".sys-actions--dock");
+    const more = dock.getByRole("button", { name: "More", exact: true });
+    if (await more.isVisible()) {
+      await more.click();
+      await page
+        .getByRole("menuitem", { name: "Export options", exact: true })
+        .click();
+    } else {
+      await dock
+        .getByRole("button", { name: "Export options", exact: true })
+        .click();
+    }
+    const options = page.getByRole("dialog", { name: "Export options" });
+    const m4a = options.getByRole("button", { name: /M4A.*AAC/ });
+    await m4a.click();
+    await expect(m4a).toHaveAttribute("aria-pressed", "true");
+    await options.getByRole("button", { name: /WAV/ }).click();
+    await expect(m4a).toHaveAccessibleDescription(
+      /Choose another format first/,
+    );
+    await expect(options).toBeVisible();
   });
 });
 

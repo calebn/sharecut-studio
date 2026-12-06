@@ -3,8 +3,10 @@ import { expect, within } from "storybook/test";
 import { makeRangeTarget } from "../../edit/rangeSelection";
 import { viewportStoryParameters } from "../../storybook/storyLayout";
 import { episode, MIRA, TOMAS } from "../../test/episodeFixture";
+import { EXPORT_PRESETS } from "../../test/exportPresets";
 import { episodeBeforeEach, withEpisode } from "../../test/withEpisode";
 import type { Selection } from "../../types/project";
+import { ExportPresetContext } from "../hosts/exportFlowContext";
 import { ExportRangeOptions } from "./ExportRangeOptions";
 
 const project = episode();
@@ -32,7 +34,15 @@ const meta: Meta = {
         maxWidth: "20rem",
       }}
     >
-      <ExportRangeOptions />
+      <ExportPresetContext.Provider
+        value={{
+          catalogue: EXPORT_PRESETS,
+          projectPath: "/tmp/episode.sharecut",
+          projectEpoch: 0,
+        }}
+      >
+        <ExportRangeOptions />
+      </ExportPresetContext.Provider>
     </div>
   ),
   parameters: {
@@ -41,7 +51,7 @@ const meta: Meta = {
       ...viewportStoryParameters.docs,
       description: {
         component:
-          "The content of the Export options popover beside the Export verb: which tracks the export mixes (Full mix, Selected tracks, Soloed) and Also MP3. Each change is saved as it is made and applies to the next Export. A choice with nothing to export is disabled with its reason. On the phone the same content opens from the More row.",
+          "The content of the Export options popover beside the Export verb: which tracks the export mixes (Full mix, Selected tracks, Soloed) and WAV, MP3 or M4A (AAC). Each change is saved as it is made and applies to the next Export. A choice with nothing to export is disabled with its reason. On the phone the same content opens from the More row.",
       },
     },
   },
@@ -60,7 +70,7 @@ export const Range: Story = {
       await view.findByRole("button", { name: "Full mix" }),
     ).toHaveAttribute("aria-pressed", "true");
     await expect(
-      view.getByRole("button", { name: "Also MP3" }),
+      view.getByRole("button", { name: "MP3 · 192 kbps" }),
     ).toHaveAttribute("aria-pressed", "false");
   },
 };

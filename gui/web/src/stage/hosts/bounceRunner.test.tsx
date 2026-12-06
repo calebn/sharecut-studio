@@ -18,6 +18,7 @@ import type { BounceRequest } from "../../edit/exportRange";
 import { useDawStore } from "../../state/dawStore";
 import { uiProjectInitial } from "../../state/uiSlice";
 import { deferred } from "../../test/deferred";
+import { EXPORT_PRESETS } from "../../test/exportPresets";
 import { minimalProject } from "../../test/fixtures";
 import {
   modelStatus,
@@ -28,6 +29,7 @@ import type { PipelineJobSnapshot } from "../../types/pipeline";
 import { ApiError } from "../../utils/apiError";
 import { BounceRunnerProvider } from "./bounceRunner";
 import { type BounceRun, useBounceRun } from "./bounceRunnerContext";
+import { ExportPresetContext } from "./exportFlowContext";
 import * as deliverFiles from "./useDeliverFiles";
 
 vi.mock("../../api", async (importOriginal) => ({
@@ -69,7 +71,7 @@ const FULL_MIX: BounceRequest = {
   range: null,
   trackIds: null,
   source: "mix",
-  includeMp3: false,
+  formats: ["wav"],
 };
 
 let run: BounceRun;
@@ -78,11 +80,30 @@ function Probe() {
   return null;
 }
 
+function ScopedBounce({ children }: { children: React.ReactNode }) {
+  const projectPath = useDawStore((s) => s.projectPath);
+  const projectEpoch = useDawStore((s) => s.projectEpoch);
+  return (
+    <ExportPresetContext.Provider
+      value={
+        projectPath
+          ? {
+              catalogue: EXPORT_PRESETS,
+              projectPath,
+              projectEpoch,
+            }
+          : null
+      }
+    >
+      <BounceRunnerProvider>{children}</BounceRunnerProvider>
+    </ExportPresetContext.Provider>
+  );
+}
 const mount = () =>
   render(
-    <BounceRunnerProvider>
+    <ScopedBounce>
       <Probe />
-    </BounceRunnerProvider>,
+    </ScopedBounce>,
   );
 
 function heldFollow() {
@@ -202,7 +223,9 @@ describe("BounceRunnerProvider", () => {
       });
     const settle = heldFollow();
     mount();
-    await act(async () => await startBounce({ ...FULL_MIX, includeMp3: true }));
+    await act(
+      async () => await startBounce({ ...FULL_MIX, formats: ["wav", "mp3"] }),
+    );
     await waitFor(() => expect(run).toMatchObject({ jobId: "b1" }));
     await act(async () => settle().ok(finished));
     const feedback = useDawStore.getState().jobFeedback.get("b1");
@@ -499,9 +522,9 @@ describe("BounceRunnerProvider", () => {
       });
     const mountNeeding = () =>
       renderWithLanding(
-        <BounceRunnerProvider>
+        <ScopedBounce>
           <Probe />
-        </BounceRunnerProvider>,
+        </ScopedBounce>,
         { status: modelStatus(registryRows()) },
       );
 

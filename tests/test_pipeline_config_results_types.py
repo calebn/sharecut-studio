@@ -62,6 +62,7 @@ def test_build_config_payload_key_order_matches_the_typed_dict(tmp_path) -> None
         "forced_alignment",
         "whisper_models",
         "step_names",
+        "export_presets",
     ]
     assert list(payload) == expected
     assert set(get_type_hints(ConfigPayload)) == set(expected)
@@ -254,3 +255,15 @@ def test_analyze_job_result_is_a_plain_dict(staged, monkeypatch, minimal_project
     assert job.status == "ok"
     assert type(job.result) is dict
     assert list(job.result) == list(frozen)
+
+
+def test_config_supplies_one_catalogue_for_deliver_and_range_export(tmp_path) -> None:
+    payload = pc.build_config_payload(_project(tmp_path))
+    catalogue = payload["export_presets"]
+    assert {row["key"] for row in catalogue["deliver"]} == {"wav", "mp3", "m4a", "flac"}
+    assert {row["key"] for row in catalogue["bounce"]} == {"wav", "mp3", "m4a"}
+    deliver = {row["key"]: row for row in catalogue["deliver"]}
+    bounce = {row["key"]: row for row in catalogue["bounce"]}
+    assert deliver["mp3"]["spec"]["bitrate_kbps"] == 128
+    assert bounce["mp3"]["spec"]["bitrate_kbps"] == 192
+    assert deliver["m4a"]["spec"] == bounce["m4a"]["spec"]

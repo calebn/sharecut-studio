@@ -2,10 +2,11 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { first } from "../../test/at";
+import { EXPORT_PRESETS } from "../../test/exportPresets";
 import { SRC_ROOT } from "../../test/sourceFiles";
 import {
   exportResultCopy,
-  exportSettingsFromConfig,
+  hasUnavailableFormats,
   isLossless,
   loudnessTargetCopy,
   masterMeasured,
@@ -13,7 +14,11 @@ import {
   resolveExport,
   sameExportFormats,
   selectedFormats,
+  exportSettingsFromConfig as settingsFromConfig,
 } from "./exportSettings";
+
+const exportSettingsFromConfig = (config: Record<string, unknown>) =>
+  settingsFromConfig(config, EXPORT_PRESETS);
 
 const M4A_PRESET = JSON.parse(
   readFileSync(
@@ -41,6 +46,8 @@ describe("exportSettingsFromConfig", () => {
           key: "mp3",
           label: "MP3 · 128 kbps",
           spec: { ext: "mp3", codec: "libmp3lame", bitrate_kbps: 128 },
+          guidance: EXPORT_PRESETS.deliver.find((row) => row.key === "mp3")
+            ?.guidance,
         },
         {
           key: "opus",
@@ -51,11 +58,15 @@ describe("exportSettingsFromConfig", () => {
           key: "m4a",
           label: "M4A (AAC) · 128 kbps",
           spec: M4A_PRESET,
+          guidance: EXPORT_PRESETS.deliver.find((row) => row.key === "m4a")
+            ?.guidance,
         },
         {
           key: "flac",
           label: "FLAC · lossless",
           spec: { ext: "flac", codec: "flac" },
+          guidance: EXPORT_PRESETS.deliver.find((row) => row.key === "flac")
+            ?.guidance,
         },
       ],
       configured: ["mp3", "opus"],
@@ -73,6 +84,7 @@ describe("exportSettingsFromConfig", () => {
       "MP3 · 192 kbps",
       "M4A (AAC) · 128 kbps",
       "FLAC · lossless",
+      "WAV",
     ]);
     expect(settings.master).toEqual({});
   });
@@ -117,7 +129,11 @@ describe("exportSettingsFromConfig", () => {
     ({ formats }) => {
       const settings = exportSettingsFromConfig({ export: { formats } });
       expect(resolveExport(settings, settings.configured)).toEqual([]);
-      expect(settings.choices.map(({ key }) => key)).toEqual(["m4a", "flac"]);
+      expect(settings.choices.map(({ key }) => key)).toEqual([
+        "m4a",
+        "flac",
+        "mp3",
+      ]);
     },
   );
 
@@ -136,11 +152,33 @@ describe("exportSettingsFromConfig", () => {
     );
   });
 
+  it("keeps an unavailable configured canonical preset selected without substituting a format", () => {
+    const catalogue = structuredClone(EXPORT_PRESETS);
+    const m4a = catalogue.deliver.find((row) => row.key === "m4a")!;
+    m4a.available = false;
+    m4a.unavailable_reason = "This FFmpeg build cannot write M4A.";
+    const settings = settingsFromConfig(
+      { export: { wav: false, formats: [M4A_PRESET] } },
+      catalogue,
+    );
+    expect(settings.configured).toEqual(["m4a"]);
+    expect(selectedFormats(settings, settings.configured)).toEqual([
+      M4A_PRESET,
+    ]);
+    expect(hasUnavailableFormats(settings, settings.configured)).toBe(true);
+    expect(
+      settings.choices.find((row) => row.key === "m4a")?.unavailableReason,
+    ).toMatch(/cannot write M4A/);
+    expect(settings.choices.find((row) => row.key === "wav")?.spec).toEqual({
+      ext: "wav",
+    });
+  });
+
   it("does not offer FLAC twice when it is configured", () => {
     const settings = exportSettingsFromConfig({
       export: { formats: [{ ext: "flac", codec: "flac" }] },
     });
-    expect(settings.choices.map((c) => c.key)).toEqual(["flac", "m4a"]);
+    expect(settings.choices.map((c) => c.key)).toEqual(["flac", "m4a", "mp3"]);
   });
 
   it("does not offer M4A twice, and keeps the configured M4A spec", () => {
@@ -148,7 +186,7 @@ describe("exportSettingsFromConfig", () => {
     const settings = exportSettingsFromConfig({
       export: { formats: [configured] },
     });
-    expect(settings.choices.map((c) => c.key)).toEqual(["m4a", "flac"]);
+    expect(settings.choices.map((c) => c.key)).toEqual(["m4a", "flac", "mp3"]);
     expect(first(settings.choices).spec).toEqual(configured);
     expect(first(settings.choices).label).toBe("M4A");
   });

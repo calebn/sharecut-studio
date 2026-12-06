@@ -1,4 +1,5 @@
 import type { ExportFormats } from "../../api";
+import type { ExportPresetCatalogueResponse } from "../../types/api.generated";
 
 type ExportFormatSpec = Record<string, unknown>;
 
@@ -7,7 +8,8 @@ type ParsedFormat = Readonly<{
   spec: ExportFormatSpec;
 }>;
 
-type ExportFormatChoice = ParsedFormat & Readonly<{ label: string }>;
+type ExportFormatChoice = ParsedFormat &
+  Readonly<{ label: string; unavailableReason?: string; guidance?: string }>;
 
 type MasterAudioSettings = Readonly<{
   lufs: number;
@@ -16,22 +18,11 @@ type MasterAudioSettings = Readonly<{
 
 export type ExportSettings = {
   wav: boolean;
+  wavUnavailableReason?: string;
   choices: ExportFormatChoice[];
   configured: string[];
   master: Partial<MasterAudioSettings>;
 };
-
-const M4A_PRESET: Readonly<ExportFormatSpec> = {
-  ext: "m4a",
-  codec: "aac",
-  format: "ipod",
-  bitrate_kbps: 128,
-};
-
-const OFFERED: readonly ParsedFormat[] = [
-  { key: "m4a", spec: M4A_PRESET },
-  { key: "flac", spec: { ext: "flac", codec: "flac" } },
-];
 
 const LOSSLESS = new Set(["flac", "wav", "alac"]);
 const FORMAT_SETTINGS_ERROR = "Could not read the configured export formats";
@@ -67,10 +58,13 @@ function isBareFormat(spec: Readonly<Record<string, unknown>>): boolean {
   );
 }
 
-function parseExportFormat(value: unknown): ParsedFormat {
+function parseExportFormat(
+  value: unknown,
+  m4a: ExportFormatSpec,
+): ParsedFormat {
   const spec = { ...asRecord(value) };
   const key = formatKey(spec);
-  if (key === "m4a" && isBareFormat(spec)) return { key, spec: M4A_PRESET };
+  if (key === "m4a" && isBareFormat(spec)) return { key, spec: m4a };
   return { key, spec };
 }
 
@@ -98,37 +92,70 @@ function wavEnabled(value: unknown): boolean {
 
 export function exportSettingsFromConfig(
   config: Record<string, unknown>,
+  catalogue: ExportPresetCatalogueResponse,
 ): ExportSettings {
   const exportCfg = asRecord(config.export);
-  const { wav = true } = exportCfg;
+  const wav = wavEnabled(exportCfg.wav === undefined ? true : exportCfg.wav);
+  const offer = new Map(catalogue?.deliver.map((row) => [row.key, row]));
+  const m4a = offer.get("m4a");
+  const mp3 = offer.get("mp3");
+  const wavPreset = offer.get("wav");
+  if (!m4a || !mp3 || !wavPreset)
+    throw new Error("Could not read export presets");
   const configuredFormats =
     "formats" in exportCfg
       ? (exportCfg.formats ?? [])
       : [
           {
-            ext: "mp3",
-            codec: "libmp3lame",
-            bitrate_kbps: Number(exportCfg.mp3_bitrate_kbps ?? 128),
+            ...mp3.spec,
+            bitrate_kbps: Number(
+              exportCfg.mp3_bitrate_kbps ?? mp3.spec.bitrate_kbps,
+            ),
           },
         ];
   if (!Array.isArray(configuredFormats)) throw new Error(FORMAT_SETTINGS_ERROR);
-  const configuredSpecs = configuredFormats.map(parseExportFormat);
-  const formats = [
-    ...configuredSpecs,
-    ...OFFERED.filter(
-      (offered) =>
-        !configuredSpecs.some((format) => format.key === offered.key),
-    ),
-  ];
+  const configuredSpecs = configuredFormats.map((value) =>
+    parseExportFormat(value, m4a.spec),
+  );
+  const choices: ExportFormatChoice[] = configuredSpecs.map((format) => {
+    const preset = catalogue.deliver.find(
+      (row) => row.key === format.key && sameStructure(row.spec, format.spec),
+    );
+    return {
+      ...format,
+      label: formatChoiceLabel(format),
+      ...(preset && { guidance: preset.guidance }),
+      ...(preset?.unavailable_reason && {
+        unavailableReason: preset.unavailable_reason,
+      }),
+    };
+  });
+  for (const preset of catalogue.deliver) {
+    if (
+      (wav && preset.key === "wav") ||
+      choices.some((choice) => choice.key === preset.key)
+    )
+      continue;
+    choices.push({
+      key: preset.key,
+      spec: preset.spec,
+      label: preset.label,
+      guidance: preset.guidance,
+      ...(preset.unavailable_reason
+        ? { unavailableReason: preset.unavailable_reason }
+        : {}),
+    });
+  }
   const master = asRecord(config.master);
   const lufs = finiteNumber(master.integrated_lufs);
   const truePeakDb = finiteNumber(master.true_peak_db);
   return {
-    wav: wavEnabled(wav),
-    choices: formats.map((format) => ({
-      ...format,
-      label: formatChoiceLabel(format),
-    })),
+    wav,
+    ...(wav &&
+      wavPreset.unavailable_reason && {
+        wavUnavailableReason: wavPreset.unavailable_reason,
+      }),
+    choices,
     configured: configuredSpecs.map(({ key }) => key),
     master: {
       ...(lufs !== undefined && { lufs }),
@@ -168,12 +195,28 @@ function sameStructure(a: unknown, b: unknown): boolean {
   );
 }
 
-export function hasUnavailableFormats(
+/** Whether the requested recipe can still be resolved, independent of the current encoder. */
+export function hasMissingFormats(
   settings: ExportSettings,
   selected: readonly string[],
 ): boolean {
   return selected.some(
     (key) => !settings.choices.some((choice) => choice.key === key),
+  );
+}
+
+export function hasUnavailableFormats(
+  settings: ExportSettings,
+  selected: readonly string[],
+): boolean {
+  return (
+    Boolean(settings.wavUnavailableReason) ||
+    selected.some(
+      (key) =>
+        !settings.choices.some(
+          (choice) => choice.key === key && !choice.unavailableReason,
+        ),
+    )
   );
 }
 

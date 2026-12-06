@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any
@@ -48,6 +48,10 @@ class ExportFormatSpec:
 
 # Pinned to contracts/export-presets.json, the Studio dialog's M4A choice.
 M4A_AAC = ExportFormatSpec(ext="m4a", codec="aac", format="ipod", bitrate_kbps=128)
+WAV_COPY = ExportFormatSpec(ext="wav")
+FLAC_LOSSLESS = ExportFormatSpec(ext="flac", codec="flac")
+MP3_DELIVER = ExportFormatSpec(ext="mp3", codec="libmp3lame", bitrate_kbps=128)
+MP3_BOUNCE = replace(MP3_DELIVER, bitrate_kbps=192)
 
 EXPORT_PRESETS: dict[str, ExportFormatSpec] = {M4A_AAC.ext: M4A_AAC}
 
@@ -100,7 +104,7 @@ def resolve_export_formats(export_cfg: dict[str, Any]) -> list[ExportFormatSpec]
         return [ExportFormatSpec.from_dict(item) for item in raw_list]
     bitrate = int(export_cfg.get("mp3_bitrate_kbps", 128))
     return [
-        ExportFormatSpec(ext="mp3", codec="libmp3lame", bitrate_kbps=bitrate),
+        replace(MP3_DELIVER, bitrate_kbps=bitrate),
     ]
 
 
@@ -117,15 +121,15 @@ def specs_from_extensions(formats: list[str] | None) -> list[ExportFormatSpec]:
         if not ext:
             continue
         if ext == "wav":
-            specs.append(ExportFormatSpec(ext="wav"))
+            specs.append(WAV_COPY)
         elif ext == "mp3":
-            specs.append(ExportFormatSpec(ext="mp3", codec="libmp3lame", bitrate_kbps=192))
+            specs.append(MP3_BOUNCE)
         elif ext in EXPORT_PRESETS:
             specs.append(EXPORT_PRESETS[ext])
         else:
             specs.append(ExportFormatSpec.from_dict({"ext": ext}))
     if not specs:
-        specs.append(ExportFormatSpec(ext="wav"))
+        specs.append(WAV_COPY)
     return specs
 
 

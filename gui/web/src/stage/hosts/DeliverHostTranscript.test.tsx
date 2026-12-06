@@ -42,7 +42,7 @@ const FULL_MIX: BounceRequest = {
   range: null,
   trackIds: null,
   source: "mix",
-  includeMp3: false,
+  formats: ["wav"],
 };
 
 const dryRun = {

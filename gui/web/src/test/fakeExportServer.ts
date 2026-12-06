@@ -12,6 +12,7 @@ import type {
 } from "../types/pipeline";
 import type { HostShareRow } from "../types/shares";
 import { at } from "./at";
+import { EXPORT_PRESETS } from "./exportPresets";
 
 export const EXPORT_PATH = "/tmp/ep/episode.sharecut";
 
@@ -272,7 +273,10 @@ export function fakeExportServer() {
           decodeURIComponent(url.split("path=")[1] ?? ""),
         );
         await server.holdConfig;
-        return json(server.configAnswer, server.config);
+        return json(server.configAnswer, {
+          export_presets: EXPORT_PRESETS,
+          ...(server.config as object),
+        });
       }
       if (url.includes("/api/export/files/reveal")) {
         server.revealRequests.push(body);

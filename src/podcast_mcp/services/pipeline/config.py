@@ -23,6 +23,7 @@ from podcast_mcp.engines.health_diagnostics import (
     DIGITAL_SILENCE_VAD_RATIO,
     NOISE_FLOOR_UNDER_VOICE_DB,
 )
+from podcast_mcp.export.presets import studio_export_presets
 from podcast_mcp.pipeline.meta import (
     ALLOWED_CONFIG_TOP_KEYS,
     PARAM_FIELDS,
@@ -581,6 +582,7 @@ def build_config_payload(project_path: Path | str) -> ConfigPayload:
     ws = config_store().get(project_path)
     defaults = load_defaults()
     selected = _selected_whisper_model(ws.config)
+    components = component_status(whisper_model=selected)
     return {
         "defaults": defaults,
         "config": ws.config,
@@ -590,12 +592,15 @@ def build_config_payload(project_path: Path | str) -> ConfigPayload:
         "unattended": ws.unattended,
         "steps": ordered_step_metas(),
         "params": param_fields_payload(),
-        "components": component_status(whisper_model=selected),
+        "components": components,
         # The Precise word boundaries toggle shows this resolved state, not the raw config
         # value: unset means on when the aligner is installed (#780).
         "forced_alignment": AsrOptions.from_defaults(ws.config).forced_alignment.report(),
         "whisper_models": catalog_payload(),
         "step_names": list(STEP_NAMES),
+        "export_presets": studio_export_presets(
+            ffmpeg_ready=components["ffmpeg"]["state"] == "installed"
+        ),
     }
 
 

@@ -4,6 +4,7 @@ import {
   type ExportState,
   type FormatOption,
   LOSSLESS_BYTES_PER_SECOND,
+  WAV_BYTES_PER_SECOND,
 } from "../../stages/deliver/deliverLogic";
 import { lateCancelCopy } from "../../utils/pipeline";
 import {
@@ -22,16 +23,22 @@ import {
 } from "./exportSettings";
 
 function exportFormatOptions(settings: ExportSettings): FormatOption[] {
-  return settings.choices.map(({ key, label, spec }) => ({
-    id: key,
-    label,
-    bytesPerSecond:
-      typeof spec.bitrate_kbps === "number"
-        ? spec.bitrate_kbps * 125
-        : isLossless(key)
-          ? LOSSLESS_BYTES_PER_SECOND
-          : COMPRESSED_BYTES_PER_SECOND,
-  }));
+  return settings.choices.map(
+    ({ key, label, spec, unavailableReason, guidance }) => ({
+      id: key,
+      label,
+      ...(unavailableReason && { unavailableReason }),
+      ...(guidance && { guidance }),
+      bytesPerSecond:
+        typeof spec.bitrate_kbps === "number"
+          ? spec.bitrate_kbps * 125
+          : key === "wav"
+            ? WAV_BYTES_PER_SECOND
+            : isLossless(key)
+              ? LOSSLESS_BYTES_PER_SECOND
+              : COMPRESSED_BYTES_PER_SECOND,
+    }),
+  );
 }
 
 export function exportOptionsOf(flow: ExportFlow): ExportOptions {
@@ -39,6 +46,9 @@ export function exportOptionsOf(flow: ExportFlow): ExportOptions {
   return {
     formats: settings ? exportFormatOptions(settings) : [],
     wavAlwaysWritten: settings?.wav ?? false,
+    ...(settings?.wavUnavailableReason
+      ? { blockedReason: settings.wavUnavailableReason }
+      : {}),
     selected: flow.selected,
     loading: flow.loading,
     settingsError: flow.settingsError ?? undefined,

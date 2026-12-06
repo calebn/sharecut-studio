@@ -259,7 +259,7 @@ export function registerHostCommands(): void {
       { intervals: null, trackIds: [] },
       {
         ...EXPORT_RANGE_DEFAULTS,
-        includeMp3: readExportRangeChoices().includeMp3,
+        formats: readExportRangeChoices().formats,
       },
       soloTracks,
     );

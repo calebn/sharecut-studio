@@ -92,7 +92,7 @@ describe("export.deliverables", () => {
         range: target,
         trackIds: ["a"],
         source: "mix",
-        includeMp3: false,
+        formats: ["wav"],
       });
       const s = useDawStore.getState();
       expect(s.stage).toBe("edit");

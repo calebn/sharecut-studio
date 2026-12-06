@@ -21,6 +21,10 @@ from podcast_mcp.engines.track_evidence import RetainedEvidence
 from podcast_mcp.util.bounded_cache import BoundedCache
 
 ISOLATED: dict[str, str] = {
+    "podcast_mcp.export.presets:_engine_for": (
+        "Keyed by the admitted FFmpeg pair and file stamp; tests patch encoder/muxer listings "
+        "without changing that stamp and must start with fresh capability evidence."
+    ),
     "podcast_mcp.engines.gate_fill:_COMFORT_SPECTRA": (
         "Tests can instrument the source spectrum measurement without changing the media."
     ),

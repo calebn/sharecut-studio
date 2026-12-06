@@ -127,7 +127,7 @@ describe("Export verb", () => {
       range: null,
       trackIds: null,
       source: "mix",
-      includeMp3: false,
+      formats: ["wav"],
     });
   });
 
@@ -142,7 +142,7 @@ describe("Export verb", () => {
       range: null,
       trackIds: [MIRA],
       source: "selected",
-      includeMp3: true,
+      formats: ["wav", "mp3"],
     });
   });
 
