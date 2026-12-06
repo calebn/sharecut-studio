@@ -110,7 +110,8 @@ separately from `pass`: `pass` is the measured loudness verdict, while `stale: t
 means the premix, master, or exported WAV has a known freshness problem. An explicit
 unrelated file reports `stale: null`; `stale: false` does not prove that an exported
 file's bytes match the master. For tracked project audio, also inspect the `balance` map;
-re-run `balance_tracks` when a dialogue entry's `stale` value is true. Run Export to refresh
+re-run `balance_tracks` when a dialogue entry's `stale` value is true. A fresh dialogue
+track left unchanged by automatic cleanup still needs normal gain staging and master/peak QC. Run Export to refresh
 stale audio.
 
 Same `PipelineService.export_audio` / `render_final` path as the **Export** button on Sharecut Studio's Deliver stage / `Mod+E` (formats chosen on the page, progress with Cancel, then the written files) and the Pipeline tab’s `export_deliverables` step.

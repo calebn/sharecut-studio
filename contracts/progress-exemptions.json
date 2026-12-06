@@ -80,13 +80,6 @@
       "date": "2026-09-03"
     },
     {
-      "id": "clean_audio",
-      "kind": "minimal",
-      "reason": "Instant read/CRUD/status/gate; start/end wrap only (no phases required)",
-      "approved_by": "plan:progress_tool_logging",
-      "date": "2026-09-03"
-    },
-    {
       "id": "comment.add",
       "kind": "minimal",
       "reason": "Instant read/CRUD/status/gate; start/end wrap only (no phases required)",
@@ -144,13 +137,6 @@
     },
     {
       "id": "comment.update",
-      "kind": "minimal",
-      "reason": "Instant read/CRUD/status/gate; start/end wrap only (no phases required)",
-      "approved_by": "plan:progress_tool_logging",
-      "date": "2026-09-03"
-    },
-    {
-      "id": "compress_tracks",
       "kind": "minimal",
       "reason": "Instant read/CRUD/status/gate; start/end wrap only (no phases required)",
       "approved_by": "plan:progress_tool_logging",

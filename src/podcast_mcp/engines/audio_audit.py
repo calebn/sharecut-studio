@@ -20,6 +20,7 @@ from podcast_mcp.engines.asr_timing import (
     word_duration_is_anomalous,
 )
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
+from podcast_mcp.engines.health_diagnostics import mains_hum_samples
 from podcast_mcp.engines.lane_words import (
     WordKey,
     lane_transcripts,
@@ -110,41 +111,14 @@ def detect_mains_hum(
 ) -> dict[str, Any]:
     """Flag mains hum (50/60Hz + harmonics) via narrowband FFT energy ratio."""
     samples = load_mono_full(path, sample_rate=sample_rate)
-    if samples.size < sample_rate * 2:
-        return {"hum_detected": False, "reason": "clip too short to analyze"}
-
-    n = samples.size
-    windowed = samples * np.hanning(n)
-    spectrum = np.abs(np.fft.rfft(windowed))
-    freqs = np.fft.rfftfreq(n, d=1.0 / sample_rate)
-    total_energy = float(np.sum(spectrum**2)) or 1e-12
-
-    ratios: dict[str, float] = {}
-    for base in hum_freqs:
-        band_energy = 0.0
-        for h in range(1, harmonics + 1):
-            f = base * h
-            if f >= freqs[-1]:
-                continue
-            mask = np.abs(freqs - f) <= bandwidth_hz
-            band_energy += float(np.sum(spectrum[mask] ** 2))
-        ratios[f"{int(base)}hz_ratio"] = round(band_energy / total_energy, 5)
-
-    dominant = max(ratios, key=lambda k: ratios[k])
-    dominant_ratio = ratios[dominant]
-    hum_detected = dominant_ratio >= threshold_ratio
-    return {
-        "hum_detected": hum_detected,
-        "dominant_frequency": dominant,
-        "energy_ratios": ratios,
-        "threshold_ratio": threshold_ratio,
-        "recommendation": (
-            f"Mains hum detected around {dominant}; add a notch filter or raise the "
-            "highpass cutoff."
-            if hum_detected
-            else None
-        ),
-    }
+    return mains_hum_samples(
+        samples,
+        sample_rate=sample_rate,
+        hum_freqs=hum_freqs,
+        harmonics=harmonics,
+        bandwidth_hz=bandwidth_hz,
+        threshold_ratio=threshold_ratio,
+    )
 
 
 def audio_identity(

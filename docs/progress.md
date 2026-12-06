@@ -214,3 +214,8 @@ receipt with two Broadcast files, both say "Cancel came too late. Exported 2
 Broadcast audio files."
 
 `compose_progress` fans to attached consumers (MCP token / CLI / in-process publish-only SSE when a live job has listeners / in-process agent jobs from host MCP / guest WS for the initiating share token). Studio draws waveforms from `.wfpk` pyramids: it polls `GET /api/waveform/status` (`waveform/statusStore.ts`, 1 → 2 → 4 s back-off while anything is generating) and shows a `.lane-waveform-status` lane hint while a pyramid builds (`waveform.build` runs on the two-worker pyramid pool, also with no progress sink). SSE fan-in for these builds stays on the ROADMAP. Remaining: MCP host notification polish, **cross-process CLI job adopt**, activity-history drawer — [ROADMAP.md](../ROADMAP.md).
+
+Automatic clean-source detection in `clean_audio` and `compress_tracks` reports
+a source-quality measurement phase and one completed unit per dialogue source.
+It checks cancellation between tracks and bounded decoded diagnostic windows;
+only positive, unchanged file-revision evidence is reused by the second step.

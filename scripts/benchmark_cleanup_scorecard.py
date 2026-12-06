@@ -213,7 +213,10 @@ def _render_pair(
             "format": asdict(info),
             "presets": list(clip.presets),
             "effects": [
-                effect.model_dump(mode="json") for effect in project.processing_chains[0].effects
+                effect.model_dump(mode="json")
+                for chain in project.processing_chains
+                if chain.track_id == track.id
+                for effect in chain.effects
             ],
             "gain_db": track.gain_db,
             "balance_measured_lufs": track.balance_basis.measured_lufs,

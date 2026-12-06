@@ -19,6 +19,10 @@ from podcast_mcp.effects.presets import resolve_presets
 from podcast_mcp.engines.asr_options import AsrOptions
 from podcast_mcp.engines.asr_silence import DIGITAL_SILENCE_LSB, PEAK_BLOCK_SEC
 from podcast_mcp.engines.audio_audit import CLIPPING_PEAK_LEVEL_DB, clipping_indicated
+from podcast_mcp.engines.health_diagnostics import (
+    DIGITAL_SILENCE_VAD_RATIO,
+    NOISE_FLOOR_UNDER_VOICE_DB,
+)
 from podcast_mcp.pipeline.meta import (
     ALLOWED_CONFIG_TOP_KEYS,
     PARAM_FIELDS,
@@ -118,17 +122,6 @@ TIGHTEN_STEPS = ("analyze_fillers_pauses", "tighten_from_transcript")
 SOUND_ACTION_STEP = "apply_sound_actions"
 ROOM_TONE_STEP = "extract_room_tone_beds"
 SWITCHED_STEPS = (SOUND_ACTION_STEP, ROOM_TONE_STEP)
-
-# Analyze flags a track whose astats noise floor sits within this of the track's own voice
-# level (-50 dBFS against the lab tape's -15.3 dBFS voice level), so a quieter recording of
-# the same room reads the same.
-NOISE_FLOOR_UNDER_VOICE_DB = 35.0
-
-# Analyze flags a dialogue source whose share of digital-silence blocks (from
-# engines.asr_silence.peak_envelope) is at or above this as a gated stem, and
-# argues for turning transcribe.vad.enabled on. Only a gate's zeros count, so "mostly" is a
-# majority; an ungated recording reads near zero at any level.
-DIGITAL_SILENCE_VAD_FRACTION = 0.5
 
 ANALYZE_CANCELLED = "Analyze cancelled"
 
@@ -874,7 +867,7 @@ def suggest_pipeline_tuning(
         row["digital_silence_skipped"] = why
     for tid, (path, frac) in silence.items():
         track_rows.setdefault(tid, {"track_id": tid})["digital_silence_fraction"] = round(frac, 3)
-        if frac >= DIGITAL_SILENCE_VAD_FRACTION:
+        if frac >= DIGITAL_SILENCE_VAD_RATIO:
             reasons.append(
                 _reason(
                     "digital_silence",
@@ -887,7 +880,7 @@ def suggest_pipeline_tuning(
                     ),
                     {
                         "silent_fraction": round(frac, 3),
-                        "threshold_fraction": DIGITAL_SILENCE_VAD_FRACTION,
+                        "threshold_fraction": DIGITAL_SILENCE_VAD_RATIO,
                         "max_peak_lsb": DIGITAL_SILENCE_LSB,
                         "block_sec": PEAK_BLOCK_SEC,
                         "audio": path.name,

@@ -31,8 +31,8 @@ Transcript hub: **podcast-transcript-workflow** — [docs/transcript-workflow.md
 15. tighten_from_transcript (no-op unless `tighten.enabled: true`)
 16. apply_sound_actions (`tighten.apply_non_speech`, **on by default**, independent of `tighten.enabled`) — applies each non-speech sound's suggested action (a laugh with another speaker over it is lowered, an unclear sound is left, a cut is ripple across every dialogue track) in one undo step; the summary names what it applied and how many cuts went over another speaker. Filler, pause, repetition and restart proposals are not touched. When tighten analysis did not run, the step finds those sounds itself without the Whisper word probe (#1608). Undo `after apply_sound_actions` to revert it; set `tighten.apply_non_speech: false` to leave the sounds pending.
 17. fill_gate_holes (`gate_fill.mode`, **auto by default**) — room tone under the digital silence a recorder's noise gate (Zoom) leaves between words on each dialogue track: its recorded bed, else comfort noise matched to its own noise under its speech; never another track. The bleed-gate step fills its own mutes with the lane's room tone separately ([Bleed mute fill](../../../docs/audio-engineering.md#bleed-mute-fill)). The summary names each track's holes, seconds filled and level, or why it stayed silent. Undo `after fill_gate_holes` to remove it. See [docs/pipeline.md § Gate fill](../../docs/pipeline.md#gate-fill).
-18. clean_audio
-19. compress_tracks
+18. clean_audio — default HPF unless a fresh dialogue chain has positive clean-source evidence
+19. compress_tracks — default compressor with the same fresh-chain bypass; explicit FX/custom settings and uncertain sources retain normal processing. See [automatic cleanup bypass](../../../docs/audio-engineering.md#automatic-cleanup-bypass).
 20. balance_tracks
 21. assemble_timeline — final stems (edits + FX)
 22. reconcile_transcript — **pass 2** (post-FX audibility refresh)

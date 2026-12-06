@@ -992,13 +992,59 @@ at every gain: Caleb 0.11, Audra 0.73, Lana 0.73 (24-bit copies; the 16-bit orig
 0.15, 0.78 and 0.77). The stricter definition moves a gated track below the old 0.8 line, so
 the VAD fraction is half.
 
+## Automatic cleanup bypass
+
+For fresh dialogue tracks with no effects, the default Prepare cleanup
+(`clean_audio` and `compress_tracks`) leaves an objectively low-noise recording
+unfiltered and uncompressed. The summary names the tracks left unchanged;
+`balance_tracks` still measures their loudness and applies its separate scalar.
+A track whose source is uncertain continues through normal cleanup. This is
+conservative source evidence, not a declaration that every possible audible
+defect is absent.
+
+- Both stages use the same source decision: each contiguous diagnostic window
+  must show actual room and voice above digital silence, with room at least 35 dB
+  under its local voice. This is the existing Analyze noise-floor offset, with
+  the 10 ms level-profile statistics and the same mains-hum ratio detector.
+  Windows are two seconds (the existing hum detector's minimum). A shorter
+  final tail must also independently show enough room/voice evidence (the existing
+  level profile requires at least half a second of live frames); it joins the
+  preceding window only for the hum check. Sources shorter than two seconds or
+  with insufficient tail evidence cannot prove clean.
+- Digital silence (at the source bit depth), no live contrast, nonfinite PCM,
+  an elevated local noise floor, or detected hum disqualifies the bypass. For
+  candidates that pass every window, FFmpeg astats must also show a source noise
+  floor at least 35 dB below the measured source voice, and no clipping by the
+  existing peak and flat-crest checks. Missing statistics count as uncertainty.
+- The evidence is from a single raw mono recording. Stereo, additional audio
+  streams, missing or unreadable media, a different clip source, a transcript
+  gate or an active source-gate fill with measured holes do not qualify. An empty
+  or stale fill record alone does not establish a gate on the current media. Existing nonempty processing chains (including bypassed
+  effects and explicit presets) and non-default compression settings retain the
+  established pipeline behavior; the automatic decision never removes earlier
+  filters. The steps still use their existing compressor replacement semantics;
+  use a custom setting, explicit effect, or skip the appropriate step to take
+  control. No new persisted setting or clean-source marker is written.
+- PCM is streamed in bounded chunks with a window lookahead; only compact 10 ms
+  level statistics are retained for the source profile. A process-local bounded
+  file-revision cache shares positive evidence between the two steps. Changed
+  media requires a new scan. Both steps report source quality progress and check
+  for cancellation between tracks and diagnostic windows.
+
+The relative criteria preserve a pure gain-only change at adequate recording
+precision. Quantized recoding can change the measured floor or hide it entirely;
+a borderline source then retains cleanup rather than assuming cleanliness.
+The bypass does not change explicit denoising or gate presets, gate-hole fill,
+bleed handling, mastering or mix headroom protection.
+
 ## Cleanup quality scorecard (opt-in)
 
 For the proposed cleanup quality bar ([#4456](https://github.com/calebn/sharecut-studio/issues/4456)),
 `benchmark_cleanup_scorecard.py` measures a clean-track null and prepares blinded
 raw/processed pairs. It is an evidence runner, not a DSP change or an automatic
-preset recommendation. The bundled `clean_audio` step inserts the 80 Hz highpass,
-`compress_tracks` owns the dynamic compressor, and `balance_tracks` records a
+preset recommendation. The bundled `clean_audio` and `compress_tracks` steps
+apply the 80 Hz highpass and dynamic compressor unless fresh clean-source
+evidence qualifies for the automatic bypass. `balance_tracks` records a
 separate scalar gain. Noise reduction and gating are explicit existing presets,
 not part of the shipped default clean chain.
 

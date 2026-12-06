@@ -31,16 +31,15 @@ from podcast_mcp.models import (
     AutomationEnvelope,
     AutomationPoint,
     EpisodeProject,
-    ProcessingEffect,
     Track,
     TrackRole,
 )
+from podcast_mcp.pipeline.cleanup import clean_audio as clean_audio
+from podcast_mcp.pipeline.cleanup import compress_tracks as compress_tracks
 from podcast_mcp.pipeline.helpers import (
     artifact,
     ensure_dialogue_clips,
     ffmpeg,
-    replace_effect,
-    set_or_replace_chain,
 )
 from podcast_mcp.pipeline.mix_stems import (
     publish_and_clear_stem,
@@ -649,27 +648,6 @@ def fill_gate_holes(project: EpisodeProject, defaults: dict[str, Any]) -> StepSu
     return fill_gate_holes_with_reuse(project, defaults)
 
 
-def clean_audio(project: EpisodeProject, defaults: dict[str, Any]) -> StepSummary:
-    highpass = ProcessingEffect(effect="highpass", params={"frequency": 80})
-    touched = 0
-    for track in project.tracks:
-        if track.role != TrackRole.DIALOGUE:
-            continue
-        existing = next(
-            (c for c in project.processing_chains if c.track_id == track.id),
-            None,
-        )
-        if existing and existing.effects:
-            effects = list(existing.effects)
-            if not any(e.effect == "highpass" for e in effects):
-                effects.insert(0, highpass)
-            set_or_replace_chain(project, track.id, effects)
-        else:
-            set_or_replace_chain(project, track.id, [highpass])
-        touched += 1
-    return f"highpass on {touched} dialogue tracks"
-
-
 def _track_media_path(project: EpisodeProject, track: Track) -> Path:
     assert track.media is not None
     path = Path(track.media.path)
@@ -785,59 +763,6 @@ def balance_tracks(project: EpisodeProject, defaults: dict[str, Any]) -> StepSum
         + skip_note
         + skip_detail
     )
-
-
-def compress_tracks(project: EpisodeProject, defaults: dict[str, Any]) -> StepSummary:
-    """Own the single acompressor on each dialogue chain, set from ``compression.*``.
-
-    Any existing acompressor (from an earlier run, a preset such as ``podcast_standard``,
-    or ``add_effect``) is overwritten in place, keeping its position and ``bypass``;
-    extra acompressors are removed. Overwrites and removals are logged and counted in
-    the summary. Skipping the step (CLI ``--skip compress_tracks``, MCP
-    ``skip_steps``, or the Pipeline pane checkbox) keeps a hand-tuned compressor.
-    """
-    comp = defaults.get("compression", {})
-    touched = overwritten = removed = 0
-    for track in project.tracks:
-        if track.role != TrackRole.DIALOGUE:
-            continue
-        existing = next(
-            (c for c in project.processing_chains if c.track_id == track.id),
-            None,
-        )
-        compressor = ProcessingEffect(
-            effect="acompressor",
-            params={
-                "threshold_db": comp.get("threshold_db", -18),
-                "ratio": comp.get("ratio", 3),
-                "attack_ms": comp.get("attack_ms", 15),
-                "release_ms": comp.get("release_ms", 150),
-                "makeup_db": comp.get("makeup_db", 0),
-            },
-        )
-        effects = list(existing.effects) if existing else []
-        result = replace_effect(effects, compressor)
-        if result.replaced is not None and result.replaced.params != compressor.params:
-            overwritten += 1
-            log.warning(
-                "compress_tracks: overwriting acompressor params on track %s: %s -> %s",
-                track.id,
-                result.replaced.params,
-                compressor.params,
-            )
-        if result.dropped:
-            removed += result.dropped
-            log.warning(
-                "compress_tracks: removed %d extra acompressor(s) on track %s",
-                result.dropped,
-                track.id,
-            )
-        set_or_replace_chain(project, track.id, result.effects)
-        touched += 1
-    summary = f"compressor on {touched} dialogue tracks"
-    if overwritten or removed:
-        summary += f" (overwrote params on {overwritten}, removed {removed} extra)"
-    return summary
 
 
 def _stem_inputs_changed(

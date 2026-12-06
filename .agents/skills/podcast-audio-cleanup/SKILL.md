@@ -13,6 +13,7 @@ description: >-
 ## Tools
 
 **Apply effects**
+- The default pipeline leaves a fresh, empty-chain dialogue track unchanged when the [automatic cleanup bypass](../../../docs/audio-engineering.md#automatic-cleanup-bypass) has positive low-noise source evidence. Unknown or noisy sources still receive the default HPF/compressor. Existing effects and explicit non-default compression retain normal behavior; this is not an automatic denoiser or proof of artifact-free audio.
 - `add_effect_tool(project_path, speaker=…, preset=…)` — presets: `noise_reduction`, `noise_reduction_rnnoise`, `deess`, `gate`, `eq_presence`, `eq_clarity`, `podcast_standard`
   - Preset definitions live in `effects/presets.py` (`_BUILTIN_PRESETS`); `effects:` in pipeline defaults YAML only adds new presets or overrides one by name (see [audio-engineering.md](../../docs/audio-engineering.md#effect-presets-source-of-truth)).
   - `podcast_standard` (and any `acompressor` added with `add_effect_tool`) on a dialogue track is overwritten by the next `compress_tracks` run from `compression.*`, and extra compressors are removed. To keep yours, skip the step: MCP `pipeline_run(..., skip_steps=["compress_tracks"])`, CLI `--skip compress_tracks`, or uncheck **Compress tracks** in the Studio Pipeline pane.

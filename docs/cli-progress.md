@@ -76,6 +76,7 @@ For `pipeline run`, each step emits `Running {step}` / `Completed {step}: {summa
 |-----------|------------------|---------|
 | `pipeline.run` (and generally `<group>.<cmd>`) | CLI command wrap | wrap (label `podcast <group> <cmd>`) |
 | `pipeline` | Full or partial pipeline run | wrap |
+| `clean_audio` / `compress_tracks` | Automatic dialogue cleanup evidence | pipeline leaf; dialogue sources |
 | `precorrect` | Orchestrator (3 sub-passes) | wrap / leaf (`prefer_parent=True`) |
 | `precorrect-glossary` | Glossary replacement scan | child |
 | `precorrect-cross-track` | Cross-track text sync | child |
