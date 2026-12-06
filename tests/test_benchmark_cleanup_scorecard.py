@@ -282,10 +282,11 @@ def test_score_incomplete_or_wrong_size_never_reports_acceptance(tmp_path):
     assert not scorecard.score(key, answers)["complete"]
 
 
-def test_production_public_speech_render(tmp_path):
+@pytest.mark.parametrize("proven_clean", [False, True])
+def test_production_public_speech_render(tmp_path, proven_clean):
     if not FFmpegEngine().check_available()[0]:
         pytest.skip("ffmpeg not available")
-    source = FIXTURE / "1988-147956-0023.wav"
+    source = FIXTURE / ("6241-61943-0003.wav" if proven_clean else "1988-147956-0023.wav")
     audio = tmp_path / "audio"
     audio.mkdir()
     clean = audio / "clean.wav"
@@ -307,12 +308,21 @@ def test_production_public_speech_render(tmp_path):
     out = tmp_path / "out"
     report = scorecard.build(manifest, out, 4456)
     clean_report = report["clean"][0]
-    assert clean_report["format"]["frames"] == 66240
-    assert [effect["effect"] for effect in clean_report["effects"]] == ["highpass", "acompressor"]
-    assert clean_report["null"]["pre_staging"]["rms_relative_reference_db"] == pytest.approx(
-        clean_report["null"]["staged_vs_same_gain_raw"]["rms_relative_reference_db"]
-    )
-    assert clean_report["null"]["pre_staging"]["exact_zero"] is False
+    assert clean_report["format"]["frames"] == (125200 if proven_clean else 66240)
+    if proven_clean:
+        assert not clean_report["effects"]
+        assert clean_report["null"]["pre_staging"]["exact_zero"]
+        assert clean_report["null"]["staged_vs_same_gain_raw"]["exact_zero"]
+        assert clean_report["null"]["below_proposed_relative_db"]
+    else:
+        assert [effect["effect"] for effect in clean_report["effects"]] == [
+            "highpass",
+            "acompressor",
+        ]
+        assert clean_report["null"]["pre_staging"]["rms_relative_reference_db"] == pytest.approx(
+            clean_report["null"]["staged_vs_same_gain_raw"]["rms_relative_reference_db"]
+        )
+        assert not clean_report["null"]["pre_staging"]["exact_zero"]
     key = _owner_key(out)
     assert [effect["effect"] for effect in key["pairs"][0]["effects"]] == [
         "highpass",

@@ -15,6 +15,8 @@
     "audio_diagnostics_tool",
     "bootstrap",
     "bounce",
+    "clean_audio",
+    "compress_tracks",
     "diagnostics",
     "bounce_audio_tool",
     "edit.apply-bleed-mute",

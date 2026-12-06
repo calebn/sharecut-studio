@@ -27,6 +27,7 @@ description: >-
    Pass `config`, `enabled_steps`, and/or `unattended`. Enabling a step expands `depends_on`. `reset=true` restores yaml defaults.
 4. **Run** — `pipeline_run(project_path, unattended=..., use_working_set=true)`  
    Or pass `config` / `skip_steps` explicitly. GUI Batch mode = `unattended=true` (waive align + refine gates when their modes are `waive_unattended`). Leave-gates = `unattended=false`; if align or refine blocks, clear that gate then resume `--from` the next step.
+   With default compression, the two automatic cleanup steps may leave a fresh empty-chain dialogue source unfiltered based on [clean-source evidence](../../../docs/audio-engineering.md#automatic-cleanup-bypass); the step summary names it. Existing FX, non-default compression and uncertain source evidence retain normal cleanup. Analyze alone does not activate or certify this bypass.
    To re-score locked align stems (`hold`/`manual`), pass `config={"align": {"realign": true}}` (MCP equivalent of CLI `--realign`).
 
 ## Modes

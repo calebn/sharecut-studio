@@ -4,6 +4,7 @@ import logging
 import math
 import wave
 from array import array
+from pathlib import Path
 
 import pytest
 
@@ -13,6 +14,8 @@ from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.timeline_render import render_track_from_timeline
 from podcast_mcp.models import (
     Clip,
+    GateFill,
+    GateFillSource,
     MediaAsset,
     ProcessingChain,
     ProcessingEffect,
@@ -71,6 +74,92 @@ def test_clean_and_compress_steps(minimal_project, sample_wav, tmp_workspace):
     assert comp.params["attack_ms"] == defaults["compression"]["attack_ms"]
     assert comp.params["release_ms"] == defaults["compression"]["release_ms"]
     assert comp.params["makeup_db"] == defaults["compression"]["makeup_db"]
+
+
+def test_fresh_clean_dialogue_keeps_empty_chain(minimal_project, tmp_workspace):
+    source = Path(__file__).parent / "fixtures/word_boundary/6241-61943-0003.wav"
+    proj = _project_with_host(minimal_project, source, tmp_workspace)
+    assert "clean" in steps.clean_audio(proj, load_defaults())
+    assert "clean" in steps.compress_tracks(proj, load_defaults())
+    assert not proj.processing_chains
+
+
+@pytest.mark.parametrize("explicit", ["fx", "compression", "gated", "alternate"])
+def test_clean_source_does_not_override_explicit_or_ambiguous_setup(
+    minimal_project, tmp_workspace, explicit
+):
+    source = Path(__file__).parent / "fixtures/word_boundary/6241-61943-0003.wav"
+    proj = _project_with_host(minimal_project, source, tmp_workspace)
+    defaults = load_defaults()
+    if explicit == "fx":
+        proj.processing_chains = [
+            ProcessingChain(
+                track_id="host",
+                effects=[
+                    ProcessingEffect(effect="agate", params={"threshold_db": -44}, bypass=True),
+                ],
+            )
+        ]
+    elif explicit == "compression":
+        defaults["compression"]["ratio"] = 2
+    elif explicit == "gated":
+        proj.tracks[0].transcript_gate = True
+    else:
+        proj.clips = [
+            Clip(
+                id="other",
+                track_id="host",
+                source_id="other",
+                source_start=0,
+                source_end=1,
+                timeline_start=0,
+            )
+        ]
+    steps.clean_audio(proj, defaults)
+    steps.compress_tracks(proj, defaults)
+    effects = proj.processing_chains[0].effects
+    assert effects[0].effect == "highpass" and effects[-1].effect == "acompressor"
+    if explicit == "fx":
+        assert effects[1].effect == "agate" and effects[1].bypass
+    if explicit == "compression":
+        assert effects[-1].params["ratio"] == 2
+
+
+@pytest.mark.parametrize("state", ["filled", "empty", "stale", "missing-gated"])
+def test_active_source_gate_fill_retains_cleanup(minimal_project, tmp_workspace, state):
+    source = Path(__file__).parent / "fixtures/word_boundary/6241-61943-0003.wav"
+    proj = _project_with_host(minimal_project, source, tmp_workspace)
+    track = proj.tracks[0]
+    media = tmp_workspace / "raw" / "host.wav"
+    if state == "missing-gated":
+        with wave.open(str(media), "rb") as wav:
+            params = wav.getparams()
+            speech = wav.readframes(8000)
+        with wave.open(str(media), "wb") as wav:
+            wav.setparams(params)
+            wav.writeframes(speech + b"\0" * (2 * (params.nframes - 8000)))
+    revision = media.stat()
+    path = tmp_workspace / "fill.wav"
+    with wave.open(str(path), "wb") as wav:
+        wav.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+        wav.writeframes(b"\0" * 32000)
+    if state == "missing-gated":
+        path.unlink()
+    track.gate_fill = GateFill(
+        source=GateFillSource.ROOM_TONE_BED,
+        path="fill.wav",
+        media_size=revision.st_size,
+        media_mtime_ns=revision.st_mtime_ns - int(state == "stale"),
+        holes=0 if state == "empty" else 1,
+        filled_sec=0 if state == "empty" else 0.1,
+        level_db=-65,
+        fade_ms=10,
+    )
+    before = track.gate_fill
+    steps.clean_audio(proj, load_defaults())
+    steps.compress_tracks(proj, load_defaults())
+    assert bool(proj.processing_chains) == (state in ("filled", "missing-gated"))
+    assert track.gate_fill == before
 
 
 def test_clean_audio_preserves_existing_chain(minimal_project, sample_wav, tmp_workspace):
