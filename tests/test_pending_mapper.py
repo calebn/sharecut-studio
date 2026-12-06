@@ -1,4 +1,4 @@
-"""Unit tests for ``podcast_mcp.gui.pending_mapper``."""
+"""Unit tests for ``podcast_mcp.services.document.pending_mapper``."""
 
 from __future__ import annotations
 
@@ -11,7 +11,6 @@ from podcast_mcp.edits.pending_ops import (
 )
 from podcast_mcp.gui import map_pending_edits_to_timeline as gui_map_pending
 from podcast_mcp.gui.mapper import map_pending_edits_to_timeline as mapper_map_pending
-from podcast_mcp.gui.pending_mapper import _PENDING_OP_TYPES, map_pending_edits_to_timeline
 from podcast_mcp.models import (
     Clip,
     EditDecision,
@@ -24,6 +23,10 @@ from podcast_mcp.models import (
     TrackRole,
     Transcript,
     TranscriptWord,
+)
+from podcast_mcp.services.document.pending_mapper import (
+    _PENDING_OP_TYPES,
+    map_pending_edits_to_timeline,
 )
 
 
