@@ -138,7 +138,13 @@ def _merge(base: Any, ours: Any, theirs: Any, path: str, conflicts: list[str]) -
     return ours
 
 
-def _merge_dicts(base, ours, theirs, path, conflicts) -> dict[str, Any]:
+def _merge_dicts(
+    base: dict[str, Any],
+    ours: dict[str, Any],
+    theirs: dict[str, Any],
+    path: str,
+    conflicts: list[str],
+) -> dict[str, Any]:
     out: dict[str, Any] = {}
     for key in [*ours, *(k for k in theirs if k not in ours)]:
         value = _merge(
@@ -172,7 +178,14 @@ def _keyed_uniquely(items: list[Any], key: tuple[str, ...]) -> bool:
     return True
 
 
-def _merge_keyed_lists(base, ours, theirs, key, path, conflicts) -> list[Any]:
+def _merge_keyed_lists(
+    base: list[dict[str, Any]],
+    ours: list[dict[str, Any]],
+    theirs: list[dict[str, Any]],
+    key: tuple[str, ...],
+    path: str,
+    conflicts: list[str],
+) -> list[Any]:
     def index(items: list[dict[str, Any]]) -> dict[tuple[str, ...], dict[str, Any]]:
         return {tuple(item[k] for k in key): item for item in items}
 
@@ -210,7 +223,12 @@ def _descends_from_base(base: dict[str, Any], side: dict[str, Any]) -> bool:
     return base_id in ids and ids.index(base_id) <= side.get("cursor", -1)
 
 
-def _merge_history(base, ours, theirs, conflicts) -> dict[str, Any]:
+def _merge_history(
+    base: dict[str, Any],
+    ours: dict[str, Any],
+    theirs: dict[str, Any],
+    conflicts: list[str],
+) -> dict[str, Any]:
     """Union both sides' undo entries; new ones go after the shared ones, oldest first.
 
     The cursor lands on the newest entry when either side added one (the caller

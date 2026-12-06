@@ -25,7 +25,7 @@ from __future__ import annotations
 import inspect
 from collections.abc import Callable
 from functools import wraps
-from typing import Annotated, Any
+from typing import Annotated, Any, cast
 
 from mcp.shared._callable_inspection import is_async_callable
 from pydantic import BeforeValidator, TypeAdapter
@@ -156,7 +156,7 @@ def with_default_project(fn: Callable[..., Any]) -> Callable[..., Any]:
 
         wrapper = _sync_wrapper
 
-    wrapper.__signature__ = new_sig  # type: ignore[attr-defined]
+    cast(Any, wrapper).__signature__ = new_sig
     return wrapper
 
 
@@ -190,5 +190,5 @@ def install_project_default(server: Any) -> None:
             structured_output=structured_output,
         )
 
-    server.add_tool = add_tool  # type: ignore[method-assign]
+    server.add_tool = add_tool
     server._podcast_project_default_installed = True

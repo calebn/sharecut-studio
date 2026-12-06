@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from itertools import chain, compress, repeat
 from pathlib import Path
+from types import FrameType
 from typing import Any, Literal
 
 from podcast_mcp.models import (
@@ -454,9 +455,9 @@ def reset_write_counts_for_tests() -> None:
 
 
 def _commit_caller() -> str:
-    frame = sys._getframe(1)
+    frame: FrameType | None = sys._getframe(1)
     while frame is not None and frame.f_code.co_filename == __file__:
-        frame = frame.f_back  # type: ignore[assignment]
+        frame = frame.f_back
     if frame is None:
         return "unknown"
     return f"{frame.f_globals.get('__name__', '?')}:{frame.f_code.co_name}:{frame.f_lineno}"

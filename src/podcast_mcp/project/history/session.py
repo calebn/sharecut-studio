@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import TypeVar
+from typing import Any, TypeVar
 
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.audio_check_override import OVERRIDE_PARAM, active_override, stamp_params
@@ -79,7 +79,7 @@ def run_mutation(
     commit: Callable[[EpisodeProject], object],
     defaults: EffectiveConfig,
     operation: str | None = None,
-    params: dict | None = None,
+    params: dict[str, Any] | None = None,
     on_failure: Callable[[RollbackOutcome], None] | None = None,
 ) -> T:
     with workspace_operation(project_ref(project)), project_state_lock(project):
@@ -107,7 +107,7 @@ def _run_mutation_locked(
     commit: Callable[[EpisodeProject], object],
     defaults: EffectiveConfig,
     operation: str | None,
-    params: dict | None,
+    params: dict[str, Any] | None,
     on_failure: Callable[[RollbackOutcome], None] | None,
 ) -> T:
     mgr = HistoryManager(store)

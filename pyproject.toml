@@ -209,8 +209,6 @@ ignore_missing_imports = true
 # Ratcheted by tests/test_strict_typing_ratchet.py; remove entries as modules are annotated.
 [[tool.mypy.overrides]]
 module = [
-    "podcast_mcp.cli.edit",
-    "podcast_mcp.cli.pipeline",
     "podcast_mcp.edits.breath_detect",
     "podcast_mcp.edits.clipped_onsets",
     "podcast_mcp.edits.cut_application",
@@ -240,7 +238,6 @@ module = [
     "podcast_mcp.engines.transcript_align",
     "podcast_mcp.engines.ungated_audio",
     "podcast_mcp.engines.whisper_cpp",
-    "podcast_mcp.feed.render",
     "podcast_mcp.gui",
     "podcast_mcp.gui.middleware_host_binding",
     "podcast_mcp.gui.middleware_security_headers",
@@ -255,17 +252,7 @@ module = [
     "podcast_mcp.gui.routes.review_share",
     "podcast_mcp.gui.routes.session",
     "podcast_mcp.gui.schemas",
-    "podcast_mcp.ingest.consolidate",
-    "podcast_mcp.mcp.project_default",
-    "podcast_mcp.mcp.tools.align",
-    "podcast_mcp.mcp.tools.episode",
-    "podcast_mcp.mcp.tools.timeline",
     "podcast_mcp.models.episode",
-    "podcast_mcp.pipeline.runner",
-    "podcast_mcp.project.history.diff",
-    "podcast_mcp.project.history.manager",
-    "podcast_mcp.project.history.session",
-    "podcast_mcp.project.merge",
     "podcast_mcp.services.app.workspace",
     "podcast_mcp.services.collaboration.guest_requests",
     "podcast_mcp.services.collaboration.review_peaks",
@@ -294,9 +281,6 @@ module = [
     "podcast_mcp.services.share_auth.oauth_flow",
     "podcast_mcp.services.support.doctor",
     "podcast_mcp.util.dsp",
-    "podcast_mcp.util.progress.sinks",
-    "podcast_mcp.util.sqlite_open",
-    "podcast_mcp.util.stream_routing",
 ]
 disallow_untyped_defs = false
 disallow_incomplete_defs = false

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
-from typing import Literal
+from typing import Any, Literal
 
 from podcast_mcp.models.episode import EpisodeProject
 from podcast_mcp.models.history import (
@@ -155,7 +155,7 @@ class HistoryManager:
         *,
         force: bool = False,
         operation: str | None = None,
-        params: dict | None = None,
+        params: dict[str, Any] | None = None,
         snapshot: ProjectStateSnapshot | None = None,
     ) -> HistoryEntry:
         with project_commit_lock(project):
@@ -205,7 +205,7 @@ class HistoryManager:
         *,
         force: bool = False,
         operation: str | None = None,
-        params: dict | None = None,
+        params: dict[str, Any] | None = None,
         snapshot: ProjectStateSnapshot | None = None,
     ) -> HistoryEntry:
         history = self._load_index(project)

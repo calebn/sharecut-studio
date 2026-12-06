@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from podcast_mcp.engines.align import (
     AlignmentResult,
@@ -268,7 +268,7 @@ def alignment_report(
     analysis_duration_sec: float = 90.0,
     align_mode: AlignMode = "auto",
     transcript_path: Path | None = None,
-) -> list[dict]:
+) -> list[dict[str, Any]]:
     groups = list(manifest.resolve_sources(audio_dir))
     session_starts = _resolve_session_starts(groups, manifest)
     offsets, methods, overlaps, corr_peaks = _resolve_cross_speaker_offsets(
@@ -287,7 +287,7 @@ def alignment_report(
     }
     ref_name = manifest.reference_speaker_name()
     ref_path = next((paths[0] for name, paths in groups if name == ref_name and paths), None)
-    rows: list[dict] = []
+    rows: list[dict[str, Any]] = []
     for name, paths in groups:
         if not paths:
             continue
@@ -297,7 +297,7 @@ def alignment_report(
             analysis_start_sec,
             session_offsets.get(name, 0.0),
         )
-        row: dict = {
+        row: dict[str, Any] = {
             "speaker": name,
             "source": str(primary),
             "session_start_in_file_sec": round(session_starts.get(name, 0.0), 4),

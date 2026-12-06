@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+import weakref
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import Any
@@ -35,11 +36,21 @@ def cli_progress_task(op_id: str) -> Iterator[ProgressTask]:
         yield task
 
 
+_WRAPPED_CALLBACKS: weakref.WeakSet[Callable[..., Any]] = weakref.WeakSet()
+
+
+def _is_wrapped(callback: Callable[..., Any]) -> bool:
+    try:
+        return callback in _WRAPPED_CALLBACKS
+    except TypeError:
+        return False
+
+
 def install_cli_progress(app: Any) -> None:
     """Wrap Typer command callbacks so every CLI command opens progress_task."""
 
     def _wrap_callback(callback: Callable[..., Any], op_id: str) -> Callable[..., Any]:
-        if getattr(callback, "_podcast_progress_wrapped", False):
+        if _is_wrapped(callback):
             return callback
 
         @functools.wraps(callback)
@@ -55,7 +66,7 @@ def install_cli_progress(app: Any) -> None:
                             raise
                         offered.add(asked)
 
-        wrapped._podcast_progress_wrapped = True  # type: ignore[attr-defined]
+        _WRAPPED_CALLBACKS.add(wrapped)
         return wrapped
 
     def _walk(typer_app: Any, prefix: str = "") -> None:

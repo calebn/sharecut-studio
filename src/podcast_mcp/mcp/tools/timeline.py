@@ -651,7 +651,7 @@ def delete_clips_tool(
     anyway (recorded). Submits ``DeleteClip`` on the document plane; undoable.
     For a time range across tracks use ``ripple_delete_tool``.
     """
-    payload: dict = {
+    payload: dict[str, Any] = {
         "clip_ids": clip_ids,
         "mode": EditMode(mode).value,
         "override_audio_checks": override_audio_checks,

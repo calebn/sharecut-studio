@@ -279,7 +279,7 @@ def export_audio_cmd(
         )
         raise typer.BadParameter(f"{exc} Missing {missing}.") from exc
     ws = ProjectWorkspace.open(project)
-    parsed: list[dict] | None = None
+    parsed: list[dict[str, Any]] | None = None
     if formats:
         raw = json.loads(formats)
         if not isinstance(raw, list):

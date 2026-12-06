@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+from collections.abc import AsyncIterator
 from typing import Any
 
 from fastapi import APIRouter, Request
@@ -312,7 +313,7 @@ async def proxy_to_host(
             )
         idle = meter.idle_sec if meter is not None and meter.idle_sec > 0 else None
 
-        async def _stream() -> Any:
+        async def _stream() -> AsyncIterator[bytes]:
             try:
                 while True:
                     try:

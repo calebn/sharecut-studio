@@ -43,8 +43,6 @@ _TYPE_IGNORE_RE = re.compile(r"#\s*type:\s*ignore")
 
 LEGACY_MYPY_MODULES: frozenset[str] = frozenset(
     {
-        "podcast_mcp.cli.edit",
-        "podcast_mcp.cli.pipeline",
         "podcast_mcp.edits.breath_detect",
         "podcast_mcp.edits.clipped_onsets",
         "podcast_mcp.edits.cut_application",
@@ -74,7 +72,6 @@ LEGACY_MYPY_MODULES: frozenset[str] = frozenset(
         "podcast_mcp.engines.transcript_align",
         "podcast_mcp.engines.ungated_audio",
         "podcast_mcp.engines.whisper_cpp",
-        "podcast_mcp.feed.render",
         "podcast_mcp.gui",
         "podcast_mcp.gui.middleware_host_binding",
         "podcast_mcp.gui.middleware_security_headers",
@@ -89,17 +86,7 @@ LEGACY_MYPY_MODULES: frozenset[str] = frozenset(
         "podcast_mcp.gui.routes.review_share",
         "podcast_mcp.gui.routes.session",
         "podcast_mcp.gui.schemas",
-        "podcast_mcp.ingest.consolidate",
-        "podcast_mcp.mcp.project_default",
-        "podcast_mcp.mcp.tools.align",
-        "podcast_mcp.mcp.tools.episode",
-        "podcast_mcp.mcp.tools.timeline",
         "podcast_mcp.models.episode",
-        "podcast_mcp.pipeline.runner",
-        "podcast_mcp.project.history.diff",
-        "podcast_mcp.project.history.manager",
-        "podcast_mcp.project.history.session",
-        "podcast_mcp.project.merge",
         "podcast_mcp.services.app.workspace",
         "podcast_mcp.services.collaboration.guest_requests",
         "podcast_mcp.services.collaboration.review_peaks",
@@ -128,36 +115,22 @@ LEGACY_MYPY_MODULES: frozenset[str] = frozenset(
         "podcast_mcp.services.share_auth.oauth_flow",
         "podcast_mcp.services.support.doctor",
         "podcast_mcp.util.dsp",
-        "podcast_mcp.util.progress.sinks",
-        "podcast_mcp.util.sqlite_open",
-        "podcast_mcp.util.stream_routing",
     }
 )
 
 TYPE_IGNORE_CAPS: dict[str, int] = {
-    "src/podcast_mcp/cli/ingest.py": 1,
-    "src/podcast_mcp/cli/progress.py": 1,
     "src/podcast_mcp/edits/trim_suggestion.py": 1,
     "src/podcast_mcp/engines/prosody.py": 2,
-    "src/podcast_mcp/extensions/collaboration.py": 2,
     "src/podcast_mcp/gui/routes/handoff.py": 1,
     "src/podcast_mcp/gui/routes/record_share.py": 1,
     "src/podcast_mcp/gui/routes/review_editor.py": 5,
     "src/podcast_mcp/gui/routes/session.py": 5,
-    "src/podcast_mcp/ingest/import_folder.py": 1,
-    "src/podcast_mcp/mcp/args.py": 2,
-    "src/podcast_mcp/mcp/project_default.py": 2,
-    "src/podcast_mcp/project/store.py": 1,
     "src/podcast_mcp/services/document/play_compose.py": 1,
     "src/podcast_mcp/services/document/play_session.py": 1,
     "src/podcast_mcp/services/media/ingest.py": 1,
     "src/podcast_mcp/services/record/commands.py": 1,
     "src/podcast_mcp/services/session_sync/service.py": 2,
-    "src/podcast_mcp/util/asset_sources.py": 1,
-    "src/podcast_mcp/util/hardware.py": 1,
     "src/podcast_mcp/util/process.py": 4,
-    "src/podcast_mcp/util/progress/sinks.py": 1,
-    "src/podcast_mcp/util/stream_routing.py": 2,
 }
 
 

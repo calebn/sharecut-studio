@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 from mcp.server import MCPServer
 
 from podcast_mcp.services.app import ProjectWorkspace, resolve_workspace_dir
@@ -37,7 +39,7 @@ def track_add_empty_tool(
     role: str = "dialogue",
     speaker: str | None = None,
     label: str | None = None,
-) -> dict:
+) -> dict[str, Any]:
     """Add an empty (silent placeholder) track to the project."""
     return dict(
         submit_host_command_result(
@@ -48,7 +50,7 @@ def track_add_empty_tool(
     )
 
 
-def track_set_media_tool(project_path: str, track_id: str, file_path: str) -> dict:
+def track_set_media_tool(project_path: str, track_id: str, file_path: str) -> dict[str, Any]:
     """Replace the media file backing an existing track."""
     ws = ProjectWorkspace.open(project_path)
     return EpisodeService(ws).set_track_media(track_id, file_path).model_dump()
@@ -60,7 +62,7 @@ def track_set_meta_tool(
     label: str | None = None,
     role: str | None = None,
     speaker: str | None = None,
-) -> dict:
+) -> dict[str, Any]:
     """Update a track's label, role, or speaker metadata."""
     return dict(
         submit_host_command_result(
@@ -71,7 +73,7 @@ def track_set_meta_tool(
     )
 
 
-def track_set_volume_tool(project_path: str, track_id: str, fader_db: float) -> dict:
+def track_set_volume_tool(project_path: str, track_id: str, fader_db: float) -> dict[str, Any]:
     """Set a track's saved volume in dB (-60 to +12), on top of its staging gain.
 
     The mix plays the track at ``gain_db + fader_db``; the pipeline's balance
@@ -86,7 +88,7 @@ def track_set_volume_tool(project_path: str, track_id: str, fader_db: float) -> 
     )
 
 
-def track_set_mute_tool(project_path: str, track_id: str, muted: bool) -> dict:
+def track_set_mute_tool(project_path: str, track_id: str, muted: bool) -> dict[str, Any]:
     """Mute or unmute a track in the saved mix.
 
     Play and bounce leave a muted track out at once, and the premix after the
@@ -102,7 +104,7 @@ def track_set_mute_tool(project_path: str, track_id: str, muted: bool) -> dict:
     )
 
 
-def track_remove_tool(project_path: str, track_id: str) -> dict:
+def track_remove_tool(project_path: str, track_id: str) -> dict[str, Any]:
     """Remove a track from the project."""
     return dict(
         submit_host_command_result(
@@ -113,7 +115,7 @@ def track_remove_tool(project_path: str, track_id: str) -> dict:
     )
 
 
-def track_reorder_tool(project_path: str, track_id: str, index: int) -> dict:
+def track_reorder_tool(project_path: str, track_id: str, index: int) -> dict[str, Any]:
     """Move a track to a new position in the track order."""
     return dict(
         submit_host_command_result(
