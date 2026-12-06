@@ -164,6 +164,9 @@ export function Dialog({
         <div
           className="command-palette-scrim command-palette-scrim--still"
           aria-hidden="true"
+          onPointerDown={(event) => {
+            if (event.isPrimary && event.button === 0) event.preventDefault();
+          }}
         />
       )}
       <div

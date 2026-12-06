@@ -15,6 +15,7 @@ import {
   fillDisplayNameField,
   hostRecordSnapshot,
   joinAsProducer,
+  joinNameField,
   markSharecutE2e,
   openHostRecordRoom,
   openRecordLink,
@@ -22,6 +23,7 @@ import {
   roomTile,
   stopHostTake,
 } from "./recordRoom";
+import { inRoom, phoneAt } from "./recordRoomPages";
 import { withShareableProject } from "./shareableProject";
 import { goToStage, openProject } from "./stageNav";
 import { withAppearance } from "./theme";
@@ -570,4 +572,95 @@ for (const { cell, theme, reducedMotion } of withAppearance([
       },
     );
   });
+}
+
+for (const role of ["guest", "producer"] as const) {
+  for (const [kind, options] of [
+    ["laptop", LAPTOP],
+    ["phone", phoneAt(390, 844)],
+  ] as const) {
+    test(`${role} ${kind} still Join scrim preserves name focus and selection`, async ({
+      browser,
+    }) => {
+      await inRoom(browser, { guest: options }, async ({ guest, room }) => {
+        await openRecordLink(guest, room[role].token);
+        const field = joinNameField(guest);
+        const dialog = guest.getByRole("dialog").filter({ has: field });
+        const scrim = guest.locator(".command-palette-scrim--still");
+        await expect(dialog).toBeVisible();
+        await expect(scrim).toBeVisible();
+        if (kind === "phone") await field.tap();
+        else await field.click();
+        await guest.keyboard.press("ControlOrMeta+A");
+        await guest.keyboard.type("Ava Stone");
+        await expect(field).toHaveValue("Ava Stone");
+        await guest.keyboard.press("End");
+        for (let letter = 0; letter < 5; letter += 1) {
+          await guest.keyboard.press("Shift+ArrowLeft");
+        }
+        const inputState = () =>
+          field.evaluate((node) => {
+            if (!(node instanceof HTMLInputElement))
+              throw new Error("Expected name input");
+            return {
+              value: node.value,
+              focused: document.activeElement === node,
+              start: node.selectionStart,
+              end: node.selectionEnd,
+            };
+          });
+        const selected = {
+          value: "Ava Stone",
+          focused: true,
+          start: 4,
+          end: 9,
+        };
+        expect(await inputState()).toEqual(selected);
+        const point = await scrim.evaluate((node) => {
+          const r = node.getBoundingClientRect();
+          for (const y of [r.top + 24, r.top + 48, r.bottom - 24]) {
+            for (const x of [
+              (r.left + r.right) / 2,
+              r.left + 24,
+              r.right - 24,
+            ]) {
+              if (
+                x >= 0 &&
+                y >= 0 &&
+                x < innerWidth &&
+                y < innerHeight &&
+                document.elementFromPoint(x, y) === node
+              )
+                return { x, y };
+            }
+          }
+          return null;
+        });
+        if (!point) throw new Error("No reachable visible still scrim");
+        if (kind === "phone") await guest.touchscreen.tap(point.x, point.y);
+        else await guest.mouse.click(point.x, point.y);
+        await expect(dialog).toBeVisible();
+        const afterPress = await inputState();
+        await guest.keyboard.type("Reed");
+        const afterTyping = await inputState();
+        expect({ afterPress, afterTyping }).toEqual({
+          afterPress: selected,
+          afterTyping: { value: "Ava Reed", focused: true, start: 8, end: 8 },
+        });
+        await expect(dialog).toBeVisible();
+        if (kind === "phone") {
+          await dialog
+            .getByRole("button", { name: "Not now", exact: true })
+            .tap();
+        } else if (role === "guest") {
+          await guest.keyboard.press("Escape");
+        } else {
+          await dialog
+            .getByRole("button", { name: "Close", exact: true })
+            .click();
+        }
+        await expect(dialog).toBeHidden();
+      });
+    });
+  }
 }
