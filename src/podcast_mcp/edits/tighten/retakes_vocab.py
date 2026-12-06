@@ -1,11 +1,9 @@
-"""Static vocabulary tables and pure text helpers for separated retake detection."""
+"""Static vocabulary tables and pure lexical predicates for separated retake detection."""
 
 from __future__ import annotations
 
 import re
-from collections import Counter
 from collections.abc import Sequence
-from difflib import SequenceMatcher
 
 _RESTART_MARKER_RE = re.compile(r"(?:[-\u2013\u2014]|\.\.\.|\u2026)$")
 
@@ -54,6 +52,8 @@ _EXPLICIT_RETAKE_PHRASES: tuple[tuple[str, ...], ...] = (
     ("try", "that", "again"),
     ("say", "that", "again"),
     ("do", "that", "again"),
+    ("try", "again"),
+    ("start", "again"),
     ("scratch", "that"),
     ("redo", "that"),
     ("take", "two"),
@@ -72,6 +72,8 @@ _BASE_CUE_PHRASES: tuple[tuple[str, ...], ...] = (
     ("my", "bad"),
     ("i", "mean"),
     ("or", "rather"),
+    ("wait", "actually"),
+    ("actually", "wait"),
 )
 
 _NEGATIVE_ANSWER_WORDS = frozenset({"no", "nope", "nah"})
@@ -95,13 +97,11 @@ _REPAIR_CUE_WORDS = frozenset(
         "sorry",
         "oops",
         "whoops",
-        "actually",
         "no",
         "nope",
         "nah",
         "redo",
         "retry",
-        "again",
         "restart",
         "nevermind",
         "pardon",
@@ -164,141 +164,215 @@ _NEGATION_WORDS = frozenset(
     }
 )
 
-_CLOSED_CLASS_CONTRAST_WORDS = frozenset(
+_NUMERAL_CONTRAST_WORDS = frozenset(
     {
-        "i",
-        "me",
-        "my",
-        "mine",
-        "you",
-        "your",
-        "yours",
-        "we",
-        "us",
-        "our",
-        "ours",
-        "they",
-        "them",
-        "their",
-        "theirs",
-        "he",
-        "him",
-        "his",
-        "she",
-        "her",
-        "hers",
-        "it",
-        "its",
-        "this",
-        "that",
-        "these",
-        "those",
-        "here",
-        "there",
-        "what",
-        "when",
-        "where",
-        "which",
-        "who",
-        "whom",
-        "whose",
-        "why",
-        "how",
-        "am",
-        "is",
-        "are",
-        "was",
-        "were",
-        "be",
-        "been",
-        "being",
-        "do",
-        "does",
-        "did",
-        "doing",
-        "done",
-        "have",
-        "has",
-        "had",
-        "having",
-        "can",
-        "could",
-        "will",
-        "would",
-        "shall",
-        "should",
-        "may",
-        "might",
-        "must",
-        "and",
-        "or",
-        "but",
-        "if",
-        "then",
-        "than",
-        "because",
-        "while",
-        "although",
-        "though",
-        "unless",
-        "until",
-        "since",
-        "whether",
-        "for",
-        "by",
-        "of",
-        "at",
-        "as",
-        "in",
-        "into",
-        "out",
-        "on",
-        "onto",
-        "off",
-        "up",
-        "down",
-        "to",
-        "from",
-        "before",
-        "after",
-        "with",
-        "without",
-        "over",
-        "under",
-        "above",
-        "below",
-        "inside",
-        "outside",
-        "between",
-        "through",
-        "during",
-        "about",
-        "around",
-        "against",
-        "across",
-        "toward",
-        "towards",
-        "all",
-        "some",
-        "every",
-        "each",
-        "no",
-        "any",
-        "more",
-        "less",
-        "most",
-        "least",
-        "many",
-        "few",
-        "both",
-        "either",
-        "neither",
-        "none",
-        "just",
-        "so",
-        "too",
-        "very",
+        "zero",
+        "one",
+        "two",
+        "three",
+        "four",
+        "five",
+        "six",
+        "seven",
+        "eight",
+        "nine",
+        "ten",
+        "eleven",
+        "twelve",
+        "thirteen",
+        "fourteen",
+        "fifteen",
+        "sixteen",
+        "seventeen",
+        "eighteen",
+        "nineteen",
+        "twenty",
+        "thirty",
+        "forty",
+        "fifty",
+        "sixty",
+        "seventy",
+        "eighty",
+        "ninety",
+        "hundred",
+        "thousand",
+        "million",
+        "billion",
+        "first",
+        "second",
+        "third",
+        "fourth",
+        "fifth",
+        "sixth",
+        "seventh",
+        "eighth",
+        "ninth",
+        "tenth",
+        "eleventh",
+        "twelfth",
+        "thirteenth",
+        "fourteenth",
+        "fifteenth",
+        "sixteenth",
+        "seventeenth",
+        "eighteenth",
+        "nineteenth",
+        "twentieth",
+        "thirtieth",
+        "fortieth",
+        "fiftieth",
+        "sixtieth",
+        "seventieth",
+        "eightieth",
+        "ninetieth",
+        "hundredth",
+        "last",
+        "next",
+        "previous",
+        "once",
+        "twice",
+        "thrice",
     }
+)
+
+_CLOSED_CLASS_CONTRAST_WORDS = (
+    frozenset(
+        {
+            "i",
+            "me",
+            "my",
+            "mine",
+            "you",
+            "your",
+            "yours",
+            "we",
+            "us",
+            "our",
+            "ours",
+            "they",
+            "them",
+            "their",
+            "theirs",
+            "he",
+            "him",
+            "his",
+            "she",
+            "her",
+            "hers",
+            "it",
+            "its",
+            "this",
+            "that",
+            "these",
+            "those",
+            "here",
+            "there",
+            "what",
+            "when",
+            "where",
+            "which",
+            "who",
+            "whom",
+            "whose",
+            "why",
+            "how",
+            "am",
+            "is",
+            "are",
+            "was",
+            "were",
+            "be",
+            "been",
+            "being",
+            "do",
+            "does",
+            "did",
+            "doing",
+            "done",
+            "have",
+            "has",
+            "had",
+            "having",
+            "can",
+            "could",
+            "will",
+            "would",
+            "shall",
+            "should",
+            "may",
+            "might",
+            "must",
+            "and",
+            "or",
+            "but",
+            "if",
+            "then",
+            "than",
+            "because",
+            "while",
+            "although",
+            "though",
+            "unless",
+            "until",
+            "since",
+            "whether",
+            "for",
+            "by",
+            "of",
+            "at",
+            "as",
+            "in",
+            "into",
+            "out",
+            "on",
+            "onto",
+            "off",
+            "up",
+            "down",
+            "to",
+            "from",
+            "before",
+            "after",
+            "with",
+            "without",
+            "over",
+            "under",
+            "above",
+            "below",
+            "inside",
+            "outside",
+            "between",
+            "through",
+            "during",
+            "about",
+            "around",
+            "against",
+            "across",
+            "toward",
+            "towards",
+            "all",
+            "some",
+            "every",
+            "each",
+            "no",
+            "any",
+            "more",
+            "less",
+            "most",
+            "least",
+            "many",
+            "few",
+            "both",
+            "either",
+            "neither",
+            "none",
+            "just",
+            "so",
+            "too",
+            "very",
+        }
+    )
+    | _NUMERAL_CONTRAST_WORDS
 )
 
 _CONTRACTION_EXPANSIONS: dict[str, tuple[str, ...]] = {
@@ -598,6 +672,16 @@ def _is_negation_token(token: str) -> bool:
     return token in _NEGATION_WORDS or token.endswith(("n't", "n\u2019t"))
 
 
+def _is_closed_class_contrast_token(token: str) -> bool:
+    """True for closed-class words, written numerals/ordinals, or digit-bearing tokens."""
+    return token in _CLOSED_CLASS_CONTRAST_WORDS or any(ch.isdigit() for ch in token)
+
+
+def _is_semantic_replace_token(token: str) -> bool:
+    """True for content words and closed-class/numeral contrast tokens."""
+    return token not in _NON_CONTENT_WORDS or _is_closed_class_contrast_token(token)
+
+
 def _expand_contractions(tokens: Sequence[str]) -> tuple[str, ...]:
     out: list[str] = []
     for tok in tokens:
@@ -607,121 +691,3 @@ def _expand_contractions(tokens: Sequence[str]) -> tuple[str, ...]:
         else:
             out.append(tok)
     return tuple(out)
-
-
-def _has_negation_mismatch(
-    tokens_a: Sequence[str],
-    tokens_b: Sequence[str],
-    *,
-    take1_clean_end: bool = False,
-) -> bool:
-    exp_a = _expand_contractions(tokens_a)
-    exp_b = _expand_contractions(tokens_b)
-    opcodes = SequenceMatcher(None, exp_a, exp_b, autojunk=False).get_opcodes()
-    last_idx = len(opcodes) - 1
-    for idx, (tag, i1, i2, j1, j2) in enumerate(opcodes):
-        if tag == "equal":
-            continue
-        if idx == last_idx and tag == "insert" and i1 == len(exp_a):
-            if take1_clean_end and j1 < j2 and exp_b[j1] in _TRAILING_CONTRAST_NEGATORS:
-                return True
-            continue
-        neg_a = sum(1 for tok in exp_a[i1:i2] if _is_negation_token(tok))
-        neg_b = sum(1 for tok in exp_b[j1:j2] if _is_negation_token(tok))
-        if neg_a != neg_b:
-            return True
-    return False
-
-
-def _has_closed_class_contrast(tokens_a: Sequence[str], tokens_b: Sequence[str]) -> bool:
-    exp_a = _expand_contractions(tokens_a)
-    exp_b = _expand_contractions(tokens_b)
-    counts_a = Counter(exp_a)
-    counts_b = Counter(exp_b)
-    for tag, i1, i2, j1, j2 in SequenceMatcher(None, exp_a, exp_b, autojunk=False).get_opcodes():
-        if tag != "replace":
-            continue
-        dropped = {
-            tok
-            for tok in exp_a[i1:i2]
-            if tok in _CLOSED_CLASS_CONTRAST_WORDS and counts_a[tok] > counts_b[tok]
-        }
-        added = {
-            tok
-            for tok in exp_b[j1:j2]
-            if tok in _CLOSED_CLASS_CONTRAST_WORDS and counts_b[tok] > counts_a[tok]
-        }
-        if dropped and added:
-            return True
-    return False
-
-
-def _ordered_coverage(tokens_a: Sequence[str], tokens_b: Sequence[str]) -> float:
-    if not tokens_a:
-        return 0.0
-    blocks = SequenceMatcher(None, tokens_a, tokens_b, autojunk=False).get_matching_blocks()
-    return sum(block.size for block in blocks) / len(tokens_a)
-
-
-def _has_opening_anchor(
-    tokens_a: Sequence[str], tokens_b: Sequence[str], content_a: Sequence[str]
-) -> bool:
-    if tokens_a[:2] == tokens_b[:2]:
-        return True
-    return bool(content_a) and content_a[0] in tokens_b[:4]
-
-
-def _count_non_shared_after_prefix(
-    tokens: Sequence[str], other_non_stop: Sequence[str], prefix_len: int
-) -> int:
-    remaining = Counter(other_non_stop)
-    for tok in tokens[:prefix_len]:
-        if tok not in _STOPWORDS and remaining[tok] > 0:
-            remaining[tok] -= 1
-    non_shared = 0
-    for tok in tokens[prefix_len:]:
-        if tok in _STOPWORDS:
-            continue
-        if remaining[tok] > 0:
-            remaining[tok] -= 1
-        else:
-            non_shared += 1
-    return non_shared
-
-
-def _is_excluded_or_interjection_unit(
-    word_indices: Sequence[int],
-    tokens: Sequence[str],
-    excluded_word_indexes: frozenset[int],
-) -> bool:
-    """True when every word in a unit is a filler/backchannel lexicon hit or interjection."""
-    return bool(tokens) and all(
-        idx in excluded_word_indexes or tok in _INTERJECTION_WORDS
-        for idx, tok in zip(word_indices, tokens, strict=True)
-    )
-
-
-def _has_modality_flip(
-    take1_meta: Sequence[tuple[str, bool]],
-    take2_meta: Sequence[tuple[str, bool]],
-    *,
-    take1_clean_end: bool,
-    has_explicit_retake_phrase: bool,
-) -> bool:
-    """True when clean-ending units flip between declarative (.) and interrogative (?).
-
-    Each metadata entry is ``(last_raw_text, ends_question)``. Incomplete Take 1 units
-    (``take1_clean_end=False``) and explicit retake phrases bypass this guard.
-    """
-    if has_explicit_retake_phrase:
-        return False
-    _, t1_last_q = take1_meta[-1]
-    t2_last_raw, t2_last_q = take2_meta[-1]
-    if take1_clean_end and t1_last_q and not t2_last_q:
-        return True
-    if take1_clean_end and _ends_clean_sentence(t2_last_raw) and (t1_last_q != t2_last_q):
-        return True
-    return any(
-        _ends_clean_sentence(raw1) and _ends_clean_sentence(raw2) and (q1 != q2)
-        for (raw1, q1), (raw2, q2) in zip(take1_meta, take2_meta, strict=False)
-    )
