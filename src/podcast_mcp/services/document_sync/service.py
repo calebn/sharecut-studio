@@ -486,7 +486,17 @@ class DocumentSyncService:
             try:
                 yield
             finally:
-                self._certificate = adopted if file_certificate(self.ws.path) == adopted else None
+                current = file_certificate(self.ws.path)
+                if current == adopted:
+                    self._certificate = adopted
+                elif (
+                    current is not None
+                    and self.ws.loaded_file_revision is not None
+                    and self.ws.loaded_file_revision == current[:4]
+                ):
+                    self._certificate = current
+                else:
+                    self._certificate = None
 
     def _snapshot_key(self, projection: str) -> SnapshotKey:
         from podcast_mcp.gui.assembler import projection_dependencies

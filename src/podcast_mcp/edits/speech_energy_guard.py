@@ -16,6 +16,7 @@ from typing import Any, Literal, NamedTuple
 import numpy as np
 
 from podcast_mcp.config.defaults import EffectiveConfig
+from podcast_mcp.edits import windowed_source_cache
 from podcast_mcp.edits.audio_cache import track_level_profile
 from podcast_mcp.edits.join_speech import JoinSpeechConfig
 from podcast_mcp.edits.voiced_runs import (
@@ -157,16 +158,11 @@ class _RemovedCells:
         """
         first = min(a for a, _ in self.shared)
         last = max(b for _, b in self.shared)
-        peer = caches.get(peer_track_id) if caches else None
         only = TrackRmsCache(
             samples=read_samples(self.runs, first, last - first, self.rate),
             sample_rate=self.rate,
             timeline_offset_sec=self.seconds(first),
-            recording_profile=(
-                peer.profile
-                if peer is not None
-                else track_level_profile(project, peer_track_id, sample_rate=RMS_SAMPLE_RATE)
-            ),
+            recording_profile=_peer_profile(project, peer_track_id, caches),
         )
         return TrackRmsCacheSet(caches={**(caches.caches if caches else {}), peer_track_id: only})
 
@@ -701,11 +697,8 @@ def _gain_db(project: EpisodeProject, track_id: str) -> float:
 def _peer_profile(
     project: EpisodeProject, track_id: str, caches: TrackRmsCacheSet | None
 ) -> LevelProfile:
-    cache = caches.get(track_id) if caches else None
-    return (
-        cache.profile
-        if cache is not None
-        else track_level_profile(project, track_id, sample_rate=RMS_SAMPLE_RATE)
+    return windowed_source_cache.peer_level_profile(
+        project, track_id, caches, fallback=track_level_profile
     )
 
 
@@ -743,6 +736,10 @@ def _voice_refs(
     move when one track alone is scaled (#1529).
     """
     tracks = list(dict.fromkeys(track_ids))
+    all_tracks = [*tracks, *(t.id for t in project.timeline.tracks)]
+    windowed_source_cache.prefetch_peer_profiles(
+        project, all_tracks, caches, fallback=track_level_profile
+    )
     references = {tid: _track_voice_db(project, tid, caches) for tid in tracks}
     if any(reference is None for reference in references.values()):
         return dict.fromkeys(tracks, 0.0)

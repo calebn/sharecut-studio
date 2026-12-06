@@ -857,7 +857,9 @@ def map_edit_boundaries(project: EpisodeProject) -> list[dict[str, Any]]:
     timeline = SessionTimeline(project)
     transcript_cache: dict[tuple[str, str | None], Transcript | None] = {}
     boundary_words: dict[int, tuple[list[tuple[int, int, Any]], HalfOpenIntervalIndex]] = {}
-    word_span_cache: dict[tuple[str, str | None], list[list[tuple[TimelineSec, TimelineSec]]]] = {}
+    zero_word_span_cache: dict[
+        tuple[str, str | None, int], list[tuple[TimelineSec, TimelineSec]]
+    ] = {}
     track_ids = sorted({c.track_id for c in project.clips})
     for track_id in track_ids:
         clips = clips_for_track(project, track_id)
@@ -889,26 +891,23 @@ def map_edit_boundaries(project: EpisodeProject) -> list[dict[str, Any]]:
                 tr_id = id(left_transcript)
                 if tr_id not in boundary_words:
                     boundary_words[tr_id] = _boundary_word_index(left_transcript)
-                if left_key not in word_span_cache:
-                    all_words = [
-                        *left_transcript.words,
-                        *(entry.word for entry in left_transcript.archived_words),
-                    ]
-                    word_span_cache[left_key] = timeline.map_selected_word_spans(
-                        track_id,
-                        left.source_id,
-                        [(w.start, w.end) for w in all_words],
-                    )
                 ordered_preview, preview_intervals = boundary_words[tr_id]
-                full_word_spans = word_span_cache[left_key]
                 for pos in sorted(
                     preview_intervals.overlapping_ordinals(cutaway_start, cutaway_end)
                 ):
                     word_index, _ordinal, word = ordered_preview[pos]
-                    if word.end <= word.start and _spans_overlap_clip(
-                        full_word_spans[word_index], left
-                    ):
-                        continue  # the timeline maps it onto the left clip (#621)
+                    if word.end <= word.start:
+                        span_key = (track_id, left.source_id, word_index)
+                        spans = zero_word_span_cache.get(span_key)
+                        if spans is None:
+                            (spans,) = timeline.map_selected_word_spans(
+                                track_id,
+                                left.source_id,
+                                [(word.start, word.end)],
+                            )
+                            zero_word_span_cache[span_key] = spans
+                        if _spans_overlap_clip(spans, left):
+                            continue  # the timeline maps it onto the left clip (#621)
                     reference = {
                         "track_id": track_id,
                         "source_id": left_transcript.source_id,

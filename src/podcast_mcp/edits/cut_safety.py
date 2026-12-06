@@ -16,6 +16,7 @@ from podcast_mcp.edits import (
     pending_ops,
     speech_energy_guard,
     verdict_cache,
+    windowed_source_cache,
 )
 from podcast_mcp.edits.audio_cache import TrackAudioCache, recording_audio_cache, source_audio_cache
 from podcast_mcp.edits.breath_detect import (
@@ -85,9 +86,7 @@ from podcast_mcp.engines.level_profile import (
 )
 from podcast_mcp.engines.pcm_cache import TrackRmsCacheSet
 from podcast_mcp.engines.room_tone import OwnQuietSample
-from podcast_mcp.engines.session_timeline import (
-    SessionTimeline,
-)
+from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import (
     Clip,
     CutSpeech,
@@ -681,10 +680,21 @@ def complete_effect_acoustics(
     if unavailable_ids:
         verdict_cache.mark_unstable()
     flags: dict[str, list[str]] = {edit_id: [unavailable[edit_id]] for edit_id in unavailable_ids}
+    window_bounds = windowed_source_cache.effect_window_bounds(
+        effects,
+        excluded_ids=manual_ids | paused,
+        join_gate=bool(defaults.get("tighten", {}).get("join_continuity_gate", False))
+        and bool(pauses),
+    )
     for effect in effects:
         ids = effect.contributors - manual_ids - paused
         if not ids:
             continue
+        effect_join = (
+            CutJoin.PADDED
+            if any((pauses or {}).get(edit_id) is not None for edit_id in ids)
+            else join or effect.join
+        )
         try:
             if _effect_has_accepted_mute(project, effect):
                 timeline_cache = heard_caches.get(effect.track_id)
@@ -702,50 +712,31 @@ def complete_effect_acoustics(
                 )
                 share = None
             else:
-                cache = recording_cache(effect.recording)
+                cache = windowed_source_cache.effect_source_cache(
+                    project,
+                    effect,
+                    window_bounds=window_bounds,
+                    source_caches=source_caches,
+                    full=recording_cache,
+                )
                 share = measured
+            held, cache = windowed_source_cache.assess_effect_with_fallback(
+                project,
+                effect,
+                ids,
+                cache=cache,
+                effect_join=effect_join,
+                defaults=defaults,
+                share=share,
+                fallback_cache=recording_cache,
+                ends_in_valley=_contributor_ends_in_valley,
+                assess=assess_held_source,
+            )
         except (OSError, ValueError, SubprocessError):
             verdict_cache.mark_unstable()
             for edit_id in ids:
                 flags.setdefault(edit_id, []).append("audio_unavailable")
             continue
-        effect_join = (
-            CutJoin.PADDED
-            if any((pauses or {}).get(edit_id) is not None for edit_id in ids)
-            else join or effect.join
-        )
-        end_in_valley = _contributor_ends_in_valley(project, ids, effect, cache)
-        key = (
-            id(project),
-            id(defaults),
-            id(cache),
-            effect.track_id,
-            effect.source_id,
-            effect.start,
-            effect.end,
-            effect_join,
-            effect.retained,
-            end_in_valley,
-        )
-        entry = share.get(key) if share is not None else None
-        if entry is not None:
-            held = entry[0]
-        else:
-            held = assess_held_source(
-                project,
-                effect.track_id,
-                effect.start,
-                effect.end,
-                source_id=effect.source_id,
-                join=effect_join,
-                pause=effect.retained,
-                defaults=defaults,
-                retained_envelope=effect.retained,
-                audio_cache=cache,
-                end_in_valley=end_in_valley,
-            )
-            if share is not None:
-                share[key] = (held, (project, defaults, cache))
         for edit_id in ids:
             flags.setdefault(edit_id, []).extend(held.flags)
         if (
@@ -914,78 +905,87 @@ def assess_held_source(
     end_in_valley: bool = False,
 ) -> HeldAcoustics:
 
-    flags: list[str] = []
+    lo, hi = max(0.0, start - fade_out_ms / 1000), end + fade_in_ms / 1000
+
+    def run(cache: TrackAudioCache) -> HeldAcoustics:
+        flags: list[str] = []
+        transcript = project.transcript_for_source(track_id, source_id)
+        words = CutWordIndex.from_transcript(transcript, track_id)
+        samples = cache.window(max(0.0, lo - FRAME_SEC), hi + FRAME_SEC)
+        if samples.size == 0 or not np.all(np.isfinite(samples)):
+            verdict_cache.mark_unstable()
+            return HeldAcoustics(("audio_unavailable",))
+        voice = assess_voiced_edges(
+            lo,
+            hi,
+            selected_start=start,
+            selected_end=end,
+            pause=pause,
+            audio_cache=cache,
+            word_index=words,
+            end_in_valley=end_in_valley,
+        )
+        if voice.flag is not None:
+            flags.append(voice.flag)
+        if (
+            voice.flag is not None
+            and transcript is not None
+            and any(
+                not word.suppressed
+                and not word.ignored
+                and any(word.start < edge < word.end for edge in (lo, start, end, hi))
+                for word in transcript.words
+            )
+        ):
+            flags.append("word_edge")
+        checks = CUT_EDGE_CHECKS[join]
+        breath_floor = breath_level_floor(cache.profile.room_rms, cache.profile.speech_rms)
+        support = (
+            cache.window(lo, hi)
+            if retained_envelope
+            else np.concatenate(
+                [cache.window(max(0.0, edge - FRAME_SEC), edge + FRAME_SEC) for edge in (lo, hi)]
+            )
+        )
+        levels = frame_levels_db(support, cache.waveform.sample_rate)
+        breath_support = (
+            bool(np.any(levels >= 20 * math.log10(breath_floor)))
+            if breath_floor > 0
+            else bool(np.any(support))
+        )
+        if (
+            checks.breaths is not BreathEdgeAction.IGNORE
+            and breath_support
+            and protect_cut_breaths(
+                project,
+                track_id,
+                lo,
+                hi,
+                defaults=defaults,
+                audio_cache=cache,
+                word_index=words,
+                strict=checks.breaths is BreathEdgeAction.PROTECT,
+                held=True,
+            )
+            is None
+        ):
+            flags.append("breath_edge")
+        return HeldAcoustics(tuple(flags))
+
+    if audio_cache is not None:
+        return run(audio_cache)
     try:
-        cache = audio_cache or source_audio_cache(project, track_id, source_id)
+        return windowed_source_cache.run_with_windowed_source(
+            project,
+            recording_audio_path(project, track_id, source_id),
+            lo,
+            hi,
+            run=run,
+            full=lambda: source_audio_cache(project, track_id, source_id),
+        )
     except (OSError, ValueError, SubprocessError):
         verdict_cache.mark_unstable()
         return HeldAcoustics(("audio_unavailable",))
-    words = CutWordIndex.from_transcript(
-        project.transcript_for_source(track_id, source_id), track_id
-    )
-    lo, hi = max(0.0, start - fade_out_ms / 1000), end + fade_in_ms / 1000
-    samples = cache.window(max(0.0, lo - FRAME_SEC), hi + FRAME_SEC)
-    if samples.size == 0 or not np.all(np.isfinite(samples)):
-        verdict_cache.mark_unstable()
-        return HeldAcoustics(("audio_unavailable",))
-    transcript = project.transcript_for_source(track_id, source_id)
-    voice = assess_voiced_edges(
-        lo,
-        hi,
-        selected_start=start,
-        selected_end=end,
-        pause=pause,
-        audio_cache=cache,
-        word_index=words,
-        end_in_valley=end_in_valley,
-    )
-    if voice.flag is not None:
-        flags.append(voice.flag)
-    if (
-        voice.flag is not None
-        and transcript is not None
-        and any(
-            not word.suppressed
-            and not word.ignored
-            and any(word.start < edge < word.end for edge in (lo, start, end, hi))
-            for word in transcript.words
-        )
-    ):
-        flags.append("word_edge")
-    checks = CUT_EDGE_CHECKS[join]
-
-    breath_floor = breath_level_floor(cache.profile.room_rms, cache.profile.speech_rms)
-    support = (
-        cache.window(lo, hi)
-        if retained_envelope
-        else np.concatenate(
-            [cache.window(max(0.0, edge - FRAME_SEC), edge + FRAME_SEC) for edge in (lo, hi)]
-        )
-    )
-    levels = frame_levels_db(support, cache.waveform.sample_rate)
-    breath_support = (
-        bool(np.any(levels >= 20 * math.log10(breath_floor)))
-        if breath_floor > 0
-        else bool(np.any(support))
-    )
-    if (
-        checks.breaths is not BreathEdgeAction.IGNORE
-        and breath_support
-        and protect_cut_breaths(
-            project,
-            track_id,
-            lo,
-            hi,
-            defaults=defaults,
-            audio_cache=cache,
-            word_index=words,
-            strict=checks.breaths is BreathEdgeAction.PROTECT,
-            held=True,
-        )
-        is None
-    ):
-        flags.append("breath_edge")
-    return HeldAcoustics(tuple(flags))
 
 
 @dataclass(frozen=True)
