@@ -18,6 +18,7 @@ from podcast_mcp.project.merge import project_merge_data
 from podcast_mcp.project.store import WriteGrantKind, commit_landed, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document_sync.commands import Actor
+from podcast_mcp.services.document_sync.expected_file import note_render_metadata_save
 from podcast_mcp.services.document_sync.service import (
     DocumentSyncService,
     _empty_journal_snapshot,
@@ -56,6 +57,9 @@ SYSTEM_MUTATION = "SystemMutation"
 """Journal ``type`` for system-job project mutations submitted via ``submit_system``."""
 
 SystemWriteMode = Literal["mutate", "save", "save_merged"]
+
+# Passive playback-cache metadata saves never alter editorial state.
+_CACHE_METADATA_CLIENTS = frozenset({"system:proxy", "system:review_media"})
 
 
 class SkipSystemMutation(Exception):
@@ -313,11 +317,12 @@ def submit_system_for_service(
         with operation(project_ref(svc.project)):
             try:
                 with _system_write_lock(svc, adopt=mode != "save_merged") as store:
-                    file_before = _file_wire(
+                    before_rev = (
                         svc.ws.loaded_file_revision
                         if mode != "save_merged"
                         else project_file_revision(svc.ws.project)
                     )
+                    file_before = _file_wire(before_rev)
                     base_seq = _journal_server_seq(store)
                     command_id = uuid4().hex
                     saved_command = SavedDocumentCommand(
@@ -339,6 +344,8 @@ def submit_system_for_service(
                         history=history,
                         skip_if_unchanged=skip_if_unchanged,
                     )
+                    if client_id in _CACHE_METADATA_CLIENTS and mode != "save_merged":
+                        note_render_metadata_save(svc.ws.path, before_rev, after_rev)
                     if on_committed is not None:
                         on_committed(after_rev)
                     log_if_saved_command_dropped(svc.ws.project, command_id)
