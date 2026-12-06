@@ -96,10 +96,10 @@ def _named(dependency: Callable[..., Any], name: str) -> Callable[..., Any]:
     return dependency
 
 
-def _share_scope(name: str) -> Callable[[str], tuple[dict[str, Any], ProjectWorkspace]]:
+def _share_scope(name: str) -> Callable[[str], tuple[Mapping[str, Any], ProjectWorkspace]]:
     row = guest_owner_route(name)
 
-    def dependency(token: str) -> tuple[dict[str, Any], ProjectWorkspace]:
+    def dependency(token: str) -> tuple[Mapping[str, Any], ProjectWorkspace]:
         check_share_token(token)
         rate_limit_share(token, row.rate_kind)
         with guest_boundary(log, "review request"):

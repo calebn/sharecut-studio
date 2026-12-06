@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from fastapi import Request
@@ -32,7 +32,7 @@ def share_features_manifest(request: Request) -> dict[str, Any]:
     return registry.to_manifest()
 
 
-def check_share_token(token: str, *, kind: str = SHARE_KIND_REVIEW) -> dict[str, Any]:
+def check_share_token(token: str, *, kind: str = SHARE_KIND_REVIEW) -> Mapping[str, Any]:
     try:
         row = lookup_share(token, kind=kind)
     except KeyError as exc:

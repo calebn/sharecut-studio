@@ -12,7 +12,7 @@ from contextlib import contextmanager, nullcontext
 from datetime import datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, NamedTuple, NotRequired
+from typing import Any, NamedTuple, NotRequired, cast
 
 from filelock import Timeout
 from typing_extensions import TypedDict
@@ -28,6 +28,7 @@ from podcast_mcp.models.history import HISTORY_ROOT_ID, StepOwners
 from podcast_mcp.project.io import EPISODE_PROJECT_FILENAME, adopt_retired_entry_file, open_project
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import share_pending
+from podcast_mcp.services.collaboration import share_results as _sr
 from podcast_mcp.services.collaboration.frozen_view import (
     LIVE_COMMENTS,
     LIVE_HISTORY,
@@ -134,7 +135,7 @@ _NOT_SET_UP_MESSAGE = (
 )
 
 
-def online_sharing_warnings() -> list[dict[str, str]]:
+def online_sharing_warnings() -> list[_sr.ShareWarning]:
     """Never raises, so a failed check cannot block the mint."""
     try:
         ready = ready_relay_config() is not None
@@ -147,7 +148,7 @@ def online_sharing_warnings() -> list[dict[str, str]]:
 
 
 def _missing_version_refusal(
-    row: dict[str, Any], version_id: str
+    row: Mapping[str, Any], version_id: str
 ) -> CodedKeyError | CodedValueError:
     """The refusal for a link whose review version is gone; the link itself stays as it is.
 
@@ -163,13 +164,13 @@ def _missing_version_refusal(
     return CodedKeyError(f"review version not found: {version_id}", code="review_version_not_found")
 
 
-def _version_resolved(row: dict[str, Any], *version_ids: str) -> None:
+def _version_resolved(row: Mapping[str, Any], *version_ids: str) -> None:
     """A version that is back warns again the next time it goes missing (#3984)."""
     for version_id in version_ids:
         _REFUSED_VERSIONS.discard(_refusal_key(row, version_id))
 
 
-def _refusal_key(row: dict[str, Any], version_id: str) -> tuple[str, str]:
+def _refusal_key(row: Mapping[str, Any], version_id: str) -> tuple[str, str]:
     return str(row.get("project_workspace") or ""), version_id
 
 
@@ -242,7 +243,7 @@ class RecordStaleLinksError(CodedError):
     def __init__(
         self,
         session_id: str,
-        room: dict[str, Any],
+        room: _sr.RecordRoomCreated,
         stale_session_ids: Sequence[str],
         *,
         unverified: bool = False,
@@ -288,7 +289,7 @@ def present_share(
     public_base_url: str | None = None,
     version_label: str | None = None,
     invite_closed: bool | None = None,
-) -> dict[str, Any]:
+) -> _sr.PresentedShare:
     """Add host-facing url / role fields to a sidecar or create row."""
     base = (public_base_url or _DEFAULT_SHARE_ORIGIN).rstrip("/")
     token = str(row.get("token") or "")
@@ -318,7 +319,7 @@ def present_share(
     presented.pop("room_not_restorable", None)
     if version_label is not None:
         presented["review_version_label"] = version_label
-    return presented
+    return cast(_sr.PresentedShare, presented)
 
 
 DEFAULT_RECOVERY_TTL_HOURS = 168
@@ -339,26 +340,13 @@ class RecordRecoveryLink(TypedDict):
     expires_at: str | None
     revoked: bool
     usable: bool
-    warnings: NotRequired[list[dict[str, str]]]
+    warnings: NotRequired[list[_sr.ShareWarning]]
 
 
 class RevokedRecoveryLinks(TypedDict):
     session_id: str
     participant_id: str
     revoked: list[str]
-
-
-class ParkedShare(TypedDict):
-    revoked: bool
-    token: str
-    restorable_until: str
-
-
-class ParkedRoom(TypedDict):
-    session_id: str
-    revoked: list[str]
-    restorable_until: NotRequired[str]
-    not_restorable: NotRequired[int]
 
 
 class RestoredShare(TypedDict):
@@ -385,7 +373,7 @@ class ShareService:
         general_access: str = "link",
         require_sign_in: bool = False,
         follow_latest: bool = False,
-    ) -> dict[str, Any]:
+    ) -> _sr.PresentedShare:
         """Mint a review link on *review_version_id*.
 
         ``follow_latest`` makes the link serve the project's active review version
@@ -442,7 +430,7 @@ class ShareService:
 
     def _object_store_warnings(
         self, row: Mapping[str, Any], public_base_url: str | None
-    ) -> list[dict[str, Any]]:
+    ) -> list[_sr.ShareWarning]:
         """Warn when a live review link's proxy chunks are blocked by bucket CORS."""
         if not has_capability(row.get("capabilities"), CAP_VIEW):
             return []
@@ -484,12 +472,12 @@ class ShareService:
         self.sweep_pending()
         return list_shares(self.ws.project)
 
-    def list_presented(self, *, public_base_url: str | None = None) -> Sequence[dict[str, Any]]:
+    def list_presented(self, *, public_base_url: str | None = None) -> Sequence[_sr.PresentedShare]:
         from podcast_mcp.services.collaboration.review_versions import list_versions
 
         self.sweep_pending()
         labels = {v.id: v.label for v in list_versions(self.ws.project)}
-        presented: list[dict[str, Any]] = []
+        presented: list[_sr.PresentedShare] = []
         for row in list_shares(self.ws.project):
             if not row.get("token"):
                 # Revoked or demoted: the registry no longer holds a link for it.
@@ -532,7 +520,7 @@ class ShareService:
         review_version_id: str | None = None,
         freeze: bool = False,
         public_base_url: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> _sr.PresentedShare:
         """Mint a link share from a review role; publish a mix when none exists.
 
         The link follows the active version unless ``review_version_id`` names one
@@ -626,7 +614,7 @@ class ShareService:
         public_base_url: str | None = None,
         expires_at: str | None = None,
         require_room: bool = True,
-    ) -> dict[str, Any]:
+    ) -> _sr.PresentedShare:
         """Mint one kind=record token. No object storage upload, proxies, or mix version."""
         if str(role or "").strip().lower() == RECORD_ROLE_RECOVERY:
             raise CodedValueError(
@@ -755,7 +743,7 @@ class ShareService:
         source_token: str,
         *,
         public_base_url: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> _sr.PresentedShare:
         """Mint a same-room, same-role invite only after its source was closed by removal."""
         from podcast_mcp.services.record import (
             InviteClosure,
@@ -817,7 +805,7 @@ class ShareService:
         expires_at: str | None = None,
         target: str | dict[str, Any] | None = None,
         land_first: bool = False,
-    ) -> dict[str, Any]:
+    ) -> _sr.RecordRoomCreated:
         """Mint one room: session_id + guest token + producer token.
 
         ``target`` is where the session lands (default: the end of the episode); every
@@ -885,12 +873,15 @@ class ShareService:
             except Exception:
                 self._rollback_room(session_id)
                 raise
-            room: dict[str, Any] = {
-                "session_id": session_id,
-                "guest": guest,
-                "producer": producer,
-                **unsaved_fields(left),
-            }
+            room: _sr.RecordRoomCreated = cast(
+                _sr.RecordRoomCreated,
+                {
+                    "session_id": session_id,
+                    "guest": guest,
+                    "producer": producer,
+                    **unsaved_fields(left),
+                },
+            )
             if landed is not None:
                 room["landed_first"] = landed
             if note := left_behind_message(left):
@@ -1025,7 +1016,7 @@ class ShareService:
         *,
         restorable_for: float | None = None,
         now: datetime | None = None,
-    ) -> dict[str, Any]:
+    ) -> _sr.RevokedRoom:
         """Revoke every token in the room. KeyError if none exist.
 
         With ``restorable_for`` (seconds, capped) the room's irreversible cleanup waits for
@@ -1040,7 +1031,7 @@ class ShareService:
                     if r["kind"] == SHARE_KIND_RECORD
                 ]
                 if parked:
-                    result: dict[str, Any] = {
+                    result: _sr.RevokedRoom = {
                         "session_id": session_id,
                         "revoked": sorted(r["token"] for r in parked),
                     }
@@ -1055,7 +1046,7 @@ class ShareService:
                             default=0,
                         )
                     return result
-                return dict(self._park_room(session_id, restorable_for, now))
+                return self._park_room(session_id, restorable_for, now)
             finalized = (
                 share_pending.finalize_now(self.ws, session_id, now=now)
                 if share_pending.has_pending(self.ws, session_id)
@@ -1070,7 +1061,7 @@ class ShareService:
             share_pending.end_room(self.ws, session_id)
             return {"session_id": session_id, "revoked": [*finalized, *revoked]}
 
-    def _park_room(self, session_id: str, window: float, now: datetime | None) -> ParkedRoom:
+    def _park_room(self, session_id: str, window: float, now: datetime | None) -> _sr.RevokedRoom:
         ended = self._end_registry_only_room_links(session_id)
         tokens = [
             str(row["token"])
@@ -1196,9 +1187,9 @@ class ShareService:
         *,
         restorable_for: float | None = None,
         now: datetime | None = None,
-    ) -> dict[str, Any]:
+    ) -> _sr.RevokedShare:
         parked, rows, is_review = self._classify(token)
-        stopped: dict[str, Any] = {"revoked": True, "token": token}
+        stopped: _sr.RevokedShare = {"revoked": True, "token": token}
         # A live or parked review link stays revocable while a room mint, restore or
         # room revoke holds the guard; any other token waits for it.
         with nullcontext() if is_review else self._record_room_guard():
@@ -1211,7 +1202,7 @@ class ShareService:
                         stopped["restorable_until"] = until
                     return stopped
                 if is_review:
-                    return dict(self._park_share(token, restorable_for, now))
+                    return self._park_share(token, restorable_for, now)
             elif parked is not None:
                 if is_review:
                     parked = share_pending.pending_row(self.ws, token)
@@ -1241,7 +1232,7 @@ class ShareService:
                 raise KeyError("share not found")
             return stopped
 
-    def _park_share(self, token: str, window: float, now: datetime | None) -> ParkedShare:
+    def _park_share(self, token: str, window: float, now: datetime | None) -> _sr.RevokedShare:
         pending = share_pending.park(self.ws, [token], group_id=token, window_sec=window, now=now)
         if not pending:
             raise KeyError("share not found")
@@ -1294,7 +1285,7 @@ def admitted_share_workspace(
         yield workspace
 
 
-def lookup_share(token: str, *, kind: str | None = None) -> dict[str, Any]:
+def lookup_share(token: str, *, kind: str | None = None) -> Mapping[str, Any]:
     """Resolve a usable active share; demote it once expired; touch last_used.
 
     When *kind* is set, a mismatch raises the same KeyError as a missing token
@@ -1363,7 +1354,7 @@ def share_episode_name(row: Mapping[str, Any]) -> str:
 
 def open_share_workspace(
     token: str, *, kind: str = SHARE_KIND_REVIEW
-) -> tuple[dict[str, Any], ProjectWorkspace]:
+) -> tuple[Mapping[str, Any], ProjectWorkspace]:
     """Open the episode for a share token.
 
     Defaults to ``kind="review"`` so review-only helpers (audio, DAW, comments,
@@ -1374,7 +1365,9 @@ def open_share_workspace(
     return open_resolved_share_workspace(lookup_share(token, kind=kind))
 
 
-def open_resolved_share_workspace(row: dict[str, Any]) -> tuple[dict[str, Any], ProjectWorkspace]:
+def open_resolved_share_workspace(
+    row: Mapping[str, Any],
+) -> tuple[Mapping[str, Any], ProjectWorkspace]:
     """Open the episode and resolve the review version of a row from ``lookup_share``."""
     ws = workspace_from_share_row(row, author=share_author(row))
     recorded = vid = str(row.get("review_version_id") or "")
@@ -1396,7 +1389,7 @@ def open_resolved_share_workspace(row: dict[str, Any]) -> tuple[dict[str, Any], 
 
 def require_share_cap(
     token: str, cap: str, *, kind: str = SHARE_KIND_REVIEW
-) -> tuple[dict[str, Any], ProjectWorkspace]:
+) -> tuple[Mapping[str, Any], ProjectWorkspace]:
     """Lookup share workspace and require *cap* (raises PermissionError)."""
     row, ws = open_share_workspace(token, kind=kind)
     if not has_capability(row.get("capabilities"), cap):
@@ -1404,7 +1397,7 @@ def require_share_cap(
     return row, ws
 
 
-def require_share_edit(token: str) -> tuple[dict[str, Any], ProjectWorkspace]:
+def require_share_edit(token: str) -> tuple[Mapping[str, Any], ProjectWorkspace]:
     """Open the workspace for a review link that allows the ``edit`` command set."""
     row = lookup_share(token, kind=SHARE_KIND_REVIEW)
     if not edit_commands_allowed(row.get("capabilities")):
@@ -1412,7 +1405,9 @@ def require_share_edit(token: str) -> tuple[dict[str, Any], ProjectWorkspace]:
     return open_resolved_share_workspace(row)
 
 
-def require_share_command(token: str, command_type: str) -> tuple[dict[str, Any], ProjectWorkspace]:
+def require_share_command(
+    token: str, command_type: str
+) -> tuple[Mapping[str, Any], ProjectWorkspace]:
     """Lookup share workspace and require the gate to allow *command_type*.
 
     For guest reads that exist to author one command (a snap tick before a range
@@ -1476,18 +1471,17 @@ _GUEST_IMPACT_STUB: dict[str, Any] = {
     "by_track_sec": {},
 }
 
-_GUEST_EMPTY_HISTORY: dict[str, Any] = {
-    "cursor": 0,
-    "can_undo": False,
-    "can_redo": False,
-    "entries": [],
-    "groups": [],
-}
 
-
-def _guest_history(history: Any) -> dict[str, Any]:
+def _guest_history(history: Any) -> _sr.GuestHistoryState:
     source = history if isinstance(history, dict) else {}
-    out = {**_GUEST_EMPTY_HISTORY, "head_id": source.get("head_id")}
+    out: _sr.GuestHistoryState = {
+        "cursor": 0,
+        "can_undo": False,
+        "can_redo": False,
+        "entries": [],
+        "groups": [],
+        "head_id": source.get("head_id"),
+    }
     edit_head = source.get("edit_head_id")
     if isinstance(edit_head, str) and (
         edit_head == HISTORY_ROOT_ID or re.fullmatch(r"[0-9a-f]{12}", edit_head)
@@ -1496,14 +1490,14 @@ def _guest_history(history: Any) -> dict[str, Any]:
     return out
 
 
-def _with_viewer_flags(history: Any, owners: StepOwners, viewer: str) -> dict[str, Any]:
+def _with_viewer_flags(history: Any, owners: StepOwners, viewer: str) -> Mapping[str, Any]:
     """*history* with the two flags this *viewer* is entitled to: a step is theirs only when
     they wrote it (Undo) or undid it (Redo). Booleans only; no id leaves the server."""
-    base = history if isinstance(history, dict) else {}
+    base = history if isinstance(history, Mapping) else {}
     return {**base, "can_undo": owners.undo == viewer, "can_redo": owners.redo == viewer}
 
 
-def _guest_view_is_full(view: dict[str, Any]) -> bool:
+def _guest_view_is_full(view: Mapping[str, Any]) -> bool:
     """True for a complete ProjectView; false for patch slices (TRACKS/CLIPS/FX/…)."""
     return "project_path" in view
 
@@ -1545,8 +1539,8 @@ def _guest_edit_boundaries(boundaries: Any) -> list[dict[str, Any]]:
 
 
 def sanitize_guest_project_view(
-    view: dict[str, Any], *, words: GuestWords = GuestWords.NONE
-) -> dict[str, Any]:
+    view: Mapping[str, Any], *, words: GuestWords = GuestWords.NONE
+) -> Mapping[str, Any]:
     """Strip host filesystem paths from a ProjectView-shaped dict for guests.
 
     Size (words[]) is handled by named projections. This keeps **privacy** only.
@@ -1628,7 +1622,7 @@ def sanitize_guest_project_view(
     return _drop_absolute_path_strings(out)
 
 
-def _guest_file_signature(value: Any) -> dict[str, int] | None:
+def _guest_file_signature(value: Any) -> _sr.GuestFileSignature | None:
     """Numeric-only ``{mtime_ns, size}`` for guests; never dev, inode or a path (#657)."""
     if not isinstance(value, dict):
         return None
@@ -1642,7 +1636,7 @@ def _guest_file_signature(value: Any) -> dict[str, int] | None:
 
 def sanitize_guest_document_event(
     event: Mapping[str, Any], *, words: GuestWords = GuestWords.NONE, viewer: str | None = None
-) -> dict[str, Any]:
+) -> Mapping[str, Any]:
     """Sanitize a document-plane hub event for share guests.
 
     Drops host filesystem paths from ``snapshot.project`` / ``snapshot.patch``
@@ -1760,7 +1754,7 @@ def _sanitize_frozen_command(command: Mapping[str, Any]) -> Mapping[str, Any]:
 
 def sanitize_guest_session_snapshot(
     snap: Mapping[str, Any], *, frozen: bool = False
-) -> dict[str, Any]:
+) -> Mapping[str, Any]:
     """Belt-and-suspenders: never send host wav paths on the guest session plane."""
     out = dict(snap)
     out["wav"] = None
@@ -1785,7 +1779,9 @@ def sanitize_guest_session_snapshot(
     return _drop_absolute_path_strings(out)
 
 
-def sanitize_guest_session_event(event: dict[str, Any], *, frozen: bool = False) -> dict[str, Any]:
+def sanitize_guest_session_event(
+    event: Mapping[str, Any], *, frozen: bool = False
+) -> Mapping[str, Any]:
     out = dict(event)
     snap = out.get("snapshot")
     if isinstance(snap, dict):
@@ -1848,7 +1844,7 @@ def drop_absolute_path_strings(obj: Any) -> Any:
 _drop_absolute_path_strings = drop_absolute_path_strings
 
 
-def share_project_view(token: str) -> dict[str, Any]:
+def share_project_view(token: str) -> _sr.ShareProjectView:
     row, ws = open_share_workspace(token)
     project = ws.project
     vid = row["review_version_id"]
@@ -1856,7 +1852,7 @@ def share_project_view(token: str) -> dict[str, Any]:
     ver_dump = ver.model_dump()
     pinned = not row.get("follow_latest")
     newest = project.review.active_version_id
-    newer = None
+    newer: _sr.GuestNewerVersion | None = None
     if pinned and newest and newest != vid:
         try:
             newer_ver = get_version(project, newest)
@@ -1878,7 +1874,7 @@ def share_project_view(token: str) -> dict[str, Any]:
         "author": share_author(row),
         "meta": {"name": project.meta.name},
         "timeline_duration_sec": float(duration),
-        "review_version": ver_dump,
+        "review_version": cast(_sr.GuestReviewVersion, ver_dump),
         "frozen_review_view": frozen is not None,
         "link_follows_latest": not pinned,
         "newer_version": newer,
@@ -1888,7 +1884,7 @@ def share_project_view(token: str) -> dict[str, Any]:
     }
 
 
-def share_daw_project_view(token: str, *, phase: str | None = None) -> dict[str, Any]:
+def share_daw_project_view(token: str, *, phase: str | None = None) -> Mapping[str, Any]:
     """ShareCut Studio ProjectView for guests with the ``view`` capability."""
     from podcast_mcp.services.document_sync import dump_projection_locked
 
@@ -1901,7 +1897,7 @@ def share_daw_project_view(token: str, *, phase: str | None = None) -> dict[str,
         dumped, owners = dump_projection_locked(ws, projection=projection.value, audience="guest")
     view = sanitize_guest_project_view(dumped)
     if "history" in view:
-        view["history"] = _with_viewer_flags(view["history"], owners, share_author(row))
+        return {**view, "history": _with_viewer_flags(view["history"], owners, share_author(row))}
     return view
 
 
@@ -1934,7 +1930,7 @@ def _frozen_project_view(
 
 
 def frozen_guest_document_state(
-    row: dict[str, Any], ws: ProjectWorkspace, svc: Any, projection: str
+    row: Mapping[str, Any], ws: ProjectWorkspace, svc: Any, projection: str
 ) -> Mapping[str, Any]:
     """``svc.guest_document_state`` with the frozen timeline in place of the live dump.
 
@@ -1949,10 +1945,10 @@ def frozen_guest_document_state(
     return {**state, "snapshot": frozen_document_snapshot(frozen, projection, state["snapshot"])}
 
 
-def share_daw_meta(token: str) -> dict[str, Any]:
+def share_daw_meta(token: str) -> _sr.ShareDawMeta:
     """Poll meta for guest ShareCut Studio (mtime/size + document seq when readable; no filesystem path)."""
     _row, ws = require_share_cap(token, CAP_VIEW)
-    return document_poll_meta(ws.path)
+    return cast(_sr.ShareDawMeta, document_poll_meta(ws.path))
 
 
 _GUEST_WAVEFORM_REFS = ("track:", "source:")
@@ -2064,7 +2060,7 @@ def share_daw_waveform_snap(
     )
 
 
-def share_proxy_manifest(token: str, *, loopback_page: bool = False) -> dict[str, Any]:
+def share_proxy_manifest(token: str, *, loopback_page: bool = False) -> Mapping[str, Any]:
     """Per-track proxy chunk URLs for guest ShareCut Studio (object storage or local fallback).
 
     A page served from a loopback origin cannot fetch object-store URLs under its
@@ -2199,7 +2195,7 @@ def share_daw_audio_path(
     )
 
 
-def _require_pending_preview_caps(token: str) -> tuple[dict[str, Any], ProjectWorkspace]:
+def _require_pending_preview_caps(token: str) -> tuple[Mapping[str, Any], ProjectWorkspace]:
     row, ws = require_share_cap(token, CAP_PLAY)
     if not has_capability(row.get("capabilities"), CAP_VIEW):
         raise CodedPermissionError("share does not allow view", code="share_capability_required")
@@ -2354,7 +2350,7 @@ def share_pending_preview_info(
     mode: str = "suggested",
     pad_sec: float = DEFAULT_PAD_SEC,
     visual: bool = False,
-) -> dict[str, Any]:
+) -> _sr.SharePendingPreviewInfo:
     """Guest-safe JSON for MCP: relative share URLs only (no host paths)."""
     from podcast_mcp.edits.pending_preview import resolve_pending_preview
 
@@ -2366,7 +2362,7 @@ def share_pending_preview_info(
         span = share_pending_preview_span(
             token, edit_id=edit_id, mode=kind, pad_sec=pad_sec, wav=wav
         )
-        out: dict[str, Any] = {
+        out: _sr.SharePendingPreviewInfo = {
             "audio_path": _pending_preview_audio_url(token, edit_id, kind, pad_sec),
             "edit_id": edit_id,
             "mode": kind,
@@ -2477,7 +2473,7 @@ def share_audition_context_image_cached(
     return dest if dest.is_file() else None
 
 
-def _guest_prosody(prosody: dict[str, Any]) -> dict[str, Any]:
+def _guest_prosody(prosody: Mapping[str, Any]) -> Mapping[str, Any]:
     """Guest-safe prosody window: allowlisted fields only (no host rerun hint, no exception text)."""
     out = {k: v for k, v in prosody.items() if k in _GUEST_PROSODY_KEYS}
     segments = out.get("segments")
@@ -2508,7 +2504,7 @@ def share_audition_context_info(
     start: float,
     end: float,
     visual: bool = True,
-) -> dict[str, Any]:
+) -> Mapping[str, Any]:
     """Guest-safe windowed hear context: captions + relative PNG URLs."""
     from podcast_mcp.edits.audition_context import build_audition_context
     from podcast_mcp.services.pipeline import prosody_params_for
@@ -2704,7 +2700,7 @@ def share_add_comment(
     edit_decision_id: str | None = None,
     track_ids: list[str] | None = None,
     comment_id: str | None = None,
-) -> dict[str, Any]:
+) -> Mapping[str, Any]:
     row, ws = open_share_workspace(token)
     if not has_capability(row.get("capabilities"), "comment"):
         raise CodedPermissionError(
@@ -2712,27 +2708,25 @@ def share_add_comment(
         )
     stored_id = guest_post_id(row, comment_id)
     who = guest_display_name(author)
-    return dict(
-        submit_guest_comment_command(
-            ws,
-            str(row["id"]),
-            "AddComment",
-            {
-                "body": body,
-                "author": who,
-                "timeline_start": timeline_start,
-                "timeline_end": timeline_end,
-                "timeline_spans": timeline_spans,
-                "edit_decision_id": edit_decision_id,
-                "track_ids": track_ids,
-            },
-            trusted_context=TrustedCommandContext(
-                comment_id=stored_id,
-                review_version_id=row["review_version_id"],
-                record_guest_receipt=stored_id is not None,
-            ),
-            author=who,
-        )
+    return submit_guest_comment_command(
+        ws,
+        str(row["id"]),
+        "AddComment",
+        {
+            "body": body,
+            "author": who,
+            "timeline_start": timeline_start,
+            "timeline_end": timeline_end,
+            "timeline_spans": timeline_spans,
+            "edit_decision_id": edit_decision_id,
+            "track_ids": track_ids,
+        },
+        trusted_context=TrustedCommandContext(
+            comment_id=stored_id,
+            review_version_id=row["review_version_id"],
+            record_guest_receipt=stored_id is not None,
+        ),
+        author=who,
     )
 
 
@@ -2743,7 +2737,7 @@ def share_add_reply(
     body: str,
     author: str,
     reply_id: str | None = None,
-) -> dict[str, Any]:
+) -> Mapping[str, Any]:
     row, ws = open_share_workspace(token)
     if not has_capability(row.get("capabilities"), "reply"):
         raise CodedPermissionError("share does not allow replies", code="share_capability_required")
@@ -2751,22 +2745,20 @@ def share_add_reply(
         comment_id = f"g-{row['id']}-{comment_id[2:]}"
     stored_id = guest_post_id(row, reply_id)
     who = guest_display_name(author)
-    return dict(
-        submit_guest_comment_command(
-            ws,
-            str(row["id"]),
-            "AddReply",
-            {
-                "comment_id": comment_id,
-                "body": body,
-                "author": who,
-            },
-            trusted_context=TrustedCommandContext(
-                reply_id=stored_id,
-                record_guest_receipt=stored_id is not None,
-            ),
-            author=who,
-        )
+    return submit_guest_comment_command(
+        ws,
+        str(row["id"]),
+        "AddReply",
+        {
+            "comment_id": comment_id,
+            "body": body,
+            "author": who,
+        },
+        trusted_context=TrustedCommandContext(
+            reply_id=stored_id,
+            record_guest_receipt=stored_id is not None,
+        ),
+        author=who,
     )
 
 
@@ -2777,7 +2769,7 @@ def share_set_action_done(
     *,
     done: bool = True,
     by: str = "guest",
-) -> dict[str, Any]:
+) -> Mapping[str, Any]:
     """Toggle a comment action item (requires ``action`` capability)."""
     from podcast_mcp.services.collaboration.share_capabilities import CAP_ACTION
 
@@ -2787,19 +2779,17 @@ def share_set_action_done(
             "share does not allow action items", code="share_capability_required"
         )
     who = guest_display_name(by)
-    return dict(
-        submit_guest_comment_command(
-            ws,
-            str(row["id"]),
-            "SetActionDone",
-            {
-                "comment_id": comment_id,
-                "action_id": action_id,
-                "done": done,
-                "by": who,
-            },
-            author=who,
-        )
+    return submit_guest_comment_command(
+        ws,
+        str(row["id"]),
+        "SetActionDone",
+        {
+            "comment_id": comment_id,
+            "action_id": action_id,
+            "done": done,
+            "by": who,
+        },
+        author=who,
     )
 
 

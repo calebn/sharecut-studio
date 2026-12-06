@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
 import typer
 
@@ -474,15 +476,14 @@ def review_share_cmd(
     except (KeyError, ValueError) as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(1) from exc
+    output: Mapping[str, Any] = row
     if invite:
         from podcast_mcp.services.share_auth import get_identity_store
 
         store = get_identity_store()
-        invites = []
-        for email in invite:
-            invites.append(store.invite_to_share(row["token"], email=email, role=review_role))
-        row = {**row, "invites": invites}
-    typer.echo(json.dumps(row, indent=2))
+        invites = [store.invite_to_share(row["token"], email=e, role=review_role) for e in invite]
+        output = {**row, "invites": invites}
+    typer.echo(json.dumps(output, indent=2))
     for warning in row.get("warnings") or []:
         typer.echo(f"\nWarning: {warning.get('message') or warning['code']}", err=True)
     typer.echo(f"\nShare URL: {row['url']}", err=True)
@@ -568,10 +569,11 @@ def review_revoke_share_cmd(
         raise typer.Exit(2)
     ws = ProjectWorkspace.open(project)
     try:
-        if session_id:
-            result = ShareService(ws).revoke_room(session_id)
-        else:
-            result = ShareService(ws).revoke(str(token))
+        result: Mapping[str, Any] = (
+            ShareService(ws).revoke_room(session_id)
+            if session_id
+            else ShareService(ws).revoke(str(token))
+        )
     except KeyError as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(1) from exc

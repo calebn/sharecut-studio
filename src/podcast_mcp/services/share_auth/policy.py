@@ -91,7 +91,7 @@ def resolve_principal(
 
 def require_share_access(
     request: Request,
-    share_row: dict[str, Any],
+    share_row: Mapping[str, Any],
     *,
     store: ShareIdentityStore | None = None,
 ) -> SharePrincipal | None:

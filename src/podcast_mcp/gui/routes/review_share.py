@@ -176,7 +176,7 @@ log = logging.getLogger(__name__)
 _GUEST_CLIENT_SUFFIX_RE = re.compile(r"[^A-Za-z0-9_-]")
 
 
-def _check_token(token: str, *, kind: str = SHARE_KIND_REVIEW) -> dict[str, Any]:
+def _check_token(token: str, *, kind: str = SHARE_KIND_REVIEW) -> Mapping[str, Any]:
     return check_share_token(token, kind=kind)
 
 
@@ -227,7 +227,7 @@ def _audio_file_response(token: str, path: Path, workspace: WorkspaceRef, **kwar
 
 
 @router.get("/api/review/{token}/project", response_model=rr.ReviewProjectViewResponse)
-def get_review_project(token: str) -> dict[str, Any]:
+def get_review_project(token: str) -> Mapping[str, Any]:
     _check_token(token)
     _rate_limit(token, "read")
     with guest_boundary(log, "review project"):
@@ -317,7 +317,7 @@ def get_review_peaks(
 def get_daw_project(
     token: str,
     phase: ViewProjection | None = Query(None, description=VIEW_PROJECTION_QUERY_DESCRIPTION),
-) -> dict[str, Any]:
+) -> Mapping[str, Any]:
     _check_token(token)
     _rate_limit(token, "read")
     with guest_boundary(log, "review request"):
@@ -329,7 +329,7 @@ def get_daw_project(
     response_model=rr.GuestProjectMetaResponse,
     response_model_exclude_unset=True,
 )
-def get_daw_meta(token: str) -> dict[str, Any]:
+def get_daw_meta(token: str) -> Mapping[str, Any]:
     _check_token(token)
     _rate_limit(token, "read")
     with guest_boundary(log, "review request"):
@@ -537,7 +537,7 @@ def get_daw_audition_context(
     start: float = Query(..., description="Timeline start seconds"),
     end: float = Query(..., description="Timeline end seconds"),
     visual: bool = Query(True),
-) -> dict[str, Any]:
+) -> Mapping[str, Any]:
     """Windowed hear context: captions + PNG URLs (``play`` + ``view``)."""
     with _review_media_operation(token):
         with guest_boundary(log, "review context cache"):
@@ -584,7 +584,7 @@ def get_daw_audition_context_image(
     response_model=rr.GuestProxyManifestResponse,
     response_model_exclude_unset=True,
 )
-def get_daw_proxy_manifest(token: str, request: Request) -> dict[str, Any]:
+def get_daw_proxy_manifest(token: str, request: Request) -> Mapping[str, Any]:
     with _review_media_operation(token):
         _rate_limit(token, "read")
         with guest_boundary(log, "review request"):
@@ -726,7 +726,7 @@ def post_daw_boundary_context(token: str, body: BoundaryContextInput):
     response_model=rr.GuestDocumentCommandResponse,
     response_model_exclude_unset=True,
 )
-def post_daw_document_command(token: str, body: DocumentCommandRequest) -> dict[str, Any]:
+def post_daw_document_command(token: str, body: DocumentCommandRequest) -> Mapping[str, Any]:
     """Guest document commands - capability-gated Pass 1-2 / suggest set."""
     _check_token(token)
     _rate_limit(token, "mutate")
@@ -801,7 +801,7 @@ def post_review_comment(token: str, req: ShareCommentRequest) -> dict[str, Any]:
     "/api/review/{token}/comments/{comment_id}/replies",
     response_model=rr.CommentReplyResult,
 )
-def post_review_reply(token: str, comment_id: str, req: ShareReplyRequest) -> dict[str, Any]:
+def post_review_reply(token: str, comment_id: str, req: ShareReplyRequest) -> Mapping[str, Any]:
     _check_token(token)
     _rate_limit(token, "mutate")
     with guest_boundary(log, "review request"):
@@ -819,7 +819,7 @@ def post_review_action_done(
     comment_id: str,
     action_id: str,
     req: ShareActionDoneRequest,
-) -> dict[str, Any]:
+) -> Mapping[str, Any]:
     """HTTP twin for MCP ``guest_set_action_done`` (requires ``action`` cap)."""
     _check_token(token)
     _rate_limit(token, "mutate")
@@ -861,7 +861,7 @@ def _restricted_principal_ok(websocket: WebSocket, token: str) -> bool:
 
 
 def _review_ws_denial(
-    websocket: WebSocket, token: str, row: dict[str, Any], *, admission: bool
+    websocket: WebSocket, token: str, row: Mapping[str, Any], *, admission: bool
 ) -> GuestWsClose | None:
     decision = authorize_share_token(token=token, expected_token=row.get("token"))
     if not decision.allowed:
@@ -879,7 +879,7 @@ def _review_ws_denial(
 
 def _resolve_review_ws(
     websocket: WebSocket, token: str, *, admission: bool
-) -> tuple[dict[str, Any], ProjectWorkspace] | GuestWsClose:
+) -> tuple[Mapping[str, Any], ProjectWorkspace] | GuestWsClose:
     try:
         row = lookup_share(token, kind=SHARE_KIND_REVIEW)
         denial = _review_ws_denial(websocket, token, row, admission=admission)
@@ -913,7 +913,7 @@ def _recheck_review_ws(websocket: WebSocket, token: str) -> bool | GuestWsClose:
 
 def _guest_session_frame(
     event: Mapping[str, Any], *, guest_client_id: str, frozen: bool = False
-) -> dict[str, Any]:
+) -> Mapping[str, Any]:
     """Sanitize and tag one session-plane event (a hub event, or a direct ``RosterRequest``
     reply) for the guest wire: adds ``plane`` / the guest's assigned ``client_id``."""
     return sanitize_guest_session_event(
@@ -930,7 +930,7 @@ class GuestFrameResult:
     seq: int
     malformed: int
     close_reason: str | None
-    reply: dict[str, Any] | None = None
+    reply: Mapping[str, Any] | None = None
 
 
 GUEST_PRESENCE_FRAME_TYPES = ("Presence", ROSTER_REQUEST)
