@@ -3,6 +3,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -384,7 +385,7 @@ function AppInner({ bootName }: { bootName: string | null }) {
     cachedGuestProject !== null &&
     !error;
   const committedCopyKey = useRef<string | null>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     committedCopyKey.current =
       readsCopy && cachedGuestProject.key === shareKey ? shareKey : null;
   }, [cachedGuestProject, readsCopy, shareKey]);
@@ -398,7 +399,7 @@ function AppInner({ bootName }: { bootName: string | null }) {
     );
     return () => window.clearTimeout(timer);
   }, [readsCopy, attempt]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!readsCopy) return;
     return subscribeSavedCopyReopen(() => setAttempt((n) => n + 1));
   }, [readsCopy]);

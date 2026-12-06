@@ -3,7 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import { resetFeaturesCache } from "./extensions/features";
 import { useHeaderProps } from "./stage/frame/useHeaderProps";
-import { requestSavedCopyReopen, useReadsSavedCopy } from "./state/savedCopy";
+import { useDawStore } from "./state/dawStore";
+import {
+  requestSavedCopyReopen,
+  useReadsSavedCopy,
+  useSavedCopyDate,
+} from "./state/savedCopy";
 import { AppHeader } from "./system/AppHeader";
 import { stubIndexedDb } from "./test/fakeIndexedDb";
 import { minimalProject } from "./test/fixtures";
@@ -12,8 +17,9 @@ import { urlOf } from "./test/urlOf";
 /** A studio stand-in that says what page it is, and wears the real header. */
 function FakeStudio() {
   const savedCopy = useReadsSavedCopy();
+  const savedCopyDate = useSavedCopyDate();
   return (
-    <div>
+    <div data-saved-copy-committed={savedCopyDate !== null ? "true" : "false"}>
       <p>{savedCopy ? "Reading the saved copy" : "Reading the live episode"}</p>
       <AppHeader {...useHeaderProps()} />
     </div>
@@ -77,6 +83,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   window.history.pushState({}, "", "/");
   resetFeaturesCache();
+  useDawStore.getState().hydrate("", null);
 });
 
 describe("the header on a saved copy the guest opened because the link was not reached", () => {
@@ -115,5 +122,31 @@ describe("the header on a saved copy the guest opened because the link was not r
     act(() => requestSavedCopyReopen());
     expect(await screen.findByText("Reading the live episode")).toBeVisible();
     expect(screen.getByRole("img", { name: "Editor: can edit" })).toBeVisible();
+  });
+
+  it("handles a reopen requested immediately on saved-copy DOM commit before passive effects", async () => {
+    stubLinkFirstReadFails();
+    let triggered = false;
+    const observer = new MutationObserver(() => {
+      if (
+        !triggered &&
+        document.querySelector('[data-saved-copy-committed="true"]')
+      ) {
+        triggered = true;
+        observer.disconnect();
+        requestSavedCopyReopen();
+      }
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    try {
+      render(<App />);
+      expect(
+        await screen.findByRole("img", { name: "Editor: can edit" }),
+      ).toBeVisible();
+      expect(triggered).toBe(true);
+      expect(screen.getByText("Reading the live episode")).toBeVisible();
+    } finally {
+      observer.disconnect();
+    }
   });
 });
