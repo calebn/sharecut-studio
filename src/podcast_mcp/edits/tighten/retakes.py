@@ -22,7 +22,9 @@ from podcast_mcp.edits.tighten.retakes_vocab import (
     _EXPLICIT_RETAKE_PHRASES,
     _NEGATION_WORDS,
     _NEGATIVE_ANSWER_WORDS,
+    _REPAIR_CUE_WORDS,
     _STOPWORDS,
+    _TRAILING_CONTRAST_NEGATORS,
     _TRAILING_STUMBLE_STOPWORDS,
 )
 from podcast_mcp.edits.tighten_reasons import RESTART_RETAKE_REASON_PREFIX
@@ -192,16 +194,31 @@ def _active_cue_words(take1_end: _Unit, cue_words: frozenset[str]) -> frozenset[
     return cue_words
 
 
-def _contains_explicit_retake_phrase(cue_tokens: tuple[str, ...]) -> bool:
-    n = len(cue_tokens)
-    for phrase in _EXPLICIT_RETAKE_PHRASES:
+def _contains_phrase(tokens: tuple[str, ...], phrases: tuple[tuple[str, ...], ...]) -> bool:
+    n = len(tokens)
+    for phrase in phrases:
         plen = len(phrase)
         if plen > n:
             continue
         for start in range(n - plen + 1):
-            if cue_tokens[start : start + plen] == phrase:
+            if tokens[start : start + plen] == phrase:
                 return True
     return False
+
+
+def _contains_explicit_retake_phrase(cue_tokens: tuple[str, ...]) -> bool:
+    return _contains_phrase(cue_tokens, _EXPLICIT_RETAKE_PHRASES)
+
+
+def _contains_repair_cue(cue_tokens: tuple[str, ...], *, ends_question: bool) -> bool:
+    if not cue_tokens:
+        return False
+    if _contains_phrase(cue_tokens, _BASE_CUE_PHRASES):
+        return True
+    repair_words = (
+        _REPAIR_CUE_WORDS - _NEGATIVE_ANSWER_WORDS if ends_question else _REPAIR_CUE_WORDS
+    )
+    return any(tok in repair_words for tok in cue_tokens)
 
 
 def _is_negation_token(token: str) -> bool:
@@ -219,14 +236,28 @@ def _expand_contractions(tokens: Sequence[str]) -> tuple[str, ...]:
     return tuple(out)
 
 
-def _has_negation_mismatch(tokens_a: Sequence[str], tokens_b: Sequence[str]) -> bool:
-    opcodes = SequenceMatcher(None, tokens_a, tokens_b, autojunk=False).get_opcodes()
-    aligned_b_end = len(tokens_b)
-    if opcodes and opcodes[-1][0] == "insert" and opcodes[-1][1] == len(tokens_a):
-        aligned_b_end = opcodes[-1][3]
-    neg_a = sum(1 for tok in tokens_a if _is_negation_token(tok))
-    neg_b = sum(1 for tok in tokens_b[:aligned_b_end] if _is_negation_token(tok))
-    return neg_a != neg_b
+def _has_negation_mismatch(
+    tokens_a: Sequence[str],
+    tokens_b: Sequence[str],
+    *,
+    take1_clean_end: bool = False,
+) -> bool:
+    exp_a = _expand_contractions(tokens_a)
+    exp_b = _expand_contractions(tokens_b)
+    opcodes = SequenceMatcher(None, exp_a, exp_b, autojunk=False).get_opcodes()
+    last_idx = len(opcodes) - 1
+    for idx, (tag, i1, i2, j1, j2) in enumerate(opcodes):
+        if tag == "equal":
+            continue
+        if idx == last_idx and tag == "insert" and i1 == len(exp_a):
+            if take1_clean_end and j1 < j2 and exp_b[j1] in _TRAILING_CONTRAST_NEGATORS:
+                return True
+            continue
+        neg_a = sum(1 for tok in exp_a[i1:i2] if _is_negation_token(tok))
+        neg_b = sum(1 for tok in exp_b[j1:j2] if _is_negation_token(tok))
+        if neg_a != neg_b:
+            return True
+    return False
 
 
 def _has_closed_class_contrast(tokens_a: Sequence[str], tokens_b: Sequence[str]) -> bool:
@@ -296,7 +327,7 @@ def _retake_similarity(
     tokens_a: tuple[str, ...],
     tokens_b: tuple[str, ...],
     *,
-    has_cue: bool = False,
+    has_repair_cue: bool = False,
     take1_clean_end: bool = False,
     multi_sentence_redo: bool = False,
 ) -> tuple[float, float] | None:
@@ -325,26 +356,25 @@ def _retake_similarity(
     non_shared_after_prefix = _count_non_shared_after_prefix(tokens_a, content_b, prefix_len)
     non_shared_b_after_prefix = _count_non_shared_after_prefix(tokens_b, content_a, prefix_len)
 
-    # Parallel / anaphora contrast guard: "A + X." -> "A + Y." without an explicit retake cue.
+    # Parallel / anaphora contrast guard: "A + X." -> "A + Y." without an explicit repair cue.
     if (
-        not has_cue
+        not has_repair_cue
         and take1_clean_end
         and not multi_sentence_redo
         and non_shared_after_prefix >= 1
         and non_shared_b_after_prefix >= 1
     ):
         return None
-    if not has_cue and _has_negation_mismatch(tokens_a, tokens_b):
-        return None
-    if (
-        not has_cue
-        and take1_clean_end
-        and not multi_sentence_redo
-        and _has_closed_class_contrast(tokens_a, tokens_b)
+    if not has_repair_cue and _has_negation_mismatch(
+        tokens_a, tokens_b, take1_clean_end=take1_clean_end
     ):
         return None
+    if not has_repair_cue and take1_clean_end and _has_closed_class_contrast(tokens_a, tokens_b):
+        return None
 
-    cue_short_redo = has_cue and prefix_len >= 3 and prefix_content >= 1 and shared_tokens >= 3
+    cue_short_redo = (
+        has_repair_cue and prefix_len >= 3 and prefix_content >= 1 and shared_tokens >= 3
+    )
     # Rhetorical / anaphora guard: short opening stem followed by divergent endings.
     if (
         not cue_short_redo
@@ -457,7 +487,7 @@ def _score_take2_window(
     take2_units: tuple[_Unit, ...],
     tokens_a: tuple[str, ...],
     *,
-    has_cue: bool,
+    has_repair_cue: bool,
     has_explicit_retake_phrase: bool,
     take1_clean_end: bool,
 ) -> tuple[float, float, int] | None:
@@ -503,7 +533,7 @@ def _score_take2_window(
                 _retake_similarity(
                     tokens_a,
                     prefix_tokens_b,
-                    has_cue=has_cue,
+                    has_repair_cue=has_repair_cue,
                     take1_clean_end=take1_clean_end,
                 )
                 is None
@@ -512,27 +542,18 @@ def _score_take2_window(
     multi_sentence_redo = (
         k >= 2
         and m >= 2
-        and (
-            _retake_similarity(
-                take1_units[0].tokens,
-                take2_units[0].tokens,
-                has_cue=has_cue,
-                take1_clean_end=_ends_clean_sentence(take1_units[0].raw_texts[-1]),
-            )
-            is not None
-            or _retake_similarity(
-                take1_units[-1].tokens,
-                take2_units[-1].tokens,
-                has_cue=has_cue,
-                take1_clean_end=take1_clean_end,
-            )
-            is not None
+        and _retake_similarity(
+            take1_units[0].tokens,
+            take2_units[0].tokens,
+            has_repair_cue=has_repair_cue,
+            take1_clean_end=_ends_clean_sentence(take1_units[0].raw_texts[-1]),
         )
+        is not None
     )
     sim = _retake_similarity(
         tokens_a,
         tokens_b,
-        has_cue=has_cue,
+        has_repair_cue=has_repair_cue,
         take1_clean_end=take1_clean_end,
         multi_sentence_redo=multi_sentence_redo,
     )
@@ -595,7 +616,7 @@ def _eval_take2_candidate(
         return None
 
     take1_clean_end = _ends_clean_sentence(take1_units[-1].raw_texts[-1])
-    has_cue = bool(cue_tokens)
+    has_repair_cue = _contains_repair_cue(cue_tokens, ends_question=take1_units[-1].ends_question)
     has_explicit_retake_phrase = _contains_explicit_retake_phrase(cue_tokens)
     tail_j = _build_unit(words, list(head_j.word_indices[strip_len:])) if strip_len else head_j
     best_score: tuple[float, float, int] | None = None
@@ -606,7 +627,7 @@ def _eval_take2_candidate(
             take1_units,
             take2_units,
             tokens_a,
-            has_cue=has_cue,
+            has_repair_cue=has_repair_cue,
             has_explicit_retake_phrase=has_explicit_retake_phrase,
             take1_clean_end=take1_clean_end,
         )
