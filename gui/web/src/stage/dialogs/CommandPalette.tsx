@@ -80,6 +80,7 @@ export function CommandPalette({
   // Values unused: separate selectors re-render on a switch between the two busy states.
   useDawStore((s) => s.rangeBusy);
   useDawStore((s) => s.joinMutationInFlight);
+  useDawStore((s) => (s.chrome.commandPaletteOpen ? s.selection : null));
   const { others } = useLivePresenceClients(sessionClients, localClientId);
   const [recent, setRecent] = useState<string[]>([]);
   const [projects, setProjects] = useState<RecentProject[]>([]);

@@ -35,6 +35,8 @@
   ["range.play", "Choose a range"],
   ["range.cut", "Choose a range"],
   ["range.mute", "Choose a range"],
+  ["segment.save", "Select a clip or a range to save"],
+  ["segment.insert", null],
   ["range.fillRoomTone", "Choose a range"],
   ["range.comment", "Choose a range"],
   ["range.bounce", "Choose a range"],

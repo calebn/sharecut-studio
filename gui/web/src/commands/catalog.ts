@@ -419,20 +419,18 @@ export const COMMANDS: Record<string, CommandDef> = {
     category: "edit",
     label: "Save as segment",
     keywords: ["library", "intro", "outro", "sponsor", "sting", "reuse"],
-    when: "editStage",
-    paletteRunnable: false,
+    when: "editStageSaveSegment",
     notes:
-      "Opens the Save as segment card for the selected clips or range. The Action bar's More menu offers it. Host only; the library is outside the project, so it has no Undo",
+      "Opens the Save as segment card for the selected clips or range. The Action bar's More menu and command palette offer it. Host only; the library is outside the project, so it has no Undo",
   },
   "segment.insert": {
     id: "segment.insert",
     category: "edit",
     label: "Insert segment",
     keywords: ["library", "intro", "outro", "sponsor", "sting", "reuse", "add"],
-    when: "editStage",
-    paletteRunnable: false,
+    when: "editStageInsertSegment",
     notes:
-      "Opens the Insert segment card: pick a library segment, a position (start, end or playhead) and whether the rest moves later, read the preview, then insert. The Action bar offers it at the playhead and in More for a clip or range. Host only; by default inserting moves later audio, except a music segment, which starts on Play over the episode, and Play over the episode adds it on new tracks without moving anything; either is one Undo step",
+      "Opens the Insert segment card: pick a library segment, a position (start, end or playhead) and whether the rest moves later, read the preview, then insert. The Action bar offers it at the playhead and in More for a clip or range; the command palette also offers it. Host only; by default inserting moves later audio, except a music segment, which starts on Play over the episode, and Play over the episode adds it on new tracks without moving anything; either is one Undo step",
   },
   "range.fillRoomTone": {
     id: "range.fillRoomTone",

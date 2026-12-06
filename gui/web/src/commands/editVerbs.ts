@@ -28,7 +28,11 @@ import {
   resolveSelectionRange,
 } from "../edit/rangeSelection";
 import { type Seam, seamById } from "../edit/seam";
-import { segmentSelectionOf } from "../edit/segmentSelection";
+import {
+  SEGMENT_HOST_ONLY,
+  SEGMENT_INSERT_HOST_ONLY,
+  segmentSelectionOf,
+} from "../edit/segmentSelection";
 import {
   canApplyPass12,
   canManageProjects,
@@ -1085,9 +1089,6 @@ function trackRemoveReason(facts: EditFacts): string | null {
 const RESTORE_IGNORED_LABEL = "Restore ignored words";
 const SPEAKER_HOST_ONLY =
   "Only the host can move a reply between speaker tracks";
-const SEGMENT_HOST_ONLY = "Only the host can save to the segment library";
-const SEGMENT_INSERT_HOST_ONLY =
-  "Only the host can insert from the segment library";
 const STALE_RANGE = "Selected audio changed. Select the range again.";
 
 function wordsRestoreAvailability(
