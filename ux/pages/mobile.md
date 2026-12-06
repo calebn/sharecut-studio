@@ -206,6 +206,8 @@ Below the Segment library, Home lists your show kits (and so does the Segment li
 
 When you open an episode that has audio and no inserted segments, and your library has a show kit, the frame's alert slot asks **Add your show's intro and outro?** and names what it would add. **Add them** and **Not now** are 44 px buttons beside or under the text, wrapping under large text; nothing is added until you tap. After adding, a toast says what went in with **Undo**, which takes back the kit one entry at a time. **Not now** hides the row for that episode on this phone.
 
+If an inserted segment has a newer library version, the same alert slot names the segment or counts several and says "This episode keeps its inserted audio." **Keep current audio** dismisses the notice for those versions while the episode stays open. It changes no audio or project data; replacing an earlier copy is not offered yet.
+
 ## Following someone
 
 If you're collaborating, you can follow another person's view. On mobile, the
