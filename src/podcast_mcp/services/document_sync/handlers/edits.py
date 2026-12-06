@@ -299,7 +299,6 @@ def stage_time_range_cut(ws: ProjectWorkspace, p: dict[str, Any]) -> StageCutRes
 
 
 def stage_text_match_cut(ws: ProjectWorkspace, p: dict[str, Any]) -> StageTextMatchCutResult:
-    combined_before = ws.project.combined_transcript
     cuts = EditService(ws).cut_text_match(
         str(p["query"]),
         track_id=p.get("track_id"),
@@ -308,7 +307,7 @@ def stage_text_match_cut(ws: ProjectWorkspace, p: dict[str, Any]) -> StageTextMa
         review_required=p.get("review_required") is not False,
         use_inaudible_opt=p.get("use_inaudible_opt"),
     )
-    if not cuts and ws.project.combined_transcript == combined_before:
+    if not cuts:
         return {"edits": [], "unchanged": True}
     return {"edits": [e.model_dump(exclude={"bound_pad"}) for e in cuts]}
 

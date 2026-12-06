@@ -11,7 +11,7 @@ import copy
 import json
 import time
 from collections.abc import Iterator
-from contextlib import ExitStack, contextmanager
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -25,7 +25,11 @@ from podcast_mcp.edits import apply_tighten_decisions, propose_tighten_edits
 from podcast_mcp.edits.cut_application import approve_edits
 from podcast_mcp.edits.decisions import edit_timeline_range
 from podcast_mcp.engines.ranges import merge_timeline_ranges
-from podcast_mcp.engines.transcript_sync import rebuild_combined
+from podcast_mcp.engines.transcript_sync import (
+    combined_inputs_key,
+    rebuild_combined,
+    rebuild_combined_if_inputs_moved,
+)
 from podcast_mcp.models import (
     Clip,
     CutIntent,
@@ -149,6 +153,7 @@ def _synthetic_filler_project(word_count: int, workspace: Path) -> EpisodeProjec
         )
         p.transcripts.append(Transcript(track_id=tid, words=words))
     p.timeline.duration_sec = duration
+    rebuild_combined(p, defaults=load_defaults())
     return p
 
 
@@ -173,17 +178,15 @@ def _count_ffmpeg_window_reads(result: TightenBenchmarkResult) -> Iterator[None]
 
 @contextmanager
 def _count_rebuild_combined(result: TightenBenchmarkResult) -> Iterator[None]:
-    from podcast_mcp.edits import cut_application, edit_log, strip_silence, timeline_ops
+    from podcast_mcp.engines import transcript_sync
 
-    original_rebuild = rebuild_combined
+    original_merge = transcript_sync.merge_transcripts_via_engine
 
-    def counting_rebuild(proj: EpisodeProject, **kwargs: Any) -> None:
+    def counting_merge(proj: EpisodeProject, **kwargs: Any):
         result.rebuild_combined_calls += 1
-        original_rebuild(proj, **kwargs)
+        return original_merge(proj, **kwargs)
 
-    with ExitStack() as stack:
-        for module in (timeline_ops, cut_application, strip_silence, edit_log):
-            stack.enter_context(patch.object(module, "rebuild_combined", counting_rebuild))
+    with patch.object(transcript_sync, "merge_transcripts_via_engine", counting_merge):
         yield
 
 
@@ -225,13 +228,17 @@ def run_tighten_benchmark(
 
         t1 = time.perf_counter()
         if approved:
+            before = combined_inputs_key(project)
             result.decisions_applied += approve_edits(
                 project,
                 approved,
                 application_intent=CutIntent.HUMAN_BOUNDARIES,
                 defaults=defaults,
             )
+            rebuild_combined_if_inputs_moved(project, before, defaults=defaults)
+        before = combined_inputs_key(project)
         result.decisions_applied += apply_tighten_decisions(project, defaults=defaults)
+        rebuild_combined_if_inputs_moved(project, before, defaults=defaults)
         result.apply_sec = time.perf_counter() - t1
 
         for tid in {t.id for t in project.tracks if t.role == TrackRole.DIALOGUE}:
@@ -240,7 +247,7 @@ def run_tighten_benchmark(
     return result
 
 
-MAX_REBUILDS_PER_DECISION = 3
+MAX_REBUILDS_PER_RUN = 2
 # Measured 0.48-0.59 on a Mac, 1.16 on a 4-core cloud box, 4.3 on older main: 2.0 passes
 # slower hardware and still trips that regression.
 MAX_APPLY_SEC_PER_RANGE = 2.0
@@ -251,7 +258,7 @@ def _assert_ripple_apply_shape(result: TightenBenchmarkResult) -> None:
     assert result.ffmpeg_window_calls == 0
     assert result.decisions_proposed > 0
     assert result.decisions_applied > 0
-    assert 0 < result.rebuild_combined_calls <= MAX_REBUILDS_PER_DECISION * result.decisions_applied
+    assert 0 <= result.rebuild_combined_calls <= MAX_REBUILDS_PER_RUN
     assert len(set(result.clip_counts.values())) == 1
 
 

@@ -545,10 +545,18 @@ def test_the_route_is_host_only(ws, client):
     assert not list(_export_dir(ws).glob("*.txt"))
 
 
-def test_export_persists_a_combined_transcript_it_had_to_build(ws):
+def test_export_derives_text_without_initializing_stored_transcript(ws):
     assert ws.project.combined_transcript is None
-    TranscriptService(ws).export(["md"])
-    assert load_project(ws.path).combined_transcript is not None
+    before = ws.path.read_bytes()
+    mirror = ws.project.transcripts_dir() / "combined.json"
+    assert not mirror.exists()
+    result = TranscriptService(ws).export(["md"])
+    assert result.turns == 2
+    assert "Hello there friends." in Path(result.files[0].path).read_text(encoding="utf-8")
+    assert ws.project.combined_transcript is None
+    assert load_project(ws.path).combined_transcript is None
+    assert ws.path.read_bytes() == before
+    assert not mirror.exists()
 
 
 def test_route_export(ws, client):

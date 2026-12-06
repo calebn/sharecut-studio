@@ -59,7 +59,7 @@ def test_merge_transcript_step(minimal_project, sample_wav, tmp_workspace):
     defaults = load_defaults()
     steps.merge_transcript(proj, defaults)
     assert proj.combined_transcript is not None
-    assert (proj.transcripts_dir() / "combined.json").is_file()
+    assert not (proj.transcripts_dir() / "combined.json").is_file()
 
 
 def test_clean_and_compress_steps(minimal_project, sample_wav, tmp_workspace):

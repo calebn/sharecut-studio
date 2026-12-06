@@ -96,7 +96,6 @@ from podcast_mcp.engines.track_media import full_span_clip
 from podcast_mcp.engines.transcript_sync import (
     apply_batch_transcript_removes,
     apply_source_transcript_removes,
-    rebuild_combined,
     restore_archived_words,
     timeline_removes_by_transcript,
 )
@@ -339,8 +338,6 @@ def _write_punch_delete(
     )
     if removes_by_transcript:
         apply_source_transcript_removes(project, removes_by_transcript)
-    else:
-        rebuild_combined(project, defaults=defaults)
     update_timeline_duration(project)
     per_track_source = seam_source_by_track({track_id: clips_before}, timeline_start, timeline_end)
     if record_log:
@@ -407,7 +404,6 @@ def insert_gap(
     if shift_anchors:
         shift_review_anchors_for_insert(project, at_time, duration_sec)
     # Words stay in source coordinates; only clip placement moves.
-    rebuild_combined(project, defaults=defaults)
     return change_summary(
         project,
         operation="insert_gap",
@@ -455,7 +451,6 @@ def move_segment(
         merged = place_clips_at(clips, extracted_by_track[tid], insert_point)
         set_track_clips(project, tid, merged)
     update_timeline_duration(project)
-    rebuild_combined(project, defaults=defaults)
     return change_summary(
         project,
         operation="move_segment",
@@ -824,7 +819,6 @@ def duplicate_segment(
         merged = place_clips_at(clips, extracted_by_track[tid], insert_at)
         set_track_clips(project, tid, merged)
     update_timeline_duration(project)
-    rebuild_combined(project, defaults=defaults)
     return change_summary(project, operation="duplicate_segment", affected_tracks=tracks)
 
 
@@ -1062,7 +1056,6 @@ def paste_segment(
         merged = place_clips_at(clips_for_track(project, tid), extracted, insert_at)
         set_track_clips(project, tid, merged)
     update_timeline_duration(project)
-    rebuild_combined(project, defaults=defaults)
     return change_summary(
         project,
         operation="paste_segment",
@@ -1209,7 +1202,6 @@ def _write_trim_clip_edge(
         apply_batch_transcript_removes(project, list(plan.removal.spans), clips_before)
         remap_review_anchors_for_cuts(project, list(plan.removal.spans))
     restore_archived_words(project, {move.track_id for move in plan.moves})
-    rebuild_combined(project, defaults=defaults)
     clip = next(c for c in project.clips if c.id == plan.clip_id)
     clip_ids = [move.clip_id for move in plan.moves]
     archive_timeline_op(
@@ -1267,7 +1259,6 @@ def move_clips(
             raise CodedValueError(f"unknown clip_id: {cid!r}", code="clip_not_found")
         before[cid] = (clip.track_id, clip.timeline_start, clip.timeline_end)
     moved = move_clips_bounds(project, clips)
-    rebuild_combined(project, defaults=defaults)
     track_ids = sorted({c.track_id for c in moved} | {t for t, _, _ in before.values()})
     tl_lo = min(c.timeline_start for c in moved)
     tl_hi = max(c.timeline_end for c in moved)
@@ -1318,7 +1309,6 @@ def roll_clip_join(
     old_right_tl = right.timeline_start
     roll_clip_join_bounds(project, left_clip_id, right_clip_id, delta_sec)
     restore_archived_words(project, {left.track_id})
-    rebuild_combined(project, defaults=defaults)
     left = next(c for c in project.clips if c.id == left_clip_id)
     right = next(c for c in project.clips if c.id == right_clip_id)
     archive_timeline_op(
@@ -1554,7 +1544,6 @@ def fill_with_room_tone(
     set_track_clips(project, track_id, sorted(new_clips, key=lambda c: c.timeline_start))
     update_timeline_duration(project)
     # Fill clips duplicate existing source audio; word times are untouched.
-    rebuild_combined(project, defaults=defaults)
     samples = _pad_samples(inserted)
     if inserted:
         archive_timeline_op(
@@ -1937,7 +1926,6 @@ def insert_bound_room_tone_pad(
             sorted(clips_for_track(project, tid) + fills, key=lambda c: c.timeline_start),
         )
         inserted.extend(fills)
-    rebuild_combined(project, defaults=defaults)
     update_timeline_duration(project)
     return change_summary(
         project,

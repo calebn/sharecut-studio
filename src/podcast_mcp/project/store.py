@@ -666,7 +666,7 @@ class ProjectStore:
         directory = project.transcripts_dir()
         sources: dict[Path, Transcript | CombinedTranscript] = {}
         combined = project.transcript_data.combined
-        if combined and combined.utterances:
+        if combined is not None:
             sources[directory / "combined.json"] = combined
         for transcript in project.transcript_data.per_track:
             if transcript.words:

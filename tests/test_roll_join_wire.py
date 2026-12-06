@@ -331,12 +331,12 @@ def test_redo_reapplies_the_roll(built):
 
 
 def test_exception_inside_the_mutation_leaves_the_project_unchanged(built, monkeypatch):
-    from podcast_mcp.edits import timeline_ops
+    from podcast_mcp.project.history import session
 
     def boom(*args, **kwargs):
         raise RuntimeError("boom")
 
-    monkeypatch.setattr(timeline_ops, "rebuild_combined", boom)
+    monkeypatch.setattr(session, "rebuild_combined_if_inputs_moved", boom)
     before, entries = _geometry(built), _history_len(built)
     raised = _raised(lambda: _roll(built, "c1", "c2", 2.0))
     assert type(raised.value) is RuntimeError

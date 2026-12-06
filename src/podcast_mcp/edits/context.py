@@ -6,7 +6,7 @@ from typing import Any
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.decisions import edit_impact_report
 from podcast_mcp.edits.transcript_cuts import format_transcript_timestamps
-from podcast_mcp.edits.transcript_search import ensure_combined_transcript
+from podcast_mcp.edits.transcript_search import derive_combined_transcript
 from podcast_mcp.models import EpisodeProject
 
 
@@ -17,7 +17,7 @@ def build_edit_context(
     defaults: EffectiveConfig,
 ) -> dict[str, Any]:
     """Compact context for LLM agents (Cursor, Copilot, Claude Code) driving edits."""
-    combined = ensure_combined_transcript(project, defaults=defaults)
+    combined = derive_combined_transcript(project, defaults=defaults)
     utterances = combined.utterances[:max_utterances]
     tracks = [
         {

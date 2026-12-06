@@ -18,9 +18,10 @@ from combined_contract_helpers import (
     read_combined_json,
     saved_combined,
 )
+from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.engines.play_audit import write_stem_hash
 from podcast_mcp.engines.transcribe import TranscriptionEngine
-from podcast_mcp.models import EpisodeProject, ProcessingChain, ProcessingEffect
+from podcast_mcp.models import CombinedTranscript, EpisodeProject, ProcessingChain, ProcessingEffect
 from podcast_mcp.models.words_revision import bump_words_revision
 from podcast_mcp.pipeline import runner
 from podcast_mcp.project.history.manager import HistoryManager
@@ -107,10 +108,11 @@ def test_none_combined_stays_none_when_inputs_move(
     assert head_snapshot_combined(ws) is None
 
 
-def test_equal_merge_skips_the_assignment(
-    tmp_path: Path, ten_second_silence_wav: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("state", MOVING, ids=str)
+def test_equal_semantic_copy_skips_the_merge_and_assignment(
+    state: State, tmp_path: Path, ten_second_silence_wav: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    ws = open_workspace(tmp_path / "ep", ten_second_silence_wav, State.FRESH)
+    ws = open_workspace(tmp_path / "ep", ten_second_silence_wav, state)
     before = ws.project.combined_transcript
     results = _count_merges(monkeypatch)
 
@@ -118,9 +120,12 @@ def test_equal_merge_skips_the_assignment(
         project.transcripts = [t.model_copy(deep=True) for t in project.transcripts]
 
     _mutate(ws, swap_transcript_objects)
-    assert len(results) == 1
-    assert results[0] == before
+    assert results == []
     assert ws.project.combined_transcript is before
+    assert saved_combined(ws) == before
+    assert head_snapshot_combined(ws) == before
+    assert before is not None
+    assert read_combined_json(ws) == before.model_dump(mode="json")
 
 
 def test_history_moves_never_rebuild(
@@ -370,18 +375,18 @@ def _edit_clip_and_edit_foreign_words(project: EpisodeProject, foreign: EpisodeP
     foreign.transcripts[0].words[0].text = "elsewhere"
 
 
-def test_foreign_revision_bump_refreshes_a_stale_combined(
+def test_foreign_revision_bump_preserves_a_stale_combined(
     tmp_path: Path, ten_second_silence_wav: Path
 ) -> None:
     ws = open_workspace(tmp_path / "ep", ten_second_silence_wav, State.STALE)
     _mutate(ws, _edit_clip_and_bump_revision)
-    assert ws.project.combined_transcript == merged(ws.project)
-    assert ws.project.combined_transcript != STALE_COMBINED
-    assert saved_combined(ws) == merged(ws.project)
-    assert head_snapshot_combined(ws) == merged(ws.project)
+    assert ws.project.combined_transcript == STALE_COMBINED
+    assert saved_combined(ws) == STALE_COMBINED
+    assert head_snapshot_combined(ws) == STALE_COMBINED
+    assert read_combined_json(ws) == STALE_COMBINED.model_dump(mode="json")
 
 
-def test_mutation_on_another_project_refreshes_a_stale_combined(
+def test_mutation_on_another_project_preserves_a_stale_combined(
     tmp_path: Path, ten_second_silence_wav: Path
 ) -> None:
     ws = open_workspace(tmp_path / "ep", ten_second_silence_wav, State.STALE)
@@ -389,8 +394,10 @@ def test_mutation_on_another_project_refreshes_a_stale_combined(
     _mutate(ws, lambda project: _edit_clip_and_edit_foreign_words(project, foreign))
     assert foreign.transcripts[0].words[0].text == "elsewhere"
     assert ws.project.transcripts[0].words[0].text != "elsewhere"
-    assert ws.project.combined_transcript == merged(ws.project)
-    assert saved_combined(ws) == merged(ws.project)
+    assert ws.project.combined_transcript == STALE_COMBINED
+    assert saved_combined(ws) == STALE_COMBINED
+    assert head_snapshot_combined(ws) == STALE_COMBINED
+    assert read_combined_json(ws) == STALE_COMBINED.model_dump(mode="json")
 
 
 def test_foreign_revision_bump_leaves_a_fresh_combined_equal(
@@ -481,3 +488,57 @@ def test_set_track_meta_rebuilds_a_stale_combined_with_transcripts(
     assert len(results) == 1
     assert ws.project.combined_transcript == merged(ws.project)
     assert saved_combined(ws) == merged(ws.project)
+
+
+def test_removing_all_sources_publishes_explicit_empty_and_history(
+    tmp_path: Path, ten_second_silence_wav: Path
+) -> None:
+    ws = open_workspace(tmp_path / "ep", ten_second_silence_wav, State.FRESH)
+    before = ws.project.combined_transcript
+    _mutate(ws, _no_transcripts)
+    empty = CombinedTranscript(utterances=[])
+    assert ws.project.combined_transcript == empty
+    assert saved_combined(ws) == empty
+    assert head_snapshot_combined(ws) == empty
+    assert read_combined_json(ws) == empty.model_dump(mode="json")
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws.undo()
+        assert ws.project.combined_transcript == before
+        assert saved_combined(ws) == before
+        assert before is not None
+        assert read_combined_json(ws) == before.model_dump(mode="json")
+        ws.redo()
+        assert ws.project.combined_transcript == empty
+        assert saved_combined(ws) == empty
+        assert read_combined_json(ws) == empty.model_dump(mode="json")
+
+
+@pytest.mark.parametrize("fails", [False, True], ids=["success", "partial-failure"])
+def test_pipeline_intermediate_persist_and_final_publish_both_refresh_combined(
+    tmp_path: Path, ten_second_silence_wav: Path, fails: bool
+) -> None:
+    project = build_project(tmp_path / "ep", ten_second_silence_wav, State.STALE)
+    persisted: list[CombinedTranscript | None] = []
+
+    def step(work: EpisodeProject, defaults: dict[str, Any]) -> None:
+        _edit_word(work)
+        defaults["_pipeline_persist"]()
+        work.transcripts[0].words[0].text = "again"
+        if fails:
+            raise RuntimeError("step failed")
+
+    def persist() -> None:
+        assert project.combined_transcript == merged(project)
+        persisted.append(project.combined_transcript)
+
+    if fails:
+        with pytest.raises(RuntimeError, match="step failed"):
+            runner._run_step_published(project, "analyze_prosody", step, load_defaults(), persist)
+    else:
+        runner._run_step_published(project, "analyze_prosody", step, load_defaults(), persist)
+    assert len(persisted) == 1
+    assert persisted[0] is not None
+    assert "howdy" in persisted[0].utterances[0].text
+    assert project.combined_transcript == merged(project)
+    assert project.combined_transcript is not None
+    assert "again" in project.combined_transcript.utterances[0].text

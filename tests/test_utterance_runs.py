@@ -188,7 +188,7 @@ def test_merge_transcripts_uses_shared_runs() -> None:
 def test_combined_transcript_and_gui_mapping_skip_word_aligner_probe(tmp_path, monkeypatch):
     from podcast_mcp.edits.transcript_search import (
         combined_transcript_dict,
-        ensure_combined_transcript,
+        derive_combined_transcript,
     )
     from podcast_mcp.engines import asr_options
     from podcast_mcp.gui.mapper import map_transcript_utterances_to_timeline
@@ -219,9 +219,10 @@ def test_combined_transcript_and_gui_mapping_skip_word_aligner_probe(tmp_path, m
             ],
         )
     ]
-    combined = ensure_combined_transcript(p, defaults=load_defaults())
+    combined = derive_combined_transcript(p, defaults=load_defaults())
     raw = combined_transcript_dict(p)
     assert combined.model_dump() == raw
+    assert p.combined_transcript is None
     mapped = map_transcript_utterances_to_timeline(p, raw, include_words=True)
     assert mapped is not None
     assert len(mapped["utterances"]) == 1

@@ -446,15 +446,17 @@ def test_transcript_service_export_srt_vtt(minimal_project):
     assert "line one" in srt.read_text(encoding="utf-8")
 
 
-def test_transcript_service_export_builds_missing_combined(minimal_project):
+def test_transcript_service_export_refuses_empty_text_without_initializing_combined(
+    minimal_project,
+):
     ws = ProjectWorkspace.open(minimal_project)
-    with patch("podcast_mcp.edits.transcript_search.TranscriptionEngine") as eng_cls:
-        eng_cls.return_value.merge_transcripts.return_value = CombinedTranscript(utterances=[])
-        # No dialogue words: the merge ran (mocked), found no turns, and nothing is written.
-        with pytest.raises(CodedError, match="Nothing to export"):
-            TranscriptService(ws).export(["srt"])
-
-    eng_cls.return_value.merge_transcripts.assert_called()
+    assert ws.project.combined_transcript is None
+    before = ws.path.read_bytes()
+    with pytest.raises(CodedError, match="Nothing to export"):
+        TranscriptService(ws).export(["srt"])
+    assert ws.project.combined_transcript is None
+    assert ws.path.read_bytes() == before
+    assert not (ws.project.transcripts_dir() / "combined.json").exists()
 
 
 def _host_dialogue(ws):
@@ -536,6 +538,30 @@ def test_transcript_combined_get_does_not_change_unsaved_project(minimal_project
     assert ws.project.combined_transcript is None
     assert "hi" in TranscriptService(ws).get(combined=True)
     assert ws.project.combined_transcript is None
+
+
+def test_transcript_combined_get_projects_current_words_without_repairing_stale_cache(
+    minimal_project,
+):
+    ws = ProjectWorkspace.open(minimal_project)
+    ws.project.transcripts = [
+        Transcript(track_id="host", words=[TranscriptWord(text="current", start=0.0, end=0.5)])
+    ]
+    ws.project.combined_transcript = CombinedTranscript(
+        utterances=[
+            CombinedUtterance(track_id="host", speaker="Host", start=0.0, end=0.5, text="previous")
+        ]
+    )
+    ws.save()
+    stored = ws.project.combined_transcript
+    before = ws.path.read_bytes()
+    mirror = ws.project.transcripts_dir() / "combined.json"
+    mirror_before = mirror.read_bytes()
+    body = TranscriptService(ws).get(combined=True)
+    assert "current" in body and "previous" not in body
+    assert ws.project.combined_transcript == stored
+    assert ws.path.read_bytes() == before
+    assert mirror.read_bytes() == mirror_before
 
 
 def test_transcript_service_single_track_returns_only_processed_id(minimal_project):

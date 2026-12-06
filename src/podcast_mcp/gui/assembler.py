@@ -93,11 +93,8 @@ def _raw_transcript(ws: ProjectWorkspace) -> dict[str, Any] | None:
         try:
             from podcast_mcp.edits.transcript_search import (
                 combined_transcript_dict,
-                ensure_combined_transcript,
             )
 
-            if project.combined_transcript is None:
-                ensure_combined_transcript(project, defaults=ws.effective_config())
             return combined_transcript_dict(project)
         except (ValueError, TypeError):
             return None

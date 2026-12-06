@@ -577,7 +577,10 @@ def test_reconcile_flag_mode_tags_text_match_loser_without_suppressing(tmp_path:
 
 @_ROOM_PAIR_MEASURED
 def test_reconcile_transcript_suppresses_bleed(tmp_path: Path):
+    from podcast_mcp.engines.transcript_sync import rebuild_combined
+
     project = _two_track_project(tmp_path)
+    rebuild_combined(project, defaults=load_defaults())
     pol = AnalysisPolicy(transcript_mode="reconcile", bleed_dominance_db=6.0)
 
     def fake_rms(project, track_id, t_start, t_end, **kwargs):

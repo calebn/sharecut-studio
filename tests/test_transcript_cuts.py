@@ -19,7 +19,7 @@ from podcast_mcp.edits.transcript_cuts import (
     time_range_from_utterance,
     time_range_from_words,
 )
-from podcast_mcp.edits.transcript_search import ensure_combined_transcript, search_transcript
+from podcast_mcp.edits.transcript_search import derive_combined_transcript, search_transcript
 from podcast_mcp.models import (
     Clip,
     CombinedTranscript,
@@ -414,12 +414,12 @@ def test_search_transcript_track_and_speaker_filters(tmp_path):
     assert search_transcript(proj, "coffee", speaker="Guest", defaults=load_defaults()) == []
 
 
-def test_ensure_combined_transcript_builds(tmp_path):
+def test_search_derives_combined_without_initializing_stored_transcript(tmp_path):
     proj = _project_with_transcript(tmp_path)
     proj.combined_transcript = None
     matches = search_transcript(proj, "coffee", defaults=load_defaults())
     assert matches
-    assert proj.combined_transcript is not None
+    assert proj.combined_transcript is None
 
 
 def test_search_transcript_skips_suppressed_words(tmp_path):
@@ -967,8 +967,11 @@ def test_combined_projection_rebuilds_from_saved_current_source_transcripts(tmp_
     path = save_project(proj, tmp_path / "episode.sharecut")
 
     reloaded = load_project(path)
-    rebuilt = ensure_combined_transcript(reloaded, defaults=load_defaults())
+    stored = reloaded.combined_transcript
+    assert stored is not None and stored.utterances[0].text == "old cache"
+    rebuilt = derive_combined_transcript(reloaded, defaults=load_defaults())
     assert [(u.source_id, u.text) for u in rebuilt.utterances] == [("A", "alpha")]
+    assert reloaded.combined_transcript == stored
     edited = reloaded.transcript_for_source("host", "B")
     assert edited is not None
     assert edited.user_edited is True
@@ -982,8 +985,10 @@ def test_combined_projection_rebuilds_from_saved_current_source_transcripts(tmp_
         .model_copy(update={"text": "beta changed", "suppressed": False})
     )
     reloaded.transcripts[1].user_edited = True
-    current = ensure_combined_transcript(reloaded, defaults=load_defaults())
+    current = derive_combined_transcript(reloaded, defaults=load_defaults())
     assert [u.text for u in current.utterances] == ["alpha", "beta changed"]
+    assert reloaded.combined_transcript == stored
+    assert load_project(path).combined_transcript == stored
 
 
 def test_format_transcript_timestamps(tmp_path):

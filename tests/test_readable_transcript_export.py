@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.edits.transcript_search import ensure_combined_transcript
+from podcast_mcp.engines.transcript_sync import rebuild_combined
 from podcast_mcp.export.transcript import ReadableTranscriptTimingError
 from podcast_mcp.models import (
     Clip,
@@ -46,7 +46,7 @@ def _workspace(path: Path) -> ProjectWorkspace:
         ),
         Transcript(track_id="guest", words=[_word("Reply.", 3)]),
     ]
-    ensure_combined_transcript(project, defaults=load_defaults())
+    rebuild_combined(project, defaults=load_defaults())
     save_project(project, path)
     return ProjectWorkspace.open(path)
 
@@ -69,7 +69,7 @@ def test_service_keeps_nonadjacent_speaker_turns_separate(minimal_project: Path)
         Transcript(track_id="host", words=[_word("A.", 0), _word("A-again.", 4)]),
         Transcript(track_id="guest", words=[_word("B.", 2)]),
     ]
-    ensure_combined_transcript(project, defaults=load_defaults())
+    rebuild_combined(project, defaults=load_defaults())
     save_project(project, ws.path)
 
     result = TranscriptService(ws).export(["readable.txt"])
@@ -86,7 +86,7 @@ def test_overlapping_speaker_runs_do_not_interleave_words(minimal_project: Path)
         Transcript(track_id="host", words=[_word("Host", 0), _word("continues.", 0.7)]),
         Transcript(track_id="guest", words=[_word("Guest", 0.4), _word("interrupts.", 0.9)]),
     ]
-    ensure_combined_transcript(project, defaults=load_defaults())
+    rebuild_combined(project, defaults=load_defaults())
     save_project(project, ws.path)
 
     result = TranscriptService(ProjectWorkspace.open(ws.path)).export(["readable.txt"])
@@ -143,7 +143,7 @@ def test_readable_output_keeps_corrections_and_drops_suppressed_words(
             ],
         )
     ]
-    ensure_combined_transcript(project, defaults=load_defaults())
+    rebuild_combined(project, defaults=load_defaults())
     save_project(project, ws.path)
 
     result = TranscriptService(ProjectWorkspace.open(ws.path)).export(["readable.txt"])
@@ -171,7 +171,7 @@ def test_readable_output_omits_cut_words_and_keeps_boundary_word(minimal_project
         Clip(id="before", track_id="host", source_start=0, source_end=1, timeline_start=0),
         Clip(id="after", track_id="host", source_start=2, source_end=4, timeline_start=2),
     ]
-    ensure_combined_transcript(project, defaults=load_defaults())
+    rebuild_combined(project, defaults=load_defaults())
     save_project(project, ws.path)
 
     result = TranscriptService(ProjectWorkspace.open(ws.path)).export(["readable.txt"])
@@ -248,7 +248,7 @@ def test_blank_entries_do_not_choose_the_turn_header(minimal_project: Path) -> N
     project.transcripts = [
         Transcript(track_id="host", words=[_word("  \n\t ", 0), _word("Visible.", 3)])
     ]
-    ensure_combined_transcript(project, defaults=load_defaults())
+    rebuild_combined(project, defaults=load_defaults())
     save_project(project, ws.path)
 
     result = TranscriptService(ProjectWorkspace.open(ws.path)).export(["readable.txt"])
@@ -299,7 +299,7 @@ def test_readable_projection_sorts_shifted_and_repeated_placements(minimal_proje
         ),
         Clip(id="repeat", track_id="host", source_start=0, source_end=1, timeline_start=5),
     ]
-    ensure_combined_transcript(project, defaults=load_defaults())
+    rebuild_combined(project, defaults=load_defaults())
     save_project(project, ws.path)
 
     result = TranscriptService(ProjectWorkspace.open(ws.path)).export(["readable.txt"])
@@ -319,7 +319,7 @@ def test_partial_reuse_keeps_each_clip_occurrence_in_source_order(minimal_projec
         Clip(id="first", track_id="host", source_start=0, source_end=1.5, timeline_start=0),
         Clip(id="second", track_id="host", source_start=1, source_end=2.5, timeline_start=10),
     ]
-    ensure_combined_transcript(project, defaults=load_defaults())
+    rebuild_combined(project, defaults=load_defaults())
     save_project(project, ws.path)
 
     result = TranscriptService(ProjectWorkspace.open(ws.path)).export(["readable.txt"])
@@ -346,7 +346,7 @@ def test_timed_placement_gap_allows_intervening_speaker(minimal_project: Path) -
             timing=ClipTiming(steps=[TimingStep(at=0.5, delta_sec=10)]),
         )
     ]
-    ensure_combined_transcript(project, defaults=load_defaults())
+    rebuild_combined(project, defaults=load_defaults())
     save_project(project, ws.path)
 
     result = TranscriptService(ProjectWorkspace.open(ws.path)).export(["readable.txt"])
@@ -405,7 +405,7 @@ def test_partial_word_repeated_placements_do_not_infer_count_from_duration(
         Clip(id="first", track_id="host", source_start=0, source_end=0.2, timeline_start=0),
         Clip(id="repeat", track_id="host", source_start=0, source_end=0.2, timeline_start=10),
     ]
-    ensure_combined_transcript(project, defaults=load_defaults())
+    rebuild_combined(project, defaults=load_defaults())
     save_project(project, ws.path)
 
     result = TranscriptService(ProjectWorkspace.open(ws.path)).export(["readable.txt"])
@@ -439,7 +439,7 @@ def test_word_crossing_virtual_pieces_occurs_once_per_clip(minimal_project: Path
         for offset in (0, 20)
     ]
     project.clips[1].id = "repeat"
-    ensure_combined_transcript(project, defaults=load_defaults())
+    rebuild_combined(project, defaults=load_defaults())
     save_project(project, ws.path)
 
     result = TranscriptService(ProjectWorkspace.open(ws.path)).export(["readable.txt"])
@@ -466,7 +466,7 @@ def test_zero_length_words_keep_clip_end_boundary_fallback(minimal_project: Path
     project.clips = [
         Clip(id="kept", track_id="host", source_start=0, source_end=1, timeline_start=3)
     ]
-    ensure_combined_transcript(project, defaults=load_defaults())
+    rebuild_combined(project, defaults=load_defaults())
     save_project(project, ws.path)
 
     result = TranscriptService(ProjectWorkspace.open(ws.path)).export(["readable.txt"])
@@ -500,7 +500,7 @@ def test_copied_source_on_another_lane_keeps_partial_occurrence_identity(
             timeline_start=10,
         ),
     ]
-    ensure_combined_transcript(project, defaults=load_defaults())
+    rebuild_combined(project, defaults=load_defaults())
     save_project(project, ws.path)
 
     result = TranscriptService(ProjectWorkspace.open(ws.path)).export(["readable.txt"])
@@ -590,7 +590,7 @@ def test_paragraph_reflow_uses_entry_boundaries_and_keeps_long_single_entry(
             ],
         )
     ]
-    ensure_combined_transcript(project, defaults=load_defaults())
+    rebuild_combined(project, defaults=load_defaults())
     save_project(project, ws.path)
 
     result = TranscriptService(ProjectWorkspace.open(ws.path)).export(["readable.txt"])
@@ -607,7 +607,7 @@ def test_blank_only_readable_export_refuses_to_publish(minimal_project: Path) ->
     ws = _workspace(minimal_project)
     project = load_project(ws.path)
     project.transcripts = [Transcript(track_id="host", words=[_word(" \n  ", 0)])]
-    ensure_combined_transcript(project, defaults=load_defaults())
+    rebuild_combined(project, defaults=load_defaults())
     save_project(project, ws.path)
     destination = (
         ProjectWorkspace.open(ws.path).project.export_dir() / "Readable_sample.readable.txt"
@@ -626,7 +626,7 @@ def test_paragraph_reflow_skips_decimal_dots_and_keeps_closing_quotes(
     project = load_project(ws.path)
     phrase = " ".join(["word"] * 78 + ["3.14", 'done."', "Next."])
     project.transcripts = [Transcript(track_id="host", words=[_word(phrase, 0)])]
-    ensure_combined_transcript(project, defaults=load_defaults())
+    rebuild_combined(project, defaults=load_defaults())
     save_project(project, ws.path)
 
     result = TranscriptService(ProjectWorkspace.open(ws.path)).export(["readable.txt"])

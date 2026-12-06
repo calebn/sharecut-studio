@@ -108,7 +108,6 @@ from podcast_mcp.engines.pcm_cache import TrackRmsCacheSet
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.timeline_render import timeline_duration_sec
 from podcast_mcp.engines.track_media import full_span_clip
-from podcast_mcp.engines.transcript_sync import rebuild_combined
 from podcast_mcp.engines.windowed_rms import WindowMiss
 from podcast_mcp.models import (
     MUTE_FADE_MS,
@@ -2004,7 +2003,6 @@ def _range_candidate(
         if edit_id in inexact:
             span = UnmuteSpan(track_id=track_id, source_id=source_id, start=start_s, end=end_s)
             history_only_writes.setdefault(edit_id, []).append(span.model_dump(mode="json"))
-    rebuild_combined(project, defaults=defaults)
     for edit, target in plans:
         spans = written.get(edit.id)
         archive_decision(

@@ -21,6 +21,8 @@ API paths, the wire `kind`, and this document's engineering sections. It never
 appears in UI copy, notifications, errors, MCP tool descriptions or user docs
 ([Terminology](communication-philosophy.md#terminology)).
 
+Placement-only landing and rollback preserve stored combined transcript text (including legacy and absent values); semantic changes to source transcripts refresh initialized combined once at the history boundary. See [history](history.md) for the transcript lifecycle.
+
 ## Scope and non-goals
 
 MVP is **audio**. Later work is on the ROADMAP — do not start it without a

@@ -135,7 +135,7 @@
     {
       "module": "services/document/transcript.py",
       "primitive": "ws.save",
-      "count": 2,
+      "count": 1,
       "reason": "Service handler body that runs inside the dispatcher and through legacy callers"
     }
   ]

@@ -7,7 +7,7 @@ from typing import Any
 
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.transcript_cuts import append_remove_decision, coalesce_edits
-from podcast_mcp.edits.transcript_search import ensure_combined_transcript
+from podcast_mcp.edits.transcript_search import derive_combined_transcript
 from podcast_mcp.models import CombinedUtterance, EditDecision, EpisodeProject
 from podcast_mcp.util.atomic_json import write_json_atomic, write_text_atomic
 from podcast_mcp.util.text import normalize_text
@@ -83,7 +83,7 @@ def build_focus_outline(
 ) -> dict[str, Any]:
     """Whole-episode segment map for narrative editing (agent or pipeline)."""
     cfg = defaults.get("focus", {})
-    combined = ensure_combined_transcript(project, defaults=defaults)
+    combined = derive_combined_transcript(project, defaults=defaults)
     segments = macro_focus_segments(
         combined.utterances,
         merge_gap_sec=float(cfg.get("segment_merge_gap_sec", 2.5)),
@@ -151,7 +151,7 @@ def _has_hook(text: str) -> bool:
 
 def _episode_duration(
     project: EpisodeProject,
-    segments: list[FocusSegment] | None = None,
+    segments: list[FocusSegment],
 ) -> float:
     best = 0.0
     for track in project.tracks:
@@ -161,9 +161,6 @@ def _episode_duration(
         return best
     if segments:
         return segments[-1].end
-    combined = project.combined_transcript
-    if combined and combined.utterances:
-        return combined.utterances[-1].end
     return 0.0
 
 
@@ -187,7 +184,7 @@ def propose_focus_cuts(
             e for e in project.edit_decisions if not (e.reason or "").startswith("focus:")
         ]
 
-    combined = ensure_combined_transcript(project, defaults=defaults)
+    combined = derive_combined_transcript(project, defaults=defaults)
     segments = macro_focus_segments(
         combined.utterances,
         merge_gap_sec=float(cfg.get("segment_merge_gap_sec", 2.5)),

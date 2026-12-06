@@ -79,21 +79,13 @@ def combined_transcript_dict(project: EpisodeProject) -> dict[str, list[dict[str
     }
 
 
-def ensure_combined_transcript(
+def derive_combined_transcript(
     project: EpisodeProject, *, defaults: EffectiveConfig
 ) -> CombinedTranscript:
-    if project.transcripts:
-        project.combined_transcript = merge_transcripts_via_engine(
-            project, defaults=defaults, engine_cls=TranscriptionEngine
-        )
+    """Read current per-source text without initializing or repairing the stored artifact."""
+    if not project.transcripts and project.combined_transcript is not None:
         return project.combined_transcript
-    if project.combined_transcript is not None:
-        return project.combined_transcript
-
-    project.combined_transcript = merge_transcripts_via_engine(
-        project, defaults=defaults, engine_cls=TranscriptionEngine
-    )
-    return project.combined_transcript
+    return merge_transcripts_via_engine(project, defaults=defaults, engine_cls=TranscriptionEngine)
 
 
 def search_transcript(
@@ -110,7 +102,7 @@ def search_transcript(
     if not q:
         return []
     matches: list[TranscriptMatch] = []
-    combined = ensure_combined_transcript(project, defaults=defaults)
+    combined = derive_combined_transcript(project, defaults=defaults)
     for idx, utt in enumerate(combined.utterances):
         if track_id and utt.track_id != track_id:
             continue

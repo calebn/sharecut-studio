@@ -28,7 +28,6 @@ from podcast_mcp.engines.ranges import SPAN_EPS_S
 from podcast_mcp.engines.reconciliation_state import mark_reconciliation_fresh
 from podcast_mcp.engines.session_timeline import SessionTimeline, clip_source_to_timeline_shift
 from podcast_mcp.engines.timeline_render import resolve_clip_audio_path
-from podcast_mcp.engines.transcript_sync import rebuild_combined
 from podcast_mcp.engines.window_render import RenderedLaneWindow
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.words_revision import set_word
@@ -392,7 +391,6 @@ def suppress_low_audibility_words(
             elif w.resolve_auto_suppression(True) != w.suppressed:
                 set_word(tr, i, w.model_copy(update={"suppressed": True}))
                 count += 1
-    rebuild_combined(project, defaults=defaults)
     return {"suppressed_count": count}
 
 

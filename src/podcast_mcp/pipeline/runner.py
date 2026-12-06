@@ -78,9 +78,15 @@ def _run_step_published(
     # the merge base; taking it outside the lock keeps the locked section to the copy.
     base = project_merge_data(work)
 
+    def publish() -> None:
+        with project_state_lock(project):
+            inputs_before = combined_inputs_key(project)
+            publish_project_changes(project, base, work)
+            rebuild_combined_if_inputs_moved(project, inputs_before, defaults=step_defaults)
+
     def persist_step() -> None:
         nonlocal base
-        publish_project_changes(project, base, work)
+        publish()
         base = project_merge_data(work)
         if persist is not None:
             persist()
@@ -92,7 +98,7 @@ def _run_step_published(
             summary = fn(work, step_defaults)
     except BaseException:
         try:
-            publish_project_changes(project, base, work)
+            publish()
         except ProjectMergeConflict:
             logger.warning(
                 "pipeline step %s failed; its partial changes conflict with a concurrent "
@@ -107,7 +113,7 @@ def _run_step_published(
     # A conflict here drops the step's project changes; stems, premix or master it already
     # wrote stay on disk. Each .hash names the snapshot it was built from, so freshness
     # judges them against the live project, and the re-run the conflict asks for reconciles.
-    publish_project_changes(project, base, work)
+    publish()
     return summary
 
 
@@ -340,26 +346,7 @@ class PipelineRunner:
                     reporter.message("pipeline", f"Running {name}")
                     step_prog.set_phase("running", title)
                     try:
-                        inputs_before = combined_inputs_key(project)
-                        try:
-                            outcome = _run_step_published(project, name, fn, step_defaults, persist)
-                        except BaseException:
-                            try:
-                                with project_state_lock(project):
-                                    rebuild_combined_if_inputs_moved(
-                                        project, inputs_before, defaults=self.defaults
-                                    )
-                            except Exception:
-                                logger.exception(
-                                    "pipeline step %s failed, and rebuilding the combined "
-                                    "transcript failed too",
-                                    name,
-                                )
-                            raise
-                        with project_state_lock(project):
-                            rebuild_combined_if_inputs_moved(
-                                project, inputs_before, defaults=self.defaults
-                            )
+                        outcome = _run_step_published(project, name, fn, step_defaults, persist)
                         summary = outcome.summary if isinstance(outcome, StepOutcome) else outcome
                         log = _current_log(project, run, log)
                         log.status = "ok"

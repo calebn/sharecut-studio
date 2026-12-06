@@ -289,6 +289,8 @@ class Case:
     """True when the command can change no word, so the commit may move nothing and combined stays as entered."""
 
     def outcome(self, state: State) -> Outcome:
+        if state is State.NONE or self.quirk == "h1":
+            return UNTOUCHED
         if state in self.s3_untouched:
             return UNTOUCHED
         if state in self.s2_changes:
@@ -353,8 +355,7 @@ def assert_contract(case: Case, state: State, seen: Observed) -> None:
 def combined_json_after(
     expect: CombinedTranscript | None, entry_json: dict[str, Any] | None
 ) -> dict[str, Any] | None:
-    has_utterances = expect is not None and bool(expect.utterances)
-    return json_of(expect) if has_utterances else entry_json
+    return json_of(expect) if expect is not None else entry_json
 
 
 def assert_channels(seen: Observed, expect: CombinedTranscript | None) -> None:
@@ -366,6 +367,8 @@ def assert_channels(seen: Observed, expect: CombinedTranscript | None) -> None:
     if seen.moved:
         assert seen.undo_memory == seen.entry
         assert seen.undo_saved == seen.entry
+        if seen.entry is not None:
+            assert seen.undo_json == json_of(seen.entry)
         assert seen.redo_memory == expect
         assert seen.redo_saved == expect
         assert seen.redo_json == seen.combined_json

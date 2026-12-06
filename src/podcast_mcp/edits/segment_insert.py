@@ -29,7 +29,6 @@ from podcast_mcp.engines.clips_ops import (
     update_timeline_duration,
 )
 from podcast_mcp.engines.track_ids import slug_track_id
-from podcast_mcp.engines.transcript_sync import rebuild_combined
 from podcast_mcp.models import (
     ChapterMarker,
     Clip,
@@ -276,7 +275,6 @@ def insert_segment(
         project.chapters.append(ChapterMarker(time=at, title=segment.chapter_title))
         project.chapters.sort(key=lambda chapter: chapter.time)
     update_timeline_duration(project)
-    rebuild_combined(project, defaults=defaults)
     extra = {} if placement == "ripple" else {"placement": placement}
     return change_summary(
         project,
