@@ -4504,7 +4504,10 @@
       "enum": [
         "remove",
         "mute",
-        "split"
+        "split",
+        "add_chapter",
+        "apply_ducking",
+        "set_envelope"
       ],
       "title": "EditDecisionType",
       "type": "string"
@@ -4722,6 +4725,7 @@
       "type": "object"
     },
     "EnvelopePoint": {
+      "description": "One volume automation keyframe in timeline seconds and linear gain.",
       "properties": {
         "id": {
           "minLength": 1,

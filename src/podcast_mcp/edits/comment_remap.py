@@ -8,7 +8,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from podcast_mcp.models import ChapterMarker, EditDecision, EpisodeProject, TimelineComment
+from podcast_mcp.engines.envelope_fades import shift_fade_point_id
+from podcast_mcp.models import (
+    ChapterMarker,
+    EditDecision,
+    EnvelopePoint,
+    EpisodeProject,
+    TimelineComment,
+)
 from podcast_mcp.models.episode import CutSpeech, RangeInterval
 
 _EPS = 1e-9
@@ -223,6 +230,41 @@ def shift_review_anchors_for_insert(
     ]
 
 
+def _decision_tracks_match(
+    project: EpisodeProject, edit: EditDecision, track_ids: set[str]
+) -> bool:
+    edit_tracks = set(edit.track_ids or ([edit.track_id] if edit.track_id else []))
+    if not edit_tracks:
+        all_tracks = {track.id for track in project.tracks}
+        return bool(all_tracks) and all_tracks <= track_ids
+    return edit_tracks <= track_ids
+
+
+def _shift_envelope_points_for_insert(
+    points: list[EnvelopePoint], at_time: float, duration_sec: float
+) -> list[EnvelopePoint]:
+    out: list[EnvelopePoint] = []
+    for point in points:
+        new_time = max(start_after_insert(point.time, at_time, duration_sec), 0.0)
+        new_id = shift_fade_point_id(point.id, point.time, new_time, point.value)
+        out.append(point.model_copy(update={"id": new_id, "time": new_time}))
+    return out
+
+
+def _shift_envelope_points_for_replace(
+    points: list[EnvelopePoint], to_sec: float, delta: float
+) -> list[EnvelopePoint]:
+    out: list[EnvelopePoint] = []
+    for point in points:
+        if point.time < to_sec - _EPS:
+            out.append(point)
+            continue
+        new_time = max(point.time + delta, 0.0)
+        new_id = shift_fade_point_id(point.id, point.time, new_time, point.value)
+        out.append(point.model_copy(update={"id": new_id, "time": new_time}))
+    return out
+
+
 def shift_pending_decisions_for_insert(
     project: EpisodeProject,
     at_time: float,
@@ -231,15 +273,16 @@ def shift_pending_decisions_for_insert(
 ) -> None:
     """Move pending timeline-timebase edit decisions for a gap opened on ``track_ids`` (mutates project).
 
-    Only decisions whose tracks are all among them move; an interval starting at or
-    after the point moves and one the point falls inside grows. A source-timebase decision
-    follows its clips, but its ``source_timeline_span`` witness (a timeline-clock placement check)
-    moves with them; a recorded ``cut_speech`` moves with either kind. Exact ranges are
-    re-checked at approval, and applied records stay.
+    Only decisions whose tracks are all among them move (episode-wide markers move only when
+    every project track moves); an interval starting at or after the point moves and one the
+    point falls inside grows. A source-timebase decision follows its clips, but its
+    ``source_timeline_span`` witness (a timeline-clock placement check) moves with them; a
+    recorded ``cut_speech`` moves with either kind. Exact ranges are re-checked at approval,
+    and applied records stay.
     """
     project.editorial.edit_decisions = [
         _shifted_decision(edit, at_time, duration_sec)
-        if set(edit.track_ids or [edit.track_id]) <= track_ids
+        if _decision_tracks_match(project, edit, track_ids)
         else edit
         for edit in project.editorial.edit_decisions
     ]
@@ -250,12 +293,51 @@ def _shifted_decision(edit: EditDecision, at_time: float, duration_sec: float) -
         return edit
     update: dict[str, object] = {}
     if edit.timebase == "timeline":
-        update["start"] = start_after_insert(edit.start, at_time, duration_sec)
-        update["end"] = (
+        new_start = max(start_after_insert(edit.start, at_time, duration_sec), 0.0)
+        raw_end = (
             end_after_insert(edit.start, edit.end, at_time, duration_sec)
             if edit.end > edit.start
             else start_after_insert(edit.end, at_time, duration_sec)
         )
+        update["start"] = new_start
+        update["end"] = max(raw_end, new_start)
+        if edit.chapter_proposal is not None:
+            chapter = edit.chapter_proposal
+            prop_time = max(start_after_insert(chapter.time, at_time, duration_sec), 0.0)
+            if chapter.end is not None:
+                raw_prop_end = (
+                    end_after_insert(chapter.time, chapter.end, at_time, duration_sec)
+                    if chapter.end > chapter.time
+                    else start_after_insert(chapter.end, at_time, duration_sec)
+                )
+                prop_end: float | None = max(raw_prop_end, prop_time)
+            else:
+                prop_end = None
+            update["chapter_proposal"] = chapter.model_copy(
+                update={"time": prop_time, "end": prop_end}
+            )
+            update["start"] = prop_time
+            update["end"] = prop_end if prop_end is not None else prop_time
+        if edit.envelope_proposal is not None:
+            env = edit.envelope_proposal
+            shifted_pts = _shift_envelope_points_for_insert(env.points, at_time, duration_sec)
+            env_update: dict[str, object] = {"points": shifted_pts}
+            if env.expected_points is not None:
+                env_update["expected_points"] = _shift_envelope_points_for_insert(
+                    env.expected_points, at_time, duration_sec
+                )
+            update["envelope_proposal"] = env.model_copy(update=env_update)
+            if shifted_pts:
+                update["start"] = min(pt.time for pt in shifted_pts)
+                update["end"] = max(pt.time for pt in shifted_pts)
+        if (duck := edit.ducking_proposal) is not None and duck.expected_points is not None:
+            update["ducking_proposal"] = duck.model_copy(
+                update={
+                    "expected_points": _shift_envelope_points_for_insert(
+                        duck.expected_points, at_time, duration_sec
+                    )
+                }
+            )
     elif edit.source_timeline_span is not None:
         witness = _shifted_range(edit.source_timeline_span, at_time, duration_sec)
         if witness is not None:
@@ -351,12 +433,12 @@ def remap_review_anchors_for_replace(
     return clamped
 
 
-def _movable_decision(edit: EditDecision, track_ids: set[str]) -> bool:
+def _movable_decision(project: EpisodeProject, edit: EditDecision, track_ids: set[str]) -> bool:
     return (
         not edit.applied
         and edit.timebase == "timeline"
         and edit.exact_range is None
-        and set(edit.track_ids or [edit.track_id]) <= track_ids
+        and _decision_tracks_match(project, edit, track_ids)
     )
 
 
@@ -366,7 +448,7 @@ def pending_decisions_in_range(
     """Ids of pending timeline decisions on ``track_ids`` that overlap the inside of the range."""
     found: list[str] = []
     for edit in project.editorial.edit_decisions:
-        if not _movable_decision(edit, track_ids):
+        if not _movable_decision(project, edit, track_ids):
             continue
         if edit.end > edit.start:
             overlaps = edit.start < to_sec - _EPS and edit.end > from_sec + _EPS
@@ -377,13 +459,91 @@ def pending_decisions_in_range(
     return found
 
 
+def _shifted_decision_for_replace(
+    project: EpisodeProject, edit: EditDecision, to_sec: float, delta: float, track_ids: set[str]
+) -> EditDecision:
+    if not _movable_decision(project, edit, track_ids):
+        return edit
+    if edit.start >= to_sec - _EPS:
+        new_start = max(edit.start + delta, 0.0)
+        new_end = max(edit.end + delta, new_start)
+        update: dict[str, object] = {"start": new_start, "end": new_end}
+        if edit.chapter_proposal is not None:
+            chapter = edit.chapter_proposal
+            prop_time = max(chapter.time + delta, 0.0)
+            prop_end = max(chapter.end + delta, prop_time) if chapter.end is not None else None
+            update["chapter_proposal"] = chapter.model_copy(
+                update={"time": prop_time, "end": prop_end}
+            )
+            update["start"] = prop_time
+            update["end"] = prop_end if prop_end is not None else prop_time
+        if edit.envelope_proposal is not None:
+            env = edit.envelope_proposal
+            shifted_pts = _shift_envelope_points_for_replace(env.points, to_sec, delta)
+            env_update: dict[str, object] = {"points": shifted_pts}
+            if env.expected_points is not None:
+                env_update["expected_points"] = _shift_envelope_points_for_replace(
+                    env.expected_points, to_sec, delta
+                )
+            update["envelope_proposal"] = env.model_copy(update=env_update)
+            if shifted_pts:
+                update["start"] = min(pt.time for pt in shifted_pts)
+                update["end"] = max(pt.time for pt in shifted_pts)
+        if (duck := edit.ducking_proposal) is not None and duck.expected_points is not None:
+            update["ducking_proposal"] = duck.model_copy(
+                update={
+                    "expected_points": _shift_envelope_points_for_replace(
+                        duck.expected_points, to_sec, delta
+                    )
+                }
+            )
+        return edit.model_copy(update=update)
+
+    update = {}
+    if edit.envelope_proposal is not None:
+        env = edit.envelope_proposal
+        shifted_pts = _shift_envelope_points_for_replace(env.points, to_sec, delta)
+        shifted_exp = (
+            _shift_envelope_points_for_replace(env.expected_points, to_sec, delta)
+            if env.expected_points is not None
+            else None
+        )
+        if (
+            shifted_pts != env.points
+            or shifted_exp != env.expected_points
+            or edit.end >= to_sec - _EPS
+        ):
+            env_update = {"points": shifted_pts}
+            if shifted_exp is not None:
+                env_update["expected_points"] = shifted_exp
+            update["envelope_proposal"] = env.model_copy(update=env_update)
+            if shifted_pts:
+                update["start"] = min(pt.time for pt in shifted_pts)
+                update["end"] = max(pt.time for pt in shifted_pts)
+            else:
+                update["end"] = max(edit.end + delta, edit.start)
+    if edit.ducking_proposal is not None:
+        duck = edit.ducking_proposal
+        shifted_exp = (
+            _shift_envelope_points_for_replace(duck.expected_points, to_sec, delta)
+            if duck.expected_points is not None
+            else None
+        )
+        if shifted_exp != duck.expected_points or edit.end >= to_sec - _EPS:
+            if shifted_exp is not None:
+                update["ducking_proposal"] = duck.model_copy(
+                    update={"expected_points": shifted_exp}
+                )
+            if edit.end >= to_sec - _EPS:
+                update["end"] = max(edit.end + delta, edit.start)
+    return edit.model_copy(update=update) if update else edit
+
+
 def shift_pending_decisions_for_replace(
     project: EpisodeProject, to_sec: float, delta: float, track_ids: set[str]
 ) -> None:
     """Move pending timeline decisions on ``track_ids`` that start at or after ``to_sec`` by ``delta``."""
     project.editorial.edit_decisions = [
-        edit.model_copy(update={"start": edit.start + delta, "end": edit.end + delta})
-        if _movable_decision(edit, track_ids) and edit.start >= to_sec - _EPS
-        else edit
+        _shifted_decision_for_replace(project, edit, to_sec, delta, track_ids)
         for edit in project.editorial.edit_decisions
     ]

@@ -136,6 +136,15 @@ def _check_edit_decisions(decisions: list[EditDecision], violations: list[str]) 
                     violations.append(
                         f"edit_decisions[{idx}] ({decision.id!r}): split end must be >= start"
                     )
+            elif decision.type in (
+                EditDecisionType.ADD_CHAPTER,
+                EditDecisionType.APPLY_DUCKING,
+                EditDecisionType.SET_ENVELOPE,
+            ):
+                if decision.end < decision.start:
+                    violations.append(
+                        f"edit_decisions[{idx}] ({decision.id!r}): end must be >= start"
+                    )
             elif decision.end <= decision.start:
                 violations.append(f"edit_decisions[{idx}] ({decision.id!r}): end must be > start")
         if not _is_finite(decision.crossfade_ms) or decision.crossfade_ms < 0:

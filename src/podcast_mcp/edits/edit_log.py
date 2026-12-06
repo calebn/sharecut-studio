@@ -94,7 +94,11 @@ def archive_decision(
     track_ids: list[str] | None = None,
     inverse: AppliedEditInverse | None = None,
 ) -> AppliedEditRecord:
-    ids = list(track_ids) if track_ids is not None else [decision.track_id]
+    ids = (
+        list(track_ids)
+        if track_ids is not None
+        else ([decision.track_id] if decision.track_id else [])
+    )
     record = AppliedEditRecord(
         id=_new_log_id(),
         applied_at=datetime.now(UTC).isoformat(),

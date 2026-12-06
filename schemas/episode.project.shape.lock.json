@@ -1,5 +1,5 @@
 {
-  "project_version": "2.7",
+  "project_version": "2.8",
   "schemas": {
     "serialization": {
       "$defs": {
@@ -494,6 +494,46 @@
             },
             "title": {
               "type": "string"
+            }
+          },
+          "required": [
+            "time",
+            "title"
+          ],
+          "type": "object"
+        },
+        "ChapterProposal": {
+          "additionalProperties": false,
+          "properties": {
+            "end": {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "time": {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            "title": {
+              "type": "string"
+            },
+            "url": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
             }
           },
           "required": [
@@ -1033,6 +1073,171 @@
           },
           "type": "object"
         },
+        "DuckingProposal": {
+          "additionalProperties": false,
+          "properties": {
+            "attack_sec": {
+              "default": 0.25,
+              "maximum": 10.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            "depth_db": {
+              "anyOf": [
+                {
+                  "maximum": 0.0,
+                  "minimum": -40.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "dialogue_track_ids": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 64,
+                  "minItems": 1,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "expected_plan_token": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "expected_points": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/$defs/EnvelopePoint"
+                  },
+                  "maxItems": 10000,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "hold_sec": {
+              "default": 0.35,
+              "maximum": 10.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            "min_gap_sec": {
+              "default": 0.8,
+              "maximum": 10.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            "min_speech_sec": {
+              "default": 0.12,
+              "maximum": 10.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            "plan_token": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "point_count": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "region_count": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "release_sec": {
+              "default": 0.8,
+              "maximum": 10.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            "resolved_depth_db": {
+              "anyOf": [
+                {
+                  "maximum": 0.0,
+                  "minimum": -40.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "target_track_ids": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "track_ids": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 64,
+                  "minItems": 1,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            }
+          },
+          "type": "object"
+        },
         "EdgeFade": {
           "properties": {
             "fade_ms": {
@@ -1126,6 +1331,17 @@
               ],
               "default": null
             },
+            "chapter_proposal": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ChapterProposal"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
             "crossfade_ms": {
               "default": 10,
               "type": "integer"
@@ -1152,8 +1368,30 @@
               ],
               "default": null
             },
+            "ducking_proposal": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/DuckingProposal"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
             "end": {
               "type": "number"
+            },
+            "envelope_proposal": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/EnvelopeProposal"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
             },
             "exact_range": {
               "anyOf": [
@@ -1244,7 +1482,15 @@
               "type": "string"
             },
             "track_id": {
-              "type": "string"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
             },
             "track_ids": {
               "anyOf": [
@@ -1267,7 +1513,6 @@
           },
           "required": [
             "id",
-            "track_id",
             "start",
             "end"
           ],
@@ -1277,7 +1522,10 @@
           "enum": [
             "remove",
             "mute",
-            "split"
+            "split",
+            "add_chapter",
+            "apply_ducking",
+            "set_envelope"
           ],
           "type": "string"
         },
@@ -1334,6 +1582,73 @@
           },
           "type": "object"
         },
+        "EnvelopePoint": {
+          "properties": {
+            "id": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "time": {
+              "minimum": 0,
+              "type": "number"
+            },
+            "value": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "time",
+            "value"
+          ],
+          "type": "object"
+        },
+        "EnvelopeProposal": {
+          "additionalProperties": false,
+          "properties": {
+            "expected_points": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/$defs/EnvelopePoint"
+                  },
+                  "maxItems": 10000,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "point_count": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "points": {
+              "items": {
+                "$ref": "#/$defs/EnvelopePoint"
+              },
+              "maxItems": 10000,
+              "type": "array"
+            },
+            "track_id": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "track_id"
+          ],
+          "type": "object"
+        },
         "EpisodeProject": {
           "properties": {
             "document_sync": {
@@ -1376,7 +1691,7 @@
               "$ref": "#/$defs/TranscriptsSection"
             },
             "version": {
-              "default": "2.7",
+              "default": "2.8",
               "type": "string"
             }
           },
@@ -5089,6 +5404,46 @@
           ],
           "type": "object"
         },
+        "ChapterProposal": {
+          "additionalProperties": false,
+          "properties": {
+            "end": {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "time": {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            "title": {
+              "type": "string"
+            },
+            "url": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            }
+          },
+          "required": [
+            "time",
+            "title"
+          ],
+          "type": "object"
+        },
         "ClearExtractedBed": {
           "properties": {
             "kind": {
@@ -5620,6 +5975,171 @@
           },
           "type": "object"
         },
+        "DuckingProposal": {
+          "additionalProperties": false,
+          "properties": {
+            "attack_sec": {
+              "default": 0.25,
+              "maximum": 10.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            "depth_db": {
+              "anyOf": [
+                {
+                  "maximum": 0.0,
+                  "minimum": -40.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "dialogue_track_ids": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 64,
+                  "minItems": 1,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "expected_plan_token": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "expected_points": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/$defs/EnvelopePoint"
+                  },
+                  "maxItems": 10000,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "hold_sec": {
+              "default": 0.35,
+              "maximum": 10.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            "min_gap_sec": {
+              "default": 0.8,
+              "maximum": 10.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            "min_speech_sec": {
+              "default": 0.12,
+              "maximum": 10.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            "plan_token": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "point_count": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "region_count": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "release_sec": {
+              "default": 0.8,
+              "maximum": 10.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            "resolved_depth_db": {
+              "anyOf": [
+                {
+                  "maximum": 0.0,
+                  "minimum": -40.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "target_track_ids": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "track_ids": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 64,
+                  "minItems": 1,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            }
+          },
+          "type": "object"
+        },
         "EdgeFade": {
           "properties": {
             "fade_ms": {
@@ -5713,6 +6233,17 @@
               ],
               "default": null
             },
+            "chapter_proposal": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ChapterProposal"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
             "crossfade_ms": {
               "default": 10,
               "type": "integer"
@@ -5739,8 +6270,30 @@
               ],
               "default": null
             },
+            "ducking_proposal": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/DuckingProposal"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
             "end": {
               "type": "number"
+            },
+            "envelope_proposal": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/EnvelopeProposal"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
             },
             "exact_range": {
               "anyOf": [
@@ -5831,7 +6384,15 @@
               "type": "string"
             },
             "track_id": {
-              "type": "string"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
             },
             "track_ids": {
               "anyOf": [
@@ -5854,7 +6415,6 @@
           },
           "required": [
             "id",
-            "track_id",
             "start",
             "end"
           ],
@@ -5864,7 +6424,10 @@
           "enum": [
             "remove",
             "mute",
-            "split"
+            "split",
+            "add_chapter",
+            "apply_ducking",
+            "set_envelope"
           ],
           "type": "string"
         },
@@ -5921,6 +6484,73 @@
           },
           "type": "object"
         },
+        "EnvelopePoint": {
+          "properties": {
+            "id": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "time": {
+              "minimum": 0,
+              "type": "number"
+            },
+            "value": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "time",
+            "value"
+          ],
+          "type": "object"
+        },
+        "EnvelopeProposal": {
+          "additionalProperties": false,
+          "properties": {
+            "expected_points": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/$defs/EnvelopePoint"
+                  },
+                  "maxItems": 10000,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "point_count": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "points": {
+              "items": {
+                "$ref": "#/$defs/EnvelopePoint"
+              },
+              "maxItems": 10000,
+              "type": "array"
+            },
+            "track_id": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "track_id"
+          ],
+          "type": "object"
+        },
         "EpisodeProject": {
           "properties": {
             "document_sync": {
@@ -5963,7 +6593,7 @@
               "$ref": "#/$defs/TranscriptsSection"
             },
             "version": {
-              "default": "2.7",
+              "default": "2.8",
               "type": "string"
             }
           },
@@ -9186,6 +9816,7 @@
     "BoundPad": "forbid",
     "BoundPadLane": "forbid",
     "ChapterMarker": "ignore",
+    "ChapterProposal": "forbid",
     "ClearExtractedBed": "ignore",
     "Clip": "ignore",
     "ClipBleedRestore": "ignore",
@@ -9201,9 +9832,12 @@
     "CutSpeechTrack": "ignore",
     "CutSpeechWord": "ignore",
     "DocumentSyncSection": "ignore",
+    "DuckingProposal": "forbid",
     "EdgeFade": "ignore",
     "EditDecision": "ignore",
     "EditorialSection": "ignore",
+    "EnvelopePoint": "ignore",
+    "EnvelopeProposal": "forbid",
     "EpisodeProject": "ignore",
     "ExactRangeTarget": "forbid",
     "ExtractedBedEntry": "ignore",

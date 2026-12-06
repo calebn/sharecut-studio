@@ -47,6 +47,7 @@ SHARED_FIELDS: dict[str, str] = {
         "rel_path request_sec rms_db seed_sec source_id speech_prob start"
     ),
     "ChapterMarker": ("image_url time title"),
+    "ChapterProposal": ("end time title url"),
     "Clip": (
         "bleed_restore fade_in_curve fade_in_ms fade_out_curve fade_out_ms gain_db id join_in_mode mute_regions "
         "off_speaker_mute_regions segment_ref source_end source_id source_start timeline_start timing track_id"
@@ -63,6 +64,13 @@ SHARED_FIELDS: dict[str, str] = {
     "CutSpeechTrack": ("sound_spans speaker track_id words"),
     "CutSpeechWord": ("text timeline_end timeline_start"),
     "DocumentSyncSection": "last_command guest_post_receipts",  # Source cuts write neither.
+    "DuckingProposal": (
+        "attack_sec depth_db dialogue_track_ids expected_plan_token expected_points "
+        "hold_sec min_gap_sec min_speech_sec plan_token point_count region_count "
+        "release_sec resolved_depth_db target_track_ids track_ids"
+    ),
+    "EnvelopePoint": ("id time value"),
+    "EnvelopeProposal": ("expected_points point_count points track_id"),
     "FeedSection": ("first_exported_at guid pins show_id"),
     "Pin": ("basis by value"),
     "ExactRangeTarget": ("clips intervals kind media_seals track_ids"),

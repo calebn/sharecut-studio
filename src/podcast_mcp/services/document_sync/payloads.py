@@ -52,6 +52,7 @@ from podcast_mcp.models.episode import (
     RangeInterval,
 )
 from podcast_mcp.models.feed import FieldValue, PinAuthor
+from podcast_mcp.models.pending_ops import ENVELOPE_POINTS_MAX, EnvelopePoint
 from podcast_mcp.segments.position import parse_placement, parse_position
 from podcast_mcp.services.document_sync.commands import ClientRole, DocumentCommand
 from podcast_mcp.services.document_sync.errors import (
@@ -93,12 +94,6 @@ EditModeField = Annotated[
 ]
 
 
-class EnvelopePoint(BaseModel):
-    id: str = Field(default_factory=lambda: uuid4().hex, min_length=1)
-    time: float = Field(ge=0, allow_inf_nan=False)
-    value: float = Field(allow_inf_nan=False)
-
-
 class ExpectedEnvelopePoint(EnvelopePoint):
     """A baseline point; unlike a new point, its identity is never implicit."""
 
@@ -106,7 +101,6 @@ class ExpectedEnvelopePoint(EnvelopePoint):
 
 
 # Bounds the O(n) baseline comparison that runs inside the document transaction.
-ENVELOPE_POINTS_MAX = 10_000
 FADE_RECOMMENDATIONS_MAX = 10_000
 
 

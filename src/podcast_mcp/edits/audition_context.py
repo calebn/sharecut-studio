@@ -1346,6 +1346,8 @@ def _edits_in_window(
         elif requested:
             # A stale selection belongs in its requested window without claiming placed edges.
             tl = requested
+        elif e.timebase == "timeline" or e.track_id is None:
+            tl = [(float(e.start), float(e.end))]
         else:
             tl = st.map_source_span(e.track_id, SourceSec(e.start), SourceSec(e.end))
         if tl:
@@ -1353,14 +1355,14 @@ def _edits_in_window(
             tl_end = max(b for _, b in tl)
             if tl_end < timeline_start or tl_start > timeline_end:
                 continue
-        else:
+        elif e.track_id is not None:
             mid_src = (e.start + e.end) / 2.0
             mid_tl = st.source_to_timeline(e.track_id, SourceSec(mid_src))
-            if mid_tl is None:
-                continue
-            if not (timeline_start <= float(mid_tl) <= timeline_end):
+            if mid_tl is None or not (timeline_start <= float(mid_tl) <= timeline_end):
                 continue
             tl_start, tl_end = float(mid_tl), float(mid_tl)
+        else:
+            continue
         entry: dict[str, Any] = {
             "id": e.id,
             "track_id": e.track_id,
@@ -1372,11 +1374,7 @@ def _edits_in_window(
         }
         if full:
             entry.update(
-                {
-                    "source_start": e.start,
-                    "source_end": e.end,
-                    "boundary_mode": e.boundary_mode,
-                }
+                {"source_start": e.start, "source_end": e.end, "boundary_mode": e.boundary_mode}
             )
         if edges is not None and target is not None:
             entry["cut_edges"] = edges.report(target) if isinstance(target, CutTarget) else target

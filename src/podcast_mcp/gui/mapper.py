@@ -59,7 +59,7 @@ def map_pending_edits_to_timeline(
     rows: list[dict[str, Any]] = []
     for decision in decisions:
         type_val = decision.type.value if hasattr(decision.type, "value") else str(decision.type)
-        track_ids = list(decision.track_ids) if decision.track_ids else [decision.track_id]
+        track_ids = list(decision.track_ids or ([decision.track_id] if decision.track_id else []))
         timeline_start: float | None
         timeline_end: float | None
         source_start_timeline: float | None
@@ -78,15 +78,15 @@ def map_pending_edits_to_timeline(
             at = float(decision.start)
             mappable = True
             timeline_start = at
-            timeline_end = float(decision.end)
-            if abs(timeline_end - timeline_start) < 1e-9:
-                # Zero-width blade marker - give overlay a visible 1-frame span.
-                timeline_end = at
+            raw_end = float(decision.end)
+            timeline_end = at if abs(raw_end - at) < 1e-9 else raw_end
             timeline_spans = [{"start": timeline_start, "end": max(timeline_end, at)}]
-            source_start = at
-            source_end = at
-            source_start_timeline = None
-            source_end_timeline = None
+            source_start = source_end = at
+            source_start_timeline = source_end_timeline = None
+        elif decision.track_id is None:
+            mappable, timeline_spans, timeline_start, timeline_end = False, [], None, None
+            source_start, source_end = decision.start, decision.end
+            source_start_timeline = source_end_timeline = None
         else:
             source_scoped = (
                 type_val == EditDecisionType.REMOVE.value
@@ -103,20 +103,18 @@ def map_pending_edits_to_timeline(
                 mappable, timeline_spans, timeline_start, timeline_end = map_source_span_fields(
                     timeline, decision.track_id, decision.start, decision.end
                 )
-            source_start = decision.start
-            source_end = decision.end
+            source_start, source_end = decision.start, decision.end
             if source_scoped:
-                source_start_timeline = timeline_start
-                source_end_timeline = timeline_end
+                source_start_timeline, source_end_timeline = timeline_start, timeline_end
             else:
-                start_point = timeline.source_to_timeline(
+                start_pt = timeline.source_to_timeline(
                     decision.track_id, SourceSec(float(source_start))
                 )
-                end_point = timeline.source_to_timeline(
+                end_pt = timeline.source_to_timeline(
                     decision.track_id, SourceSec(float(source_end))
                 )
-                source_start_timeline = float(start_point) if start_point is not None else None
-                source_end_timeline = float(end_point) if end_point is not None else None
+                source_start_timeline = float(start_pt) if start_pt is not None else None
+                source_end_timeline = float(end_pt) if end_pt is not None else None
         preview = preview_window_for_edit(project, decision)
         rows.append(
             {
@@ -125,7 +123,7 @@ def map_pending_edits_to_timeline(
                 else None,
                 "id": decision.id,
                 "author": decision.author,
-                "track_id": decision.track_id,
+                "track_id": decision.track_id or "",
                 "track_ids": track_ids,
                 "type": type_val,
                 "reason": decision.reason,
@@ -150,7 +148,7 @@ def map_pending_edits_to_timeline(
                 "listen_one_by_one": is_listen_one_by_one_hit(decision),
                 **_unsure_fields(unsure_words, decision.id),
                 **review_fields(decision.reason),
-                "why": why_line(decision, speaker_name=speaker_names.get(decision.track_id)),
+                "why": why_line(decision, speaker_name=speaker_names.get(decision.track_id or "")),
             }
         )
     return rows

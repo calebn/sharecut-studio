@@ -34,6 +34,12 @@ from podcast_mcp.models.edit_inverses import (
 )
 from podcast_mcp.models.feed import FeedSection
 from podcast_mcp.models.history import ProjectHistory
+from podcast_mcp.models.pending_ops import (
+    ChapterProposal,
+    DuckingProposal,
+    EditTimebase,
+    EnvelopeProposal,
+)
 from podcast_mcp.models.project_format import SUPPORTED_PROJECT_VERSION, require_v2_document
 from podcast_mcp.models.words_revision import (
     bump_words_revision,
@@ -71,6 +77,9 @@ class EditDecisionType(StrEnum):
     MUTE = "mute"
     # Blade / razor: start == end is the cut time; timebase is usually timeline.
     SPLIT = "split"
+    ADD_CHAPTER = "add_chapter"
+    APPLY_DUCKING = "apply_ducking"
+    SET_ENVELOPE = "set_envelope"
 
 
 class CutIntent(StrEnum):
@@ -786,7 +795,7 @@ class BoundPad(BaseModel):
 
 class EditDecision(BaseModel):
     id: str
-    track_id: str
+    track_id: str | None = None
     type: EditDecisionType = EditDecisionType.REMOVE
     start: float
     end: float
@@ -818,8 +827,8 @@ class EditDecision(BaseModel):
     cut_speech: CutSpeech | None = None
     # Multi-track ops (split); when None, use [track_id].
     track_ids: list[str] | None = None
-    # Clock for start/end. remove/mute are source; blade split is timeline.
-    timebase: str = "source"
+    # Clock for start/end. remove/mute are source; blade split and pending ops are timeline.
+    timebase: str = EditTimebase.SOURCE
     source_id: str | None = None
     source_timeline_span: RangeInterval | None = None
     exact_range: ExactRangeTarget | None = None
@@ -828,6 +837,9 @@ class EditDecision(BaseModel):
     # The room tone this pending cut's pad plays, bound when it was proposed so a preview and
     # every later approve play one fill (#3600). None: not bound yet; apply picks fresh.
     bound_pad: BoundPad | None = None
+    chapter_proposal: ChapterProposal | None = None
+    ducking_proposal: DuckingProposal | None = None
+    envelope_proposal: EnvelopeProposal | None = None
 
 
 class CommentActionItem(BaseModel):

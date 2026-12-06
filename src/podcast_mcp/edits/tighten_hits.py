@@ -24,7 +24,7 @@ from podcast_mcp.edits.tighten_reasons import (
     reason_flags,
     repeated_word,
 )
-from podcast_mcp.models import EditDecision
+from podcast_mcp.models import EditDecision, EditDecisionType
 
 
 def is_tighten_reason(reason: str | None) -> bool:
@@ -88,6 +88,18 @@ def why_line(decision: EditDecision, *, speaker_name: str | None) -> str | None:
     """One short sentence saying why this edit is suggested, or ``None`` for no line."""
     if decision.author is not None:
         return None
+    if decision.type == EditDecisionType.ADD_CHAPTER:
+        title = _plain(decision.chapter_proposal.title) if decision.chapter_proposal else None
+        return f"Chapter “{title}”" if title else "Add chapter marker"
+    if decision.type == EditDecisionType.APPLY_DUCKING:
+        proposal = decision.ducking_proposal
+        depth = proposal.resolved_depth_db if proposal is not None else None
+        if depth is None and proposal is not None:
+            depth = proposal.depth_db
+        return f"Duck music ({depth:g} dB)" if depth is not None else "Duck music under dialogue"
+    if decision.type == EditDecisionType.SET_ENVELOPE:
+        name = _plain(speaker_name)
+        return f"Set {name} volume envelope" if name else "Set volume envelope"
     kind = sound_kind(decision.reason)
     name = _plain(speaker_name)
     if kind == "filler":

@@ -5,7 +5,7 @@ from typing import Any
 
 from podcast_mcp.util.coded_error import CodedValueError
 
-SUPPORTED_PROJECT_VERSION = "2.7"
+SUPPORTED_PROJECT_VERSION = "2.8"
 
 Step = Callable[[dict[str, Any]], None]
 
@@ -48,6 +48,13 @@ def _add_split_rejoin_inverses(data: dict[str, Any]) -> None:
     """
 
 
+def _add_pending_op_proposals(data: dict[str, Any]) -> None:
+    """2.7 to 2.8: ``EditDecision`` adds reviewable chapter/ducking/envelope proposal fields.
+
+    Older files only carry cut/mute/split decisions with string ``track_id`` and open as-is.
+    """
+
+
 # One entry per released format: the version it moves to, and the edit that moves a document
 # there. Shared by `podcast episode upgrade` and the in-memory migration in `load_project`.
 STEPS: dict[str, tuple[str, Step]] = {
@@ -58,6 +65,7 @@ STEPS: dict[str, tuple[str, Step]] = {
     "2.4": ("2.5", _add_bound_pad_pick),
     "2.5": ("2.6", _add_pipeline_auto_edit_inverses),
     "2.6": ("2.7", _add_split_rejoin_inverses),
+    "2.7": ("2.8", _add_pending_op_proposals),
 }
 
 

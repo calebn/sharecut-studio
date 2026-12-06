@@ -12,6 +12,7 @@ from itertools import pairwise
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
 from podcast_mcp.edits.cut_quality import fade_reach_sec
+from podcast_mcp.edits.pending_ops import require_track_id
 from podcast_mcp.edits.ripple import ripple_track_ids
 from podcast_mcp.edits.session_air import GeometricPause, MeasuredPause
 from podcast_mcp.edits.tighten_reasons import is_pause_reason
@@ -66,6 +67,7 @@ def pending_pad_source_spans(
             other.id == besides.id
             or other.applied
             or other.exact_range is not None
+            or other.track_id is None
             or other.type not in (EditDecisionType.REMOVE, EditDecisionType.MUTE)
             or None not in project.equivalent_source_ids(other.track_id, other.source_id)
             or not timeline.map_source_span(
@@ -106,18 +108,19 @@ def source_remove_lanes(
     start: TimelineSec,
     end: TimelineSec,
 ) -> frozenset[str]:
+    track_id = require_track_id(edit)
     if edit.source_timeline_span is not None:
-        source_ids = project.equivalent_source_ids(edit.track_id, edit.source_id)
+        source_ids = project.equivalent_source_ids(track_id, edit.source_id)
         selected = frozenset(
             clip.track_id
             for clip in project.clips
             if clip.source_id in source_ids
-            and clip_plays_lane(project, clip, edit.track_id)
+            and clip_plays_lane(project, clip, track_id)
             and min(float(end), clip.timeline_end) > max(float(start), clip.timeline_start) + 1e-9
         )
         if selected:
             return selected
-    return timeline.origin_placement_lanes(edit.track_id, start, end)
+    return timeline.origin_placement_lanes(track_id, start, end)
 
 
 def inspect_source_remove_placement(
@@ -137,21 +140,20 @@ def inspect_source_remove_placement(
     pause = edit.type == EditDecisionType.REMOVE and is_pause_reason(edit.reason)
     if pause and edit.scope == "track":
         return CutScopeHold(edit.id, (), "stored_track_pause")
+    track_id = require_track_id(edit)
     timeline = SessionTimeline(project)
     span: tuple[TimelineSec, TimelineSec] | None
     if edit.source_timeline_span is not None:
-        lane_clips = [c for c in project.clips if clip_plays_lane(project, c, edit.track_id)]
+        lane_clips = [c for c in project.clips if clip_plays_lane(project, c, track_id)]
         if lane_clips:
             spans = timeline.map_placements_source_span(
-                edit.track_id,
-                project.equivalent_source_ids(edit.track_id, edit.source_id),
+                track_id,
+                project.equivalent_source_ids(track_id, edit.source_id),
                 SourceSec(edit.start),
                 SourceSec(edit.end),
             )
-        elif None in project.equivalent_source_ids(edit.track_id, edit.source_id):
-            spans = timeline.map_source_span(
-                edit.track_id, SourceSec(edit.start), SourceSec(edit.end)
-            )
+        elif None in project.equivalent_source_ids(track_id, edit.source_id):
+            spans = timeline.map_source_span(track_id, SourceSec(edit.start), SourceSec(edit.end))
         else:
             spans = []
         expected = edit.source_timeline_span
@@ -178,15 +180,15 @@ def inspect_source_remove_placement(
     else:
         if edit.source_id is not None:
             return CutScopeHold(edit.id, (), "source_geometry")
-        span = timeline.exact_source_span(edit.track_id, SourceSec(edit.start), SourceSec(edit.end))
+        span = timeline.exact_source_span(track_id, SourceSec(edit.start), SourceSec(edit.end))
     if span is None:
-        track = project.track_by_id(edit.track_id)
+        track = project.track_by_id(track_id)
         if (
             track
             and track.media
             and not track.timeline_empty
             and not any(
-                c.track_id == edit.track_id or origin_track_id_for_clip(project, c) == edit.track_id
+                c.track_id == track_id or origin_track_id_for_clip(project, c) == track_id
                 for c in project.clips
             )
             and (track.media.duration_sec is None or not math.isfinite(track.media.duration_sec))
@@ -195,9 +197,9 @@ def inspect_source_remove_placement(
         return CutScopeHold(edit.id, (), "source_geometry")
     lanes = source_remove_lanes(project, timeline, edit, *span)
     allowed = (
-        {edit.track_id}
+        {track_id}
         if edit.scope == "track" or edit.type == EditDecisionType.MUTE
-        else set(ripple_track_ids(project, [edit.track_id]))
+        else set(ripple_track_ids(project, [track_id]))
     )
     if not lanes or not lanes <= allowed:
         return CutScopeHold(
@@ -212,7 +214,8 @@ def _witnessed_source_span_has_unsafe_overlap(
     start: TimelineSec,
     end: TimelineSec,
 ) -> bool:
-    source_ids = project.equivalent_source_ids(edit.track_id, edit.source_id)
+    track_id = require_track_id(edit)
+    source_ids = project.equivalent_source_ids(track_id, edit.source_id)
     lo_window, hi_window = float(start), float(end)
     selected_pieces = []
     for clip in project.clips:
@@ -221,13 +224,13 @@ def _witnessed_source_span_has_unsafe_overlap(
         if (
             hi <= lo + SOURCE_GEOMETRY_TOLERANCE_SEC
             or clip.source_id not in source_ids
-            or not clip_plays_lane(project, clip, edit.track_id)
+            or not clip_plays_lane(project, clip, track_id)
         ):
             continue
         selected_pieces.append((clip, lo, hi))
 
     selected_lanes = {clip.track_id for clip, _, _ in selected_pieces}
-    protected_lanes = selected_lanes | {edit.track_id}
+    protected_lanes = selected_lanes | {track_id}
     for clip in project.clips:
         if clip.track_id not in protected_lanes:
             continue
@@ -235,7 +238,7 @@ def _witnessed_source_span_has_unsafe_overlap(
         hi = min(hi_window, clip.timeline_end)
         if hi <= lo + SOURCE_GEOMETRY_TOLERANCE_SEC:
             continue
-        if clip.source_id not in source_ids or not clip_plays_lane(project, clip, edit.track_id):
+        if clip.source_id not in source_ids or not clip_plays_lane(project, clip, track_id):
             return True
         expected_lo = edit.start + (lo - lo_window)
         expected_hi = edit.start + (hi - lo_window)
@@ -578,12 +581,13 @@ def held_pause_observation_span(
     defaults: EffectiveConfig,
 ) -> HeldPauseSpan:
     """The timeline span a held pause is observed over and the gap between its words."""
+    track_id = require_track_id(edit)
     timeline = SessionTimeline(project)
     before_span = timeline.exact_source_span(
-        edit.track_id, SourceSec(words[0].start), SourceSec(words[0].end)
+        track_id, SourceSec(words[0].start), SourceSec(words[0].end)
     )
     after_span = timeline.exact_source_span(
-        edit.track_id, SourceSec(words[1].start), SourceSec(words[1].end)
+        track_id, SourceSec(words[1].start), SourceSec(words[1].end)
     )
     assert before_span is not None and after_span is not None
     reach = fade_reach_sec(project, edit, defaults)

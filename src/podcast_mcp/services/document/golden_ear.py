@@ -484,7 +484,9 @@ def build_golden_ear(
     listen_root = staging / LISTEN_DIRNAME
     listen_root.mkdir(parents=True, exist_ok=True)
     track_ids = {
-        edit.track_id for edit in candidates if census is None or census.renderable(edit.id)
+        edit.track_id
+        for edit in candidates
+        if edit.track_id is not None and (census is None or census.renderable(edit.id))
     }
     audio_caches = build_track_audio_caches(ws.project, track_ids) if track_ids else {}
     pairs: list[PairRow] = []

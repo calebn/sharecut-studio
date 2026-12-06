@@ -494,6 +494,31 @@ def _is_recorded_pad(
     )
 
 
+def _removed_source_still_present(
+    before: EpisodeProject,
+    candidate: EpisodeProject,
+    edit: EditDecision,
+    row: AppliedEditRecord,
+    pad_origins: dict[str, PadEffect],
+    written_by_edit: dict[str, AppliedEditRecord],
+) -> bool:
+    if (
+        edit.type is not EditDecisionType.REMOVE
+        or edit.exact_range is not None
+        or edit.track_id is None
+        or row.params.get("mute")
+    ):
+        return False
+    source_ids = before.equivalent_source_ids(edit.track_id, edit.source_id)
+    return any(
+        clip.source_id in source_ids
+        and clip_plays_lane(candidate, clip, edit.track_id)
+        and min(edit.end, clip.source_end) - max(edit.start, clip.source_start) > 1e-6
+        and not _is_recorded_pad(clip, pad_origins, written_by_edit)
+        for clip in candidate.clips
+    )
+
+
 def complete_effect_receipts(
     before: EpisodeProject,
     candidate: EpisodeProject,
@@ -613,8 +638,9 @@ def complete_effect_receipts(
             continue
         # A removal of several spans writes one row per span; every one must match the edit.
         for row in written:
-            if edit.exact_range is None and (
-                row.source_start != edit.start or row.source_end != edit.end
+            if edit.exact_range is None and (row.source_start, row.source_end) != (
+                edit.start,
+                edit.end,
             ):
                 bad.add(edit.id)
             if (
@@ -623,20 +649,10 @@ def complete_effect_receipts(
             ):
                 bad.add(edit.id)
         row = written_by_edit[edit.id]
-        if (
-            edit.type is EditDecisionType.REMOVE
-            and edit.exact_range is None
-            and not row.params.get("mute")
+        if _removed_source_still_present(
+            before, candidate, edit, row, pad_origins, written_by_edit
         ):
-            source_ids = before.equivalent_source_ids(edit.track_id, edit.source_id)
-            if any(
-                clip.source_id in source_ids
-                and clip_plays_lane(candidate, clip, edit.track_id)
-                and min(edit.end, clip.source_end) - max(edit.start, clip.source_start) > 1e-6
-                and not _is_recorded_pad(clip, pad_origins, written_by_edit)
-                for clip in candidate.clips
-            ):
-                bad.add(edit.id)
+            bad.add(edit.id)
     return [
         CutScopeHold(edit_id, (), "source_geometry", detail="source_receipt")
         for edit_id in sorted(bad)

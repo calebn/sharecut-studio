@@ -158,7 +158,7 @@ class RangeIntervalWire(TypedDict):
 
 class SuggestedEdit(TypedDict):
     id: str
-    track_id: str
+    track_id: str | None
     type: Literal["remove", "mute"]
     start: float
     end: float
@@ -180,3 +180,6 @@ class SuggestedEdit(TypedDict):
     exact_range: dict[str, Any] | None
     proposal_origin: str
     boundary_intent: str
+    chapter_proposal: dict[str, Any] | None
+    ducking_proposal: dict[str, Any] | None
+    envelope_proposal: dict[str, Any] | None

@@ -109,6 +109,13 @@ from podcast_mcp.models.history import (
     ProjectHistory,
     ProjectStateSnapshot,
 )
+from podcast_mcp.models.pending_ops import (
+    ChapterProposal,
+    DuckingProposal,
+    EditTimebase,
+    EnvelopePoint,
+    EnvelopeProposal,
+)
 
 __all__ = [
     "CLIP_GAIN_MAX_DB",
@@ -129,6 +136,7 @@ __all__ = [
     "BoundPad",
     "BoundPadLane",
     "ChapterMarker",
+    "ChapterProposal",
     "ClearExtractedBed",
     "Clip",
     "ClipBleedRestore",
@@ -144,11 +152,15 @@ __all__ = [
     "CutSpeechTrack",
     "CutSpeechWord",
     "DocumentSyncSection",
+    "DuckingProposal",
     "EdgeFade",
     "EditDecision",
     "EditDecisionType",
     "EditMode",
+    "EditTimebase",
     "EditorialSection",
+    "EnvelopePoint",
+    "EnvelopeProposal",
     "EpisodeProject",
     "ExtractedBedEntry",
     "FadeCurve",

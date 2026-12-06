@@ -199,6 +199,9 @@ DECISION_KEYS = [
     "exact_range",
     "proposal_origin",
     "boundary_intent",
+    "chapter_proposal",
+    "ducking_proposal",
+    "envelope_proposal",
 ]
 
 
@@ -227,6 +230,9 @@ def _edit(track_id, start, end, reason, scope, *, author=None, cut_speech=None) 
         "exact_range": None,
         "proposal_origin": "programmatic",
         "boundary_intent": "programmatic",
+        "chapter_proposal": None,
+        "ducking_proposal": None,
+        "envelope_proposal": None,
     }
 
 

@@ -5,15 +5,14 @@ import hashlib
 import json
 import logging
 import math
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
-from uuid import uuid4
 
 from podcast_mcp.config.defaults import EffectiveConfig
-from podcast_mcp.edits.envelopes import validate_envelope_point_times
+from podcast_mcp.edits.envelopes import apply_envelopes as apply_domain_envelopes
 from podcast_mcp.engines.stale_audio_streams import stale_stream_files, stale_stream_lines
 from podcast_mcp.engines.timeline_render import timeline_duration_sec
 from podcast_mcp.export.audio import ExportFormatSpec
@@ -32,8 +31,6 @@ from podcast_mcp.export.part import (
 )
 from podcast_mcp.export.part_record import write_export_part
 from podcast_mcp.models import (
-    AutomationEnvelope,
-    AutomationPoint,
     EpisodeProject,
     PipelineRun,
     PipelineStepLog,
@@ -442,13 +439,9 @@ class PipelineService:
 
     @classmethod
     def apply_envelopes(
-        cls, project: EpisodeProject, envelopes: Mapping[str, list[dict]]
+        cls, project: EpisodeProject, envelopes: Mapping[str, Sequence[Mapping[str, Any]]]
     ) -> Mapping[str, int]:
-        duration = timeline_duration_sec(project)
-        return {
-            track_id: cls._write_volume_envelope(project, track_id, points, duration)
-            for track_id, points in envelopes.items()
-        }
+        return apply_domain_envelopes(project, envelopes)
 
     def set_envelopes(
         self,
@@ -465,40 +458,6 @@ class PipelineService:
             after=f"after {label} {', '.join(envelopes)}",
             operation=operation,
         )
-
-    @staticmethod
-    def _write_volume_envelope(p, track_id: str, points: list[dict], duration: float) -> int:
-        if p.track_by_id(track_id) is None:
-            raise CodedValueError(
-                f"Volume envelope track {track_id!r} no longer exists",
-                code="envelope_track_missing",
-            )
-        validate_envelope_point_times(p, track_id, points, duration)
-        pts = [
-            AutomationPoint(
-                id=str(point["id"]) if "id" in point else str(uuid4()),
-                time=float(point["time"]),
-                value=float(point["value"]),
-            )
-            for point in points
-        ]
-        ids = [point.id for point in pts]
-        if len(ids) != len(set(ids)):
-            duplicate = next(i for i in ids if ids.count(i) > 1)
-            raise CodedValueError(
-                f"Volume envelope for {track_id!r} has more than one point with id "
-                f"{duplicate!r}; envelope point IDs must be unique.",
-                code="envelope_duplicate_point_id",
-            )
-        current = p.volume_envelope_for(track_id)
-        if current is None:
-            p.automation_envelopes.append(AutomationEnvelope(track_id=track_id, points=pts))
-        else:
-            index = next(i for i, e in enumerate(p.automation_envelopes) if e is current)
-            p.automation_envelopes[index] = AutomationEnvelope(
-                track_id=track_id, parameter=current.parameter, points=pts
-            )
-        return len(pts)
 
     def _save_merged_callback(self, label: str) -> Callable[[], object]:
         return lambda: submit_pipeline_save_merged(self.ws, label)

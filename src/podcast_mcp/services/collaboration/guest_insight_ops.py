@@ -186,6 +186,10 @@ def _frozen_edit_impact_report(view: Mapping[str, Any]) -> _FrozenEditImpactRepo
         if not isinstance(raw, Mapping):
             continue
         etype = raw.get("type")
+        if etype in ("add_chapter", "apply_ducking", "set_envelope"):
+            if not bool(raw.get("applied", False)) and bool(raw.get("review_required", False)):
+                pending += 1
+            continue
         if etype not in ("remove", "mute"):
             continue
         is_applied = bool(raw.get("applied", False))

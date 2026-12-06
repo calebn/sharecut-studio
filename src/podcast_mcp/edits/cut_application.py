@@ -19,6 +19,7 @@ from podcast_mcp.edits import (
     suggested_actions,
     verdict_cache,
 )
+from podcast_mcp.edits import pending_ops as _pending_ops
 from podcast_mcp.edits.audio_cache import TrackAudioCache
 from podcast_mcp.edits.audio_check_override import is_human_intent
 from podcast_mcp.edits.cut_placement import CutScopeHold, pending_pad_source_spans
@@ -137,7 +138,6 @@ from podcast_mcp.models.episode import (
     TranscriptsSection,
 )
 from podcast_mcp.project import merge as project_merge
-from podcast_mcp.project.merge import adopt_project_state
 from podcast_mcp.util.batch_scope import batch_scope, frozen_state, unscoped
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.intervals import subtract_intervals
@@ -299,7 +299,7 @@ def apply_trim(
     )
     if held:
         raise ScopeChangedAtApproval.for_project(project, held, removal=plan.removal)
-    adopt_project_state(project, candidate)
+    project_merge.adopt_project_state(project, candidate)
     return report
 
 
@@ -364,7 +364,7 @@ def apply_timeline_cut(
     )
     if receipts:
         raise ScopeChangedAtApproval.for_project(project, receipts, removal=request.removal)
-    adopt_project_state(project, candidate)
+    project_merge.adopt_project_state(project, candidate)
     return report
 
 
@@ -420,7 +420,7 @@ def source_cut_placement(
         return None, placement
     witness = edit.source_timeline_span
     spans = SessionTimeline(project).map_source_span(
-        edit.track_id, SourceSec(edit.start), SourceSec(edit.end)
+        _pending_ops.require_track_id(edit), SourceSec(edit.start), SourceSec(edit.end)
     )
     span = (
         (TimelineSec(witness.start), TimelineSec(witness.end))
@@ -444,7 +444,9 @@ def lay_pad_for_binding(
     gap = edit.replace_gap_sec
     if placement is not None or gap is None:
         return {}
-    removal = RippleRemoval.of([TrackExtent(edit.track_id, float(span[0]), float(span[1]))])
+    removal = RippleRemoval.of(
+        [TrackExtent(_pending_ops.require_track_id(edit), float(span[0]), float(span[1]))]
+    )
     working.clips.extend(
         implicit_full_span_clips(working, ripple_track_ids(working, removal.edited_track_ids))
     )
@@ -1013,21 +1015,20 @@ def _write_source_remove(
     scope = edit.scope or "session"
     tl_start, tl_end = map(float, span)
     pause = prepared_pause is not None
-    tracks = (
-        [edit.track_id] if removal is None else ripple_track_ids(project, removal.edited_track_ids)
-    )
+    tid = _pending_ops.require_track_id(edit)
+    tracks = [tid] if removal is None else ripple_track_ids(project, removal.edited_track_ids)
     consumed_inaudible_opt = False
     implicit = implicit_full_span_clips(project, tracks)
     proof.close()
     project.clips.extend(implicit)
     if scope == "track":
         report = _write_punch_delete(
-            project, edit.track_id, tl_start, tl_end, record_log=record_log, defaults=defaults
+            project, tid, tl_start, tl_end, record_log=record_log, defaults=defaults
         )
         return SourceRemoved(
             tl_start,
             tl_end,
-            [edit.track_id],
+            [tid],
             {
                 "per_track_source": report["per_track_source"],
                 "replace_gap_sec": None,
@@ -1147,7 +1148,8 @@ def _write_join_fades(
     pad_origin_ids: set[str | None] = {*pad_origins}
     by_track: dict[str, list[EditDecision]] = {}
     for d in decisions:
-        by_track.setdefault(d.track_id, []).append(d)
+        if d.track_id is not None:
+            by_track.setdefault(d.track_id, []).append(d)
 
     affected: set[str] = set()
     contributors: dict[str, frozenset[str]] = {}
@@ -1216,12 +1218,13 @@ def _apply_mute_edit(
     published = project
     project = _cut_copy(project)
 
+    tid = _pending_ops.require_track_id(edit)
     room_tone = filler_pad_mode(defaults=defaults) == "room_tone"
     fade_out = pre_pad_fade_out_ms(defaults)
     fade_in = (
         recommend_post_pad_fade_in_ms(
             project,
-            edit.track_id,
+            tid,
             edit.end,
             next_burst_sec=edit.next_burst_sec,
             defaults=defaults,
@@ -1242,8 +1245,8 @@ def _apply_mute_edit(
     span = (max(0.0, edit.start - fade_out / 1000), edit.end + fade_in / 1000)
     written = False
     muted_source_id: str | None = None
-    for clip in clips_for_track(project, edit.track_id):
-        if clip.source_id not in project.equivalent_source_ids(edit.track_id, edit.source_id):
+    for clip in clips_for_track(project, tid):
+        if clip.source_id not in project.equivalent_source_ids(tid, edit.source_id):
             continue
         if edit.end <= clip.source_start or edit.start >= clip.source_end:
             continue
@@ -1257,7 +1260,7 @@ def _apply_mute_edit(
         if add_source_mute(clip, region):
             written = True
             muted_source_id = muted_source_id or clip.source_id
-    track_ids = [edit.track_id] if written else []
+    track_ids = [tid] if written else []
     ids = frozenset({edit.id})
     held = _completed_holds(
         published,
@@ -1280,12 +1283,12 @@ def _apply_mute_edit(
             "mute": True,
             **({"source_id": edit.source_id} if edit.source_id is not None else {}),
             # What reverting subtracts: the muted region, fades included.
-            "per_track_source": {edit.track_id: list(span)} if written else {},
+            "per_track_source": {tid: list(span)} if written else {},
         },
         UnmuteSource(
             spans=[
                 UnmuteSpan(
-                    track_id=edit.track_id,
+                    track_id=tid,
                     source_id=muted_source_id,
                     start=span[0],
                     end=span[1],
@@ -1360,7 +1363,8 @@ def approve_edits(
             project, exact, application_intent=application_intent, defaults=defaults
         )
         applied_ids.update(edit.id for edit in exact)
-    to_apply = [e for e in to_apply if e.exact_range is None]
+    pending = [e for e in to_apply if _pending_ops.is_pending_op(e)]
+    to_apply = [e for e in to_apply if e.exact_range is None and not _pending_ops.is_pending_op(e)]
     # Mutes first (timeline-stable). Later removes first so earlier positions
     # stay valid after ripple+pad. Splits run after removes.
     mutes = [e for e in to_apply if e.type == EditDecisionType.MUTE]
@@ -1585,7 +1589,7 @@ def approve_edits(
             for h in held
         )
     for edit in sorted(splits, key=lambda e: e.start, reverse=True):
-        tids = list(edit.track_ids) if edit.track_ids else [edit.track_id]
+        tids = [t for t in (edit.track_ids or ([edit.track_id] if edit.track_id else [])) if t]
         split_pairs: list[SplitClipPair] = []
         split_report = split_clips_at(
             project,
@@ -1597,6 +1601,7 @@ def approve_edits(
         )
         archive_split_decision(project, edit, split_report, split_pairs)
         applied_ids.add(edit.id)
+    applied_ids |= _pending_ops.apply_pending_ops(project, pending, defaults, held_out)
 
     before = len(project.edit_decisions)
     project.edit_decisions = [e for e in project.edit_decisions if e.id not in applied_ids]
@@ -2071,7 +2076,7 @@ def apply_ranges(
         mute_ownership=mute_ownership,
         defaults=defaults,
     )
-    adopt_project_state(project, candidate)
+    project_merge.adopt_project_state(project, candidate)
 
 
 @batch_scope()
@@ -2097,7 +2102,7 @@ def assess_offer(
 
 
 def assess_source_offer(project: EpisodeProject, edit: EditDecision, *, defaults: dict) -> None:
-    if edit.boundary_intent is CutIntent.HUMAN_BOUNDARIES or edit.type == EditDecisionType.SPLIT:
+    if edit.boundary_intent is CutIntent.HUMAN_BOUNDARIES or _pending_ops.is_non_source(edit):
         return
     holds = assess_offer(project, edit, defaults=defaults)
     reason = (edit.reason or "").partition(":acoustic_review:")[0]
@@ -2166,7 +2171,7 @@ def record_suggested_cut_speech(
             project,
             float(span[0]),
             float(span[1]),
-            edited_track_ids=[decision.track_id],
+            edited_track_ids=[_pending_ops.require_track_id(decision)],
             use_inaudible_opt=False,
             defaults=defaults,
         ),
@@ -2198,11 +2203,10 @@ def apply_lower(
         cut_safety.PeerObservations(None, None),
         None,
     )
+    tid = _pending_ops.require_track_id(decision)
     written_spans: list[tuple[float, float]] = []
-    for clip in clips_for_track(project, decision.track_id):
-        if clip.source_id not in project.equivalent_source_ids(
-            decision.track_id, decision.source_id
-        ):
+    for clip in clips_for_track(project, tid):
+        if clip.source_id not in project.equivalent_source_ids(tid, decision.source_id):
             continue
         if decision.end <= clip.source_start or decision.start >= clip.source_end:
             continue
@@ -2229,18 +2233,18 @@ def apply_lower(
         operation="approve_edits",
         timeline_start=observation.span[0],
         timeline_end=observation.span[1],
-        track_ids=[decision.track_id],
+        track_ids=[tid],
         params={
             "scope": "track",
             "mute": True,
             "source_id": decision.source_id,
             "lowered_db": db,
-            "per_track_source": {decision.track_id: [decision.start, decision.end]},
+            "per_track_source": {tid: [decision.start, decision.end]},
         },
         inverse=UnmuteSource(
             spans=[
                 UnmuteSpan(
-                    track_id=decision.track_id,
+                    track_id=tid,
                     source_id=decision.source_id,
                     start=lo,
                     end=hi,
@@ -2266,7 +2270,7 @@ def apply_lower(
     receipts = cut_effects.complete_effect_receipts(published, project, [decision])
     if receipts:
         return False
-    adopt_project_state(published, project)
+    project_merge.adopt_project_state(published, project)
     return True
 
 
@@ -2316,7 +2320,7 @@ def apply_suggested_to_project(
         result.applied["leave"] = len(leave_ids)
     project.edit_decisions = [e for e in project.edit_decisions if e.id not in done]
     if not cut_ids:
-        adopt_project_state(published, project)
+        project_merge.adopt_project_state(published, project)
         return
     before = {e.id for e in project.edit_decisions}
     stale = unplayed_pending_ids(project, set(cut_ids))
@@ -2347,7 +2351,7 @@ def apply_suggested_to_project(
     result.held.extend(h.edit_id for h in held)
     result.held.extend(i for i in cut_ids if i not in gone and i not in result.held)
 
-    adopt_project_state(published, project)
+    project_merge.adopt_project_state(published, project)
 
 
 @batch_scope()
@@ -2393,7 +2397,7 @@ def apply_edit_plan(
             requested.add(decision.id)
     if requested:
         approve_edits(candidate, sorted(requested), defaults=defaults)
-    adopt_project_state(project, candidate)
+    project_merge.adopt_project_state(project, candidate)
     return [row.model_copy(update={"applied": row.id in requested}) for row in created]
 
 
@@ -2429,7 +2433,8 @@ def inspect_source_remove(
             )
             heard = air.silence_around(float(span[0]), float(span[1]))
         if heard is None:
-            transcript = project.transcript_for_track(edit.track_id)
+            tid = _pending_ops.require_track_id(edit)
+            transcript = project.transcript_for_track(tid)
             words = (
                 [w for w in transcript.words if not w.suppressed and not w.ignored]
                 if transcript
@@ -2440,9 +2445,7 @@ def inspect_source_remove(
             if before is not None and after is not None:
                 heard = sum(
                     float(e - s)
-                    for s, e in timeline.map_source_span(
-                        edit.track_id, SourceSec(before), SourceSec(after)
-                    )
+                    for s, e in timeline.map_source_span(tid, SourceSec(before), SourceSec(after))
                 )
             else:
                 heard = float(span[1] - span[0])

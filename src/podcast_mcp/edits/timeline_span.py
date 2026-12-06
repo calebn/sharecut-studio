@@ -63,7 +63,7 @@ def source_remove_timeline_spans(
     project: EpisodeProject, edit: EditDecision
 ) -> list[dict[str, float]] | None:
 
-    if edit.type != EditDecisionType.REMOVE or edit.timebase != "source":
+    if edit.type != EditDecisionType.REMOVE or edit.timebase != "source" or edit.track_id is None:
         return None
     if edit.source_timeline_span is not None:
         placement = validated_source_edit_span(project, edit)

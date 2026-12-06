@@ -21,6 +21,7 @@ from typing import Any
 
 import numpy as np
 
+from podcast_mcp.edits.pending_ops import require_track_id
 from podcast_mcp.edits.tighten_reasons import (
     POSSIBLE_WORD_FLAG,
     is_acoustic_filler_reason,
@@ -96,6 +97,8 @@ def flag_possible_words(
     counts = skip_counts if skip_counts is not None else {}
     to_hear: list[tuple[EditDecision, np.ndarray]] = []
     for decision in decisions:
+        if decision.track_id is None:
+            continue
         if not is_acoustic_filler_reason(decision.reason):
             continue
         if is_possible_word_reason(decision.reason):
@@ -117,18 +120,19 @@ def flag_possible_words(
         task.set_phase("span", "Hearing acoustic runs…")
         for decision, samples in to_hear:
             raise_if_cancel_requested(current_cancel_check())
-            if decision.track_id in refused:
+            track_id = require_track_id(decision)
+            if track_id in refused:
                 task.advance(1)
                 continue
             try:
-                heard = span_heard_a_word(samples, transcribe, languages.get(decision.track_id))
+                heard = span_heard_a_word(samples, transcribe, languages.get(track_id))
             except (WhisperWeightsMissingError, ModelMissing):
                 raise
             except CancelledProgress:
                 raise
             except CodedValueError as exc:
                 if exc.code == ENGLISH_ONLY_REFUSAL_CODE:
-                    refused.add(decision.track_id)
+                    refused.add(track_id)
                     key = "word_probe:language_unsupported"
                 else:
                     key = "word_probe:failed"

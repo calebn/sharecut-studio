@@ -1,16 +1,48 @@
 from __future__ import annotations
 
+import math
 import unicodedata
 
 from podcast_mcp.models import ChapterMarker, EpisodeProject
 from podcast_mcp.util.coded_error import CodedValueError
 
 
-def add_chapter(project: EpisodeProject, at_time: float, title: str) -> ChapterMarker:
+def validate_chapter_inputs(
+    at_time: float,
+    title: str,
+    *,
+    end: float | None = None,
+) -> tuple[float, str]:
+    """Validate chapter time, optional end, and non-empty stripped title."""
+    if isinstance(at_time, bool) or not isinstance(at_time, int | float):
+        raise CodedValueError("chapter time must be a number", code="invalid_chapter")
+    t = float(at_time)
+    if not math.isfinite(t) or t < 0.0:
+        raise CodedValueError("chapter time must be finite and >= 0", code="invalid_chapter")
+    stripped = str(title).strip()
+    if not stripped:
+        raise CodedValueError("chapter title must be non-empty", code="invalid_chapter")
+    if end is not None:
+        if isinstance(end, bool) or not isinstance(end, int | float):
+            raise CodedValueError("chapter end must be a number", code="invalid_chapter")
+        e = float(end)
+        if not math.isfinite(e) or e < t:
+            raise CodedValueError("chapter end must be finite and >= time", code="invalid_chapter")
+    return t, stripped
+
+
+def add_chapter(
+    project: EpisodeProject,
+    at_time: float,
+    title: str,
+    *,
+    image_url: str | None = None,
+) -> ChapterMarker:
     """Add a chapter marker. ``at_time`` is TIMELINE seconds (the deliverable
     clock): chapters ship beside the mastered audio, so callers using a
     transcript search result must pass ``TranscriptMatch.timeline_start``."""
-    ch = ChapterMarker(time=at_time, title=title)
+    t, valid_title = validate_chapter_inputs(at_time, title)
+    ch = ChapterMarker(time=t, title=valid_title, image_url=image_url)
     project.chapters.append(ch)
     project.chapters.sort(key=lambda c: c.time)
     return ch
