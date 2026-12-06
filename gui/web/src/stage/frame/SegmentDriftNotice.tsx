@@ -5,7 +5,7 @@ import {
   loadSegments,
   type SegmentDriftRow,
   type SegmentListRow,
-} from "../../api/segments";
+} from "../../api";
 import { LIBRARY_CHANGED_EVENT } from "../../segments/libraryChanged";
 import { useDaw } from "../../state/useDaw";
 import { FRAME_ALERT_PRIORITY, useFrameAlert } from "./useFrameAlert";
