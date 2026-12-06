@@ -13,6 +13,12 @@ from podcast_mcp.edits.tighten import propose_tighten_edits
 from podcast_mcp.edits.tighten.apply import _resolve_analyzed_cuts
 from podcast_mcp.edits.tighten.candidate import _AnalyzedCut, _CutCandidate
 from podcast_mcp.edits.tighten.collect import _collect_candidates
+from podcast_mcp.edits.tighten.retakes_vocab import (
+    _CLOSED_CLASS_CONTRAST_WORDS,
+    _CONTRACTION_EXPANSIONS,
+    _HESITATION_CUE_WORDS,
+    _STOPWORDS,
+)
 from podcast_mcp.edits.tighten_hits import why_line
 from podcast_mcp.edits.tighten_reasons import RESTART_RETAKE_REASON_PREFIX, reason_flags
 from podcast_mcp.models import (
@@ -971,3 +977,248 @@ def test_positive_question_retake_with_explicit_multiword_cue_detected(
     assert retakes[0].start <= words[0].start + 0.08
     assert retakes[0].end >= words[take2_start_idx - 1].end - 0.08
     assert retakes[0].end <= words[take2_start_idx].start
+
+
+@pytest.mark.parametrize(
+    "segments",
+    [
+        # Ordinary hesitation / discourse fillers must NOT disable contrast or negation guards
+        [
+            (["Audio", "quality", "is", "the", "whole", "story."], 0.8),
+            (["Um,", "audio", "quality", "is", "not", "the", "whole", "story."], 0.5),
+        ],
+        [
+            (["I", "love", "editing", "narrative", "podcasts."], 0.8),
+            (["Uh,", "you", "love", "editing", "narrative", "podcasts."], 0.5),
+        ],
+        [
+            (["I", "want", "to", "build", "something", "fast."], 0.8),
+            (["You", "know,", "I", "want", "to", "build", "something", "clear."], 0.5),
+        ],
+        [
+            (["Audio", "quality", "was", "our", "top", "priority."], 0.8),
+            (["Like,", "audio", "quality", "is", "our", "top", "priority."], 0.5),
+        ],
+    ],
+)
+def test_negative_hesitation_fillers_do_not_bypass_contrast_guards(
+    tmp_path: Path, segments: list[tuple[list[str], float]]
+) -> None:
+    words = _build_words(segments)
+    project = _project_with_audio(tmp_path, words)
+    proposal = propose_tighten_edits(project, _defaults_no_pauses())
+    assert _retake_decisions(proposal.decisions) == []
+
+
+@pytest.mark.parametrize(
+    ("segments", "expected_kept", "take2_start_idx"),
+    [
+        (
+            [
+                (["Today", "we're", "talking", "about", "audio", "editing."], 1.2),
+                (["Um,", "today", "we're", "talking", "about", "audio", "editing."], 0.5),
+            ],
+            ["today", "we're", "talking", "about", "audio", "editing."],
+            7,
+        ),
+        (
+            [
+                (["Today", "we're", "talking", "about..."], 0.9),
+                (["Uh,", "today", "we're", "talking", "about", "audio", "editing."], 0.5),
+            ],
+            ["today", "we're", "talking", "about", "audio", "editing."],
+            5,
+        ),
+    ],
+)
+def test_positive_hesitation_filler_still_co_removed_on_genuine_retake(
+    tmp_path: Path,
+    segments: list[tuple[list[str], float]],
+    expected_kept: list[str],
+    take2_start_idx: int,
+) -> None:
+    words = _build_words(segments)
+    project = _project_with_audio(tmp_path, words)
+    proposal = propose_tighten_edits(project, _defaults_no_pauses())
+    retakes = _retake_decisions(proposal.decisions)
+
+    assert len(retakes) == 1
+    hit = retakes[0]
+    assert hit.review_required is True
+    assert hit.applied is False
+    assert hit.start <= words[0].start + 0.08
+    assert hit.end >= words[take2_start_idx - 1].end - 0.08
+    assert hit.end <= words[take2_start_idx].start
+    assert _kept_words(words, retakes) == expected_kept
+
+
+@pytest.mark.parametrize(
+    ("segments", "expected_kept", "take2_start_idx"),
+    [
+        (
+            [
+                (["Audio", "quality", "was", "our", "top", "priority."], 0.8),
+                (["Sorry,", "audio", "quality", "is", "our", "top", "priority."], 0.5),
+            ],
+            ["audio", "quality", "is", "our", "top", "priority."],
+            7,
+        ),
+        (
+            [
+                (["Audio", "quality", "is", "the", "whole", "story."], 0.8),
+                (["Wait,", "audio", "quality", "is", "not", "the", "whole", "story."], 0.5),
+            ],
+            ["audio", "quality", "is", "not", "the", "whole", "story."],
+            7,
+        ),
+        (
+            [
+                (["Audio", "quality", "was", "our", "top", "priority."], 0.8),
+                (["I", "mean,", "audio", "quality", "is", "our", "top", "priority."], 0.5),
+            ],
+            ["audio", "quality", "is", "our", "top", "priority."],
+            8,
+        ),
+    ],
+)
+def test_positive_explicit_repair_cue_allows_corrected_retake(
+    tmp_path: Path,
+    segments: list[tuple[list[str], float]],
+    expected_kept: list[str],
+    take2_start_idx: int,
+) -> None:
+    words = _build_words(segments)
+    project = _project_with_audio(tmp_path, words)
+    proposal = propose_tighten_edits(project, _defaults_no_pauses())
+    retakes = _retake_decisions(proposal.decisions)
+
+    assert len(retakes) == 1
+    hit = retakes[0]
+    assert hit.review_required is True
+    assert hit.applied is False
+    assert hit.start <= words[0].start + 0.08
+    assert hit.end >= words[take2_start_idx - 1].end - 0.08
+    assert hit.end <= words[take2_start_idx].start
+    assert _kept_words(words, retakes) == expected_kept
+
+
+@pytest.mark.parametrize(
+    "segments",
+    [
+        # Closed-class interrogative, conjunction, preposition, and contraction contrasts
+        [
+            (["That", "changed", "when", "we", "recorded", "interviews."], 0.8),
+            (["That", "changed", "where", "we", "recorded", "interviews."], 0.5),
+        ],
+        [
+            (["Listeners", "care", "how", "we", "edit", "conversations."], 0.8),
+            (["Listeners", "care", "why", "we", "edit", "conversations."], 0.5),
+        ],
+        [
+            (["Export", "the", "episode", "in", "stereo", "and", "mono."], 0.8),
+            (["Export", "the", "episode", "in", "stereo", "or", "mono."], 0.5),
+        ],
+        [
+            (["Episodes", "made", "for", "independent", "audio", "creators."], 0.8),
+            (["Episodes", "made", "by", "independent", "audio", "creators."], 0.5),
+        ],
+        [
+            (["Its", "sound", "stage", "feels", "warm", "today."], 0.8),
+            (["Thats", "sound", "stage", "feels", "warm", "today."], 0.5),
+        ],
+        # Multi-sentence epistrophe and anaphora with closed-class swaps
+        [
+            (["I", "record", "episodes", "in", "a", "closet."], 0.3),
+            (["Sound", "quality", "always", "comes", "first."], 0.8),
+            (["You", "record", "episodes", "in", "a", "closet."], 0.3),
+            (["Sound", "quality", "always", "comes", "first."], 0.5),
+        ],
+        [
+            (["Audio", "quality", "was", "our", "top", "priority."], 0.3),
+            (["Every", "listener", "notices", "the", "difference."], 0.8),
+            (["Audio", "quality", "is", "our", "top", "priority."], 0.3),
+            (["Every", "listener", "notices", "the", "difference."], 0.5),
+        ],
+        [
+            (["Every", "podcast", "needs", "clean", "audio."], 0.3),
+            (["I", "edit", "with", "headphones", "every", "day."], 0.8),
+            (["Every", "podcast", "needs", "clean", "audio."], 0.3),
+            (["You", "edit", "with", "headphones", "every", "day."], 0.5),
+        ],
+        # Equal-count opposite polarity flips and trailing contrast negation
+        [
+            (["Audio", "quality", "is", "everything."], 0.3),
+            (["Listeners", "do", "not", "forgive", "bad", "sound."], 0.8),
+            (["Audio", "quality", "is", "not", "everything."], 0.3),
+            (["Listeners", "do", "forgive", "bad", "sound."], 0.5),
+        ],
+        [
+            (["Audio", "quality", "is", "everything."], 0.3),
+            (["Listeners", "don't", "forgive", "bad", "sound."], 0.8),
+            (["Audio", "quality", "isn't", "everything."], 0.3),
+            (["Listeners", "do", "forgive", "bad", "sound."], 0.5),
+        ],
+        [
+            (["Good", "podcast", "editing", "is", "invisible."], 0.8),
+            (["Good", "podcast", "editing", "is", "invisible,", "not", "flashy."], 0.5),
+        ],
+        [
+            (["Good", "podcast", "editing", "is", "invisible."], 0.8),
+            (["Good", "podcast", "editing", "is", "invisible,", "never", "flashy."], 0.5),
+        ],
+    ],
+)
+def test_negative_stopword_epistrophe_and_negation_edge_cases_rejected(
+    tmp_path: Path, segments: list[tuple[list[str], float]]
+) -> None:
+    words = _build_words(segments)
+    project = _project_with_audio(tmp_path, words)
+    proposal = propose_tighten_edits(project, _defaults_no_pauses())
+    assert _retake_decisions(proposal.decisions) == []
+
+
+def test_positive_trailing_clause_with_internal_negation_still_detected(tmp_path: Path) -> None:
+    words = _build_words(
+        [
+            (["Today", "we", "are", "talking", "about", "editing", "podcasts", "cleanly."], 1.5),
+            (
+                [
+                    "Today",
+                    "we",
+                    "are",
+                    "talking",
+                    "about",
+                    "editing",
+                    "podcasts",
+                    "cleanly",
+                    "so",
+                    "hosts",
+                    "don't",
+                    "waste",
+                    "hours.",
+                ],
+                0.5,
+            ),
+        ]
+    )
+    project = _project_with_audio(tmp_path, words)
+    proposal = propose_tighten_edits(project, _defaults_no_pauses())
+    retakes = _retake_decisions(proposal.decisions)
+
+    assert len(retakes) == 1
+    assert retakes[0].review_required is True
+    assert retakes[0].applied is False
+    assert retakes[0].end <= words[8].start
+
+
+def test_stopwords_covered_by_closed_class_contrast_or_contractions() -> None:
+    exempt = frozenset({"a", "an", "the"}) | _HESITATION_CUE_WORDS
+    uncovered = [
+        word
+        for word in sorted(_STOPWORDS - exempt)
+        if word not in _CLOSED_CLASS_CONTRAST_WORDS
+        and not any(
+            part in _CLOSED_CLASS_CONTRAST_WORDS for part in _CONTRACTION_EXPANSIONS.get(word, ())
+        )
+    ]
+    assert uncovered == []
