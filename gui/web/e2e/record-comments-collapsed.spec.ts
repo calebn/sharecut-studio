@@ -7,6 +7,8 @@ import {
   joinAsGuest,
   markSharecutE2e,
   openRoomComments,
+  roomPill,
+  roomTile,
 } from "./recordRoom";
 import { inRoom, LAPTOP, phoneAt } from "./recordRoomPages";
 import { setTheme } from "./theme";
@@ -375,4 +377,117 @@ test.describe("guard: other seats", () => {
       },
     );
   });
+});
+
+test("desktop Comments rail keeps the full own ring clear at 200% text", async ({
+  browser,
+}) => {
+  await inRoom(
+    browser,
+    {
+      guest: {
+        ...LAPTOP,
+        viewport: { width: 768, height: 720 },
+        screen: { width: 768, height: 720 },
+      },
+      crowd: ["Bo", "Cy"],
+    },
+    async ({ host, guest, room, projectPath }) => {
+      await joinAsGuest(guest, room.guest.token, "Ava");
+      await guest
+        .getByRole("button", { name: /^Comments(, \d+ unread)?$/ })
+        .click();
+      const rail = guest.getByRole("complementary", {
+        name: "Comments",
+        exact: true,
+      });
+      await expect(rail).toBeVisible();
+      await ensureHostRecordCommand(host, projectPath, "Start", "recording");
+      await expect(roomPill(guest)).toHaveText(/^\d+:\d{2} · Take 1$/);
+      await guest.evaluate(() => {
+        document.documentElement.style.fontSize = "32px";
+        document.documentElement.dir = "rtl";
+      });
+      const own = roomTile(guest, "Ava");
+      await own.scrollIntoViewIfNeeded();
+      await guest.evaluate(() => document.fonts.ready);
+      const measure = () =>
+        own.evaluate((tile) => {
+          const find = (selector: string) => {
+            const node = tile.querySelector<HTMLElement>(selector);
+            if (!node) throw new Error(`Missing ${selector}`);
+            return node;
+          };
+          const face = find(".sys-room-face");
+          const style = getComputedStyle(face);
+          const level = Number(style.getPropertyValue("--sys-room-level"));
+          const spread = Number(
+            style.boxShadow
+              .match(/(-?[\d.]+)px/g)
+              ?.at(-1)
+              ?.replace("px", "") ?? "NaN",
+          );
+          const fr = face.getBoundingClientRect();
+          const center = {
+            x: (fr.left + fr.right) / 2,
+            y: (fr.top + fr.bottom) / 2,
+          };
+          const clearance = (rect: DOMRect) =>
+            Math.hypot(
+              Math.max(rect.left - center.x, 0, center.x - rect.right),
+              Math.max(rect.top - center.y, 0, center.y - rect.bottom),
+            ) -
+            fr.width / 2 -
+            spread;
+          const textClearance = (node: HTMLElement) => {
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            const rects = Array.from(range.getClientRects());
+            if (rects.length === 0) throw new Error("Missing visible text");
+            return Math.min(...rects.map(clearance));
+          };
+          const cue = find(".sys-room-devices");
+          return {
+            level,
+            spread,
+            cue: clearance(cue.getBoundingClientRect()),
+            cueText: textClearance(cue),
+            name: textClearance(find(".sys-room-name")),
+            you: textClearance(find(".sys-room-you")),
+          };
+        });
+      let observed: Awaited<ReturnType<typeof measure>> | undefined;
+      await expect
+        .poll(
+          async () => {
+            const snapshot = await measure();
+            if (snapshot.level === 1) observed = snapshot;
+            return snapshot.level;
+          },
+          { timeout: 20_000, intervals: [50, 75, 100] },
+        )
+        .toBe(1);
+      if (!observed) throw new Error("No natural full-level sample");
+      expect(observed.spread).toBeCloseTo(16);
+      const { cue, cueText, name, you } = observed;
+      expect(
+        Math.min(cue, cueText, name, you),
+        JSON.stringify(observed),
+      ).toBeGreaterThanOrEqual(0);
+      await expect(own.getByText("Ava", { exact: true })).toBeVisible();
+      await own.getByRole("button", { name: "Devices", exact: true }).click();
+      const devices = guest.getByRole("dialog", { name: "Devices" });
+      await expect(devices).toBeVisible();
+      await guest.keyboard.press("Escape");
+      await expect(devices).toHaveCount(0);
+      const composer = rail.getByRole("textbox", { name: "Add a comment" });
+      await composer.fill("Layout note");
+      await guest.keyboard.press("Tab");
+      await expect(
+        rail.getByRole("button", { name: "Post", exact: true }),
+      ).toBeFocused();
+      await composer.fill("");
+      await ensureHostRecordCommand(host, projectPath, "Stop", "stopped");
+    },
+  );
 });

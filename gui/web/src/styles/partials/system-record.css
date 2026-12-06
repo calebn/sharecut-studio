@@ -411,6 +411,8 @@
 
 .sys-room-tile {
   --sys-room-cue-space: calc(var(--space-5) + var(--space-1));
+  --sys-ring-base: 0.1875rem;
+  --sys-ring-grow: 0.3125rem;
   container: sys-room-tile / inline-size;
   position: relative;
   display: grid;
@@ -525,8 +527,16 @@
   inline-size: 40%;
   aspect-ratio: 1;
   border-radius: 50%;
-  box-shadow: 0 0 0 calc(0.1875rem + 0.3125rem * var(--sys-room-level))
+  box-shadow: 0 0 0
+    calc(var(--sys-ring-base) + var(--sys-ring-grow) * var(--sys-room-level))
     var(--sys-room-ring, var(--sys-person-color));
+}
+
+.sys-room-view[data-width="desktop"][data-seat="guest"]:not([data-embedded])
+  .sys-room-tile[data-presence="live"]
+  .sys-room-main:not(:has(> .sys-room-status))
+  > .sys-room-face {
+  margin-block: calc(var(--sys-ring-base) + var(--sys-ring-grow));
 }
 
 .sys-room-face .sys-person-avatar {
