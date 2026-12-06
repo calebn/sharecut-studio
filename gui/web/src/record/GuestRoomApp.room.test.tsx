@@ -44,6 +44,7 @@ const idleUpload: RecordUploadProgress = {
   acked: 0,
   total: 0,
   fileAck: false,
+  denominatorSlots: 0,
   seenSegments: 0,
   landed: false,
   landFailed: false,
@@ -211,6 +212,50 @@ describe("GuestRoomApp in the room", () => {
     expect(leave()).toHaveAttribute("aria-disabled", "true");
     expect(leave()).toHaveAttribute("title", "Your recording is still saving");
     expect(screen.getByText("Saving · 33%")).toBeInTheDocument();
+  });
+
+  it("keeps own saving progress indeterminate until both local slots count", () => {
+    const base = { snapshot: stopped, localSegments: 2 };
+    const upload = {
+      acked: 1,
+      total: 1,
+      denominatorSlots: 1,
+      seenSegments: 1,
+      pending: true,
+    };
+    fakeRoom({ ...base, upload });
+    const { rerender } = render(<GuestRoomApp token="t" />);
+    expect(screen.getByText("Saving · 0 of 1")).toBeInTheDocument();
+    expect(
+      screen.getByText("Saving · 0 of 1 · keep this page open"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("group", { name: /^Ava, you, Saving$/ }),
+    ).toBeInTheDocument();
+    expect(leave()).toHaveAttribute("aria-disabled", "true");
+    fakeRoom({
+      ...base,
+      upload: { ...upload, acked: 2, total: 2, denominatorSlots: 2 },
+    });
+    rerender(<GuestRoomApp token="t" />);
+    expect(screen.getByText("Saving · 100%")).toBeInTheDocument();
+    expect(
+      screen.getByRole("group", { name: /^Ava, you, Saving 100%$/ }),
+    ).toBeInTheDocument();
+    expect(leave()).toHaveAttribute("aria-disabled", "true");
+    fakeRoom({
+      ...base,
+      upload: {
+        ...upload,
+        acked: 2,
+        total: 2,
+        denominatorSlots: 2,
+        seenSegments: 2,
+        fileAck: true,
+      },
+    });
+    rerender(<GuestRoomApp token="t" />);
+    expect(screen.getByRole("button", { name: "Done" })).toBeInTheDocument();
   });
 
   it("holds Leave while the server has the file and the device count is not known yet", () => {
@@ -1108,6 +1153,7 @@ describe("GuestRoomApp in the room", () => {
           pending: true,
           total: 1,
           acked: 1,
+          denominatorSlots: 1,
           seenSegments: 2,
           segments: [ownPrefix],
         },
@@ -1129,6 +1175,7 @@ describe("GuestRoomApp in the room", () => {
           uploading: true,
           total: 4,
           acked: 2,
+          denominatorSlots: 2,
           seenSegments: 2,
           segments: [
             ownPrefix,
@@ -1153,6 +1200,7 @@ describe("GuestRoomApp in the room", () => {
           landed: true,
           total: 4,
           acked: 4,
+          denominatorSlots: 2,
           seenSegments: 2,
           segments: [ownPrefix, { ...ownPrefix, segment: 1 }],
         },

@@ -112,6 +112,7 @@ describe("useRecordUpload original lifecycle observations", () => {
     expect(result.current.segments).toEqual([
       { take: 0, segment: 0, state: "saved", chunks: null, landFailed: false },
     ]);
+    expect(result.current.denominatorSlots).toBe(1);
     const saved = result.current;
     status.mockImplementationOnce(() => nextStatus.promise);
     const retry = { ...args, retryNonce: 1 };
@@ -190,7 +191,29 @@ describe("useRecordUpload original lifecycle observations", () => {
         captureSettled: true,
       });
       await waitFor(() => expect(result.current.error).toBe("Network down."));
-      expect(result.current).toMatchObject({ fileAck: false, seenSegments: 0 });
+      expect(result.current).toMatchObject({
+        fileAck: false,
+        seenSegments: 0,
+        denominatorSlots: 0,
+      });
+    });
+
+    it("invalidates denominator coverage across a different take and local sink before polling", async () => {
+      const { args, result, rerender, unmount } = await savedTake();
+      expect(result.current.denominatorSlots).toBe(1);
+      const held = heldTransport();
+      rerender({
+        ...args,
+        takeIndex: 1,
+        sink: new MemorySink(),
+        transport: held.transport,
+      });
+      expect(result.current.denominatorSlots).toBe(0);
+      expect(result.current.pending).toBe(true);
+      unmount();
+      await act(async () => {
+        held.requests[0]?.response.resolve({ segments: [] });
+      });
     });
 
     it("forgets it for another take", async () => {

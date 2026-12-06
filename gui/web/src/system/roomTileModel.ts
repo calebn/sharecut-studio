@@ -3,7 +3,11 @@ import { ROOM_TILE_TEXT } from "./personStates";
 import { percentOf } from "./progress";
 
 export type RoomConnection = "good" | "weak" | "lost";
-export type RoomSaving = { done: number; total: number } | "saved" | "failed";
+export type RoomSaving =
+  | { done: number; total: number }
+  | "saved"
+  | "failed"
+  | "saving";
 
 type Away = {
   presence: "joining" | "declined" | "left";
@@ -92,6 +96,7 @@ export function savingPercentText(done: number, total: number): string {
 }
 
 function savingText(saving: RoomSaving): string {
+  if (saving === "saving") return "Saving";
   if (saving === "saved") return ROOM_TILE_TEXT.saved;
   if (saving === "failed") return ROOM_TILE_TEXT.failed;
   return savingPercentText(saving.done, saving.total);

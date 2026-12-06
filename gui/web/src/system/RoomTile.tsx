@@ -24,7 +24,7 @@ const SIGNAL: Record<RoomConnection, { icon: SystemIconName; title: string }> =
     lost: { icon: "signal-zero", title: "Connection lost" },
   };
 
-function SavingRing({ saving }: { saving: RoomSaving }) {
+function SavingRing({ saving }: { saving: Exclude<RoomSaving, "saving"> }) {
   const done = saving === "saved";
   const failed = saving === "failed";
   const fraction =
@@ -145,7 +145,9 @@ function TileBody({
               {numeral}
             </span>
           ) : null}
-          {saving ? <SavingRing saving={saving} /> : null}
+          {saving && saving !== "saving" ? (
+            <SavingRing saving={saving} />
+          ) : null}
         </div>
         {status ? <span className="sys-room-status">{status}</span> : null}
       </div>

@@ -127,6 +127,7 @@ describe("useRecordUpload", () => {
     expect(result.current.error).toMatch(
       /Recover it before saving to the project/,
     );
+    expect(result.current.denominatorSlots).toBe(0);
     unmount();
   });
 
@@ -404,6 +405,7 @@ describe("useRecordUpload", () => {
     await waitFor(() => {
       expect(result.current.fileAck).toBe(true);
     });
+    expect(result.current.denominatorSlots).toBe(2);
     expect(transport.puts).toBe(2);
     expect(transport.joinOffsets).toEqual([0, 2000]);
     expect(result.current.segments).toEqual([
@@ -506,6 +508,11 @@ describe("useRecordUpload", () => {
     );
     await waitFor(() => expect(transport.joinOffsets).toContain(4000));
     await waitFor(() => expect(result.current.uploading).toBe(false));
+    expect(result.current).toMatchObject({
+      denominatorSlots: 2,
+      total: 1,
+      acked: 1,
+    });
     expect(result.current.error).toBeNull();
     unmount();
   });
@@ -549,6 +556,7 @@ describe("useRecordUpload", () => {
     );
     await waitFor(() => expect(result.current.pending).toBe(false));
     expect(result.current.uploading).toBe(true);
+    expect(result.current.denominatorSlots).toBe(1);
 
     rerender({ settled: true });
     await waitFor(() =>
@@ -606,6 +614,7 @@ describe("useRecordUpload", () => {
       { initialProps: { retryNonce: 0 } },
     );
     await waitFor(() => expect(result.current.error).toMatch(/stalled/i));
+    expect(result.current.denominatorSlots).toBe(1);
     expect(result.current.acked).toBe(1);
     expect(result.current.total).toBe(1);
     expect(result.current.error).toMatch(/stalled/i);
@@ -1153,6 +1162,8 @@ describe("useRecordUpload", () => {
       await vi.advanceTimersByTimeAsync(10_000);
     });
     expect(result.current).toMatchObject({
+      denominatorSlots: 1,
+      total: 0,
       fileAck: true,
       landed: true,
       uploading: false,
@@ -1233,6 +1244,7 @@ describe("useRecordUpload finalization and recovery", () => {
     await sink.write(keeperMetaPath(path), pendingMeta(ids, 0));
     const { result, rerender, unmount } = render(sink, "stopped", false);
     await waitFor(() => expect(result.current.pending).toBe(false));
+    expect(result.current.denominatorSlots).toBe(0);
     expect(result.current.total).toBe(0);
     expect(result.current.error).toBeNull();
     expect(result.current.uploading).toBe(true);
@@ -1386,7 +1398,13 @@ describe("useRecordUpload per-segment status while uploading", () => {
         },
       ]),
     );
-    expect(result.current.uploading).toBe(true);
+    expect(result.current).toMatchObject({
+      uploading: true,
+      denominatorSlots: 1,
+      seenSegments: 0,
+      acked: 0,
+      total: 1,
+    });
 
     release(0);
     await waitFor(() => expect(started).toEqual([0, 1]));
@@ -1409,8 +1427,20 @@ describe("useRecordUpload per-segment status while uploading", () => {
       ]),
     );
 
+    expect(result.current).toMatchObject({
+      denominatorSlots: 2,
+      seenSegments: 0,
+      acked: 1,
+      total: 2,
+    });
     release(1);
     await waitFor(() => expect(result.current.fileAck).toBe(true));
+    expect(result.current).toMatchObject({
+      denominatorSlots: 2,
+      seenSegments: 2,
+      acked: 2,
+      total: 2,
+    });
     expect(result.current.segments.map((save) => save.state)).toEqual([
       "saved",
       "saved",

@@ -36,6 +36,7 @@ const upload = (over: Partial<RecordUploadProgress> = {}) =>
     acked: 0,
     total: 0,
     fileAck: false,
+    denominatorSlots: 0,
     seenSegments: 0,
     uploading: false,
     pending: false,
@@ -174,6 +175,48 @@ describe("guestRoomPhase", () => {
         ...device,
       }),
     ).toMatchObject({ kind: "saving" });
+  });
+
+  it("uses a percentage only when every known slot contributes to the current denominator", () => {
+    const snapshot = recordSnapshot({
+      state: "stopped",
+      participants: [host, me],
+    });
+    const prefix = upload({
+      acked: 1,
+      total: 1,
+      denominatorSlots: 1,
+      seenSegments: 2,
+      fileAck: false,
+      uploading: true,
+    });
+    const phase = (
+      progress: RecordUploadProgress,
+      localSegments: number | null,
+    ) =>
+      guestRoomPhase(snapshot, { ...device, upload: progress, localSegments });
+    expect(phase(prefix, 2)).toMatchObject({
+      kind: "saving",
+      percent: undefined,
+    });
+    expect(ownSaving(prefix, 2, readable)).toBe("saving");
+    expect(phase(prefix, null)).toMatchObject({ kind: "saving", percent: 100 });
+    expect(ownSaving(prefix, null, readable)).toEqual({ done: 1, total: 1 });
+    const all = upload({
+      ...prefix,
+      acked: 2,
+      total: 2,
+      denominatorSlots: 2,
+      seenSegments: 1,
+    });
+    expect(phase(all, 2)).toMatchObject({ kind: "saving", percent: 100 });
+    expect(ownSaving(all, 2, readable)).toEqual({ done: 2, total: 2 });
+    const saved = upload({ ...all, fileAck: true, seenSegments: 2 });
+    expect(phase(saved, 2)).toEqual({ kind: "saved" });
+    expect(ownSaving(saved, 2, readable)).toBe("saved");
+    const failed = upload({ ...prefix, error: "Offline" });
+    expect(phase(failed, 2)).toMatchObject({ kind: "saving", failed: true });
+    expect(ownSaving(failed, 2, readable)).toBe("failed");
   });
 
   it("never reads an unknown device count as saved", () => {
@@ -755,7 +798,7 @@ describe("ownSaving", () => {
   it("trusts an acknowledgement only for the segments its pass saw", () => {
     const acknowledged = upload({ total: 2, fileAck: true, seenSegments: 1 });
     expect(ownSaving(acknowledged, 1, readable)).toBe("saved");
-    expect(ownSaving(acknowledged, 2, readable)).toEqual({ done: 0, total: 2 });
+    expect(ownSaving(acknowledged, 2, readable)).toBe("saving");
   });
 });
 
