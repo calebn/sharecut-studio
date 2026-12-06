@@ -44,11 +44,33 @@ async function undersized(page: Page, exceptions: string, scope = "body") {
     ({ controls, exceptions, floor, scope }) => {
       const out: string[] = [];
       const root = document.querySelector(scope);
+      const isVisuallyHidden = (el: Element) => {
+        for (let n: Element | null = el; n; n = n.parentElement) {
+          const s = getComputedStyle(n);
+          if (s.display === "none" || s.visibility === "hidden") return true;
+          // Exclude CSS visually-hidden (sr-only) controls such as unfocused
+          // skip links: they are clipped to zero area for keyboard/screen-reader
+          // discovery until revealed (e.g. on focus), when they are checked.
+          if (
+            n instanceof HTMLElement &&
+            n.offsetWidth <= 1 &&
+            n.offsetHeight <= 1 &&
+            (s.overflowX === "hidden" || s.overflowX === "clip") &&
+            (s.overflowY === "hidden" || s.overflowY === "clip") &&
+            (/^inset\(\s*50%(?:\s+50%){0,3}\s*\)$/.test(s.clipPath.trim()) ||
+              /^rect\(\s*0(?:px)?(?:[,\s]+0(?:px)?){3}\s*\)$/.test(
+                s.clip.trim(),
+              ))
+          ) {
+            return true;
+          }
+        }
+        return false;
+      };
       for (const el of root?.querySelectorAll(controls) ?? []) {
         if (el.matches(exceptions)) continue;
         const style = getComputedStyle(el);
-        if (style.visibility === "hidden" || style.pointerEvents === "none")
-          continue;
+        if (style.pointerEvents === "none" || isVisuallyHidden(el)) continue;
         // A native checkbox or radio is the label's glyph; the label is the target.
         const target =
           el instanceof HTMLInputElement &&

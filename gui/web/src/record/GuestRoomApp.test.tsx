@@ -1,6 +1,7 @@
 import {
   act,
   configure,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -3139,9 +3140,6 @@ describe("GuestRoomApp", () => {
   });
 
   describe("a microphone prompt that never answers", () => {
-    beforeEach(() => {
-      vi.useFakeTimers({ shouldAdvanceTime: true });
-    });
     afterEach(() => {
       vi.useRealTimers();
     });
@@ -3164,11 +3162,14 @@ describe("GuestRoomApp", () => {
         .mockReturnValueOnce(at(pending, 0).promise)
         .mockReturnValueOnce(at(pending, 1).promise);
       stubBootstrap();
-      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
       render(<GuestRoomApp token="guest-tok" />);
-      await user.click(
-        await screen.findByRole("button", { name: MIC_ALLOW_LABEL }),
-      );
+      const allowBtn = await screen.findByRole("button", {
+        name: MIC_ALLOW_LABEL,
+      });
+      vi.useFakeTimers();
+      act(() => {
+        fireEvent.click(allowBtn);
+      });
       expect(
         screen.getAllByText("Waiting for your browser…").length,
       ).toBeGreaterThan(0);
@@ -3181,9 +3182,11 @@ describe("GuestRoomApp", () => {
       });
       expect(screen.getAllByText(STILL_WAITING).length).toBeGreaterThan(0);
       meterResume.mockClear();
-      await user.click(
-        screen.getByRole("button", { name: "Retry microphone" }),
-      );
+      act(() => {
+        fireEvent.click(
+          screen.getByRole("button", { name: "Retry microphone" }),
+        );
+      });
       expect(meterResume).toHaveBeenCalledTimes(1);
       expect(getUserMedia).toHaveBeenCalledTimes(2);
       expect(screen.queryByText(STILL_WAITING)).toBeNull();
@@ -3200,6 +3203,7 @@ describe("GuestRoomApp", () => {
           getAudioTracks: () => [second],
         }),
       );
+      vi.useRealTimers();
       expect(
         await screen.findByRole("button", { name: "I'm wearing headphones" }),
       ).toBeVisible();

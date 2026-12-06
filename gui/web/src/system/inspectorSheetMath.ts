@@ -13,7 +13,7 @@ export const INSPECTOR_DETENTS: readonly InspectorDetent[] = [
 export const DOCK_PX = 64;
 const HALF_SHARE = 0.5;
 /** Minimum half height so 320 px phones show the header name and first two rows without scrolling, capped below full. */
-const HALF_MIN_REM = 19;
+const HALF_MIN_REM = 18;
 const FULL_SHARE = 0.92;
 /** Released this far below the dock the sheet is dismissed; a flick dismisses only a sheet that began at the dock. */
 const DISMISS_PX = 24;
