@@ -1,5 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { first, recordAt } from "../../test/at";
 import type { RecordSnapshot } from "../types";
 import {
   createPeerLevelTap,
@@ -92,7 +93,7 @@ describe("createPeerLevelTap", () => {
       source as never,
     ) as PeerLevelTap;
     expect(() => tap.dispose()).not.toThrow();
-    expect(splitters[0].disconnect).toHaveBeenCalled();
+    expect(first(splitters).disconnect).toHaveBeenCalled();
   });
 
   it("returns null when the context cannot build an analyser", () => {
@@ -203,7 +204,7 @@ describe("useRecordMonitor levels", () => {
       }),
     );
     expect(result.current.levels).toEqual({});
-    const mesh = meshes[0];
+    const mesh = first(meshes);
     peaks.set("host", 0.5);
     peaks.set("anneke", 0.05);
     act(() => {
@@ -218,7 +219,7 @@ describe("useRecordMonitor levels", () => {
       "p_host",
     ]);
     expect(result.current.levels.p_host).toBeGreaterThan(
-      result.current.levels.p_anneke,
+      recordAt(result.current.levels, "p_anneke"),
     );
     peaks.set("host", 0);
     act(() => {
@@ -249,7 +250,7 @@ describe("useRecordMonitor levels", () => {
       }),
     );
     peaks.set("host", 0.5);
-    const mesh = meshes[0];
+    const mesh = first(meshes);
     act(() => {
       mesh.onRemoteTrack("p_host", { id: "host" });
     });
@@ -302,7 +303,7 @@ describe("useRecordMonitor levels", () => {
         send: vi.fn(),
       }),
     );
-    const mesh = meshes[0];
+    const mesh = first(meshes);
     peaks.set("old", 0.5);
     peaks.set("new", 0.1);
     act(() => {
@@ -329,7 +330,9 @@ describe("useRecordMonitor levels", () => {
     act(() => {
       vi.advanceTimersByTime(145);
     });
-    expect(result.current.levels.p_host).toBeLessThan(published.p_host);
+    expect(result.current.levels.p_host).toBeLessThan(
+      recordAt(published, "p_host"),
+    );
     expect(meshes).toHaveLength(1);
   });
 
@@ -352,7 +355,7 @@ describe("useRecordMonitor levels", () => {
       { initialProps: { enabled: true } },
     );
     peaks.set("host", 0.5);
-    act(() => meshes[0].onRemoteTrack("p_host", { id: "host" }));
+    act(() => first(meshes).onRemoteTrack("p_host", { id: "host" }));
     act(() => {
       vi.advanceTimersByTime(150);
     });

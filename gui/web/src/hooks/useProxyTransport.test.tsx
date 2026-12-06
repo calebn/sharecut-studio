@@ -25,6 +25,7 @@ import {
   playbackSpeedAvailable,
   resetProxyPitchStretchForTests,
 } from "../state/playbackSpeed";
+import { first, recordAt } from "../test/at";
 import { minimalProject, sampleTrack } from "../test/fixtures";
 import { hostProxyManifest } from "../test/proxyManifest";
 import { ApiError } from "../utils/apiError";
@@ -658,7 +659,10 @@ describe("useProxyTransport", () => {
           ? {
               ...fixture.manifest,
               artifacts: {
-                [id]: { ...fixture.manifest.tracks.host, hash: id },
+                [id]: {
+                  ...recordAt(fixture.manifest.tracks, "host"),
+                  hash: id,
+                },
               },
               occurrences: {
                 c: { artifactId: id, outputTrackId: "host", bakesMutes: true },
@@ -1153,7 +1157,7 @@ describe("useProxyTransport", () => {
     moved.clips.tracks = {
       guest: [
         {
-          ...base.clips.tracks.host[0],
+          ...first(recordAt(base.clips.tracks, "host")),
           track_id: "guest",
           origin_track_id: "host",
           timeline_start: 10,
@@ -1217,7 +1221,9 @@ describe("useProxyTransport", () => {
         const id = "b".repeat(64);
         manifest = {
           ...manifest,
-          artifacts: { [id]: { ...manifest.tracks.host, hash: id } },
+          artifacts: {
+            [id]: { ...recordAt(manifest.tracks, "host"), hash: id },
+          },
           occurrences: {
             c: { artifactId: id, outputTrackId: "host", bakesMutes: true },
           },
@@ -1232,7 +1238,7 @@ describe("useProxyTransport", () => {
         kind === "missing"
           ? []
           : kind === "unsupported"
-            ? [{ ...fixture.queue[0], type: "SplitClip" }]
+            ? [{ ...first(fixture.queue), type: "SplitClip" }]
             : fixture.queue,
       );
       const { result } = renderHook(() => useProxyTransport());

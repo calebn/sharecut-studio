@@ -1,6 +1,7 @@
 import { Blob as NodeBlob } from "node:buffer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { apiSend } from "../api/http";
+import { at, first } from "../test/at";
 import { createChannelPeakTap } from "./channelPeakTap";
 import {
   createHostPlaybackMeterMonitor,
@@ -205,7 +206,7 @@ describe("host playback meter monitor", () => {
   it("waits for an in-flight seek before correcting to the latest position", async () => {
     const { monitor, setTracks } = setup();
     expect(monitor.read("host")).toBeNull();
-    const media = FakeAudio.created[0];
+    const media = first(FakeAudio.created);
     media.readyState = 2;
     monitor.sync();
     nativeProgress(media);
@@ -247,7 +248,7 @@ describe("host playback meter monitor", () => {
     media.dispatchEvent(new Event("timeupdate"));
     monitor.sync();
     expect(monitor.read("host")).toBeNull();
-    FakeContext.created[0].currentTime += 2048 / 48000;
+    first(FakeContext.created).currentTime += 2048 / 48000;
     monitor.sync();
     expect(monitor.read("host")).toEqual(new Float32Array([1, -0.5]));
     monitor.dispose();
@@ -256,7 +257,7 @@ describe("host playback meter monitor", () => {
   it("withholds a raw sample when the primary crosses the freshness boundary after frame sync", async () => {
     const { monitor, setTracks } = setup();
     monitor.read("host");
-    const media = FakeAudio.created[0];
+    const media = first(FakeAudio.created);
     media.readyState = 2;
     monitor.sync();
     let position = media.currentTime;
@@ -284,7 +285,7 @@ describe("host playback meter monitor", () => {
     expect(monitor.read("host")).toEqual(new Float32Array([1, -0.5]));
     for (let frame = 1; frame <= 4; frame++) {
       target(stalledAt + frame * 0.016);
-      FakeContext.created[0].currentTime += 0.016;
+      first(FakeContext.created).currentTime += 0.016;
       monitor.sync();
       expect(monitor.read("host")).not.toBeNull();
     }
@@ -294,7 +295,7 @@ describe("host playback meter monitor", () => {
     expect.soft(writes).toEqual([]);
     expect.soft(monitor.read("host")).toBeNull();
 
-    FakeContext.created[0].currentTime += 0.016;
+    first(FakeContext.created).currentTime += 0.016;
     monitor.sync();
     expect(writes).toEqual([stalledAt + 0.09]);
     expect(media.seeking).toBe(true);
@@ -309,7 +310,7 @@ describe("host playback meter monitor", () => {
     media.dispatchEvent(new Event("timeupdate"));
     monitor.sync();
     expect(monitor.read("host")).toBeNull();
-    FakeContext.created[0].currentTime += 2049 / 48000;
+    first(FakeContext.created).currentTime += 2049 / 48000;
     monitor.sync();
     expect(monitor.read("host")).toEqual(new Float32Array([0.5, -0.25]));
     monitor.dispose();
@@ -318,8 +319,8 @@ describe("host playback meter monitor", () => {
   it("holds a raw pre-seek clip until the full post-progress tap history is warm", async () => {
     const { monitor, setTracks } = setup();
     monitor.read("host");
-    const media = FakeAudio.created[0];
-    const context = FakeContext.created[0];
+    const media = first(FakeAudio.created);
+    const context = first(FakeContext.created);
     let historyReplacedAt = Infinity;
     vi.mocked(createChannelPeakTap).mockReturnValueOnce({
       read: () =>
@@ -379,8 +380,8 @@ describe("host playback meter monitor", () => {
     async (change) => {
       const { monitor, setTracks, setRate } = setup();
       monitor.read("host");
-      const media = FakeAudio.created[0];
-      const context = FakeContext.created[0];
+      const media = first(FakeAudio.created);
+      const context = first(FakeContext.created);
       let historyReplacedAt = Infinity;
       vi.mocked(createChannelPeakTap).mockReturnValueOnce({
         read: () =>
@@ -427,7 +428,7 @@ describe("host playback meter monitor", () => {
   it("reports loading as unavailable then samples at output gain and the real media clock", async () => {
     const { monitor, setRate, setTracks } = setup();
     expect(monitor.read("host")).toBeNull();
-    const media = FakeAudio.created[0];
+    const media = first(FakeAudio.created);
     expect(media.src).toBe("/stem/host");
     media.readyState = 2;
     monitor.sync();
@@ -436,7 +437,7 @@ describe("host playback meter monitor", () => {
     await Promise.resolve();
     expect(monitor.read("host")).toEqual(new Float32Array([1, -0.5]));
     expect(media.currentTime).toBe(12.01);
-    expect(FakeContext.created[0].gain.gain.value).toBe(2);
+    expect(first(FakeContext.created).gain.gain.value).toBe(2);
     setRate(1.5);
     setTracks([
       native({ id: "host", url: "/stem/host", gain: 0.5, mediaSec: 24 }),
@@ -449,7 +450,7 @@ describe("host playback meter monitor", () => {
     media.dispatchEvent(new Event("timeupdate"));
     monitor.sync();
     expect(monitor.read("host")).toBeNull();
-    FakeContext.created[0].currentTime += 2048 / 48000;
+    first(FakeContext.created).currentTime += 2048 / 48000;
     monitor.sync();
     expect(monitor.read("host")).toEqual(new Float32Array([0.25, -0.125]));
     expect(FakeAudio.created).toHaveLength(1);
@@ -460,7 +461,7 @@ describe("host playback meter monitor", () => {
   it("pauses immediately on stop and never returns old samples", () => {
     const { monitor, setPlaying } = setup();
     monitor.read("host");
-    const media = FakeAudio.created[0];
+    const media = first(FakeAudio.created);
     media.readyState = 2;
     monitor.sync();
     nativeProgress(media);
@@ -475,7 +476,7 @@ describe("host playback meter monitor", () => {
   it("releases meter media while the private clock is unavailable and recovers", async () => {
     const { monitor, setPlaying, setRate, setTracks } = setup();
     expect(monitor.read("host")).toBeNull();
-    const media = FakeAudio.created[0];
+    const media = first(FakeAudio.created);
     media.readyState = 2;
     monitor.sync();
     nativeProgress(media);
@@ -529,7 +530,7 @@ describe("host playback meter monitor", () => {
   it("reports seeking and failed media as unavailable", () => {
     const { monitor } = setup();
     monitor.read("host");
-    const media = FakeAudio.created[0];
+    const media = first(FakeAudio.created);
     media.readyState = 2;
     monitor.sync();
     nativeProgress(media);
@@ -544,7 +545,7 @@ describe("host playback meter monitor", () => {
   it("contains graph and autoplay errors without changing audible playback", async () => {
     const { monitor } = setup();
     monitor.read("host");
-    const media = FakeAudio.created[0];
+    const media = first(FakeAudio.created);
     media.readyState = 2;
     media.play.mockRejectedValueOnce(
       new DOMException("blocked", "NotAllowedError"),
@@ -560,7 +561,7 @@ describe("host playback meter monitor", () => {
   it("retries a play interrupted by pause when playback restarts", async () => {
     const { monitor, setPlaying } = setup();
     monitor.read("host");
-    const retiredMedia = FakeAudio.created[0];
+    const retiredMedia = first(FakeAudio.created);
     retiredMedia.readyState = 2;
     let rejectPlay: (error: Error) => void = () => {};
     retiredMedia.play.mockImplementationOnce(
@@ -591,7 +592,7 @@ describe("host playback meter monitor", () => {
   it("ignores late play and error events from a retired reader", async () => {
     const { monitor, setPlaying } = setup();
     monitor.read("host");
-    const retiredMedia = FakeAudio.created[0];
+    const retiredMedia = first(FakeAudio.created);
     retiredMedia.readyState = 2;
     let resolvePlay: () => void = () => {};
     retiredMedia.play.mockImplementationOnce(
@@ -630,8 +631,8 @@ describe("host playback meter monitor", () => {
   it("keeps context generations serial until close completes", async () => {
     const { monitor, setPlaying } = setup();
     expect(monitor.read("host")).toBeNull();
-    const old = FakeContext.created[0];
-    const media = FakeAudio.created[0];
+    const old = first(FakeContext.created);
+    const media = first(FakeAudio.created);
     media.readyState = 2;
     monitor.sync();
     nativeProgress(media);
@@ -673,13 +674,13 @@ describe("host playback meter monitor", () => {
     expect(monitor.read("host")).toEqual(new Float32Array([1, -0.5]));
     expect(old.close).toHaveBeenCalledOnce();
     monitor.dispose();
-    expect(FakeContext.created[1].close).toHaveBeenCalledOnce();
+    expect(at(FakeContext.created, 1).close).toHaveBeenCalledOnce();
   });
 
   it("does not let a retired context resume rejection poison current samples", async () => {
     const { monitor, setPlaying } = setup();
     monitor.read("host");
-    const old = FakeContext.created[0];
+    const old = first(FakeContext.created);
     let rejectResume!: (reason: Error) => void;
     old.state = "suspended";
     old.resume.mockImplementation(
@@ -716,7 +717,7 @@ describe("host playback meter monitor", () => {
     async (action) => {
       const { monitor, setPlaying } = setup();
       monitor.read("host");
-      const old = FakeContext.created[0];
+      const old = first(FakeContext.created);
       let resolveClose!: () => void;
       let rejectClose!: (reason: Error) => void;
       old.close.mockImplementationOnce(
@@ -748,21 +749,21 @@ describe("host playback meter monitor", () => {
     const { monitor } = setup();
     FakeContext.failGain = true;
     expect(monitor.read("host")).toBeNull();
-    const media = FakeAudio.created[0];
+    const media = first(FakeAudio.created);
     media.readyState = 2;
     monitor.sync();
     nativeProgress(media);
-    expect(FakeAudio.created[0].src).toBe("");
-    expect(FakeAudio.created[0].load).toHaveBeenCalledOnce();
-    expect(FakeContext.created[0].source.disconnect).toHaveBeenCalledOnce();
+    expect(first(FakeAudio.created).src).toBe("");
+    expect(first(FakeAudio.created).load).toHaveBeenCalledOnce();
+    expect(first(FakeContext.created).source.disconnect).toHaveBeenCalledOnce();
     monitor.dispose();
-    expect(FakeContext.created[0].close).toHaveBeenCalledOnce();
+    expect(first(FakeContext.created).close).toHaveBeenCalledOnce();
   });
 
   it("releases removed and replaced tracks and closes the owned context", () => {
     const { monitor, setTracks } = setup();
     monitor.read("host");
-    const original = FakeAudio.created[0];
+    const original = first(FakeAudio.created);
     original.readyState = 2;
     monitor.sync();
     nativeProgress(original);
@@ -774,14 +775,14 @@ describe("host playback meter monitor", () => {
     expect(original.src).toBe("");
     expect(original.pause).toHaveBeenCalled();
     expect(FakeAudio.created).toHaveLength(2);
-    const replacement = FakeAudio.created[1];
+    const replacement = at(FakeAudio.created, 1);
     replacement.readyState = 2;
     monitor.sync();
     nativeProgress(replacement);
     setTracks([]);
     monitor.sync();
-    expect(FakeAudio.created[1].src).toBe("");
-    const context = FakeContext.created[0];
+    expect(at(FakeAudio.created, 1).src).toBe("");
+    const context = first(FakeContext.created);
     monitor.dispose();
     expect(context.close).toHaveBeenCalledOnce();
     expect(context.source.disconnect).toHaveBeenCalledTimes(2);
@@ -793,8 +794,8 @@ describe("native playback progress before graph binding", () => {
   it("keeps a playing anchor through the initial seek and waits for progress after seeked", () => {
     const { monitor } = setup();
     monitor.read("host");
-    const media = FakeAudio.created[0];
-    const context = FakeContext.created[0];
+    const media = first(FakeAudio.created);
+    const context = first(FakeContext.created);
     let position = 0;
     const writes: number[] = [];
     Object.defineProperty(media, "currentTime", {
@@ -834,8 +835,8 @@ describe("native playback progress before graph binding", () => {
     (event) => {
       const { monitor } = setup();
       monitor.read("host");
-      const media = FakeAudio.created[0];
-      const context = FakeContext.created[0];
+      const media = first(FakeAudio.created);
+      const context = first(FakeContext.created);
       media.readyState = 2;
       monitor.sync();
       media.dispatchEvent(new Event("playing"));
@@ -868,8 +869,8 @@ describe("native playback progress before graph binding", () => {
   it("uses fresh gain and rate while keeping volume zero until the tap returns", () => {
     const { monitor, setTracks, setRate } = setup();
     monitor.read("host");
-    const media = FakeAudio.created[0];
-    const context = FakeContext.created[0];
+    const media = first(FakeAudio.created);
+    const context = first(FakeContext.created);
     media.readyState = 2;
     monitor.sync();
     media.dispatchEvent(new Event("playing"));
@@ -902,8 +903,8 @@ describe("native playback progress before graph binding", () => {
     (failure) => {
       const { monitor } = setup();
       monitor.read("host");
-      const media = FakeAudio.created[0];
-      const context = FakeContext.created[0];
+      const media = first(FakeAudio.created);
+      const context = first(FakeContext.created);
       const fail = () => {
         throw new Error("graph unavailable");
       };
@@ -951,8 +952,8 @@ describe("native playback progress before graph binding", () => {
       );
       const { monitor } = setup();
       monitor.read("host");
-      const media = FakeAudio.created[0];
-      const context = FakeContext.created[0];
+      const media = first(FakeAudio.created);
+      const context = first(FakeContext.created);
       const fail = () => {
         throw new Error("connection failed");
       };
@@ -1027,7 +1028,7 @@ describe("native playback progress before graph binding", () => {
     );
     const { monitor } = setup();
     expect(monitor.read("host")).toBeNull();
-    const media = FakeAudio.created[0];
+    const media = first(FakeAudio.created);
     expect(media.volume).toBe(0);
     expect(media.paused).toBe(true);
     expect(media.load).toHaveBeenCalledOnce();
@@ -1035,7 +1036,7 @@ describe("native playback progress before graph binding", () => {
     monitor.sync();
     nativeProgress(media);
     expect(
-      FakeContext.created[0].createMediaElementSource,
+      first(FakeContext.created).createMediaElementSource,
     ).not.toHaveBeenCalled();
     expect(monitor.read("host")).toBeNull();
     monitor.dispose();
@@ -1058,14 +1059,14 @@ describe("native playback progress before graph binding", () => {
     );
     const { monitor } = setup();
     expect(monitor.read("host")).toBeNull();
-    const media = FakeAudio.created[0];
+    const media = first(FakeAudio.created);
     expect(signal?.aborted).toBe(true);
     expect(media.volume).toBe(0);
     expect(media.src).toBe("");
     expect(media.paused).toBe(true);
     expect(media.load).toHaveBeenCalledOnce();
     expect(
-      FakeContext.created[0].createMediaElementSource,
+      first(FakeContext.created).createMediaElementSource,
     ).not.toHaveBeenCalled();
     monitor.dispose();
   });
@@ -1075,7 +1076,7 @@ describe("native playback progress before graph binding", () => {
     async (change) => {
       const { monitor, setTracks, setPlaying } = setup();
       monitor.read("host");
-      const media = FakeAudio.created[0];
+      const media = first(FakeAudio.created);
       let finish: () => void = () => {};
       media.play.mockImplementationOnce(
         () =>
@@ -1106,7 +1107,7 @@ describe("native playback progress before graph binding", () => {
       expect(media.paused).toBe(true);
       nativeProgress(media);
       expect(
-        FakeContext.created[0].createMediaElementSource,
+        first(FakeContext.created).createMediaElementSource,
       ).not.toHaveBeenCalled();
       monitor.sync();
       if (change === "mute")
@@ -1119,8 +1120,8 @@ describe("native playback progress before graph binding", () => {
   it("keeps the reader silent and unavailable until playing is followed by advancing timeupdate", async () => {
     const { monitor } = setup();
     expect(monitor.read("host")).toBeNull();
-    const media = FakeAudio.created[0];
-    const context = FakeContext.created[0];
+    const media = first(FakeAudio.created);
+    const context = first(FakeContext.created);
     expect.soft(media.volume).toBe(0);
     expect.soft(context.createMediaElementSource).not.toHaveBeenCalled();
     media.readyState = 2;
@@ -1156,7 +1157,7 @@ describe("native playback progress before graph binding", () => {
   it("aligns once during priming without chasing the moving primary clock", async () => {
     const { monitor, setTracks, setRate } = setup();
     monitor.read("host");
-    const media = FakeAudio.created[0];
+    const media = first(FakeAudio.created);
     media.readyState = 2;
     monitor.sync();
     await Promise.resolve();
@@ -1174,7 +1175,7 @@ describe("native playback progress before graph binding", () => {
     setRate(1.5);
     media.currentTime += 0.02;
     media.dispatchEvent(new Event("timeupdate"));
-    const context = FakeContext.created[0];
+    const context = first(FakeContext.created);
     expect(context.createMediaElementSource.mock.calls).toEqual([[media]]);
     expect.soft(context.sourceVolumes).toEqual([0]);
     expect(context.gain.gain.value).toBe(0.75);
@@ -1188,8 +1189,8 @@ describe("native playback progress before graph binding", () => {
     async (change) => {
       const { monitor, setPlaying, setTracks } = setup();
       monitor.read("host");
-      const media = FakeAudio.created[0];
-      const context = FakeContext.created[0];
+      const media = first(FakeAudio.created);
+      const context = first(FakeContext.created);
       media.readyState = 2;
       monitor.sync();
       await Promise.resolve();
@@ -1287,7 +1288,7 @@ function literalPcm(rate: number, frames: number, values: number[]) {
     for (let channel = 0; channel < values.length; channel++)
       view.setInt16(
         44 + (frame * values.length + channel) * 2,
-        values[channel],
+        at(values, channel),
         true,
       );
   return bytes;
@@ -1331,7 +1332,7 @@ function setupWav(
   );
   const response = (call: RangeCall) => {
     const voice = Number(/voice(\d+)/.exec(call.url)?.[1] ?? 0);
-    const asset = assets[voice];
+    const asset = at(assets, voice);
     return new Response(asset.slice(call.start, call.end + 1), {
       status: 206,
       headers: {
@@ -1497,7 +1498,7 @@ describe("local WAV playback progress before graph binding", () => {
     await vi.waitFor(() => expect(fixture.blobs.size).toBe(2));
     const frames = fixture.calls.filter((call) => call.end - call.start > 1024);
     expect(frames).toHaveLength(2);
-    expect(frames[1].start).toBeGreaterThan(frames[0].start);
+    expect(at(frames, 1).start).toBeGreaterThan(first(frames).start);
     fixture.monitor.dispose();
   });
 
@@ -1508,7 +1509,7 @@ describe("local WAV playback progress before graph binding", () => {
     await Promise.all(blobReads);
     const future = FakeAudio.created.at(-1)!;
     future.readyState = 2;
-    const context = FakeContext.created[0];
+    const context = first(FakeContext.created);
     fixture.monitor.sync();
     expect(future.paused).toBe(false);
     expect(future.volume).toBe(0);
@@ -1517,12 +1518,12 @@ describe("local WAV playback progress before graph binding", () => {
       context.createMediaElementSource.mock.calls.map(([media]) => media),
     ).toContain(future);
     await fixture.ready();
-    fixture.advance(14.25 - fixture.getTracks()[0].mediaSec!);
+    fixture.advance(14.25 - first(fixture.getTracks()).mediaSec!);
     expect(fixture.monitor.read("voice0")).toEqual(
       new Float32Array([3 / 64, -3 / 128]),
     );
     expect(fixture.blobs.size).toBe(2);
-    fixture.advance(16.3 - fixture.getTracks()[0].mediaSec!);
+    fixture.advance(16.3 - first(fixture.getTracks()).mediaSec!);
     await fixture.ready();
     expect(
       context.createMediaElementSource.mock.calls.map(([media]) => media),
@@ -1542,8 +1543,8 @@ describe("local WAV playback progress before graph binding", () => {
       const revoke = vi.spyOn(URL, "revokeObjectURL");
       fixture.monitor.read("voice0");
       await vi.waitFor(() => expect(fixture.blobs.size).toBe(2));
-      const media = FakeAudio.created[0];
-      const context = FakeContext.created[0];
+      const media = first(FakeAudio.created);
+      const context = first(FakeContext.created);
       vi.mocked(createChannelPeakTap).mockImplementationOnce(() => {
         throw new Error("tap failed");
       });
@@ -1574,7 +1575,7 @@ describe("local WAV playback progress before graph binding", () => {
     const fixture = setupWav();
     fixture.monitor.read("voice0");
     await vi.waitFor(() => expect(fixture.blobs.size).toBe(2));
-    const media = FakeAudio.created[0];
+    const media = first(FakeAudio.created);
     let finish: () => void = () => {};
     media.play.mockImplementationOnce(
       () =>
@@ -1600,7 +1601,7 @@ describe("local WAV playback progress before graph binding", () => {
     expect(media.volume).toBe(0);
     nativeProgress(media);
     expect(
-      FakeContext.created[0].createMediaElementSource,
+      first(FakeContext.created).createMediaElementSource,
     ).not.toHaveBeenCalled();
     expect(fixture.monitor.read("voice0")).toBeNull();
     fixture.monitor.dispose();
@@ -1612,8 +1613,8 @@ describe("local WAV playback progress before graph binding", () => {
     fixture.monitor.read("voice0");
     await vi.waitFor(() => expect(fixture.blobs.size).toBe(2));
     await Promise.all(blobReads);
-    const media = FakeAudio.created[0];
-    const context = FakeContext.created[0];
+    const media = first(FakeAudio.created);
+    const context = first(FakeContext.created);
     media.readyState = 2;
     fixture.monitor.sync();
     await Promise.resolve();
@@ -1653,8 +1654,8 @@ describe("local WAV playback progress before graph binding", () => {
       const fixture = setupWav();
       fixture.monitor.read("voice0");
       await vi.waitFor(() => expect(fixture.blobs.size).toBe(2));
-      const media = FakeAudio.created[0];
-      const context = FakeContext.created[0];
+      const media = first(FakeAudio.created);
+      const context = first(FakeContext.created);
       media.readyState = 2;
       fixture.monitor.sync();
       await Promise.resolve();
@@ -1706,7 +1707,7 @@ describe("bounded local WAV meter readers", () => {
       new Float32Array([0.25, -0.5]),
     );
     frame.set([0.99, -0.99]);
-    FakeContext.created[0].currentTime += 0.06;
+    first(FakeContext.created).currentTime += 0.06;
     fixture.monitor.sync();
     expect(fixture.monitor.read("voice0")).toEqual(
       new Float32Array([0.25, -0.5]),
@@ -1726,8 +1727,8 @@ describe("bounded local WAV meter readers", () => {
     const fixture = setupWav();
     await fixture.ready();
     expect(fixture.monitor.read("voice0")).toEqual(new Float32Array([1, -1]));
-    const target = fixture.getTracks()[0].mediaSec!;
-    const context = FakeContext.created[0];
+    const target = first(fixture.getTracks()).mediaSec!;
+    const context = first(FakeContext.created);
     context.currentTime += 0.04;
     fixture.move(target + 0.04);
     expect(fixture.monitor.read("voice0")).toEqual(new Float32Array([1, -1]));
@@ -1775,8 +1776,8 @@ describe("bounded local WAV meter readers", () => {
     await fixture.ready();
     const media = FakeAudio.created.find((item) => item.src)!;
     const source = media.src;
-    const context = FakeContext.created[0];
-    const target = fixture.getTracks()[0].mediaSec!;
+    const context = first(FakeContext.created);
+    const target = first(fixture.getTracks()).mediaSec!;
     context.currentTime += 0.04;
     fixture.move(target + 0.04);
     fixture.move(target + 0.02);
@@ -1850,7 +1851,7 @@ describe("bounded local WAV meter readers", () => {
       await fixture.ready();
       assertLevels();
     }
-    const context = FakeContext.created[0];
+    const context = first(FakeContext.created);
     expect(
       context.createMediaElementSource.mock.calls.length,
     ).toBeLessThanOrEqual(FakeAudio.created.length);
@@ -1865,7 +1866,7 @@ describe("bounded local WAV meter readers", () => {
 
   it("keeps a ready member live while another asset header is still pending", async () => {
     const fixture = setupWav(2);
-    const other = fixture.getTracks()[1];
+    const other = at(fixture.getTracks(), 1);
     fixture.setTracks(fixture.getTracks().slice(0, 1));
     await fixture.ready();
     let pending:
@@ -1880,7 +1881,7 @@ describe("bounded local WAV meter readers", () => {
     );
     fixture.setTracks([
       ...fixture.getTracks(),
-      { ...other, mediaSec: fixture.getTracks()[0].mediaSec },
+      { ...other, mediaSec: first(fixture.getTracks()).mediaSec },
     ]);
     fixture.monitor.read("voice1");
     await vi.waitFor(() => expect(pending).toBeDefined());
@@ -2024,7 +2025,7 @@ describe("bounded local WAV meter readers", () => {
       await Promise.resolve();
       await Promise.resolve();
       expect(
-        FakeContext.created[0].createMediaElementSource,
+        first(FakeContext.created).createMediaElementSource,
       ).not.toHaveBeenCalled();
       fixture.monitor.dispose();
       expect(fixture.blobs.size).toBe(0);
@@ -2127,7 +2128,7 @@ describe("bounded local WAV meter readers", () => {
     await fixture.ready();
     const media = FakeAudio.created.find((item) => item.src)!;
     const url = media.src;
-    const context = FakeContext.created[0];
+    const context = first(FakeContext.created);
     expect(fixture.monitor.read("voice0")).toEqual(
       new Float32Array([0.25, -0.5]),
     );
@@ -2258,9 +2259,9 @@ describe("bounded local WAV meter readers", () => {
       const calls = fixture.calls.filter((call) =>
         call.url.includes(`voice${voice}`),
       );
-      expect(calls[0].url).toContain("rerender=true");
-      expect(calls[1].url).toBe(`/stem/voice${voice}?hash=a`);
-      expect(calls[1].validator).toBe('"asset-1"');
+      expect(at(calls, 0).url).toContain("rerender=true");
+      expect(at(calls, 1).url).toBe(`/stem/voice${voice}?hash=a`);
+      expect(at(calls, 1).validator).toBe('"asset-1"');
     }
     fixture.monitor.dispose();
     expect(fixture.blobs.size).toBe(0);
@@ -2297,7 +2298,7 @@ describe("bounded local WAV meter readers", () => {
       fixture.monitor.read("voice0");
       await vi.waitFor(() => expect(cancel).toHaveBeenCalledOnce());
       expect(getReader).not.toHaveBeenCalled();
-      expect(fixture.calls[0].signal.aborted).toBe(true);
+      expect(first(fixture.calls).signal.aborted).toBe(true);
       expect(fixture.monitor.read("voice0")).toBeNull();
       expect(FakeAudio.created).toHaveLength(0);
       fixture.monitor.dispose();
@@ -2356,7 +2357,7 @@ describe("bounded local WAV meter readers", () => {
       });
       fixture.monitor.read("voice0");
       await vi.waitFor(() =>
-        expect(fixture.calls[0].signal.aborted).toBe(true),
+        expect(first(fixture.calls).signal.aborted).toBe(true),
       );
       expect(fixture.monitor.read("voice0")).toBeNull();
       expect(fixture.blobs.size).toBe(0);
@@ -2397,7 +2398,7 @@ describe("bounded local WAV meter readers", () => {
           }),
       );
       fixture.monitor.read("voice0");
-      const first = fixture.calls[0];
+      const firstCall = first(fixture.calls);
       if (action === "pause") fixture.setPlaying(false);
       if (action === "remove") fixture.setTracks([]);
       if (action === "url")
@@ -2407,8 +2408,8 @@ describe("bounded local WAV meter readers", () => {
             .map((track) => ({ ...track, url: `${track.url}2` })),
         );
       if (action === "dispose") fixture.monitor.dispose();
-      expect(first.signal.aborted).toBe(true);
-      const response = fixture.response(first);
+      expect(firstCall.signal.aborted).toBe(true);
+      const response = fixture.response(firstCall);
       const cancel = vi.spyOn(response.body!, "cancel");
       resolve(response);
       await vi.waitFor(() => expect(cancel).toHaveBeenCalledOnce());
@@ -2453,7 +2454,7 @@ describe("bounded local WAV meter readers", () => {
       new Float32Array([0.015625, -0.0078125]),
     );
 
-    fixture.move(fixture.getTracks()[0].mediaSec, 0.5623413251903491);
+    fixture.move(first(fixture.getTracks()).mediaSec, 0.5623413251903491);
     expect(fixture.monitor.read("voice0")).toBeNull();
     fixture.advance();
     expect(fixture.monitor.read("voice0")).toEqual(
@@ -2471,7 +2472,7 @@ describe("WAV window lifetime controls", () => {
     const media = FakeAudio.created.find((item) => item.src)!;
     media.readyState = 1;
     fixture.monitor.sync();
-    const context = FakeContext.created[0];
+    const context = first(FakeContext.created);
     context.currentTime += 0.5;
     fixture.setTracks(
       fixture
@@ -2523,7 +2524,7 @@ describe("WAV window lifetime controls", () => {
     );
     fixture.monitor.read("voice0");
     await vi.waitFor(() => expect(pending).toHaveLength(2));
-    const context = FakeContext.created[0];
+    const context = first(FakeContext.created);
     context.state = "interrupted";
     context.dispatchEvent(new Event("statechange"));
     for (const item of pending) {
@@ -2552,7 +2553,7 @@ describe("WAV window lifetime controls", () => {
     const media = FakeAudio.created.find((item) => item.src)!;
     media.readyState = 2;
     fixture.monitor.sync();
-    const context = FakeContext.created[0];
+    const context = first(FakeContext.created);
     context.state = "interrupted";
     context.dispatchEvent(new Event("statechange"));
     nativeProgress(media);
@@ -2577,8 +2578,8 @@ describe("WAV window lifetime controls", () => {
     const readers = FakeAudio.created.filter((media) => media.src);
     expect(readers).toHaveLength(2);
     const initialTimes = readers.map((media) => media.currentTime);
-    const context = FakeContext.created[0];
-    const primary = fixture.getTracks()[0].mediaSec!;
+    const context = first(FakeContext.created);
+    const primary = first(fixture.getTracks()).mediaSec!;
     let samples: ArrayLike<number> | null = null;
     for (let frame = 1; frame <= 8; frame++) {
       context.currentTime += 0.016;
@@ -2609,7 +2610,7 @@ describe("WAV window lifetime controls", () => {
     expect(fixture.monitor.read("voice0")).toEqual(
       new Float32Array([1 / 64, -1 / 128]),
     );
-    const context = FakeContext.created[0];
+    const context = first(FakeContext.created);
     const media = FakeAudio.created.find((reader) => reader.src)!;
     const url = media.src;
     let position = media.currentTime;
@@ -2673,7 +2674,7 @@ describe("WAV window lifetime controls", () => {
       media.dispatchEvent(new Event(event));
       fixture.monitor.sync();
       expect.soft(fixture.monitor.read("voice0")).toBeNull();
-      const context = FakeContext.created[0];
+      const context = first(FakeContext.created);
       context.currentTime += 0.5;
       fixture.setTracks(
         fixture
@@ -2703,7 +2704,7 @@ describe("WAV window lifetime controls", () => {
       const fixture = setupWav();
       fixture.monitor.read("voice0");
       await fixture.ready();
-      const context = FakeContext.created[0];
+      const context = first(FakeContext.created);
       const readers = FakeAudio.created.filter((item) => item.src);
       context.state = state;
       context.dispatchEvent(new Event("statechange"));
@@ -2736,7 +2737,7 @@ describe("WAV window lifetime controls", () => {
     fixture.monitor.read("voice0");
     await fixture.ready();
     const media = FakeAudio.created.find((item) => item.src)!;
-    const context = FakeContext.created[0];
+    const context = first(FakeContext.created);
     const bindings = () =>
       context.createMediaElementSource.mock.calls.filter(
         ([item]) => item === media,
@@ -2823,15 +2824,16 @@ describe("WAV window lifetime controls", () => {
         pending.filter((item) => !item.call.signal.aborted).length,
     ).toBe(2);
     fixture.move(90.25);
-    expect(pending[0].call.signal.aborted).toBe(true);
+    const firstPending = first(pending);
+    expect(firstPending.call.signal.aborted).toBe(true);
     expect(
       fixture.blobs.size +
         pending.filter((item) => !item.call.signal.aborted).length,
     ).toBeLessThanOrEqual(2);
     expect(fixture.monitor.read("voice0")).toBeNull();
-    const stale = fixture.response(pending[0].call);
+    const stale = fixture.response(firstPending.call);
     const cancel = vi.spyOn(stale.body!, "cancel");
-    pending[0].resolve(stale);
+    firstPending.resolve(stale);
     await vi.waitFor(() => expect(cancel).toHaveBeenCalledOnce());
     expect(fixture.blobs.size).toBe(0);
     fixture.setResponder(fixture.response);
@@ -2867,7 +2869,7 @@ describe("WAV window lifetime controls", () => {
     await vi.waitFor(() => expect(delivered).toBe(true));
     fixture.setPlaying(false);
     await vi.waitFor(() => expect(cancel).toHaveBeenCalledOnce());
-    expect(fixture.calls[0].signal.aborted).toBe(true);
+    expect(first(fixture.calls).signal.aborted).toBe(true);
     expect(fixture.monitor.read("voice0")).toBeNull();
     fixture.setResponder(fixture.response);
     fixture.setPlaying(true);
@@ -3029,7 +3031,7 @@ describe("raw format discovery", () => {
       const fixture = setupWav(1, bytes, "probe");
       fixture.monitor.read("voice0");
       await vi.waitFor(() =>
-        expect(fixture.calls[0].signal.aborted).toBe(true),
+        expect(first(fixture.calls).signal.aborted).toBe(true),
       );
       expect(FakeAudio.created).toHaveLength(0);
       expect(fixture.monitor.read("voice0")).toBeNull();
@@ -3054,7 +3056,7 @@ describe("raw format discovery", () => {
         "probe",
       );
       if (fault === "pcm")
-        new DataView(fixture.assets[0].buffer).setUint16(32, 1, true);
+        new DataView(first(fixture.assets).buffer).setUint16(32, 1, true);
       fixture.setResponder((call) => {
         const valid = fixture.response(call);
         if (!call.url.includes("voice0")) return valid;
@@ -3224,13 +3226,13 @@ describe("raw format discovery", () => {
           "/raw/voice0",
         ]),
       );
-      const media = FakeAudio.created[0];
+      const media = first(FakeAudio.created);
       media.readyState = 2;
       fixture.monitor.sync();
       nativeProgress(media);
       await Promise.resolve();
       await Promise.resolve();
-      FakeContext.created[0].currentTime += 0.1;
+      first(FakeContext.created).currentTime += 0.1;
       expect(fixture.monitor.read("voice0")).toEqual(
         new Float32Array([1, -0.5]),
       );

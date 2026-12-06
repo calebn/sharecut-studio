@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { at, first, last, recordAt } from "../test/at";
 import type { ClipRow } from "../types/project";
 import {
   enterPlaybackSession,
@@ -287,7 +288,7 @@ describe("ProxyEngine", () => {
     engine.play(0);
     await new Promise((r) => setTimeout(r, 20));
     expect(created.length).toBeGreaterThan(0);
-    expect(created[0].start).toHaveBeenCalled();
+    expect(first(created).start).toHaveBeenCalled();
     engine.dispose();
   });
 
@@ -393,7 +394,7 @@ describe("ProxyEngine", () => {
     });
     await new Promise((r) => setTimeout(r, 20));
     expect(created).toHaveLength(scheduled);
-    expect(gains[1].gain.setTargetAtTime).toHaveBeenCalledWith(
+    expect(at(gains, 1).gain.setTargetAtTime).toHaveBeenCalledWith(
       expect.closeTo(10 ** (-6 / 20), 6),
       0,
       expect.any(Number),
@@ -450,11 +451,10 @@ describe("ProxyEngine", () => {
     engine.setPlaybackRate(2);
     engine.play(0);
     await vi.waitFor(() => expect(created).toHaveLength(1));
-    expect(created[0].playbackRate.value).toBe(2);
-    expect(created[0].start).toHaveBeenCalledWith(1, 0, 10);
+    expect(at(created, 0).playbackRate.value).toBe(2);
+    expect(at(created, 0).start).toHaveBeenCalledWith(1, 0, 10);
     expect(gains.at(-1)?.gain).toBeDefined();
-    const clipGain = gains.at(-1)?.gain;
-    if (!clipGain) throw new Error("missing clip gain");
+    const clipGain = last(gains).gain;
     expect(clipGain.linearRampToValueAtTime).toHaveBeenCalledWith(1, 1.5);
     expect(clipGain.linearRampToValueAtTime).toHaveBeenCalledWith(0, 6);
     setTime(2);
@@ -462,8 +462,8 @@ describe("ProxyEngine", () => {
     engine.setPlaybackRate(1.5);
     expect(engine.currentTimeSec()).toBe(4);
     await vi.waitFor(() => expect(created).toHaveLength(2));
-    expect(created[1].playbackRate.value).toBe(1.5);
-    expect(created[1].start).toHaveBeenCalledWith(2, 2, 8);
+    expect(at(created, 1).playbackRate.value).toBe(1.5);
+    expect(at(created, 1).start).toHaveBeenCalledWith(2, 2, 8);
     expect(gains.at(-1)?.gain.linearRampToValueAtTime).toHaveBeenCalledWith(
       0,
       expect.closeTo(7.333333333333333, 10),
@@ -525,15 +525,15 @@ describe("ProxyEngine", () => {
     });
     engine.play(0);
     engine.seek(5);
-    releases[1](new ArrayBuffer(64));
+    at(releases, 1)(new ArrayBuffer(64));
     await vi.waitFor(() => expect(created).toHaveLength(1));
-    expect(created[0].start).toHaveBeenCalledWith(0, 5, 15);
-    releases[0](new ArrayBuffer(64));
+    expect(at(created, 0).start).toHaveBeenCalledWith(0, 5, 15);
+    at(releases, 0)(new ArrayBuffer(64));
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(created).toHaveLength(1);
-    expect(created[0].stop).not.toHaveBeenCalled();
+    expect(at(created, 0).stop).not.toHaveBeenCalled();
     engine.dispose();
-    expect(created[0].stop).toHaveBeenCalledOnce();
+    expect(at(created, 0).stop).toHaveBeenCalledOnce();
   });
 });
 
@@ -615,9 +615,9 @@ describe("immutable playback snapshots", () => {
     await vi.waitFor(() => expect(created).toHaveLength(1));
     setTime(3);
     engine.setSnapshot(snapshot("b".repeat(64), "replacement"));
-    expect(created[0].stop).toHaveBeenCalledOnce();
+    expect(at(created, 0).stop).toHaveBeenCalledOnce();
     await vi.waitFor(() => expect(created).toHaveLength(2));
-    expect(created[1].start).toHaveBeenCalledWith(3, 4, 16);
+    expect(at(created, 1).start).toHaveBeenCalledWith(3, 4, 16);
     expect(fetch.mock.calls.map(([ref]) => ref.url)).toEqual([
       "legacy",
       "replacement",
@@ -660,8 +660,8 @@ describe("immutable playback snapshots", () => {
     await old.promise;
     await Promise.resolve();
     expect(decode).toHaveBeenCalledOnce();
-    expect(created[0].buffer?.length).toBe(128);
-    expect(created[0].stop).not.toHaveBeenCalled();
+    expect(at(created, 0).buffer?.length).toBe(128);
+    expect(at(created, 0).stop).not.toHaveBeenCalled();
     expect(failure).not.toHaveBeenCalled();
     engine.dispose();
   });
@@ -683,7 +683,7 @@ describe("immutable playback snapshots", () => {
     engine.setSnapshot(snapshot());
     await vi.waitFor(() => expect(created).toHaveLength(2));
     expect(fetch).toHaveBeenCalledTimes(3);
-    expect(created[1].buffer?.length).toBe(64);
+    expect(at(created, 1).buffer?.length).toBe(64);
     engine.dispose();
   });
 
@@ -705,7 +705,7 @@ describe("immutable playback snapshots", () => {
     old.resolve(new ArrayBuffer(64));
     await flush();
     expect(decode).toHaveBeenCalledOnce();
-    expect(created[0].buffer?.length).toBe(128);
+    expect(at(created, 0).buffer?.length).toBe(128);
     engine.dispose();
   });
 
@@ -765,7 +765,7 @@ describe("immutable playback snapshots", () => {
       engineEvents(),
     );
     const next = snapshot("a".repeat(16), "legacy", 10);
-    next.clipsByTrack.host[0].fade_out_ms = 8000;
+    first(next.clipsByTrack.host).fade_out_ms = 8000;
     engine.setSnapshot({
       ...next,
       volumeByTrack: {
@@ -826,7 +826,7 @@ describe("immutable playback snapshots", () => {
       engineEvents(),
     );
     const next = snapshot("a".repeat(16), "legacy", 30);
-    Object.assign(next.clipsByTrack.host[0], {
+    Object.assign(first(next.clipsByTrack.host), {
       track_id: "guest",
       origin_track_id: "host",
     });
@@ -837,7 +837,9 @@ describe("immutable playback snapshots", () => {
     engine.setSnapshot(next);
     engine.play(1);
     await vi.waitFor(() => expect(created).toHaveLength(1));
-    const [, hostTrack, guestTrack, clipGain] = gains;
+    const hostTrack = at(gains, 1);
+    const guestTrack = at(gains, 2);
+    const clipGain = at(gains, 3);
     expect(clipGain.connect).toHaveBeenCalledWith(guestTrack);
     expect(clipGain.connect).not.toHaveBeenCalledWith(hostTrack);
     engine.dispose();
@@ -851,7 +853,7 @@ describe("immutable playback snapshots", () => {
       engineEvents(),
     );
     const next = snapshot("a".repeat(16), "legacy", 30);
-    Object.assign(next.clipsByTrack.host[0], {
+    Object.assign(first(next.clipsByTrack.host), {
       mute_regions: [
         { start_s: 12, end_s: 14, fade_out_ms: 100, fade_in_ms: 100 },
       ],
@@ -882,12 +884,12 @@ describe("immutable playback snapshots", () => {
       engineEvents(),
     );
     const next = snapshot("a".repeat(16), "legacy", 10);
-    next.clipsByTrack.host[0].fade_in_ms = 15000;
-    next.clipsByTrack.host[0].fade_out_ms = 8000;
+    first(next.clipsByTrack.host).fade_in_ms = 15000;
+    first(next.clipsByTrack.host).fade_out_ms = 8000;
     engine.setSnapshot(next);
     engine.play(11);
     await vi.waitFor(() => expect(created).toHaveLength(1));
-    expect(created[0].start).toHaveBeenCalledWith(0, 1, 9);
+    expect(at(created, 0).start).toHaveBeenCalledWith(0, 1, 9);
     expect(gains.at(-1)?.gain.setValueAtTime).toHaveBeenCalledWith(1, 0);
     expect(gains.at(-1)?.gain.linearRampToValueAtTime).toHaveBeenCalledWith(
       0,
@@ -911,18 +913,22 @@ describe("immutable playback snapshots", () => {
     next.manifest = {
       ...next.manifest,
       tracks: {},
-      artifacts: { [id]: { ...next.manifest.tracks.host, hash: id } },
+      artifacts: {
+        [id]: { ...recordAt(next.manifest.tracks, "host"), hash: id },
+      },
       occurrences: {
         c: { artifactId: id, outputTrackId: "host", bakesMutes: true },
       },
     };
-    next.tracks[0].gain_db = -6;
+    at(next.tracks, 0).gain_db = -6;
     engine.setSnapshot(next);
     engine.play(0);
     await vi.waitFor(() => expect(created).toHaveLength(1));
-    expect(created[0].connect).toHaveBeenCalledExactlyOnceWith(gains[2]);
-    expect(gains[2].connect).toHaveBeenCalledExactlyOnceWith(gains[1]);
-    expect(gains[1].gain.value).toBeCloseTo(10 ** (-6 / 20));
+    expect(at(created, 0).connect).toHaveBeenCalledExactlyOnceWith(
+      at(gains, 2),
+    );
+    expect(at(gains, 2).connect).toHaveBeenCalledExactlyOnceWith(at(gains, 1));
+    expect(at(gains, 1).gain.value).toBeCloseTo(10 ** (-6 / 20));
     expect(engine.readTrackFrame("host")?.[0]).toBe(0.5);
     engine.dispose();
   });
@@ -1220,7 +1226,7 @@ describe("audition audio-clock bounds", () => {
       const handle = makeCtx();
       const gates = [deferred<ArrayBuffer>(), deferred<ArrayBuffer>()];
       const fetchChunk = vi.fn(
-        (ref: ImmutableChunkRef) => gates[ref.index].promise,
+        (ref: ImmutableChunkRef) => at(gates, ref.index).promise,
       );
       const events = engineEvents();
       const engine = new ProxyEngine(handle.ctx, fetchChunk, events);
@@ -1234,7 +1240,7 @@ describe("audition audio-clock bounds", () => {
         handle.setTime(order === "before" ? 99.75 : 100);
         if (order === "terminal first") terminalEvent?.();
         const error = new Error("first pending chunk failed");
-        gates[0].reject(error);
+        at(gates, 0).reject(error);
         await flush();
         if (order === "before") {
           expect(events.onFailure).toHaveBeenCalledExactlyOnceWith(
@@ -1246,7 +1252,7 @@ describe("audition audio-clock bounds", () => {
           expect(events.onEnded).toHaveBeenCalledExactlyOnceWith(100);
           expect(events.onFailure).not.toHaveBeenCalled();
         }
-        gates[1].reject(new Error("second pending chunk failed"));
+        at(gates, 1).reject(new Error("second pending chunk failed"));
         await flush();
         terminalEvent?.();
         await advanceTo(handle, 110);
@@ -1597,7 +1603,7 @@ describe("audition audio-clock bounds", () => {
       engineEvents(),
     );
     const bounded = { ...episode(60), playUntilSec: 20 };
-    bounded.clipsByTrack.host[0].fade_out_ms = 10000;
+    first(recordAt(bounded.clipsByTrack, "host")).fade_out_ms = 10000;
     engine.setSnapshot(bounded);
     engine.play(10);
     await flush();
@@ -1760,7 +1766,8 @@ describe("playing a timeline longer than the first window", () => {
       }
       expect(handle.created).toHaveLength(7);
       expect(
-        new Set(handle.created.map(({ start }) => start.mock.calls[0][0])).size,
+        new Set(handle.created.map(({ start }) => at(start.mock.calls, 0)[0]))
+          .size,
       ).toBe(7);
       expect(fetchChunk).toHaveBeenCalledTimes(7);
       engine.dispose();
@@ -1810,12 +1817,12 @@ describe("playing a timeline longer than the first window", () => {
     for (let ctxSec = 1; ctxSec <= 200; ctxSec += 1) {
       await advanceTo(handle, ctxSec);
     }
-    const starts = handle.created.map(({ start }) => start.mock.calls[0]);
+    const starts = handle.created.map(({ start }) => at(start.mock.calls, 0));
     expect(starts.map(([when]) => when)).toEqual([0, 50, 100, 150, 200]);
     for (let i = 1; i < starts.length; i += 1) {
-      const [previousWhen, , previousDuration] = starts[i - 1];
+      const [previousWhen, , previousDuration] = at(starts, i - 1);
       expect(
-        Math.abs(previousWhen + previousDuration - starts[i][0]),
+        Math.abs(previousWhen + previousDuration - at(starts, i)[0]),
       ).toBeLessThan(1e-9);
     }
     engine.dispose();
@@ -1983,7 +1990,7 @@ describe("playing a timeline longer than the first window", () => {
         ({ stop }) => stop.mock.calls.length === 0,
       );
       expect(
-        new Set(live.map(({ start }) => start.mock.calls[0][1])).size,
+        new Set(live.map(({ start }) => at(start.mock.calls, 0)[1])).size,
       ).toBe(live.length);
       expect(soundingAt(handle.created, 76.5, 2)).toBe(1);
       expect(failure).not.toHaveBeenCalled();
@@ -2107,10 +2114,10 @@ describe("playing a timeline longer than the first window", () => {
       expect(handle.suspend).not.toHaveBeenCalled();
       expect(engine.currentTimeSec()).toBe(190);
       const retried = handle.created
-        .map(({ start }) => start.mock.calls[0])
+        .map(({ start }) => at(start.mock.calls, 0))
         .filter(([when]) => when === FIRST_WINDOW_END_SEC);
       expect(retried).toHaveLength(1);
-      expect(retried[0][2]).toBe(60);
+      expect(at(retried, 0)[2]).toBe(60);
       engine.dispose();
     });
 
@@ -2157,7 +2164,7 @@ describe("playing a timeline longer than the first window", () => {
       const sourcesBeforeEdit = handle.created.length;
 
       const edited = episode(400);
-      const [clip] = edited.clipsByTrack.host;
+      const clip = first(recordAt(edited.clipsByTrack, "host"));
       const cutStart = FIRST_WINDOW_END_SEC - 60;
       const cutEnd = FIRST_WINDOW_END_SEC + 60;
       const editedEnd = edited.durationSec - (cutEnd - cutStart);
@@ -2180,7 +2187,7 @@ describe("playing a timeline longer than the first window", () => {
       expect(
         handle.created
           .slice(sourcesBeforeEdit)
-          .some(({ start }) => start.mock.calls[0][0] === 76),
+          .some(({ start }) => at(start.mock.calls, 0)[0] === 76),
       ).toBe(true);
       for (let ctxSec = 77; ctxSec <= 140; ctxSec += 1) {
         await tick(handle, ctxSec);
@@ -2275,7 +2282,7 @@ describe("playing a timeline longer than the first window", () => {
     function gapsOf(attempts: Array<{ timelineSec: number }>): number[] {
       return attempts
         .slice(1)
-        .map((a, i) => a.timelineSec - attempts[i].timelineSec);
+        .map((a, i) => a.timelineSec - at(attempts, i).timelineSec);
     }
 
     it("retries after 1 s, 2 s, then every 4 s while plenty of sound is left", async () => {
@@ -2470,7 +2477,7 @@ describe("playing a timeline longer than the first window", () => {
         expect(
           handle.created
             .slice(sources)
-            .filter(({ start }) => start.mock.calls[0][0] === 120),
+            .filter(({ start }) => at(start.mock.calls, 0)[0] === 120),
         ).toHaveLength(0);
         engine.dispose();
       },
@@ -2490,9 +2497,9 @@ describe("playing a timeline longer than the first window", () => {
     expect(
       fetchChunk.mock.calls.map(([ref]) => ref.index).sort((a, b) => a - b),
     ).toEqual([0, 1, 5, 6]);
-    expect(handle.created.map(({ start }) => start.mock.calls[0][0])).toEqual([
-      0, 60, 330, 360,
-    ]);
+    expect(
+      handle.created.map(({ start }) => at(start.mock.calls, 0)[0]),
+    ).toEqual([0, 60, 330, 360]);
     for (let ctxSec = 330; ctxSec + 0.5 < 400; ctxSec += 1) {
       await advanceTo(handle, ctxSec);
       expect(
@@ -2500,7 +2507,10 @@ describe("playing a timeline longer than the first window", () => {
         `sources sounding at ctx ${ctxSec + 0.5} s`,
       ).toBe(1);
     }
-    const [when, offset, duration] = handle.created[2].start.mock.calls[0];
+    const [when, offset, duration] = at(
+      at(handle.created, 2).start.mock.calls,
+      0,
+    );
     expect(when).toBe(330);
     expect(offset).toBeCloseTo(30.2, 9);
     expect(duration).toBe(30);
@@ -2515,8 +2525,8 @@ describe("playing a timeline longer than the first window", () => {
     const events = engineEvents();
     const engine = new ProxyEngine(handle.ctx, fetchChunk, events);
     const base = episode(400);
-    const first = {
-      ...base.clipsByTrack.host[0],
+    const firstClip = {
+      ...first(recordAt(base.clipsByTrack, "host")),
       source_end: 20,
       timeline_end: 20,
     };
@@ -2524,8 +2534,13 @@ describe("playing a timeline longer than the first window", () => {
       ...base,
       clipsByTrack: {
         host: [
-          first,
-          { ...first, id: "repeat", timeline_start: 325, timeline_end: 345 },
+          firstClip,
+          {
+            ...firstClip,
+            id: "repeat",
+            timeline_start: 325,
+            timeline_end: 345,
+          },
         ],
       },
     });
@@ -2533,15 +2548,18 @@ describe("playing a timeline longer than the first window", () => {
       engine.play(0);
       await flush();
       expect(fetchChunk).toHaveBeenCalledOnce();
-      expect(fetchChunk.mock.calls[0][0].index).toBe(0);
+      expect(at(fetchChunk.mock.calls, 0)[0].index).toBe(0);
       expect(soundingAt(handle.created, 0.5, 1)).toBe(1);
 
       // Wake well past the old horizon, inside the second use of chunk zero.
       await advanceTo(handle, 330);
       expect(fetchChunk).toHaveBeenCalledOnce();
       expect(handle.created).toHaveLength(2);
-      expect(handle.created[1].buffer).toBe(handle.created[0].buffer);
-      const [when, offset, duration] = handle.created[1].start.mock.calls[0];
+      expect(at(handle.created, 1).buffer).toBe(at(handle.created, 0).buffer);
+      const [when, offset, duration] = at(
+        at(handle.created, 1).start.mock.calls,
+        0,
+      );
       expect(when).toBe(330);
       expect(offset).toBeCloseTo(5, 9);
       expect(duration).toBe(15);
@@ -2555,8 +2573,9 @@ describe("playing a timeline longer than the first window", () => {
     const handle = makeCtx();
     const base = episode(240);
     const guestChunks = 5;
+    const baseClip = first(recordAt(base.clipsByTrack, "host"));
     const clip = (id: string, trackId: string, start: number, end: number) => ({
-      ...base.clipsByTrack.host[0],
+      ...baseClip,
       id,
       track_id: trackId,
       source_start: start,
@@ -2569,14 +2588,15 @@ describe("playing a timeline longer than the first window", () => {
       async (ref) => new ArrayBuffer(ref.url.startsWith("g") ? 96 : 64),
       engineEvents(),
     );
+    const hostManifest = recordAt(base.manifest.tracks, "host");
     engine.setSnapshot({
       ...base,
       manifest: {
         ...base.manifest,
         tracks: {
-          host: base.manifest.tracks.host,
+          host: hostManifest,
           guest: {
-            ...base.manifest.tracks.host,
+            ...hostManifest,
             chunk_count: guestChunks,
             duration_sec: 300,
             urls: Array.from({ length: guestChunks }, (_, i) => `g${i}`),
@@ -2602,7 +2622,7 @@ describe("playing a timeline longer than the first window", () => {
     const whens = (bufferLength: number) =>
       handle.created
         .filter(({ buffer }) => buffer?.length === bufferLength)
-        .map(({ start }) => start.mock.calls[0][0])
+        .map(({ start }) => at(start.mock.calls, 0)[0])
         .sort((a, b) => a - b);
     expect(whens(64)).toEqual([0, 60, 120, 180]);
     expect(whens(96)).toEqual([0, 60, 120, 180, 240]);
@@ -2650,12 +2670,12 @@ describe("playing a timeline longer than the first window", () => {
     for (let ctxSec = 1; ctxSec <= 76; ctxSec += 1) {
       await advanceTo(handle, ctxSec);
     }
-    expect(handle.created[0].disconnect).toHaveBeenCalled();
-    expect(handle.created[1].disconnect).not.toHaveBeenCalled();
+    expect(at(handle.created, 0).disconnect).toHaveBeenCalled();
+    expect(at(handle.created, 1).disconnect).not.toHaveBeenCalled();
     for (let ctxSec = 77; ctxSec <= 196; ctxSec += 1) {
       await advanceTo(handle, ctxSec);
     }
-    expect(handle.created[1].disconnect).toHaveBeenCalled();
+    expect(at(handle.created, 1).disconnect).toHaveBeenCalled();
     expect(handle.created.at(-1)?.disconnect).not.toHaveBeenCalled();
     engine.dispose();
   });
@@ -2753,7 +2773,7 @@ describe("playing a timeline longer than the first window", () => {
       engine.play(25);
       await flush();
       expect(engine.currentTimeSec()).toBe(25);
-      expect(handle.created[0].start).toHaveBeenCalledWith(0, 25, 5);
+      expect(at(handle.created, 0).start).toHaveBeenCalledWith(0, 25, 5);
       engine.dispose();
     });
   });
@@ -2770,7 +2790,7 @@ describe("playing a timeline longer than the first window", () => {
     engine.play(130);
     await flush();
     expect(engine.currentTimeSec()).toBe(0);
-    expect(handle.created[0].start).toHaveBeenCalledWith(0, 0, 60);
+    expect(at(handle.created, 0).start).toHaveBeenCalledWith(0, 0, 60);
     expect(onEnded).not.toHaveBeenCalled();
     engine.dispose();
   });
@@ -3139,7 +3159,9 @@ describe("the decoded audio the engine holds", () => {
     await flush();
     expect(r.fetched).toContain("host/c16");
     expect(soundingAt(r.handle.created, 0.5, 1)).toBe(1);
-    expect(r.handle.created[0].start.mock.calls[0][1]).toBeGreaterThan(49);
+    expect(at(at(r.handle.created, 0).start.mock.calls, 0)[1]).toBeGreaterThan(
+      49,
+    );
     r.engine.dispose();
   });
 
@@ -3237,7 +3259,7 @@ describe("the decoded audio the engine holds", () => {
       const buffers = new Set(r.held().buffers.values());
       for (const source of r.handle.created) {
         if (source.stop.mock.calls.length > 0) continue;
-        const [when, , duration] = source.start.mock.calls[0];
+        const [when, , duration] = at(source.start.mock.calls, 0);
         if (when <= ctxSec && ctxSec < when + duration)
           expect(buffers.has(source.buffer as AudioBuffer)).toBe(true);
       }

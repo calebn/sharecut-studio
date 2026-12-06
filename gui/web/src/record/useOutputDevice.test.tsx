@@ -1,5 +1,6 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { at } from "../test/at";
 import {
   OUTPUT_KEY,
   type OutputMonitor,
@@ -229,8 +230,8 @@ describe("useOutputDevice", () => {
     const { result } = renderHook(() => useOutputDevice(monitor()));
     act(() => result.current.refresh());
     expect(pending).toHaveLength(2);
-    await act(async () => pending[1]([HEADSET]));
-    await act(async () => pending[0]([HEADSET, DESK]));
+    await act(async () => at(pending, 1)([HEADSET]));
+    await act(async () => at(pending, 0)([HEADSET, DESK]));
     expect(result.current.devices).toEqual([{ id: "hp", label: "Headset" }]);
   });
 

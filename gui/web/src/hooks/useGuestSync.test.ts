@@ -6,6 +6,7 @@ import {
 } from "../document/cursor";
 import { currentServerClockOffsetMs } from "../presence/clock";
 import { useDawStore } from "../state/dawStore";
+import { at } from "../test/at";
 import { FakeWebSocket } from "../test/fakeWebSocket";
 import { minimalProject } from "../test/fixtures";
 import type { SessionState } from "../types/session";
@@ -67,11 +68,11 @@ describe("useGuestSync", () => {
     renderHook(() => useGuestSync("share:tok123", apply, setProject, true));
 
     expect(FakeWebSocket.instances).toHaveLength(1);
-    expect(FakeWebSocket.instances[0].url).toContain(
+    expect(at(FakeWebSocket.instances, 0).url).toContain(
       "/api/review/tok123/daw/ws",
     );
-    expect(FakeWebSocket.instances[0].url).toContain("client_id=");
-    expect(FakeWebSocket.instances[0].url).toContain("name=");
+    expect(at(FakeWebSocket.instances, 0).url).toContain("client_id=");
+    expect(at(FakeWebSocket.instances, 0).url).toContain("name=");
 
     const sessionSnap = {
       type: "Snapshot",
@@ -83,13 +84,13 @@ describe("useGuestSync", () => {
       } as SessionState,
     };
     await act(async () => {
-      FakeWebSocket.instances[0].emit(sessionSnap);
+      at(FakeWebSocket.instances, 0).emit(sessionSnap);
     });
     expect(apply).toHaveBeenCalledWith(
       expect.objectContaining({ playhead_sec: 1.5 }),
     );
     await act(async () => {
-      FakeWebSocket.instances[0].emit({
+      at(FakeWebSocket.instances, 0).emit({
         type: "Applied",
         plane: "session",
         prev_seq: 2,
@@ -112,7 +113,7 @@ describe("useGuestSync", () => {
       meta: { name: "ep2", workspace_dir: "/tmp/test" },
     });
     await act(async () => {
-      FakeWebSocket.instances[0].emit({
+      at(FakeWebSocket.instances, 0).emit({
         type: "Applied",
         plane: "document",
         snapshot: {
@@ -132,7 +133,7 @@ describe("useGuestSync", () => {
       ({ apply }) => useGuestSync("share:tok123", apply, setProject),
       { initialProps: { apply: previous } },
     );
-    const socket = FakeWebSocket.instances[0];
+    const socket = at(FakeWebSocket.instances, 0);
     const url = socket.url;
     rerender({ apply: current });
     await act(async () => {
@@ -153,7 +154,7 @@ describe("useGuestSync", () => {
   it("reconnects once when an Applied delta has a sequence gap", async () => {
     const apply = vi.fn();
     renderHook(() => useGuestSync("share:tok123", apply, vi.fn(), true));
-    const socket = FakeWebSocket.instances[0];
+    const socket = at(FakeWebSocket.instances, 0);
     await act(async () => {
       socket.emit({
         type: "Snapshot",
@@ -197,7 +198,7 @@ describe("useGuestSync", () => {
     const retry = vi.mocked(window.setTimeout);
     const apply = vi.fn();
     renderHook(() => useGuestSync("share:tok123", apply, vi.fn(), true));
-    const first = FakeWebSocket.instances[0];
+    const first = at(FakeWebSocket.instances, 0);
     await act(async () => {
       first.emit({
         type: "Snapshot",
@@ -243,7 +244,7 @@ describe("useGuestSync", () => {
     await act(async () => {
       (reconnect as () => void)();
     });
-    const second = FakeWebSocket.instances[1];
+    const second = at(FakeWebSocket.instances, 1);
     expect(second).toBeDefined();
     await act(async () => {
       second.emit({
@@ -274,7 +275,7 @@ describe("useGuestSync", () => {
   it("applies Presence clients roster", async () => {
     renderHook(() => useGuestSync("share:tok", vi.fn(), vi.fn(), true));
     await act(async () => {
-      FakeWebSocket.instances[0].emit({
+      at(FakeWebSocket.instances, 0).emit({
         type: "Presence",
         plane: "session",
         clients: [{ client_id: "g1", role: "viewer", label: "Guest" }],
@@ -288,11 +289,11 @@ describe("useGuestSync", () => {
   it("adopts the server session client ID and reconnects with the original connection ID", async () => {
     renderHook(() => useGuestSync("share:tok123", vi.fn(), vi.fn(), true));
     expect(useDawStore.getState().localClientId).toBeNull();
-    const url = FakeWebSocket.instances[0].url;
+    const url = at(FakeWebSocket.instances, 0).url;
     expect(url).toContain("client_id=");
     expect(url).not.toContain("guest-");
     await act(async () => {
-      FakeWebSocket.instances[0].emit({
+      at(FakeWebSocket.instances, 0).emit({
         type: "Snapshot",
         plane: "session",
         client_id: "guest-tok123-viewerabc",
@@ -301,7 +302,7 @@ describe("useGuestSync", () => {
     });
     expect(useDawStore.getState().localClientId).toBe("guest-tok123-viewerabc");
     await act(async () => {
-      FakeWebSocket.instances[0].emit({
+      at(FakeWebSocket.instances, 0).emit({
         type: "Applied",
         plane: "document",
         client_id: "host-tab",
@@ -310,7 +311,7 @@ describe("useGuestSync", () => {
     });
     expect(useDawStore.getState().localClientId).toBe("guest-tok123-viewerabc");
 
-    act(() => FakeWebSocket.instances[0].close(1006));
+    act(() => at(FakeWebSocket.instances, 0).close(1006));
     const reconnect = vi
       .mocked(window.setTimeout)
       .mock.calls.find(
@@ -322,7 +323,7 @@ describe("useGuestSync", () => {
       (reconnect as () => void)();
     });
     expect(FakeWebSocket.instances).toHaveLength(2);
-    const reconnectUrl = new URL(FakeWebSocket.instances[1].url);
+    const reconnectUrl = new URL(at(FakeWebSocket.instances, 1).url);
     expect(reconnectUrl.searchParams.get("client_id")).toBe(
       new URL(url).searchParams.get("client_id"),
     );
@@ -331,7 +332,7 @@ describe("useGuestSync", () => {
   it("applies server_time_ns clock offset", async () => {
     renderHook(() => useGuestSync("share:tok", vi.fn(), vi.fn(), true));
     await act(async () => {
-      FakeWebSocket.instances[0].emit({
+      at(FakeWebSocket.instances, 0).emit({
         type: "Presence",
         server_time_ns: (Date.now() + 200) * 1e6,
         clients: [],
@@ -351,7 +352,7 @@ describe("useGuestSync", () => {
     renderHook(() => useGuestSync("share:tok", apply, setProject, true));
 
     await act(async () => {
-      FakeWebSocket.instances[0].emit({
+      at(FakeWebSocket.instances, 0).emit({
         type: "Applied",
         plane: "document",
         snapshot: {
@@ -373,7 +374,7 @@ describe("useGuestSync", () => {
     renderHook(() => useGuestSync("share:tok", vi.fn(), setProject, true));
 
     await act(async () => {
-      FakeWebSocket.instances[0].emit({
+      at(FakeWebSocket.instances, 0).emit({
         type: "Applied",
         plane: "document",
         snapshot: {
@@ -383,7 +384,7 @@ describe("useGuestSync", () => {
           }),
         },
       });
-      FakeWebSocket.instances[0].emit({
+      at(FakeWebSocket.instances, 0).emit({
         type: "Applied",
         plane: "document",
         snapshot: {
@@ -411,7 +412,7 @@ describe("useGuestSync", () => {
     );
     renderHook(() => useGuestSync("share:tok123", vi.fn(), vi.fn(), true));
     await act(async () => {
-      FakeWebSocket.instances[0].emit({
+      at(FakeWebSocket.instances, 0).emit({
         type: "Applied",
         plane: "document",
         snapshot: {
@@ -423,7 +424,7 @@ describe("useGuestSync", () => {
       });
     });
     await act(async () => {
-      FakeWebSocket.instances[0].close();
+      at(FakeWebSocket.instances, 0).close();
     });
     await act(async () => {
       resolveMeta({ mtime_ns: 1, size: 1, server_seq: 3 });
@@ -435,7 +436,7 @@ describe("useGuestSync", () => {
   it("reports a doubt about the link when the server closes the socket with 4403", async () => {
     renderHook(() => useGuestSync("share:tok123", vi.fn(), vi.fn(), true));
     await act(async () => {
-      FakeWebSocket.instances[0].close(4403);
+      at(FakeWebSocket.instances, 0).close(4403);
     });
     expect(reportLinkDoubt).toHaveBeenCalledExactlyOnceWith("tok123");
   });
@@ -445,7 +446,7 @@ describe("useGuestSync", () => {
     async (code) => {
       renderHook(() => useGuestSync("share:tok123", vi.fn(), vi.fn(), true));
       await act(async () => {
-        FakeWebSocket.instances[0].close(code);
+        at(FakeWebSocket.instances, 0).close(code);
       });
       expect(reportLinkDoubt).not.toHaveBeenCalled();
     },
@@ -459,7 +460,7 @@ describe("useGuestSync", () => {
   it("stores guest progress plane events as the activity job", async () => {
     renderHook(() => useGuestSync("share:tok123", vi.fn(), vi.fn(), true));
     await act(async () => {
-      FakeWebSocket.instances[0].emit({
+      at(FakeWebSocket.instances, 0).emit({
         type: "progress",
         plane: "progress",
         kind: "update",
@@ -487,7 +488,7 @@ describe("useGuestSync", () => {
     });
     expect(result.current).toBe(true);
     await act(async () => {
-      FakeWebSocket.instances[0].close();
+      at(FakeWebSocket.instances, 0).close();
     });
     expect(result.current).toBe(false);
   });
@@ -502,7 +503,7 @@ describe("useGuestSync", () => {
   it("notes a document-plane project snapshot's file for the poll skip", async () => {
     renderHook(() => useGuestSync("share:tok123", vi.fn(), vi.fn(), true));
     await act(async () => {
-      FakeWebSocket.instances[0].emit({
+      at(FakeWebSocket.instances, 0).emit({
         type: "Snapshot",
         plane: "document",
         snapshot: {
@@ -525,7 +526,7 @@ describe("useGuestSync", () => {
     await vi.advanceTimersByTimeAsync(1500);
     expect(loadProjectMeta).toHaveBeenCalledTimes(1);
     await act(async () => {
-      FakeWebSocket.instances[0].open();
+      at(FakeWebSocket.instances, 0).open();
     });
     await vi.advanceTimersByTimeAsync(3000);
     expect(loadProjectMeta).toHaveBeenCalledTimes(1);
@@ -533,7 +534,7 @@ describe("useGuestSync", () => {
 
   it("coalesces queued guest Presence frames into the newest roster", async () => {
     renderHook(() => useGuestSync("share:tok123", vi.fn(), vi.fn(), true));
-    const sock = FakeWebSocket.instances[0];
+    const sock = at(FakeWebSocket.instances, 0);
     await act(async () => {
       sock.deliver({
         type: "Presence",
@@ -567,7 +568,7 @@ describe("useGuestSync", () => {
       loadProject.mockRejectedValueOnce(new Error("offline"));
       renderHook(() => useGuestSync("share:tok123", vi.fn(), vi.fn(), true));
       await act(async () => {
-        FakeWebSocket.instances[0].emit({
+        at(FakeWebSocket.instances, 0).emit({
           type: "Applied",
           plane: "document",
           server_seq: 2,
@@ -586,7 +587,7 @@ describe("useGuestSync", () => {
     const { unmount } = renderHook(() =>
       useGuestSync("share:tok123", vi.fn(), vi.fn(), true),
     );
-    const sock = FakeWebSocket.instances[0];
+    const sock = at(FakeWebSocket.instances, 0);
     unmount();
     expect(sock.closed).toBe(true);
     expect(sock.onmessage).toBeNull();
@@ -595,7 +596,7 @@ describe("useGuestSync", () => {
 
   it("applies a PresenceDelta for a known client at the current roster version", async () => {
     renderHook(() => useGuestSync("share:tok123", vi.fn(), vi.fn(), true));
-    const sock = FakeWebSocket.instances[0];
+    const sock = at(FakeWebSocket.instances, 0);
     await act(async () => {
       sock.emit({
         type: "Presence",
@@ -619,7 +620,7 @@ describe("useGuestSync", () => {
 
   it("sends exactly one RosterRequest on a version gap", async () => {
     renderHook(() => useGuestSync("share:tok123", vi.fn(), vi.fn(), true));
-    const sock = FakeWebSocket.instances[0];
+    const sock = at(FakeWebSocket.instances, 0);
     await act(async () => {
       sock.emit({
         type: "Presence",
@@ -647,7 +648,7 @@ describe("useGuestSync", () => {
 
   it("sends a RosterRequest on a PresenceResync", async () => {
     renderHook(() => useGuestSync("share:tok123", vi.fn(), vi.fn(), true));
-    const sock = FakeWebSocket.instances[0];
+    const sock = at(FakeWebSocket.instances, 0);
     await act(async () => {
       sock.emit({
         type: "Presence",
@@ -670,7 +671,7 @@ describe("useGuestSync", () => {
     const { unmount } = renderHook(() =>
       useGuestSync(path, vi.fn(), vi.fn(), true),
     );
-    const old = FakeWebSocket.instances[0];
+    const old = at(FakeWebSocket.instances, 0);
     act(() => {
       old.deliver({
         plane: "document",
@@ -688,7 +689,7 @@ describe("useGuestSync", () => {
     expect(old.closed).toBe(true);
     expect(FakeWebSocket.instances).toHaveLength(2);
     act(() =>
-      FakeWebSocket.instances[1].emit({
+      at(FakeWebSocket.instances, 1).emit({
         plane: "document",
         type: "Snapshot",
         snapshot: {
@@ -707,14 +708,14 @@ describe("useGuestSync", () => {
     const { unmount } = renderHook(() =>
       useGuestSync(path, vi.fn(), vi.fn(), true),
     );
-    const old = FakeWebSocket.instances[0];
+    const old = at(FakeWebSocket.instances, 0);
     const oldMessage = old.onmessage;
     act(() => {
       useDawStore.getState().hydrate("share:other", minimalProject());
       useDawStore.getState().hydrate(path, minimalProject());
     });
     act(() =>
-      FakeWebSocket.instances[1].emit({
+      at(FakeWebSocket.instances, 1).emit({
         plane: "session",
         type: "Snapshot",
         client_id: "current-id",

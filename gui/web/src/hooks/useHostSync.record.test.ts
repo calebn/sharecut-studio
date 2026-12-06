@@ -6,6 +6,7 @@ import { useRecordMonitor } from "../record/monitor/useRecordMonitor";
 import type { RecordParticipant, RecordSnapshot } from "../record/types";
 import { useDawStore } from "../state/dawStore";
 import { flushInbound } from "../sync/inboundQueue";
+import { first } from "../test/at";
 import { FakeWebSocket } from "../test/fakeWebSocket";
 import { minimalProject } from "../test/fixtures";
 import { useHostSync } from "./useHostSync";
@@ -141,7 +142,7 @@ function mount(initial: RecordSnapshot | null) {
 }
 async function deliver(...frames: unknown[]) {
   await act(async () => {
-    for (const frame of frames) FakeWebSocket.instances[0].deliver(frame);
+    for (const frame of frames) first(FakeWebSocket.instances).deliver(frame);
     flushInbound();
     for (let turn = 0; turn < 20; turn += 1) await Promise.resolve();
   });
@@ -188,7 +189,7 @@ it.each(["same-room", "new-room", "initial-null"])(
 
 it("replaces an old connection generation before its new offer and rejects a stale offer", async () => {
   mount(room("room", [participant("guest", 1)]));
-  const previous = PeerConnection.instances[0];
+  const previous = first(PeerConnection.instances);
   await deliver(
     snapshot(room("room", [participant("guest", 2)])),
     offer("guest", 1),
@@ -221,7 +222,7 @@ it("does not deliver a queued snapshot or offer from a retired socket", async ()
     await Promise.resolve();
   });
   await act(async () => {
-    const socket = FakeWebSocket.instances[0];
+    const socket = first(FakeWebSocket.instances);
     socket.deliver(snapshot(room("new-room", [participant("guest")])));
     socket.deliver(offer());
     socket.close(4403);

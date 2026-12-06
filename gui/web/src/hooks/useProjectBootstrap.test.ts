@@ -10,6 +10,7 @@ import {
 import type { DocumentSnapshot } from "../document/projectPatch";
 import { waitsForConnection } from "../shellLoadFailure";
 import { useDawStore } from "../state/dawStore";
+import { first } from "../test/at";
 import { deferred } from "../test/deferred";
 import { minimalProject, sampleTrack } from "../test/fixtures";
 import { ApiError } from "../utils/apiError";
@@ -105,7 +106,7 @@ describe("sequenced project bootstrap", () => {
     vi.mocked(loadDocumentState).mockReturnValueOnce(pending.promise);
     vi.mocked(applyDocumentSnapshot).mockClear();
     renderHook(() => useProjectBootstrap("/tmp/p.json"));
-    const signal = vi.mocked(loadDocumentState).mock.calls[0][2];
+    const signal = first(vi.mocked(loadDocumentState).mock.calls)[2];
     const nextScope = resetDocumentAuthority("/tmp/next.json");
 
     await act(async () => {
@@ -127,7 +128,8 @@ describe("sequenced project bootstrap", () => {
         }),
     );
     const { unmount } = renderHook(() => useProjectBootstrap("/tmp/p.json"));
-    const signal = vi.mocked(loadDocumentState).mock.calls[0][2]!;
+    const signal = first(vi.mocked(loadDocumentState).mock.calls)[2];
+    if (!signal) throw new Error("Expected abort signal");
     unmount();
     resolve({ server_seq: 0, state_token: token, project: shell() });
     await act(async () => {

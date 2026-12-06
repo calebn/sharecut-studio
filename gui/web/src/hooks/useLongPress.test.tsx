@@ -1,6 +1,7 @@
 import { fireEvent, render } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { at, first } from "../test/at";
 import {
   type PageInterrupt,
   pageInterrupts,
@@ -486,9 +487,9 @@ describe("useLongPress", () => {
       press(target);
       vi.advanceTimersByTime(600);
       expect(signals).toHaveLength(1);
-      expect(signals[0].aborted).toBe(false);
+      expect(first(signals).aborted).toBe(false);
       end();
-      expect(signals[0].aborted).toBe(true);
+      expect(first(signals).aborted).toBe(true);
     });
 
     it.each([
@@ -505,10 +506,10 @@ describe("useLongPress", () => {
       const { target } = setup();
       hold(target);
       expect(signals).toHaveLength(2);
-      expect(signals[0].aborted).toBe(true);
-      expect(signals[1].aborted).toBe(false);
+      expect(first(signals).aborted).toBe(true);
+      expect(at(signals, 1).aborted).toBe(false);
       end(target);
-      expect(signals[1].aborted).toBe(true);
+      expect(at(signals, 1).aborted).toBe(true);
     });
 
     it("removes the armed interrupt listeners on unmount", () => {
@@ -517,7 +518,7 @@ describe("useLongPress", () => {
       press(target);
       view.unmount();
       expect(signals).toHaveLength(1);
-      expect(signals[0].aborted).toBe(true);
+      expect(first(signals).aborted).toBe(true);
     });
 
     it("removes the pending interrupt listeners on unmount", () => {

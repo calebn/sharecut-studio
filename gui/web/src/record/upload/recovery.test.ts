@@ -116,7 +116,7 @@ describe("downloadLocalKeepers", () => {
         [0, 0],
         [0, 1],
         [1, 0],
-      ];
+      ] as const;
       for (const [takeIndex, segmentIndex] of paths) {
         const wavPath = keeperWavPath({
           sessionId: "room1",
@@ -352,7 +352,7 @@ describe("downloadLocalKeepers", () => {
       [0, 0],
       [0, 2],
       [1, 0],
-    ]) {
+    ] as const) {
       await sink.write(
         keeperWavPath({
           sessionId: "room1",

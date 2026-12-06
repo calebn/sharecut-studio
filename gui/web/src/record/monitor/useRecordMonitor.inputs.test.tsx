@@ -7,6 +7,7 @@ import {
 } from "@testing-library/react";
 import { Suspense, startTransition, useState } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
+import { at } from "../../test/at";
 import { deferred } from "../../test/deferred";
 import type { RecordSnapshot } from "../types";
 import type { RecordMeshOpts } from "./mesh";
@@ -91,7 +92,7 @@ it("retains the monitor owner while publishing a committed sender and roster", (
     { initialProps: { send: first, snapshot: initialRoom } },
   );
   expect(fixture.meshes).toHaveLength(1);
-  const mesh = fixture.meshes[0];
+  const mesh = at(fixture.meshes, 0);
   mesh.send({ to: "peer", candidate: null });
   expect(first).toHaveBeenCalledTimes(1);
   rerender({ send: second, snapshot: room(true) });
@@ -143,7 +144,7 @@ it("does not publish a sender from an attempted suspended render", async () => {
   }
   render(<Host />);
   expect(fixture.meshes).toHaveLength(1);
-  const mesh = fixture.meshes[0];
+  const mesh = at(fixture.meshes, 0);
   await act(async () => {
     fireEvent.click(screen.getByRole("button", { name: "Attempt" }));
   });

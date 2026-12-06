@@ -2,6 +2,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { flushSync } from "react-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { at, first as firstItem } from "../test/at";
 import { keeperAudioConstraints } from "./keeper/constraints";
 import { MIC_PROMPT_SLOW_MS } from "./micPermission";
 import { useMicPermission } from "./useMicPermission";
@@ -628,11 +629,11 @@ describe("useMicPermission slow prompt", () => {
     await advance(MIC_PROMPT_SLOW_MS);
     act(() => result.current.retry());
     await advance(0);
-    await act(async () => calls[0].resolve(streamOf(first)));
+    await act(async () => firstItem(calls).resolve(streamOf(first)));
     expect(first.stop).toHaveBeenCalledTimes(1);
     expect(result.current.stream).toBeNull();
     expect(result.current.status).toBe("prompting");
-    await act(async () => calls[1].resolve(streamOf(second)));
+    await act(async () => at(calls, 1).resolve(streamOf(second)));
     expect(result.current).toMatchObject({
       status: "granted",
       promptSlow: false,
@@ -646,7 +647,7 @@ describe("useMicPermission slow prompt", () => {
     act(() => result.current.request());
     await advance(MIC_PROMPT_SLOW_MS + 5000);
     expect(result.current.promptSlow).toBe(true);
-    await act(async () => calls[0].resolve(streamOf(dryTrack)));
+    await act(async () => firstItem(calls).resolve(streamOf(dryTrack)));
     expect(result.current).toMatchObject({
       status: "granted",
       promptSlow: false,
@@ -668,7 +669,7 @@ describe("useMicPermission slow prompt", () => {
       await advance(MIC_PROMPT_SLOW_MS + 1);
       expect(result.current.promptSlow).toBe(true);
       await act(async () =>
-        calls[0].reject(Object.assign(new Error("x"), { name })),
+        firstItem(calls).reject(Object.assign(new Error("x"), { name })),
       );
       expect(result.current).toMatchObject({ status, promptSlow: false });
       await advance(MIC_PROMPT_SLOW_MS * 2);

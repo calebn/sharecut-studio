@@ -972,7 +972,7 @@ describe("useRecordUpload", () => {
       [0, 0],
       [1, 0],
       [1, 1],
-    ]) {
+    ] as const) {
       const wavPath = path(take, segment);
       await sink.write(wavPath, wavWithPcm(8));
       if (segment === 0) {
@@ -995,11 +995,13 @@ describe("useRecordUpload", () => {
     const transport: RecordUploadTransport = {
       async status() {
         return {
-          segments: [
-            [0, 0],
-            [1, 0],
-            [1, 1],
-          ].map(([take, segment]) => ({
+          segments: (
+            [
+              [0, 0],
+              [1, 0],
+              [1, 1],
+            ] as const
+          ).map(([take, segment]) => ({
             take_index: take,
             segment_index: segment,
             participant_id: "p_a",

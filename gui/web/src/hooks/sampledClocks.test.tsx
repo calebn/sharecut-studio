@@ -1,6 +1,7 @@
 import { cleanup, render, renderHook, screen } from "@testing-library/react";
 import { StrictMode, Suspense } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { at, first } from "../test/at";
 import { createActiveElapsedSample, createWallSample } from "./sampledClocks";
 import { useElapsedSince } from "./useElapsedSince";
 import { startInterval } from "./useIntervalTick";
@@ -98,11 +99,11 @@ describe("sampled clock ownership", () => {
     read.mockReturnValue(20000);
     const current = clock.connect(true);
     read.mockReturnValue(25000);
-    callbacks[0]();
+    first(callbacks)();
     old();
     expect(clock.getSnapshot()).toBe(0);
     expect(clear).toHaveBeenCalledTimes(1);
-    callbacks[1]();
+    at(callbacks, 1)();
     expect(clock.getSnapshot()).toBe(5);
     current();
     expect(clear).toHaveBeenCalledTimes(2);
@@ -121,11 +122,11 @@ describe("sampled clock ownership", () => {
     const release = startInterval(1000, tick);
     try {
       expect(schedule).toHaveBeenCalledWith(expect.any(Function), 1000);
-      callbacks[0]();
+      first(callbacks)();
       expect(tick).toHaveBeenCalledOnce();
       release();
       release();
-      callbacks[0]();
+      first(callbacks)();
       expect(tick).toHaveBeenCalledOnce();
       expect(clear).toHaveBeenCalledExactlyOnceWith(42);
     } finally {

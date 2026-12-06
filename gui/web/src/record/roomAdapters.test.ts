@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { at } from "../test/at";
 import { recordParticipant, recordSnapshot } from "../test/fixtures";
 import { hostRoomPhase, takeSaveCounts } from "./hostRoomPhase";
 import { noteItems } from "./noteItems";
@@ -26,18 +27,24 @@ const row = (over: Partial<SegmentAckRow> = {}): SegmentAckRow => ({
 describe("roomPeople", () => {
   it("shows a guest's level and clip count to the host", () => {
     const snap = recordSnapshot({ participants: [host, guest] });
-    const [, bo] = roomPeople(snap, {
-      youId: "p_host",
-      peerLevels: { p_g: 0.6 },
-      peerClipped: { p_g: 3 },
-    });
+    const bo = at(
+      roomPeople(snap, {
+        youId: "p_host",
+        peerLevels: { p_g: 0.6 },
+        peerClipped: { p_g: 3 },
+      }),
+      1,
+    );
     expect(bo.level).toBe(0.6);
     expect(bo.speaking).toBe(true);
     expect(bo.clipped).toBe(3);
-    const [, quiet] = roomPeople(snap, {
-      youId: "p_host",
-      peerClipped: { p_g: 0 },
-    });
+    const quiet = at(
+      roomPeople(snap, {
+        youId: "p_host",
+        peerClipped: { p_g: 0 },
+      }),
+      1,
+    );
     expect(quiet.clipped).toBeUndefined();
   });
 

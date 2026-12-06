@@ -12,6 +12,7 @@ import {
 import { beginDocumentDraft } from "../document/pendingDrafts";
 import { useDawStore } from "../state/dawStore";
 import { SANITY_POLL_MS } from "../state/syncCadence";
+import { at, first } from "../test/at";
 import { FakeWebSocket } from "../test/fakeWebSocket";
 import { minimalProject } from "../test/fixtures";
 import type { TrackView } from "../types/project";
@@ -93,7 +94,7 @@ describe("useHostDocument", () => {
     expect(FakeWebSocket.instances).toHaveLength(1);
 
     await act(async () => {
-      FakeWebSocket.instances[0].emit({
+      at(FakeWebSocket.instances, 0).emit({
         plane: "document",
         type: "Applied",
         server_seq: 2,
@@ -110,7 +111,7 @@ describe("useHostDocument", () => {
     const tracksAfterPatch = useDawStore.getState().project?.tracks;
 
     await act(async () => {
-      FakeWebSocket.instances[0].emit({
+      at(FakeWebSocket.instances, 0).emit({
         plane: "document",
         type: "Ping",
         server_seq: 2,
@@ -120,7 +121,7 @@ describe("useHostDocument", () => {
     expect(useDawStore.getState().project?.tracks).toBe(tracksAfterPatch);
 
     await act(async () => {
-      FakeWebSocket.instances[0].emit({
+      at(FakeWebSocket.instances, 0).emit({
         plane: "document",
         type: "Applied",
         server_seq: 3,
@@ -139,7 +140,7 @@ describe("useHostDocument", () => {
   it("ignores a non-document frame and still applies a later same-seq Applied", async () => {
     renderHook(() => useHostDocument("/tmp/ep.json", () => undefined, true));
     await act(async () => {
-      FakeWebSocket.instances[0].emit({
+      at(FakeWebSocket.instances, 0).emit({
         plane: "document",
         type: "Ping",
         server_seq: 4,
@@ -154,7 +155,7 @@ describe("useHostDocument", () => {
     );
 
     await act(async () => {
-      FakeWebSocket.instances[0].emit({
+      at(FakeWebSocket.instances, 0).emit({
         plane: "document",
         type: "Applied",
         server_seq: 4,
@@ -175,7 +176,7 @@ describe("useHostDocument", () => {
       useHostDocument("/tmp/ep.json", () => undefined),
     );
     try {
-      const old = FakeWebSocket.instances[0];
+      const old = at(FakeWebSocket.instances, 0);
       const oldMessage = old.onmessage;
       const oldClose = old.onclose;
       act(() => {
@@ -187,7 +188,7 @@ describe("useHostDocument", () => {
       });
       expect(FakeWebSocket.instances).toHaveLength(2);
       act(() =>
-        FakeWebSocket.instances[1].emit({
+        at(FakeWebSocket.instances, 1).emit({
           plane: "document",
           type: "Snapshot",
           snapshot: {
@@ -231,7 +232,7 @@ describe("useHostDocument", () => {
     );
     try {
       await act(async () => {
-        FakeWebSocket.instances[0].close(1011);
+        at(FakeWebSocket.instances, 0).close(1011);
       });
       await act(async () => {
         await vi.advanceTimersByTimeAsync(2000);
@@ -250,7 +251,7 @@ describe("useHostDocument", () => {
     );
     try {
       await act(async () => {
-        FakeWebSocket.instances[0].close(4403);
+        at(FakeWebSocket.instances, 0).close(4403);
       });
       await act(async () => {
         await vi.advanceTimersByTimeAsync(10_000);
@@ -267,7 +268,7 @@ describe("useHostDocument", () => {
     const F1 = { mtime_ns: 100, size: 5 };
     const F2 = { mtime_ns: 200, size: 6 };
     await act(async () => {
-      FakeWebSocket.instances[0].emit({
+      at(FakeWebSocket.instances, 0).emit({
         plane: "document",
         type: "Snapshot",
         server_seq: 1,
@@ -280,7 +281,7 @@ describe("useHostDocument", () => {
       });
     });
     await act(async () => {
-      FakeWebSocket.instances[0].emit({
+      at(FakeWebSocket.instances, 0).emit({
         plane: "document",
         type: "Applied",
         server_seq: 2,
@@ -298,7 +299,7 @@ describe("useHostDocument", () => {
     const F9 = { mtime_ns: 900, size: 9 };
     const F3 = { mtime_ns: 300, size: 7 };
     await act(async () => {
-      FakeWebSocket.instances[0].emit({
+      at(FakeWebSocket.instances, 0).emit({
         plane: "document",
         type: "Applied",
         server_seq: 3,
@@ -325,7 +326,7 @@ describe("useHostDocument", () => {
     );
     try {
       await act(async () => {
-        FakeWebSocket.instances[0].open();
+        at(FakeWebSocket.instances, 0).open();
       });
       expect(requestHostDrainLazy).toHaveBeenCalledTimes(1);
 
@@ -356,10 +357,10 @@ describe("useHostDocument", () => {
     );
     try {
       await act(async () => {
-        FakeWebSocket.instances[0].open();
+        at(FakeWebSocket.instances, 0).open();
       });
       await act(async () => {
-        FakeWebSocket.instances[0].emit({
+        at(FakeWebSocket.instances, 0).emit({
           plane: "document",
           type: "Applied",
           server_seq: 2,
@@ -371,7 +372,7 @@ describe("useHostDocument", () => {
       ]);
 
       await act(async () => {
-        FakeWebSocket.instances[0].close(1011);
+        at(FakeWebSocket.instances, 0).close(1011);
       });
       await act(async () => {
         await vi.advanceTimersByTimeAsync(2000);
@@ -379,10 +380,10 @@ describe("useHostDocument", () => {
       expect(FakeWebSocket.instances).toHaveLength(2);
 
       await act(async () => {
-        FakeWebSocket.instances[1].open();
+        at(FakeWebSocket.instances, 1).open();
       });
       await act(async () => {
-        FakeWebSocket.instances[1].emit({
+        at(FakeWebSocket.instances, 1).emit({
           plane: "document",
           type: "Snapshot",
           server_seq: 5,
@@ -407,7 +408,7 @@ describe("useHostDocument", () => {
     const unsub = useDawStore.subscribe(listener);
     try {
       await act(async () => {
-        FakeWebSocket.instances[0].deliver({
+        at(FakeWebSocket.instances, 0).deliver({
           plane: "document",
           type: "Applied",
           server_seq: 2,
@@ -438,7 +439,7 @@ describe("useHostDocument", () => {
       expect(listener).toHaveBeenCalledTimes(2);
       listener.mockClear();
       await act(async () => {
-        FakeWebSocket.instances[0].emit({
+        at(FakeWebSocket.instances, 0).emit({
           plane: "document",
           type: "Applied",
           server_seq: 3,
@@ -454,7 +455,7 @@ describe("useHostDocument", () => {
         "own",
       ]);
       await act(async () => {
-        FakeWebSocket.instances[0].emit({
+        at(FakeWebSocket.instances, 0).emit({
           plane: "document",
           type: "Applied",
           server_seq: 4,
@@ -477,7 +478,7 @@ describe("useHostDocument", () => {
     const { unmount } = renderHook(() =>
       useHostDocument("/tmp/ep.json", () => undefined, true),
     );
-    const socket = FakeWebSocket.instances[0];
+    const socket = at(FakeWebSocket.instances, 0);
     await act(async () => {
       socket.deliver({
         plane: "document",
@@ -503,7 +504,7 @@ describe("useHostDocument", () => {
 
   it("drops malformed and non-document frames at receipt without queuing", async () => {
     renderHook(() => useHostDocument("/tmp/ep.json", () => undefined, true));
-    const socket = FakeWebSocket.instances[0];
+    const socket = at(FakeWebSocket.instances, 0);
     const { pendingInboundCount } = await import("../sync/inboundQueue");
     socket.onmessage?.({ data: "{not json" });
     socket.deliver({ plane: "document", type: "Presence", clients: [] });
@@ -527,9 +528,11 @@ describe("useHostDocument", () => {
       state_token: token,
       project: minimalProject({ tracks: [track("a", "Newer peer")] }),
     });
-    expect(useDawStore.getState().project?.tracks[0].label).toBe("Mine");
+    const mineProject = useDawStore.getState().project;
+    if (!mineProject) throw new Error("Expected hydrated project");
+    expect(first(mineProject.tracks).label).toBe("Mine");
     await act(async () =>
-      FakeWebSocket.instances[0].emit({
+      at(FakeWebSocket.instances, 0).emit({
         plane: "document",
         type: "Applied",
         command: { command_id: "mine" },
@@ -539,7 +542,9 @@ describe("useHostDocument", () => {
         },
       }),
     );
-    expect(useDawStore.getState().project?.tracks[0].label).toBe("Newer peer");
+    const peerProject = useDawStore.getState().project;
+    if (!peerProject) throw new Error("Expected hydrated project");
+    expect(first(peerProject.tracks).label).toBe("Newer peer");
   });
 });
 
@@ -550,7 +555,7 @@ it("reconnects after batched project ABA and applies current peer frames", async
   useDawStore.getState().hydrate(path, minimalProject());
   const { unmount } = renderHook(() => useHostDocument(path, () => undefined));
   try {
-    const old = FakeWebSocket.instances[0];
+    const old = at(FakeWebSocket.instances, 0);
     act(() => {
       old.deliver({
         plane: "document",
@@ -568,7 +573,7 @@ it("reconnects after batched project ABA and applies current peer frames", async
     expect(old.closed).toBe(true);
     expect(FakeWebSocket.instances).toHaveLength(2);
     act(() =>
-      FakeWebSocket.instances[1].emit({
+      at(FakeWebSocket.instances, 1).emit({
         plane: "document",
         type: "Snapshot",
         snapshot: {
@@ -582,7 +587,7 @@ it("reconnects after batched project ABA and applies current peer frames", async
     );
     expect(useDawStore.getState().project?.meta.name).toBe("Current");
     act(() =>
-      FakeWebSocket.instances[1].emit({
+      at(FakeWebSocket.instances, 1).emit({
         plane: "document",
         type: "Applied",
         snapshot: {

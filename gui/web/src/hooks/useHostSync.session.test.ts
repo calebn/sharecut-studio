@@ -1,6 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useDawStore } from "../state/dawStore";
+import { first } from "../test/at";
 import { FakeWebSocket } from "../test/fakeWebSocket";
 import { minimalProject } from "../test/fixtures";
 import { useHostSync } from "./useHostSync";
@@ -51,7 +52,7 @@ it("opens the host socket with no token in its URL when the page has no session 
     await Promise.resolve();
   });
 
-  const url = new URL(FakeWebSocket.instances[0].url);
+  const url = new URL(first(FakeWebSocket.instances).url);
   expect(url.pathname).toBe("/api/host/ws");
   expect([...url.searchParams.keys()].sort()).toEqual([
     "client_id",

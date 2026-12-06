@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { at, first, recordAt } from "../test/at";
 import { minimalProject } from "../test/fixtures";
 import { SRC_ROOT } from "../test/sourceFiles";
 import { TIMED_CASES, timedRow } from "../test/timedCases";
@@ -59,7 +60,7 @@ function manifest(): ProxyManifest {
 
 describe("proxyMath", () => {
   it("drops the fades at a cut join, as render does", () => {
-    const [a, b] = buildSchedule(
+    const slices = buildSchedule(
       [
         clip({
           id: "c1",
@@ -86,6 +87,8 @@ describe("proxyMath", () => {
       10,
       manifest(),
     );
+    const a = at(slices, 0);
+    const b = at(slices, 1);
     expect(a.envelope.fadeInSec).toBeCloseTo(0.02);
     expect(a.envelope.fadeOutSec).toBe(0);
     expect(b.envelope.fadeInSec).toBe(0);
@@ -93,7 +96,7 @@ describe("proxyMath", () => {
   });
 
   it("carries each clip's gain as a linear factor", () => {
-    const [a, b, c] = buildSchedule(
+    const slices = buildSchedule(
       [
         clip({
           id: "c1",
@@ -121,28 +124,33 @@ describe("proxyMath", () => {
       10,
       manifest(),
     );
+    const a = at(slices, 0);
+    const b = at(slices, 1);
+    const c = at(slices, 2);
     expect(a.envelope.gainLinear).toBeCloseTo(10 ** (6 / 20));
     expect(b.envelope.gainLinear).toBeCloseTo(10 ** (-12 / 20));
     expect(c.envelope.gainLinear).toBe(1);
   });
 
   it("keeps a first clip's fade-in when its leftover mode is cut", () => {
-    const [c1] = buildSchedule(
-      [
-        clip({
-          id: "c1",
-          source_start: 0,
-          source_end: 2,
-          timeline_start: 0,
-          timeline_end: 2,
-          fade_in_ms: 20,
-          join_in_mode: "cut",
-          join_left_clip_id: null,
-        }),
-      ],
-      0,
-      10,
-      manifest(),
+    const c1 = first(
+      buildSchedule(
+        [
+          clip({
+            id: "c1",
+            source_start: 0,
+            source_end: 2,
+            timeline_start: 0,
+            timeline_end: 2,
+            fade_in_ms: 20,
+            join_in_mode: "cut",
+            join_left_clip_id: null,
+          }),
+        ],
+        0,
+        10,
+        manifest(),
+      ),
     );
     expect(c1.envelope.fadeInSec).toBeCloseTo(0.02);
   });
@@ -178,9 +186,11 @@ describe("proxyMath", () => {
       manifest(),
     );
     expect(slices.length).toBe(2);
-    expect(slices[0].chunk.index).toBe(0);
-    expect(slices[1].chunk.index).toBe(1);
-    expect(slices[0].durationSec + slices[1].durationSec).toBeCloseTo(20);
+    expect(at(slices, 0).chunk.index).toBe(0);
+    expect(at(slices, 1).chunk.index).toBe(1);
+    expect(at(slices, 0).durationSec + at(slices, 1).durationSec).toBeCloseTo(
+      20,
+    );
   });
 
   it("retains the full clip envelope across chunk slices", () => {
@@ -200,40 +210,44 @@ describe("proxyMath", () => {
       30,
       manifest(),
     );
-    expect(slices[0].envelope.fadeInSec).toBeCloseTo(0.04);
-    expect(slices[0].envelope.fadeOutSec).toBeCloseTo(0.05);
-    expect(slices[1].envelope.fadeInSec).toBeCloseTo(0.04);
-    expect(slices[1].envelope.fadeOutSec).toBeCloseTo(0.05);
+    expect(at(slices, 0).envelope.fadeInSec).toBeCloseTo(0.04);
+    expect(at(slices, 0).envelope.fadeOutSec).toBeCloseTo(0.05);
+    expect(at(slices, 1).envelope.fadeInSec).toBeCloseTo(0.04);
+    expect(at(slices, 1).envelope.fadeOutSec).toBeCloseTo(0.05);
   });
 
   it("takes the volume envelope of the lane the clip sits on, as render does", () => {
     const hostLine = [{ time: 0, value: 0.5 }];
     const guestLine = [{ time: 0, value: 2 }];
-    const [onGuestLane] = buildSchedule(
-      [clip({ id: "c1", track_id: "guest", origin_track_id: "host" })],
-      0,
-      30,
-      manifest(),
-      { host: hostLine, guest: guestLine },
+    const onGuestLane = first(
+      buildSchedule(
+        [clip({ id: "c1", track_id: "guest", origin_track_id: "host" })],
+        0,
+        30,
+        manifest(),
+        { host: hostLine, guest: guestLine },
+      ),
     );
     expect(onGuestLane.envelope.volume).toEqual(guestLine);
   });
 
   it("carries the clip's mute regions with where its source starts", () => {
-    const [slice] = buildSchedule(
-      [
-        clip({
-          id: "c1",
-          source_start: 4,
-          source_end: 8,
-          timeline_start: 10,
-          timeline_end: 14,
-          mute_regions: [{ start_s: 5, end_s: 6, gain_db: -12 }],
-        }),
-      ],
-      0,
-      30,
-      manifest(),
+    const slice = first(
+      buildSchedule(
+        [
+          clip({
+            id: "c1",
+            source_start: 4,
+            source_end: 8,
+            timeline_start: 10,
+            timeline_end: 14,
+            mute_regions: [{ start_s: 5, end_s: 6, gain_db: -12 }],
+          }),
+        ],
+        0,
+        30,
+        manifest(),
+      ),
     );
     expect(slice.envelope.sourceStartSec).toBe(4);
     expect(slice.envelope.mute).toEqual([
@@ -248,17 +262,19 @@ describe("proxyMath", () => {
   });
 
   it("mutes transcript-ignored words with the clip's own regions", () => {
-    const [slice] = buildSchedule(
-      [
-        clip({
-          id: "c1",
-          mute_regions: [{ start_s: 1, end_s: 2 }],
-          ignored_word_regions: [{ start_s: 5, end_s: 6 }],
-        }),
-      ],
-      0,
-      30,
-      manifest(),
+    const slice = first(
+      buildSchedule(
+        [
+          clip({
+            id: "c1",
+            mute_regions: [{ start_s: 1, end_s: 2 }],
+            ignored_word_regions: [{ start_s: 5, end_s: 6 }],
+          }),
+        ],
+        0,
+        30,
+        manifest(),
+      ),
     );
     expect(slice.envelope.mute.map((span) => [span.start, span.end])).toEqual([
       [1, 2],
@@ -284,16 +300,18 @@ describe("proxyMath", () => {
         c1: { artifactId, outputTrackId: "host", bakesMutes: true },
       },
     };
-    const [slice] = buildSchedule(
-      [
-        clip({
-          id: "c1",
-          mute_regions: [{ start_s: 1, end_s: 2, gain_db: -6 }],
-        }),
-      ],
-      0,
-      30,
-      m,
+    const slice = first(
+      buildSchedule(
+        [
+          clip({
+            id: "c1",
+            mute_regions: [{ start_s: 1, end_s: 2, gain_db: -6 }],
+          }),
+        ],
+        0,
+        30,
+        m,
+      ),
     );
     expect(slice.envelope.mute).toEqual([]);
   });
@@ -317,19 +335,21 @@ describe("proxyMath", () => {
         c1: { artifactId, outputTrackId: "host", bakesMutes: false },
       },
     };
-    const [slice] = buildSchedule(
-      [
-        clip({
-          id: "c1",
-          mute_regions: [{ start_s: 1, end_s: 2 }],
-          off_speaker_mute_regions: [
-            { start_s: 3, end_s: 4, fade_out_ms: 20, fade_in_ms: 30 },
-          ],
-        }),
-      ],
-      0,
-      30,
-      m,
+    const slice = first(
+      buildSchedule(
+        [
+          clip({
+            id: "c1",
+            mute_regions: [{ start_s: 1, end_s: 2 }],
+            off_speaker_mute_regions: [
+              { start_s: 3, end_s: 4, fade_out_ms: 20, fade_in_ms: 30 },
+            ],
+          }),
+        ],
+        0,
+        30,
+        m,
+      ),
     );
     expect(slice.chunk.kind).toBe("artifact");
     expect(slice.chunk.artifactId).toBe(artifactId);
@@ -355,7 +375,7 @@ describe("proxyMath", () => {
       20,
       manifest(),
     );
-    expect(plain[0].envelope).toMatchObject({
+    expect(at(plain, 0).envelope).toMatchObject({
       fadeInCurve: "s",
       fadeOutCurve: "equal_power",
     });
@@ -377,12 +397,12 @@ describe("proxyMath", () => {
       20,
       manifest(),
     );
-    expect(cut[0].envelope).toMatchObject({
+    expect(at(cut, 0).envelope).toMatchObject({
       fadeOutSec: 0,
       fadeOutCurve: "linear",
       fadeInCurve: "s",
     });
-    expect(cut[1].envelope).toMatchObject({
+    expect(at(cut, 1).envelope).toMatchObject({
       fadeInSec: 0,
       fadeInCurve: "linear",
       fadeOutCurve: "equal_power",
@@ -407,11 +427,11 @@ describe("proxyMath", () => {
       20,
       manifest(),
     );
-    expect(blended[0].envelope).toMatchObject({
+    expect(at(blended, 0).envelope).toMatchObject({
       fadeOutSec: expect.closeTo(0.2, 9),
       fadeOutCurve: "linear",
     });
-    expect(blended[1].envelope).toMatchObject({
+    expect(at(blended, 1).envelope).toMatchObject({
       fadeInSec: expect.closeTo(0.2, 9),
       fadeInCurve: "linear",
     });
@@ -458,7 +478,9 @@ describe("proxyMath", () => {
       20,
       manifest(),
     );
-    const [a, b, c] = slices;
+    const a = at(slices, 0);
+    const b = at(slices, 1);
+    const c = at(slices, 2);
     expect(a.whenTimelineSec).toBe(0);
     expect(a.envelope.fadeOutSec).toBeCloseTo(0.2, 9);
     expect(a.envelope.timelineEndSec).toBeCloseTo(2.1, 9);
@@ -511,7 +533,7 @@ describe("proxyMath", () => {
       expect.closeTo(4.5, 9),
     ]);
     const late = buildSchedule(rows(2.04), 0, 20, manifest());
-    expect(late[1].whenTimelineSec).toBeCloseTo(1.9, 9);
+    expect(at(late, 1).whenTimelineSec).toBeCloseTo(1.9, 9);
   });
 
   it("keeps a plain join gap inside the tolerance as silence (#2496)", () => {
@@ -534,7 +556,9 @@ describe("proxyMath", () => {
     expect(slices.map((s) => s.whenTimelineSec)).toEqual([0, 2.04, 5]);
     // Each edge facing the short gap gets the declick fade, a cut join
     // included. The longer gap before c keeps each edge's own fade.
-    const [a, b, c] = slices;
+    const a = at(slices, 0);
+    const b = at(slices, 1);
+    const c = at(slices, 2);
     expect(a.envelope.fadeInSec).toBe(0);
     expect(a.envelope.fadeOutSec).toBeCloseTo(0.01, 9);
     expect(b.envelope.fadeInSec).toBeCloseTo(0.01, 9);
@@ -544,7 +568,7 @@ describe("proxyMath", () => {
   });
 
   it("keeps a longer stored fade on an edge facing a short gap", () => {
-    const [a, b] = buildSchedule(
+    const slices = buildSchedule(
       [
         clip({ id: "a", timeline_start: 0, timeline_end: 2, fade_out_ms: 80 }),
         clip({ id: "b", timeline_start: 2.02, timeline_end: 2.024 }),
@@ -553,6 +577,8 @@ describe("proxyMath", () => {
       20,
       manifest(),
     );
+    const a = at(slices, 0);
+    const b = at(slices, 1);
     expect(a.envelope.fadeOutSec).toBeCloseTo(0.08, 9);
     // A clip shorter than two declicks fades over half its length.
     expect(b.envelope.fadeInSec).toBeCloseTo(0.002, 9);
@@ -582,37 +608,44 @@ describe("proxyMath", () => {
       }),
     ];
     const base = manifest();
-    const m = { ...base, tracks: { ...base.tracks, guest: base.tracks.host } };
+    const m: ProxyManifest = {
+      ...base,
+      tracks: { ...base.tracks, guest: recordAt(base.tracks, "host") },
+    };
     const slices = buildSchedule(rows, 0, 20, m);
     expect(slices.map((s) => s.whenTimelineSec)).toEqual([0, 2, 5]);
-    expect(slices[1].envelope.fadeInSec).toBe(0);
+    expect(at(slices, 1).envelope.fadeInSec).toBe(0);
   });
 
   it("carries off-speaker mutes, except on a clip whose occurrence proxy bakes them in", () => {
     const regions = [{ start_s: 1, end_s: 2, fade_out_ms: 20, fade_in_ms: 30 }];
-    const [plain] = buildSchedule(
-      [clip({ id: "c1", off_speaker_mute_regions: regions })],
-      0,
-      30,
-      manifest(),
+    const plain = first(
+      buildSchedule(
+        [clip({ id: "c1", off_speaker_mute_regions: regions })],
+        0,
+        30,
+        manifest(),
+      ),
     );
     expect(plain.envelope.automaticMute).toEqual([
       { start: 1, end: 2, fadeOutSec: 0.02, fadeInSec: 0.03 },
     ]);
     const artifactId = "b".repeat(16);
     const m = manifest();
-    const baked = {
+    const baked: ProxyManifest = {
       ...m,
-      artifacts: { [artifactId]: m.tracks.host },
+      artifacts: { [artifactId]: recordAt(m.tracks, "host") },
       occurrences: {
         c1: { artifactId, outputTrackId: "host", bakesMutes: true },
       },
     };
-    const [slice] = buildSchedule(
-      [clip({ id: "c1", off_speaker_mute_regions: regions })],
-      0,
-      30,
-      baked,
+    const slice = first(
+      buildSchedule(
+        [clip({ id: "c1", off_speaker_mute_regions: regions })],
+        0,
+        30,
+        baked,
+      ),
     );
     expect(slice.envelope.automaticMute).toEqual([]);
   });
@@ -679,10 +712,13 @@ describe("manifest boundary and occurrence scheduling", () => {
       }),
     ).toThrow();
     expect(
-      parseProxyManifest({
-        ...valid,
-        tracks: { host: { ...valid.tracks.host, hash: "b".repeat(64) } },
-      }).tracks.host.hash,
+      recordAt(
+        parseProxyManifest({
+          ...valid,
+          tracks: { host: { ...valid.tracks.host, hash: "b".repeat(64) } },
+        }).tracks,
+        "host",
+      ).hash,
     ).toHaveLength(64);
   });
 
@@ -705,7 +741,9 @@ describe("manifest boundary and occurrence scheduling", () => {
           },
         },
       },
-      artifacts: { [artifactId]: { ...base.tracks.host, hash: artifactId } },
+      artifacts: {
+        [artifactId]: { ...recordAt(base.tracks, "host"), hash: artifactId },
+      },
       occurrences: {
         c1: { artifactId, outputTrackId: "host", bakesMutes: false },
       },
@@ -798,8 +836,8 @@ describe("manifest boundary and occurrence scheduling", () => {
       "destination",
       "destination",
     ]);
-    expect(slices[1].envelope).toEqual(slices[0].envelope);
-    expect(slices[3].chunk).toMatchObject({
+    expect(at(slices, 1).envelope).toEqual(at(slices, 0).envelope);
+    expect(at(slices, 3).chunk).toMatchObject({
       kind: "track",
       artifactId: "host",
       hash: "a".repeat(16),
@@ -820,11 +858,12 @@ describe("manifest boundary and occurrence scheduling", () => {
       clips: { tracks: { guest: [c] }, clip_count: 1 },
     });
     const basis = projectProxyBasis(project);
+    const clipA = recordAt(basis.clips, "a");
     expect(basis.history_head_id).toBe("root");
-    expect(basis.clips.a.origin_track_id).toBe("host");
+    expect(clipA.origin_track_id).toBe("host");
     expect(JSON.stringify(basis)).not.toContain("private");
     expect(proxyBasisKey(basis)).toBe(
-      proxyBasisKey({ ...basis, clips: { a: { ...basis.clips.a } } }),
+      proxyBasisKey({ ...basis, clips: { a: { ...clipA } } }),
     );
   });
 
@@ -834,11 +873,12 @@ describe("manifest boundary and occurrence scheduling", () => {
       minimalProject({ clips: { tracks: { host: [c] }, clip_count: 1 } }),
     );
     const m = { ...manifest(), project_basis: basis };
+    const clipA = recordAt(basis.clips, "a");
     const moved = {
       ...basis,
       clips: {
         a: {
-          ...basis.clips.a,
+          ...clipA,
           track_id: "guest",
           timeline_start: 12,
           timeline_end: 22,
@@ -893,7 +933,7 @@ describe("manifest boundary and occurrence scheduling", () => {
     ).toBe(false);
     expect(
       isQueuedMoveOverlay(
-        { ...m, artifacts: { variant: m.tracks.host } },
+        { ...m, artifacts: { variant: recordAt(m.tracks, "host") } },
         moved,
         queue,
         ["host", "guest"],
@@ -931,6 +971,7 @@ describe("proxy audio identity", () => {
 
   it("proxyBasisKey changes for each audible input", () => {
     const basis = audible();
+    const clipA = recordAt(basis.clips, "a");
     const key = proxyBasisKey(basis);
     const changed = [
       { ...basis, render_hashes: { ...basis.render_hashes, host: "h2" } },
@@ -938,12 +979,12 @@ describe("proxy audio identity", () => {
         ...basis,
         clips: {
           ...basis.clips,
-          a: { ...basis.clips.a, timeline_start: 1 },
+          a: { ...clipA, timeline_start: 1 },
         },
       },
       {
         ...basis,
-        clips: { ...basis.clips, a: { ...basis.clips.a, track_id: "guest" } },
+        clips: { ...basis.clips, a: { ...clipA, track_id: "guest" } },
       },
     ];
     for (const next of changed) expect(proxyBasisKey(next)).not.toBe(key);
@@ -951,6 +992,7 @@ describe("proxy audio identity", () => {
 
   it("isQueuedMoveOverlay ignores a differing history_head_id", () => {
     const basis = audible();
+    const clipA = recordAt(basis.clips, "a");
     const m = { ...manifest(), project_basis: basis };
     const moved = {
       ...basis,
@@ -958,7 +1000,7 @@ describe("proxy audio identity", () => {
       clips: {
         ...basis.clips,
         a: {
-          ...basis.clips.a,
+          ...clipA,
           track_id: "guest",
           timeline_start: 12,
           timeline_end: 22,
@@ -1056,9 +1098,9 @@ const KEY = JSON.parse(
 };
 
 function walk(value: unknown, path: readonly string[]): unknown {
-  if (path.length === 0) return value;
-  if (!value || typeof value !== "object") return undefined;
   const [head, ...rest] = path;
+  if (head === undefined) return value;
+  if (!value || typeof value !== "object") return undefined;
   const record = value as Record<string, unknown>;
   if (head !== "*") return walk(record[head], rest);
   return Object.fromEntries(
@@ -1119,14 +1161,13 @@ describe("the proxy key reads what tests/fixtures/proxy_basis/key.json names", (
 
   it("keys each clip on exactly the contract's fields", () => {
     const basis = projectProxyBasis(project);
-    expect(Object.keys(basis.clips.a).sort()).toEqual(
-      [...KEY.clip_fields].sort(),
-    );
+    const clipA = recordAt(basis.clips, "a");
+    expect(Object.keys(clipA).sort()).toEqual([...KEY.clip_fields].sort());
     const key = proxyBasisKey(basis);
     for (const field of KEY.clip_fields) {
       const changed = {
         ...basis,
-        clips: { a: { ...basis.clips.a, [field]: 99 } },
+        clips: { a: { ...clipA, [field]: 99 } },
       };
       expect(proxyBasisKey(changed), field).not.toBe(key);
     }

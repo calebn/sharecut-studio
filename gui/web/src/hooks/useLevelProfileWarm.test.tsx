@@ -7,6 +7,7 @@ import {
   useRecordHostStore,
 } from "../record";
 import { useDawStore } from "../state/dawStore";
+import { at, first } from "../test/at";
 import { minimalProject, sampleTrack } from "../test/fixtures";
 import {
   PROFILE_WARM_IDLE_MS,
@@ -310,7 +311,7 @@ describe("useLevelProfileWarm", () => {
     );
     const { result } = renderHook(() => useWarm(true, false));
     await idle();
-    const body = requestBody(warmCalls()[0][1]);
+    const body = requestBody(first(warmCalls())[1]);
     act(() => result.current?.onPause());
     await act(async () => {});
     const cancellation = fetchWarm.mock.calls.find(([url]) =>
@@ -346,7 +347,7 @@ describe("useLevelProfileWarm", () => {
       .mockResolvedValueOnce(reply("inactive"));
     const { result } = renderHook(() => useWarm(true, false));
     await idle();
-    const id = requestBody(warmCalls()[0][1]).operation_id;
+    const id = requestBody(first(warmCalls())[1]).operation_id;
     act(() => result.current?.onPause());
     await act(() => vi.advanceTimersByTimeAsync(100));
     const cancellations = fetchWarm.mock.calls.filter(([url]) =>
@@ -359,6 +360,6 @@ describe("useLevelProfileWarm", () => {
     await act(async () => complete(reply("cancelled")));
     act(() => result.current?.onResume());
     await idle();
-    expect(requestBody(warmCalls()[1][1]).operation_id).not.toBe(id);
+    expect(requestBody(at(warmCalls(), 1)[1]).operation_id).not.toBe(id);
   });
 });

@@ -1,6 +1,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { StrictMode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { at } from "../test/at";
 import { stubRaf } from "../test/raf";
 import { useInputPeakDb } from "./useInputPeakDb";
 
@@ -101,7 +102,7 @@ function stubAudioGraph(
 
 async function ready(nodes: ReturnType<typeof stubAudioGraph>["nodes"]) {
   await waitFor(() => expect(nodes).toHaveLength(1));
-  return nodes[0];
+  return at(nodes, 0);
 }
 
 describe("useInputPeakDb", () => {
@@ -148,24 +149,24 @@ describe("useInputPeakDb", () => {
     expect(graph.ctx.audioWorklet.addModule).toHaveBeenCalledTimes(1);
     expect(raf.pendingCount()).toBe(1);
     act(() => {
-      graph.nodes[0].emit({ peak: 0.5, clipped: false, epoch: 0 });
-      graph.nodes[1].emit({ peak: 0.95, clipped: true, epoch: 0 });
+      at(graph.nodes, 0).emit({ peak: 0.5, clipped: false, epoch: 0 });
+      at(graph.nodes, 1).emit({ peak: 0.95, clipped: true, epoch: 0 });
       raf.fire(1000);
     });
     expect(first.result.current.clipped).toBe(false);
     expect(second.result.current.clipped).toBe(true);
     first.unmount();
     expect(graph.ctx.close).not.toHaveBeenCalled();
-    expect(graph.nodes[0].port.postMessage).toHaveBeenCalledWith({
+    expect(at(graph.nodes, 0).port.postMessage).toHaveBeenCalledWith({
       type: "stop",
     });
-    expect(graph.nodes[0].port.close).toHaveBeenCalledOnce();
+    expect(at(graph.nodes, 0).port.close).toHaveBeenCalledOnce();
     expect(raf.pendingCount()).toBe(1);
     second.unmount();
-    expect(graph.nodes[1].port.postMessage).toHaveBeenCalledWith({
+    expect(at(graph.nodes, 1).port.postMessage).toHaveBeenCalledWith({
       type: "stop",
     });
-    expect(graph.nodes[1].port.close).toHaveBeenCalledOnce();
+    expect(at(graph.nodes, 1).port.close).toHaveBeenCalledOnce();
     expect(graph.ctx.close).toHaveBeenCalledTimes(1);
     expect(raf.pendingCount()).toBe(0);
   });
@@ -308,7 +309,7 @@ describe("useInputPeakDb", () => {
     );
     const old = await ready(graph.nodes);
     const onMessage = old.port.onmessage;
-    const onState = graph.ctx.addEventListener.mock.calls[0][1];
+    const onState = at(graph.ctx.addEventListener.mock.calls, 0)[1];
     act(() => {
       old.emit({ peak: 0.95, clipped: true, epoch: 0 });
       raf.fire(1000);
@@ -338,7 +339,7 @@ describe("useInputPeakDb", () => {
     await waitFor(() => expect(graph.nodes).toHaveLength(2));
     expect(result.current.suspended).toBe(true);
     act(() => {
-      graph.nodes[1].emit({ peak: 0.25, clipped: false, epoch: 0 });
+      at(graph.nodes, 1).emit({ peak: 0.25, clipped: false, epoch: 0 });
       raf.fire(1200);
     });
     expect(result.current.levelDb).toBeCloseTo(-12.04, 2);
@@ -377,7 +378,7 @@ describe("useInputPeakDb", () => {
     });
     expect(result.current.clipped).toBe(false);
     act(() => {
-      graph.nodes[1].emit({ peak: 0.7, clipped: true, epoch: 0 });
+      at(graph.nodes, 1).emit({ peak: 0.7, clipped: true, epoch: 0 });
     });
     expect(result.current.clipped).toBe(true);
     expect(raf.pendingCount()).toBe(1);
@@ -476,11 +477,11 @@ describe("useInputPeakDb", () => {
     const graph = stubAudioGraph({ throwOnConnect: true });
     const meter = renderHook(() => useInputPeakDb(micA));
     await waitFor(() => expect(graph.ctx.close).toHaveBeenCalledTimes(1));
-    expect(graph.nodes[0].port.postMessage).toHaveBeenCalledWith({
+    expect(at(graph.nodes, 0).port.postMessage).toHaveBeenCalledWith({
       type: "stop",
     });
-    expect(graph.nodes[0].port.close).toHaveBeenCalledOnce();
-    expect(graph.nodes[0].disconnect).toHaveBeenCalled();
+    expect(at(graph.nodes, 0).port.close).toHaveBeenCalledOnce();
+    expect(at(graph.nodes, 0).disconnect).toHaveBeenCalled();
     meter.unmount();
     expect(graph.ctx.close).toHaveBeenCalledTimes(1);
   });
