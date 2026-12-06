@@ -1457,8 +1457,8 @@ if it comes back while the sheet is still open only the visible line returns and
 A sentence already there when the sheet opens is read as part of the dialog's description,
 after its title, together with the listen line, and the live region stays empty so it is not read
 twice. Reopening the sheet from the Not now bar starts again. The sentence is left out when the room sends no count, as an older server does. The room
-never names the producer who is looking, and no tile is marked as the producer's own until they
-have joined.
+never names the producer who is looking; producers have no recorded tile, and once joined,
+their own listener avatar has the screen-reader text "You, listening".
 
 ### Decision: Headphones are an honest choice on a phone
 
