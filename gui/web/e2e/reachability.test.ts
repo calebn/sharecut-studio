@@ -102,3 +102,93 @@ describe("reachFailures size exemptions", () => {
     expect(await reachFailures(page, { dense: [".canvas"] })).toEqual([]);
   });
 });
+
+describe("reachFailures visually-hidden sr-only controls", () => {
+  const elementFromPoint = vi.fn<() => Element | null>();
+
+  beforeEach(() => {
+    Object.defineProperty(document, "elementFromPoint", {
+      configurable: true,
+      value: elementFromPoint,
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    Reflect.deleteProperty(document, "elementFromPoint");
+    document.body.innerHTML = "";
+  });
+
+  it("excludes an unfocused sr-only skip link clipped with inset(50%)", async () => {
+    document.body.innerHTML =
+      '<a href="#stage-player" class="stage-skip-link">Skip to player</a>';
+    const link = document.querySelector<HTMLAnchorElement>(".stage-skip-link")!;
+    link.style.position = "fixed";
+    link.style.width = "1px";
+    link.style.height = "1px";
+    link.style.overflow = "hidden";
+    link.style.clipPath = "inset(50%)";
+    geometry(link, 1, 1, 0, 0);
+    elementFromPoint.mockReturnValue(link);
+
+    expect(await reachFailures(page)).toEqual([]);
+  });
+
+  it("excludes controls with or inside an ancestor using legacy clip: rect(0, 0, 0, 0)", async () => {
+    document.body.innerHTML = `
+      <button class="sr-only-btn">Hidden action</button>
+      <span class="sr-only-wrap"><a href="#help" class="wrapped">Help</a></span>
+    `;
+    const btn = document.querySelector<HTMLButtonElement>(".sr-only-btn")!;
+    btn.style.overflow = "hidden";
+    btn.style.clip = "rect(0px, 0px, 0px, 0px)";
+    geometry(btn, 1, 1, 0, 0);
+
+    const wrap = document.querySelector<HTMLSpanElement>(".sr-only-wrap")!;
+    wrap.style.overflow = "hidden";
+    wrap.style.clip = "rect(0px, 0px, 0px, 0px)";
+    geometry(wrap, 1, 1, 0, 0);
+
+    const wrapped = document.querySelector<HTMLAnchorElement>(".wrapped")!;
+    geometry(wrapped, 1, 1, 0, 0);
+
+    expect(await reachFailures(page)).toEqual([]);
+  });
+
+  it("checks a revealed skip link against the touch floor", async () => {
+    document.body.innerHTML =
+      '<a href="#stage-player" class="stage-skip-link">Skip to player</a>';
+    const link = document.querySelector<HTMLAnchorElement>(".stage-skip-link")!;
+    link.style.overflow = "visible";
+    link.style.clipPath = "none";
+    elementFromPoint.mockReturnValue(link);
+
+    geometry(link, 140, 48, 12, 12);
+    expect(await reachFailures(page)).toEqual([]);
+
+    geometry(link, 120, 32, 12, 12);
+    expect(await reachFailures(page)).toMatchObject([
+      {
+        failure: "small",
+        control: 'a.stage-skip-link "Skip to player"',
+        layout: { width: 120, height: 32 },
+      },
+    ]);
+  });
+
+  it("still reports an ordinary visible 1x1 button without zero-area clipping", async () => {
+    document.body.innerHTML = '<button class="tiny">Tiny</button>';
+    const btn = document.querySelector<HTMLButtonElement>(".tiny")!;
+    btn.style.overflow = "hidden";
+    geometry(btn, 1, 1, 10, 10);
+    elementFromPoint.mockReturnValue(btn);
+
+    expect(await reachFailures(page)).toMatchObject([
+      {
+        failure: "small",
+        control: 'button.tiny "Tiny"',
+        layout: { width: 1, height: 1 },
+      },
+    ]);
+  });
+});

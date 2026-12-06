@@ -80,6 +80,22 @@ export async function reachFailures(
         for (let n: Element | null = el; n; n = n.parentElement) {
           const s = getComputedStyle(n);
           if (s.display === "none" || s.visibility === "hidden") return true;
+          // Exclude CSS visually-hidden (sr-only) controls such as unfocused
+          // skip links: they are clipped to zero area for keyboard/screen-reader
+          // discovery until revealed (e.g. on focus), when they are checked.
+          if (
+            n instanceof HTMLElement &&
+            n.offsetWidth <= 1 &&
+            n.offsetHeight <= 1 &&
+            (s.overflowX === "hidden" || s.overflowX === "clip") &&
+            (s.overflowY === "hidden" || s.overflowY === "clip") &&
+            (/^inset\(\s*50%(?:\s+50%){0,3}\s*\)$/.test(s.clipPath.trim()) ||
+              /^rect\(\s*0(?:px)?(?:[,\s]+0(?:px)?){3}\s*\)$/.test(
+                s.clip.trim(),
+              ))
+          ) {
+            return true;
+          }
         }
         return false;
       };
