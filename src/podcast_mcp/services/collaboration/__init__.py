@@ -104,7 +104,19 @@ if TYPE_CHECKING:
         guest_vocabulary,
         guest_word_timing_context,
     )
-    from podcast_mcp.services.collaboration.record_share import record_bootstrap
+    from podcast_mcp.services.collaboration.ice_config import (
+        IceProviderFetcher,
+        IceServerDict,
+        IceServersBundle,
+        resolve_ice_servers,
+        sanitize_ice_scope,
+        validate_ice_url,
+    )
+    from podcast_mcp.services.collaboration.record_share import (
+        record_bootstrap,
+        record_ice_servers_for_host,
+        record_ice_servers_for_share,
+    )
     from podcast_mcp.services.collaboration.review import ReviewService
     from podcast_mcp.services.collaboration.review_peaks import (
         episode_peaks,
@@ -331,6 +343,9 @@ __all__ = [
     "GuestWordTimingContextRequest",
     "GuestWordTimingTarget",
     "GuestWords",
+    "IceProviderFetcher",
+    "IceServerDict",
+    "IceServersBundle",
     "MixUnavailableError",
     "PresentedShare",
     "RecordBootstrapBuild",
@@ -423,6 +438,8 @@ __all__ = [
     "open_share_workspace",
     "read_tunnel_status",
     "record_bootstrap",
+    "record_ice_servers_for_host",
+    "record_ice_servers_for_share",
     "refuse_frozen_command",
     "refuse_if_frozen",
     "render_record_spa_html",
@@ -430,6 +447,7 @@ __all__ = [
     "require_share_cap",
     "require_share_edit",
     "reset_guest_progress_hub",
+    "resolve_ice_servers",
     "resolve_share_audio_redirect",
     "review_peaks_target",
     "review_role_for_capabilities",
@@ -437,6 +455,7 @@ __all__ = [
     "sanitize_guest_document_event",
     "sanitize_guest_session_event",
     "sanitize_guest_session_snapshot",
+    "sanitize_ice_scope",
     "scrub_guest_progress_text",
     "share_add_comment",
     "share_add_reply",
@@ -472,6 +491,7 @@ __all__ = [
     "share_set_action_done",
     "share_upload_media",
     "sweep_all_pending",
+    "validate_ice_url",
     "version_audio_path",
     "version_mp3_path",
 ]
@@ -580,6 +600,14 @@ _MODULE_BY_NAME = {
     "refuse_frozen_command": "frozen_view",
     "refuse_if_frozen": "frozen_view",
     "record_bootstrap": "record_share",
+    "record_ice_servers_for_host": "record_share",
+    "record_ice_servers_for_share": "record_share",
+    "IceProviderFetcher": "ice_config",
+    "IceServerDict": "ice_config",
+    "IceServersBundle": "ice_config",
+    "resolve_ice_servers": "ice_config",
+    "sanitize_ice_scope": "ice_config",
+    "validate_ice_url": "ice_config",
     "render_record_spa_html": "share_page",
     "render_share_spa_html": "share_page",
     "require_share_cap": "share",

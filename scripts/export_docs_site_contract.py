@@ -260,7 +260,11 @@ _ROUTE_NOTES: dict[tuple[str, str], tuple[str, str]] = {
     ),
     ("GET", "/api/rec/{token}/bootstrap"): (
         "kind=record",
-        "Record lobby bootstrap JSON (no review mix)",
+        "Record lobby bootstrap JSON (no review mix; includes STUN/TURN ICE config on live rooms)",
+    ),
+    ("GET", "/api/rec/{token}/ice-servers"): (
+        "monitor",
+        "Short-lived STUN/TURN ICE servers for live monitor refresh (Cache-Control: no-store)",
     ),
     ("GET", "/api/rec/{token}/features"): (
         "kind=record",
@@ -391,6 +395,9 @@ _ROUTE_AGENT: dict[tuple[str, str], str] = {
     ),
     ("GET", "/api/rec/{token}/bootstrap"): (
         "http-only: record lobby JSON; no MCP until later recording PRs"
+    ),
+    ("GET", "/api/rec/{token}/ice-servers"): (
+        "http-only: short-lived WebRTC ICE server refresh for live record monitor"
     ),
     ("GET", "/api/rec/{token}/features"): "http-only: extension manifest for record shell",
     ("GET", "/api/rec/{token}/upload"): "http-only: record keeper upload status",

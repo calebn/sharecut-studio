@@ -22,6 +22,11 @@ from urllib.parse import urlparse
 import yaml
 
 from podcast_mcp import settings
+from podcast_mcp.config.ice import (
+    ICE_YAML_SECRET_KEYS,
+    IceConfig,
+    parse_ice_config,
+)
 from podcast_mcp.util import host_platform
 
 DEFAULT_RELAY_URL = "ws://127.0.0.1:8080/tunnel"
@@ -67,6 +72,7 @@ class RelayConfig:
 class HostRuntimeConfig:
     relay: RelayConfig
     object_store: ObjectStoreConfig | None = None
+    ice: IceConfig = field(default_factory=IceConfig)
 
 
 _RELAY_ENV = {
@@ -88,7 +94,7 @@ _OBJECT_STORE_ENV = {
 
 _RELAY_YAML_KEYS = frozenset(_RELAY_ENV)
 _OBJECT_STORE_YAML_KEYS = frozenset(_OBJECT_STORE_ENV)
-_TOP_LEVEL_YAML_KEYS = _RELAY_YAML_KEYS | {"object_store"}
+_TOP_LEVEL_YAML_KEYS = _RELAY_YAML_KEYS | {"object_store", "ice"}
 
 
 def default_relay_config_path() -> Path:
@@ -496,7 +502,8 @@ def load_host_runtime_config(
         environ=env,
     )
     object_store = _load_object_store(file_cfg, env)
-    return HostRuntimeConfig(relay=relay, object_store=object_store)
+    ice = parse_ice_config(file_cfg, env, validate_url=_validate_url, error_cls=RuntimeConfigError)
+    return HostRuntimeConfig(relay=relay, object_store=object_store, ice=ice)
 
 
 SECRET_ENV_NAMES = (
@@ -512,6 +519,8 @@ SECRET_ENV_NAMES = (
     "PODCAST_REPORT_GITHUB_TOKEN",
     "PODCAST_RELAY_HOST_TOKENS",
     "PODCAST_RELAY_MASTER_KEY",
+    "PODCAST_TURN_SECRET",
+    "PODCAST_TURN_PROVIDER_TOKEN",
 )
 _MIN_SECRET_LENGTH = 8
 RELAY_ADMIN_FILENAME = "relay-admin.yaml"
@@ -522,7 +531,12 @@ _OAUTH_FILE_ENV = (
     ("PODCAST_GOOGLE_OAUTH_CLIENT_FILE", "google-oauth-client.json"),
     ("PODCAST_GITHUB_OAUTH_CLIENT_FILE", "github-oauth.json"),
 )
-_RELAY_YAML_SECRET_KEYS = ("host_token", "access_key_id", "secret_access_key")
+_RELAY_YAML_SECRET_KEYS = (
+    "host_token",
+    "access_key_id",
+    "secret_access_key",
+    *ICE_YAML_SECRET_KEYS,
+)
 _ADMIN_YAML_SECRET_KEYS = ("access_key_id", "secret_access_key")
 
 
@@ -537,9 +551,10 @@ def _yaml_secret_values(path: Path, keys: tuple[str, ...]) -> list[object]:
         loaded = None
     if isinstance(loaded, dict):
         values: list[object] = [loaded.get(key) for key in keys]
-        store = loaded.get("object_store")
-        if isinstance(store, Mapping):
-            values += [store.get(key) for key in keys]
+        for section in ("object_store", "ice"):
+            block = loaded.get(section)
+            if isinstance(block, Mapping):
+                values += [block.get(key) for key in keys]
         return values
     # A file that does not parse as a whole still holds readable secret lines.
     pattern = re.compile(rf"^\s*(?:{'|'.join(keys)})\s*:\s*(.*?)\s*$", re.MULTILINE)
@@ -639,3 +654,16 @@ def load_object_store_config(
     file_cfg = _read_mapping(path)
     _validate_top_level_keys(file_cfg)
     return _load_object_store(file_cfg, env)
+
+
+def load_ice_config(
+    config_path: Path | None = None,
+    *,
+    environ: Mapping[str, str] | None = None,
+) -> IceConfig:
+    """Load optional ICE (STUN/TURN) settings without validating relay or object-store blocks."""
+    env = settings.environ() if environ is None else environ
+    path = config_path or default_relay_config_path()
+    file_cfg = _read_mapping(path)
+    _validate_top_level_keys(file_cfg)
+    return parse_ice_config(file_cfg, env, validate_url=_validate_url, error_cls=RuntimeConfigError)

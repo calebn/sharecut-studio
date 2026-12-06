@@ -1310,6 +1310,13 @@ export interface HostSharesListResponse {
   public_origin: string;
 }
 
+/** Single WebRTC ``RTCIceServer`` configuration entry. */
+export interface IceServerResponse {
+  urls: string | Array<string>;
+  username?: string | null;
+  credential?: string | null;
+}
+
 /** Wire payload for ``DELETE /api/import/inbox/{inbox_id}``. */
 export interface ImportInboxDropResponse {
   dropped: string;
@@ -1966,6 +1973,8 @@ export interface RecordBootstrapLiveResponse {
   room: RecordBootstrapRoomCapsResponse;
   build: RecordBootstrapBuildResponse;
   expires_at: string | null;
+  ice_servers?: Array<IceServerResponse>;
+  ice_expires_at_ms?: number | null;
 }
 
 /** Recovery-only bootstrap payload for ``GET /api/rec/{token}/bootstrap``. */
@@ -2009,6 +2018,13 @@ export interface RecordDiscardTakeResponse {
 /** Append-at-end landing target. */
 export interface RecordEndTargetResponse {
   kind: "end";
+}
+
+/** Wire payload for ``GET /api/record/ice-servers`` and ``GET /api/rec/{token}/ice-servers``. */
+export interface RecordIceServersResponse {
+  ice_servers: Array<IceServerResponse>;
+  expires_at_ms?: number | null;
+  has_turn?: boolean;
 }
 
 /** Insert-at-time landing target. */
@@ -3280,7 +3296,9 @@ export interface ApiRouteResponses {
     | RecordBootstrapLiveResponse
     | RecordBootstrapRecoveryResponse;
   readonly "GET /api/rec/{token}/features": FeaturesManifestResponse;
+  readonly "GET /api/rec/{token}/ice-servers": RecordIceServersResponse;
   readonly "GET /api/rec/{token}/upload": RecordUploadStatusResponse;
+  readonly "GET /api/record/ice-servers": RecordIceServersResponse;
   readonly "GET /api/record/sessions": RecordSessionsListResponse;
   readonly "GET /api/record/state": RecordStateResponse;
   readonly "GET /api/record/tracks": RecordTracksResponse;

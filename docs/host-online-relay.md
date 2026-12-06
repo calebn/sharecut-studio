@@ -272,8 +272,12 @@ and restart `podcast tunnel` if it exited.
 **Redaction.** The tracker redacts the host token and every advertised share token
 (literal match) plus any `/r/…`, `/rec/…`, `/api/review/…`, `/mcp/…` path segment
 and `token=` value from each line, the snapshot and the tunnel's proxy log messages
-(`util.redact.redact_secrets`). The relay URL carries no user info or query, so the
-connecting line prints only `host[:port]`.
+(`util.redact.redact_secrets`). `util.redact` also masks TURN credentials and secrets
+(`credential`, `turn_secret`, `turn_provider_token`, `PODCAST_TURN_SECRET`,
+`PODCAST_TURN_PROVIDER_TOKEN`, and 28-character base64 HMAC-SHA1 digests), and
+`config.runtime.configured_secrets()` includes `PODCAST_TURN_SECRET`,
+`PODCAST_TURN_PROVIDER_TOKEN`, and `ice:` secrets from `relay.yaml`. The relay URL
+carries no user info or query, so the connecting line prints only `host[:port]`.
 
 ---
 
@@ -1328,6 +1332,8 @@ deploy/relay/
   VERSION                 # semver source of truth (e.g. 0.3.0); bump manually for releases
   docker-compose.yml      # caddy + relay (local dev / Compose smoke)
   docker-compose.prod.yml # optional production-shaped Compose example
+  docker-compose.turn.yml # optional coturn TURN/STUN overlay for live recording monitor audio
+  turnserver.conf.example # hardened coturn example (HMAC-SHA1 auth, TLS 443, SSRF denied-peer-ip)
   Caddyfile.local         # HTTP :8080 development reverse proxy
   Caddyfile.prod          # HTTPS reverse-proxy example; logs redact share tokens
 .github/workflows/
@@ -1350,7 +1356,9 @@ src/podcast_mcp/
   services/collaboration/tunnel_supervisor.py  # TunnelSupervisor: the in-process tunnel for Studio
   services/collaboration/tunnel_failure.py  # failure classification
   gui/routes/tunnel.py    # GET /api/tunnel/status (tunnel.status)
-  config/runtime.py       # validated relay/object-store configuration
+  config/ice.py           # host-side STUN/TURN ICE config model and parser
+  config/runtime.py       # validated relay/object-store/ICE configuration
+  services/collaboration/ice_config.py  # ICE URL validation, TURN REST HMAC-SHA1 minting, provider fetch
   cli/tunnel.py           # podcast tunnel CLI
   services/collaboration/share_capabilities.py  # CAP_* constants, REVIEW_ROLE_CAPABILITIES, guest_mode
   gui/routes/remote_mcp.py     # /mcp/{token} info + JSON-RPC bridge
@@ -1432,6 +1440,13 @@ with private paths and path-free diagnostic secrets.
   three rules (see `deploy/relay/Caddyfile*`). `tests/test_relay_caddy_logs.py`
   applies them to the cases above and, when a `caddy` binary is on PATH, reads a
   real Caddy's log to check the URI, `Referer` and `Location` fields.
+- **Self-hosted TURN on port 443 alongside Caddy**: Because Caddy binds TCP `:443` for
+  HTTPS on `RELAY_DOMAIN`, a self-hosted `coturn` instance serving `turns:` on TCP 443
+  (`deploy/relay/docker-compose.turn.yml`) needs either a dedicated IP address/droplet
+  for a separate TURN subdomain (e.g. `turn.example.com`, via `TURN_TLS_BIND=<ip>:443`)
+  or a Layer-4 TLS SNI multiplexer fronting both Caddy and `coturn` on `:443`.
+  `turnserver.conf.example` disables TLS 1.0/1.1, disables the CLI, and blocks SSRF into
+  RFC 1918, loopback, link-local, and cloud metadata (`169.254.169.254`) peer IPs.
 - **No filesystem paths in URLs**: tokens map to workspaces internally; guests never
   see absolute paths.
 - **Diagnostics bundle**: host-only (`POST /api/diagnostics/bundle`). Guests cannot

@@ -11,6 +11,7 @@ from podcast_mcp.util.proxy_paths import RELAYED_REQUEST_HEADER
 
 ROUTES = [
     ("GET", "/api/record/state"),
+    ("GET", "/api/record/ice-servers"),
     ("GET", "/api/record/sessions"),
     ("POST", "/api/record/command"),
     ("GET", "/api/record/upload"),

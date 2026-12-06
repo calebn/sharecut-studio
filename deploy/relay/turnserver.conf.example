@@ -1,0 +1,54 @@
+# Example coturn configuration for ShareCut Studio live recording monitor audio (#3709).
+# Copy to turnserver.conf (mode 0600, never commit a populated file).
+
+# Realm advertised to WebRTC clients (use your TURN subdomain).
+realm=turn.example.com
+
+# Ephemeral RFC 5389 / coturn TURN REST credentials (HMAC-SHA1).
+# Set static-auth-secret to the exact same high-entropy value as PODCAST_TURN_SECRET
+# (or ice.turn_secret in relay.yaml) on the Studio host.
+use-auth-secret
+static-auth-secret=REPLACE_WITH_PODCAST_TURN_SECRET
+
+# Standard STUN/TURN UDP + TCP plus TURN-over-TLS on 443 for strict corporate firewalls.
+listening-port=3478
+tls-listening-port=443
+
+# TLS certificate and private key for turns: on port 443 (mounted read-only under /etc/coturn/certs).
+cert=/etc/coturn/certs/fullchain.pem
+pkey=/etc/coturn/certs/privkey.pem
+
+# Harden TLS and disable management surfaces.
+no-tlsv1
+no-tlsv1_1
+no-cli
+no-multicast-peers
+fingerprint
+stale-nonce=600
+
+# Bounded UDP relay port range matching docker-compose.turn.yml.
+min-port=49152
+max-port=49407
+
+# Audio-only Opus mesh guardrails (per-allocation bandwidth cap in bytes/sec; ~256 KB/s).
+max-bps=262144
+total-quota=100
+user-quota=12
+
+# SSRF protection: block relaying into private, loopback, link-local, and cloud metadata ranges.
+denied-peer-ip=0.0.0.0-0.255.255.255
+denied-peer-ip=10.0.0.0-10.255.255.255
+denied-peer-ip=100.64.0.0-100.127.255.255
+denied-peer-ip=127.0.0.0-127.255.255.255
+denied-peer-ip=169.254.0.0-169.254.255.255
+denied-peer-ip=172.16.0.0-172.31.255.255
+denied-peer-ip=192.0.0.0-192.0.0.255
+denied-peer-ip=192.168.0.0-192.168.255.255
+denied-peer-ip=198.18.0.0-198.19.255.255
+denied-peer-ip=::1
+denied-peer-ip=fc00::-fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+denied-peer-ip=fe80::-febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+
+# Avoid leaking peer IPs or credentials in verbose logs.
+simple-log
+log-file=stdout

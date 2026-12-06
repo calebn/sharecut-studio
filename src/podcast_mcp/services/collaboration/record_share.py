@@ -5,6 +5,11 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.collaboration.ice_config import (
+    IceServersBundle,
+    resolve_ice_servers,
+)
 from podcast_mcp.services.collaboration.share import (
     drop_absolute_path_strings,
     lookup_share,
@@ -13,9 +18,11 @@ from podcast_mcp.services.collaboration.share import (
 )
 from podcast_mcp.services.collaboration.share_capabilities import (
     CAP_JOIN,
+    CAP_MONITOR,
     CAP_RECOVER,
     RECORD_ROLE_RECOVERY,
     has_capability,
+    share_id_of,
 )
 from podcast_mcp.services.collaboration.share_registry import SHARE_KIND_RECORD
 from podcast_mcp.services.collaboration.share_results import (
@@ -24,7 +31,7 @@ from podcast_mcp.services.collaboration.share_results import (
     RecordBootstrapRecoveryPayload,
     RecordRecoveryBootstrapTake,
 )
-from podcast_mcp.util.coded_error import CodedPermissionError
+from podcast_mcp.util.coded_error import CodedKeyError, CodedPermissionError
 
 RECORDED_CAP = 4
 PRODUCER_CAP = 2
@@ -99,6 +106,34 @@ def _recovery_bootstrap(row: Mapping[str, Any]) -> RecordBootstrapRecoveryPayloa
     return drop_absolute_path_strings(payload)
 
 
+def _ice_scope_for_row(row: Mapping[str, Any]) -> str:
+    session_id = str(row.get("session_id") or "").strip()
+    if session_id:
+        return session_id
+    return f"rec:{share_id_of(row)}"
+
+
+def record_ice_servers_for_share(row: Mapping[str, Any]) -> IceServersBundle:
+    """Resolve short-lived ICE servers for an active guest/producer record share."""
+    caps = list(row.get("capabilities") or [])
+    if not has_capability(caps, CAP_MONITOR) or str(row.get("role") or "") == RECORD_ROLE_RECOVERY:
+        raise CodedPermissionError("monitor capability required", code="record_monitor_required")
+    session_id = str(row.get("session_id") or "").strip()
+    if not session_id:
+        raise CodedKeyError("no active record room", code="record_room_not_found")
+    return resolve_ice_servers(_ice_scope_for_row(row))
+
+
+def record_ice_servers_for_host(ws: ProjectWorkspace) -> IceServersBundle:
+    """Resolve short-lived ICE servers for the host's active record room."""
+    from podcast_mcp.services.record import RecordSessionService
+
+    session_id = RecordSessionService.active_session_id(ws.project)
+    if not session_id:
+        raise CodedKeyError("no active record room", code="record_room_not_found")
+    return resolve_ice_servers(session_id)
+
+
 def record_bootstrap(row: Mapping[str, Any]) -> RecordBootstrapPayload:
     """Guest-safe JSON for the record shell. No host paths; no review data."""
     caps = list(row.get("capabilities") or [])
@@ -106,20 +141,38 @@ def record_bootstrap(row: Mapping[str, Any]) -> RecordBootstrapPayload:
         has_capability(caps, CAP_RECOVER) and not has_capability(caps, CAP_JOIN)
     ):
         return _recovery_bootstrap(row)
+    ice_bundle = resolve_ice_servers(_ice_scope_for_row(row))
+    base_payload: dict[str, Any] = drop_absolute_path_strings(
+        {
+            "mode": "record",
+            "kind": SHARE_KIND_RECORD,
+            "token": row.get("token"),
+            "role": row.get("role"),
+            "session_id": row.get("session_id"),
+            "capabilities": caps,
+            "episode": {"name": share_episode_name(row)},
+            "room": {"recorded_cap": RECORDED_CAP, "producer_cap": PRODUCER_CAP},
+            "build": {
+                "capture": True,
+                "monitor": True,
+                "upload": has_capability(caps, CAP_JOIN),
+            },
+            "expires_at": row.get("expires_at"),
+        }
+    )
     payload: RecordBootstrapLivePayload = {
         "mode": "record",
-        "kind": SHARE_KIND_RECORD,
-        "token": row.get("token"),
-        "role": row.get("role"),
-        "session_id": row.get("session_id"),
-        "capabilities": caps,
-        "episode": {"name": share_episode_name(row)},
-        "room": {"recorded_cap": RECORDED_CAP, "producer_cap": PRODUCER_CAP},
-        "build": {
-            "capture": True,
-            "monitor": True,
-            "upload": has_capability(caps, CAP_JOIN),
-        },
-        "expires_at": row.get("expires_at"),
+        "kind": base_payload["kind"],
+        "token": base_payload["token"],
+        "role": base_payload["role"],
+        "session_id": base_payload["session_id"],
+        "capabilities": base_payload["capabilities"],
+        "episode": base_payload["episode"],
+        "room": base_payload["room"],
+        "build": base_payload["build"],
+        "expires_at": base_payload["expires_at"],
+        # Attached after path-stripping: base64 HMAC-SHA1 TURN credentials can start with "/".
+        "ice_servers": ice_bundle["ice_servers"],
+        "ice_expires_at_ms": ice_bundle["expires_at_ms"],
     }
-    return drop_absolute_path_strings(payload)
+    return payload

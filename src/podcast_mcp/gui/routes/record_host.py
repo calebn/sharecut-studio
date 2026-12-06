@@ -12,6 +12,7 @@ from podcast_mcp.gui.response_schemas import RecordLandResultSummary
 from podcast_mcp.gui.response_schemas_record import (
     RecordAssignTrackResponse,
     RecordDiscardTakeResponse,
+    RecordIceServersResponse,
     RecordRecoveryLinkResponse,
     RecordRevokedRecoveryLinksResponse,
     RecordSessionsListResponse,
@@ -34,7 +35,12 @@ from podcast_mcp.gui.routes.record_upload_http import (
     ingest_record_upload_request,
 )
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.collaboration import ShareService, share_public_origin
+from podcast_mcp.services.collaboration import (
+    IceServersBundle,
+    ShareService,
+    record_ice_servers_for_host,
+    share_public_origin,
+)
 from podcast_mcp.services.record import (
     HOST_PARTICIPANT_ID,
     UPLOAD_KIND_ROOM_TONE,
@@ -84,6 +90,24 @@ def get_record_state(
             ws.project, RecordSessionService(ws.project, session_id=session_id).snapshot()
         )
     )
+
+
+@router.get(
+    "/api/record/ice-servers",
+    response_model=RecordIceServersResponse,
+    response_model_exclude_unset=True,
+)
+def get_host_record_ice_servers(
+    request: Request,
+    response: Response,
+    path: str = Query(..., description="Path to episode.sharecut"),
+) -> IceServersBundle:
+    ws = ProjectWorkspace.open(resolve_project(path, request))
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        return record_ice_servers_for_host(ws)
+    except CodedKeyError as exc:
+        raise coded_exception_error(404, exc, code="record_room_not_found") from exc
 
 
 @router.get("/api/record/sessions", response_model=RecordSessionsListResponse)

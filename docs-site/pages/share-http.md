@@ -94,8 +94,9 @@ using MCP; REST `/comments*` is the HTTP twin for clients that do not use docume
 | `POST` | `…/feed/write` | `Editor` | Write the episode's podcast feed file; returns the listing view |
 | `GET` | `…/peaks` | `play` | Frozen review mix overview peaks: 512 values 0..1, [] when unavailable |
 | `GET` | `…/project` | `token` | Review-share project JSON: capabilities, guest mode, review version |
-| `GET` | `…rec/bootstrap` | `kind=record` | Record lobby bootstrap JSON (no review mix) |
+| `GET` | `…rec/bootstrap` | `kind=record` | Record lobby bootstrap JSON (no review mix; includes STUN/TURN ICE config on live rooms) |
 | `GET` | `…rec/features` | `kind=record` | Extension / feature manifest |
+| `GET` | `…rec/ice-servers` | `monitor` | Short-lived STUN/TURN ICE servers for live monitor refresh (Cache-Control: no-store) |
 | `DELETE` | `…rec/upload` | `join` | Revoke an ACK'd room-tone bed (kind=room_tone) |
 | `GET` | `…rec/upload` | `join or recover` | Full-quality recording chunk ACK status (own participant; recovery links omit lease) |
 | `POST` | `…rec/upload` | `join or recover` | Full-quality recording chunk upload (sha256 + resume; recovery links omit lease) |

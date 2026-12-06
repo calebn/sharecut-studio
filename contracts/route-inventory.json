@@ -606,6 +606,12 @@
     },
     {
       "gate": "guest",
+      "handler": "podcast_mcp.gui.routes.record_share:get_record_ice_servers",
+      "method": "GET",
+      "path": "/api/rec/{token}/ice-servers"
+    },
+    {
+      "gate": "guest",
       "handler": "podcast_mcp.gui.routes.record_share:delete_record_upload",
       "method": "DELETE",
       "path": "/api/rec/{token}/upload"
@@ -645,6 +651,12 @@
       "handler": "podcast_mcp.gui.routes.record_host:post_host_record_discard_take",
       "method": "POST",
       "path": "/api/record/discard-take"
+    },
+    {
+      "gate": "host",
+      "handler": "podcast_mcp.gui.routes.record_host:get_host_record_ice_servers",
+      "method": "GET",
+      "path": "/api/record/ice-servers"
     },
     {
       "gate": "host",

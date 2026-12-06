@@ -10,7 +10,7 @@ import secrets
 from typing import Any
 
 from anyio import CancelScope
-from fastapi import APIRouter, Header, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Header, Query, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 from starlette.websockets import WebSocketState
@@ -18,6 +18,7 @@ from starlette.websockets import WebSocketState
 from podcast_mcp.gui.response_schemas_ops import FeaturesManifestResponse
 from podcast_mcp.gui.response_schemas_record import (
     RecordBootstrapResponse,
+    RecordIceServersResponse,
     RecordUploadPartResponse,
     RecordUploadRevokedResponse,
     RecordUploadStatusResponse,
@@ -56,11 +57,13 @@ from podcast_mcp.services.collaboration import (
     CAP_MONITOR,
     CAP_RECOVER,
     SHARE_KIND_RECORD,
+    IceServersBundle,
     RecordBootstrapPayload,
     has_capability,
     lookup_share,
     open_share_workspace,
     record_bootstrap,
+    record_ice_servers_for_share,
     share_id_of,
 )
 from podcast_mcp.services.record import (
@@ -100,11 +103,25 @@ _INVITE_CLOSED_FRAME = {"plane": "record", "type": "Error", "code": "invite_clos
     response_model=RecordBootstrapResponse,
     response_model_exclude_unset=True,
 )
-def get_record_bootstrap(token: str) -> RecordBootstrapPayload:
+def get_record_bootstrap(token: str, response: Response) -> RecordBootstrapPayload:
     row = check_share_token(token, kind=SHARE_KIND_RECORD)
     rate_limit_share(token, "read")
+    response.headers["Cache-Control"] = "no-store"
     with guest_boundary(log, "record bootstrap"):
         return record_bootstrap(row)
+
+
+@router.get(
+    "/api/rec/{token}/ice-servers",
+    response_model=RecordIceServersResponse,
+    response_model_exclude_unset=True,
+)
+def get_record_ice_servers(token: str, response: Response) -> IceServersBundle:
+    row = check_share_token(token, kind=SHARE_KIND_RECORD)
+    rate_limit_share(token, "read")
+    response.headers["Cache-Control"] = "no-store"
+    with guest_boundary(log, "record ice servers"):
+        return record_ice_servers_for_share(row)
 
 
 @router.get("/api/rec/{token}/features", response_model=FeaturesManifestResponse)
