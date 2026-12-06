@@ -293,6 +293,13 @@ for (const viewport of [
     await expect(progress).toHaveAttribute("aria-valuenow", "50");
     await expect(cue).toContainText("Trimming bounce range…");
     await expect(cue).toContainText("Elapsed 0:04");
+    const detail = cue.locator(".ui-toast-progress-detail");
+    const readable = await detail.evaluate((element) => {
+      const textBox = element.getBoundingClientRect();
+      const messageBox = element.parentElement!.getBoundingClientRect();
+      return textBox.bottom <= messageBox.bottom + 1;
+    });
+    expect(readable).toBe(true);
     const cancel = cue.getByRole("button", { name: "Cancel" });
     expect(await hittable(cancel)).toBe(true);
     if (viewport.width === 390) await tools.focus();

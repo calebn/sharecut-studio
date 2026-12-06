@@ -1,0 +1,24 @@
+.ui-toast-message--progress {
+  max-block-size: none;
+}
+
+.ui-toast-progress-detail {
+  display: block;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+}
+
+.ui-toast-progress {
+  flex: 1 0 100%;
+  block-size: var(--space-0);
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--color-border);
+}
+
+.ui-toast-progress-fill {
+  block-size: 100%;
+  background: var(--color-accent-solid);
+  transform-origin: left center;
+  will-change: transform;
+}
