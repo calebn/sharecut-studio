@@ -36,8 +36,18 @@ export function guestHostName(snapshot: RecordSnapshot | null): string {
   );
 }
 
-function uploadPercent(upload: RecordUploadProgress): number | undefined {
-  return upload.total > 0
+function coversLocalSlots(
+  upload: RecordUploadProgress,
+  localSegments: number | null,
+): boolean {
+  return localSegments === null || localSegments <= upload.denominatorSlots;
+}
+
+function uploadPercent(
+  upload: RecordUploadProgress,
+  localSegments: number | null,
+): number | undefined {
+  return upload.total > 0 && coversLocalSlots(upload, localSegments)
     ? Math.min(100, Math.floor((upload.acked / upload.total) * 100))
     : undefined;
 }
@@ -293,7 +303,7 @@ export function guestRoomPhase(
         kind: "saving",
         savedPeople: 0,
         totalPeople: 1,
-        percent: uploadPercent(upload),
+        percent: uploadPercent(upload, localSegments),
       };
     }
     if (upload.fileAck && localSegments === null) {
@@ -717,6 +727,7 @@ export function ownSaving(
   if (upload.error) {
     return "failed";
   }
+  if (!coversLocalSlots(upload, localSegments)) return "saving";
   return upload.total > 0 ? { done: upload.acked, total: upload.total } : null;
 }
 

@@ -268,6 +268,15 @@ describe("saving ring", () => {
     expect(savingFraction(1, 0)).toBe(0);
   });
 
+  it("shows neutral saving text and no numeric ring before the denominator is known", () => {
+    const { container } = render(<RoomTile {...live({ saving: "saving" })} />);
+    expect(screen.getByText("Saving", { exact: true })).toBeInTheDocument();
+    expect(screen.getByRole("group")).toHaveAccessibleName(
+      "Maya Okafor, Saving",
+    );
+    expect(container.querySelector(".sys-room-saving")).toBeNull();
+  });
+
   it("draws no fill arc at zero, so there is no dot", () => {
     const { container } = render(
       <RoomTile {...live({ saving: { done: 0, total: 4 } })} />,

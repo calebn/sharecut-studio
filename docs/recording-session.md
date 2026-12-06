@@ -652,7 +652,7 @@ known yet (until the scan answers; if the scan reads as unreadable, the server's
 saved once the take has stopped and capture has settled, and Leave is released), and while Stop is still finalizing the last segment
 until its complete metadata lands or capture latches a failure (a latched
 failure counts as settled so recovery and export appear). The room reads "Saving to project… N of M chunks"
-while finalized WAV totals are known, then "Saved to project" once the file is ACK'd. When a participant has
+while finalized WAV totals are known, then "Saved to project" once the file is ACK'd. The guest room shows aggregate progress only when the upload counts cover every known local segment; otherwise its header and dock count people and the own tile reads Saving without a percentage. When a participant has
 several segments, a list shows one "Saving to project…" or "Saved to project" line per segment. Each segment's
 line appears the moment its upload starts and flips as its chunks and file ACK land (the upload hook publishes during
 the pass, not once at its end); a polite, screen-reader-only live region speaks a segment starting or finishing, never

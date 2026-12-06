@@ -2886,10 +2886,35 @@ test("phone guest own clipped take waits for the actual final segment ACK", asyn
         await expect(tray.getByText("Saving", { exact: true })).toBeVisible();
         await expect(tray.getByText(/^Saved/)).toHaveCount(0);
         await expect(tray.getByRole("progressbar")).toHaveCount(0);
+        await expect
+          .poll(async () =>
+            ((await recordingWavs(guest)) ?? [])
+              .filter(
+                (wav) =>
+                  wav.size > PCM_WAV_HEADER_BYTES &&
+                  new DataView(Uint8Array.from(wav.header).buffer).getUint32(
+                    4,
+                    true,
+                  ) ===
+                    wav.size - 8,
+              )
+              .map((wav) => wav.path.split("/").at(-1))
+              .sort(),
+          )
+          .toEqual(["0.wav", "1.wav"]);
+        expect([...ownAcked]).toEqual([0]);
+        await expect(roomPill(guest)).toHaveText("Saving · 0 of 1");
+        const tile = guest.getByRole("group", { name: /^Ava, you, Saving,/ });
+        await expect(tile.getByText("Saving", { exact: true })).toBeVisible();
+        await expect(tile.locator(".sys-room-saving")).toHaveCount(0);
+        await expect(
+          guest.getByText("Saving · 0 of 1 · keep this page open"),
+        ).toBeVisible();
         release.resolve();
         await expect
           .poll(() => [...ownAcked], { timeout: 60_000 })
           .toEqual([0, 1]);
+        await expect(roomPill(guest)).toHaveText("Saved");
         await expect(tray.getByText(/^Saved · Clipped/)).toBeVisible();
         await expect(tray.getByRole("button", { name: /Hear/ })).toHaveCount(0);
         await expect(guest.getByRole("button", { name: "Done" })).toBeVisible();

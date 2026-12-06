@@ -27,6 +27,7 @@ import type { RecordUploadStatus, RecordUploadTransport } from "./transport";
 export type RecordUploadProgress = {
   acked: number;
   total: number;
+  denominatorSlots: number;
   fileAck: boolean;
   /** Segments on the device when the last pass ran, acknowledged or not. */
   seenSegments: number;
@@ -73,6 +74,7 @@ function abandonedCopy(recoverable: boolean, lossReasons: string[]): string {
 const EMPTY: RecordUploadProgress = {
   acked: 0,
   total: 0,
+  denominatorSlots: 0,
   fileAck: false,
   seenSegments: 0,
   landed: false,
@@ -104,18 +106,39 @@ type RestartInputs = Pick<
   "enabled" | "sessionId" | "participantId" | "transport" | "sink"
 >;
 
+type DenominatorScope = Pick<
+  UploadArgs,
+  "sessionId" | "participantId" | "takeIndex" | "sink" | "transport"
+>;
+
+function sameScope(a: DenominatorScope, b: DenominatorScope): boolean {
+  return (
+    a.sessionId === b.sessionId &&
+    a.participantId === b.participantId &&
+    a.takeIndex === b.takeIndex &&
+    a.sink === b.sink &&
+    a.transport === b.transport
+  );
+}
+
 type UploadObservation =
   | { kind: "inactive" }
   | { kind: "active" }
   | {
       kind: "chunk-progress";
+      scope: DenominatorScope;
       ackedBefore: number;
       totalBefore: number;
+      denominatorSlots: number;
       chunks: { acked: number; total: number };
       live: SegmentSave;
       passSegments: readonly SegmentSave[];
     }
-  | { kind: "pass-complete"; progress: RecordUploadProgress }
+  | {
+      kind: "pass-complete";
+      scope: DenominatorScope;
+      progress: RecordUploadProgress;
+    }
   | { kind: "pass-failed"; cause: unknown; holdsSegment: boolean };
 
 async function holdsKeeperSegment(
@@ -214,6 +237,7 @@ class UploadPoller {
         const remote = await transport.status(abort.signal);
         let acked = 0;
         let total = 0;
+        let denominatorSlots = 0;
         let allAcked = true;
         let allLanded = true;
         let landFailed = false;
@@ -255,6 +279,7 @@ class UploadPoller {
             const n = remoteSeg.expected_parts ?? remoteSeg.acked_parts.length;
             acked += n;
             total += n;
+            denominatorSlots += 1;
             segments.push({
               take,
               segment: segmentIndex,
@@ -302,11 +327,13 @@ class UploadPoller {
             // Complete metadata without its WAV is a landed, reclaimed segment
             // (see missingKeeperWavState); the host row may since have gone
             // (e.g. Discard take). Nothing left to upload or wait on.
+            denominatorSlots += 1;
             continue;
           }
           // A pre-fix disk can hold a finalized segment with no audio; it was
           // reported, so the server shows it stalled, but it must not block
           // the segments after it.
+          denominatorSlots += 1;
           if (wav.byteLength <= RECORD_UPLOAD_WAV_HEADER) continue;
           allLanded = false;
           const ackedBefore = acked;
@@ -335,8 +362,10 @@ class UploadPoller {
               };
               this.observe({
                 kind: "chunk-progress",
+                scope: current,
                 ackedBefore,
                 totalBefore,
+                denominatorSlots,
                 chunks,
                 live,
                 passSegments: segments,
@@ -384,9 +413,11 @@ class UploadPoller {
             .join(" ");
           this.observe({
             kind: "pass-complete",
+            scope: current,
             progress: {
               acked,
               total,
+              denominatorSlots,
               fileAck: saw && allAcked,
               seenSegments: seen,
               landed: saw && allAcked && allLanded && !landFailed,
@@ -456,6 +487,11 @@ function forgetForeignAck(
 
 export function useRecordUpload(args: UploadArgs): RecordUploadProgress {
   const [progress, setProgress] = useState<RecordUploadProgress>(EMPTY);
+  const [scope, setScope] = useState(args);
+  if (!sameScope(scope, args)) {
+    setScope(args);
+    setProgress({ ...progress, denominatorSlots: 0 });
+  }
   const argsRef = useRef(args);
   const ackedTake = useRef<string | null>(null);
   const reclaim = useRef(createKeeperReclaimTracker());
@@ -486,6 +522,9 @@ export function useRecordUpload(args: UploadArgs): RecordUploadProgress {
               ...prev,
               acked: event.ackedBefore + event.chunks.acked,
               total: event.totalBefore + event.chunks.total,
+              denominatorSlots: sameScope(event.scope, argsRef.current)
+                ? event.denominatorSlots
+                : 0,
               fileAck: false,
               landed: false,
               uploading: true,
@@ -500,7 +539,12 @@ export function useRecordUpload(args: UploadArgs): RecordUploadProgress {
             ackedTake.current = event.progress.fileAck
               ? ackKey(argsRef.current)
               : null;
-            setProgress(event.progress);
+            setProgress({
+              ...event.progress,
+              denominatorSlots: sameScope(event.scope, argsRef.current)
+                ? event.progress.denominatorSlots
+                : 0,
+            });
             break;
           case "pass-failed":
             setProgress((prev) => ({
