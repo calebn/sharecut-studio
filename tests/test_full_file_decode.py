@@ -163,12 +163,14 @@ def test_in_process_full_decode_keeps_the_ordinary_boundary(
     engine.ffmpeg = process.IN_PROCESS_FFMPEG
     payload = np.array([0, 0x3F800000], dtype=np.uint32).tobytes()
     run = MagicMock(return_value=process.CompletedProcess([], 0, payload, b""))
-    stop = MagicMock(side_effect=AssertionError("native decode must finish its unit"))
+    spawn = MagicMock(side_effect=AssertionError("native decode must finish its unit"))
+    cancel = MagicMock(return_value=True)
     monkeypatch.setattr(ffmpeg.runtime, "run", run)
-    monkeypatch.setattr(ffmpeg.runtime, "_capture_cancellable", stop)
+    monkeypatch.setattr(ffmpeg.runtime, "popen", spawn)
     result = engine.decode_full_f32(
-        Path("source.wav"), sample_rate=16000, layout=[], cancel_check=lambda: True
+        Path("source.wav"), sample_rate=16000, layout=[], cancel_check=cancel
     )
     assert result.tobytes() == payload
     assert run.call_count == 1
-    assert not stop.called
+    spawn.assert_not_called()
+    cancel.assert_not_called()
