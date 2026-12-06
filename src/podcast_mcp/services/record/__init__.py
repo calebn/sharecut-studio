@@ -99,6 +99,11 @@ if TYPE_CHECKING:
         parse_upload_kind,
         sha256_hex,
     )
+    from podcast_mcp.services.record.upload_direct import (
+        DIRECT_UPLOAD_PRESIGN_TTL_S,
+        direct_upload_object_key,
+        verify_direct_upload_key,
+    )
 
 __all__ = [
     "CLIENT_VISIBLE_AUTHZ_CODES",
@@ -106,6 +111,7 @@ __all__ = [
     "CLIPPING_PARAM_MAX_CHARS",
     "CONFLICT_PARTIAL_ALREADY_PLACED",
     "CONFLICT_SUGGESTION_CLOSED",
+    "DIRECT_UPLOAD_PRESIGN_TTL_S",
     "HOST_PARTICIPANT_ID",
     "KEEPER_SAMPLE_RATE",
     "RECORDED_ROLES",
@@ -145,6 +151,7 @@ __all__ = [
     "begin_record_session",
     "connection_holds",
     "describe_unsaved_takes",
+    "direct_upload_object_key",
     "drain_workspace_runtime",
     "filter_record_event_for_guest",
     "find_participant",
@@ -176,6 +183,7 @@ __all__ = [
     "unsaved_fields",
     "unsaved_takes",
     "validate_recovery_eligibility",
+    "verify_direct_upload_key",
     "with_unsaved_takes",
 ]
 
@@ -256,6 +264,9 @@ _MODULE_BY_NAME = {
     "record_source_id": "landing",
     "sha256_hex": "upload",
     "take_recording_duration_ms": "state",
+    "DIRECT_UPLOAD_PRESIGN_TTL_S": "upload_direct",
+    "direct_upload_object_key": "upload_direct",
+    "verify_direct_upload_key": "upload_direct",
 }
 
 

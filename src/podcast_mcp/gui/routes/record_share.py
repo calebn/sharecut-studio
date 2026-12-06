@@ -33,7 +33,17 @@ from podcast_mcp.gui.routes.record_upload_http import (
     ClippingParam,
     ClippingTruncatedParam,
     UploadKindParam,
+    authorize_guest_record_upload,
     ingest_record_upload_request,
+)
+from podcast_mcp.gui.routes.record_upload_http import (
+    guest_upload_ctx as _guest_upload_ctx,
+)
+from podcast_mcp.gui.routes.record_upload_http import (
+    require_guest_lease as _require_guest_lease,
+)
+from podcast_mcp.gui.routes.record_upload_http import (
+    require_recovery_participant as _require_recovery_participant,
 )
 from podcast_mcp.gui.routes.share_common import (
     check_share_token,
@@ -46,7 +56,6 @@ from podcast_mcp.gui.routes.ws_quiescence import (
     WsQuiesceParticipant,
 )
 from podcast_mcp.services.app import (
-    ProjectWorkspace,
     QuiesceOutcome,
     QuiesceRefused,
     WorkspaceQuiescingError,
@@ -68,7 +77,6 @@ from podcast_mcp.services.collaboration import (
 )
 from podcast_mcp.services.record import (
     CLIENT_VISIBLE_AUTHZ_CODES,
-    RECORDED_ROLES,
     UPLOAD_KIND_ROOM_TONE,
     LeaseInUseError,
     RecordAuthzError,
@@ -77,19 +85,15 @@ from podcast_mcp.services.record import (
     RecordUploadService,
     RoomFullError,
     filter_record_event_for_guest,
-    find_participant,
-    guest_upload_consented,
     invalidate_record_session_cache,
-    load_session_recovery_state,
     observer_view,
-    parse_participant_id,
     parse_upload_kind,
     record_hub_key,
     route_record_ws_message,
 )
 from podcast_mcp.services.remote_mcp import get_host_limiters, host_rate_limit_enabled
 from podcast_mcp.services.session_sync import get_hub, guest_display_name
-from podcast_mcp.util.coded_error import CodedKeyError, CodedPermissionError, CodedValueError
+from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError
 from podcast_mcp.util.ws_limits import GUEST_FRAME_MAX_BYTES
 
 router = APIRouter()
@@ -560,100 +564,6 @@ async def record_ws(
                         participant.mark_drained()
 
 
-def _guest_upload_ctx(
-    token: str,
-) -> tuple[RecordUploadService, RecordSessionService, str, str, ProjectWorkspace]:
-    row = lookup_share(token, kind=SHARE_KIND_RECORD)
-    caps = row.get("capabilities")
-    if not (has_capability(caps, CAP_JOIN) or has_capability(caps, CAP_RECOVER)):
-        raise CodedPermissionError("join capability required", code="record_join_required")
-    _, ws = open_share_workspace(token, kind=SHARE_KIND_RECORD)
-    session_id = str(row.get("session_id") or "")
-    if not session_id:
-        raise CodedKeyError("no active record room", code="record_room_not_found")
-    return (
-        RecordUploadService(ws.project),
-        RecordSessionService(ws.project, session_id=session_id),
-        session_id,
-        share_id_of(row),
-        ws,
-    )
-
-
-def _is_recovery_upload_token(token: str) -> tuple[bool, str | None]:
-    row = lookup_share(token, kind=SHARE_KIND_RECORD)
-    caps = row.get("capabilities")
-    if has_capability(caps, CAP_JOIN):
-        return False, None
-    if has_capability(caps, CAP_RECOVER):
-        bound = row.get("participant_id")
-        return True, (None if bound is None else str(bound))
-    raise CodedPermissionError("join capability required", code="record_join_required")
-
-
-def _require_guest_lease(
-    svc: RecordSessionService, share_id: str, participant_id: str, lease: str | None
-) -> str:
-    pid = parse_participant_id(participant_id)
-    if not lease or not svc.verify_lease(pid, lease, share_id=share_id):
-        raise CodedPermissionError("invalid lease", code="invalid_lease")
-    return pid
-
-
-def _require_recovery_participant(
-    ws: ProjectWorkspace,
-    session_id: str,
-    bound_participant_id: str | None,
-    participant_id: str,
-) -> str:
-    pid = parse_participant_id(participant_id)
-    if not bound_participant_id or pid != bound_participant_id:
-        raise CodedPermissionError(
-            "participant does not match recovery link",
-            code="record_recovery_participant_mismatch",
-        )
-    state = load_session_recovery_state(ws.project, session_id)
-    if state is None:
-        raise CodedPermissionError(
-            "recovery session metadata unavailable",
-            code="record_recovery_forbidden",
-        )
-    snap, _choices = state
-    person = find_participant(snap, pid)
-    if person is None or person.removed or person.role not in RECORDED_ROLES:
-        raise CodedPermissionError(
-            "participant is not allowed to recover audio",
-            code="record_recovery_forbidden",
-        )
-    return pid
-
-
-def _require_recovery_upload_consent(
-    ws: ProjectWorkspace,
-    session_id: str,
-    pid: str,
-    kind: str | None,
-    take_index: int,
-) -> None:
-    state = load_session_recovery_state(ws.project, session_id)
-    if state is None:
-        raise CodedPermissionError("consent required", code="record_consent_required")
-    snap, _choices = state
-    parsed = parse_upload_kind(kind)
-    scoped_take = None if parsed == UPLOAD_KIND_ROOM_TONE else take_index
-    if not guest_upload_consented(snap, pid, take_index=scoped_take):
-        raise CodedPermissionError("consent required", code="record_consent_required")
-
-
-def _require_guest_upload_consent(
-    svc: RecordSessionService, pid: str, kind: str | None, take_index: int
-) -> None:
-    parsed = parse_upload_kind(kind)
-    scoped_take = None if parsed == UPLOAD_KIND_ROOM_TONE else take_index
-    if not svc.upload_consented(pid, take_index=scoped_take):
-        raise CodedPermissionError("consent required", code="record_consent_required")
-
-
 @router.get(
     "/api/rec/{token}/upload",
     response_model=RecordUploadStatusResponse,
@@ -709,32 +619,16 @@ async def post_record_upload(
     check_share_token(token, kind=SHARE_KIND_RECORD)
     rate_limit_share(token, "mutate")
     with guest_boundary(log, "record upload"):
-        is_recovery, bound_pid = _is_recovery_upload_token(token)
-        uploader, session, session_id, share_id, ws = _guest_upload_ctx(token)
-        if is_recovery:
-            pid = _require_recovery_participant(ws, session_id, bound_pid, x_record_participant)
-            _require_recovery_upload_consent(ws, session_id, pid, kind, take_index)
-
-            def before_ingest() -> None:
-                still_recovery, current_bound = _is_recovery_upload_token(token)
-                if not still_recovery:
-                    raise CodedPermissionError(
-                        "invalid recovery token", code="record_recovery_forbidden"
-                    )
-                _require_recovery_participant(ws, session_id, current_bound, x_record_participant)
-                _require_recovery_upload_consent(ws, session_id, pid, kind, take_index)
-
-        else:
-            pid = _require_guest_lease(session, share_id, x_record_participant, x_record_lease)
-            _require_guest_upload_consent(session, pid, kind, take_index)
-
-            def before_ingest() -> None:
-                _require_guest_lease(session, share_id, x_record_participant, x_record_lease)
-                _require_guest_upload_consent(session, pid, kind, take_index)
-
+        ws, session_id, pid, before_ingest = authorize_guest_record_upload(
+            token=token,
+            participant_id=x_record_participant,
+            lease=x_record_lease,
+            kind=kind,
+            take_index=take_index,
+        )
         return await ingest_record_upload_request(
             request,
-            uploader,
+            RecordUploadService(ws.project),
             session_id=session_id,
             participant_id=pid,
             take_index=take_index,

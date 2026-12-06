@@ -48,8 +48,10 @@ if TYPE_CHECKING:
     )
     from podcast_mcp.services.media.object_store_cors import (
         cached_guest_cors,
+        cached_guest_put_cors,
         cors_blocked_message,
         cors_rule,
+        probe_guest_put_cors,
     )
     from podcast_mcp.services.media.proxy_media import (
         delete_all_proxies_if_unused,
@@ -135,6 +137,7 @@ __all__ = [
     "accepted_proxy_chunk_path",
     "admin_config_path",
     "cached_guest_cors",
+    "cached_guest_put_cors",
     "check_bucket_cors",
     "coerce_enrollment",
     "cors_blocked_message",
@@ -163,6 +166,7 @@ __all__ = [
     "pcm_block",
     "presigned_proxy_urls",
     "presigned_review_audio_url",
+    "probe_guest_put_cors",
     "project_basis",
     "proxy_manifest_payload",
     "render_range_audio",
@@ -224,8 +228,10 @@ _MODULE_BY_NAME = {
     "UploadedFile": "media_store_results",
     "unique_raw_path": "media_store",
     "cached_guest_cors": "object_store_cors",
+    "cached_guest_put_cors": "object_store_cors",
     "cors_blocked_message": "object_store_cors",
     "cors_rule": "object_store_cors",
+    "probe_guest_put_cors": "object_store_cors",
     "ensure_and_upload_all_proxies": "proxy_media",
     "delete_all_proxies_if_unused": "proxy_media",
     "ensure_track_proxy": "proxy_media",

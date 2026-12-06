@@ -278,6 +278,14 @@ _ROUTE_NOTES: dict[tuple[str, str], tuple[str, str]] = {
         "join or recover",
         "Full-quality recording chunk upload (sha256 + resume; recovery links omit lease)",
     ),
+    ("POST", "/api/rec/{token}/upload/presign"): (
+        "join or recover",
+        "Mint a short-lived presigned PUT URL for direct-to-object-storage recording part upload, or relay fallback",
+    ),
+    ("POST", "/api/rec/{token}/upload/commit"): (
+        "join or recover",
+        "Pull, verify, ACK, and land a recording part uploaded directly to object storage, then delete the transient object",
+    ),
     ("DELETE", "/api/rec/{token}/upload"): (
         "join",
         "Revoke an ACK'd room-tone bed (kind=room_tone)",
@@ -405,6 +413,14 @@ _ROUTE_AGENT: dict[tuple[str, str], str] = {
         "POST",
         "/api/rec/{token}/upload",
     ): "http-only: full-quality recording chunk upload; no MCP yet",
+    (
+        "POST",
+        "/api/rec/{token}/upload/presign",
+    ): "http-only: presigned direct-to-object-storage recording upload URL",
+    (
+        "POST",
+        "/api/rec/{token}/upload/commit",
+    ): "http-only: commit and verify direct-to-object-storage recording part",
     ("DELETE", "/api/rec/{token}/upload"): ("http-only: revoke ACK'd room-tone bed; no MCP yet"),
     ("WEBSOCKET", "/api/rec/{token}/ws"): (
         "http-only: record room / live comments / WebRTC signal; no MCP by design "

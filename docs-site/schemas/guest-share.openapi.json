@@ -12462,8 +12462,116 @@
         "title": "RecordRoomToneStatusResponse",
         "type": "object"
       },
+      "RecordUploadCommitRequest": {
+        "description": "Request body for ``POST /api/rec/{token}/upload/commit``.",
+        "properties": {
+          "clipping": {
+            "anyOf": [
+              {
+                "maxLength": 4096,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clipping"
+          },
+          "clipping_truncated": {
+            "default": false,
+            "title": "Clipping Truncated",
+            "type": "boolean"
+          },
+          "expected_parts": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Parts"
+          },
+          "file_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File Sha256"
+          },
+          "final": {
+            "default": false,
+            "title": "Final",
+            "type": "boolean"
+          },
+          "join_offset_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Join Offset Ms"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "keeper",
+                  "room_tone"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "object_key": {
+            "title": "Object Key",
+            "type": "string"
+          },
+          "part_seq": {
+            "minimum": 0.0,
+            "title": "Part Seq",
+            "type": "integer"
+          },
+          "segment_index": {
+            "minimum": 0.0,
+            "title": "Segment Index",
+            "type": "integer"
+          },
+          "sha256": {
+            "default": "",
+            "title": "Sha256",
+            "type": "string"
+          },
+          "take_index": {
+            "minimum": 0.0,
+            "title": "Take Index",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "object_key",
+          "take_index",
+          "segment_index",
+          "part_seq"
+        ],
+        "title": "RecordUploadCommitRequest",
+        "type": "object"
+      },
       "RecordUploadPartResponse": {
-        "description": "Wire payload for ``POST /api/record/upload`` and ``POST /api/rec/{token}/upload``.",
+        "description": "Wire payload for ``POST /api/record/upload``, ``POST /api/rec/{token}/upload``, and ``POST /api/rec/{token}/upload/commit``.",
         "properties": {
           "acked": {
             "title": "Acked",
@@ -12545,6 +12653,123 @@
           "kind"
         ],
         "title": "RecordUploadPartResponse",
+        "type": "object"
+      },
+      "RecordUploadPresignRequest": {
+        "description": "Request body for ``POST /api/rec/{token}/upload/presign``.",
+        "properties": {
+          "byte_length": {
+            "title": "Byte Length",
+            "type": "integer"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "keeper",
+                  "room_tone"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "part_seq": {
+            "minimum": 0.0,
+            "title": "Part Seq",
+            "type": "integer"
+          },
+          "segment_index": {
+            "minimum": 0.0,
+            "title": "Segment Index",
+            "type": "integer"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "take_index": {
+            "minimum": 0.0,
+            "title": "Take Index",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "take_index",
+          "segment_index",
+          "part_seq",
+          "byte_length",
+          "sha256"
+        ],
+        "title": "RecordUploadPresignRequest",
+        "type": "object"
+      },
+      "RecordUploadPresignResponse": {
+        "description": "Wire payload for ``POST /api/rec/{token}/upload/presign``.",
+        "properties": {
+          "expires_at_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At Ms"
+          },
+          "headers": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Headers"
+          },
+          "mode": {
+            "enum": [
+              "direct",
+              "relay"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "object_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Object Key"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "title": "RecordUploadPresignResponse",
         "type": "object"
       },
       "RecordUploadRevokedResponse": {
@@ -22328,6 +22553,150 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RecordUploadPartResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        }
+      }
+    },
+    "/api/rec/{token}/upload/commit": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Record-Participant",
+            "required": true,
+            "schema": {
+              "title": "X-Record-Participant",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Record-Lease",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Record-Lease"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordUploadCommitRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordUploadPartResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        }
+      }
+    },
+    "/api/rec/{token}/upload/presign": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Record-Participant",
+            "required": true,
+            "schema": {
+              "title": "X-Record-Participant",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Record-Lease",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Record-Lease"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordUploadPresignRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordUploadPresignResponse"
                 }
               }
             },

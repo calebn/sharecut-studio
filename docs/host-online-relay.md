@@ -274,7 +274,9 @@ and restart `podcast tunnel` if it exited.
 and `token=` value from each line, the snapshot and the tunnel's proxy log messages
 (`util.redact.redact_secrets`). `util.redact` also masks TURN credentials and secrets
 (`credential`, `turn_secret`, `turn_provider_token`, `PODCAST_TURN_SECRET`,
-`PODCAST_TURN_PROVIDER_TOKEN`, and 28-character base64 HMAC-SHA1 digests), and
+`PODCAST_TURN_PROVIDER_TOKEN`, and 28-character base64 HMAC-SHA1 digests),
+AWS SigV4 presigned query parameters (`X-Amz-Signature`, `X-Amz-Credential`,
+`X-Amz-Security-Token`), and
 `config.runtime.configured_secrets()` includes `PODCAST_TURN_SECRET`,
 `PODCAST_TURN_PROVIDER_TOKEN`, and `ice:` secrets from `relay.yaml`. The relay URL
 carries no user info or query, so the connecting line prints only `host[:port]`.
@@ -881,8 +883,8 @@ Do this once.
    a group- or world-readable file is refused), then a prompt in a terminal. Nothing is saved
    unless you create the file. The GUI and `podcast tunnel` never read the admin key.
 
-   The command is safe to run again. A bucket that already has a rule letting the origin `GET` and
-   `HEAD` with the `Range` header is left untouched (`Nothing changed`; if that rule does not
+   The command is safe to run again. A bucket that already has a rule letting the origin `GET`,
+   `HEAD`, and `PUT` with the `Range` and `Content-Type` headers (or `*`) is left untouched (`Nothing changed`; if that rule does not
    expose `Content-Range`, `Content-Length` and `Accept-Ranges` the command says so and still
    leaves it alone). Otherwise the rule below is put in front and every existing rule is kept as
    it is; the command reads the rules back and fails if the store did not keep it. `--origin`
@@ -912,9 +914,9 @@ Do this once.
 [
   {
     "AllowedOrigins": ["https://share.example.test"],
-    "AllowedMethods": ["GET", "HEAD"],
-    "AllowedHeaders": ["Range", "*"],
-    "ExposeHeaders": ["Content-Range", "Content-Length", "Accept-Ranges"],
+    "AllowedMethods": ["GET", "HEAD", "PUT"],
+    "AllowedHeaders": ["Range", "Content-Type", "*"],
+    "ExposeHeaders": ["Content-Range", "Content-Length", "Accept-Ranges", "ETag"],
     "MaxAgeSeconds": 3600
   }
 ]

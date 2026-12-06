@@ -46,13 +46,13 @@ Fetcher = Callable[[str, str], "Mapping[str, str] | None"]
 
 
 def cors_rule(origin: str) -> list[dict[str, Any]]:
-    """The bucket CORS rule that lets guests on ``origin`` read media (docs/host-online-relay.md)."""
+    """The bucket CORS rule that lets guests on ``origin`` read and upload media (docs/host-online-relay.md)."""
     return [
         {
             "AllowedOrigins": [origin],
-            "AllowedMethods": ["GET", "HEAD"],
-            "AllowedHeaders": ["Range", "*"],
-            "ExposeHeaders": ["Content-Range", "Content-Length", "Accept-Ranges"],
+            "AllowedMethods": ["GET", "HEAD", "PUT"],
+            "AllowedHeaders": ["Range", "Content-Type", "*"],
+            "ExposeHeaders": ["Content-Range", "Content-Length", "Accept-Ranges", "ETag"],
             "MaxAgeSeconds": 3600,
         }
     ]
@@ -62,20 +62,23 @@ def cors_blocked_message(origin: str) -> str:
     return (
         f"Guests will hear nothing from the object store: the bucket has no CORS rule for "
         f"{origin}. Run `podcast relay bucket-setup` to add it, or add this rule to the bucket "
-        f"(GET and HEAD, Range header allowed): "
+        f"(GET, HEAD, and PUT; Range and Content-Type headers allowed): "
         f"{json.dumps(cors_rule(origin), separators=(',', ':'))}"
     )
 
 
-def _fetch_headers(url: str, origin: str) -> Mapping[str, str] | None:
-    """GET the first byte of ``url`` with the guest's ``Origin``; ``None`` if unreachable."""
+def _open_cors_probe(
+    url: str,
+    *,
+    method: str,
+    headers: Mapping[str, str],
+    timeout_s: float = _PROBE_TIMEOUT_SEC,
+) -> Mapping[str, str] | None:
     if urlparse(url).scheme not in {"http", "https"}:
         return None
-    req = urllib.request.Request(
-        url, headers={"Origin": origin, "Range": "bytes=0-0"}, method="GET"
-    )
+    req = urllib.request.Request(url, headers=dict(headers), method=method)
     try:
-        with urllib.request.urlopen(req, timeout=_PROBE_TIMEOUT_SEC) as res:  # nosec B310
+        with urllib.request.urlopen(req, timeout=timeout_s) as res:  # nosec B310
             return {k.lower(): v for k, v in res.headers.items()}
     except urllib.error.HTTPError as exc:
         if exc.code >= 500 or exc.code == 429:
@@ -87,19 +90,101 @@ def _fetch_headers(url: str, origin: str) -> Mapping[str, str] | None:
         return None
 
 
+def _fetch_headers(url: str, origin: str) -> Mapping[str, str] | None:
+    """GET the first byte of ``url`` with the guest's ``Origin``; ``None`` if unreachable."""
+    return _open_cors_probe(
+        url,
+        method="GET",
+        headers={"Origin": origin, "Range": "bytes=0-0"},
+        timeout_s=_PROBE_TIMEOUT_SEC,
+    )
+
+
+def _fetch_put_preflight_headers(
+    url: str, origin: str, *, timeout_s: float = _PROBE_TIMEOUT_SEC
+) -> Mapping[str, str] | None:
+    """Send an OPTIONS preflight for ``PUT`` with ``Content-Type`` from ``origin``."""
+    return _open_cors_probe(
+        url,
+        method="OPTIONS",
+        headers={
+            "Origin": origin,
+            "Access-Control-Request-Method": "PUT",
+            "Access-Control-Request-Headers": "content-type",
+        },
+        timeout_s=timeout_s,
+    )
+
+
+def _allow_origin_error(headers: Mapping[str, str], origin: str) -> str | None:
+    allow = (headers.get("access-control-allow-origin") or "").strip()
+    if allow in {"*", origin}:
+        return None
+    return "no Access-Control-Allow-Origin header" if not allow else "origin not allowed"
+
+
 def probe_guest_cors(url: str, origin: str, *, fetch: Fetcher | None = None) -> CorsProbe:
     """Ask the store the way a guest's browser does and judge ``Access-Control-Allow-Origin``."""
     headers = (fetch or _fetch_headers)(url, origin)
     if headers is None:
         return CorsProbe("unknown", origin, "object store not reachable from the host")
-    allow = (headers.get("access-control-allow-origin") or "").strip()
-    if allow in {"*", origin}:
-        return CorsProbe("ok", origin)
-    detail = "no Access-Control-Allow-Origin header" if not allow else "origin not allowed"
-    return CorsProbe("blocked", origin, detail)
+    err = _allow_origin_error(headers, origin)
+    if err is not None:
+        return CorsProbe("blocked", origin, err)
+    return CorsProbe("ok", origin)
 
 
-_cache: BoundedCache[tuple[str, str], tuple[float, CorsProbe]] = BoundedCache(64)
+def probe_guest_put_cors(
+    url: str,
+    origin: str,
+    *,
+    timeout_s: float = _PROBE_TIMEOUT_SEC,
+    fetch: Fetcher | None = None,
+) -> CorsProbe:
+    """Ask the store via OPTIONS preflight whether ``origin`` may ``PUT`` with ``Content-Type``."""
+    headers = (
+        fetch(url, origin)
+        if fetch is not None
+        else _fetch_put_preflight_headers(url, origin, timeout_s=timeout_s)
+    )
+    if headers is None:
+        return CorsProbe("unknown", origin, "object store not reachable from the host")
+    err = _allow_origin_error(headers, origin)
+    if err is not None:
+        return CorsProbe("blocked", origin, err)
+    raw_methods = headers.get("access-control-allow-methods") or ""
+    methods = {m.strip().upper() for m in raw_methods.split(",") if m.strip()}
+    if not (methods & {"PUT", "*"}):
+        return CorsProbe("blocked", origin, "PUT not in Access-Control-Allow-Methods")
+    raw_headers = headers.get("access-control-allow-headers") or ""
+    allowed_headers = {h.strip().lower() for h in raw_headers.split(",") if h.strip()}
+    if not (allowed_headers & {"content-type", "*"}):
+        return CorsProbe("blocked", origin, "Content-Type not in Access-Control-Allow-Headers")
+    return CorsProbe("ok", origin)
+
+
+_cache: BoundedCache[tuple[str, str, str], tuple[float, CorsProbe]] = BoundedCache(64)
+
+
+def _cached_probe(
+    kind: str,
+    url: str,
+    origin: str,
+    *,
+    probe_fn: Callable[[], CorsProbe],
+    now: Callable[[], float],
+) -> CorsProbe:
+    key = (kind, urlparse(url).netloc, origin)
+    # One probe at a time: concurrent guests on a cold cache share a single request.
+    with _cache.lock:
+        t = now()
+        hit = _cache.get(key)
+        if hit is not None and hit[0] > t:
+            return hit[1]
+        result = probe_fn()
+        ttl = _OK_TTL_SEC if result.status == "ok" else _FAIL_TTL_SEC
+        _cache.put(key, (t + ttl, result))
+        return result
 
 
 def cached_guest_cors(
@@ -110,23 +195,41 @@ def cached_guest_cors(
     now: Callable[[], float] = time.monotonic,
 ) -> CorsProbe:
     """``probe_guest_cors`` memoised per store host and origin so manifests stay cheap."""
-    key = (urlparse(url).netloc, origin)
-    # One probe at a time: concurrent guests on a cold cache share a single request.
-    with _cache.lock:
-        t = now()
-        hit = _cache.get(key)
-        if hit is not None and hit[0] > t:
-            return hit[1]
-        result = probe_guest_cors(url, origin, fetch=fetch)
-        ttl = _OK_TTL_SEC if result.status == "ok" else _FAIL_TTL_SEC
-        _cache.put(key, (t + ttl, result))
-        return result
+    return _cached_probe(
+        "GET",
+        url,
+        origin,
+        probe_fn=lambda: probe_guest_cors(url, origin, fetch=fetch),
+        now=now,
+    )
+
+
+def cached_guest_put_cors(
+    url: str,
+    origin: str,
+    *,
+    timeout_s: float = _PROBE_TIMEOUT_SEC,
+    fetch: Fetcher | None = None,
+    now: Callable[[], float] = time.monotonic,
+) -> CorsStatus:
+    """``probe_guest_put_cors`` memoised per store host and origin, returning its status."""
+    probe = _cached_probe(
+        "PUT",
+        url,
+        origin,
+        probe_fn=lambda: probe_guest_put_cors(url, origin, timeout_s=timeout_s, fetch=fetch),
+        now=now,
+    )
+    return probe.status
 
 
 __all__ = [
     "CorsProbe",
+    "CorsStatus",
     "cached_guest_cors",
+    "cached_guest_put_cors",
     "cors_blocked_message",
     "cors_rule",
     "probe_guest_cors",
+    "probe_guest_put_cors",
 ]

@@ -17,6 +17,7 @@ import podcast_mcp.services.record.service as record_service
 from podcast_mcp.gui.routes import (
     export_files,
     record_share,
+    record_upload_direct,
     remote_mcp,
     review_share,
 )
@@ -241,6 +242,8 @@ MCP_PREFLIGHT = Site(
 )
 RANGE = {"intervals": [{"start": 0, "end": 1}], "track_ids": ["t"], "clips": [], "media_seals": {}}
 UPLOAD = "/api/rec/{token}/upload"
+UPLOAD_PRESIGN = "/api/rec/{token}/upload/presign"
+UPLOAD_COMMIT = "/api/rec/{token}/upload/commit"
 WORD_NOT_FOUND = guest_message_for_code("word_not_found")
 PROBES: dict[tuple[str, str], Probe] = {
     ("GET", "/r/{token}"): Probe(SHARE_PAGE),
@@ -445,6 +448,32 @@ PROBES: dict[tuple[str, str], Probe] = {
     ("POST", UPLOAD): Probe(
         Site(record_share, "ingest_record_upload_request", is_async=True),
         {"params": {"take_index": 0, "segment_index": 0, "part_seq": 0}, "content": b"audio"},
+    ),
+    ("POST", UPLOAD_PRESIGN): Probe(
+        Site(record_upload_direct, "authorize_guest_record_upload"),
+        {
+            "json": {
+                "take_index": 0,
+                "segment_index": 0,
+                "part_seq": 0,
+                "byte_length": 64,
+                "sha256": "0" * 64,
+            }
+        },
+    ),
+    ("POST", UPLOAD_COMMIT): Probe(
+        Site(record_upload_direct, "authorize_guest_record_upload"),
+        {
+            "json": {
+                "object_key": f"rec-uploads/s/keeper/p_aa/0/0/0-{'0' * 16}.part",
+                "take_index": 0,
+                "segment_index": 0,
+                "part_seq": 0,
+                "sha256": "0" * 64,
+                "final": True,
+                "expected_parts": 1,
+            }
+        },
     ),
     ("DELETE", UPLOAD): Probe(
         Site(RecordUploadService, "revoke_room_tone"), {"params": {"kind": "room_tone"}}
@@ -697,7 +726,10 @@ def _send(
     _reset_probe_limiters(clock)
     spec = dict(PROBES[(method, template)].request)
     record = {"X-Record-Participant": world.participant, "X-Record-Lease": world.lease}
-    headers = {**RELAYED, **(record if template == UPLOAD else {})}
+    headers = {
+        **RELAYED,
+        **(record if template in {UPLOAD, UPLOAD_PRESIGN, UPLOAD_COMMIT} else {}),
+    }
     return client.request(method, _expand(template, world), headers=headers, **spec)
 
 

@@ -148,7 +148,6 @@
     "feed/fields.py::_optional_rows": 213,
     "gui/routes/host.py::host_ws": 409,
     "gui/routes/record_share.py::record_ws": 403,
-    "gui/routes/record_upload_http.py::ingest_record_upload_request": 126,
     "gui/routes/review_share.py::daw_ws": 268,
     "gui/server.py::create_app": 270,
     "pipeline/steps.py::mix_with_music": 129,

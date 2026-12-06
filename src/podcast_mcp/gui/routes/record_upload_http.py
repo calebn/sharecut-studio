@@ -1,28 +1,44 @@
-"""Shared guest/host record keeper ingest (auth wrappers stay in their routes)."""
+"""Shared guest/host record keeper ingest and guest upload auth helpers."""
 
 from __future__ import annotations
 
 import asyncio
 import logging
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Annotated, Any, Literal
 
 from fastapi import Query, Request
 from starlette.responses import JSONResponse
 
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.collaboration import (
+    CAP_JOIN,
+    CAP_RECOVER,
+    SHARE_KIND_RECORD,
+    has_capability,
+    lookup_share,
+    open_share_workspace,
+    share_id_of,
+)
 from podcast_mcp.services.record import (
     CLIPPING_MAX_REGIONS,
     CLIPPING_PARAM_MAX_CHARS,
     CONFLICT_SUGGESTION_CLOSED,
+    RECORDED_ROLES,
     ROOM_TONE_MAX_PCM_BYTES,
     ROOM_TONE_SEGMENT_INDEX,
     ROOM_TONE_TAKE_INDEX,
     UPLOAD_KIND_ROOM_TONE,
     RecordLandingError,
     RecordLandingService,
+    RecordSessionService,
     RecordUploadService,
     SessionSuggestionClosedError,
+    find_participant,
+    guest_upload_consented,
+    load_session_recovery_state,
+    parse_participant_id,
     parse_upload_kind,
 )
 from podcast_mcp.util.body_limits import (
@@ -31,6 +47,7 @@ from podcast_mcp.util.body_limits import (
     read_body_capped,
     record_upload_max_part_bytes,
 )
+from podcast_mcp.util.coded_error import CodedKeyError, CodedPermissionError
 
 log = logging.getLogger(__name__)
 
@@ -57,11 +74,273 @@ ClippingTruncatedParam = Annotated[
 ]
 
 
+@dataclass(frozen=True)
+class RecordUploadPartMeta:
+    """Validated metadata for one recording upload part (HTTP or direct-commit)."""
+
+    session_id: str
+    participant_id: str
+    take_index: int
+    segment_index: int
+    part_seq: int
+    sha256: str
+    file_sha256: str | None
+    final: bool
+    expected_parts: int | None = None
+    join_offset_ms: int | None = None
+    workspace: ProjectWorkspace | None = None
+    clip_scope: str | None = None
+    kind: str | None = None
+    clipping: str | None = None
+    clipping_truncated: bool = False
+
+
 def record_upload_body_limit(kind: str | None) -> int:
     part_max = record_upload_max_part_bytes()
     if parse_upload_kind(kind) == UPLOAD_KIND_ROOM_TONE:
         return min(part_max, ROOM_TONE_MAX_PCM_BYTES)
     return part_max
+
+
+def guest_upload_ctx(
+    token: str,
+) -> tuple[RecordUploadService, RecordSessionService, str, str, ProjectWorkspace]:
+    row = lookup_share(token, kind=SHARE_KIND_RECORD)
+    caps = row.get("capabilities")
+    if not (has_capability(caps, CAP_JOIN) or has_capability(caps, CAP_RECOVER)):
+        raise CodedPermissionError("join capability required", code="record_join_required")
+    _, ws = open_share_workspace(token, kind=SHARE_KIND_RECORD)
+    session_id = str(row.get("session_id") or "")
+    if not session_id:
+        raise CodedKeyError("no active record room", code="record_room_not_found")
+    return (
+        RecordUploadService(ws.project),
+        RecordSessionService(ws.project, session_id=session_id),
+        session_id,
+        share_id_of(row),
+        ws,
+    )
+
+
+def is_recovery_upload_token(token: str) -> tuple[bool, str | None]:
+    row = lookup_share(token, kind=SHARE_KIND_RECORD)
+    caps = row.get("capabilities")
+    if has_capability(caps, CAP_JOIN):
+        return False, None
+    if has_capability(caps, CAP_RECOVER):
+        bound = row.get("participant_id")
+        return True, (None if bound is None else str(bound))
+    raise CodedPermissionError("join capability required", code="record_join_required")
+
+
+def require_guest_lease(
+    svc: RecordSessionService, share_id: str, participant_id: str, lease: str | None
+) -> str:
+    pid = parse_participant_id(participant_id)
+    if not lease or not svc.verify_lease(pid, lease, share_id=share_id):
+        raise CodedPermissionError("invalid lease", code="invalid_lease")
+    return pid
+
+
+def require_recovery_participant(
+    ws: ProjectWorkspace,
+    session_id: str,
+    bound_participant_id: str | None,
+    participant_id: str,
+) -> str:
+    pid = parse_participant_id(participant_id)
+    if not bound_participant_id or pid != bound_participant_id:
+        raise CodedPermissionError(
+            "participant does not match recovery link",
+            code="record_recovery_participant_mismatch",
+        )
+    state = load_session_recovery_state(ws.project, session_id)
+    if state is None:
+        raise CodedPermissionError(
+            "recovery session metadata unavailable",
+            code="record_recovery_forbidden",
+        )
+    snap, _choices = state
+    person = find_participant(snap, pid)
+    if person is None or person.removed or person.role not in RECORDED_ROLES:
+        raise CodedPermissionError(
+            "participant is not allowed to recover audio",
+            code="record_recovery_forbidden",
+        )
+    return pid
+
+
+def require_recovery_upload_consent(
+    ws: ProjectWorkspace,
+    session_id: str,
+    pid: str,
+    kind: str | None,
+    take_index: int,
+) -> None:
+    state = load_session_recovery_state(ws.project, session_id)
+    if state is None:
+        raise CodedPermissionError("consent required", code="record_consent_required")
+    snap, _choices = state
+    parsed = parse_upload_kind(kind)
+    scoped_take = None if parsed == UPLOAD_KIND_ROOM_TONE else take_index
+    if not guest_upload_consented(snap, pid, take_index=scoped_take):
+        raise CodedPermissionError("consent required", code="record_consent_required")
+
+
+def require_guest_upload_consent(
+    svc: RecordSessionService, pid: str, kind: str | None, take_index: int
+) -> None:
+    parsed = parse_upload_kind(kind)
+    scoped_take = None if parsed == UPLOAD_KIND_ROOM_TONE else take_index
+    if not svc.upload_consented(pid, take_index=scoped_take):
+        raise CodedPermissionError("consent required", code="record_consent_required")
+
+
+def authorize_guest_record_upload(
+    *,
+    token: str,
+    participant_id: str,
+    lease: str | None,
+    kind: str | None,
+    take_index: int,
+) -> tuple[ProjectWorkspace, str, str, Callable[[], None]]:
+    """Verify guest or recovery upload auth/consent and return a re-check callback."""
+    is_recovery, bound_pid = is_recovery_upload_token(token)
+    _uploader, session, session_id, share_id, ws = guest_upload_ctx(token)
+    if is_recovery:
+        pid = require_recovery_participant(ws, session_id, bound_pid, participant_id)
+        require_recovery_upload_consent(ws, session_id, pid, kind, take_index)
+
+        def _before_recovery_ingest() -> None:
+            still_recovery, current_bound = is_recovery_upload_token(token)
+            if not still_recovery:
+                raise CodedPermissionError(
+                    "invalid recovery token", code="record_recovery_forbidden"
+                )
+            require_recovery_participant(ws, session_id, current_bound, participant_id)
+            require_recovery_upload_consent(ws, session_id, pid, kind, take_index)
+
+        return ws, session_id, pid, _before_recovery_ingest
+
+    pid = require_guest_lease(session, share_id, participant_id, lease)
+    require_guest_upload_consent(session, pid, kind, take_index)
+
+    def _before_guest_ingest() -> None:
+        require_guest_lease(session, share_id, participant_id, lease)
+        require_guest_upload_consent(session, pid, kind, take_index)
+
+    return ws, session_id, pid, _before_guest_ingest
+
+
+async def _land_after_ack(
+    uploader: RecordUploadService,
+    *,
+    meta: RecordUploadPartMeta,
+    parsed_kind: str,
+    result: dict[str, Any],
+) -> None:
+    workspace = meta.workspace
+    assert workspace is not None
+    status_take = ROOM_TONE_TAKE_INDEX if parsed_kind == UPLOAD_KIND_ROOM_TONE else meta.take_index
+    status_segment = (
+        ROOM_TONE_SEGMENT_INDEX if parsed_kind == UPLOAD_KIND_ROOM_TONE else meta.segment_index
+    )
+    try:
+        landed = await asyncio.to_thread(
+            RecordLandingService(workspace, session_id=meta.session_id).land
+        )
+        status_rows = (
+            uploader.room_tone_status(session_id=meta.session_id)
+            if parsed_kind == UPLOAD_KIND_ROOM_TONE
+            else uploader.status(session_id=meta.session_id)["segments"]
+        )
+        current = next(
+            (
+                row
+                for row in status_rows
+                if int(row["take_index"]) == status_take
+                and str(row["participant_id"]) == meta.participant_id
+                and int(row["segment_index"]) == status_segment
+            ),
+            None,
+        )
+        current_generation = bool(current and current.get("file_sha256") == meta.file_sha256)
+        confirmed = bool(current_generation and current and current.get("landed"))
+        if not confirmed and current_generation and not (current and current.get("land_failed")):
+            uploader.mark_land_failed(
+                session_id=meta.session_id,
+                take_index=status_take,
+                participant_id=meta.participant_id,
+                segment_index=status_segment,
+                expected_sha256=meta.file_sha256,
+            )
+        result["landed"] = confirmed
+        result["land_failed"] = not confirmed
+        if not confirmed and current and current.get("land_conflict_reason"):
+            result["land_conflict_reason"] = str(current["land_conflict_reason"])
+        clips = list(landed.get("clips") or [])
+        if meta.clip_scope is not None:
+            clips = [clip for clip in clips if clip.get("participant_id") == meta.clip_scope]
+        result["clips"] = clips
+    except (RecordLandingError, FileNotFoundError) as exc:
+        log.warning("record land after ack skipped: %s", exc)
+        reason = (
+            CONFLICT_SUGGESTION_CLOSED if isinstance(exc, SessionSuggestionClosedError) else None
+        )
+        uploader.mark_land_failed(
+            session_id=meta.session_id,
+            take_index=status_take,
+            participant_id=meta.participant_id,
+            segment_index=status_segment,
+            expected_sha256=meta.file_sha256,
+            reason=reason,
+        )
+        result["landed"] = False
+        result["land_failed"] = True
+        if reason is not None:
+            result["land_conflict_reason"] = reason
+    except Exception:
+        log.exception("record land after ack failed")
+        uploader.mark_land_failed(
+            session_id=meta.session_id,
+            take_index=status_take,
+            participant_id=meta.participant_id,
+            segment_index=status_segment,
+            expected_sha256=meta.file_sha256,
+        )
+        result["landed"] = False
+        result["land_failed"] = True
+
+
+async def complete_record_upload_part(
+    uploader: RecordUploadService,
+    *,
+    meta: RecordUploadPartMeta,
+    data: bytes,
+) -> dict[str, Any]:
+    """Ingest verified part bytes and trigger automatic timeline landing when newly ACKed."""
+    parsed_kind = parse_upload_kind(meta.kind)
+    ack = await asyncio.to_thread(
+        uploader.ingest_part,
+        session_id=meta.session_id,
+        take_index=meta.take_index,
+        participant_id=meta.participant_id,
+        segment_index=meta.segment_index,
+        part_seq=meta.part_seq,
+        data=data,
+        digest=meta.sha256,
+        file_sha256=meta.file_sha256,
+        final=meta.final,
+        expected_parts=meta.expected_parts,
+        join_offset_ms=meta.join_offset_ms,
+        kind=parsed_kind,
+        clipping=meta.clipping,
+        clipping_truncated=meta.clipping_truncated,
+    )
+    result: dict[str, Any] = dict(ack)
+    if result.get("newly_acked") and meta.workspace is not None:
+        await _land_after_ack(uploader, meta=meta, parsed_kind=parsed_kind, result=result)
+    return result
 
 
 async def ingest_record_upload_request(
@@ -95,98 +374,24 @@ async def ingest_record_upload_request(
         # Re-check authorization after the (possibly slow) body read so a
         # consent change that landed mid-upload stops this part.
         before_ingest()
-    ack = await asyncio.to_thread(
-        uploader.ingest_part,
-        session_id=session_id,
-        take_index=take_index,
-        participant_id=participant_id,
-        segment_index=segment_index,
-        part_seq=part_seq,
+    return await complete_record_upload_part(
+        uploader,
+        meta=RecordUploadPartMeta(
+            session_id=session_id,
+            participant_id=participant_id,
+            take_index=take_index,
+            segment_index=segment_index,
+            part_seq=part_seq,
+            sha256=sha256,
+            file_sha256=file_sha256,
+            final=final,
+            expected_parts=expected_parts,
+            join_offset_ms=join_offset_ms,
+            workspace=workspace,
+            clip_scope=clip_scope,
+            kind=parsed_kind,
+            clipping=clipping,
+            clipping_truncated=clipping_truncated,
+        ),
         data=data,
-        digest=sha256,
-        file_sha256=file_sha256,
-        final=final,
-        expected_parts=expected_parts,
-        join_offset_ms=join_offset_ms,
-        kind=parsed_kind,
-        clipping=clipping,
-        clipping_truncated=clipping_truncated,
     )
-    result: dict[str, Any] = dict(ack)
-    if result.get("newly_acked") and workspace is not None:
-        status_take = ROOM_TONE_TAKE_INDEX if parsed_kind == UPLOAD_KIND_ROOM_TONE else take_index
-        status_segment = (
-            ROOM_TONE_SEGMENT_INDEX if parsed_kind == UPLOAD_KIND_ROOM_TONE else segment_index
-        )
-        try:
-            landed = await asyncio.to_thread(
-                RecordLandingService(workspace, session_id=session_id).land
-            )
-            status_rows = (
-                uploader.room_tone_status(session_id=session_id)
-                if parsed_kind == UPLOAD_KIND_ROOM_TONE
-                else uploader.status(session_id=session_id)["segments"]
-            )
-            current = next(
-                (
-                    row
-                    for row in status_rows
-                    if int(row["take_index"]) == status_take
-                    and str(row["participant_id"]) == participant_id
-                    and int(row["segment_index"]) == status_segment
-                ),
-                None,
-            )
-            current_generation = bool(current and current.get("file_sha256") == file_sha256)
-            confirmed = bool(current_generation and current and current.get("landed"))
-            if (
-                not confirmed
-                and current_generation
-                and not (current and current.get("land_failed"))
-            ):
-                uploader.mark_land_failed(
-                    session_id=session_id,
-                    take_index=status_take,
-                    participant_id=participant_id,
-                    segment_index=status_segment,
-                    expected_sha256=file_sha256,
-                )
-            result["landed"] = confirmed
-            result["land_failed"] = not confirmed
-            if not confirmed and current and current.get("land_conflict_reason"):
-                result["land_conflict_reason"] = str(current["land_conflict_reason"])
-            clips = list(landed.get("clips") or [])
-            if clip_scope is not None:
-                clips = [clip for clip in clips if clip.get("participant_id") == clip_scope]
-            result["clips"] = clips
-        except (RecordLandingError, FileNotFoundError) as exc:
-            log.warning("record land after ack skipped: %s", exc)
-            reason = (
-                CONFLICT_SUGGESTION_CLOSED
-                if isinstance(exc, SessionSuggestionClosedError)
-                else None
-            )
-            uploader.mark_land_failed(
-                session_id=session_id,
-                take_index=status_take,
-                participant_id=participant_id,
-                segment_index=status_segment,
-                expected_sha256=file_sha256,
-                reason=reason,
-            )
-            result["landed"] = False
-            result["land_failed"] = True
-            if reason is not None:
-                result["land_conflict_reason"] = reason
-        except Exception:
-            log.exception("record land after ack failed")
-            uploader.mark_land_failed(
-                session_id=session_id,
-                take_index=status_take,
-                participant_id=participant_id,
-                segment_index=status_segment,
-                expected_sha256=file_sha256,
-            )
-            result["landed"] = False
-            result["land_failed"] = True
-    return result

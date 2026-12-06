@@ -630,6 +630,18 @@
     },
     {
       "gate": "guest",
+      "handler": "podcast_mcp.gui.routes.record_upload_direct:post_record_upload_commit",
+      "method": "POST",
+      "path": "/api/rec/{token}/upload/commit"
+    },
+    {
+      "gate": "guest",
+      "handler": "podcast_mcp.gui.routes.record_upload_direct:post_record_upload_presign",
+      "method": "POST",
+      "path": "/api/rec/{token}/upload/presign"
+    },
+    {
+      "gate": "guest",
       "handler": "podcast_mcp.gui.routes.record_share:record_ws",
       "method": "WS",
       "path": "/api/rec/{token}/ws"

@@ -37,7 +37,7 @@ ADMIN_SECRET_ENV = "PODCAST_OBJECT_STORE_ADMIN_SECRET_ACCESS_KEY"
 ADMIN_FILENAME = RELAY_ADMIN_FILENAME
 _ADMIN_YAML_KEYS = frozenset({"access_key_id", "secret_access_key"})
 
-_NEEDED_METHODS = frozenset({"GET", "HEAD"})
+_NEEDED_METHODS = frozenset({"GET", "HEAD", "PUT"})
 _NEEDED_EXPOSE = frozenset({"content-range", "content-length", "accept-ranges"})
 _PROBE_KEY = "review/.cors-probe"
 
@@ -130,12 +130,12 @@ def _origin_allowed(rule: Mapping[str, Any], origin: str) -> bool:
 
 
 def rule_covers(rule: Mapping[str, Any], origin: str) -> bool:
-    """Whether one bucket rule already lets guests on ``origin`` read ranged media."""
+    """Whether one bucket rule already lets guests on ``origin`` read ranged media and upload."""
     if not _origin_allowed(rule, origin):
         return False
     methods = {str(m).upper() for m in rule.get("AllowedMethods") or []}
     headers = {str(h).lower() for h in rule.get("AllowedHeaders") or []}
-    return methods >= _NEEDED_METHODS and bool(headers & {"range", "*"})
+    return methods >= _NEEDED_METHODS and ("*" in headers or {"range", "content-type"} <= headers)
 
 
 def cors_covers(rules: list[dict[str, Any]] | None, origin: str) -> bool:

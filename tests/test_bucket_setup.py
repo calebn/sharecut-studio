@@ -495,7 +495,23 @@ def test_a_blocked_check_prints_the_rule_to_paste(
     _admin_file(relay_config.parent)
     result = runner.invoke(app, ["relay", "bucket-check", "--config", str(relay_config)])
     assert result.exit_code == 1
-    assert '"AllowedMethods":["GET","HEAD"]' in result.output
+    assert '"AllowedMethods":["GET","HEAD","PUT"]' in result.output
+
+
+def test_get_only_bucket_rule_is_detected_as_needing_put_update() -> None:
+    get_only = {
+        "AllowedOrigins": [ORIGIN],
+        "AllowedMethods": ["GET", "HEAD"],
+        "AllowedHeaders": ["Range", "*"],
+        "ExposeHeaders": ["Content-Range", "Content-Length", "Accept-Ranges"],
+        "MaxAgeSeconds": 3600,
+    }
+    s3 = FakeS3([get_only])
+    dry = bs.setup_bucket_cors(s3, BUCKET, ORIGIN, dry_run=True)
+    assert dry.state == "would_add"
+    added = bs.setup_bucket_cors(s3, BUCKET, ORIGIN)
+    assert added.state == "added"
+    assert bs.check_bucket_cors(s3, BUCKET, ORIGIN) is True
 
 
 def test_origin_option_is_normalised_and_checked(
