@@ -43,8 +43,8 @@ const counting = (): RecordSnapshot =>
     pre_roll_left_ms: 3000,
   });
 
-const recording = (): RecordSnapshot =>
-  lobby({ state: "recording", take_index: 0, takes: [] });
+const recording = (extra: Partial<RecordSnapshot> = {}): RecordSnapshot =>
+  lobby({ state: "recording", take_index: 0, takes: [], ...extra });
 
 const commands = () => postHost.mock.calls.map((call) => call[1]);
 const startCalls = () =>
@@ -309,6 +309,65 @@ describe("recordOrSkipPreRoll", () => {
       ["Start", {}],
     ]);
     expect(useRecordHostStore.getState().transportError).toBeNull();
+  });
+
+  it("swallows a first-take PreRoll refusal when the store is already recording", async () => {
+    postHost.mockImplementationOnce(async () => {
+      useRecordHostStore.getState().setSnapshot(recording());
+      throw new ApiError(
+        "Quiet please only runs before the first take",
+        null,
+        400,
+      );
+    });
+    await expect(recordOrSkipPreRoll()).resolves.toBeUndefined();
+    expect(commands()).toEqual(["PreRoll"]);
+    expect(startCalls()).toHaveLength(0);
+    expect(loadState).not.toHaveBeenCalled();
+    expect(useRecordHostStore.getState().transportError).toBeNull();
+    expect(useRecordHostStore.getState().preRoll).toBeNull();
+  });
+
+  it("hydrates recording state and swallows a first-take PreRoll refusal when another surface started first", async () => {
+    postHost.mockRejectedValueOnce(
+      new ApiError("Quiet please only runs before the first take", null, 400),
+    );
+    loadState.mockResolvedValueOnce(recording());
+    await expect(recordOrSkipPreRoll()).resolves.toBeUndefined();
+    expect(commands()).toEqual(["PreRoll"]);
+    expect(startCalls()).toHaveLength(0);
+    expect(loadState).toHaveBeenCalledWith("/tmp/p.json");
+    expect(useRecordHostStore.getState().snapshot?.state).toBe("recording");
+    expect(useRecordHostStore.getState().transportError).toBeNull();
+    expect(useRecordHostStore.getState().preRoll).toBeNull();
+  });
+
+  it("rethrows a first-take PreRoll refusal when the room is not recording", async () => {
+    const cases: Array<() => void> = [
+      () =>
+        loadState.mockResolvedValueOnce(
+          lobby({ state: "stopped", take_index: 0 }),
+        ),
+      () => loadState.mockResolvedValueOnce(lobby()),
+      () =>
+        loadState.mockResolvedValueOnce(
+          recording({ session_id: "other-room" }),
+        ),
+      () => loadState.mockRejectedValueOnce(new Error("network down")),
+    ];
+    for (const stubLoad of cases) {
+      postHost.mockClear();
+      loadState.mockClear();
+      useRecordHostStore.getState().setSnapshot(lobby());
+      postHost.mockRejectedValueOnce(
+        new ApiError("Quiet please only runs before the first take", null, 400),
+      );
+      stubLoad();
+      await expect(recordOrSkipPreRoll()).rejects.toThrow(
+        /Quiet please only runs before the first take/,
+      );
+      expect(startCalls()).toHaveLength(0);
+    }
   });
 
   it("shouldPreRoll needs a first take, the setting, no blockers", () => {

@@ -148,22 +148,51 @@ describe("ensureHostRecordCommand", () => {
 
 describe("clickHostTransport", () => {
   function listenerHost(page: object) {
-    let handler: ((req: unknown) => void) | undefined;
-    const on = vi.fn((_event: string, fn: (req: unknown) => void) => {
-      handler = fn;
+    const handlers = new Map<string, (req: unknown) => void>();
+    const on = vi.fn((event: string, fn: (req: unknown) => void) => {
+      handlers.set(event, fn);
     });
     const off = vi.fn();
-    const firePost = () =>
-      handler?.({
+    const startPost = () => {
+      const req = {
         method: () => "POST",
         url: () => "http://localhost/api/record/command",
-      });
-    return { host: { ...page, on, off }, on, off, firePost };
+      };
+      handlers.get("request")?.(req);
+      return req;
+    };
+    const finishPost = (req: unknown) => {
+      handlers.get("requestfinished")?.(req);
+    };
+    const failPost = (req: unknown) => {
+      handlers.get("requestfailed")?.(req);
+    };
+    const firePost = () => {
+      const req = startPost();
+      finishPost(req);
+    };
+    const expectDetached = () => {
+      for (const event of ["request", "requestfinished", "requestfailed"]) {
+        const registered = handlers.get(event);
+        expect(registered).toBeTypeOf("function");
+        expect(off).toHaveBeenCalledWith(event, registered);
+      }
+    };
+    return {
+      host: { ...page, on, off },
+      on,
+      off,
+      startPost,
+      finishPost,
+      failPost,
+      firePost,
+      expectDetached,
+    };
   }
 
   it("returns without requiring a POST when the click reaches the state", async () => {
     const { page, post } = hostWithRecordStates(["recording"], { ok: true });
-    const { host, on, off } = listenerHost(page);
+    const { host, expectDetached } = listenerHost(page);
     const button = { click: vi.fn(async () => {}) };
     await clickHostTransport(
       host as never,
@@ -174,14 +203,14 @@ describe("clickHostTransport", () => {
     );
     expect(button.click).toHaveBeenCalledTimes(1);
     expect(post).not.toHaveBeenCalled();
-    expect(off).toHaveBeenCalledWith("request", on.mock.calls[0][1]);
+    expectDetached();
   });
 
   it("confirms the UI POST and then waits for the state", async () => {
     const { page, post } = hostWithRecordStates(["stopped", "recording"], {
       ok: true,
     });
-    const { host, on, off, firePost } = listenerHost(page);
+    const { host, firePost, expectDetached } = listenerHost(page);
     const button = { click: vi.fn(async () => firePost()) };
     await clickHostTransport(
       host as never,
@@ -191,14 +220,14 @@ describe("clickHostTransport", () => {
       "recording",
     );
     expect(post).not.toHaveBeenCalled();
-    expect(off).toHaveBeenCalledWith("request", on.mock.calls[0][1]);
+    expectDetached();
   });
 
   it("rejects and detaches the listener when the UI never POSTs the command", async () => {
     const { page } = hostWithRecordStates(["stopped", "stopped"], {
       ok: true,
     });
-    const { host, on, off } = listenerHost(page);
+    const { host, expectDetached } = listenerHost(page);
     const button = { click: vi.fn(async () => {}) };
     await expect(
       clickHostTransport(
@@ -210,7 +239,120 @@ describe("clickHostTransport", () => {
         { postTimeout: 50 },
       ),
     ).rejects.toThrow(/did not POST \/api\/record\/command/);
-    expect(off).toHaveBeenCalledWith("request", on.mock.calls[0][1]);
+    expectDetached();
+  });
+
+  it("waits for an in-flight UI POST to finish before issuing the fallback command", async () => {
+    const { page, get, post } = hostWithRecordStates(
+      ["lobby", "lobby", "recording"],
+      { ok: true },
+    );
+    const { host, off, startPost, finishPost, expectDetached } =
+      listenerHost(page);
+    let inFlightReq: unknown;
+    const button = {
+      click: vi.fn(async () => {
+        inFlightReq = startPost();
+      }),
+    };
+    const run = clickHostTransport(
+      host as never,
+      button as never,
+      "/p/x.json",
+      "Start",
+      "recording",
+      { postTimeout: 500 },
+    );
+    await vi.waitFor(() => expect(get).toHaveBeenCalledTimes(1));
+    await new Promise<void>((resolve) => setTimeout(resolve, 25));
+    expect(post).not.toHaveBeenCalled();
+    expect(off).not.toHaveBeenCalled();
+
+    finishPost(inFlightReq);
+    await run;
+    expect(post).toHaveBeenCalledTimes(1);
+    expectDetached();
+  });
+
+  it("settles cleanly when an in-flight UI POST fails", async () => {
+    const { page, get, post } = hostWithRecordStates(
+      ["lobby", "lobby", "recording"],
+      { ok: true },
+    );
+    const { host, startPost, failPost, expectDetached } = listenerHost(page);
+    let inFlightReq: unknown;
+    const button = {
+      click: vi.fn(async () => {
+        inFlightReq = startPost();
+      }),
+    };
+    const run = clickHostTransport(
+      host as never,
+      button as never,
+      "/p/x.json",
+      "Start",
+      "recording",
+      { postTimeout: 500 },
+    );
+    await vi.waitFor(() => expect(get).toHaveBeenCalledTimes(1));
+    failPost(inFlightReq);
+    await run;
+    expect(post).toHaveBeenCalledTimes(1);
+    expectDetached();
+  });
+
+  it("rejects and detaches all listeners when an in-flight UI POST never settles", async () => {
+    const { page, post } = hostWithRecordStates(["lobby", "lobby"], {
+      ok: true,
+    });
+    const { host, startPost, expectDetached } = listenerHost(page);
+    const button = {
+      click: vi.fn(async () => {
+        startPost();
+      }),
+    };
+    await expect(
+      clickHostTransport(
+        host as never,
+        button as never,
+        "/p/x.json",
+        "Start",
+        "recording",
+        { postTimeout: 50 },
+      ),
+    ).rejects.toThrow(/POST \/api\/record\/command did not settle/);
+    expect(post).not.toHaveBeenCalled();
+    expectDetached();
+  });
+
+  it("waits for an in-flight UI POST on the fast path before returning", async () => {
+    const { page, get, post } = hostWithRecordStates(["recording"], {
+      ok: true,
+    });
+    const { host, off, startPost, finishPost, expectDetached } =
+      listenerHost(page);
+    let inFlightReq: unknown;
+    const button = {
+      click: vi.fn(async () => {
+        inFlightReq = startPost();
+      }),
+    };
+    const run = clickHostTransport(
+      host as never,
+      button as never,
+      "/p/x.json",
+      "Start",
+      "recording",
+      { postTimeout: 500 },
+    );
+    await vi.waitFor(() => expect(get).toHaveBeenCalledTimes(1));
+    await new Promise<void>((resolve) => setTimeout(resolve, 25));
+    expect(off).not.toHaveBeenCalled();
+
+    finishPost(inFlightReq);
+    await run;
+    expect(post).not.toHaveBeenCalled();
+    expectDetached();
   });
 });
 

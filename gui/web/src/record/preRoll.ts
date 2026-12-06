@@ -1,3 +1,4 @@
+import { loadHostRecordState } from "../api";
 import { useDawStore } from "../state/dawStore";
 import { ApiError, errorMessage } from "../utils/apiError";
 import { roomToneRoundLeftMs } from "./hostControls";
@@ -24,6 +25,7 @@ import type { RecordSnapshot } from "./types";
 const SUPERSEDED = "start superseded";
 const UNKNOWN_COMMAND = "unknown record command type";
 const OFF_FOR_ROOM = "Quiet please is off";
+const FIRST_TAKE_ONLY = "Quiet please only runs before the first take";
 
 let timer: ReturnType<typeof setTimeout> | null = null;
 let opening = false;
@@ -47,6 +49,38 @@ function refusedAsUnknown(err: unknown): boolean {
 /** This tab's snapshot was stale: the setting is off now, so Record starts at once. */
 function refusedAsOff(err: unknown): boolean {
   return err instanceof Error && err.message.includes(OFF_FOR_ROOM);
+}
+
+/** Another surface started the first take while PreRoll was in flight. */
+function refusedAsAfterFirstTake(err: unknown): boolean {
+  return err instanceof Error && err.message.includes(FIRST_TAKE_ONLY);
+}
+
+async function startedElsewhereDuringPreRoll(
+  err: unknown,
+  sessionId: string,
+): Promise<boolean> {
+  if (!refusedAsAfterFirstTake(err)) {
+    return false;
+  }
+  const live = useRecordHostStore.getState().snapshot;
+  if (live?.session_id === sessionId && live.state === "recording") {
+    return true;
+  }
+  const path = useDawStore.getState().projectPath;
+  if (!path) {
+    return false;
+  }
+  const current = await loadHostRecordState(path).catch(() => null);
+  if (
+    useDawStore.getState().projectPath === path &&
+    current?.session_id === sessionId &&
+    current.state === "recording"
+  ) {
+    useRecordHostStore.getState().setSnapshot(current);
+    return true;
+  }
+  return false;
 }
 
 function superseded(err: unknown): boolean {
@@ -194,6 +228,9 @@ export async function recordOrSkipPreRoll(): Promise<void> {
     } catch (err) {
       if (refusedAsUnknown(err) || refusedAsOff(err)) {
         await submitHostRecordTransport("Start");
+        return;
+      }
+      if (await startedElsewhereDuringPreRoll(err, snapshot.session_id)) {
         return;
       }
       throw err;
