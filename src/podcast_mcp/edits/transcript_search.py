@@ -5,8 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from podcast_mcp.config.defaults import EffectiveConfig
+from podcast_mcp.engines import TranscriptionEngine
 from podcast_mcp.engines.session_timeline import SessionTimeline, clip_plays_lane
-from podcast_mcp.engines.utterance_runs import combined_transcript_rows, merge_project_transcripts
+from podcast_mcp.engines.transcript_sync import merge_transcripts_via_engine
+from podcast_mcp.engines.utterance_runs import combined_transcript_rows
 from podcast_mcp.models import (
     CombinedTranscript,
     EpisodeProject,
@@ -80,14 +82,17 @@ def combined_transcript_dict(project: EpisodeProject) -> dict[str, list[dict[str
 def ensure_combined_transcript(
     project: EpisodeProject, *, defaults: EffectiveConfig
 ) -> CombinedTranscript:
-    del defaults
     if project.transcripts:
-        project.combined_transcript = merge_project_transcripts(project)
+        project.combined_transcript = merge_transcripts_via_engine(
+            project, defaults=defaults, engine_cls=TranscriptionEngine
+        )
         return project.combined_transcript
     if project.combined_transcript is not None:
         return project.combined_transcript
 
-    project.combined_transcript = merge_project_transcripts(project)
+    project.combined_transcript = merge_transcripts_via_engine(
+        project, defaults=defaults, engine_cls=TranscriptionEngine
+    )
     return project.combined_transcript
 
 

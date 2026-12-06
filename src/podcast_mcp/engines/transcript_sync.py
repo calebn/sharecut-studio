@@ -17,10 +17,12 @@ from podcast_mcp.engines.session_timeline import (
     map_timeline_spans_over_clips,
     word_source_span,
 )
+from podcast_mcp.engines.transcribe import TranscriptionEngine
 from podcast_mcp.engines.utterance_runs import merge_project_transcripts
 from podcast_mcp.models import (
     ArchivedTranscriptWord,
     Clip,
+    CombinedTranscript,
     EpisodeProject,
     Transcript,
     TranscriptKey,
@@ -55,22 +57,43 @@ def combined_inputs_key(project: EpisodeProject) -> CombinedInputsKey:
     )
 
 
+_DEFAULT_TRANSCRIPTION_ENGINE = TranscriptionEngine
+_DEFAULT_MERGE_TRANSCRIPTS = TranscriptionEngine.merge_transcripts
+
+
+def merge_transcripts_via_engine(
+    project: EpisodeProject,
+    *,
+    defaults: EffectiveConfig,
+    engine_cls: type[TranscriptionEngine] = TranscriptionEngine,
+) -> CombinedTranscript:
+    """Merge transcripts directly unless ``engine_cls`` or its merge hook is patched."""
+    if (
+        engine_cls is _DEFAULT_TRANSCRIPTION_ENGINE
+        and engine_cls.merge_transcripts is _DEFAULT_MERGE_TRANSCRIPTS
+    ):
+        return merge_project_transcripts(project)
+    return engine_cls(defaults=defaults).merge_transcripts(project)
+
+
 def rebuild_combined(project: EpisodeProject, *, defaults: EffectiveConfig) -> None:
-    del defaults
-    project.combined_transcript = merge_project_transcripts(project)
+    project.combined_transcript = merge_transcripts_via_engine(
+        project, defaults=defaults, engine_cls=TranscriptionEngine
+    )
 
 
 def rebuild_combined_if_inputs_moved(
     project: EpisodeProject, key_before: CombinedInputsKey, *, defaults: EffectiveConfig
 ) -> None:
-    del defaults
     if (
         project.combined_transcript is None
         or not project.transcripts
         or combined_inputs_key(project) == key_before
     ):
         return
-    merged = merge_project_transcripts(project)
+    merged = merge_transcripts_via_engine(
+        project, defaults=defaults, engine_cls=TranscriptionEngine
+    )
     if merged != project.combined_transcript:
         project.combined_transcript = merged
 
