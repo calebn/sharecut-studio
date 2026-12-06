@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import sqlite3
 from typing import Any, Literal
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel
@@ -43,9 +44,11 @@ from podcast_mcp.services.document import (
     SESSION_HEAR_PUBLIC_EXCLUDE,
     ClipBleedInspection,
     ProfileRate,
+    ProfileWarmCancelResult,
     ProfileWarmResult,
     RoomToneMeasuringError,
     SessionHearResult,
+    cancel_level_profile,
     warm_level_profile,
 )
 from podcast_mcp.services.document_sync import (
@@ -204,6 +207,11 @@ def range_audio(
 class LevelProfileWarmRequest(BaseModel):
     track_id: str
     sample_rate: ProfileRate
+    operation_id: UUID
+
+
+class LevelProfileCancelRequest(BaseModel):
+    operation_id: UUID
 
 
 @router.post(
@@ -214,7 +222,22 @@ def level_profile_warm(
     body: LevelProfileWarmRequest,
     path: str = Query(...),
 ) -> ProfileWarmResult:
-    return warm_level_profile(resolve_project(path, request), body.track_id, body.sample_rate)
+    return warm_level_profile(
+        resolve_project(path, request), body.track_id, body.sample_rate, body.operation_id
+    )
+
+
+@router.post(
+    "/api/document/level-profile/cancel",
+    dependencies=_HOST_GATE,
+    response_model=ProfileWarmCancelResult,
+)
+def level_profile_cancel(
+    request: Request,
+    body: LevelProfileCancelRequest,
+    path: str = Query(...),
+) -> ProfileWarmCancelResult:
+    return cancel_level_profile(resolve_project(path, request), body.operation_id)
 
 
 @router.post("/api/pending-preview/warm", dependencies=_HOST_GATE, response_model=WarmPreviewResult)

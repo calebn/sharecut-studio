@@ -3,7 +3,7 @@ from __future__ import annotations
 import functools
 import tempfile
 import threading
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from pathlib import Path
 from typing import IO, TYPE_CHECKING
 
@@ -15,7 +15,7 @@ from podcast_mcp.engines.media_seek import MediaSeek
 from podcast_mcp.engines.mono_downmix import ffmpeg_mono_mean_layout
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.pcm_stream import NoAudioDecodedError
-from podcast_mcp.util.process import PIPE
+from podcast_mcp.util.process import IN_PROCESS_FFMPEG, PIPE
 
 if TYPE_CHECKING:
     from podcast_mcp.engines.ffmpeg.host import FFmpegSelf
@@ -50,29 +50,34 @@ def _mono_chunks(chunks: Generator[np.ndarray, None, None]) -> Generator[np.ndar
 
 class DecodeMixin:
     def decode_full_f32(
-        self: FFmpegSelf, path: Path, *, sample_rate: int, layout: list[str]
+        self: FFmpegSelf,
+        path: Path,
+        *,
+        sample_rate: int,
+        layout: list[str],
+        cancel_check: Callable[[], bool] | None = None,
     ) -> np.ndarray:
         """Decode the first audio stream into a nonempty flat float32 byte view."""
-        result = runtime.run(
-            [
-                self.ffmpeg,
-                "-v",
-                "error",
-                "-i",
-                str(path),
-                "-map",
-                "0:a:0",
-                *layout,
-                "-ar",
-                str(sample_rate),
-                "-f",
-                "f32le",
-                "pipe:1",
-            ],
-            capture_output=True,
-            check=True,
-        )
-        samples = np.frombuffer(result.stdout, dtype=np.float32)
+        argv = [
+            self.ffmpeg,
+            "-v",
+            "error",
+            "-i",
+            str(path),
+            "-map",
+            "0:a:0",
+            *layout,
+            "-ar",
+            str(sample_rate),
+            "-f",
+            "f32le",
+            "pipe:1",
+        ]
+        if cancel_check is not None and self.ffmpeg != IN_PROCESS_FFMPEG:
+            payload = runtime._capture_cancellable(argv, cancel_check)
+        else:
+            payload = runtime.run(argv, capture_output=True, check=True).stdout
+        samples = np.frombuffer(payload, dtype=np.float32)
         if samples.size == 0:
             raise NoAudioDecodedError(path)
         return samples

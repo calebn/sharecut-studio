@@ -192,6 +192,12 @@
     },
     {
       "gate": "host",
+      "handler": "podcast_mcp.gui.routes.document:level_profile_cancel",
+      "method": "POST",
+      "path": "/api/document/level-profile/cancel"
+    },
+    {
+      "gate": "host",
       "handler": "podcast_mcp.gui.routes.document:level_profile_warm",
       "method": "POST",
       "path": "/api/document/level-profile/warm"

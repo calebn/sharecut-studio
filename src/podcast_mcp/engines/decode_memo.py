@@ -168,8 +168,15 @@ class DecodeMemo:
         self._timer: threading.Timer | None = None
         self._active = 0.0
 
-    def get_or_decode(self, path: Path, sample_rate: int, build: Callable[[Path], T]) -> T:
-        """``build(path)``, or a wrapper of the stored result for this file stamp and rate.
+    def get_or_decode(
+        self,
+        path: Path,
+        sample_rate: int,
+        build: Callable[[Path, Callable[[], bool] | None], T],
+        *,
+        cancel_check: Callable[[], bool] | None = None,
+    ) -> T:
+        """``build(path, cancel_check)``, or a wrapper of the stored result for this file stamp and rate.
 
         On a memo path ``build`` receives the resolved path the key names. Except with the memo
         off, the samples returned are read-only on every path.
@@ -180,7 +187,7 @@ class DecodeMemo:
             _LOG.debug("Decode memo cap_bytes() failed; using default", exc_info=True)
             cap = DEFAULT_CAP_MB << 20
         if cap == 0:
-            return build(path)
+            return build(path, cancel_check)
         try:
             spill_cap = spill_cap_bytes()
         except Exception:
@@ -192,10 +199,10 @@ class DecodeMemo:
             key: _Key = (str(resolved), stamp, sample_rate, ffmpeg_build_id())
         except Exception:
             _LOG.debug("Decode memo key lookup failed for %s; bypassing memo", path, exc_info=True)
-            return _frozen(build(path))
+            return _frozen(build(path, cancel_check))
         if _now_ns() - max(stamp.mtime_ns, stamp.ctime_ns) < RACY_SECONDS * 1e9:
             self._forget(key, keep=None)
-            return _frozen(build(resolved))
+            return _frozen(build(resolved, cancel_check))
         with self._lock:
             self._drop_other_builds(key[3])
             if spill_cap == 0 and self._spilled:
@@ -215,17 +222,27 @@ class DecodeMemo:
                     held = self._find(key)
                 if held is not None:
                     return self._hit(held, resolved, build)
-                return self._store(key, path, resolved, build(resolved), cap, spill_cap)
+
+                def cancel_unshared() -> bool:
+                    # Once this returns true, later callers retry under the flight lock.
+                    # A caller already waiting on this flight keeps the shared decode alive.
+                    with self._lock:
+                        return flight.users == 1 and cancel_check is not None and cancel_check()
+
+                built = build(resolved, cancel_unshared if cancel_check is not None else None)
+                return self._store(key, path, resolved, built, cap, spill_cap)
         finally:
             with self._lock:
                 flight.users -= 1
                 if flight.users == 0:
                     self._building.pop(key, None)
 
-    def _hit(self, held: Any, resolved: Path, build: Callable[[Path], T]) -> T:
+    def _hit(
+        self, held: Any, resolved: Path, build: Callable[[Path, Callable[[], bool] | None], T]
+    ) -> T:
         if any(settings.flag(env) for env in VERIFY_ENVS):
             with unscoped():
-                fresh = build(resolved)
+                fresh = build(resolved, None)
             if not _same_bits(held.samples, fresh.samples):
                 raise AssertionError("decode memo hit differs from a fresh decode of the file")
         return dataclasses.replace(held)
@@ -502,6 +519,12 @@ def _frozen(built: T) -> T:
 _MEMO = DecodeMemo()
 
 
-def decode_once(path: Path, sample_rate: int, build: Callable[[Path], T]) -> T:
-    """``build(path)`` through the process memo; the one entry point for ``from_recording``."""
-    return _MEMO.get_or_decode(path, sample_rate, build)
+def decode_once(
+    path: Path,
+    sample_rate: int,
+    build: Callable[[Path, Callable[[], bool] | None], T],
+    *,
+    cancel_check: Callable[[], bool] | None = None,
+) -> T:
+    """``build(path, cancel_check)`` through the process memo; the one entry point for ``from_recording``."""
+    return _MEMO.get_or_decode(path, sample_rate, build, cancel_check=cancel_check)

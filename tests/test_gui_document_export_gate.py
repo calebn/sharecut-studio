@@ -14,6 +14,7 @@ ROUTES = [
     ("GET", "/api/pending-preview"),
     ("POST", "/api/pending-preview/warm"),
     ("POST", "/api/document/level-profile/warm"),
+    ("POST", "/api/document/level-profile/cancel"),
     ("POST", "/api/range-audio"),
     ("POST", "/api/export/bounce"),
     ("GET", "/api/export/daw/formats"),

@@ -8,6 +8,7 @@ export async function warmLevelProfile(
   path: string,
   trackId: string,
   sampleRate: ProfileRate,
+  operationId: string,
 ): Promise<ProfileWarmStatus> {
   try {
     const query = new URLSearchParams({ path });
@@ -16,15 +17,40 @@ export async function warmLevelProfile(
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ track_id: trackId, sample_rate: sampleRate }),
+        body: JSON.stringify({
+          track_id: trackId,
+          sample_rate: sampleRate,
+          operation_id: operationId,
+        }),
       },
     );
     if (!response.ok) return "deferred";
     const result: { status?: unknown } = await response.json();
-    return result.status === "ready" || result.status === "unavailable"
+    return result.status === "ready" ||
+      result.status === "unavailable" ||
+      result.status === "cancelled"
       ? result.status
       : "deferred";
   } catch {
     return "deferred";
+  }
+}
+
+export async function cancelLevelProfile(
+  path: string,
+  operationId: string,
+): Promise<boolean> {
+  try {
+    const response = await hostFetch(
+      `/api/document/level-profile/cancel?${new URLSearchParams({ path })}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ operation_id: operationId }),
+      },
+    );
+    return response.ok && (await response.json()).status === "requested";
+  } catch {
+    return false;
   }
 }

@@ -792,7 +792,10 @@ and the ungated evidence render stay on `from_timeline_stem`, which keeps nothin
   and restored mid-decode still can.
 - **Single flight**: one lock per key, so two callers of one file decode once while the 8 kHz and 16 kHz
   decodes of a track still overlap. An error is never stored; callers queued behind a failed decode retry
-  one at a time, never in parallel.
+  one at a time, never in parallel. A speculative profile build may cancel its cold desktop decoder
+  only before another reader joins that key; existing waiters retain the shared decode, later arrivals
+  retry the same exact build after cancellation, and in-process native decoders still finish the unit.
+  Partial decoded bytes never enter the memo or the level-profile records.
 - **Cap**: `PODCAST_DECODE_MEMO_MB`, default 768, least recently used out first by array bytes; an
   entry over the cap is not stored. Reading a rewritten file drops its earlier decode (same path and rate)
   even when the new decode is not stored (over the cap, racy, or changed during the decode). A 3100 s

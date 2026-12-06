@@ -29,14 +29,27 @@ from podcast_mcp.util.tracks import track_audio_path
 from podcast_mcp.util.wav import open_wav
 
 
-def _decode_f32(path: Path, sample_rate: int, ffmpeg: str | None, layout: list[str]) -> np.ndarray:
+def _decode_f32(
+    path: Path,
+    sample_rate: int,
+    ffmpeg: str | None,
+    layout: list[str],
+    *,
+    cancel_check: Callable[[], bool] | None = None,
+) -> np.ndarray:
+    def decode() -> np.ndarray:
+        engine = FFmpegEngine(ffmpeg=ffmpeg)
+        if cancel_check is None:
+            return engine.decode_full_f32(path, sample_rate=sample_rate, layout=layout)
+        return engine.decode_full_f32(
+            path, sample_rate=sample_rate, layout=layout, cancel_check=cancel_check
+        )
+
     return scoped_by_file(
         "decode",
         path,
         (sample_rate, ffmpeg, tuple(layout)),
-        lambda: FFmpegEngine(ffmpeg=ffmpeg).decode_full_f32(
-            path, sample_rate=sample_rate, layout=layout
-        ),
+        decode,
     )
 
 
@@ -188,8 +201,17 @@ def _calibrate_locality(from_rate: int, rate: int) -> tuple[int, int] | None:
     return warm_up, guard
 
 
-def load_mono_full(path: Path, *, sample_rate: int = 8000, ffmpeg: str | None = None) -> np.ndarray:
-    return _decode_f32(path, sample_rate, ffmpeg, ffmpeg_mono_mean_layout(path))
+def load_mono_full(
+    path: Path,
+    *,
+    sample_rate: int = 8000,
+    ffmpeg: str | None = None,
+    cancel_check: Callable[[], bool] | None = None,
+) -> np.ndarray:
+    layout = ffmpeg_mono_mean_layout(path)
+    if cancel_check is None:
+        return _decode_f32(path, sample_rate, ffmpeg, layout)
+    return _decode_f32(path, sample_rate, ffmpeg, layout, cancel_check=cancel_check)
 
 
 def load_published_stem_mono(path: Path, *, sample_rate: int) -> np.ndarray:

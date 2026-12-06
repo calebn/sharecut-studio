@@ -1402,3 +1402,50 @@ def test_a_spill_cap_of_zero_at_runtime_drops_the_tier_at_the_next_lookup(
     assert len(decoder.calls) == 2 and decode_memo._MEMO.spilled_count() == 0
     decode_memo._MEMO.clear()
     _no_spill_file_or_fd_left(baseline)
+
+
+def test_reader_joining_after_cancel_decision_retries_exact_build(
+    tmp_path: Path, decoder: Decoder, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    from podcast_mcp.util.progress import CancelledProgress
+
+    path = _recording(tmp_path)
+    committed, release = threading.Event(), threading.Event()
+
+    def decode(path, *, sample_rate, cancel_check=None):
+        if cancel_check is not None:
+            assert cancel_check()
+            committed.set()
+            assert release.wait(5)
+            raise CancelledProgress("cancelled")
+        return decoder(path, sample_rate=sample_rate)
+
+    monkeypatch.setattr(pcm_cache, "load_mono_full", decode)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        warm = pool.submit(
+            TrackRmsCache.from_recording, path, sample_rate=RATE, cancel_check=lambda: True
+        )
+        try:
+            assert committed.wait(5)
+            normal = pool.submit(TrackRmsCache.from_recording, path, sample_rate=RATE)
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline:
+                with decode_memo._MEMO._lock:
+                    if any(flight.users == 2 for flight in decode_memo._MEMO._building.values()):
+                        break
+                time.sleep(0.01)
+            else:
+                pytest.fail("foreground never joined the cancelled builder")
+        finally:
+            release.set()
+        with pytest.raises(CancelledProgress):
+            warm.result(timeout=10)
+        got = normal.result(timeout=10)
+    assert len(decoder.calls) == 1
+    assert (
+        TrackRmsCache.from_recording(path, sample_rate=RATE).samples.tobytes()
+        == got.samples.tobytes()
+    )
+    assert len(decoder.calls) == 1

@@ -163,6 +163,7 @@ def track_level_profile(
     *,
     sample_rate: int = WAVEFORM_SAMPLE_RATE,
     record: bool = False,
+    cancel_check: Callable[[], bool] | None = None,
 ) -> LevelProfile:
     """The track's profile: ``audio_cache``'s, else its recording's, measured once per file.
 
@@ -179,7 +180,13 @@ def track_level_profile(
     return file_level_profile(
         path,
         sample_rate=sample_rate,
-        decode=lambda: TrackRmsCache.from_recording(path, sample_rate=sample_rate).samples,
+        decode=lambda: (
+            TrackRmsCache.from_recording(path, sample_rate=sample_rate).samples
+            if cancel_check is None
+            else TrackRmsCache.from_recording(
+                path, sample_rate=sample_rate, cancel_check=cancel_check
+            ).samples
+        ),
         record_dir=project.artifacts_dir() / "level_profiles",
         write_record=record,
     )

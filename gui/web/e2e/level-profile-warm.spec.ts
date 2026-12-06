@@ -83,8 +83,18 @@ test("prepares exact profiles, reports progress and resumes only on idle", async
           }),
         ).toHaveAttribute("aria-valuenow", "0");
         await appearance(page, "active", "Pause recording checks");
+        const cancelReply = page.waitForResponse(
+          (response) =>
+            new URL(response.url()).pathname ===
+            "/api/document/level-profile/cancel",
+        );
         await pause.click();
         await expect(page.getByText(/Pausing after this check/)).toBeVisible();
+        // The backend already finished its real decode. This proves that Pause
+        // requests cancellation, and the complete response still gets credit.
+        expect(await (await cancelReply).json()).toEqual({
+          status: "inactive",
+        });
         const resumed = page.waitForResponse(
           (response) =>
             new URL(response.url()).pathname ===

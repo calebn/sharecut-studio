@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import logging
 import re
 import tempfile
+import threading
 from collections.abc import Callable
 from typing import IO
 
@@ -10,18 +12,20 @@ from podcast_mcp.util.binaries import resolve_ffmpeg as resolve_ffmpeg
 from podcast_mcp.util.binaries import resolve_ffmpeg_pair as resolve_ffmpeg_pair
 from podcast_mcp.util.process import (
     DEVNULL,
+    PIPE,
     CalledProcessError,
     TimeoutExpired,
     popen,
 )
 from podcast_mcp.util.process import run as run
-from podcast_mcp.util.progress import raise_if_cancel_requested
+from podcast_mcp.util.progress import CancelledProgress, raise_if_cancel_requested
 
 # Bytes of ffmpeg stderr kept for a failed decode's error message.
 PCM_STDERR_TAIL_BYTES = 2048
 # Guest-safe input protocols (same whitelist as ``probe(untrusted=True)``).
 _UNTRUSTED_PROTOCOLS = "file,crypto,data"
 CANCEL_POLL_SEC = 0.1
+log = logging.getLogger(__name__)
 ENCODE_CANCELLED = "Encoding cancelled"
 
 _PROGRESS_TIME_RE = re.compile(r"^out_time_(?:us|ms)=(\d+)$")  # both are microseconds
@@ -67,6 +71,48 @@ def _run_cancellable(cmd: list[str], cancel_check: Callable[[], bool]) -> None:
             raise_if_cancel_requested(cancel_check, ENCODE_CANCELLED)
             err.seek(0)
             raise CalledProcessError(rc, cmd, stderr=err.read())
+
+
+def _capture_cancellable(argv: list[str], cancel_check: Callable[[], bool]) -> bytes:
+    """Capture a desktop decode once; never publish the partial bytes of a cancelled child."""
+    raise_if_cancel_requested(cancel_check)
+    done = threading.Event()
+    cancelled = threading.Event()
+    with popen(argv, stdout=PIPE, stderr=PIPE) as proc:
+
+        def watch() -> None:
+            while not done.is_set():
+                if proc.poll() is not None:
+                    return
+                if cancel_check():
+                    try:
+                        proc.kill()
+                    except OSError:
+                        if proc.poll() is None:
+                            log.warning("could not stop speculative audio decode", exc_info=True)
+                        return
+                    cancelled.set()
+                    return
+                done.wait(CANCEL_POLL_SEC)
+
+        watcher = threading.Thread(target=watch, name="speculative-decode-cancel")
+        try:
+            watcher.start()
+            out, err = proc.communicate()
+        except BaseException:
+            done.set()
+            proc.kill()
+            proc.wait()
+            raise
+        finally:
+            done.set()
+            if watcher.ident is not None:
+                watcher.join()
+        if cancelled.is_set():
+            raise CancelledProgress("Audio decode cancelled")
+        if proc.returncode:
+            raise CalledProcessError(proc.returncode, argv, output=out, stderr=err)
+        return out
 
 
 def _pcm_decode_error(code: int, timed_out: bool, timeout_sec: float, err: IO[bytes]) -> str:

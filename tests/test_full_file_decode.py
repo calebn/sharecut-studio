@@ -154,3 +154,21 @@ def test_full_decode_preserves_malformed_float32_failure(
     monkeypatch.setattr(ffmpeg.runtime, "run", run)
     with pytest.raises(ValueError, match="buffer size must be a multiple"):
         ffmpeg.FFmpegEngine().decode_full_f32(Path("source.wav"), sample_rate=8000, layout=[])
+
+
+def test_in_process_full_decode_keeps_the_ordinary_boundary(
+    monkeypatch: pytest.MonkeyPatch, admitted: list[str | None]
+) -> None:
+    engine = ffmpeg.FFmpegEngine(ffmpeg="chosen-ffmpeg")
+    engine.ffmpeg = process.IN_PROCESS_FFMPEG
+    payload = np.array([0, 0x3F800000], dtype=np.uint32).tobytes()
+    run = MagicMock(return_value=process.CompletedProcess([], 0, payload, b""))
+    stop = MagicMock(side_effect=AssertionError("native decode must finish its unit"))
+    monkeypatch.setattr(ffmpeg.runtime, "run", run)
+    monkeypatch.setattr(ffmpeg.runtime, "_capture_cancellable", stop)
+    result = engine.decode_full_f32(
+        Path("source.wav"), sample_rate=16000, layout=[], cancel_check=lambda: True
+    )
+    assert result.tobytes() == payload
+    assert run.call_count == 1
+    assert not stop.called
