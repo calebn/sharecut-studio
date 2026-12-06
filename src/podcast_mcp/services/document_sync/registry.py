@@ -529,7 +529,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             host_only_reason="approving clips decides what exports, so a share link never approves them",
             gui=NO_GUI_SENDER,
             mcp=named("approve_social_clips_tool", GENERIC_MCP),
-            cli=named(GENERIC_CLI),
+            cli=named("podcast clips approve", GENERIC_CLI),
         ),
         "RejectSocialClips": CommandSpec(
             payload=p.RejectSocialClipsPayload,

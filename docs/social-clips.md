@@ -2,12 +2,14 @@
 
 Propose short highlight clips from combined transcripts and export WAV + JSON sidecars to `export/clips/`.
 
-## MCP
+## MCP and CLI
 
 - `propose_social_clips_tool` (also `podcast clips propose` and the Deliver stage's Find clips, the host-only `ProposeSocialClips` command) — a rerun keeps approved and manually added clips and replaces the other candidates; new proposals skip any span overlapping a kept clip on the same track, and `max_clips` counts new proposals only. Heuristic ranking (hooks, energy, duration, sentence-like starts; mid-utterance chunks are demoted). Energy comes from each track's own waveform pyramid (`track:<id>`), which is built inline first when missing, so the first propose call on large, freshly imported media can take a few seconds.
 - `social_clip_report_tool` — markdown summary
-- `approve_social_clips_tool` / `reject_social_clips_tool` — batch approve/reject in one undo step via `ApproveSocialClips` (host-only) and `RejectSocialClips`
+- `approve_social_clips_tool` (also `podcast clips approve`) / `reject_social_clips_tool` — batch approve/reject in one undo step via `ApproveSocialClips` (host-only) and `RejectSocialClips`
 - `export_social_clips_tool` — audio only (routes `ClipService.export` through `submit_system_mutation` with `mode="save"`, `client_id="system:clips"`, `projection="full"`, journaling `SystemMutation` + `CommandAudit` with no history entry). Each export renders its clips in a private staging folder inside `export/clips/` and replaces each WAV and its JSON sidecar atomically, so a download or listing never sees a half-written clip, and a failed render keeps the previous file. While it writes, the export holds its own lock file under `artifacts/exporting/`, so a Studio server in another process answers downloads with 409 `export_running` and shows guests "Exporting now." until it ends (#2806). The next export removes a staging folder a killed export left behind once it is a day old (only folders named like the ones an export makes). A clip id is reduced to letters, digits, `_` and `-` in the file name, and two clips whose ids reduce to the same name stop the export.
+
+`podcast clips propose --platform PLATFORM --max N` and `podcast clips approve --ids ID,ID` write the same named document commands as the MCP tools, with one history step per change. Omit `--max` or pass zero for the configured limit; positive values cap new proposals, and negative values are rejected. List, report and audio export retain their existing paths.
 
 The Deliver stage saves a clip's title and approval with the host-only `update_social_clip_details` document command (one undo step): a title is trimmed, capped at 200 characters and refused if it holds control characters, an empty title clears it, and approving or unapproving sets `approved` and `review_required` together. A title that really changes also clears the clip's saved export reference (see the exported-files note below); approval alone does not. It is not an MCP tool.
 
