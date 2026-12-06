@@ -275,6 +275,44 @@ export async function writeKeeperMeta(
   );
 }
 
+/** Rewrite the WAV header and truncate `wavPath` to `byteLength` bytes. */
+export async function truncateKeeperWav(
+  sink: ByteSink,
+  wavPath: string,
+  header: Uint8Array,
+  byteLength: number,
+  bounded: <T>(op: Promise<T>, label: string, timeoutMs?: number) => Promise<T>,
+  readTimeoutMs: number,
+  writeTimeoutMs: number,
+): Promise<void> {
+  if (sink.rewriteHeader) {
+    await bounded(
+      sink.rewriteHeader(wavPath, header, byteLength),
+      "pause truncate",
+      writeTimeoutMs,
+    );
+    return;
+  }
+  const existing = await bounded(
+    sink.read(wavPath),
+    "pause truncate read",
+    readTimeoutMs,
+  );
+  if (!existing || existing.byteLength < byteLength) {
+    throw new Error(
+      "The finalized full-quality recording changed before its details were saved.",
+    );
+  }
+  const trimmed = new Uint8Array(byteLength);
+  trimmed.set(existing.subarray(0, byteLength));
+  trimmed.set(header, 0);
+  await bounded(
+    sink.write(wavPath, trimmed),
+    "pause truncate write",
+    writeTimeoutMs,
+  );
+}
+
 export type KeeperSegmentRef = {
   takeIndex: number;
   segmentIndex: number;

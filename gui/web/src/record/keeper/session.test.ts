@@ -1199,3 +1199,154 @@ describe("KeeperSession clipping", () => {
     expect(events.every((e) => e.regions.length === 0)).toBe(true);
   });
 });
+
+describe("KeeperSession pause cutoff truncation", () => {
+  const rate = KEEPER_SAMPLE_RATE;
+  const hot = (n: number, at: number, total: number) => {
+    const out = new Float32Array(total);
+    out.fill(0.9, at, at + n);
+    return out;
+  };
+
+  it("truncates overrun WAV bytes, header, metadata, hash, and clipping regions on late pause", async () => {
+    const sink = new MemorySink();
+    const events: KeeperClipEvent[] = [];
+    const session = new KeeperSession(sink, undefined, {
+      onClipping: (e) => events.push(e),
+    });
+    await session.apply(recordingGate({ recordingMs: 100 }));
+    // Push 2000 ms of audio in separate frames (100 ms..2100 ms in take time) with hot bursts at 150 ms and 1500 ms (segment-relative).
+    session.push(new Float32Array(Math.round(rate * 0.15)).fill(0.1), rate);
+    session.push(hot(480, 0, 480), rate);
+    session.push(new Float32Array(Math.round(rate * 1.34)).fill(0.1), rate);
+    session.push(hot(480, 0, 480), rate);
+    session.push(new Float32Array(Math.round(rate * 0.49)).fill(0.1), rate);
+    await session.flush();
+    // Late pause at take clock 450 ms -> keep 350 ms (16_800 samples).
+    await session.apply(
+      recordingGate({
+        roomState: "paused",
+        recordingMs: 450,
+        pauseCutoffMs: 450,
+      }),
+    );
+
+    const expectedSamples = Math.round((350 * rate) / 1000);
+    const expectedByteLength = 44 + expectedSamples * 2;
+    const wav = sink.files.get(segmentPath(0))!;
+    expect(wav.byteLength).toBe(expectedByteLength);
+    const header = parseWavHeader(wav.buffer);
+    expect(header.dataSize).toBe(expectedSamples * 2);
+
+    const metaBytes = await sink.read(keeperMetaPath(segmentPath(0)));
+    const meta = parseKeeperMeta(metaBytes)!;
+    expect(meta.complete).toBe(true);
+    expect(meta.samplesWritten).toBe(expectedSamples);
+    expect(meta.byteLength).toBe(expectedByteLength);
+    expect(meta.fileSha256).toBe(await sha256Hex(wav));
+    expect(meta.clippingRegions).toEqual([{ startMs: 150, endMs: 160 }]);
+    expect(events.at(-1)?.regions).toEqual([{ startMs: 150, endMs: 160 }]);
+    expect(session.files[0]?.samplesWritten).toBe(expectedSamples);
+  });
+
+  it("keeps all samples when samplesWritten is within pauseCutoffMs", async () => {
+    const sink = new MemorySink();
+    const session = new KeeperSession(sink);
+    await session.apply(recordingGate({ recordingMs: 0 }));
+    session.push(tone(440, 0.2), rate);
+    await session.flush();
+    await session.apply(
+      recordingGate({
+        roomState: "paused",
+        recordingMs: 500,
+        pauseCutoffMs: 500,
+      }),
+    );
+    const expectedSamples = Math.round(rate * 0.2);
+    const wav = sink.files.get(segmentPath(0))!;
+    expect(wav.byteLength).toBe(44 + expectedSamples * 2);
+    expect(session.files[0]?.samplesWritten).toBe(expectedSamples);
+  });
+
+  it("discards a segment opened at or after pauseCutoffMs and reuses its index", async () => {
+    const sink = new MemorySink();
+    const events: KeeperClipEvent[] = [];
+    const session = new KeeperSession(sink, undefined, {
+      onClipping: (e) => events.push(e),
+    });
+    await session.apply(recordingGate({ recordingMs: 500 }));
+    session.push(hot(rate * 0.1, 0, rate * 0.1), rate);
+    await session.flush();
+    await session.apply(
+      recordingGate({
+        roomState: "paused",
+        recordingMs: 400,
+        pauseCutoffMs: 400,
+      }),
+    );
+    expect(sink.files.has(segmentPath(0))).toBe(false);
+    expect(sink.files.has(keeperMetaPath(segmentPath(0)))).toBe(false);
+    expect(session.segmentsOpened(0)).toBe(0);
+    expect(events.at(-1)?.regions).toEqual([]);
+
+    await session.apply(recordingGate({ recordingMs: 400 }));
+    session.push(tone(440, 0.1), rate);
+    await session.dispose();
+    expect(session.files.map((f) => f.segmentIndex)).toEqual([0]);
+    expect(session.files[0]?.joinOffsetMs).toBe(400);
+  });
+
+  it("truncates cleanly when sink.rewriteHeader is absent", async () => {
+    const backing = new MemorySink();
+    const sink = {
+      write: backing.write.bind(backing),
+      read: backing.read.bind(backing),
+      remove: backing.remove.bind(backing),
+      open: backing.open.bind(backing),
+      nextSegmentIndex: backing.nextSegmentIndex.bind(backing),
+    };
+    const session = new KeeperSession(sink);
+    await session.apply(recordingGate({ recordingMs: 0 }));
+    session.push(tone(440, 0.4), rate);
+    await session.flush();
+    await session.apply(
+      recordingGate({
+        roomState: "paused",
+        recordingMs: 150,
+        pauseCutoffMs: 150,
+      }),
+    );
+    const expectedSamples = Math.round((150 * rate) / 1000);
+    const wav = backing.files.get(segmentPath(0))!;
+    expect(wav.byteLength).toBe(44 + expectedSamples * 2);
+    expect(parseWavHeader(wav.buffer).dataSize).toBe(expectedSamples * 2);
+    expect(session.files[0]?.samplesWritten).toBe(expectedSamples);
+    expect(session.files[0]?.fileSha256).toBe(await sha256Hex(wav));
+  });
+
+  it("fails without writing complete metadata if rewriteHeader throws", async () => {
+    const sink = new MemorySink();
+    sink.rewriteHeader = async () => {
+      throw new Error("truncate failed");
+    };
+    const failures: Error[] = [];
+    const session = new KeeperSession(sink, (e) => failures.push(e));
+    await session.apply(recordingGate({ recordingMs: 0 }));
+    session.push(tone(440, 0.4), rate);
+    await session.flush();
+    await session.apply(
+      recordingGate({
+        roomState: "paused",
+        recordingMs: 150,
+        pauseCutoffMs: 150,
+      }),
+    );
+    expect(session.error?.message).toBe("truncate failed");
+    expect(failures).toHaveLength(1);
+    const meta = parseKeeperMeta(
+      await sink.read(keeperMetaPath(segmentPath(0))),
+    );
+    expect(meta?.complete).toBe(false);
+    expect(session.files).toEqual([]);
+  });
+});

@@ -420,29 +420,49 @@ test.describe("End room from the Record header", () => {
           ).toHaveAttribute("data-width", "phone");
           const end = headerEnd(host!);
           await expect(end).toBeVisible();
-          const box = (await end.boundingBox())!;
-          expect(box.height).toBeGreaterThanOrEqual(TOUCH_MIN);
-          expect(box.x).toBeGreaterThanOrEqual(0);
-          expect(box.x + box.width).toBeLessThanOrEqual(size.width);
-          const overflow = await host!.evaluate(
-            () =>
-              document.documentElement.scrollWidth -
-              document.documentElement.clientWidth,
-          );
-          expect(overflow).toBeLessThanOrEqual(0);
-          for (const sibling of [
-            ".sys-room-view-session",
-            ".sys-room-view-header--embedded .sys-pill",
-          ]) {
-            const other = await host!.locator(sibling).first().boundingBox();
-            if (!other) continue;
-            const apart =
-              box.y >= other.y + other.height ||
-              other.y >= box.y + box.height ||
-              box.x >= other.x + other.width ||
-              other.x >= box.x + box.width;
-            expect(apart, `${sibling} overlaps End room`).toBe(true);
-          }
+          // Measure End room and its header siblings in one synchronous browser
+          // layout read inside expect.poll so a React reflow at 360 px cannot
+          // split pre-reflow and post-reflow boxes (#5440).
+          const measureLayout = () =>
+            end.evaluate(
+              (button, { width, minTouch }) => {
+                const box = button.getBoundingClientRect();
+                const overlaps = [
+                  ".sys-room-view-session",
+                  ".sys-room-view-header--embedded .sys-pill",
+                ].filter((selector) => {
+                  const el = document.querySelector(selector);
+                  if (!el) return false;
+                  const other = el.getBoundingClientRect();
+                  const apart =
+                    box.top >= other.bottom ||
+                    other.top >= box.bottom ||
+                    box.left >= other.right ||
+                    other.left >= box.right;
+                  return !apart;
+                });
+                const overflow =
+                  document.documentElement.scrollWidth -
+                  document.documentElement.clientWidth;
+                return {
+                  heightOk: box.height >= minTouch,
+                  withinWidth: box.left >= 0 && box.right <= width,
+                  overflowOk: overflow <= 0,
+                  overlaps,
+                  height: box.height,
+                  left: box.left,
+                  right: box.right,
+                  overflow,
+                };
+              },
+              { width: size.width, minTouch: TOUCH_MIN },
+            );
+          await expect.poll(measureLayout).toMatchObject({
+            heightOk: true,
+            withinWidth: true,
+            overflowOk: true,
+            overlaps: [],
+          });
         });
       });
     });

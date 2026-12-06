@@ -7,6 +7,8 @@ import {
   emptyKeeperCursor,
   type KeeperGate,
   type OpenSegment,
+  type PauseCutoff,
+  pauseCutoffSamples,
   planKeeperSegment,
 } from "./segments";
 import {
@@ -17,6 +19,7 @@ import {
   keeperWavPath,
   parseKeeperMeta,
   removeBestEffort,
+  truncateKeeperWav,
   writeKeeperMeta,
 } from "./store";
 
@@ -478,7 +481,11 @@ export class KeeperSession {
     let plan = planKeeperSegment(gate, this.cursor);
     this.writing = false;
     if (plan.close) {
-      await this.finalizeOpen();
+      const pauseCutoff =
+        gate.roomState === "paused" && gate.pauseCutoffMs !== undefined
+          ? { takeIndex: gate.takeIndex, cutoffMs: gate.pauseCutoffMs }
+          : undefined;
+      await this.finalizeOpen(pauseCutoff);
       if (this.failure) {
         return;
       }
@@ -506,13 +513,15 @@ export class KeeperSession {
     this.writing = plan.write && !this.failure;
   }
 
-  private async finalizeOpen(): Promise<void> {
+  private async finalizeOpen(pauseCutoff?: PauseCutoff): Promise<void> {
     await this.flush();
     await this.sealed;
     this.sealed = null;
     const segment = this.segments[0];
     try {
-      if (segment?.stream) await this.finalizeWriter(segment);
+      if (segment?.stream) {
+        await this.finalizeWriter(segment, false, pauseCutoff);
+      }
     } finally {
       this.clearOpenSegment();
     }
@@ -521,6 +530,7 @@ export class KeeperSession {
   private async finalizeWriter(
     segment: SegmentWriter,
     full = false,
+    pauseCutoff?: PauseCutoff,
   ): Promise<void> {
     const { open, stream, wavPath, samples: samplesWritten } = segment;
     if (!stream) return;
@@ -530,59 +540,91 @@ export class KeeperSession {
       await this.closeBounded(stream, samplesWritten);
       return;
     }
-    if (samplesWritten === 0) {
-      await this.discardEmpty(open, stream, wavPath);
+    const keptSamples = full
+      ? samplesWritten
+      : pauseCutoffSamples(
+          open,
+          samplesWritten,
+          KEEPER_SAMPLE_RATE,
+          pauseCutoff,
+        );
+    if (keptSamples === 0) {
+      if (segment.clipping.truncateToSamples(0)) {
+        this.emitClipping(segment);
+      }
+      await this.discardEmpty(open, stream, wavPath, samplesWritten);
       return;
     }
-    let closing = false;
-    try {
-      await this.bounded(
-        stream.write(
-          pcmWavHeader(
-            samplesWritten * BYTES_PER_SAMPLE,
-            KEEPER_SAMPLE_RATE,
-            1,
-          ),
-          0,
-        ),
-        "final header write",
-      );
-      closing = true;
-      await this.bounded(
-        stream.close(),
-        "close",
-        this.closeTimeoutMs(samplesWritten),
-      );
-    } catch (error) {
-      this.fail(error);
-      if (!closing) {
+    const header = pcmWavHeader(
+      keptSamples * BYTES_PER_SAMPLE,
+      KEEPER_SAMPLE_RATE,
+      1,
+    );
+    if (keptSamples === samplesWritten) {
+      try {
+        await this.bounded(stream.write(header, 0), "final header write");
+      } catch (error) {
+        this.fail(error);
         await this.closeBounded(stream, samplesWritten);
-      } else {
-        void Promise.resolve()
-          .then(() => stream.abort?.())
-          .catch(() => undefined);
+        return;
       }
-      return;
+      if (!(await this.closeStreamOrAbort(stream, samplesWritten))) return;
+    } else {
+      if (!(await this.closeStreamOrAbort(stream, samplesWritten))) return;
+      try {
+        await truncateKeeperWav(
+          this.sink,
+          wavPath,
+          header,
+          WAV_HEADER_BYTES + keptSamples * BYTES_PER_SAMPLE,
+          (op, label, timeoutMs) => this.bounded(op, label, timeoutMs),
+          this.hashTimeoutMs(samplesWritten),
+          this.closeTimeoutMs(keptSamples),
+        );
+      } catch (error) {
+        this.fail(error);
+        return;
+      }
+      segment.samples = keptSamples;
+      if (segment.clipping.truncateToSamples(keptSamples)) {
+        this.emitClipping(segment);
+      }
     }
     try {
       const fingerprint = await this.bounded(
         keeperFileFingerprint(this.sink, wavPath),
         "final WAV hash",
-        this.hashTimeoutMs(samplesWritten),
+        this.hashTimeoutMs(keptSamples),
       );
       if (
         !fingerprint ||
         fingerprint.byteLength !==
-          WAV_HEADER_BYTES + samplesWritten * BYTES_PER_SAMPLE
+          WAV_HEADER_BYTES + keptSamples * BYTES_PER_SAMPLE
       ) {
         throw new Error(
           "The finalized full-quality recording changed before its details were saved.",
         );
       }
-      await this.writeMeta(segment, samplesWritten, true, fingerprint);
+      await this.writeMeta(segment, keptSamples, true, fingerprint);
     } catch (error) {
       this.fail(error);
       throw error;
+    }
+  }
+
+  private async closeStreamOrAbort(
+    stream: ByteStream,
+    samples: number,
+  ): Promise<boolean> {
+    try {
+      await this.bounded(stream.close(), "close", this.closeTimeoutMs(samples));
+      return true;
+    } catch (error) {
+      this.fail(error);
+      void Promise.resolve()
+        .then(() => stream.abort?.())
+        .catch(() => undefined);
+      return false;
     }
   }
 
@@ -595,16 +637,9 @@ export class KeeperSession {
     open: OpenSegment,
     stream: ByteStream,
     wavPath: string,
+    samplesWritten = 0,
   ): Promise<void> {
-    try {
-      await this.bounded(stream.close(), "close", this.closeTimeoutMs(0));
-    } catch (error) {
-      this.fail(error);
-      void Promise.resolve()
-        .then(() => stream.abort?.())
-        .catch(() => undefined);
-      return;
-    }
+    if (!(await this.closeStreamOrAbort(stream, samplesWritten))) return;
     // The WAV goes first: the index scan counts WAVs, so a failed removal must
     // leave the meta that lets a reload recognise and drop the empty pair.
     if (

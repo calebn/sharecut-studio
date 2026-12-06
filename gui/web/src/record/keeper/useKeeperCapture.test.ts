@@ -1341,4 +1341,33 @@ describe("useKeeperCapture segment reports", () => {
     rerender({ snapshot: { ...snap, state: "stopped", takes: [take] } });
     expect(report).toHaveBeenCalledTimes(1);
   });
+
+  it("forwards pauseCutoffMs only when paused with positive recording_ms", async () => {
+    const applySpy = vi.spyOn(KeeperSession.prototype, "apply");
+    const stream = { getTracks: () => [] } as unknown as MediaStream;
+    const { result, rerender } = renderHook(
+      ({ snapshot }: { snapshot: RecordSnapshot }) =>
+        useKeeperCapture({ ...args, snapshot, enabled: true, stream }),
+      { initialProps: { snapshot: { ...snap, recording_ms: 1_200 } } },
+    );
+    await waitFor(() => expect(result.current.recordingLocally).toBe(true));
+    expect(applySpy).toHaveBeenCalled();
+    expect(
+      applySpy.mock.calls.every(([gate]) => gate.pauseCutoffMs === undefined),
+    ).toBe(true);
+
+    applySpy.mockClear();
+    rerender({
+      snapshot: { ...snap, state: "paused", recording_ms: 25_049 },
+    });
+    await waitFor(() => expect(applySpy).toHaveBeenCalledTimes(1));
+    expect(applySpy.mock.calls[0]?.[0].pauseCutoffMs).toBe(25_049);
+
+    applySpy.mockClear();
+    rerender({
+      snapshot: { ...snap, state: "stopped", recording_ms: 0 },
+    });
+    await waitFor(() => expect(applySpy).toHaveBeenCalledTimes(1));
+    expect(applySpy.mock.calls[0]?.[0].pauseCutoffMs).toBeUndefined();
+  });
 });

@@ -91,6 +91,36 @@ describe("ClipRegionTracker", () => {
     expect(t.regionsMs()).toEqual([]);
     expect(t.truncated).toBe(false);
   });
+
+  it("truncates spans to a sample cutoff and drops spans beyond it", () => {
+    const t = new ClipRegionTracker();
+    t.observe(ms(100), ms(300));
+    t.observe(ms(2000), ms(2500));
+    expect(t.truncateToSamples(ms(3000))).toBe(false);
+    expect(t.truncateToSamples(ms(2200))).toBe(true);
+    expect(t.regionsMs()).toEqual([
+      { startMs: 100, endMs: 301 },
+      { startMs: 2000, endMs: 2200 },
+    ]);
+    expect(t.truncateToSamples(ms(1500))).toBe(true);
+    expect(t.regionsMs()).toEqual([{ startMs: 100, endMs: 301 }]);
+    expect(t.truncateToSamples(0)).toBe(true);
+    expect(t.regionsMs()).toEqual([]);
+    expect(t.truncateToSamples(0)).toBe(false);
+  });
+
+  it("clears the truncated flag when truncation removes tail spans after hitting the cap", () => {
+    const t = new ClipRegionTracker();
+    for (let i = 0; i < MAX_CLIP_REGIONS; i++) {
+      t.observe(ms(i * 5000), ms(i * 5000 + 10));
+    }
+    const lastStart = (MAX_CLIP_REGIONS - 1) * 5000;
+    t.observe(ms(lastStart + 60_000), ms(lastStart + 60_010));
+    expect(t.truncated).toBe(true);
+    expect(t.truncateToSamples(ms(lastStart))).toBe(true);
+    expect(t.truncated).toBe(false);
+    expect(t.regionsMs()).toHaveLength(MAX_CLIP_REGIONS - 1);
+  });
 });
 
 describe("serialize / parse", () => {

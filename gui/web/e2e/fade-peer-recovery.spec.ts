@@ -45,7 +45,11 @@ test("refreshes a refused fade before retry while peer projections stay delayed"
       expect(await pair()).toEqual([0, 0]);
       const refusal = page.waitForResponse((response) => {
         const body = response.request().postDataJSON();
-        return body?.type === "SetClipFade" && response.status() === 409;
+        return (
+          body?.type === "SetClipFade" &&
+          response.status() === 409 &&
+          response.headers()["x-sharecut-error-code"] !== "client_outdated"
+        );
       });
       await block.locator(".fade-corner.out").focus();
       await page.keyboard.press("ArrowLeft");
