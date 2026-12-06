@@ -13,20 +13,19 @@ from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.engines.audio_audit import build_reconciliation_caches
 from podcast_mcp.engines.pcm_cache import TrackRmsCacheSet
 from podcast_mcp.models import EpisodeProject
-from podcast_mcp.util.project_state import snapshot_project
 
 
 class PeerCopyLags:
     """``TrackRmsCacheSet.path_lag_sec`` over a project, decoded and measured on first use.
 
     Safe to share across the threads that gather candidates: the decode happens once.
-    The project is copied when this is made, on the caller's thread: a candidate worker
-    inside a mutation then builds from that copy without the project lock the mutating
-    thread holds (#1471).
+    Holds ``project`` read-only without eagerly deep-copying it; callers must not mutate
+    ``project`` while worker threads call :meth:`sec`, so worker builds pass
+    ``private_copy=True`` without taking the project lock (#1471, #2364).
     """
 
     def __init__(self, project: EpisodeProject) -> None:
-        self._project = snapshot_project(project)
+        self._project = project
         self._caches: TrackRmsCacheSet | None = None
         self._lock = threading.Lock()
 

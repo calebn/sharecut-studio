@@ -35,7 +35,8 @@ from podcast_mcp.edits.audio_cache import (
 from podcast_mcp.edits.join_cost_spectral import (
     SpectralJoinDetector,
     SpectralSide,
-    measure_spectral_side,
+    SpliceSideFeatures,
+    measure_splice_side_features,
 )
 from podcast_mcp.edits.join_detectors import DetectorHit
 from podcast_mcp.edits.join_speech import find_speech_crossings
@@ -49,8 +50,6 @@ from podcast_mcp.models import EpisodeProject
 from podcast_mcp.util.binaries import resolve_ffmpeg
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.dsp import (
-    DIGITAL_SILENCE_RMS,
-    autocorr_peak,
     clamp01,
     linear_rms,
     rms_db,
@@ -79,9 +78,6 @@ _CALIBRATE_MARGIN = 1.15
 _ONSET_UNDER_VOICE_DB = 35.0
 _ONSET_RAMP_START_DB = 5.0
 _ONSET_RAMP_DB = 20.0
-# Speech F0 search range for the f0_jump detector.
-_F0_MIN_HZ = 70.0
-_F0_MAX_HZ = 400.0
 _DISCLAIMER = (
     "Fail-closed multi-detector join cost (TTS/forensic fusion). "
     "Not PEAQ/POLQA and not a human-ear guarantee - prefer leave-in when unsure."
@@ -201,67 +197,34 @@ def _rms(x: np.ndarray) -> float:
     return linear_rms(x, epsilon=1e-20)
 
 
-def _hann(n: int) -> np.ndarray:
-    if n <= 1:  # pragma: no cover
-        return np.ones(max(n, 0), dtype=np.float64)
-    return 0.5 - 0.5 * np.cos(2.0 * np.pi * np.arange(n) / (n - 1))
-
-
-def _stft_mags(samples: np.ndarray, *, n_fft: int = 256, hop: int = 64) -> np.ndarray:
-    if samples.size < n_fft:  # pragma: no cover
-        return np.empty((0, n_fft // 2 + 1), dtype=np.float64)
-    win = _hann(n_fft)
-    frames = 1 + (samples.size - n_fft) // hop
-    out = np.empty((frames, n_fft // 2 + 1), dtype=np.float64)
-    for i in range(frames):
-        s = i * hop
-        frame = samples[s : s + n_fft].astype(np.float64) * win
-        out[i] = np.abs(np.fft.rfft(frame))
-    return out
-
-
-def _estimate_f0(samples: np.ndarray, sr: int) -> float | None:
-    if samples.size < sr * 0.02 or _rms(samples) < DIGITAL_SILENCE_RMS:
+def _click_hit(
+    left: np.ndarray, right: np.ndarray, config: JoinContinuityConfig
+) -> DetectorHit | None:
+    w = min(32, left.size, right.size)
+    if w < 4:
         return None
-    peak = autocorr_peak(samples, sr, fmin=_F0_MIN_HZ, fmax=_F0_MAX_HZ)
-    if peak is None or peak[1] < 0.3:  # pragma: no cover
-        return None
-    return peak[0]
+    region = np.concatenate([left[-w:].astype(np.float64), right[:w].astype(np.float64)])
+    d2 = np.diff(np.diff(region))
+    local = _rms(region) + 1e-8
+    spike = float(np.max(np.abs(d2))) / local if d2.size else 0.0
+    return DetectorHit(
+        "click", _clamp01(spike / 12.0), config.weight_click, {"spike_over_rms": round(spike, 4)}
+    )
 
 
-def _bicoherence_proxy(left: np.ndarray, right: np.ndarray, sr: int) -> float:
-    """Band-limited magnitude correlation change (200 Hz-2 kHz) across splice."""
-    n_fft = 256
-    if left.size < n_fft or right.size < n_fft:
-        return 0.3
-    win = _hann(n_fft)
-    la = np.abs(np.fft.rfft(left[-n_fft:].astype(np.float64) * win))
-    ra = np.abs(np.fft.rfft(right[:n_fft].astype(np.float64) * win))
-    freqs = np.fft.rfftfreq(n_fft, d=1.0 / sr)
-    mask = (freqs >= 200.0) & (freqs <= 2000.0)
-    if not np.any(mask):  # pragma: no cover
-        return 0.3
-    a, b = la[mask], ra[mask]
-    a = a / (np.linalg.norm(a) + 1e-20)
-    b = b / (np.linalg.norm(b) + 1e-20)
-    corr = float(np.dot(a, b))
-    return _clamp01(1.0 - corr)
-
-
-def _late_energy_ratio(right: np.ndarray, sr: int) -> float:
-    """RIR proxy: late energy 50-200 ms vs early peak after resume."""
-    if right.size < int(0.05 * sr):
-        return 0.0
-    early_n = int(0.05 * sr)
-    late0 = int(0.05 * sr)
-    late1 = min(right.size, int(0.20 * sr))
-    early = _rms(right[:early_n])
-    late = _rms(right[late0:late1]) if late1 > late0 else 0.0
-    if early < 1e-6:
-        return _clamp01(late * 50.0)
-    ratio = late / (early + 1e-20)
-    # Natural speech decay vs mismatched bed - elevated late energy scores higher
-    return _clamp01((ratio - 0.15) / 0.85)
+def _onset_hit(right_f: SpliceSideFeatures, config: JoinContinuityConfig) -> DetectorHit:
+    if right_f.onset_early_db is None:  # pragma: no cover
+        return DetectorHit("onset_collision", 0.5, config.weight_onset, {"error": "short"})
+    early_db = right_f.onset_early_db
+    onset_db = config.voice_db - _ONSET_UNDER_VOICE_DB
+    onset_score = (
+        _clamp01((early_db - onset_db - _ONSET_RAMP_START_DB) / _ONSET_RAMP_DB)
+        if math.isfinite(onset_db) and early_db > onset_db
+        else 0.0
+    )
+    return DetectorHit(
+        "onset_collision", onset_score, config.weight_onset, {"early_db": round(early_db, 2)}
+    )
 
 
 def score_splice_samples(
@@ -271,38 +234,30 @@ def score_splice_samples(
     sample_rate: int,
     config: JoinContinuityConfig,
     _spectral_sides: tuple[SpectralSide, SpectralSide] | None = None,
+    _splice_sides: tuple[SpliceSideFeatures, SpliceSideFeatures] | None = None,
 ) -> tuple[float, list[DetectorHit]]:
     if left.size < 8 or right.size < 8:
         hit = DetectorHit(
-            "insufficient_audio",
-            1.0,
-            2.0,
-            {"left": int(left.size), "right": int(right.size)},
+            "insufficient_audio", 1.0, 2.0, {"left": int(left.size), "right": int(right.size)}
         )
         return 1.0, [hit]
 
+    left_f, right_f = (
+        _splice_sides
+        if _splice_sides is not None
+        else (
+            measure_splice_side_features(left, sample_rate=sample_rate, from_end=True),
+            measure_splice_side_features(right, sample_rate=sample_rate, from_end=False),
+        )
+    )
     hits: list[DetectorHit] = []
 
     # Click on raw abutment (pre-fade) - micro-fades mask impulses.
-    mid = left.size
-    raw_join = np.concatenate([left.astype(np.float64), right.astype(np.float64)])
-    w = min(32, mid, raw_join.size - mid)
-    if w >= 4:
-        region = raw_join[mid - w : mid + w]
-        d2 = np.diff(np.diff(region))
-        local = _rms(region) + 1e-8
-        spike = float(np.max(np.abs(d2))) / local if d2.size else 0.0
-        hits.append(
-            DetectorHit(
-                "click",
-                _clamp01(spike / 12.0),
-                config.weight_click,
-                {"spike_over_rms": round(spike, 4)},
-            )
-        )
+    click = _click_hit(left, right, config)
+    if click is not None:
+        hits.append(click)
 
-    pre_db = rms_db(left[-min(left.size, int(0.05 * sample_rate)) :])
-    post_db = rms_db(right[: min(right.size, int(0.05 * sample_rate))])
+    pre_db, post_db = left_f.edge_db, right_f.edge_db
     jump = abs(post_db - pre_db)
     hits.append(
         DetectorHit(
@@ -313,12 +268,11 @@ def score_splice_samples(
         )
     )
 
-    n_fft = 256
-    pre_m = _stft_mags(left[-(n_fft * 2) :], n_fft=n_fft, hop=n_fft // 2)
-    post_m = _stft_mags(right[: n_fft * 2], n_fft=n_fft, hop=n_fft // 2)
-    if pre_m.size and post_m.size:
-        a, b = pre_m[-1], post_m[0]
-        flux = float(np.linalg.norm(b - a) / (np.linalg.norm(a) + np.linalg.norm(b) + 1e-9))
+    if left_f.flux_mag is not None and right_f.flux_mag is not None:
+        flux = float(
+            np.linalg.norm(right_f.flux_mag - left_f.flux_mag)
+            / (left_f.flux_norm + right_f.flux_norm + 1e-9)
+        )
         hits.append(
             DetectorHit(
                 "spectral_flux",
@@ -343,16 +297,12 @@ def score_splice_samples(
             "weighted_spectral_join": config.weight_weighted_spectral,
         },
     )
-    hits.extend(spectral.detect(sides=_spectral_sides))
+    spectral_pair = (
+        _spectral_sides if _spectral_sides is not None else (left_f.spectral, right_f.spectral)
+    )
+    hits.extend(spectral.detect(sides=spectral_pair))
 
-    def floor_db(x: np.ndarray) -> float:
-        hop = max(1, int(0.01 * sample_rate))
-        vals = [_rms(x[i : i + hop]) for i in range(0, max(0, x.size - hop), hop)]
-        if not vals:  # pragma: no cover
-            return rms_db(x)
-        return 20.0 * float(np.log10(float(np.percentile(vals, 10)) + 1e-20))
-
-    nf = abs(floor_db(left) - floor_db(right))
+    nf = abs(left_f.floor_db - right_f.floor_db)
     hits.append(
         DetectorHit(
             "noise_floor",
@@ -362,8 +312,7 @@ def score_splice_samples(
         )
     )
 
-    f0_l = _estimate_f0(left, sample_rate)
-    f0_r = _estimate_f0(right, sample_rate)
+    f0_l, f0_r = left_f.f0, right_f.f0
     if f0_l and f0_r:
         ratio = max(f0_l, f0_r) / (min(f0_l, f0_r) + 1e-9)
         hits.append(
@@ -384,46 +333,22 @@ def score_splice_samples(
             )
         )
 
-    edge = right[: min(right.size, int(0.03 * sample_rate))]
-    if edge.size >= 8:
-        early_db = rms_db(edge[: max(1, edge.size // 3)])
-        onset_db = config.voice_db - _ONSET_UNDER_VOICE_DB
-        onset_score = (
-            _clamp01((early_db - onset_db - _ONSET_RAMP_START_DB) / _ONSET_RAMP_DB)
-            if math.isfinite(onset_db) and early_db > onset_db
-            else 0.0
-        )
-        hits.append(
-            DetectorHit(
-                "onset_collision",
-                onset_score,
-                config.weight_onset,
-                {"early_db": round(early_db, 2)},
-            )
-        )
-    else:  # pragma: no cover
-        hits.append(DetectorHit("onset_collision", 0.5, config.weight_onset, {"error": "short"}))
+    hits.append(_onset_hit(right_f, config))
 
-    bic = _bicoherence_proxy(left, right, sample_rate)
-    hits.append(
-        DetectorHit(
-            "bicoherence_proxy",
-            bic,
-            config.weight_bicoherence,
-            {"score": round(bic, 4)},
-        )
+    bic = (
+        _clamp01(1.0 - float(np.dot(left_f.bic_unit, right_f.bic_unit)))
+        if left_f.bic_unit is not None and right_f.bic_unit is not None
+        else 0.3
     )
-    late = _late_energy_ratio(right, sample_rate)
     hits.append(
-        DetectorHit(
-            "late_energy_ratio",
-            late,
-            config.weight_late_energy,
-            {"score": round(late, 4)},
-        )
+        DetectorHit("bicoherence_proxy", bic, config.weight_bicoherence, {"score": round(bic, 4)})
+    )
+    late = right_f.late_energy
+    hits.append(
+        DetectorHit("late_energy_ratio", late, config.weight_late_energy, {"score": round(late, 4)})
     )
 
-    audibility = _spectral_audibility(left, right, config)
+    audibility = _spectral_audibility(left_f.full_db, right_f.full_db, config)
     if audibility < 1.0:
         hits = [
             replace(h, weight=h.weight * audibility) if h.name in _SHAPE_DETECTORS else h
@@ -447,11 +372,10 @@ _SHAPE_DETECTORS = frozenset(
 )
 
 
-def _spectral_audibility(left: np.ndarray, right: np.ndarray, cfg: JoinContinuityConfig) -> float:
+def _spectral_audibility(left_db: float, right_db: float, cfg: JoinContinuityConfig) -> float:
     if cfg.spectral_audibility_db <= 0:
         return 1.0
-    loud = max(rms_db(left), rms_db(right))
-    return _clamp01((loud - cfg.inaudible_floor_db) / cfg.spectral_audibility_db)
+    return _clamp01((max(left_db, right_db) - cfg.inaudible_floor_db) / cfg.spectral_audibility_db)
 
 
 def _inaudible_splice(
@@ -592,20 +516,24 @@ def _worst_placement(
         return _Placement(0.0, [quiet], True, 0, 0)
     shifts = _edge_shifts(cfg, sr)
     worst: _Placement | None = None
-    left_spectra: dict[int, SpectralSide] = {}
-    right_spectra: dict[int, SpectralSide] = {}
+    left_sides: dict[int, SpliceSideFeatures] = {}
+    right_sides: dict[int, SpliceSideFeatures] = {}
     for dl in shifts:
         for dr in shifts:
             left, right = _sides(samples, left_i + dl, right_i + dr, side)
-            spectra = None
+            side_pair = None
             if len(shifts) > 1 and left.size >= 8 and right.size >= 8:
-                if dl not in left_spectra:
-                    left_spectra[dl] = measure_spectral_side(left, sample_rate=sr, from_end=True)
-                if dr not in right_spectra:
-                    right_spectra[dr] = measure_spectral_side(right, sample_rate=sr, from_end=False)
-                spectra = (left_spectra[dl], right_spectra[dr])
+                if dl not in left_sides:
+                    left_sides[dl] = measure_splice_side_features(
+                        left, sample_rate=sr, from_end=True
+                    )
+                if dr not in right_sides:
+                    right_sides[dr] = measure_splice_side_features(
+                        right, sample_rate=sr, from_end=False
+                    )
+                side_pair = (left_sides[dl], right_sides[dr])
             risk, hits = score_splice_samples(
-                left, right, sample_rate=sr, config=cfg, _spectral_sides=spectra
+                left, right, sample_rate=sr, config=cfg, _splice_sides=side_pair
             )
             if worst is None or risk > worst.risk:
                 worst = _Placement(risk, hits, False, dl, dr)

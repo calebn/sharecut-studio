@@ -15,7 +15,12 @@ from podcast_mcp.edits.join_continuity import (
     JoinContinuityReport,
     _apply_calibration,
     _click_check_hires,
-    _late_energy_ratio,
+)
+from podcast_mcp.edits.join_cost_spectral import (
+    estimate_f0,
+    hann_window,
+    late_energy_ratio,
+    measure_splice_side_features,
 )
 from podcast_mcp.edits.join_labels import (
     JoinLabel,
@@ -53,15 +58,20 @@ def test_helper_edge_branches() -> None:
     from podcast_mcp.edits import join_continuity as jc
 
     assert jc._rms(np.array([])) == 0.0
-    assert jc._hann(1).size == 1
-    assert jc._stft_mags(np.zeros(10), n_fft=256).size == 0
-    assert jc._estimate_f0(np.zeros(100), 16000) is None
-    assert jc._estimate_f0(np.random.default_rng(0).normal(0, 1e-5, 800), 16000) is None
-    assert jc._bicoherence_proxy(np.zeros(10), np.zeros(10), 16000) == 0.3
+    assert hann_window(1).size == 1
+    short_side = measure_splice_side_features(np.zeros(10), sample_rate=16000, from_end=True)
+    assert short_side.flux_mag is None
+    assert short_side.bic_unit is None
+    assert estimate_f0(np.zeros(100), 16000) is None
+    assert estimate_f0(np.random.default_rng(0).normal(0, 1e-5, 800), 16000) is None
+    _, hits = jc.score_splice_samples(
+        np.zeros(10), np.zeros(10), sample_rate=16000, config=JoinContinuityConfig()
+    )
+    assert next(h for h in hits if h.name == "bicoherence_proxy").score == 0.3
     quiet = np.zeros(4000)
     quiet[2000:] = 0.01
-    assert jc._late_energy_ratio(quiet[:100], 16000) == 0.0
-    assert jc._late_energy_ratio(quiet, 16000) >= 0.0
+    assert late_energy_ratio(quiet[:100], 16000) == 0.0
+    assert late_energy_ratio(quiet, 16000) >= 0.0
 
 
 def test_ranker_feature_vector_and_defaults(tmp_path: Path) -> None:
@@ -249,7 +259,7 @@ def test_calibration_elevates(tmp_path: Path) -> None:
 
 def test_late_energy() -> None:
     right = np.concatenate([np.ones(100) * 0.5, np.ones(4000) * 0.2])
-    assert _late_energy_ratio(right, 16000) >= 0.0
+    assert late_energy_ratio(right, 16000) >= 0.0
 
 
 def test_click_hires(minimal_project: Path, sample_wav: Path) -> None:

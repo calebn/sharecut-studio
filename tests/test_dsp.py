@@ -52,6 +52,33 @@ def test_frame_rms_db_matches_scalar_rms_and_caps_frames() -> None:
     assert frame_rms_db(x, 0, 100).size == 0
 
 
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+@pytest.mark.parametrize("length", [0, 1, 159, 160, 161, 320, 480, 1003])
+@pytest.mark.parametrize("max_frames", [None, 0, 1, 2, -1])
+def test_frame_rms_db_non_overlapping_matches_strided_reference_bit_for_bit(
+    dtype: type[np.floating], length: int, max_frames: int | None
+) -> None:
+    from podcast_mcp.util.dsp import DIGITAL_SILENCE_RMS
+
+    rng = np.random.default_rng(19)
+    samples = (rng.standard_normal(length) * 0.25).astype(dtype)
+    if length >= 320:
+        samples[160:320] = 0.0
+    frame = 160
+    got = frame_rms_db(samples, frame, frame, max_frames=max_frames)
+    if length < frame:
+        expected = np.empty(0, dtype=np.float64)
+    else:
+        windows = np.lib.stride_tricks.sliding_window_view(samples, frame)[::frame]
+        if max_frames is not None:
+            windows = windows[:max_frames]
+        rms = np.sqrt(np.mean(np.square(windows, dtype=np.float64), axis=1))
+        expected = np.full(rms.shape, DIGITAL_SILENCE_DB, dtype=np.float64)
+        loud = rms >= DIGITAL_SILENCE_RMS
+        expected[loud] = 20.0 * np.log10(rms[loud])
+    np.testing.assert_array_equal(got, expected)
+
+
 def test_frame_band_db_reads_only_the_band_above_its_cutoff() -> None:
     rate = 16_000
     noise = np.random.default_rng(5).standard_normal(rate) * 10 ** (-30 / 20)

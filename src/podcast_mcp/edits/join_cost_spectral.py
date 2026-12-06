@@ -20,7 +20,13 @@ from functools import lru_cache
 import numpy as np
 
 from podcast_mcp.edits.join_detectors import DetectorHit
-from podcast_mcp.util.dsp import clamp01
+from podcast_mcp.util.dsp import (
+    DIGITAL_SILENCE_RMS,
+    autocorr_peak,
+    clamp01,
+    linear_rms,
+    rms_db,
+)
 
 log = logging.getLogger(__name__)
 
@@ -44,6 +50,44 @@ def _pad_frame(x: np.ndarray, n: int) -> np.ndarray:
     return pad
 
 
+@lru_cache(maxsize=8)
+def _lsf_unit_grid(n_fft: int = 512) -> tuple[np.ndarray, np.ndarray]:
+    """Read-only angle grid ``w`` and unit-circle points ``exp(1j * w)`` for LSF root search."""
+    w = np.linspace(0, np.pi, n_fft, endpoint=False)
+    z = np.exp(1j * w)
+    w.flags.writeable = False
+    z.flags.writeable = False
+    return w, z
+
+
+@lru_cache(maxsize=16)
+def hann_window(n: int) -> np.ndarray:
+    """Read-only periodic-endpoint Hann window matching ``0.5 - 0.5*cos(2*pi*i/(n-1))``."""
+    win = (
+        np.ones(max(n, 0), dtype=np.float64)
+        if n <= 1
+        else 0.5 - 0.5 * np.cos(2.0 * np.pi * np.arange(n) / (n - 1))
+    )
+    win.flags.writeable = False
+    return win
+
+
+@lru_cache(maxsize=16)
+def _dct_matrix(n_mfcc: int, n_m: int) -> np.ndarray:
+    """Read-only DCT-II cosine matrix for MFCC projection."""
+    mat = np.cos(np.pi * np.outer(np.arange(n_mfcc), np.arange(n_m) + 0.5) / n_m)
+    mat.flags.writeable = False
+    return mat
+
+
+@lru_cache(maxsize=16)
+def _rfft_freqs(n_fft: int, sr: int) -> np.ndarray:
+    """Read-only ``rfftfreq(n_fft, d=1.0 / sr)``."""
+    freqs = np.fft.rfftfreq(n_fft, d=1.0 / sr)
+    freqs.flags.writeable = False
+    return freqs
+
+
 def lpc_burg(x: np.ndarray, order: int) -> np.ndarray:
     """Burg LPC coefficients a[1..order] (a[0]=1 implied). Pure numpy."""
     x = np.asarray(x, dtype=np.float64)
@@ -53,62 +97,72 @@ def lpc_burg(x: np.ndarray, order: int) -> np.ndarray:
     f = x.copy()
     b = x.copy()
     a = np.zeros(order, dtype=np.float64)
-    e = float(np.dot(x, x) / n)
+    a_prev = np.empty(order, dtype=np.float64)
+    buf_f = np.empty(n, dtype=np.float64)
+    buf_b = np.empty(n, dtype=np.float64)
     for m in range(order):
-        num = -2.0 * float(np.dot(f[m + 1 :], b[m : n - 1]))
-        den = float(np.dot(f[m + 1 :], f[m + 1 :]) + np.dot(b[m : n - 1], b[m : n - 1]))
+        fv = f[m + 1 :]
+        bv = b[m : n - 1]
+        num = -2.0 * float(np.dot(fv, bv))
+        den = float(np.dot(fv, fv) + np.dot(bv, bv))
         if den <= 1e-20:
             break
         k = num / den
-        a_prev = a[:m].copy()
-        a[m] = k
         if m > 0:
-            a[:m] = a_prev + k * a_prev[::-1]
-        f_new = f[m + 1 :] + k * b[m : n - 1]
-        b_new = b[m : n - 1] + k * f[m + 1 :]
-        f = np.concatenate([f[: m + 1], f_new])
-        b = np.concatenate([b[:m], b_new, b[n - 1 :]])
-        e *= 1.0 - k * k
+            prev = a_prev[:m]
+            prev[:] = a[:m]
+            a[:m] = prev + k * prev[::-1]
+        a[m] = k
+        if m + 1 < order:
+            rem = fv.size
+            tf = buf_f[:rem]
+            tb = buf_b[:rem]
+            np.multiply(bv, k, out=tf)
+            tf += fv
+            np.multiply(fv, k, out=tb)
+            bv += tb
+            fv[:] = tf
     return a
 
 
 def lpc_to_lsf(a: np.ndarray) -> np.ndarray:
     """Convert LPC a[1..p] to line spectral frequencies in (0, pi)."""
     p = a.size
-    # Polynomial A(z) = 1 + a1 z^-1 + ... + ap z^-p
-    aa = np.concatenate([[1.0], a])
-    # P(z) = A(z) + z^-(p+1) A(z^-1); Q(z) = A(z) - z^-(p+1) A(z^-1)
-    p_poly = np.zeros(p + 2, dtype=np.float64)
-    q_poly = np.zeros(p + 2, dtype=np.float64)
-    for i in range(p + 1):
-        p_poly[i] += aa[i]
-        p_poly[p + 1 - i] += aa[i]
-        q_poly[i] += aa[i]
-        q_poly[p + 1 - i] -= aa[i]
-    # Roots on unit circle via Chebyshev / polynomial roots on cos
-    # Evaluate odd/even polynomials via FFT-style frequency grid
-    n_fft = 512
-    w = np.linspace(0, np.pi, n_fft, endpoint=False)
-    z = np.exp(1j * w)
-    # Evaluate P and Q on unit circle
+    aa = np.empty(p + 1, dtype=np.float64)
+    aa[0] = 1.0
+    aa[1:] = a
+    p_poly = np.empty(p + 2, dtype=np.float64)
+    q_poly = np.empty(p + 2, dtype=np.float64)
+    p_poly[: p + 1] = aa
+    p_poly[p + 1] = 0.0
+    p_poly[1:] += aa[::-1]
+    q_poly[: p + 1] = aa
+    q_poly[p + 1] = 0.0
+    q_poly[1:] -= aa[::-1]
+    w, z = _lsf_unit_grid(512)
     pz = np.polyval(p_poly[::-1], z)
     qz = np.polyval(q_poly[::-1], z)
-    # Find zero crossings of imag/real parts as LSF candidates
-    lsfs: list[float] = []
+    lsf_parts: list[np.ndarray] = []
     for arr in (np.real(pz), np.real(qz)):
-        for i in range(len(arr) - 1):
-            if arr[i] == 0:
-                lsfs.append(float(w[i]))
-            elif arr[i] * arr[i + 1] < 0:
-                t = arr[i] / (arr[i] - arr[i + 1])
-                lsfs.append(float(w[i] + t * (w[i + 1] - w[i])))
-    lsfs = sorted(set(round(x, 8) for x in lsfs if 0 < x < np.pi))
-    # Pad/truncate to order
+        a0 = arr[:-1]
+        a1 = arr[1:]
+        z_idx = np.flatnonzero(a0 == 0.0)
+        if z_idx.size:
+            lsf_parts.append(w[z_idx])
+        c_idx = np.flatnonzero(a0 * a1 < 0.0)
+        if c_idx.size:
+            t = a0[c_idx] / (a0[c_idx] - a1[c_idx])
+            lsf_parts.append(w[c_idx] + t * (w[c_idx + 1] - w[c_idx]))
+    if lsf_parts:
+        raw = np.concatenate(lsf_parts)
+        raw = raw[(raw > 0.0) & (raw < np.pi)]
+        lsfs = sorted({round(float(x), 8) for x in raw.tolist()})
+    else:
+        lsfs = []
     out = np.zeros(p, dtype=np.float64)
     take = lsfs[:p]
     out[: len(take)] = take
     if len(take) < p:
-        # fill evenly
         fill = np.linspace(0.1, np.pi - 0.1, p)
         out[len(take) :] = fill[len(take) :]
     return out
@@ -148,8 +202,7 @@ def mfcc_vector(frame: np.ndarray, sr: int, n_mfcc: int = 13, n_fft: int = 256) 
     if frame.size < 8:  # pragma: no cover
         return np.zeros(n_mfcc, dtype=np.float64)
     n = min(n_fft, frame.size)
-    win = 0.5 - 0.5 * np.cos(2 * np.pi * np.arange(n) / max(n - 1, 1))
-    x = frame[:n].astype(np.float64) * win
+    x = frame[:n].astype(np.float64) * hann_window(n)
     if n < n_fft:  # pragma: no cover
         pad = np.zeros(n_fft, dtype=np.float64)
         pad[:n] = x
@@ -157,11 +210,7 @@ def mfcc_vector(frame: np.ndarray, sr: int, n_mfcc: int = 13, n_fft: int = 256) 
     mag = np.abs(np.fft.rfft(x))
     mel = _mel_filterbank(sr, n_fft) @ mag
     log_mel = np.log(mel + 1e-10)
-    mfcc = np.empty(n_mfcc, dtype=np.float64)
-    n_m = log_mel.size
-    for k in range(n_mfcc):
-        mfcc[k] = np.sum(log_mel * np.cos(np.pi * k * (np.arange(n_m) + 0.5) / n_m))
-    return mfcc
+    return _dct_matrix(n_mfcc, log_mel.size) @ log_mel
 
 
 def mca_coefficients(frame: np.ndarray, sr: int, n_cent: int = 6) -> np.ndarray:
@@ -173,14 +222,13 @@ def mca_coefficients(frame: np.ndarray, sr: int, n_cent: int = 6) -> np.ndarray:
     """
     n_fft = 256
     n = min(n_fft, max(frame.size, 1))
-    win = 0.5 - 0.5 * np.cos(2 * np.pi * np.arange(n) / max(n - 1, 1))
-    x = frame[:n].astype(np.float64) * win
+    x = frame[:n].astype(np.float64) * hann_window(n)
     if n < n_fft:
         pad = np.zeros(n_fft, dtype=np.float64)
         pad[:n] = x
         x = pad
     mag = np.abs(np.fft.rfft(x))
-    freqs = np.fft.rfftfreq(n_fft, d=1.0 / sr)
+    freqs = _rfft_freqs(n_fft, sr)
     edges = np.linspace(0, mag.size, n_cent + 1, dtype=int)
     out = np.zeros(n_cent * 2, dtype=np.float64)
     total = float(np.sum(mag) + 1e-20)
@@ -300,3 +348,119 @@ def _compare_sides(
 
     weighted = _clamp01(0.15 * mfcc_score + 0.35 * lsf_score + 0.5 * mca_score)
     return SpectralJoinScores(mfcc=mfcc_score, lsf=lsf_score, mca=mca_score, weighted=weighted)
+
+
+_SPLICE_F0_MIN_HZ = 70.0
+_SPLICE_F0_MAX_HZ = 400.0
+_SPLICE_N_FFT = 256
+
+
+@dataclass(frozen=True)
+class SpliceSideFeatures:
+    """Per-side splice measurements shared across left/right placement combinations."""
+
+    edge_db: float
+    full_db: float
+    flux_mag: np.ndarray | None
+    flux_norm: float
+    spectral: SpectralSide
+    floor_db: float
+    f0: float | None
+    bic_unit: np.ndarray | None
+    onset_early_db: float | None
+    late_energy: float
+
+
+def side_floor_db(samples: np.ndarray, sample_rate: int) -> float:
+    """10th-percentile 10 ms frame RMS in dB for one splice side."""
+    hop = max(1, int(0.01 * sample_rate))
+    count = (samples.size - 1) // hop if samples.size > hop else 0
+    if count == 0:  # pragma: no cover
+        return rms_db(samples)
+    frames = samples[: count * hop].reshape(count, hop)
+    vals = np.sqrt(np.square(frames, dtype=np.float64).sum(axis=1) / hop + 1e-20)
+    return 20.0 * float(np.log10(float(np.percentile(vals, 10)) + 1e-20))
+
+
+def estimate_f0(samples: np.ndarray, sr: int) -> float | None:
+    """Estimate voiced pitch F0 in Hz for one splice side, or ``None`` if unvoiced."""
+    if samples.size < sr * 0.02 or linear_rms(samples, epsilon=1e-20) < DIGITAL_SILENCE_RMS:
+        return None
+    peak = autocorr_peak(samples, sr, fmin=_SPLICE_F0_MIN_HZ, fmax=_SPLICE_F0_MAX_HZ)
+    if peak is None or peak[1] < 0.3:  # pragma: no cover
+        return None
+    return peak[0]
+
+
+def late_energy_ratio(right: np.ndarray, sr: int) -> float:
+    """RIR proxy: late energy 50-200 ms vs early peak after resume."""
+    early_n = int(0.05 * sr)
+    if right.size < early_n:
+        return 0.0
+    late1 = min(right.size, int(0.20 * sr))
+    early = linear_rms(right[:early_n], epsilon=1e-20) if early_n > 0 else 0.0
+    late = linear_rms(right[early_n:late1], epsilon=1e-20) if late1 > early_n else 0.0
+    if early < 1e-6:
+        return _clamp01(late * 50.0)
+    return _clamp01((late / (early + 1e-20) - 0.15) / 0.85)
+
+
+def measure_splice_side_features(
+    samples: np.ndarray, *, sample_rate: int, from_end: bool
+) -> SpliceSideFeatures:
+    """Compute all single-side features used by ``score_splice_samples`` once per side."""
+    win_n = min(samples.size, int(0.05 * sample_rate))
+    edge_slice = (samples[-win_n:] if win_n else samples[:0]) if from_end else samples[:win_n]
+    edge_db = rms_db(edge_slice)
+    full_db = rms_db(samples)
+
+    n_fft = _SPLICE_N_FFT
+    hop = n_fft // 2
+    win = hann_window(n_fft)
+    flux_mag: np.ndarray | None = None
+    bic_mag: np.ndarray | None = None
+    if from_end:
+        seg = samples[-(n_fft * 2) :]
+        if seg.size >= n_fft:
+            last_start = ((seg.size - n_fft) // hop) * hop
+            flux_mag = np.abs(
+                np.fft.rfft(seg[last_start : last_start + n_fft].astype(np.float64) * win)
+            )
+            if last_start + n_fft == seg.size:
+                bic_mag = flux_mag
+            else:
+                bic_mag = np.abs(np.fft.rfft(samples[-n_fft:].astype(np.float64) * win))
+    elif samples.size >= n_fft:
+        flux_mag = np.abs(np.fft.rfft(samples[:n_fft].astype(np.float64) * win))
+        bic_mag = flux_mag
+
+    flux_norm = float(np.linalg.norm(flux_mag)) if flux_mag is not None else 0.0
+
+    bic_unit: np.ndarray | None = None
+    if bic_mag is not None:
+        freqs = _rfft_freqs(n_fft, sample_rate)
+        mask = (freqs >= 200.0) & (freqs <= 2000.0)
+        if np.any(mask):
+            vec = bic_mag[mask]
+            bic_unit = vec / (np.linalg.norm(vec) + 1e-20)
+
+    onset_early_db: float | None = None
+    late_energy = 0.0
+    if not from_end:
+        edge = samples[: min(samples.size, int(0.03 * sample_rate))]
+        if edge.size >= 8:
+            onset_early_db = rms_db(edge[: max(1, edge.size // 3)])
+        late_energy = late_energy_ratio(samples, sample_rate)
+
+    return SpliceSideFeatures(
+        edge_db=edge_db,
+        full_db=full_db,
+        flux_mag=flux_mag,
+        flux_norm=flux_norm,
+        spectral=measure_spectral_side(samples, sample_rate=sample_rate, from_end=from_end),
+        floor_db=side_floor_db(samples, sample_rate),
+        f0=estimate_f0(samples, sample_rate),
+        bic_unit=bic_unit,
+        onset_early_db=onset_early_db,
+        late_energy=late_energy,
+    )

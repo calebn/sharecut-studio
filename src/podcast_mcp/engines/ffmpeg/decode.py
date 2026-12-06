@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import functools
+import struct
 import tempfile
 import threading
+import wave
 from collections.abc import Callable, Generator
 from pathlib import Path
 from typing import IO, TYPE_CHECKING
@@ -16,6 +18,7 @@ from podcast_mcp.engines.mono_downmix import ffmpeg_mono_mean_layout
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.pcm_stream import NoAudioDecodedError
 from podcast_mcp.util.process import IN_PROCESS_FFMPEG, PIPE
+from podcast_mcp.util.wav import open_wav
 
 if TYPE_CHECKING:
     from podcast_mcp.engines.ffmpeg.host import FFmpegSelf
@@ -48,6 +51,33 @@ def _mono_chunks(chunks: Generator[np.ndarray, None, None]) -> Generator[np.ndar
         chunks.close()
 
 
+def _decode_native_mono_pcm16_wav(path: Path, sample_rate: int) -> np.ndarray | None:
+    """Read native-rate mono 16-bit PCM WAV directly (bit-exact with ffmpeg f32le)."""
+    if path.suffix.lower() != ".wav":
+        return None
+    try:
+        with open_wav(path) as wf:
+            if (
+                wf.getnchannels() != 1
+                or wf.getsampwidth() != 2
+                or wf.getframerate() != sample_rate
+                or wf.getcomptype() != "NONE"
+            ):
+                return None
+            nframes = wf.getnframes()
+            if nframes <= 0:
+                return None
+            raw = wf.readframes(nframes)
+    except (wave.Error, EOFError, OSError, struct.error, RuntimeError, ValueError):
+        return None
+    if len(raw) != nframes * 2:
+        return None
+    samples = np.frombuffer(raw, dtype="<i2").astype(np.float32)
+    samples *= np.float32(1.0 / 32768.0)
+    samples.flags.writeable = False
+    return samples
+
+
 class DecodeMixin:
     def decode_full_f32(
         self: FFmpegSelf,
@@ -58,6 +88,12 @@ class DecodeMixin:
         cancel_check: Callable[[], bool] | None = None,
     ) -> np.ndarray:
         """Decode the first audio stream into a nonempty flat float32 byte view."""
+        if layout in ([], ["-ac", "1"]):
+            if cancel_check is not None and self.ffmpeg != IN_PROCESS_FFMPEG:
+                runtime.raise_if_cancel_requested(cancel_check)
+            direct = _decode_native_mono_pcm16_wav(path, sample_rate)
+            if direct is not None:
+                return direct
         argv = [
             self.ffmpeg,
             "-v",
