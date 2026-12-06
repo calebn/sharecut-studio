@@ -17,6 +17,8 @@ export type RecordLiveBootstrap = {
   room: { recorded_cap: number; producer_cap: number };
   build: { capture: boolean; monitor: boolean; upload: boolean };
   expires_at: string | null;
+  ice_servers?: RTCIceServer[];
+  ice_expires_at_ms?: number | null;
 };
 
 export type RecordRecoveryTake = {

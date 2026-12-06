@@ -1,10 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DEFAULT_ICE_SERVERS } from "../record/monitor/icePolicy";
 import { shareProjectKey } from "../shareMode";
 import { at, first } from "../test/at";
 import {
   createHostRecordRoom,
   createHostShare,
   landHostRecordSession,
+  loadGuestIceServers,
+  loadHostIceServers,
   loadHostRecordSessions,
   loadHostRecordState,
   mintRecordRecoveryLink,
@@ -610,6 +613,130 @@ describe("loadHostRecordState", () => {
     ).rejects.toMatchObject({
       name: "ApiError",
       status,
+    });
+  });
+});
+
+describe("loadHostIceServers & loadGuestIceServers", () => {
+  beforeEach(() => {
+    hostFetch.mockReset();
+    vi.stubGlobal("fetch", hostFetch);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("loads host ICE servers from /api/record/ice-servers and falls back cleanly on errors", async () => {
+    const expiresAtMs = Date.now() + 3_600_000;
+    hostFetch.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          ice_servers: [
+            { urls: ["stun:stun.example.test:3478"] },
+            {
+              urls: ["turns:turn.example.test:443?transport=tcp"],
+              username: "u1",
+              credential: "c1",
+            },
+          ],
+          expires_at_ms: expiresAtMs,
+          has_turn: true,
+        }),
+        { status: 200 },
+      ),
+    );
+
+    const loaded = await loadHostIceServers("/tmp/ep isode.sharecut");
+    expect(loaded).toEqual({
+      iceServers: [
+        { urls: ["stun:stun.example.test:3478"] },
+        {
+          urls: ["turns:turn.example.test:443?transport=tcp"],
+          username: "u1",
+          credential: "c1",
+        },
+      ],
+      expiresAtMs,
+      hasTurn: true,
+      ok: true,
+    });
+    expect(String(first(first(hostFetch.mock.calls)))).toContain(
+      "/api/record/ice-servers?path=%2Ftmp%2Fep%20isode.sharecut",
+    );
+
+    // Guest share key skips host endpoint and falls back to STUN-only.
+    hostFetch.mockClear();
+    await expect(loadHostIceServers(shareProjectKey("tok"))).resolves.toEqual({
+      iceServers: DEFAULT_ICE_SERVERS,
+      expiresAtMs: null,
+      hasTurn: false,
+      ok: false,
+    });
+    expect(hostFetch).not.toHaveBeenCalled();
+
+    // Non-abort HTTP or network failure falls back to STUN-only.
+    hostFetch.mockResolvedValueOnce(new Response("missing", { status: 404 }));
+    await expect(loadHostIceServers("/tmp/ep.sharecut")).resolves.toEqual({
+      iceServers: DEFAULT_ICE_SERVERS,
+      expiresAtMs: null,
+      hasTurn: false,
+      ok: false,
+    });
+
+    // AbortError is re-thrown.
+    hostFetch.mockRejectedValueOnce(new DOMException("aborted", "AbortError"));
+    await expect(loadHostIceServers("/tmp/ep.sharecut")).rejects.toMatchObject({
+      name: "AbortError",
+    });
+  });
+
+  it("loads guest ICE servers from /api/rec/{token}/ice-servers and falls back on failure", async () => {
+    const expiresAtMs = Date.now() + 1_800_000;
+    hostFetch.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          ice_servers: [
+            { urls: ["stun:stun.example.test:3478"] },
+            {
+              urls: ["turn:turn.example.test:3478?transport=udp"],
+              username: "g1",
+              credential: "gc1",
+            },
+          ],
+          expires_at_ms: expiresAtMs,
+          has_turn: true,
+        }),
+        { status: 200 },
+      ),
+    );
+
+    const loaded = await loadGuestIceServers("guest-tok");
+    expect(loaded).toEqual({
+      iceServers: [
+        { urls: ["stun:stun.example.test:3478"] },
+        {
+          urls: ["turn:turn.example.test:3478?transport=udp"],
+          username: "g1",
+          credential: "gc1",
+        },
+      ],
+      expiresAtMs,
+      hasTurn: true,
+      ok: true,
+    });
+    expect(String(first(first(hostFetch.mock.calls)))).toContain(
+      "/api/rec/guest-tok/ice-servers",
+    );
+
+    hostFetch.mockResolvedValueOnce(new Response("forbidden", { status: 403 }));
+    await expect(loadGuestIceServers("guest-tok")).resolves.toEqual({
+      iceServers: DEFAULT_ICE_SERVERS,
+      expiresAtMs: null,
+      hasTurn: false,
+      ok: false,
+    });
+
+    hostFetch.mockRejectedValueOnce(new DOMException("aborted", "AbortError"));
+    await expect(loadGuestIceServers("guest-tok")).rejects.toMatchObject({
+      name: "AbortError",
     });
   });
 });

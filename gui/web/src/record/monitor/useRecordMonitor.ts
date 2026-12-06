@@ -4,7 +4,11 @@ import { errorMessage } from "../../utils/apiError";
 import { audioContextCtor } from "../../utils/audio";
 import type { RecordRole, RecordSnapshot } from "../types";
 import { detachE2eRemote, injectE2eRemote, recordE2eEnabled } from "./e2eHook";
-import { RecordMesh } from "./mesh";
+import {
+  type IceServerRefreshResult,
+  type MeshIceDiagnostics,
+  RecordMesh,
+} from "./mesh";
 import {
   createPeerLevelTap,
   PEER_LEVEL_INTERVAL_MS,
@@ -22,6 +26,15 @@ type Args = {
   localStream: MediaStream | null;
   muted: boolean;
   send: (payload: SignalPayload) => void;
+  iceServers?: RTCIceServer[];
+  iceExpiresAtMs?: number | null;
+  refreshIceServers?: () => Promise<IceServerRefreshResult | null>;
+};
+
+const EMPTY_ICE_DIAGNOSTICS: MeshIceDiagnostics = {
+  peers: {},
+  viaRelay: false,
+  restartCount: 0,
 };
 
 // lib.dom types setSinkId on HTMLMediaElement only, not on AudioContext.
@@ -65,7 +78,13 @@ export function attachRemoteSource(
 
 type MonitorInputs = Pick<
   Args,
-  "send" | "localStream" | "snapshot" | "localId"
+  | "send"
+  | "localStream"
+  | "snapshot"
+  | "localId"
+  | "iceServers"
+  | "iceExpiresAtMs"
+  | "refreshIceServers"
 >;
 type Acquisition = Pick<Args, "enabled" | "localId" | "role"> & {
   sessionId: string | null;
@@ -75,6 +94,7 @@ type MonitorObservation =
   | { kind: "context-opened" }
   | { kind: "peer-count"; count: number }
   | { kind: "peer-levels"; levels: Record<string, number> }
+  | { kind: "ice-diagnostics"; diagnostics: MeshIceDiagnostics }
   | { kind: "failure"; message: string };
 
 class MonitorResources {
@@ -194,6 +214,19 @@ class MonitorResources {
       role,
       localStream: this.inputs.localStream,
       send: (payload) => this.inputs.send(payload),
+      iceServers: this.inputs.iceServers,
+      iceExpiresAtMs: this.inputs.iceExpiresAtMs,
+      refreshIceServers: () =>
+        this.inputs.refreshIceServers?.() ?? Promise.resolve(null),
+      onCandidatePath: () => {
+        if (cancelled) {
+          return;
+        }
+        const diagnostics = this.mesh?.getDiagnostics?.();
+        if (diagnostics) {
+          this.observe({ kind: "ice-diagnostics", diagnostics });
+        }
+      },
       onError: (err) => {
         this.observe({
           kind: "failure",
@@ -229,6 +262,10 @@ class MonitorResources {
       onRemoteGone: (peerId) => {
         if (cancelled) {
           return;
+        }
+        const diagnostics = this.mesh?.getDiagnostics?.();
+        if (diagnostics) {
+          this.observe({ kind: "ice-diagnostics", diagnostics });
         }
         const previous = gone.get(peerId);
         if (previous !== undefined) {
@@ -313,6 +350,16 @@ class MonitorResources {
     this.mesh?.setSendEnabled(enabled);
   }
 
+  updateIceServers(
+    servers: RTCIceServer[] | undefined,
+    expiresAtMs: number | null | undefined,
+  ): void {
+    if (servers === undefined && expiresAtMs === undefined) {
+      return;
+    }
+    this.mesh?.updateIceServers?.(servers, expiresAtMs ?? null);
+  }
+
   readonly setSinkId = async (deviceId: string): Promise<boolean> => {
     const ctx = this.ctx as SinkContext | null;
     if (!ctx?.setSinkId) {
@@ -331,12 +378,19 @@ export function useRecordMonitor({
   localStream,
   muted,
   send,
+  iceServers,
+  iceExpiresAtMs,
+  refreshIceServers,
 }: Args): {
   hearing: boolean;
   remoteCount: number;
   error: string | null;
   /** Each remote peer's level, 0 to 1, from an analyser on their audio. Client-side only. */
   levels: Record<string, number>;
+  /** True when at least one active monitor peer is currently routed over a TURN relay. */
+  viaRelay: boolean;
+  /** Sanitized candidate-type and quality diagnostics per peer (never credentials or IPs). */
+  iceDiagnostics: MeshIceDiagnostics;
   outputSupported: boolean;
   /** Counts each AudioContext opened, so the speaker pick is applied to a new one. */
   contextGeneration: number;
@@ -350,6 +404,9 @@ export function useRecordMonitor({
   if (remoteCount === 0 && Object.keys(levels).length > 0) {
     setLevels({});
   }
+  const [iceDiagnostics, setIceDiagnostics] = useState<MeshIceDiagnostics>(
+    EMPTY_ICE_DIAGNOSTICS,
+  );
   const [error, setError] = useState<string | null>(null);
   const [contextGeneration, setContextGeneration] = useState(0);
   const [attempt, setAttempt] = useState(0);
@@ -357,12 +414,27 @@ export function useRecordMonitor({
   const [monitor] = useState(
     () =>
       new MonitorResources(
-        { send, localStream, snapshot, localId },
+        {
+          send,
+          localStream,
+          snapshot,
+          localId,
+          iceServers,
+          iceExpiresAtMs,
+          refreshIceServers,
+        },
         (event) => {
           switch (event.kind) {
             case "inactive":
               setRemoteCount(0);
               setLevels((prev) => (Object.keys(prev).length === 0 ? prev : {}));
+              setIceDiagnostics((prev) =>
+                prev.viaRelay ||
+                prev.restartCount > 0 ||
+                Object.keys(prev.peers).length > 0
+                  ? EMPTY_ICE_DIAGNOSTICS
+                  : prev,
+              );
               break;
             case "context-opened":
               setContextGeneration((n) => n + 1);
@@ -374,6 +446,9 @@ export function useRecordMonitor({
               setLevels((prev) =>
                 sameLevels(prev, event.levels) ? prev : event.levels,
               );
+              break;
+            case "ice-diagnostics":
+              setIceDiagnostics(event.diagnostics);
               break;
             case "failure":
               setError(event.message);
@@ -391,8 +466,25 @@ export function useRecordMonitor({
       .join("|") ?? "";
 
   useInsertionEffect(() => {
-    monitor.commitInputs({ send, localStream, snapshot, localId });
-  }, [monitor, send, localStream, snapshot, localId]);
+    monitor.commitInputs({
+      send,
+      localStream,
+      snapshot,
+      localId,
+      iceServers,
+      iceExpiresAtMs,
+      refreshIceServers,
+    });
+  }, [
+    monitor,
+    send,
+    localStream,
+    snapshot,
+    localId,
+    iceServers,
+    iceExpiresAtMs,
+    refreshIceServers,
+  ]);
 
   useEffect(
     () => monitor.acquire({ enabled, localId, role, sessionId }),
@@ -410,6 +502,9 @@ export function useRecordMonitor({
     monitor.setSendEnabled(!muted && role !== "producer");
   }, [monitor, muted, role]);
   useEffect(() => {
+    monitor.updateIceServers(iceServers, iceExpiresAtMs);
+  }, [monitor, iceServers, iceExpiresAtMs]);
+  useEffect(() => {
     monitor.syncRoster();
   }, [monitor, localId, rosterKey]);
 
@@ -418,6 +513,8 @@ export function useRecordMonitor({
     remoteCount,
     error,
     levels,
+    viaRelay: iceDiagnostics.viaRelay,
+    iceDiagnostics,
     outputSupported: outputSelectable(),
     contextGeneration,
     setSinkId: monitor.setSinkId,

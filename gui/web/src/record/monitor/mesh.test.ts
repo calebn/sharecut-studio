@@ -1,19 +1,36 @@
-import { describe, expect, it } from "vitest";
-import { RecordMesh } from "./mesh";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  DEFAULT_ICE_SERVERS,
+  type PeerCandidatePath,
+  RecordMesh,
+} from "./mesh";
 
 type FakeSender = {
   track: { kind: string; enabled: boolean } | null;
   replaceTrack: (track: MediaStreamTrack | null) => Promise<void>;
 };
 
+type FakeDataChannel = {
+  label: string;
+  readyState: "open" | "closed";
+};
+
 class FakePC {
   signalingState = "stable";
+  iceConnectionState: RTCIceConnectionState = "new";
   localDescription: { type: string; sdp: string } | null = null;
   remoteDescription: { type: string; sdp: string } | null = null;
   iceServers: RTCIceServer[];
+  iceTransportPolicy?: RTCIceTransportPolicy;
+  configs: RTCConfiguration[] = [];
+  offerOptions: Array<RTCOfferOptions | undefined> = [];
+  restartIceCalls = 0;
   senders: FakeSender[] = [];
   transceivers: { direction: string }[] = [];
+  dataChannels: FakeDataChannel[] = [];
   closed = false;
+  stats: Array<Record<string, unknown>> = [];
+  failNextRestartOffer = false;
   onicecandidate:
     | ((ev: {
         candidate: { toJSON: () => RTCIceCandidateInit } | null;
@@ -23,9 +40,42 @@ class FakePC {
     | ((ev: { streams: MediaStream[]; track: MediaStreamTrack }) => void)
     | null = null;
   onnegotiationneeded: (() => void) | null = null;
+  oniceconnectionstatechange: (() => void) | null = null;
 
   constructor(config: RTCConfiguration) {
     this.iceServers = config.iceServers ?? [];
+    this.iceTransportPolicy = config.iceTransportPolicy;
+    this.configs.push(config);
+  }
+
+  setConfiguration(config: RTCConfiguration) {
+    this.iceServers = config.iceServers ?? [];
+    this.iceTransportPolicy = config.iceTransportPolicy;
+    this.configs.push(config);
+  }
+
+  restartIce() {
+    this.restartIceCalls += 1;
+  }
+
+  createDataChannel(label: string): FakeDataChannel {
+    const channel: FakeDataChannel = { label, readyState: "open" };
+    this.dataChannels.push(channel);
+    return channel;
+  }
+
+  async getStats(): Promise<RTCStatsReport> {
+    const map = new Map<string, Record<string, unknown>>();
+    for (const [index, entry] of this.stats.entries()) {
+      const id = typeof entry.id === "string" ? entry.id : `s-${index}`;
+      map.set(id, { id, ...entry });
+    }
+    return map as unknown as RTCStatsReport;
+  }
+
+  emitIceState(state: RTCIceConnectionState) {
+    this.iceConnectionState = state;
+    this.oniceconnectionstatechange?.();
   }
 
   addTransceiver(_kind: string, init: { direction: string }) {
@@ -56,8 +106,16 @@ class FakePC {
     return sender;
   }
 
-  async createOffer() {
-    return { type: "offer" as const, sdp: "offer-sdp" };
+  async createOffer(options?: RTCOfferOptions) {
+    this.offerOptions.push(options);
+    if (options?.iceRestart && this.failNextRestartOffer) {
+      this.failNextRestartOffer = false;
+      throw new Error("iceRestart offer failed");
+    }
+    return {
+      type: "offer" as const,
+      sdp: options?.iceRestart ? "restart-offer-sdp" : "offer-sdp",
+    };
   }
 
   async createAnswer() {
@@ -81,6 +139,9 @@ class FakePC {
 
   close() {
     this.closed = true;
+    for (const channel of this.dataChannels) {
+      channel.readyState = "closed";
+    }
   }
 }
 
@@ -509,5 +570,653 @@ describe("RecordMesh", () => {
     });
     expect(created).toHaveLength(2);
     expect(created.every((pc) => pc.closed)).toBe(true);
+  });
+});
+
+function pairStats(
+  localType: string,
+  remoteType: string,
+  metrics: { rtt?: number; jitter?: number; lost?: number } = {},
+): Array<Record<string, unknown>> {
+  return [
+    { id: "tr-1", type: "transport", selectedCandidatePairId: "pair-1" },
+    {
+      id: "pair-1",
+      type: "candidate-pair",
+      localCandidateId: "lc-1",
+      remoteCandidateId: "rc-1",
+      state: "succeeded",
+      nominated: true,
+      currentRoundTripTime: metrics.rtt ?? 0.032,
+    },
+    {
+      id: "lc-1",
+      type: "local-candidate",
+      candidateType: localType,
+      address: "198.51.100.44",
+      ip: "198.51.100.44",
+      port: 44444,
+      relatedAddress: "10.0.0.8",
+    },
+    {
+      id: "rc-1",
+      type: "remote-candidate",
+      candidateType: remoteType,
+      address: "203.0.113.99",
+      port: 55555,
+    },
+    {
+      id: "in-1",
+      type: "inbound-rtp",
+      kind: "audio",
+      jitter: metrics.jitter ?? 0.004,
+      packetsLost: metrics.lost ?? 1,
+    },
+  ];
+}
+
+describe("RecordMesh ICE expiry, refresh, promote-back-to-direct, and network triggers", () => {
+  const originalConnection = Object.getOwnPropertyDescriptor(
+    navigator,
+    "connection",
+  );
+
+  afterEach(() => {
+    vi.useRealTimers();
+    if (originalConnection) {
+      Object.defineProperty(navigator, "connection", originalConnection);
+    } else {
+      Reflect.deleteProperty(navigator, "connection");
+    }
+  });
+
+  it("drops expired TURN servers to STUN-only and refreshes credentials before ICE restart", async () => {
+    let clockMs = 1_000_000;
+    const created: FakePC[] = [];
+    const refresh = vi.fn(async () => ({
+      iceServers: [
+        { urls: ["stun:stun.example.test:3478"] },
+        {
+          urls: ["turns:turn.example.test:443?transport=tcp"],
+          username: "fresh-user",
+          credential: "fresh-cred",
+        },
+      ],
+      expiresAtMs: clockMs + 3_600_000,
+    }));
+
+    // Expired initial TURN-only config falls back to DEFAULT_ICE_SERVERS.
+    const expiredMesh = new RecordMesh({
+      localId: "A",
+      role: "guest",
+      localStream: stream(),
+      send: () => undefined,
+      onRemoteTrack: () => undefined,
+      onRemoteGone: () => undefined,
+      now: () => clockMs,
+      iceServers: [
+        {
+          urls: ["turns:expired.example.test:443?transport=tcp"],
+          username: "old-user",
+          credential: "old-cred",
+        },
+      ],
+      iceExpiresAtMs: clockMs - 1,
+      createPeer: (config) => {
+        const pc = new FakePC(config);
+        created.push(pc);
+        return pc as unknown as RTCPeerConnection;
+      },
+    });
+    expiredMesh.syncPeers(["B"]);
+    await flush();
+    expect(created[0]?.iceServers).toEqual(DEFAULT_ICE_SERVERS);
+    expiredMesh.dispose();
+
+    // Active TURN nearing expiry refreshes before ICE restart and updates setConfiguration.
+    created.length = 0;
+    const mesh = new RecordMesh({
+      localId: "A",
+      role: "guest",
+      localStream: stream(),
+      send: () => undefined,
+      onRemoteTrack: () => undefined,
+      onRemoteGone: () => undefined,
+      now: () => clockMs,
+      iceServers: [
+        { urls: ["stun:stun.example.test:3478"] },
+        {
+          urls: ["turns:turn.example.test:443?transport=tcp"],
+          username: "initial-user",
+          credential: "initial-cred",
+        },
+      ],
+      iceExpiresAtMs: clockMs + 120_000,
+      refreshIceServers: refresh,
+      createPeer: (config) => {
+        const pc = new FakePC(config);
+        created.push(pc);
+        return pc as unknown as RTCPeerConnection;
+      },
+    });
+    mesh.syncPeers(["B"]);
+    await flush();
+    await mesh.handleSignal({
+      type: "Signal",
+      from: "B",
+      to: "A",
+      description: { type: "answer", sdp: "ans-1" },
+    });
+
+    // Advance into the 60 s refresh margin.
+    clockMs += 90_000;
+    const restarted = await mesh.restartPeerIce("B", "manual");
+    expect(restarted).toBe(true);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(created[0]?.iceServers[1]?.username).toBe("fresh-user");
+    expect(created[0]?.configs.length).toBeGreaterThanOrEqual(2);
+    mesh.dispose();
+  });
+
+  it("promotes off forced relay to direct via jittered ICE restart without dropping audio or data channel", async () => {
+    vi.useFakeTimers();
+    let clockMs = 500_000;
+    const created: FakePC[] = [];
+    const sent: Array<{
+      to: string;
+      description?: { type: string; sdp: string };
+    }> = [];
+    const gone: string[] = [];
+    const observed: PeerCandidatePath[] = [];
+
+    const mesh = new RecordMesh({
+      localId: "A",
+      role: "guest",
+      localStream: stream(),
+      send: (payload) =>
+        sent.push(
+          payload as {
+            to: string;
+            description?: { type: string; sdp: string };
+          },
+        ),
+      onRemoteTrack: () => undefined,
+      onRemoteGone: (id) => gone.push(id),
+      onCandidatePath: (path) => observed.push(path),
+      now: () => clockMs,
+      random: () => 0.25, // 30_000 + floor(0.25 * 30_000) = 37_500 ms
+      iceTransportPolicy: "relay",
+      iceServers: [
+        { urls: ["stun:stun.example.test:3478"] },
+        {
+          urls: ["turns:turn.example.test:443?transport=tcp"],
+          username: "turn-user-secret",
+          credential: "turn-cred-secret",
+        },
+      ],
+      iceExpiresAtMs: clockMs + 3_600_000,
+      createPeer: (config) => {
+        const pc = new FakePC(config);
+        created.push(pc);
+        return pc as unknown as RTCPeerConnection;
+      },
+    });
+
+    mesh.syncPeers(["B"]);
+    await flush();
+    const pc = created[0]!;
+    expect(pc.iceTransportPolicy).toBe("relay");
+
+    // Simulate active remote audio + open data channel on the connection.
+    const dc = pc.createDataChannel("telemetry");
+    await mesh.handleSignal({
+      type: "Signal",
+      from: "B",
+      to: "A",
+      description: { type: "answer", sdp: "ans-initial" },
+    });
+
+    pc.stats = pairStats("relay", "srflx", {
+      rtt: 0.055,
+      jitter: 0.009,
+      lost: 2,
+    });
+    pc.emitIceState("connected");
+    await flush();
+
+    expect(observed).toHaveLength(1);
+    expect(observed[0]?.viaRelay).toBe(true);
+    expect(mesh.getDiagnostics().viaRelay).toBe(true);
+    expect(mesh.getDiagnostics().restartCount).toBe(0);
+
+    // Before jittered 37.5s delay elapses, no ICE restart offer is sent.
+    await vi.advanceTimersByTimeAsync(37_400);
+    expect(pc.restartIceCalls).toBe(0);
+
+    // At 37.5s, promote-back-to-direct triggers iceRestart without dropping peer or data channel.
+    clockMs += 37_500;
+    await vi.advanceTimersByTimeAsync(200);
+    await flush();
+    expect(pc.restartIceCalls).toBe(1);
+    expect(pc.offerOptions.at(-1)).toEqual({ iceRestart: true });
+    expect(sent.at(-1)?.description?.sdp).toBe("restart-offer-sdp");
+    expect(gone).toEqual([]);
+    expect(pc.closed).toBe(false);
+    expect(dc.readyState).toBe("open");
+
+    // Answer the restart offer and simulate promotion to direct srflx/host pair.
+    await mesh.handleSignal({
+      type: "Signal",
+      from: "B",
+      to: "A",
+      description: { type: "answer", sdp: "ans-direct" },
+    });
+    mesh.updateIceServers([{ urls: ["stun:stun.example.test:3478"] }], null);
+    pc.stats = pairStats("host", "srflx", {
+      rtt: 0.015,
+      jitter: 0.002,
+      lost: 0,
+    });
+    clockMs += 500;
+    pc.emitIceState("connected");
+    await flush();
+
+    const diag = mesh.getDiagnostics();
+    expect(diag.viaRelay).toBe(false);
+    expect(diag.restartCount).toBe(1);
+    expect(diag.peers.B).toEqual({
+      peerId: "B",
+      localType: "host",
+      remoteType: "srflx",
+      viaRelay: false,
+      rttMs: 15,
+      jitterMs: 2,
+      packetsLost: 0,
+      observedAtMs: clockMs,
+    });
+    const diagJson = JSON.stringify(diag);
+    expect(diagJson).not.toContain("turn-user-secret");
+    expect(diagJson).not.toContain("turn-cred-secret");
+    expect(diagJson).not.toContain("198.51.100.44");
+    expect(diagJson).not.toContain("203.0.113.99");
+
+    // Once direct, relay timer is cleared and no further probe restarts fire.
+    await vi.advanceTimersByTimeAsync(300_000);
+    expect(pc.restartIceCalls).toBe(1);
+
+    // If relay returns later, backoff was reset to attempt 0 (37.5s, not 75s).
+    pc.stats = pairStats("relay", "relay");
+    pc.emitIceState("connected");
+    await flush();
+    await vi.advanceTimersByTimeAsync(37_600);
+    await flush();
+    expect(pc.restartIceCalls).toBe(2);
+    mesh.dispose();
+  });
+
+  it("keeps PC, audio, and open data channel intact when ICE restart offer throws", async () => {
+    const created: FakePC[] = [];
+    const gone: string[] = [];
+    const errors: unknown[] = [];
+
+    const mesh = new RecordMesh({
+      localId: "A",
+      role: "guest",
+      localStream: stream(),
+      send: () => undefined,
+      onRemoteTrack: () => undefined,
+      onRemoteGone: (id) => gone.push(id),
+      onError: (err) => errors.push(err),
+      createPeer: (config) => {
+        const pc = new FakePC(config);
+        created.push(pc);
+        return pc as unknown as RTCPeerConnection;
+      },
+    });
+
+    mesh.syncPeers(["B"]);
+    await flush();
+    const pc = created[0]!;
+    const dc = pc.createDataChannel("keepalive");
+    await mesh.handleSignal({
+      type: "Signal",
+      from: "B",
+      to: "A",
+      description: { type: "answer", sdp: "ans-1" },
+    });
+
+    pc.failNextRestartOffer = true;
+    const ok = await mesh.restartPeerIce("B", "relay-promote");
+    expect(ok).toBe(false);
+    expect(
+      errors.some(
+        (err) =>
+          err instanceof Error && err.message === "iceRestart offer failed",
+      ),
+    ).toBe(true);
+    expect(pc.closed).toBe(false);
+    expect(dc.readyState).toBe("open");
+    expect(gone).toEqual([]);
+    expect(mesh.hasPeer("B")).toBe(true);
+    mesh.dispose();
+  });
+
+  it("resolves simultaneous ICE restart glare cleanly via polite/impolite negotiation", async () => {
+    const pcsA: FakePC[] = [];
+    const pcsB: FakePC[] = [];
+    const sentA: Array<{
+      to: string;
+      description?: { type: RTCSdpType; sdp: string };
+    }> = [];
+    const sentB: Array<{
+      to: string;
+      description?: { type: RTCSdpType; sdp: string };
+    }> = [];
+    const gone: string[] = [];
+
+    const meshA = new RecordMesh({
+      localId: "A", // impolite against B ("A" < "B")
+      role: "guest",
+      localStream: stream(),
+      send: (payload) =>
+        sentA.push(
+          payload as {
+            to: string;
+            description?: { type: RTCSdpType; sdp: string };
+          },
+        ),
+      onRemoteTrack: () => undefined,
+      onRemoteGone: (id) => gone.push(`A:${id}`),
+      createPeer: (config) => {
+        const pc = new FakePC(config);
+        pcsA.push(pc);
+        return pc as unknown as RTCPeerConnection;
+      },
+    });
+    const meshB = new RecordMesh({
+      localId: "B", // polite against A ("B" > "A")
+      role: "guest",
+      localStream: stream(),
+      send: (payload) =>
+        sentB.push(
+          payload as {
+            to: string;
+            description?: { type: RTCSdpType; sdp: string };
+          },
+        ),
+      onRemoteTrack: () => undefined,
+      onRemoteGone: (id) => gone.push(`B:${id}`),
+      createPeer: (config) => {
+        const pc = new FakePC(config);
+        pcsB.push(pc);
+        return pc as unknown as RTCPeerConnection;
+      },
+    });
+
+    meshA.syncPeers(["B"]);
+    meshB.syncPeers(["A"]);
+    await flush();
+    // Settle initial negotiation to stable on both sides.
+    await meshB.handleSignal({
+      type: "Signal",
+      from: "A",
+      to: "B",
+      description: sentA.at(-1)!.description!,
+    });
+    await meshA.handleSignal({
+      type: "Signal",
+      from: "B",
+      to: "A",
+      description: sentB.at(-1)!.description!,
+    });
+    expect(pcsA[0]?.signalingState).toBe("stable");
+    expect(pcsB[0]?.signalingState).toBe("stable");
+
+    // Both initiate ICE restart simultaneously (glare!).
+    sentA.length = 0;
+    sentB.length = 0;
+    await Promise.all([
+      meshA.restartPeerIce("B", "relay-promote"),
+      meshB.restartPeerIce("A", "relay-promote"),
+    ]);
+    const offerFromA = sentA[0]!.description!;
+    const offerFromB = sentB[0]!.description!;
+    expect(offerFromA.type).toBe("offer");
+    expect(offerFromB.type).toBe("offer");
+
+    // Impolite A ignores B's colliding offer; polite B accepts A's offer and answers.
+    sentB.length = 0;
+    await meshA.handleSignal({
+      type: "Signal",
+      from: "B",
+      to: "A",
+      description: offerFromB,
+    });
+    expect(pcsA[0]?.signalingState).toBe("have-local-offer");
+
+    await meshB.handleSignal({
+      type: "Signal",
+      from: "A",
+      to: "B",
+      description: offerFromA,
+    });
+    const answerFromB = sentB[0]?.description;
+    expect(answerFromB?.type).toBe("answer");
+
+    await meshA.handleSignal({
+      type: "Signal",
+      from: "B",
+      to: "A",
+      description: answerFromB!,
+    });
+    expect(pcsA[0]?.signalingState).toBe("stable");
+    expect(pcsB[0]?.signalingState).toBe("stable");
+    expect(gone).toEqual([]);
+    expect(pcsA[0]?.closed).toBe(false);
+    expect(pcsB[0]?.closed).toBe(false);
+    meshA.dispose();
+    meshB.dispose();
+  });
+
+  it("triggers ICE restart on online, navigator.connection change, and iceconnectionstatechange, and cleans up on dispose", async () => {
+    vi.useFakeTimers();
+    const fakeConnection = new EventTarget();
+    Object.defineProperty(navigator, "connection", {
+      configurable: true,
+      value: fakeConnection,
+    });
+
+    const created: FakePC[] = [];
+    const mesh = new RecordMesh({
+      localId: "A",
+      role: "guest",
+      localStream: stream(),
+      send: () => undefined,
+      onRemoteTrack: () => undefined,
+      onRemoteGone: () => undefined,
+      random: () => 0,
+      createPeer: (config) => {
+        const pc = new FakePC(config);
+        created.push(pc);
+        return pc as unknown as RTCPeerConnection;
+      },
+    });
+
+    mesh.syncPeers(["B"]);
+    await flush();
+    const pc = created[0]!;
+    const settleAnswer = async () => {
+      await mesh.handleSignal({
+        type: "Signal",
+        from: "B",
+        to: "A",
+        description: { type: "answer", sdp: "ans" },
+      });
+    };
+    await settleAnswer();
+
+    // Trigger via iceconnectionstatechange ("disconnected").
+    pc.emitIceState("disconnected");
+    await flush();
+    expect(pc.restartIceCalls).toBe(1);
+    await settleAnswer();
+
+    // Trigger via iceconnectionstatechange ("failed").
+    pc.emitIceState("failed");
+    await flush();
+    expect(pc.restartIceCalls).toBe(2);
+    await settleAnswer();
+
+    // Trigger via window "online".
+    window.dispatchEvent(new Event("online"));
+    await flush();
+    expect(pc.restartIceCalls).toBe(3);
+    await settleAnswer();
+
+    // Trigger via navigator.connection "change".
+    fakeConnection.dispatchEvent(new Event("change"));
+    await flush();
+    expect(pc.restartIceCalls).toBe(4);
+    await settleAnswer();
+
+    // Schedule a relay timer, then dispose and ensure listeners & timers are removed.
+    pc.stats = pairStats("relay", "relay");
+    pc.emitIceState("connected");
+    await flush();
+
+    mesh.dispose();
+    window.dispatchEvent(new Event("online"));
+    fakeConnection.dispatchEvent(new Event("change"));
+    await vi.advanceTimersByTimeAsync(120_000);
+    await flush();
+    expect(pc.restartIceCalls).toBe(4);
+  });
+
+  it("preserves unexpired TURN and retries refresh after a transient fallback refresh result", async () => {
+    let nowMs = 1_000_000;
+    const expiresAtMs = nowMs + 30_000; // Inside 60s refresh window, not yet expired.
+    const initialTurn: RTCIceServer[] = [
+      { urls: ["stun:stun.example.test:3478"] },
+      {
+        urls: ["turn:turn.example.test:3478?transport=udp"],
+        username: "initial-u",
+        credential: "initial-c",
+      },
+    ];
+    const renewedTurn: RTCIceServer[] = [
+      { urls: ["stun:stun.example.test:3478"] },
+      {
+        urls: ["turn:turn.example.test:3478?transport=udp"],
+        username: "renewed-u",
+        credential: "renewed-c",
+      },
+    ];
+    const refreshIceServers = vi
+      .fn()
+      .mockResolvedValueOnce({
+        iceServers: DEFAULT_ICE_SERVERS,
+        expiresAtMs: null,
+        ok: false,
+      })
+      .mockResolvedValueOnce({
+        iceServers: renewedTurn,
+        expiresAtMs: nowMs + 600_000,
+        ok: true,
+      });
+
+    const created: FakePC[] = [];
+    const mesh = new RecordMesh({
+      localId: "A",
+      role: "guest",
+      localStream: stream(),
+      send: () => undefined,
+      onRemoteTrack: () => undefined,
+      onRemoteGone: () => undefined,
+      iceServers: initialTurn,
+      iceExpiresAtMs: expiresAtMs,
+      refreshIceServers,
+      now: () => nowMs,
+      createPeer: (config) => {
+        const pc = new FakePC(config);
+        created.push(pc);
+        return pc as unknown as RTCPeerConnection;
+      },
+    });
+
+    mesh.syncPeers(["B"]);
+    await flush();
+    const pc = created[0]!;
+    await mesh.handleSignal({
+      type: "Signal",
+      from: "B",
+      to: "A",
+      description: { type: "answer", sdp: "ans-1" },
+    });
+
+    // First restart hits a transient fallback (ok: false); unexpired TURN must NOT be clobbered.
+    await mesh.restartPeerIce("B", "network-change");
+    expect(refreshIceServers).toHaveBeenCalledTimes(1);
+    expect(pc.configs).toHaveLength(1);
+    expect(pc.configs[0]?.iceServers).toEqual(initialTurn);
+    await mesh.handleSignal({
+      type: "Signal",
+      from: "B",
+      to: "A",
+      description: { type: "answer", sdp: "ans-2" },
+    });
+
+    // Subsequent restart retries refresh because iceExpiresAtMs remained intact.
+    nowMs += 5_000;
+    await mesh.restartPeerIce("B", "network-change");
+    expect(refreshIceServers).toHaveBeenCalledTimes(2);
+    expect(pc.configs.at(-1)?.iceServers).toEqual(renewedTurn);
+    mesh.dispose();
+  });
+
+  it("re-arms the relay promote probe when a scheduled restart skips on non-stable signaling", async () => {
+    vi.useFakeTimers();
+    const created: FakePC[] = [];
+    const mesh = new RecordMesh({
+      localId: "A",
+      role: "guest",
+      localStream: stream(),
+      send: () => undefined,
+      onRemoteTrack: () => undefined,
+      onRemoteGone: () => undefined,
+      random: () => 0,
+      createPeer: (config) => {
+        const pc = new FakePC(config);
+        created.push(pc);
+        return pc as unknown as RTCPeerConnection;
+      },
+    });
+
+    mesh.syncPeers(["B"]);
+    await flush();
+    const pc = created[0]!;
+    // Keep signaling in "have-local-offer" when the first relay probe fires.
+    expect(pc.signalingState).toBe("have-local-offer");
+    pc.stats = pairStats("relay", "relay");
+    pc.emitIceState("connected");
+    await flush();
+
+    // First probe fires at 15s (with random=0 -> 15_000ms), skips because non-stable, and re-arms!
+    await vi.advanceTimersByTimeAsync(15_100);
+    await flush();
+    expect(pc.restartIceCalls).toBe(0);
+
+    // Once signaling settles back to stable, the re-armed probe fires on the next backoff interval (30s).
+    await mesh.handleSignal({
+      type: "Signal",
+      from: "B",
+      to: "A",
+      description: { type: "answer", sdp: "ans-1" },
+    });
+    expect(pc.signalingState).toBe("stable");
+
+    await vi.advanceTimersByTimeAsync(30_100);
+    await flush();
+    expect(pc.restartIceCalls).toBe(1);
+    mesh.dispose();
   });
 });

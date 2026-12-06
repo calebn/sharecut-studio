@@ -135,7 +135,7 @@ def validate_ice_url(
         log.warning("Ignoring malformed ICE URL for scheme %r", scheme)
         return None
     host_port = rest.split("?", 1)[0]
-    if not _valid_host_port(host_port):
+    if "/" in host_port or not _valid_host_port(host_port):
         log.warning("Ignoring ICE URL with invalid host/port for scheme %r", scheme)
         return None
     return f"{scheme}:{rest}"
