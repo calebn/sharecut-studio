@@ -82,6 +82,7 @@ DocumentCommandType = Literal[
     "MoveSegment",
     "InsertGap",
     "InsertSegment",
+    "UpdateSegment",
     "FillRoomTone",
     "ExtractRoomToneBed",
     "ClearExtractedRoomToneBed",

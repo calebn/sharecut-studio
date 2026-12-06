@@ -20698,6 +20698,133 @@
         "title": "UpdatePendingEditPayload",
         "type": "object"
       },
+      "UpdateSegmentCommand": {
+        "properties": {
+          "causation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Causation Id"
+          },
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "client_seq": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Seq"
+          },
+          "command_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "payload": {
+            "$ref": "#/components/schemas/UpdateSegmentPayload"
+          },
+          "role": {
+            "default": "viewer",
+            "enum": [
+              "agent",
+              "viewer",
+              "cli",
+              "guest"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "structural_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Structural Mode"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token"
+          },
+          "type": {
+            "const": "UpdateSegment",
+            "default": "UpdateSegment",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_id",
+          "payload"
+        ],
+        "title": "UpdateSegmentCommand",
+        "type": "object"
+      },
+      "UpdateSegmentPayload": {
+        "properties": {
+          "clip_id": {
+            "minLength": 1,
+            "title": "Clip Id",
+            "type": "string"
+          },
+          "expected_revision": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Expected Revision",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "clip_id",
+          "version",
+          "expected_revision"
+        ],
+        "title": "UpdateSegmentPayload",
+        "type": "object"
+      },
       "UpdateSocialClipCommand": {
         "properties": {
           "causation_id": {
@@ -22583,6 +22710,7 @@
                     "UpdateChapter": "#/components/schemas/UpdateChapterCommand",
                     "UpdateComment": "#/components/schemas/UpdateCommentCommand",
                     "UpdatePendingEdit": "#/components/schemas/UpdatePendingEditCommand",
+                    "UpdateSegment": "#/components/schemas/UpdateSegmentCommand",
                     "UpdateSocialClip": "#/components/schemas/UpdateSocialClipCommand",
                     "UpdateSocialClipDetails": "#/components/schemas/UpdateSocialClipDetailsCommand",
                     "VerifyTranscript": "#/components/schemas/VerifyTranscriptCommand"
@@ -22814,6 +22942,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/InsertSegmentCommand"
+                  },
+                  {
+                    "$ref": "#/components/schemas/UpdateSegmentCommand"
                   },
                   {
                     "$ref": "#/components/schemas/FillRoomToneCommand"

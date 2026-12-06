@@ -177,6 +177,7 @@ from podcast_mcp.mcp.tools.segments import (  # noqa: E402, F401
     segment_list_tool,
     segment_save_tool,
     segment_show_tool,
+    segment_update_tool,
 )
 from podcast_mcp.mcp.tools.session import (  # noqa: E402, F401
     get_session_presence_tool,

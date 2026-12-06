@@ -15,7 +15,7 @@ from podcast_mcp.services.document import (
     report_segment_drift,
     save_segment,
 )
-from podcast_mcp.services.document_sync import submit_segment_insert
+from podcast_mcp.services.document_sync import submit_segment_insert, submit_segment_update
 
 
 def segment_list_tool() -> str:
@@ -111,6 +111,21 @@ def segment_insert_tool(
     )
 
 
+def segment_update_tool(
+    project_path: str,
+    clip_id: str,
+    version: int,
+    apply: bool = False,
+    expected_revision: str | None = None,
+) -> str:
+    """Preview one unchanged, same-layout inserted clip replacement; apply only with its revision."""
+    return to_json(
+        submit_segment_update(
+            project_path, clip_id, version, dry_run=not apply, expected_revision=expected_revision
+        ).model_dump(mode="json")
+    )
+
+
 def segment_drift_tool(project_path: str) -> str:
     """Each segment inserted into an episode, judged against the library. Read-only.
 
@@ -128,6 +143,7 @@ def register(mcp: MCPServer) -> None:
         segment_show_tool,
         segment_save_tool,
         segment_insert_tool,
+        segment_update_tool,
         segment_drift_tool,
     ):
         mcp.tool()(fn)

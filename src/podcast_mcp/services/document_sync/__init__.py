@@ -55,6 +55,7 @@ if TYPE_CHECKING:
         submit_host_history_command,
         submit_paste_segment,
         submit_segment_insert,
+        submit_segment_update,
     )
     from podcast_mcp.services.document_sync.payloads import (
         COMMENT_BODY_MAX,
@@ -268,6 +269,7 @@ __all__ = [
     "submit_host_history_command",
     "submit_paste_segment",
     "submit_segment_insert",
+    "submit_segment_update",
     "submit_system_mutation",
     "validate_ducking_timing",
     "validate_payload",
@@ -389,6 +391,7 @@ _MODULE_BY_NAME = {
     "submit_host_history_command": "host_submit",
     "submit_paste_segment": "host_submit",
     "submit_segment_insert": "host_submit",
+    "submit_segment_update": "host_submit",
     "submit_system_mutation": "system_submit",
     "DuckingTimingOverrides": "ducking",
     "validate_ducking_timing": "ducking",

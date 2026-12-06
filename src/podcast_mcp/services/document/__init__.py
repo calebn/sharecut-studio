@@ -191,6 +191,12 @@ if TYPE_CHECKING:
         SegmentInsertApplied,
         SegmentInsertPreview,
     )
+    from podcast_mcp.services.document.segment_update import (
+        SegmentUpdateApplied,
+        SegmentUpdatePreview,
+        preview_segment_update,
+        update_saved_segment,
+    )
     from podcast_mcp.services.document.session_hear_results import (
         SESSION_HEAR_PUBLIC_EXCLUDE,
         SessionHearCurrentSide,
@@ -371,6 +377,8 @@ __all__ = [
     "RoomToneMeasuringError",
     "SegmentInsertApplied",
     "SegmentInsertPreview",
+    "SegmentUpdateApplied",
+    "SegmentUpdatePreview",
     "SelectTakeWire",
     "ServedFile",
     "SessionHearCurrentSide",
@@ -425,6 +433,7 @@ __all__ = [
     "plan_archive",
     "preview_segment_insert",
     "preview_segment_insert_on",
+    "preview_segment_update",
     "queue_room_tone_pools",
     "report_kit_offer",
     "report_segment_drift",
@@ -434,6 +443,7 @@ __all__ = [
     "score_golden_ear",
     "score_retake_census",
     "submit_kit_apply",
+    "update_saved_segment",
     "warm_in_background",
     "warm_level_profile",
     "with_audio_check",
@@ -540,6 +550,10 @@ _MODULE_BY_NAME = {
     "PlayService": "play",
     "TransportPath": "play",
     "insert_saved_segment": "segment_insert",
+    "update_saved_segment": "segment_update",
+    "preview_segment_update": "segment_update",
+    "SegmentUpdateApplied": "segment_update",
+    "SegmentUpdatePreview": "segment_update",
     "submit_kit_apply": "kit_apply",
     "parse_range": "segment_capture",
     "preview_segment_insert": "segment_insert",

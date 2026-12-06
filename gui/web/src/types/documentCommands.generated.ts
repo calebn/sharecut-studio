@@ -100,6 +100,7 @@ export type DocumentCommandType =
   | "UpdateChapter"
   | "UpdateComment"
   | "UpdatePendingEdit"
+  | "UpdateSegment"
   | "UpdateSocialClip"
   | "UpdateSocialClipDetails"
   | "VerifyTranscript";
@@ -205,6 +206,7 @@ export const DocumentCommand = {
   UpdateChapter: "UpdateChapter",
   UpdateComment: "UpdateComment",
   UpdatePendingEdit: "UpdatePendingEdit",
+  UpdateSegment: "UpdateSegment",
   UpdateSocialClip: "UpdateSocialClip",
   UpdateSocialClipDetails: "UpdateSocialClipDetails",
   VerifyTranscript: "VerifyTranscript",

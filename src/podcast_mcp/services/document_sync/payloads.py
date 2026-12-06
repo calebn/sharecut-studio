@@ -956,6 +956,12 @@ def _coerce_insert_segment(payload: Mapping[str, Any] | None) -> Mapping[str, An
     return out
 
 
+class UpdateSegmentPayload(BaseModel):
+    clip_id: str = Field(min_length=1)
+    version: int = Field(ge=1)
+    expected_revision: str = Field(min_length=1, max_length=128)
+
+
 class FillRoomTonePayload(BaseModel):
     track_id: str | None = None
     speaker: str | None = None
@@ -1556,6 +1562,11 @@ class InsertSegmentCommand(DocumentCommandEnvelope):
     payload: InsertSegmentPayload
 
 
+class UpdateSegmentCommand(DocumentCommandEnvelope):
+    type: Literal["UpdateSegment"] = "UpdateSegment"
+    payload: UpdateSegmentPayload
+
+
 class ExtractRoomToneBedCommand(DocumentCommandEnvelope):
     type: Literal["ExtractRoomToneBed"] = "ExtractRoomToneBed"
     payload: ExtractRoomToneBedPayload
@@ -1757,6 +1768,7 @@ DocumentCommandBody = Annotated[
     | MoveSegmentCommand
     | InsertGapCommand
     | InsertSegmentCommand
+    | UpdateSegmentCommand
     | FillRoomToneCommand
     | ExtractRoomToneBedCommand
     | ClearExtractedRoomToneBedCommand
