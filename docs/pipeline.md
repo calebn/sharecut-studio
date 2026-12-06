@@ -50,15 +50,31 @@ step skips it, as for any step. Turning the switch off does not remove beds alre
 extracted; one History undo of `after extract_room_tone_beds` does, per run, not per bed.
 Music, intro and outro tracks are never given a bed. A gated stem (digital-silence frames outnumber its quiet live frames) is refused and keeps gate fill's comfort noise.
 
-The switch is on by default, so a run on a project whose dialogue tracks have no recorded bed cuts one for each (once per track; later runs keep the bed and report it as kept). Projects that already ran before the default changed get the beds the next time they run the pipeline. A guest-started run cuts beds into the host project too, under the same "before pipeline run" checkpoint, so the host can undo. A staged step list that leaves the step unchecked keeps it off even with the switch on; reset the list or toggle the switch. A partly gated track can still get a bed, and gate fill then prefers it over comfort noise. Turn the switch off in Prepare's Advanced list or with `--set room_tone.extract_bed=false` to run without it.
+The switch is on by default, so a run on a project whose dialogue tracks have no recorded bed cuts one for each eligible track (once per track; later runs keep the bed and report it as kept). Projects that already ran before the default changed get the beds the next time they run the pipeline. A guest-started run cuts beds into the host project too, under the same "before pipeline run" checkpoint, so the host can undo. A staged step list that leaves the step unchecked keeps it off even with the switch on; reset the list or toggle the switch. A partly gated track can still get a bed, and gate fill then prefers it over comfort noise. Turn the switch off in Prepare's Advanced list or with `--set room_tone.extract_bed=false` to run without it.
 
 The step runs in a default run unless the switch is off or a staged step list leaves it unchecked. It can be run alone from the CLI (`--only`) or MCP `pipeline_run`, and the GUI Advanced switch under Clean and level turns it on or off; the History undo above reverts it. When the step extracts one or more fresh beds, it also records an `extract_room_tone_beds` entry in `editorial.edit_log` with a `ClearExtractedBed` inverse so individual Restore can clear them; replacing an existing extracted bed writes `inverse: null` (`history_only`). One track can also be extracted or cleared on its own with `ExtractRoomToneBed` / `ClearExtractedRoomToneBed` ([audio-engineering.md § Extracted room-tone bed](audio-engineering.md#extracted-room-tone-bed)).
 
-A per-track Clear (`ClearExtractedRoomToneBed`) removes the current extracted bed. It saves no per-track opt-out. A later run that includes room-tone extraction tries the now-bedless dialogue track again and can add a new bed if it finds clean room tone. To prevent automatic extraction on that run, turn off **Cut a room-tone bed from each track's quiet stretch** under **Clean and level** in Prepare’s Advanced settings or pass `--set room_tone.extract_bed=false` in the CLI. Either option skips automatic extraction for every track in the run. Prepare saves the setting for future runs of this project. The CLI override applies only to the current run. You can still use Extract room tone on an individual track.
+### Decision: Explicit removal of an extracted room-tone bed persists
+
+<!-- decision
+id: D-room-tone-explicit-removal-persists
+status: accepted
+date: 2026-12-06
+decided-by: calebn
+evidence:
+- https://github.com/calebn/sharecut-studio/issues/3578#issuecomment-7458910842
+enforced-by:
+- tests/test_room_tone_bed_commands.py::test_remove_sticks_across_real_automatic_runs_and_explicit_extract
+- tests/test_room_tone_bed_commands.py::test_clear_and_explicit_extract_restore_intent_with_history
+- tests/test_room_tone_bed_commands.py::test_failed_explicit_extract_preserves_opt_out_and_saved_project
+- tests/test_room_tone_extract.py::test_explicit_clear_after_automatic_plan_recheck_cannot_publish_bed
+-->
+
+A per-track Clear (`ClearExtractedRoomToneBed`) removes the current extracted bed and saves that track’s opt-out. Later automatic runs keep it off and report `auto_extract_disabled`. A successful explicit Extract restores the bed and clears the opt-out; a failed Extract leaves it off. Undo and Redo restore the bed and its opt-out together. To prevent automatic extraction on that run, turn off **Cut a room-tone bed from each track's quiet stretch** under **Clean and level** in Prepare’s Advanced settings or pass `--set room_tone.extract_bed=false` in the CLI. Either option skips automatic extraction for every track in the run. Prepare saves the setting for future runs of this project. The CLI override applies only to the current run. You can still use Extract room tone on an individual track.
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `room_tone.extract_bed` | `true` | Cut a bed for every dialogue track that has none. A recorded or assigned bed is never replaced; a bed extracted from audio that has since changed is cut again. |
+| `room_tone.extract_bed` | `true` | Cut a bed for every eligible dialogue track that has none (except tracks explicitly cleared). A recorded or assigned bed is never replaced; a bed extracted from audio that has since changed is cut again. |
 
 The summary reads `2 beds extracted (host 8.0 s, guest 5.5 s); 1 kept (recorded: has_bed); 0 none (...)`, with each track that kept its bed or stayed bedless and the reason.
 

@@ -40,12 +40,14 @@ def _current(project: EpisodeProject, track: Track) -> str | None:
     return None
 
 
-def bedless_reason(project: EpisodeProject, tid: str) -> str | None:
-    """Why ``tid`` takes no new extracted bed (not a dialogue track, has one, no media, unchanged audio), else None."""
+def bedless_reason(project: EpisodeProject, tid: str, *, explicit: bool = False) -> str | None:
+    """Why ``tid`` takes no new extracted bed, or None; explicit Extract ignores a prior removal."""
     track = project.track_by_id(tid)
     reason = _blocked(track)
     if reason is not None or track is None:
         return reason
+    if track.room_tone_auto_extract_disabled and not explicit:
+        return "auto_extract_disabled"
     return _current(project, track)
 
 
@@ -62,13 +64,26 @@ def clear_extracted_bed(project: EpisodeProject, tid: str) -> dict[str, Any]:
     return {"track_id": tid, "cleared": True}
 
 
-def register_extracted_bed(project: EpisodeProject, tid: str, plan: ExtractedBed) -> dict[str, Any]:
+def remove_extracted_bed(project: EpisodeProject, tid: str) -> dict[str, Any]:
+    result = clear_extracted_bed(project, tid)
+    if result["cleared"]:
+        track = project.track_by_id(tid)
+        assert track is not None
+        track.room_tone_auto_extract_disabled = True
+    return result
+
+
+def register_extracted_bed(
+    project: EpisodeProject, tid: str, plan: ExtractedBed, *, explicit: bool = False
+) -> dict[str, Any]:
     """Give ``tid`` the planned bed on ``project`` itself, or say why the plan no longer fits."""
     track = project.track_by_id(tid)
     reason = _blocked(track)
     if reason is not None:
         return {"track_id": tid, "extracted": False, "reason": reason}
     assert track is not None
+    if track.room_tone_auto_extract_disabled and not explicit:
+        return {"track_id": tid, "extracted": False, "reason": "auto_extract_disabled"}
     if not source_matches(project, tid, plan.origin):
         return {"track_id": tid, "extracted": False, "reason": "source_changed"}
     try:
@@ -86,6 +101,7 @@ def register_extracted_bed(project: EpisodeProject, tid: str, plan: ExtractedBed
         channels=plan.channels,
         origin=plan.origin,
     )
+    track.room_tone_auto_extract_disabled = False
     return {
         "track_id": tid,
         "extracted": True,

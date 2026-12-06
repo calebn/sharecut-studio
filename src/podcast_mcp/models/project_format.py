@@ -4,15 +4,18 @@ import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import IO, Any, Literal
+from typing import IO, TYPE_CHECKING, Any, Literal
 
-from pydantic import TypeAdapter
+from pydantic import SerializerFunctionWrapHandler, TypeAdapter
 
 from podcast_mcp.models.words_revision import words_revision
 from podcast_mcp.util.atomic_file import atomic_write
 from podcast_mcp.util.coded_error import CodedValueError
 
-SUPPORTED_PROJECT_VERSION = "2.8"
+if TYPE_CHECKING:
+    from podcast_mcp.models.episode import TimelineSection, Track
+
+SUPPORTED_PROJECT_VERSION = "2.9"
 
 Step = Callable[[dict[str, Any]], None]
 
@@ -62,6 +65,10 @@ def _add_pending_op_proposals(data: dict[str, Any]) -> None:
     """
 
 
+def _add_room_tone_extract_intent(data: dict[str, Any]) -> None:
+    """2.8 to 2.9: absent Track.room_tone_auto_extract_disabled means automatic extraction."""
+
+
 # One entry per released format: the version it moves to, and the edit that moves a document
 # there. Shared by `podcast episode upgrade` and the in-memory migration in `load_project`.
 STEPS: dict[str, tuple[str, Step]] = {
@@ -73,6 +80,7 @@ STEPS: dict[str, tuple[str, Step]] = {
     "2.5": ("2.6", _add_pipeline_auto_edit_inverses),
     "2.6": ("2.7", _add_split_rejoin_inverses),
     "2.7": ("2.8", _add_pending_op_proposals),
+    "2.8": ("2.9", _add_room_tone_extract_intent),
 }
 
 
@@ -354,6 +362,22 @@ def clip_json_dict(clip: Any) -> dict[str, Any]:
     segment_ref = clip.segment_ref
     if segment_ref is not None:
         data["segment_ref"] = segment_ref.model_dump(mode="json")
+    return data
+
+
+def serialize_track_intent(track: Track, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+    data: dict[str, Any] = handler(track)
+    if not track.room_tone_auto_extract_disabled:
+        data.pop("room_tone_auto_extract_disabled", None)
+    return data
+
+
+def serialize_timeline_join_fade(
+    section: TimelineSection, handler: SerializerFunctionWrapHandler
+) -> dict[str, Any]:
+    data: dict[str, Any] = handler(section)
+    if section.join_fade_max_ms is None:
+        data.pop("join_fade_max_ms", None)
     return data
 
 

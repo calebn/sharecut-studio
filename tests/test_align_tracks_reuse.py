@@ -349,6 +349,7 @@ _MIX_VALUES: dict[str, Any] = {
     "gain_db": -3.0,
     "fader_db": 2.0,
     "room_tone": _ROOM_TONE,
+    "room_tone_auto_extract_disabled": True,
     "room_tone_origin": {
         "source_start": 1.0,
         "source_end": 3.0,
