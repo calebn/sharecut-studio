@@ -11,16 +11,23 @@ from typer.testing import CliRunner
 from podcast_mcp.cli.main import app
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.mcp.tools.transcript import precorrect_report_tool, precorrect_transcript_tool
-from podcast_mcp.models import Transcript, TranscriptWord, load_project, save_project
+from podcast_mcp.models import (
+    EpisodeProject,
+    Transcript,
+    TranscriptWord,
+    load_project,
+    save_project,
+)
 from podcast_mcp.project.precorrect_report import (
     precorrect_report_path,
     precorrect_report_reference,
 )
-from podcast_mcp.project.store import WriteGrantKind, write_grant
+from podcast_mcp.project.store import ProjectStore, WriteGrantKind, write_grant
 from podcast_mcp.project.transcript_context import ReplacementRule, TranscriptContext
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document_sync import DocumentSyncService, submit_host_history_command
 from podcast_mcp.services.media import TranscriptPrecorrectService
+from podcast_mcp.util.coded_error import CodedValueError
 
 
 def prepare(path: Path) -> TranscriptPrecorrectService:
@@ -77,7 +84,7 @@ def test_named_correction_report_survives_restart_undo_redo_and_next_report(
 
 
 def test_report_unavailable_retry_does_not_rerun_the_edit(
-    minimal_project: Path, monkeypatch: pytest.MonkeyPatch
+    minimal_project: Path,
 ) -> None:
     service = prepare(minimal_project)
     first = service.precorrect(dry_run=False)
@@ -100,6 +107,30 @@ def test_report_unavailable_retry_does_not_rerun_the_edit(
     assert sync.store.commands_after(0) == before
     assert sync.ws.project.history.head_id() == head
     assert words(minimal_project) == ["the"]
+
+
+def test_uncommitted_edit_does_not_publish_its_staged_report(
+    minimal_project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = prepare(minimal_project)
+    command_id = ""
+
+    def fail(_store: ProjectStore, project: EpisodeProject) -> Path:
+        nonlocal command_id
+        saved = project.document_sync.last_command
+        assert saved is not None
+        command_id = saved.command_id
+        assert precorrect_report_path(project, command_id).is_file()
+        raise RuntimeError("simulated interruption before project commit")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(ProjectStore, "commit", fail)
+        with pytest.raises(RuntimeError, match="simulated interruption"):
+            service.precorrect(dry_run=False)
+    assert words(minimal_project) == ["teh"]
+    with pytest.raises(CodedValueError, match="Correction report not found"):
+        service.report(command_id)
+    assert DocumentSyncService.open(minimal_project).store.commands_after(0) == []
 
 
 def test_recovery_journals_reference_without_reading_or_rerunning_report(
