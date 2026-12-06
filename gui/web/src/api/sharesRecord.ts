@@ -223,7 +223,7 @@ export async function loadHostRecordState(
   const res = await hostFetch(
     `/api/record/state?path=${encodeURIComponent(projectPath)}`,
   );
-  if (res.status === 404) {
+  if (res.status === 204) {
     return null;
   }
   if (!res.ok) {

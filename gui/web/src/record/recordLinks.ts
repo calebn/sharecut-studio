@@ -132,7 +132,7 @@ export type FreshRows = {
  * late), so a click asks for a new poll and waits for that one. Rows are null
  * when no poll runs here, and null with `slow` when the poll does not answer
  * in time, goes away, or moves to another project: the caller then decides
- * from the server's room (a 404 there means there is nothing to hold for).
+ * from the server's room (a 204 there means there is nothing to hold for).
  */
 export async function freshHostRows(
   read: () => HostRoom | null,

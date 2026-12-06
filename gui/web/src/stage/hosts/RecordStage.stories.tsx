@@ -99,7 +99,9 @@ const withRoom = (snapshot: ReturnType<typeof recordSnapshot> | null) => ({
   episode: {
     state: { stage: "record" as const },
     record: snapshot ?? undefined,
-    responses: { [STATE]: snapshot },
+    ...(snapshot
+      ? { responses: { [STATE]: snapshot } }
+      : { noContent: [STATE] }),
   },
 });
 
@@ -120,8 +122,8 @@ export const HostEndedSessionSummary: Story = {
   parameters: {
     episode: {
       state: { stage: "record" as const },
+      noContent: [STATE],
       responses: {
-        [STATE]: null,
         "GET /api/record/sessions": {
           sessions: [
             {

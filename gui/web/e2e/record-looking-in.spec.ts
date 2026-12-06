@@ -39,6 +39,10 @@ async function stubWatchers(context: BrowserContext): Promise<void> {
   });
   await context.route("**/api/record/state*", async (route) => {
     const response = await route.fetch();
+    if (response.status() === 204) {
+      await route.fulfill({ response });
+      return;
+    }
     const body = await response.json();
     withWatchers(body);
     await route.fulfill({ response, json: body });

@@ -43,17 +43,21 @@ describe("hydrateEpisode", () => {
     expect(state.selection).toEqual(selections.comment);
   });
 
-  it("answers configured paths with JSON and everything else with a 503", async () => {
+  it("answers configured paths with JSON, noContent with 204, and everything else with a 503", async () => {
     hydrate({
       responses: {
         "/api/history": ["list"],
         "/api/history/diff": ["diff"],
         "POST /api/steps": ["posted"],
       },
+      noContent: ["GET /api/record/state"],
       hang: ["/api/slow"],
     });
     expect(await (await fetch("/api/history?x=1")).json()).toEqual(["list"]);
     expect(await (await fetch("/api/history/diff")).json()).toEqual(["diff"]);
+    const noContentRes = await fetch("/api/record/state?path=p");
+    expect(noContentRes.status).toBe(204);
+    expect(await noContentRes.text()).toBe("");
     expect((await fetch("/api/history/other")).status).toBe(503);
     expect((await fetch("/api/steps")).status).toBe(503);
     const posted = await fetch("/api/steps", { method: "POST" });

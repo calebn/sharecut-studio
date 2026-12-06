@@ -44,7 +44,9 @@ def _raiser(exc: BaseException):
 
 def test_record_routes_without_room(minimal_project: Path, client: TestClient) -> None:
     p = str(minimal_project)
-    _check(client.get("/api/record/state", params={"path": p}), 404, "record_room_not_found")
+    state_res = client.get("/api/record/state", params={"path": p})
+    assert state_res.status_code == 204, state_res.text
+    assert state_res.content == b""
     _check(
         client.post("/api/record/command", json={"path": p, "command_type": "start"}),
         404,

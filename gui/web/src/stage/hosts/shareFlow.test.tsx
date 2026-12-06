@@ -2654,7 +2654,7 @@ describe("creating record links with a current room", () => {
     beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }));
     afterEach(() => vi.useRealTimers());
 
-    it("creates when the server has no room, instead of waiting out a 404ing poll", async () => {
+    it("creates when the server has no room (204), instead of waiting out a slow upload poll", async () => {
       useRecordHostStore.setState({
         snapshot: recordSnapshot({ session_id: "gone" }),
       });
