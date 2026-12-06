@@ -799,3 +799,175 @@ def test_apply_drops_filler_partially_overlapping_surviving_retake() -> None:
 
     assert [cut.reason for cut in resolved] == [retake.reason]
     assert skips.get("retake:overlaps_cut") == 1
+
+
+@pytest.mark.parametrize(
+    "segments",
+    [
+        # Polarity / negation flips
+        [
+            (["Audio", "quality", "is", "the", "whole", "story."], 0.8),
+            (["Audio", "quality", "is", "not", "the", "whole", "story."], 0.5),
+        ],
+        [
+            (["Audio", "quality", "is", "the", "whole", "story."], 0.8),
+            (["Audio", "quality", "isn't", "the", "whole", "story."], 0.5),
+        ],
+        [
+            (["We", "built", "this", "recording", "studio."], 0.8),
+            (["We", "never", "built", "this", "recording", "studio."], 0.5),
+        ],
+        [
+            (["We", "should", "cut", "every", "breath."], 0.8),
+            (["We", "should", "not", "cut", "every", "breath."], 0.5),
+        ],
+        # Closed-class contrastive substitutions
+        [
+            (["I", "love", "editing", "narrative", "podcasts."], 0.8),
+            (["You", "love", "editing", "narrative", "podcasts."], 0.5),
+        ],
+        [
+            (["He", "tested", "dynamic", "studio", "microphones."], 0.8),
+            (["She", "tested", "dynamic", "studio", "microphones."], 0.5),
+        ],
+        [
+            (["My", "listeners", "care", "about", "sound", "quality."], 0.8),
+            (["Your", "listeners", "care", "about", "sound", "quality."], 0.5),
+        ],
+        [
+            (["This", "microphone", "sounds", "warm", "and", "clear."], 0.8),
+            (["That", "microphone", "sounds", "warm", "and", "clear."], 0.5),
+        ],
+        [
+            (["Audio", "quality", "was", "our", "top", "priority."], 0.8),
+            (["Audio", "quality", "is", "our", "top", "priority."], 0.5),
+        ],
+        [
+            (["We", "can", "ship", "this", "episode", "today."], 0.8),
+            (["We", "will", "ship", "this", "episode", "today."], 0.5),
+        ],
+        [
+            (["Compress", "the", "vocal", "track", "in", "the", "mix."], 0.8),
+            (["Compress", "the", "vocal", "track", "out", "of", "the", "mix."], 0.5),
+        ],
+    ],
+)
+def test_negative_polarity_and_closed_class_contrasts_rejected(
+    tmp_path: Path, segments: list[tuple[list[str], float]]
+) -> None:
+    words = _build_words(segments)
+    project = _project_with_audio(tmp_path, words)
+    proposal = propose_tighten_edits(project, _defaults_no_pauses())
+    assert _retake_decisions(proposal.decisions) == []
+
+
+@pytest.mark.parametrize(
+    "segments",
+    [
+        [
+            (["Can", "we", "fix", "room", "echo", "in", "post?"], 0.8),
+            (["We", "can", "fix", "room", "echo", "in", "post", "with", "gating."], 0.5),
+        ],
+        [
+            (["Do", "dynamic", "mics", "need", "phantom", "power?"], 0.8),
+            (["No,", "dynamic", "mics", "do", "not", "need", "phantom", "power."], 0.5),
+        ],
+        [
+            (["Do", "we", "edit", "every", "breath?"], 0.8),
+            (["No."], 0.8),
+            (["We", "edit", "every", "harsh", "breath."], 0.5),
+        ],
+        [
+            (["Can", "we", "fix", "room", "echo", "in", "post?"], 0.8),
+            (["Actually,", "we", "can", "fix", "room", "echo", "in", "post."], 0.5),
+        ],
+    ],
+)
+def test_negative_rhetorical_question_and_negative_answer_rejected(
+    tmp_path: Path, segments: list[tuple[list[str], float]]
+) -> None:
+    words = _build_words(segments)
+    project = _project_with_audio(tmp_path, words)
+    proposal = propose_tighten_edits(project, _defaults_no_pauses())
+    assert _retake_decisions(proposal.decisions) == []
+
+
+def test_positive_question_to_question_retake_detected(tmp_path: Path) -> None:
+    words = _build_words(
+        [
+            (["Can", "we", "fix", "room", "echo", "in", "post?"], 1.4),
+            (["Can", "we", "fix", "room", "echo", "in", "post", "cleanly?"], 0.5),
+        ]
+    )
+    project = _project_with_audio(tmp_path, words)
+    proposal = propose_tighten_edits(project, _defaults_no_pauses())
+    retakes = _retake_decisions(proposal.decisions)
+
+    assert len(retakes) == 1
+    assert retakes[0].review_required is True
+    assert retakes[0].applied is False
+    assert retakes[0].end <= words[7].start
+    assert _kept_words(words, retakes) == [
+        "Can",
+        "we",
+        "fix",
+        "room",
+        "echo",
+        "in",
+        "post",
+        "cleanly?",
+    ]
+
+
+def test_positive_incomplete_take1_to_question_retake_detected(tmp_path: Path) -> None:
+    words = _build_words(
+        [
+            (["Can", "we", "fix", "room", "echo"], 0.9),
+            (["Can", "we", "fix", "room", "echo", "in", "post?"], 0.5),
+        ]
+    )
+    project = _project_with_audio(tmp_path, words)
+    proposal = propose_tighten_edits(project, _defaults_no_pauses())
+    retakes = _retake_decisions(proposal.decisions)
+
+    assert len(retakes) == 1
+    assert retakes[0].review_required is True
+    assert retakes[0].applied is False
+    assert retakes[0].end <= words[5].start
+
+
+@pytest.mark.parametrize(
+    ("segments", "take2_start_idx"),
+    [
+        (
+            [
+                (["Can", "we", "fix", "room", "echo", "in", "post?"], 0.8),
+                (["Let", "me", "try", "that", "again."], 0.8),
+                (["We", "can", "fix", "room", "echo", "in", "post."], 0.5),
+            ],
+            12,
+        ),
+        (
+            [
+                (["Can", "we", "fix", "room", "echo", "in", "post?"], 0.8),
+                (["Scratch", "that."], 0.8),
+                (["Can", "we", "fix", "room", "echo", "cleanly?"], 0.5),
+            ],
+            9,
+        ),
+    ],
+)
+def test_positive_question_retake_with_explicit_multiword_cue_detected(
+    tmp_path: Path, segments: list[tuple[list[str], float]], take2_start_idx: int
+) -> None:
+    words = _build_words(segments)
+    project = _project_with_audio(tmp_path, words)
+    proposal = propose_tighten_edits(project, _defaults_no_pauses())
+    retakes = _retake_decisions(proposal.decisions)
+
+    assert len(retakes) == 1
+    assert retakes[0].review_required is True
+    assert retakes[0].applied is False
+    assert retakes[0].start <= words[0].start + 0.08
+    assert retakes[0].end >= words[take2_start_idx - 1].end - 0.08
+    assert retakes[0].end <= words[take2_start_idx].start

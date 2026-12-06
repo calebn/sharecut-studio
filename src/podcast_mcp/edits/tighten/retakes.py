@@ -17,6 +17,11 @@ from podcast_mcp.edits.tighten.retakes_vocab import (
     _ABBREVIATIONS,
     _BASE_CUE_PHRASES,
     _BASE_CUE_WORDS,
+    _CLOSED_CLASS_CONTRAST_WORDS,
+    _CONTRACTION_EXPANSIONS,
+    _EXPLICIT_RETAKE_PHRASES,
+    _NEGATION_WORDS,
+    _NEGATIVE_ANSWER_WORDS,
     _STOPWORDS,
     _TRAILING_STUMBLE_STOPWORDS,
 )
@@ -50,6 +55,7 @@ class _Unit:
     end_i: int
     start: float
     end: float
+    ends_question: bool = False
 
 
 @dataclass(frozen=True)
@@ -76,6 +82,11 @@ def _ends_sentence(raw_text: str) -> bool:
     return not (len(stripped) == 2 and stripped[0].isalpha())
 
 
+def _ends_question(raw_text: str) -> bool:
+    stripped = raw_text.strip().rstrip("\"'\u201d\u2019)]")
+    return bool(stripped) and (stripped[-1] == "?" or stripped.endswith("?!"))
+
+
 def _build_unit(words: list[TranscriptWord], indices: list[int]) -> _Unit:
     return _Unit(
         word_indices=tuple(indices),
@@ -85,6 +96,7 @@ def _build_unit(words: list[TranscriptWord], indices: list[int]) -> _Unit:
         end_i=indices[-1],
         start=words[indices[0]].start,
         end=words[indices[-1]].end,
+        ends_question=_ends_question(words[indices[-1]].text),
     )
 
 
@@ -174,6 +186,72 @@ def _is_cue_tokens(
     )
 
 
+def _active_cue_words(take1_end: _Unit, cue_words: frozenset[str]) -> frozenset[str]:
+    if take1_end.ends_question:
+        return cue_words - _NEGATIVE_ANSWER_WORDS
+    return cue_words
+
+
+def _contains_explicit_retake_phrase(cue_tokens: tuple[str, ...]) -> bool:
+    n = len(cue_tokens)
+    for phrase in _EXPLICIT_RETAKE_PHRASES:
+        plen = len(phrase)
+        if plen > n:
+            continue
+        for start in range(n - plen + 1):
+            if cue_tokens[start : start + plen] == phrase:
+                return True
+    return False
+
+
+def _is_negation_token(token: str) -> bool:
+    return token in _NEGATION_WORDS or token.endswith(("n't", "n\u2019t"))
+
+
+def _expand_contractions(tokens: Sequence[str]) -> tuple[str, ...]:
+    out: list[str] = []
+    for tok in tokens:
+        expanded = _CONTRACTION_EXPANSIONS.get(tok.replace("\u2019", "'"))
+        if expanded is not None:
+            out.extend(expanded)
+        else:
+            out.append(tok)
+    return tuple(out)
+
+
+def _has_negation_mismatch(tokens_a: Sequence[str], tokens_b: Sequence[str]) -> bool:
+    opcodes = SequenceMatcher(None, tokens_a, tokens_b, autojunk=False).get_opcodes()
+    aligned_b_end = len(tokens_b)
+    if opcodes and opcodes[-1][0] == "insert" and opcodes[-1][1] == len(tokens_a):
+        aligned_b_end = opcodes[-1][3]
+    neg_a = sum(1 for tok in tokens_a if _is_negation_token(tok))
+    neg_b = sum(1 for tok in tokens_b[:aligned_b_end] if _is_negation_token(tok))
+    return neg_a != neg_b
+
+
+def _has_closed_class_contrast(tokens_a: Sequence[str], tokens_b: Sequence[str]) -> bool:
+    exp_a = _expand_contractions(tokens_a)
+    exp_b = _expand_contractions(tokens_b)
+    counts_a = Counter(exp_a)
+    counts_b = Counter(exp_b)
+    for tag, i1, i2, j1, j2 in SequenceMatcher(None, exp_a, exp_b, autojunk=False).get_opcodes():
+        if tag != "replace":
+            continue
+        dropped = {
+            tok
+            for tok in exp_a[i1:i2]
+            if tok in _CLOSED_CLASS_CONTRAST_WORDS and counts_a[tok] > counts_b[tok]
+        }
+        added = {
+            tok
+            for tok in exp_b[j1:j2]
+            if tok in _CLOSED_CLASS_CONTRAST_WORDS and counts_b[tok] > counts_a[tok]
+        }
+        if dropped and added:
+            return True
+    return False
+
+
 def _ordered_coverage(tokens_a: Sequence[str], tokens_b: Sequence[str]) -> float:
     if not tokens_a:
         return 0.0
@@ -254,6 +332,15 @@ def _retake_similarity(
         and not multi_sentence_redo
         and non_shared_after_prefix >= 1
         and non_shared_b_after_prefix >= 1
+    ):
+        return None
+    if not has_cue and _has_negation_mismatch(tokens_a, tokens_b):
+        return None
+    if (
+        not has_cue
+        and take1_clean_end
+        and not multi_sentence_redo
+        and _has_closed_class_contrast(tokens_a, tokens_b)
     ):
         return None
 
@@ -371,10 +458,25 @@ def _score_take2_window(
     tokens_a: tuple[str, ...],
     *,
     has_cue: bool,
+    has_explicit_retake_phrase: bool,
     take1_clean_end: bool,
 ) -> tuple[float, float, int] | None:
     k = len(take1_units)
     m = len(take2_units)
+    if (
+        take1_clean_end
+        and take1_units[-1].ends_question
+        and not has_explicit_retake_phrase
+        and (
+            not take2_units[-1].ends_question
+            or (
+                k == 1
+                and _ends_clean_sentence(take2_units[0].raw_texts[-1])
+                and not take2_units[0].ends_question
+            )
+        )
+    ):
+        return None
     tokens_b = tuple(tok for unit in take2_units for tok in unit.tokens)
     if k >= 2 and not (
         _unit_shares_tokens(take1_units[0], tokens_b)
@@ -462,6 +564,7 @@ def _eval_take2_candidate(
     cue_raw = (
         tuple(raw for unit in intervening for raw in unit.raw_texts) + head_j.raw_texts[:strip_len]
     )
+    active_cue_words = _active_cue_words(take1_units[-1], ctx.cue_words)
     if cue_tokens:
         first_cue_i = intervening[0].start_i if intervening else head_j.start_i
         last_cue_i = head_j.word_indices[strip_len - 1] if strip_len > 0 else intervening[-1].end_i
@@ -471,7 +574,7 @@ def _eval_take2_candidate(
             words[first_cue_i].start,
             words[last_cue_i].end,
             ctx.cue_phrases,
-            ctx.cue_words,
+            active_cue_words,
         ):
             return None
         end_i = last_cue_i
@@ -493,6 +596,7 @@ def _eval_take2_candidate(
 
     take1_clean_end = _ends_clean_sentence(take1_units[-1].raw_texts[-1])
     has_cue = bool(cue_tokens)
+    has_explicit_retake_phrase = _contains_explicit_retake_phrase(cue_tokens)
     tail_j = _build_unit(words, list(head_j.word_indices[strip_len:])) if strip_len else head_j
     best_score: tuple[float, float, int] | None = None
     best_match: _RetakeMatch | None = None
@@ -503,6 +607,7 @@ def _eval_take2_candidate(
             take2_units,
             tokens_a,
             has_cue=has_cue,
+            has_explicit_retake_phrase=has_explicit_retake_phrase,
             take1_clean_end=take1_clean_end,
         )
         if score is not None and (best_score is None or score > best_score):
@@ -529,6 +634,7 @@ def _find_best_retake_match(
     if sum(len(unit.tokens) for unit in take1_units) < 3:
         return None
 
+    active_cue_words = _active_cue_words(take1_units[-1], ctx.cue_words)
     for j in range(i + k, len(units)):
         intervening = units[i + k : j]
         inter_tokens = tuple(tok for unit in intervening for tok in unit.tokens)
@@ -538,7 +644,7 @@ def _find_best_retake_match(
 
         head_j = units[j]
         prefix_len = _consume_cue_tokens(
-            head_j.tokens, head_j.raw_texts, ctx.cue_phrases, ctx.cue_words
+            head_j.tokens, head_j.raw_texts, ctx.cue_phrases, active_cue_words
         )
         strip_options = [0]
         if prefix_len > 0 and len(head_j.tokens) - prefix_len >= 3:
@@ -562,7 +668,7 @@ def _find_best_retake_match(
             intervening[0].start,
             intervening[-1].end,
             ctx.cue_phrases,
-            ctx.cue_words,
+            active_cue_words,
         ):
             break
     return None
