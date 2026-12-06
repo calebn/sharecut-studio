@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from podcast_mcp.edits.transcript_timing import WordTimingTarget
+from podcast_mcp.project.precorrect_report import precorrect_report_reference
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import TranscriptService
 from podcast_mcp.services.document_sync.results import (
@@ -142,4 +143,16 @@ def verify_transcript(ws: ProjectWorkspace, p: dict[str, Any]) -> TranscriptVeri
 
 
 def precorrect_transcript(ws: ProjectWorkspace, _p: dict[str, Any]) -> Mapping[str, Any]:
-    return TranscriptPrecorrectService(ws).apply_named()
+    saved = ws.project.document_sync.last_command
+    if saved is None or saved.type != "PrecorrectTranscript":
+        raise RuntimeError("Precorrection requires its named document command")
+    command_id = saved.command_id
+    ref = precorrect_report_reference(command_id)
+    service = TranscriptPrecorrectService(ws)
+    return ws.mutate(
+        "before transcript precorrect",
+        "after transcript precorrect",
+        lambda project: service.apply_named(project, command_id),
+        operation="precorrect_transcript",
+        params={**ref, "command_id": command_id},
+    )
