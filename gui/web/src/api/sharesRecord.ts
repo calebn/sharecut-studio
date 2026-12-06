@@ -1,5 +1,4 @@
 import { hostFetch } from "../api/documentTransport";
-import { resolveEffectiveIceServers } from "../record/monitor/icePolicy";
 import type {
   LandConflictMode,
   LandConflictReason,
@@ -26,6 +25,7 @@ import type {
   ShareRole,
 } from "../types/shares";
 import { ApiError, isAbortError, readApiFailure } from "../utils/apiError";
+import { resolveEffectiveIceServers } from "../utils/icePolicy";
 import { apiFetch, HOST_KEY, recordProjectKey } from "./http";
 
 export async function listHostShares(

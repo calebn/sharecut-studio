@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { loadGuestIceServers } from "../api/sharesRecord";
+import { loadGuestIceServers } from "../api";
 import { useDesktopCloseGuard } from "../desktop/useDesktopCloseGuard";
 import type { HeadphonesChoice } from "../system/joinSheetModel";
 import { readRecordName, writeRecordName } from "../utils/recordNamePref";

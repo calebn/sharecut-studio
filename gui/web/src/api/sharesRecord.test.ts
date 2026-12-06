@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_ICE_SERVERS } from "../record/monitor/icePolicy";
 import { shareProjectKey } from "../shareMode";
 import { at, first } from "../test/at";
+import { DEFAULT_ICE_SERVERS } from "../utils/icePolicy";
 import {
   createHostRecordRoom,
   createHostShare,
