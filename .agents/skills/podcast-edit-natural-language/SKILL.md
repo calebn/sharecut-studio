@@ -101,7 +101,7 @@ On a raw session, remove the dead start, off-topic runs and meta talk **before**
 | Overlap blend at joins (music) | `crossfade_joins_tool` |
 | One join's mode + fades (fade / crossfade / cut) | `set_clip_join_tool` (not `set_join_mode_tool`, which leaves the fades unset) |
 | Check if gate ruined words | `gate_overreach_tool(speaker=…)` after `add_effect_tool(preset="gate")` |
-| Add chapter | search → `add_chapter_tool(at_time, title)` |
+| Add chapter | search → `add_chapter_tool(at_time, title)` (`review_required=true` default queues proposal for `approve_edits_tool` / Studio Review; pass `review_required=false` to apply immediately) |
 | Remove chapter | `remove_chapter_tool(title)` |
 | Leave / work review comments | skill **podcast-timeline-comments** — `add_comment_tool` / `list_comments_tool` / `resolve_comment_tool` (timeline clock) |
 

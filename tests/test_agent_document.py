@@ -391,7 +391,7 @@ def test_timeline_edit_tools_journal_through_the_document_plane(tmp_path, ten_se
     _seed_two_clips(path, ten_second_silence_wav)
     mcp_timeline.set_join_mode_tool(path, "c2", "cut")
     mcp_timeline.set_clip_join_tool(path, "c1", "c2", "fade", 20)
-    mcp_timeline.add_chapter_tool(path, 2.0, "Intro")
+    mcp_timeline.add_chapter_tool(path, 2.0, "Intro", review_required=False)
     mcp_timeline.move_segment_tool(path, 0.0, 1.0, 3.0)
     mcp_timeline.duplicate_segment_tool(path, 0.0, 1.0, 5.0)
     mcp_timeline.add_effect_tool(path, track_id="host", effect="agate")

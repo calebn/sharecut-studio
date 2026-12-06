@@ -18,6 +18,7 @@ from podcast_mcp.cli.cut_speech import (
     override_audio_checks_option,
     require_cut_applied,
 )
+from podcast_mcp.cli.edit_markers import register_marker_commands
 from podcast_mcp.edits.cut_speech import CutSpeechConfirmation
 from podcast_mcp.edits.decisions import UNSURE_WORD_REASON, AskedEdits, HeldEdit
 from podcast_mcp.edits.edit_reasons import NL_RANGE_REASON
@@ -40,6 +41,7 @@ from podcast_mcp.util.project_state import RENDER_LOCK_TIMEOUT_SEC
 
 log = logging.getLogger(__name__)
 edit_app = typer.Typer(help="Transcript-driven cuts for natural language editing.")
+register_marker_commands(edit_app)
 
 
 def _cli_submit(
@@ -482,68 +484,6 @@ def edit_list_cmd(
     ws = ProjectWorkspace.open(project)
     rows = EditService(ws).list_decision_rows(review_required=True if pending else None)
     typer.echo(json.dumps(rows, indent=2))
-
-
-@edit_app.command("list-envelope")
-def edit_list_envelope_cmd(
-    project: Path = typer.Option(..., "--project"),
-    track: str = typer.Option(..., "--track"),
-) -> None:
-    """Print a track's volume envelope points with their ids: the `expected_points` baseline."""
-    ws = ProjectWorkspace.open(project)
-    typer.echo(json.dumps({"points": EditService(ws).envelope_points(track)}, indent=2))
-
-
-@edit_app.command("duck")
-def edit_duck_cmd(
-    project: Path = typer.Option(..., "--project"),
-    track: list[str] | None = typer.Option(
-        None,
-        "--track",
-        help="Track to duck; repeat for several. Omitted: every unmuted music track "
-        "(including a music segment lane) and every track with a duck-under-dialogue segment.",
-    ),
-    dialogue_track: list[str] | None = typer.Option(
-        None,
-        "--dialogue-track",
-        help="Dialogue track whose speech ducks the bed; repeat for several. Omitted: all.",
-    ),
-    depth_db: float | None = typer.Option(
-        None,
-        "--depth-db",
-        min=-40.0,
-        max=0.0,
-        help="Dip depth in dB. Omitted: the project's mix.music_under_vo_db (-18 by default).",
-    ),
-    attack: float | None = typer.Option(None, "--attack", min=0.0, max=10.0),
-    hold: float | None = typer.Option(None, "--hold", min=0.0, max=10.0),
-    release: float | None = typer.Option(None, "--release", min=0.0, max=10.0),
-    min_gap: float | None = typer.Option(None, "--min-gap", min=0.0, max=10.0),
-    min_speech: float | None = typer.Option(None, "--min-speech", min=0.0, max=10.0),
-    dry_run: bool = typer.Option(False, "--dry-run", help="Plan only; write nothing."),
-    plan_token: str | None = typer.Option(
-        None, "--plan-token", help="Apply only if the plan still matches this dry run's token."
-    ),
-) -> None:
-    """Duck music under speech: one undo step writes the dip as volume keyframes.
-
-    Prints the result as JSON. A dry run also prints each track's points and speech regions.
-    """
-    given = {
-        "track_ids": track or None,
-        "dialogue_track_ids": dialogue_track or None,
-        "depth_db": depth_db,
-        "attack_sec": attack,
-        "hold_sec": hold,
-        "release_sec": release,
-        "min_gap_sec": min_gap,
-        "min_speech_sec": min_speech,
-        "expected_plan_token": plan_token,
-    }
-    payload: dict[str, Any] = {k: v for k, v in given.items() if v is not None}
-    payload["dry_run"] = dry_run
-    result = document_sync.submit_host_command_result(str(project), "ApplyDucking", payload)
-    typer.echo(json.dumps(result, indent=2))
 
 
 @edit_app.command("impact")
@@ -1161,38 +1101,6 @@ def edit_roll_join_cmd(
         client_id="cli",
     )
     typer.echo(json.dumps(document_sync.host_command_result(reply), indent=2))
-
-
-@edit_app.command("add-chapter")
-def edit_add_chapter_cmd(
-    project: Path = typer.Option(..., "--project"),
-    at_time: float = typer.Option(..., "--at-time"),
-    title: str = typer.Option(..., "--title"),
-) -> None:
-    result = document_sync.submit_host_command_result(
-        project, "AddChapter", {"time": at_time, "title": title}, client_id="cli"
-    )
-    typer.echo(json.dumps(result, indent=2))
-
-
-@edit_app.command("remove-chapter")
-def edit_remove_chapter_cmd(
-    project: Path = typer.Option(..., "--project"),
-    title: str = typer.Option(..., "--title"),
-) -> None:
-    ws = ProjectWorkspace.open(project)
-    times = [c.time for c in ws.project.chapters if c.title == title]
-    for time in times:
-        _cli_submit(project, "DeleteChapter", {"time": time, "title": title})
-    typer.echo(json.dumps({"removed": bool(times), "title": title}, indent=2))
-
-
-@edit_app.command("list-chapters")
-def edit_list_chapters_cmd(
-    project: Path = typer.Option(..., "--project"),
-) -> None:
-    ws = ProjectWorkspace.open(project)
-    typer.echo(json.dumps(TimelineService(ws).list_chapters(), indent=2))
 
 
 @edit_app.command("list-clips")

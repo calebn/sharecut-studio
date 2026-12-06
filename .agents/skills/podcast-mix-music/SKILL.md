@@ -33,12 +33,12 @@ podcast pipeline run --project episode.sharecut --only mix_with_music
 
 ## Duck music under dialogue
 
-Run `apply_ducking_tool` (`podcast edit duck --project episode.sharecut`). It reads the transcript, so transcribe first. Preview with `dry_run=true`, then pass the reply's `plan_token` as `expected_plan_token` to apply exactly that plan. One call is one undo step for every track.
+Run `apply_ducking_tool` (`podcast edit duck --project episode.sharecut`). It reads the transcript, so transcribe first. Preview with `dry_run=true`, then pass the reply's `plan_token` as `expected_plan_token`. By default, `apply_ducking_tool` (`review_required=true`) queues a `ProposeDucking` proposal for `approve_edits_tool` / Studio Review without mutating envelopes; pass `review_required=false` (or omit `--propose` in `podcast edit duck`) to apply `ApplyDucking` directly in one undo step for every track.
 
 - Omit `track_ids` to duck every unmuted music track, including a music segment lane inserted from the library (no flag needed), and every other non-dialogue track that holds a library segment saved with `duck_under_dialogue`; name tracks to duck an intro, outro or sound track that has no such flag. A dialogue track is refused.
 - A segment inserted with `own_lane` plays at the level the segment was saved with until it is ducked, so insert it first and then run this. How a segment lane is mixed: [docs/segments.md § Mixing](../../../docs/segments.md#mixing). Insert: [docs/segments.md § Insert](../../../docs/segments.md#insert); the show kit: [docs/segments.md § Show kit](../../../docs/segments.md#show-kit). In Studio the same step is the track inspector row "Duck music under speech".
 - When applying a reviewed show kit before mixing, pass the kit dry run's `plan_token` as `expected_plan_token` to `kit_apply_tool` or as `--plan-token` to `podcast kit apply`. If the plan is refused with `kit_plan_changed`, run the preview again and review it before applying.
-- `depth_db` omitted is `mix.music_under_vo_db`. Other knobs: `attack_sec`, `hold_sec`, `release_sec`, `min_gap_sec`, `min_speech_sec`. There is no threshold.
+- `depth_db` omitted is `mix.music_under_vo_db`. Optional `timing` (MCP `timing={...}` / CLI `--timing '{...}'`) sets `attack_sec`, `hold_sec`, `release_sec`, `min_gap_sec`, `min_speech_sec`. There is no threshold.
 - Fades and your own points are only ever lowered, never raised. Run it again after changing the cut or the settings: earlier generated points are replaced.
 - `pipeline run --only mix_with_music` refreshes a segment lane's stale stem, so it applies a dip made since the last render (the summary says `1 segment lane stem refreshed` or `N segment lane stems refreshed`).
 - Order does not matter: `mix_with_music` keeps the dip and your points and only re-places its four `mix:fade:` points. A cut does not move saved fade or dip points; a changed fade length or stem length makes the mix rerun re-place the fade points, and the dip near them is stale (the step summary says so); run ducking again. A mix run no longer deletes a `pan` envelope.
@@ -52,11 +52,7 @@ The MCP tool generates IDs for points that omit them. When replacing an
 existing envelope through MCP or editing its project JSON, preserve each
 point's `id` while changing its time or value.
 
-MCP `set_envelope` submits a `SetEnvelope` document command (undoable, shown
-live in the DAW). Pass `expected_points` with the `[{id, time, value}]`
-you last read, copied verbatim; if someone edited the envelope since, the call
-fails with a conflict instead of overwriting their edit. Re-read and retry.
-It replaces only the volume envelope; a `pan` envelope on the same track is kept.
+MCP `set_envelope` defaults to `review_required=true` (submitting `ProposeEnvelope` for `approve_edits_tool` / Studio Review); pass `review_required=false` to apply `SetEnvelope` directly (undoable, shown live in the DAW). Pass `expected_points` with the `[{id, time, value}]` you last read, copied verbatim; if someone edited the envelope since, the call fails with a conflict instead of overwriting their edit. Re-read and retry. It replaces only the volume envelope; a `pan` envelope on the same track is kept.
 
 ```json
 {"id": "fade-in-start", "time": 0, "value": 0},

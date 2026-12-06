@@ -182,7 +182,6 @@
     "util/registry_backup_windows.py::_WindowsAPI.__init__": 157
   },
   "python_params": {
-    "cli/edit.py::edit_duck_cmd": 11,
     "cli/ingest.py::ingest_suggest_cmd": 11,
     "cli/play.py::play_cmd": 14,
     "cli/review.py::_cli_create_record_share": 11,
@@ -217,7 +216,6 @@
     "gui/routes/record_host.py::post_host_record_upload": 13,
     "gui/routes/record_share.py::post_record_upload": 15,
     "gui/routes/record_upload_http.py::ingest_record_upload_request": 18,
-    "mcp/tools/pipeline.py::apply_ducking_tool": 11,
     "mcp/tools/play.py::play_audio_tool": 12,
     "services/collaboration/review_shares.py::create_share": 11,
     "services/document/comment.py::CommentService.add": 11,

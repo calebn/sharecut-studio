@@ -50,7 +50,7 @@ def test_timeline_mcp_tools(tmp_path, ten_second_silence_wav) -> None:
     assert "ripple_delete" in out
     out = mcp_server.list_clips_tool(path)
     assert "host" in out
-    out = mcp_server.add_chapter_tool(path, 0.0, "Start")
+    out = mcp_server.add_chapter_tool(path, 0.0, "Start", review_required=False)
     assert "Start" in out
     removed = json.loads(mcp_server.remove_chapter_tool(path, "Start"))
     assert removed["removed"] is True

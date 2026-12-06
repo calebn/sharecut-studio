@@ -186,17 +186,21 @@ def set_envelope(
     track_id: str,
     points: JsonObjectList,
     expected_points: JsonObjectList | None = None,
+    review_required: bool = True,
 ) -> str:
-    """Set the volume automation envelope for a track from ``[{time, value}]`` points.
+    """Propose (default) or set the volume automation envelope for a track.
 
-    Submits a ``SetEnvelope`` document command (same lock, conflict check, undo
-    history, and GUI fanout as a DAW edit). ``expected_points`` is the
-    ``[{id, time, value}]`` list you last read; if the envelope changed since,
-    the call fails with a conflict instead of overwriting the edit. When
+    When ``review_required`` is true (default), submits ``ProposeEnvelope`` to queue a
+    reviewable pending proposal without mutating track envelopes; approve it via
+    ``approve_edits_tool`` or Studio Review. Pass ``review_required=False`` to apply
+    ``SetEnvelope`` directly (same lock, conflict check, undo history, and GUI fanout).
+    ``expected_points`` is the ``[{id, time, value}]`` list you last read; if the envelope
+    changed since, the call fails with a conflict instead of overwriting the edit. When
     omitted, the envelope as read at call time is the baseline.
     """
     from podcast_mcp.edits.envelopes import volume_envelope_baseline
     from podcast_mcp.services.document_sync import (
+        DocumentCommandType,
         host_command_result,
         submit_host_document_command,
     )
@@ -205,12 +209,16 @@ def set_envelope(
         expected_points = volume_envelope_baseline(
             ProjectWorkspace.open(project_path).project, track_id
         )
+    command_type: DocumentCommandType = "ProposeEnvelope" if review_required else "SetEnvelope"
     result = submit_host_document_command(
         project_path,
-        "SetEnvelope",
+        command_type,
         {"track_id": track_id, "points": points, "expected_points": expected_points},
     )
-    count = host_command_result(result).get("count", 0)
+    outcome = host_command_result(result)
+    if review_required:
+        return to_json(outcome)
+    count = outcome.get("count", 0)
     return f"Envelope set for {track_id} ({count} points)"
 
 
@@ -219,49 +227,44 @@ def apply_ducking_tool(
     track_ids: list[str] | None = None,
     dialogue_track_ids: list[str] | None = None,
     depth_db: float | None = None,
-    attack_sec: float | None = None,
-    hold_sec: float | None = None,
-    release_sec: float | None = None,
-    min_gap_sec: float | None = None,
-    min_speech_sec: float | None = None,
+    timing: JsonObject | None = None,
     dry_run: bool = False,
     expected_plan_token: str | None = None,
+    review_required: bool = True,
 ) -> str:
-    """Duck music under speech: write volume keyframes that dip the bed while people speak.
+    """Duck music under speech: propose (default) or write volume keyframes while people speak.
 
-    The dip follows the transcript's word times on the timeline, so cuts and moves are
-    already counted; words marked ignored or suppressed and muted spans do not duck. Points are
-    ordinary envelope points (edit them with ``set_envelope``). A fade or hand-placed point is
-    never raised, only lowered where the dip is deeper. Run again to recompute: earlier
-    generated points are replaced and lowered points restored first. One call is one undo step
-    for every track.
+    When ``dry_run`` is false and ``review_required`` is true (default), submits
+    ``ProposeDucking`` to queue a reviewable pending proposal without mutating track
+    envelopes; approve it via ``approve_edits_tool`` or Studio Review. Pass
+    ``review_required=False`` to apply ``ApplyDucking`` directly (one undo step for every track).
 
-    ``track_ids`` omitted ducks every unmuted music track (a music segment lane included) and
-    every segment track marked duck-under-dialogue; name tracks to duck others (a dialogue track is refused).
-    ``depth_db`` omitted is the project's ``mix.music_under_vo_db`` (-18 dB by default).
-    Preview with ``dry_run=true`` (no write, no history entry; the reply carries each track's
-    envelope and speech regions), then pass the reply's
-    ``plan_token`` as ``expected_plan_token`` to apply exactly that plan; a changed project
-    is a conflict. Speech that has no transcript does not duck. ``mix_with_music`` keeps the
-    dip; after a cut it re-places the fade points, so duck again then.
+    ``timing`` optionally overrides ``attack_sec``, ``hold_sec``, ``release_sec``,
+    ``min_gap_sec``, or ``min_speech_sec``. ``track_ids`` omitted ducks every unmuted music
+    track (a music segment lane included) and every segment track marked duck-under-dialogue;
+    name tracks to duck others (a dialogue track is refused). ``depth_db`` omitted is the
+    project's ``mix.music_under_vo_db`` (-18 dB by default). Preview with ``dry_run=true``
+    (no write, no history entry; the reply carries each track's envelope and speech regions),
+    then pass the reply's ``plan_token`` as ``expected_plan_token``; a changed project is a
+    conflict. Speech that has no transcript does not duck.
     """
-    from podcast_mcp.services.document_sync import submit_host_command_result
+    from podcast_mcp.services.document_sync import (
+        submit_host_command_result,
+        validate_ducking_timing,
+    )
 
-    given = {
+    given: dict[str, object] = {
         "track_ids": track_ids,
         "dialogue_track_ids": dialogue_track_ids,
         "depth_db": depth_db,
-        "attack_sec": attack_sec,
-        "hold_sec": hold_sec,
-        "release_sec": release_sec,
-        "min_gap_sec": min_gap_sec,
-        "min_speech_sec": min_speech_sec,
+        **validate_ducking_timing(timing),
         "expected_plan_token": expected_plan_token,
     }
     payload: dict[str, object] = {k: v for k, v in given.items() if v is not None}
-    payload["dry_run"] = dry_run
-    result = submit_host_command_result(project_path, "ApplyDucking", payload)
-    return to_json(result)
+    if dry_run or not review_required:
+        payload["dry_run"] = dry_run
+        return to_json(submit_host_command_result(project_path, "ApplyDucking", payload))
+    return to_json(submit_host_command_result(project_path, "ProposeDucking", payload))
 
 
 def render_preview(project_path: str, rerender: bool = True) -> str:

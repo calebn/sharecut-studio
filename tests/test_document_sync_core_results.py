@@ -33,6 +33,7 @@ from podcast_mcp.services.document_sync import (
     DocumentCommandRow,
     InsertedUtterance,
     ListDelta,
+    ProposePendingOpResult,
     ProposeSocialClipsResult,
     RecordHistoryResult,
     RejectSocialClipsResult,
@@ -69,6 +70,7 @@ _DOCUMENT_SYNC_MODULES = (
     "commands.py",
     "host_submit.py",
     "payloads.py",
+    "proposal_payloads.py",
     "projection_delta.py",
     "registry.py",
     "snapshot_cache.py",
@@ -97,6 +99,7 @@ def test_public_result_types_exported_from_document_sync_facade() -> None:
         ("DocumentCommandRow", DocumentCommandRow),
         ("InsertedUtterance", InsertedUtterance),
         ("ListDelta", ListDelta),
+        ("ProposePendingOpResult", ProposePendingOpResult),
         ("ProposeSocialClipsResult", ProposeSocialClipsResult),
         ("RecordHistoryResult", RecordHistoryResult),
         ("RejectSocialClipsResult", RejectSocialClipsResult),
@@ -153,6 +156,12 @@ def test_typeddict_required_and_optional_keys() -> None:
     assert RejectSocialClipsResult.__required_keys__ == frozenset({"rejected", "ids"})
     assert DeleteSocialClipResult.__required_keys__ == frozenset({"deleted", "id"})
     assert SetEnvelopeResult.__required_keys__ == frozenset({"track_id", "count"})
+    assert ProposePendingOpResult.__required_keys__ == frozenset(
+        {"decision_id", "operation", "type", "status", "pending", "decision"}
+    )
+    assert ProposePendingOpResult.__optional_keys__ == frozenset(
+        {"chapter", "plan_token", "affected_tracks", "track_id", "count"}
+    )
     assert TranscriptReplacedResult.__required_keys__ == frozenset({"replaced"})
     assert CorrectTranscriptWordResult.__required_keys__ == frozenset(
         {"track_id", "source_id", "word_index", "text"}
@@ -256,6 +265,12 @@ def test_runtime_type_hints_for_core_and_small_handlers() -> None:
     )
     assert typing.get_type_hints(markers_mod.delete_social_clip)["return"] is DeleteSocialClipResult
     assert typing.get_type_hints(markers_mod.set_envelope)["return"] is SetEnvelopeResult
+    for propose_fn in (
+        markers_mod.handle_propose_chapter,
+        markers_mod.handle_propose_ducking,
+        markers_mod.handle_propose_envelope,
+    ):
+        assert typing.get_type_hints(propose_fn)["return"] is ProposePendingOpResult
     assert (
         typing.get_type_hints(transcript_mod.replace_transcript_matches)["return"]
         is TranscriptReplacedResult

@@ -33,13 +33,6 @@ from podcast_mcp.edits.strip_silence import (
     DEFAULT_STRIP_OVER_VOICE_FLOOR_DB,
 )
 from podcast_mcp.edits.timeline_ops import DEFAULT_SHORTEN_GAP_SEC
-from podcast_mcp.engines.ducking import (
-    DEFAULT_ATTACK_SEC,
-    DEFAULT_HOLD_SEC,
-    DEFAULT_MIN_GAP_SEC,
-    DEFAULT_MIN_SPEECH_SEC,
-    DEFAULT_RELEASE_SEC,
-)
 from podcast_mcp.models.episode import (
     CLIP_GAIN_MAX_DB,
     CLIP_GAIN_MIN_DB,
@@ -54,14 +47,14 @@ from podcast_mcp.models.episode import (
 from podcast_mcp.models.feed import FieldValue, PinAuthor
 from podcast_mcp.models.pending_ops import ENVELOPE_POINTS_MAX, EnvelopePoint
 from podcast_mcp.segments.position import parse_placement, parse_position
-from podcast_mcp.services.document_sync.commands import ClientRole, DocumentCommand
+from podcast_mcp.services.document_sync.commands import DocumentCommand
 from podcast_mcp.services.document_sync.errors import (
     CODED_PAYLOAD_TYPES as _CODED_PAYLOAD_TYPES,
 )
 from podcast_mcp.services.document_sync.errors import (
     coded_payload_error as coded_payload_error,
 )
-from podcast_mcp.services.document_sync.expected_file import FileStampBody, expected_file_wire
+from podcast_mcp.services.document_sync.expected_file import expected_file_wire
 from podcast_mcp.services.document_sync.payloads_history import (
     GotoHistoryPayload as GotoHistoryPayload,
 )
@@ -76,6 +69,34 @@ from podcast_mcp.services.document_sync.payloads_history import (
 )
 from podcast_mcp.services.document_sync.payloads_history import (
     _HistoryMovePayload as _HistoryMovePayload,
+)
+from podcast_mcp.services.document_sync.proposal_payloads import (
+    DocumentCommandEnvelope as DocumentCommandEnvelope,
+)
+from podcast_mcp.services.document_sync.proposal_payloads import (
+    DuckingConfigBase,
+    check_unique_expected_ids,
+)
+from podcast_mcp.services.document_sync.proposal_payloads import (
+    ExpectedEnvelopePoint as ExpectedEnvelopePoint,
+)
+from podcast_mcp.services.document_sync.proposal_payloads import (
+    ProposeChapterCommand as ProposeChapterCommand,
+)
+from podcast_mcp.services.document_sync.proposal_payloads import (
+    ProposeChapterPayload as ProposeChapterPayload,
+)
+from podcast_mcp.services.document_sync.proposal_payloads import (
+    ProposeDuckingCommand as ProposeDuckingCommand,
+)
+from podcast_mcp.services.document_sync.proposal_payloads import (
+    ProposeDuckingPayload as ProposeDuckingPayload,
+)
+from podcast_mcp.services.document_sync.proposal_payloads import (
+    ProposeEnvelopeCommand as ProposeEnvelopeCommand,
+)
+from podcast_mcp.services.document_sync.proposal_payloads import (
+    ProposeEnvelopePayload as ProposeEnvelopePayload,
 )
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.plain_text import PlainText, require_plain_text
@@ -92,12 +113,6 @@ EditModeField = Annotated[
         )
     ),
 ]
-
-
-class ExpectedEnvelopePoint(EnvelopePoint):
-    """A baseline point; unlike a new point, its identity is never implicit."""
-
-    id: str = Field(min_length=1)
 
 
 # Bounds the O(n) baseline comparison that runs inside the document transaction.
@@ -756,72 +771,10 @@ class SetEnvelopePayload(BaseModel):
     def _unique_expected_ids(
         cls, value: list[ExpectedEnvelopePoint]
     ) -> list[ExpectedEnvelopePoint]:
-        ids = [point.id for point in value]
-        if len(ids) != len(set(ids)):
-            raise ValueError("expected_points IDs must be unique")
-        return value
+        return check_unique_expected_ids(value)
 
 
-class ApplyDuckingPayload(BaseModel):
-    model_config = {"extra": "forbid"}
-
-    track_ids: list[str] | None = Field(
-        default=None,
-        min_length=1,
-        max_length=64,
-        description="Tracks whose volume is ducked. Omitted, every unmuted music track (a music segment lane "
-        "included) and every other track holding a library segment marked duck-under-dialogue. A dialogue track is refused.",
-    )
-    dialogue_track_ids: list[str] | None = Field(
-        default=None,
-        min_length=1,
-        max_length=64,
-        description="Dialogue tracks whose speech ducks the bed. Omitted, every unmuted dialogue "
-        "track with a transcript.",
-    )
-    depth_db: float | None = Field(
-        default=None,
-        ge=-40.0,
-        le=0.0,
-        allow_inf_nan=False,
-        description="How far the bed dips under speech, in dB below its own level. Omitted, the "
-        "project's mix.music_under_vo_db (-18 dB by default). 0 removes an earlier dip.",
-    )
-    attack_sec: float = Field(
-        default=DEFAULT_ATTACK_SEC,
-        ge=0.0,
-        le=10.0,
-        allow_inf_nan=False,
-        description="Seconds the bed takes to reach the dip, ending on the first word.",
-    )
-    hold_sec: float = Field(
-        default=DEFAULT_HOLD_SEC,
-        ge=0.0,
-        le=10.0,
-        allow_inf_nan=False,
-        description="Seconds the dip holds after the last word of a run; shorter pauses are bridged.",
-    )
-    release_sec: float = Field(
-        default=DEFAULT_RELEASE_SEC,
-        ge=0.0,
-        le=10.0,
-        allow_inf_nan=False,
-        description="Seconds the bed takes to come back to its level.",
-    )
-    min_gap_sec: float = Field(
-        default=DEFAULT_MIN_GAP_SEC,
-        ge=0.0,
-        le=10.0,
-        allow_inf_nan=False,
-        description="Least time the bed must sit at its level between two dips; closer dips merge.",
-    )
-    min_speech_sec: float = Field(
-        default=DEFAULT_MIN_SPEECH_SEC,
-        ge=0.0,
-        le=10.0,
-        allow_inf_nan=False,
-        description="Speech shorter than this (a click, a breath word) does not duck the bed.",
-    )
+class ApplyDuckingPayload(DuckingConfigBase):
     dry_run: bool = Field(
         default=False,
         description="Plan only: nothing is written and no history entry is made. The reply "
@@ -831,13 +784,6 @@ class ApplyDuckingPayload(BaseModel):
         default=True,
         description="On a dry run, include per-track speech_regions and envelope points; "
         "set false for summary-only previews (ignored when dry_run is false).",
-    )
-    expected_plan_token: str | None = Field(
-        default=None,
-        min_length=1,
-        max_length=128,
-        description="The plan_token of a dry run. If the project changed so the plan differs, "
-        "the command is a conflict and writes nothing.",
     )
 
 
@@ -1230,19 +1176,6 @@ class ReorderTrackPayload(BaseModel):
 
 
 # --- Envelope (discriminated on type) -----------------------------------------
-
-
-class DocumentCommandEnvelope(BaseModel):
-    """Shared wire fields for host/guest document command POST and MCP submit."""
-
-    client_id: str
-    client_seq: int | None = Field(default=None, ge=1)  # omit for a server-assigned sequence
-    role: ClientRole = "viewer"
-    command_id: str | None = None
-    causation_id: str | None = None
-    token: str | None = None
-    structural_mode: str | None = None
-    expected_file: FileStampBody | None = None
 
 
 class AddCommentCommand(DocumentCommandEnvelope):
@@ -1786,6 +1719,7 @@ DocumentCommandBody = Annotated[
     | AddChapterCommand
     | UpdateChapterCommand
     | DeleteChapterCommand
+    | ProposeChapterCommand
     | SetFeedFieldCommand
     | ClearFeedFieldCommand
     | AddSocialClipCommand
@@ -1797,6 +1731,8 @@ DocumentCommandBody = Annotated[
     | DeleteSocialClipCommand
     | SetEnvelopeCommand
     | ApplyDuckingCommand
+    | ProposeDuckingCommand
+    | ProposeEnvelopeCommand
     | EditSelectedRangeCommand
     | SuggestPendingEditCommand
     | StageTimeRangeCutCommand

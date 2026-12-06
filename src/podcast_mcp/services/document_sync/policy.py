@@ -22,7 +22,15 @@ from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError
 # Commands that receive the submitter's author in ``_author``. All but ``ShortenWordGaps`` record
 # it on the edit; ``ShortenWordGaps`` only skips the host audio-check override when it is set.
 AUTHORED_COMMANDS: frozenset[str] = frozenset(
-    {"SuggestPendingEdit", "EditSelectedRange", "ShortenWordGaps", *STRUCTURAL_COMMANDS}
+    {
+        "SuggestPendingEdit",
+        "ProposeChapter",
+        "ProposeDucking",
+        "ProposeEnvelope",
+        "EditSelectedRange",
+        "ShortenWordGaps",
+        *STRUCTURAL_COMMANDS,
+    }
 )
 
 

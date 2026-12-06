@@ -9,7 +9,7 @@ description: >-
 
 ## Tools
 
-- `add_chapter_tool(project_path, at_time, title)` — `at_time` is **timeline seconds** (position on the mastered export), not source-media time
+- `add_chapter_tool(project_path, at_time, title, end=None, url=None, review_required=True)` — `at_time` is **timeline seconds** (position on the mastered export), not source-media time. By default (`review_required=True`), submits `ProposeChapter` to queue a pending proposal for `approve_edits_tool` or Studio Review; pass `review_required=False` to apply `AddChapter` directly (CLI `podcast edit add-chapter` applies directly by default, or queues with `--propose`).
 - `remove_chapter_tool(project_path, title)` — remove by title (all markers with that title)
 - `list_chapters_tool`
 - Sharecut Studio / guest document command `DeleteChapter` matches `(time, title)` when two chapters share a title
@@ -19,7 +19,7 @@ description: >-
 ## NL workflow
 
 1. `search_transcript_tool("interview starts")` → use match **`timeline_start`** (the mapped deliverable clock), not `start` (source clock). If `timeline_start` is `null`, that span was cut — pick another anchor.
-2. `add_chapter_tool(project_path, at_time=timeline_start, title="Interview")`
+2. `add_chapter_tool(project_path, at_time=timeline_start, title="Interview")` (then `approve_edits_tool` if `review_required=True`, or pass `review_required=False` when explicit direct application was requested)
 3. `render_final` or full pipeline to refresh export
 
 Using `start` (source seconds) here would place chapters at the wrong point on the edited audio whenever cuts precede the anchor.

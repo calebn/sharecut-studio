@@ -968,7 +968,11 @@ class TestSurfaces:
         assert dry["tracks"][0]["envelope"] and dry["tracks"][0]["speech_regions"]
         applied = json.loads(
             mcp_server.apply_ducking_tool(
-                str(duck_project), track_ids=["music2"], expected_plan_token=None, depth_db=-12.0
+                str(duck_project),
+                track_ids=["music2"],
+                expected_plan_token=None,
+                depth_db=-12.0,
+                review_required=False,
             )
         )
         assert applied["applied"] is True

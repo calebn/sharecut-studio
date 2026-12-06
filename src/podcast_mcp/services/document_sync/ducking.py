@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from typing import TypedDict, cast
+
 from podcast_mcp.edits.ducking import (
     DuckingPlans as DuckingPlans,
 )
@@ -18,6 +21,44 @@ from podcast_mcp.edits.ducking import (
     select_targets as select_targets,
 )
 from podcast_mcp.services.document_sync.errors import DocumentConflictError
+from podcast_mcp.util.coded_error import CodedValueError
+
+DUCKING_TIMING_KEYS = frozenset(
+    {"attack_sec", "hold_sec", "release_sec", "min_gap_sec", "min_speech_sec"}
+)
+
+
+class DuckingTimingOverrides(TypedDict, total=False):
+    """Validated optional ducking timing overrides."""
+
+    attack_sec: float
+    hold_sec: float
+    release_sec: float
+    min_gap_sec: float
+    min_speech_sec: float
+
+
+def validate_ducking_timing(timing: object) -> DuckingTimingOverrides:
+    """Validate optional ducking timing overrides and drop ``None`` values."""
+    if timing is None:
+        return {}
+    if not isinstance(timing, Mapping):
+        raise CodedValueError(
+            "timing must be an object with optional attack_sec, hold_sec, release_sec, "
+            "min_gap_sec, min_speech_sec keys.",
+            code="ducking_bad_param",
+        )
+    unknown = sorted(set(timing) - DUCKING_TIMING_KEYS)
+    if unknown:
+        allowed = ", ".join(sorted(DUCKING_TIMING_KEYS))
+        raise CodedValueError(
+            f"Unknown ducking timing key(s): {', '.join(unknown)}. Allowed keys: {allowed}.",
+            code="ducking_bad_param",
+        )
+    return cast(
+        DuckingTimingOverrides,
+        {str(key): value for key, value in timing.items() if value is not None},
+    )
 
 
 def check_plan_token(plans: DuckingPlans, expected: str | None) -> None:
