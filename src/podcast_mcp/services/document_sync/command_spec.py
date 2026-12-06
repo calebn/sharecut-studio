@@ -142,3 +142,25 @@ GENERIC_CLI = "podcast doc submit"
 
 GUI_SENT = named("gui/web/src")
 NO_GUI_SENDER = exempt("the GUI sends no such command; agents and batch tools do")
+
+
+def project_edit_surface_commands(
+    commands: Mapping[str, CommandSpec],
+) -> Mapping[str, Mapping[str, Any]]:
+    """Every command's MCP and CLI decisions in the shape ``scripts/check_capabilities_manifest.py`` checks."""
+    view: dict[str, dict[str, Any]] = {}
+    for command_type in sorted(commands):
+        spec = commands[command_type]
+        entry: dict[str, Any] = {"mcp": [], "cli": []}
+        for surface in ("mcp", "cli"):
+            decision = getattr(spec, surface)
+            if isinstance(decision, Named | Gap):
+                entry[surface] = list(decision.names)
+            if isinstance(decision, Gap):
+                entry["gap"] = {"reason": decision.reason}
+                if decision.partial:
+                    entry["gap"]["partial"] = True
+            elif isinstance(decision, Exempt):
+                entry["exempt"] = {"reason": decision.reason}
+        view[command_type] = entry
+    return view

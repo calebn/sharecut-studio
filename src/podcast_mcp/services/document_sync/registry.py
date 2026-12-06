@@ -72,6 +72,7 @@ from podcast_mcp.services.document_sync.command_spec import (
 from podcast_mcp.services.document_sync.command_spec import (
     named as named,
 )
+from podcast_mcp.services.document_sync.command_spec import project_edit_surface_commands
 from podcast_mcp.services.document_sync.commands import DocumentCommandType
 from podcast_mcp.services.document_sync.handlers import (
     comments,
@@ -1007,20 +1008,4 @@ def apply_command(
 
 
 def edit_surface_commands() -> Mapping[str, Mapping[str, Any]]:
-    """Every command's MCP and CLI decisions in the shape ``scripts/check_capabilities_manifest.py`` checks."""
-    view: dict[str, dict[str, Any]] = {}
-    for command_type in sorted(COMMANDS):
-        spec = COMMANDS[command_type]
-        entry: dict[str, Any] = {"mcp": [], "cli": []}
-        for surface in ("mcp", "cli"):
-            decision = getattr(spec, surface)
-            if isinstance(decision, Named | Gap):
-                entry[surface] = list(decision.names)
-            if isinstance(decision, Gap):
-                entry["gap"] = {"reason": decision.reason}
-                if decision.partial:
-                    entry["gap"]["partial"] = True
-            elif isinstance(decision, Exempt):
-                entry["exempt"] = {"reason": decision.reason}
-        view[command_type] = entry
-    return view
+    return project_edit_surface_commands(COMMANDS)
