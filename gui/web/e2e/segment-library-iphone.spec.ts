@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { expectReadingSurfaceAxeClean, expectSurfaceAxeClean } from "./axe";
+import { e2eProjectPath } from "./env";
 import { chooseHomeMenuItem, openHome } from "./home";
 import {
   expectNoHorizontalScroll,
@@ -9,7 +10,58 @@ import {
   shot,
 } from "./modelsMock";
 import { setRootFontSize } from "./rootFontSize";
+import { openProject, openProjectDialog } from "./stageNav";
 import { withAppearance } from "./theme";
+
+test("Home palette and Settings open the same Segment library sheet", async ({
+  page,
+}) => {
+  await openHome(page);
+  await page.keyboard.press("?");
+  const search = page.getByRole("combobox", { name: "Search commands" });
+  await search.fill("Segment library");
+  await search.press("Enter");
+  const library = page.getByRole("dialog", { name: "Segment library" });
+  await expect(library).toBeVisible();
+  await expect(
+    page.getByRole("dialog", { name: "Commands and shortcuts" }),
+  ).toBeHidden();
+  await library.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(library).toBeHidden();
+  await chooseHomeMenuItem(page, "Settings");
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await settings.getByRole("button", { name: "Segment library" }).click();
+  await expect(settings).toBeHidden();
+  await expect(library).toBeVisible();
+  await library.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(library).toBeHidden();
+});
+
+test.describe("project library palette on a touch phone", () => {
+  test.use({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+  });
+  test("opens the existing library without leaving the project", async ({
+    page,
+  }) => {
+    await openProject(page, e2eProjectPath);
+    const url = page.url();
+    await openProjectDialog(page, "palette");
+    const search = page.getByRole("combobox", { name: "Search commands" });
+    await search.fill("Segment library");
+    await page.getByRole("option", { name: /^Segment library/ }).tap();
+    const library = page.getByRole("dialog", { name: "Segment library" });
+    await expect(library).toBeVisible();
+    await expect(
+      page.getByRole("dialog", { name: "Commands and shortcuts" }),
+    ).toBeHidden();
+    await library.getByRole("button", { name: "Close", exact: true }).tap();
+    await expect(library).toBeHidden();
+    expect(page.url()).toBe(url);
+  });
+});
 
 type MockRow = Record<string, unknown>;
 

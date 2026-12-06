@@ -288,6 +288,16 @@ export function registerHostCommands(): void {
     return { status: "ok" };
   });
 
+  registerCommand("segment.library", () => {
+    const s = useDawStore.getState();
+    if (!canManageProjects(s.projectPath)) {
+      return { status: "disabled", reason: "Segment library is host-only" };
+    }
+    s.setSettingsSheetOpen(false);
+    s.setSegmentLibraryOpen(true);
+    return { status: "ok" };
+  });
+
   registerCommand("settings.open", () => {
     const s = useDawStore.getState();
     if (!canManageProjects(s.projectPath)) {
