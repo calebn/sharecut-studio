@@ -1,0 +1,65 @@
+import { useEffect, useRef } from "react";
+import { useDawStore } from "../state/dawStore";
+import type { FeedbackToast } from "../state/types";
+import type { ToastProgress } from "../ui/Toast";
+import { pipelineProgressPercent } from "../utils/pipelineProgress";
+import { formatTimeShort } from "../utils/time";
+
+function phaseMilestone(message: string): string {
+  if (/^(Rendering \d+ stems|Stem )/.test(message)) return "Rendering stems";
+  if (/^(Mixing bounce|Mix ready)/.test(message)) return "Mixing";
+  if (
+    /^(Preparing selected intervals|Trimming bounce range|Range ready)/.test(
+      message,
+    )
+  )
+    return "Preparing range";
+  if (/^Writing /.test(message)) return "Writing audio";
+  return "Exporting";
+}
+
+export function useToastProgress(
+  toast: FeedbackToast | null,
+): ToastProgress | null {
+  const reference = toast?.progressJob;
+  const job = useDawStore((s) => {
+    const activityJob = s.activityJob;
+    return reference &&
+      reference.projectEpoch === s.projectEpoch &&
+      reference.projectPath === s.projectPath &&
+      reference.id === activityJob?.id &&
+      reference.projectPath === activityJob.project_path &&
+      activityJob.kind === "bounce" &&
+      (activityJob.status === "queued" || activityJob.status === "running")
+      ? activityJob
+      : null;
+  });
+  const percent = pipelineProgressPercent(job);
+  const message = job?.message ?? "Starting export…";
+  const phase = message.startsWith("Stem ") ? "Rendering stems…" : message;
+  const bucket = percent === null ? null : Math.floor(percent / 25) * 25;
+  const milestone = job
+    ? `${phaseMilestone(message)}${bucket === null ? "" : ` · ${bucket}%`}`
+    : null;
+  const previous = useRef<{ id: number; milestone: string } | null>(null);
+  useEffect(() => {
+    if (!toast || milestone === null) return;
+    const last = previous.current;
+    previous.current = { id: toast.id, milestone };
+    if (
+      last?.id === toast.id &&
+      last.milestone !== milestone &&
+      useDawStore.getState().feedbackToast?.id === toast.id
+    ) {
+      useDawStore.getState().announceStatus(milestone, { toast: false });
+    }
+  }, [milestone, toast]);
+  if (!job) return null;
+  return {
+    detail:
+      job.elapsed_sec >= 2
+        ? `${phase} · Elapsed ${formatTimeShort(job.elapsed_sec)}`
+        : phase,
+    percent,
+  };
+}

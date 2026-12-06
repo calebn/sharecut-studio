@@ -4,7 +4,13 @@ import { registerClipCurrentnessSmoke } from "./clipCurrentnessSmoke";
 import { e2eProjectPath } from "./env";
 import { bouncedWavs } from "./exportFiles";
 import { withShareableProject } from "./shareableProject";
-import { goToStage, openProject, selectRangeSec, stageTab } from "./stageNav";
+import {
+  goToStage,
+  openProject,
+  openToolsIfFolded,
+  selectRangeSec,
+  stageTab,
+} from "./stageNav";
 
 const actionBar = (page: Page) =>
   page.getByRole("group", { name: /^(Selection|Edit) actions$/ });
@@ -76,6 +82,10 @@ async function fakeBounce(page: Page, status: "running" | "error") {
   const state = {
     status: status as PipelineJobSnapshot["status"],
     started: false,
+    current: 1,
+    total: 4,
+    message: "Mixing bounce…",
+    elapsed: 1,
   };
   const job = (): PipelineJobSnapshot => ({
     id: FAKE_ID,
@@ -84,14 +94,14 @@ async function fakeBounce(page: Page, status: "running" | "error") {
     only_step: null,
     kind: "bounce",
     status: state.status,
-    current: null,
-    total: null,
-    message: state.status === "running" ? "Mixing bounce…" : null,
+    current: state.current,
+    total: state.total,
+    message: state.status === "running" ? state.message : null,
     error:
       state.status === "error"
         ? "Command '[ffmpeg…]' returned non-zero exit status 1."
         : null,
-    elapsed_sec: 1,
+    elapsed_sec: state.elapsed,
     steps: [],
   });
   await page.route("**/api/export/bounce", (route) => {
@@ -130,6 +140,9 @@ async function fakeBounce(page: Page, status: "running" | "error") {
     route.fulfill({ json: { job: job() } }),
   );
   return {
+    advance: (current: number, message: string, elapsed: number) => {
+      Object.assign(state, { current, message, elapsed });
+    },
     finish: (next: PipelineJobSnapshot["status"]) => {
       state.status = next;
     },
@@ -228,3 +241,72 @@ test("phone: the running export toast clears the dock and keeps Cancel export re
     await hittable(toast(page).getByRole("button", { name: "Cancel" })),
   ).toBe(true);
 });
+
+for (const viewport of [
+  { width: 1280, height: 900, text: "100%" },
+  { width: 390, height: 844, text: "200%" },
+]) {
+  test(`range export shows live progress at ${viewport.width}px / ${viewport.text} and restores keyboard focus`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    const job = await fakeBounce(page, "running");
+    await openProject(page, e2eProjectPath);
+    await page.addStyleTag({
+      content: `html { font-size: ${viewport.text} !important; }`,
+    });
+    if (viewport.width !== 390) await selectRangeSec(page, "1", "3");
+    const tools = page.getByRole("button", {
+      name: /^Tools(, (Timeline|Script))?$/,
+    });
+    if (viewport.width === 390) await openToolsIfFolded(page);
+    const controls =
+      viewport.width === 390
+        ? page
+            .getByRole("dialog", { name: "Tools" })
+            .locator(".sys-actions--dock")
+        : actionBar(page);
+    const button = controls.getByRole("button", {
+      name: "Export",
+      exact: true,
+    });
+    const more = controls.getByRole("button", { name: "More", exact: true });
+    let exportControl = button;
+    if (viewport.width === 390 && (await more.isVisible())) {
+      await more.click();
+      exportControl = page.getByRole("menuitem", {
+        name: "Export",
+        exact: true,
+      });
+    }
+    await expect(exportControl).toBeVisible();
+    await exportControl.focus();
+    await exportControl.press("Enter");
+    if (viewport.width === 390)
+      await expect(page.getByRole("dialog", { name: "Tools" })).toBeHidden();
+    const cue = toast(page);
+    const progress = cue.getByRole("progressbar", { name: "Export progress" });
+    await expect(progress).toHaveAttribute("aria-valuenow", "25");
+    await expect(cue).toContainText("Mixing bounce…");
+    await expect(cue).not.toContainText("Elapsed");
+    job.advance(2, "Trimming bounce range…", 4);
+    await expect(progress).toHaveAttribute("aria-valuenow", "50");
+    await expect(cue).toContainText("Trimming bounce range…");
+    await expect(cue).toContainText("Elapsed 0:04");
+    const cancel = cue.getByRole("button", { name: "Cancel" });
+    expect(await hittable(cancel)).toBe(true);
+    if (viewport.width === 390) await tools.focus();
+    await cancel.focus();
+    await cancel.press("Enter");
+    await expect(cue).toContainText("Cancelling export…");
+    const returnTarget =
+      viewport.width === 390
+        ? tools
+        : cue.getByRole("button", { name: "Dismiss" });
+    await expect(returnTarget).toBeFocused();
+    await expect(progress).toHaveCount(0);
+    job.finish("cancelled");
+    await expect(cue).toContainText("Export cancelled.");
+    await expect(viewport.width === 390 ? tools : button).toBeFocused();
+  });
+}

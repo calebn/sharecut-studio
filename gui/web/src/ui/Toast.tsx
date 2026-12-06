@@ -46,7 +46,13 @@ export type ToastState = {
   tone?: "status" | "error";
 };
 
+export type ToastProgress = {
+  detail: string;
+  percent: number | null;
+};
+
 type Props = {
+  progress?: ToastProgress;
   /** Current toast; null hides it while the region stays mounted. A new `id` restarts the timer. */
   toast: ToastState | null;
   onDismiss: () => void;
@@ -130,6 +136,7 @@ type CardProps = Omit<
  */
 function ToastCard({
   toast,
+  progress,
   onUndo,
   undoLabel = "Undo",
   actionLabel,
@@ -286,8 +293,11 @@ function ToastCard({
           {icon}
         </span>
       ) : null}
-      <span id={messageId} className="ui-toast-message">
-        {toast.message}
+      <span className="ui-toast-message">
+        <span id={messageId}>{toast.message}</span>
+        {progress ? (
+          <span className="ui-toast-progress-detail">{progress.detail}</span>
+        ) : null}
       </span>
       {onAction && actionLabel ? (
         <Button
@@ -309,9 +319,22 @@ function ToastCard({
           {undoLabel}
         </Button>
       ) : null}
-      <Button variant="link" onClick={onDismiss}>
+      <Button variant="link" data-toast-dismiss="" onClick={onDismiss}>
         Dismiss
       </Button>
+      {progress?.percent != null ? (
+        <div
+          className="ui-toast-progress"
+          role="progressbar"
+          aria-label="Export progress"
+          aria-valuenow={progress.percent}
+        >
+          <div
+            className="ui-toast-progress-fill"
+            style={{ transform: `scaleX(${progress.percent / 100})` }}
+          />
+        </div>
+      ) : null}
       {onUndo && undoNote !== undefined ? (
         <span id={noteId} className="ui-toast-note">
           {undoNote}

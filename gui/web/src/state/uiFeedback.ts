@@ -204,6 +204,9 @@ export function feedbackPatch(
             gesture: options.gesture === true,
             action:
               (input.kind === "jobs" ? input.action : options.action) ?? null,
+            ...(options.progressJob
+              ? { progressJob: options.progressJob }
+              : {}),
             kind: options.kind ?? null,
             merged,
             lapsed: null,

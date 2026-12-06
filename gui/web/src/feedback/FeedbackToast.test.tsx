@@ -1,4 +1,10 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { undoHistory } from "../api";
@@ -23,6 +29,7 @@ import {
 } from "../system/InspectorSheet";
 import { expectNoA11yViolations } from "../test/a11y";
 import { minimalProject } from "../test/fixtures";
+import type { PipelineJobSnapshot } from "../types/pipeline";
 import type { HistoryEntryId } from "../types/project";
 import type { SessionState } from "../types/session";
 import { closeOverlay, openOverlay } from "../ui/modalGate";
@@ -176,6 +183,158 @@ describe("FeedbackToast", () => {
     expect(close).toBeVisible();
     return { dialog, close };
   }
+
+  it("shows only its running job, speaks coarse changes and restores focus when its action is removed", () => {
+    const path = "/tmp/toast/episode.sharecut";
+    const job: PipelineJobSnapshot = {
+      id: "bounce-1",
+      project_path: path,
+      from_step: null,
+      only_step: null,
+      kind: "bounce",
+      status: "running",
+      current: 1,
+      total: 10,
+      message: "Rendering 7 stems…",
+      error: null,
+      elapsed_sec: 1,
+      steps: [],
+    };
+    act(() => useDawStore.setState({ projectPath: path, activityJob: job }));
+    render(
+      <>
+        <button>Export</button>
+        <button>Other control</button>
+        <FeedbackToast />
+      </>,
+    );
+    const origin = screen.getByRole("button", { name: "Export" });
+    const other = screen.getByRole("button", { name: "Other control" });
+    const showProgress = () =>
+      useDawStore.getState().announceStatus("Exporting…", {
+        action: { label: "Cancel", run: vi.fn() },
+        returnFocus: () => origin,
+        progressJob: {
+          id: job.id,
+          projectPath: path,
+          projectEpoch: useDawStore.getState().projectEpoch,
+        },
+      });
+    act(showProgress);
+    const bar = screen.getByRole("progressbar", { name: "Export progress" });
+    expect(bar).toHaveAttribute("aria-valuenow", "10");
+    expect(screen.queryByText(/Elapsed/)).toBeNull();
+    const sequence = useDawStore.getState().statusAnnouncementSeq;
+    act(() =>
+      useDawStore.setState({
+        activityJob: {
+          ...job,
+          current: 2,
+          message: "Stem 2 (2/7)",
+          elapsed_sec: 3,
+        },
+      }),
+    );
+    expect(bar).toHaveAttribute("aria-valuenow", "20");
+    expect(screen.getByText(/Elapsed 0:03/)).toBeVisible();
+    expect(useDawStore.getState().statusAnnouncementSeq).toBe(sequence);
+    act(() =>
+      useDawStore.setState({
+        activityJob: {
+          ...job,
+          current: 3,
+          message: "Stem 3 (3/7)",
+          elapsed_sec: 4,
+        },
+      }),
+    );
+    expect(useDawStore.getState().statusAnnouncementSeq).toBe(sequence + 1);
+    expect(useDawStore.getState().statusAnnouncement).toContain("25%");
+    act(() => useDawStore.setState({ activityJob: { ...job, id: "other" } }));
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    act(() =>
+      useDawStore.setState({
+        activityJob: { ...job, project_path: "/tmp/other/episode.sharecut" },
+      }),
+    );
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    act(() => useDawStore.setState({ activityJob: { ...job, status: "ok" } }));
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    act(() =>
+      useDawStore.setState({
+        activityJob: { ...job, current: null, total: null },
+      }),
+    );
+    expect(screen.getByText("Rendering 7 stems…")).toBeVisible();
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    act(() => useDawStore.setState({ activityJob: job }));
+    act(() => screen.getByRole("button", { name: "Cancel" }).focus());
+    act(() => useDawStore.getState().announceStatus("Export completed"));
+    expect(origin).toHaveFocus();
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    act(showProgress);
+    act(() => screen.getByRole("button", { name: "Cancel" }).focus());
+    act(() => other.focus());
+    act(() => useDawStore.getState().announceStatus("Export completed"));
+    expect(other).toHaveFocus();
+    act(() =>
+      useDawStore.getState().announceStatus("Exporting…", {
+        action: { label: "Cancel", run: vi.fn() },
+        returnFocus: () => document.createElement("button"),
+        progressJob: {
+          id: job.id,
+          projectPath: path,
+          projectEpoch: useDawStore.getState().projectEpoch,
+        },
+      }),
+    );
+    act(() => {
+      other.focus();
+      screen.getByRole("button", { name: "Cancel" }).focus();
+    });
+    act(() => useDawStore.getState().announceStatus("Export stopped"));
+    expect(other).toHaveFocus();
+  });
+
+  it("keeps keyboard focus usable while the originating Export control is disabled", async () => {
+    const path = "/tmp/toast/episode.sharecut";
+    act(() => useDawStore.setState({ projectPath: path }));
+    const view = render(
+      <>
+        <button>Export</button>
+        <FeedbackToast />
+      </>,
+    );
+    const origin = screen.getByRole("button", { name: "Export" });
+    act(() =>
+      useDawStore.getState().announceStatus("Exporting…", {
+        action: { label: "Cancel", run: vi.fn() },
+        returnFocus: () => origin,
+        progressJob: {
+          id: "bounce-1",
+          projectPath: path,
+          projectEpoch: useDawStore.getState().projectEpoch,
+        },
+      }),
+    );
+    act(() => screen.getByRole("button", { name: "Cancel" }).focus());
+    view.rerender(
+      <>
+        <button disabled>Export</button>
+        <FeedbackToast />
+      </>,
+    );
+    act(() => useDawStore.getState().announceStatus("Cancelling export…"));
+    expect(screen.getByRole("button", { name: "Dismiss" })).toHaveFocus();
+    act(() => useDawStore.getState().announceStatus("Export cancelled."));
+    view.rerender(
+      <>
+        <button>Export</button>
+        <FeedbackToast />
+      </>,
+    );
+    await waitFor(() => expect(origin).toHaveFocus());
+  });
 
   it("is appended to the page body, outside the stage body a sheet makes inert", () => {
     const body = document.createElement("main");
