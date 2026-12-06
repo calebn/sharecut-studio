@@ -10915,6 +10915,134 @@
       "title": "SetFeedFieldPayload",
       "type": "object"
     },
+    "SetFeedShowCommand": {
+      "properties": {
+        "causation_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Causation Id"
+        },
+        "client_id": {
+          "title": "Client Id",
+          "type": "string"
+        },
+        "client_seq": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Seq"
+        },
+        "command_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "payload": {
+          "$ref": "#/$defs/SetFeedShowPayload"
+        },
+        "role": {
+          "default": "viewer",
+          "enum": [
+            "agent",
+            "viewer",
+            "cli",
+            "guest"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "structural_mode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Structural Mode"
+        },
+        "token": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Token"
+        },
+        "type": {
+          "const": "SetFeedShow",
+          "default": "SetFeedShow",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "client_id",
+        "payload"
+      ],
+      "title": "SetFeedShowCommand",
+      "type": "object"
+    },
+    "SetFeedShowPayload": {
+      "description": "Link to an existing, resolved show id, or unlink with null.",
+      "properties": {
+        "show_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Show Id"
+        }
+      },
+      "required": [
+        "show_id"
+      ],
+      "title": "SetFeedShowPayload",
+      "type": "object"
+    },
     "SetJoinFadeLimitCommand": {
       "properties": {
         "causation_id": {
@@ -15485,6 +15613,7 @@
       "SetEffectBypass": "#/$defs/SetEffectBypassCommand",
       "SetEnvelope": "#/$defs/SetEnvelopeCommand",
       "SetFeedField": "#/$defs/SetFeedFieldCommand",
+      "SetFeedShow": "#/$defs/SetFeedShowCommand",
       "SetJoinFadeLimit": "#/$defs/SetJoinFadeLimitCommand",
       "SetJoinMode": "#/$defs/SetJoinModeCommand",
       "SetRecordSessionName": "#/$defs/SetRecordSessionNameCommand",
@@ -15671,6 +15800,9 @@
     },
     {
       "$ref": "#/$defs/ClearFeedFieldCommand"
+    },
+    {
+      "$ref": "#/$defs/SetFeedShowCommand"
     },
     {
       "$ref": "#/$defs/AddSocialClipCommand"

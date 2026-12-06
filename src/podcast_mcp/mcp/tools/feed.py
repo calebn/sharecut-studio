@@ -43,9 +43,9 @@ def feed_set(
 ) -> str:
     """Pin one podcast-listing value, as an agent. An episode value undoes with history.
 
-    ``item.*`` keys are pinned on this episode. ``channel.*`` keys and ``show`` (link this
-    episode to a show by name, creating it when new) change the show every episode shares,
-    are saved in the show's file and are not undone by history.
+    ``item.*`` keys are pinned on this episode. ``show`` links the episode to a show by
+    name, creating it when new; the link undoes with history, not the show creation.
+    ``channel.*`` keys change the show every episode shares and are not undone by history.
 
     ``field`` is a key from ``feed_read``, such as ``item.intro``, ``item.title``,
     ``item.notes``, ``item.enclosure.url``, ``item.season`` or ``item.person[Name].href``.

@@ -727,6 +727,54 @@ def test_cli_set_creates_and_links_a_show_then_a_show_value(minimal_project: Pat
     assert load_project(minimal_project).feed.show_id == "the-long-river"
 
 
+def test_show_link_and_unlink_use_the_named_command_on_each_host_surface(
+    minimal_project: Path,
+) -> None:
+    path = str(minimal_project)
+    _cli("set", "show", "The Long River", "-p", path)
+    assert _rows(minimal_project) == ["SetFeedShow"]
+    _cli("set", "show", "the-long-river", "-p", path)
+    assert _rows(minimal_project) == ["SetFeedShow"]
+
+    unlinked = json.loads(mcp_feed.feed_unset(path, "show"))
+    assert load_project(minimal_project).feed.show_id is None
+    assert unlinked["show"] == {"kind": "ready", "id": "the-long-river"}
+    linked = json.loads(mcp_feed.feed_set(path, "show", "The Long River"))
+    assert linked["show"] == {"kind": "ready", "id": "the-long-river"}
+
+    client = TestClient(create_app(), client=("127.0.0.1", 50000))
+    cleared = client.post(
+        "/api/feed/edit", json={"path": path, "edit": {"op": "unset", "key": "show"}}
+    )
+    assert cleared.status_code == 200, cleared.text
+    selected = client.post(
+        "/api/feed/edit",
+        json={
+            "path": path,
+            "edit": {"op": "set", "key": "show", "value": "the-long-river", "link": True},
+        },
+    )
+    assert selected.status_code == 200, selected.text
+    assert selected.json()["view"]["show"] == {"kind": "ready", "id": "the-long-river"}
+    rows = DocumentSyncService.open(minimal_project).store.commands_after(0)
+    assert [row["type"] for row in rows] == ["SetFeedShow"] * 5
+    assert [row["client_id"] for row in rows] == [
+        "feed:person",
+        "feed:agent",
+        "feed:agent",
+        "feed:person",
+        "feed:person",
+    ]
+    assert [row["payload"]["show_id"] for row in rows] == [
+        "the-long-river",
+        None,
+        "the-long-river",
+        None,
+        "the-long-river",
+    ]
+    assert len(ShowStore(default_directory()).shows()) == 1
+
+
 def test_mcp_feed_write_returns_the_path_and_the_file_state(writable: Path) -> None:
     result = json.loads(mcp_feed.feed_write(str(writable)))
 

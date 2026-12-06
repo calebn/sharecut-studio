@@ -20,7 +20,7 @@ from podcast_mcp.feed.writer import write_after_export, write_feed
 from podcast_mcp.models import ChapterMarker, Track, TrackRole, load_project, save_project
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import FeedService
-from podcast_mcp.services.document_sync import submit_host_document_command
+from podcast_mcp.services.document_sync import DocumentSyncService, submit_host_document_command
 from podcast_mcp.services.pipeline import PipelineService
 from podcast_mcp.util.coded_error import CodedValueError
 
@@ -164,12 +164,22 @@ def test_linking_a_show_undoes_with_history_and_unsetting_unlinks(
     service = _service(episode)
     service.set("show", "field-notes", "person")
     entries = len(load_project(episode).history.entries)
+    rows = DocumentSyncService.open(episode).store.commands_after(0)
+    assert [(row["type"], row["payload"]) for row in rows] == [
+        ("SetFeedShow", {"show_id": "field-notes", "result": {"show_id": "field-notes"}})
+    ]
 
     service.set("show", "field-notes", "person")
     assert len(load_project(episode).history.entries) == entries
+    assert DocumentSyncService.open(episode).store.commands_after(0) == rows
 
     service.unset("show", "person")
     assert load_project(episode).feed.show_id is None
+    rows = DocumentSyncService.open(episode).store.commands_after(0)
+    assert rows[-1]["payload"] == {"show_id": None, "result": {"show_id": None}}
+    assert [row["type"] for row in rows] == ["SetFeedShow", "SetFeedShow"]
+    service.unset("show", "person")
+    assert DocumentSyncService.open(episode).store.commands_after(0) == rows
     _undo(episode)
     assert load_project(episode).feed.show_id == "field-notes"
 

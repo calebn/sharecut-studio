@@ -705,6 +705,12 @@ class ClearFeedFieldPayload(BaseModel):
     key: str = Field(min_length=1, max_length=200)
 
 
+class SetFeedShowPayload(BaseModel):
+    """Link to an existing, resolved show id, or unlink with null."""
+
+    show_id: str | None = Field(max_length=64)
+
+
 class AddSocialClipPayload(BaseModel):
     track_id: str
     start: float
@@ -1430,6 +1436,11 @@ class ClearFeedFieldCommand(DocumentCommandEnvelope):
     payload: ClearFeedFieldPayload
 
 
+class SetFeedShowCommand(DocumentCommandEnvelope):
+    type: Literal["SetFeedShow"] = "SetFeedShow"
+    payload: SetFeedShowPayload
+
+
 class AddSocialClipCommand(DocumentCommandEnvelope):
     type: Literal["AddSocialClip"] = "AddSocialClip"
     payload: AddSocialClipPayload
@@ -1722,6 +1733,7 @@ DocumentCommandBody = Annotated[
     | ProposeChapterCommand
     | SetFeedFieldCommand
     | ClearFeedFieldCommand
+    | SetFeedShowCommand
     | AddSocialClipCommand
     | ProposeSocialClipsCommand
     | ApproveSocialClipsCommand

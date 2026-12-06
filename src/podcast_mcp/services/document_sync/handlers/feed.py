@@ -15,3 +15,7 @@ def set_feed_field(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]
 
 def clear_feed_field(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     return FeedService(ws).clear_field(str(p["key"])).model_dump()
+
+
+def set_feed_show(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
+    return FeedService(ws).set_show_link(p["show_id"]).model_dump()

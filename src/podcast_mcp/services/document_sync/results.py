@@ -58,6 +58,7 @@ DocumentCommandType = Literal[
     "ProposeChapter",
     "SetFeedField",
     "ClearFeedField",
+    "SetFeedShow",
     "AddSocialClip",
     "ProposeSocialClips",
     "ApproveSocialClips",

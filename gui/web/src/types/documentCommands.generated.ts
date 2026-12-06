@@ -72,6 +72,7 @@ export type DocumentCommandType =
   | "SetEffectBypass"
   | "SetEnvelope"
   | "SetFeedField"
+  | "SetFeedShow"
   | "SetJoinFadeLimit"
   | "SetJoinMode"
   | "SetRecordSessionName"
@@ -176,6 +177,7 @@ export const DocumentCommand = {
   SetEffectBypass: "SetEffectBypass",
   SetEnvelope: "SetEnvelope",
   SetFeedField: "SetFeedField",
+  SetFeedShow: "SetFeedShow",
   SetJoinFadeLimit: "SetJoinFadeLimit",
   SetJoinMode: "SetJoinMode",
   SetRecordSessionName: "SetRecordSessionName",
