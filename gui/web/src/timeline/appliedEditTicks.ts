@@ -218,9 +218,10 @@ function nearest<T>(
   secOf: (item: T) => number,
   nearSec: number | null,
 ): T | null {
-  if (items.length === 0) return null;
-  if (nearSec == null) return items[0];
-  let best = items[0];
+  const first = items[0];
+  if (first === undefined) return null;
+  if (nearSec == null) return first;
+  let best: T = first;
   for (const item of items) {
     if (Math.abs(secOf(item) - nearSec) < Math.abs(secOf(best) - nearSec)) {
       best = item;

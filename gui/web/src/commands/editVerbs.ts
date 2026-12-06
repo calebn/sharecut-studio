@@ -1075,10 +1075,9 @@ type BarModel = {
 };
 
 function trackRemoveReason(facts: EditFacts): string | null {
-  const gate = evaluateWhen(
-    COMMANDS["track.remove"].when,
-    buildCommandContext(),
-  );
+  const def = COMMANDS["track.remove"];
+  if (!def) return null;
+  const gate = evaluateWhen(def.when, buildCommandContext());
   if (!gate.ok) return gate.reason;
   return facts.count > 1 ? REMOVE_ONE_TRACK : null;
 }
@@ -1243,10 +1242,11 @@ export function barModelOf(
       });
     } else if (id === "moveTrackUp" || id === "moveTrackDown") {
       const up = id === "moveTrackUp";
-      const gate = evaluateWhen(
-        COMMANDS[up ? "track.moveUp" : "track.moveDown"].when,
-        buildCommandContext(),
-      );
+      const commandId = up ? "track.moveUp" : "track.moveDown";
+      const def = COMMANDS[commandId];
+      const gate = def
+        ? evaluateWhen(def.when, buildCommandContext())
+        : { ok: false as const, reason: `Unknown command: ${commandId}` };
       const reason = gate.ok
         ? null
         : gate.reason === "Already at top"

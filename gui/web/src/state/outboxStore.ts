@@ -49,8 +49,8 @@ export function waitingSlot(rowId: string): string {
 
 /** The id a comment keeps from kept to landed, so its card stays one element; the server id ends with the guest's key. */
 export function slotOf(commentId: string): string {
-  const landed = LANDED_ID.exec(commentId);
-  return landed ? waitingSlot(landed[1]) : commentId;
+  const key = LANDED_ID.exec(commentId)?.[1];
+  return key !== undefined ? waitingSlot(key) : commentId;
 }
 
 export function serverIdOf(

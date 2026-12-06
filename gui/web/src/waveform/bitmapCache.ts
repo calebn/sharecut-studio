@@ -49,7 +49,8 @@ function lowerBound(values: number[], target: number): number {
   let high = values.length;
   while (low < high) {
     const middle = (low + high) >>> 1;
-    if (values[middle] < target) {
+    const value = values[middle];
+    if (value !== undefined && value < target) {
       low = middle + 1;
     } else {
       high = middle;
@@ -119,30 +120,50 @@ export class BitmapCache {
     let finer = lowerBound(levels, zoom);
     let coarser = finer - 1;
     while (coarser >= 0 || finer < levels.length) {
-      const coarseZoom = levels[coarser];
-      const fineZoom = levels[finer];
-      const useFiner =
-        coarser < 0 ||
-        (finer < levels.length &&
+      const coarseZoom = coarser >= 0 ? levels[coarser] : undefined;
+      const fineZoom = finer < levels.length ? levels[finer] : undefined;
+      let level: number | undefined;
+      if (
+        fineZoom !== undefined &&
+        (coarseZoom === undefined ||
           Math.abs(Math.log(fineZoom / zoom)) - 1e-9 <=
-            Math.abs(Math.log(coarseZoom / zoom)));
-      const level = useFiner ? fineZoom : coarseZoom;
-      if (useFiner) {
+            Math.abs(Math.log(coarseZoom / zoom)))
+      ) {
+        level = fineZoom;
         finer += 1;
       } else {
+        level = coarseZoom;
         coarser -= 1;
       }
-      const { tileKeys, tiles } = index.zooms.get(level)!;
+      if (level === undefined) {
+        break;
+      }
+      const zoomEntry = index.zooms.get(level);
+      if (!zoomEntry) {
+        continue;
+      }
+      const { tileKeys, tiles } = zoomEntry;
       const tileWidth = RENDER_TILE_CSS_PX / level;
       const start = Math.floor(t0 / tileWidth) - 1;
       const end = Math.ceil(t1 / tileWidth) + 1;
       for (
         let position = lowerBound(tileKeys, start);
-        position < tileKeys.length && tileKeys[position] < end;
+        position < tileKeys.length;
         position += 1
       ) {
-        for (const key of tiles.get(tileKeys[position])!) {
-          const entry = this.lru.peek(key)!;
+        const tileKey = tileKeys[position];
+        if (tileKey === undefined || tileKey >= end) {
+          break;
+        }
+        const keys = tiles.get(tileKey);
+        if (!keys) {
+          continue;
+        }
+        for (const key of keys) {
+          const entry = this.lru.peek(key);
+          if (!entry) {
+            continue;
+          }
           const [s0, s1] = tileSeconds(entry.tile, entry.zoom);
           if (s1 <= t0 || s0 >= t1) {
             continue;

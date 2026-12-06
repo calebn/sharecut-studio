@@ -73,7 +73,8 @@ export type LandingInput = {
 export function landingStage(input: LandingInput): StageId {
   const allowed = stagesForRole(input.role);
   if (canEditStage(input.role)) return "edit";
-  if (allowed.length === 1) return allowed[0];
+  const [onlyAllowed] = allowed;
+  if (allowed.length === 1 && onlyAllowed !== undefined) return onlyAllowed;
   if (input.trackCount === 0 || input.jobBusy) return "prepare";
   if (input.pendingReviewCount > 0) return "review";
   if (input.lastStage && allowed.includes(input.lastStage)) {

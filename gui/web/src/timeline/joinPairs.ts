@@ -15,11 +15,16 @@ export function joinPairs(
 ): readonly JoinPair[] {
   const pairs: JoinPair[] = [];
   for (let i = 1; i < clips.length; i += 1) {
-    if (isMoving(clips[i - 1].id) || isMoving(clips[i].id)) {
+    const prev = clips[i - 1];
+    const curr = clips[i];
+    if (prev === undefined || curr === undefined) {
       continue;
     }
-    const left = clipRowDuringRoll(clips[i - 1], roll);
-    const right = clipRowDuringRoll(clips[i], roll);
+    if (isMoving(prev.id) || isMoving(curr.id)) {
+      continue;
+    }
+    const left = clipRowDuringRoll(prev, roll);
+    const right = clipRowDuringRoll(curr, roll);
     if (isJoin(left, right)) {
       pairs.push({ id: `join-${right.id}`, left, right });
     }

@@ -1,8 +1,9 @@
+const DEFAULT_DIALOGUE_COLOR = "var(--color-clip-dialogue-0)";
 const DIALOGUE_COLORS = [
-  "var(--color-clip-dialogue-0)",
+  DEFAULT_DIALOGUE_COLOR,
   "var(--color-clip-dialogue-1)",
   "var(--color-clip-dialogue-2)",
-];
+] as const;
 
 export function laneColor(role: string, trackIndex: number): string {
   if (role === "music") {
@@ -11,7 +12,10 @@ export function laneColor(role: string, trackIndex: number): string {
   if (role === "sfx") {
     return "var(--color-clip-sfx)";
   }
-  return DIALOGUE_COLORS[trackIndex % DIALOGUE_COLORS.length];
+  return (
+    DIALOGUE_COLORS[trackIndex % DIALOGUE_COLORS.length] ??
+    DEFAULT_DIALOGUE_COLOR
+  );
 }
 
 const MUSIC_COLOR_INDEX = 4;

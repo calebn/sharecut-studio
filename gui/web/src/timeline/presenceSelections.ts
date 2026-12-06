@@ -44,11 +44,14 @@ function seamSpan(
     (a, b) => a.timeline_start - b.timeline_start,
   );
   for (let i = 0; i + 1 < lane.length; i += 1) {
-    if (seamIdOf(lane[i], lane[i + 1]) === id) {
+    const left = lane[i];
+    const right = lane[i + 1];
+    if (left === undefined || right === undefined) continue;
+    if (seamIdOf(left, right) === id) {
       return {
         laneId: trackId,
-        start: lane[i].timeline_end,
-        end: lane[i].timeline_end,
+        start: left.timeline_end,
+        end: left.timeline_end,
         minPx: POINT_PX,
       };
     }

@@ -587,7 +587,9 @@ export function attachHitRouting(
     at: HitPoint,
   ) => {
     if (phase.kind !== "open") return;
-    const { candidate, element } = phase.view.hits[index];
+    const hit = phase.view.hits[index];
+    if (!hit) return;
+    const { candidate, element } = hit;
     if (selectsOnLongPress(element, candidate.kind)) {
       router.choose(index, source.pointerType);
       return;
@@ -745,10 +747,8 @@ export function attachHitRouting(
           return;
         stop(event);
         const over = chooserItemAt(doc, at);
-        const axis =
-          over === null
-            ? "none"
-            : HIT_KINDS[phase.view.hits[over].candidate.kind].axis;
+        const overHit = over === null ? undefined : phase.view.hits[over];
+        const axis = overHit ? HIT_KINDS[overHit.candidate.kind].axis : "none";
         const now = Date.now();
         const step = moveOnChips(phase.finger, over, axis, at, now);
         if (step.grab && step.finger.kind === "over" && step.finger.rest) {
@@ -1103,12 +1103,13 @@ export function attachHitRouting(
         return;
       }
       if (hits.length === 1) {
-        const [{ candidate, element }] = hits;
-        if (selectsOnLongPress(element, candidate.kind)) {
-          report(element);
-          tapOn(element, down, down, candidate);
+        const [hit] = hits;
+        if (!hit) return;
+        if (selectsOnLongPress(hit.element, hit.candidate.kind)) {
+          report(hit.element);
+          tapOn(hit.element, down, down, hit.candidate);
         } else {
-          grab(element, down, candidate, origin);
+          grab(hit.element, down, hit.candidate, origin);
         }
         return;
       }

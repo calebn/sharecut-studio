@@ -73,10 +73,10 @@ export function createMenuRowsFor(
     })
       // Record here sits with the point's verbs, above the lane's group.
       .flatMap((row) => (row.id === "addChapter" ? [row, RECORD_ROW] : [row]))
-      .filter(
-        (row) =>
-          evaluateWhen(COMMANDS[CREATE_MENU_COMMANDS[row.id]].when, ctx).ok,
-      )
+      .filter((row) => {
+        const def = COMMANDS[CREATE_MENU_COMMANDS[row.id]];
+        return def !== undefined && evaluateWhen(def.when, ctx).ok;
+      })
       // The leaf takes Split's chord from the verb table, but the chord runs
       // edit.split at the playhead while the row cuts at the held time, and the
       // keymap is held while the menu is open: the cap would name a key that
@@ -144,7 +144,10 @@ export async function runCreatePick(
 ): Promise<void> {
   const store = useDawStore.getState();
   const command = CREATE_MENU_COMMANDS[id];
-  const gate = evaluateWhen(COMMANDS[command].when, buildCommandContext());
+  const def = COMMANDS[command];
+  const gate = def
+    ? evaluateWhen(def.when, buildCommandContext())
+    : { ok: false as const, reason: `Unknown command: ${command}` };
   if (!gate.ok) {
     store.announceStatus(gate.reason, { tone: "error" });
     return;
