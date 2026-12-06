@@ -27,8 +27,11 @@ from podcast_mcp.edits.word_onset import (
     OnsetKind,
     decay_valley_onset,
     edge_decays_into_valley,
+    first_covered_kept_word,
+    kept_word_max_end_before,
     next_kept_word,
     next_onset,
+    prev_kept_word,
     voice_end,
     voice_onset,
     voice_separates,
@@ -178,10 +181,9 @@ def _start_at_filler_onset(
     """
     walk_floor = candidate.start - _FILLER_ONSET_REACH_SEC
     tr = project.transcript_for_source(candidate.track_id, None)
-    for w in tr.words if tr else ():
-        if w.suppressed or w.end <= w.start or candidate.start <= w.start:
-            continue
-        walk_floor = max(walk_floor, min(w.end, candidate.start))
+    max_end = kept_word_max_end_before(tr, candidate.start)
+    if max_end is not None:
+        walk_floor = max(walk_floor, min(max_end, candidate.start))
     before, _after = _kept_neighbours(project, candidate)
     decay_safe: float | None = None
     if before is not None:
@@ -231,14 +233,8 @@ def _kept_neighbours(
     project: EpisodeProject, candidate: _CutCandidate
 ) -> tuple[TranscriptWord | None, TranscriptWord | None]:
     """The kept words that end last before the candidate and start first after it."""
-    before: TranscriptWord | None = None
     tr = project.transcript_for_source(candidate.track_id, None)
-    for w in tr.words if tr else ():
-        if w.suppressed or w.end <= w.start:
-            continue
-        if w.end <= candidate.start and (before is None or w.end > before.end):
-            before = w
-    return before, next_kept_word(tr, candidate.end)
+    return prev_kept_word(tr, candidate.start), next_kept_word(tr, candidate.end)
 
 
 def _cut_minimum_sec(candidate: _CutCandidate) -> float:
@@ -344,14 +340,10 @@ def _covered_kept_word(
     A kept word is any unsuppressed word outside the candidate's own tokens.
     """
     tr = project.transcript_for_source(candidate.track_id, None)
-    for w in tr.words if tr else ():
-        if w.suppressed or w.end <= w.start:
-            continue
-        if candidate.start <= w.start and w.end <= candidate.end:
-            continue
-        if start <= w.start and w.end <= end:
-            return lexicon_form(w.text) or w.text
-    return None
+    word = first_covered_kept_word(
+        tr, start, end, exclude_start=candidate.start, exclude_end=candidate.end
+    )
+    return (lexicon_form(word.text) or word.text) if word is not None else None
 
 
 def _accept_nudge(

@@ -27,6 +27,7 @@ from podcast_mcp.engines.media_probe import has_several_audio_streams
 from podcast_mcp.engines.ungated_audio import load_mono_full
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.util.atomic_json import write_text_atomic
+from podcast_mcp.util.batch_scope import scoped
 from podcast_mcp.util.bounded_cache import BoundedCache
 from podcast_mcp.util.dsp import (
     DIGITAL_SILENCE_DB,
@@ -300,7 +301,7 @@ def file_level_profile(
     has already decoded it. ``decode`` supplies the samples when none are given, so a caller
     that keeps its decode (``TrackRmsCache.from_recording``) does not have it done twice.
     """
-    resolved = path.resolve()
+    resolved = scoped(("resolve", str(path)), path.resolve)
     key = (str(resolved), file_revision(resolved), int(sample_rate))
     known = _FILE_PROFILES.get(key)
     if known is not None:

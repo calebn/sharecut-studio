@@ -25,6 +25,7 @@ from podcast_mcp.edits.voiced_runs import (
     carries_quiet_speech_pitch,
     carries_speech_pitch,
 )
+from podcast_mcp.edits.word_onset import overlapping_speech_words
 from podcast_mcp.engines.audio_audit import (
     measure_timeline_rms_db,
     timeline_frame_levels_db,
@@ -54,7 +55,6 @@ from podcast_mcp.engines.sample_grid import Piece, lay_out
 from podcast_mcp.engines.session_timeline import (
     map_timeline_spans_over_clips,
     source_span_on_timeline,
-    word_source_span,
 )
 from podcast_mcp.models import Clip, CutSpeechWord, EpisodeProject
 from podcast_mcp.util.coded_error import CodedValueError
@@ -1093,10 +1093,7 @@ def speech_words_in(
         transcript = project.transcript_for_source(clip.track_id, clip.source_id)
         if transcript is None:
             continue
-        for word in transcript.words:
-            if word.suppressed or word.ignored or word.suspect_hallucination:
-                continue
-            w_start, w_end = word_source_span(word.start, word.end)
+        for word, w_start, w_end in overlapping_speech_words(transcript, sources_by_part):
             overlap = max(
                 sum(max(0.0, min(w_end, hi) - max(w_start, lo)) for lo, hi in sources)
                 for sources in sources_by_part

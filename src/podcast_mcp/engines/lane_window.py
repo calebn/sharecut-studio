@@ -20,6 +20,8 @@ from podcast_mcp.engines.mute_regions import (
 from podcast_mcp.engines.sample_grid import Piece, lay_out
 from podcast_mcp.engines.timeline_render import resolve_clip_audio_path
 from podcast_mcp.models import Clip, ClipMuteRegion, EpisodeProject, Track
+from podcast_mcp.models.words_revision import words_revision
+from podcast_mcp.util.batch_scope import scoped
 from podcast_mcp.util.intervals import merge_intervals
 from podcast_mcp.util.media_identity import same_recording
 from podcast_mcp.util.workspace_paths import resolve_under_workspace
@@ -64,6 +66,16 @@ class Placement:
         )
 
 
+def _ignored_word_regions(project: EpisodeProject) -> IgnoredWordRegions:
+    """Reuse one ``IgnoredWordRegions`` per project/transcript revision inside a batch scope."""
+    transcript_fp = tuple(
+        (t.track_id, t.source_id, id(t), id(t.words), len(t.words)) for t in project.transcripts
+    )
+    key = ("ignored_word_regions", id(project), words_revision(), transcript_fp)
+    owner, regions = scoped(key, lambda: (project, IgnoredWordRegions(project)))
+    return regions if owner is project else IgnoredWordRegions(project)
+
+
 def lane_clip_placements(project: EpisodeProject, track: Track) -> list[tuple[Clip, Placement]]:
     """Each placement a lane plays with the clip it belongs to, in timeline order.
 
@@ -75,7 +87,7 @@ def lane_clip_placements(project: EpisodeProject, track: Track) -> list[tuple[Cl
     clips = sorted(
         (c for c in project.clips if c.track_id == track.id), key=lambda c: c.timeline_start
     )
-    ignored = IgnoredWordRegions(project)
+    ignored = _ignored_word_regions(project)
     sample_rates: dict[Path, int | None] = {}
     if not clips:
         if track.timeline_empty or track.media is None:

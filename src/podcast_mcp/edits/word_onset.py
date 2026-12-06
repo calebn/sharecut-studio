@@ -50,6 +50,8 @@ frame, the owner approved 112 ms; "uh, we" at 706.45: +10 to +14 dB per frame).
 from __future__ import annotations
 
 import math
+from bisect import bisect_left, bisect_right
+from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import Enum
 
@@ -58,8 +60,11 @@ import numpy as np
 from podcast_mcp.edits.acoustic_laugh import BURST_DIP_DB, burst_count
 from podcast_mcp.edits.audio_cache import TrackAudioCache
 from podcast_mcp.edits.voiced_runs import FRAME_SEC, HEARD_APART_DEPTH_DB, HOP_SEC
+from podcast_mcp.engines.session_timeline import word_source_span
 from podcast_mcp.models import Transcript, TranscriptWord
 from podcast_mcp.util.dsp import frame_band_db, frame_rms_db, is_valley, valley_basins
+from podcast_mcp.util.intervals import HalfOpenIntervalIndex
+from podcast_mcp.util.timebase import SourceSec
 
 # The bottom of a dip this deep on both sides ends a voice even when it misses the
 # floor: the ``ss`` of "digress." dips 19 dB under itself and 28 dB under the "uh"
@@ -220,14 +225,154 @@ def edge_decays_into_valley(
     )
 
 
+@dataclass(frozen=True)
+class _KeptWordIndex:
+    """Immutable bisect index over kept (unsuppressed, non-empty) words of one transcript."""
+
+    by_start: tuple[TranscriptWord, ...]
+    starts: tuple[float, ...]
+    start_ordinals: tuple[int, ...]
+    prefix_max_end: tuple[float, ...]
+    by_end: tuple[TranscriptWord, ...]
+    ends: tuple[float, ...]
+
+    @classmethod
+    def from_transcript(cls, transcript: Transcript) -> _KeptWordIndex:
+        return transcript.memoize_words(
+            "word_onset.kept_word_index", lambda: cls._build(transcript.words)
+        )
+
+    @classmethod
+    def _build(cls, words: Sequence[TranscriptWord]) -> _KeptWordIndex:
+        kept = [(i, w) for i, w in enumerate(words) if not w.suppressed and w.end > w.start]
+        if not kept:
+            return cls((), (), (), (), (), ())
+        ordered_start = sorted(kept, key=lambda pair: pair[1].start)
+        by_start = tuple(w for _, w in ordered_start)
+        starts = tuple(w.start for _, w in ordered_start)
+        start_ordinals = tuple(i for i, _ in ordered_start)
+        max_end = float("-inf")
+        prefix_max: list[float] = []
+        for _, w in ordered_start:
+            if w.end > max_end:
+                max_end = w.end
+            prefix_max.append(max_end)
+        by_end_list: list[TranscriptWord] = []
+        for _, w in sorted(kept, key=lambda pair: pair[1].end):
+            if not by_end_list or w.end != by_end_list[-1].end:
+                by_end_list.append(w)
+        by_end = tuple(by_end_list)
+        ends = tuple(w.end for w in by_end)
+        return cls(by_start, starts, start_ordinals, tuple(prefix_max), by_end, ends)
+
+    def next_word(self, end: float) -> TranscriptWord | None:
+        idx = bisect_left(self.starts, end)
+        return self.by_start[idx] if idx < len(self.by_start) else None
+
+    def prev_word(self, start: float) -> TranscriptWord | None:
+        idx = bisect_right(self.ends, start) - 1
+        return self.by_end[idx] if idx >= 0 else None
+
+    def max_end_starting_before(self, start: float) -> float | None:
+        idx = bisect_left(self.starts, start) - 1
+        return self.prefix_max_end[idx] if idx >= 0 else None
+
+    def first_covered_outside(
+        self,
+        start: float,
+        end: float,
+        exclude_start: float,
+        exclude_end: float,
+    ) -> TranscriptWord | None:
+        lo = bisect_left(self.starts, start)
+        hi = bisect_left(self.starts, end)
+        best_ord: int | None = None
+        best_word: TranscriptWord | None = None
+        for pos in range(lo, hi):
+            w = self.by_start[pos]
+            if w.end <= end and not (exclude_start <= w.start and w.end <= exclude_end):
+                ordinal = self.start_ordinals[pos]
+                if best_ord is None or ordinal < best_ord:
+                    best_ord = ordinal
+                    best_word = w
+        return best_word
+
+
+@dataclass(frozen=True)
+class _SpeechWordIndex:
+    """Immutable interval index over active, unignored, non-hallucination words."""
+
+    entries: tuple[tuple[TranscriptWord, SourceSec, SourceSec], ...]
+    intervals: HalfOpenIntervalIndex
+
+    @classmethod
+    def from_transcript(cls, transcript: Transcript) -> _SpeechWordIndex:
+        return transcript.memoize_words(
+            "word_onset.speech_word_index", lambda: cls._build(transcript.words)
+        )
+
+    @classmethod
+    def _build(cls, words: Sequence[TranscriptWord]) -> _SpeechWordIndex:
+        entries = tuple(
+            (w, *word_source_span(w.start, w.end))
+            for w in words
+            if not (w.suppressed or w.ignored or w.suspect_hallucination)
+        )
+        return cls(entries, HalfOpenIntervalIndex.build((s, e) for _, s, e in entries))
+
+
+def overlapping_speech_words(
+    transcript: Transcript,
+    sources_by_part: Sequence[Sequence[tuple[float, float]]],
+) -> list[tuple[TranscriptWord, SourceSec, SourceSec]]:
+    """Active speech words overlapping any span in ``sources_by_part``, in transcript order."""
+    index = _SpeechWordIndex.from_transcript(transcript)
+    if not index.entries:
+        return []
+    ordinals: set[int] = set()
+    for sources in sources_by_part:
+        for lo, hi in sources:
+            ordinals.update(index.intervals.overlapping_ordinals(lo, hi))
+    if not ordinals:
+        return []
+    return [index.entries[i] for i in sorted(ordinals)]
+
+
 def next_kept_word(transcript: Transcript | None, end: float) -> TranscriptWord | None:
     """The kept word that starts first at or after ``end``."""
-    kept = [
-        w
-        for w in (transcript.words if transcript else ())
-        if not w.suppressed and w.end > w.start and w.start >= end
-    ]
-    return min(kept, key=lambda w: w.start, default=None)
+    if transcript is None:
+        return None
+    return _KeptWordIndex.from_transcript(transcript).next_word(end)
+
+
+def prev_kept_word(transcript: Transcript | None, start: float) -> TranscriptWord | None:
+    """The kept word that ends last at or before ``start`` (first in transcript order on ties)."""
+    if transcript is None:
+        return None
+    return _KeptWordIndex.from_transcript(transcript).prev_word(start)
+
+
+def kept_word_max_end_before(transcript: Transcript | None, start: float) -> float | None:
+    """Maximum ``end`` among kept words with ``word.start < start``, or ``None``."""
+    if transcript is None:
+        return None
+    return _KeptWordIndex.from_transcript(transcript).max_end_starting_before(start)
+
+
+def first_covered_kept_word(
+    transcript: Transcript | None,
+    start: float,
+    end: float,
+    *,
+    exclude_start: float,
+    exclude_end: float,
+) -> TranscriptWord | None:
+    """First kept word in transcript order covered by ``[start, end]`` outside the excluded span."""
+    if transcript is None:
+        return None
+    return _KeptWordIndex.from_transcript(transcript).first_covered_outside(
+        start, end, exclude_start, exclude_end
+    )
 
 
 def is_one_hum(cache: TrackAudioCache, start: float, end: float) -> bool:
