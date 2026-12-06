@@ -71,8 +71,8 @@ type Props = {
 };
 
 /**
- * A text fact read as text. A click edits it in place: Enter or leaving the
- * field commits, Escape puts the old value back, and emptying it hands the
+ * A text fact read as text. A click edits it in place: Enter, Done or leaving
+ * the edit group commits, Escape puts the old value back, and emptying it hands the
  * value back to the listing. Handing a person's own text back offers Undo.
  */
 export function FeedValue({ field, fact, edit, onEdit }: Props) {
@@ -114,48 +114,44 @@ export function FeedValue({ field, fact, edit, onEdit }: Props) {
   };
   if (editing) {
     return (
-      <div className="fd-editing" ref={row} data-field={field}>
-        <InlineEdit
-          focusOnMount
-          describedBy={hint}
-          className="fd-input"
-          label={`Edit ${spec.label}`}
-          value={fact.value ?? ""}
-          multiline={spec.multiline}
-          onCommit={commit}
-          onEnd={end}
-        />
-        <div className="fd-editing-actions">
-          <span id={hint} className="fd-hint">
-            Enter to save, Esc to cancel
-          </span>
-          {own === null ? null : (
-            <Button
-              variant="link"
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => {
-                handBack();
-                restore.current = true;
-                edit.end();
-              }}
-            >
-              {spec.reset}
-            </Button>
-          )}
-          <Button
-            className="fd-done"
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={() => {
-              row.current
-                ?.querySelector<HTMLElement>(".sys-inline-edit")
-                ?.blur();
-              restore.current = true;
-            }}
-          >
-            Done
-          </Button>
-        </div>
-      </div>
+      <InlineEdit
+        focusOnMount
+        describedBy={hint}
+        className="fd-input"
+        label={`Edit ${spec.label}`}
+        value={fact.value ?? ""}
+        multiline={spec.multiline}
+        onCommit={commit}
+        onEnd={end}
+        group={{
+          wrapper: { className: "fd-editing", "data-field": field },
+          renderActions: ({ save, cancel, cancelOnEscape }) => (
+            <div className="fd-editing-actions">
+              <span id={hint} className="fd-hint">
+                Enter to save, Esc to cancel
+              </span>
+              {own === null ? null : (
+                <Button
+                  variant="link"
+                  onMouseDown={(event) => event.preventDefault()}
+                  onKeyDown={cancelOnEscape}
+                  onClick={() => cancel(handBack)}
+                >
+                  {spec.reset}
+                </Button>
+              )}
+              <Button
+                className="fd-done"
+                onMouseDown={(event) => event.preventDefault()}
+                onKeyDown={cancelOnEscape}
+                onClick={save}
+              >
+                Done
+              </Button>
+            </div>
+          ),
+        }}
+      />
     );
   }
   return (

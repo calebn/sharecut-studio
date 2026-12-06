@@ -1,8 +1,28 @@
-import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { Button } from "../ui/Button";
 import { BUSY_REASON } from "../ui/disabledReason";
 
 export type InlineEditEnd = "enter" | "escape" | "blur";
+
+type EditActions = {
+  save: () => void;
+  cancel: (onDiscard?: () => void) => void;
+  cancelOnEscape: (event: React.KeyboardEvent) => void;
+};
+
+function EditActionSlot({
+  render,
+  ...actions
+}: EditActions & { render: (actions: EditActions) => ReactNode }) {
+  return render(actions);
+}
 
 type Props = {
   /** Accessible name; the field shows no visible label. */
@@ -27,6 +47,11 @@ type Props = {
   readOnly?: boolean;
   className?: string;
   draftConflict?: { hint: string; discardLabel: string };
+  /** Keep the draft open while focus moves between the field and its actions. */
+  group?: {
+    wrapper: { className?: string; "data-field"?: string };
+    renderActions: (actions: EditActions) => ReactNode;
+  };
 };
 
 export function InlineEdit({
@@ -44,6 +69,7 @@ export function InlineEdit({
   readOnly = false,
   className,
   draftConflict,
+  group,
 }: Props) {
   const lastSent = useRef<string | null>(null);
   const [text, setText] = useState(value);
@@ -101,21 +127,40 @@ export function InlineEdit({
     setText(value);
     if (draft !== null) setDraft(null);
   };
+  const finish = (how: InlineEditEnd, onDiscard?: () => void) => {
+    if (group && ended.current) return;
+    if (how === "blur") {
+      if (ended.current || conflict) return;
+      if (readOnly) {
+        if (text !== lastSent.current) {
+          setText(value);
+          if (draft !== null) setDraft(null);
+        }
+        return;
+      }
+    }
+    if (readOnly) return;
+    if (how === "escape") {
+      discard();
+      onDiscard?.();
+    } else {
+      if (group || how === "enter") ended.current = true;
+      commit();
+    }
+    onEnd?.(how);
+  };
   const keys = (event: React.KeyboardEvent) => {
     if (readOnly) return;
     if (event.key === "Escape") {
       if (text !== value) event.preventDefault();
-      discard();
-      onEnd?.("escape");
+      finish("escape");
     } else if (
       event.key === "Enter" &&
       !(multiline && event.shiftKey) &&
       !event.nativeEvent.isComposing
     ) {
       event.preventDefault();
-      ended.current = true;
-      commit();
-      onEnd?.("enter");
+      finish("enter");
     }
   };
   const shared = {
@@ -136,18 +181,7 @@ export function InlineEdit({
     onFocus: () => {
       ended.current = false;
     },
-    onBlur: () => {
-      if (ended.current || conflict) return;
-      if (readOnly) {
-        if (text !== lastSent.current) {
-          setText(value);
-          if (draft !== null) setDraft(null);
-        }
-        return;
-      }
-      commit();
-      onEnd?.("blur");
-    },
+    onBlur: group ? undefined : () => finish("blur"),
   };
   const editor = multiline ? (
     <textarea
@@ -158,7 +192,7 @@ export function InlineEdit({
   ) : (
     <input {...shared} onChange={(event) => change(event.target.value)} />
   );
-  return draftConflict ? (
+  const content = draftConflict ? (
     <>
       {editor}
       <p id={conflictId} className="sys-inline-edit-conflict" role="status">
@@ -178,5 +212,26 @@ export function InlineEdit({
     </>
   ) : (
     editor
+  );
+  if (!group) return content;
+  return (
+    <div
+      {...group.wrapper}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) finish("blur");
+      }}
+    >
+      {content}
+      <EditActionSlot
+        render={group.renderActions}
+        save={() => finish("enter")}
+        cancel={(onDiscard) => finish("escape", onDiscard)}
+        cancelOnEscape={(event) => {
+          if (event.key !== "Escape" || readOnly) return;
+          event.preventDefault();
+          finish("escape");
+        }}
+      />
+    </div>
   );
 }
