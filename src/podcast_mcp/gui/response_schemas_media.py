@@ -225,6 +225,7 @@ class ExportFilesListResponse(BaseModel):
 
     files: list[ExportedFileRowResponse]
     archive: ExportArchiveInfoResponse | None
+    last_exported_at: str | None = None
     folder: str | None = None
 
 

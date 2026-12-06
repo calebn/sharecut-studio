@@ -96,9 +96,12 @@ beforeEach(() => {
   clearRegisteredCommands();
   registerDawCommands();
   vi.mocked(api.exportTranscript).mockReset().mockResolvedValue(dryRun);
-  vi.mocked(api.listExportedFiles)
-    .mockReset()
-    .mockResolvedValue({ files: [], archive: null, folder: null });
+  vi.mocked(api.listExportedFiles).mockReset().mockResolvedValue({
+    files: [],
+    archive: null,
+    folder: null,
+    lastExportedAt: null,
+  });
 });
 
 afterEach(() => {

@@ -146,6 +146,7 @@ export function fakeExportServer() {
     files: [] as ExportedFileEntry[],
     archive: null as ExportArchiveEntry | null,
     folder: null as string | null,
+    lastExportedAt: null as string | null,
     fileRequests: [] as string[],
     fileAnswer: null as Answer | null,
     holdFiles: null as Promise<void> | null,
@@ -287,6 +288,7 @@ export function fakeExportServer() {
           files: server.files,
           archive: server.archive,
           folder: server.folder,
+          last_exported_at: server.lastExportedAt,
         });
       }
       if (

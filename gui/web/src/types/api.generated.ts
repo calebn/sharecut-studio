@@ -689,6 +689,7 @@ export interface ExportFileRevealResponse {
 export interface ExportFilesListResponse {
   files: Array<ExportedFileRowResponse>;
   archive: ExportArchiveInfoResponse | null;
+  last_exported_at?: string | null;
   folder?: string | null;
 }
 
@@ -1034,6 +1035,7 @@ export interface GuestExportArchiveInfoResponse {
 export interface GuestExportFilesResponse {
   files: Array<GuestExportedFileRowResponse>;
   archive: GuestExportArchiveInfoResponse | null;
+  last_exported_at?: string | null;
   exporting: boolean;
   guest_render: boolean;
   revision?: string | null;

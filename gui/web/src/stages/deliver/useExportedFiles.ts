@@ -21,6 +21,8 @@ export type ExportedFilesData = {
   archive: ExportArchive | null;
   /** The export folder by name; null unless access is `reveal` and the listing names it. */
   folder: string | null;
+  /** ISO-8601 UTC timestamp of the newest canonical episode audio file, or null. */
+  lastExportedAt: string | null;
   /** An export of the project is running; only a guest listing reports it. */
   exporting: boolean;
   /** The host allows exports from this share link; null while unknown or for the host's own listing. */
@@ -163,10 +165,12 @@ export function useExportedFiles(
     [current, projectPath, access],
   );
   const folder = access === "reveal" && current ? current.folder : null;
+  const lastExportedAt = current ? current.lastExportedAt : null;
   return {
     files,
     archive,
     folder,
+    lastExportedAt,
     exporting: exporting?.path === projectPath && exporting.running,
     guestRender: guestRender?.path === projectPath ? guestRender.allowed : null,
     load: projectPath === null ? "loading" : (settled?.load ?? "loading"),

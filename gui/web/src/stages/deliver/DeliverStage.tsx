@@ -42,6 +42,7 @@ import {
 } from "./deliverLogic";
 import { EpisodeFile } from "./EpisodeFile";
 import { ExportButton } from "./ExportButton";
+import { LastExportRow } from "./LastExportRow";
 import { Readiness } from "./Readiness";
 import { TranscriptSection } from "./TranscriptSection";
 import type { TranscriptOptions } from "./transcriptLogic";
@@ -63,6 +64,8 @@ export type DeliverStageProps = {
   /** The files the export folder holds, shown as rows in the section that owns each. */
   files?: DeliverFiles;
   namedFiles?: NamedExportFiles;
+  /** Fixed reference timestamp in ms for deterministic Last export age formatting in tests/stories. */
+  lastExportNowMs?: number;
   clock?: { time: string; total: string };
   /** Playhead in seconds, where Add at playhead puts a chapter. */
   getPlayheadSec: () => number;
@@ -132,6 +135,7 @@ export function DeliverStage({
   exportScope,
   files,
   namedFiles: wholeNamedFiles,
+  lastExportNowMs,
   clock = NO_CLOCK,
   getPlayheadSec,
   words,
@@ -447,6 +451,13 @@ export function DeliverStage({
                 })}
               </DeliverSection>
             )}
+            {!loading ? (
+              <LastExportRow
+                files={files}
+                running={exporting}
+                nowMs={lastExportNowMs}
+              />
+            ) : null}
             {feed}
           </div>
         </div>

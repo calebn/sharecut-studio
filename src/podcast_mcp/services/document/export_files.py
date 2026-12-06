@@ -178,11 +178,19 @@ class ExportFilesService:
     def publication_stamp(self) -> tuple[FileStamp | None, ...]:
         """A cheap hint that an atomic export publication changed the folder entries."""
         root = self.ws.project.export_dir()
-        return (
+        stamps: list[FileStamp | None] = [
             _directory_stamp(root, follow_symlinks=True),
             _directory_stamp(root / CLIPS_DIRNAME, follow_symlinks=False),
             _directory_stamp(root / "variants", follow_symlinks=False),
-        )
+        ]
+        if root.is_dir() and not root.is_symlink():
+            for entry in sorted(root.iterdir()):
+                if entry.suffix[1:].lower() in AUDIO_EXPORT_MEDIA and not entry.is_symlink():
+                    try:
+                        stamps.append(file_stamp(entry))
+                    except OSError:
+                        stamps.append(None)
+        return tuple(stamps)
 
     def _found(self) -> list[ServedFile]:
         project = self.ws.project

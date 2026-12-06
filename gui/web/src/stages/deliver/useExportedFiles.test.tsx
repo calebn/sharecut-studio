@@ -25,8 +25,12 @@ const ARCHIVE = {
   bytes: 61,
   ticket: "1700000000.abc-1.sig",
 };
-const inventory = (files: unknown[], archive: unknown = null) => ({
-  inventory: { files, archive },
+const inventory = (
+  files: unknown[],
+  archive: unknown = null,
+  lastExportedAt: string | null = null,
+) => ({
+  inventory: { files, archive, folder: null, lastExportedAt },
 });
 const PATH = "/tmp/ep/episode.sharecut";
 
@@ -36,6 +40,7 @@ beforeEach(() => {
     files: [ENTRY],
     archive: ARCHIVE,
     folder: "Field Notes/export",
+    lastExportedAt: "2026-06-01T12:00:00Z",
   });
   listed.guest
     .mockReset()
@@ -337,5 +342,18 @@ describe("useExportedFiles", () => {
     await advance(60_000);
     expect(listed.guest).toHaveBeenCalledTimes(3);
     expect(result.current.files).toEqual([]);
+  });
+
+  it("exposes lastExportedAt only for the matching project path", async () => {
+    const { result, rerender } = renderHook(
+      ({ path }) => useExportedFiles(path, { access: "reveal" }),
+      { initialProps: { path: PATH as string | null } },
+    );
+    await waitFor(() => expect(result.current.load).toBe("ready"));
+    expect(result.current.lastExportedAt).toBe("2026-06-01T12:00:00Z");
+
+    listed.list.mockReturnValueOnce(new Promise(() => {}));
+    rerender({ path: "/tmp/other/episode.sharecut" });
+    expect(result.current.lastExportedAt).toBeNull();
   });
 });

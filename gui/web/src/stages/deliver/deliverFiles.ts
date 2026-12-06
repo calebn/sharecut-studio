@@ -14,6 +14,8 @@ export type DeliverFiles = {
   archive: ExportArchive | null;
   /** The export folder by name, for the desktop app's Saved in line; null in a browser. */
   folder?: string | null;
+  /** ISO-8601 UTC timestamp of the newest canonical episode audio file, or null. */
+  lastExportedAt?: string | null;
   /** An export is running, so the files cannot be downloaded yet. */
   exporting?: boolean;
   access: FileAccess;

@@ -7580,6 +7580,17 @@
             "title": "Guest Render",
             "type": "boolean"
           },
+          "last_exported_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Exported At"
+          },
           "revision": {
             "anyOf": [
               {

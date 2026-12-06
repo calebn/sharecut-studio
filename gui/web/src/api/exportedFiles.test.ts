@@ -25,12 +25,24 @@ const ARCHIVE = {
   ticket: "1700000000.abc-1.sig",
 };
 
-function stubFetch(archive: unknown = undefined, folder: unknown = undefined) {
+function stubFetch(
+  archive: unknown = undefined,
+  folder: unknown = undefined,
+  lastExportedAt: unknown = undefined,
+) {
   const fetchMock = vi.fn(
     async (_url: RequestInfo | URL, _init?: RequestInit) =>
-      new Response(JSON.stringify({ files: [ENTRY], archive, folder }), {
-        headers: { "Content-Type": "application/json" },
-      }),
+      new Response(
+        JSON.stringify({
+          files: [ENTRY],
+          archive,
+          folder,
+          last_exported_at: lastExportedAt,
+        }),
+        {
+          headers: { "Content-Type": "application/json" },
+        },
+      ),
   );
   vi.stubGlobal("fetch", fetchMock);
   return fetchMock;
@@ -107,6 +119,7 @@ describe("listExportedFiles", () => {
       files: [ENTRY],
       archive: null,
       folder: null,
+      lastExportedAt: null,
     });
     expect(urlOf(fetchMock)).toContain("/api/export/files?path=");
     expect(urlOf(fetchMock)).toContain(
@@ -141,6 +154,18 @@ describe("listExportedFiles", () => {
     expect(urlOf(fetchMock)).toMatch(
       /\/api\/review\/tok123\/daw\/export\/files$/,
     );
+  });
+
+  it("parses last_exported_at when present and falls back to null otherwise", async () => {
+    stubFetch(undefined, undefined, "2026-06-01T12:00:00Z");
+    expect(
+      (await listExportedFiles("/tmp/ep/episode.sharecut")).lastExportedAt,
+    ).toBe("2026-06-01T12:00:00Z");
+
+    stubFetch(undefined, undefined, "");
+    expect(
+      (await listExportedFiles("/tmp/ep/episode.sharecut")).lastExportedAt,
+    ).toBeNull();
   });
 });
 
