@@ -91,6 +91,7 @@ export function FeedbackToast({ host = null }: { host?: HTMLElement | null }) {
   });
   const returnFocusRef = useRef<HTMLElement | null>(null);
   const progressOriginRef = useRef<HTMLElement | null>(null);
+  const progressFocusRef = useRef(false);
   const stopDeferredReturn = useRef<(() => void) | null>(null);
   const remembered = portal.querySelector<HTMLElement>(
     `[${FEEDBACK_FOCUS_ATTRIBUTE}]`,
@@ -122,6 +123,7 @@ export function FeedbackToast({ host = null }: { host?: HTMLElement | null }) {
         ?.removeAttribute(FEEDBACK_FOCUS_ATTRIBUTE);
       returnFocusRef.current = null;
       progressOriginRef.current = null;
+      progressFocusRef.current = false;
       stopDeferredReturn.current?.();
       stopDeferredReturn.current = null;
     };
@@ -135,8 +137,10 @@ export function FeedbackToast({ host = null }: { host?: HTMLElement | null }) {
         ) {
           event.target.setAttribute(FEEDBACK_FOCUS_ATTRIBUTE, "");
           const toast = useDawStore.getState().feedbackToast;
-          if (toast?.progressJob)
+          if (toast?.progressJob) {
+            progressFocusRef.current = true;
             progressOriginRef.current = toast.returnFocus?.() ?? null;
+          }
           const related =
             event.relatedTarget instanceof HTMLElement
               ? event.relatedTarget
@@ -268,7 +272,9 @@ export function FeedbackToast({ host = null }: { host?: HTMLElement | null }) {
       return;
     focused.removeAttribute(FEEDBACK_FOCUS_ATTRIBUTE);
     const target =
-      restoreOrigin(returnFocusRef.current) ??
+      (progressFocusRef.current
+        ? restoreOrigin(returnFocusRef.current)
+        : null) ??
       restoreOrigin(origin) ??
       currentSheetClose(host);
     returnFocusRef.current = null;
