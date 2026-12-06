@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useReducer, useState } from "react";
+import { flushSync } from "react-dom";
 import { listRecentProjects, type RecentProject } from "../../api";
 import { COMMANDS } from "../../commands/catalog";
 import { buildCommandContext } from "../../commands/context";
@@ -191,8 +192,8 @@ export function CommandPalette({
       onClose={() => setCommandPaletteOpen(false)}
       onRun={(id) => {
         setRecent(rememberPaletteRecent(id));
-        // Close first: a command may open its own dialog, and dialogs never stack.
-        setCommandPaletteOpen(false);
+        // Close the modal before an anchored command card mounts.
+        flushSync(() => setCommandPaletteOpen(false));
         void runAndAnnounceRefusal(() => executePointerCommand(id)).catch(
           (error: unknown) => announceFailure(COMMANDS[id]?.label ?? id, error),
         );

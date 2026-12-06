@@ -186,7 +186,7 @@ A row shows the name, `v{version}` (with `· N versions` only when there is more
 
 **Damaged rows** are listed, never hidden: a warning chip ("Can't be played or inserted"), the id and the `problem`, no Play, and Remove only.
 
-Loading is a skeleton after 300 ms, a failed read shows the reason with Try again, and the empty state does not promise a way to save. There is no separate palette command for the library. In Edit the host can search for Save as segment or Insert segment in Commands and shortcuts; both use the same commands as the Action bar and have no default key. Save shows the existing selection refusal when unavailable.
+Loading is a skeleton after 300 ms, a failed read shows the reason with Try again, and the empty state does not promise a way to save. There is no separate palette command for the library. In Edit the host can search for Save as segment or Insert segment in Commands and shortcuts; both use the same commands as the Action bar and have no default key. Save shows the existing selection refusal when unavailable. Running either command closes the palette before opening the existing card.
 
 **Save as segment.** The Edit stage's More menu (host only) has a Save as segment row for a clip selection or a range. It runs the `segment.save` command, which sets `chrome.saveSegmentOpen`; `stage/edit/SaveSegmentHost.tsx` shows `SaveSegmentCard` (an anchored popover beside the selection on desktop, a bottom sheet on a phone) with a Name, a Kind and a line such as "3 clips, 0:22". `edit/segmentSelection.ts` maps the selection to `saveSegment`:
 
