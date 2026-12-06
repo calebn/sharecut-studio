@@ -91,6 +91,14 @@ export type WorkloadObservation =
       painted: true;
       sourceDurationSec: number;
     }
+  | {
+      kind: "soak";
+      cycle: number;
+      seekTargetSec: number;
+      heartbeatMs: number;
+      scriptToggled: boolean;
+      movedClipId: string;
+    }
   | { kind: "existing"; contract: string };
 export type WorkloadResult =
   | { status: "completed"; observation: WorkloadObservation }

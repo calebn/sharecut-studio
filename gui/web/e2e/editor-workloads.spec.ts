@@ -19,6 +19,14 @@ import {
   expectPlaybackProgress,
   playButton,
 } from "./playback";
+import {
+  aggregateSoakLongTasks,
+  buildSoakSummary,
+  evaluateSoakSummary,
+  parseSoakDurationSec,
+  soakMemorySampleIntervalSec,
+  soakTestTimeoutMs,
+} from "./soakHarness";
 import { openPanel, openProject, setAudition } from "./stageNav";
 import { parseTimecodeSec } from "./timecode";
 import { zoomTimelineIn } from "./timelineZoom";
@@ -588,6 +596,205 @@ async function trim(page: Page, recorder: Recorder) {
   await recorder.memory("after-trim-restore");
 }
 
+const SOAK_SEEK_FRACTIONS = [0.15, 0.45, 0.75, 0.3, 0.6, 0.85] as const;
+
+async function soak(page: Page, recorder: Recorder) {
+  const durationTargetSec = parseSoakDurationSec(
+    process.env.DAW_SOAK_DURATION_SEC,
+  );
+  let pageErrors = 0;
+  const pageErrorMessages: string[] = [];
+  const onPageError = (error: Error) => {
+    pageErrors += 1;
+    pageErrorMessages.push(`pageerror: ${error.name}: ${error.message}`);
+  };
+  let crashes = 0;
+  const onCrash = () => {
+    crashes += 1;
+  };
+  page.on("pageerror", onPageError);
+  page.on("crash", onCrash);
+
+  try {
+    await waiveRefineGate(page, "disposable profiling soak");
+    type RawFixture = {
+      timeline: {
+        duration_sec: number;
+        clips: { id: string; track_id: string; timeline_start: number }[];
+      };
+    };
+    const raw = JSON.parse(
+      fs.readFileSync(e2eProjectPath, "utf8"),
+    ) as RawFixture;
+    const durationSec = raw.timeline.duration_sec;
+    const targetClip =
+      raw.timeline.clips.find((clip) => clip.track_id === "reference") ??
+      raw.timeline.clips[0];
+    if (!targetClip) {
+      throw new Error("Soak workload requires at least one clip");
+    }
+
+    await openPanel(page, "transcript");
+    const scriptBody = page.locator(".sys-script-body");
+    await expect(scriptBody).toBeVisible();
+    await expect(scriptBody.locator(".sys-script-word").first()).toBeVisible();
+
+    const slider = page.getByRole("slider", { name: "Timeline position" });
+    await slider.press("Home");
+    await expect(slider).toHaveAttribute("aria-valuenow", "0");
+
+    const timeline = page.locator(".timeline-scroll");
+    await expect(timeline).toBeVisible();
+    const baselineRulerWidthPx = await rulerWidthPx(page);
+    const baselineHead = await historyHead(page);
+    const baselineProject = await fullProject(page);
+
+    await recorder.memory("soak-start");
+    const soakStartMs = performance.now();
+    let lastMemoryAtMs = soakStartMs;
+    const memoryIntervalMs =
+      soakMemorySampleIntervalSec(durationTargetSec) * 1000;
+    let cyclesCompleted = 0;
+    let maxHeartbeatMs = 0;
+
+    while ((performance.now() - soakStartMs) / 1000 < durationTargetSec) {
+      const cycleNumber = cyclesCompleted + 1;
+      const fraction =
+        SOAK_SEEK_FRACTIONS[cyclesCompleted % SOAK_SEEK_FRACTIONS.length] ??
+        0.25;
+      const targetSec = durationSec * fraction;
+
+      await recorder.measure(
+        {
+          id: "soak",
+          phase: "sustained",
+          iteration: cycleNumber,
+          input: `soak cycle ${cycleNumber}: ruler seek (${fraction}), zoom + horizontal wheel scroll, script toggle, MoveClips + UndoHistory, heartbeat`,
+        },
+        async () => {
+          const sliderBox = await slider.boundingBox();
+          if (!sliderBox) {
+            throw new Error("Timeline position slider has no bounding box");
+          }
+          const clickX = Math.max(
+            1,
+            Math.min(sliderBox.width - 1, sliderBox.width * fraction),
+          );
+          await slider.click({
+            position: { x: clickX, y: Math.min(10, sliderBox.height / 2) },
+          });
+          const toleranceSec = Math.max(2, (3 * durationSec) / sliderBox.width);
+          await expect
+            .poll(async () =>
+              Math.abs(
+                Number(await slider.getAttribute("aria-valuenow")) - targetSec,
+              ),
+            )
+            .toBeLessThanOrEqual(toleranceSec);
+
+          await zoomTimelineIn(page, { maxSteps: 2 });
+          await timeline.hover({ position: { x: 300, y: 60 } });
+          const scrollRange = await timeline.evaluate(
+            (el) => el.scrollWidth - el.clientWidth,
+          );
+          if (scrollRange > 100) {
+            await page.mouse.wheel(400, 0);
+            await expect
+              .poll(() => timeline.evaluate((el) => el.scrollLeft))
+              .toBeGreaterThan(0);
+          }
+          await timeline.evaluate((el) => {
+            el.scrollLeft = 0;
+          });
+          await page.keyboard.press("-");
+          await page.keyboard.press("-");
+          await page.keyboard.press("\\");
+          await expect
+            .poll(() => rulerWidthPx(page))
+            .toBeLessThanOrEqual(baselineRulerWidthPx + 2);
+
+          const scriptToggle = page.locator(".edit-corner-script");
+          await expect(scriptToggle).toHaveAttribute("aria-pressed", "true");
+          await scriptToggle.click();
+          await expect(scriptToggle).toHaveAttribute("aria-pressed", "false");
+          await expect(scriptBody).toBeHidden();
+          await scriptToggle.click();
+          await expect(scriptToggle).toHaveAttribute("aria-pressed", "true");
+          await expect(scriptBody).toBeVisible();
+          await expect(
+            scriptBody.locator(".sys-script-word").first(),
+          ).toBeVisible();
+
+          await postDocumentCommand(page, CLIENT, "MoveClips", {
+            clips: [
+              {
+                clip_id: targetClip.id,
+                track_id: targetClip.track_id,
+                timeline_start: targetClip.timeline_start + 0.5,
+              },
+            ],
+          });
+          await expect.poll(() => historyHead(page)).not.toBe(baselineHead);
+          await postHistoryMove(page, CLIENT, "UndoHistory");
+          await expect.poll(() => historyHead(page)).toBe(baselineHead);
+
+          const hbStart = performance.now();
+          await page.evaluate(
+            () =>
+              new Promise<number>((resolve) =>
+                requestAnimationFrame(() => resolve(performance.now())),
+              ),
+          );
+          const heartbeatMs = performance.now() - hbStart;
+          maxHeartbeatMs = Math.max(maxHeartbeatMs, heartbeatMs);
+
+          return {
+            kind: "soak",
+            cycle: cycleNumber,
+            seekTargetSec: targetSec,
+            heartbeatMs,
+            scriptToggled: true,
+            movedClipId: targetClip.id,
+          };
+        },
+      );
+
+      cyclesCompleted += 1;
+      const now = performance.now();
+      const stillRunning = (now - soakStartMs) / 1000 < durationTargetSec;
+      if (stillRunning && now - lastMemoryAtMs >= memoryIntervalMs) {
+        await recorder.memory(`soak-cycle-${cyclesCompleted}`);
+        lastMemoryAtMs = performance.now();
+      }
+    }
+
+    await recorder.memory("soak-end");
+    const restoredProject = await fullProject(page);
+    expect(restoredProject.clips).toEqual(baselineProject.clips);
+
+    const elapsedSec = (performance.now() - soakStartMs) / 1000;
+    const summary = buildSoakSummary({
+      durationTargetSec,
+      elapsedSec,
+      cyclesCompleted,
+      pageErrors,
+      crashes,
+      maxHeartbeatMs,
+      memorySamples: recorder.report.memory,
+      longTasks: aggregateSoakLongTasks(recorder.report.samples),
+    });
+    await recorder.attachJson("soak-summary.json", summary);
+    if (pageErrorMessages.length) {
+      recorder.report.errors.push(...pageErrorMessages);
+    }
+    const evaluation = evaluateSoakSummary(summary);
+    expect(evaluation.passed, evaluation.failures.join("; ")).toBe(true);
+  } finally {
+    page.off("pageerror", onPageError);
+    page.off("crash", onCrash);
+  }
+}
+
 test.describe("remaining editor workloads (opt-in)", () => {
   test.skip(
     !scene,
@@ -597,7 +804,13 @@ test.describe("remaining editor workloads (opt-in)", () => {
     page,
     headless,
   }, info) => {
-    test.setTimeout(30 * 60000);
+    const timeoutMs =
+      scene === "soak"
+        ? soakTestTimeoutMs(
+            parseSoakDurationSec(process.env.DAW_SOAK_DURATION_SEC),
+          )
+        : 30 * 60000;
+    test.setTimeout(timeoutMs);
     page.setDefaultTimeout(15000);
     assertDisposableE2eProject(e2eProjectPath);
     if (scene === "seek" || scene === "trim")
@@ -716,9 +929,12 @@ test.describe("remaining editor workloads (opt-in)", () => {
         else if (scene === "playback") await playback(page, recorder);
         else if (scene === "seek") await seek(page, recorder);
         else if (scene === "trim") await trim(page, recorder);
+        else if (scene === "soak") await soak(page, recorder);
         else throw new Error(`Unknown workload ${scene}`);
       }
-      await recorder.memory("after-workload");
+      if (scene !== "soak") {
+        await recorder.memory("after-workload");
+      }
     } catch (error) {
       failure = error;
       await page
