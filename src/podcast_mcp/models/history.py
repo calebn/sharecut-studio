@@ -4,7 +4,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any, NamedTuple
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, PrivateAttr
 
 HISTORY_ROOT_ID = "root"
 """The head of a history that holds no entry yet. Entry ids are 12 hex characters, so it
@@ -113,6 +113,8 @@ class ProjectHistory(BaseModel):
 
 class ProjectStateSnapshot(BaseModel):
     """Editable v2 project layers restored by undo/redo."""
+
+    _json_normalized: bool = PrivateAttr(default=False)
 
     sources: list[Any] = Field(default_factory=list)
     timeline: dict[str, Any] = Field(default_factory=dict)

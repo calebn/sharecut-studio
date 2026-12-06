@@ -93,7 +93,7 @@ For older saved histories, Undo and Redo skip a legacy `after publish review ver
 
 An Undo or Redo with nothing to move to raises `CodedValueError` with code `nothing_to_undo` or `nothing_to_redo` (host route 400, MCP `error_code`, guest 400 with "There is nothing to undo." / "There is nothing to redo."; a guest whose latest step is someone else's gets `nothing_of_yours_to_undo` / `nothing_of_yours_to_redo`, below), and a refused Undo leaves the in-memory cursor where it was.
 
-Snapshot files and the project store's transcript cache are written atomically (a temp file in the same directory, then a replace), so a crash leaves the old file or the new one and never a truncated one.
+Snapshot files and the project store's transcript cache are written atomically (a temp file in the same directory, then a replace), so a crash leaves the old file or the new one and never a truncated one. Normalized snapshot comparison state is cached in memory per `(resolved_path, file_stamp)` (`read_history_snapshot_normalized`) so warm commits avoid re-reading and re-dumping unchanged snapshot files while out-of-band modifications, corruption, or deletion still miss the cache and trigger `STATE_DIFFERS` / `SNAPSHOT_UNREADABLE`.
 
 History normally retains up to 400 recent snapshots. Pruning removes only the oldest
 undo entries, keeps adjacent `before …` / `after …` edit pairs together, and never

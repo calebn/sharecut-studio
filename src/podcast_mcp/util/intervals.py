@@ -65,6 +65,8 @@ def merge_intervals(
     intervals: Iterable[tuple[float, float]], *, gap: float = 0.0
 ) -> list[tuple[float, float]]:
     """Merge sorted or unsorted overlapping intervals within ``gap`` seconds."""
+    if isinstance(intervals, list) and len(intervals) <= 1:
+        return list(intervals)
     ordered = sorted(intervals)
     merged: list[tuple[float, float]] = []
     for start, end in ordered:

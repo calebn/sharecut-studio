@@ -916,3 +916,47 @@ def test_a_refused_redo_leaves_the_cursor_where_it_was(minimal_project):
         mgr.apply_redo(proj)
 
     assert proj.history.cursor == 1
+
+
+def test_history_snapshot_cache_invalidates_on_disk_modify_corrupt_and_delete(minimal_project):
+    from datetime import UTC, datetime
+
+    from podcast_mcp.models.history import ProjectStateSnapshot
+    from podcast_mcp.project.store import (
+        read_history_snapshot_normalized,
+        snapshots_equal,
+    )
+
+    store = ProjectStore(minimal_project)
+    mgr = HistoryManager(store)
+    proj = load_project(minimal_project)
+    entry = mgr.record(proj, "initial", force=True)
+    save_project(proj, minimal_project)
+    snap_path = history_snapshot_path(history_index_path(proj), entry.id)
+
+    # Warm match hits cache and agrees with project.
+    assert match_history_to_project(proj, proj.history) is HistoryMatch.MATCHES
+    cached_norm = read_history_snapshot_normalized(proj, entry)
+    assert cached_norm["meta"]["name"] == proj.name
+
+    # Out-of-band modification of the snapshot file invalidates cache -> STATE_DIFFERS.
+    disk_data = json.loads(snap_path.read_text(encoding="utf-8"))
+    disk_data["meta"]["name"] = "tampered-on-disk"
+    write_json_atomic(snap_path, disk_data)
+    assert match_history_to_project(proj, proj.history) is HistoryMatch.STATE_DIFFERS
+
+    # Out-of-band corruption invalidates cache -> SNAPSHOT_UNREADABLE.
+    snap_path.write_text("{not valid json", encoding="utf-8")
+    assert match_history_to_project(proj, proj.history) is HistoryMatch.SNAPSHOT_UNREADABLE
+
+    # Re-populate cache with a valid snapshot, then delete -> SNAPSHOT_UNREADABLE.
+    write_snapshot(proj, snapshot_from_project(proj), entry.id)
+    assert match_history_to_project(proj, proj.history) is HistoryMatch.MATCHES
+    snap_path.unlink()
+    assert match_history_to_project(proj, proj.history) is HistoryMatch.SNAPSHOT_UNREADABLE
+
+    # Manually constructed snapshots with Python types (datetime/tuple) still compare equal to JSON.
+    ts = datetime(2026, 5, 1, 12, 0, tzinfo=UTC)
+    py_snap = ProjectStateSnapshot(timeline={"ts": ts, "pair": (1, 2)})
+    json_snap = ProjectStateSnapshot.model_validate(json.loads(py_snap.model_dump_json()))
+    assert snapshots_equal(py_snap, json_snap) is True

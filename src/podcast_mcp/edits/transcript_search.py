@@ -5,8 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from podcast_mcp.config.defaults import EffectiveConfig
-from podcast_mcp.engines import TranscriptionEngine
 from podcast_mcp.engines.session_timeline import SessionTimeline, clip_plays_lane
+from podcast_mcp.engines.utterance_runs import combined_transcript_rows, merge_project_transcripts
 from podcast_mcp.models import (
     CombinedTranscript,
     EpisodeProject,
@@ -60,18 +60,34 @@ def _with_timeline_spans(project: EpisodeProject, match: TranscriptMatch) -> Tra
     return match
 
 
+def combined_transcript_dict(project: EpisodeProject) -> dict[str, list[dict[str, object]]]:
+    """Combined transcript as a plain dict, avoiding ``CombinedUtterance`` allocation overhead."""
+    return {
+        "utterances": [
+            {
+                "track_id": track_id,
+                "source_id": source_id,
+                "speaker": speaker,
+                "start": start,
+                "end": end,
+                "text": text,
+            }
+            for track_id, source_id, speaker, start, end, text in combined_transcript_rows(project)
+        ]
+    }
+
+
 def ensure_combined_transcript(
     project: EpisodeProject, *, defaults: EffectiveConfig
 ) -> CombinedTranscript:
+    del defaults
     if project.transcripts:
-        project.combined_transcript = TranscriptionEngine(defaults=defaults).merge_transcripts(
-            project
-        )
+        project.combined_transcript = merge_project_transcripts(project)
         return project.combined_transcript
     if project.combined_transcript is not None:
         return project.combined_transcript
 
-    project.combined_transcript = TranscriptionEngine(defaults=defaults).merge_transcripts(project)
+    project.combined_transcript = merge_project_transcripts(project)
     return project.combined_transcript
 
 

@@ -950,3 +950,77 @@ def test_plan_transcription_ignores_a_language_change_when_the_audio_changed(job
     p = _project(_tr(asr_language="en", audio_sha256="0" * 64))
     plan = plan_transcription(p, [job], overwrite=False, unattended=False, language="en")
     assert plan.run == [job]
+
+
+def _transcribed_track_project(
+    tmp_path: Path, transcript: Transcript
+) -> tuple[EpisodeProject, Path]:
+    from podcast_mcp.models import MediaAsset, Track, TrackRole
+
+    raw = tmp_path / "raw"
+    raw.mkdir(parents=True, exist_ok=True)
+    audio = raw / "host.wav"
+    audio.write_bytes(b"RIFF-host-audio-payload")
+    p = EpisodeProject.create("reuse-check", str(tmp_path))
+    p.timeline.tracks = [
+        Track(
+            id="host",
+            label="Host",
+            role=TrackRole.DIALOGUE,
+            media=MediaAsset(path="raw/host.wav", duration_sec=2.0),
+        )
+    ]
+    p.transcripts = [transcript]
+    return p, audio
+
+
+def test_track_is_transcribed_skips_sha256_when_unhashed_and_cache_empty(tmp_path, monkeypatch):
+    p, _audio = _transcribed_track_project(tmp_path, _tr())
+    transcript_reuse._sha_memo.clear()
+
+    def no_hash(_path):
+        raise AssertionError(
+            "sha256_file should not be called when audio_sha256 is None and cache is empty"
+        )
+
+    monkeypatch.setattr(transcript_reuse, "sha256_file", no_hash)
+    assert transcript_reuse.track_is_transcribed(p, "host") is True
+
+
+def test_track_is_transcribed_verifies_sha_when_audio_sha256_is_set(tmp_path, monkeypatch):
+    p, audio = _transcribed_track_project(tmp_path, _tr(audio_sha256="f" * 64))
+    transcript_reuse._sha_memo.clear()
+    calls: list[Path] = []
+    real_sha = sha256_file
+
+    def spy_sha(path: Path) -> str:
+        calls.append(path)
+        return real_sha(path)
+
+    monkeypatch.setattr(transcript_reuse, "sha256_file", spy_sha)
+    assert transcript_reuse.track_is_transcribed(p, "host") is False
+    assert len(calls) == 1
+
+    p.transcripts[0].audio_sha256 = real_sha(audio)
+    assert transcript_reuse.track_is_transcribed(p, "host") is True
+
+
+def test_track_is_transcribed_verifies_sha_when_unhashed_but_asr_cache_exists(
+    tmp_path, monkeypatch
+):
+    p, audio = _transcribed_track_project(tmp_path, _tr())
+    transcript_reuse._sha_memo.clear()
+    _cache_files(p, f"host_{'a' * 16}.json")
+    calls: list[Path] = []
+    real_sha = sha256_file
+
+    def spy_sha(path: Path) -> str:
+        calls.append(path)
+        return real_sha(path)
+
+    monkeypatch.setattr(transcript_reuse, "sha256_file", spy_sha)
+    assert transcript_reuse.track_is_transcribed(p, "host") is False
+    assert len(calls) == 1
+
+    _cache_files(p, f"host_{real_sha(audio)[:16]}.json")
+    assert transcript_reuse.track_is_transcribed(p, "host") is True

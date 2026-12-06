@@ -42,11 +42,10 @@ from podcast_mcp.engines.models.whisper import (
     validate_whisper_model,
 )
 from podcast_mcp.engines.transcribe_pool import run_jobs_concurrently, transcribe_worker_count
-from podcast_mcp.engines.utterance_runs import transcript_word_runs, utterance_text
+from podcast_mcp.engines.utterance_runs import merge_project_transcripts
 from podcast_mcp.engines.whisper_device import CPU_PLACEMENT, WhisperPlacement, choose_placement
 from podcast_mcp.models import (
     CombinedTranscript,
-    CombinedUtterance,
     EpisodeProject,
     TrackRole,
     Transcript,
@@ -1280,15 +1279,4 @@ class TranscriptionEngine:
         return 1 if workers > 1 and self._choose_placement().device != "cpu" else workers
 
     def merge_transcripts(self, project: EpisodeProject) -> CombinedTranscript:
-        utterances = [
-            CombinedUtterance(
-                track_id=run.track_id,
-                source_id=run.source_id,
-                speaker=run.speaker,
-                start=run.words[0].start,
-                end=run.words[-1].end,
-                text=utterance_text(run.words),
-            )
-            for run in transcript_word_runs(project)
-        ]
-        return CombinedTranscript(utterances=utterances)
+        return merge_project_transcripts(project)

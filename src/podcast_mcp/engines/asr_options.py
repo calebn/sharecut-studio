@@ -192,7 +192,7 @@ class AsrOptions:
                 )
             return value
 
-        base = cls()
+        base = cls(forced_alignment=ForcedAlignment(requested=None, installed=False))
         transcribe = _section(defaults, "transcribe", strict_inputs=strict_inputs)
         vad = _section(defaults, "transcribe.vad", strict_inputs=strict_inputs)
         dec = _section(defaults, "transcribe.decode", strict_inputs=strict_inputs)

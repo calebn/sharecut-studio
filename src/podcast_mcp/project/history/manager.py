@@ -16,7 +16,9 @@ from podcast_mcp.models.project_format import apply_editable_snapshot
 from podcast_mcp.project.history.author import current_history_author
 from podcast_mcp.project.store import (
     ProjectStore,
+    cache_written_history_snapshot,
     history_index_path,
+    history_snapshot_matches,
     history_snapshot_path,
     read_history_snapshot,
     snapshot_from_project,
@@ -209,13 +211,19 @@ class HistoryManager:
         history = self._load_index(project)
         snap = snapshot if snapshot is not None else snapshot_from_project(project)
 
-        if not force and history.cursor >= 0 and history.entries:
-            current = self._read_snapshot(project, history.entries[history.cursor])
-            if snapshots_equal(current, snap):
-                return history.entries[history.cursor]
+        if (
+            not force
+            and history.cursor >= 0
+            and history.entries
+            and history_snapshot_matches(project, history.entries[history.cursor], snap)
+        ):
+            return history.entries[history.cursor]
 
         entry_id = uuid.uuid4().hex[:12]
         rel = write_snapshot(project, snap, entry_id)
+        cache_written_history_snapshot(
+            history_snapshot_path(history_index_path(project), entry_id), snap
+        )
         entry = HistoryEntry(
             id=entry_id,
             label=label,

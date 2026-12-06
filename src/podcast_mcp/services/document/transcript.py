@@ -57,6 +57,7 @@ from podcast_mcp.engines import TranscriptionEngine
 from podcast_mcp.engines.models.registry import require_model
 from podcast_mcp.engines.models.whisper import resolve_whisper_model
 from podcast_mcp.engines.transcribe import dialogue_transcribe_jobs, track_transcribe_job
+from podcast_mcp.engines.utterance_runs import merge_project_transcripts
 from podcast_mcp.export.names import sanitize_export_stem
 from podcast_mcp.export.transcript import (
     READABLE_TRANSCRIPT_FORMAT,
@@ -260,7 +261,7 @@ class TranscriptService(WorkspaceService):
             p.combined_transcript = (
                 CombinedTranscript.model_validate(combined)
                 if combined
-                else self._engine.merge_transcripts(p)
+                else merge_project_transcripts(p)
             )
             self.ws.save()
         return [t.track_id for t in per]
@@ -275,7 +276,7 @@ class TranscriptService(WorkspaceService):
         if format == "timestamps":
             return format_transcript_timestamps(p, defaults=self.ws.effective_config())
         if combined:
-            transcript = p.combined_transcript or self._engine.merge_transcripts(p)
+            transcript = p.combined_transcript or merge_project_transcripts(p)
             return transcript.model_dump_json(indent=2)
         import json
 

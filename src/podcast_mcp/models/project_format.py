@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any
+from typing import Any, Literal
 
 from podcast_mcp.util.coded_error import CodedValueError
 
@@ -150,23 +150,25 @@ def require_v2_document(data: dict[str, Any]) -> None:
         raise ValueError("Invalid project file: missing required v2 sections (meta, timeline).")
 
 
-def snapshot_editable_state(project: Any) -> dict[str, Any]:
+def snapshot_editable_state(
+    project: Any, *, mode: Literal["python", "json"] = "python"
+) -> dict[str, Any]:
     """Extract undo/redo snapshot payload from EpisodeProject."""
     meta: dict[str, Any] = {"name": project.meta.name}
     if project.meta.ingest_alignment is not None:
         meta["ingest_alignment"] = {
-            k: v.model_dump() if hasattr(v, "model_dump") else v
+            k: v.model_dump(mode=mode) if hasattr(v, "model_dump") else v
             for k, v in project.meta.ingest_alignment.items()
         }
     return {
-        "sources": [s.model_dump() for s in project.sources],
-        "timeline": project.timeline.model_dump(),
-        "editorial": project.editorial.model_dump(),
-        "transcripts": project.transcript_data.model_dump(),
-        "mix": project.mix.model_dump(),
-        "social": project.social.model_dump(),
+        "sources": [s.model_dump(mode=mode) for s in project.sources],
+        "timeline": project.timeline.model_dump(mode=mode),
+        "editorial": project.editorial.model_dump(mode=mode),
+        "transcripts": project.transcript_data.model_dump(mode=mode),
+        "mix": project.mix.model_dump(mode=mode),
+        "social": project.social.model_dump(mode=mode),
         "feed": project.feed.model_dump(mode="json"),
-        "review": project.review.model_dump(),
+        "review": project.review.model_dump(mode=mode),
         "render_last_completed_step": project.render.last_completed_step,
         "meta": meta,
     }

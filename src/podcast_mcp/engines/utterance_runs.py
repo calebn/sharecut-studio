@@ -3,9 +3,21 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Any
 
-from podcast_mcp.models import EpisodeProject, TranscriptWord
+from podcast_mcp.engines.session_timeline import word_source_span
+from podcast_mcp.models import (
+    CombinedTranscript,
+    CombinedUtterance,
+    EpisodeProject,
+    Transcript,
+    TranscriptWord,
+)
+from podcast_mcp.models.episode import TranscriptWords
+from podcast_mcp.models.words_revision import words_revision
+from podcast_mcp.util.bounded_cache import BoundedCache
+from podcast_mcp.util.intervals import HalfOpenIntervalIndex
 
 UTTERANCE_GAP_SEC = 0.8
 """A new combined utterance starts when a word begins more than this long after the previous one ends."""
@@ -40,7 +52,7 @@ def utterance_speaker(project: EpisodeProject, track_id: str) -> str:
 
 def utterance_text(words: Sequence[TranscriptWord]) -> str:
     """Combined-utterance text for ``words``: their texts space-joined and stripped."""
-    return " ".join(w.text for w in words).strip()
+    return " ".join([w.text for w in words]).strip()
 
 
 @dataclass(frozen=True)
@@ -52,6 +64,100 @@ class TranscriptWordRun:
     words: tuple[TranscriptWord, ...]
     source_id: str | None = None
     """The transcript's ``source_id``: which take on the lane the words come from."""
+
+
+CombinedRow = tuple[str, str | None, str, float, float, str]
+"""Immutable ``(track_id, source_id, speaker, start, end, text)`` row for combined views."""
+
+
+@dataclass(frozen=True, slots=True)
+class _MergedKey:
+    revision: int
+    transcripts: tuple[tuple[int, str, str | None], ...]
+    tracks: tuple[tuple[str, str | None], ...]
+    held: tuple[Transcript, ...] = field(compare=False, repr=False)
+
+
+_MERGED_ROWS_CACHE: BoundedCache[_MergedKey, tuple[CombinedRow, ...]] = BoundedCache(16)
+
+
+def _track_merged_spans(words: Sequence[TranscriptWord]) -> tuple[tuple[float, float, str], ...]:
+    kept = [word for word in words if not word.suppressed]
+    if not kept:
+        return ()
+    return tuple(
+        (
+            kept[run.start].start,
+            kept[run.stop - 1].end,
+            " ".join([kept[i].text for i in run]).strip(),
+        )
+        for run in utterance_runs(kept)
+    )
+
+
+def _memoized_track_spans(transcript: Transcript) -> tuple[tuple[float, float, str], ...]:
+    return transcript.memoize_words(
+        "utterance_runs.merged_spans",
+        lambda: _track_merged_spans(transcript.words),
+    )
+
+
+def _compute_combined_rows(project: EpisodeProject) -> tuple[CombinedRow, ...]:
+    rows: list[CombinedRow] = []
+    speakers = {tr.id: tr.speaker or tr.id for tr in project.tracks}
+    for transcript in project.transcripts:
+        if not transcript.words:
+            continue
+        speaker = speakers.get(transcript.track_id, transcript.track_id)
+        spans = _memoized_track_spans(transcript)
+        track_id = transcript.track_id
+        source_id = transcript.source_id
+        rows.extend((track_id, source_id, speaker, start, end, text) for start, end, text in spans)
+    rows.sort(key=lambda row: row[3])
+    return tuple(rows)
+
+
+def combined_transcript_rows(project: EpisodeProject) -> tuple[CombinedRow, ...]:
+    """Cached immutable combined rows across every track transcript, sorted by start.
+
+    Reuses the cached tuple while the transcript objects, words revision, and track speaker
+    labels are unchanged; falls back to fresh computation if any transcript holds a plain list.
+    """
+    transcripts = project.transcripts
+    if not transcripts:
+        return ()
+    if not all(isinstance(t.words, TranscriptWords) for t in transcripts):
+        return _compute_combined_rows(project)
+    key = _MergedKey(
+        revision=words_revision(),
+        transcripts=tuple((id(t), t.track_id, t.source_id) for t in transcripts),
+        tracks=tuple((tr.id, tr.speaker) for tr in project.tracks),
+        held=tuple(transcripts),
+    )
+    cached = _MERGED_ROWS_CACHE.get(key)
+    if cached is not None:
+        return cached
+    rows = _compute_combined_rows(project)
+    if words_revision() == key.revision:
+        _MERGED_ROWS_CACHE.put(key, rows)
+    return rows
+
+
+def merge_project_transcripts(project: EpisodeProject) -> CombinedTranscript:
+    """Build ``CombinedTranscript`` from ``project.transcripts`` without loading ASR options."""
+    rows = combined_transcript_rows(project)
+    utterances = [
+        CombinedUtterance.model_construct(
+            track_id=track_id,
+            source_id=source_id,
+            speaker=speaker,
+            start=start,
+            end=end,
+            text=text,
+        )
+        for track_id, source_id, speaker, start, end, text in rows
+    ]
+    return CombinedTranscript.model_construct(utterances=utterances)
 
 
 def transcript_word_runs(project: EpisodeProject) -> list[TranscriptWordRun]:
@@ -79,3 +185,130 @@ def transcript_word_runs(project: EpisodeProject) -> list[TranscriptWordRun]:
             )
     out.sort(key=lambda r: r.words[0].start)
     return out
+
+
+RowTextKey = tuple[float, float, str]
+
+
+@dataclass(frozen=True, slots=True)
+class TrackWordSummary:
+    """Memoized per-track word intervals and flagged-word subsets for timeline mapping."""
+
+    raw_intervals: HalfOpenIntervalIndex
+    suppressed_indices: tuple[int, ...]
+    ignored_indices: tuple[int, ...]
+    ignored_intervals: HalfOpenIntervalIndex | None
+    locked_indices: tuple[int, ...]
+    locked_intervals: HalfOpenIntervalIndex | None
+    struck_texts: tuple[tuple[RowTextKey, str], ...]
+
+
+EMPTY_WORD_SUMMARY = TrackWordSummary(
+    raw_intervals=HalfOpenIntervalIndex((), (), (), ()),
+    suppressed_indices=(),
+    ignored_indices=(),
+    ignored_intervals=None,
+    locked_indices=(),
+    locked_intervals=None,
+    struck_texts=(),
+)
+
+
+def word_in_source_window(word: Any, source_start: float, source_end: float) -> bool:
+    """Whether ``word`` (source-media seconds) overlaps ``[source_start, source_end)``."""
+    if word.end <= word.start:
+        return source_start <= word.start < source_end
+    return not (word.end <= source_start or word.start >= source_end)
+
+
+def struck_run_texts(words: Sequence[Any]) -> dict[RowTextKey, str]:
+    """Each run holding a struck (ignored) word mapped to its text without struck words (#3798)."""
+    kept = [word for word in words if not getattr(word, "suppressed", False)]
+    texts: dict[RowTextKey, str] = {}
+    for run in utterance_runs(kept):
+        run_words = kept[run.start : run.stop]
+        if not any(getattr(word, "ignored", False) for word in run_words):
+            continue
+        key = (float(run_words[0].start), float(run_words[-1].end), utterance_text(run_words))
+        texts[key] = utterance_text(
+            [word for word in run_words if not getattr(word, "ignored", False)]
+        )
+    return texts
+
+
+def build_track_word_summary(words: Sequence[Any]) -> TrackWordSummary:
+    """Build immutable interval and flag indexes over one transcript's words."""
+    if not words:
+        return EMPTY_WORD_SUMMARY
+    suppressed: list[int] = []
+    ignored: list[int] = []
+    locked: list[int] = []
+    for i, w in enumerate(words):
+        if bool(getattr(w, "suppressed", False)):
+            suppressed.append(i)
+        if bool(getattr(w, "ignored", False)):
+            ignored.append(i)
+        if bool(getattr(w, "audibility_locked", False)):
+            locked.append(i)
+    ignored_tuple = tuple(ignored)
+    locked_tuple = tuple(locked)
+    return TrackWordSummary(
+        raw_intervals=HalfOpenIntervalIndex.build(word_source_span(w.start, w.end) for w in words),
+        suppressed_indices=tuple(suppressed),
+        ignored_indices=ignored_tuple,
+        ignored_intervals=(
+            HalfOpenIntervalIndex.build(
+                word_source_span(words[i].start, words[i].end) for i in ignored_tuple
+            )
+            if ignored_tuple
+            else None
+        ),
+        locked_indices=locked_tuple,
+        locked_intervals=(
+            HalfOpenIntervalIndex.build(
+                word_source_span(words[i].start, words[i].end) for i in locked_tuple
+            )
+            if locked_tuple
+            else None
+        ),
+        struck_texts=tuple(struck_run_texts(words).items()) if ignored_tuple else (),
+    )
+
+
+def track_word_summary(transcript: Transcript | None) -> TrackWordSummary:
+    """Memoized :class:`TrackWordSummary` for ``transcript`` (invalidated on word edits)."""
+    if transcript is None or not transcript.words:
+        return EMPTY_WORD_SUMMARY
+    return transcript.memoize_words(
+        "gui.track_word_summary",
+        lambda: build_track_word_summary(transcript.words),
+    )
+
+
+def subset_flagged_word_indices(
+    words: Sequence[Any],
+    flagged_indices: tuple[int, ...],
+    flagged_intervals: HalfOpenIntervalIndex | None,
+    source_start: float,
+    source_end: float,
+    attr: str,
+    *,
+    extra_indices: Sequence[int] = (),
+) -> list[int]:
+    """Sorted word indices from a pre-filtered flagged subset overlapping ``[source_start, source_end)``."""
+    if not flagged_indices or flagged_intervals is None:
+        return []
+    start, end = word_source_span(source_start, source_end)
+    selected = {
+        flagged_indices[k]
+        for k in flagged_intervals.overlapping_ordinals(start, end)
+        if word_in_source_window(words[flagged_indices[k]], start, end)
+    }
+    if extra_indices:
+        word_count = len(words)
+        selected.update(
+            index
+            for index in extra_indices
+            if index < word_count and bool(getattr(words[index], attr, False))
+        )
+    return sorted(selected) if selected else []
