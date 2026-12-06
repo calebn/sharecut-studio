@@ -304,45 +304,58 @@ describe("FeedbackToast", () => {
     expect(origin).not.toHaveFocus();
   });
 
-  it("keeps keyboard focus usable while the originating Export control is disabled", async () => {
-    const path = "/tmp/toast/episode.sharecut";
-    act(() => useDawStore.setState({ projectPath: path }));
-    const view = render(
-      <>
-        <button>Export</button>
-        <FeedbackToast />
-      </>,
-    );
-    const origin = screen.getByRole("button", { name: "Export" });
-    act(() =>
-      useDawStore.getState().announceStatus("Exporting…", {
-        action: { label: "Cancel", run: vi.fn() },
-        returnFocus: () => origin,
-        progressJob: {
-          id: "bounce-1",
-          projectPath: path,
-          projectEpoch: useDawStore.getState().projectEpoch,
-        },
-      }),
-    );
-    act(() => screen.getByRole("button", { name: "Cancel" }).focus());
-    view.rerender(
-      <>
-        <button disabled>Export</button>
-        <FeedbackToast />
-      </>,
-    );
-    act(() => useDawStore.getState().announceStatus("Cancelling export…"));
-    expect(screen.getByRole("button", { name: "Dismiss" })).toHaveFocus();
-    act(() => useDawStore.getState().announceStatus("Export cancelled."));
-    view.rerender(
-      <>
-        <button>Export</button>
-        <FeedbackToast />
-      </>,
-    );
-    await waitFor(() => expect(origin).toHaveFocus());
-  });
+  it.each([false, true])(
+    "keeps keyboard focus usable while Export is disabled (modal opens: %s)",
+    async (opensModal) => {
+      const path = "/tmp/toast/episode.sharecut";
+      act(() => useDawStore.setState({ projectPath: path }));
+      const view = render(
+        <>
+          <button>Export</button>
+          <FeedbackToast />
+        </>,
+      );
+      const origin = screen.getByRole("button", { name: "Export" });
+      act(() =>
+        useDawStore.getState().announceStatus("Exporting…", {
+          action: { label: "Cancel", run: vi.fn() },
+          returnFocus: () => origin,
+          progressJob: {
+            id: "bounce-1",
+            projectPath: path,
+            projectEpoch: useDawStore.getState().projectEpoch,
+          },
+        }),
+      );
+      act(() => screen.getByRole("button", { name: "Cancel" }).focus());
+      view.rerender(
+        <>
+          <button disabled>Export</button>
+          <FeedbackToast />
+        </>,
+      );
+      act(() => useDawStore.getState().announceStatus("Cancelling export…"));
+      expect(screen.getByRole("button", { name: "Dismiss" })).toHaveFocus();
+      const modalAction = document.createElement("button");
+      if (opensModal) {
+        document.body.append(modalAction);
+        act(() => {
+          layers.push(openOverlay(true));
+          modalAction.focus();
+        });
+      }
+      act(() => useDawStore.getState().announceStatus("Export cancelled."));
+      view.rerender(
+        <>
+          <button>Export</button>
+          <FeedbackToast />
+        </>,
+      );
+      await waitFor(() =>
+        expect(opensModal ? modalAction : origin).toHaveFocus(),
+      );
+    },
+  );
 
   it("is appended to the page body, outside the stage body a sheet makes inert", () => {
     const body = document.createElement("main");

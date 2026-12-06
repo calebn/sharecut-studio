@@ -293,12 +293,16 @@ function ToastCard({
           {icon}
         </span>
       ) : null}
-      <span className="ui-toast-message">
-        <span id={messageId}>{toast.message}</span>
-        {progress ? (
+      {progress ? (
+        <span className="ui-toast-message">
+          <span id={messageId}>{toast.message}</span>
           <span className="ui-toast-progress-detail">{progress.detail}</span>
-        ) : null}
-      </span>
+        </span>
+      ) : (
+        <span id={messageId} className="ui-toast-message">
+          {toast.message}
+        </span>
+      )}
       {onAction && actionLabel ? (
         <Button
           disabledReason={actionDisabledReason}
