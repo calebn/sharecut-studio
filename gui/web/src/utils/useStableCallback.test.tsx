@@ -465,6 +465,7 @@ describe("stable callback source governance", () => {
       "timeline/TimelineView.tsx:onClipMoveCommit",
       "timeline/TimelineView.tsx:onClipMovePreview",
       "timeline/TimelineView.tsx:onSeek",
+      "timeline/TimelineView.tsx:onSelectAppliedMute",
       "timeline/TimelineView.tsx:onSelectClip",
       "timeline/TimelineView.tsx:onSelectPending",
       "timeline/TimelineView.tsx:onSelectSeam",

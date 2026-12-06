@@ -86,6 +86,7 @@ describe("selectionKind", () => {
     [{ kind: "range", target: range }, "range"],
     [{ kind: "clip", id: "a", trackId: "host" }, "clip"],
     [{ kind: "seam", id: "eb:a:b", trackId: "host" }, "seam"],
+    [{ kind: "appliedMute", id: "m1", trackId: "host" }, "appliedMute"],
     [{ kind: "pending", id: "pending-1", trackId: "host" }, "suggestion"],
     [{ kind: "chapter", id: "ch", time: 5 }, "chapter"],
     [{ kind: "social", id: "s" }, "social"],
@@ -144,6 +145,11 @@ describe("selectionSpan", () => {
       "seam",
       { kind: "seam", id: "eb:a:b", trackId: "host" },
       { start: 4, end: 4, trackIds: ["host"] },
+    ],
+    [
+      "appliedMute",
+      { kind: "appliedMute", id: "edit-1", trackId: "host" },
+      { start: 2, end: 3, trackIds: ["host"] },
     ],
     [
       "suggestion",

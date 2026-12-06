@@ -70,6 +70,15 @@ function focusOwnerOf(
     return scope.querySelector<HTMLElement>(
       `[data-lane-seam-id="${CSS.escape(selection.id)}"] .sys-seam-hit`,
     );
+  if (selection?.kind === "appliedMute")
+    return (
+      scope.querySelector<HTMLElement>(
+        `.lane-row[data-track-id="${CSS.escape(selection.trackId)}"] [data-applied-mute-id="${CSS.escape(selection.id)}"] .applied-mute-hit`,
+      ) ??
+      scope.querySelector<HTMLElement>(
+        `[data-applied-mute-id="${CSS.escape(selection.id)}"] .applied-mute-hit`,
+      )
+    );
   return null;
 }
 

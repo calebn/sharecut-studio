@@ -36,6 +36,7 @@ import { trimNeighborBounds } from "../utils/trimLimits";
 import { clipMediaRef } from "../waveform/mediaRef";
 import { useLaneWaveformStatus } from "../waveform/statusStore";
 import { AppliedEditOverlay } from "./AppliedEditOverlay";
+import { AppliedMuteLayer } from "./AppliedMuteLayer";
 import { BleedAttenuationOverlay } from "./BleedAttenuationOverlay";
 import { ClipBlock } from "./ClipBlock";
 import { useHitRouter } from "./hitRouterContext";
@@ -96,6 +97,7 @@ interface TrackLaneProps {
   onSelectBleed?: (trackId: string, clipId: string, key: string) => void;
   onSelectPending: (trackId: string, id: string) => void;
   onSelectSeam: (trackId: string, id: string) => void;
+  onSelectAppliedMute?: (trackId: string, id: string) => void;
   canMoveClips?: boolean;
   selectedClipIds?: readonly string[];
   previewStartById?: Readonly<Record<string, number>>;
@@ -129,6 +131,7 @@ export function TrackLaneView({
   onSelectBleed,
   onSelectPending,
   onSelectSeam,
+  onSelectAppliedMute = NOOP,
   canMoveClips = false,
   selectedClipIds = EMPTY_ARR,
   previewStartById = EMPTY_OBJ,
@@ -225,6 +228,10 @@ export function TrackLaneView({
   const selectPending = useCallback(
     (id: string) => onSelectPending(trackId, id),
     [onSelectPending, trackId],
+  );
+  const selectAppliedMute = useCallback(
+    (id: string) => onSelectAppliedMute(trackId, id),
+    [onSelectAppliedMute, trackId],
   );
   const isMoving = useCallback(
     (id: string) =>
@@ -563,6 +570,20 @@ export function TrackLaneView({
             clips={clips}
             trackId={track.id}
             zoomPxPerSec={zoomPxPerSec}
+          />
+          <AppliedMuteLayer
+            records={appliedRecords}
+            clips={clips}
+            trackId={track.id}
+            zoomPxPerSec={zoomPxPerSec}
+            selectedId={
+              selection?.kind === "appliedMute" &&
+              selection.trackId === track.id
+                ? selection.id
+                : null
+            }
+            onSelect={selectAppliedMute}
+            viewWindow={viewWindow}
           />
           <PendingEditOverlay
             edits={pendingEdits}

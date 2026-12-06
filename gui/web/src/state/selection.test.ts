@@ -5,6 +5,7 @@ import {
   chapterSelectionAfter,
   clipClickSelection,
   inspectKeyOf,
+  pruneSelection,
   selectedClipIdsOf,
   selectedTrackIdsOf,
   settleSelection,
@@ -317,5 +318,46 @@ describe("chapterSelectionAfter follows only a related chapter", () => {
       const listed = [{ title: "A", time: 10 }];
       expect(chapterSelectionAfter(ahead, listed, listed)).toBeUndefined();
     });
+  });
+});
+
+describe("pruneSelection", () => {
+  it("clears appliedMute when its record is absent from project.applied_edits.records", () => {
+    const sel: Selection = {
+      kind: "appliedMute",
+      id: "m1",
+      trackId: "host",
+    };
+    const withRecord = minimalProject({
+      applied_edits: {
+        count: 1,
+        records: [
+          {
+            id: "m1",
+            applied_at: "2026-01-01T00:00:00Z",
+            operation: "approve_edits",
+            track_ids: ["host"],
+            timeline_start: 1,
+            timeline_end: 2,
+            source_start: 1,
+            source_end: 2,
+            reason: null,
+            params: { mute: true },
+            restore: { state: "ready" },
+          },
+        ],
+      },
+    });
+    expect(pruneSelection(sel, withRecord)).toEqual(sel);
+    expect(pruneSelection(sel, project)).toBeNull();
+    expect(pruneSelection(sel, null)).toEqual(sel);
+    const clipSel: Selection = { kind: "clip", id: "c1", trackId: "host" };
+    expect(pruneSelection(clipSel, project)).toEqual(clipSel);
+  });
+
+  it("keys appliedMute in inspectKeyOf", () => {
+    expect(
+      inspectKeyOf({ kind: "appliedMute", id: "m1", trackId: "host" }),
+    ).toBe("appliedMute:m1");
   });
 });

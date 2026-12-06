@@ -1,0 +1,85 @@
+.applied-mute-layer {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  pointer-events: none;
+  z-index: var(--z-overlay);
+}
+
+.applied-mute-band {
+  position: absolute;
+  inset-block: var(--clip-inset-top) var(--clip-inset-bottom);
+  background: var(--color-pending-mute);
+  border-inline: 1px solid var(--color-mark-mute);
+  pointer-events: none;
+}
+
+.applied-mute-band[data-selected="true"] {
+  background: var(--color-accent-strong);
+  border-color: var(--color-accent);
+}
+
+.applied-mute-mark {
+  position: absolute;
+  top: 0;
+  translate: -50% 0;
+  z-index: var(--z-join);
+  pointer-events: auto;
+  line-height: 0;
+}
+
+.applied-mute-hit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 1.5rem;
+  min-block-size: 1.5rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.applied-mute-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 1.25rem;
+  block-size: 1rem;
+  border: 1px solid var(--color-mark-mute);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-overlay);
+  color: var(--color-text-on-overlay);
+}
+
+.applied-mute-hit:hover .applied-mute-pill {
+  background: var(--color-accent-subtle);
+}
+
+.applied-mute-hit[aria-pressed="true"] .applied-mute-pill {
+  border-color: var(--color-accent-solid);
+  background: var(--color-accent-solid);
+  color: var(--color-accent-on-solid);
+}
+
+.applied-mute-hit:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: var(--focus-ring-offset);
+  border-radius: var(--radius-sm);
+}
+
+@media (pointer: coarse) {
+  .applied-mute-mark {
+    translate: -50% calc((var(--clip-inset-top) - var(--touch-min)) / 2);
+  }
+
+  .applied-mute-hit {
+    min-inline-size: var(--touch-min);
+    min-block-size: var(--touch-min);
+  }
+}
+
+[data-range-armed] .applied-mute-mark {
+  pointer-events: none;
+}

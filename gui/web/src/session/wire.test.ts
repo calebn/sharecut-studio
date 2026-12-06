@@ -60,6 +60,21 @@ describe("selection wire", () => {
       pendingWireSelection: null,
     });
   });
+  it("keeps appliedMute selections local and rejects them from the wire", () => {
+    expect(
+      selectionToWire({
+        kind: "appliedMute",
+        id: "m1",
+        trackId: "host",
+      }),
+    ).toBeNull();
+    const wire = { kind: "appliedMute", id: "m1", track_id: "host" };
+    expect(selectionFromWire(wire, project)).toBeNull();
+    expect(wireSelectionPatch(wire, project)).toEqual({
+      selection: null,
+      pendingWireSelection: null,
+    });
+  });
   it("reads an unknown selection kind as nothing", () => {
     expect(
       selectionFromWire({ kind: "applied", id: "alog_1" }, project),

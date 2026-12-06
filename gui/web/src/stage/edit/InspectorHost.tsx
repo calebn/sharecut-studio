@@ -50,6 +50,7 @@ import { useSelectionSections } from "./selectionSections";
 import { timelineCorner } from "./timelineCorner";
 import type { InspectorOpen, InspectorShell } from "./useInspectorOpen";
 import {
+  appliedMuteLocator,
   bandLocator,
   scriptLocator,
   scriptRevealKey,
@@ -682,7 +683,10 @@ export function InspectorHost({
     !rangeArmed && project ? compactTarget(project, selection, hit) : null;
   useKeepTargetClear(
     shell === "phone" && sheet.open
-      ? (target?.locate ?? bandLocator(selection) ?? scriptLocator(selection))
+      ? (target?.locate ??
+          bandLocator(selection) ??
+          appliedMuteLocator(selection) ??
+          scriptLocator(selection))
       : null,
     dragging,
     scriptRevealKey(selection),

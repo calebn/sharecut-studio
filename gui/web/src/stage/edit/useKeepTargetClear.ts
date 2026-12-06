@@ -23,6 +23,12 @@ export function bandLocator(selection: Selection): string | null {
     : `[data-clip-id=${JSON.stringify(selection.id)}]`;
 }
 
+/** Selector of an applied automatic mute target on its track lane. */
+export function appliedMuteLocator(selection: Selection): string | null {
+  if (selection?.kind !== "appliedMute") return null;
+  return `.lane-row[data-track-id=${JSON.stringify(selection.trackId)}] [data-applied-mute-id=${JSON.stringify(selection.id)}]`;
+}
+
 /** Selector of the selected Script words (a range keeps all of them marked). */
 export function scriptLocator(selection: Selection): string | null {
   return selection?.kind === "transcriptRange" || selection?.kind === "range"

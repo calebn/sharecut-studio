@@ -39,6 +39,13 @@ export const TOAST_COPY = {
   "edit.copiedDuration": (seconds: number) => `Copied ${seconds.toFixed(2)}s`,
   "edit.cutToClipboard": "Cut to clipboard",
   "edit.keepCutHistory": "A cut comes back with Undo. History is open.",
+  "edit.muteRestored": (durationSec: number, trackCount: number) => {
+    const length =
+      durationSec > 0 ? `${durationSec.toFixed(1)} s mute` : "automatic mute";
+    return trackCount > 1
+      ? `Restored ${length} on ${trackCount} tracks`
+      : `Restored ${length}`;
+  },
   "edit.movedClips": "Moved clips",
   "edit.noJoinsNeedSmoothing": "No joins on this track need smoothing",
   "edit.pasted": (atFormatted?: string | null) =>

@@ -98,6 +98,16 @@ export const HIT_KINDS = {
     body: false,
     directOnly: true,
   },
+  "applied-mute": {
+    priority: 6,
+    label: "Automatic mute",
+    axis: "none",
+    nudges: [],
+    soft: false,
+    keys: "activate",
+    command: null,
+    body: false,
+  },
   "envelope-point": {
     priority: 9,
     label: "Envelope point",

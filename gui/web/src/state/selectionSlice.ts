@@ -6,6 +6,7 @@ import {
   clipClickSelection,
   inspectKeyOf,
   isRangeSelection,
+  pruneSelection,
   settleSelection,
   trackClickSelection,
   tracksSelection,
@@ -109,6 +110,22 @@ export function chapterFollowPatch(
     state.selection,
     after,
     followed,
+    state.pendingRefineGate,
+  );
+}
+
+/** Clear a stale `appliedMute` selection once Restore or Undo removes its record. */
+export function appliedMuteFollowPatch(
+  state: Pick<DawStore, "selection" | "inspectorKey" | "pendingRefineGate">,
+  next: DawStore["project"],
+): ReturnType<typeof selectionPatch> | Record<string, never> {
+  if (state.selection?.kind !== "appliedMute") return {};
+  const pruned = pruneSelection(state.selection, next);
+  if (pruned === state.selection) return {};
+  return selectionPatch(
+    state.selection,
+    pruned,
+    state.inspectorKey,
     state.pendingRefineGate,
   );
 }

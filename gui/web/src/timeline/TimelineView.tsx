@@ -753,6 +753,9 @@ export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
   const onSelectSeam = useStableCallback((trackId: string, id: string) =>
     setSelection({ kind: "seam", id, trackId }),
   );
+  const onSelectAppliedMute = useStableCallback((trackId: string, id: string) =>
+    setSelection({ kind: "appliedMute", id, trackId }),
+  );
   const onClipMovePreview = useStableCallback(
     (clipId: string, info: ClipMovePointerInfo) => {
       if (bodyOwnerRef.current === clipId)
@@ -1092,6 +1095,7 @@ export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
                             onSelectClip={onSelectClip}
                             onSelectPending={onSelectPending}
                             onSelectSeam={onSelectSeam}
+                            onSelectAppliedMute={onSelectAppliedMute}
                             prosody={prosodyByTrack.get(track.id) ?? null}
                           />
                         );

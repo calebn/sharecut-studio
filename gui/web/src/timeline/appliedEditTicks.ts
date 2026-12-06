@@ -3,10 +3,14 @@ import type {
   ClipRow,
   ExactRangeTarget,
 } from "../types/project";
-import { isMuteRecord } from "../utils/appliedRecords";
-import { markerLabel } from "../utils/editMarkerRegistry";
-import { capitalize } from "../utils/format";
+import {
+  appliedEditTitle,
+  isMuteRecord,
+  sourcePairFor,
+} from "../utils/appliedRecords";
 import { sourceSecInClipToTimeline } from "../utils/timebase";
+
+export { appliedEditTitle, sourcePairFor };
 
 /** Source-clock slack when matching a record's edge to a clip edge. */
 export const APPLIED_EDGE_EPS_SEC = 1e-3;
@@ -34,33 +38,6 @@ interface RecordAnchors {
   anchors: Anchor[];
   clipIds?: string[];
   timelineSecs?: number[];
-}
-
-function isNumberPair(value: unknown): value is [number, number] {
-  return (
-    Array.isArray(value) &&
-    value.length === 2 &&
-    typeof value[0] === "number" &&
-    typeof value[1] === "number"
-  );
-}
-
-/** ``params.per_track_source[trackId]`` when present, else the record's own source span. */
-export function sourcePairFor(
-  record: AppliedEditRecord,
-  trackId: string,
-): [number, number] | null {
-  const perTrack = record.params?.per_track_source;
-  if (perTrack && typeof perTrack === "object") {
-    const pair = (perTrack as Record<string, unknown>)[trackId];
-    if (isNumberPair(pair)) {
-      return [pair[0], pair[1]];
-    }
-  }
-  if (record.source_start != null && record.source_end != null) {
-    return [record.source_start, record.source_end];
-  }
-  return null;
 }
 
 /** ``params.split_source_by_track[trackId]``, the left clip's source_end at the split. */
@@ -283,42 +260,6 @@ export function anchorToTimeline(
     }
   }
   return nearest(secs, (t) => t, anchor.nearSec);
-}
-
-const OPERATION_LABELS: Record<string, string> = {
-  ripple_delete: "Ripple delete",
-  punch_delete: "Punch delete",
-  ripple_delete_clips: "Ripple delete clips",
-  delete_clips: "Delete clips",
-  trim_clip_edge: "Trim",
-  split_clips_at: "Split",
-  approve_split: "Split",
-  roll_clip_join: "Roll join",
-  move_clips: "Move",
-  balance_levels: "Auto levels",
-  extract_room_tone_beds: "Room-tone bed",
-  fill_gate_holes: "Gate fill",
-};
-
-/** Human title for a record, e.g. "Ripple delete", "Cut: filler:um", "Mute". */
-export function appliedEditTitle(record: AppliedEditRecord): string {
-  let label: string;
-  if (isMuteRecord(record)) {
-    label = markerLabel("applied-mute");
-  } else if (record.operation === "edit_selected_range") {
-    label = markerLabel("applied-seam");
-  } else if (record.operation in OPERATION_LABELS) {
-    label = OPERATION_LABELS[record.operation];
-  } else if (
-    record.operation === "approve_edits" ||
-    record.operation === "apply_prefix_edits"
-  ) {
-    label = markerLabel("applied-seam");
-  } else {
-    label = capitalize(record.operation.replaceAll("_", " "));
-  }
-  const reason = record.reason?.trim();
-  return reason ? `${label}: ${reason}` : label;
 }
 
 function edgeSecs(

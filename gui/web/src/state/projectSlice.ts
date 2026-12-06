@@ -16,6 +16,7 @@ import {
 } from "./playbackSpeed";
 import { presenceProjectInitial } from "./presenceSlice";
 import {
+  appliedMuteFollowPatch,
   chapterFollowPatch,
   NO_SELECTION,
   transcriptSelectionFollowPatch,
@@ -114,6 +115,7 @@ export const createProjectSlice: StateCreator<
             : {}),
           ...chapterFollowPatch(state, project),
           ...transcriptSelectionFollowPatch(state, project),
+          ...appliedMuteFollowPatch(state, project),
           ...zoomReclampPatch(state, sessionSecOf({ project })),
         };
       });
@@ -196,6 +198,7 @@ export const createProjectSlice: StateCreator<
                 : {}),
               ...chapterFollowPatch(prev, initialProject),
               ...transcriptSelectionFollowPatch(prev, initialProject),
+              ...appliedMuteFollowPatch(prev, initialProject),
             }
           : {
               ...presenceProjectInitial(),

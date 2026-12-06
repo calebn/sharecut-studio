@@ -1,5 +1,6 @@
 import type { InspectorSection } from "../../system/InspectorSheet";
 import type { Selection } from "../../types/project";
+import { useAppliedMuteSections } from "./appliedMuteSections";
 import { useBleedSections } from "./bleedSections";
 import { useChapterSections } from "./chapterSections";
 import { useClipSections } from "./clipSections";
@@ -18,6 +19,7 @@ export function useSelectionSections(
 ): readonly InspectorSection[] | null {
   const word = useWordSections(selection);
   const seam = useSeamSections(selection);
+  const appliedMute = useAppliedMuteSections(selection);
   const bleed = useBleedSections(selection);
   const clip = useClipSections(selection);
   const comment = useCommentSections(selection);
@@ -27,7 +29,15 @@ export function useSelectionSections(
   const social = useSocialSections(selection);
   if (word) return word;
   const rest =
-    seam ?? bleed ?? clip ?? comment ?? pending ?? track ?? chapter ?? social;
+    seam ??
+    appliedMute ??
+    bleed ??
+    clip ??
+    comment ??
+    pending ??
+    track ??
+    chapter ??
+    social;
   if (!rest) return null;
   return rangeActionsInSheet ? [rangeSection, ...rest] : rest;
 }

@@ -963,6 +963,8 @@ Existing vocabulary used: Stage bar (spec'd here), Transport (as Player bar), Ob
 
 **NEW: Seam.** The one object for a boundary between two pieces of audio: a split, a join, an applied cut. Timeline: 6 px diamond on the lane's top edge (filled = cut, hollow = split). Script: inline pill with scissors + removed length. Verbs: Hear across, Keep (cuts only), join type, Comment, Inspect (offset, join length, A/B). Replaces join markers, edit boundary marks, edit marker glyphs, applied ticks and the Precision dialog.
 
+**NEW: Automatic mute target.** Distinct from `Seam`, each individually restorable automatic mute (`ready` or `blocked`) renders on its affected timeline track using the speaker-slash (`volume-x`) visual language and selects `appliedMute` without altering cut/split seams. Verbs: Hear, Keep, Inspect (title, track, timeline/source span, applied time, reason/origin, and **Restore** gated to editor roles and unblocked records; blocked records explain why without destructive approximation). Non-restorable / history-only mutes stay non-interactive ticks.
+
 **NEW: Script pane.** The transcript as a document: speaker margin, 68-character measure, no modes, one selection grammar shared with the timeline. Reused read-only in Review (context around a suggestion) and in Deliver (captions preview).
 
 **NEW: Edit surface switch.** Phone-only 2-segment icon control (waveform / text lines) at the top of Edit. Remembers the last choice; selection carries across.

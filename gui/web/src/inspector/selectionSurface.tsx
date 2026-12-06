@@ -77,6 +77,10 @@ export const SELECTION_SURFACES: {
     screens: ANYWHERE,
     body: () => <SectionsBody withRange={false} />,
   },
+  appliedMute: {
+    screens: ANYWHERE,
+    body: () => <SectionsBody withRange={false} />,
+  },
   track: {
     screens: ANYWHERE,
     body: (_sel, { placement }) => (

@@ -105,8 +105,21 @@ const project = () =>
       pendingEditView({ id: "p1", track_id: "host", track_ids: ["host"] }),
     ],
     applied_edits: {
-      count: 1,
-      records: [appliedEditRecord({ id: "a1", track_ids: ["host"] })],
+      count: 2,
+      records: [
+        appliedEditRecord({ id: "a1", track_ids: ["host"] }),
+        appliedEditRecord({
+          id: "m1",
+          operation: "approve_edits",
+          track_ids: ["host"],
+          timeline_start: 0.5,
+          timeline_end: 1.5,
+          source_start: 0.5,
+          source_end: 1.5,
+          params: { mute: true },
+          restore: { state: "ready" },
+        }),
+      ],
     },
     social_clips: [
       {
@@ -188,6 +201,7 @@ const SELECTIONS: Record<SelectionKind, NonNullable<Selection>> = {
   },
   pending: { kind: "pending", id: "p1", trackId: "host" },
   seam: { kind: "seam", id: "eb:h1:h2", trackId: "host" },
+  appliedMute: { kind: "appliedMute", id: "m1", trackId: "host" },
   track: { kind: "track", trackId: "host" },
   chapter: { kind: "chapter", id: "Intro", time: 3 },
   social: { kind: "social", id: "s1" },
@@ -222,6 +236,7 @@ const REACH: Record<SelectionKind, Reach[]> = {
     { role: "spinbutton", name: "Source end" },
   ],
   seam: [{ role: "spinbutton", name: "Length" }],
+  appliedMute: [{ role: "button", name: "Restore" }],
   track: [{ role: "button", name: "Show volume envelope" }],
   chapter: [{ role: "spinbutton", name: "Time" }],
   social: [{ role: "spinbutton", name: "End" }],
@@ -242,6 +257,7 @@ const AGENT_RANGE_ADOPTION: Record<SelectionKind, boolean> = {
   bleedAttenuation: true,
   pending: true,
   seam: true,
+  appliedMute: true,
   track: true,
   chapter: true,
   social: true,

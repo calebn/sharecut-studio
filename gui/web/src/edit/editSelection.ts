@@ -8,6 +8,7 @@ import type {
 import { isRemovalRecord } from "../utils/appliedRecords";
 import { pendingOffersCut } from "../utils/pendingOffersCut";
 import { findTranscriptWord } from "../utils/transcript";
+import { appliedMuteTimelineSpan } from "./appliedMute";
 import { roomToneGaps } from "./roomToneGaps";
 import { seamById } from "./seam";
 import { rangeTimelineSpan } from "./selectionClipboard";
@@ -18,6 +19,7 @@ export type EditKind =
   | "range"
   | "clip"
   | "seam"
+  | "appliedMute"
   | "suggestion"
   | "chapter"
   | "social"
@@ -70,6 +72,8 @@ export function selectionKind(selection: Selection): EditKind {
       return "clip";
     case "seam":
       return "seam";
+    case "appliedMute":
+      return "appliedMute";
     case "pending":
       return "suggestion";
     case "chapter":
@@ -144,6 +148,25 @@ export function selectionSpan(
       return seam
         ? { start: seam.joinSec, end: seam.joinSec, trackIds: [seam.trackId] }
         : null;
+    }
+    case "appliedMute": {
+      const record = project.applied_edits.records.find(
+        (entry) => entry.id === selection.id,
+      );
+      if (!record) return null;
+      const span = appliedMuteTimelineSpan(
+        record,
+        selection.trackId,
+        project.clips.tracks[selection.trackId] ?? [],
+      );
+      if (!span) return null;
+      return {
+        start: span.start,
+        end: span.end,
+        trackIds: record.track_ids.length
+          ? record.track_ids
+          : [selection.trackId],
+      };
     }
     case "pending": {
       const edit = project.pending_edits.find(

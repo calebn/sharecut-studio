@@ -132,6 +132,16 @@ function findSelectionAnchor(
           `[data-hit-kind="comment"][data-hit-id="${esc(selection.id)}"]`,
         ) ?? timeline()
       );
+    case "appliedMute":
+      return (
+        root.querySelector<HTMLElement>(
+          `.lane-row[data-track-id="${esc(selection.trackId)}"] [data-applied-mute-id="${esc(selection.id)}"]`,
+        ) ??
+        root.querySelector<HTMLElement>(
+          `[data-applied-mute-id="${esc(selection.id)}"]`,
+        ) ??
+        laneOf(root, selection.trackId)
+      );
     case "seam":
     case "bleedAttenuation":
     case "track":
