@@ -30,7 +30,8 @@ type TapState =
 
 function touchById(touches: TouchList, id: number): Touch | undefined {
   for (let index = 0; index < touches.length; index += 1) {
-    if (touches[index].identifier === id) return touches[index];
+    const touch = touches[index];
+    if (touch && touch.identifier === id) return touch;
   }
   return undefined;
 }
@@ -139,14 +140,24 @@ export function useTwoFingerTap(
       const now = Date.now();
       if (state.kind === "idle") {
         if (event.touches.length === 1) {
+          const first = event.touches[0];
+          if (!first) {
+            cancelInteraction();
+            return;
+          }
           state = {
             kind: "awaiting-second",
             firstStartedAt: now,
-            first: contactFrom(event.touches[0]),
+            first: contactFrom(first),
           };
           startTapTimeout();
         } else if (event.touches.length === 2) {
-          const [first, second] = [event.touches[0], event.touches[1]];
+          const first = event.touches[0];
+          const second = event.touches[1];
+          if (!first || !second) {
+            cancelInteraction();
+            return;
+          }
           const contacts = new Map([
             [first.identifier, contactFrom(first)],
             [second.identifier, contactFrom(second)],

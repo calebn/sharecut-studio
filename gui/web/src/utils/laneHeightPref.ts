@@ -46,10 +46,10 @@ export function stepLaneHeightPx(
   const clamped = clampLaneHeightPx(current);
   if (direction === "up") {
     const next = LANE_HEIGHT_STEPS.find((step) => step > clamped);
-    return next ?? LANE_HEIGHT_STEPS[LANE_HEIGHT_STEPS.length - 1];
+    return next ?? LANE_HEIGHT_STEPS[LANE_HEIGHT_STEPS.length - 1] ?? clamped;
   }
   const prev = [...LANE_HEIGHT_STEPS].reverse().find((step) => step < clamped);
-  return prev ?? LANE_HEIGHT_STEPS[0];
+  return prev ?? LANE_HEIGHT_STEPS[0] ?? clamped;
 }
 
 function isLaneHeightMode(value: unknown): value is LaneHeightMode {

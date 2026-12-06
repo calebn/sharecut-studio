@@ -383,7 +383,11 @@ function split(view: ProjectView): Map<string, unknown> {
               value,
             })),
           );
-      } else sections.set(sectionKey(memberSections[member]), part);
+      } else {
+        const targetSection = memberSections[member];
+        if (!targetSection) fail();
+        sections.set(sectionKey(targetSection), part);
+      }
     }
   }
   return sections;
@@ -453,7 +457,11 @@ function applyRows(
   for (const edit of op.splices) {
     range(edit.index, edit.delete, previous.length);
     if (edit.index < cursor) fail();
-    for (let i = cursor; i < edit.index; i++) output.push(previous[i]);
+    for (let i = cursor; i < edit.index; i++) {
+      const row = previous[i];
+      if (!row) fail();
+      output.push(row);
+    }
     for (const value of edit.insert) {
       output.push(
         op.row_encoding
@@ -464,7 +472,11 @@ function applyRows(
     }
     cursor = edit.index + edit.delete;
   }
-  for (let i = cursor; i < previous.length; i++) output.push(previous[i]);
+  for (let i = cursor; i < previous.length; i++) {
+    const row = previous[i];
+    if (!row) fail();
+    output.push(row);
+  }
   if (output.length > MAX_ITEMS) fail();
   const seen = new Set<number>();
   for (const update of op.updates) {

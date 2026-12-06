@@ -293,6 +293,14 @@ export type HostMeterContextBarrier = {
   closing: AudioContext | null;
 };
 
+function runCleanup(cleanups: (() => void)[]): void {
+  for (const dispose of cleanups.reverse()) {
+    try {
+      dispose();
+    } catch {}
+  }
+}
+
 export function createHostPlaybackMeterMonitor(options: {
   tracks: () => HostMeterTrack[];
   clock: () => HostMeterClock | null;
@@ -609,43 +617,33 @@ export function createHostPlaybackMeterMonitor(options: {
             cleanup.push(() => tap.dispose());
             branches.push({ gain, tap });
           }
-          const { gain, tap } = branches[0];
+          const [primaryBranch] = branches;
+          if (!primaryBranch) throw new Error("Missing primary reader branch");
           applyElementRate(media, target.playbackRate);
           media.volume = 1;
+          const run =
+            playback === "prepared" ? { observedSec: media.currentTime } : null;
           reader.state = {
             kind: "bound",
             source,
-            gain,
-            tap,
+            gain: primaryBranch.gain,
+            tap: primaryBranch.tap,
             branches,
             connections,
             warmAfter: playback === "synchronized" ? -Infinity : Infinity,
             rawSeekProgress: null,
-            run:
-              playback === "prepared"
-                ? {
-                    observedSec: media.currentTime,
-                  }
-                : null,
+            run,
           };
         } catch {
           releaseReader(reader, "failed");
-          for (const dispose of cleanup.reverse()) {
-            try {
-              dispose();
-            } catch {}
-          }
+          runCleanup(cleanup);
           unavailable = true;
         }
         sync();
       });
       return reader;
     } catch {
-      for (const dispose of cleanup.reverse()) {
-        try {
-          dispose();
-        } catch {}
-      }
+      runCleanup(cleanup);
       unavailable = true;
       return null;
     }
@@ -849,7 +847,9 @@ export function createHostPlaybackMeterMonitor(options: {
       TAP_FRAMES / context.sampleRate,
       0.08 / (2 * activeRate),
     );
+    const branch = state.branches[window.branch];
     if (
+      !branch ||
       reader.media.paused ||
       reader.media.ended ||
       reader.media.readyState < 2 ||
@@ -866,7 +866,7 @@ export function createHostPlaybackMeterMonitor(options: {
       return;
     history.blocks.push({
       observedTrackSec,
-      samples: new Float32Array(state.branches[window.branch].tap.read()),
+      samples: new Float32Array(branch.tap.read()),
     });
     history.capturedAt = context.currentTime;
     const duration = (window.end - window.first) / layout.sampleRate;
@@ -927,10 +927,11 @@ export function createHostPlaybackMeterMonitor(options: {
     overlap: number,
   ) => {
     const members = compatibleMembers(track, entry);
-    if (!members.length) return;
+    const firstMember = members[0];
+    if (!firstMember) return;
     const end = Math.min(
       turn + overlap,
-      ...members.map((member) => member.layout.frames),
+      ...members.map((m) => m.layout.frames),
     );
     if (
       first >= end ||
@@ -965,12 +966,10 @@ export function createHostPlaybackMeterMonitor(options: {
       if (member.entry.state.kind === "ready")
         member.entry.state.windows.push(window);
     }
-    const window = assembly.members[0].window;
-    const sampleRate = members[0].layout.sampleRate;
-    const channels = members.reduce(
-      (sum, member) => sum + member.layout.channels,
-      0,
-    );
+    const window = assembly.members[0]?.window;
+    if (!window) return;
+    const sampleRate = firstMember.layout.sampleRate;
+    const channels = members.reduce((sum, m) => sum + m.layout.channels, 0);
     const align = channels * 2;
     if ((end - first) * align > WINDOW_BYTES) {
       releaseWindow(window);
@@ -981,12 +980,14 @@ export function createHostPlaybackMeterMonitor(options: {
       const targets = assembly.members.map((member) =>
         currentTrack(member.id, member.entry, true, tracks),
       );
+      const firstTarget = targets[0];
       if (
         assembly.released ||
         abort.signal.aborted ||
         context?.state !== "running" ||
+        !firstTarget ||
         targets.some(
-          (target) => !target || target.mediaSec !== targets[0]?.mediaSec,
+          (target) => !target || target.mediaSec !== firstTarget.mediaSec,
         ) ||
         assembly.members.some(
           (member) =>
@@ -997,7 +998,7 @@ export function createHostPlaybackMeterMonitor(options: {
         )
       )
         return null;
-      return targets as HostMeterTrack[];
+      return { targets: targets as HostMeterTrack[], first: firstTarget };
     };
     const discardStale = () => {
       releaseWindow(window);
@@ -1028,7 +1029,7 @@ export function createHostPlaybackMeterMonitor(options: {
     const assemble = async () => {
       let payload: Uint8Array<ArrayBuffer>;
       if (members.length === 1) {
-        const bytes = await readMember(members[0]);
+        const bytes = await readMember(firstMember);
         if (!bytes) return;
         payload = bytes;
       } else {
@@ -1053,12 +1054,12 @@ export function createHostPlaybackMeterMonitor(options: {
         payload = assembly.payload!;
         assembly.payload = null;
       }
-      const targets = current();
-      if (!targets) {
+      const resolved = current();
+      if (!resolved) {
         discardStale();
         return;
       }
-      const frame = targets[0].mediaSec! * sampleRate;
+      const frame = resolved.first.mediaSec! * sampleRate;
       if (frame >= end || frame < first - hop) {
         releaseWindow(window);
         return;
@@ -1066,29 +1067,24 @@ export function createHostPlaybackMeterMonitor(options: {
       const currentFirst = Math.max(first, Math.floor(frame));
       payload = payload.subarray((currentFirst - first) * align);
       for (const member of assembly.members) member.window.first = currentFirst;
+      const header = new Uint8Array(
+        pcmWavHeader(payload.byteLength, sampleRate, channels),
+      );
       const url = URL.createObjectURL(
-        new Blob(
-          [
-            new Uint8Array(
-              pcmWavHeader(payload.byteLength, sampleRate, channels),
-            ),
-            payload,
-          ],
-          { type: "audio/wav" },
-        ),
+        new Blob([header, payload], { type: "audio/wav" }),
       );
       const reader = createReader(
         () => {
-          const targets = current();
+          const resolved = current();
           const clock = options.clock();
-          if (!targets || !clock || window.local?.reader !== reader)
+          if (!resolved || !clock || window.local?.reader !== reader)
             return null;
-          const frame = targets[0].mediaSec! * sampleRate;
+          const frame = resolved.first.mediaSec! * sampleRate;
           if (frame >= end || frame < window.first - hop) return null;
           return {
             localSec: 0,
-            gain: targets[0].gain,
-            gains: targets.map((target) => target.gain),
+            gain: resolved.first.gain,
+            gains: resolved.targets.map((target) => target.gain),
             playbackRate: clock.playbackRate,
           };
         },
@@ -1125,7 +1121,7 @@ export function createHostPlaybackMeterMonitor(options: {
         (window) =>
           window.assembly.members.length !== expected.length ||
           window.assembly.members.some(
-            (member, index) => member.entry !== expected[index].entry,
+            (member, index) => member.entry !== expected[index]?.entry,
           ),
       )
     )
@@ -1420,7 +1416,7 @@ export function createHostPlaybackMeterMonitor(options: {
               continue;
             for (let index = history.blocks.length - 1; index >= 0; index--) {
               const block = history.blocks[index];
-              if (block.observedTrackSec > track.mediaSec) continue;
+              if (!block || block.observedTrackSec > track.mediaSec) continue;
               if (
                 track.mediaSec - block.observedTrackSec <= 0.08 &&
                 (!selected ||

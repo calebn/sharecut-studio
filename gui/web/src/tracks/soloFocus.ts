@@ -16,11 +16,13 @@ export function focusAfterClearSolo(
   soloedTrackIds: readonly string[],
 ): void {
   const root = chip.closest<HTMLElement>(SEARCH_ROOT) ?? document.body;
+  const onlyTrackId =
+    soloedTrackIds.length === 1 ? soloedTrackIds[0] : undefined;
   const only =
-    soloedTrackIds.length === 1
+    onlyTrackId !== undefined
       ? resolvePresenceAnchor(
           root,
-          presenceAnchor("track", soloedTrackIds[0], "solo"),
+          presenceAnchor("track", onlyTrackId, "solo"),
         )
       : null;
   focusAndReveal(

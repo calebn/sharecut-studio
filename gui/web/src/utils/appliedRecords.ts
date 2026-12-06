@@ -63,12 +63,15 @@ const OPERATION_LABELS: Record<string, string> = {
 /** Human title for a record, e.g. "Ripple delete", "Cut: filler:um", "Mute". */
 export function appliedEditTitle(record: AppliedEditRecord): string {
   let label: string;
+  const mappedLabel = Object.hasOwn(OPERATION_LABELS, record.operation)
+    ? OPERATION_LABELS[record.operation]
+    : undefined;
   if (isMuteRecord(record)) {
     label = markerLabel("applied-mute");
   } else if (record.operation === "edit_selected_range") {
     label = markerLabel("applied-seam");
-  } else if (record.operation in OPERATION_LABELS) {
-    label = OPERATION_LABELS[record.operation];
+  } else if (mappedLabel !== undefined) {
+    label = mappedLabel;
   } else if (
     record.operation === "approve_edits" ||
     record.operation === "apply_prefix_edits"

@@ -149,7 +149,8 @@ export function reviewSession(
     case "revert": {
       const hit = a.ids.filter((id) => s.decided.get(id)?.left === false);
       const hold = a.hold ?? [];
-      if (hit.length === 0)
+      const firstHit = hit[0];
+      if (firstHit === undefined)
         return hold.some((id) => s.looksRight.has(id))
           ? { ...s, looksRight: without(s.looksRight, hold) }
           : s;
@@ -157,12 +158,12 @@ export function reviewSession(
       for (const id of hit) decided.delete(id);
       const follow = a.from === undefined || a.from === s.selectedId;
       const owner = follow
-        ? s.decided.get(hit[0])?.entry.item.speaker?.id
+        ? s.decided.get(firstHit)?.entry.item.speaker?.id
         : undefined;
       return {
         ...s,
         decided,
-        selectedId: follow ? hit[0] : s.selectedId,
+        selectedId: follow ? firstHit : s.selectedId,
         speaker: follow ? speakerAfterRestore(s, owner) : s.speaker,
         looksRight: without(s.looksRight, [...hit, ...hold]),
       };

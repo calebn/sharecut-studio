@@ -68,8 +68,12 @@ export function draftReducer(draft: KitDraft, action: DraftAction): KitDraft {
       const from = draft.entries.findIndex((entry) => entry.uid === action.uid);
       const to = from + action.by;
       if (from < 0 || to < 0 || to >= draft.entries.length) return draft;
+      const fromEntry = draft.entries[from];
+      const toEntry = draft.entries[to];
+      if (!fromEntry || !toEntry) return draft;
       const next = [...draft.entries];
-      [next[from], next[to]] = [next[to], next[from]];
+      next[from] = toEntry;
+      next[to] = fromEntry;
       return { ...draft, entries: next };
     }
   }

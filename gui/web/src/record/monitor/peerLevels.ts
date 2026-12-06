@@ -47,6 +47,8 @@ export function sameLevels(
   const keys = Object.keys(a);
   return (
     keys.length === Object.keys(b).length &&
-    keys.every((key) => Math.abs(a[key] - (b[key] ?? Number.NaN)) < 1e-9)
+    keys.every(
+      (key) => Math.abs((a[key] ?? Number.NaN) - (b[key] ?? Number.NaN)) < 1e-9,
+    )
   );
 }

@@ -19,7 +19,7 @@ function uninspectedPublicAssets(dir: string): string[] {
 }
 
 export function forbiddenStoryModule(id: string): boolean {
-  const path = id.split("?", 1)[0].replaceAll("\\", "/");
+  const path = (id.split("?", 1)[0] ?? id).replaceAll("\\", "/");
   const srcRelative = path.match(/(?:^|\/)src\/(.+)$/)?.[1];
   return (
     /\.stories\.[cm]?[jt]sx?$/.test(path) ||

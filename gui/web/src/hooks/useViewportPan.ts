@@ -39,6 +39,7 @@ function apply(key: string | null): void {
     return;
   }
   const [top, height] = key.split(" ");
+  if (top === undefined || height === undefined) return;
   root.dataset.viewportPan = "on";
   root.style.setProperty("--viewport-pan-top", top);
   root.style.setProperty("--viewport-pan-height", height);

@@ -120,7 +120,8 @@ export function stepLowConfidence(
     return after >= 0 ? after : 0;
   }
   for (let i = n - 1; i >= 0; i--) {
-    if (stops[i].order < cursor.order) return i;
+    const stop = stops[i];
+    if (stop && stop.order < cursor.order) return i;
   }
   return n - 1;
 }

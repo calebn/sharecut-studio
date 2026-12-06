@@ -273,13 +273,14 @@ export function utteranceTimelineSpans(u: CombinedUtterance): TimelineSpan[] {
 }
 
 export function utteranceTimelineStart(u: CombinedUtterance): number | null {
-  const spans = utteranceTimelineSpans(u);
-  return spans.length > 0 ? spans[0].start : null;
+  const first = utteranceTimelineSpans(u)[0];
+  return first ? first.start : null;
 }
 
 export function utteranceTimelineEnd(u: CombinedUtterance): number | null {
   const spans = utteranceTimelineSpans(u);
-  return spans.length > 0 ? spans[spans.length - 1].end : null;
+  const last = spans[spans.length - 1];
+  return last ? last.end : null;
 }
 
 /** True when playhead lies in any surviving timeline span (half-open). */
@@ -366,8 +367,7 @@ export function groupConsecutiveSpeakerTurns(
   utterances: CombinedUtterance[],
 ): TranscriptTurn[] {
   const turns: TranscriptTurn[] = [];
-  for (let i = 0; i < utterances.length; i++) {
-    const u = utterances[i];
+  for (const [i, u] of utterances.entries()) {
     const prev = turns[turns.length - 1];
     if (prev && prev.speaker === u.speaker && prev.trackId === u.track_id) {
       prev.utterances.push(u);
@@ -501,8 +501,8 @@ export function findActiveUtteranceIndex(
   utterances: CombinedUtterance[],
   playheadSec: number,
 ): number {
-  for (let i = 0; i < utterances.length; i++) {
-    if (isUtteranceActive(utterances[i], playheadSec)) {
+  for (const [i, u] of utterances.entries()) {
+    if (isUtteranceActive(u, playheadSec)) {
       return i;
     }
   }
