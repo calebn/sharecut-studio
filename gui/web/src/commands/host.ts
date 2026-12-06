@@ -136,6 +136,7 @@ export function registerHostCommands(): void {
     const isCurrentProject = () =>
       useDawStore.getState().projectEpoch === projectEpoch;
     s.setRenderPreviewBusy(true, !quiet);
+    s.setRenderPreviewOwnJobId(null);
     if (!quiet) {
       s.announceStatus(
         toastCopy(
@@ -156,6 +157,16 @@ export function registerHostCommands(): void {
         useDawStore.getState().setRenderPreviewOwnJobId(started.job.id);
         seedStudioJob(started.job);
         const done = await waitForPipelineJob(started.job.id);
+        if (done.status === "cancelled") {
+          if (isCurrentProject()) {
+            seedStudioJob(done);
+          }
+          return {
+            status: "disabled",
+            reason: "Render preview cancelled",
+            told: true,
+          };
+        }
         if (done.status === "error") {
           seedStudioJob(done);
           const reason = jobFailure(done, "Render preview failed").message;
@@ -172,6 +183,12 @@ export function registerHostCommands(): void {
             told: true,
           };
         }
+      } else if (started.cancelled) {
+        return {
+          status: "disabled",
+          reason: "Render preview cancelled",
+          told: true,
+        };
       } else if (!started.ok) {
         const reason = "Render preview failed";
         if (isCurrentProject()) {

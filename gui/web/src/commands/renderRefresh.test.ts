@@ -221,6 +221,95 @@ describe("render.refreshMix project ownership", () => {
     );
     expect(useDawStore.getState().renderPreviewOwnJobId).toBe("r1");
   });
+
+  it("returns cleanly on a cancelled host render job without error or refreshed toast", async () => {
+    const cancelledJob = {
+      id: "r-cancel",
+      project_path: "/tmp/project-a.json",
+      from_step: null,
+      only_step: null,
+      kind: "render_preview",
+      status: "cancelled",
+      current: null,
+      total: null,
+      message: "Render preview cancelled",
+      error: null,
+      elapsed_sec: 0.2,
+      steps: [],
+    } as PipelineJobSnapshot;
+    vi.mocked(api.startRenderPreview).mockResolvedValue({
+      mode: "job",
+      job: { ...cancelledJob, status: "running" },
+    });
+    vi.mocked(api.waitForPipelineJob).mockResolvedValue(cancelledJob);
+    useDawStore.setState({ statusAnnouncement: "", feedbackToast: null });
+
+    const res = await execute(
+      "render.refreshMix",
+      { auto: true },
+      { skipWhen: true },
+    );
+
+    expect(res).toEqual({
+      status: "disabled",
+      reason: "Render preview cancelled",
+      told: true,
+    });
+    expect(loadDocumentState).not.toHaveBeenCalled();
+    const s = useDawStore.getState();
+    expect(s.renderPreviewBusy).toBe(false);
+    expect(s.renderPreviewManual).toBe(false);
+    expect(s.activityJob?.status).toBe("cancelled");
+    expect(s.statusAnnouncement).toBe("");
+    expect(s.feedbackToast).toBeNull();
+  });
+
+  it("returns cleanly on a cancelled guest render preview without error or refreshed toast", async () => {
+    vi.mocked(api.startRenderPreview).mockResolvedValue({
+      mode: "sync",
+      ok: false,
+      cancelled: true,
+    });
+    useDawStore.setState({ statusAnnouncement: "", feedbackToast: null });
+
+    const res = await execute(
+      "render.refreshMix",
+      { auto: true },
+      { skipWhen: true },
+    );
+
+    expect(res).toEqual({
+      status: "disabled",
+      reason: "Render preview cancelled",
+      told: true,
+    });
+    expect(loadDocumentState).not.toHaveBeenCalled();
+    const s = useDawStore.getState();
+    expect(s.renderPreviewBusy).toBe(false);
+    expect(s.renderPreviewManual).toBe(false);
+    expect(s.statusAnnouncement).toBe("");
+    expect(s.feedbackToast).toBeNull();
+  });
+
+  it("clears a prior job id before a new refresh starts", async () => {
+    const nextStart = deferred<{ mode: "sync"; ok: boolean }>();
+    vi.mocked(api.startRenderPreview).mockReturnValueOnce(nextStart.promise);
+    vi.mocked(loadDocumentState).mockResolvedValue({
+      server_seq: 0,
+      state_token: "a".repeat(64),
+      project: mixable(),
+    });
+    useDawStore.getState().setRenderPreviewOwnJobId("prior-job");
+
+    const run = execute(
+      "render.refreshMix",
+      { auto: true },
+      { skipWhen: true },
+    );
+    expect(useDawStore.getState().renderPreviewOwnJobId).toBeNull();
+    nextStart.resolve({ mode: "sync", ok: true });
+    expect((await run).status).toBe("ok");
+  });
 });
 
 describe("render.refreshMix with nothing to mix", () => {

@@ -5,10 +5,12 @@ import { pipelineConfig } from "../test/pipelineConfigFixture";
 import { apiFetch, HOST_KEY } from "./http";
 import { openJobStream } from "./jobStream";
 import {
+  cancelRenderPreview,
   loadPipelineConfig,
   loadTranscriptLanguageStatus,
   putPipelineConfig,
   retryPipelineJob,
+  startRenderPreview,
   waitForPipelineJob,
 } from "./pipeline";
 
@@ -345,5 +347,46 @@ describe("putPipelineConfig ducking replan", () => {
       }),
     ).rejects.toThrow("save refused");
     expect(duckingReplanCount()).toBe(start);
+  });
+});
+
+describe("render preview cancellation helpers", () => {
+  beforeEach(() => {
+    vi.mocked(apiFetch).mockReset();
+  });
+
+  it("returns cancelled sync result when a guest render preview ends cancelled", async () => {
+    vi.mocked(apiFetch)
+      .mockResolvedValueOnce(Response.json({ job: { id: "g1" } }))
+      .mockResolvedValueOnce(
+        Response.json({ job: { status: "cancelled", error: null } }),
+      );
+
+    await expect(startRenderPreview("share:tok123")).resolves.toEqual({
+      mode: "sync",
+      ok: false,
+      cancelled: true,
+    });
+  });
+
+  it("cancels a host render preview job via /api/pipeline/cancel and no-ops on share keys", async () => {
+    vi.mocked(apiFetch).mockResolvedValueOnce(
+      Response.json({ job: { id: "h1", status: "running" } }),
+    );
+
+    await cancelRenderPreview("/tmp/p.json", "h1");
+    expect(apiFetch).toHaveBeenCalledTimes(1);
+    expect(apiFetch).toHaveBeenCalledWith(
+      HOST_KEY,
+      { host: "/api/pipeline/cancel" },
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ job_id: "h1" }),
+      }),
+    );
+
+    vi.mocked(apiFetch).mockClear();
+    await cancelRenderPreview("share:tok123", "g1");
+    expect(apiFetch).not.toHaveBeenCalled();
   });
 });

@@ -284,7 +284,8 @@ export async function cancelPipelineRun(
 export async function startRenderPreview(
   projectPath: string,
 ): Promise<
-  { mode: "job"; job: PipelineJobSnapshot } | { mode: "sync"; ok: boolean }
+  | { mode: "job"; job: PipelineJobSnapshot }
+  | { mode: "sync"; ok: boolean; cancelled?: boolean }
 > {
   if (isShareProjectKey(projectPath)) {
     const res = await apiFetch(
@@ -304,7 +305,10 @@ export async function startRenderPreview(
       if (status.job.status === "ok") {
         return { mode: "sync", ok: true };
       }
-      // ok returned above, so any other terminal status is a failure.
+      if (status.job.status === "cancelled") {
+        return { mode: "sync", ok: false, cancelled: true };
+      }
+      // ok and cancelled returned above, so any other terminal status is a failure.
       if (isTerminalJobStatus(status.job.status)) {
         throw new Error(status.job.error ?? "Render preview failed");
       }
@@ -323,6 +327,17 @@ export async function startRenderPreview(
   );
   const data = (await res.json()) as { job: PipelineJobSnapshot };
   return { mode: "job", job: data.job };
+}
+
+/** Cooperatively cancel an in-flight host render-preview job; no-op on share keys. */
+export async function cancelRenderPreview(
+  projectPath: string,
+  jobId: string,
+): Promise<void> {
+  if (isShareProjectKey(projectPath)) {
+    return;
+  }
+  await cancelPipelineRun(jobId);
 }
 
 /** A share link starts an export with the host's own formats: no body names any. */
