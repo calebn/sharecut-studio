@@ -14,11 +14,14 @@ from podcast_mcp.edits.clip_fades import ClipFadeBaseline, ClipFadeEdit
 from podcast_mcp.edits.clip_gain import ClipGainBaseline
 from podcast_mcp.edits.cut_speech import CutSpeechConfirmation
 from podcast_mcp.edits.decisions import AskedEdits, HeldEdit, PendingEditBaseline
+from podcast_mcp.edits.range_edits import RangeEditResult
 from podcast_mcp.models import CutIntent, EditMode, FadeCurve
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import (
     AnalysisService,
     EditService,
+    ReconcileTranscriptPreview,
+    ReconcileTranscriptResult,
     RoomToneBedReply,
     RoomToneBedService,
     SuppressBleedApplied,
@@ -27,10 +30,33 @@ from podcast_mcp.services.document import (
     insert_saved_segment,
     require_approval_room_tone,
 )
+from podcast_mcp.services.document_sync.edit_handler_results import (
+    ApplyAutoEditsResult,
+    ApplyEditPlanResult,
+    ApproveEditsConfirmationResult,
+    ApproveEditsReportResult,
+    ApproveEditsResult,
+    HeldEditSummary,
+    RejectEditsResult,
+    StageCutResult,
+    StageTextMatchCutResult,
+    UpdatePendingEditResult,
+)
 from podcast_mcp.util.coded_error import CodedValueError
 
 
-def approve_edits(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def _held_summary(held: HeldEdit) -> HeldEditSummary:
+    item: HeldEditSummary = {
+        "id": held.edit_id,
+        "label": held.label,
+        "reason": held.reason,
+    }
+    if held.code:
+        item["code"] = held.code
+    return item
+
+
+def approve_edits(ws: ProjectWorkspace, p: dict[str, Any]) -> ApproveEditsResult:
     require_approval_room_tone(ws.project)
     ids = list(p["ids"])
     hold_blocked = p.get("hold_blocked") is True
@@ -53,40 +79,40 @@ def approve_edits(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
         unsure_out=unsure_held if skip_unsure else None,
     )
     if isinstance(outcome, CutSpeechConfirmation):
-        confirmation: dict[str, Any] = dict(outcome.result("approve_edits"))
+        base = outcome.result("approve_edits")
+        confirmation: ApproveEditsConfirmationResult = {
+            "operation": base["operation"],
+            "unchanged": base["unchanged"],
+            "needs_confirmation": base["needs_confirmation"],
+            "apply_anyway": base["apply_anyway"],
+        }
         if report:
             confirmation["unknown_ids"] = unknown_ids
         return confirmation
     if not report:
         return {"count": outcome}
     held = [*held, *unsure_held]
-    result: dict[str, Any] = {
+    # The history commit retires unplayed pending cuts, so a held stale cut can vanish unapplied.
+    held_or_asked = {h.edit_id for h in held} | {i for a in asked for i in a.edit_ids}
+    after = {e.id for e in ws.project.edit_decisions}
+    result: ApproveEditsReportResult = {
         "count": outcome,
-        "held": [
-            {
-                "id": h.edit_id,
-                "label": h.label,
-                "reason": h.reason,
-                **({"code": h.code} if h.code else {}),
-            }
-            for h in held
-        ],
+        "held": [_held_summary(h) for h in held],
         "unknown_ids": unknown_ids,
+        # dict.fromkeys dedupes the requested ids and keeps their order.
+        "approved_ids": [
+            i
+            for i in dict.fromkeys(ids)
+            if i in before and i not in after and i not in held_or_asked
+        ],
     }
     if asked:
         result["needs_confirmation"] = asked[0].confirmation.model_dump(mode="json")
         result["confirm_ids"] = list(asked[0].edit_ids)
-    # The history commit retires unplayed pending cuts, so a held stale cut can vanish unapplied.
-    held_or_asked = {h.edit_id for h in held} | {i for a in asked for i in a.edit_ids}
-    after = {e.id for e in ws.project.edit_decisions}
-    # dict.fromkeys dedupes the requested ids and keeps their order.
-    result["approved_ids"] = [
-        i for i in dict.fromkeys(ids) if i in before and i not in after and i not in held_or_asked
-    ]
     return result
 
 
-def apply_suggested_actions(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def apply_suggested_actions(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     require_approval_room_tone(ws.project)
     ids = p.get("ids")
     return (
@@ -102,13 +128,13 @@ def apply_suggested_actions(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str
     )
 
 
-def reject_edits(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def reject_edits(ws: ProjectWorkspace, p: dict[str, Any]) -> RejectEditsResult:
     ids = list(p["ids"])
     count = EditService(ws).reject(ids, allow_exact=p.get("_allow_exact") is True)
     return {"count": count}
 
 
-def update_pending_edit(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def update_pending_edit(ws: ProjectWorkspace, p: dict[str, Any]) -> UpdatePendingEditResult:
     track_ids = p.get("track_ids")
     expected = p.get("expected")
     edit = EditService(ws).update_pending(
@@ -127,10 +153,8 @@ def restore_applied_edit(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str
     return EditService(ws).revert_applied(p["ids"], dry_run=bool(p.get("dry_run", False)))
 
 
-def restore_clip_bleed(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
-    return dict(
-        TimelineService(ws).restore_clip_bleed(BleedRestoreTarget.model_validate(p["target"]))
-    )
+def restore_clip_bleed(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
+    return TimelineService(ws).restore_clip_bleed(BleedRestoreTarget.model_validate(p["target"]))
 
 
 _FADE_BASELINE = TypeAdapter(ClipFadeBaseline)
@@ -140,7 +164,7 @@ def _fade_curve(raw: str | None) -> FadeCurve | None:
     return None if raw is None else FadeCurve(raw)
 
 
-def set_clip_fade(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def set_clip_fade(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     return (
         TimelineService(ws)
         .set_clip_fade(
@@ -172,25 +196,23 @@ def set_clips_gain(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]
     )
 
 
-def set_clips_fade(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
-    return dict(
-        TimelineService(ws).set_clips_fade(
-            [
-                ClipFadeEdit(
-                    f["clip_id"],
-                    int(f["fade_in_ms"]),
-                    int(f["fade_out_ms"]),
-                    _FADE_BASELINE.validate_python(f["expected"]),
-                    _fade_curve(f.get("fade_in_curve")),
-                    _fade_curve(f.get("fade_out_curve")),
-                )
-                for f in p["fades"]
-            ]
-        )
+def set_clips_fade(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
+    return TimelineService(ws).set_clips_fade(
+        [
+            ClipFadeEdit(
+                f["clip_id"],
+                int(f["fade_in_ms"]),
+                int(f["fade_out_ms"]),
+                _FADE_BASELINE.validate_python(f["expected"]),
+                _fade_curve(f.get("fade_in_curve")),
+                _fade_curve(f.get("fade_out_curve")),
+            )
+            for f in p["fades"]
+        ]
     )
 
 
-def trim_clip_edge(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def trim_clip_edge(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     return (
         TimelineService(ws)
         .trim_clip_edge(
@@ -205,7 +227,7 @@ def trim_clip_edge(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
     )
 
 
-def roll_clip_join(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def roll_clip_join(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     return (
         TimelineService(ws)
         .roll_clip_join(
@@ -218,11 +240,11 @@ def roll_clip_join(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
     )
 
 
-def set_join_mode(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def set_join_mode(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     return TimelineService(ws).set_join_mode(p["clip_id"], str(p["join_in_mode"])).model_dump()
 
 
-def set_clip_join(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def set_clip_join(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     length = p.get("length_ms")
     return (
         TimelineService(ws)
@@ -236,7 +258,7 @@ def set_clip_join(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
     )
 
 
-def apply_fade_recommendations(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def apply_fade_recommendations(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     track_id = p.get("track_id")
     return (
         AnalysisService(ws)
@@ -247,11 +269,11 @@ def apply_fade_recommendations(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[
     )
 
 
-def apply_fade_recommendation_list(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def apply_fade_recommendation_list(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     return AnalysisService(ws).apply_fade_recommendations(p["recommendations"]).model_dump()
 
 
-def stage_time_range_cut(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def stage_time_range_cut(ws: ProjectWorkspace, p: dict[str, Any]) -> StageCutResult:
     kwargs = {"reason": p["reason"]} if p.get("reason") is not None else {}
     EditService(ws).cut_time_range(
         str(p["track_id"]),
@@ -264,7 +286,7 @@ def stage_time_range_cut(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, A
     return {}
 
 
-def stage_text_match_cut(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def stage_text_match_cut(ws: ProjectWorkspace, p: dict[str, Any]) -> StageTextMatchCutResult:
     combined_before = ws.project.combined_transcript
     cuts = EditService(ws).cut_text_match(
         str(p["query"]),
@@ -279,7 +301,7 @@ def stage_text_match_cut(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, A
     return {"edits": [e.model_dump(exclude={"bound_pad"}) for e in cuts]}
 
 
-def stage_utterance_cut(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def stage_utterance_cut(ws: ProjectWorkspace, p: dict[str, Any]) -> StageCutResult:
     EditService(ws).cut_utterance(
         int(p["utterance_index"]),
         review_required=p.get("review_required") is not False,
@@ -288,7 +310,7 @@ def stage_utterance_cut(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, An
     return {}
 
 
-def stage_words_cut(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def stage_words_cut(ws: ProjectWorkspace, p: dict[str, Any]) -> StageCutResult:
     EditService(ws).cut_words(
         str(p["track_id"]),
         int(p["start_word_index"]),
@@ -300,7 +322,7 @@ def stage_words_cut(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
     return {}
 
 
-def add_effect(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def add_effect(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     return (
         AnalysisService(ws)
         .add_effect(
@@ -313,15 +335,15 @@ def add_effect(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
     )
 
 
-def reconcile_transcript(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
-    return dict(
-        AnalysisService(ws).reconcile_transcript(
-            track_id=p.get("track_id"),
-            speaker=p.get("speaker"),
-            dry_run=p.get("dry_run"),
-            start_sec=p.get("start_sec"),
-            end_sec=p.get("end_sec"),
-        )
+def reconcile_transcript(
+    ws: ProjectWorkspace, p: dict[str, Any]
+) -> ReconcileTranscriptPreview | ReconcileTranscriptResult:
+    return AnalysisService(ws).reconcile_transcript(
+        track_id=p.get("track_id"),
+        speaker=p.get("speaker"),
+        dry_run=p.get("dry_run"),
+        start_sec=p.get("start_sec"),
+        end_sec=p.get("end_sec"),
     )
 
 
@@ -343,7 +365,7 @@ def suppress_low_audibility(ws: ProjectWorkspace, p: dict[str, Any]) -> Suppress
     )
 
 
-def set_bleed_alignment_mode(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def set_bleed_alignment_mode(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     return (
         AnalysisService(ws)
         .set_bleed_alignment_mode(
@@ -358,7 +380,7 @@ def set_bleed_alignment_mode(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[st
     )
 
 
-def remove_effect(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def remove_effect(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     return (
         AnalysisService(ws)
         .remove_effect(track_id=str(p["track_id"]), effect=p.get("effect"))
@@ -366,7 +388,7 @@ def remove_effect(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
     )
 
 
-def set_effect_bypass(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def set_effect_bypass(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     return (
         AnalysisService(ws)
         .set_effect_bypass(
@@ -378,7 +400,7 @@ def set_effect_bypass(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]
     )
 
 
-def split_at_time(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def split_at_time(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     from podcast_mcp.services.document_sync.policy import (
         StructuralMutationMode,
         structural_mode_from_payload,
@@ -400,7 +422,7 @@ def split_at_time(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
     return result.model_dump()
 
 
-def delete_clip(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def delete_clip(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     from podcast_mcp.services.document_sync.policy import (
         StructuralMutationMode,
         structural_mode_from_payload,
@@ -424,7 +446,7 @@ def delete_clip(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
     return result.model_dump()
 
 
-def duplicate_segment(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def duplicate_segment(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     return (
         TimelineService(ws)
         .duplicate_segment(
@@ -436,7 +458,7 @@ def duplicate_segment(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]
     )
 
 
-def move_segment(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def move_segment(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     return (
         TimelineService(ws)
         .move_segment(
@@ -448,7 +470,7 @@ def move_segment(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
     )
 
 
-def insert_segment(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def insert_segment(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     version = p.get("version")
     at = p["at"]
     inserted = insert_saved_segment(
@@ -459,10 +481,10 @@ def insert_segment(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
         placement=p.get("placement", "ripple"),
         expected_revision=p.get("expected_revision"),
     )
-    return dict(inserted.journal())
+    return inserted.journal()
 
 
-def insert_gap(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def insert_gap(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     return (
         TimelineService(ws)
         .insert_gap(float(p["at_time"]), float(p.get("duration_sec", 1.0)))
@@ -470,7 +492,7 @@ def insert_gap(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
     )
 
 
-def fill_room_tone(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def fill_room_tone(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     start, end = p.get("start_sec"), p.get("end_sec")
     return (
         TimelineService(ws)
@@ -491,11 +513,11 @@ def clear_extracted_room_tone_bed(ws: ProjectWorkspace, p: dict[str, Any]) -> Ro
     return RoomToneBedService(ws).clear_extracted_room_tone_bed(track_id=p["track_id"])
 
 
-def apply_auto_edits(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def apply_auto_edits(ws: ProjectWorkspace, p: dict[str, Any]) -> ApplyAutoEditsResult:
     return {"operation": "apply_auto_edits", "applied_count": EditService(ws).apply_auto()}
 
 
-def propose_tighten(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def propose_tighten(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     return (
         EditService(ws)
         .propose_tighten_unchecked(edit_mode=p.get("edit_mode"), intensity=p.get("intensity"))
@@ -503,7 +525,7 @@ def propose_tighten(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
     )
 
 
-def apply_edit_plan(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def apply_edit_plan(ws: ProjectWorkspace, p: dict[str, Any]) -> ApplyEditPlanResult:
     n = EditService(ws).apply_plan(
         p["edits"],
         review_required=p["review_required"],
@@ -517,7 +539,7 @@ def apply_edit_plan(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def shorten_word_gaps(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def shorten_word_gaps(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     current = active_override()
     override = (
         nullcontext()
@@ -532,7 +554,7 @@ def shorten_word_gaps(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]
         )
 
 
-def strip_silence(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def strip_silence(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     return (
         AnalysisService(ws)
         .strip_silence(
@@ -546,7 +568,7 @@ def strip_silence(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
     )
 
 
-def fade_joins(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def fade_joins(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     return (
         TimelineService(ws)
         .fade_joins(track_id=p.get("track_id"), speaker=p.get("speaker"), fade_ms=p.get("fade_ms"))
@@ -554,7 +576,7 @@ def fade_joins(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
     )
 
 
-def crossfade_joins(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def crossfade_joins(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     return (
         TimelineService(ws)
         .crossfade_joins(
@@ -564,7 +586,7 @@ def crossfade_joins(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
     )
 
 
-def move_by_text(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def move_by_text(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     return (
         TimelineService(ws)
         .move_by_text(
@@ -574,7 +596,7 @@ def move_by_text(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
     )
 
 
-def move_clips(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def move_clips(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     raw = p.get("clips") or []
     if not isinstance(raw, list):
         raise CodedValueError("clips must be a list", code="clips_not_list")
@@ -582,7 +604,7 @@ def move_clips(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
     return TimelineService(ws).move_clips(clips).model_dump()
 
 
-def paste_segment(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def paste_segment(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     extracts = p.get("extracts") or []
     if not isinstance(extracts, list):
         raise CodedValueError("extracts must be a list", code="extracts_not_list")
@@ -598,7 +620,7 @@ def paste_segment(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
     )
 
 
-def cut_range(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def cut_range(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     """Cut a timeline range (clipboard cut) in the payload's edit mode. Apply-only."""
     return (
         EditService(ws)
@@ -614,7 +636,7 @@ def cut_range(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
     )
 
 
-def ripple_delete_text(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def ripple_delete_text(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     return (
         EditService(ws)
         .ripple_delete_text(p["query"], use_inaudible_opt=p.get("use_inaudible_opt"))
@@ -622,17 +644,15 @@ def ripple_delete_text(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any
     )
 
 
-def edit_selected_range(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def edit_selected_range(ws: ProjectWorkspace, p: dict[str, Any]) -> RangeEditResult:
     from podcast_mcp.models.episode import ExactRangeTarget
 
-    return dict(
-        EditService(ws).edit_selected_range(
-            [ExactRangeTarget.model_validate(t) for t in p["targets"]],
-            p["action"],
-            propose=p.get("_range_policy") != "apply",
-            reason=p.get("_range_reason", "agent:range"),
-            action_id=p["_action_id"],
-            author=p.get("_author"),
-            boundary_intent=CutIntent(p.get("_boundary_intent", CutIntent.PROGRAMMATIC)),
-        )
+    return EditService(ws).edit_selected_range(
+        [ExactRangeTarget.model_validate(t) for t in p["targets"]],
+        p["action"],
+        propose=p.get("_range_policy") != "apply",
+        reason=p.get("_range_reason", "agent:range"),
+        action_id=p["_action_id"],
+        author=p.get("_author"),
+        boundary_intent=CutIntent(p.get("_boundary_intent", CutIntent.PROGRAMMATIC)),
     )
