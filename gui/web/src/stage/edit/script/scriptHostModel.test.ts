@@ -7,6 +7,7 @@ import {
   NO_BOUNDARIES,
   NO_PENDING,
   NO_UTTERANCES,
+  personOf,
   scriptModelFor,
   scriptModelForInputs,
 } from "./scriptHostModel";
@@ -140,5 +141,22 @@ describe("scriptModelFor memoization", () => {
     } finally {
       buildSpy.mockRestore();
     }
+  });
+});
+
+describe("personOf", () => {
+  it("resolves speaker names and palette color indices via indexed track lookup", () => {
+    const lookup = personOf([
+      sampleTrack({ id: "t0", speaker: "Host" }),
+      sampleTrack({ id: "t1", speaker: "Guest" }),
+      sampleTrack({ id: "t1", speaker: "DuplicateIgnored" }),
+    ]);
+    expect(lookup("t0", "")).toEqual({ name: "Host", colorIndex: 0 });
+    expect(lookup("t1", "")).toEqual({ name: "Guest", colorIndex: 1 });
+    expect(lookup("t1", "Override")).toEqual({
+      name: "Override",
+      colorIndex: 1,
+    });
+    expect(lookup("missing", "")).toEqual({ name: "missing", colorIndex: 0 });
   });
 });

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { clipRow } from "../test/fixtures";
 import { VIRTUALIZE_MIN_CLIPS } from "./useLaneViewportWindow";
 import {
+  MIN_SEAM_SPACING_PX,
   visibleClipIndices,
   visibleJoinPairs,
   visibleSeamIndices,
@@ -133,6 +134,81 @@ describe("visibleJoinPairs", () => {
       "j-c6-c7",
     ]);
   });
+
+  it("culls dense occluded joins at fit-to-window while retaining spaced and active joins", () => {
+    // 70 clips -> 69 joins (> VIRTUALIZE_MIN_CLIPS). At zoom 0.25, 10s clips place joins 2.5px apart (< 12px).
+    const denseClips = makeClips(70, 10);
+    // Insert a wide 120s clip at index 35 so joins around c35 have 30px spacing (>= 12px).
+    const shift = 110;
+    denseClips[35] = clipRow({
+      ...denseClips[35]!,
+      timeline_end: denseClips[35]!.timeline_end + shift,
+      source_end: denseClips[35]!.source_end + shift,
+    });
+    for (let i = 36; i < denseClips.length; i += 1) {
+      denseClips[i] = clipRow({
+        ...denseClips[i]!,
+        timeline_start: denseClips[i]!.timeline_start + shift,
+        timeline_end: denseClips[i]!.timeline_end + shift,
+      });
+    }
+    const denseJoins = denseClips.slice(1).map((right, idx) => ({
+      id: `j-${denseClips[idx]!.id}-${right.id}`,
+      left: denseClips[idx]!,
+      right,
+    }));
+
+    const out = visibleJoinPairs({
+      joins: denseJoins,
+      zoomPxPerSec: 0.25,
+      window: null,
+      retainClipIds: new Set(["c10"]),
+      activeJoinRightClipId: "c20",
+      rollPreview: { leftClipId: "c30", rightClipId: "c31" },
+    });
+    const ids = out.map((j) => j.id);
+    // Retained clips/joins always stay mounted:
+    expect(ids).toContain("j-c9-c10");
+    expect(ids).toContain("j-c10-c11");
+    expect(ids).toContain("j-c19-c20");
+    expect(ids).toContain("j-c30-c31");
+    // Occluded dense joins (like j-c2-c3, 2.5px from neighbors) are culled:
+    expect(ids).not.toContain("j-c2-c3");
+    // j-c35-c36 sits 30px after j-c34-c35 (>= 12px), but only 2.5px before j-c36-c37 (< 12px),
+    // so both neighbors must clear MIN_SEAM_SPACING_PX before an unretained join mounts.
+    expect(MIN_SEAM_SPACING_PX).toBe(12);
+    expect(ids).not.toContain("j-c35-c36");
+  });
+
+  it("keeps an isolated dense join whose left and right neighbors are both >= MIN_SEAM_SPACING_PX away", () => {
+    const denseClips = makeClips(70, 10);
+    // Widen c34 and c35 by +100s each so j-c34-c35 has 27.5px spacing on both sides at zoom 0.25.
+    denseClips[34] = clipRow({
+      ...denseClips[34]!,
+      timeline_end: denseClips[34]!.timeline_end + 100,
+    });
+    for (let i = 35; i < denseClips.length; i += 1) {
+      denseClips[i] = clipRow({
+        ...denseClips[i]!,
+        timeline_start:
+          denseClips[i]!.timeline_start + 100 + (i > 35 ? 100 : 0),
+        timeline_end: denseClips[i]!.timeline_end + 200,
+      });
+    }
+    const denseJoins = denseClips.slice(1).map((right, idx) => ({
+      id: `j-${denseClips[idx]!.id}-${right.id}`,
+      left: denseClips[idx]!,
+      right,
+    }));
+
+    const out = visibleJoinPairs({
+      joins: denseJoins,
+      zoomPxPerSec: 0.25,
+      window: null,
+      retainClipIds: new Set(),
+    });
+    expect(out.map((j) => j.id)).toEqual(["j-c34-c35"]);
+  });
 });
 
 describe("visibleSeamIndices", () => {
@@ -171,5 +247,25 @@ describe("visibleSeamIndices", () => {
         rollPreview: { leftClipId: "c4", rightClipId: "c99" },
       }),
     ).toEqual([1, 2, 3]);
+  });
+
+  it("culls dense occluded seams at fit-to-window while retaining isolated and active seams", () => {
+    const denseSeams = Array.from({ length: 70 }, (_, i) => ({
+      id: `s${i}`,
+      joinSec: i === 35 ? i * 5 + 100 : i > 35 ? i * 5 + 200 : i * 5,
+      leftClipId: `c${i}`,
+      rightClipId: `c${i + 1}`,
+    }));
+    // At zoom 0.5, normal spacing is 2.5px (< 12px); s35 is 52.5px from s34 and 52.5px from s36.
+    expect(
+      visibleSeamIndices({
+        seams: denseSeams,
+        zoomPxPerSec: 0.5,
+        window: null,
+        selectedSeamId: "s5",
+        rollPreview: { leftClipId: "c10", rightClipId: "c999" },
+        retainClipIds: new Set(["c20"]),
+      }),
+    ).toEqual([5, 10, 19, 20, 35]);
   });
 });

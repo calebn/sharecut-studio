@@ -143,13 +143,20 @@ function build(
   lane: readonly ClipRow[],
   trackId: string,
 ): Seam[] {
+  const clipById = new Map<string, ClipRow>();
+  for (const clip of lane) {
+    clipById.set(clip.id, clip);
+  }
   const drafts: Draft[] = [];
   for (const boundary of boundaries) {
     if (boundary.track_id !== trackId || boundary.right_clip_id == null) {
       continue;
     }
-    const left = lane.find((clip) => clip.id === boundary.left_clip_id);
-    const right = lane.find((clip) => clip.id === boundary.right_clip_id);
+    const left =
+      boundary.left_clip_id != null
+        ? clipById.get(boundary.left_clip_id)
+        : undefined;
+    const right = clipById.get(boundary.right_clip_id);
     if (!left || !right) continue;
     drafts.push({
       boundary,

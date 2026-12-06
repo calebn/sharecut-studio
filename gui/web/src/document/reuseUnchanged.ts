@@ -160,7 +160,7 @@ export function reuseByKey<T>(
   let allReused = prev.length === next.length;
   const out = next.map((item, i) => {
     const old = byKey.get(keyOf(item));
-    if (old && same(old, item)) {
+    if (old && (old === item || same(old, item))) {
       if (prev[i] !== old) {
         allReused = false;
       }

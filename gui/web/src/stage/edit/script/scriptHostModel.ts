@@ -39,10 +39,18 @@ export type ScriptModelSource = {
 export function personOf(
   tracks: readonly TrackView[],
 ): (trackId: string, speaker: string) => PersonData {
+  const byId = new Map<string, { track: TrackView; index: number }>();
+  for (let i = 0; i < tracks.length; i += 1) {
+    const track = tracks[i]!;
+    if (!byId.has(track.id)) {
+      byId.set(track.id, { track, index: i });
+    }
+  }
   return (trackId, speaker) => {
-    const at = tracks.findIndex((track) => track.id === trackId);
+    const entry = byId.get(trackId);
+    const at = entry ? entry.index : -1;
     return {
-      name: speaker || tracks[at]?.speaker || trackId,
+      name: speaker || entry?.track.speaker || trackId,
       colorIndex: speakerColorIndex(at),
     };
   };
@@ -62,15 +70,17 @@ export function scriptHostModelOf(
   const silent = new Set<number>();
   const cutAway = new Set<string>();
   for (const utterance of utterances) {
+    const suppressedOnly = Boolean(utterance.suppressed_only);
     for (const word of wordsForUtterance(utterance)) {
       if (word.word_index == null) continue;
+      if (word.mappable !== false && !suppressedOnly) continue;
       const ref: ScriptWordRef = {
         trackId: utterance.track_id,
         sourceId: utterance.source_id ?? null,
         wordIndex: word.word_index,
       };
       if (word.mappable === false) cutAway.add(wordKey(ref));
-      if (!utterance.suppressed_only) continue;
+      if (!suppressedOnly) continue;
       const index = model.indexOf(ref);
       if (index !== undefined) silent.add(index);
     }

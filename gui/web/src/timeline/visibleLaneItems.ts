@@ -4,6 +4,9 @@ import {
   VIRTUALIZE_MIN_CLIPS,
 } from "./useLaneViewportWindow";
 
+/** Minimum pixel spacing between adjacent unretained seam/join marks before dense culling skips them. */
+export const MIN_SEAM_SPACING_PX = 12;
+
 /**
  * Original clip indices to keep mounted in a lane for the active viewport
  * window. Always retains the first and last clips plus any clip in `retainIds`
@@ -36,8 +39,9 @@ export function visibleClipIndices(opts: {
 }
 
 /**
- * Join pairs whose boundary falls inside the active viewport window or whose
- * clips/draft/roll state requires them to stay mounted.
+ * Join pairs whose boundary falls inside the active viewport window (and is not
+ * occluded by a closer neighbor when dense) or whose clips/draft/roll state
+ * requires them to stay mounted.
  */
 export function visibleJoinPairs<
   T extends { id: string; left: ClipRow; right: ClipRow },
@@ -57,10 +61,11 @@ export function visibleJoinPairs<
     activeJoinRightClipId,
     rollPreview,
   } = opts;
-  if (!window || zoomPxPerSec <= 0) {
+  const dense = joins.length > VIRTUALIZE_MIN_CLIPS;
+  if (zoomPxPerSec <= 0 || (!window && !dense)) {
     return joins;
   }
-  return joins.filter((j) => {
+  return joins.filter((j, i) => {
     if (
       retainClipIds.has(j.left.id) ||
       retainClipIds.has(j.right.id) ||
@@ -72,7 +77,24 @@ export function visibleJoinPairs<
       return true;
     }
     const joinPx = j.right.timeline_start * zoomPxPerSec;
-    return joinPx >= window.leftPx && joinPx <= window.rightPx;
+    if (window && (joinPx < window.leftPx || joinPx > window.rightPx)) {
+      return false;
+    }
+    if (dense) {
+      const prevPx =
+        i > 0 ? joins[i - 1]!.right.timeline_start * zoomPxPerSec : null;
+      const nextPx =
+        i + 1 < joins.length
+          ? joins[i + 1]!.right.timeline_start * zoomPxPerSec
+          : null;
+      if (
+        (prevPx !== null && Math.abs(joinPx - prevPx) < MIN_SEAM_SPACING_PX) ||
+        (nextPx !== null && Math.abs(nextPx - joinPx) < MIN_SEAM_SPACING_PX)
+      ) {
+        return false;
+      }
+    }
+    return true;
   });
 }
 
@@ -86,9 +108,14 @@ export type SeamItem = {
   right?: { id: string };
 };
 
+function seamXPx(seam: SeamItem, zoomPxPerSec: number): number {
+  return (seam.atSec ?? seam.joinSec ?? 0) * zoomPxPerSec;
+}
+
 /**
- * Original seam indices inside the active viewport window, plus any selected
- * or actively rolling seam.
+ * Original seam indices inside the active viewport window (excluding dense
+ * occluded seams when `seams.length > VIRTUALIZE_MIN_CLIPS`), plus any
+ * selected, rolling, or clip-retained seam.
  */
 export function visibleSeamIndices(opts: {
   seams: readonly SeamItem[];
@@ -96,9 +123,18 @@ export function visibleSeamIndices(opts: {
   window: LaneViewportWindow | null;
   selectedSeamId?: string | null;
   rollPreview?: { leftClipId: string; rightClipId: string } | null;
+  retainClipIds?: ReadonlySet<string>;
 }): number[] {
-  const { seams, zoomPxPerSec, window, selectedSeamId, rollPreview } = opts;
-  if (!window || zoomPxPerSec <= 0) {
+  const {
+    seams,
+    zoomPxPerSec,
+    window,
+    selectedSeamId,
+    rollPreview,
+    retainClipIds,
+  } = opts;
+  const dense = seams.length > VIRTUALIZE_MIN_CLIPS;
+  if (zoomPxPerSec <= 0 || (!window && !dense)) {
     return seams.map((_, i) => i);
   }
   const indices: number[] = [];
@@ -110,16 +146,30 @@ export function visibleSeamIndices(opts: {
       seam.id === selectedSeamId ||
       (rollPreview != null &&
         (leftId === rollPreview.leftClipId ||
-          rightId === rollPreview.rightClipId))
+          rightId === rollPreview.rightClipId)) ||
+      (retainClipIds != null &&
+        ((leftId != null && retainClipIds.has(leftId)) ||
+          (rightId != null && retainClipIds.has(rightId))))
     ) {
       indices.push(i);
       continue;
     }
-    const atSec = seam.atSec ?? seam.joinSec ?? 0;
-    const xPx = atSec * zoomPxPerSec;
-    if (xPx >= window.leftPx && xPx <= window.rightPx) {
-      indices.push(i);
+    const xPx = seamXPx(seam, zoomPxPerSec);
+    if (window && (xPx < window.leftPx || xPx > window.rightPx)) {
+      continue;
     }
+    if (dense) {
+      const prevPx = i > 0 ? seamXPx(seams[i - 1]!, zoomPxPerSec) : null;
+      const nextPx =
+        i + 1 < seams.length ? seamXPx(seams[i + 1]!, zoomPxPerSec) : null;
+      if (
+        (prevPx !== null && Math.abs(xPx - prevPx) < MIN_SEAM_SPACING_PX) ||
+        (nextPx !== null && Math.abs(nextPx - xPx) < MIN_SEAM_SPACING_PX)
+      ) {
+        continue;
+      }
+    }
+    indices.push(i);
   }
   return indices;
 }

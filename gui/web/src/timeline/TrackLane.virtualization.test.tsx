@@ -209,4 +209,74 @@ describe("TrackLane horizontal viewport virtualization", () => {
     expect(ids).toContain("c119");
     expect(ids).not.toContain("c4");
   });
+
+  it("coalesces dense narrow clips and culls occluded seams at fit-to-window while keeping retained items", () => {
+    const track = sampleTrack({ id: "host", label: "Host", speaker: "Host" });
+    const clips = Array.from({ length: CLIP_COUNT }, (_, i) =>
+      clipRow({
+        id: `c${i}`,
+        track_id: "host",
+        source_start: i * 12,
+        source_end: (i + 1) * 12,
+        timeline_start: i * 12,
+        timeline_end: (i + 1) * 12,
+        source_duration_sec: CLIP_COUNT * 12,
+        join_left_clip_id: i > 0 ? `c${i - 1}` : null,
+      }),
+    );
+    const zoomPxPerSec = 0.11;
+    const width = CLIP_COUNT * 12 * zoomPxPerSec;
+
+    useDawStore.setState({
+      projectPath: "/tmp/p.json",
+      project: minimalProject({
+        tracks: [track],
+        clips: { tracks: { host: clips }, clip_count: clips.length },
+        edit_boundaries: editBoundaries(clips),
+      }),
+      timelineViewportWidth: 1000,
+      scrollLeft: 0,
+    });
+
+    const onSeek = vi.fn();
+    const { container } = render(
+      <TrackLane
+        track={track}
+        trackIndex={0}
+        clips={clips}
+        width={width}
+        laneHeight={104}
+        zoomPxPerSec={zoomPxPerSec}
+        projectPath="/tmp/p.json"
+        selection={{ kind: "clip", id: "c60", trackId: "host" }}
+        showLevels={false}
+        envelopes={[]}
+        appliedRecords={[]}
+        pendingEdits={[]}
+        onSeek={onSeek}
+        onSelectClip={vi.fn()}
+        onSelectPending={vi.fn()}
+        onSelectSeam={vi.fn()}
+      />,
+    );
+
+    // Only endpoints (c0, c119) and selected c60 mount as interactive <ClipBlock>s.
+    expect(mountedClipIds(container)).toEqual(["c0", "c60", "c119"]);
+
+    // Narrow non-retained clips render as two aria-hidden coalesced LOD bars.
+    const lodRuns = container.querySelectorAll<HTMLElement>(
+      ".clip-block.clip-lod-run",
+    );
+    expect(lodRuns).toHaveLength(2);
+    expect(lodRuns[0]?.getAttribute("aria-hidden")).toBe("true");
+    expect(lodRuns[0]?.style.backgroundColor).toBe(
+      "var(--color-clip-dialogue-0)",
+    );
+
+    // Seams are 1.32px apart (< 12px); only the two seams adjacent to retained c60 stay mounted.
+    const seams = container.querySelectorAll<HTMLElement>(".seam-mark");
+    expect(
+      [...seams].map((el) => el.getAttribute("data-lane-seam-id")),
+    ).toEqual(["eb:c59:c60", "eb:c60:c61"]);
+  });
 });

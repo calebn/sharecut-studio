@@ -344,23 +344,28 @@ export function buildScriptModel(input: ScriptModelInput): ScriptModel {
     };
   });
 
-  const placements = placeEditBoundaries(
-    drafts.map((turn) => ({
-      trackId: turn.trackId,
-      words: turn.words.map((w) => ({
-        timelineStart: w.seek ?? Number.POSITIVE_INFINITY,
-        timelineEnd: w.end ?? Number.POSITIVE_INFINITY,
+  if (boundaries.length > 0) {
+    const placements = placeEditBoundaries(
+      drafts.map((turn) => ({
+        trackId: turn.trackId,
+        words: turn.words.map((w) => ({
+          timelineStart: w.seek ?? Number.POSITIVE_INFINITY,
+          timelineEnd: w.end ?? Number.POSITIVE_INFINITY,
+        })),
       })),
-    })),
-    boundaries,
-  );
-  // Later positions first, so earlier insertions keep their word offsets.
-  for (const placement of [...placements].reverse()) {
-    drafts[placement.turnIndex]?.words.splice(
-      placement.afterWordIndex + 1,
-      0,
-      ...cutWordsOf(placement.boundary, previews.get(placement.boundary) ?? []),
+      boundaries,
     );
+    // Later positions first, so earlier insertions keep their word offsets.
+    for (const placement of [...placements].reverse()) {
+      drafts[placement.turnIndex]?.words.splice(
+        placement.afterWordIndex + 1,
+        0,
+        ...cutWordsOf(
+          placement.boundary,
+          previews.get(placement.boundary) ?? [],
+        ),
+      );
+    }
   }
 
   const refs: ScriptWordRef[] = [];
