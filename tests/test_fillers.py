@@ -1050,7 +1050,7 @@ def test_periodic_phrase_restart_stays_bounded_after_proposal_coalescing(monkeyp
         for index, text in enumerate(("a", "b", "a", "b", "a", "b"))
     ]
     project = _project_with_transcript(words)
-    monkeypatch.setattr(tighten_module, "build_track_audio_caches", lambda *_args: {})
+    monkeypatch.setattr(tighten_module, "build_track_audio_caches", lambda *_args, **_kwargs: {})
 
     def analyze(_project, candidate, _defaults, *, audio_cache=None, **_context):
         return _AnalyzedCut(
@@ -2696,7 +2696,7 @@ def test_propose_tighten_edits_resolves_intensity(monkeypatch):
         seen.append(defaults["tighten"])
         return []
 
-    monkeypatch.setattr(tighten_module, "build_track_audio_caches", lambda *_a: {})
+    monkeypatch.setattr(tighten_module, "build_track_audio_caches", lambda *_a, **_k: {})
     monkeypatch.setattr(tighten_module, "_add_acoustic_candidates", lambda cands, *_a, **_k: cands)
     monkeypatch.setattr(tighten_module, "_collect_candidates", fake_collect)
 
@@ -2724,7 +2724,7 @@ def test_analyze_fillers_and_pauses_resolves_intensity(monkeypatch):
         seen.append(defaults["tighten"])
         return []
 
-    monkeypatch.setattr(fillers_module, "build_track_audio_caches", lambda *_a: {})
+    monkeypatch.setattr(fillers_module, "build_track_audio_caches", lambda *_a, **_k: {})
     monkeypatch.setattr(fillers_module, "_add_acoustic_candidates", lambda cands, *_a, **_k: cands)
     monkeypatch.setattr(fillers_module, "_collect_candidates", fake_collect)
 
