@@ -51,7 +51,7 @@ from podcast_mcp.models import (
 )
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.document.pending_mapper import map_pending_edits_to_timeline
+from podcast_mcp.services.document import map_pending_edits_to_timeline
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_FIXTURE_DIR = ROOT / "tests" / "fixtures" / "aligned_dialogue"
