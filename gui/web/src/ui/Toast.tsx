@@ -294,7 +294,7 @@ function ToastCard({
         </span>
       ) : null}
       {progress ? (
-        <span className="ui-toast-message">
+        <span className="ui-toast-message ui-toast-message--progress">
           <span id={messageId}>{toast.message}</span>
           <span className="ui-toast-progress-detail">{progress.detail}</span>
         </span>
