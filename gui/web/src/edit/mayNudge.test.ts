@@ -34,4 +34,26 @@ describe("mayNudge on a pending suggestion", () => {
       } as never),
     ).toBe(false);
   });
+
+  it.each([
+    ["add_chapter", { type: "add_chapter", timebase: "timeline" }],
+    ["apply_ducking", { type: "apply_ducking", timebase: "timeline" }],
+    ["set_envelope", { type: "set_envelope", timebase: "timeline" }],
+    ["split", { type: "split", timebase: "timeline" }],
+    ["timeline timebase", { type: "remove", timebase: "timeline" }],
+    [
+      "exact_range",
+      { type: "remove", exact_range: { kind: "exact_range", intervals: [] } },
+    ],
+  ])("refuses to nudge %s", (_label, patch) => {
+    const blocked = minimalProject({
+      pending_edits: [{ ...edit, ...patch } as PendingEditView],
+    });
+    expect(
+      mayNudge(access(false), blocked, {
+        kind: "pending",
+        editId: "ed1",
+      } as never),
+    ).toBe(false);
+  });
 });

@@ -14,6 +14,9 @@ describe("pendingTypeLabel", () => {
     expect(pendingTypeLabel("remove")).toBe("Cut");
     expect(pendingTypeLabel("mute")).toBe("Mute");
     expect(pendingTypeLabel("split")).toBe("Split");
+    expect(pendingTypeLabel("add_chapter")).toBe("Chapter");
+    expect(pendingTypeLabel("apply_ducking")).toBe("Music ducking");
+    expect(pendingTypeLabel("set_envelope")).toBe("Volume envelope");
     expect(pendingTypeLabel("swap")).toBe("Swap");
   });
 });
@@ -31,6 +34,9 @@ describe("pendingReasonLabel", () => {
     ["nl:range", "other", "Agent edit (time range)"],
     ["nl:manual", "other", "Agent edit"],
     ["nl:words", "other", "Agent edit (selected words)"],
+    ["nl:chapter", "proposal", "Agent edit (chapter)"],
+    ["nl:ducking", "proposal", "Agent edit (music ducking)"],
+    ["nl:envelope", "proposal", "Agent edit (volume envelope)"],
     ["other", "other", "Other"],
     ["nl:match:the end", "other", "Agent edit (matched text)"],
     ["nl:utterance:u7", "other", "Agent edit (utterance)"],
@@ -107,6 +113,73 @@ describe("pendingListRowLabel", () => {
         tracks,
       ),
     ).toBe('Dani\'s cut at 30:26.1 · Filler word "um"');
+  });
+
+  it("formats trackless chapters and track proposals on the timeline clock without 's cut", () => {
+    const tracks = [sampleTrack({ id: "music", label: "Music" })];
+    const base = {
+      source_start: null,
+      source_end: null,
+      source_start_timeline: null,
+      source_end_timeline: null,
+      timeline_spans: [],
+      mappable: true,
+      crossfade_ms: null,
+      boundary_mode: null,
+      cut_confidence: null,
+      review_required: true,
+      kind: "proposal" as const,
+      harsh: false,
+      applied: false,
+      suggest_reason: null,
+      timebase: "timeline",
+    };
+    expect(
+      pendingListRowLabel(
+        {
+          ...base,
+          id: "ch1",
+          track_id: "",
+          track_ids: [],
+          type: "add_chapter",
+          reason: "nl:chapter",
+          timeline_start: 65,
+          timeline_end: 65,
+          chapter_title: "Deep Dive",
+        },
+        tracks,
+      ),
+    ).toBe("Chapter at 1:05.0 · Deep Dive");
+    expect(
+      pendingListRowLabel(
+        {
+          ...base,
+          id: "duck1",
+          track_id: "music",
+          track_ids: ["music"],
+          type: "apply_ducking",
+          reason: "nl:ducking",
+          timeline_start: 4.5,
+          timeline_end: 14.5,
+        },
+        tracks,
+      ),
+    ).toBe("Music · Music ducking at 0:04.5 · Agent edit (music ducking)");
+    expect(
+      pendingListRowLabel(
+        {
+          ...base,
+          id: "env1",
+          track_id: "music",
+          track_ids: ["music"],
+          type: "set_envelope",
+          reason: "nl:envelope",
+          timeline_start: 0,
+          timeline_end: 10,
+        },
+        tracks,
+      ),
+    ).toBe("Music · Volume envelope at 0:00.0 · Agent edit (volume envelope)");
   });
 });
 

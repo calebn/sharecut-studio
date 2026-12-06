@@ -102,7 +102,7 @@ class CutActionPolicy:
 
 # Review item kinds, the queue-group vocabulary the Review stage sends on every pending edit.
 # ``unsure-word`` is deliberately absent: it is a separate per-edit list, not a kind.
-ReviewKind = Literal["filler", "pause", "repeat", "false-start", "sound", "other"]
+ReviewKind = Literal["filler", "pause", "repeat", "false-start", "sound", "proposal", "other"]
 
 
 # (sound kind, label, default action, editorial, proposal review, review kind)

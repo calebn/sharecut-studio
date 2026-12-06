@@ -1,6 +1,14 @@
 import type { ClipRow, JoinMode } from "../types/project";
 
-export type EditType = "cut" | "fade" | "crossfade" | "mute" | "split";
+export type EditType =
+  | "cut"
+  | "fade"
+  | "crossfade"
+  | "mute"
+  | "split"
+  | "chapter"
+  | "ducking"
+  | "envelope";
 
 export type EditMarkerKind =
   | "join-cut"
@@ -9,6 +17,9 @@ export type EditMarkerKind =
   | "pending-remove"
   | "pending-mute"
   | "pending-split"
+  | "pending-chapter"
+  | "pending-ducking"
+  | "pending-envelope"
   | "applied-seam"
   | "applied-edge"
   | "applied-mute";
@@ -35,6 +46,9 @@ export const EDIT_MARKERS = {
   "pending-remove": { type: "cut", label: "Cut" },
   "pending-mute": { type: "mute", label: "Mute" },
   "pending-split": { type: "split", label: "Split" },
+  "pending-chapter": { type: "chapter", label: "Chapter" },
+  "pending-ducking": { type: "ducking", label: "Music ducking" },
+  "pending-envelope": { type: "envelope", label: "Volume envelope" },
   "applied-seam": { type: "cut", label: "Cut" },
   "applied-edge": { type: "split", label: "Edge" },
   "applied-mute": { type: "mute", label: "Mute" },
@@ -63,6 +77,9 @@ const PENDING_KIND_OF_TYPE: Record<string, PendingMarkerKind> = {
   remove: "pending-remove",
   mute: "pending-mute",
   split: "pending-split",
+  add_chapter: "pending-chapter",
+  apply_ducking: "pending-ducking",
+  set_envelope: "pending-envelope",
 };
 
 export function knownPendingKind(type: string): PendingMarkerKind | null {

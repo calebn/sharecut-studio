@@ -1,6 +1,7 @@
 import { canRetimePendingEdit, canSuggestStructural } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
 import type { PendingEditView } from "../types/project";
+import { isPendingProposalOp } from "../utils/edits";
 import { pendingEditTimingFieldId } from "../utils/pendingEditTimingField";
 import { pendingOffersCut } from "../utils/pendingOffersCut";
 import { toastCopy } from "../utils/toastCatalog";
@@ -46,6 +47,8 @@ export function focusPendingTimingField(editId: string): void {
     !edit ||
     edit.type === "split" ||
     edit.exact_range ||
+    edit.timebase === "timeline" ||
+    isPendingProposalOp(edit.type) ||
     !canSuggestStructural(
       initial.projectPath,
       initial.guestMode,
@@ -113,7 +116,10 @@ export const EXACT_RANGE_REVIEW_REASON =
   "Only the host or an Editor can review exact range proposals.";
 
 export function pendingAcceptRoute(
-  edit: Pick<PendingEditView, "type" | "exact_range" | "suggested_action">,
+  edit: Pick<
+    PendingEditView,
+    "type" | "exact_range" | "suggested_action" | "timebase"
+  >,
 ): "own" | "cut" {
   return edit.suggested_action === "leave" ||
     (pendingOffersCut(edit) && edit.suggested_action !== "cut")
@@ -127,7 +133,10 @@ export type PendingBarWords = {
 };
 
 export function pendingBarWords(
-  edit: Pick<PendingEditView, "type" | "exact_range" | "suggested_action">,
+  edit: Pick<
+    PendingEditView,
+    "type" | "exact_range" | "suggested_action" | "timebase"
+  >,
 ): PendingBarWords {
   if (pendingOffersCut(edit)) {
     return {

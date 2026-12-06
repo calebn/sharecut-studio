@@ -4,17 +4,8 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from podcast_mcp.edits.cut_policy import review_fields
-from podcast_mcp.edits.pending_preview import preview_window_for_edit
-from podcast_mcp.edits.tighten_hits import (
-    is_harsh_tighten_hit,
-    is_listen_one_by_one_hit,
-    join_risk_from_decision,
-    why_line,
-)
 from podcast_mcp.edits.timeline_span import (
     map_source_span_fields,
-    source_remove_timeline_spans,
     timeline_span_dicts,
 )
 from podcast_mcp.engines.clips_ops import clips_for_track
@@ -34,138 +25,18 @@ from podcast_mcp.engines.utterance_runs import (
     utterance_text,
     word_in_source_window,
 )
+from podcast_mcp.gui.pending_mapper import (
+    map_pending_edits_to_timeline as map_pending_edits_to_timeline,
+)
 from podcast_mcp.models import (
     AppliedEditRecord,
     Clip,
-    EditDecision,
-    EditDecisionType,
     EpisodeProject,
     Transcript,
 )
 from podcast_mcp.services.collaboration import GuestWords
 from podcast_mcp.util.intervals import HalfOpenIntervalIndex
-from podcast_mcp.util.timebase import SourceSec, TimelineSec
-
-
-def map_pending_edits_to_timeline(
-    project: EpisodeProject,
-    decisions: list[EditDecision],
-    *,
-    unsure_words: Mapping[str, Sequence[Mapping[str, Any]]] | None = None,
-) -> list[dict[str, Any]]:
-    """Map pending edit decisions from source clock to timeline intervals.
-
-    ``unsure_words`` maps an edit id to the unsure transcript words inside its cut (the
-    document layer decides which; ``TranscriptService.unsure_words_for``). With it, each row
-    carries ``unsure_words`` and ``unsure_count``; without it, rows omit both.
-    """
-    timeline = SessionTimeline(project)
-    speaker_names = {t.id: t.speaker for t in project.tracks}
-    rows: list[dict[str, Any]] = []
-    for decision in decisions:
-        type_val = decision.type.value if hasattr(decision.type, "value") else str(decision.type)
-        track_ids = list(decision.track_ids or ([decision.track_id] if decision.track_id else []))
-        timeline_start: float | None
-        timeline_end: float | None
-        source_start_timeline: float | None
-        source_end_timeline: float | None
-        if decision.exact_range is not None:
-            from podcast_mcp.edits.range_target import range_is_current
-
-            target = decision.exact_range
-            track_ids = target.track_ids
-            timeline_spans = [r.model_dump() for r in target.intervals]
-            timeline_start, timeline_end = target.intervals[0].start, target.intervals[-1].end
-            source_start = source_end = None
-            source_start_timeline = source_end_timeline = None
-            mappable = range_is_current(project, target)
-        elif type_val == "split" or decision.timebase == "timeline":
-            at = float(decision.start)
-            mappable = True
-            timeline_start = at
-            raw_end = float(decision.end)
-            timeline_end = at if abs(raw_end - at) < 1e-9 else raw_end
-            timeline_spans = [{"start": timeline_start, "end": max(timeline_end, at)}]
-            source_start = source_end = at
-            source_start_timeline = source_end_timeline = None
-        elif decision.track_id is None:
-            mappable, timeline_spans, timeline_start, timeline_end = False, [], None, None
-            source_start, source_end = decision.start, decision.end
-            source_start_timeline = source_end_timeline = None
-        else:
-            source_scoped = (
-                type_val == EditDecisionType.REMOVE.value
-                and decision.timebase == "source"
-                and (decision.source_id is not None or decision.source_timeline_span is not None)
-            )
-            if source_scoped:
-                projected = source_remove_timeline_spans(project, decision)
-                timeline_spans = projected or []
-                mappable = projected is not None
-                timeline_start = timeline_spans[0]["start"] if timeline_spans else None
-                timeline_end = timeline_spans[-1]["end"] if timeline_spans else None
-            else:
-                mappable, timeline_spans, timeline_start, timeline_end = map_source_span_fields(
-                    timeline, decision.track_id, decision.start, decision.end
-                )
-            source_start, source_end = decision.start, decision.end
-            if source_scoped:
-                source_start_timeline, source_end_timeline = timeline_start, timeline_end
-            else:
-                start_pt = timeline.source_to_timeline(
-                    decision.track_id, SourceSec(float(source_start))
-                )
-                end_pt = timeline.source_to_timeline(
-                    decision.track_id, SourceSec(float(source_end))
-                )
-                source_start_timeline = float(start_pt) if start_pt is not None else None
-                source_end_timeline = float(end_pt) if end_pt is not None else None
-        preview = preview_window_for_edit(project, decision)
-        rows.append(
-            {
-                "exact_range": decision.exact_range.model_dump(mode="json")
-                if decision.exact_range
-                else None,
-                "id": decision.id,
-                "author": decision.author,
-                "track_id": decision.track_id or "",
-                "track_ids": track_ids,
-                "type": type_val,
-                "reason": decision.reason,
-                "source_start": source_start,
-                "source_end": source_end,
-                "timeline_start": timeline_start,
-                "timeline_end": timeline_end,
-                "source_start_timeline": source_start_timeline,
-                "source_end_timeline": source_end_timeline,
-                "timeline_spans": timeline_spans,
-                "mappable": mappable,
-                "suggest_reason": preview.suggest_reason,
-                "crossfade_ms": decision.crossfade_ms,
-                "boundary_mode": decision.boundary_mode,
-                "cut_confidence": decision.cut_confidence,
-                "review_required": decision.review_required,
-                "applied": decision.applied,
-                "timebase": decision.timebase,
-                "scope": decision.scope,
-                "join_risk": join_risk_from_decision(decision),
-                "harsh": is_harsh_tighten_hit(decision),
-                "listen_one_by_one": is_listen_one_by_one_hit(decision),
-                **_unsure_fields(unsure_words, decision.id),
-                **review_fields(decision.reason),
-                "why": why_line(decision, speaker_name=speaker_names.get(decision.track_id or "")),
-            }
-        )
-    return rows
-
-
-def _unsure_fields(
-    unsure_words: Mapping[str, Sequence[Mapping[str, Any]]] | None, edit_id: str
-) -> dict[str, Any]:
-    if unsure_words is None:
-        return {}
-    words = unsure_words.get(edit_id, [])
-    return {"unsure_words": words, "unsure_count": len(words)}
+from podcast_mcp.util.timebase import TimelineSec
 
 
 @dataclass(frozen=True)

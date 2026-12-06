@@ -1827,4 +1827,107 @@ describe("PendingEditBody", () => {
       expect(updatePendingEdit).not.toHaveBeenCalled();
     });
   });
+
+  describe("pending chapter, ducking, and envelope proposals", () => {
+    it("renders chapter proposal heading, read-only timeline position, metadata, and passes axe", async () => {
+      const chapter: PendingEditView = {
+        ...sessionCut,
+        id: "ch1",
+        track_id: "",
+        track_ids: [],
+        type: "add_chapter",
+        reason: "nl:chapter",
+        source_start: null,
+        source_end: null,
+        source_start_timeline: null,
+        source_end_timeline: null,
+        timeline_start: 65,
+        timeline_end: 65,
+        timeline_spans: [{ start: 65, end: 65 }],
+        timebase: "timeline",
+        kind: "proposal",
+        label: "Chapter",
+        chapter_title: "Deep Dive",
+        chapter_url: "https://example.com/deep",
+        why: "Chapter “Deep Dive”",
+        suggest_reason: "A chapter marker does not change the audio.",
+      };
+      useDawStore
+        .getState()
+        .hydrate("/tmp/p.json", minimalProject({ pending_edits: [chapter] }));
+      const { container } = render(<PendingEditBody edit={chapter} />);
+      expect(
+        screen.getByRole("heading", { name: "Pending chapter" }),
+      ).toBeVisible();
+      expect(screen.getAllByText("1:05.000").length).toBeGreaterThanOrEqual(1);
+      expect(screen.getByText("Deep Dive")).toBeVisible();
+      expect(screen.getByText("https://example.com/deep")).toBeVisible();
+      expect(screen.queryByRole("spinbutton")).toBeNull();
+      expect(screen.getByRole("button", { name: "Approve" })).toBeVisible();
+      expect(screen.getByRole("button", { name: "Reject" })).toBeVisible();
+      await expectNoA11yViolations(container);
+    });
+
+    it("renders ducking and volume envelope proposal summaries without source scrubbers", async () => {
+      const ducking: PendingEditView = {
+        ...sessionCut,
+        id: "duck1",
+        track_id: "music",
+        track_ids: ["music"],
+        type: "apply_ducking",
+        reason: "nl:ducking",
+        source_start: null,
+        source_end: null,
+        source_start_timeline: null,
+        source_end_timeline: null,
+        timeline_start: 2,
+        timeline_end: 12,
+        timeline_spans: [{ start: 2, end: 12 }],
+        timebase: "timeline",
+        kind: "proposal",
+        label: "Music ducking",
+        ducking_depth_db: -15,
+        ducking_region_count: 3,
+        point_count: 12,
+        why: "Duck music (-15 dB)",
+      };
+      useDawStore.getState().hydrate(
+        "/tmp/p.json",
+        minimalProject({
+          pending_edits: [ducking],
+          tracks: [sampleTrack({ id: "music", label: "Music" })],
+        }),
+      );
+      const { rerender, container } = render(
+        <PendingEditBody edit={ducking} />,
+      );
+      expect(
+        screen.getByRole("heading", { name: "Pending music ducking" }),
+      ).toBeVisible();
+      expect(screen.getByText("0:02.000 – 0:12.000")).toBeVisible();
+      expect(screen.getByText("-15 dB")).toBeVisible();
+      expect(screen.getByText("3")).toBeVisible();
+      expect(screen.getByText("12")).toBeVisible();
+      expect(screen.queryByRole("spinbutton")).toBeNull();
+      await expectNoA11yViolations(container);
+
+      const envelope: PendingEditView = {
+        ...ducking,
+        id: "env1",
+        type: "set_envelope",
+        reason: "nl:envelope",
+        label: "Volume envelope",
+        ducking_depth_db: null,
+        ducking_region_count: null,
+        point_count: 4,
+        why: "Set Music volume envelope",
+      };
+      rerender(<PendingEditBody edit={envelope} />);
+      expect(
+        screen.getByRole("heading", { name: "Pending volume envelope" }),
+      ).toBeVisible();
+      expect(screen.getByText("4")).toBeVisible();
+      expect(screen.queryByRole("spinbutton")).toBeNull();
+    });
+  });
 });

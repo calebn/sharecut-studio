@@ -47,6 +47,38 @@ describe("pendingOffersCut", () => {
     ["an absent action", { type: "remove" }],
     ["a split", { type: "split", suggested_action: "cut" as const }],
     [
+      "an add_chapter proposal",
+      {
+        type: "add_chapter",
+        timebase: "timeline",
+        suggested_action: "cut" as const,
+      },
+    ],
+    [
+      "an apply_ducking proposal",
+      {
+        type: "apply_ducking",
+        timebase: "timeline",
+        suggested_action: "lower" as const,
+      },
+    ],
+    [
+      "a set_envelope proposal",
+      {
+        type: "set_envelope",
+        timebase: "timeline",
+        suggested_action: "cut" as const,
+      },
+    ],
+    [
+      "a timeline-clock edit",
+      {
+        type: "remove",
+        timebase: "timeline",
+        suggested_action: "cut" as const,
+      },
+    ],
+    [
       "an exact range",
       {
         type: "remove",
@@ -107,10 +139,23 @@ describe("pendingBarWords", () => {
     );
   });
 
-  it("says Approve and Reject for a split and an exact range whatever they suggest", () => {
+  it("says Approve and Reject for a split, pending proposals, and an exact range whatever they suggest", () => {
     expect(pendingBarWords({ type: "split", suggested_action: "cut" })).toEqual(
       approveWords,
     );
+    for (const type of [
+      "add_chapter",
+      "apply_ducking",
+      "set_envelope",
+    ] as const) {
+      expect(
+        pendingBarWords({
+          type,
+          timebase: "timeline",
+          suggested_action: null,
+        }),
+      ).toEqual(approveWords);
+    }
     expect(
       pendingBarWords({
         type: "remove",

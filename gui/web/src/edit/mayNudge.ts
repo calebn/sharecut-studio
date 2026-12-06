@@ -5,6 +5,7 @@ import {
 } from "../shareMode";
 import type { DawState } from "../state/types";
 import type { ProjectView } from "../types/project";
+import { isPendingProposalOp } from "../utils/edits";
 import type { NudgeField } from "./nudge";
 
 type Access = Pick<
@@ -29,6 +30,10 @@ export function mayNudge(s: Access, project: ProjectView, field: NudgeField) {
       const edit = project.pending_edits.find((e) => e.id === field.editId);
       return (
         edit != null &&
+        !edit.exact_range &&
+        edit.type !== "split" &&
+        edit.timebase !== "timeline" &&
+        !isPendingProposalOp(edit.type) &&
         canRetimePendingEdit(
           s.projectPath,
           s.shareCapabilities,

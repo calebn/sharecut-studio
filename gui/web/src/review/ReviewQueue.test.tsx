@@ -2150,4 +2150,38 @@ describe("ReviewQueue header chrome", () => {
     expect(hostItem.querySelector(".sr-only")).toHaveTextContent(/^Host, 2$/);
     expect(guestItem.querySelector(".sr-only")).toHaveTextContent(/^Guest, 1$/);
   });
+
+  it("renders proposal items in the Proposals group and passes axe", async () => {
+    const proposal: ReviewItem = {
+      id: "edit:ch1",
+      kind: "proposal",
+      at: 65,
+      savedSeconds: 0,
+    };
+    const { container } = render(
+      <ReviewQueue
+        items={[proposal]}
+        content={() => ({
+          row: { snippet: "Deep Dive", time: "1:05" },
+          card: {
+            title: "Deep Dive",
+            time: "1:05",
+            why: "Chapter “Deep Dive”",
+          },
+        })}
+        selectedId={proposal.id}
+        filter="all"
+        onFilter={vi.fn()}
+        onSelect={vi.fn()}
+        onVerb={vi.fn()}
+        onKeep={vi.fn()}
+      />,
+    );
+    expect(
+      screen.getByRole("region", { name: "Proposals" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Deep Dive")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Approve all/i })).toBeNull();
+    await expectNoA11yViolations(container);
+  });
 });

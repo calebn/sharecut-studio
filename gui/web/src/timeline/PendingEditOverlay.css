@@ -1,0 +1,23 @@
+.pending-overlay.chapter::before {
+  border-color: var(--color-mark-chapter);
+  background: var(--color-warning-subtle);
+}
+
+.pending-overlay.ducking::before {
+  border-color: var(--color-mark-ducking);
+  background: var(--color-envelope-subtle);
+}
+
+.pending-overlay.envelope::before {
+  border-color: var(--color-mark-envelope);
+  background: var(--color-envelope-subtle);
+}
+
+.pending-overlay.chapter.selected::before {
+  outline-color: var(--color-mark-chapter);
+}
+
+.pending-overlay.ducking.selected::before,
+.pending-overlay.envelope.selected::before {
+  outline-color: var(--color-mark-envelope);
+}

@@ -6,6 +6,7 @@ export type DecisionKind =
   | "unsure-word"
   | "comment"
   | "pickup"
+  | "proposal"
   | "filler"
   | "pause"
   | "repeat"
@@ -50,6 +51,13 @@ export const KIND_META: Readonly<Record<DecisionKind, DecisionKindMeta>> = {
     icon: "replace",
     verb: "replace",
     keepLabel: "Skip",
+    wave: false,
+  },
+  proposal: {
+    label: "Proposal",
+    icon: "sliders-horizontal",
+    verb: "approve",
+    keepLabel: "Reject",
     wave: false,
   },
   filler: { label: "Filler", icon: "scissors", verb: "cut", wave: true },

@@ -67,6 +67,7 @@ import {
   resolveCommentActor,
   sessionDisplayName,
 } from "../../utils/commentAuthor";
+import { isNonSplitTimelineOp, isPendingProposalOp } from "../../utils/edits";
 import { isKept, newPostKey } from "../../utils/keptPost";
 import {
   pendingReasonLabel,
@@ -81,6 +82,7 @@ import type { PreviewMode } from "../../utils/playRange";
 import { formatTimeMs } from "../../utils/time";
 import { commentCardOf } from "../hosts/commentCardData";
 import { PendingPreview } from "./PendingPreview";
+import { PendingProposalSummary } from "./pendingProposalSummary";
 import { usePendingEditWarm } from "./usePendingEditWarm";
 
 type TimingCapture = Readonly<{
@@ -131,9 +133,13 @@ export function PendingEditBody({
     shareAuthor: s.shareAuthor,
     frozenReview: s.frozenReview,
   }));
+  const isSplit = edit.type === "split";
+  const isProposal = isPendingProposalOp(edit.type);
+  const timelineOnly = isNonSplitTimelineOp(edit);
   const canApply = canReviewPendingEdit(projectPath, shareCapabilities);
   const canNudge =
     !edit.exact_range &&
+    !timelineOnly &&
     edit.source_start != null &&
     edit.source_end != null &&
     canRetimePendingEdit(
@@ -162,7 +168,6 @@ export function PendingEditBody({
     settlement,
     setQueued,
   } = useQueuedReviewNotice(projectPath, edit.id);
-  const isSplit = edit.type === "split";
   const timingBusy = busy || queued || checkingQueue;
   const timingWait = useDisabledReasonNote(
     queuedNoticeText ?? (canNudge && busy ? BUSY_REASON : undefined),
@@ -526,10 +531,9 @@ export function PendingEditBody({
   const tlStart = edit.timeline_start ?? edit.source_start;
   const combinedError = error ?? threadError;
 
-  const title = edit.exact_range
-    ? `Pending ${pendingTypeLabel(edit.type).toLowerCase()}`
-    : isSplit
-      ? "Pending split"
+  const title =
+    edit.exact_range || isSplit || isProposal
+      ? `Pending ${pendingTypeLabel(edit.type).toLowerCase()}`
       : "Pending edit";
   const shownEdge = (edge: "start" | "end") =>
     enteredEdge?.edge === edge
@@ -575,6 +579,9 @@ export function PendingEditBody({
             .join(" · ")}
         </p>
       );
+    if (timelineOnly) {
+      return <PendingProposalSummary edit={edit} />;
+    }
     if (!canNudge)
       return (
         <p className="sys-decision-why sys-mono">

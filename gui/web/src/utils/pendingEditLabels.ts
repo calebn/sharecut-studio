@@ -8,6 +8,7 @@ import {
   isPermanentRejection,
 } from "./apiError";
 import { knownPendingKind, markerLabel } from "./editMarkerRegistry";
+import { isPendingProposalOp } from "./edits";
 import { capitalize } from "./format";
 import { isTightenClass, type TightenClass } from "./tightenHits";
 import { clockLabel } from "./time";
@@ -56,12 +57,24 @@ export function pendingListRowLabel(
   tracks: readonly TrackView[],
 ): string {
   const track = tracks.find((t) => t.id === edit.track_id);
-  const who = track?.speaker ?? track?.label ?? edit.track_id;
+  const who = edit.track_id
+    ? (track?.speaker ?? track?.label ?? edit.track_id)
+    : "";
+  if (isPendingProposalOp(edit.type) || edit.type === "split") {
+    const typeLabel = pendingTypeLabel(edit.type);
+    const at = clockLabel(edit.timeline_start ?? edit.source_start);
+    const detail =
+      edit.chapter_title ?? pendingReasonLabel(edit.reason, edit.kind);
+    const subject = who ? `${who} · ${typeLabel}` : typeLabel;
+    return `${subject} at ${at} · ${detail}`;
+  }
   const kind = edit.kind === "pause" ? "pause trim" : "cut";
   const at = clockLabel(edit.source_start);
   const detail =
     pendingReasonLabel(edit.reason, edit.kind) ?? pendingTypeLabel(edit.type);
-  return `${who}'s ${kind} at ${at} · ${detail}`;
+  return who
+    ? `${who}'s ${kind} at ${at} · ${detail}`
+    : `${kind} at ${at} · ${detail}`;
 }
 
 /**

@@ -1,7 +1,7 @@
 import type { PendingKind } from "../types/project";
 
-/** The server kinds that make a pending edit a tighten hit: everything but `other`. */
-export type TightenClass = Exclude<PendingKind, "other">;
+/** The server kinds that make a pending edit a tighten hit: everything but `other` and `proposal`. */
+export type TightenClass = Exclude<PendingKind, "other" | "proposal">;
 
 const TIGHTEN_CLASS_SET: Record<TightenClass, true> = {
   filler: true,

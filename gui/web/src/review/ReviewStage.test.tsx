@@ -2107,4 +2107,40 @@ describe("gated Find more Check the transcript under filters", () => {
       }),
     ).toBeNull();
   });
+
+  it("renders proposal cards with Approve and Reject and no waveform", () => {
+    const proposal: ReviewItem = {
+      id: "edit:ch1",
+      kind: "proposal",
+      at: 65,
+      savedSeconds: 0,
+    };
+    const onDecide = vi.fn();
+    render(
+      <ReviewStage
+        items={[proposal]}
+        selectedId={proposal.id}
+        content={() => ({
+          row: { snippet: "Deep Dive", time: "1:05" },
+          card: {
+            title: "Deep Dive",
+            time: "1:05",
+            why: "Chapter “Deep Dive”",
+          },
+        })}
+        duration={120}
+        filter="all"
+        looksRight={new Set()}
+        onSelect={vi.fn()}
+        onFilter={vi.fn()}
+        onLooksRight={vi.fn()}
+        onDecide={onDecide}
+      />,
+    );
+    expect(
+      screen.getByRole("region", { name: "Proposals" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Approve" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Reject" })).toBeInTheDocument();
+  });
 });

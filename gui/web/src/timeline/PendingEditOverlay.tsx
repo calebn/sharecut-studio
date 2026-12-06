@@ -3,6 +3,7 @@ import { updatePendingEdit } from "../api";
 import { canRetimePendingEdit, canSuggestStructural } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
 import { useDaw } from "../state/useDaw";
+import { isPendingProposalOp } from "../utils/edits";
 import { EMPTY_OBJ } from "../utils/empty";
 import {
   PendingEditOverlayView,
@@ -57,6 +58,8 @@ export const PendingEditOverlay = memo(function PendingEditOverlay(
           state.frozenReview,
         ) ||
         current.exact_range ||
+        current.timebase === "timeline" ||
+        isPendingProposalOp(current.type) ||
         current.source_start !== expectedSourceStart ||
         current.source_end !== expectedSourceEnd
       ) {
