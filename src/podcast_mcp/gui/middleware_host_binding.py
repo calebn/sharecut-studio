@@ -14,11 +14,13 @@ as well, because a request with no Origin and no Referer would otherwise pass.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from urllib.parse import urlparse
 
-from starlette.middleware.base import BaseHTTPMiddleware
-from starlette.requests import Request
+from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
+from starlette.requests import HTTPConnection, Request
 from starlette.responses import JSONResponse, Response
+from starlette.websockets import WebSocket
 
 from podcast_mcp.services.session_sync import is_loopback_host
 from podcast_mcp.util import host_platform
@@ -115,7 +117,7 @@ def origin_is_self(origin: str | None, listen_port: int | None) -> bool:
     return parsed.scheme == "http" and parsed.netloc == f"127.0.0.1:{listen_port}"
 
 
-def fetch_site_refused(headers) -> bool:
+def fetch_site_refused(headers: Mapping[str, str]) -> bool:
     """True when a browser says the request is cross-site or same-site but not this origin.
 
     Only a host whose loopback is not trusted asks. A request with no ``Origin`` and no
@@ -129,7 +131,7 @@ def fetch_site_refused(headers) -> bool:
     return site in {"cross-site", "same-site"}
 
 
-def _origin_allowed(origin: str | None, connection) -> bool:
+def _origin_allowed(origin: str | None, connection: HTTPConnection) -> bool:
     if host_platform.current().loopback_is_trusted:
         return origin_is_loopback(origin)
     return origin_is_self(origin, getattr(connection.app.state, "listen_port", None))
@@ -153,7 +155,7 @@ def _is_exchange_navigation(path: str) -> bool:
     return path == EXCHANGE_PATH and not host_platform.current().loopback_is_trusted
 
 
-def websocket_host_binding_denied(websocket) -> str | None:
+def websocket_host_binding_denied(websocket: WebSocket) -> str | None:
     """Return a close reason when Host/Origin/Referer fail for host GUI websockets.
 
     ``BaseHTTPMiddleware`` does not run for WebSocket scopes, so session/document
@@ -176,7 +178,7 @@ def websocket_host_binding_denied(websocket) -> str | None:
 class HostOriginBindingMiddleware(BaseHTTPMiddleware):
     """Block DNS-rebind Host and non-loopback browser Origin on host APIs."""
 
-    async def dispatch(self, request: Request, call_next) -> Response:
+    async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
         path = request.url.path
         if _is_bound(path):
             host = request.headers.get("host") or ""

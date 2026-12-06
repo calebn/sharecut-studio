@@ -6,6 +6,7 @@ import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from podcast_mcp.models import TranscriptsSection
 from podcast_mcp.util.text import normalize_text
@@ -404,7 +405,7 @@ def cross_speaker_offsets_from_transcripts(
     speaker_track_ids: list[tuple[str, str]],
     words_by_track: dict[str, list[WordToken]],
     *,
-    anchors: list[dict] | None = None,
+    anchors: list[dict[str, Any]] | None = None,
     max_offset_sec: float = 60.0,
     step_sec: float = 0.5,
     min_confidence: float = 0.5,

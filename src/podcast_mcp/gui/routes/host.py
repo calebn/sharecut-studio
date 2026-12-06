@@ -88,7 +88,7 @@ async def host_ws(
     document_client_id: str = Query(...),
     role: str = Query("viewer"),
     label: str | None = Query(None),
-):
+) -> None:
     denied = websocket_host_binding_denied(websocket)
     if denied is not None:
         await websocket.close(code=4403, reason=denied[:120])

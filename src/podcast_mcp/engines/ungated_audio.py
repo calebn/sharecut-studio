@@ -303,9 +303,9 @@ def raw_samples_on_timeline(
         span = spans[0]
         source = sources[paths[0]]
         if (
-            span.timeline_start == 0
-            and span.source_start == 0
-            and span.timeline_end == span.source_end
+            float(span.timeline_start) == 0
+            and float(span.source_start) == 0
+            and float(span.timeline_end) == float(span.source_end)
             and round(float(span.source_end) * sample_rate) == source.shape[0]
         ):
             return source

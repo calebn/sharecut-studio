@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
@@ -12,7 +13,7 @@ def check_loudness(
     *,
     target_lufs: float | None = None,
     true_peak_db: float | None = None,
-) -> dict:
+) -> dict[str, Any]:
     master = defaults.get("master", {})
     target = target_lufs if target_lufs is not None else float(master.get("integrated_lufs", -16.0))
     peak_limit = (

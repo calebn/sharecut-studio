@@ -37,7 +37,7 @@ class PipelineRunRequest(BaseModel):
     skip_steps: list[str] | None = None
     enabled_steps: list[str] | None = None
     unattended: bool | None = None
-    config: dict | None = None
+    config: dict[str, Any] | None = None
     use_working_set: bool = True
     # Run-only: re-run ASR over existing transcripts (never persisted).
     force_transcribe: bool = False
@@ -59,7 +59,7 @@ class PipelineRetryRequest(BaseModel):
 
 class PipelineConfigPutRequest(BaseModel):
     path: str
-    config: dict | None = None
+    config: dict[str, Any] | None = None
     enabled_steps: list[str] | None = None
     unattended: bool | None = None
     reset: bool = False
@@ -159,7 +159,9 @@ class SpeakerSplitRequest(BaseModel):
 
     @field_validator("enrollment")
     @classmethod
-    def _spans_run_forward(cls, value):
+    def _spans_run_forward(
+        cls, value: dict[str, list[tuple[float, float]]] | None
+    ) -> dict[str, list[tuple[float, float]]] | None:
         for name, spans in (value or {}).items():
             for start, end in spans:
                 if not (0 <= start < end < float("inf")):
@@ -202,7 +204,7 @@ class ExportRange(BaseModel):
 
 class ExportDeliverablesRequest(BaseModel):
     path: str
-    formats: list[dict] | None = None
+    formats: list[dict[str, Any]] | None = None
     target: ExportTarget | None = None
     # Export this range as a numbered Part instead of the whole episode (not with ``target``).
     range: ExportRange | None = None

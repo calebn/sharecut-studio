@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.engines.balance import balance_status
 from podcast_mcp.engines.play_audit import (
@@ -18,8 +20,8 @@ from podcast_mcp.models import EpisodeProject
 from podcast_mcp.util.tracks import dialogue_track_ids, stem_path
 
 
-def render_status_report(project: EpisodeProject, *, defaults: EffectiveConfig) -> dict:
-    tracks: dict[str, dict] = {}
+def render_status_report(project: EpisodeProject, *, defaults: EffectiveConfig) -> dict[str, Any]:
+    tracks: dict[str, dict[str, Any]] = {}
     # Muted tracks too: the pipeline renders their stems, and an unmute plays them.
     for tid in dialogue_track_ids(project):
         stem = stem_path(project, tid)
@@ -56,7 +58,7 @@ def render_status_report(project: EpisodeProject, *, defaults: EffectiveConfig) 
 
     premix = premix_path(project)
     premix_behind = premix_is_stale(project, defaults=defaults)
-    premix_info: dict = {
+    premix_info: dict[str, Any] = {
         "path": str(premix) if premix.is_file() else None,
         "exists": premix.is_file(),
         "stale_vs_stems": premix_stale_vs_stems(project),

@@ -7,7 +7,7 @@ import queue
 import threading
 from collections.abc import Callable, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
-from typing import TYPE_CHECKING, TypeVar
+from typing import TYPE_CHECKING, Any, TypeVar
 
 from podcast_mcp.engines.models.whisper import WHISPER_SIZE_BYTES
 from podcast_mcp.engines.word_align import DEFAULT_ALIGNER_THREADS
@@ -68,7 +68,7 @@ def run_jobs_concurrently(
         for _ in range(workers):
             slots.put(engine.fork_worker(WORKER_CPU_THREADS))
         stop = threading.Event()
-        state: list[dict[str, list] | None] = [None] * len(jobs)
+        state: list[dict[str, list[Any]] | None] = [None] * len(jobs)
 
         def work(index: int, job: J) -> T | None:
             if stop.is_set():

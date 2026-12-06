@@ -973,7 +973,7 @@ def _speech_cut_hypotheses(
 ) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for c in speech_crossings_in_window(project, track_ids, timeline_start, timeline_end):
-        edge = "in" if c.direction == "clipped_onset" else "out"
+        edge: Literal["in", "out"] = "in" if c.direction == "clipped_onset" else "out"
         session_join = is_session_join(project, c.join_timeline_sec, edge)
         fix = _speech_cut_fix(c, session_join)
         checked = check_suggested_trim(

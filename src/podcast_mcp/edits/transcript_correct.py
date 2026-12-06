@@ -228,7 +228,7 @@ def set_word_suppressed(
     word_index: int,
     suppressed: bool,
     source_id: str | None = None,
-) -> dict:
+) -> dict[str, Any]:
     """Toggle suppressed on one per-track word.
 
     A direct call locks the word (#768): later reconcile passes leave it alone
@@ -256,7 +256,7 @@ def set_word_automatic(
     track_id: str,
     word_index: int,
     source_id: str | None = None,
-) -> dict:
+) -> dict[str, Any]:
     """Clear ``audibility_locked`` on one word; ``suppressed`` is untouched (#824).
 
     Returns the word to automatic: the next reconcile pass (acoustic or text-match)
@@ -285,7 +285,7 @@ def set_words_ignored(
     end_word_index: int,
     ignored: bool,
     source_id: str | None = None,
-) -> dict:
+) -> dict[str, Any]:
     """Toggle ``ignored`` on ``[start_word_index, end_word_index]`` (#633).
 
     Text-and-audio hide, not text-only suppression: the combined transcript is not
@@ -329,12 +329,12 @@ def transcript_word_record(transcript: Transcript, index: int) -> dict[str, Any]
     }
 
 
-def list_low_confidence(project: EpisodeProject, threshold: float) -> list[dict]:
+def list_low_confidence(project: EpisodeProject, threshold: float) -> list[dict[str, Any]]:
     """Unsure words (``is_unsure_word`` at ``threshold``, the ``analysis.unsure_word_confidence`` line).
 
     Suppressed words are not listed.
     """
-    out: list[dict] = []
+    out: list[dict[str, Any]] = []
     for tr in project.transcripts:
         for i, w in enumerate(tr.words):
             if not is_unsure_word(w, threshold):
@@ -356,7 +356,7 @@ def list_low_confidence(project: EpisodeProject, threshold: float) -> list[dict]
 def verify_words(
     project: EpisodeProject,
     track_id: str,
-    corrections: list[dict],
+    corrections: list[dict[str, Any]],
 ) -> int:
     """Batch correct: each entry {word_index, text}."""
     return apply_transcript_corrections(project, track_id, words=corrections)
@@ -366,8 +366,8 @@ def apply_transcript_corrections(
     project: EpisodeProject,
     track_id: str,
     *,
-    words: list[dict] | None = None,
-    phrases: list[dict] | None = None,
+    words: list[dict[str, Any]] | None = None,
+    phrases: list[dict[str, Any]] | None = None,
     keep_evidence: bool = False,
     source_id: str | None = None,
 ) -> int:

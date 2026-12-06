@@ -16,7 +16,7 @@ from typing import Any
 
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.cut_speech import UnconfirmedCutSpeech
-from podcast_mcp.edits.ripple import plan_trim
+from podcast_mcp.edits.ripple import TrimEdge, plan_trim
 from podcast_mcp.models import CutIntent, EditMode, EpisodeProject
 from podcast_mcp.util.batch_scope import batch_scope
 from podcast_mcp.util.process import SubprocessError
@@ -56,7 +56,7 @@ def check_suggested_trim(
     project: EpisodeProject,
     *,
     clip_id: str,
-    edge: str,
+    edge: TrimEdge,
     source_sec: float,
     mode: EditMode,
     defaults: EffectiveConfig,
@@ -74,7 +74,7 @@ def check_suggested_trim(
         with batch_scope():
             for nudge in NUDGES_SEC:
                 target = source_sec + direction * nudge
-                plan = plan_trim(project, clip_id, edge, target, mode)  # type: ignore[arg-type]
+                plan = plan_trim(project, clip_id, edge, target, mode)
                 landed = round(float(plan.moves[0].source_sec), 4)
                 if plan.unchanged or landed in tried:
                     continue

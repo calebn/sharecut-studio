@@ -9,7 +9,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from podcast_mcp.edits.cut_policy import (
     CutJoin,
@@ -78,7 +78,7 @@ def completed_audio_effects(
     candidate: EpisodeProject,
     contributors: frozenset[str],
     *,
-    defaults: dict,
+    defaults: dict[str, Any],
     contributors_by_clip: Mapping[str, frozenset[str]] | None = None,
     introduced_clips: frozenset[str] = frozenset(),
 ) -> tuple[CutAudioEffect, ...]:

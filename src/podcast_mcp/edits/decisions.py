@@ -319,7 +319,7 @@ def _impact_segment(
     *,
     applied: bool,
     review_required: bool,
-) -> dict:
+) -> dict[str, Any]:
     return {
         "id": segment_id,
         "track_id": track_id,
@@ -332,7 +332,7 @@ def _impact_segment(
     }
 
 
-def edit_impact_report(project: EpisodeProject) -> dict:
+def edit_impact_report(project: EpisodeProject) -> dict[str, Any]:
     """Seconds cut and edits applied, from decisions still in ``edit_decisions`` plus the edit log.
 
     Approval archives decisions into ``editorial.edit_log`` and drops them from
@@ -342,7 +342,7 @@ def edit_impact_report(project: EpisodeProject) -> dict:
     by_track: dict[str, float] = {}
     pending = 0
     applied = 0
-    segments: list[dict] = []
+    segments: list[dict[str, Any]] = []
     clip_count = len(project.clips)
     timeline_end = 0.0
     gap_count = 0

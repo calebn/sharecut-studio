@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.inaudible_cuts import recommend_micro_fades
@@ -66,7 +67,7 @@ def strip_silence(
     keep_padding_sec: float = 0.05,
     use_inaudible_opt: bool | None = None,
     defaults: EffectiveConfig,
-) -> dict:
+) -> dict[str, Any]:
     """Rebuild a track from speech islands between detected silences.
 
     Silence is 10 ms frames under the recording's own audibility floor

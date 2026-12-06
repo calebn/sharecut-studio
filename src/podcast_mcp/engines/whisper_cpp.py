@@ -226,7 +226,7 @@ def _words_from_drafts(drafts: list[_Draft]) -> tuple[list[TranscriptWord], int,
 
 
 def parse_whisper_cpp_json(
-    data: dict,
+    data: dict[str, Any],
     *,
     language: str = "en",
     max_word_sec: float = DEFAULT_MAX_WORD_DURATION_SEC,

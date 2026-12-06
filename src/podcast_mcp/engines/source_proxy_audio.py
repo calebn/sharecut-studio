@@ -505,7 +505,7 @@ def _render_pair(
     af: str,
     directory: Path,
     native: ProxyObservation,
-    validate,
+    validate: Callable[[], None],
 ) -> tuple[Path, Path, SourceProxyClock]:
     inputs, graph, clock, regions = _prepare_graph(engine, spec, native, af)
     observations = []

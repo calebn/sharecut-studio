@@ -357,6 +357,33 @@ class SegmentRef(BaseModel):
     content_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
+def _omit_serialized(data: dict[str, Any], *checks: tuple[str, bool]) -> dict[str, Any]:
+    for key, drop in checks:
+        if drop:
+            data.pop(key, None)
+    return data
+
+
+def _serialize_clip_presence(clip: Clip, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+    return _omit_serialized(
+        handler(clip),
+        (
+            "off_speaker_mute_regions",
+            "off_speaker_mute_regions" not in clip.model_fields_set
+            and not clip.off_speaker_mute_regions,
+        ),
+        (
+            "bleed_restore",
+            "bleed_restore" not in clip.model_fields_set and clip.bleed_restore is None,
+        ),
+        ("gain_db", clip.gain_db == 0.0),
+        ("fade_in_curve", clip.fade_in_curve is FadeCurve.LINEAR),
+        ("fade_out_curve", clip.fade_out_curve is FadeCurve.LINEAR),
+        ("timing", clip.timing is None),
+        ("segment_ref", clip.segment_ref is None),
+    )
+
+
 class Clip(BaseModel):
     id: str
     track_id: str
@@ -391,27 +418,10 @@ class Clip(BaseModel):
         keyed = {(r.start_s, r.end_s, r.fade_out_ms, r.fade_in_ms): r for r in regions}
         return [keyed[key] for key in sorted(keyed)]
 
-    @model_serializer(mode="wrap")
-    def _serialize_automatic_presence(self, handler: SerializerFunctionWrapHandler):
-        data = handler(self)
-        if (
-            "off_speaker_mute_regions" not in self.model_fields_set
-            and not self.off_speaker_mute_regions
-        ):
-            data.pop("off_speaker_mute_regions", None)
-        if "bleed_restore" not in self.model_fields_set and self.bleed_restore is None:
-            data.pop("bleed_restore", None)
-        if self.gain_db == 0.0:
-            data.pop("gain_db", None)
-        if self.fade_in_curve is FadeCurve.LINEAR:
-            data.pop("fade_in_curve", None)
-        if self.fade_out_curve is FadeCurve.LINEAR:
-            data.pop("fade_out_curve", None)
-        if self.timing is None:
-            data.pop("timing", None)
-        if self.segment_ref is None:
-            data.pop("segment_ref", None)
-        return data
+    # Keep the serializer callable free of a return annotation so Pydantic preserves Clip's schema.
+    _serialize_automatic_presence = model_serializer(mode="wrap")(
+        lambda self, handler: _serialize_clip_presence(self, handler)
+    )
 
     @model_validator(mode="after")
     def _timing_within_source(self) -> Clip:
@@ -1137,12 +1147,12 @@ class TimelineSection(BaseModel):
     clips: list[Clip] = Field(default_factory=list)
     join_fade_max_ms: int | None = Field(default=None, ge=0, le=200)
 
-    @model_serializer(mode="wrap")
-    def _serialize_join_fade_limit(self, handler: SerializerFunctionWrapHandler):
-        data = handler(self)
-        if self.join_fade_max_ms is None:
-            data.pop("join_fade_max_ms", None)
-        return data
+    # Omit return annotation so Pydantic keeps TimelineSection's schema.
+    _serialize_join_fade_limit = model_serializer(mode="wrap")(
+        lambda self, handler: _omit_serialized(
+            handler(self), ("join_fade_max_ms", self.join_fade_max_ms is None)
+        )
+    )
 
 
 class RetainedBleedAlignmentDecision(SourceSpan):

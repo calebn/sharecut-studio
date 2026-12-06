@@ -7,6 +7,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING
 
+if TYPE_CHECKING:
+    from podcast_mcp.engines.play_audit import RenderDependencies
+
 from podcast_mcp.config.defaults import (
     DEFAULT_MICRO_FADE_MS,
     EffectiveConfig,
@@ -473,7 +476,9 @@ def restore_applies(project: EpisodeProject, track: Track, *, gated: bool | None
     )
 
 
-def _restore_dependencies(project: EpisodeProject, track: Track, *, defaults: EffectiveConfig):
+def _restore_dependencies(
+    project: EpisodeProject, track: Track, *, defaults: EffectiveConfig
+) -> RenderDependencies | None:
     if restore_applies(project, track):
         from podcast_mcp.engines.play_audit import RenderDependencies
 
@@ -504,7 +509,7 @@ def render_track_from_timeline(
     project: EpisodeProject,
     track: Track,
     output_path: Path,
-    defaults: dict,
+    defaults: EffectiveConfig,
     *,
     engine: FFmpegEngine | None = None,
 ) -> Path:
@@ -1174,7 +1179,7 @@ def _render_placed_track(
     crossfade_curve: str = "tri",
     window: tuple[float, float] | None = None,
     staging_gain_db: float = 0.0,
-    dependencies=None,
+    dependencies: RenderDependencies | None = None,
     defaults: EffectiveConfig,
 ) -> TrackGrid | None:
     grid = track_grid(project, track, sorted_clips, eng, window=window, forced_rate=graph_rate(af))
@@ -1236,7 +1241,7 @@ def _render_placed_track(
             if temporary != target:
                 temporary.unlink(missing_ok=True)
 
-    if plan is not None and (plan.attenuation_spans or automatic):
+    if dependencies is not None and plan is not None and (plan.attenuation_spans or automatic):
         output_path.parent.mkdir(parents=True, exist_ok=True)
         with TemporaryDirectory(prefix=".bleed-restore-", dir=output_path.parent) as directory:
             authored = Path(directory) / "authored.wav"
@@ -1678,7 +1683,7 @@ def render_track_segment(
     timeline_start: float,
     timeline_end: float,
     output_path: Path,
-    defaults: dict,
+    defaults: EffectiveConfig,
     *,
     engine: FFmpegEngine | None = None,
 ) -> Path:

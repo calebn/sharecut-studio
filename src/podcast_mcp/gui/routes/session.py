@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, cast
 
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse
@@ -22,9 +22,13 @@ from podcast_mcp.services.remote_mcp import ws_roster_request_allowed
 from podcast_mcp.services.session_sync import (
     ROSTER_REQUEST,
     ClientSequenceConflictError,
+    CommandType,
     SessionApiSnapshot,
+    SessionMeta,
     SessionSyncService,
+    SubmitResult,
     SyncCommand,
+    TransportRole,
     publish_viewer_snapshot,
     read_session_state,
     retry_command_id,
@@ -125,7 +129,7 @@ def apply_ws_client_message(
             type=command_type,
             payload=payload,
             client_id=client_id,
-            role=role,  # type: ignore[arg-type]
+            role=cast(TransportRole, role),
             client_seq=client_seq,
             command_id=command_id,
         )
@@ -161,7 +165,7 @@ def apply_ws_client_message(
                     "label": label,
                 },
                 client_id=client_id,
-                role=role,  # type: ignore[arg-type]
+                role=cast(TransportRole, role),
                 client_seq=int(msg.get("client_seq") or seq),
             )
         )
@@ -176,7 +180,7 @@ def apply_ws_client_message(
                     "meta": msg.get("meta"),
                 },
                 client_id=client_id,
-                role=role,  # type: ignore[arg-type]
+                role=cast(TransportRole, role),
                 client_seq=int(msg.get("client_seq") or seq),
             )
         )
@@ -188,7 +192,7 @@ def apply_ws_client_message(
 def get_session_meta(
     request: Request,
     path: str = Query(..., description="Path to episode.sharecut"),
-):
+) -> SessionMeta:
     require_authz(request)
     project_path = resolve_project(path, request)
     return session_file_meta(project_path)
@@ -202,7 +206,7 @@ def get_session_meta(
 def get_session_state(
     request: Request,
     path: str = Query(..., description="Path to episode.sharecut"),
-):
+) -> SessionApiSnapshot | JSONResponse:
     require_authz(request)
     project_path = resolve_project(path, request)
     ws = ProjectWorkspace.open(project_path)
@@ -224,16 +228,16 @@ def post_session_command(
     body: SessionCommandRequest,
     request: Request,
     path: str = Query(..., description="Path to episode.sharecut"),
-):
+) -> SubmitResult:
     require_authz(request, client_id=body.client_id, role=body.role)
     project_path = resolve_project(path, request)
     ws = ProjectWorkspace.open(project_path)
     svc = SessionSyncService(ws.project)
     cmd = SyncCommand(
-        type=body.type,  # type: ignore[arg-type]
+        type=cast(CommandType, body.type),
         payload=body.payload,
         client_id=body.client_id,
-        role=body.role,  # type: ignore[arg-type]
+        role=cast(TransportRole, body.role),
         client_seq=body.client_seq,
         command_id=body.command_id
         or retry_command_id(
@@ -261,7 +265,7 @@ def post_session_state(
     body: ViewerSessionSnapshot,
     request: Request,
     path: str = Query(..., description="Path to episode.sharecut"),
-):
+) -> SessionApiSnapshot:
     """Viewer blob -> typed commands (Ack, presence heartbeat, durable deltas)."""
     require_authz(request)
     project_path = resolve_project(path, request)

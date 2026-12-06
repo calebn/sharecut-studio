@@ -7,7 +7,7 @@ import sqlite3
 from typing import Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query, Request, Response
 from pydantic import BaseModel
 
 from podcast_mcp.edits.range_target import RangeChangedError
@@ -185,7 +185,7 @@ def range_audio(
     body: RangeAudioInput,
     request: Request,
     path: str = Query(...),
-):
+) -> Response:
     from podcast_mcp.gui.audio import pinned_audio_response
     from podcast_mcp.services.app import ProjectWorkspace
     from podcast_mcp.services.document import PlayService
@@ -251,7 +251,7 @@ def pending_preview_warm(
         le=PENDING_PREVIEW_PAD_MAX_SEC,
     ),
     background: bool = Query(False),
-):
+) -> dict[str, Any]:
     """Run a pending preview's whole-episode passes ahead of the first Play around.
 
     Neither form holds the render lock beyond each stale stem's own render, so a render or
@@ -304,7 +304,7 @@ def pending_preview_audio(
         ge=PENDING_PREVIEW_PAD_MIN_SEC,
         le=PENDING_PREVIEW_PAD_MAX_SEC,
     ),
-):
+) -> Response:
     """The Current / Suggested / A/B WAV around a pending edit, ``pad_sec`` either side.
 
     The ``X-Preview-*`` headers say where the file sits (see ``pending_preview_headers``).
@@ -375,7 +375,7 @@ def session_suggestion_warm(
     request: Request,
     path: str = Query(...),
     suggestion_id: str = Query(...),
-):
+) -> dict[str, Any]:
     """Render a pending session's Current and Suggested windows ahead of the first Play."""
     from podcast_mcp.util.process import low_priority
     from podcast_mcp.util.project_state import REQUEST_RENDER_LOCK_TIMEOUT_SEC
@@ -399,7 +399,7 @@ def session_suggestion_takes(
     request: Request,
     path: str = Query(...),
     suggestion_id: str = Query(...),
-):
+) -> SessionTakesWire:
     """The takes of a staged session for a take switcher: length, words, chosen and default."""
     _ws, service = _session_heard(request, path)
     try:
@@ -416,7 +416,7 @@ def session_suggestion_select_take(
     path: str = Query(...),
     suggestion_id: str = Query(...),
     take_index: int = Query(...),
-):
+) -> SelectTakeWire:
     """Pick the take Accept places for a pending replace (one undo step)."""
     _ws, service = _session_heard(request, path)
     try:
@@ -435,7 +435,7 @@ def session_suggestion_hear(
     mode: Literal["current", "suggested", "ab"] = Query("ab"),
     take_index: int | None = Query(None),
     pad_sec: float = Query(1.5, ge=0, le=10),
-):
+) -> dict[str, Any]:
     """What a pending session sounds like before and after Accept: windows, lengths and speech.
 
     The WAVs are served by ``/api/session-suggestion/hear-wav`` with the same query.
@@ -461,7 +461,7 @@ def session_suggestion_hear_wav(
     mode: Literal["current", "suggested", "ab"] = Query("suggested"),
     take_index: int | None = Query(None),
     pad_sec: float = Query(1.5, ge=0, le=10),
-):
+) -> Response:
     from pathlib import Path
 
     from podcast_mcp.gui.audio import pinned_audio_response

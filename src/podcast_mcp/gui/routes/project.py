@@ -136,7 +136,7 @@ def _open_validated(path_raw: str) -> ProjectWorkspace:
 def create_project(
     body: CreateProjectBody,
     request: Request,
-):
+) -> dict[str, str]:
     """Create a new episode workspace (host / loopback only)."""
     if not _peer_may_switch_project(request):
         raise coded_http_error(
@@ -172,7 +172,7 @@ def create_project(
 )
 def pick_project_path(
     request: Request,
-):
+) -> dict[str, Any]:
     """Show a host OS file dialog; return a path without pinning served_project."""
     if not _peer_may_switch_project(request):
         raise coded_http_error(
@@ -213,7 +213,7 @@ def pick_project_path(
 )
 def pick_project_folder(
     request: Request,
-):
+) -> dict[str, Any]:
     """Show a host OS choose-folder dialog; return the folder without touching any project."""
     require_loopback_peer(request)
     if not _PICK_LOCK.acquire(blocking=False):
@@ -236,7 +236,7 @@ def pick_project_folder(
 def open_project_path(
     body: OpenProjectBody,
     request: Request,
-):
+) -> dict[str, str]:
     """Validate an existing project and retarget served_project on loopback."""
     if not _peer_may_switch_project(request):
         raise coded_http_error(
@@ -253,7 +253,7 @@ def open_project_path(
 @router.post("/api/project/close", dependencies=_HOST_GATE, response_model=ProjectCloseResponse)
 def close_project_path(
     request: Request,
-):
+) -> dict[str, bool]:
     """Unpin served_project on loopback (host home / New project)."""
     if not _peer_may_switch_project(request):
         raise coded_http_error(
@@ -431,7 +431,7 @@ def get_project(
         None,
         description=VIEW_PROJECTION_QUERY_DESCRIPTION,
     ),
-):
+) -> dict[str, Any]:
     project_path = resolve_project(path, request)
     pin_served_if_allowed(request, project_path)
     try:
@@ -451,7 +451,7 @@ def get_project(
 def get_project_meta(
     request: Request,
     path: str = Query(..., description="Path to episode.sharecut"),
-):
+) -> dict[str, Any]:
     project_path = resolve_project(path, request)
     return project_meta(project_path)
 
@@ -465,7 +465,7 @@ def get_waveform_snap(
     end: float = Query(...),
     timeline: bool = Query(False),
     focus: float | None = Query(None),
-):
+) -> WaveformSnapWindow:
     """Windowed inaudible-cut preview + silence-island ticks for the snap overlay."""
     project_path = resolve_project(path, request)
     ws = ProjectWorkspace.open(project_path)
@@ -487,7 +487,7 @@ def get_waveform_snap(
 def get_project_prosody(
     request: Request,
     path: str = Query(..., description="Path to episode.sharecut"),
-):
+) -> ProsodyOverlayReport:
     """Cached prosody profile per dialogue track, timeline-mapped, for the DAW overlay (#719)."""
     project_path = resolve_project(path, request)
     return PlayService(ProjectWorkspace.open(project_path)).prosody_overlay()
@@ -554,7 +554,7 @@ def history_diff(
     path: str = Query(...),
     from_index: int | None = Query(None, alias="from_index"),
     to_index: int | None = Query(None, alias="to_index"),
-):
+) -> dict[str, Any]:
     project_path = resolve_project(path, request)
     ws = ProjectWorkspace.open(project_path)
     try:

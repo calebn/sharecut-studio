@@ -38,6 +38,7 @@ from podcast_mcp.util.fingerprint import file_stamp
 
 if TYPE_CHECKING:
     from podcast_mcp.engines.bleed_echo import EchoPairProfile
+    from podcast_mcp.engines.bleed_lag_segments import LagSteps
 
 RMS_SAMPLE_RATE = 8000
 # A path is a one-way leak when the reverse path has this many times fewer consistent frames.
@@ -197,7 +198,7 @@ class TrackRmsCacheSet:
     _copy_paths: dict[tuple[str, str], CopyPath] = field(
         default_factory=dict, init=False, repr=False, compare=False
     )
-    _lag_steps: dict[str, object] = field(
+    _lag_steps: dict[str, LagSteps | None] = field(
         default_factory=dict, init=False, repr=False, compare=False
     )
     _path_samples: dict[str, np.ndarray] = field(
@@ -296,7 +297,7 @@ class TrackRmsCacheSet:
             self._copy_paths[key] = self._measure_copy_path(source_track_id, bleed_track_id)
         return self._copy_paths[key]
 
-    def lane_lag_steps(self, project: EpisodeProject, lane_id: str):
+    def lane_lag_steps(self, project: EpisodeProject, lane_id: str) -> LagSteps | None:
         if lane_id not in self._lag_steps:
             from podcast_mcp.engines.bleed_audibility_lag import lag_steps_for_lane
 

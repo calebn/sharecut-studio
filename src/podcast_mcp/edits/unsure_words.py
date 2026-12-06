@@ -62,7 +62,9 @@ def unsure_words_by_edit(
         tuple[Any, list[int], HalfOpenIntervalIndex] | None,
     ] = {}
 
-    def index_for(track_id: str, source_id: str | None):
+    def index_for(
+        track_id: str, source_id: str | None
+    ) -> tuple[Any, list[int], HalfOpenIntervalIndex] | None:
         key = (track_id, source_id)
         if key not in indexes:
             transcript = project.transcript_for_source(track_id, source_id)

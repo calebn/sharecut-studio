@@ -11,10 +11,11 @@ import logging
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Annotated, Any
+from typing import Annotated, Any, Protocol, cast
 
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import Response, StreamingResponse
+from fastapi.routing import APIRoute
 
 from podcast_mcp.gui import response_schemas_review as rr
 from podcast_mcp.gui.job_events import GUEST_STREAM_SLOTS
@@ -91,8 +92,14 @@ router = APIRouter()
 log = logging.getLogger(__name__)
 
 
+class _NamedGuestDependency(Protocol):
+    guest_route_name: str
+
+    def __call__(self, *args: Any, **kwargs: Any) -> Any: ...
+
+
 def _named(dependency: Callable[..., Any], name: str) -> Callable[..., Any]:
-    dependency.guest_route_name = name  # type: ignore[attr-defined]
+    cast(_NamedGuestDependency, dependency).guest_route_name = name
     return dependency
 
 
@@ -683,16 +690,20 @@ def check_guest_router(router: APIRouter, registry: Mapping[str, GuestRoute]) ->
     row, and a row with no route."""
     mounted: set[str] = set()
     for route in router.routes:
+        if not isinstance(route, APIRoute):
+            raise RuntimeError(
+                f"{getattr(route, 'path', route)} has no registered guest_route dependency"
+            )
         names = [
             name
-            for dep in route.dependant.dependencies  # type: ignore[attr-defined]
+            for dep in route.dependant.dependencies
             if (name := getattr(dep.call, "guest_route_name", None))
         ]
         if len(names) != 1 or names[0] not in registry:
-            raise RuntimeError(f"{route.path} has no registered guest_route dependency")  # type: ignore[attr-defined]
+            raise RuntimeError(f"{route.path} has no registered guest_route dependency")
         row = registry[names[0]]
-        if route.path != row.path or route.methods != {row.method}:  # type: ignore[attr-defined]
-            raise RuntimeError(f"{route.path} does not match the {row.name} row")  # type: ignore[attr-defined]
+        if route.path != row.path or route.methods != {row.method}:
+            raise RuntimeError(f"{route.path} does not match the {row.name} row")
         mounted.add(names[0])
     if mounted != set(registry):
         raise RuntimeError(f"guest routes without a handler: {sorted(set(registry) - mounted)}")

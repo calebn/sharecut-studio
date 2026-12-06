@@ -6,7 +6,7 @@ import threading
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import suppress
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -285,7 +285,7 @@ class FFmpegEngine(
         project: EpisodeProject,
         track: Track,
         output_path: Path,
-        defaults: dict,
+        defaults: dict[str, Any],
     ) -> Path:
         from podcast_mcp.engines.timeline_render import render_track_from_timeline
 

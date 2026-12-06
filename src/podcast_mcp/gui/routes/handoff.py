@@ -31,7 +31,7 @@ import weakref
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -244,7 +244,7 @@ class StudioHostState:
 
 
 def _state(app: Any) -> StudioHostState:
-    return app.state.studio_host  # type: ignore[no-any-return]
+    return cast(StudioHostState, app.state.studio_host)
 
 
 def _workspace_of_served(project_path: Path | str) -> Path | None:

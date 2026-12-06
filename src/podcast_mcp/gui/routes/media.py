@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Query, Request
+from fastapi.responses import JSONResponse
 from filelock import Timeout
 
 from podcast_mcp.gui.response_schemas_host import MediaUploadResponse
@@ -13,6 +14,8 @@ from podcast_mcp.gui.routes.deps import (
 )
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import (
+    UploadChunkDone,
+    UploadChunkPending,
     gui_media_chunk_max_bytes,
     gui_media_max_bytes,
     write_upload_chunk,
@@ -32,7 +35,7 @@ async def upload_media(
     upload_id: str | None = Query(None),
     chunk_index: int = Query(0, ge=0),
     total_chunks: int = Query(1, ge=1),
-):
+) -> UploadChunkDone | UploadChunkPending | JSONResponse:
     project_path = resolve_project(path, request)
     limit = gui_media_chunk_max_bytes() if total_chunks > 1 else gui_media_max_bytes()
     try:

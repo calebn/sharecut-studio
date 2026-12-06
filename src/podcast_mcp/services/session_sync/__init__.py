@@ -48,6 +48,7 @@ if TYPE_CHECKING:
     from podcast_mcp.services.session_sync.presence_fanout import drain_presence_fanout
     from podcast_mcp.services.session_sync.results import (
         AttributionFields,
+        CommandType,
         JournalCommandRow,
         PresenceDeltaEvent,
         PresenceMetaDict,
@@ -103,6 +104,7 @@ __all__ = [
     "ClientSequenceConflictError",
     "CommandAudit",
     "CommandAuditWire",
+    "CommandType",
     "HostCredential",
     "JournalCommandRow",
     "PresenceDeltaEvent",
@@ -178,6 +180,7 @@ _MODULE_BY_NAME = {
     "ClientSequenceConflictError": "log",
     "CommandAudit": "schema",
     "CommandAuditWire": "schema",
+    "CommandType": "results",
     "HostCredential": "authz",
     "GUEST_CLIENT_ID_PREFIX": "commands",
     "JournalCommandRow": "results",
