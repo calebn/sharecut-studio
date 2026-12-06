@@ -25,7 +25,7 @@ import {
 import type { ClipRow, ProjectView } from "../types/project";
 import { _resetCoachTipsForTests, coachTipOwner } from "../utils/coachTip";
 import { ClipBlock } from "./ClipBlock";
-import { ClipBlockView } from "./ClipBlockView";
+import { ClipBlockView, MIN_UNSELECTED_HANDLE_WIDTH_PX } from "./ClipBlockView";
 import { clipBlockGeometry } from "./clipBlockGeometry";
 import { HitRouterProvider } from "./hitRouterContext";
 import { attachHitRouting, type HitRouter } from "./hitRouting";
@@ -3473,5 +3473,229 @@ describe("ClipBlockView", () => {
     expect(container.querySelector(".fade-readout.out")?.textContent).toBe(
       "300 ms",
     );
+  });
+
+  describe("sub-16px handle deferral", () => {
+    const narrowZoom = (MIN_UNSELECTED_HANDLE_WIDTH_PX - 1) / 2; // 2s clip -> 15px
+    const thresholdZoom = MIN_UNSELECTED_HANDLE_WIDTH_PX / 2; // 2s clip -> 16px
+    const narrowGeometry = clipBlockGeometry({
+      clip,
+      zoomPxPerSec: narrowZoom,
+      rollPreview: null,
+      trimPreview: null,
+      fadePreview: null,
+      previewTimelineStart: null,
+    });
+
+    it("omits trim and zero-fade handles on unselected clips narrower than 16px while keeping clip-hit", () => {
+      const { container } = render(
+        <ClipBlockView
+          clip={clip}
+          role={dialogueRole}
+          zoomPxPerSec={narrowZoom}
+          color="var(--lane-1)"
+          selected={false}
+          geometry={narrowGeometry}
+          nextClip={null}
+          showHandles
+          hitHandlers={{ onClick: vi.fn() }}
+        />,
+      );
+      expect(narrowGeometry.width).toBeLessThan(MIN_UNSELECTED_HANDLE_WIDTH_PX);
+      expect(container.querySelector(".clip-hit")).not.toBeNull();
+      expect(container.querySelectorAll(".trim-handle")).toHaveLength(0);
+      expect(container.querySelectorAll(".fade-corner")).toHaveLength(0);
+    });
+
+    it("mounts all four handles on narrow clips when selected, trim-dragging, fade-dragging, or bumped", () => {
+      const { container, rerender } = render(
+        <ClipBlockView
+          clip={clip}
+          role={dialogueRole}
+          zoomPxPerSec={narrowZoom}
+          color="var(--lane-1)"
+          selected
+          geometry={narrowGeometry}
+          nextClip={null}
+          showHandles
+          hitHandlers={{ onClick: vi.fn() }}
+        />,
+      );
+      expect(container.querySelectorAll(".trim-handle")).toHaveLength(2);
+      expect(container.querySelectorAll(".fade-corner")).toHaveLength(2);
+
+      const trimGeometry = clipBlockGeometry({
+        clip,
+        zoomPxPerSec: narrowZoom,
+        rollPreview: null,
+        trimPreview: {
+          edge: "out",
+          mode: "ripple",
+          sourceStart: 0,
+          sourceEnd: 2.2,
+        },
+        fadePreview: null,
+        previewTimelineStart: null,
+      });
+      rerender(
+        <ClipBlockView
+          clip={clip}
+          role={dialogueRole}
+          zoomPxPerSec={narrowZoom}
+          color="var(--lane-1)"
+          selected={false}
+          geometry={trimGeometry}
+          nextClip={null}
+          showHandles
+          hitHandlers={{ onClick: vi.fn() }}
+        />,
+      );
+      expect(container.querySelectorAll(".trim-handle")).toHaveLength(2);
+      expect(container.querySelectorAll(".fade-corner")).toHaveLength(2);
+
+      const fadeGeometry = clipBlockGeometry({
+        clip,
+        zoomPxPerSec: narrowZoom,
+        rollPreview: null,
+        trimPreview: null,
+        fadePreview: { edge: "in", inMs: 100, outMs: 0 },
+        previewTimelineStart: null,
+      });
+      rerender(
+        <ClipBlockView
+          clip={clip}
+          role={dialogueRole}
+          zoomPxPerSec={narrowZoom}
+          color="var(--lane-1)"
+          selected={false}
+          geometry={fadeGeometry}
+          nextClip={null}
+          showHandles
+          hitHandlers={{ onClick: vi.fn() }}
+        />,
+      );
+      expect(container.querySelectorAll(".trim-handle")).toHaveLength(2);
+      expect(container.querySelectorAll(".fade-corner")).toHaveLength(2);
+
+      rerender(
+        <ClipBlockView
+          clip={clip}
+          role={dialogueRole}
+          zoomPxPerSec={narrowZoom}
+          color="var(--lane-1)"
+          selected={false}
+          geometry={narrowGeometry}
+          nextClip={null}
+          showHandles
+          bumpedHandle="trim-in"
+          hitHandlers={{ onClick: vi.fn() }}
+        />,
+      );
+      expect(container.querySelectorAll(".trim-handle")).toHaveLength(2);
+      expect(container.querySelectorAll(".fade-corner")).toHaveLength(2);
+    });
+
+    it("keeps non-zero fade handles mounted on narrow unselected clips when not cut", () => {
+      const fadedClip = { ...clip, fade_in_ms: 200, fade_out_ms: 0 };
+      const fadedGeometry = clipBlockGeometry({
+        clip: fadedClip,
+        zoomPxPerSec: narrowZoom,
+        rollPreview: null,
+        trimPreview: null,
+        fadePreview: null,
+        previewTimelineStart: null,
+      });
+      const { container, rerender } = render(
+        <ClipBlockView
+          clip={fadedClip}
+          role={dialogueRole}
+          zoomPxPerSec={narrowZoom}
+          color="var(--lane-1)"
+          selected={false}
+          geometry={fadedGeometry}
+          nextClip={null}
+          showHandles
+          hitHandlers={{ onClick: vi.fn() }}
+        />,
+      );
+      expect(container.querySelector(".fade-corner.in")).not.toBeNull();
+      expect(container.querySelector(".fade-corner.out")).toBeNull();
+      expect(container.querySelectorAll(".trim-handle")).toHaveLength(0);
+
+      const cutFadedClip = {
+        ...fadedClip,
+        join_left_clip_id: "prev",
+        join_in_mode: "cut" as const,
+      };
+      rerender(
+        <ClipBlockView
+          clip={cutFadedClip}
+          role={dialogueRole}
+          zoomPxPerSec={narrowZoom}
+          color="var(--lane-1)"
+          selected={false}
+          geometry={fadedGeometry}
+          nextClip={null}
+          showHandles
+          hitHandlers={{ onClick: vi.fn() }}
+        />,
+      );
+      expect(container.querySelectorAll(".fade-corner")).toHaveLength(0);
+
+      const outFadedClip = { ...clip, fade_in_ms: 0, fade_out_ms: 200 };
+      const outFadedGeometry = clipBlockGeometry({
+        clip: outFadedClip,
+        zoomPxPerSec: narrowZoom,
+        rollPreview: null,
+        trimPreview: null,
+        fadePreview: null,
+        previewTimelineStart: null,
+      });
+      rerender(
+        <ClipBlockView
+          clip={outFadedClip}
+          role={dialogueRole}
+          zoomPxPerSec={narrowZoom}
+          color="var(--lane-1)"
+          selected={false}
+          geometry={outFadedGeometry}
+          nextClip={null}
+          showHandles
+          hitHandlers={{ onClick: vi.fn() }}
+        />,
+      );
+      expect(container.querySelector(".fade-corner.out")).not.toBeNull();
+      expect(container.querySelector(".fade-corner.in")).toBeNull();
+      expect(container.querySelectorAll(".trim-handle")).toHaveLength(0);
+    });
+
+    it("mounts all four handles on unselected clips at or above 16px", () => {
+      const thresholdGeometry = clipBlockGeometry({
+        clip,
+        zoomPxPerSec: thresholdZoom,
+        rollPreview: null,
+        trimPreview: null,
+        fadePreview: null,
+        previewTimelineStart: null,
+      });
+      const { container } = render(
+        <ClipBlockView
+          clip={clip}
+          role={dialogueRole}
+          zoomPxPerSec={thresholdZoom}
+          color="var(--lane-1)"
+          selected={false}
+          geometry={thresholdGeometry}
+          nextClip={null}
+          showHandles
+          hitHandlers={{ onClick: vi.fn() }}
+        />,
+      );
+      expect(thresholdGeometry.width).toBeGreaterThanOrEqual(
+        MIN_UNSELECTED_HANDLE_WIDTH_PX,
+      );
+      expect(container.querySelectorAll(".trim-handle")).toHaveLength(2);
+      expect(container.querySelectorAll(".fade-corner")).toHaveLength(2);
+    });
   });
 });

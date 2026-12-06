@@ -83,6 +83,16 @@ function clipLabel(speaker: string, duration: string, width: number): string {
   return `${speaker} · ${duration}`;
 }
 
+/**
+ * Minimum clip width (px) at which unselected trim and zero-fade handles mount.
+ * Matches two `0.5rem` (8 px) trim strips placed side by side.
+ */
+export const MIN_UNSELECTED_HANDLE_WIDTH_PX = 16;
+
+const TRIM_TIP = capabilityTooltip("daw.edit.trimClipEdge");
+const FADE_TIP = capabilityTooltip("daw.edit.setClipFade");
+const MOVE_TIP = capabilityTooltip("daw.edit.moveClips");
+
 const NO_TICKS: readonly number[] = [];
 
 export type ClipHandle = "fade-in" | "fade-out" | "trim-in" | "trim-out";
@@ -224,15 +234,25 @@ export function ClipBlockView({
     role,
   });
   const label = clipLabel(labels.speaker, labels.duration, width);
-  const trimTip = capabilityTooltip("daw.edit.trimClipEdge");
-  const fadeTip = capabilityTooltip("daw.edit.setClipFade");
-  const moveTip = capabilityTooltip("daw.edit.moveClips");
   const title =
-    canMove && interactive ? `${labels.select} · ${moveTip}` : labels.select;
+    canMove && interactive ? `${labels.select} · ${MOVE_TIP}` : labels.select;
   // Render ignores the fades at a cut join: this clip's fade-in when its
   // incoming join is a cut, its fade-out when the next clip's join is.
   const cutIn = isCutJoin(clip);
   const cutOut = nextClip != null && isCutJoin(nextClip);
+  const handlesReady =
+    selected ||
+    trimDragging ||
+    fadeDragEdge != null ||
+    bumpedHandle != null ||
+    width >= MIN_UNSELECTED_HANDLE_WIDTH_PX;
+  const showTrimHandles = showHandles && handlesReady;
+  const showFadeIn =
+    showHandles && !cutIn && (handlesReady || clip.fade_in_ms > 0);
+  const showFadeOut =
+    showHandles && !cutOut && (handlesReady || clip.fade_out_ms > 0);
+  const hasVisibleFadeCurves =
+    (!cutIn && fadeInPx > 0) || (!cutOut && fadeOutPx > 0);
 
   return (
     <div
@@ -312,12 +332,14 @@ export function ClipBlockView({
           {ghostWaveform}
         </span>
       ) : null}
-      <FadeCurves
-        widthPx={width}
-        inPx={cutIn ? 0 : fadeInPx}
-        outPx={cutOut ? 0 : fadeOutPx}
-      />
-      {showHandles && !cutIn ? (
+      {hasVisibleFadeCurves ? (
+        <FadeCurves
+          widthPx={width}
+          inPx={cutIn ? 0 : fadeInPx}
+          outPx={cutOut ? 0 : fadeOutPx}
+        />
+      ) : null}
+      {showFadeIn ? (
         <button
           type="button"
           className={`fade-corner in${clip.fade_in_ms === 0 ? " zero" : ""}`}
@@ -330,8 +352,8 @@ export function ClipBlockView({
             },
           )}
           style={{ left: fadeInPx }}
-          title={fadeTip}
-          aria-label={`${fadeTip} · in ${fadeInMs} ms. Arrow keys adjust; Shift takes larger steps; Escape cancels. Inspector also sets the length.`}
+          title={FADE_TIP}
+          aria-label={`${FADE_TIP} · in ${fadeInMs} ms. Arrow keys adjust; Shift takes larger steps; Escape cancels. Inspector also sets the length.`}
           onPointerDown={(e) => onHandlePointerDown?.("fade-in", e)}
           onFocus={(e) => onHandleFocus?.("fade-in", e)}
           onBlur={() => onHandleBlur?.("fade-in")}
@@ -344,7 +366,7 @@ export function ClipBlockView({
           onPointerUp={onHandlePointerUp}
         />
       ) : null}
-      {showHandles && !cutOut ? (
+      {showFadeOut ? (
         <button
           type="button"
           className={`fade-corner out${clip.fade_out_ms === 0 ? " zero" : ""}`}
@@ -357,8 +379,8 @@ export function ClipBlockView({
             },
           )}
           style={{ right: fadeOutPx }}
-          title={fadeTip}
-          aria-label={`${fadeTip} · out ${fadeOutMs} ms. Arrow keys adjust; Shift takes larger steps; Escape cancels. Inspector also sets the length.`}
+          title={FADE_TIP}
+          aria-label={`${FADE_TIP} · out ${fadeOutMs} ms. Arrow keys adjust; Shift takes larger steps; Escape cancels. Inspector also sets the length.`}
           onPointerDown={(e) => onHandlePointerDown?.("fade-out", e)}
           onFocus={(e) => onHandleFocus?.("fade-out", e)}
           onBlur={() => onHandleBlur?.("fade-out")}
@@ -382,14 +404,14 @@ export function ClipBlockView({
           {fadeDragEdge === "in" ? fadeInMs : fadeOutMs} ms
         </span>
       ) : null}
-      {showHandles && (
+      {showTrimHandles ? (
         <>
           <button
             type="button"
             className="trim-handle in"
             {...hitTargetProps("trim-in", clip.id, savedStart, { selected })}
-            title={`${trimTip} · start`}
-            aria-label={`${trimTip} · start, ripple: later clips move. Arrow keys adjust; Shift takes larger steps; Escape cancels.`}
+            title={`${TRIM_TIP} · start`}
+            aria-label={`${TRIM_TIP} · start, ripple: later clips move. Arrow keys adjust; Shift takes larger steps; Escape cancels.`}
             onPointerDown={(e) => onHandlePointerDown?.("trim-in", e)}
             onFocus={(e) => onHandleFocus?.("trim-in", e)}
             onBlur={() => onHandleBlur?.("trim-in")}
@@ -409,8 +431,8 @@ export function ClipBlockView({
             data-testid={timelineTestIds.trimOut}
             className="trim-handle out"
             {...hitTargetProps("trim-out", clip.id, savedEnd, { selected })}
-            title={`${trimTip} · end`}
-            aria-label={`${trimTip} · end, ripple: later clips move. Arrow keys adjust; Shift takes larger steps; Escape cancels.`}
+            title={`${TRIM_TIP} · end`}
+            aria-label={`${TRIM_TIP} · end, ripple: later clips move. Arrow keys adjust; Shift takes larger steps; Escape cancels.`}
             onPointerDown={(e) => onHandlePointerDown?.("trim-out", e)}
             onFocus={(e) => onHandleFocus?.("trim-out", e)}
             onBlur={() => onHandleBlur?.("trim-out")}
@@ -423,7 +445,7 @@ export function ClipBlockView({
             onPointerUp={onHandlePointerUp}
           />
         </>
-      )}
+      ) : null}
       {waveform}
       {snapTicks.length > 0 ? (
         <span className="clip-waveform-overlays" aria-hidden>
@@ -440,25 +462,29 @@ export function ClipBlockView({
           ))}
         </span>
       ) : null}
-      <RegionSpans
-        regions={clip.mute_regions}
-        className="clip-mute-region"
-        keyPrefix="mute"
-        testId={timelineTestIds.muteRegion}
-        pieces={pieces}
-        sourceStart={sourceStart}
-        sourceEnd={sourceEnd}
-        zoomPxPerSec={zoomPxPerSec}
-      />
-      <RegionSpans
-        regions={clip.clipping_regions}
-        className="clip-clipping-region"
-        keyPrefix="clipping"
-        pieces={pieces}
-        sourceStart={sourceStart}
-        sourceEnd={sourceEnd}
-        zoomPxPerSec={zoomPxPerSec}
-      />
+      {clip.mute_regions?.length ? (
+        <RegionSpans
+          regions={clip.mute_regions}
+          className="clip-mute-region"
+          keyPrefix="mute"
+          testId={timelineTestIds.muteRegion}
+          pieces={pieces}
+          sourceStart={sourceStart}
+          sourceEnd={sourceEnd}
+          zoomPxPerSec={zoomPxPerSec}
+        />
+      ) : null}
+      {clip.clipping_regions?.length ? (
+        <RegionSpans
+          regions={clip.clipping_regions}
+          className="clip-clipping-region"
+          keyPrefix="clipping"
+          pieces={pieces}
+          sourceStart={sourceStart}
+          sourceEnd={sourceEnd}
+          zoomPxPerSec={zoomPxPerSec}
+        />
+      ) : null}
       {label && <span className="clip-label">{label}</span>}
     </div>
   );
