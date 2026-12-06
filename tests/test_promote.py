@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import subprocess
@@ -974,3 +975,66 @@ def test_a_failed_cancel_prints_a_scrubbed_message_once(
     assert SCRUB_CLI not in out
     assert out.count("denied") == 1
     assert "could not cancel run 7" in out
+
+
+def test_scrub_redacts_base64_tokens_and_authorization_headers(monkeypatch) -> None:
+    secret = fake_secret("ghp", "_", "app", "secret", "999")
+    set_tokens(monkeypatch, PROMOTE_TOKEN=secret)
+    raw_b64 = base64.b64encode(secret.encode()).decode()
+    x_access_b64 = base64.b64encode(f"x-access-token:{secret}".encode()).decode()
+
+    scrubbed = promote.scrub(
+        f"Authorization: Bearer another-token\n"
+        f"authorization: basic {x_access_b64}\n"
+        f"{raw_b64} {secret} keep-me"
+    )
+
+    assert scrubbed == "***\n***\n*** *** keep-me"
+
+
+@pytest.mark.parametrize("name", ["PROMOTE_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"])
+def test_push_reported_prints_scrubbed_rejection_diagnostics(
+    tmp_path: Path, monkeypatch, capsys, name: str
+) -> None:
+    secret = fake_secret("gh", "s_", "app_", "token", "_12345")
+    set_tokens(monkeypatch, **{name: secret})
+    raw_b64 = base64.b64encode(secret.encode()).decode()
+    x_access_b64 = base64.b64encode(f"x-access-token:{secret}".encode()).decode()
+
+    class DiagnosticRejectingGit(promote.Git):
+        def push(self, sha: str, branch: str, token: str | None = None) -> None:
+            raise subprocess.CalledProcessError(
+                1,
+                ["git", "push"],
+                stderr=(
+                    "remote: refusing to allow an integration to update workflow\n"
+                    f"remote: Authorization: basic {x_access_b64}\n"
+                    f"remote: raw={secret} b64={raw_b64} x={x_access_b64}\n"
+                ),
+            )
+
+    assert (
+        promote.push_reported(DiagnosticRejectingGit(tmp_path), "deadbeef", "main", secret) is False
+    )
+
+    out = capsys.readouterr().out
+    assert "push of main was rejected: " in out
+    assert "remote: refusing to allow an integration to update workflow" in out
+    assert "remote: ***" in out
+    assert "remote: raw=*** b64=*** x=***" in out
+    assert secret not in out
+    assert raw_b64 not in out
+    assert x_access_b64 not in out
+    assert "Authorization" not in out and "authorization" not in out
+
+
+@pytest.mark.parametrize("stderr", [None, "", "   \n  "])
+def test_push_reported_falls_back_cleanly_when_stderr_is_empty(
+    tmp_path: Path, capsys, stderr: str | None
+) -> None:
+    class SilentRejectingGit(promote.Git):
+        def push(self, sha: str, branch: str, token: str | None = None) -> None:
+            raise subprocess.CalledProcessError(1, ["git", "push"], stderr=stderr)
+
+    assert promote.push_reported(SilentRejectingGit(tmp_path), "deadbeef", "main", None) is False
+    assert capsys.readouterr().out == "push of main was rejected\n"
