@@ -6,6 +6,7 @@ import { postDocumentCommand } from "./documentCommand";
 import { expectFeedback } from "./feedback";
 import { seeEveryHint, withSharedProject } from "./guestLink";
 import { afterFrames } from "./guestLoadingProbes";
+import { settleAnimations } from "./motion";
 import {
   createReviewShare,
   openGuestShare,
@@ -225,9 +226,7 @@ async function checkRole(
   await press(page, `Explain ${ROLE_LABEL[role]} role`);
   const dialog = page.getByRole("dialog", { name: `${ROLE_LABEL[role]} role` });
   await expect(dialog).toBeVisible();
-  await dialog.evaluate((el) =>
-    Promise.all(el.getAnimations().map((animation) => animation.finished)),
-  );
+  await settleAnimations(dialog);
   await expectReadingSurfaceAxeClean(page);
 }
 

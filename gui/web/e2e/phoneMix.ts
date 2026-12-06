@@ -2,6 +2,7 @@ import { expect, type Page, type TestInfo } from "@playwright/test";
 import type { ProjectView } from "../src/types/project";
 import { isApplePlatform } from "../src/utils/platform";
 import { expectPageAxeClean } from "./axe";
+import { settleAnimations } from "./motion";
 import { phone } from "./stageNav";
 import { ownsStudioAxe, type StudioAxeOwnership } from "./studioAxeOwnership";
 
@@ -13,11 +14,7 @@ export async function openPhoneMix(page: Page) {
   const mix = await phone.openMix(page);
   await expect(page.getByRole("dialog")).toHaveCount(1);
   await expect(mix.getByRole("button", { name: "Close" })).toBeFocused();
-  await mix.evaluate(async (el) => {
-    await Promise.all(
-      el.getAnimations().map((animation) => animation.finished),
-    );
-  });
+  await settleAnimations(mix);
   return mix;
 }
 

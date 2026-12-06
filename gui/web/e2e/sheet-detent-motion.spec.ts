@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { e2eProjectPath } from "./env";
 import { newFinger } from "./finger";
+import { settleSheet } from "./sheetSettle";
 import { openProject } from "./stageNav";
 
 const FIRST_STEP = "Transcribe each track";
@@ -26,14 +27,6 @@ function row(sheet: Locator): Locator {
 
 async function heightOf(sheet: Locator): Promise<number> {
   return sheet.evaluate((node) => node.getBoundingClientRect().height);
-}
-
-async function settle(sheet: Locator) {
-  await sheet.evaluate(async (node) => {
-    await Promise.all(
-      node.getAnimations({ subtree: true }).map((a) => a.finished),
-    );
-  });
 }
 
 async function holdHeightTransitions(page: Page) {
@@ -145,7 +138,7 @@ test.describe("motion allowed", () => {
     const full = await heightOf(sheet);
     await row(sheet).tap();
     await expect(sheet).toHaveClass(/bottom-sheet--half/);
-    await settle(sheet);
+    await settleSheet(sheet);
     await expect(sheet).not.toHaveAttribute("data-detent-motion", /.*/);
     const half = await heightOf(sheet);
     await holdHeightTransitions(page);
