@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from typing import cast
+from collections.abc import Mapping
+from typing import Any, cast
 
 from mcp.server import MCPServer
 
@@ -213,14 +214,15 @@ def create_review_share_tool(
         require_sign_in=require_sign_in,
         follow_latest=not (version_id or pin),
     )
+    out: Mapping[str, Any] = row
     emails = [e.strip() for e in invite_emails.split(",") if e.strip()]
     if emails:
         store = get_identity_store()
-        row = {
+        out = {
             **row,
             "invites": [store.invite_to_share(row["token"], email=e, role=role) for e in emails],
         }
-    return to_json(row)
+    return to_json(out)
 
 
 def create_record_room_tool(

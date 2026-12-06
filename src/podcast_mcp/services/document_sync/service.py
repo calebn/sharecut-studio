@@ -908,7 +908,7 @@ class DocumentSyncService:
             if audience == "guest":
                 from podcast_mcp.services.collaboration import sanitize_guest_document_event
 
-                return sanitize_guest_document_event(reply)
+                return dict(sanitize_guest_document_event(reply))
             return reply
         rerender_lock = (
             render_lock(self.ws.project, timeout=REQUEST_RENDER_LOCK_TIMEOUT_SEC)

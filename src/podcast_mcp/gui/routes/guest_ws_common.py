@@ -131,7 +131,7 @@ class GuestWsGuard:
 
 async def guest_ws_share_row(
     websocket: WebSocket, token: str, *, kind: str
-) -> dict[str, Any] | None:
+) -> Mapping[str, Any] | None:
     """Resolve the share row, or reject ``4403`` and return ``None``.
 
     Unknown, revoked, expired and wrong-kind tokens all raise ``KeyError`` in

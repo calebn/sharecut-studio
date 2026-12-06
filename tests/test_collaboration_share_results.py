@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+import pytest
 from pydantic import TypeAdapter
 
 import test_service_result_types as guard
@@ -21,6 +22,12 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import (
     SHARE_KIND_RECORD,
     SHARE_KIND_REVIEW,
+    GuestFileSignature,
+    GuestHistoryState,
+    GuestNewerVersion,
+    GuestReviewMeta,
+    GuestReviewVersion,
+    PresentedShare,
     RecordBootstrapBuild,
     RecordBootstrapEpisode,
     RecordBootstrapLivePayload,
@@ -29,21 +36,42 @@ from podcast_mcp.services.collaboration import (
     RecordBootstrapRoomCaps,
     RecordRecoveryBootstrapTake,
     RecordRecoveryUploadStatus,
+    RecordRoomCreated,
     ReviewActiveResult,
     ReviewService,
     ReviewVersionResult,
     ReviewVersionView,
+    RevokedRoom,
+    RevokedShare,
+    ShareDawMeta,
+    SharePendingPreviewInfo,
+    ShareProjectView,
     ShareRegistryRow,
     ShareService,
+    ShareWarning,
     TunnelPhase,
     TunnelStatusRecord,
     get_share_registry,
+    lookup_share,
     read_tunnel_status,
     record_bootstrap,
+    sanitize_guest_document_event,
+    sanitize_guest_session_event,
+    sanitize_guest_session_snapshot,
+    share_add_comment,
+    share_add_reply,
+    share_audition_context_info,
+    share_daw_meta,
+    share_daw_project_view,
+    share_pending_preview_info,
+    share_project_view,
+    share_proxy_manifest,
+    share_set_action_done,
 )
 from podcast_mcp.services.collaboration import record_share as record_share_mod
 from podcast_mcp.services.collaboration import review as review_mod
 from podcast_mcp.services.collaboration import review_shares as review_shares_mod
+from podcast_mcp.services.collaboration import share as share_mod
 from podcast_mcp.services.collaboration import share_registry as share_registry_mod
 from podcast_mcp.services.collaboration import share_results as share_results_mod
 from podcast_mcp.services.collaboration import tunnel as tunnel_mod
@@ -77,6 +105,12 @@ def _strict_validate(tp: Any, value: Any) -> Any:
 
 def test_public_result_types_exported_from_collaboration_facade() -> None:
     exported = (
+        ("GuestFileSignature", GuestFileSignature),
+        ("GuestHistoryState", GuestHistoryState),
+        ("GuestNewerVersion", GuestNewerVersion),
+        ("GuestReviewMeta", GuestReviewMeta),
+        ("GuestReviewVersion", GuestReviewVersion),
+        ("PresentedShare", PresentedShare),
         ("RecordBootstrapBuild", RecordBootstrapBuild),
         ("RecordBootstrapEpisode", RecordBootstrapEpisode),
         ("RecordBootstrapLivePayload", RecordBootstrapLivePayload),
@@ -85,10 +119,17 @@ def test_public_result_types_exported_from_collaboration_facade() -> None:
         ("RecordBootstrapRoomCaps", RecordBootstrapRoomCaps),
         ("RecordRecoveryBootstrapTake", RecordRecoveryBootstrapTake),
         ("RecordRecoveryUploadStatus", RecordRecoveryUploadStatus),
+        ("RecordRoomCreated", RecordRoomCreated),
         ("ReviewActiveResult", ReviewActiveResult),
         ("ReviewVersionResult", ReviewVersionResult),
         ("ReviewVersionView", ReviewVersionView),
+        ("RevokedRoom", RevokedRoom),
+        ("RevokedShare", RevokedShare),
+        ("ShareDawMeta", ShareDawMeta),
+        ("SharePendingPreviewInfo", SharePendingPreviewInfo),
+        ("ShareProjectView", ShareProjectView),
         ("ShareRegistryRow", ShareRegistryRow),
+        ("ShareWarning", ShareWarning),
         ("TunnelStatusRecord", TunnelStatusRecord),
     )
     for name, cls in exported:
@@ -199,6 +240,135 @@ def test_typeddict_required_and_optional_keys() -> None:
             "expires_at",
         }
     )
+
+    assert ShareWarning.__required_keys__ == frozenset({"code", "message"})
+    assert ShareWarning.__optional_keys__ == frozenset({"origin", "rule"})
+
+    assert PresentedShare.__required_keys__ == frozenset(
+        {
+            "url",
+            "kind",
+            "record_role",
+            "session_id",
+            "guest_mode",
+            "docs_role",
+            "mcp_url",
+            "usable",
+            "invite_closed",
+        }
+    )
+    assert PresentedShare.__optional_keys__ == frozenset(
+        {
+            "id",
+            "token",
+            "review_version_id",
+            "review_version_label",
+            "created_at",
+            "last_used_at",
+            "expires_at",
+            "capabilities",
+            "role",
+            "revoked",
+            "revoked_at",
+            "restorable_until",
+            "participant_id",
+            "general_access",
+            "require_sign_in",
+            "follow_latest",
+            "warnings",
+        }
+    )
+
+    assert RecordRoomCreated.__required_keys__ == frozenset(
+        {
+            "session_id",
+            "guest",
+            "producer",
+            "unlanded_take",
+            "unlanded_takes",
+            "unlanded_saving",
+            "unlanded_stalled",
+            "land_first_possible",
+        }
+    )
+    assert RecordRoomCreated.__optional_keys__ == frozenset(
+        {"landed_first", "left_behind", "left_behind_message", "warning"}
+    )
+
+    assert RevokedRoom.__required_keys__ == frozenset({"session_id", "revoked"})
+    assert RevokedRoom.__optional_keys__ == frozenset({"restorable_until", "not_restorable"})
+
+    assert RevokedShare.__required_keys__ == frozenset({"revoked", "token"})
+    assert RevokedShare.__optional_keys__ == frozenset({"restorable_until"})
+
+    assert GuestFileSignature.__required_keys__ == frozenset({"mtime_ns", "size"})
+    assert GuestFileSignature.__optional_keys__ == frozenset()
+
+    assert ShareDawMeta.__required_keys__ == frozenset({"mtime_ns", "size"})
+    assert ShareDawMeta.__optional_keys__ == frozenset({"server_seq"})
+
+    assert GuestHistoryState.__required_keys__ == frozenset(
+        {"cursor", "can_undo", "can_redo", "entries", "groups", "head_id"}
+    )
+    assert GuestHistoryState.__optional_keys__ == frozenset({"edit_head_id"})
+
+    assert GuestReviewMeta.__required_keys__ == frozenset({"name"})
+    assert GuestReviewMeta.__optional_keys__ == frozenset()
+
+    assert GuestNewerVersion.__required_keys__ == frozenset({"id", "label"})
+    assert GuestNewerVersion.__optional_keys__ == frozenset()
+
+    assert GuestReviewVersion.__required_keys__ == frozenset(
+        {
+            "id",
+            "label",
+            "created_at",
+            "audio_relpath",
+            "duration_sec",
+            "sha256",
+            "source",
+            "mp3_relpath",
+        }
+    )
+    assert GuestReviewVersion.__optional_keys__ == frozenset()
+
+    assert ShareProjectView.__required_keys__ == frozenset(
+        {
+            "mode",
+            "guest_mode",
+            "reads_transcript_words",
+            "token",
+            "author",
+            "meta",
+            "timeline_duration_sec",
+            "review_version",
+            "frozen_review_view",
+            "link_follows_latest",
+            "newer_version",
+            "comments",
+            "tracks",
+            "capabilities",
+        }
+    )
+    assert ShareProjectView.__optional_keys__ == frozenset()
+
+    assert SharePendingPreviewInfo.__required_keys__ == frozenset(
+        {
+            "audio_path",
+            "edit_id",
+            "mode",
+            "pad_sec",
+            "play_start",
+            "play_end",
+            "start_sec",
+            "end_sec",
+            "timeline_start",
+            "timeline_end",
+            "suggest_reason",
+            "note",
+        }
+    )
+    assert SharePendingPreviewInfo.__optional_keys__ == frozenset({"wave_path", "spec_path"})
 
 
 def test_slice_6b_modules_have_no_bare_dict_returns() -> None:
@@ -513,3 +683,190 @@ def test_record_bootstrap_wire_parity(tmp_workspace: Path) -> None:
     _strict_validate(RecordBootstrapRecoveryPayload, rec_payload)
     _strict_validate(RecordBootstrapPayload, rec_payload)
     assert SHARE_KIND_REVIEW == "review"
+
+
+def test_collaboration_package_has_no_bare_dict_returns() -> None:
+    collab_bare = [k for k in guard._counts() if k.startswith("collaboration/")]
+    assert collab_bare == []
+
+
+def test_slice_6c_runtime_type_hints() -> None:
+    assert typing.get_type_hints(share_mod.present_share)["return"] is PresentedShare
+    assert typing.get_type_hints(ShareService.create)["return"] is PresentedShare
+    assert typing.get_type_hints(ShareService.create_for_host)["return"] is PresentedShare
+    assert typing.get_type_hints(ShareService.create_record_token)["return"] is PresentedShare
+    assert (
+        typing.get_type_hints(ShareService.replace_closed_record_invite)["return"] is PresentedShare
+    )
+    assert typing.get_type_hints(ShareService.create_record_room)["return"] is RecordRoomCreated
+    assert typing.get_type_hints(ShareService.revoke_room)["return"] is RevokedRoom
+    assert typing.get_type_hints(ShareService.revoke)["return"] is RevokedShare
+    assert typing.get_type_hints(share_mod._guest_history)["return"] is GuestHistoryState
+    assert (
+        typing.get_type_hints(share_mod._guest_file_signature)["return"]
+        == GuestFileSignature | None
+    )
+    assert typing.get_type_hints(share_project_view)["return"] is ShareProjectView
+    assert typing.get_type_hints(share_daw_meta)["return"] is ShareDawMeta
+    assert typing.get_type_hints(share_pending_preview_info)["return"] is SharePendingPreviewInfo
+
+    for fn in (
+        lookup_share,
+        share_mod._with_viewer_flags,
+        share_mod.sanitize_guest_project_view,
+        sanitize_guest_document_event,
+        sanitize_guest_session_snapshot,
+        sanitize_guest_session_event,
+        share_daw_project_view,
+        share_proxy_manifest,
+        share_mod._guest_prosody,
+        share_audition_context_info,
+        share_add_comment,
+        share_add_reply,
+        share_set_action_done,
+    ):
+        assert typing.get_type_hints(fn)["return"] == Mapping[str, Any]
+
+
+@requires_safe_failed_cleanup
+def test_share_service_wire_parity(
+    minimal_project: Path, sample_wav: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    proj = load_project(minimal_project)
+    art = Path(proj.workspace_dir) / "artifacts"
+    art.mkdir(parents=True, exist_ok=True)
+    (art / "premix.wav").write_bytes(sample_wav.read_bytes())
+    save_project(proj, minimal_project)
+
+    ws = ProjectWorkspace.open(minimal_project)
+    svc = ShareService(ws)
+    ver1 = ReviewService(ws).publish(label="Mix 1")
+    monkeypatch.setattr(share_mod, "ready_relay_config", lambda: None)
+
+    created = svc.create(review_version_id=ver1["id"], capabilities=["view", "play", "comment"])
+    assert type(created) is dict
+    _strict_validate(PresentedShare, created)
+    for warning in created.get("warnings") or []:
+        _strict_validate(ShareWarning, warning)
+
+    host_share = svc.create_for_host(role="editor", with_mcp=True)
+    _strict_validate(PresentedShare, host_share)
+
+    ver2 = ReviewService(ws).publish(label="Mix 2")
+    assert ver2["id"] != ver1["id"]
+    proj_view = share_project_view(created["token"])
+    assert type(proj_view) is dict
+    _strict_validate(ShareProjectView, proj_view)
+    _strict_validate(GuestReviewMeta, proj_view["meta"])
+    _strict_validate(GuestReviewVersion, proj_view["review_version"])
+    assert proj_view["newer_version"] is not None
+    _strict_validate(GuestNewerVersion, proj_view["newer_version"])
+
+    daw_meta = share_daw_meta(host_share["token"])
+    assert type(daw_meta) is dict
+    _strict_validate(ShareDawMeta, daw_meta)
+
+    parked_share = svc.revoke(created["token"], restorable_for=60.0)
+    assert type(parked_share) is dict
+    _strict_validate(RevokedShare, parked_share)
+
+    revoked_share = svc.revoke(host_share["token"])
+    assert type(revoked_share) is dict
+    _strict_validate(RevokedShare, revoked_share)
+
+    room = svc.create_record_room()
+    assert type(room) is dict
+    _strict_validate(RecordRoomCreated, room)
+    _strict_validate(PresentedShare, room["guest"])
+    _strict_validate(PresentedShare, room["producer"])
+
+    rec_token = svc.create_record_token(role="guest", session_id=room["session_id"])
+    _strict_validate(PresentedShare, rec_token)
+
+    parked_room = svc.revoke_room(room["session_id"], restorable_for=60.0)
+    assert type(parked_room) is dict
+    _strict_validate(RevokedRoom, parked_room)
+
+    revoked_room = svc.revoke_room(room["session_id"])
+    assert type(revoked_room) is dict
+    _strict_validate(RevokedRoom, revoked_room)
+
+
+def test_guest_helpers_and_pending_preview_wire_parity(
+    minimal_project: Path, sample_wav: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sig = share_mod._guest_file_signature({"mtime_ns": 123, "size": 456, "dev": 9})
+    assert sig == {"mtime_ns": 123, "size": 456}
+    _strict_validate(GuestFileSignature, sig)
+    assert share_mod._guest_file_signature({"mtime_ns": True, "size": 456}) is None
+
+    hist = share_mod._guest_history({"head_id": "abc123", "edit_head_id": "0123456789ab"})
+    _strict_validate(GuestHistoryState, hist)
+
+    from podcast_mcp.edits.pending_preview import PendingPreviewSpan, PendingPreviewWindow
+    from podcast_mcp.services.document import PlayService
+
+    ws = ProjectWorkspace.open(minimal_project)
+    ver = ReviewMixVersion(
+        id="ver-1",
+        label="Mix 1",
+        created_at="2026-12-05T00:00:00Z",
+        audio_relpath="artifacts/review/ver-1/mix.wav",
+    )
+    (ws.path.parent / ver.audio_relpath).parent.mkdir(parents=True, exist_ok=True)
+    (ws.path.parent / ver.audio_relpath).write_bytes(sample_wav.read_bytes())
+    ws.project.review.versions.append(ver)
+    save_project(ws.project, minimal_project)
+
+    art = ws.project.artifacts_dir()
+    art.mkdir(parents=True, exist_ok=True)
+    premix = art / "premix.wav"
+    premix.write_bytes(sample_wav.read_bytes())
+
+    link = ShareService(ws).create(
+        review_version_id="ver-1", capabilities=["view", "play", "edit"], follow_latest=True
+    )
+    dummy_wav = art / "dummy_preview.wav"
+    dummy_wav.write_bytes(sample_wav.read_bytes())
+    monkeypatch.setattr(
+        "podcast_mcp.edits.pending_preview.resolve_pending_preview",
+        lambda *_a, **_kw: PendingPreviewWindow(
+            edit_id="cut1",
+            timeline_start=1.0,
+            timeline_end=2.0,
+            play_start=0.5,
+            play_end=2.5,
+            suggest_reason=None,
+        ),
+    )
+    monkeypatch.setattr(
+        PlayService,
+        "play_pending_preview",
+        lambda *_a, **_kw: type("_R", (), {"wav_path": dummy_wav})(),
+    )
+    monkeypatch.setattr(
+        PlayService,
+        "pending_preview_span",
+        lambda *_a, **_kw: PendingPreviewSpan(
+            edit_id="cut1",
+            mode="suggested",
+            pad_sec=0.5,
+            start_sec=0.5,
+            end_sec=2.5,
+            edit_start_sec=1.0,
+            edit_end_sec=2.0,
+        ),
+    )
+    monkeypatch.setattr(
+        "podcast_mcp.engines.ffmpeg.FFmpegEngine.render_showwavespic",
+        lambda _self, _src, dest, **_kw: (dest.write_bytes(b"\x89PNG"), dest)[1],
+    )
+    monkeypatch.setattr(
+        "podcast_mcp.engines.ffmpeg.FFmpegEngine.render_spectrogram",
+        lambda _self, _src, dest, **_kw: (dest.write_bytes(b"\x89PNG"), dest)[1],
+    )
+
+    info_plain = share_pending_preview_info(link["token"], edit_id="cut1", visual=False)
+    _strict_validate(SharePendingPreviewInfo, info_plain)
+    info_vis = share_pending_preview_info(link["token"], edit_id="cut1", visual=True)
+    _strict_validate(SharePendingPreviewInfo, info_vis)

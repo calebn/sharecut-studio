@@ -21,7 +21,6 @@ import pytest
 SERVICES = Path(__file__).resolve().parents[1] / "src" / "podcast_mcp" / "services"
 
 DICT_RETURNS: dict[str, int] = {
-    "collaboration/share.py": 26,
     "document_sync/service.py": 23,
 }
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import html
 import logging
 import re
+from collections.abc import Mapping
 from typing import Any
 
 from podcast_mcp.config.runtime import load_relay_config
@@ -155,7 +156,7 @@ def share_audio_url_for_preview(
     token: str,
     *,
     public_origin: str,
-    row: dict[str, Any],
+    row: Mapping[str, Any],
     project: Any,
 ) -> str | None:
     """HTTPS audio URL for crawlers (object storage when uploaded, else public share API)."""

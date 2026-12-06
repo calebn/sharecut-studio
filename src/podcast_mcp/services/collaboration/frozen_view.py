@@ -81,7 +81,7 @@ def build_timeline_snapshot(dumped: Mapping[str, Any]) -> TimelineSnapshot:
     from podcast_mcp.services.collaboration.share import sanitize_guest_project_view
     from podcast_mcp.services.collaboration.share_capabilities import GuestWords
 
-    view = sanitize_guest_project_view(dict(dumped), words=GuestWords.SELECTABLE)
+    view = dict(sanitize_guest_project_view(dict(dumped), words=GuestWords.SELECTABLE))
     for key in _LIVE_ONLY_KEYS:
         view.pop(key, None)
     rs = view.get("render_status")

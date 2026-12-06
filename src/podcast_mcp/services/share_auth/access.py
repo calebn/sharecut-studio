@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from podcast_mcp.util.coded_error import CodedValueError
@@ -21,7 +22,7 @@ def normalize_general_access(value: str | None) -> str:
     return key
 
 
-def access_required(share_row: dict[str, Any] | None) -> bool:
+def access_required(share_row: Mapping[str, Any] | None) -> bool:
     """True when guests must present an authenticated principal."""
     if not share_row:
         return False
