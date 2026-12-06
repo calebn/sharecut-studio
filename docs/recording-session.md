@@ -631,8 +631,10 @@ In practice, most home broadband pairs connect directly over STUN, so only a sub
 When the host configures an S3-compatible object store (`object_store:` in `relay.yaml` or `PODCAST_OBJECT_STORE_*`) whose bucket CORS allows `PUT` with `Content-Type` from the public share origin (`podcast relay bucket-setup`), guests can upload full-quality recording parts directly to the bucket instead of streaming multi-megabyte part payloads through the host tunnel:
 
 - **Presign (`POST /api/rec/{token}/upload/presign`, `Cache-Control: no-store`):** Authenticates the guest (`join` + lease + consent, or bound `recover` link + consent), validates `1 <= byte_length <= record_upload_body_limit(kind)`, `part_seq < 256`, and 64-hex `sha256`, builds the deterministic key `rec-uploads/{session_id}/{kind}/{participant_id}/{take_index}/{segment_index}/{part_seq}-{sha256[:16]}.part`, signs a 10-minute `presigned_put_url` pinned to `ContentLength` and `Content-Type: application/octet-stream` on the writable store endpoint (never `cdn_endpoint`), and probes `PUT` CORS via `cached_guest_put_cors` (verifying `Access-Control-Allow-Origin`, `PUT` in `Access-Control-Allow-Methods`, and `Content-Type` or `*` in `Access-Control-Allow-Headers`). When the request arrives directly on loopback (not relayed), object storage is unconfigured, signing fails, or `PUT` CORS is not `"ok"` (`"blocked"` or `"unknown"`), the endpoint fails closed and returns `{"mode": "relay"}` so recording falls back seamlessly to `POST /api/rec/{token}/upload`.
+- **Guest client (`guestRecordUploadTransport`):** For each part, posts `{take_index, segment_index, part_seq, byte_length, sha256, kind?}` to `POST /api/rec/{token}/upload/presign` (re-throwing auth, consent, size, and `AbortError` failures immediately). When `mode === "direct"`, uploads the copied raw PCM bytes directly via `apiSend(key, { url: presign.url }, { method: "PUT", credentials: "omit", headers: presign.headers, ... })` (keeping `api/http.ts` as the sole `fetch` caller, with zero `X-Record-*`, `X-Podcast-Token`, or cookie credentials sent to object storage), then calls `POST /api/rec/{token}/upload/commit` with `object_key` and part/final metadata. Falls back seamlessly per part (without permanently latching direct mode off for subsequent parts) to relay `POST /api/rec/{token}/upload?...` when presign returns `mode: "relay"`, when the direct `PUT` throws or returns non-2xx, or when commit fails with `404 record_upload_object_missing` or `409 direct_upload_unavailable`; `AbortError` (including aborts while reading a fallback-eligible commit error) and other commit failures re-throw without falling back. Host uploads (`hostRecordUploadTransport`) remain local loopback `POST /api/record/upload` with zero relay or object-store traffic.
 - **Commit (`POST /api/rec/{token}/upload/commit`):** Re-verifies guest/recovery auth, checks `verify_direct_upload_key(...)` in constant time (`400 record_upload_refused` on any key mismatch before touching storage), gates size with `head_object_size` (`404 record_upload_object_missing` if absent, `413` + delete if oversized), streams with `download_bytes(max_bytes=limit)` (aborting immediately on `ObjectTooLargeError` even if `ContentLength` lied), re-checks consent/lease, runs the shared `complete_record_upload_part` path (`sha256` / `file_sha256` verification, WAV assembly, idempotent ACK, and `RecordLandingService.land()`), and always deletes the transient bucket object in `finally` (logging only exception type on delete failure).
-- **Log safety:** `util.redact` masks AWS SigV4 query parameters (`X-Amz-Signature`, `X-Amz-Credential`, `X-Amz-Security-Token`) in both `sanitize` and `redact_secrets`.
+- **Bandwidth and cost model:** Keeper audio is uncompressed 48 kHz / 16-bit / mono PCM (`96,000` bytes/s; `2,880,000` bytes ≈ `2.88 MB` per 30 s part; `345,600,000` bytes = `345.6 MB` ≈ `329.6 MiB` per guest-hour across 120 parts). Over the relay fallback, JSON WebSocket base64 framing (`4/3` expansion) pushes `~460.8 MB` (`~439.5 MiB`) of payload per guest-hour through the relay tunnel. With direct-to-object-storage enabled, only `~120` small JSON `presign` + `commit` exchanges per guest-hour (`< 1 MB` total) cross the relay; the `345.6 MB` PCM bytes go browser → object store → host (for Cloudflare R2, `$0` egress on host download), and each transient staging object is deleted in `finally` on commit.
+- **Log safety:** `util.redact` masks AWS SigV4 query parameters (`X-Amz-Signature`, `X-Amz-Credential`, `X-Amz-Security-Token`, both raw and percent-encoded) in both `sanitize` and `redact_secrets`.
 
 ## Keeper file spec
 
@@ -2470,9 +2472,19 @@ See [persistence.md](persistence.md) and
 ## Security and threat notes
 
 The token **is** the capability. Monitor uses browser DTLS-SRTP
-([RFC 3711](https://www.rfc-editor.org/rfc/rfc3711.html)); chunk upload is
-HTTPS to the host on the **record upload route**, never the relay disk, never
-object storage. No encoder, keeper chunk, or room-tone PUT before consent (lobby may
+([RFC 3711](https://www.rfc-editor.org/rfc/rfc3711.html)). Part upload uses two
+paths: (1) the **relay fallback** sends HTTPS directly to the host on
+`/api/rec/{token}/upload` (never relay disk); (2) **direct-to-object-storage**
+(when the host configures R2/S3 and `PUT` CORS preflight proves `"ok"` for a
+relayed session) has the browser `PUT` each 30 s PCM part to a short-lived
+(`600 s`) SigV4 presigned URL with `credentials: "omit"` and signed
+`Content-Type` + `Content-Length` (zero room, lease, or host credentials sent
+to object storage). On `POST /api/rec/{token}/upload/commit`, the host verifies
+the server-derived `rec-uploads/...` `object_key` via `hmac.compare_digest`,
+bounds the download + `sha256` verification, deletes the transient staging
+object in `finally`, and redacts SigV4 query parameters (`X-Amz-Signature`,
+`X-Amz-Credential`, `X-Amz-Security-Token`, raw and percent-encoded) from logs
+and diagnostics. No encoder, keeper chunk, or room-tone PUT before consent (lobby may
 capture a 3 s bed into origin-private OPFS; Skip/Decline discards it)
 (enforced by the host upload route, not only the client).
 Host-minted `participant_id`; a stolen id

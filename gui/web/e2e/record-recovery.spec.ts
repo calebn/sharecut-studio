@@ -256,7 +256,7 @@ test.describe("guest post-session recovery UX", () => {
     let holdVerify = true;
     let seeded = { byteLength: 0, fileSha256: "" };
 
-    await page.route(`**/api/rec/${token}/upload*`, async (route) => {
+    await page.route(new RegExp(`/api/rec/${token}/upload`), async (route) => {
       const req = route.request();
       expect(req.headers()["x-record-participant"]).toBe("p_guest");
       expect(req.headers()["x-record-lease"]).toBeUndefined();
@@ -291,6 +291,14 @@ test.describe("guest post-session recovery UX", () => {
       }
 
       const url = new URL(req.url());
+      if (url.pathname.endsWith("/upload/presign")) {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ mode: "relay" }),
+        });
+        return;
+      }
       const partSeq = Number(url.searchParams.get("part_seq"));
       receivedParts.push(partSeq);
 
@@ -386,12 +394,20 @@ test.describe("guest post-session recovery UX", () => {
       }),
     );
 
-    await page.route(`**/api/rec/${token}/upload*`, (route) => {
+    await page.route(new RegExp(`/api/rec/${token}/upload`), (route) => {
       if (!hostOnline) {
         return route.fulfill({
           status: 503,
           contentType: "application/json",
           body: JSON.stringify({ detail: "host offline" }),
+        });
+      }
+      const url = new URL(route.request().url());
+      if (url.pathname.endsWith("/upload/presign")) {
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ mode: "relay" }),
         });
       }
       if (route.request().method() === "GET") {
@@ -470,7 +486,7 @@ test.describe("guest post-session recovery UX", () => {
         body: JSON.stringify(recoveryBootstrapPayload(token)),
       }),
     );
-    await page.route(`**/api/rec/${token}/upload*`, (route) =>
+    await page.route(new RegExp(`/api/rec/${token}/upload`), (route) =>
       route.fulfill({
         status: 200,
         contentType: "application/json",
@@ -699,7 +715,7 @@ test.describe("guest post-session recovery UX", () => {
       });
     });
 
-    await page.route(`**/api/rec/${token}/upload*`, (route) =>
+    await page.route(new RegExp(`/api/rec/${token}/upload`), (route) =>
       route.fulfill({
         status: 200,
         contentType: "application/json",
@@ -829,5 +845,184 @@ test.describe("guest post-session recovery UX", () => {
     await expect(
       page.getByRole("heading", { level: 1, name: "Saved to project" }),
     ).toBeVisible({ timeout: 15_000 });
+  });
+
+  test("presign -> direct PUT -> commit uploads part bytes with credentials omitted and falls back per-part to relay on PUT failure", async ({
+    page,
+  }) => {
+    const token = "rec-direct-put-e2e";
+    const storageOrigin = "http://localhost:45999";
+    await page.route(`**/api/rec/${token}/bootstrap`, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(recoveryBootstrapPayload(token)),
+      }),
+    );
+
+    const events: string[] = [];
+    const ackedParts = new Set<number>();
+    let fileAck = false;
+    let seeded = { byteLength: 0, fileSha256: "" };
+    const storedObjects = new Map<string, Buffer>();
+
+    await page.route(`${storageOrigin}/**`, async (route) => {
+      const req = route.request();
+      const corsHeaders = {
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Allow-Methods": "PUT, OPTIONS",
+        "Access-Control-Allow-Headers": "Content-Type",
+      };
+      if (req.method() === "OPTIONS") {
+        await route.fulfill({ status: 204, headers: corsHeaders });
+        return;
+      }
+      expect(req.method()).toBe("PUT");
+      const hdrs = req.headers();
+      expect(hdrs["content-type"]).toBe("application/octet-stream");
+      expect(hdrs["x-record-participant"]).toBeUndefined();
+      expect(hdrs["x-record-lease"]).toBeUndefined();
+      expect(hdrs["x-podcast-token"]).toBeUndefined();
+      const key = new URL(req.url()).pathname.slice(1);
+      if (key.endsWith("-part0")) {
+        events.push("put-0-abort");
+        await route.abort("failed");
+        return;
+      }
+      events.push("put-1-ok");
+      storedObjects.set(key, req.postDataBuffer() ?? Buffer.alloc(0));
+      await route.fulfill({ status: 200, headers: corsHeaders, body: "" });
+    });
+
+    await page.route(new RegExp(`/api/rec/${token}/upload`), async (route) => {
+      const req = route.request();
+      const url = new URL(req.url());
+      if (req.method() === "GET") {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            session_id: "sess-rec-1",
+            segments: [
+              {
+                take_index: 0,
+                segment_index: 0,
+                participant_id: "p_guest",
+                acked_parts: [...ackedParts].sort((a, b) => a - b),
+                expected_parts: 2,
+                file_ack: fileAck,
+                landed: fileAck,
+                land_failed: false,
+                file_sha256: fileAck ? seeded.fileSha256 : null,
+                byte_length: fileAck ? seeded.byteLength : null,
+              },
+            ],
+          }),
+        });
+        return;
+      }
+      if (url.pathname.endsWith("/upload/presign")) {
+        const body = req.postDataJSON() as {
+          part_seq: number;
+          byte_length: number;
+          sha256: string;
+        };
+        events.push(`presign-${body.part_seq}`);
+        const objectKey = `rec-uploads/sess-rec-1/keeper/p_guest/0/0/${body.part_seq}-part${body.part_seq}`;
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            mode: "direct",
+            url: `${storageOrigin}/${objectKey}`,
+            headers: { "Content-Type": "application/octet-stream" },
+            object_key: objectKey,
+          }),
+        });
+        return;
+      }
+      if (url.pathname.endsWith("/upload/commit")) {
+        const body = req.postDataJSON() as {
+          object_key: string;
+          part_seq: number;
+          sha256: string;
+          final: boolean;
+          expected_parts?: number;
+          file_sha256?: string;
+        };
+        events.push(`commit-${body.part_seq}`);
+        const uploaded = storedObjects.get(body.object_key);
+        expect(uploaded).toBeDefined();
+        expect(uploaded?.byteLength).toBe(64_000);
+        expect(createHash("sha256").update(uploaded!).digest("hex")).toBe(
+          body.sha256,
+        );
+        expect(body.final).toBe(true);
+        expect(body.expected_parts).toBe(2);
+        expect(body.file_sha256).toBe(seeded.fileSha256);
+        ackedParts.add(body.part_seq);
+        fileAck = true;
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            acked: true,
+            take_index: 0,
+            participant_id: "p_guest",
+            segment_index: 0,
+            part_seq: body.part_seq,
+            file_ack: true,
+            landed: true,
+            land_failed: false,
+          }),
+        });
+        return;
+      }
+
+      const partSeq = Number(url.searchParams.get("part_seq"));
+      events.push(`relay-${partSeq}`);
+      const relayBytes = req.postDataBuffer() ?? Buffer.alloc(0);
+      expect(relayBytes.byteLength).toBe(RECORD_UPLOAD_PART_PCM_BYTES);
+      expect(createHash("sha256").update(relayBytes).digest("hex")).toBe(
+        url.searchParams.get("sha256"),
+      );
+      ackedParts.add(partSeq);
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          acked: true,
+          take_index: 0,
+          participant_id: "p_guest",
+          segment_index: 0,
+          part_seq: partSeq,
+          file_ack: false,
+          landed: false,
+          land_failed: false,
+        }),
+      });
+    });
+
+    await page.goto("/");
+    seeded = await seedOpfsKeeper(page, {
+      sessionId: "sess-rec-1",
+      takeIndex: 0,
+      participantId: "p_guest",
+      segmentIndex: 0,
+      pcmBytes: RECORD_UPLOAD_PART_PCM_BYTES + 64_000,
+    });
+
+    await page.goto(`/rec/${token}`);
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Saved to project" }),
+    ).toBeVisible({ timeout: 15_000 });
+    expect(events).toEqual([
+      "presign-0",
+      "put-0-abort",
+      "relay-0",
+      "presign-1",
+      "put-1-ok",
+      "commit-1",
+    ]);
   });
 });

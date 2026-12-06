@@ -247,8 +247,9 @@ test.describe("End room from the Record header", () => {
       browser,
       LAPTOP,
       async ({ host, guest, projectPath, room }) => {
-        await guest.route(`**/api/rec/${room.guest.token}/upload*`, (route) =>
-          route.abort("failed"),
+        await guest.route(
+          new RegExp(`/api/rec/${room.guest.token}/upload`),
+          (route) => route.abort("failed"),
         );
         await ensureHostRecordCommand(host, projectPath, "Stop", "stopped");
         await guest.close();
