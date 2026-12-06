@@ -61,6 +61,7 @@ _TRACK_FIELDS_NOT_READ = frozenset(
         "fader_db",
         "room_tone",
         "room_tone_origin",
+        "room_tone_auto_extract_disabled",
         "gate_fill",
         "proxy",
     }

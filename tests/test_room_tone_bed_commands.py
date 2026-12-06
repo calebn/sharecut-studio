@@ -213,3 +213,85 @@ def test_the_clear_command_refuses_an_unknown_track(tmp_path: Path) -> None:
 
     with pytest.raises(DocumentConflictError, match="unknown track_id"):
         mcp_timeline.clear_extracted_room_tone_bed_tool(str(path), "ghost")
+
+
+def test_remove_sticks_across_real_automatic_runs_and_explicit_extract(tmp_path: Path) -> None:
+    from test_room_tone_extract import _episode
+
+    path = save_project(_episode(tmp_path))
+    runner = CliRunner()
+
+    def run(*args: str) -> str:
+        result = runner.invoke(app, ["--no-progress", *args])
+        assert result.exit_code == 0, result.output
+        return result.output
+
+    def prepare() -> str:
+        return run(
+            "pipeline",
+            "run",
+            "--project",
+            str(path),
+            "--only",
+            "extract_room_tone_beds",
+            "--set",
+            "room_tone.extract_bed=true",
+        )
+
+    def track(verb: str) -> dict:
+        return json.loads(
+            run("track", "room-tone", verb, "--project", str(path), "--track", "host")
+        )
+
+    assert "2 beds extracted" in prepare()
+    initial = load_project(path)
+    assert track("clear")["cleared"]
+    assert "host: auto_extract_disabled" in prepare()
+    after = load_project(path)
+    assert after.track_by_id("host").room_tone is None
+    assert after.track_by_id("host").room_tone_auto_extract_disabled
+    assert after.track_by_id("guest").room_tone == initial.track_by_id("guest").room_tone
+    assert after.track_by_id("recorded").room_tone == initial.track_by_id("recorded").room_tone
+    assert track("extract")["extracted"]
+    assert load_project(path).track_by_id("host").room_tone_origin is not None
+
+
+def test_clear_and_explicit_extract_restore_intent_with_history(tmp_path: Path) -> None:
+    path = _saved(tmp_path)
+    assert _extract(path)["extracted"]
+    assert _clear(path)["cleared"]
+
+    def state() -> tuple[bool, bool]:
+        track = load_project(path).track_by_id("host")
+        return track.room_tone_origin is not None, track.room_tone_auto_extract_disabled
+
+    assert state() == (False, True)
+    _undo(path)
+    assert state() == (True, False)
+    submit_host_document_command(
+        path, "RedoHistory", {"expected_head_id": load_project(path).history.head_id()}
+    )
+    assert state() == (False, True)
+    assert _extract(path)["extracted"]
+    assert state() == (True, False)
+    _undo(path)
+    assert state() == (False, True)
+    submit_host_document_command(
+        path, "RedoHistory", {"expected_head_id": load_project(path).history.head_id()}
+    )
+    assert state() == (True, False)
+
+
+def test_failed_explicit_extract_preserves_opt_out_and_saved_project(tmp_path: Path) -> None:
+    path = _saved(tmp_path)
+    assert _extract(path)["extracted"]
+    assert _clear(path)["cleared"]
+    _write_wav(tmp_path / "raw" / "host.wav", _host_audio(((0.2, 9.8),)))
+    before = path.read_bytes()
+
+    reply = _extract(path)
+
+    assert not reply["extracted"]
+    assert reply["reason"] in NO_CLEAN_STRETCH
+    assert path.read_bytes() == before
+    assert load_project(path).track_by_id("host").room_tone_auto_extract_disabled

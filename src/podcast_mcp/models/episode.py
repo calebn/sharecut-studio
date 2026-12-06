@@ -44,6 +44,8 @@ from podcast_mcp.models.project_format import (
     SUPPORTED_PROJECT_VERSION,
     portable_project_json_chunks,
     require_v2_document,
+    serialize_timeline_join_fade,
+    serialize_track_intent,
     write_json_chunks_atomic,
 )
 from podcast_mcp.models.words_revision import (
@@ -304,6 +306,7 @@ class Track(BaseModel):
     # Set only when the pipeline extracted that bed from the track's own audio
     # (engines/room_tone_extract.py); a recorded or assigned bed leaves it None.
     room_tone_origin: RoomToneOrigin | None = None
+    room_tone_auto_extract_disabled: bool = False
     # Written by the pipeline's fill_gate_holes step (engines/gate_fill.py).
     gate_fill: GateFill | None = None
     # Staging gain the pipeline's balance step writes (dialogue toward target LUFS).
@@ -320,10 +323,18 @@ class Track(BaseModel):
     proxy: TrackProxy | None = None
     timeline_empty: bool = False
 
+    _serialize_intent = model_serializer(mode="wrap")(
+        lambda self, handler: serialize_track_intent(self, handler)
+    )
+
     @model_validator(mode="after")
     def _origin_needs_bed(self) -> Track:
         if self.room_tone_origin is not None and self.room_tone is None:
             raise ValueError("a room-tone origin needs the room-tone bed it describes")
+        if self.room_tone_origin is not None and self.room_tone_auto_extract_disabled:
+            raise ValueError(
+                "an extracted room-tone bed cannot be disabled for automatic extraction"
+            )
         return self
 
     @property
@@ -1142,15 +1153,6 @@ class SourceRecording(BaseModel):
     clipping_truncated: bool = False
 
 
-def _serialize_timeline_join_fade(
-    section: TimelineSection, handler: SerializerFunctionWrapHandler
-) -> dict[str, Any]:
-    data: dict[str, Any] = handler(section)
-    if section.join_fade_max_ms is None:
-        data.pop("join_fade_max_ms", None)
-    return data
-
-
 class TimelineSection(BaseModel):
     duration_sec: float | None = None
     tracks: list[Track] = Field(default_factory=list)
@@ -1159,7 +1161,7 @@ class TimelineSection(BaseModel):
 
     # Omit return annotation so Pydantic keeps TimelineSection's schema.
     _serialize_join_fade_limit = model_serializer(mode="wrap")(
-        lambda self, handler: _serialize_timeline_join_fade(self, handler)
+        lambda self, handler: serialize_timeline_join_fade(self, handler)
     )
 
 

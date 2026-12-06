@@ -11,6 +11,7 @@ from podcast_mcp.edits.extracted_bed import (
     bedless_reason,
     clear_extracted_bed,
     register_extracted_bed,
+    remove_extracted_bed,
 )
 from podcast_mcp.engines.room_tone import SampleAbsent
 from podcast_mcp.engines.room_tone_extract import plan_extracted_bed
@@ -60,7 +61,7 @@ class RoomToneBedService(WorkspaceService):
         """
         tid = self._resolve(track_id, speaker)
         project = self.ws.project
-        reason = bedless_reason(project, tid)
+        reason = bedless_reason(project, tid, explicit=True)
         if reason is not None:
             return {"track_id": tid, "extracted": False, "reason": reason}
         plan = plan_extracted_bed(project, tid)
@@ -75,7 +76,7 @@ class RoomToneBedService(WorkspaceService):
             "extracting room tone",
             "extract_room_tone_bed",
             tid,
-            lambda p: register_extracted_bed(p, tid, plan),
+            lambda p: register_extracted_bed(p, tid, plan, explicit=True),
         )
 
     def clear_extracted_room_tone_bed(
@@ -86,8 +87,8 @@ class RoomToneBedService(WorkspaceService):
         A recorded or assigned bed is never removed, and a track with no bed is left as it is;
         the reply says why. Fills baked into mutes keep their own copy of the bed; fills
         under timing holes follow the track's bed, so they fall back once it is gone. History
-        undo brings the bed back. The clear lasts only until the next pipeline run with
-        ``room_tone.extract_bed`` on, which cuts a bed for a bedless track again.
+        undo brings the bed back. Automatic preparation leaves the bed off until a
+        successful explicit Extract.
         """
         tid = self._resolve(track_id, speaker)
         track = self.ws.project.track_by_id(tid)
@@ -97,5 +98,5 @@ class RoomToneBedService(WorkspaceService):
             "clearing extracted room tone",
             "clear_extracted_room_tone_bed",
             tid,
-            lambda p: clear_extracted_bed(p, tid),
+            lambda p: remove_extracted_bed(p, tid),
         )

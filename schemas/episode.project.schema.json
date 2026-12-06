@@ -5,7 +5,7 @@
   "type": "object",
   "required": ["version", "meta", "timeline", "editorial", "transcripts", "mix", "render"],
   "properties": {
-    "version": { "const": "2.8" },
+    "version": { "const": "2.9" },
     "meta": { "$ref": "#/$defs/ProjectMeta" },
     "sources": { "type": "array", "items": { "$ref": "#/$defs/SourceRecording" } },
     "timeline": { "$ref": "#/$defs/TimelineSection" },
@@ -445,6 +445,7 @@
         "media": { "$ref": "#/$defs/MediaAsset" },
         "room_tone": { "anyOf": [{ "$ref": "#/$defs/MediaAsset" }, { "type": "null" }] },
         "room_tone_origin": { "anyOf": [{ "$ref": "#/$defs/RoomToneOrigin" }, { "type": "null" }] },
+        "room_tone_auto_extract_disabled": { "type": "boolean", "default": false },
         "gate_fill": {
           "anyOf": [{ "$ref": "#/$defs/GateFill" }, { "type": "null" }],
           "default": null,

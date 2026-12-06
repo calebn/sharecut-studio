@@ -1029,4 +1029,81 @@ def test_the_step_in_a_run_lands_one_history_entry_and_undo_removes_the_beds(
     for tid in ("host", "guest"):
         assert undone.track_by_id(tid).room_tone is None
         assert undone.track_by_id(tid).room_tone_origin is None
+        assert not undone.track_by_id(tid).room_tone_auto_extract_disabled
         assert undone.source_by_id(f"room-tone-{tid}") is None
+
+
+def test_live_explicit_clear_during_automatic_planning_is_kept(tmp_path: Path) -> None:
+    from podcast_mcp.edits.extracted_bed import register_extracted_bed, remove_extracted_bed
+    from podcast_mcp.util import project_state
+
+    project = _episode(tmp_path)
+    live = project.model_copy(deep=True)
+    plan = plan_extracted_bed(live, "host")
+    assert isinstance(plan, ExtractedBed)
+    assert register_extracted_bed(live, "host", plan, explicit=True)["extracted"]
+    assert remove_extracted_bed(live, "host")["cleared"]
+
+    with project_state.step_copy(live, project):
+        summary = _step(project, ON)
+
+    assert summary is not None and "host: auto_extract_disabled" in summary
+    assert project.track_by_id("host").room_tone is None
+    assert project.track_by_id("guest").room_tone is not None
+    assert live.track_by_id("host").room_tone_auto_extract_disabled
+
+
+def test_explicit_clear_after_automatic_plan_recheck_cannot_publish_bed(tmp_path: Path) -> None:
+    from podcast_mcp.edits.extracted_bed import register_extracted_bed, remove_extracted_bed
+    from podcast_mcp.pipeline.runner import _run_step_published
+    from podcast_mcp.project.merge import ProjectMergeConflict
+
+    project = _project(tmp_path, _host_audio(SPEECH_THEN_ROOM))
+
+    def later_clear(work: EpisodeProject, defaults: dict) -> str | None:
+        summary = _step(work, defaults)
+        plan = plan_extracted_bed(project, "host")
+        assert isinstance(plan, ExtractedBed)
+        assert register_extracted_bed(project, "host", plan, explicit=True)["extracted"]
+        assert remove_extracted_bed(project, "host")["cleared"]
+        return summary
+
+    with pytest.raises(ProjectMergeConflict):
+        _run_step_published(project, STEP, later_clear, ON)
+
+    track = project.track_by_id("host")
+    assert track.room_tone is None and track.room_tone_origin is None
+    assert track.room_tone_auto_extract_disabled
+    assert "host: auto_extract_disabled" in (_step(project, ON) or "")
+
+
+def test_recorded_bed_does_not_reset_removal_intent(tmp_path: Path) -> None:
+    from podcast_mcp.edits.extracted_bed import register_extracted_bed, remove_extracted_bed
+    from podcast_mcp.models import load_project
+
+    project = _project(tmp_path, _host_audio(SPEECH_THEN_ROOM))
+    plan = plan_extracted_bed(project, "host")
+    assert isinstance(plan, ExtractedBed)
+    assert register_extracted_bed(project, "host", plan, explicit=True)["extracted"]
+    assert remove_extracted_bed(project, "host")["cleared"]
+    assert register_extracted_bed(project, "host", plan)["reason"] == "auto_extract_disabled"
+    before = project.model_dump_json()
+    plan.path.unlink()
+    assert register_extracted_bed(project, "host", plan, explicit=True)["reason"] == "bed_changed"
+    assert project.model_dump_json() == before
+    _write_wav(tmp_path / "raw" / "recorded.wav", _noise(FLOOR_DB, seed=7))
+    place_room_tone(
+        project,
+        track_id="host",
+        label="Host",
+        rel="raw/recorded.wav",
+        duration_s=DURATION_SEC,
+        sample_rate=SR,
+        channels=1,
+    )
+    loaded = load_project(save_project(project))
+    track = loaded.track_by_id("host")
+    assert track.room_tone_auto_extract_disabled
+    before = track.model_dump_json()
+    assert "host: has_bed" in (_step(loaded, ON) or "")
+    assert track.model_dump_json() == before
