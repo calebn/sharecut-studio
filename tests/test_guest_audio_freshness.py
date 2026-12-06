@@ -52,7 +52,7 @@ from podcast_mcp.models.episode import (
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import sanitize_guest_document_event
-from podcast_mcp.services.document import TranscriptService
+from podcast_mcp.services.document import FeedService, TranscriptService
 from podcast_mcp.services.document.bleed_inspection import inspect_clip_bleed
 from podcast_mcp.services.document.boundary import (
     RollBoundaryTarget,
@@ -416,6 +416,11 @@ FIRST_WORD = [{"track_id": "host", "word_index": 0}]
 
 def _set_feed_field(rig: Rig, t: Target) -> None:
     rig.host("SetFeedField", {"key": "item.title", "value": "d"})
+
+
+def _link_feed_show(rig: Rig, t: Target) -> None:
+    with unscoped():
+        FeedService(rig.ws).set("show", "Freshness show", "person")
 
 
 def _add_action_item(rig: Rig, t: Target) -> None:
@@ -834,6 +839,7 @@ CASES: dict[str, Case] = {
         }
     ),
     "SetFeedField": _once(lambda r, t: {"key": "item.title", "value": "d"}),
+    "SetFeedShow": _once(lambda r, t: {"show_id": None}, _link_feed_show),
     "SetJoinFadeLimit": _once(lambda r, t: {"ms": 100}),
     "SetJoinMode": Case(lambda r, t: {"clip_id": t.right, "join_in_mode": "cut"}),
     "SetRecordSessionName": _once(
@@ -973,6 +979,7 @@ CANNOT_MOVE_AUDIO: dict[str, Cannot] = {
             "ResolveComment",
             "SetActionDone",
             "SetFeedField",
+            "SetFeedShow",
             "SetRecordSessionName",
             "UpdateChapter",
             "UpdateComment",

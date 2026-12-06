@@ -1,6 +1,6 @@
 """The podcast listing for one episode: read it, edit it, and write its feed file.
 
-Episode edits are undoable pins saved through document commands. Show edits go to the show
+Episode pins and show links are undoable edits saved through document commands. Show edits go to the show
 store under its lock. ``write`` publishes ``<stem>.feed.xml`` beside the exported audio.
 """
 
@@ -37,7 +37,7 @@ from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.episode import ChapterMarker
 from podcast_mcp.models.feed import FieldValue, Pin, PinAuthor
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.document.feed_results import FeedFieldPinResult
+from podcast_mcp.services.document.feed_results import FeedFieldPinResult, FeedShowLinkResult
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.progress import ProgressTask, resolve_progress_task
 from podcast_mcp.util.project_state import render_lock
@@ -233,7 +233,7 @@ class FeedService:
         project = self.ws.project
         if clears(edit):
             if project.feed.show_id is not None:
-                self._link(None)
+                self._link(None, by)
             return self._read()
         assert isinstance(edit, SetEdit)
         name = str(edit.value).strip()
@@ -251,15 +251,29 @@ class FeedService:
             store.profile(show_id)
             show_id = store.create(name, by).id
         if project.feed.show_id != show_id:
-            self._link(show_id)
+            self._link(show_id, by)
         return self._read()
 
-    def _link(self, show_id: str | None) -> None:
-        def link(project: EpisodeProject) -> None:
-            project.feed.show_id = show_id
+    def _link(self, show_id: str | None, by: PinAuthor) -> None:
+        from podcast_mcp.services.document_sync import submit_host_document_command
 
-        self.ws.mutate("before linking the show", "after linking the show", link)
+        submit_host_document_command(
+            self.ws.path, "SetFeedShow", {"show_id": show_id}, client_id=f"feed:{by}"
+        )
         self.ws.reload()
+
+    def set_show_link(self, show_id: str | None) -> FeedShowLinkResult:
+        if show_id is not None and self._store().profile(show_id) is None:
+            raise CodedValueError(
+                "That show is no longer there. Choose another or create a new one.",
+                code="feed_show_not_found",
+            )
+
+        def link(project: EpisodeProject) -> FeedShowLinkResult:
+            project.feed.show_id = show_id
+            return FeedShowLinkResult(show_id=show_id)
+
+        return self.ws.mutate("before linking the show", "after linking the show", link)
 
     def write(self) -> FeedWrite:
         """Write ``<stem>.feed.xml``. Refused while a blocker stands; a second call changes nothing."""
