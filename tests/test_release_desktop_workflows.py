@@ -10,6 +10,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 from github_yaml import is_pinned_action, load_github_yaml
 from script_loader import load_script
 
@@ -930,3 +932,206 @@ def test_windows_job_checks_isolated_export_refusal():
     assert "tests/test_export_variant_integrity.py -k platform_refusal" in command
     assert '--basetemp "${{ env.SHARECUT_PROOF_ROOT }}/variant-pytest"' in command
     assert job["runs-on"] == "windows-latest"
+
+
+def test_release_workflow_delegates_tauri_bundles_to_build_desktop_script() -> None:
+    text = BUILD.read_text(encoding="utf-8")
+    assert "npm run tauri -- build" not in text
+
+    steps = load_github_yaml(BUILD)["jobs"]["bundle"]["steps"]
+    expected = {
+        "Tauri bundle (Windows NSIS)": ("nsis", False),
+        "Tauri bundle (macOS app)": ("app", True),
+        "Linux Debian package": ("deb", False),
+    }
+    for name, (bundle_kind, skip_dmg) in expected.items():
+        step = next(s for s in steps if s.get("name") == name)
+        assert "./scripts/desktop/build_desktop.sh" in step["run"]
+        env = step.get("env", {})
+        assert env["SHARECUT_SKIP_DISTRIBUTION_CONFIG"] == "1"
+        assert env["SHARECUT_SKIP_WEB_BUILD"] == "1"
+        assert env["SHARECUT_SKIP_SIDECAR"] == "1"
+        assert env["SHARECUT_SKIP_DESKTOP_INSTALL"] == "1"
+        assert env["SHARECUT_SKIP_UPDATER_ARTIFACTS"] == "1"
+        assert env["SHARECUT_TAURI_BUNDLES"] == bundle_kind
+        if skip_dmg:
+            assert env["SHARECUT_SKIP_DMG"] == "1"
+        else:
+            assert "SHARECUT_SKIP_DMG" not in env
+
+
+def _write_stub(path: Path, content: str) -> None:
+    path.write_text(content, encoding="utf-8")
+    path.chmod(0o755)
+
+
+def _setup_build_desktop_stubs(tmp_path: Path, *, uname_os: str = "Linux") -> tuple[Path, Path]:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    log_path = tmp_path / "calls.jsonl"
+    _write_stub(
+        bin_dir / "python3",
+        f"#!{sys.executable}\n"
+        "import json, os, subprocess, sys\n"
+        "with open(os.environ['STUB_LOG'], 'a', encoding='utf-8') as f:\n"
+        "    f.write(json.dumps({'tool': 'python3', 'cwd': os.getcwd(), 'args': sys.argv[1:], "
+        "'signing_key': os.environ.get('TAURI_SIGNING_PRIVATE_KEY')}) + '\\n')\n"
+        "if len(sys.argv) >= 3 and sys.argv[1] == '-c':\n"
+        "    raise SystemExit(subprocess.call([sys.executable, *sys.argv[1:]]))\n",
+    )
+    _write_stub(
+        bin_dir / "npm",
+        f"#!{sys.executable}\n"
+        "import json, os, sys\n"
+        "with open(os.environ['STUB_LOG'], 'a', encoding='utf-8') as f:\n"
+        "    f.write(json.dumps({'tool': 'npm', 'cwd': os.getcwd(), 'args': sys.argv[1:], "
+        "'signing_key': os.environ.get('TAURI_SIGNING_PRIVATE_KEY')}) + '\\n')\n",
+    )
+    _write_stub(bin_dir / "cargo", "#!/usr/bin/env bash\nexit 0\n")
+    _write_stub(bin_dir / "uname", f"#!/usr/bin/env bash\necho {uname_os}\n")
+    return bin_dir, log_path
+
+
+@pytest.mark.parametrize("bundle", ["nsis", "app", "deb"])
+def test_build_desktop_ci_bundle_mode_skips_prep_and_passes_bundles_and_config(
+    tmp_path: Path, bundle: str
+) -> None:
+    uname_os = "Darwin" if bundle == "app" else "Linux"
+    bin_dir, log_path = _setup_build_desktop_stubs(tmp_path, uname_os=uname_os)
+    overlay = tmp_path / "tauri-distribution.json"
+    overlay.write_text("{}\n", encoding="utf-8")
+
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if not key.startswith("SHARECUT_")
+        and not key.startswith("PODCAST_DISTRIBUTION_")
+        and not key.startswith("TAURI_SIGNING_")
+    } | {
+        "PATH": f"{bin_dir}:/usr/bin:/bin",
+        "STUB_LOG": str(log_path),
+        "PODCAST_DISTRIBUTION_TAURI_CONFIG": str(overlay),
+        "TAURI_SIGNING_PRIVATE_KEY": "do-not-leak",
+        "SHARECUT_SKIP_DISTRIBUTION_CONFIG": "1",
+        "SHARECUT_SKIP_WEB_BUILD": "1",
+        "SHARECUT_SKIP_SIDECAR": "1",
+        "SHARECUT_SKIP_DESKTOP_INSTALL": "1",
+        "SHARECUT_SKIP_UPDATER_ARTIFACTS": "1",
+        "SHARECUT_TAURI_BUNDLES": bundle,
+    }
+    if bundle == "app":
+        env["SHARECUT_SKIP_DMG"] = "1"
+
+    done = subprocess.run(
+        ["/bin/bash", str(ROOT / "scripts/desktop/build_desktop.sh")],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    calls = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines()]
+    assert calls == [
+        {
+            "tool": "npm",
+            "cwd": str((ROOT / "gui/desktop").resolve()),
+            "args": ["run", "tauri", "--", "build", "--bundles", bundle, "--config", str(overlay)],
+            "signing_key": None,
+        }
+    ]
+
+
+@pytest.mark.parametrize("overlay_value", [None, "", "missing-overlay.json"])
+def test_build_desktop_skip_distribution_config_fails_closed_when_config_missing(
+    tmp_path: Path, overlay_value: str | None
+) -> None:
+    bin_dir, log_path = _setup_build_desktop_stubs(tmp_path)
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if not key.startswith("SHARECUT_") and not key.startswith("PODCAST_DISTRIBUTION_")
+    } | {
+        "PATH": f"{bin_dir}:/usr/bin:/bin",
+        "STUB_LOG": str(log_path),
+        "SHARECUT_SKIP_DISTRIBUTION_CONFIG": "1",
+        "SHARECUT_SKIP_UPDATER_ARTIFACTS": "1",
+    }
+    if overlay_value is not None:
+        env["PODCAST_DISTRIBUTION_TAURI_CONFIG"] = (
+            str(tmp_path / overlay_value) if overlay_value else ""
+        )
+
+    done = subprocess.run(
+        ["/bin/bash", str(ROOT / "scripts/desktop/build_desktop.sh")],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode != 0
+    assert "PODCAST_DISTRIBUTION_TAURI_CONFIG" in done.stderr
+    assert not log_path.exists()
+
+
+def test_build_desktop_default_local_mode_runs_all_steps_and_updater_guard(tmp_path: Path) -> None:
+    bin_dir, log_path = _setup_build_desktop_stubs(tmp_path, uname_os="Linux")
+    base_env = {
+        key: value
+        for key, value in os.environ.items()
+        if not key.startswith("SHARECUT_")
+        and not key.startswith("PODCAST_DISTRIBUTION_")
+        and not key.startswith("TAURI_SIGNING_")
+    } | {
+        "PATH": f"{bin_dir}:/usr/bin:/bin",
+        "STUB_LOG": str(log_path),
+    }
+
+    # 1. Default local mode (dev profile without updater): runs config, web build, sidecar, desktop install, tauri build.
+    done = subprocess.run(
+        ["/bin/bash", str(ROOT / "scripts/desktop/build_desktop.sh")],
+        cwd=ROOT,
+        env=base_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    calls = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines()]
+    python_calls = [c for c in calls if c["tool"] == "python3"]
+    npm_calls = [c for c in calls if c["tool"] == "npm"]
+
+    assert any("generate_distribution_config.py" in " ".join(c["args"]) for c in python_calls)
+    assert any("build_sidecar.py" in " ".join(c["args"]) for c in python_calls)
+    assert any(
+        c["cwd"] == str((ROOT / "gui/web").resolve()) and c["args"] == ["run", "build"]
+        for c in npm_calls
+    )
+    assert any(
+        c["cwd"] == str((ROOT / "gui/desktop").resolve()) and c["args"] in (["ci"], ["install"])
+        for c in npm_calls
+    )
+    overlay = str((ROOT / "gui/desktop/src-tauri/target/distribution/tauri.conf.json").resolve())
+    assert any(
+        c["cwd"] == str((ROOT / "gui/desktop").resolve())
+        and c["args"] == ["run", "tauri", "--", "build", "--config", overlay]
+        for c in npm_calls
+    )
+
+    # 2. Updater signing guard fails closed when profile has updater_public_key and key is absent.
+    log_path.unlink()
+    updater_profile = tmp_path / "updater-profile.json"
+    updater_profile.write_text('{"updater_public_key": "dW50cnVzdGVk"}\n', encoding="utf-8")
+    guarded = subprocess.run(
+        ["/bin/bash", str(ROOT / "scripts/desktop/build_desktop.sh")],
+        cwd=ROOT,
+        env=base_env | {"PODCAST_DISTRIBUTION_PROFILE": str(updater_profile)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert guarded.returncode != 0
+    assert "TAURI_SIGNING_PRIVATE_KEY" in guarded.stderr
+    guard_calls = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines()]
+    assert not any(c["tool"] == "npm" for c in guard_calls)

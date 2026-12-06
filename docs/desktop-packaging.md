@@ -112,7 +112,13 @@ wrapper, fails before the path is made physical), `desktop_arch`, `tauri_version
 `run_notarytool` (bounded by `NOTARY_WAIT_SEC`, default 2700) and
 `staple_with_retries` (`STAPLE_ATTEMPTS`, `STAPLE_RETRY_DELAY`). Stapler output
 goes to stderr, so `stage_updater_bundle.sh` still prints only the tarball path on
-stdout. `lib.sh` must stay bash 3.2 compatible (macOS runners). Python helpers
+stdout. `lib.sh` must stay bash 3.2 compatible (macOS runners). `build_desktop.sh`
+accepts opt-in CI skip and override flags (`SHARECUT_SKIP_DISTRIBUTION_CONFIG=1`,
+`SHARECUT_SKIP_WEB_BUILD=1`, `SHARECUT_SKIP_SIDECAR=1`, `SHARECUT_SKIP_DESKTOP_INSTALL=1`,
+`SHARECUT_TAURI_BUNDLES`, `SHARECUT_SKIP_DMG=1`, `SHARECUT_SKIP_UPDATER_ARTIFACTS=1`); when
+unset, local `make desktop-build` runs the full pipeline. `release-desktop-build.yml`
+calls `./scripts/desktop/build_desktop.sh` with these flags for its Windows NSIS, macOS
+`.app`, and Linux `.deb` bundle steps so Tauri build orchestration lives in one script. Python helpers
 (`build_sidecar.py`, `generate_distribution_config.py`, `tauri_sidecar_hook.py`)
 and the Rust launcher sources stay in `scripts/`; the workflows and the shell
 scripts call them rather than reimplementing them. The one exception is the
@@ -1215,12 +1221,21 @@ on protection rules.
 | `TAURI_SIGNING_PRIVATE_KEY` / `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | Tauri updater minisign private key (content or path) and its password (empty when the key has none). Used only when the supplied profile carries an updater public key, and only by the signing step. See [§ In-app updates](#in-app-updates). Never the same material as the Apple or Authenticode credentials. |
 
 **macOS:** when `sign` and the Apple secrets are set, import the PKCS#12 into a
-temporary keychain after both `npm ci` steps. Ordinary builds freeze the sidecar
-afterward; extension builds download the already-frozen runtime and use only
-`--codesign-only`, which signs nested Mach-O without installing or importing the
-wheel. The job then follows the same path as
-`make desktop-build` (`tauri build --bundles app` + `pack_macos_dmg.sh`). In an
-ordinary build, nested Mach-O in `sharecut-runtime` is signed during freeze when
+temporary keychain after both `npm ci` steps. `Build Sharecut Studio web dist` and
+`Install desktop CLI` run as prep steps beforehand so `gui/web/dist` is ready before
+sidecar freezing/signing and desktop JS dependencies are cached and installed before any
+signing material is unpacked. Ordinary builds freeze the sidecar afterward; extension
+builds download the already-frozen runtime and use only `--codesign-only`, which signs
+nested Mach-O without installing or importing the wheel. The `Tauri bundle (macOS app)`,
+`Tauri bundle (Windows NSIS)`, and `Linux Debian package` steps all call
+[`scripts/desktop/build_desktop.sh`](../scripts/desktop/build_desktop.sh) with
+`SHARECUT_SKIP_DISTRIBUTION_CONFIG=1` (reusing the pre-generated
+`PODCAST_DISTRIBUTION_TAURI_*` overlay), `SHARECUT_SKIP_WEB_BUILD=1`,
+`SHARECUT_SKIP_SIDECAR=1`, `SHARECUT_SKIP_DESKTOP_INSTALL=1`,
+`SHARECUT_SKIP_UPDATER_ARTIFACTS=1`, `SHARECUT_TAURI_BUNDLES=app|nsis|deb`, and
+`SHARECUT_SKIP_DMG=1` on macOS. That keeps the macOS job on the same path as
+`make desktop-build` (`tauri build --bundles app` followed by `pack_macos_dmg.sh` as its
+own post-build step). In an ordinary build, nested Mach-O in `sharecut-runtime` is signed during freeze when
 `APPLE_SIGNING_IDENTITY` is in the environment. The `.app` is checked with
 `codesign --verify --deep --strict`. The keychain is deleted in an `always()`
 step. The matrix has a native Apple Silicon leg (`macos-15`, artifact
