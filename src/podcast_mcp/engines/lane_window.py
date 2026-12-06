@@ -21,7 +21,7 @@ from podcast_mcp.engines.sample_grid import Piece, lay_out
 from podcast_mcp.engines.timeline_render import resolve_clip_audio_path
 from podcast_mcp.models import Clip, ClipMuteRegion, EpisodeProject, Track
 from podcast_mcp.models.words_revision import words_revision
-from podcast_mcp.util.batch_scope import scoped
+from podcast_mcp.util.batch_scope import scoped, scoped_get
 from podcast_mcp.util.intervals import merge_intervals
 from podcast_mcp.util.media_identity import same_recording
 from podcast_mcp.util.workspace_paths import resolve_under_workspace
@@ -66,14 +66,35 @@ class Placement:
         )
 
 
-def _ignored_word_regions(project: EpisodeProject) -> IgnoredWordRegions:
-    """Reuse one ``IgnoredWordRegions`` per project/transcript revision inside a batch scope."""
+def _ignored_regions_key(
+    project: EpisodeProject,
+) -> tuple[str, int, int, tuple[tuple[str, str | None, int, int, int], ...]]:
     transcript_fp = tuple(
         (t.track_id, t.source_id, id(t), id(t.words), len(t.words)) for t in project.transcripts
     )
-    key = ("ignored_word_regions", id(project), words_revision(), transcript_fp)
+    return ("pinned_ignored_word_regions", id(project), words_revision(), transcript_fp)
+
+
+def pin_ignored_word_regions(project: EpisodeProject) -> IgnoredWordRegions:
+    """Pin one read-only IgnoredWordRegions for ``project`` inside the active batch_scope.
+
+    Only call on passes that never mutate ``project.transcripts`` or word attributes
+    (such as ``propose_tighten_edits``). Callers that mutate words in place inside a
+    ``batch_scope`` (such as property sweeps) do not pin and always read fresh regions.
+    """
+    key = _ignored_regions_key(project)
     owner, regions = scoped(key, lambda: (project, IgnoredWordRegions(project)))
     return regions if owner is project else IgnoredWordRegions(project)
+
+
+def _ignored_word_regions(project: EpisodeProject) -> IgnoredWordRegions:
+    """Return the pinned ``IgnoredWordRegions`` when opted in for this revision, else fresh."""
+    pinned = scoped_get(_ignored_regions_key(project))
+    if pinned is not None:
+        owner, regions = pinned
+        if owner is project:
+            return regions
+    return IgnoredWordRegions(project)
 
 
 def lane_clip_placements(project: EpisodeProject, track: Track) -> list[tuple[Clip, Placement]]:

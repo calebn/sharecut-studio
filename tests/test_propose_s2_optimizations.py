@@ -213,7 +213,7 @@ def test_speech_words_in_indexed_matches_linear_scan_across_edge_cases_and_mutat
     assert any(w.text == "ignored_word" for w in got)
 
 
-def test_ignored_word_regions_reuses_cache_and_invalidates_on_word_change(
+def test_ignored_word_regions_unpinned_sees_inplace_flips_and_pinned_reuses(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     wav = tmp_path / "host.wav"
@@ -248,22 +248,44 @@ def test_ignored_word_regions_reuses_cache_and_invalidates_on_word_change(
 
     monkeypatch.setattr(IgnoredWordRegions, "__init__", counting_init)
 
+    # Unpinned batch_scope always reads fresh and sees direct in-place word mutations.
     with batch_scope():
+        u1 = lane_window.lane_clip_placements(project, track)
+        u2 = lane_window.lane_clip_placements(project, track)
+        assert inits == 2
+        assert u1[0][1].excluded_word_spans == ()
+        assert u2[0][1].excluded_word_spans == ()
+
+        object.__setattr__(tr.words[1], "ignored", True)
+        u3 = lane_window.lane_clip_placements(project, track)
+        assert inits == 3
+        assert u3[0][1].excluded_word_spans
+
+    object.__setattr__(tr.words[1], "ignored", False)
+
+    # Explicitly pinned batch_scope reuses one IgnoredWordRegions and invalidates on revision bump.
+    with batch_scope():
+        pinned = lane_window.pin_ignored_word_regions(project)
+        assert inits == 4
+        assert lane_window.pin_ignored_word_regions(project) is pinned
         p1 = lane_window.lane_clip_placements(project, track)
         p2 = lane_window.lane_clip_placements(project, track)
-        assert inits == 1
+        assert inits == 4
         assert p1[0][1].excluded_word_spans == ()
         assert p2[0][1].excluded_word_spans == ()
 
         # Marking a word ignored bumps words_revision() and must invalidate immediately.
         tr.words[1].ignored = True
         p3 = lane_window.lane_clip_placements(project, track)
-        assert inits == 2
+        assert inits == 5
         assert p3[0][1].excluded_word_spans
 
-        # Subsequent call with unchanged words reuses the new IgnoredWordRegions.
+        # Re-pinning at the new revision caches and reuses the new IgnoredWordRegions.
+        pinned2 = lane_window.pin_ignored_word_regions(project)
+        assert pinned2 is not pinned
+        assert inits == 6
         p4 = lane_window.lane_clip_placements(project, track)
-        assert inits == 2
+        assert inits == 6
         assert p4[0][1].excluded_word_spans == p3[0][1].excluded_word_spans
 
 

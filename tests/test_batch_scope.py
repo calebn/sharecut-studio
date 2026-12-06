@@ -294,3 +294,16 @@ def test_scoped_nested_parallel_workers_and_error_recovery_do_not_deadlock() -> 
 
     assert sorted(outcomes) == ["failed", "recovered"]
     assert attempts == 2
+
+
+def test_scoped_get_reads_without_inserting() -> None:
+    from podcast_mcp.util.batch_scope import scoped, scoped_get
+
+    assert scoped_get("missing") is None
+    assert scoped_get("missing", "fallback") == "fallback"
+
+    with batch_scope():
+        assert scoped_get("k") is None
+        built = scoped("k", lambda: "value")
+        assert built == "value"
+        assert scoped_get("k") == "value"

@@ -52,6 +52,7 @@ from podcast_mcp.edits.tighten_reasons import (
     is_pause_reason,
     is_possible_word_reason,
 )
+from podcast_mcp.engines.lane_window import pin_ignored_word_regions
 from podcast_mcp.engines.models.whisper import ENGLISH_ONLY_PROBE_SKIP, WhisperWeightsMissingError
 from podcast_mcp.engines.mute_regions import muted_source_spans
 from podcast_mcp.models import EditDecision, EpisodeProject, Transcript
@@ -209,6 +210,7 @@ def _apply_and_coalesce_cuts(
 ) -> tuple[list[EditDecision], list[EditDecision]]:
     """Apply resolved cuts on a working copy, coalesce per track, and flag possible words."""
     working = project.model_copy(deep=True)
+    pin_ignored_word_regions(working)
     if retained is not None:
         working.edit_decisions = retained
     # Apply serially, in the same order the candidates were gathered, so decision
@@ -261,6 +263,7 @@ def propose_tighten_edits(
     # Share path resolutions, recording stats, and file decodes across gather, analysis,
     # and the working-copy apply/coalesce (only working.edit_decisions mutates; #2364).
     with batch_scope():
+        pin_ignored_word_regions(project)
         acoustic_cfg = AcousticGapConfig.from_tighten(cfg.get("tighten"))
         # The iterator only reads transcript words. Each gather owns its iterator
         # after this first peek, including the first gap it found.
