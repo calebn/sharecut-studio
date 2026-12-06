@@ -400,7 +400,12 @@ flowchart TD
    Land) fails, the failure shows in the Record stage when it is up, is announced and kept for the stage elsewhere; the stage shows it
    without announcing it a second time. The next record command or a project
    change clears it.
-8. Host Stop. The Record stage dock has one Record button (Record, then Stop
+8. Host Stop. During a long take, full-quality capture rolls into the next
+   local segment at the 20-minute encoded-audio boundary without requiring
+   anyone to pause or resume. A completed segment can save to the project
+   while the take continues recording; the take remains live until the host
+   stops it. The final segment saves after Stop.
+   The Record stage dock has one Record button (Record, then Stop
    take while recording by holding it, Resume recording while paused) and Pause
    beside it (a paused take swaps Pause for **Stop take** beside Resume); **More** has no Stop. A small "Hold to stop" caption shows
    under the Record button whenever the take is live and the button is not busy; a tap emphasises it for 2 s. Stop asks once ("Stop
