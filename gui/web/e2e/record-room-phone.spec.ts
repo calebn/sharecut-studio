@@ -5,6 +5,9 @@ import {
   type Page,
   test,
 } from "@playwright/test";
+import { PCM_WAV_HEADER_BYTES } from "../src/audio/wavHeader";
+import { RECORD_UPLOAD_PART_PCM_BYTES } from "../src/record/upload/chunker";
+import { ONE_SECOND_KEEPER_WAV_BYTES, recordingWavs } from "./keeperOpfs";
 import { CHROMIUM_FAKE_MEDIA_ARGS } from "./launchOptions";
 import {
   ensureHostRecordCommand,
@@ -157,6 +160,110 @@ async function expectSaveLabelClearsRing(
   expect(gap).toBeGreaterThan(0);
 }
 
+for (const [width, height] of [
+  [320, 568],
+  [360, 640],
+] as const) {
+  test(`waiting status stays readable at 200% text on a ${width}px phone`, async ({
+    browser,
+  }) => {
+    await inRoom(
+      browser,
+      { guest: phoneAt(width, height), title: LONG_TITLE },
+      async ({ guest, room, host, projectPath }) => {
+        await joinAsGuest(guest, room.guest.token, "Ava");
+        const status = roomPill(guest);
+        const expectReadable = async (text: RegExp) => {
+          await expect(status).toHaveText(text);
+          await expect(status).toBeInViewport({ ratio: 1 });
+          const layout = await status.evaluate((node) => {
+            const label = node.getBoundingClientRect();
+            const pill = node.closest(".sys-pill")?.getBoundingClientRect();
+            const header = node
+              .closest(".sys-room-view-header")
+              ?.getBoundingClientRect();
+            const glyph = node.previousElementSibling?.getBoundingClientRect();
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            return {
+              inlineOverflow: node.scrollWidth - node.clientWidth,
+              blockOverflow: node.scrollHeight - node.clientHeight,
+              within: Boolean(
+                pill &&
+                  header &&
+                  glyph &&
+                  Array.from(range.getClientRects()).every(
+                    (r) =>
+                      r.left >=
+                        Math.max(
+                          label.left,
+                          pill.left,
+                          header.left,
+                          glyph.right,
+                        ) -
+                          1 &&
+                      r.right <=
+                        Math.min(label.right, pill.right, header.right) + 1 &&
+                      r.top >= Math.max(label.top, pill.top, header.top) - 1 &&
+                      r.bottom <=
+                        Math.min(label.bottom, pill.bottom, header.bottom) + 1,
+                  ),
+              ),
+            };
+          });
+          expect(layout.inlineOverflow).toBeLessThanOrEqual(1);
+          expect(layout.blockOverflow).toBeLessThanOrEqual(1);
+          expect(layout.within).toBe(true);
+          const top = (await box(guest.locator(".sys-room-tile").first())).y;
+          const headerBox = await box(header(guest));
+          expect(top).toBeGreaterThanOrEqual(
+            headerBox.y + headerBox.height - 1,
+          );
+          expect(
+            await guest
+              .locator(".sys-room-view")
+              .evaluate((node) => node.scrollWidth - node.clientWidth),
+          ).toBeLessThanOrEqual(1);
+        };
+        const heading = guest.getByRole("heading", { level: 1 });
+        await expect(heading).toHaveAccessibleName(LONG_TITLE);
+        await expect(heading).toHaveCSS("-webkit-line-clamp", "2");
+        await expectReadable(/^Waiting for Host to start$/);
+        const defaultTitle = await box(heading);
+        const defaultPill = await box(status.locator(".."));
+        expect(defaultPill.y).toBeLessThan(
+          defaultTitle.y + defaultTitle.height,
+        );
+        await guest.evaluate(() => {
+          document.documentElement.style.fontSize = "32px";
+        });
+        await expect(heading).toHaveAccessibleName(LONG_TITLE);
+        await expect(heading).toHaveCSS("-webkit-line-clamp", "2");
+        await expectReadable(/^Waiting for Host to start$/);
+        const largeTitle = await box(heading);
+        const largePill = await box(status.locator(".."));
+        expect(largePill.y).toBeGreaterThanOrEqual(
+          largeTitle.y + largeTitle.height - 1,
+        );
+        const devices = guest.getByRole("button", {
+          name: "Devices",
+          exact: true,
+        });
+        await devices.tap();
+        const deviceDialog = guest.getByRole("dialog", { name: "Devices" });
+        await expect(deviceDialog).toBeVisible();
+        await guest.keyboard.press("Escape");
+        await expect(deviceDialog).toHaveCount(0);
+        await status.scrollIntoViewIfNeeded();
+        await ensureHostRecordCommand(host, projectPath, "Start", "recording");
+        await expectReadable(/^\d+:\d{2} · Take 1$/);
+        await ensureHostRecordCommand(host, projectPath, "Pause", "paused");
+        await expectReadable(/^Paused · \d+:\d{2}$/);
+      },
+    );
+  });
+}
+
 test("the live and paused status stays readable at 200% text on a narrow phone", async ({
   browser,
 }) => {
@@ -204,16 +311,59 @@ test.describe("record room on a phone", () => {
           title: width === 390 ? LONG_TITLE : undefined,
         },
         async ({ host, guest, projectPath, room }) => {
-          let release: () => void = () => {};
-          const gate = new Promise<void>((resolve) => {
-            release = resolve;
+          let releasePrefix: () => void = () => {};
+          let releaseTail: () => void = () => {};
+          const prefixGate = new Promise<void>((resolve) => {
+            releasePrefix = resolve;
           });
-          await guest
-            .context()
-            .route(/\/api\/rec\/[^/]+\/upload/, async (r) => {
-              if (r.request().method() === "POST") await gate;
+          const tailGate = new Promise<void>((resolve) => {
+            releaseTail = resolve;
+          });
+          const ownPosts = new Map<number, Set<number>>();
+          const postSizes = (segment: number) =>
+            [...(ownPosts.get(segment) ?? [])].sort((a, b) => a - b);
+          const ownAcked = new Set<number>();
+          await guest.route(
+            (url) => url.pathname.endsWith("/upload"),
+            async (r) => {
+              if (r.request().method() === "POST") {
+                const query = new URL(r.request().url()).searchParams;
+                const segment = Number(query.get("segment_index"));
+                if (
+                  query.get("take_index") === "0" &&
+                  (segment === 0 || segment === 1)
+                ) {
+                  const sizes = ownPosts.get(segment) ?? new Set<number>();
+                  sizes.add(r.request().postDataBuffer()?.length ?? 0);
+                  ownPosts.set(segment, sizes);
+                  await (segment === 0 ? prefixGate : tailGate);
+                }
+              }
               await r.continue();
-            });
+            },
+          );
+          guest.on("response", async (response) => {
+            if (
+              response.request().method() !== "POST" ||
+              !new URL(response.url()).pathname.endsWith("/upload") ||
+              !response.ok()
+            )
+              return;
+            const ack = (await response.json().catch(() => null)) as {
+              take_index: number;
+              segment_index: number;
+              file_ack?: boolean;
+            } | null;
+            if (ack?.take_index === 0 && ack.file_ack)
+              ownAcked.add(ack.segment_index);
+          });
+          const ownWavs = async () => (await recordingWavs(guest)) ?? [];
+          const hasAudio = async (segment: number) =>
+            (await ownWavs()).some(
+              (wav) =>
+                wav.path.endsWith(`/${segment}.wav`) &&
+                wav.size > ONE_SECOND_KEEPER_WAV_BYTES,
+            );
           // Layout does not change with the theme; this walk runs in the dark one.
           await guest.emulateMedia({ colorScheme: "dark" });
           await joinAsGuest(guest, room.guest.token, "Ava");
@@ -252,6 +402,7 @@ test.describe("record room on a phone", () => {
             }),
           ).toBeVisible();
 
+          await expect.poll(() => hasAudio(0)).toBe(true);
           await ensureHostRecordCommand(host, projectPath, "Pause", "paused");
           await expect(roomPill(guest)).toContainText(/Paused/);
           await expectPhoneRoom(guest, titleText, width);
@@ -262,14 +413,63 @@ test.describe("record room on a phone", () => {
             "Resume",
             "recording",
           );
+          await expect.poll(() => hasAudio(1)).toBe(true);
           await ensureHostRecordCommand(host, projectPath, "Stop", "stopped");
           try {
-            await expect(roomPill(guest)).toHaveText(/Saving/);
+            await expect
+              .poll(async () =>
+                (await ownWavs())
+                  .filter(
+                    (wav) =>
+                      wav.size > PCM_WAV_HEADER_BYTES &&
+                      new DataView(
+                        Uint8Array.from(wav.header).buffer,
+                      ).getUint32(4, true) ===
+                        wav.size - 8,
+                  )
+                  .map((wav) => wav.path.split("/").at(-1))
+                  .sort(),
+              )
+              .toEqual(["0.wav", "1.wav"]);
+            const wavs = await ownWavs();
+            const prefix = wavs.find((wav) => wav.path.endsWith("/0.wav"));
+            const tail = wavs.find((wav) => wav.path.endsWith("/1.wav"));
+            if (!prefix || !tail) throw new Error("Missing finalized own WAVs");
+            const pcmLengths = [
+              prefix.size - PCM_WAV_HEADER_BYTES,
+              tail.size - PCM_WAV_HEADER_BYTES,
+            ];
+            for (const pcm of pcmLengths)
+              expect(pcm).toBeLessThanOrEqual(RECORD_UPLOAD_PART_PCM_BYTES);
+            await expect
+              .poll(() => postSizes(0))
+              .toEqual([prefix.size - PCM_WAV_HEADER_BYTES]);
+            expect(postSizes(1)).toEqual([]);
+            expect([...ownAcked]).toEqual([]);
+            await expect(roomPill(guest)).toHaveText("Saving · 0 of 1");
             await expectPhoneRoom(guest, titleText, width);
-            await expectSaveLabelClearsRing(guest, "Ava", "Saving 0%");
+            const ownTile = roomTile(guest, "Ava");
+            await expect(ownTile.locator(".sys-room-status")).toHaveText(
+              "Saving",
+            );
+            await expect(ownTile.locator(".sys-room-saving")).toHaveCount(0);
+
+            releasePrefix();
+            await expect.poll(() => [...ownAcked]).toEqual([0]);
+            await expect
+              .poll(() => postSizes(1))
+              .toEqual([tail.size - PCM_WAV_HEADER_BYTES]);
+            expect(postSizes(0)).toEqual([prefix.size - PCM_WAV_HEADER_BYTES]);
+            await expect(roomPill(guest)).toHaveText("Saving · 50%");
+            await expectPhoneRoom(guest, titleText, width);
+            await expectSaveLabelClearsRing(guest, "Ava", "Saving 50%");
           } finally {
-            release();
+            releasePrefix();
+            releaseTail();
           }
+          await expect
+            .poll(() => [...ownAcked], { timeout: 60_000 })
+            .toEqual([0, 1]);
           await expect(roomPill(guest)).toHaveText("Saved", {
             timeout: 60_000,
           });
