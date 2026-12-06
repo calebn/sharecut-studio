@@ -879,8 +879,14 @@ host's list of social clip candidates (`list_social_clips`), at most 500 with `t
 `?approved=` and `?review_required=`; each clip carries its score, reasons, title, caption,
 excerpt, speaker and review state, and `exported` says whether the host has a current export of it (false once the clip is retimed or
 retitled, until it is exported again), never where. Free text, track ids and clip ids that name a host path are sent as null (a withheld track in
-the per-track seconds is keyed `(withheld)`); the answers carry no path. Both read the live
-project, as the host does, not the share's pinned review version. Both are reads (read rate bucket, no
+the per-track seconds is keyed `(withheld)`); the answers carry no path. Host-only internal
+edit reasons (`nl:*` such as `nl:match:<query>`, `agent:*`, `host:*`, `focus:*`, `pipeline:*`)
+are mapped to `"Edited by host"` in guest views (`applied_edits.records`, `pending_edits` across
+all word modes, and `edit_impact` JSON/Markdown) while guest/tighten reasons stay intact and host
+History/reports remain unchanged. Both `guest_edit_impact_view` and `guest_social_clip_view` honor
+the share's pinned frozen snapshot (`timeline.json`, returning 409 `frozen_review_view_unavailable`
+if missing) for pinned Viewer/Commenter rows, while Editor and unpinned (`follow_latest=True`) links
+read the live project as the host does. Both are reads (read rate bucket, no
 `PODCAST_GUEST_RENDER`, nothing recorded) and their MCP twins are `guest_edit_impact` and
 `guest_social_clips`, offered by the same Editor gate; a Viewer or a Commenter gets 403
 `share_capability_required` (`-32003` over MCP). The query takes only those fields (an unknown
@@ -888,9 +894,10 @@ one is a 422, `-32602` over MCP). The `edit_impact` and `social_clips` fields of
 project view stay placeholders (zero and empty) for every role: that view is pushed to all guests
 through one shared event stream, so showing an Editor the real values there needs a per-role
 stream. The Editor’s Player and Deliver read the same cut total from the existing edit-impact
-route and refresh it when the saved edit head changes. Approving, rejecting, proposing and
-exporting social clips stay with the host; an Editor adds, changes and deletes a candidate by
-document command as before.
+route and refresh it when the saved edit head changes. Approving (`ApproveSocialClips`), proposing
+(`ProposeSocialClips`), retitling (`UpdateSocialClipDetails`), and exporting social clips stay
+with the host; an Editor adds, changes, rejects (`RejectSocialClips`), and deletes a candidate by
+document command.
 
 An Editor also gets twins of the transcript tab's tools, under `…/daw/transcript/`, as the
 project's workspace. The rule is the same as for the rest of the Editor's powers: an Editor does
@@ -940,8 +947,11 @@ route answers 400.
   transcript with that name included): there is no backup and no undo, and an export may also
   save the project when it had to build the combined transcript. The body names no folder or
   file. The write is synchronous and takes the project's render lock for up to 30 seconds (503
-  `export_busy` after that, or at once when two link-started exports are already running; 409
-  `transcript_empty` when every word is cut). Reading copy refuses an ambiguous combined-only partial cut
+  `export_busy` after that, or at once when the concurrency slots are full; 409
+  `transcript_empty` when every word is cut). Transcript writes share a global cap of 2 concurrent
+  slots (`EXPORT_SLOTS`) across host HTTP/MCP and guest exports, while guests hold at most 1 of
+  those 2 slots (`GUEST_EXPORT_SLOTS`), always reserving 1 slot for the host so concurrent guest
+  exports cannot starve the host. Reading copy refuses an ambiguous combined-only partial cut
   with `readable_timing_unavailable` before publishing any selected file; its fixed guest message
   offers Text or Markdown instead. `dry_run` writes nothing and takes neither the lock
   nor a slot, and `with_text` adds the reading text of the transcript, which an Editor can already
@@ -961,7 +971,9 @@ an `isError` result with the row's code and the fixed guest copy (`vocabulary_co
 `export_busy`). Only the done mark and the waiver store the share (`share:<id>`, as the HTTP rows do); the
 vocabulary save and the transcript export only log it (`by=share:<id>`). Writes (`_vocabulary_put`, `_refine_done`, `_refine_waive`,
 `_export`, a dry run included) and host-heavy reads (`_replacement_preview`, `_word_timing_context`) spend the mutate bucket, `_vocabulary_get` and `_refine_status` the read bucket; none needs `PODCAST_GUEST_RENDER`.
-The two-slot limit on transcript writes is shared with the HTTP row.
+The global two-slot limit (`EXPORT_SLOTS`) on transcript writes is shared across host HTTP/MCP
+and guest HTTP/MCP exports, with guests capped at one slot (`GUEST_EXPORT_SLOTS`) so one slot is
+always reserved for the host.
 
 An Editor also splits a one-track recording into speaker lanes and moves a range between sibling
 lanes, under `…/daw/speaker/`, as the project's workspace; the body names no path.

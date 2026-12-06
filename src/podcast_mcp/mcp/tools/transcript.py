@@ -9,6 +9,7 @@ from podcast_mcp.edits.transcript_timing import WordTimingTarget
 from podcast_mcp.mcp.args import JsonObject, JsonObjectList
 from podcast_mcp.mcp.serialize import to_json
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.collaboration import export_slot
 from podcast_mcp.services.document import AnalysisService, TranscriptService
 from podcast_mcp.services.document_sync import (
     host_command_result,
@@ -66,13 +67,14 @@ def export_transcript(
     current), text. Errors: export_busy (another export is running), transcript_empty.
     """
     ws = ProjectWorkspace.open(project_path)
-    return to_json(
-        TranscriptService(ws).export(
-            formats if formats is not None else ["md", "srt"],
-            dry_run=dry_run,
-            with_text=with_text,
+    with export_slot(guest=False, active=not dry_run):
+        return to_json(
+            TranscriptService(ws).export(
+                formats if formats is not None else ["md", "srt"],
+                dry_run=dry_run,
+                with_text=with_text,
+            )
         )
-    )
 
 
 def list_exported_transcripts(project_path: str) -> str:

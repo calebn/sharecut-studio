@@ -630,9 +630,11 @@ with_text)`, and host HTTP `POST /api/transcript/export` all return the same res
 - Content is the edited timeline: cut material is omitted, times are on the deliverable clock.
 - `txt` is the reading text: a title line, `Language: xx`, then `Speaker  m:ss` blocks. `md`
   is `**Speaker** [m:ss]: text` (`[h:mm:ss]` from one hour). `srt` and `vtt` are word-timed cues.
-- The files are written together or not at all. `--dry-run` takes no lock and writes nothing.
-  An episode with no turns refuses a real write with `transcript_empty`; a render held by
-  another writer past 30 s refuses with `export_busy`. A destination that is not a file
+- The files are written together or not at all. `--dry-run` takes no lock or slot and writes nothing.
+  An episode with no turns refuses a real write with `transcript_empty`; host HTTP/MCP and guest
+  transcript writes share a global 2-slot concurrency cap (`EXPORT_SLOTS`), with guests capped at 1
+  slot (`GUEST_EXPORT_SLOTS`) so 1 slot is always reserved for the host (full slots or a render
+  lock held past 30 s refuse with `export_busy`). A destination that is not a file
   (a folder named like an export) refuses with `export_target_not_file` before any file is replaced.
 - `podcast transcript exports --project P [--json]` and MCP `list_exported_transcripts` list
   what is on disk (`<stem>.{txt,md,readable.txt,srt,vtt}` only, never

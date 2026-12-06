@@ -94,6 +94,7 @@ if TYPE_CHECKING:
         guest_owner_route,
     )
     from podcast_mcp.services.collaboration.guest_transcript_ops import (
+        export_slot,
         guest_export_transcript,
         guest_refine_done,
         guest_refine_status,
@@ -328,6 +329,7 @@ __all__ = [
     "effective_review_version_id",
     "encode_version_mp3",
     "episode_peaks",
+    "export_slot",
     "frozen_guest_document_state",
     "frozen_guest_event",
     "frozen_snapshot_for",
@@ -481,6 +483,7 @@ _MODULE_BY_NAME = {
     "guest_refine_status": "guest_transcript_ops",
     "guest_refine_done": "guest_transcript_ops",
     "guest_export_transcript": "guest_transcript_ops",
+    "export_slot": "guest_transcript_ops",
     "guest_edit_impact_view": "guest_insight_ops",
     "guest_social_clip_view": "guest_insight_ops",
     "GuestRefusal": "guest_project_ops",
