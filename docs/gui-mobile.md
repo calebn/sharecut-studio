@@ -178,8 +178,8 @@ held sideways) compact the editor:
   half height with the Action bar as its dock (the peek strip and the compact
   drawer are gone, #2294 W3c2b). `BottomSheet`'s generic `placement="column"` and its frame rule remain
   until the legacy bodies go (W3c).
-  At the half detent (`data-detent="half"`), the sheet takes at least 19 rem
-  capped at `92% - 4rem` (`max(50%, min(19rem, calc(92% - 4rem)))`), and
+  At the half detent (`data-detent="half"`), the sheet takes at least 18 rem
+  capped at `92% - 4rem` (`max(50%, min(18rem, calc(92% - 4rem)))`), and
   `inspectorSheetMath.ts` (`detentHeight` / `settleDetent`) uses the same floor
   so drag settle matches CSS. Taller phones (`390×844`) stay at `50%`, while
   narrow/short phones (`320×640`, `320×568`) keep the selection name and at

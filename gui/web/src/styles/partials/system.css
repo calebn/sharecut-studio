@@ -8780,7 +8780,11 @@ html[data-shell="phone"] .fade-shape > .ui-segmented > .ui-control {
 }
 
 .sys-inspector--phone[data-detent="half"] {
-  block-size: max(50%, min(19rem, calc(92% - 4rem)));
+  block-size: max(50%, min(18rem, calc(92% - 4rem)));
+}
+
+.sys-inspector--phone[data-detent="half"] .sys-inspector-rows {
+  padding-block: var(--space-1) var(--space-3);
 }
 
 .sys-inspector--phone[data-detent="full"] {

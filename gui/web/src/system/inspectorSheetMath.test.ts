@@ -49,19 +49,21 @@ describe("inspectorSheetMath detents", () => {
     expect(settleDetent(64, -0.3, 800, true)).toBe("dismiss");
   });
 
-  it("keeps half at least 19 rem on short phones while remaining below full, and leaves taller phones at 50 %", () => {
-    // 320x568 (430 px slot) and 320x640 (483 px slot) at 16 px root lift half to 304 px.
-    expect(detentHeight("half", 430)).toBe(304);
-    expect(detentHeight("half", 483)).toBe(304);
+  it("keeps half at least 18 rem on short phones while remaining below full, and leaves taller phones at 50 %", () => {
+    // 320x568 (430 px slot) and 320x640 (483 px slot) at 16 px root lift half to 288 px.
+    expect(detentHeight("half", 430)).toBe(288);
+    expect(detentHeight("half", 483)).toBe(288);
     expect(detentHeight("half", 430)).toBeLessThan(detentHeight("full", 430));
     // 390x844 (687 px slot) stays at 50 %.
     expect(detentHeight("half", 687)).toBe(343.5);
+    // 20 px root font in a 740 px container stays at 50 % (370 px > 360 px).
+    expect(detentHeight("half", 740, 80, 20)).toBe(370);
     // A very short frame caps the floor at full - dock so half never reaches full.
     expect(detentHeight("half", 230)).toBeCloseTo(230 * 0.92 - 64, 5);
     expect(detentHeight("half", 230)).toBeLessThan(detentHeight("full", 230));
-    // Larger root font scales the 19 rem floor, still capped below full - dock.
+    // Larger root font scales the 18 rem floor, still capped below full - dock.
     expect(detentHeight("half", 430, 128, 32)).toBeCloseTo(430 * 0.92 - 128, 5);
-    // Settle math uses the lifted 304 px half detent on a 430 px slot.
+    // Settle math uses the lifted 288 px half detent on a 430 px slot.
     expect(settleDetent(260, 0, 430)).toBe("half");
     expect(settleDetent(170, 0, 430)).toBe("dock");
     expect(settleDetent(360, 0, 430)).toBe("full");

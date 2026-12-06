@@ -618,7 +618,7 @@ describe("InspectorSheet phone", () => {
     expect(onDismiss).not.toHaveBeenCalled();
   });
 
-  it("settles against the lifted 19 rem half height on a 430 px phone container", () => {
+  it("settles against the lifted 18 rem half height on a 430 px phone container", () => {
     const onClose = vi.fn();
     const onDetentChange = vi.fn();
     const onDismiss = vi.fn();
@@ -641,21 +641,21 @@ describe("InspectorSheet phone", () => {
       value: 430,
     });
     const sheet = screen.getByRole("dialog", { name: "Maya" });
-    sheet.getBoundingClientRect = () => ({ height: 304 }) as DOMRect;
+    sheet.getBoundingClientRect = () => ({ height: 288 }) as DOMRect;
 
-    // Small downward nudge (304 -> 260) stays on half instead of snapping to dock.
+    // Small downward nudge (288 -> 244) stays on half instead of snapping to dock.
     fireEvent.pointerDown(grip(), at(300));
     moveTo(308, 0);
     moveTo(352, 200);
-    expect(height(sheet)).toBe("260px");
+    expect(height(sheet)).toBe("244px");
     releaseAt(352, 200);
     expect(onDetentChange).not.toHaveBeenCalled();
 
-    // Dragging down to 160 px (closer to dock 64 than half 304) settles on dock.
+    // Dragging down to 144 px (closer to dock 64 than half 288) settles on dock.
     fireEvent.pointerDown(grip(), at(300));
     moveTo(308, 250);
     moveTo(452, 450);
-    expect(height(sheet)).toBe("160px");
+    expect(height(sheet)).toBe("144px");
     releaseAt(452, 450);
     expect(onDetentChange.mock.calls).toEqual([["dock"]]);
   });
