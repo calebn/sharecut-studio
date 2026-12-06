@@ -146,6 +146,80 @@ describe("FeedSection", () => {
     ).toBeNull();
   });
 
+  it("keeps a draft while tabbing among edit actions and saves only on Done", async () => {
+    const { user, onAction } = setup();
+    await user.click(title());
+    await user.keyboard("{End} pinned{Enter}");
+    const pinned = screen.getByRole("button", {
+      name: "Nobody asked the river pinned",
+    });
+    await user.click(pinned);
+    const field = screen.getByRole("textbox", { name: "Edit episode title" });
+    const reset = screen.getByRole("button", { name: "Use auto" });
+    const done = screen.getByRole("button", { name: "Done" });
+    await user.keyboard("{End} draft");
+    await user.tab();
+    expect(reset).toHaveFocus();
+    await user.tab();
+    expect(done).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(reset).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(field).toHaveFocus();
+    expect(field).toHaveValue("Nobody asked the river pinned draft");
+    expect(onAction).toHaveBeenCalledTimes(1);
+    await user.tab();
+    await user.tab();
+    await user.keyboard("{Enter}");
+    expect(onAction).toHaveBeenNthCalledWith(
+      2,
+      edit("set", "item.title", "Nobody asked the river pinned draft"),
+    );
+    expect(onAction).toHaveBeenCalledTimes(2);
+    expect(
+      screen.getByRole("button", {
+        name: "Nobody asked the river pinned draft",
+      }),
+    ).toHaveFocus();
+  });
+
+  it("Use auto discards a dirty draft on keyboard activation", async () => {
+    const { user, onAction } = setup();
+    await user.click(title());
+    await user.keyboard("{End} pinned{Enter}");
+    await user.click(
+      screen.getByRole("button", { name: "Nobody asked the river pinned" }),
+    );
+    await user.keyboard("draft");
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Use auto" })).toHaveFocus();
+    await user.keyboard(" ");
+    expect(onAction.mock.calls).toEqual([
+      [edit("set", "item.title", "Nobody asked the river pinned")],
+      [edit("unset", "item.title")],
+    ]);
+    expect(title()).toHaveFocus();
+  });
+
+  it("commits on leaving the edit group without taking focus back", async () => {
+    const { user, onAction } = setup();
+    await user.click(title());
+    await user.keyboard("{End} draft");
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Done" })).toHaveFocus();
+    await user.tab();
+    expect(onAction).toHaveBeenCalledExactlyOnceWith(
+      edit("set", "item.title", "Nobody asked the river draft"),
+    );
+    expect(
+      screen.queryByRole("textbox", { name: "Edit episode title" }),
+    ).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Nobody asked the river draft" }),
+    ).not.toHaveFocus();
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
   it("the strip button is the one fix button and it opens the value", async () => {
     const { user, onAction } = setup(PENDING);
     expect(screen.getByText("2 things left")).toBeInTheDocument();
