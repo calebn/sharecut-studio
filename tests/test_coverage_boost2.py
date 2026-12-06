@@ -179,7 +179,7 @@ def test_speaker_service_mocked(minimal_project):
         ),
         patch(
             "podcast_mcp.services.media.speaker.enroll_track",
-            return_value=MagicMock(),
+            return_value=MagicMock(speaker_id="host"),
         ),
     ):
         out = svc.enroll(track_id="host")
