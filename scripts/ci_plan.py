@@ -217,6 +217,7 @@ PATH_RULES: tuple[tuple[Glob, Scope], ...] = tuple(
         (".codex/**", Scope.OTHER),
         (".githooks/**", Scope.OTHER),
         (".impeccable/**", Scope.OTHER),
+        (".vscode/**", Scope.OTHER),
         (".editorconfig", Scope.OTHER),
         (".gitignore", Scope.OTHER),
         (".gitleaks.toml", Scope.OTHER),

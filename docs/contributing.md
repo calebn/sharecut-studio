@@ -108,7 +108,7 @@ A host that cannot start programs installs its own spawn with `process.using_run
 
 - **Ruff** lint (`E`, `F`, `I`, `UP`, `B`, `SIM`, `RUF`, `TID251` for the platform ban) + format (`make format-py` / `make format-py-check`). Commits format staged `*.py` via lint-staged in `.githooks` (`make hooks`; in a new worktree `make worktree-setup`; the hook stops and asks for it when `.venv` / `gui/web/node_modules` are missing).
 - **Bandit** (medium+ severity on `src/`), **Vulture** (dead code), **Deptry** (dependency hygiene).
-- **mypy** (`make typecheck`; strict on timebase-critical modules — see `[tool.mypy]`).
+- **mypy** (`make typecheck`; global strict across `src/podcast_mcp` and `src/podcast_relay` with a shrink-only legacy allowlist — see `[tool.mypy]`). Local `basedpyright` (`typeCheckingMode = "standard"`, `[tool.basedpyright]`) provides optional IDE/CLI feedback without extra CI jobs.
 - Do **not** add `# noqa` / `# nosec` / mass suppressions without **explicit user approval**. Prefer real fixes. For Bandit, fix findings or use a **line-level** `# nosec Bxxx` on audited call sites (put any rationale in a **separate** preceding comment — Bandit treats words after `# nosec` as test ids and warns). Do not globally skip security rules to greenwash CI.
 
 ### ShareCut Studio frontend quality

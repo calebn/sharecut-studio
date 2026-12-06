@@ -15,8 +15,8 @@ class ObjectStoreClient:
     def __init__(self, cfg: ObjectStoreConfig) -> None:
         self._cfg = cfg
         try:
-            import boto3  # type: ignore[import-untyped]
-            from botocore.client import Config  # type: ignore[import-untyped]
+            import boto3
+            from botocore.client import Config
         except ImportError as exc:
             raise RuntimeError(
                 "boto3 is required for object-store media; "
