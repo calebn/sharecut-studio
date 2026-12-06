@@ -220,6 +220,8 @@ def test_typeddict_required_and_optional_keys() -> None:
             "episode",
             "room",
             "build",
+            "ice_servers",
+            "ice_expires_at_ms",
             "expires_at",
         }
     )
