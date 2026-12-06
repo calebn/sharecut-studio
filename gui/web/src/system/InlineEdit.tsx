@@ -14,7 +14,6 @@ export type InlineEditEnd = "enter" | "escape" | "blur";
 type EditActions = {
   save: () => void;
   cancel: (onDiscard?: () => void) => void;
-  cancelOnEscape: (event: React.KeyboardEvent) => void;
 };
 
 function EditActionSlot({
@@ -226,11 +225,6 @@ export function InlineEdit({
         render={group.renderActions}
         save={() => finish("enter")}
         cancel={(onDiscard) => finish("escape", onDiscard)}
-        cancelOnEscape={(event) => {
-          if (event.key !== "Escape" || readOnly) return;
-          event.preventDefault();
-          finish("escape");
-        }}
       />
     </div>
   );

@@ -868,7 +868,14 @@ test.describe("Stage shell on a phone", () => {
     await expect(field).toBeFocused();
     await expect(field).toHaveValue("Draft to discard");
     await expect.poll(() => edits).toEqual(["set", "set", "unset", "set"]);
+    await page.keyboard.press("Escape");
+    await expect(title).toHaveText("Keyboard pinned title");
+    await expect(title).toBeFocused();
+    await expect.poll(() => edits).toEqual(["set", "set", "unset", "set"]);
+    await title.press("Enter");
+    await field.fill("Draft to discard");
     await page.keyboard.press("Tab");
+    await expect(reset).toBeFocused();
     await page.keyboard.press("Space");
     await expect(title).toHaveText(original);
     await expect(title).toBeFocused();
