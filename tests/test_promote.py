@@ -148,6 +148,7 @@ class FakeGh:
 class FakeClock:
     t: float = 0.0
     slept: float = 0.0
+    sleeps: list[float] = field(default_factory=list)
 
     def now(self) -> float:
         return self.t
@@ -155,6 +156,7 @@ class FakeClock:
     def sleep(self, seconds: float) -> None:
         self.t += seconds
         self.slept += seconds
+        self.sleeps.append(seconds)
 
 
 EPOCH = 1_700_000_000
@@ -1038,3 +1040,286 @@ def test_push_reported_falls_back_cleanly_when_stderr_is_empty(
 
     assert promote.push_reported(SilentRejectingGit(tmp_path), "deadbeef", "main", None) is False
     assert capsys.readouterr().out == "push of main was rejected\n"
+
+
+@pytest.mark.parametrize(
+    "stderr",
+    [
+        "HTTP 500",
+        "http 502",
+        "HTTP 503",
+        "HTTP 504",
+        "502 Bad Gateway",
+        "503 Service Unavailable",
+        "504 Gateway Timeout",
+        "gh: Server Error (HTTP 502)",
+        "Server Error (HTTP 5",
+        "read: Connection Reset by peer",
+        "unexpected EOF",
+        "eof",
+        "request timed out",
+        "dial tcp 198.51.100.6:443: i/o timeout",
+        "net/http: TLS handshake timeout",
+        "Temporary failure in name resolution",
+        "dial tcp: lookup api.github.com: no such host",
+    ],
+)
+def test_is_transient_gh_error_matches_5xx_and_transport_errors(stderr: str) -> None:
+    assert promote.is_transient_gh_error(stderr) is True
+
+
+@pytest.mark.parametrize(
+    "stderr",
+    [
+        "",
+        "   \n",
+        "HTTP 401: Bad credentials",
+        "HTTP 403: Resource not accessible by integration",
+        "HTTP 404: Not Found",
+        "HTTP 422: Workflow does not have 'workflow_dispatch' trigger",
+        "boom",
+        "run 502 failed",
+    ],
+)
+def test_is_transient_gh_error_rejects_permanent_and_non_transient_errors(stderr: str) -> None:
+    assert promote.is_transient_gh_error(stderr) is False
+
+
+def write_flaky_gh(
+    directory: Path, state_file: Path, failures: list[str], success_body: str
+) -> None:
+    script = directory / "gh"
+    script.write_text(
+        "#!/usr/bin/env python3\n"
+        "import json, os, sys\n"
+        f"state_file = {str(state_file)!r}\n"
+        f"failures = {failures!r}\n"
+        f"success_body = {success_body!r}\n"
+        "with open(os.environ['GH_LOG'], 'a') as log:\n"
+        "    log.write(json.dumps(sys.argv[1:]) + '\\n')\n"
+        "count = int(open(state_file).read()) if os.path.exists(state_file) else 0\n"
+        "with open(state_file, 'w') as fh:\n"
+        "    fh.write(str(count + 1))\n"
+        "if count < len(failures):\n"
+        "    sys.stderr.write(failures[count] + '\\n')\n"
+        "    sys.exit(1)\n"
+        "sys.stdout.write(success_body)\n"
+    )
+    script.chmod(0o755)
+
+
+def test_gh_cli_runs_retries_transient_502_with_backoff_and_scrubs_logs(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    runs_body = json.dumps(
+        {
+            "workflow_runs": [
+                {"id": 11, "status": "completed", "conclusion": "success", "created_at": "1"}
+            ]
+        }
+    )
+    state = tmp_path / "count.txt"
+    log = tmp_path / "gh.log"
+    write_flaky_gh(
+        tmp_path,
+        state,
+        [f"HTTP 502 Bad Gateway token={SCRUB_CLI}", f"503 Service Unavailable token={SCRUB_CLI}"],
+        runs_body,
+    )
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+    monkeypatch.setenv("GH_LOG", str(log))
+    set_tokens(monkeypatch, GH_TOKEN=SCRUB_CLI)
+    fake_clock = FakeClock()
+    clock = promote.Clock(sleep=fake_clock.sleep, now=fake_clock.now, epoch=lambda: EPOCH)
+    gh = promote.GhCli("o/r", clock=clock)
+
+    found = gh.runs("test.yml", "promote/x", "abc")
+
+    assert found == [promote.Run(11, "completed", "success")]
+    assert fake_clock.sleeps == [2.0, 4.0]
+    assert len(log.read_text().splitlines()) == 3
+    out = capsys.readouterr().out
+    assert SCRUB_CLI not in out
+    assert (
+        "gh api repos/o/r/actions/workflows/test.yml/runs transient failure (attempt 1/5): HTTP 502 Bad Gateway token=***; retrying in 2s"
+        in out
+    )
+    assert (
+        "gh api repos/o/r/actions/workflows/test.yml/runs transient failure (attempt 2/5): 503 Service Unavailable token=***; retrying in 4s"
+        in out
+    )
+
+
+def test_gh_cli_jobs_retries_transient_502_with_backoff(tmp_path: Path, monkeypatch) -> None:
+    jobs_body = json.dumps([{"jobs": [{"name": "pytest", "conclusion": "success"}]}])
+    state = tmp_path / "count.txt"
+    log = tmp_path / "gh.log"
+    write_flaky_gh(
+        tmp_path,
+        state,
+        ["HTTP 502 Bad Gateway", "net/http: TLS handshake timeout"],
+        jobs_body,
+    )
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+    monkeypatch.setenv("GH_LOG", str(log))
+    fake_clock = FakeClock()
+    clock = promote.Clock(sleep=fake_clock.sleep, now=fake_clock.now, epoch=lambda: EPOCH)
+    gh = promote.GhCli("o/r", clock=clock)
+
+    jobs = gh.jobs(7)
+
+    assert jobs == [promote.Job("pytest", "success")]
+    assert fake_clock.sleeps == [2.0, 4.0]
+    assert len(log.read_text().splitlines()) == 3
+
+
+@pytest.mark.parametrize("stderr", ["HTTP 403: Forbidden", "HTTP 404: Not Found"])
+def test_gh_cli_runs_does_not_retry_permanent_4xx(tmp_path: Path, monkeypatch, stderr: str) -> None:
+    log = tmp_path / "gh.log"
+    write_flaky_gh(tmp_path, tmp_path / "count.txt", [stderr, stderr], "{}")
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+    monkeypatch.setenv("GH_LOG", str(log))
+    fake_clock = FakeClock()
+    clock = promote.Clock(sleep=fake_clock.sleep, now=fake_clock.now, epoch=lambda: EPOCH)
+    gh = promote.GhCli("o/r", clock=clock)
+
+    with pytest.raises(subprocess.CalledProcessError):
+        gh.runs("test.yml", "promote/x", "abc")
+
+    assert fake_clock.sleeps == []
+    assert len(log.read_text().splitlines()) == 1
+
+
+def test_gh_cli_dispatch_and_cancel_never_retry_on_502(tmp_path: Path, monkeypatch) -> None:
+    log = tmp_path / "gh.log"
+    write_flaky_gh(tmp_path, tmp_path / "count.txt", ["HTTP 502", "HTTP 502"], "")
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+    monkeypatch.setenv("GH_LOG", str(log))
+    fake_clock = FakeClock()
+    clock = promote.Clock(sleep=fake_clock.sleep, now=fake_clock.now, epoch=lambda: EPOCH)
+    gh = promote.GhCli("o/r", clock=clock)
+
+    with pytest.raises(subprocess.CalledProcessError):
+        gh.dispatch("test.yml", "promote/x", {})
+    with pytest.raises(subprocess.CalledProcessError):
+        gh.cancel(7)
+
+    assert fake_clock.sleeps == []
+    assert len(log.read_text().splitlines()) == 2
+
+
+def test_gh_cli_runs_stops_after_retries_exhausted_and_reraises(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    log = tmp_path / "gh.log"
+    write_flaky_gh(
+        tmp_path,
+        tmp_path / "count.txt",
+        ["HTTP 502", "HTTP 502", "HTTP 502", "HTTP 502"],
+        "{}",
+    )
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+    monkeypatch.setenv("GH_LOG", str(log))
+    fake_clock = FakeClock()
+    clock = promote.Clock(sleep=fake_clock.sleep, now=fake_clock.now, epoch=lambda: EPOCH)
+    gh = promote.GhCli("o/r", clock=clock, retries=2, retry_delay=2.0)
+
+    with pytest.raises(subprocess.CalledProcessError):
+        gh.runs("test.yml", "promote/x", "abc")
+
+    assert fake_clock.sleeps == [2.0, 4.0]
+    assert len(log.read_text().splitlines()) == 3
+    out = capsys.readouterr().out
+    assert "attempt 1/3" in out
+    assert "attempt 2/3" in out
+    assert "gh api repos/o/r/actions/workflows/test.yml/runs failed: HTTP 502" in out
+
+
+def test_wait_for_runs_rides_out_transient_errors_and_resets_counter_on_healthy_poll(
+    monkeypatch, capsys
+) -> None:
+    set_tokens(monkeypatch, GH_TOKEN=SCRUB_CLI)
+    poll_cycle = 0
+
+    class FlakyPollGh(FakeGh):
+        def runs(self, workflow: str, branch: str, head_sha: str) -> list:
+            if workflow == promote.CI_WORKFLOWS[0]:
+                nonlocal poll_cycle
+                poll_cycle += 1
+            # Polls 1 & 2 fail transiently, poll 3 is healthy (in_progress),
+            # polls 4 & 5 fail transiently again (proving counter reset), poll 6 completes.
+            if poll_cycle in {1, 2, 4, 5}:
+                raise subprocess.CalledProcessError(
+                    1, ["gh"], stderr=f"HTTP 502 Bad Gateway {SCRUB_CLI}"
+                )
+            status, conclusion = ("in_progress", None) if poll_cycle == 3 else GREEN
+            return [promote.Run(self.run_id(workflow), status, conclusion)]
+
+    gh = FlakyPollGh()
+    fake_clock = FakeClock()
+    clock = promote.Clock(sleep=fake_clock.sleep, now=fake_clock.now, epoch=lambda: EPOCH)
+
+    problems = promote.wait_for_runs(
+        gh, "promote/x", "abc", REQUIRED, timeout=600, interval=60, clock=clock
+    )
+
+    assert problems == []
+    assert poll_cycle == 6
+    assert fake_clock.sleeps == [60, 60, 60, 60, 60]
+    out = capsys.readouterr().out
+    assert SCRUB_CLI not in out
+    assert "transient poll failure (1/3): HTTP 502 Bad Gateway ***; retrying in 60s" in out
+    assert "transient poll failure (2/3): HTTP 502 Bad Gateway ***; retrying in 60s" in out
+
+
+def test_wait_for_runs_raises_immediately_on_permanent_403() -> None:
+    class ForbiddenGh(FakeGh):
+        def runs(self, workflow: str, branch: str, head_sha: str) -> list:
+            raise subprocess.CalledProcessError(1, ["gh"], stderr="HTTP 403: Forbidden")
+
+    fake_clock = FakeClock()
+    clock = promote.Clock(sleep=fake_clock.sleep, now=fake_clock.now, epoch=lambda: EPOCH)
+
+    with pytest.raises(subprocess.CalledProcessError):
+        promote.wait_for_runs(
+            ForbiddenGh(), "promote/x", "abc", REQUIRED, timeout=600, interval=60, clock=clock
+        )
+
+    assert fake_clock.sleeps == []
+
+
+def test_wait_for_runs_raises_after_max_consecutive_poll_errors() -> None:
+    attempts = 0
+
+    class Always502Gh(FakeGh):
+        def runs(self, workflow: str, branch: str, head_sha: str) -> list:
+            nonlocal attempts
+            attempts += 1
+            raise subprocess.CalledProcessError(1, ["gh"], stderr="HTTP 502")
+
+    fake_clock = FakeClock()
+    clock = promote.Clock(sleep=fake_clock.sleep, now=fake_clock.now, epoch=lambda: EPOCH)
+
+    with pytest.raises(subprocess.CalledProcessError):
+        promote.wait_for_runs(
+            Always502Gh(), "promote/x", "abc", REQUIRED, timeout=600, interval=60, clock=clock
+        )
+
+    assert attempts == promote.MAX_POLL_ERRORS
+    assert fake_clock.sleeps == [60, 60]
+
+
+def test_wait_for_runs_raises_on_transient_poll_error_once_deadline_expires() -> None:
+    class Always502Gh(FakeGh):
+        def runs(self, workflow: str, branch: str, head_sha: str) -> list:
+            raise subprocess.CalledProcessError(1, ["gh"], stderr="HTTP 502")
+
+    fake_clock = FakeClock()
+    clock = promote.Clock(sleep=fake_clock.sleep, now=fake_clock.now, epoch=lambda: EPOCH)
+
+    with pytest.raises(subprocess.CalledProcessError):
+        promote.wait_for_runs(
+            Always502Gh(), "promote/x", "abc", REQUIRED, timeout=60, interval=60, clock=clock
+        )
+
+    assert fake_clock.sleeps == [60]

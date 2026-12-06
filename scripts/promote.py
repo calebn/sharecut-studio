@@ -57,6 +57,9 @@ CI_WORKFLOWS = (
 STORYBOOK_WORKFLOW = "storybook.yml"
 STALE_SECONDS = 24 * 60 * 60
 CANARY_PREFIX = "promote-canary"
+GH_TRANSIENT_RETRIES = 4
+GH_RETRY_BASE_SEC = 2.0
+MAX_POLL_ERRORS = 3
 
 
 @dataclass(frozen=True)
@@ -88,6 +91,33 @@ class Gh(Protocol):
 
 MIN_SECRET_LENGTH = 8
 AUTHORIZATION_HEADER = re.compile(r"(?i)\bauthorization\s*:\s*[^\r\n]+")
+_TRANSIENT_GH_ERROR = re.compile(
+    r"(?i)"
+    r"(?:\bhttp\s+5\d{2}\b"
+    r"|502\s+bad\s+gateway"
+    r"|503\s+service\s+unavailable"
+    r"|504\s+gateway\s+timeout"
+    r"|server\s+error\s+\(http\s+5"
+    r"|connection\s+reset"
+    r"|\beof\b"
+    r"|timed\s+out"
+    r"|i/o\s+timeout"
+    r"|tls\s+handshake\s+timeout"
+    r"|temporary\s+failure"
+    r"|dial\s+tcp)"
+)
+
+
+def is_transient_gh_error(stderr: str) -> bool:
+    """Return True when ``stderr`` looks like a transient GitHub API 5xx or transport error."""
+    return _TRANSIENT_GH_ERROR.search(stderr) is not None
+
+
+@dataclass(frozen=True)
+class Clock:
+    sleep: Callable[[float], None] = time.sleep
+    now: Callable[[], float] = time.monotonic
+    epoch: Callable[[], float] = time.time
 
 
 def scrub(text: str) -> str:
@@ -104,17 +134,40 @@ def scrub(text: str) -> str:
 
 
 class GhCli:
-    def __init__(self, repo: str) -> None:
+    def __init__(
+        self,
+        repo: str,
+        *,
+        clock: Clock | None = None,
+        retries: int = GH_TRANSIENT_RETRIES,
+        retry_delay: float = GH_RETRY_BASE_SEC,
+    ) -> None:
         self.repo = repo
+        self.clock = clock or Clock()
+        self.retries = retries
+        self.retry_delay = retry_delay
 
-    def _gh(self, *args: str) -> str:
-        try:
-            return subprocess.run(
-                ["gh", *args], check=True, capture_output=True, text=True, cwd=ROOT
-            ).stdout
-        except subprocess.CalledProcessError as exc:
-            print(f"gh {' '.join(args[:2])} failed: {scrub(exc.stderr or '').strip()}")
-            raise
+    def _gh(self, *args: str, retry: bool = False) -> str:
+        attempt = 0
+        while True:
+            try:
+                return subprocess.run(
+                    ["gh", *args], check=True, capture_output=True, text=True, cwd=ROOT
+                ).stdout
+            except subprocess.CalledProcessError as exc:
+                detail = scrub(exc.stderr or "").strip()
+                if retry and attempt < self.retries and is_transient_gh_error(detail):
+                    delay = self.retry_delay * (2**attempt)
+                    print(
+                        f"gh {' '.join(args[:2])} transient failure "
+                        f"(attempt {attempt + 1}/{self.retries + 1}): {detail}; "
+                        f"retrying in {delay:g}s"
+                    )
+                    self.clock.sleep(delay)
+                    attempt += 1
+                    continue
+                print(f"gh {' '.join(args[:2])} failed: {detail}")
+                raise
 
     def dispatch(self, workflow: str, ref: str, inputs: Mapping[str, str]) -> None:
         fields = [arg for key, value in inputs.items() for arg in ("-f", f"{key}={value}")]
@@ -134,6 +187,7 @@ class GhCli:
             "event=workflow_dispatch",
             "-f",
             "per_page=100",
+            retry=True,
         )
         return [
             Run(row["id"], row["status"], row["conclusion"])
@@ -146,6 +200,7 @@ class GhCli:
             "--paginate",
             "--slurp",
             f"repos/{self.repo}/actions/runs/{run_id}/jobs?per_page=100",
+            retry=True,
         )
         return [
             Job(job["name"], job["conclusion"]) for page in json.loads(out) for job in page["jobs"]
@@ -226,13 +281,6 @@ class Git:
         return out.split()
 
 
-@dataclass(frozen=True)
-class Clock:
-    sleep: Callable[[float], None] = time.sleep
-    now: Callable[[], float] = time.monotonic
-    epoch: Callable[[], float] = time.time
-
-
 def temp_branch(sha: str, epoch: int, run_id: str, attempt: str) -> str:
     return f"{BRANCH_PREFIX}{sha[:12]}-{epoch}-{run_id}-{attempt}"
 
@@ -295,11 +343,29 @@ def wait_for_runs(
     clock: Clock,
 ) -> list[str]:
     deadline = clock.now() + timeout
+    consecutive_errors = 0
     while True:
-        runs = {
-            workflow: (found[-1] if (found := gh.runs(workflow, branch, sha)) else None)
-            for workflow in CI_WORKFLOWS
-        }
+        try:
+            runs = {
+                workflow: (found[-1] if (found := gh.runs(workflow, branch, sha)) else None)
+                for workflow in CI_WORKFLOWS
+            }
+        except subprocess.CalledProcessError as exc:
+            detail = scrub(exc.stderr or "").strip()
+            consecutive_errors += 1
+            if (
+                consecutive_errors < MAX_POLL_ERRORS
+                and clock.now() < deadline
+                and is_transient_gh_error(detail)
+            ):
+                print(
+                    f"transient poll failure ({consecutive_errors}/{MAX_POLL_ERRORS}): "
+                    f"{detail}; retrying in {interval:g}s"
+                )
+                clock.sleep(interval)
+                continue
+            raise
+        consecutive_errors = 0
         finished = [run for run in runs.values() if run is not None and run.status == "completed"]
         timed_out = len(finished) < len(runs) and clock.now() >= deadline
         if len(finished) == len(runs) or timed_out:
