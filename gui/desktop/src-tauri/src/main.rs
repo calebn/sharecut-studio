@@ -707,11 +707,11 @@ fn forward_project_file(app: &tauri::AppHandle, path: PathBuf) {
     let Some(state) = app.try_state::<PendingProjectFile>() else {
         return;
     };
-    let push_now = match state.0.lock() {
-        Ok(mut slot) => slot.offer(path.clone()),
+    let action = match state.0.lock() {
+        Ok(mut slot) => slot.receive(path.clone()),
         Err(_) => return,
     };
-    if !push_now {
+    if action != sharecut::project_file::ReceiveAction::DeliverNow {
         return;
     }
     let (Some(win), Some(text)) = (app.get_webview_window("main"), path.to_str()) else {
@@ -830,6 +830,14 @@ fn open_share_url(app: tauri::AppHandle, url: String) -> Result<&'static str, St
     open_allowed_share(&app, &url)
 }
 
+#[tauri::command]
+fn take_pending_project_file_cmd(app: tauri::AppHandle) -> Option<String> {
+    let state = app.try_state::<PendingProjectFile>()?;
+    let mut slot = state.0.lock().ok()?;
+    slot.mark_ready_and_take()
+        .and_then(|path| path.to_str().map(str::to_owned))
+}
+
 fn start_sidecar(app: &tauri::AppHandle) -> Result<(), String> {
     let state = app.state::<SidecarState>();
     let mut slot = state
@@ -851,7 +859,7 @@ fn respawn_engine(app: &tauri::AppHandle) -> Result<(), String> {
     sharecut::clear_engine_port(&port_slot.0);
     if let Some(state) = app.try_state::<PendingProjectFile>() {
         if let Ok(mut slot) = state.0.lock() {
-            slot.reset();
+            slot.mark_navigating();
         }
     }
     start_sidecar(app)?;
@@ -994,7 +1002,21 @@ fn main() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![open_share_url])
+        .on_page_load(|webview, payload| {
+            if matches!(payload.event(), tauri::webview::PageLoadEvent::Started)
+                && webview.label() == "main"
+            {
+                if let Some(state) = webview.app_handle().try_state::<PendingProjectFile>() {
+                    if let Ok(mut slot) = state.0.lock() {
+                        slot.mark_navigating();
+                    }
+                }
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            open_share_url,
+            take_pending_project_file_cmd
+        ])
         .setup(move |app| {
             setup_deep_links(app)?;
             if let Ok(cwd) = std::env::current_dir() {

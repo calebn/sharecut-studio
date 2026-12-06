@@ -15,6 +15,7 @@ test -f gui/desktop/src-tauri/src/share_url.rs
 test -f gui/desktop/src-tauri/src/engine.rs
 test -f gui/desktop/src-tauri/src/sidecar.rs
 test -f gui/desktop/src-tauri/src/media_capture.rs
+test -f gui/desktop/src-tauri/src/project_file.rs
 test -f gui/desktop/src-tauri/Info.plist
 test -f gui/desktop/src-tauri/Entitlements.plist
 test -f gui/desktop/README.md

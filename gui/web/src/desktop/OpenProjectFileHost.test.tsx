@@ -19,11 +19,12 @@ import {
   CLOSE_GUARD_PARAM,
 } from "./useDesktopCloseGuard";
 
-const { isTauri, openEpisodeProject } = vi.hoisted(() => ({
+const { invoke, isTauri, openEpisodeProject } = vi.hoisted(() => ({
+  invoke: vi.fn<(...args: unknown[]) => Promise<unknown>>(async () => null),
   isTauri: vi.fn(() => true),
   openEpisodeProject: vi.fn(),
 }));
-vi.mock("@tauri-apps/api/core", () => ({ isTauri }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke, isTauri }));
 vi.mock("../api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api")>()),
   openEpisodeProject,
@@ -52,17 +53,23 @@ function push(path: string) {
 }
 
 beforeEach(() => {
+  invoke.mockReset();
+  invoke.mockResolvedValue(null);
   isTauri.mockReturnValue(true);
   openEpisodeProject.mockReset();
   openEpisodeProject.mockReturnValue(new Promise(() => undefined));
   clearRegisteredCommands();
   _resetProjectOpenInFlightForTests();
   _resetOpenProjectFileForTests();
+  delete (window as unknown as Record<string, unknown>)
+    .__sharecutOpenProjectFile;
   useDawStore.setState({ projectPath: "", statusAnnouncement: "" });
   window.history.replaceState({ k: 1 }, "", "/");
 });
 
 afterEach(() => {
+  delete (window as unknown as Record<string, unknown>)
+    .__sharecutOpenProjectFile;
   window.history.replaceState(null, "", "/");
   _resetPageCloseRiskForTests();
   _resetProjectOpenInFlightForTests();
@@ -153,11 +160,66 @@ describe("OpenProjectFileHost", () => {
     expect(openEpisodeProject).not.toHaveBeenCalled();
   });
 
-  it("does nothing when the project is already open", async () => {
+  it("announces Episode already open and skips API when the project is already open", async () => {
     useDawStore.setState({ projectPath: PATH });
     render(<OpenProjectFileHost />);
     push(PATH);
     await flush();
+    expect(openEpisodeProject).not.toHaveBeenCalled();
+    expect(said()).toBe("Episode already open");
+  });
+
+  it("installs window.__sharecutOpenProjectFile before calling take_pending_project_file_cmd and opens a returned pending path", async () => {
+    let sawHandlerDuringInvoke = false;
+    invoke.mockImplementation(async (cmd: unknown) => {
+      if (cmd === "take_pending_project_file_cmd") {
+        sawHandlerDuringInvoke =
+          typeof (window as unknown as Record<string, unknown>)
+            .__sharecutOpenProjectFile === "function";
+        return PATH;
+      }
+      return null;
+    });
+    const view = render(<OpenProjectFileHost />);
+    await flush();
+    expect(sawHandlerDuringInvoke).toBe(true);
+    expect(invoke).toHaveBeenCalledWith("take_pending_project_file_cmd");
+    expect(openEpisodeProject).toHaveBeenCalledExactlyOnceWith(PATH);
+
+    view.unmount();
+    expect(
+      (window as unknown as Record<string, unknown>).__sharecutOpenProjectFile,
+    ).toBeUndefined();
+  });
+
+  it("opens a path passed to window.__sharecutOpenProjectFile while mounted", async () => {
+    render(<OpenProjectFileHost />);
+    const handler = (window as unknown as Record<string, unknown>)
+      .__sharecutOpenProjectFile as ((p: string) => void) | undefined;
+    expect(handler).toBeDefined();
+    act(() => {
+      handler?.(" /Users/ana/second/episode.sharecut ");
+    });
+    await flush();
+    expect(openEpisodeProject).toHaveBeenCalledExactlyOnceWith(
+      "/Users/ana/second/episode.sharecut",
+    );
+  });
+
+  it("ignores a pending path from take_pending_project_file_cmd if unmounted before it resolves", async () => {
+    let resolvePending!: (value: string | null) => void;
+    invoke.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolvePending = resolve;
+        }),
+    );
+    const view = render(<OpenProjectFileHost />);
+    view.unmount();
+    await act(async () => {
+      resolvePending(PATH);
+      await Promise.resolve();
+    });
     expect(openEpisodeProject).not.toHaveBeenCalled();
   });
 
@@ -176,7 +238,7 @@ describe("OpenProjectFileHost", () => {
     expect(said()).toBe("");
   });
 
-  it("does not reload when the engine resolves the path to the open project", async () => {
+  it("announces Episode already open and does not reload when the engine resolves the path to the open project", async () => {
     const resolved = "/private/tmp/ep/episode.sharecut";
     useDawStore.setState({ projectPath: resolved });
     openEpisodeProject.mockResolvedValue({ project_path: resolved });
@@ -193,6 +255,7 @@ describe("OpenProjectFileHost", () => {
       await flush();
       expect(openEpisodeProject).toHaveBeenCalledOnce();
       expect(assign).not.toHaveBeenCalled();
+      expect(said()).toBe("Episode already open");
     } finally {
       Object.defineProperty(window, "location", {
         configurable: true,

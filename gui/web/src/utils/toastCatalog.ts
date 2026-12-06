@@ -169,6 +169,7 @@ export const TOAST_COPY = {
   "prepare.soundScanStartUnconfirmed":
     "Could not confirm this browser's choice for sound actions. Check Advanced before processing. Episode switches reset when ShareCut restarts.",
   "prepare.startRunFailed": (detail: string) => `Could not start: ${detail}`,
+  "project.alreadyOpen": "Episode already open",
   "project.closing": "Closing project…",
   "project.openFailed": (reason: string) => `Open failed: ${reason}`,
   "project.switchBlocked": "Stop the take before switching projects",

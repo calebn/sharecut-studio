@@ -24,6 +24,14 @@ where
 
 fn project_file_from_arg(arg: &OsString, cwd: &Path) -> Option<PathBuf> {
     let text = arg.to_str()?;
+    if text
+        .get(..5)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("file:"))
+    {
+        return Url::parse(text)
+            .ok()
+            .and_then(|url| project_file_from_file_url(&url));
+    }
     if text.starts_with('-') || has_url_scheme(text) || is_network_path(text) {
         return None;
     }
@@ -100,7 +108,16 @@ fn has_url_scheme(text: &str) -> bool {
 }
 
 fn is_network_path(text: &str) -> bool {
-    text.starts_with("\\\\") || text.starts_with("//")
+    if let Some(rest) = text.strip_prefix(r"\\?\") {
+        return rest
+            .get(..3)
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("unc"))
+            && rest
+                .as_bytes()
+                .get(3)
+                .is_some_and(|byte| matches!(byte, b'\\' | b'/'));
+    }
+    text.starts_with(r"\\") || text.starts_with("//")
 }
 
 /// Same escaping as JavaScript `encodeURIComponent`, so the page can `decodeURIComponent`.
@@ -136,6 +153,13 @@ window.dispatchEvent(new CustomEvent('{OPEN_PROJECT_EVENT}',{{detail:{{path:p}}}
     )
 }
 
+/// Action for an incoming project file offered to [`ProjectFileSlot`].
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+pub enum ReceiveAction {
+    DeliverNow,
+    Buffered,
+}
+
 /// One pending project file between the OS and the engine page, taken once.
 #[derive(Debug, Default)]
 pub struct ProjectFileSlot {
@@ -144,24 +168,30 @@ pub struct ProjectFileSlot {
 }
 
 impl ProjectFileSlot {
-    /// True when the page is loaded and the caller should push `path` now; otherwise it is kept.
-    pub fn offer(&mut self, path: PathBuf) -> bool {
+    /// Decide whether to deliver `path` now to a ready page or buffer it until the page is ready.
+    pub fn receive(&mut self, path: PathBuf) -> ReceiveAction {
         if self.page_ready {
-            return true;
+            return ReceiveAction::DeliverNow;
         }
         self.pending = Some(path);
-        false
+        ReceiveAction::Buffered
     }
 
-    /// Called right before the engine page loads: hands over the pending path and marks the page ready.
+    /// Called right before the engine page navigates: hands over the pending path and keeps the page not-ready until it mounts.
     pub fn take_for_navigation(&mut self) -> Option<PathBuf> {
-        self.page_ready = true;
+        self.page_ready = false;
         self.pending.take()
     }
 
-    /// The engine page is going away (engine restart); later offers wait again.
-    pub fn reset(&mut self) {
+    /// The engine page started navigating or is going away; later receives buffer until the new page is ready.
+    pub fn mark_navigating(&mut self) {
         self.page_ready = false;
+    }
+
+    /// Called when the engine page mounts: marks the page ready and returns any buffered path.
+    pub fn mark_ready_and_take(&mut self) -> Option<PathBuf> {
+        self.page_ready = true;
+        self.pending.take()
     }
 }
 
@@ -271,14 +301,16 @@ mod tests {
         let dir = Dir::new("rejects");
         let file = dir.file("episode.sharecut");
         let path = file.to_str().unwrap().to_string();
-        // Real files, so only the flag check can be the reason these are refused.
+        // Real files, so only the flag/host checks can be the reason these are refused.
         dir.file("-episode.sharecut");
         dir.file("--open.sharecut");
+        let remote_existing = format!("file://server/{}", path.trim_start_matches('/'));
         let rejected = [
             format!("--open={path}"),
             "-episode.sharecut".to_string(),
             "--open.sharecut".to_string(),
-            format!("file://{path}"),
+            remote_existing,
+            "file://server/share/episode.sharecut".to_string(),
             "https://example.test/episode.sharecut".to_string(),
             "sharecut-dev://r/token".to_string(),
             "\\\\server\\share\\episode.sharecut".to_string(),
@@ -288,6 +320,42 @@ mod tests {
         for arg in rejected {
             assert_eq!(from_args(&[arg.as_str()], &dir.0), None, "{arg:?}");
         }
+    }
+
+    #[test]
+    fn accepts_file_urls_in_args_with_percent_decoding_and_rejects_remote_hosts() {
+        let dir = Dir::new("arg-file-urls");
+        let file = dir.file("My Show/100% done/My Episode.sharecut");
+        let url = Url::from_file_path(&file).expect("file url");
+        let text = url.to_string();
+        assert!(text.contains("%20") && text.contains("%25"));
+        assert_eq!(from_args(&[text.as_str()], &dir.0), Some(file.clone()));
+
+        let upper = format!("FILE{}", &text[4..]);
+        assert_eq!(from_args(&[upper.as_str()], &dir.0), Some(file.clone()));
+
+        let localhost = text.replacen("file://", "file://localhost", 1);
+        assert_eq!(from_args(&[localhost.as_str()], &dir.0), Some(file.clone()));
+
+        let remote_text = format!(
+            "file://server/{}",
+            file.to_str().unwrap().trim_start_matches('/')
+        );
+        assert_eq!(from_args(&[remote_text.as_str()], &dir.0), None);
+        let remote_url = Url::parse(&remote_text).expect("remote file url");
+        assert_eq!(project_file_from_file_url(&remote_url), None);
+    }
+
+    #[test]
+    fn detects_network_and_verbatim_unc_paths_directly() {
+        assert!(is_network_path(r"\\server\share\ep.sharecut"));
+        assert!(is_network_path("//server/share/ep.sharecut"));
+        assert!(is_network_path(r"\\?\UNC\server\share\ep.sharecut"));
+        assert!(is_network_path(r"\\?\unc\server\share\ep.sharecut"));
+        assert!(!is_network_path("/tmp/ep.sharecut"));
+        assert!(!is_network_path("/Users/test/My Episode.sharecut"));
+        assert!(!is_network_path(r"C:\tmp\ep.sharecut"));
+        assert!(!is_network_path(r"\\?\C:\tmp\ep.sharecut"));
     }
 
     #[test]
@@ -466,9 +534,18 @@ mod tests {
     #[test]
     fn slot_keeps_the_latest_path_until_the_page_loads_then_hands_it_over_once() {
         let mut slot = ProjectFileSlot::default();
-        assert!(!slot.offer(PathBuf::from("/a/episode.sharecut")));
-        assert!(!slot.offer(PathBuf::from("/a/episode.sharecut")));
-        assert!(!slot.offer(PathBuf::from("/b/episode.sharecut")));
+        assert_eq!(
+            slot.receive(PathBuf::from("/a/episode.sharecut")),
+            ReceiveAction::Buffered
+        );
+        assert_eq!(
+            slot.receive(PathBuf::from("/a/episode.sharecut")),
+            ReceiveAction::Buffered
+        );
+        assert_eq!(
+            slot.receive(PathBuf::from("/b/episode.sharecut")),
+            ReceiveAction::Buffered
+        );
         assert_eq!(
             slot.take_for_navigation(),
             Some(PathBuf::from("/b/episode.sharecut"))
@@ -477,16 +554,41 @@ mod tests {
     }
 
     #[test]
-    fn slot_pushes_directly_while_the_page_is_ready_and_waits_again_after_reset() {
+    fn slot_buffers_during_navigation_until_mark_ready_and_take_then_delivers_directly() {
         let mut slot = ProjectFileSlot::default();
-        slot.take_for_navigation();
-        assert!(slot.offer(PathBuf::from("/a/episode.sharecut")));
-        assert_eq!(slot.take_for_navigation(), None);
-        slot.reset();
-        assert!(!slot.offer(PathBuf::from("/c/episode.sharecut")));
+        assert_eq!(
+            slot.receive(PathBuf::from("/a/episode.sharecut")),
+            ReceiveAction::Buffered
+        );
         assert_eq!(
             slot.take_for_navigation(),
-            Some(PathBuf::from("/c/episode.sharecut"))
+            Some(PathBuf::from("/a/episode.sharecut"))
+        );
+        // After take_for_navigation, the page is still loading: incoming files must buffer.
+        assert_eq!(
+            slot.receive(PathBuf::from("/b/episode.sharecut")),
+            ReceiveAction::Buffered
+        );
+        // Page mounts and calls mark_ready_and_take: receives the buffered file and becomes ready.
+        assert_eq!(
+            slot.mark_ready_and_take(),
+            Some(PathBuf::from("/b/episode.sharecut"))
+        );
+        assert_eq!(slot.mark_ready_and_take(), None);
+        // Subsequent receives on the ready page deliver immediately.
+        assert_eq!(
+            slot.receive(PathBuf::from("/c/episode.sharecut")),
+            ReceiveAction::DeliverNow
+        );
+        // Starting another navigation resets readiness so incoming files buffer again.
+        slot.mark_navigating();
+        assert_eq!(
+            slot.receive(PathBuf::from("/d/episode.sharecut")),
+            ReceiveAction::Buffered
+        );
+        assert_eq!(
+            slot.mark_ready_and_take(),
+            Some(PathBuf::from("/d/episode.sharecut"))
         );
     }
 }
