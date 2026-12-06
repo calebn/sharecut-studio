@@ -19,21 +19,25 @@ function stopsOf(project: ProjectView, afterCut: AfterCut) {
     afterCut.words,
     new Set(afterCut.cutKeys),
   )) {
-    const first = refs[hit.indices[0]];
-    const last = refs[hit.indices[hit.indices.length - 1]];
+    const firstIndex = hit.indices[0];
+    const lastIndex = hit.indices.at(-1);
+    if (firstIndex === undefined || lastIndex === undefined) continue;
+    const first = refs[firstIndex];
+    const last = refs[lastIndex];
+    if (first?.wordIndex == null || last?.wordIndex == null) continue;
     stops.push({
-      first: hit.indices[0],
+      first: firstIndex,
       at: {
         trackId: first.trackId,
         sourceId: first.sourceId ?? null,
-        wordIndex: first.wordIndex!,
+        wordIndex: first.wordIndex,
       },
       selection: {
         kind: "transcriptRange",
         trackId: first.trackId,
         sourceId: first.sourceId ?? null,
-        startWordIndex: first.wordIndex!,
-        endWordIndex: last.wordIndex!,
+        startWordIndex: first.wordIndex,
+        endWordIndex: last.wordIndex,
       },
     });
   }
@@ -54,6 +58,7 @@ function pickAfterCut(
       : stops.findLast((stop) => from === undefined || stop.first < from);
   const target =
     found ?? (direction === "next" ? stops[0] : stops[stops.length - 1]);
+  if (!target) return null;
   const reversed =
     afterCut.direction !== null && afterCut.direction !== direction;
   const startedAt = reversed ? afterCut.at : afterCut.startedAt;

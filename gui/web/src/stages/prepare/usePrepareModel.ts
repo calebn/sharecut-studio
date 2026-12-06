@@ -203,11 +203,10 @@ export function usePrepareModel(): PrepareModel {
     !run.startError;
   if (!planShown && skippedRows.size > 0) setSkippedRows(NO_ROWS);
 
-  const tracks = (allTracks ?? []).map((track) =>
-    sourceState.names[track.id] === undefined
-      ? track
-      : { ...track, speaker: sourceState.names[track.id] },
-  );
+  const tracks = (allTracks ?? []).map((track) => {
+    const speaker = sourceState.names[track.id];
+    return speaker === undefined ? track : { ...track, speaker };
+  });
   const sessions = prepareSessions({
     tracks,
     transcribed,

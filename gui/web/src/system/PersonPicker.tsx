@@ -95,7 +95,8 @@ export function PersonPicker({
         : move === "last"
           ? people.length - 1
           : (at + move + people.length) % people.length;
-    choices.current.get(people[to].id)?.focus();
+    const target = people[to];
+    if (target) choices.current.get(target.id)?.focus();
   };
   const wasRenaming = useRef<string | undefined>(undefined);
   useEffect(() => {

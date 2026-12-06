@@ -25,10 +25,12 @@ const SCROLLERS = ".timeline-scroll, .sys-script-body";
  */
 export function keepTargetClear(locate: string): void {
   const targets = document.querySelectorAll(locate);
-  const scroller = targets[0]?.closest<HTMLElement>(SCROLLERS);
+  const first = targets[0];
+  const last = targets[targets.length - 1];
+  const scroller = first?.closest<HTMLElement>(SCROLLERS);
   const panel = inspectorSheetPanel();
   const sheetTop = inspectorSheetTop();
-  if (!scroller || !panel || sheetTop === null) return;
+  if (!first || !last || !scroller || !panel || sheetTop === null) return;
   const box = scroller.getBoundingClientRect();
   const inScript = scroller.matches(".sys-script-body");
   scroller.style.setProperty(
@@ -37,8 +39,8 @@ export function keepTargetClear(locate: string): void {
   );
   if (inScript && sheetTop - KEEP_CLEAR_PX <= box.top) return;
   const chrome = inScript ? box.top : pinnedChromeBottom(scroller);
-  const top = targets[0].getBoundingClientRect().top;
-  const bottom = targets[targets.length - 1].getBoundingClientRect().bottom;
+  const top = first.getBoundingClientRect().top;
+  const bottom = last.getBoundingClientRect().bottom;
   const delta = Math.min(bottom - (sheetTop - KEEP_CLEAR_PX), top - chrome);
   if (delta > 0) scroller.scrollTop += delta;
 }

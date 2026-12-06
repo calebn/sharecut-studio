@@ -732,7 +732,8 @@ export function useReviewQueue(guestShare = false) {
       return false;
     const plan = session.decide(intent);
     if (!plan) return;
-    const suggestionId = sessionIdOf(intent.ids[0] ?? "");
+    const primaryId = intent.ids[0] ?? "";
+    const suggestionId = sessionIdOf(primaryId);
     if (suggestionId) return decideSession(intent, plan, suggestionId);
     const back = (ids: readonly string[]) =>
       session.revert(ids, plan.selectedId);
@@ -744,7 +745,7 @@ export function useReviewQueue(guestShare = false) {
       return s.projectPath === path && s.projectEpoch === epoch;
     };
     const ids = plan.decidedIds.flatMap((id) => editIdOf(id) ?? []);
-    const target = words.targets.get(intent.ids[0]);
+    const target = words.targets.get(primaryId);
     const text = intent.text?.trim() || target?.text || "";
     const changed = !!target && text !== target.text;
     const word = target && { target, text };
@@ -779,7 +780,7 @@ export function useReviewQueue(guestShare = false) {
         wrote,
       );
       if (!current()) return;
-      const freed = target ? releaseCuts(intent.ids[0]) : [];
+      const freed = target ? releaseCuts(primaryId) : [];
       const marked = word
         ? await settleCheck(path, epoch, seen, closes, changed, complete, wrote)
         : undefined;
@@ -860,7 +861,7 @@ export function useReviewQueue(guestShare = false) {
             ? reopenCheck(path, epoch, wrote.token, current)
             : undefined,
           onUndone: () => {
-            confirmed.current.delete(intent.ids[0]);
+            confirmed.current.delete(primaryId);
             session.revert(plan.decidedIds, undefined, freed);
             // A same-text Undo reply keeps the old timed words, so reload them.
             if (target && current())

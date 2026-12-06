@@ -58,7 +58,7 @@ function StageHostAdapter({
   }
   if (!stageAvailable(stage, role)) {
     // A deep link or a stale stage names something this link cannot open.
-    const first = stagesForRole(role)[0];
+    const first = stagesForRole(role)[0] ?? "review";
     return (
       <Cover
         size="region"

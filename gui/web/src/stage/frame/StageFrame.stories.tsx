@@ -66,8 +66,13 @@ const phone = {
   globals: { viewport: { value: "mobile360", isRotated: false } },
 } as const;
 
-const stageTabs = (canvasElement: HTMLElement) =>
-  within(canvasElement).getAllByRole("tablist", { name: "Stages" })[0];
+const stageTabs = (canvasElement: HTMLElement) => {
+  const tablist = within(canvasElement).getAllByRole("tablist", {
+    name: "Stages",
+  })[0];
+  if (!tablist) throw new Error("Expected Stages tablist");
+  return tablist;
+};
 
 export const Desktop: Story = {
   ...WIDE_ONLY,

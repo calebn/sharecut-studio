@@ -77,7 +77,7 @@ export function multiClipSections({
       edge === "in" ? !isCutJoin(clip) : !cutOut.has(clip.id),
     );
     const values = new Set(reach.map((clip) => fadeOf(clip, edge)));
-    const common = values.size === 1 ? [...values][0] : null;
+    const common = values.size === 1 ? ([...values][0] ?? null) : null;
     const ceiling = Math.max(0, ...reach.map((clip) => maxFadeMs(secOf(clip))));
     const apply = (value: number) => {
       const delta = value - (common ?? 0);

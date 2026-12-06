@@ -18,6 +18,7 @@ export function RoleChip({
   disabledReason,
 }: RoleChipProps) {
   const entry = ROLES.find((r) => r.id === access) ?? ROLES[0];
+  if (!entry) return null;
   const reason = unavailableReason(disabledReason);
   if (onChange) {
     return (

@@ -78,7 +78,7 @@ export function longUtterances(turns = 420): CombinedUtterance[] {
   return Array.from({ length: turns }, (_, turn) => {
     const track = turn % 2 === 0 ? "mira-voice" : "tomas-voice";
     const speaker = turn % 2 === 0 ? "Mira" : "Tomas";
-    const texts = SENTENCES[turn % SENTENCES.length].split(" ");
+    const texts = (SENTENCES[turn % SENTENCES.length] ?? "").split(" ");
     const start = turn * 4;
     const words = texts.map((text, i) => {
       const index = next[track] ?? 0;

@@ -31,7 +31,7 @@ type SurfaceProps = {
 /** These fixtures are one transcript, so a hit's words are contiguous and replaceSpan can take its range. */
 const spanOf = (hit: FindHit) => ({
   start: hit.indices[0],
-  end: hit.indices[hit.indices.length - 1],
+  end: hit.indices[hit.indices.length - 1] ?? hit.indices[0],
 });
 
 const meta: Meta<SurfaceProps> = {
@@ -91,7 +91,8 @@ function Surface({
     if (matches.length === 0) return;
     const next = (to + matches.length) % matches.length;
     setCurrent(next);
-    pane.current?.scrollToWord(matches[next].indices[0], "center");
+    const hit = matches[next];
+    if (hit) pane.current?.scrollToWord(hit.indices[0], "center");
   };
   const cutAll = () => {
     setTurns((now) =>

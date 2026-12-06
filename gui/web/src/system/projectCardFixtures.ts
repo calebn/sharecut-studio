@@ -43,15 +43,21 @@ export const PROJECTS: ProjectCardData[] = [
   },
 ];
 
+const auditProject = PROJECTS[2];
+const liveProject = PROJECTS[3];
+if (!auditProject || !liveProject) {
+  throw new Error("Missing project card fixture");
+}
+
 export const MISSING: ProjectCardData = {
-  ...PROJECTS[2],
+  ...auditProject,
   id: "moved",
   folderMissing: true,
 };
 
 /** A moved episode whose two-line name is the worst case for the moved card's action band. */
 export const MISSING_LONG: ProjectCardData = {
-  ...PROJECTS[3],
+  ...liveProject,
   id: "moved-long",
   folderMissing: true,
 };

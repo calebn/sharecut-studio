@@ -69,9 +69,11 @@ export const WithFixText: Story = {
   args: { currentId: "joss", onRename: fn() },
   render: (args) => <Picking {...args} />,
   play: async ({ args, canvasElement }) => {
-    await userEvent.click(
-      within(canvasElement).getAllByRole("button", { name: /^Fix text/ })[0],
-    );
+    const firstFix = within(canvasElement).getAllByRole("button", {
+      name: /^Fix text/,
+    })[0];
+    if (!firstFix) throw new Error("Expected Fix text button");
+    await userEvent.click(firstFix);
     await expect(args.onRename).toHaveBeenCalledWith("maya");
   },
 };

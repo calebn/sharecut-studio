@@ -399,7 +399,7 @@ export function HomeView({
           onDuplicate: onDuplicateProject,
           onRemove: (id) => {
             lastRemoval.current =
-              projects.length === 1 && projects[0].id === id;
+              projects.length === 1 && projects[0]?.id === id;
             return onRemoveProject(id);
           },
         }}

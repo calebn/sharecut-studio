@@ -238,9 +238,9 @@ const rulerStory = (gap: string, side: "above" | "below"): Story => ({
     const selection = canvas
       .getByTestId("ruler-selection")
       .getBoundingClientRect();
-    const ruler = canvasElement
-      .getElementsByClassName("timeline-ruler")[0]
-      .getBoundingClientRect();
+    const rulerEl = canvasElement.getElementsByClassName("timeline-ruler")[0];
+    if (!rulerEl) throw new Error("Expected timeline ruler element");
+    const ruler = rulerEl.getBoundingClientRect();
     await expect(bar.top).toBeGreaterThanOrEqual(ruler.bottom);
     if (side === "above")
       await expect(bar.bottom).toBeLessThanOrEqual(selection.top);

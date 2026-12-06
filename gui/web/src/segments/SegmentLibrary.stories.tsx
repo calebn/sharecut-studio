@@ -113,8 +113,11 @@ export const LoadFailed: Story = {
   },
 };
 
+const firstLibraryRow = LIBRARY[0];
+if (!firstLibraryRow) throw new Error("Expected segment library fixture");
+
 export const Damaged: Story = {
-  args: { library: state({ rows: [LIBRARY[0], DAMAGED] }) },
+  args: { library: state({ rows: [firstLibraryRow, DAMAGED] }) },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByText("Can't be played or inserted")).toBeVisible();

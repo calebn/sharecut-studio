@@ -56,14 +56,21 @@ export function Tracks({
   const [clip, setClip] = useState(selectedClip);
   const [picked, setPicked] = useState(selectedTrack);
   const change = (id: string, patch: Partial<(typeof state)[string]>) =>
-    setState((current) => ({ ...current, [id]: { ...current[id], ...patch } }));
+    setState((current) => {
+      const prev = current[id] ?? { level: 0, muted: false, solo: false };
+      return { ...current, [id]: { ...prev, ...patch } };
+    });
   const anySolo = Object.values(state).some((track) => track.solo);
 
   return (
     <div role="group" aria-label="Tracks" style={scroller}>
       <div style={frame}>
         {tracks.map((track) => {
-          const now = state[track.id];
+          const now = state[track.id] ?? {
+            level: track.level ?? 0,
+            muted: track.muted ?? false,
+            solo: track.solo ?? false,
+          };
           const mute: MuteState = now.muted
             ? "saved"
             : anySolo && !now.solo

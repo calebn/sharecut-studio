@@ -77,7 +77,8 @@ function withRecords(
 
 function withSplit(): ProjectView {
   const base = episode();
-  const [first, second] = base.clips.tracks[MIRA];
+  const [first, second] = base.clips.tracks[MIRA] ?? [];
+  if (!first || !second) throw new Error("Expected two clips on Mira lane");
   const lane = [first, { ...second, source_start: first.source_end }];
   return {
     ...base,
@@ -89,7 +90,7 @@ function withSplit(): ProjectView {
 
 function withCrossfade(): ProjectView {
   const base = withRecords({ state: "ready" });
-  const lane = base.clips.tracks[MIRA].map((clip, index) =>
+  const lane = (base.clips.tracks[MIRA] ?? []).map((clip, index) =>
     index === 1
       ? {
           ...clip,

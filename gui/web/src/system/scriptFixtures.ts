@@ -155,7 +155,7 @@ export function longScript(count: number, size = 24): ScriptTurn[] {
     const words: ScriptWord[] = Array.from({ length: size }, (_, w) => ({
       index: from + w,
       key: `episode:${from + w}`,
-      text: filler[(at + w) % filler.length],
+      text: filler[(at + w) % filler.length] ?? "",
     }));
     next += size;
     const maya = at % 2 === 0;
@@ -177,12 +177,14 @@ export function hugeTurn(size: number): ScriptTurn[] {
 
 /** A Hebrew turn between two English ones, so lines run both ways. */
 export const RTL_TURNS: readonly ScriptTurn[] = (() => {
+  const firstTurn = SCRIPT_TURNS[0];
+  if (!firstTurn) throw new Error("Missing first script fixture turn");
   const hebrew = "שלום לכולם ברוכים הבאים להקלטה של היום על חדרים קטנים".split(
     " ",
   );
-  const before = SCRIPT_TURNS[0].words.slice(0, 6);
+  const before = firstTurn.words.slice(0, 6);
   return [
-    { ...SCRIPT_TURNS[0], words: before },
+    { ...firstTurn, words: before },
     {
       id: "he",
       speakerId: "anneke",

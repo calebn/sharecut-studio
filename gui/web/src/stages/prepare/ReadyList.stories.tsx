@@ -69,7 +69,9 @@ export const NeedsAlignCheck: Story = {
   play: async ({ args, canvasElement }) => {
     const canvas = within(canvasElement);
     const items = canvas.getAllByRole("listitem");
-    await expect(within(items[2]).getByText("Line up tracks")).toBeVisible();
+    const alignItem = items[2];
+    if (!alignItem) throw new Error("Expected third ReadyList item");
+    await expect(within(alignItem).getByText("Line up tracks")).toBeVisible();
     const group = canvas.getByRole("group", { name: /Listen to the move/ });
     await userEvent.click(
       within(group).getByRole("button", { name: "Looks right" }),

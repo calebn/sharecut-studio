@@ -61,16 +61,20 @@ const STATES = Object.keys(PERSON_STATES) as PersonTileState[];
 export const TileStates: Story = {
   render: () => (
     <div className="sys-person-grid">
-      {STATES.map((state, index) => (
-        <PersonTile
-          key={state}
-          state={state}
-          person={{
-            name: PEOPLE[index % PEOPLE.length].name,
-            colorIndex: index,
-          }}
-        />
-      ))}
+      {STATES.map((state, index) => {
+        const person = PEOPLE[index % PEOPLE.length];
+        if (!person) throw new Error("Expected person fixture");
+        return (
+          <PersonTile
+            key={state}
+            state={state}
+            person={{
+              name: person.name,
+              colorIndex: index,
+            }}
+          />
+        );
+      })}
     </div>
   ),
   play: async ({ canvasElement }) => {
@@ -95,12 +99,18 @@ export const Empty: Story = {
 
 export const Phone: Story = {
   globals: { viewport: { value: "mobile360", isRotated: false } },
-  render: () => (
-    <div className="sys-person-grid">
-      <PersonTile person={PEOPLE[0]} state="joined" />
-      <PersonTile person={PEOPLE[1]} state="weak" />
-      <PersonTile person={PEOPLE[2]} state="lost" />
-      <PersonTile onInvite={fn()} />
-    </div>
-  ),
+  render: () => {
+    const [first, second, third] = PEOPLE;
+    if (!first || !second || !third) {
+      throw new Error("Expected three person fixtures");
+    }
+    return (
+      <div className="sys-person-grid">
+        <PersonTile person={first} state="joined" />
+        <PersonTile person={second} state="weak" />
+        <PersonTile person={third} state="lost" />
+        <PersonTile onInvite={fn()} />
+      </div>
+    );
+  },
 };

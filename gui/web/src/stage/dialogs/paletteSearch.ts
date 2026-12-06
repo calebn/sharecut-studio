@@ -87,6 +87,7 @@ export function searchPaletteCommands(
     return [...commands];
   }
   const words = q.split(/\s+/);
+  const firstWord = words[0] ?? q;
   const ranked: { command: PaletteCommand; rank: number; index: number }[] = [];
   commands.forEach((command, index) => {
     const label = command.label.toLowerCase();
@@ -104,7 +105,7 @@ export function searchPaletteCommands(
     }
     const match = label.startsWith(q)
       ? 0
-      : label.split(/[^\p{L}\p{N}]+/u).some((w) => w.startsWith(words[0]))
+      : label.split(/[^\p{L}\p{N}]+/u).some((w) => w.startsWith(firstWord))
         ? 1
         : 2;
     ranked.push({

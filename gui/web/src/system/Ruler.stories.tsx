@@ -512,8 +512,12 @@ export const DeepZoom: Story = {
       .sort((a, b) => a - b);
     // jsdom has no layout (every left is 0), so the spacing check runs only in a real browser.
     const laidOut = lefts.some((left) => left !== 0);
-    for (let i = 1; laidOut && i < lefts.length; i += 1)
-      await expect(lefts[i] - lefts[i - 1]).toBeGreaterThanOrEqual(4 * rem - 1);
+    for (let i = 1; laidOut && i < lefts.length; i += 1) {
+      const curr = lefts[i];
+      const prev = lefts[i - 1];
+      if (curr === undefined || prev === undefined) continue;
+      await expect(curr - prev).toBeGreaterThanOrEqual(4 * rem - 1);
+    }
     for (const label of labels)
       await expect(label).toMatch(/^\d+:\d{2}\.\d{3}$/);
     await expect(body(canvas)).toHaveAttribute("aria-valuetext", "29:59.950");

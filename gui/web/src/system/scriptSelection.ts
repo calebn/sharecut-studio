@@ -92,14 +92,23 @@ export function sentenceSpan(
   index: number,
 ): ScriptSpan | null {
   const at = words.findIndex((word) => word.index === index);
-  if (at < 0) return null;
+  const currentWord = words[at];
+  if (at < 0 || !currentWord) return null;
   let first = at;
-  while (first > 0 && !SENTENCE_END.test(words[first - 1].text)) first -= 1;
+  while (first > 0) {
+    const prev = words[first - 1];
+    if (!prev || SENTENCE_END.test(prev.text)) break;
+    first -= 1;
+  }
   let last = at;
-  while (last < words.length - 1 && !SENTENCE_END.test(words[last].text)) {
+  while (last < words.length - 1) {
+    const curr = words[last];
+    if (!curr || SENTENCE_END.test(curr.text)) break;
     last += 1;
   }
-  return { start: words[first].index, end: words[last].index };
+  const firstWord = words[first] ?? currentWord;
+  const lastWord = words[last] ?? currentWord;
+  return { start: firstWord.index, end: lastWord.index };
 }
 
 /**
@@ -233,16 +242,19 @@ export function navigate(
     }
   })();
   if (to === null) return null;
+  const targetStop = stops[to];
+  const currentStop = stops[at];
+  if (!targetStop || !currentStop) return null;
   if (!shift) {
-    return to === at ? null : { to, caret: stops[to].start };
+    return to === at ? null : { to, caret: targetStop.start };
   }
   const anchor =
     selection?.kind === "words"
       ? selection.anchor
       : forward
-        ? stops[at].start
-        : stops[at].end;
-  const next = extendTo(anchor, stops[to]);
+        ? currentStop.start
+        : currentStop.end;
+  const next = extendTo(anchor, targetStop);
   if (
     selection?.kind === "words" &&
     selection.anchor === next.anchor &&
@@ -296,7 +308,8 @@ export function stepEdge(
   const at = positionOf(stops, edge === "start" ? span.start : span.end);
   if (at < 0) return null;
   const to = Math.min(stops.length - 1, Math.max(0, at + step));
-  return dragEdge(stops, selection, edge, stops[to]);
+  const target = stops[to];
+  return target ? dragEdge(stops, selection, edge, target) : null;
 }
 
 export type MarginControl = "speaker" | "time";

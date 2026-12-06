@@ -416,7 +416,7 @@ export function PrepareView({
               <SessionSources
                 key={session.id}
                 session={session}
-                firstIndex={firstIndexes[at]}
+                firstIndex={firstIndexes[at] ?? 1}
                 repeated={repeated}
                 actions={cardActions}
                 onTarget={

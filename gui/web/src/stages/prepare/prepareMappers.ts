@@ -424,7 +424,7 @@ export function languagePlanOf(
 }
 
 function joined(names: readonly string[]): string {
-  return names.length === 2 ? `${names[0]} and ${names[1]}` : names[0];
+  return names.length === 2 ? `${names[0]} and ${names[1]}` : (names[0] ?? "");
 }
 
 function whoIsNew(names: readonly string[]): string {
@@ -1150,7 +1150,7 @@ export function readySummary(
   const progress = `Getting ready: ${done} of ${rows.length} done`;
   if (needs.length === 0) return progress;
   return needs.length === 1
-    ? `${progress}, ${needs[0].title} needs you`
+    ? `${progress}, ${needs[0]?.title ?? ""} needs you`
     : `${progress}, ${needs.length} need you`;
 }
 

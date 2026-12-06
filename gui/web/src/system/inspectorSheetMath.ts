@@ -229,7 +229,7 @@ export function placeCard(
     .filter(hasArea)
     .map(padded)
     .filter((o) => o.left < inline + width && o.right > inline);
-  const bands = areas.length
+  const bands: readonly [number, number][] = areas.length
     ? [
         [min, Math.min(...areas.map((o) => o.top))],
         [Math.max(...areas.map((o) => o.end)), bottom],

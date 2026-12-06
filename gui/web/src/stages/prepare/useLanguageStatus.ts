@@ -10,7 +10,8 @@ export type LanguageStatus = {
 
 export function recordedLanguageName(tracks: readonly StaleTrack[]): string {
   const codes = new Set(tracks.map((t) => t.recorded));
-  return codes.size === 1 ? languageName([...codes][0]) : "other languages";
+  const first = [...codes][0];
+  return codes.size === 1 && first ? languageName(first) : "other languages";
 }
 
 type Answer = {

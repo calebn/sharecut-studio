@@ -287,11 +287,12 @@ export type Readiness =
 export function readiness(view: FeedView): Readiness {
   const sorted = sortFindings(view.findings);
   const open = sorted.filter((f) => f.severity !== "info");
-  if (open.length > 0)
+  const firstOpen = open[0];
+  if (firstOpen)
     return {
       kind: "open",
       left: open.length,
-      first: open[0],
+      first: firstOpen,
       blockers: open.filter((f) => f.severity === "blocker").length,
     };
   const drift = sorted.find((f) => f.key && isDrifted(view.item[f.key]));

@@ -79,6 +79,7 @@ export function ChipInput({
     const rest: string[] = [];
     for (let i = 0; i < parts.length; i += 1) {
       const part = parts[i];
+      if (!part) continue;
       const current = [...speakers, ...nextTerms];
       const seen = current.some(
         (entry) => entry.toLowerCase() === part.toLowerCase(),
