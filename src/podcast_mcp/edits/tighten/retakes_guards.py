@@ -31,8 +31,6 @@ def _shared_prefix_len(tokens_a: Sequence[str], tokens_b: Sequence[str]) -> int:
 def _has_negation_mismatch(
     tokens_a: Sequence[str],
     tokens_b: Sequence[str],
-    *,
-    take1_clean_end: bool = False,
 ) -> bool:
     exp_a = _expand_contractions(tokens_a)
     exp_b = _expand_contractions(tokens_b)
@@ -42,7 +40,7 @@ def _has_negation_mismatch(
         if tag == "equal":
             continue
         if idx == last_idx and tag == "insert" and i1 == len(exp_a):
-            if take1_clean_end and j1 < j2 and exp_b[j1] in _TRAILING_CONTRAST_NEGATORS:
+            if j1 < j2 and exp_b[j1] in _TRAILING_CONTRAST_NEGATORS:
                 return True
             continue
         neg_a = sum(1 for tok in exp_a[i1:i2] if _is_negation_token(tok))
@@ -228,17 +226,29 @@ def _retake_similarity(
     non_shared_after_prefix = _count_non_shared_after_prefix(tokens_a, non_stop_b, prefix_len)
 
     if not has_repair_cue:
-        if _has_negation_mismatch(tokens_a, tokens_b, take1_clean_end=take1_clean_end):
+        if _has_negation_mismatch(tokens_a, tokens_b):
             return None
-        if take1_clean_end:
-            if not multi_sentence_redo and (
-                non_shared_after_prefix >= 1 or _has_semantic_replace_contrast(tokens_a, tokens_b)
-            ):
-                return None
-            if _has_leading_insert(tokens_a, tokens_b):
-                return None
-            if _has_closed_class_contrast(tokens_a, tokens_b):
-                return None
+        if _has_leading_insert(tokens_a, tokens_b):
+            return None
+        if _has_closed_class_contrast(tokens_a, tokens_b):
+            return None
+        if not multi_sentence_redo:
+            if take1_clean_end:
+                if non_shared_after_prefix >= 1 or _has_semantic_replace_contrast(
+                    tokens_a, tokens_b
+                ):
+                    return None
+            else:
+                non_stop_a = [t for t in tokens_a if t not in _STOPWORDS]
+                non_shared_b_after_prefix = _count_non_shared_after_prefix(
+                    tokens_b, non_stop_a, prefix_len
+                )
+                if (
+                    (non_shared_after_prefix >= 1 and non_shared_b_after_prefix == 0)
+                    or non_shared_after_prefix >= 2
+                    or _has_interior_semantic_replace(tokens_a, tokens_b)
+                ):
+                    return None
 
     cue_short_redo = (
         has_repair_cue and prefix_len >= 3 and prefix_content >= 1 and shared_tokens >= 3
@@ -300,19 +310,20 @@ def _sentence_pair_matches(
     if prefix_len < 3 or prefix_content < 2 or prefix_len / len(tokens_a) < 0.60:
         return False
     if not has_repair_cue:
-        if _has_negation_mismatch(tokens_a, tokens_b, take1_clean_end=clean_a):
+        if _has_negation_mismatch(tokens_a, tokens_b):
             return False
-        if clean_a:
-            non_stop_a = [t for t in tokens_a if t not in _STOPWORDS]
-            non_stop_b = [t for t in tokens_b if t not in _STOPWORDS]
-            non_shared_a = _count_non_shared_after_prefix(tokens_a, non_stop_b, prefix_len)
-            non_shared_b = _count_non_shared_after_prefix(tokens_b, non_stop_a, prefix_len)
-            if non_shared_a >= 1 and non_shared_b == 0:
-                return False
-            if _has_closed_class_contrast(tokens_a, tokens_b):
-                return False
-            if _has_interior_semantic_replace(tokens_a, tokens_b):
-                return False
+        if _has_leading_insert(tokens_a, tokens_b):
+            return False
+        if _has_closed_class_contrast(tokens_a, tokens_b):
+            return False
+        non_stop_a = [t for t in tokens_a if t not in _STOPWORDS]
+        non_stop_b = [t for t in tokens_b if t not in _STOPWORDS]
+        non_shared_a = _count_non_shared_after_prefix(tokens_a, non_stop_b, prefix_len)
+        non_shared_b = _count_non_shared_after_prefix(tokens_b, non_stop_a, prefix_len)
+        if non_shared_a >= 1 and non_shared_b == 0:
+            return False
+        if _has_interior_semantic_replace(tokens_a, tokens_b):
+            return False
     return True
 
 

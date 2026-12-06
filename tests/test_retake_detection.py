@@ -2201,3 +2201,304 @@ def test_positive_cued_truncation_and_cutoff_dash_retake_detected(
     assert hit.end >= words[take2_start_idx - 1].end - 0.08
     assert hit.end <= words[take2_start_idx].start
     assert _kept_words(words, retakes) == expected_kept
+
+
+@pytest.mark.parametrize(
+    "segments",
+    [
+        # Comma step enumeration
+        [
+            (["Step", "one", "sets", "the", "microphone", "gain,"], 0.7),
+            (["step", "two", "sets", "the", "microphone", "gain,"], 0.7),
+            (["step", "three", "sets", "the", "microphone", "gain."], 0.5),
+        ],
+        # Comma numeral, pronoun, tense, preposition, and year contrasts
+        [
+            (["Channel", "one", "sounded", "clean", "and", "warm,"], 0.7),
+            (["channel", "two", "sounded", "clean", "and", "warm."], 0.5),
+        ],
+        [
+            (["I", "love", "editing", "narrative", "podcasts,"], 0.7),
+            (["you", "love", "editing", "narrative", "podcasts."], 0.5),
+        ],
+        [
+            (["Audio", "quality", "was", "our", "top", "priority,"], 0.7),
+            (["audio", "quality", "is", "our", "top", "priority."], 0.5),
+        ],
+        [
+            (["Compress", "the", "vocal", "track", "in", "the", "mix,"], 0.7),
+            (["compress", "the", "vocal", "track", "out", "of", "the", "mix."], 0.5),
+        ],
+        [
+            (["We", "launched", "podcast", "editing", "tools", "in", "2025,"], 0.7),
+            (["we", "launched", "podcast", "editing", "tools", "in", "2026."], 0.5),
+        ],
+        # Comma chiasmus and parallel anaphora
+        [
+            (
+                [
+                    "Great",
+                    "podcast",
+                    "hosts",
+                    "always",
+                    "learn",
+                    "from",
+                    "great",
+                    "podcast",
+                    "guests,",
+                ],
+                0.7,
+            ),
+            (
+                [
+                    "great",
+                    "podcast",
+                    "guests",
+                    "always",
+                    "learn",
+                    "from",
+                    "great",
+                    "podcast",
+                    "hosts.",
+                ],
+                0.5,
+            ),
+        ],
+        [
+            (["I", "want", "to", "build", "something", "fast,"], 0.7),
+            (["I", "want", "to", "build", "something", "clear."], 0.5),
+        ],
+        [
+            (
+                ["Good", "podcast", "producers", "always", "care", "about", "clean", "dialogue,"],
+                0.8,
+            ),
+            (
+                ["good", "podcast", "producers", "always", "care", "about", "tight", "pacing."],
+                0.5,
+            ),
+        ],
+        # Unpunctuated parallel contrast
+        [
+            (["We", "want", "to", "build", "great", "podcast", "recording", "rooms"], 0.8),
+            (["we", "want", "to", "build", "great", "podcast", "editing", "workflows"], 0.5),
+        ],
+        # Comma and unpunctuated truncations
+        [
+            (
+                [
+                    "Today",
+                    "we",
+                    "are",
+                    "talking",
+                    "about",
+                    "podcast",
+                    "microphones,",
+                    "preamps,",
+                    "and",
+                    "headphones,",
+                ],
+                0.8,
+            ),
+            (["today", "we", "are", "talking", "about", "podcast", "microphones,"], 0.5),
+        ],
+        [
+            (
+                [
+                    "Today",
+                    "we",
+                    "are",
+                    "talking",
+                    "about",
+                    "podcast",
+                    "microphones",
+                    "preamps",
+                    "and",
+                    "headphones",
+                ],
+                0.8,
+            ),
+            (["today", "we", "are", "talking", "about", "podcast", "microphones"], 0.5),
+        ],
+        # Comma and unpunctuated trailing contrast negators
+        [
+            (["Good", "podcast", "editing", "is", "invisible,"], 0.7),
+            (["good", "podcast", "editing", "is", "invisible,", "not", "flashy."], 0.5),
+        ],
+        [
+            (["Good", "podcast", "editing", "is", "invisible"], 0.7),
+            (["good", "podcast", "editing", "is", "invisible", "not", "flashy"], 0.5),
+        ],
+        # Multi-sentence tail comma numeral contrast and comma truncation
+        [
+            (["We", "tested", "this", "microphone", "in", "our", "studio."], 0.3),
+            (["Channel", "one", "sounded", "clean", "and", "warm,"], 0.8),
+            (["We", "tested", "this", "microphone", "in", "our", "studio."], 0.3),
+            (["Channel", "two", "sounded", "clean", "and", "warm."], 0.5),
+        ],
+        [
+            (["We", "started", "this", "project", "last", "year."], 0.3),
+            (
+                [
+                    "Today",
+                    "we",
+                    "cover",
+                    "podcast",
+                    "microphones,",
+                    "preamps,",
+                    "and",
+                    "headphones,",
+                ],
+                0.8,
+            ),
+            (["We", "started", "this", "project", "last", "year."], 0.3),
+            (["Today", "we", "cover", "podcast", "microphones."], 0.5),
+        ],
+        # Colon contrast
+        [
+            (["Rule", "one", "controls", "studio", "gain:"], 0.7),
+            (["rule", "two", "controls", "studio", "gain."], 0.5),
+        ],
+    ],
+)
+def test_negative_comma_colon_and_unpunctuated_contrasts_and_truncations_rejected(
+    tmp_path: Path, segments: list[tuple[list[str], float]]
+) -> None:
+    words = _build_words(segments)
+    project = _project_with_audio(tmp_path, words)
+    proposal = propose_tighten_edits(project, _defaults_no_pauses())
+    assert _retake_decisions(proposal.decisions) == []
+
+
+@pytest.mark.parametrize(
+    ("segments", "expected_kept", "take2_start_idx"),
+    [
+        # Exact comma retake
+        (
+            [
+                (
+                    [
+                        "Today",
+                        "we",
+                        "are",
+                        "talking",
+                        "about",
+                        "studio",
+                        "microphone",
+                        "placement,",
+                    ],
+                    0.8,
+                ),
+                (
+                    [
+                        "today",
+                        "we",
+                        "are",
+                        "talking",
+                        "about",
+                        "studio",
+                        "microphone",
+                        "placement.",
+                    ],
+                    0.5,
+                ),
+            ],
+            ["today", "we", "are", "talking", "about", "studio", "microphone", "placement."],
+            8,
+        ),
+        # Comma -> trailing extension retake
+        (
+            [
+                (
+                    [
+                        "Today",
+                        "we",
+                        "are",
+                        "talking",
+                        "about",
+                        "studio",
+                        "microphone",
+                        "placement,",
+                    ],
+                    0.8,
+                ),
+                (
+                    [
+                        "today",
+                        "we",
+                        "are",
+                        "talking",
+                        "about",
+                        "studio",
+                        "microphone",
+                        "placement",
+                        "in",
+                        "small",
+                        "rooms.",
+                    ],
+                    0.5,
+                ),
+            ],
+            [
+                "today",
+                "we",
+                "are",
+                "talking",
+                "about",
+                "studio",
+                "microphone",
+                "placement",
+                "in",
+                "small",
+                "rooms.",
+            ],
+            8,
+        ),
+        # Cued comma correction
+        (
+            [
+                (["Channel", "one", "sounded", "clean", "and", "warm,"], 0.7),
+                (["sorry,", "channel", "two", "sounded", "clean", "and", "warm."], 0.5),
+            ],
+            ["channel", "two", "sounded", "clean", "and", "warm."],
+            7,
+        ),
+        # Unpunctuated single-word trailing abandon-and-replace
+        (
+            [
+                (["Today", "we", "are", "talking", "about", "editing", "podcasts"], 0.8),
+                (["Today", "we", "are", "talking", "about", "editing", "audio."], 0.5),
+            ],
+            ["Today", "we", "are", "talking", "about", "editing", "audio."],
+            7,
+        ),
+        # Incomplete comma fragment before question mark
+        (
+            [
+                (["Can", "we", "fix", "room", "echo,"], 0.8),
+                (["can", "we", "fix", "room", "echo", "in", "post?"], 0.5),
+            ],
+            ["can", "we", "fix", "room", "echo", "in", "post?"],
+            5,
+        ),
+    ],
+)
+def test_positive_comma_and_unpunctuated_clause_retakes_detected(
+    tmp_path: Path,
+    segments: list[tuple[list[str], float]],
+    expected_kept: list[str],
+    take2_start_idx: int,
+) -> None:
+    words = _build_words(segments)
+    project = _project_with_audio(tmp_path, words)
+    proposal = propose_tighten_edits(project, _defaults_no_pauses())
+    retakes = _retake_decisions(proposal.decisions)
+
+    assert len(retakes) == 1
+    hit = retakes[0]
+    assert hit.review_required is True
+    assert hit.applied is False
+    assert hit.start <= words[0].start + 0.08
+    assert hit.end >= words[take2_start_idx - 1].end - 0.08
+    assert hit.end <= words[take2_start_idx].start
+    assert _kept_words(words, retakes) == expected_kept

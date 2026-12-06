@@ -35,6 +35,7 @@ from podcast_mcp.edits.tighten.retakes_vocab import (
     _TRAILING_STUMBLE_STOPWORDS,
     _contains_explicit_retake_phrase,
     _contains_repair_cue,
+    _ends_clause,
     _ends_clean_sentence,
     _ends_question,
     _ends_restart_marker,
@@ -220,7 +221,7 @@ def _group_logical_sentences(take_units: Sequence[_Unit]) -> list[tuple[tuple[st
             grouped.append((tuple(pending), False))
             pending = []
     if pending:
-        grouped.append((tuple(pending), False))
+        grouped.append((tuple(pending), _ends_clause(take_units[-1].raw_texts[-1])))
     return grouped
 
 
@@ -304,14 +305,15 @@ def _score_take2_window(
     *,
     has_repair_cue: bool,
     has_explicit_retake_phrase: bool,
-    take1_clean_end: bool,
+    take1_clean_sentence: bool,
+    take1_clause_end: bool,
 ) -> tuple[float, float, int] | None:
     k = len(take1_units)
     m = len(take2_units)
     if _has_modality_flip(
         [(u.raw_texts[-1], u.ends_question) for u in take1_units],
         [(u.raw_texts[-1], u.ends_question) for u in take2_units],
-        take1_clean_end=take1_clean_end,
+        take1_clean_end=take1_clean_sentence,
         has_explicit_retake_phrase=has_explicit_retake_phrase,
     ):
         return None
@@ -341,7 +343,7 @@ def _score_take2_window(
                     tokens_a,
                     prefix_tokens_b,
                     has_repair_cue=has_repair_cue,
-                    take1_clean_end=take1_clean_end,
+                    take1_clean_end=take1_clause_end,
                 )
                 is None
             ):
@@ -351,7 +353,7 @@ def _score_take2_window(
         tokens_a,
         tokens_b,
         has_repair_cue=has_repair_cue,
-        take1_clean_end=take1_clean_end,
+        take1_clean_end=take1_clause_end,
         multi_sentence_redo=multi_sentence_redo,
     )
     if sim is None:
@@ -412,7 +414,8 @@ def _eval_take2_candidate(
     ):
         return None
 
-    take1_clean_end = _ends_clean_sentence(take1_units[-1].raw_texts[-1])
+    take1_clean_sentence = _ends_clean_sentence(take1_units[-1].raw_texts[-1])
+    take1_clause_end = _ends_clause(take1_units[-1].raw_texts[-1])
     has_repair_cue = _contains_repair_cue(cue_tokens, ends_question=take1_units[-1].ends_question)
     has_explicit_retake_phrase = _contains_explicit_retake_phrase(cue_tokens)
     tail_j = _build_unit(words, list(head_j.word_indices[strip_len:])) if strip_len else head_j
@@ -441,7 +444,8 @@ def _eval_take2_candidate(
             tokens_a,
             has_repair_cue=has_repair_cue,
             has_explicit_retake_phrase=has_explicit_retake_phrase,
-            take1_clean_end=take1_clean_end,
+            take1_clean_sentence=take1_clean_sentence,
+            take1_clause_end=take1_clause_end,
         )
         if score is not None and (best_score is None or score > best_score):
             best_score = score
