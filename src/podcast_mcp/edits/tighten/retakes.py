@@ -23,6 +23,7 @@ from podcast_mcp.edits.tighten.retakes_guards import (
     _has_opening_anchor,
     _is_excluded_or_interjection_unit,
     _retake_similarity,
+    _take1_units_aligned,
     _verify_multi_sentence_alignment,
 )
 from podcast_mcp.edits.tighten.retakes_vocab import (
@@ -36,6 +37,7 @@ from podcast_mcp.edits.tighten.retakes_vocab import (
     _contains_repair_cue,
     _ends_clean_sentence,
     _ends_question,
+    _ends_restart_marker,
     _ends_sentence,
 )
 from podcast_mcp.edits.tighten_reasons import RESTART_RETAKE_REASON_PREFIX
@@ -210,8 +212,12 @@ def _group_logical_sentences(take_units: Sequence[_Unit]) -> list[tuple[tuple[st
     pending: list[str] = []
     for unit in take_units:
         pending.extend(unit.tokens)
-        if _ends_clean_sentence(unit.raw_texts[-1]):
+        last_raw = unit.raw_texts[-1]
+        if _ends_clean_sentence(last_raw):
             grouped.append((tuple(pending), True))
+            pending = []
+        elif _ends_restart_marker(last_raw):
+            grouped.append((tuple(pending), False))
             pending = []
     if pending:
         grouped.append((tuple(pending), False))
@@ -310,7 +316,9 @@ def _score_take2_window(
     ):
         return None
     tokens_b = tuple(tok for unit in take2_units for tok in unit.tokens)
-    if k >= 2 and not all(_unit_shares_tokens(unit, tokens_b) for unit in take1_units):
+    if k >= 2 and not _take1_units_aligned(
+        tuple(len(unit.tokens) for unit in take1_units), tokens_a, tokens_b
+    ):
         return None
     sents_a = _group_logical_sentences(take1_units)
     sents_b = _group_logical_sentences(take2_units)

@@ -1814,3 +1814,390 @@ def test_positive_three_sentence_retake(tmp_path: Path) -> None:
     assert retakes[0].start <= words[0].start + 0.08
     assert retakes[0].end >= words[17].end - 0.08
     assert retakes[0].end <= words[18].start
+
+
+@pytest.mark.parametrize(
+    "segments",
+    [
+        # Comma, unpunctuated, and semicolon bookends with unrelated middle clause
+        [
+            (
+                [
+                    "Good",
+                    "audio",
+                    "quality",
+                    "is",
+                    "built",
+                    "in",
+                    "the",
+                    "room",
+                    "before",
+                    "you",
+                    "press",
+                    "record,",
+                ],
+                0.8,
+            ),
+            (["bare", "drywall", "ruins", "room", "sound."], 0.8),
+            (
+                [
+                    "Good",
+                    "audio",
+                    "quality",
+                    "is",
+                    "built",
+                    "in",
+                    "the",
+                    "room",
+                    "before",
+                    "you",
+                    "press",
+                    "record.",
+                ],
+                0.3,
+            ),
+            (["Now", "let's", "choose", "your", "first", "microphone."], 0.5),
+        ],
+        [
+            (
+                [
+                    "Good",
+                    "audio",
+                    "quality",
+                    "is",
+                    "built",
+                    "in",
+                    "the",
+                    "room",
+                    "before",
+                    "you",
+                    "press",
+                    "record",
+                ],
+                0.8,
+            ),
+            (["bare", "drywall", "ruins", "room", "sound."], 0.8),
+            (
+                [
+                    "Good",
+                    "audio",
+                    "quality",
+                    "is",
+                    "built",
+                    "in",
+                    "the",
+                    "room",
+                    "before",
+                    "you",
+                    "press",
+                    "record.",
+                ],
+                0.3,
+            ),
+            (["Now", "let's", "choose", "your", "first", "microphone."], 0.5),
+        ],
+        [
+            (
+                [
+                    "Good",
+                    "audio",
+                    "quality",
+                    "is",
+                    "built",
+                    "in",
+                    "the",
+                    "room",
+                    "before",
+                    "you",
+                    "press",
+                    "record;",
+                ],
+                0.8,
+            ),
+            (["bare", "drywall", "ruins", "room", "sound."], 0.8),
+            (
+                [
+                    "Good",
+                    "audio",
+                    "quality",
+                    "is",
+                    "built",
+                    "in",
+                    "the",
+                    "room",
+                    "before",
+                    "you",
+                    "press",
+                    "record.",
+                ],
+                0.3,
+            ),
+            (["Now", "let's", "choose", "your", "first", "microphone."], 0.5),
+        ],
+        # Unrelated comma middle clause sharing an already-aligned word ("studio")
+        [
+            (["Today", "we", "are", "talking", "about", "studio", "microphone", "placement,"], 0.7),
+            (["studio", "acoustics", "matter", "too."], 0.8),
+            (["Today", "we", "are", "talking", "about", "studio", "microphone", "placement."], 0.5),
+        ],
+        # Cutoff dash / en-dash / Unicode ellipsis / double hyphen (<0.6s and >=0.6s pauses)
+        *[
+            [
+                (
+                    [
+                        "Today",
+                        "we",
+                        "are",
+                        "going",
+                        "to",
+                        "talk",
+                        "all",
+                        "about",
+                        "podcast",
+                        "studio",
+                        f"acoustics{marker}",
+                    ],
+                    pause_sec,
+                ),
+                (["Grab", "studio", "notes", "below."], 0.8),
+                (
+                    [
+                        "Today",
+                        "we",
+                        "are",
+                        "going",
+                        "to",
+                        "talk",
+                        "all",
+                        "about",
+                        "podcast",
+                        "studio",
+                        "acoustics.",
+                    ],
+                    0.5,
+                ),
+            ]
+            for marker in ("\u2014", "\u2013", "\u2026", "--")
+            for pause_sec in (0.3, 0.8)
+        ],
+        # Uncued clean-sentence trailing and interior content deletions
+        [
+            (
+                [
+                    "Today",
+                    "we",
+                    "are",
+                    "talking",
+                    "about",
+                    "podcast",
+                    "microphones,",
+                    "preamps,",
+                    "and",
+                    "headphones.",
+                ],
+                0.8,
+            ),
+            (["Today", "we", "are", "talking", "about", "podcast", "microphones."], 0.5),
+        ],
+        [
+            (
+                [
+                    "Good",
+                    "audio",
+                    "quality",
+                    "is",
+                    "built",
+                    "in",
+                    "the",
+                    "room",
+                    "before",
+                    "buying",
+                    "plugins.",
+                ],
+                0.8,
+            ),
+            (["Good", "audio", "quality", "is", "built", "in", "the", "room."], 0.5),
+        ],
+        [
+            (
+                [
+                    "Today",
+                    "we",
+                    "are",
+                    "talking",
+                    "about",
+                    "preamps,",
+                    "podcast",
+                    "microphones,",
+                    "and",
+                    "headphones.",
+                ],
+                0.8,
+            ),
+            (["Today", "we", "are", "talking", "about", "podcast", "microphones."], 0.5),
+        ],
+        # Multi-sentence tail truncation and interior unique-content deletion
+        [
+            (["We", "started", "this", "project", "last", "year."], 0.3),
+            (
+                [
+                    "Today",
+                    "we",
+                    "cover",
+                    "podcast",
+                    "microphones,",
+                    "preamps,",
+                    "and",
+                    "headphones.",
+                ],
+                0.8,
+            ),
+            (["We", "started", "this", "project", "last", "year."], 0.3),
+            (["Today", "we", "cover", "podcast", "microphones."], 0.5),
+        ],
+        [
+            (["We", "started", "this", "project", "last", "year."], 0.3),
+            (
+                [
+                    "Today",
+                    "we",
+                    "are",
+                    "going",
+                    "to",
+                    "cover",
+                    "podcast",
+                    "microphones,",
+                    "preamps,",
+                    "and",
+                    "headphones.",
+                ],
+                0.8,
+            ),
+            (["We", "started", "this", "project", "last", "year."], 0.3),
+            (
+                [
+                    "Today",
+                    "we",
+                    "are",
+                    "going",
+                    "to",
+                    "cover",
+                    "podcast",
+                    "microphones,",
+                    "and",
+                    "headphones.",
+                ],
+                0.5,
+            ),
+        ],
+    ],
+)
+def test_negative_unaligned_piggyback_and_uncued_truncations_rejected(
+    tmp_path: Path, segments: list[tuple[list[str], float]]
+) -> None:
+    words = _build_words(segments)
+    project = _project_with_audio(tmp_path, words)
+    proposal = propose_tighten_edits(project, _defaults_no_pauses())
+    assert _retake_decisions(proposal.decisions) == []
+
+
+@pytest.mark.parametrize(
+    ("segments", "expected_kept", "take2_start_idx"),
+    [
+        (
+            [
+                (
+                    [
+                        "Good",
+                        "audio",
+                        "quality",
+                        "is",
+                        "built",
+                        "in",
+                        "the",
+                        "room",
+                        "before",
+                        "buying",
+                        "plugins.",
+                    ],
+                    0.8,
+                ),
+                (
+                    ["Sorry,", "good", "audio", "quality", "is", "built", "in", "the", "room."],
+                    0.5,
+                ),
+            ],
+            ["good", "audio", "quality", "is", "built", "in", "the", "room."],
+            12,
+        ),
+        (
+            [
+                (
+                    [
+                        "Today",
+                        "we",
+                        "are",
+                        "going",
+                        "to",
+                        "talk",
+                        "all",
+                        "about",
+                        "podcast",
+                        "studio",
+                        "acoustics\u2014",
+                    ],
+                    0.3,
+                ),
+                (
+                    [
+                        "Today",
+                        "we",
+                        "are",
+                        "going",
+                        "to",
+                        "talk",
+                        "all",
+                        "about",
+                        "podcast",
+                        "studio",
+                        "acoustics.",
+                    ],
+                    0.5,
+                ),
+            ],
+            [
+                "Today",
+                "we",
+                "are",
+                "going",
+                "to",
+                "talk",
+                "all",
+                "about",
+                "podcast",
+                "studio",
+                "acoustics.",
+            ],
+            11,
+        ),
+    ],
+)
+def test_positive_cued_truncation_and_cutoff_dash_retake_detected(
+    tmp_path: Path,
+    segments: list[tuple[list[str], float]],
+    expected_kept: list[str],
+    take2_start_idx: int,
+) -> None:
+    words = _build_words(segments)
+    project = _project_with_audio(tmp_path, words)
+    proposal = propose_tighten_edits(project, _defaults_no_pauses())
+    retakes = _retake_decisions(proposal.decisions)
+
+    assert len(retakes) == 1
+    hit = retakes[0]
+    assert hit.review_required is True
+    assert hit.applied is False
+    assert hit.start <= words[0].start + 0.08
+    assert hit.end >= words[take2_start_idx - 1].end - 0.08
+    assert hit.end <= words[take2_start_idx].start
+    assert _kept_words(words, retakes) == expected_kept

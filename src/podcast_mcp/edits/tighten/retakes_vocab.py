@@ -617,7 +617,7 @@ def _ends_sentence(raw_text: str) -> bool:
     stripped = raw_text.strip().rstrip("\"'\u201d\u2019)]")
     if not stripped:
         return False
-    if stripped[-1] in ("?", "!"):
+    if stripped[-1] in ("?", "!", ";", "\u2026", "\u2014", "\u2013") or stripped.endswith("--"):
         return True
     if stripped[-1] != ".":
         return False
@@ -634,9 +634,13 @@ def _ends_question(raw_text: str) -> bool:
     return bool(stripped) and (stripped[-1] == "?" or stripped.endswith("?!"))
 
 
-def _ends_clean_sentence(raw_text: str) -> bool:
+def _ends_restart_marker(raw_text: str) -> bool:
     stripped = raw_text.strip().rstrip("\"'\u201d\u2019)]")
-    if not stripped or _RESTART_MARKER_RE.search(stripped):
+    return bool(stripped and _RESTART_MARKER_RE.search(stripped))
+
+
+def _ends_clean_sentence(raw_text: str) -> bool:
+    if _ends_restart_marker(raw_text):
         return False
     return _ends_sentence(raw_text)
 

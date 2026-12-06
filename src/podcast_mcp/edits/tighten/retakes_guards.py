@@ -113,6 +113,31 @@ def _ordered_coverage(tokens_a: Sequence[str], tokens_b: Sequence[str]) -> float
     return sum(block.size for block in blocks) / len(tokens_a)
 
 
+def _take1_units_aligned(
+    unit_token_lens: Sequence[int],
+    tokens_a: Sequence[str],
+    tokens_b: Sequence[str],
+) -> bool:
+    """Require every unit in a multi-unit Take 1 to contribute aligned tokens to Take 2."""
+    blocks = SequenceMatcher(None, tokens_a, tokens_b, autojunk=False).get_matching_blocks()
+    aligned_a = {
+        idx for block in blocks if block.size > 0 for idx in range(block.a, block.a + block.size)
+    }
+    b_has_content = any(tok not in _NON_CONTENT_WORDS for tok in tokens_b)
+    offset = 0
+    for length in unit_token_lens:
+        end = offset + length
+        unit_tokens = tokens_a[offset:end]
+        aligned_tokens = [tokens_a[idx] for idx in range(offset, end) if idx in aligned_a]
+        offset = end
+        if any(tok not in _NON_CONTENT_WORDS for tok in unit_tokens):
+            if not any(tok not in _NON_CONTENT_WORDS for tok in aligned_tokens):
+                return False
+        elif b_has_content or len(aligned_tokens) < 2:
+            return False
+    return True
+
+
 def _has_opening_anchor(
     tokens_a: Sequence[str], tokens_b: Sequence[str], content_a: Sequence[str]
 ) -> bool:
@@ -199,18 +224,15 @@ def _retake_similarity(
     prefix_len = _shared_prefix_len(tokens_a, tokens_b)
     prefix_content = sum(1 for t in tokens_a[:prefix_len] if t not in _NON_CONTENT_WORDS)
 
-    non_stop_a = [t for t in tokens_a if t not in _STOPWORDS]
     non_stop_b = [t for t in tokens_b if t not in _STOPWORDS]
     non_shared_after_prefix = _count_non_shared_after_prefix(tokens_a, non_stop_b, prefix_len)
-    non_shared_b_after_prefix = _count_non_shared_after_prefix(tokens_b, non_stop_a, prefix_len)
 
     if not has_repair_cue:
         if _has_negation_mismatch(tokens_a, tokens_b, take1_clean_end=take1_clean_end):
             return None
         if take1_clean_end:
             if not multi_sentence_redo and (
-                (non_shared_after_prefix >= 1 and non_shared_b_after_prefix >= 1)
-                or _has_semantic_replace_contrast(tokens_a, tokens_b)
+                non_shared_after_prefix >= 1 or _has_semantic_replace_contrast(tokens_a, tokens_b)
             ):
                 return None
             if _has_leading_insert(tokens_a, tokens_b):
@@ -280,10 +302,17 @@ def _sentence_pair_matches(
     if not has_repair_cue:
         if _has_negation_mismatch(tokens_a, tokens_b, take1_clean_end=clean_a):
             return False
-        if clean_a and _has_closed_class_contrast(tokens_a, tokens_b):
-            return False
-        if clean_a and _has_interior_semantic_replace(tokens_a, tokens_b):
-            return False
+        if clean_a:
+            non_stop_a = [t for t in tokens_a if t not in _STOPWORDS]
+            non_stop_b = [t for t in tokens_b if t not in _STOPWORDS]
+            non_shared_a = _count_non_shared_after_prefix(tokens_a, non_stop_b, prefix_len)
+            non_shared_b = _count_non_shared_after_prefix(tokens_b, non_stop_a, prefix_len)
+            if non_shared_a >= 1 and non_shared_b == 0:
+                return False
+            if _has_closed_class_contrast(tokens_a, tokens_b):
+                return False
+            if _has_interior_semantic_replace(tokens_a, tokens_b):
+                return False
     return True
 
 
