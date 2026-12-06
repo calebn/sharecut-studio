@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from github_yaml import load_github_yaml
+from github_yaml import is_pinned_action, load_github_yaml
 from markdown_table import MarkdownTable, code_spans, section_table
 from script_loader import load_script
 
@@ -366,7 +366,7 @@ def test_ci_uploads_raw_playwright_reports_and_failure_diagnostics() -> None:
     uploads = {
         step["name"]: step
         for step in _frontend_e2e_steps()
-        if step.get("uses") == "actions/upload-artifact@v7"
+        if is_pinned_action(step.get("uses"), "actions/upload-artifact")
     }
     assert set(uploads) == {
         "Upload Playwright JSON reports",

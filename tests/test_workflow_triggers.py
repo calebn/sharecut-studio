@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from github_yaml import load_github_yaml
+from github_yaml import is_pinned_action, load_github_yaml
 from script_loader import load_script
 
 promote = load_script("promote", register=True)
@@ -197,7 +197,7 @@ def test_promote_mints_github_app_token_when_configured_with_pat_fallback() -> N
     assert '"$GITHUB_OUTPUT"' in creds["run"]
     assert "configured=true" in creds["run"] and "configured=false" in creds["run"]
     assert mint["if"] == "steps.promote-app-creds.outputs.configured == 'true'"
-    assert mint["uses"] == "actions/create-github-app-token@v3"
+    assert is_pinned_action(mint["uses"], "actions/create-github-app-token")
     assert mint["with"] == {
         "app-id": "${{ secrets.PROMOTE_APP_ID }}",
         "private-key": "${{ secrets.PROMOTE_APP_PRIVATE_KEY }}",

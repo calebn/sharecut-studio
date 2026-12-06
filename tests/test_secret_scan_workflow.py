@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from github_yaml import load_github_yaml
+from github_yaml import is_pinned_action, load_github_yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github" / "workflows" / "secret-scan.yml"
@@ -145,7 +145,7 @@ def test_secret_scan_covers_changes_and_scheduled_history() -> None:
 
     steps = data["jobs"]["gitleaks"]["steps"]
     checkout = steps[0]
-    assert checkout["uses"] == "actions/checkout@v7"
+    assert is_pinned_action(checkout["uses"], "actions/checkout")
     assert checkout["with"]["fetch-depth"] == 0
     assert checkout["with"]["persist-credentials"] is False
     scan = steps[1]

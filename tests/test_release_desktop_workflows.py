@@ -10,7 +10,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from github_yaml import load_github_yaml
+from github_yaml import is_pinned_action, load_github_yaml
 from script_loader import load_script
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -119,7 +119,7 @@ def test_release_smokes_installer_artifacts_outside_the_signing_job() -> None:
         step for step in verify if step.get("name") == "Upload packaged CLI smoke harness"
     )
     assert upload["if"] == "steps.plan.outputs.smoke_required == 'true'"
-    assert upload["uses"] == "actions/upload-artifact@v7"
+    assert is_pinned_action(upload["uses"], "actions/upload-artifact")
     harness_files = [
         "scripts/desktop/smoke_packaged_cli.py",
         "tests/fixtures/aligned_dialogue/episode.sharecut",
@@ -145,7 +145,8 @@ def test_release_smokes_installer_artifacts_outside_the_signing_job() -> None:
     assert "actions/checkout" not in str(job)
 
     _, harness, package, smoke = job["steps"]
-    assert harness["uses"] == package["uses"] == "actions/download-artifact@v8"
+    assert harness["uses"] == package["uses"]
+    assert is_pinned_action(harness["uses"], "actions/download-artifact")
     assert harness["with"] == {"name": upload["with"]["name"], "path": "smoke-harness"}
     assert package["with"] == {"name": installer["with"]["name"], "path": "installer"}
     script, fixture = (f"smoke-harness/{file}" for file in harness_files)
@@ -665,7 +666,7 @@ def test_source_trust_is_verified_before_any_repo_code_or_secrets() -> None:
     trust_at = names.index("Verify source reachable from protected main")
     assert coordinates_at < checkout_at < trust_at
     checkout = steps[checkout_at]
-    assert checkout["uses"] == "actions/checkout@v7"
+    assert is_pinned_action(checkout["uses"], "actions/checkout")
     assert checkout["with"]["fetch-depth"] == 0
     assert checkout["with"]["persist-credentials"] is False
     assert checkout["with"]["ssh-key"] == "${{ secrets.SOURCE_REPOSITORY_SSH_KEY }}"
@@ -692,7 +693,7 @@ def test_source_trust_is_verified_before_any_repo_code_or_secrets() -> None:
     )
     assert "source commit reachable from protected main" in signing_guard["run"]
     bundle_checkout = bundle["steps"][1]
-    assert bundle_checkout["uses"] == "actions/checkout@v7"
+    assert is_pinned_action(bundle_checkout["uses"], "actions/checkout")
     assert bundle_checkout["with"]["ref"] == ("${{ needs.verify-source.outputs.source_sha }}")
     assert bundle_checkout["with"]["repository"] == (
         "${{ needs.verify-source.outputs.source_repository }}"
