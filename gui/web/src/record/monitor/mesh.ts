@@ -1,4 +1,3 @@
-import type { RecordRole } from "../types";
 import {
   DEFAULT_ICE_SERVERS,
   extractSelectedCandidatePair,
@@ -7,7 +6,8 @@ import {
   type PeerCandidatePath,
   resolveEffectiveIceServers,
   shouldRefreshIceServers,
-} from "./icePolicy";
+} from "../../utils/icePolicy";
+import type { RecordRole } from "../types";
 import type { RecordSignal, SignalPayload } from "./signalBus";
 
 export { DEFAULT_ICE_SERVERS, type MeshIceDiagnostics, type PeerCandidatePath };
@@ -33,9 +33,22 @@ export type IceRestartReason =
   | "network-change"
   | "manual";
 
-type NetworkConnectionTarget = {
+type EventListenerTarget = {
   addEventListener?: (type: string, listener: EventListener) => void;
   removeEventListener?: (type: string, listener: EventListener) => void;
+};
+
+type TransportCarrier = {
+  transport?: { iceTransport?: EventListenerTarget | null } | null;
+};
+
+type PeerWithTransports = RTCPeerConnection & {
+  sctp?: TransportCarrier | null;
+  getTransceivers?: () => Array<{
+    sender?: TransportCarrier | null;
+    receiver?: TransportCarrier | null;
+  }>;
+  getReceivers?: () => TransportCarrier[];
 };
 
 export type RecordMeshOpts = {
@@ -67,6 +80,8 @@ type PeerSlot = {
   dead: boolean;
   relayAttempts: number;
   relayTimer: ReturnType<typeof setTimeout> | null;
+  iceTransports: Set<EventListenerTarget>;
+  onPairChange: () => void;
 };
 
 export class RecordMesh {
@@ -96,7 +111,7 @@ export class RecordMesh {
   private readonly flightGen = new Map<string, number | undefined>();
   private readonly paths = new Map<string, PeerCandidatePath>();
   private restartCount = 0;
-  private networkConnection: NetworkConnectionTarget | null = null;
+  private networkConnection: EventListenerTarget | null = null;
   private networkBound = false;
   private closed = false;
 
@@ -141,9 +156,7 @@ export class RecordMesh {
     servers: RTCIceServer[] | undefined,
     expiresAtMs: number | null = null,
   ): void {
-    if (this.closed) {
-      return;
-    }
+    if (this.closed) return;
     this.iceExpiresAtMs = expiresAtMs;
     this.iceServers = resolveEffectiveIceServers(
       servers,
@@ -152,9 +165,7 @@ export class RecordMesh {
     );
     const config = this.buildPeerConfig();
     for (const slot of this.peers.values()) {
-      if (slot.dead) {
-        continue;
-      }
+      if (slot.dead) continue;
       try {
         slot.pc.setConfiguration?.(config);
       } catch {
@@ -167,19 +178,13 @@ export class RecordMesh {
     peerId: string,
     _reason: IceRestartReason = "manual",
   ): Promise<boolean> {
-    if (this.closed || this.restarting.has(peerId)) {
-      return false;
-    }
+    if (this.closed || this.restarting.has(peerId)) return false;
     const slot = this.peers.get(peerId);
-    if (!slot || slot.dead) {
-      return false;
-    }
+    if (!slot || slot.dead) return false;
     this.restarting.add(peerId);
     try {
       await this.maybeRefreshIceServers();
-      if (this.closed || slot.dead || this.peers.get(peerId) !== slot) {
-        return false;
-      }
+      if (!this.isActiveSlot(peerId, slot)) return false;
       let restarted = false;
       await this.enqueue(slot, async () => {
         if (this.closed || slot.dead || slot.pc.signalingState !== "stable") {
@@ -191,22 +196,9 @@ export class RecordMesh {
           slot.pc.restartIce?.();
           const offer = await slot.pc.createOffer({ iceRestart: true });
           await slot.pc.setLocalDescription(offer);
-          const description = slot.pc.localDescription;
-          if (description && !slot.dead && !this.closed) {
-            this.send(
-              this.outbound(peerId, {
-                description: {
-                  type: description.type,
-                  sdp: description.sdp ?? "",
-                },
-              }),
-            );
-            restarted = true;
-          }
+          restarted = this.sendLocalDescription(peerId, slot);
         } catch (err) {
-          if (!this.closed && !slot.dead) {
-            this.onError?.(err);
-          }
+          if (!this.closed && !slot.dead) this.onError?.(err);
           restarted = false;
         } finally {
           slot.makingOffer = false;
@@ -223,15 +215,9 @@ export class RecordMesh {
     let viaRelay = false;
     for (const [peerId, path] of this.paths) {
       peers[peerId] = { ...path };
-      if (path.viaRelay) {
-        viaRelay = true;
-      }
+      if (path.viaRelay) viaRelay = true;
     }
-    return {
-      peers,
-      viaRelay,
-      restartCount: this.restartCount,
-    };
+    return { peers, viaRelay, restartCount: this.restartCount };
   }
 
   syncPeers(peers: Array<string | MeshPeerRef>): void {
@@ -355,9 +341,7 @@ export class RecordMesh {
   }
 
   private async maybeRefreshIceServers(): Promise<void> {
-    if (!shouldRefreshIceServers(this.iceExpiresAtMs, this.now())) {
-      return;
-    }
+    if (!shouldRefreshIceServers(this.iceExpiresAtMs, this.now())) return;
     if (this.refreshInFlight) {
       await this.refreshInFlight;
       return;
@@ -386,20 +370,14 @@ export class RecordMesh {
     try {
       await run;
     } finally {
-      if (this.refreshInFlight === run) {
-        this.refreshInFlight = null;
-      }
+      if (this.refreshInFlight === run) this.refreshInFlight = null;
     }
   }
 
   private readonly onNetworkChange = (): void => {
-    if (this.closed) {
-      return;
-    }
+    if (this.closed) return;
     for (const [peerId, slot] of this.peers) {
-      if (slot.dead) {
-        continue;
-      }
+      if (slot.dead) continue;
       this.clearRelayTimer(slot);
       slot.relayAttempts = 0;
       void this.restartPeerIce(peerId, "network-change");
@@ -407,13 +385,11 @@ export class RecordMesh {
   };
 
   private bindNetworkListeners(): void {
-    if (this.networkBound || typeof window === "undefined") {
-      return;
-    }
+    if (this.networkBound || typeof window === "undefined") return;
     window.addEventListener("online", this.onNetworkChange);
     const conn =
       typeof navigator !== "undefined"
-        ? (navigator as { connection?: NetworkConnectionTarget }).connection
+        ? (navigator as { connection?: EventListenerTarget }).connection
         : undefined;
     if (conn?.addEventListener) {
       conn.addEventListener("change", this.onNetworkChange);
@@ -423,9 +399,7 @@ export class RecordMesh {
   }
 
   private unbindNetworkListeners(): void {
-    if (!this.networkBound) {
-      return;
-    }
+    if (!this.networkBound) return;
     if (typeof window !== "undefined") {
       window.removeEventListener("online", this.onNetworkChange);
     }
@@ -444,32 +418,63 @@ export class RecordMesh {
     }
   }
 
-  private scheduleRelayProbe(peerId: string, slot: PeerSlot): void {
-    if (this.closed || slot.dead || slot.relayTimer !== null) {
-      return;
+  private isActiveSlot(peerId: string, slot: PeerSlot): boolean {
+    return !this.closed && !slot.dead && this.peers.get(peerId) === slot;
+  }
+
+  private isIceConnected(slot: PeerSlot): boolean {
+    const state = slot.pc.iceConnectionState;
+    return state === "connected" || state === "completed";
+  }
+
+  private bindIceTransports(slot: PeerSlot): void {
+    if (this.closed || slot.dead) return;
+    const pc = slot.pc as PeerWithTransports;
+    const carriers: Array<TransportCarrier | null | undefined> = [
+      pc.sctp,
+      ...((pc.getSenders?.() ?? []) as TransportCarrier[]),
+      ...(pc.getReceivers?.() ?? []),
+      ...(pc.getTransceivers?.() ?? []).flatMap((t) => [t.sender, t.receiver]),
+    ];
+    for (const carrier of carriers) {
+      const transport = carrier?.transport?.iceTransport;
+      if (transport?.addEventListener && !slot.iceTransports.has(transport)) {
+        transport.addEventListener(
+          "selectedcandidatepairchange",
+          slot.onPairChange,
+        );
+        slot.iceTransports.add(transport);
+      }
     }
+  }
+
+  private scheduleRelayProbe(peerId: string, slot: PeerSlot): void {
+    if (this.closed || slot.dead || slot.relayTimer !== null) return;
     const delayMs = nextRelayProbeDelayMs(slot.relayAttempts, this.random);
     slot.relayAttempts += 1;
     slot.relayTimer = setTimeout(() => {
       slot.relayTimer = null;
-      if (this.closed || slot.dead || this.peers.get(peerId) !== slot) {
-        return;
-      }
-      void this.restartPeerIce(peerId, "relay-promote").then((restarted) => {
-        if (
-          !restarted &&
-          !this.closed &&
-          !slot.dead &&
-          this.peers.get(peerId) === slot &&
-          this.paths.get(peerId)?.viaRelay
-        ) {
-          this.scheduleRelayProbe(peerId, slot);
-        }
-      });
+      void this.runRelayProbe(peerId, slot);
     }, delayMs);
   }
 
-  private async inspectPeerPath(peerId: string, slot: PeerSlot): Promise<void> {
+  private async runRelayProbe(peerId: string, slot: PeerSlot): Promise<void> {
+    if (!this.isActiveSlot(peerId, slot)) return;
+    await this.inspectPeerPath(peerId, slot, false);
+    if (!this.isActiveSlot(peerId, slot) || !this.paths.get(peerId)?.viaRelay) {
+      return;
+    }
+    await this.restartPeerIce(peerId, "relay-promote");
+    if (this.isActiveSlot(peerId, slot) && this.paths.get(peerId)?.viaRelay) {
+      this.scheduleRelayProbe(peerId, slot);
+    }
+  }
+
+  private async inspectPeerPath(
+    peerId: string,
+    slot: PeerSlot,
+    armRelayTimer = true,
+  ): Promise<void> {
     if (this.closed || slot.dead || typeof slot.pc.getStats !== "function") {
       return;
     }
@@ -479,17 +484,13 @@ export class RecordMesh {
     } catch {
       return;
     }
-    if (this.closed || slot.dead || this.peers.get(peerId) !== slot) {
-      return;
-    }
+    if (!this.isActiveSlot(peerId, slot)) return;
     const path = extractSelectedCandidatePair(peerId, stats, this.now());
-    if (!path) {
-      return;
-    }
+    if (!path) return;
     this.paths.set(peerId, path);
     this.onCandidatePath?.(path);
     if (path.viaRelay) {
-      this.scheduleRelayProbe(peerId, slot);
+      if (armRelayTimer) this.scheduleRelayProbe(peerId, slot);
     } else {
       this.clearRelayTimer(slot);
       slot.relayAttempts = 0;
@@ -508,12 +509,16 @@ export class RecordMesh {
       dead: false,
       relayAttempts: 0,
       relayTimer: null,
+      iceTransports: new Set(),
+      onPairChange: () => {
+        if (this.isActiveSlot(peerId, slot)) {
+          void this.inspectPeerPath(peerId, slot);
+        }
+      },
     };
     this.peers.set(peerId, slot);
     pc.onicecandidate = (ev) => {
-      if (this.closed || slot.dead) {
-        return;
-      }
+      if (this.closed || slot.dead) return;
       this.send(
         this.outbound(peerId, {
           candidate: ev.candidate ? ev.candidate.toJSON() : { candidate: "" },
@@ -521,9 +526,7 @@ export class RecordMesh {
       );
     };
     pc.ontrack = (ev) => {
-      if (this.closed || slot.dead) {
-        return;
-      }
+      if (this.closed || slot.dead) return;
       const stream =
         ev.streams[0] ?? new MediaStream(ev.track ? [ev.track] : []);
       this.onRemoteTrack(peerId, stream);
@@ -532,11 +535,10 @@ export class RecordMesh {
       void this.attachAndMaybeOffer(peerId, slot);
     };
     pc.oniceconnectionstatechange = () => {
-      if (this.closed || slot.dead) {
-        return;
-      }
+      if (this.closed || slot.dead) return;
       const state = pc.iceConnectionState;
       if (state === "connected" || state === "completed") {
+        this.bindIceTransports(slot);
         void this.inspectPeerPath(peerId, slot);
       } else if (state === "disconnected" || state === "failed") {
         void this.restartPeerIce(peerId, "ice-state");
@@ -548,17 +550,14 @@ export class RecordMesh {
       pc.addTransceiver("audio", { direction: "sendrecv" });
       void this.attachAndMaybeOffer(peerId, slot);
     }
+    this.bindIceTransports(slot);
     return slot;
   }
 
   private enqueue(slot: PeerSlot, work: () => Promise<void>): Promise<void> {
-    if (this.closed || slot.dead) {
-      return Promise.resolve();
-    }
+    if (this.closed || slot.dead) return Promise.resolve();
     const next = slot.chain.then(async () => {
-      if (this.closed || slot.dead) {
-        return;
-      }
+      if (this.closed || slot.dead) return;
       await work();
     });
     slot.chain = next.catch((err: unknown) => {
@@ -572,9 +571,7 @@ export class RecordMesh {
       return false;
     }
     const track = this.localStream.getAudioTracks()[0];
-    if (!track) {
-      return false;
-    }
+    if (!track) return false;
     const sender = slot.pc
       .getSenders()
       .find((item) => !item.track || item.track.kind === "audio");
@@ -595,13 +592,9 @@ export class RecordMesh {
   private applySendEnabled(): void {
     const enabled = this.sendEnabled && this.role !== "producer";
     for (const slot of this.peers.values()) {
-      if (slot.dead) {
-        continue;
-      }
+      if (slot.dead) continue;
       for (const sender of slot.pc.getSenders()) {
-        if (sender.track) {
-          sender.track.enabled = enabled;
-        }
+        if (sender.track) sender.track.enabled = enabled;
       }
     }
   }
@@ -611,10 +604,7 @@ export class RecordMesh {
   }
 
   private shouldOffer(): boolean {
-    if (this.closed) {
-      return false;
-    }
-    return this.role === "producer" || this.hasSendTrack();
+    return !this.closed && (this.role === "producer" || this.hasSendTrack());
   }
 
   private async attachAndMaybeOffer(
@@ -625,9 +615,7 @@ export class RecordMesh {
   }
 
   private async offerIfNeeded(peerId: string, slot: PeerSlot): Promise<void> {
-    if (this.closed || slot.dead) {
-      return;
-    }
+    if (this.closed || slot.dead) return;
     const alreadyNegotiated = Boolean(slot.pc.remoteDescription);
     slot.makingOffer = true;
     try {
@@ -640,39 +628,37 @@ export class RecordMesh {
       ) {
         return;
       }
-      if (alreadyNegotiated && !attachedNew) {
-        return;
+      if (alreadyNegotiated && !attachedNew) return;
+      if (shouldRefreshIceServers(this.iceExpiresAtMs, this.now())) {
+        await this.maybeRefreshIceServers();
+        if (this.closed || slot.dead || slot.pc.signalingState !== "stable") {
+          return;
+        }
       }
       const offer = await slot.pc.createOffer();
       await slot.pc.setLocalDescription(offer);
-      const description = slot.pc.localDescription;
-      if (description && !slot.dead && !this.closed) {
-        this.send(
-          this.outbound(peerId, {
-            description: { type: description.type, sdp: description.sdp ?? "" },
-          }),
-        );
-      }
+      this.sendLocalDescription(peerId, slot);
     } catch (err) {
-      if (!this.closed && !slot.dead) {
-        this.onError?.(err);
-      }
+      if (!this.closed && !slot.dead) this.onError?.(err);
     } finally {
       slot.makingOffer = false;
     }
   }
 
   private async applySignal(slot: PeerSlot, msg: RecordSignal): Promise<void> {
-    if (this.closed || slot.dead) {
-      return;
-    }
+    if (this.closed || slot.dead) return;
     if (msg.description) {
       const offerCollision =
         msg.description.type === "offer" &&
         (slot.makingOffer || slot.pc.signalingState !== "stable");
       slot.ignoreOffer = !slot.polite && offerCollision;
-      if (slot.ignoreOffer) {
-        return;
+      if (slot.ignoreOffer) return;
+      if (
+        msg.description.type === "offer" &&
+        shouldRefreshIceServers(this.iceExpiresAtMs, this.now())
+      ) {
+        await this.maybeRefreshIceServers();
+        if (this.closed || slot.dead) return;
       }
       await slot.pc.setRemoteDescription(msg.description);
       await this.flushIce(slot);
@@ -680,33 +666,40 @@ export class RecordMesh {
         await this.ensureSenders(slot);
         const answer = await slot.pc.createAnswer();
         await slot.pc.setLocalDescription(answer);
-        const description = slot.pc.localDescription;
-        if (description && !slot.dead && !this.closed) {
-          this.send(
-            this.outbound(msg.from, {
-              description: {
-                type: description.type,
-                sdp: description.sdp ?? "",
-              },
-            }),
-          );
+        this.sendLocalDescription(msg.from, slot);
+      }
+      if (!this.closed && !slot.dead) {
+        this.bindIceTransports(slot);
+        if (this.isIceConnected(slot)) {
+          void this.inspectPeerPath(msg.from, slot);
         }
       }
       return;
     }
     if (msg.candidate) {
       slot.pendingIce.push(msg.candidate);
-      while (slot.pendingIce.length > PENDING_ICE_MAX) {
-        slot.pendingIce.shift();
+      while (slot.pendingIce.length > PENDING_ICE_MAX) slot.pendingIce.shift();
+      const flushed = await this.flushIce(slot);
+      if (flushed && !this.closed && !slot.dead && this.isIceConnected(slot)) {
+        void this.inspectPeerPath(msg.from, slot);
       }
-      await this.flushIce(slot);
     }
   }
 
-  private async flushIce(slot: PeerSlot): Promise<void> {
-    if (!slot.pc.remoteDescription || slot.dead) {
-      return;
-    }
+  private sendLocalDescription(peerId: string, slot: PeerSlot): boolean {
+    const description = slot.pc.localDescription;
+    if (!description || slot.dead || this.closed) return false;
+    this.bindIceTransports(slot);
+    this.send(
+      this.outbound(peerId, {
+        description: { type: description.type, sdp: description.sdp ?? "" },
+      }),
+    );
+    return true;
+  }
+
+  private async flushIce(slot: PeerSlot): Promise<boolean> {
+    if (!slot.pc.remoteDescription || slot.dead) return false;
     const queued = slot.pendingIce.splice(0);
     for (const candidate of queued) {
       try {
@@ -715,6 +708,7 @@ export class RecordMesh {
         // outdated
       }
     }
+    return queued.length > 0;
   }
 
   private outbound(
@@ -722,10 +716,9 @@ export class RecordMesh {
     rest: Omit<SignalPayload, "to" | "connected_wall_ms">,
   ): SignalPayload {
     const gen = this.gens.get(peerId);
-    if (gen === undefined) {
-      return { to: peerId, ...rest };
-    }
-    return { to: peerId, connected_wall_ms: gen, ...rest };
+    return gen === undefined
+      ? { to: peerId, ...rest }
+      : { to: peerId, connected_wall_ms: gen, ...rest };
   }
 
   private closePeer(peerId: string): void {
@@ -743,6 +736,13 @@ export class RecordMesh {
     }
     slot.dead = true;
     this.clearRelayTimer(slot);
+    for (const transport of slot.iceTransports) {
+      transport.removeEventListener?.(
+        "selectedcandidatepairchange",
+        slot.onPairChange,
+      );
+    }
+    slot.iceTransports.clear();
     slot.pendingIce.length = 0;
     this.peers.delete(peerId);
     slot.pc.onicecandidate = null;

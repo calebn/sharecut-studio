@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { registerDawWebMcpTools } from "./agentic/webmcp";
-import { loadHostIceServers } from "./api/sharesRecord";
+import { loadHostIceServers } from "./api";
 import { runPointerCommand } from "./commands/pointer";
 import { registerDawCommands } from "./commands/register";
 import { useDesktopCloseGuard } from "./desktop/useDesktopCloseGuard";
