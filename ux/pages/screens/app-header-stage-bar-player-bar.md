@@ -94,7 +94,7 @@ cancels. The running toast can be dismissed (Dismiss or Escape) and the next
 announcement replaces it; Cancel export stays on the bar. After Cancel the toast
 reads "Cancelling export…", then "Export cancelled." when nothing was written.
 When the focused Cancel disappears, focus returns to the originating control when
-it is available; Dismiss holds focus while that control is disabled. A
+it is available; the current inspector’s Close or Dismiss holds focus otherwise. A
 job that fails says "Couldn't export 0:01–0:03 (full mix). Try Export again.";
 a lost connection says "Lost track of the export. It may still finish; check
 Deliver."; a cancel that fails keeps a toast with Cancel. Leaving Edit does not

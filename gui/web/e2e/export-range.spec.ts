@@ -302,11 +302,36 @@ for (const viewport of [
     const returnTarget =
       viewport.width === 390
         ? tools
-        : cue.getByRole("button", { name: "Dismiss" });
+        : page.getByRole("button", { name: "Close", exact: true }).first();
     await expect(returnTarget).toBeFocused();
     await expect(progress).toHaveCount(0);
     job.finish("cancelled");
     await expect(cue).toContainText("Export cancelled.");
-    await expect(viewport.width === 390 ? tools : button).toBeFocused();
+    await expect(returnTarget).toBeFocused();
   });
 }
+
+test("terminal range export failure restores the focused Cancel to its original Export control", async ({
+  page,
+}) => {
+  const job = await fakeBounce(page, "running");
+  await openProject(page, e2eProjectPath);
+  await selectRangeSec(page, "1", "3");
+  const button = actionBar(page).getByRole("button", {
+    name: "Export",
+    exact: true,
+  });
+  await button.focus();
+  await button.press("Enter");
+  const cue = toast(page);
+  const cancel = cue.getByRole("button", { name: "Cancel" });
+  await expect(cancel).toBeEnabled();
+  await cancel.focus();
+  await expect(cancel).toBeFocused();
+  job.finish("error");
+  await expect(cue).toContainText(
+    "Couldn't export 0:01–0:03 (full mix). Try Export again.",
+  );
+  await expect(cue.getByRole("progressbar")).toHaveCount(0);
+  await expect(button).toBeFocused();
+});

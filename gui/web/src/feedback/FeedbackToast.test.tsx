@@ -294,6 +294,14 @@ describe("FeedbackToast", () => {
     });
     act(() => useDawStore.getState().announceStatus("Export stopped"));
     expect(other).toHaveFocus();
+
+    const epoch = useDawStore.getState().projectEpoch;
+    act(showProgress);
+    act(() => screen.getByRole("button", { name: "Cancel" }).focus());
+    act(() => useDawStore.setState({ projectEpoch: epoch + 1 }));
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    act(() => useDawStore.getState().announceStatus("Different project"));
+    expect(origin).not.toHaveFocus();
   });
 
   it("keeps keyboard focus usable while the originating Export control is disabled", async () => {
