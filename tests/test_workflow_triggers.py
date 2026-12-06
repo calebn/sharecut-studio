@@ -76,6 +76,11 @@ def test_relay_ci_has_no_push_trigger() -> None:
     assert "push" not in workflow("relay-ci")["on"]
 
 
+def test_relay_ci_triggers_on_uv_lock_changes() -> None:
+    paths = workflow("relay-ci")["on"]["pull_request"]["paths"]
+    assert "uv.lock" in paths
+
+
 def test_desktop_has_no_push_trigger() -> None:
     assert "push" not in workflow("desktop")["on"]
 

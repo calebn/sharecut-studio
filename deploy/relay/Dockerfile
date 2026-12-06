@@ -2,14 +2,15 @@ FROM python:3.11-slim
 
 WORKDIR /app
 
-# Remove opentelemetry-api<1.46 when supported FastAPI releases can use the 1.46 API (#5314).
+# Pin relay runtime dependencies to exact uv.lock versions (#3710).
+# Remove opentelemetry-api<1.46 cap when supported FastAPI releases can use the 1.46 API (#5314).
 RUN pip install --no-cache-dir \
-    "fastapi>=0.116.1" \
-    "opentelemetry-api<1.46" \
-    "uvicorn[standard]>=0.32.0" \
-    "websockets>=12.0" \
-    "filelock>=3.16.0" \
-    "cryptography>=43"
+    "fastapi==0.165.0" \
+    "opentelemetry-api==1.44.0" \
+    "uvicorn[standard]==0.54.0" \
+    "websockets==17.4" \
+    "filelock==4.3.1" \
+    "cryptography==50.0.2"
 
 ARG PODCAST_RELAY_VERSION=
 ARG PODCAST_RELAY_GIT_SHA=
