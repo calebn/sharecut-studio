@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import ast
 import os
+import re
 import shutil
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -90,16 +92,35 @@ _PIP_IMPLIED = {
 }
 
 
-def _installed_import_names() -> set[str]:
+_PIP_SPEC_RE = re.compile(r"^(?P<name>[A-Za-z0-9._-]+)(?:\[[^\]]+\])?(?P<spec>.*)$")
+_EXACT_PIN_RE = re.compile(r"^==([A-Za-z0-9.+!_-]+)$")
+
+
+def _normalize_package_name(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def _dockerfile_pip_specs() -> list[tuple[str, str]]:
+    """Return ``(package_name, version_specifier)`` tuples from the Dockerfile pip block."""
     text = DOCKERFILE.read_text(encoding="utf-8")
     block = text.split("pip install", 1)[1].split("\n\n", 1)[0]
-    names: set[str] = set()
-    for token in block.replace("\\", " ").split():
-        token = token.strip('"')
-        if token.startswith("--") or not token:
+    specs: list[tuple[str, str]] = []
+    for raw_token in block.replace("\\", " ").split():
+        token = raw_token.strip('"')
+        if not token or token.startswith("-"):
             continue
-        package = token.split("[", 1)[0].split(">", 1)[0].split("=", 1)[0].lower()
-        names |= _PIP_IMPLIED.get(package, {package})
+        match = _PIP_SPEC_RE.fullmatch(token)
+        assert match is not None, f"Unparseable pip requirement in relay Dockerfile: {token!r}"
+        specs.append((match.group("name"), match.group("spec")))
+    assert specs, "Expected at least one pip requirement in relay Dockerfile"
+    return specs
+
+
+def _installed_import_names() -> set[str]:
+    names: set[str] = set()
+    for package, _spec in _dockerfile_pip_specs():
+        pkg = package.lower()
+        names |= _PIP_IMPLIED.get(pkg, {pkg})
     return names
 
 
@@ -128,3 +149,32 @@ def test_relay_dockerfile_installs_every_third_party_import_of_the_copied_source
         if name not in installed
     }
     assert not missing, "relay image pip install omits:\n" + "\n".join(sorted(missing))
+
+
+def test_relay_dockerfile_pins_dependencies_to_uv_lock() -> None:
+    """Every package installed in the relay image must match its exact uv.lock pin."""
+    lock_data = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
+    locked_versions: dict[str, set[str]] = {}
+    for pkg in lock_data.get("package", []):
+        if (
+            isinstance(pkg, dict)
+            and isinstance(pkg.get("name"), str)
+            and isinstance(pkg.get("version"), str)
+        ):
+            locked_versions.setdefault(_normalize_package_name(pkg["name"]), set()).add(
+                pkg["version"]
+            )
+
+    drifted: list[str] = []
+    for package, spec in _dockerfile_pip_specs():
+        pin_match = _EXACT_PIN_RE.fullmatch(spec)
+        if pin_match is None:
+            drifted.append(f"{package}{spec}: must be an exact '==<version>' pin")
+            continue
+        pinned_version = pin_match.group(1)
+        versions = locked_versions.get(_normalize_package_name(package), set())
+        if len(versions) != 1 or pinned_version not in versions:
+            locked_desc = ", ".join(sorted(versions)) or "absent"
+            drifted.append(f"{package}=={pinned_version} (uv.lock: {locked_desc})")
+
+    assert not drifted, "relay Dockerfile dependencies drifted from uv.lock:\n" + "\n".join(drifted)

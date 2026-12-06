@@ -1324,7 +1324,7 @@ public repository.
 
 ```
 deploy/relay/
-  Dockerfile              # podcast-relay image (relay + util rate/body/proxy/WebSocket helpers)
+  Dockerfile              # podcast-relay image (runtime deps pinned to uv.lock; relay + util helpers)
   VERSION                 # semver source of truth (e.g. 0.3.0); bump manually for releases
   docker-compose.yml      # caddy + relay (local dev / Compose smoke)
   docker-compose.prod.yml # optional production-shaped Compose example
@@ -1332,6 +1332,7 @@ deploy/relay/
   Caddyfile.prod          # HTTPS reverse-proxy example; logs redact share tokens
 .github/workflows/
   deploy-config.yml       # caddy validate + docker compose config over deploy/ (scripts/check_deploy_config.sh)
+  relay-ci.yml            # Compose smoke on relay/Dockerfile/uv.lock PR changes
   desktop.yml             # FOSS Tauri scaffold + web dist
   release-desktop-build.yml # reusable installer-artifact builder
 src/podcast_relay/         # FOSS relay server (FastAPI + WebSocket tunnel)
