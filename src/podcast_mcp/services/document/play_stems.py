@@ -31,6 +31,7 @@ from podcast_mcp.engines.play_audit import (
 from podcast_mcp.engines.timeline_render import render_track_segment
 from podcast_mcp.engines.timemap import timeline_range_to_source
 from podcast_mcp.models import EpisodeProject, Track
+from podcast_mcp.services.document_sync import note_render_metadata_save
 from podcast_mcp.services.media import schedule_stem_waveforms
 from podcast_mcp.services.pipeline import rerender_preview
 from podcast_mcp.services.session_sync import publish_agent_play
@@ -489,9 +490,13 @@ class _PlayStems(_PlayCache):
                 with render_lock(self.project, timeout=_PLAY_RENDER_LOCK_TIMEOUT_SEC):
                     # A render takes seconds: merge the save so an edit committed meanwhile survives.
                     self.project = self.ws.checkpoint()
+                    before = self.ws.loaded_file_revision
+                    before_head = self.project.history.head_id()
                     try:
                         rerender_preview(self.project, defaults=self._defaults)
-                        self.ws.save_merged()
+                        after = self.ws.save_merged()
+                        if self.project.history.head_id() == before_head:
+                            note_render_metadata_save(self.ws.path, before, after)
                     except BaseException:
                         # Drop the failed render's partial in-memory state and the checkpoint
                         # (as HistoryService._move does), so a reused workspace matches the file.
@@ -677,6 +682,7 @@ class _PlayStems(_PlayCache):
         # The transaction takes project_state_lock first, so the clear is serialized
         # with snapshots and pipeline step publishes.
         with self.ws.transaction() as project:
+            before = self.ws.loaded_file_revision
             cleared = [
                 clear_invalidations_if_current(
                     project, render_project, track_id, defaults=self._defaults
@@ -685,6 +691,7 @@ class _PlayStems(_PlayCache):
             ]
             if any(cleared):
                 self.ws.save()
+                note_render_metadata_save(self.ws.path, before, self.ws.loaded_file_revision)
 
     def _follow_transcript_audio(
         self,

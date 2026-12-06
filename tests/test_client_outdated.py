@@ -11,18 +11,39 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
+from podcast_mcp.engines.render_invalidations import record_invalidation
 from podcast_mcp.gui.server import create_app
-from podcast_mcp.models import SavedDocumentCommand, load_project, save_project
+from podcast_mcp.models import (
+    Clip,
+    MediaAsset,
+    SavedDocumentCommand,
+    Track,
+    TrackRole,
+    load_project,
+    save_project,
+)
+from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import ReviewRole
 from podcast_mcp.services.collaboration.review import ReviewService
 from podcast_mcp.services.collaboration.share import ShareService
 from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
-from podcast_mcp.services.document_sync import DocumentSyncService, document_db_path
+from podcast_mcp.services.document import PlayService
+from podcast_mcp.services.document import play_stems as stems_module
+from podcast_mcp.services.document_sync import (
+    DocumentSyncService,
+    document_db_path,
+    note_render_metadata_save,
+)
 from podcast_mcp.services.document_sync.commands import DocumentCommand
 from podcast_mcp.services.document_sync.errors import DocumentConflictError
-from podcast_mcp.services.document_sync.expected_file import same_file_stamp
+from podcast_mcp.services.document_sync.expected_file import (
+    check_expected_file,
+    clear_render_metadata_saves,
+    same_file_stamp,
+)
 from podcast_mcp.util.fingerprint import file_stamp
+from podcast_mcp.util.project_state import FileRevision, project_file_revision, snapshot_project
 
 
 def _file_wire(path: Path) -> dict[str, int]:
@@ -374,3 +395,211 @@ def test_guest_editor_command_supports_expected_file_and_409_client_outdated(
     assert ok.status_code == 200, ok.text
     assert ok.json()["ok"] is True
     assert any(ch.title == "Guest Chapter" for ch in load_project(minimal_project).chapters)
+
+
+@pytest.fixture(autouse=True)
+def _reset_render_metadata_saves() -> None:
+    clear_render_metadata_saves()
+
+
+def _rev_wire(rev: FileRevision) -> dict[str, int]:
+    _dev, _ino, size, mtime_ns = rev
+    return {"mtime_ns": mtime_ns, "size": size}
+
+
+def _js_roundtrip_wire(rev: FileRevision) -> dict[str, int]:
+    wire = _rev_wire(rev)
+    return {
+        "mtime_ns": int(Decimal(repr(float(wire["mtime_ns"])))),
+        "size": wire["size"],
+    }
+
+
+def test_chained_render_metadata_saves_accept_initial_and_js_float64_expected_file(
+    minimal_project: Path,
+) -> None:
+    r0: FileRevision = (1, 1, 58271, 1_796_510_155_123_456_789)
+    r1: FileRevision = (1, 2, 57059, 1_796_510_156_234_567_891)
+    r2: FileRevision = (1, 3, 56900, 1_796_510_157_345_678_912)
+    note_render_metadata_save(minimal_project, r0, r1)
+    note_render_metadata_save(minimal_project, r1, r2)
+
+    current_f2 = _rev_wire(r2)
+    for expected in (
+        _rev_wire(r0),
+        _js_roundtrip_wire(r0),
+        _rev_wire(r1),
+        _js_roundtrip_wire(r1),
+        current_f2,
+    ):
+        check_expected_file(expected, current_f2, project_path=minimal_project)
+
+
+def test_external_edit_after_render_metadata_save_still_raises_409(
+    minimal_project: Path,
+) -> None:
+    r0: FileRevision = (1, 1, 58271, 1_796_510_155_123_456_789)
+    r1: FileRevision = (1, 2, 57059, 1_796_510_156_234_567_891)
+    r_ext: FileRevision = (1, 3, 57500, 1_796_510_158_456_789_123)
+    note_render_metadata_save(minimal_project, r0, r1)
+
+    current_ext = _rev_wire(r_ext)
+    for stale in (_rev_wire(r0), _js_roundtrip_wire(r0), _rev_wire(r1)):
+        with pytest.raises(DocumentConflictError) as exc_info:
+            check_expected_file(stale, current_ext, project_path=minimal_project)
+        assert exc_info.value.code == "client_outdated"
+
+
+def test_render_metadata_save_after_external_edit_still_rejects_pre_external_client(
+    minimal_project: Path,
+) -> None:
+    r0: FileRevision = (1, 1, 58271, 1_796_510_155_123_456_789)
+    r_ext: FileRevision = (1, 2, 59000, 1_796_510_158_456_789_123)
+    r_ext_render: FileRevision = (1, 3, 57800, 1_796_510_159_567_891_234)
+    note_render_metadata_save(minimal_project, r_ext, r_ext_render)
+
+    current_ext_render = _rev_wire(r_ext_render)
+    with pytest.raises(DocumentConflictError) as exc_info:
+        check_expected_file(_rev_wire(r0), current_ext_render, project_path=minimal_project)
+    assert exc_info.value.code == "client_outdated"
+
+    check_expected_file(_rev_wire(r_ext), current_ext_render, project_path=minimal_project)
+    check_expected_file(_js_roundtrip_wire(r_ext), current_ext_render, project_path=minimal_project)
+
+
+def test_clear_stem_invalidations_allows_pre_clear_expected_file_over_http(
+    minimal_project: Path,
+) -> None:
+    ws = ProjectWorkspace.open(minimal_project)
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws.project.tracks.append(
+            Track(
+                id="t1",
+                label="Host",
+                role=TrackRole.DIALOGUE,
+                media=MediaAsset(path="raw/host.wav", duration_sec=0.5),
+            )
+        )
+        ws.project.clips.append(
+            Clip(
+                id="c1",
+                track_id="t1",
+                source_start=0.0,
+                source_end=0.5,
+                timeline_start=0.0,
+            )
+        )
+        ws.project.timeline.duration_sec = 0.5
+        record_invalidation(ws.project, track_ids=["t1"])
+        ws.save()
+
+    app = create_app(served_project=minimal_project)
+    client = TestClient(app)
+    state = client.get("/api/document/state", params={"path": str(minimal_project)})
+    assert state.status_code == 200
+    pre_clear_file = state.json()["file"]
+
+    play_ws = ProjectWorkspace.open(minimal_project)
+    snapshot = snapshot_project(play_ws.project)
+    with write_grant(WriteGrantKind.DISPATCHER):
+        PlayService(play_ws)._clear_stem_invalidations(snapshot, ["t1"])
+
+    assert load_project(minimal_project).render.invalidations == []
+    assert _file_wire(minimal_project) != pre_clear_file
+
+    resp = client.post(
+        "/api/document/command",
+        params={"path": str(minimal_project)},
+        json=_comment_body(
+            command_id="cmd-after-clear",
+            client_seq=1,
+            expected_file=pre_clear_file,
+        ),
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["ok"] is True
+    assert len(load_project(minimal_project).comments) == 1
+
+    # A subsequent external edit must still cause 409 for the old stamp.
+    _bump_project_on_disk(minimal_project, name="External After Render")
+    stale_resp = client.post(
+        "/api/document/command",
+        params={"path": str(minimal_project)},
+        json=_comment_body(
+            command_id="cmd-after-external",
+            client_seq=2,
+            expected_file=pre_clear_file,
+        ),
+    )
+    assert stale_resp.status_code == 409
+    assert stale_resp.headers["X-Sharecut-Error-Code"] == "client_outdated"
+
+
+def test_ensure_premix_records_render_save_only_without_concurrent_edits(
+    minimal_project: Path, sample_wav: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = create_app(served_project=minimal_project)
+    client = TestClient(app)
+
+    def _fake_rerender(project: Any, *, defaults: Any) -> None:
+        del defaults
+        out = project.artifacts_dir() / "premix.wav"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(sample_wav.read_bytes())
+        project.render.artifacts.premix = "artifacts/premix.wav"
+        project.render.reconciliation_stale = False
+
+    monkeypatch.setattr(stems_module, "rerender_preview", _fake_rerender)
+
+    ws_no_conflict = ProjectWorkspace.open(minimal_project)
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws_no_conflict.project.render.reconciliation_stale = True
+        ws_no_conflict.save()
+    pre_render_file = _file_wire(minimal_project)
+
+    with write_grant(WriteGrantKind.DISPATCHER):
+        PlayService(ws_no_conflict)._ensure_premix(rerender=True)
+    assert _file_wire(minimal_project) != pre_render_file
+
+    ok = client.post(
+        "/api/document/command",
+        params={"path": str(minimal_project)},
+        json=_comment_body(
+            command_id="cmd-after-premix",
+            client_seq=1,
+            expected_file=pre_render_file,
+        ),
+    )
+    assert ok.status_code == 200, ok.text
+
+    # When a concurrent editorial edit lands between checkpoint() and save_merged(),
+    # the render save merges concurrent edits and MUST NOT record a render-only ancestor.
+    ws_conflict = ProjectWorkspace.open(minimal_project)
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws_conflict.project.render.reconciliation_stale = True
+        ws_conflict.save()
+    before_concurrent_file = _file_wire(minimal_project)
+    bumped_during_render = {"done": False}
+
+    def _rerender_with_concurrent_edit(project: Any, *, defaults: Any) -> None:
+        _fake_rerender(project, defaults=defaults)
+        if not bumped_during_render["done"]:
+            bumped_during_render["done"] = True
+            _bump_project_on_disk(minimal_project, name="Concurrent Edit During Premix")
+
+    monkeypatch.setattr(stems_module, "rerender_preview", _rerender_with_concurrent_edit)
+    with write_grant(WriteGrantKind.DISPATCHER):
+        assert project_file_revision(ws_conflict.project) is not None
+        PlayService(ws_conflict)._ensure_premix(rerender=True)
+
+    conflict = client.post(
+        "/api/document/command",
+        params={"path": str(minimal_project)},
+        json=_comment_body(
+            command_id="cmd-after-concurrent-premix",
+            client_seq=2,
+            expected_file=before_concurrent_file,
+        ),
+    )
+    assert conflict.status_code == 409
+    assert conflict.headers["X-Sharecut-Error-Code"] == "client_outdated"
