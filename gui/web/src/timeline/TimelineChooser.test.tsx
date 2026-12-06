@@ -6,6 +6,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useDawStore } from "../state/dawStore";
 import { expectNoA11yViolations } from "../test/a11y";
@@ -364,7 +365,7 @@ describe("TimelineChooser", () => {
   it("commits a click that followed a pointer press with that pointer type", () => {
     show();
     const chip = chipFor(/Envelope point/);
-    fireEvent.pointerDown(chip, { pointerType: "touch" });
+    fireEvent.pointerDown(chip, { pointerType: "touch", button: 0 });
     fireEvent.pointerUp(chip, { pointerType: "touch" });
     fireEvent.click(chip, { detail: 1 });
     expect(router.choose).toHaveBeenCalledWith(1, "touch");
@@ -386,6 +387,65 @@ describe("TimelineChooser", () => {
     fireEvent.pointerCancel(nextChip, { pointerType: "touch" });
     fireEvent.click(nextChip, { detail: 1 });
     expect(router.choose).toHaveBeenLastCalledWith(1, "virtual");
+  });
+
+  it("clears stale pointerType on touch drag-off under implicit pointer capture", () => {
+    const spy = vi
+      .spyOn(document, "elementFromPoint")
+      .mockReturnValue(document.body);
+    try {
+      show();
+      const chip = chipFor(/Envelope point/);
+      fireEvent.pointerDown(chip, { pointerType: "touch", button: 0 });
+      fireEvent.pointerUp(chip, {
+        pointerType: "touch",
+        clientX: 250,
+        clientY: 250,
+      });
+      fireEvent.click(chip, { detail: 1 });
+      expect(router.choose).toHaveBeenCalledWith(1, "virtual");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("does not retain pointerType from More targets or secondary mouse button presses", () => {
+    const many = Array.from({ length: 7 }, (_, i) =>
+      hit(target(hitTargetProps("chapter", `ch${i}`, i)), {
+        kind: "chapter",
+        x: i,
+      }),
+    );
+    show({ hits: many });
+    const more = chipFor(/More targets/);
+    fireEvent.pointerDown(more, { pointerType: "touch" });
+    fireEvent.pointerUp(more, { pointerType: "touch" });
+    fireEvent.click(chipFor(/Chapter, 00:00\.000/), { detail: 1 });
+    expect(router.choose).toHaveBeenLastCalledWith(0, "virtual");
+
+    cleanup();
+    vi.mocked(router.choose).mockClear();
+    show();
+    const chip = chipFor(/Envelope point/);
+    fireEvent.pointerDown(chip, { pointerType: "mouse", button: 2 });
+    fireEvent.pointerUp(chip, { pointerType: "mouse", button: 2 });
+    fireEvent.click(chip, { detail: 1 });
+    expect(router.choose).toHaveBeenLastCalledWith(1, "virtual");
+  });
+
+  it("clears unconsumed pointerType after a same-chip lift without a click", async () => {
+    show();
+    const chip = chipFor(/Envelope point/);
+    fireEvent.pointerDown(chip, { pointerType: "touch", button: 0 });
+    fireEvent.pointerUp(chip, { pointerType: "touch" });
+    await act(
+      () =>
+        new Promise<void>((resolve) => {
+          window.setTimeout(resolve, 0);
+        }),
+    );
+    fireEvent.click(chip, { detail: 1 });
+    expect(router.choose).toHaveBeenCalledWith(1, "virtual");
   });
 
   it("treats a click with no press inside the chooser as assistive technology", () => {
@@ -451,6 +511,19 @@ describe("TimelineChooser", () => {
     show();
     fireEvent.click(chipFor(/Trim start/));
     expect(router.close).not.toHaveBeenCalled();
+  });
+
+  it("closes once on forward Tab out of the portaled chooser", async () => {
+    const user = userEvent.setup();
+    render(
+      <>
+        <button type="button">Before</button>
+        {tree()}
+      </>,
+    );
+    await waitFor(() => expect(chips()[0]).toHaveFocus());
+    await user.tab();
+    expect(router.close).toHaveBeenCalledOnce();
   });
 
   it("moves between chips with the arrow keys", async () => {

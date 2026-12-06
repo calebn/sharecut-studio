@@ -175,4 +175,63 @@ describe("useMenuKeyboard focus return", () => {
     opener.remove();
     capture.unmount();
   });
+
+  it("closes on Tab and Shift+Tab only when closeOnTab is enabled", async () => {
+    const closeDefault = vi.fn();
+    function DefaultMenu() {
+      const [panel, setPanel] = useState<HTMLDivElement | null>(null);
+      useMenuKeyboard({ open: true, panel, close: closeDefault });
+      return (
+        <div ref={setPanel} role="menu">
+          <button type="button" role="menuitem" tabIndex={-1}>
+            Item
+          </button>
+        </div>
+      );
+    }
+    const first = render(<DefaultMenu />);
+    await waitFor(() => expect(screen.getByRole("menuitem")).toHaveFocus());
+    fireEvent.keyDown(window, { key: "Tab" });
+    fireEvent.keyDown(window, { key: "Tab", shiftKey: true });
+    expect(closeDefault).not.toHaveBeenCalled();
+    first.unmount();
+
+    const closeOnTab = vi.fn();
+    function TabCloseMenu() {
+      const [panel, setPanel] = useState<HTMLDivElement | null>(null);
+      useMenuKeyboard({
+        open: true,
+        panel,
+        close: closeOnTab,
+        closeOnTab: true,
+      });
+      return (
+        <div ref={setPanel} role="menu">
+          <button type="button" role="menuitem" tabIndex={-1}>
+            Item
+          </button>
+        </div>
+      );
+    }
+    const second = render(<TabCloseMenu />);
+    await waitFor(() => expect(screen.getByRole("menuitem")).toHaveFocus());
+    fireEvent.keyDown(window, { key: "Tab", ctrlKey: true });
+    fireEvent.keyDown(window, { key: "Tab", metaKey: true });
+    fireEvent.keyDown(window, { key: "Tab", altKey: true });
+    expect(closeOnTab).not.toHaveBeenCalled();
+
+    const tabEvent = new KeyboardEvent("keydown", {
+      key: "Tab",
+      cancelable: true,
+    });
+    act(() => {
+      window.dispatchEvent(tabEvent);
+    });
+    expect(tabEvent.defaultPrevented).toBe(false);
+    expect(closeOnTab).toHaveBeenCalledTimes(1);
+
+    fireEvent.keyDown(window, { key: "Tab", shiftKey: true });
+    expect(closeOnTab).toHaveBeenCalledTimes(2);
+    second.unmount();
+  });
 });

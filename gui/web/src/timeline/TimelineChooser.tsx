@@ -90,38 +90,72 @@ export function TimelineChooser({
   const openFocus = useRef<string | null>(null);
   const [focusMoved, setFocusMoved] = useState(false);
   const pointerType = useRef("");
+  const pressedChipId = useRef<string | null>(null);
+  const clearTimer = useRef<number | null>(null);
   const pickType = useRef("virtual");
   const clearPointerType = useCallback(() => {
+    if (clearTimer.current !== null) {
+      window.clearTimeout(clearTimer.current);
+      clearTimer.current = null;
+    }
     pointerType.current = "";
+    pressedChipId.current = null;
   }, []);
   useEffect(() => {
     const onWindowPointerUp = (e: globalThis.PointerEvent) => {
-      const insideControl =
-        e.target instanceof Node &&
-        Boolean(hostRef.current?.contains(e.target)) &&
-        (chipId(e.target) !== null || isChooserControl(e.target));
-      if (!insideControl) pointerType.current = "";
+      if (pressedChipId.current === null) {
+        clearPointerType();
+        return;
+      }
+      const hit =
+        typeof document.elementFromPoint === "function"
+          ? document.elementFromPoint(e.clientX, e.clientY)
+          : null;
+      const liftedTarget =
+        hit !== null
+          ? hit
+          : e.clientX !== 0 || e.clientY !== 0
+            ? null
+            : e.target;
+      const liftedOnSameChip =
+        liftedTarget instanceof Node &&
+        Boolean(hostRef.current?.contains(liftedTarget)) &&
+        chipId(liftedTarget) === pressedChipId.current;
+      if (!liftedOnSameChip) {
+        clearPointerType();
+        return;
+      }
+      if (clearTimer.current !== null) {
+        window.clearTimeout(clearTimer.current);
+      }
+      clearTimer.current = window.setTimeout(clearPointerType, 0);
     };
     window.addEventListener("pointerup", onWindowPointerUp, true);
     window.addEventListener("pointercancel", clearPointerType, true);
     return () => {
       window.removeEventListener("pointerup", onWindowPointerUp, true);
       window.removeEventListener("pointercancel", clearPointerType, true);
+      clearPointerType();
     };
   }, [clearPointerType]);
   const onPointerDownCapture = (e: PointerEvent<HTMLDivElement>) => {
-    pointerType.current = e.pointerType;
+    clearPointerType();
+    const id = chipId(e.target);
+    if (id !== null && (e.pointerType !== "mouse" || e.button === 0)) {
+      pointerType.current = e.pointerType;
+      pressedChipId.current = id;
+    }
     // No compatibility mousedown: it would land on the timeline once the
     // chooser unmounts and pull focus off the picked target.
-    if (chipId(e.target) !== null || isChooserControl(e.target))
-      e.preventDefault();
+    if (id !== null || isChooserControl(e.target)) e.preventDefault();
   };
   const onClickCapture = (e: MouseEvent<HTMLDivElement>) => {
+    const activePointerType = pointerType.current;
+    clearPointerType();
     pickType.current =
-      e.detail === 0 || pointerType.current === ""
+      e.detail === 0 || activePointerType === ""
         ? "virtual"
-        : pointerType.current;
-    pointerType.current = "";
+        : activePointerType;
   };
   const onFocus = (e: FocusEvent<HTMLDivElement>) => {
     const id = chipId(e.target);
