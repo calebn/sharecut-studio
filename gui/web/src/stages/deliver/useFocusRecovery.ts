@@ -51,11 +51,16 @@ export function useFocusRecovery(root: HTMLElement | null): void {
     const clearPending = () => {
       pending.current = null;
     };
+    const clearOnFocusOut = (event: FocusEvent) => {
+      if (event.target === root) pending.current = null;
+    };
     root.addEventListener("focusin", remember);
-    root.addEventListener("pointerdown", clearPending);
+    root.addEventListener("focusout", clearOnFocusOut);
+    root.addEventListener("click", clearPending);
     return () => {
       root.removeEventListener("focusin", remember);
-      root.removeEventListener("pointerdown", clearPending);
+      root.removeEventListener("focusout", clearOnFocusOut);
+      root.removeEventListener("click", clearPending);
     };
   }, [root]);
 
