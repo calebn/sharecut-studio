@@ -380,12 +380,22 @@ export async function pickEpisodeProject(): Promise<PickEpisodeProjectResult> {
 export type MediaUploadResult = {
   complete: boolean;
   rel_path?: string;
+  stage_id?: string;
   filename?: string;
   upload_id?: string;
   bytes?: number;
   duration_sec?: number;
+  sample_rate?: number | null;
+  channels?: number | null;
   chunks_received?: number;
   total_chunks?: number;
+};
+
+export type UploadMediaOptions = {
+  onProgress?: (fraction: number) => void;
+  signal?: AbortSignal;
+  stageOnly?: boolean;
+  batchId?: string;
 };
 
 const MEDIA_CHUNK_BYTES = 3 * 1024 * 1024;
@@ -393,13 +403,20 @@ const MEDIA_CHUNK_BYTES = 3 * 1024 * 1024;
 export async function uploadMediaFile(
   projectPath: string,
   file: File,
-  onProgress?: (fraction: number) => void,
+  onProgressOrOptions?: ((fraction: number) => void) | UploadMediaOptions,
 ): Promise<MediaUploadResult> {
+  const opts: UploadMediaOptions =
+    typeof onProgressOrOptions === "function"
+      ? { onProgress: onProgressOrOptions }
+      : (onProgressOrOptions ?? {});
   const totalChunks = Math.max(1, Math.ceil(file.size / MEDIA_CHUNK_BYTES));
   let uploadId: string | undefined;
   let last: MediaUploadResult = { complete: false };
 
   for (let i = 0; i < totalChunks; i++) {
+    if (opts.signal?.aborted) {
+      throw new DOMException("Upload aborted", "AbortError");
+    }
     const start = i * MEDIA_CHUNK_BYTES;
     const end = Math.min(file.size, start + MEDIA_CHUNK_BYTES);
     const chunk = file.slice(start, end);
@@ -410,6 +427,12 @@ export async function uploadMediaFile(
     });
     if (uploadId) {
       params.set("upload_id", uploadId);
+    }
+    if (opts.stageOnly) {
+      params.set("stage_only", "true");
+      if (opts.batchId) {
+        params.set("batch_id", opts.batchId);
+      }
     }
 
     const hostParams = new URLSearchParams(params);
@@ -424,15 +447,20 @@ export async function uploadMediaFile(
         method: "POST",
         headers: { "Content-Type": "application/octet-stream" },
         body: chunk,
+        signal: opts.signal,
       },
     );
     last = (await res.json()) as MediaUploadResult;
     if (last.upload_id) {
       uploadId = String(last.upload_id);
     }
-    onProgress?.((i + 1) / totalChunks);
+    opts.onProgress?.((i + 1) / totalChunks);
   }
-  if (!last.complete || !last.rel_path) {
+  if (opts.stageOnly) {
+    if (!last.complete || !last.stage_id) {
+      throw new Error("upload did not complete");
+    }
+  } else if (!last.complete || !last.rel_path) {
     throw new Error("upload did not complete");
   }
   return last;

@@ -118,6 +118,7 @@ export const TOAST_COPY = {
   "host.roomToneStarted": "Room tone started. Quiet please.",
   "host.transcriptUpdated": "Transcript updated",
   "host.updatingTranscript": "Updating transcript…",
+  "ingest.cancelled": (skipped: string = "") => `Import cancelled.${skipped}`,
   "ingest.complete": (skipped: string = "") => `Import complete${skipped}`,
   "ingest.failed": (reason: string, skipped: string = "") =>
     `Import failed: ${reason}${skipped}`,
@@ -130,6 +131,11 @@ export const TOAST_COPY = {
     `${replaced ? "Replaced" : "Added"} ${label}${duration ? ` · ${duration}` : ""}${skipped}`,
   "ingest.importing": (count: number, skipped: string = "") =>
     `Importing ${count} ${plural(count, "file")}…${skipped}`,
+  "ingest.importingProgress": (
+    count: number,
+    percent: number,
+    skipped: string = "",
+  ) => `Importing ${count} ${plural(count, "file")} · ${percent}%${skipped}`,
   "ingest.notAudio": (count: number, firstName?: string) =>
     `${
       count === 1

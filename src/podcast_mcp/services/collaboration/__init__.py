@@ -178,7 +178,6 @@ if TYPE_CHECKING:
         share_proxy_manifest,
         share_selected_range_audio,
         share_set_action_done,
-        share_upload_media,
         sweep_all_pending,
     )
     from podcast_mcp.services.collaboration.share_capabilities import (
@@ -210,6 +209,10 @@ if TYPE_CHECKING:
         share_author,
         share_id_of,
         share_review_source,
+    )
+    from podcast_mcp.services.collaboration.share_media import (
+        share_cancel_staged_media,
+        share_upload_media,
     )
     from podcast_mcp.services.collaboration.share_page import (
         build_share_head_tags,
@@ -466,6 +469,7 @@ __all__ = [
     "share_audition_context_image_cached",
     "share_audition_context_info",
     "share_author",
+    "share_cancel_staged_media",
     "share_daw_audio_path",
     "share_daw_meta",
     "share_daw_project_view",
@@ -630,6 +634,7 @@ _MODULE_BY_NAME = {
     "share_audition_context_image": "share",
     "share_audition_context_image_cached": "share",
     "share_audition_context_info": "share",
+    "share_cancel_staged_media": "share_media",
     "share_daw_audio_path": "share",
     "share_selected_range_audio": "share",
     "share_daw_meta": "share",
@@ -649,7 +654,7 @@ _MODULE_BY_NAME = {
     "share_proxy_manifest": "share",
     "share_public_origin": "share_page",
     "share_set_action_done": "share",
-    "share_upload_media": "share",
+    "share_upload_media": "share_media",
     "sweep_all_pending": "share",
     "GuestFileSignature": "share_results",
     "GuestHistoryState": "share_results",

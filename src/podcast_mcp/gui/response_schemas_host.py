@@ -13,7 +13,11 @@ from podcast_mcp.services.document import (
     SessionTakesWire,
     WarmPreviewResult,
 )
-from podcast_mcp.services.media import UploadChunkDone, UploadChunkPending
+from podcast_mcp.services.media import (
+    UploadChunkDone,
+    UploadChunkPending,
+    UploadChunkStaged,
+)
 
 
 class AuthOAuthProvidersResponse(BaseModel):
@@ -321,7 +325,14 @@ class SessionCommandAppliedResponse(BaseModel):
 SessionCommandResponse = (
     SessionCommandAckResponse | SessionCommandPresenceResponse | SessionCommandAppliedResponse
 )
-MediaUploadResponse = UploadChunkDone | UploadChunkPending
+MediaUploadResponse = UploadChunkDone | UploadChunkStaged | UploadChunkPending
+
+
+class MediaUploadCancelResponse(BaseModel):
+    """Wire payload for ``DELETE /api/media/upload/{batch_id}`` and guest equivalent."""
+
+    cancelled: bool
+    batch_id: str
 
 
 class ProjectPathNameResponse(BaseModel):
@@ -450,6 +461,7 @@ __all__ = [
     "AuthUserResponse",
     "FolderPickResponse",
     "FolderPickSelectedResponse",
+    "MediaUploadCancelResponse",
     "MediaUploadResponse",
     "PasskeyAuthenticatorSelectionResponse",
     "PasskeyCredentialDescriptorResponse",

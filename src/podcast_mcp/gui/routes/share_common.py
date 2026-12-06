@@ -8,16 +8,25 @@ from typing import Any
 
 from fastapi import Request
 
+from podcast_mcp.feed.fields import guest_pinnable
+from podcast_mcp.feed.model import FeedEdit, SetEdit
+from podcast_mcp.feed.resolve import pin_row
 from podcast_mcp.gui.middleware_host_binding import origin_is_loopback
 from podcast_mcp.gui.routes.guest_errors import guest_http_error
 from podcast_mcp.services.collaboration import SHARE_KIND_REVIEW, lookup_share
+from podcast_mcp.services.document import SHOW_KEY
 from podcast_mcp.services.remote_mcp import (
     check_host_bucket,
     get_host_limiters,
     host_rate_limit_enabled,
 )
 from podcast_mcp.services.session_sync import authorize_share_token
-from podcast_mcp.util.coded_error import AccessDeniedError, UnknownShareError
+from podcast_mcp.util.coded_error import (
+    AccessDeniedError,
+    CodedPermissionError,
+    CodedValueError,
+    UnknownShareError,
+)
 from podcast_mcp.util.proxy_paths import is_relayed_request
 from podcast_mcp.util.rate_limit_http import rate_limited_error
 
@@ -70,3 +79,28 @@ def audio_slot(token: str) -> Callable[[], None] | None:
     if not decision.allowed:
         raise rate_limited_error(decision)
     return lambda: lim.audio_concurrent.exit(token)
+
+
+def require_guest_show_edit(edit: FeedEdit) -> None:
+    """Raise unless an Editor share may make ``edit``: a plain show value the registry lets a guest pin.
+
+    Choosing the show and where files are hosted stay with the host, and so does artwork named
+    by a file path on the host's machine. A key that is not a show setting, or is not edited by
+    a pin, gets the coded refusal that says so; every set and unset passes this check.
+    """
+    key = edit.key
+    if key == SHOW_KEY:
+        raise CodedPermissionError(
+            "That setting is changed by the host", code="share_capability_required"
+        )
+    spec = pin_row(key)
+    if spec.scope != "show":
+        raise CodedValueError(
+            f"{key} is an episode setting; it is edited on the episode",
+            code="feed_field_not_editable",
+        )
+    value = edit.value if isinstance(edit, SetEdit) else None
+    if not guest_pinnable(key, "show", value):
+        raise CodedPermissionError(
+            "That setting is changed by the host", code="share_capability_required"
+        )

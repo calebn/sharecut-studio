@@ -6,7 +6,10 @@ from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse
 from filelock import Timeout
 
-from podcast_mcp.gui.response_schemas_host import MediaUploadResponse
+from podcast_mcp.gui.response_schemas_host import (
+    MediaUploadCancelResponse,
+    MediaUploadResponse,
+)
 from podcast_mcp.gui.routes.deps import (
     coded_exception_error,
     coded_http_error,
@@ -16,6 +19,8 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import (
     UploadChunkDone,
     UploadChunkPending,
+    UploadChunkStaged,
+    cancel_staged_batch,
     gui_media_chunk_max_bytes,
     gui_media_max_bytes,
     write_upload_chunk,
@@ -35,7 +40,9 @@ async def upload_media(
     upload_id: str | None = Query(None),
     chunk_index: int = Query(0, ge=0),
     total_chunks: int = Query(1, ge=1),
-) -> UploadChunkDone | UploadChunkPending | JSONResponse:
+    stage_only: bool = Query(False),
+    batch_id: str | None = Query(None),
+) -> UploadChunkDone | UploadChunkStaged | UploadChunkPending | JSONResponse:
     project_path = resolve_project(path, request)
     limit = gui_media_chunk_max_bytes() if total_chunks > 1 else gui_media_max_bytes()
     try:
@@ -53,6 +60,8 @@ async def upload_media(
                 upload_id=upload_id,
                 chunk_index=chunk_index,
                 total_chunks=total_chunks,
+                stage_only=stage_only,
+                batch_id=batch_id,
             )
         except ValueError as exc:
             raise coded_exception_error(400, exc, code="media_upload_invalid") from exc
@@ -61,3 +70,21 @@ async def upload_media(
         except Exception as exc:
             raise coded_http_error(400, f"invalid audio: {exc}", code="invalid_audio") from exc
         return result
+
+
+@router.delete("/api/media/upload/{batch_id}", response_model=MediaUploadCancelResponse)
+def cancel_media_upload(
+    batch_id: str,
+    request: Request,
+    path: str = Query(..., description="Path to episode.sharecut"),
+) -> MediaUploadCancelResponse:
+    project_path = resolve_project(path, request)
+    ws = ProjectWorkspace.open(project_path)
+    with operation(project_ref(ws.project)):
+        try:
+            cancelled = cancel_staged_batch(ws.project.workspace_path(), batch_id)
+        except ValueError as exc:
+            raise coded_exception_error(400, exc, code="invalid_batch_id") from exc
+        except (Timeout, GuardRefusal):
+            raise
+    return MediaUploadCancelResponse(cancelled=cancelled, batch_id=batch_id)

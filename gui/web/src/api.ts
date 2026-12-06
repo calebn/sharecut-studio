@@ -207,6 +207,15 @@ export {
   reportLinkDoubt,
   subscribeLinkDoubt,
 } from "./api/linkState";
+export type {
+  ImportMediaBatchItemInput,
+  ImportMediaBatchPayload,
+  MediaBatchCancelResult,
+} from "./api/mediaImport";
+export {
+  cancelStagedMediaBatch,
+  importMediaBatchCommand,
+} from "./api/mediaImport";
 export {
   audioUrl,
   loadProxyManifest,
@@ -248,6 +257,7 @@ export type {
   PickEpisodeProjectResult,
   RecentProject,
   ReviewVersionStatus,
+  UploadMediaOptions,
 } from "./api/project";
 export {
   closeEpisodeProject,

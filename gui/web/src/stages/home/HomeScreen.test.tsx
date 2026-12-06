@@ -66,6 +66,8 @@ vi.mock("../../api", async (importOriginal) => ({
   createEpisodeProject: vi.fn(),
   enqueueSetupRun: vi.fn(),
   addTrackCommand: vi.fn(),
+  cancelStagedMediaBatch: vi.fn(),
+  importMediaBatchCommand: vi.fn(),
   uploadMediaFile: vi.fn(),
   openEpisodeProject: vi.fn(),
   loadPipelineConfig: vi.fn(),
@@ -990,7 +992,15 @@ describe("HomeScreen", () => {
       expect(create).toHaveBeenCalledWith("", "Rosa");
       expect(putCfg).toHaveBeenCalledWith(EP, SCAN_ON_BODY);
       expect(localStorage.getItem("sharecut.soundScanStartFailed")).toBeNull();
-      expect(ingestInto).toHaveBeenCalledWith(EP, [file]);
+      expect(ingestInto).toHaveBeenCalledWith(
+        EP,
+        [file],
+        expect.objectContaining({
+          signal: expect.any(AbortSignal),
+          onProgress: expect.any(Function),
+          onCommitStart: expect.any(Function),
+        }),
+      );
       expect(takeOpenStage(EP)).toBe("prepare");
       expect(enqueueSetup).toHaveBeenCalledWith(EP);
       expect(enqueueSetup).toHaveBeenCalledAfter(ingestInto);
@@ -1050,7 +1060,15 @@ describe("HomeScreen", () => {
       );
       await user.click(importButton);
       await waitFor(() => expect(assign).toHaveBeenCalled());
-      expect(ingestInto).toHaveBeenCalledWith(EP, [file]);
+      expect(ingestInto).toHaveBeenCalledWith(
+        EP,
+        [file],
+        expect.objectContaining({
+          signal: expect.any(AbortSignal),
+          onProgress: expect.any(Function),
+          onCommitStart: expect.any(Function),
+        }),
+      );
       expect(takeOpenStage(EP)).toBe("prepare");
     });
 
@@ -1109,14 +1127,17 @@ describe("HomeScreen", () => {
       expect(takeAutoRun(EP)).toBe(false);
     });
 
-    it("a first upload that really fails leaves an empty track and says the episode has no audio", async () => {
+    it("a first upload that really fails leaves zero tracks, cancels staging, and says the episode has no audio", async () => {
       const user = userEvent.setup();
       const real = await vi.importActual<
         typeof import("../../ingest/ingestFiles")
       >("../../ingest/ingestFiles");
       ingestInto.mockImplementationOnce(real.ingestIntoNewProject);
-      vi.mocked(api.addTrackCommand).mockResolvedValue({});
       vi.mocked(api.uploadMediaFile).mockRejectedValue(new Error("Disk full."));
+      vi.mocked(api.cancelStagedMediaBatch).mockResolvedValue({
+        cancelled: true,
+        batch_id: "deadbeef0001",
+      });
       pickFiles.mockResolvedValue([new File(["x"], "a.wav")]);
       create.mockResolvedValue({ project_path: EP, name: "a" });
       render(<HomeScreen />);
@@ -1126,8 +1147,45 @@ describe("HomeScreen", () => {
       expect(await screen.findByRole("alert")).toHaveTextContent(
         `Disk full. Nothing was added. The new episode has no audio yet and is still in Recent. Its folder is /ws/rosa.`,
       );
-      expect(api.addTrackCommand).toHaveBeenCalledTimes(1);
+      expect(api.importMediaBatchCommand).not.toHaveBeenCalled();
+      expect(api.cancelStagedMediaBatch).toHaveBeenCalledOnce();
       expect(assign).not.toHaveBeenCalled();
+    });
+
+    it("shows live progress and lets the user Cancel during Home import staging", async () => {
+      const user = userEvent.setup();
+      let releaseIngest!: (value: {
+        added: number;
+        cancelled?: boolean;
+      }) => void;
+      ingestInto.mockImplementationOnce(async (_path, _files, opts) => {
+        opts?.onProgress?.({ completedFiles: 1, totalFiles: 2, percent: 50 });
+        return new Promise((resolve) => {
+          opts?.signal?.addEventListener("abort", () => {
+            resolve({ added: 0, cancelled: true });
+          });
+          releaseIngest = resolve;
+        });
+      });
+      pickFiles.mockResolvedValue([
+        new File(["a"], "a.wav"),
+        new File(["b"], "b.wav"),
+      ]);
+      create.mockResolvedValue({ project_path: EP, name: "Episode, 6 Dec" });
+      render(<HomeScreen />);
+      await user.click(
+        await screen.findByRole("button", { name: /^Import audio/ }),
+      );
+      expect(
+        await screen.findByText("Importing 2 files · 50%"),
+      ).toBeInTheDocument();
+      const cancelBtn = screen.getByRole("button", { name: "Cancel" });
+      await user.click(cancelBtn);
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "Import cancelled.",
+      );
+      expect(assign).not.toHaveBeenCalled();
+      expect(releaseIngest).toBeTypeOf("function");
     });
 
     it("a later failed upload says how many files were added", async () => {
@@ -3028,7 +3086,17 @@ describe("HomeScreen", () => {
 
       const wav = new File(["x"], "Rosa.wav", { type: "audio/wav" });
       dropOnPage([wav]);
-      await waitFor(() => expect(ingestInto).toHaveBeenCalledWith(EP, [wav]));
+      await waitFor(() =>
+        expect(ingestInto).toHaveBeenCalledWith(
+          EP,
+          [wav],
+          expect.objectContaining({
+            signal: expect.any(AbortSignal),
+            onProgress: expect.any(Function),
+            onCommitStart: expect.any(Function),
+          }),
+        ),
+      );
       expect(vi.mocked(kitsApi.previewKitImport)).toHaveBeenCalledTimes(1);
     });
 

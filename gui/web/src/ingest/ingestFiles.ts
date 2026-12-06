@@ -1,21 +1,29 @@
 import { errorMessage } from "../utils/apiError";
 /**
  * Single ingest path for drop / picker / Import command.
- * Upload bytes then document commands (never fork probe/clip logic in the UI).
+ * Stage all files off-lock, then commit ONE atomic ImportMediaBatch command.
  */
 
 import {
-  addTrackCommand,
+  cancelStagedMediaBatch,
+  type ImportMediaBatchItemInput,
+  importMediaBatchCommand,
   replyHistoryHead,
-  setTrackMediaCommand,
-  uploadMediaFile,
 } from "../api";
 import { refreshDocumentProject } from "../document/applyDocumentUpdate";
 import { useDawStore } from "../state/dawStore";
 import type { HistoryEntryId } from "../types/project";
+import { newCommandId } from "../utils/documentClient";
 import { formatIngestDuration } from "../utils/time";
 import { toastCopy } from "../utils/toastCatalog";
 import { isAudioIngestFile, trackHasMedia } from "./dropLabels";
+import {
+  isAbortError,
+  type MediaBatchProgress,
+  newMediaBatchId,
+  replyImportBatchResult,
+  stageFilesForBatch,
+} from "./mediaBatch";
 
 /** Imports under way: busy ends when the last one settles, not the first. */
 let imports = 0;
@@ -76,48 +84,90 @@ export function uniqueTrackId(preferred: string, taken: Set<string>): string {
   return `${preferred}_${i}`;
 }
 
-async function createTrackWithMedia(
-  projectPath: string,
-  file: File,
+function buildNewTrackItems(
+  staged: readonly { file: File; stageId: string }[],
   taken: Set<string>,
-): Promise<string> {
-  const tid = uniqueTrackId(slugId(file.name), taken);
-  taken.add(tid);
-  await addTrackCommand(projectPath, {
-    track_id: tid,
-    label: stemLabel(file.name),
+): ImportMediaBatchItemInput[] {
+  return staged.map(({ file, stageId }) => {
+    const tid = uniqueTrackId(slugId(file.name), taken);
+    taken.add(tid);
+    return {
+      stage_id: stageId,
+      track_id: tid,
+      replace_existing: false,
+      label: stemLabel(file.name),
+    };
   });
-  const up = await uploadMediaFile(projectPath, file);
-  await setTrackMediaCommand(projectPath, tid, up.rel_path!);
-  return tid;
+}
+
+async function cancelBatchBestEffort(
+  projectPath: string,
+  batchId: string,
+): Promise<void> {
+  try {
+    await cancelStagedMediaBatch(projectPath, batchId);
+  } catch {}
 }
 
 export type NewProjectIngest = {
-  /** Files that became tracks before the first failure (all of them when none failed). */
+  /** Files that became tracks (all of them when committed, 0 on cancel/failure). */
   added: number;
-  /** What stopped the import; later files were not tried. */
+  /** True when the user cancelled before commit started. */
+  cancelled?: boolean;
+  /** What stopped the import; nothing was added. */
   failed?: unknown;
 };
 
+export type NewProjectIngestOptions = {
+  signal?: AbortSignal;
+  onProgress?: (progress: MediaBatchProgress) => void;
+  onCommitStart?: () => void;
+};
+
 /**
- * Adds each file as a new track of a project the store has not opened yet
- * (Home's Import). Stops at the first failure and reports how many were added.
+ * Stages every file off-lock and commits them in ONE atomic ImportMediaBatch
+ * command into a project the store has not opened yet (Home's Import).
  */
 export async function ingestIntoNewProject(
   projectPath: string,
   files: readonly File[],
+  options?: NewProjectIngestOptions,
 ): Promise<NewProjectIngest> {
-  const taken = new Set<string>();
-  let added = 0;
-  for (const file of files) {
-    try {
-      await createTrackWithMedia(projectPath, file, taken);
-    } catch (failed: unknown) {
-      return { added, failed };
-    }
-    added += 1;
+  if (files.length === 0) {
+    return { added: 0 };
   }
-  return { added };
+  const batchId = newMediaBatchId();
+  const commandId = newCommandId();
+  let committing = false;
+  try {
+    const staged = await stageFilesForBatch(projectPath, files, {
+      batchId,
+      signal: options?.signal,
+      onProgress: options?.onProgress,
+    });
+    if (options?.signal?.aborted) {
+      await cancelBatchBestEffort(projectPath, batchId);
+      return { added: 0, cancelled: true };
+    }
+    committing = true;
+    options?.onCommitStart?.();
+    const taken = new Set<string>();
+    const items = buildNewTrackItems(staged, taken);
+    await importMediaBatchCommand(
+      projectPath,
+      { batch_id: batchId, items },
+      { commandId },
+    );
+    return { added: files.length };
+  } catch (err: unknown) {
+    if (!committing) {
+      await cancelBatchBestEffort(projectPath, batchId);
+      if (options?.signal?.aborted || isAbortError(err)) {
+        return { added: 0, cancelled: true };
+      }
+    }
+    return { added: 0, failed: err };
+  }
 }
 
 function focusImportedTrack(trackId: string): void {
@@ -175,14 +225,27 @@ export async function ingestFiles(
     target.kind === "track"
       ? { kind: "track", id: target.id }
       : { kind: "new" };
-  const taken = new Set((s.project?.tracks ?? []).map((t) => t.id));
   imports += 1;
   filesInFlight += list.length;
   s.setIngestBusy(true, filesInFlight);
+
   const run = async (hadMedia: boolean): Promise<boolean> => {
     let hasMedia = hadMedia;
     let focusId: string | null = null;
     let undoHead: HistoryEntryId | null = null;
+    const batchId = newMediaBatchId();
+    const commandId = newCommandId();
+    const controller = new AbortController();
+    let committing = false;
+    let cancelled = false;
+
+    const cancelBatch = () => {
+      if (committing || cancelled) return;
+      cancelled = true;
+      controller.abort();
+    };
+    const cancelAction = { label: "Cancel", run: cancelBatch };
+
     try {
       const current = useDawStore.getState();
       if (current.projectPath !== projectPath) return hasMedia;
@@ -200,51 +263,116 @@ export async function ingestFiles(
           }));
       current.announceStatus(
         toastCopy("ingest.importing", list.length, skipped),
+        { action: cancelAction },
+      );
+
+      const staged = await stageFilesForBatch(projectPath, list, {
+        batchId,
+        signal: controller.signal,
+        onProgress: (progress) => {
+          if (
+            committing ||
+            cancelled ||
+            useDawStore.getState().projectPath !== projectPath
+          ) {
+            return;
+          }
+          if (progress.percent > 0 && progress.percent < 100) {
+            useDawStore
+              .getState()
+              .announceStatus(
+                toastCopy(
+                  "ingest.importingProgress",
+                  list.length,
+                  progress.percent,
+                  skipped,
+                ),
+                { action: cancelAction },
+              );
+          }
+        },
+      });
+
+      if (useDawStore.getState().projectPath !== projectPath) {
+        await cancelBatchBestEffort(projectPath, batchId);
+        return hasMedia;
+      }
+      if (cancelled || controller.signal.aborted) {
+        await cancelBatchBestEffort(projectPath, batchId);
+        useDawStore
+          .getState()
+          .announceStatus(toastCopy("ingest.cancelled", skipped));
+        return hasMedia;
+      }
+
+      committing = true;
+      const latest = useDawStore.getState();
+      const taken = new Set((latest.project?.tracks ?? []).map((t) => t.id));
+      let items: ImportMediaBatchItemInput[];
+      if (ingestTarget.kind === "track") {
+        const first = staged[0]!;
+        items = [
+          {
+            stage_id: first.stageId,
+            track_id: ingestTarget.id,
+            replace_existing: true,
+          },
+          ...buildNewTrackItems(staged.slice(1), taken),
+        ];
+      } else {
+        items = buildNewTrackItems(staged, taken);
+      }
+
+      const reply = await importMediaBatchCommand(
+        projectPath,
+        { batch_id: batchId, items },
+        { commandId },
       );
       if (ingestTarget.kind === "track") {
-        const first = list[0]!;
-        const uploaded = await uploadMediaFile(projectPath, first);
-        if (useDawStore.getState().projectPath !== projectPath) return hasMedia;
-        focusId = ingestTarget.id;
-        for (const extra of list.slice(1)) {
-          focusId = await createTrackWithMedia(projectPath, extra, taken);
-        }
-        const swap = await setTrackMediaCommand(
-          projectPath,
-          ingestTarget.id,
-          uploaded.rel_path!,
-        );
         hasMedia = true;
-        undoHead = replyHistoryHead(swap);
-      } else {
-        for (const file of list) {
-          focusId = await createTrackWithMedia(projectPath, file, taken);
-        }
       }
+      undoHead = replyHistoryHead(reply);
+      const batchResult = replyImportBatchResult(reply);
+      focusId =
+        batchResult.focusTrackId ??
+        items[items.length - 1]?.track_id ??
+        (ingestTarget.kind === "track" ? ingestTarget.id : null);
+
       await refreshDocumentProject(projectPath);
       if (useDawStore.getState().projectPath !== projectPath) return hasMedia;
       if (focusId) {
         focusImportedTrack(focusId);
         if (replaced && ingestTarget.kind === "track") {
           announceImportResult(ingestTarget.id, {
-            replaced,
+            replaced: true,
             undo: undoHead,
             skipped,
           });
         } else {
           announceImportResult(focusId, {
             replaced: false,
-            undo: null,
+            undo: undoHead,
             skipped,
           });
         }
       } else {
         useDawStore
           .getState()
-          .announceStatus(toastCopy("ingest.complete", skipped));
+          .announceStatus(toastCopy("ingest.complete", skipped), {
+            undo: undoHead,
+          });
       }
     } catch (err) {
+      if (!committing) {
+        await cancelBatchBestEffort(projectPath, batchId);
+      }
       if (useDawStore.getState().projectPath !== projectPath) return hasMedia;
+      if (cancelled || (!committing && isAbortError(err))) {
+        useDawStore
+          .getState()
+          .announceStatus(toastCopy("ingest.cancelled", skipped));
+        return hasMedia;
+      }
       const reason = errorMessage(err);
       useDawStore
         .getState()

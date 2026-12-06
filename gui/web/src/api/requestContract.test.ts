@@ -8,6 +8,7 @@ import {
   setCommentActionDone,
 } from "./comments";
 import { postGuestDocumentCommand } from "./documentTransport";
+import { cancelStagedMediaBatch } from "./mediaImport";
 import { loadProxyManifest, loadSessionMeta } from "./mediaSession";
 import {
   loadPipelineSteps,
@@ -63,6 +64,9 @@ beforeEach(() => {
         state_token: "a".repeat(64),
         complete: true,
         rel_path: "a.wav",
+        stage_id: "deadbeef0001/aabbccdd0001",
+        cancelled: true,
+        batch_id: "deadbeef0001",
         mtime_ns: 1,
         size: 2,
         comment: { id: "c1" },
@@ -296,5 +300,40 @@ describe("refusals keep the host message and code", () => {
       code: "share_read_only",
       status: 403,
     });
+  });
+
+  it("routes staged uploads and batch cancellation on both host and guest", async () => {
+    await uploadMediaFile(HOST, new File(["x"], "a.wav"), {
+      stageOnly: true,
+      batchId: "deadbeef0001",
+    });
+    await cancelStagedMediaBatch(HOST, "deadbeef0001");
+    await uploadMediaFile(GUEST, new File(["x"], "a.wav"), {
+      stageOnly: true,
+      batchId: "deadbeef0001",
+    });
+    await cancelStagedMediaBatch(GUEST, "deadbeef0001");
+    expect(seen).toEqual([
+      {
+        url: "/api/media/upload?filename=a.wav&chunk_index=0&total_chunks=1&stage_only=true&batch_id=deadbeef0001&path=%2Ftmp%2Fep+one.project.json",
+        method: "POST",
+        token: "host-secret",
+      },
+      {
+        url: "/api/media/upload/deadbeef0001?path=%2Ftmp%2Fep%20one.project.json",
+        method: "DELETE",
+        token: "host-secret",
+      },
+      {
+        url: "/api/review/tok%2F1/daw/media/upload?filename=a.wav&chunk_index=0&total_chunks=1&stage_only=true&batch_id=deadbeef0001",
+        method: "POST",
+        token: null,
+      },
+      {
+        url: "/api/review/tok%2F1/daw/media/upload/deadbeef0001",
+        method: "DELETE",
+        token: null,
+      },
+    ]);
   });
 });

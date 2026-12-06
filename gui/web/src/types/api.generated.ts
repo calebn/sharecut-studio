@@ -1510,6 +1510,12 @@ export interface MediaEntry {
   bytes: number;
 }
 
+/** Wire payload for ``DELETE /api/media/upload/{batch_id}`` and guest equivalent. */
+export interface MediaUploadCancelResponse {
+  cancelled: boolean;
+  batch_id: string;
+}
+
 export interface Minted {
   kind?: "minted";
   at: string;
@@ -3238,6 +3244,17 @@ export interface UploadChunkPending {
   bytes: number;
 }
 
+export interface UploadChunkStaged {
+  complete: true;
+  upload_id: string;
+  stage_id: string;
+  filename: string;
+  bytes: number;
+  duration_sec: number;
+  sample_rate: number | null;
+  channels: number | null;
+}
+
 /** The mix trim a warm measured and the status of each side it pre-rendered. */
 export interface WarmPreviewResult {
   trim_db: number;
@@ -3300,10 +3317,12 @@ export interface ApiRouteResponses {
   readonly "DELETE /api/diagnostics/outbox/{entry_id}": DiagnosticsOutboxDeleteResponse;
   readonly "DELETE /api/import/inbox/{inbox_id}": ImportInboxDropResponse;
   readonly "DELETE /api/kits/import/{staged_id}": KitImportCancelResponse;
+  readonly "DELETE /api/media/upload/{batch_id}": MediaUploadCancelResponse;
   readonly "DELETE /api/projects/recent": RecentProjectForgetResponse;
   readonly "DELETE /api/rec/{token}/upload": RecordUploadRevokedResponse;
   readonly "DELETE /api/record/sessions/{session_id}/recovery-link/{participant_id}": RecordRevokedRecoveryLinksResponse;
   readonly "DELETE /api/record/upload": RecordUploadRevokedResponse;
+  readonly "DELETE /api/review/{token}/daw/media/upload/{batch_id}": MediaUploadCancelResponse;
   readonly "DELETE /api/segments/import/{staged_id}": SegmentImportCancelResponse;
   readonly "DELETE /api/segments/{segment_id}": SegmentRemovedResponse;
   readonly "GET /api/bootstrap/status": BootstrapStatusResponse;
@@ -3437,7 +3456,10 @@ export interface ApiRouteResponses {
   readonly "POST /api/kits/apply": KitApplyResponse;
   readonly "POST /api/kits/import": KitImportCommitResponse;
   readonly "POST /api/kits/import/preview": KitImportPreviewResponse;
-  readonly "POST /api/media/upload": UploadChunkDone | UploadChunkPending;
+  readonly "POST /api/media/upload":
+    | UploadChunkDone
+    | UploadChunkStaged
+    | UploadChunkPending;
   readonly "POST /api/pending-preview/warm": WarmPreviewResult;
   readonly "POST /api/pipeline/analyze": PipelineJobResponse;
   readonly "POST /api/pipeline/cancel": PipelineJobResponse;
@@ -3479,6 +3501,7 @@ export interface ApiRouteResponses {
   readonly "POST /api/review/{token}/daw/export/jobs/{job_id}/cancel": GuestJobEnvelopeResponse;
   readonly "POST /api/review/{token}/daw/media/upload":
     | UploadChunkDone
+    | UploadChunkStaged
     | UploadChunkPending;
   readonly "POST /api/review/{token}/daw/pipeline/jobs/{job_id}/cancel": GuestJobEnvelopeResponse;
   readonly "POST /api/review/{token}/daw/pipeline/run": GuestJobEnvelopeResponse;

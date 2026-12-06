@@ -10,7 +10,7 @@ from podcast_mcp.engines.room_tone import schedule_room_tone_pool
 from podcast_mcp.engines.stale_audio_streams import stale_stream_files, stale_stream_lines
 from podcast_mcp.engines.track_ids import slug_track_id
 from podcast_mcp.engines.track_media import (
-    apply_full_span_media,
+    apply_full_span_media_asset,
     refresh_timeline_duration,
 )
 from podcast_mcp.models import (
@@ -39,8 +39,13 @@ from podcast_mcp.services.document.episode_results import (
     TrackReorderedResult,
     TrackVolumeResult,
 )
-from podcast_mcp.services.media import ensure_audio_in_workspace, schedule_track_waveforms
-from podcast_mcp.util.coded_error import CodedFileNotFoundError, CodedValueError
+from podcast_mcp.services.document.media_import import (
+    rollback_uncommitted_raw_files,
+    stage_external_audio_for_commit,
+)
+from podcast_mcp.services.media import schedule_track_waveforms
+from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.project_state import project_file_revision
 from podcast_mcp.util.text import is_utf8
 from podcast_mcp.util.tracks import unknown_track
 from podcast_mcp.util.workspace_admission import operation, project_ref
@@ -150,14 +155,12 @@ class EpisodeService:
         label: str | None = None,
     ) -> str:
         track_id = slug_track_id(track_id)
-        audio_in = Path(file_path).expanduser().resolve()
-        if not audio_in.is_file():
-            raise CodedFileNotFoundError(
-                f"audio file not found: {audio_in.name}", code="file_not_found"
-            )
         _validate_track_names(label=label, speaker=speaker)
         with operation(project_ref(self.ws.project)):
-            audio, store = ensure_audio_in_workspace(Path(self.ws.project.workspace_dir), audio_in)
+            audio, store, media, copied = stage_external_audio_for_commit(
+                Path(self.ws.project.workspace_dir), file_path
+            )
+            rev_before = project_file_revision(self.ws.project)
 
             def mutate(p: EpisodeProject) -> None:
                 track = Track(
@@ -168,7 +171,7 @@ class EpisodeService:
                 )
                 p.tracks = [t for t in p.tracks if t.id != track_id]
                 p.tracks.append(track)
-                apply_full_span_media(p, track, store_path=store, audio_path=audio)
+                apply_full_span_media_asset(p, track, media)
                 record_invalidation(p, track_ids=[track_id], reason="other")
 
             from podcast_mcp.services.document_sync import (
@@ -176,20 +179,25 @@ class EpisodeService:
                 submit_system_mutation,
             )
 
-            submit_system_mutation(
-                self.ws,
-                f"add track {track_id}",
-                mutate,
-                mode="mutate",
-                client_id="system:episode",
-                projection="full",
-                history=SystemHistorySpec(
-                    before=f"before add track {track_id}",
-                    after=f"after add track {track_id}",
-                    operation="add_track",
-                    params={"track_id": track_id, "file_path": store},
-                ),
-            )
+            try:
+                submit_system_mutation(
+                    self.ws,
+                    f"add track {track_id}",
+                    mutate,
+                    mode="mutate",
+                    client_id="system:episode",
+                    projection="full",
+                    history=SystemHistorySpec(
+                        before=f"before add track {track_id}",
+                        after=f"after add track {track_id}",
+                        operation="add_track",
+                        params={"track_id": track_id, "file_path": store},
+                    ),
+                )
+            except BaseException:
+                if copied:
+                    rollback_uncommitted_raw_files(self.ws.project, rev_before, [audio])
+                raise
             track = self.ws.project.track_by_id(track_id)
             if track is not None:
                 schedule_track_waveforms(
@@ -243,51 +251,54 @@ class EpisodeService:
     def _apply_set_track_media(
         self, track_id: str, file_path: str, *, dispatch_system: bool
     ) -> TrackMediaSetResult:
-        audio_in = Path(file_path).expanduser().resolve()
-        if not audio_in.is_file():
-            raise CodedFileNotFoundError(
-                f"audio file not found: {audio_in.name}", code="file_not_found"
-            )
         if self.ws.project.track_by_id(track_id) is None:
             raise unknown_track(track_id)
         with operation(project_ref(self.ws.project)):
-            audio, store = ensure_audio_in_workspace(Path(self.ws.project.workspace_dir), audio_in)
+            audio, store, media, copied = stage_external_audio_for_commit(
+                Path(self.ws.project.workspace_dir), file_path
+            )
+            rev_before = project_file_revision(self.ws.project)
 
             def mutate(p: EpisodeProject) -> None:
                 track = p.track_by_id(track_id)
                 if track is None:
                     raise unknown_track(track_id)
-                apply_full_span_media(p, track, store_path=store, audio_path=audio)
+                apply_full_span_media_asset(p, track, media)
                 record_invalidation(p, track_ids=[track_id], reason="other")
 
-            if dispatch_system:
-                from podcast_mcp.services.document_sync import (
-                    SystemHistorySpec,
-                    submit_system_mutation,
-                )
+            try:
+                if dispatch_system:
+                    from podcast_mcp.services.document_sync import (
+                        SystemHistorySpec,
+                        submit_system_mutation,
+                    )
 
-                submit_system_mutation(
-                    self.ws,
-                    f"set track media {track_id}",
-                    mutate,
-                    mode="mutate",
-                    client_id="system:episode",
-                    projection="full",
-                    history=SystemHistorySpec(
-                        before=f"before set track media {track_id}",
-                        after=f"after set track media {track_id}",
+                    submit_system_mutation(
+                        self.ws,
+                        f"set track media {track_id}",
+                        mutate,
+                        mode="mutate",
+                        client_id="system:episode",
+                        projection="full",
+                        history=SystemHistorySpec(
+                            before=f"before set track media {track_id}",
+                            after=f"after set track media {track_id}",
+                            operation="set_track_media",
+                            params={"track_id": track_id, "file_path": store},
+                        ),
+                    )
+                else:
+                    self.ws.mutate(
+                        f"before set track media {track_id}",
+                        f"after set track media {track_id}",
+                        mutate,
                         operation="set_track_media",
                         params={"track_id": track_id, "file_path": store},
-                    ),
-                )
-            else:
-                self.ws.mutate(
-                    f"before set track media {track_id}",
-                    f"after set track media {track_id}",
-                    mutate,
-                    operation="set_track_media",
-                    params={"track_id": track_id, "file_path": store},
-                )
+                    )
+            except BaseException:
+                if copied:
+                    rollback_uncommitted_raw_files(self.ws.project, rev_before, [audio])
+                raise
             track = self.ws.project.track_by_id(track_id)
             assert track is not None and track.media is not None
             schedule_track_waveforms(self.ws.project, track, defaults=self.ws.effective_config())

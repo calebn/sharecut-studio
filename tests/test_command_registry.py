@@ -245,6 +245,7 @@ SNAPSHOT: dict[str, tuple[str, str, str]] = {
         "host",
     ),
     "AddTrack": ("AddTrackPayload", "episode.add_track", "editor"),
+    "ImportMediaBatch": ("ImportMediaBatchPayload", "episode.import_media_batch", "editor"),
     "SetTrackMedia": ("SetTrackMediaPayload", "episode.set_track_media", "editor"),
     "SetTrackMeta": ("SetTrackMetaPayload", "episode.set_track_meta", "editor"),
     "SetTrackFader": ("SetTrackFaderPayload", "episode.set_track_volume", "editor"),
@@ -272,7 +273,7 @@ def _access(command_type: str) -> str:
 
 def test_snapshot_covers_every_command_type() -> None:
     assert set(SNAPSHOT) == set(get_args(DocumentCommandType))
-    assert len(SNAPSHOT) == 104
+    assert len(SNAPSHOT) == 105
 
 
 @pytest.mark.parametrize("command_type", sorted(SNAPSHOT))

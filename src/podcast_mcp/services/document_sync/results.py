@@ -105,6 +105,7 @@ DocumentCommandType = Literal[
     "SkipSessionSuggestion",
     "SelectSessionTake",
     "AddTrack",
+    "ImportMediaBatch",
     "SetTrackMedia",
     "SetTrackMeta",
     "SetTrackFader",
