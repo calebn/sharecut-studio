@@ -16,6 +16,7 @@ import { useDawStore } from "../../state/dawStore";
 import { selectedTrackIdsOf, tracksSelection } from "../../state/selection";
 import { DawProvider } from "../../state/store";
 import { expectNoA11yViolations } from "../../test/a11y";
+import { at, first } from "../../test/at";
 import { minimalProject, sampleTrack } from "../../test/fixtures";
 import { TRACK_REORDER_MIME } from "../../tracks/trackReorder";
 import { TrackColumn, type TrackColumnProps } from "./TrackColumn";
@@ -76,7 +77,7 @@ describe("TrackColumn deselect well and corner", () => {
     });
     expect(wells).toHaveLength(1);
     expect(screen.getByRole("group", { name: "Tracks" })).toBeInTheDocument();
-    await user.click(wells[0]);
+    await user.click(first(wells));
     expect(execute).toHaveBeenCalledWith(
       "track.deselectAll",
       {},
@@ -112,8 +113,10 @@ describe("TrackColumn deselect well and corner", () => {
     const group = screen.getByRole("group", { name: "Tracks" });
     const rows = [...group.querySelectorAll(":scope > .track-column-row")];
     expect(rows).toHaveLength(2);
-    expect(rows[0].previousElementSibling).toHaveClass("track-headers-chrome");
-    expect(rows[1].nextElementSibling).toHaveClass("track-headers-well");
+    expect(first(rows).previousElementSibling).toHaveClass(
+      "track-headers-chrome",
+    );
+    expect(at(rows, 1).nextElementSibling).toHaveClass("track-headers-well");
     expect(
       rows.map(
         (row) => row.querySelector(".sys-track-name")?.textContent ?? null,
@@ -463,9 +466,10 @@ describe("TrackColumn live level", () => {
   });
 
   const levelOf = (index: number) =>
-    document
-      .querySelectorAll<HTMLElement>(".sys-track")
-      [index].style.getPropertyValue("--sys-track-level");
+    at(
+      document.querySelectorAll<HTMLElement>(".sys-track"),
+      index,
+    ).style.getPropertyValue("--sys-track-level");
 
   it("follows a playing track's peak in twelfths at about 8 Hz, and goes quiet when playback stops", () => {
     let peak = 0.1;

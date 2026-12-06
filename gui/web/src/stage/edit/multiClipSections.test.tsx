@@ -10,6 +10,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { setClipFade, setClipsFade, setClipsGain } from "../../api";
 import { useDawStore } from "../../state/dawStore";
 import { expectNoA11yViolations } from "../../test/a11y";
+import { first as firstItem } from "../../test/at";
 import { minimalProject, sampleTrack } from "../../test/fixtures";
 import type { ClipRow } from "../../types/project";
 import { BUSY_REASON } from "../../ui/disabledReason";
@@ -59,7 +60,7 @@ function open(clips: ClipRow[] = [first, second]) {
   useDawStore.setState({
     selection: {
       kind: "clip",
-      id: clips[0].id,
+      id: firstItem(clips).id,
       trackId: "host",
       ids: clips.map((c) => c.id),
     },

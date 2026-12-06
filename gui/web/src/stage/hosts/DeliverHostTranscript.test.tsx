@@ -23,6 +23,7 @@ import { registerDawCommands } from "../../commands/register";
 import type { BounceRequest } from "../../edit/exportRange";
 import { FeaturesContext } from "../../extensions/FeaturesContext";
 import { useDawStore } from "../../state/dawStore";
+import { first } from "../../test/at";
 import {
   BOUNCE_FINISHED,
   EXPORT_FINISHED,
@@ -187,7 +188,9 @@ describe("Transcript on the Deliver stage", () => {
     render(<Host />);
     await screen.findByText("Hello there.");
     await waitFor(() => expect(api.listExportedFiles).toHaveBeenCalledTimes(1));
-    await userEvent.click(screen.getAllByRole("button", { name: "Export" })[0]);
+    await userEvent.click(
+      first(screen.getAllByRole("button", { name: "Export" })),
+    );
     await waitFor(() => expect(server.exportRequests).toHaveLength(1));
     await act(async () => server.settle(EXPORT_FINISHED));
     await waitFor(() => expect(api.listExportedFiles).toHaveBeenCalledTimes(2));
@@ -197,7 +200,9 @@ describe("Transcript on the Deliver stage", () => {
     asHost(true);
     render(<Host />);
     await screen.findByText("Hello there.");
-    await userEvent.click(screen.getAllByRole("button", { name: "Export" })[0]);
+    await userEvent.click(
+      first(screen.getAllByRole("button", { name: "Export" })),
+    );
     await waitFor(() => expect(server.exportRequests).toHaveLength(1));
     expect((await screen.findAllByText(RUNNING)).length).toBeGreaterThan(0);
     expect(

@@ -1,6 +1,7 @@
 import { fireEvent, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { expectNoA11yViolations } from "../test/a11y";
+import { first } from "../test/at";
 import {
   dragInterrupts,
   pageRotations,
@@ -107,7 +108,7 @@ describe("SelectionHandles", () => {
     fireEvent.pointerUp(end, { pointerId: 1, clientX: 52, clientY: 61 });
     expect(under).toHaveBeenCalledWith(52, 61);
     expect(clicks).toHaveLength(1);
-    expect(clicks[0].shiftKey).toBe(false);
+    expect(first(clicks).shiftKey).toBe(false);
     expect(onDrag).not.toHaveBeenCalled();
     expect(onRelease).toHaveBeenCalledTimes(1);
     delete (document as { elementsFromPoint?: unknown }).elementsFromPoint;

@@ -4,6 +4,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { expectNoA11yViolations } from "../test/a11y";
+import { first } from "../test/at";
 import { SRC_ROOT } from "../test/sourceFiles";
 import { ListenerAvatar, ListenerRow, RoomTile } from "./RoomTile";
 import {
@@ -199,7 +200,7 @@ describe("your own tile", () => {
     expect(buttons.map((b) => b.getAttribute("aria-label"))).toEqual([
       "Devices",
     ]);
-    await userEvent.click(buttons[0]);
+    await userEvent.click(first(buttons));
     expect(onPress).toHaveBeenCalledOnce();
   });
 

@@ -1,5 +1,6 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { at, first } from "../../test/at";
 import type { FeedView, Served } from "../../types/feedView";
 import { READY, STALE } from "./feedFixture";
 import { useFeed } from "./useFeed";
@@ -305,7 +306,7 @@ describe("useFeed as the host", () => {
       }),
     );
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
-    expect(calls()[1].body.by).toBe("agent");
+    expect(at(calls(), 1).body.by).toBe("agent");
     expect(
       result.current.served?.view.item["item.title"]?.source,
     ).toMatchObject({ by: "person" });
@@ -361,7 +362,7 @@ describe("useFeed as a guest", () => {
     fetchMock.mockResolvedValueOnce(reply(served(READY)));
     const { result } = renderHook(() => useFeed(TOKEN, { access: "editor" }));
     await waitFor(() => expect(result.current.load).toBe("ready"));
-    expect(calls()[0].url).toBe("/api/review/abc/feed");
+    expect(first(calls()).url).toBe("/api/review/abc/feed");
   });
 
   it("sends a show value through the guest feed route and marks it as a guest's", async () => {
@@ -418,7 +419,7 @@ describe("useFeed as a guest", () => {
       key: "item.title",
       value: "Ana's",
     });
-    expect(calls()[1].url).toBe("/api/review/abc/feed");
+    expect(at(calls(), 1).url).toBe("/api/review/abc/feed");
   });
 
   it("keeps the preview while the command queue holds the edit, and drops it once the head moves", async () => {

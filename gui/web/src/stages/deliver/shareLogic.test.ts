@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { first } from "../../test/at";
 import { hostShareRow } from "../../test/fixtures";
 
 import type { HostShareRow } from "../../types/shares";
@@ -132,8 +133,8 @@ describe("shareRowsOf", () => {
     const out = shareRowsOf([review, gone, guest, producer, otherRoom]);
     expect(out.review.map((r) => r.token)).toEqual(["r1"]);
     expect(out.rooms.map((r) => r.sessionId)).toEqual(["s1", "s2"]);
-    expect(out.rooms[0].guests.map((r) => r.token)).toEqual(["g1"]);
-    expect(out.rooms[0].producers.map((r) => r.token)).toEqual(["p1"]);
+    expect(first(out.rooms).guests.map((r) => r.token)).toEqual(["g1"]);
+    expect(first(out.rooms).producers.map((r) => r.token)).toEqual(["p1"]);
   });
   it("takes the Viewer link frozen on a version out of the review links as the listen link", () => {
     const review = hostShareRow({ token: "r1" });
@@ -165,7 +166,7 @@ describe("shareRowsOf", () => {
     const out = shareRowsOf([
       hostShareRow({ token: "lone", kind: "record", session_id: null }),
     ]);
-    expect(out.rooms[0].sessionId).toBe("lone");
+    expect(first(out.rooms).sessionId).toBe("lone");
   });
 });
 

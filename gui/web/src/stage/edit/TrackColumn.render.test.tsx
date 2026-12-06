@@ -2,6 +2,7 @@ import { act, render } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useDawStore } from "../../state/dawStore";
 import { DawProvider } from "../../state/store";
+import { at } from "../../test/at";
 import { minimalProject, sampleTrack } from "../../test/fixtures";
 import { TrackColumn } from "./TrackColumn";
 
@@ -51,9 +52,9 @@ describe("TrackColumn draws", () => {
     const first = counts();
     act(() => useDawStore.getState().toggleTrackSelected("b", false));
     const second = counts();
-    expect(second.map((n, i) => n - first[i])).toEqual([0, 1, 0]);
+    expect(second.map((n, i) => n - at(first, i))).toEqual([0, 1, 0]);
     act(() => useDawStore.getState().toggleTrackSelected("c", false));
-    expect(counts().map((n, i) => n - second[i])).toEqual([0, 1, 1]);
+    expect(counts().map((n, i) => n - at(second, i))).toEqual([0, 1, 1]);
   });
 
   it("redraws a soloed header and the headers it silences, not a header whose mute does not change", () => {
@@ -61,10 +62,10 @@ describe("TrackColumn draws", () => {
     const first = counts();
     act(() => useDawStore.getState().setSoloMap({ a: true }));
     // a is soloed, b and c are silenced by it.
-    expect(counts().map((n, i) => n - first[i])).toEqual([1, 1, 1]);
+    expect(counts().map((n, i) => n - at(first, i))).toEqual([1, 1, 1]);
     const second = counts();
     act(() => useDawStore.getState().setSoloMap({ a: true, b: true }));
     // Only b changes: no longer silenced, and soloed.
-    expect(counts().map((n, i) => n - second[i])).toEqual([0, 1, 0]);
+    expect(counts().map((n, i) => n - at(second, i))).toEqual([0, 1, 0]);
   });
 });

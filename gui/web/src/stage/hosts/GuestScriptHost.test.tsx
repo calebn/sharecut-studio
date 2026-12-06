@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SHORT_VIEWPORT_MQ } from "../../hooks/useShortViewport";
 import { useDawStore } from "../../state/dawStore";
 import { CENTER, NEAREST, probeScript } from "../../system/scriptScrollProbe";
+import { first } from "../../test/at";
 import {
   COMMENTER_CAPABILITIES,
   EDITOR_CAPABILITIES,
@@ -372,9 +373,9 @@ describe("GuestScriptHost", () => {
       timeline_end: at + 1,
     });
     const OVERLAP: CombinedUtterance[] = [
-      { ...UTTERANCES[0], words: [word("one", 10), word("two", 14)] },
+      { ...first(UTTERANCES), words: [word("one", 10), word("two", 14)] },
       {
-        ...UTTERANCES[0],
+        ...first(UTTERANCES),
         track_id: "t2",
         speaker: "Anneke",
         words: [word("over", 12)],

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import { AskDialog } from "../feedback/AskDialog";
 import { askConfirm } from "../feedback/ask";
+import { at, first, recordAt } from "../test/at";
 import { RoomTile } from "./RoomTile";
 import { END_ROOM_LABEL, RoomView, type RoomViewProps } from "./RoomView";
 import type { RoomPhase } from "./roomPhase";
@@ -748,7 +749,7 @@ describe("host landscape keyboard walk and focus return (#4660)", () => {
       railNames,
       `the ${phaseName} rail shows exactly its slots, none hidden`,
     ).toEqual(RAIL_NAMES[phaseName]);
-    const slotted = RAIL[phaseName]
+    const slotted = recordAt(RAIL, phaseName)
       .filter((name) => name !== "record")
       .map((name) => slot(room, name));
     expect(
@@ -796,13 +797,13 @@ describe("host landscape keyboard walk and focus return (#4660)", () => {
     const rows: Element[][] = [];
     for (const el of [...walked].sort((a, b) => rect(a).top - rect(b).top)) {
       const row = rows.find(
-        (r) => Math.abs(rect(r[0]).top - rect(el).top) <= 4,
+        (r) => Math.abs(rect(first(r)).top - rect(el).top) <= 4,
       );
       if (row) row.push(el);
       else rows.push([el]);
     }
     const visual = rows
-      .sort((a, b) => rect(a[0]).top - rect(b[0]).top)
+      .sort((a, b) => rect(first(a)).top - rect(first(b)).top)
       .flatMap((r) => r.sort((a, b) => rect(a).left - rect(b).left));
     const peek = peekOf(room);
     const rail = walked.filter((el) => el.closest(".sys-dock"));
@@ -815,16 +816,16 @@ describe("host landscape keyboard walk and focus return (#4660)", () => {
       expect(
         rect(el).bottom,
         `${nameOf(el)} is in the header, above the tiles`,
-      ).toBeLessThanOrEqual(rect(walked[lead.length + 1]).top + 4);
+      ).toBeLessThanOrEqual(rect(at(walked, lead.length + 1)).top + 4);
     }
-    const end = walked[lead.length];
+    const end = at(walked, lead.length);
     const tiles = walked.filter((el) => el.closest(".sys-room-tile"));
     expect(
       rect(end).bottom,
       `${END_ROOM_LABEL} is above the tiles`,
-    ).toBeLessThanOrEqual(rect(tiles[0]).top + 4);
+    ).toBeLessThanOrEqual(rect(first(tiles)).top + 4);
     expect(
-      rect(tiles[0]).bottom,
+      rect(first(tiles)).bottom,
       "tiles are above the peek",
     ).toBeLessThanOrEqual(rect(peek).top + 4);
     const lefts = tiles.map((el) => rect(el).left);

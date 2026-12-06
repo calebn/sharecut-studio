@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MOBILE_GESTURES } from "../../commands/gestures";
+import { at as indexAt } from "../../test/at";
 import {
   groupPaletteCommands,
   groupPaletteEntries,
@@ -224,7 +225,7 @@ describe("searchPaletteGestures", () => {
   const names = (q: string) =>
     searchPaletteGestures(PALETTE_GESTURES, q).map((g) => g.gesture);
   const at = (...rows: number[]) =>
-    rows.map((n) => PALETTE_GESTURES[n - 1].gesture);
+    rows.map((n) => indexAt(PALETTE_GESTURES, n - 1).gesture);
   it("returns every gesture for an empty query, the group name or touch", () => {
     expect(names("")).toHaveLength(11);
     expect(names("  ")).toHaveLength(11);

@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { StartTile } from "../../system/StartTile";
+import { first } from "../../test/at";
 import { UNAVAILABLE_REASON } from "../../utils/disabledReason";
 import { HomeView, type HomeViewProps } from "./HomeView";
 import { RECENTS } from "./homeFixture";
@@ -125,7 +126,7 @@ function Flow({
 
 /** The drop line; the removal line is a separate status node. */
 function dropStatus(): HTMLElement {
-  return screen.getAllByRole("status")[0];
+  return first(screen.getAllByRole("status"));
 }
 
 describe("HomeView", () => {
@@ -155,7 +156,7 @@ describe("HomeView", () => {
     setup({
       autoFocusPrimary: true,
       projects: [
-        { ...RECENTS[0], id: "gone", name: "Gone", folderMissing: true },
+        { ...first(RECENTS), id: "gone", name: "Gone", folderMissing: true },
         ...RECENTS.slice(1),
       ],
     });
@@ -168,7 +169,7 @@ describe("HomeView", () => {
 
   it("calls onRemoveProject from a moved card's visible Remove from list", async () => {
     const moved = {
-      ...RECENTS[0],
+      ...first(RECENTS),
       id: "gone",
       name: "Gone",
       folderMissing: true,
@@ -185,7 +186,7 @@ describe("HomeView", () => {
 
   it("reveals the Import tile after the person removes the last Recent card", async () => {
     const user = userEvent.setup();
-    const moved = { ...RECENTS[0], folderMissing: true };
+    const moved = { ...first(RECENTS), folderMissing: true };
     const onRemoveProject = vi.fn();
     const view = render(
       phoneView("ready", [moved], { autoFocusPrimary: true, onRemoveProject }),
@@ -214,7 +215,7 @@ describe("HomeView", () => {
 
   it("leaves the person's new focus alone when the last removal finishes", async () => {
     const user = userEvent.setup();
-    const moved = { ...RECENTS[0], folderMissing: true };
+    const moved = { ...first(RECENTS), folderMissing: true };
     const view = render(
       phoneView("ready", [moved], { autoFocusPrimary: true }),
     );
@@ -394,7 +395,7 @@ describe("HomeView", () => {
   });
 
   it("shows the working line beside the Recent heading and marks the card opening", () => {
-    setup({ working: "Opening…", busyId: RECENTS[0].id });
+    setup({ working: "Opening…", busyId: first(RECENTS).id });
     const head = screen.getByRole("heading", { name: "Recent" }).parentElement;
     expect(head).toContainElement(screen.getByText("Opening…"));
     expect(screen.getByText("Opening…")).toHaveRole("status");
@@ -402,7 +403,9 @@ describe("HomeView", () => {
       .getAllByRole("button")
       .filter((card) => card.getAttribute("aria-busy") === "true");
     expect(busy).toHaveLength(1);
-    expect(busy[0]).toHaveAccessibleName(new RegExp(`^${RECENTS[0].name}`));
+    expect(first(busy)).toHaveAccessibleName(
+      new RegExp(`^${first(RECENTS).name}`),
+    );
   });
 
   it("styles the audio tools guide link as a sys- text button", () => {

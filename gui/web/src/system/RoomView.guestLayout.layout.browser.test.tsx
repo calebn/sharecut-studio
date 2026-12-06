@@ -84,7 +84,7 @@ async function render(
   for (const [font, sample] of [
     ['400 16px "IBM Plex Sans"', "Aligned dialogue"],
     ['600 16px "IBM Plex Sans"', "You're not being recorded."],
-  ]) {
+  ] as const) {
     const faces = await document.fonts.load(font, sample);
     expect(faces.length, `${font} face loaded`).toBeGreaterThan(0);
     expect(faces.every((face) => face.status === "loaded")).toBe(true);
@@ -739,12 +739,8 @@ describe("the looking-in line under the Declined bar", () => {
     tiles: [...room.querySelectorAll(".sys-room-tile")].map(rect),
   });
   const same = (a: DOMRect, b: DOMRect) =>
-    ["left", "top", "width", "height"].every(
-      (key) =>
-        Math.abs(
-          (a as unknown as Record<string, number>)[key] -
-            (b as unknown as Record<string, number>)[key],
-        ) <= 0.5,
+    (["left", "top", "width", "height"] as const).every(
+      (key) => Math.abs(a[key] - b[key]) <= 0.5,
     );
 
   for (const seat of ["guest", "producer"] as const) {

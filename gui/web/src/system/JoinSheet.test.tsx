@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { useLayoutEffect, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { expectNoA11yViolations } from "../test/a11y";
+import { at } from "../test/at";
 import { notesNaming } from "../test/readableText";
 import { BUSY_REASON } from "../ui/disabledReason";
 import { JoinSheet, type JoinSheetProps } from "./JoinSheet";
@@ -622,7 +623,7 @@ describe("JoinSheet input and storage", () => {
       "MacBook Mic",
     ]);
     expect(rows[2]).toHaveAttribute("aria-checked", "true");
-    await userEvent.click(rows[1]);
+    await userEvent.click(at(rows, 1));
     expect(onInputChange).toHaveBeenCalledWith("usb");
     expect(screen.queryByRole("menu")).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: /^Input:/ }));

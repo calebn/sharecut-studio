@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { at } from "./at";
 import { FakeResizeObserver, stubResizeObserver } from "./resizeObserver";
 
 beforeEach(() => {
@@ -21,12 +22,14 @@ describe("FakeResizeObserver", () => {
     ro.fire();
     expect(cb).toHaveBeenCalledTimes(1);
     expect(
-      cb.mock.calls[0][0].map((e: ResizeObserverEntry) => e.target),
+      (at(at(cb.mock.calls, 0), 0) as ResizeObserverEntry[]).map(
+        (e: ResizeObserverEntry) => e.target,
+      ),
     ).toEqual([a, b]);
 
     ro.fire(b, { contentRect: { width: 5 } as DOMRectReadOnly });
     expect(cb).toHaveBeenCalledTimes(2);
-    expect(cb.mock.calls[1][0]).toEqual([
+    expect(at(at(cb.mock.calls, 1), 0)).toEqual([
       { target: b, contentRect: { width: 5 } },
     ]);
   });

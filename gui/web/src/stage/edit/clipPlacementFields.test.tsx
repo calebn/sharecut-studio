@@ -10,6 +10,7 @@ import {
 } from "../../edit/clipPlacement";
 import { useDawStore } from "../../state/dawStore";
 import { expectNoA11yViolations } from "../../test/a11y";
+import { first, recordAt } from "../../test/at";
 import { minimalProject, sampleTrack } from "../../test/fixtures";
 import { movingLikeTheQueue } from "../../test/queueDraft";
 import type { ClipRow } from "../../types/project";
@@ -81,7 +82,8 @@ it("moves the clip by its Start field: a drag previews, a release saves once, an
   });
   expect(moveClips).toHaveBeenCalledTimes(1);
   expect(
-    useDawStore.getState().project?.clips.tracks.host[0].timeline_start,
+    first(recordAt(useDawStore.getState().project?.clips.tracks ?? {}, "host"))
+      .timeline_start,
   ).toBeCloseTo(5.4, 5);
   expect(screen.queryByRole("button")).toBeNull();
   expect(container.querySelector('input[type="number"]')).toBeNull();
@@ -127,7 +129,11 @@ it("a track toggle moves the clip there at the same time", async () => {
     "true",
   );
   await user.click(screen.getByRole("button", { name: "Guest" }));
-  expect(useDawStore.getState().project?.clips.tracks.guest[0]).toMatchObject({
+  expect(
+    first(
+      recordAt(useDawStore.getState().project?.clips.tracks ?? {}, "guest"),
+    ),
+  ).toMatchObject({
     id: "a",
     timeline_start: 5,
     timeline_end: 7,

@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { expectNoA11yViolations } from "../../test/a11y";
+import { first } from "../../test/at";
 import { AdvancedSteps, type AdvancedStepsProps } from "./AdvancedSteps";
 import { GROUPS, RUNNING } from "./advancedFixture";
 import { useAdvancedDemo } from "./useAdvancedDemo";
@@ -349,8 +350,8 @@ describe("AdvancedSteps", () => {
   });
 
   it("shows the language note without focus and links it to the field", () => {
-    const [group] = GROUPS;
-    const [transcribe] = group.steps;
+    const group = first(GROUPS);
+    const transcribe = first(group.steps);
     const [language] = transcribe.params;
     const groups = [
       {

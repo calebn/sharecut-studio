@@ -22,6 +22,7 @@ import {
 import { REVIEW_ROLE_CAPABILITIES } from "../types/roles.generated";
 import type { SessionClient } from "../types/session";
 import type { HostShareRow } from "../types/shares";
+import { at } from "./at";
 
 /** A silent 16-bit mono WAV of `seconds` at 1 kHz, as the pending-preview route returns. */
 export function wavResponse(seconds: number): Response {
@@ -383,5 +384,5 @@ export function editBoundary(
 }
 
 export function editBoundaries(lane: readonly ClipRow[]): EditBoundaryView[] {
-  return lane.slice(1).map((right, i) => editBoundary(lane[i], right));
+  return lane.slice(1).map((right, i) => editBoundary(at(lane, i), right));
 }

@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useDawStore } from "../../state/dawStore";
 import { expectNoA11yViolations } from "../../test/a11y";
+import { at, first } from "../../test/at";
 import { minimalProject } from "../../test/fixtures";
 import { BUSY_REASON } from "../../ui/disabledReason";
 import { wordSelection } from "../../utils/rangeSelect";
@@ -121,7 +122,7 @@ function projectWithDisagreeingDuplicate() {
  * (as the mapper places a suppressed chip's run inside an utterance window). */
 function projectWithSuppressedWord() {
   const p = project();
-  p.transcript!.utterances[0].words![1].suppressed = true;
+  at(first(p.transcript!.utterances).words!, 1).suppressed = true;
   return p;
 }
 
@@ -129,8 +130,9 @@ function projectWithSuppressedWord() {
  * agent set `suppressed` directly, not a heuristic pass. */
 function projectWithLockedWord() {
   const p = project();
-  p.transcript!.utterances[0].words![1].suppressed = true;
-  p.transcript!.utterances[0].words![1].audibility_locked = true;
+  const word = at(first(p.transcript!.utterances).words!, 1);
+  word.suppressed = true;
+  word.audibility_locked = true;
   return p;
 }
 
@@ -175,7 +177,7 @@ describe("word sections", () => {
 
   it("shows no confidence meter for a word without a confidence", () => {
     const bare = project();
-    delete bare.transcript!.utterances[0].words![1].confidence;
+    delete at(first(bare.transcript!.utterances).words!, 1).confidence;
     useDawStore.setState({ project: bare });
     render(<Word trackId="host" wordIndex={1} />);
     expect(screen.getByText("there")).toBeVisible();

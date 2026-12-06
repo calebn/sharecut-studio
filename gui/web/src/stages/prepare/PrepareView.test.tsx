@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { first, at as indexAt } from "../../test/at";
 import { PrepareView, type PrepareViewProps } from "./PrepareView";
 import { prepareAnnouncement } from "./prepareAnnouncement";
 import {
@@ -242,7 +243,7 @@ describe("PrepareView structure", () => {
     ];
     for (let at = 1; at < order.length; at += 1) {
       expect(
-        order[at - 1].compareDocumentPosition(order[at]) &
+        indexAt(order, at - 1).compareDocumentPosition(indexAt(order, at)) &
           Node.DOCUMENT_POSITION_FOLLOWING,
       ).toBeTruthy();
     }
@@ -940,7 +941,7 @@ describe("PrepareView focus", () => {
             session({
               sources: [
                 ...NAMED_TAKES.slice(0, 1),
-                { ...NAMED_TAKES[0], id: "maya-b" },
+                { ...first(NAMED_TAKES), id: "maya-b" },
               ],
             }),
             SECOND_SESSION,
@@ -992,10 +993,10 @@ describe("PrepareView focus", () => {
   it("moves focus to the next session when the session of the focused chip is removed", () => {
     const two = [session({ sources: NAMED_TAKES.slice(0, 2) }), SECOND_SESSION];
     const { rerender } = render(<PrepareView {...props({ sessions: two })} />);
-    screen
-      .getAllByRole("button", { name: /Where this session goes/ })[0]
-      .focus();
-    rerender(<PrepareView {...props({ sessions: [two[1]] })} />);
+    first(
+      screen.getAllByRole("button", { name: /Where this session goes/ }),
+    ).focus();
+    rerender(<PrepareView {...props({ sessions: [indexAt(two, 1)] })} />);
     expect(document.activeElement).toBe(
       screen.getByRole("region", { name: "Session 2 · 2 Nov" }),
     );

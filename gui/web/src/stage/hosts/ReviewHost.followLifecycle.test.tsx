@@ -10,6 +10,7 @@ import { SHORT_VIEWPORT_MQ } from "../../hooks/useShortViewport";
 import { PHONE_MQ, TABLET_MQ } from "../../hooks/useViewportClass";
 import { useDawStore } from "../../state/dawStore";
 import type { ShellBreakpoint } from "../../state/types";
+import { first } from "../../test/at";
 import { COMMENTER_CAPABILITIES, minimalProject } from "../../test/fixtures";
 import type { CombinedUtterance } from "../../types/project";
 import { ReviewHost } from "./ReviewHost";
@@ -50,7 +51,7 @@ function join(path = "share:follow") {
 
 function joinCommenter() {
   const original = project();
-  const row = original.transcript!.utterances[0];
+  const row = first(original.transcript!.utterances);
   row.words = row.words!.map((word, word_index) => ({ ...word, word_index }));
   useDawStore
     .getState()
@@ -313,7 +314,7 @@ describe("guest Review transcript follow lifetime", () => {
     ).toBe(10);
     size.short("layout", true);
     const changed = project();
-    const firstWord = changed.transcript?.utterances[0].words?.[0];
+    const firstWord = first(changed.transcript?.utterances ?? []).words?.[0];
     if (!firstWord) throw new Error("Expected the first transcript word");
     firstWord.suppressed = true;
     wordSpacing = 500;
@@ -380,7 +381,7 @@ describe("guest Review transcript follow lifetime", () => {
 
     size.short("layout", true);
     const changed = hydrated();
-    const utterance = changed.transcript!.utterances[0];
+    const utterance = first(changed.transcript!.utterances);
     utterance.words!.splice(0, 1);
     utterance.text = utterance.words!.map((word) => word.text).join(" ");
     wordSpacing = 120;

@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createRef } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { first } from "../test/at";
 import {
   ScriptPane,
   type ScriptPaneHandle,
@@ -176,7 +177,7 @@ describe("ScriptPane words", () => {
       index: number,
       text: string,
     ) => ({
-      ...SCRIPT_TURNS[0],
+      ...first(SCRIPT_TURNS),
       id,
       speakerId,
       words: [{ index, text }],
@@ -206,7 +207,7 @@ describe("ScriptPane words", () => {
       index: number,
       text: string,
     ) => ({
-      ...SCRIPT_TURNS[0],
+      ...first(SCRIPT_TURNS),
       id,
       speakerId,
       words: [{ index, text }],

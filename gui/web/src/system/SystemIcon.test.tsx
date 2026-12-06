@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import { at, first } from "../test/at";
 import { SYSTEM_ICON_NAMES } from "./icons";
 import { DS_ICON_STROKE, SYSTEM_ICON_STROKE, SystemIcon } from "./SystemIcon";
 
@@ -58,10 +59,12 @@ describe("SystemIcon", () => {
     const { container } = render(
       <SystemIcon name="progress-ring" progress={0.5} />,
     );
-    const arc = container.querySelectorAll("circle")[1];
-    const [filled, total] = (arc.getAttribute("stroke-dasharray") ?? "")
+    const arc = at(container.querySelectorAll("circle"), 1);
+    const parts = (arc.getAttribute("stroke-dasharray") ?? "")
       .split(" ")
       .map(Number);
+    const filled = first(parts);
+    const total = at(parts, 1);
     expect(filled / total).toBeCloseTo(0.5, 5);
   });
 

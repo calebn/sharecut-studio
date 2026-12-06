@@ -14,6 +14,7 @@ import { FeedbackToast } from "../../../feedback/FeedbackToast";
 import { useDawKeymapListener } from "../../../keymap/listener";
 import { batchDawWrites, useDawStore } from "../../../state/dawStore";
 import { resetFeedbackRepeatForTests } from "../../../state/uiSlice";
+import { first } from "../../../test/at";
 import { deferred } from "../../../test/deferred";
 import { COMMENTER_CAPABILITIES, clipRow } from "../../../test/fixtures";
 import {
@@ -132,7 +133,7 @@ async function startCut(start = 0, end = 1) {
   await user.click(
     await screen
       .findByRole("button", { name: "you", hidden: true })
-      .catch(() => screen.getAllByRole("button", { name: "you" })[0]),
+      .catch(() => first(screen.getAllByRole("button", { name: "you" }))),
   );
   act(() => state().setSelection(range(start, end)));
   await user.keyboard("{Backspace}");
@@ -499,7 +500,7 @@ describe("Tab after a words cut", () => {
   it("leaves Tab native while the refresh is pending when the cut did not start in the Script", async () => {
     const user = userEvent.setup();
     render(<Harness />);
-    await user.click(screen.getAllByRole("button", { name: "you" })[0]);
+    await user.click(first(screen.getAllByRole("button", { name: "you" })));
     act(() => state().setSelection(range(0, 1)));
     act(() => (document.activeElement as HTMLElement | null)?.blur());
     expect(document.activeElement).toBe(document.body);
@@ -563,7 +564,7 @@ describe("Tab after a words cut", () => {
         "a click on a word",
         async () => {
           await userEvent.click(
-            screen.getAllByRole("button", { name: "and" })[0],
+            first(screen.getAllByRole("button", { name: "and" })),
           );
         },
       ],

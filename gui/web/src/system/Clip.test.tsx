@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { expectNoA11yViolations } from "../test/a11y";
+import { at, first } from "../test/at";
 import {
   CLIP_LABEL_MIN_WIDTH,
   CLIP_NARROW_WIDTH,
@@ -516,7 +517,7 @@ describe("Clip body drag", () => {
     fireEvent.pointerDown(body(), { pointerId: 1, clientX: 50, clientY: 20 });
     fireEvent.pointerMove(body(), { pointerId: 1, clientX: 52, clientY: 110 });
     expect(onDragStart).toHaveBeenCalledTimes(1);
-    expect(onDrag.mock.calls[0][2]).toMatchObject({ dx: 2, dy: 90 });
+    expect(at(first(onDrag.mock.calls), 2)).toMatchObject({ dx: 2, dy: 90 });
   });
 
   it("drops the press when the host refuses the start, and reports nothing more", () => {

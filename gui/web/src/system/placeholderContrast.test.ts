@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { at } from "../test/at";
 import {
   contrastRatio,
   resolveToken,
@@ -43,7 +44,9 @@ function hex(c: Rgb): string {
 function over(top: string, bottom: string, alpha: number): string {
   const [a, b] = [rgb(top), rgb(bottom)];
   return hex(
-    [0, 1, 2].map((i) => a[i] * alpha + b[i] * (1 - alpha)) as unknown as Rgb,
+    [0, 1, 2].map(
+      (i) => at(a, i) * alpha + at(b, i) * (1 - alpha),
+    ) as unknown as Rgb,
   );
 }
 
@@ -59,9 +62,9 @@ function hoverOver(tokens: Map<string, string>, ground: string): string {
     throw new Error("--color-hover is not a color-mix wash");
   }
   return over(
-    resolveToken(tokens, wash[1]),
+    resolveToken(tokens, at(wash, 1)),
     ground,
-    Number.parseFloat(wash[2]) / 100,
+    Number.parseFloat(at(wash, 2)) / 100,
   );
 }
 

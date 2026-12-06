@@ -5,6 +5,7 @@ import { clearRegisteredCommands } from "../../commands/execute";
 import { registerDawCommands } from "../../commands/register";
 import { useDawKeymapListener } from "../../keymap/listener";
 import { useDawStore } from "../../state/dawStore";
+import { first } from "../../test/at";
 import { minimalProject, sampleTrack } from "../../test/fixtures";
 import { stubViewportShell } from "../../test/viewportShell";
 import { StageFrame } from "../frame/StageFrame";
@@ -44,7 +45,7 @@ function Host() {
 
 function stageTab(name: RegExp) {
   return within(
-    screen.getAllByRole("tablist", { name: "Stages" })[0],
+    first(screen.getAllByRole("tablist", { name: "Stages" })),
   ).getByRole("tab", { name });
 }
 

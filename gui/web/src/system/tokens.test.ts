@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { at } from "../test/at";
 import { FROZEN } from "../test/frozenTokens";
 import { themeTokens } from "../test/themeTokens";
 
@@ -41,9 +42,10 @@ function declarations(file: string): Map<string, string[]> {
   );
   const out = new Map<string, string[]>();
   for (const m of text.matchAll(/(--[\w-]+)\s*:\s*([^;{}]+);/g)) {
-    const values = out.get(m[1]) ?? [];
-    values.push(m[2].trim().replace(/\s+/g, " "));
-    out.set(m[1], values);
+    const name = at(m, 1);
+    const values = out.get(name) ?? [];
+    values.push(at(m, 2).trim().replace(/\s+/g, " "));
+    out.set(name, values);
   }
   return out;
 }

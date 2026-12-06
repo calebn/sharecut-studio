@@ -19,6 +19,7 @@ import {
   SPEED_UNAVAILABLE_REASON,
   setProxyPitchStretchAvailable,
 } from "../../state/playbackSpeed";
+import { recordAt } from "../../test/at";
 import { minimalProject, sampleTrack } from "../../test/fixtures";
 import { paletteCommands } from "./commandPaletteRows";
 import hostRows from "./hostPaletteRows.json";
@@ -203,9 +204,9 @@ describe("a guest link's palette", () => {
     const hostIds = hostRows.flatMap(([id]) => (id === null ? [] : [id]));
     for (const stage of ["review", "edit"] as const) {
       const ids = rows("editor", stage).map(([id]) => id);
-      expect(hostIds.filter((id) => !ids.includes(id)).sort()).toEqual(
-        HOST_ONLY_AND_RECORD,
-      );
+      expect(
+        hostIds.filter((id) => id !== undefined && !ids.includes(id)).sort(),
+      ).toEqual(HOST_ONLY_AND_RECORD);
     }
   });
 
@@ -287,14 +288,14 @@ describe("a guest link's palette", () => {
   it("answers the keyboard silently for a lane key on a link with no timeline", () => {
     rows("viewer", "review");
     expect(
-      evaluateWhen(COMMANDS["edit.mute"].when, buildCommandContext()),
+      evaluateWhen(recordAt(COMMANDS, "edit.mute").when, buildCommandContext()),
     ).toEqual({
       ok: false,
       reason: "This link has no timeline",
     });
     rows("editor", "review");
     expect(
-      evaluateWhen(COMMANDS["edit.mute"].when, buildCommandContext()),
+      evaluateWhen(recordAt(COMMANDS, "edit.mute").when, buildCommandContext()),
     ).toEqual({
       ok: true,
     });

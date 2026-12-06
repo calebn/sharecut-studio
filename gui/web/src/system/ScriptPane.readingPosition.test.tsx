@@ -3034,7 +3034,7 @@ describe("ScriptPane reading position", () => {
       [36, 30, 1, 1],
       [199, 74, 3, 2],
       [202, 368, 18, 3],
-    ]) {
+    ] as const) {
       clock.mockReturnValue(time);
       body.scrollTop = top;
       fireEvent.scroll(body);
@@ -3090,7 +3090,7 @@ describe("ScriptPane reading position", () => {
     for (const [time, top, count] of [
       [352, 56, 4],
       [702, 130, 5],
-    ]) {
+    ] as const) {
       clock.mockReturnValue(time);
       body.scrollTop = top;
       fireEvent.scroll(body);
@@ -3937,7 +3937,7 @@ describe("ScriptPane reading position", () => {
       for (const [top, count] of [
         [74, 2],
         [368, 3],
-      ]) {
+      ] as const) {
         body.scrollTop = top;
         fireEvent.scroll(body);
         expect.soft(captured()).toMatchObject({ fallbackTop: top });

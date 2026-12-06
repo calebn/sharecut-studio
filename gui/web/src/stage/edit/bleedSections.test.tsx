@@ -24,6 +24,7 @@ import { clipBleedSession } from "../../edit/clipBleedSession";
 import { cancelClipPlacement } from "../../edit/clipPlacement";
 import { useDawStore } from "../../state/dawStore";
 import { expectNoA11yViolations } from "../../test/a11y";
+import { first as firstItem } from "../../test/at";
 import { deferred } from "../../test/deferred";
 import { minimalProject, sampleTrack } from "../../test/fixtures";
 import {
@@ -99,7 +100,7 @@ function inspection(request = occurrence): ClipBleedInspection {
     ],
   };
 }
-const regionKey = bleedAttenuationRegionKey(inspection().regions[0]);
+const regionKey = bleedAttenuationRegionKey(firstItem(inspection().regions));
 function select(request = occurrence, key: string | null = null) {
   useDawStore.getState().setSelection({
     kind: "bleedAttenuation",
@@ -204,7 +205,9 @@ describe("automatic reduction sheet content", () => {
     expect(clipBleedSession.getSnapshot()?.undo?.expectedHeadId).toBe(head);
     await userEvent.click(undo);
     await waitFor(() => expect(undoHistory).toHaveBeenCalledTimes(1));
-    expect(vi.mocked(undoHistory).mock.calls[0][1]?.expectedHeadId).toBe(head);
+    expect(
+      firstItem(vi.mocked(undoHistory).mock.calls)[1]?.expectedHeadId,
+    ).toBe(head);
     expect(
       screen.queryByRole("button", { name: "Undo Restore" }),
     ).not.toBeInTheDocument();
@@ -328,7 +331,7 @@ describe("automatic reduction sheet content", () => {
     const first = deferred<ClipBleedInspection>();
     vi.mocked(loadClipBleedInspection).mockReturnValueOnce(first.promise);
     const view = render(<SectionsBody withRange={false} />);
-    const signal = vi.mocked(loadClipBleedInspection).mock.calls[0][1];
+    const signal = firstItem(vi.mocked(loadClipBleedInspection).mock.calls)[1];
     act(() => select(otherOccurrence));
     view.rerender(<SectionsBody withRange={false} />);
     await ready();
@@ -383,7 +386,7 @@ describe("automatic reduction sheet content", () => {
     const read = deferred<ClipBleedInspection>();
     vi.mocked(loadClipBleedInspection).mockReturnValueOnce(read.promise);
     const view = render(<SectionsBody withRange={false} />);
-    const signal = vi.mocked(loadClipBleedInspection).mock.calls[0][1];
+    const signal = firstItem(vi.mocked(loadClipBleedInspection).mock.calls)[1];
     view.unmount();
     expect(signal.aborted).toBe(true);
     expect(clipBleedSession.getSnapshot()).toBeNull();
@@ -409,7 +412,7 @@ describe("automatic reduction sheet content", () => {
 
   describe("gates and copy", () => {
     const second = {
-      ...inspection().regions[0],
+      ...firstItem(inspection().regions),
       kind: "bleed_mute:off_speaker" as const,
       timelineSpan: { start: 5, end: 6 },
       restore: {
@@ -457,7 +460,7 @@ describe("automatic reduction sheet content", () => {
     });
 
     it("shows the selected and restorable source intervals and submits the selected target by identity", async () => {
-      const base = inspection().regions[0];
+      const base = firstItem(inspection().regions);
       load({
         regions: [
           {
@@ -480,7 +483,7 @@ describe("automatic reduction sheet content", () => {
       expect(screen.queryByText(/source interval/i)).toBeNull();
       await keep();
       expect(restoreClipBleed).toHaveBeenCalledTimes(1);
-      expect(vi.mocked(restoreClipBleed).mock.calls[0][1]).toBe(target);
+      expect(firstItem(vi.mocked(restoreClipBleed).mock.calls)[1]).toBe(target);
     });
 
     it("explains the host permission gate and never submits while blocked", async () => {
@@ -559,7 +562,7 @@ describe("automatic reduction sheet content", () => {
           }),
         );
         await keep();
-        expect(vi.mocked(restoreClipBleed).mock.calls[0][1]).toBe(
+        expect(firstItem(vi.mocked(restoreClipBleed).mock.calls)[1]).toBe(
           second.restore.target,
         );
       },
@@ -572,7 +575,9 @@ describe("automatic reduction sheet content", () => {
       expect(screen.getByText(/No rendered audio yet/)).toBeVisible();
       view.unmount();
       load({
-        regions: [{ ...inspection().regions[0], restore: { state: "saved" } }],
+        regions: [
+          { ...firstItem(inspection().regions), restore: { state: "saved" } },
+        ],
       });
       const saved = render(<SectionsBody withRange={false} />);
       await userEvent.click(await ready());
@@ -583,7 +588,7 @@ describe("automatic reduction sheet content", () => {
       load({
         regions: [
           {
-            ...inspection().regions[0],
+            ...firstItem(inspection().regions),
             restore: {
               state: "unavailable",
               reason:

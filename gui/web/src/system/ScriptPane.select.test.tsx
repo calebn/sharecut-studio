@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { first } from "../test/at";
 import {
   ScriptPane,
   type ScriptPaneHandle,
@@ -531,7 +532,9 @@ describe("ScriptPane keys the window keymap must not see", () => {
       <ScriptPane {...props({ onSpeaker: vi.fn(), onSeekTurn: vi.fn() })} />,
     );
     fireEvent.keyDown(
-      screen.getAllByRole("button", { name: "Maya Okafor, change speaker" })[0],
+      first(
+        screen.getAllByRole("button", { name: "Maya Okafor, change speaker" }),
+      ),
       {
         key: "ArrowDown",
       },

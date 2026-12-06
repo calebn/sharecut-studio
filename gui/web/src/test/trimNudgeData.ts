@@ -1,6 +1,7 @@
 import { applyDocumentSnapshot } from "../document/applyDocumentUpdate";
 import { useDawStore } from "../state/dawStore";
 import type { TimelineComment } from "../types/project";
+import { at, recordAt } from "./at";
 import { clipRow, minimalProject, sampleTrack } from "./fixtures";
 
 export const field = {
@@ -62,8 +63,9 @@ export function initializeCommentProject(followerStart = 9.9996) {
     resolved_by: null,
   };
   const origin = { ...project(), comments: [comment] };
-  origin.clips.tracks.host[1]!.timeline_start = followerStart;
-  origin.clips.tracks.host[1]!.timeline_end = followerStart + 10;
+  const follower = at(recordAt(origin.clips.tracks, "host"), 1);
+  follower.timeline_start = followerStart;
+  follower.timeline_end = followerStart + 10;
   useDawStore.getState().hydrate("/tmp/one.json", origin);
   applyDocumentSnapshot({ server_seq: 4, project: origin });
   return { origin, comment };

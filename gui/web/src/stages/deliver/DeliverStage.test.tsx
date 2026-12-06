@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { first } from "../../test/at";
 import {
   defaultModelsWrapper,
   modelStatus,
@@ -5365,7 +5366,7 @@ describe("Deliver asynchronous section composition", () => {
       const preview = {
         ...SAMPLE_PREVIEW,
         shown: Array.from({ length: 6 }, (_, i) => ({
-          ...SAMPLE_PREVIEW.shown[0],
+          ...first(SAMPLE_PREVIEW.shown),
           startSec: i,
           text: `Turn ${i}`,
         })),

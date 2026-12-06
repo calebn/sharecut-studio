@@ -13,6 +13,7 @@ import { shareProjectKey } from "../../shareMode";
 import { useDawStore } from "../../state/dawStore";
 import { presenceProjectInitial } from "../../state/presenceSlice";
 import { DawProvider } from "../../state/store";
+import { recordAt } from "../../test/at";
 import { setChrome } from "../../test/chrome";
 import { waitForDialogFocus } from "../../test/dialogFocus";
 import {
@@ -148,7 +149,7 @@ describe("CommandPalette", () => {
     renderPalette();
     for (const label of [
       "Seek playhead",
-      COMMANDS["transport.audition"].label,
+      recordAt(COMMANDS, "transport.audition").label,
       "Follow",
       "Resolve comment",
       "Reorder track",

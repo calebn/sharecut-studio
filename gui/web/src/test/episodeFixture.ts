@@ -13,6 +13,7 @@ import {
   type SocialClipView,
   type TrackView,
 } from "../types/project";
+import { recordAt } from "./at";
 import {
   appliedEditRecord,
   COMMENTER_CAPABILITIES,
@@ -111,7 +112,8 @@ function buildUtterances(): CombinedUtterance[] {
       timeline_end: start + SPOKEN_SEC,
       words: words.map((word, index) => {
         const wordStart = start + index * step;
-        const wordIndex = nextWordIndex[trackId]++;
+        const wordIndex = recordAt(nextWordIndex, trackId);
+        nextWordIndex[trackId] = wordIndex + 1;
         return {
           timing_target: {
             track_id: trackId,
@@ -328,7 +330,7 @@ export function episode(overrides: Partial<ProjectView> = {}): ProjectView {
     timeline_duration_sec: EPISODE_DURATION_SEC,
     tracks: TRACKS,
     clips: { tracks: clips, clip_count: 3 },
-    edit_boundaries: editBoundaries(clips[MIRA]),
+    edit_boundaries: editBoundaries(recordAt(clips, MIRA)),
     chapters: CHAPTERS,
     pending_edits: [PENDING],
     applied_edits: { count: 1, records: [APPLIED] },

@@ -24,6 +24,7 @@ import { ModelNeedRow } from "../../models";
 import { ModelsContext } from "../../models/useModels";
 import { useDawStore } from "../../state/dawStore";
 import { SourceCard } from "../../system/SourceCard";
+import { at } from "../../test/at";
 import {
   minimalProject,
   pipelineJobSnapshot,
@@ -890,10 +891,10 @@ describe("split cancellation and failed queue retirement", () => {
     api.current = SPEAKER_IN;
     rerender({ projectPath: PATH, activityJob: null, isPlaying: false });
     await waitFor(() => expect(split).toHaveBeenCalledTimes(5));
-    expect(split.mock.calls[4][1].trackId).toBe("music");
+    expect(at(split.mock.calls, 4)[1].trackId).toBe("music");
     act(() => result.current.actions.onVoices("joss", 6));
     await act(async () => result.current.actions.onRetry("joss"));
-    expect(split.mock.calls[5][1]).toEqual({
+    expect(at(split.mock.calls, 5)[1]).toEqual({
       trackId: "joss",
       speakerCount: 4,
       names: null,

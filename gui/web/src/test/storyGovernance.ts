@@ -181,7 +181,14 @@ function negatedExts(ext: string): string[] {
     return STORY_EXTS;
   }
   const alt = /^(?:\{([^{}]*)\}|@\(([^()]*)\))$/.exec(ext);
-  return alt ? (alt[1] ?? alt[2]).split(/[,|]/) : [ext];
+  if (!alt) {
+    return [ext];
+  }
+  const group = alt[1] ?? alt[2];
+  if (group === undefined) {
+    throw new Error(`Expected extension group in ${ext}`);
+  }
+  return group.split(/[,|]/);
 }
 
 /** Story extensions that a glob's negations exclude in every directory. */

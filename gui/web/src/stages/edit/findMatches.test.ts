@@ -5,6 +5,7 @@ import type {
   ScriptTurn,
   ScriptWord,
 } from "../../system/scriptPieces";
+import { at, first } from "../../test/at";
 import {
   findCountText,
   findMatches,
@@ -18,7 +19,7 @@ const side = (
   text: string,
   mark?: ScriptWord["mark"],
 ): ScriptTurn => ({
-  ...SCRIPT_TURNS[0],
+  ...first(SCRIPT_TURNS),
   words: [{ index, key, text, ...(mark ? { mark } : {}) }],
 });
 
@@ -67,12 +68,14 @@ describe("findMatches", () => {
   it("matches a phrase that ends one turn and starts the next, as the backend does", () => {
     const hits = findMatches(SCRIPT_TURNS, "one. Thanks", false);
     expect(hits).toHaveLength(1);
-    expect(hits[0].indices).toHaveLength(2);
+    expect(first(hits).indices).toHaveLength(2);
     const turnOf = (index: number) =>
       SCRIPT_TURNS.findIndex((turn) =>
         turn.words.some((word) => word.index === index),
       );
-    expect(turnOf(hits[0].indices[1])).toBe(turnOf(hits[0].indices[0]) + 1);
+    expect(turnOf(at(first(hits).indices, 1))).toBe(
+      turnOf(first(first(hits).indices)) + 1,
+    );
   });
 
   it("never matches a phrase across two transcripts", () => {
@@ -192,7 +195,7 @@ describe("findMatches", () => {
 
   it("folds each word on its own so a fold that changes the length cannot move a hit", () => {
     const turn: ScriptTurn = {
-      ...SCRIPT_TURNS[0],
+      ...first(SCRIPT_TURNS),
       words: [
         { index: 0, text: "\u0130" },
         { index: 1, text: "\u0130" },
@@ -213,7 +216,7 @@ describe("findMatches", () => {
 
   it("skips muted and cut words and does not run a phrase across them", () => {
     const turn: ScriptTurn = {
-      ...SCRIPT_TURNS[0],
+      ...first(SCRIPT_TURNS),
       words: [
         { index: 0, text: "so" },
         { index: 1, text: "um", mark: { kind: "cut", id: "c", seconds: 0.4 } },
@@ -235,7 +238,7 @@ describe("findMatches", () => {
       index,
       text: "a",
     }));
-    const turn: ScriptTurn = { ...SCRIPT_TURNS[0], words };
+    const turn: ScriptTurn = { ...first(SCRIPT_TURNS), words };
     const before = performance.now();
     const spans = findMatches([turn], "a", false);
     expect(spans).toHaveLength(50_000);
@@ -269,7 +272,7 @@ describe("replacementOk", () => {
 
 describe("replacementChanges", () => {
   const turn = (texts: string[]): ScriptTurn => ({
-    ...SCRIPT_TURNS[0],
+    ...first(SCRIPT_TURNS),
     words: texts.map((text, index) => ({ index, text })),
   });
   const hits = (turns: ScriptTurn[], query: string, matchCase = false) =>

@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { useDawStore } from "../../state/dawStore";
 import { expectNoA11yViolations } from "../../test/a11y";
+import { first } from "../../test/at";
 import type { FeedView, WriteRequest } from "../../types/feedView";
 import { FeedSection } from "./FeedSection";
 import {
@@ -253,7 +254,7 @@ describe("FeedSection", () => {
     expect(
       screen.queryAllByRole("button", { name: "Export episode" }),
     ).toHaveLength(0);
-    await user.click(buttons[0]);
+    await user.click(first(buttons));
     expect(
       screen.getByRole("textbox", { name: "Edit episode hosting address" }),
     ).toHaveFocus();
@@ -334,7 +335,7 @@ describe("FeedSection", () => {
     expect(screen.queryByText("Ready to publish")).toBeNull();
     expect(screen.getByText("Check the notes")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Keep mine" }));
-    const [call] = onAction.mock.calls[0];
+    const [call] = first(onAction.mock.calls);
     expect(call).toMatchObject({
       kind: "edit",
       edit: { op: "set", key: "item.notes" },

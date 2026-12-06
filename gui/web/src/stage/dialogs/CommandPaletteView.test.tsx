@@ -2,6 +2,7 @@ import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { expectNoA11yViolations } from "../../test/a11y";
+import { at, first } from "../../test/at";
 import { waitForDialogFocus } from "../../test/dialogFocus";
 import { UNAVAILABLE_REASON } from "../../utils/disabledReason";
 import { CommandPaletteView } from "./CommandPaletteView";
@@ -569,7 +570,7 @@ describe("CommandPaletteView", () => {
     it("does not open a field on an unavailable command", async () => {
       const user = userEvent.setup();
       renderPalette({
-        commands: [{ ...COMMANDS[1], disabledReason: "Needs a selection" }],
+        commands: [{ ...at(COMMANDS, 1), disabledReason: "Needs a selection" }],
       });
       await waitForDialogFocus();
       await user.keyboard("{ArrowDown}{Tab}");
@@ -737,7 +738,7 @@ describe("CommandPaletteView", () => {
       ...overrides,
     });
     const GROUPED: PaletteCommand[] = [
-      COMMANDS[0],
+      first(COMMANDS),
       {
         id: "stage.edit",
         label: "Go to Edit",
@@ -793,7 +794,7 @@ describe("CommandPaletteView", () => {
       const search = screen.getByRole("combobox", { name: "Search commands" });
       expect(search).toHaveAttribute(
         "aria-activedescendant",
-        screen.getAllByRole("option")[0].id,
+        first(screen.getAllByRole("option")).id,
       );
       await user.type(search, "export");
       expect(
@@ -811,7 +812,7 @@ describe("CommandPaletteView", () => {
     });
 
     it("hides the Stages group when no stage command is listed", () => {
-      renderPalette({ commands: [COMMANDS[0]] });
+      renderPalette({ commands: [first(COMMANDS)] });
       expect(groupNames()).toEqual(["Transport"]);
     });
 
@@ -849,7 +850,7 @@ describe("CommandPaletteView", () => {
   describe("Gestures rows", () => {
     it("lists one non-option row per gesture after the listbox, only when passed", () => {
       const { unmount } = renderPalette({
-        commands: [COMMANDS[0], HELP_COMMAND],
+        commands: [first(COMMANDS), HELP_COMMAND],
         entries: ENTRIES,
         gestures: PALETTE_GESTURES,
       });
@@ -885,7 +886,7 @@ describe("CommandPaletteView", () => {
         screen.getByRole("group", { name: "Gestures" }),
       ).getAllByRole("listitem");
       expect(rows[0]).toHaveTextContent("Two-finger tap: Undo");
-      expect(rows[0].textContent).toBe("Two-finger tap: Undo");
+      expect(first(rows).textContent).toBe("Two-finger tap: Undo");
     });
 
     it("finds a gesture by name; the row is not an option, is skipped by the arrows and Enter does nothing", async () => {
@@ -906,7 +907,7 @@ describe("CommandPaletteView", () => {
 
     it("leads with Help on Home and keeps Gestures last", () => {
       renderPalette({
-        commands: [COMMANDS[0], HELP_COMMAND],
+        commands: [first(COMMANDS), HELP_COMMAND],
         leadGroup: "help",
         gestures: PALETTE_GESTURES,
       });
@@ -918,7 +919,10 @@ describe("CommandPaletteView", () => {
       async (blank) => {
         const user = userEvent.setup();
         const { props } = renderPalette({
-          commands: [COMMANDS[0], { ...COMMANDS[1], disabledReason: blank }],
+          commands: [
+            first(COMMANDS),
+            { ...at(COMMANDS, 1), disabledReason: blank },
+          ],
         });
         const option = screen.getByRole("option", { name: /Blade cut/ });
         expect(option).toHaveAttribute("aria-disabled", "true");

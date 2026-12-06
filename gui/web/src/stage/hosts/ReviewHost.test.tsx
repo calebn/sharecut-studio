@@ -8,6 +8,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { at, first } from "../../test/at";
 
 type Held = { id: string; label: string; reason: string };
 
@@ -319,7 +320,7 @@ function answer(body: { type: string; payload: Record<string, unknown> }) {
     const index = body.payload.word_index as number;
     const text = body.payload.text as string;
     server.corrections.push(index);
-    if (server.status !== "pending" && text !== server.words[index].text)
+    if (server.status !== "pending" && text !== at(server.words, index).text)
       server.status = "pending";
     server.words = server.words.map((w, i) =>
       i === index ? { ...w, text, unsure: false } : w,
@@ -1068,7 +1069,7 @@ describe("Review host hearing and editing", () => {
     ).toHaveLength(0);
     await userEvent.click(screen.getByRole("button", { name: "B" }));
     await waitFor(() => expect(wire.preview).toHaveBeenCalled());
-    const url = String(wire.preview.mock.calls[0][0]);
+    const url = String(first(first(wire.preview.mock.calls)));
     expect(url).toContain("edit_id=f1");
     expect(url).toContain("mode=suggested");
     expect(url).toContain("pad_sec=3");
@@ -1264,7 +1265,7 @@ describe("Review host unsure words", () => {
     await waitFor(() => expect(sent("CorrectTranscriptWord")).toHaveLength(2));
     await fix("orc2");
     await waitFor(() => expect(order).toContain("done"));
-    expect(marks[0].expected_fingerprint).toBe("fp:uncle|gnu|orc2");
+    expect(first(marks).expected_fingerprint).toBe("fp:uncle|gnu|orc2");
     await waitFor(() =>
       expect(screen.queryByRole("region", { name: "Checks" })).toBeNull(),
     );
@@ -1284,7 +1285,7 @@ describe("Review host unsure words", () => {
       });
     await waitFor(() => expect(order).toContain("done"));
     release();
-    expect(marks[0].expected_fingerprint).toBe("fp:oncle|gnu|orc");
+    expect(first(marks).expected_fingerprint).toBe("fp:oncle|gnu|orc");
     await waitFor(() =>
       expect(screen.queryByRole("region", { name: "Checks" })).toBeNull(),
     );
@@ -1334,7 +1335,7 @@ describe("Review host unsure words", () => {
         press("Enter");
       });
     await waitFor(() => expect(order).toContain("done"));
-    expect(marks[0].expected_fingerprint).toBe("fp:uncle|gnu|orc");
+    expect(first(marks).expected_fingerprint).toBe("fp:uncle|gnu|orc");
     await waitFor(() =>
       expect(toast()).toBe(
         "The transcript changed after you reviewed it. Review it again, then mark it checked.",
@@ -1375,7 +1376,7 @@ describe("Review host unsure words", () => {
     });
     expect(toast()).toBe("Fixed “uncle” to “oncle”");
     await waitFor(() => expect(order).toContain("done"));
-    expect(marks[0].expected_fingerprint).toBe("fp:oncle|gnu|orc");
+    expect(first(marks).expected_fingerprint).toBe("fp:oncle|gnu|orc");
     expect(server.waived).toEqual([]);
   });
 

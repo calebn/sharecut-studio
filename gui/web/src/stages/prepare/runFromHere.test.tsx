@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { loadTranscriptVocabulary, startPipelineRun } from "../../api";
 import { ModelsContext } from "../../models/useModels";
 import { useDawStore } from "../../state/dawStore";
+import { first } from "../../test/at";
 import {
   minimalProject,
   pipelineJobSnapshot,
@@ -112,7 +113,9 @@ async function runFromHere(step: string) {
 describe("Run again from here and the audio an ok job covers", () => {
   it("a step after transcribe leaves the untranscribed source as new audio, with its plan", async () => {
     const result = await runFromHere("align_tracks");
-    expect(start.mock.calls[0][1]).toMatchObject({ fromStep: "align_tracks" });
+    expect(first(start.mock.calls)[1]).toMatchObject({
+      fromStep: "align_tracks",
+    });
     expect(result.current.view.phase).toBe("new-audio");
     expect(
       result.current.view.rows.find((r) => r.id === "transcribe")?.action
@@ -123,7 +126,7 @@ describe("Run again from here and the audio an ok job covers", () => {
 
   it("from transcribe_tracks covers the audio", async () => {
     const result = await runFromHere("transcribe_tracks");
-    expect(start.mock.calls[0][1]).toMatchObject({
+    expect(first(start.mock.calls)[1]).toMatchObject({
       fromStep: "transcribe_tracks",
       forceTranscribe: true,
     });
@@ -132,7 +135,7 @@ describe("Run again from here and the audio an ok job covers", () => {
 
   it("from any other step does not force a new transcription", async () => {
     await runFromHere("align_tracks");
-    expect(start.mock.calls[0][1]).toMatchObject({
+    expect(first(start.mock.calls)[1]).toMatchObject({
       fromStep: "align_tracks",
       forceTranscribe: false,
     });
@@ -168,7 +171,7 @@ describe("Run again from here and the audio an ok job covers", () => {
       expect(useDawStore.getState().statusAnnouncement).toBeUndefined();
       await act(async () => useDawStore.setState({ activityJob: null }));
       await waitFor(() => expect(start).toHaveBeenCalledTimes(1));
-      expect(start.mock.calls[0][1]).toMatchObject({
+      expect(first(start.mock.calls)[1]).toMatchObject({
         fromStep: "align_tracks",
       });
     });

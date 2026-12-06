@@ -10,6 +10,7 @@ import { hostFetch } from "../../api/documentTransport";
 import { makeRangeTarget } from "../../edit/rangeSelection";
 import { shareProjectKey } from "../../shareMode";
 import { useDawStore } from "../../state/dawStore";
+import { first, recordAt } from "../../test/at";
 import {
   clipRow,
   minimalProject,
@@ -449,7 +450,7 @@ describe("pending preview footer", () => {
               Object.entries(target).reverse(),
             ) as typeof target)
           : change === "islands"
-            ? { ...target, intervals: [target.intervals[0]] }
+            ? { ...target, intervals: [first(target.intervals)] }
             : { ...target, track_ids: ["other"] };
       act(() =>
         useDawStore.setState({
@@ -488,7 +489,7 @@ describe("pending preview footer", () => {
                 tracks: {
                   host: [
                     {
-                      ...project.clips.tracks.host[0],
+                      ...first(recordAt(project.clips.tracks, "host")),
                       timeline_start: 1,
                       timeline_end: 21,
                     },
@@ -501,7 +502,7 @@ describe("pending preview footer", () => {
           useDawStore.setState({
             project: {
               ...project,
-              tracks: [{ ...project.tracks[0], fader_db: -12 }],
+              tracks: [{ ...first(project.tracks), fader_db: -12 }],
             },
           });
         if (change === "permission")

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { at } from "../../test/at";
 import {
   type ClipWord,
   normaliseWords,
@@ -67,7 +68,13 @@ describe("snapToWord with awkward words", () => {
     ["sorted", WORDS],
     [
       "normalised",
-      normaliseWords([WORDS[3], WORDS[0], WORDS[4], WORDS[1], WORDS[2]]),
+      normaliseWords([
+        at(WORDS, 3),
+        at(WORDS, 0),
+        at(WORDS, 4),
+        at(WORDS, 1),
+        at(WORDS, 2),
+      ]),
     ],
   ] as [string, ClipWord[]][])(
     "snaps the same from %s words",

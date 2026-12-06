@@ -2,6 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { DownloadOutcome } from "../../models/types";
+import { at } from "../../test/at";
 import {
   defaultModelsWrapper,
   modelStatus,
@@ -105,11 +106,11 @@ describe("ReadyList", () => {
   it("opens a row that needs you and keeps it in the pipeline order", () => {
     render(<ReadyList rows={ROWS.alignCheck} onAction={vi.fn()} />);
     const items = screen.getAllByRole("listitem");
-    expect(items[2]).toHaveTextContent("Line up tracks");
+    expect(at(items, 2)).toHaveTextContent("Line up tracks");
     expect(
-      within(items[2]).getByRole("button", { name: /Line up tracks/ }),
+      within(at(items, 2)).getByRole("button", { name: /Line up tracks/ }),
     ).toHaveAttribute("aria-expanded", "true");
-    expect(items[2]).toHaveTextContent("Needs you: Line up tracks");
+    expect(at(items, 2)).toHaveTextContent("Needs you: Line up tracks");
   });
 
   it("does not reorder the DOM when a different row needs you", () => {
@@ -185,7 +186,7 @@ describe("ReadyList", () => {
     render(<ReadyList rows={ROWS.failed} onAction={onAction} />);
     await user.click(screen.getByRole("button", { name: /^Try again/ }));
     expect(onAction).toHaveBeenCalledWith("transcribe", "try-again");
-    const item = screen.getAllByRole("listitem")[1];
+    const item = at(screen.getAllByRole("listitem"), 1);
     expect(item).toHaveTextContent("Failed: Transcribe");
     expect(item).toHaveTextContent("Not enough memory to finish");
     expect(item.querySelector("[data-state='failed']")).not.toBeNull();
@@ -236,7 +237,7 @@ describe("ReadyList", () => {
       <ReadyList rows={ROWS.needsModel} onAction={vi.fn()} />,
       { wrapper: defaultModelsWrapper },
     );
-    const item = screen.getAllByRole("listitem")[1];
+    const item = at(screen.getAllByRole("listitem"), 1);
     expect(
       within(item).getByText("Waiting for the transcription model"),
     ).toBeVisible();

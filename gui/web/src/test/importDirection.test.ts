@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { at, first } from "./at";
 import { type ImportEdge, importEdges, isTestOrStoryFile } from "./importGraph";
 import { sourceFiles } from "./sourceFiles";
 
@@ -119,7 +120,7 @@ const LAYER_OF = new Map<string, Layer>(
 
 /** `record/GuestRoomApp.tsx` and `record/upload/params` give `record`; `api.ts` and `api` give `api`. */
 function entryOf(path: string): string {
-  return path.replace(/\.[jt]sx?$/, "").split("/")[0];
+  return first(path.replace(/\.[jt]sx?$/, "").split("/"));
 }
 
 function layerOf(path: string): Layer {
@@ -361,7 +362,7 @@ describe("import direction", () => {
           misfiled.push(id);
           continue;
         }
-        const actual = `${layerOf(match[1])} -> ${layerOf(match[2])}`;
+        const actual = `${layerOf(at(match, 1))} -> ${layerOf(at(match, 2))}`;
         if (actual !== pair) {
           misfiled.push(`${id} is ${actual}, filed under ${pair}`);
         }

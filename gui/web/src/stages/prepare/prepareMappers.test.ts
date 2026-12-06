@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/react";
 import { createElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 import type { NeedTarget } from "../../models";
+import { at, first } from "../../test/at";
 import { pipelineJobSnapshot, sampleTrack } from "../../test/fixtures";
 import {
   applyCleanup,
@@ -155,7 +156,7 @@ describe("prepareSessions", () => {
   });
 
   it("groups the sources in one session with its numbers", () => {
-    const [session] = prepareSessions({ ...sessionBase, tracks });
+    const session = first(prepareSessions({ ...sessionBase, tracks }));
     expect(session).toMatchObject({
       title: "Session 1",
       people: 1,
@@ -175,15 +176,17 @@ describe("prepareSessions", () => {
   });
 
   it("shows upload and probe states while an import runs", () => {
-    const [session] = prepareSessions({
-      ...sessionBase,
-      ingestBusy: true,
-      tracks: [
-        sampleTrack({ id: "u", media_path: null, duration_sec: null }),
-        sampleTrack({ id: "p", duration_sec: null }),
-        sampleTrack({ id: "r" }),
-      ],
-    });
+    const session = first(
+      prepareSessions({
+        ...sessionBase,
+        ingestBusy: true,
+        tracks: [
+          sampleTrack({ id: "u", media_path: null, duration_sec: null }),
+          sampleTrack({ id: "p", duration_sec: null }),
+          sampleTrack({ id: "r" }),
+        ],
+      }),
+    );
     expect(session.sources.map((s) => s.state)).toEqual([
       "uploading",
       "probing",
@@ -192,10 +195,12 @@ describe("prepareSessions", () => {
   });
 
   it("fails a track that has no audio once the import is over", () => {
-    const [session] = prepareSessions({
-      ...sessionBase,
-      tracks: [sampleTrack({ media_path: null }), sampleTrack({ id: "b" })],
-    });
+    const session = first(
+      prepareSessions({
+        ...sessionBase,
+        tracks: [sampleTrack({ media_path: null }), sampleTrack({ id: "b" })],
+      }),
+    );
     expect(session.sources[0]).toMatchObject({
       state: "failed",
       cause: "This track has no audio yet.",
@@ -203,65 +208,87 @@ describe("prepareSessions", () => {
   });
 
   it("offers the split prompt on the only file, or on a file with several voices", () => {
-    const only = prepareSessions({
-      ...sessionBase,
-      tracks: [sampleTrack({ id: "solo", speaker: "Maya" })],
-    })[0].sources[0];
+    const only = first(
+      first(
+        prepareSessions({
+          ...sessionBase,
+          tracks: [sampleTrack({ id: "solo", speaker: "Maya" })],
+        }),
+      ).sources,
+    );
     expect(only).toMatchObject({ state: "split-prompt", canSplit: true });
-    const many = prepareSessions({
-      ...sessionBase,
-      voicesIn: new Map([["a", 3]]),
-      tracks: [sampleTrack({ id: "a" }), sampleTrack({ id: "b" })],
-    })[0].sources;
+    const many = first(
+      prepareSessions({
+        ...sessionBase,
+        voicesIn: new Map([["a", 3]]),
+        tracks: [sampleTrack({ id: "a" }), sampleTrack({ id: "b" })],
+      }),
+    ).sources;
     expect(many.map((s) => s.canSplit)).toEqual([true, false]);
   });
 
   it("shows the prompt on the file the person asked to split", () => {
-    const sources = prepareSessions({
-      ...sessionBase,
-      focusTrackId: "b",
-      tracks: [sampleTrack({ id: "a" }), sampleTrack({ id: "b" })],
-    })[0].sources;
+    const sources = first(
+      prepareSessions({
+        ...sessionBase,
+        focusTrackId: "b",
+        tracks: [sampleTrack({ id: "a" }), sampleTrack({ id: "b" })],
+      }),
+    ).sources;
     expect(sources.map((s) => s.state)).toEqual(["needs-name", "split-prompt"]);
-    const lane = prepareSessions({
-      ...sessionBase,
-      focusTrackId: "a",
-      tracks: [sampleTrack({ id: "a", speaker_split_id: "s1" })],
-    })[0].sources[0];
+    const lane = first(
+      first(
+        prepareSessions({
+          ...sessionBase,
+          focusTrackId: "a",
+          tracks: [sampleTrack({ id: "a", speaker_split_id: "s1" })],
+        }),
+      ).sources,
+    );
     expect(lane.canSplit).toBe(false);
   });
 
   it("does not offer the split to a guest, or on a lane that is already split", () => {
-    const guest = prepareSessions({
-      ...sessionBase,
-      mayManage: false,
-      tracks: [sampleTrack()],
-    })[0].sources[0];
+    const guest = first(
+      first(
+        prepareSessions({
+          ...sessionBase,
+          mayManage: false,
+          tracks: [sampleTrack()],
+        }),
+      ).sources,
+    );
     expect(guest.canSplit).toBe(false);
-    const lane = prepareSessions({
-      ...sessionBase,
-      tracks: [sampleTrack({ speaker_split_id: "s1" })],
-    })[0].sources[0];
+    const lane = first(
+      first(
+        prepareSessions({
+          ...sessionBase,
+          tracks: [sampleTrack({ speaker_split_id: "s1" })],
+        }),
+      ).sources,
+    );
     expect(lane.canSplit).toBe(false);
   });
 
   it("follows a split in flight and its failure, and the chosen voice count", () => {
     const tracks2 = [sampleTrack({ id: "a" }), sampleTrack({ id: "b" })];
-    const [session] = prepareSessions({
-      ...sessionBase,
-      tracks: tracks2,
-      splitting: { a: { detail: "Finding voices", progress: 0.5 } },
-      splitFailed: { b: "Could not tell the voices apart." },
-      chosenVoices: { a: 4 },
-      playingId: "b",
-    });
-    expect(session.sources[0]).toMatchObject({
+    const session = first(
+      prepareSessions({
+        ...sessionBase,
+        tracks: tracks2,
+        splitting: { a: { detail: "Finding voices", progress: 0.5 } },
+        splitFailed: { b: "Could not tell the voices apart." },
+        chosenVoices: { a: 4 },
+        playingId: "b",
+      }),
+    );
+    expect(first(session.sources)).toMatchObject({
       state: "splitting",
       splitDetail: "Finding voices",
       progress: 0.5,
       voices: 4,
     });
-    expect(session.sources[1]).toMatchObject({
+    expect(at(session.sources, 1)).toMatchObject({
       state: "failed",
       cause: "Could not tell the voices apart.",
       playing: true,
@@ -269,115 +296,133 @@ describe("prepareSessions", () => {
   });
 
   it("reports the job on the session", () => {
-    const running = prepareSessions({
-      ...sessionBase,
-      tracks,
-      job: pipelineJobSnapshot({
-        status: "running",
-        current: 1,
-        total: 4,
-        steps: [step("transcribe_tracks", "running")],
-        step_progress: TRANSCRIBE_HALF,
+    const running = first(
+      prepareSessions({
+        ...sessionBase,
+        tracks,
+        job: pipelineJobSnapshot({
+          status: "running",
+          current: 1,
+          total: 4,
+          steps: [step("transcribe_tracks", "running")],
+          step_progress: TRANSCRIBE_HALF,
+        }),
       }),
-    })[0];
+    );
     expect(running).toMatchObject({ status: "running", progress: 0.5 });
-    const failed = prepareSessions({
-      ...sessionBase,
-      tracks,
-      job: pipelineJobSnapshot({ status: "error" }),
-    })[0];
+    const failed = first(
+      prepareSessions({
+        ...sessionBase,
+        tracks,
+        job: pipelineJobSnapshot({ status: "error" }),
+      }),
+    );
     expect(failed.status).toBe("failed");
-    const done = prepareSessions({
-      ...sessionBase,
-      tracks,
-      transcribed: new Set(["maya", "t2"]),
-    })[0];
+    const done = first(
+      prepareSessions({
+        ...sessionBase,
+        tracks,
+        transcribed: new Set(["maya", "t2"]),
+      }),
+    );
     expect(done.status).toBe("done");
   });
 
   it("takes the header percent from the transcribe step, not the step counter", () => {
-    const [session] = prepareSessions({
-      ...sessionBase,
-      tracks,
-      job: pipelineJobSnapshot({
-        status: "running",
-        current: 3,
-        total: 4,
-        steps: [step("transcribe_tracks", "running")],
-        step_progress: { ...TRANSCRIBE_HALF, fraction: 0.25, current: 1 },
+    const session = first(
+      prepareSessions({
+        ...sessionBase,
+        tracks,
+        job: pipelineJobSnapshot({
+          status: "running",
+          current: 3,
+          total: 4,
+          steps: [step("transcribe_tracks", "running")],
+          step_progress: { ...TRANSCRIBE_HALF, fraction: 0.25, current: 1 },
+        }),
       }),
-    });
+    );
     expect(session.progress).toBe(0.25);
   });
 
   it("shows no percent while the transcribe step reports no figure", () => {
-    const [session] = prepareSessions({
-      ...sessionBase,
-      tracks,
-      job: pipelineJobSnapshot({
-        status: "running",
-        current: 1,
-        total: 4,
-        steps: [step("transcribe_tracks", "running")],
+    const session = first(
+      prepareSessions({
+        ...sessionBase,
+        tracks,
+        job: pipelineJobSnapshot({
+          status: "running",
+          current: 1,
+          total: 4,
+          steps: [step("transcribe_tracks", "running")],
+        }),
       }),
-    });
+    );
     expect(session).toMatchObject({ status: "running" });
     expect(session.progress).toBeUndefined();
   });
 
   it("says Transcribed once the transcribe row is done while the run goes on", () => {
-    const [session] = prepareSessions({
-      ...sessionBase,
-      tracks,
-      transcribed: new Set(["maya", "t2"]),
-      job: pipelineJobSnapshot({
-        status: "running",
-        current: 3,
-        total: 4,
-        steps: [
-          step("transcribe_tracks", "ok"),
-          step("align_tracks", "running"),
-        ],
-        step_progress: {
-          ...TRANSCRIBE_HALF,
-          step: "align_tracks",
-          unit: "items",
-        },
+    const session = first(
+      prepareSessions({
+        ...sessionBase,
+        tracks,
+        transcribed: new Set(["maya", "t2"]),
+        job: pipelineJobSnapshot({
+          status: "running",
+          current: 3,
+          total: 4,
+          steps: [
+            step("transcribe_tracks", "ok"),
+            step("align_tracks", "running"),
+          ],
+          step_progress: {
+            ...TRANSCRIBE_HALF,
+            step: "align_tracks",
+            unit: "items",
+          },
+        }),
       }),
-    });
+    );
     expect(session.status).toBe("done");
     expect(session.progress).toBeUndefined();
   });
 
   it("says Transcribed when the row is done before the track flag refreshes", () => {
-    const [session] = prepareSessions({
-      ...sessionBase,
-      tracks,
-      job: pipelineJobSnapshot({
-        status: "running",
-        steps: [
-          step("transcribe_tracks", "ok"),
-          step("align_tracks", "running"),
-        ],
+    const session = first(
+      prepareSessions({
+        ...sessionBase,
+        tracks,
+        job: pipelineJobSnapshot({
+          status: "running",
+          steps: [
+            step("transcribe_tracks", "ok"),
+            step("align_tracks", "running"),
+          ],
+        }),
       }),
-    });
+    );
     expect(session.status).toBe("done");
   });
 
   it("keeps saying Transcribing, with no percent, before the transcribe step starts", () => {
-    const queued = prepareSessions({
-      ...sessionBase,
-      tracks,
-      job: pipelineJobSnapshot({ status: "queued", steps: [] }),
-    })[0];
-    const early = prepareSessions({
-      ...sessionBase,
-      tracks,
-      job: pipelineJobSnapshot({
-        status: "running",
-        steps: [step("ingest_tracks", "running")],
+    const queued = first(
+      prepareSessions({
+        ...sessionBase,
+        tracks,
+        job: pipelineJobSnapshot({ status: "queued", steps: [] }),
       }),
-    })[0];
+    );
+    const early = first(
+      prepareSessions({
+        ...sessionBase,
+        tracks,
+        job: pipelineJobSnapshot({
+          status: "running",
+          steps: [step("ingest_tracks", "running")],
+        }),
+      }),
+    );
     for (const session of [queued, early]) {
       expect(session.status).toBe("running");
       expect(session.progress).toBeUndefined();
@@ -774,11 +819,13 @@ describe("readyRows", () => {
       ["clean", "queued"],
       ["suggest", "queued"],
     ]);
-    expect(rows[1].action).toEqual({
+    expect(at(rows, 1).action).toEqual({
       label: "Prepare audio",
       run: "try-again",
     });
-    expect(readyRows({ ...base, starting: true })[1].action).toBeUndefined();
+    expect(
+      at(readyRows({ ...base, starting: true }), 1).action,
+    ).toBeUndefined();
   });
 
   it("shows setup waiting without a competing Start action", () => {
@@ -967,13 +1014,13 @@ describe("readyRows", () => {
       pendingSuggestions: 14,
     });
     expect(rows.every((r) => r.state === "done")).toBe(true);
-    expect(rows[4].detail).toBe("14 suggestions");
-    expect(rows[1].detail).toBe("3 speakers");
+    expect(at(rows, 4).detail).toBe("14 suggestions");
+    expect(at(rows, 1).detail).toBe("3 speakers");
   });
 
   it("says nothing needs lining up for one track", () => {
     const rows = readyRows({ ...base, sourceCount: 1, transcribed: true });
-    expect(rows[2].detail).toBe("One track, nothing to line up");
+    expect(at(rows, 2).detail).toBe("One track, nothing to line up");
   });
 
   it("holds the Model need row on Transcribe and keeps the other rows going", () => {
@@ -985,21 +1032,24 @@ describe("readyRows", () => {
         steps: [step("ingest_tracks", "ok"), step("clean_audio", "running")],
       }),
     });
-    expect(rows[1]).toMatchObject({
+    expect(at(rows, 1)).toMatchObject({
       state: "needs-you",
       detail: "Waiting for the transcription model",
       model: WHISPER_NEED,
     });
-    expect(rows[1].action).toBeUndefined();
-    expect(rows[3].state).toBe("running");
+    expect(at(rows, 1).action).toBeUndefined();
+    expect(at(rows, 3).state).toBe("running");
   });
 
   it("asks to keep hand fixes before transcribing again", () => {
-    const row = readyRows({
-      ...base,
-      transcribed: true,
-      keepFixes: { names: ["Maya", "Joss"] },
-    })[1];
+    const row = at(
+      readyRows({
+        ...base,
+        transcribed: true,
+        keepFixes: { names: ["Maya", "Joss"] },
+      }),
+      1,
+    );
     expect(row).toMatchObject({
       state: "needs-you",
       detail: "You fixed words on Maya, Joss",
@@ -1008,12 +1058,15 @@ describe("readyRows", () => {
   });
 
   it("shows the approximate note as done, with no Model row, when word timing is unsupported", () => {
-    const row = readyRows({
-      ...base,
-      transcribed: true,
-      approximateTiming: ALIGNER_NEED,
-      wordTimingUnsupported: true,
-    })[1];
+    const row = at(
+      readyRows({
+        ...base,
+        transcribed: true,
+        approximateTiming: ALIGNER_NEED,
+        wordTimingUnsupported: true,
+      }),
+      1,
+    );
     expect(row).toMatchObject({
       id: "transcribe",
       state: "done",
@@ -1024,11 +1077,14 @@ describe("readyRows", () => {
   });
 
   it("flags approximate word timing with the Model need row", () => {
-    const row = readyRows({
-      ...base,
-      transcribed: true,
-      approximateTiming: ALIGNER_NEED,
-    })[1];
+    const row = at(
+      readyRows({
+        ...base,
+        transcribed: true,
+        approximateTiming: ALIGNER_NEED,
+      }),
+      1,
+    );
     expect(row).toMatchObject({
       state: "needs-you",
       model: ALIGNER_NEED,
@@ -1049,10 +1105,13 @@ describe("readyRows", () => {
         ],
       }),
     });
-    expect(rows[1].state).toBe("failed");
-    expect(rows[1].action).toEqual({ label: "Try again", run: "try-again" });
-    expect(rows[1].details).toContain("transcribe_tracks");
-    expect(rows[1].detail).not.toContain("/var/tmp");
+    expect(at(rows, 1).state).toBe("failed");
+    expect(at(rows, 1).action).toEqual({
+      label: "Try again",
+      run: "try-again",
+    });
+    expect(at(rows, 1).details).toContain("transcribe_tracks");
+    expect(at(rows, 1).detail).not.toContain("/var/tmp");
   });
 });
 
@@ -1066,7 +1125,7 @@ describe("the running row's bar", () => {
     });
 
   it("draws a determinate bar with the count in words", () => {
-    const row = readyRows({ ...base, sourceCount: 2, job: job() })[1];
+    const row = at(readyRows({ ...base, sourceCount: 2, job: job() }), 1);
     expect(row).toMatchObject({
       id: "transcribe",
       state: "running",
@@ -1076,11 +1135,14 @@ describe("the running row's bar", () => {
   });
 
   it("keeps the spinner and the plain words when the step reports nothing", () => {
-    const row = readyRows({
-      ...base,
-      sourceCount: 2,
-      job: job({ step_progress: undefined }),
-    })[1];
+    const row = at(
+      readyRows({
+        ...base,
+        sourceCount: 2,
+        job: job({ step_progress: undefined }),
+      }),
+      1,
+    );
     expect(row.detail).toBe("Listening to 2 tracks");
     expect(row).not.toHaveProperty("progress");
   });
@@ -1094,11 +1156,14 @@ describe("the running row's bar", () => {
       fraction: 0.25,
       eta_sec: 92,
     };
-    const row = readyRows({
-      ...base,
-      sourceCount: 2,
-      job: job({ step_progress: seconds }),
-    })[1];
+    const row = at(
+      readyRows({
+        ...base,
+        sourceCount: 2,
+        job: job({ step_progress: seconds }),
+      }),
+      1,
+    );
     expect(row.detail).toBe("Listening to 2 tracks, about 2 min left");
   });
 
@@ -1118,10 +1183,13 @@ describe("the running row's bar", () => {
 
 describe("readySummary", () => {
   const rows = (states: string[]) =>
-    states.map((state, at) => ({
-      id: (["add", "transcribe", "align", "clean", "suggest"] as const)[at],
+    states.map((state, idx) => ({
+      id: at(["add", "transcribe", "align", "clean", "suggest"] as const, idx),
       state: state as "done",
-      title: ["Add audio", "Transcribe", "Line up tracks", "Clean", "Find"][at],
+      title: at(
+        ["Add audio", "Transcribe", "Line up tracks", "Clean", "Find"],
+        idx,
+      ),
     }));
 
   it("counts what is done", () => {
@@ -1237,7 +1305,7 @@ describe("preparePhase", () => {
     expect(handoffProps(result.phase, { label: "Edit" }).disabledReason).toBe(
       undefined,
     );
-    const row = readyRows({ ...base, model })[1];
+    const row = at(readyRows({ ...base, model }), 1);
     expect(row).toMatchObject({
       state: "needs-you",
       detail: "Waiting for the transcription model",
@@ -1476,10 +1544,10 @@ describe("the plan for audio added after a run", () => {
 
   it("names two new people, and counts more", () => {
     const two = rows(plan({ newNames: ["Priya", "Joss"], kept: 2 }));
-    expect(two[1].detail).toBe("Priya and Joss only · 2 kept");
-    expect(two[2].detail).toBe("All 4 tracks, Priya and Joss join");
+    expect(at(two, 1).detail).toBe("Priya and Joss only · 2 kept");
+    expect(at(two, 2).detail).toBe("All 4 tracks, Priya and Joss join");
     const many = rows(plan({ newNames: ["A", "B", "C"], kept: 1 }));
-    expect(many[1].detail).toBe("3 new tracks only · 1 kept");
+    expect(at(many, 1).detail).toBe("3 new tracks only · 1 kept");
     expect(planNote(plan({ newNames: ["A", "B", "C"], kept: 1 }))).toBe(
       "3 tracks have new audio. The other track keeps its transcript.",
     );
@@ -1490,10 +1558,10 @@ describe("the plan for audio added after a run", () => {
 
     it("does not call them kept", () => {
       const p = plan({ kept: 0, restale: restale(3) });
-      expect(rows(p)[1].detail).toBe(
+      expect(at(rows(p), 1).detail).toBe(
         "Priya and 3 earlier tracks · re-transcribing in Spanish",
       );
-      expect(rows(p)[2].detail).toBe("All 4 tracks, Priya joins");
+      expect(at(rows(p), 2).detail).toBe("All 4 tracks, Priya joins");
       expect(planNote(p)).toBe(
         "Priya’s audio is new. The other 3 tracks will be re-transcribed in Spanish.",
       );
@@ -1505,7 +1573,7 @@ describe("the plan for audio added after a run", () => {
         kept: 0,
         restale: restale(1),
       });
-      expect(rows(one)[1].detail).toBe(
+      expect(at(rows(one), 1).detail).toBe(
         "Priya, Joss and 1 earlier track · re-transcribing in Spanish",
       );
       expect(planNote(plan({ kept: 0, restale: restale(1) }))).toBe(
@@ -1515,7 +1583,7 @@ describe("the plan for audio added after a run", () => {
 
     it("keeps the rest as kept", () => {
       const p = plan({ kept: 1, restale: restale(2) });
-      expect(rows(p)[1].detail).toBe(
+      expect(at(rows(p), 1).detail).toBe(
         "Priya and 2 earlier tracks · re-transcribing in Spanish · 1 kept",
       );
       expect(planNote(p)).toBe(
@@ -1525,16 +1593,20 @@ describe("the plan for audio added after a run", () => {
 
     it("says where hand fixes stay", () => {
       expect(
-        rows(plan({ kept: 1, handFixes: { language: "English" } }))[1].detail,
+        at(rows(plan({ kept: 1, handFixes: { language: "English" } })), 1)
+          .detail,
       ).toBe("Priya only · 1 kept · Hand fixes kept in English");
       expect(
-        rows(
-          plan({
-            kept: 1,
-            restale: restale(1),
-            handFixes: { language: "English" },
-          }),
-        )[1].detail,
+        at(
+          rows(
+            plan({
+              kept: 1,
+              restale: restale(1),
+              handFixes: { language: "English" },
+            }),
+          ),
+          1,
+        ).detail,
       ).toBe(
         "Priya and 1 earlier track · re-transcribing in Spanish · 1 kept · Hand fixes kept in English",
       );
@@ -1589,7 +1661,7 @@ describe("the plan for audio added after a run", () => {
       detail: "Skipped this time. Priya is not lined up with the others.",
       action: { label: "Include", run: "include" },
     });
-    expect(skipped[1].action?.run).toBe("skip");
+    expect(at(skipped, 1).action?.run).toBe("skip");
   });
 
   it("says kept only for Transcribe, the one step that skips finished tracks (#2890 for the rest)", () => {
@@ -1617,7 +1689,7 @@ describe("the plan for audio added after a run", () => {
         skipped: new Set(["transcribe"]),
       }),
     );
-    expect(two[1].detail).toBe(
+    expect(at(two, 1).detail).toBe(
       "Skipped this time. Priya and Joss will have no transcript or suggestions.",
     );
   });
@@ -1701,7 +1773,7 @@ describe("the plan for audio added after a run", () => {
   });
 
   it("is the usual rows without a plan", () => {
-    expect(rows(null)[0].detail).toBe("4 files");
+    expect(first(rows(null)).detail).toBe("4 files");
   });
 
   it("holds the phase, the hand-off and the summary on new audio", () => {
@@ -1734,26 +1806,30 @@ describe("the plan for audio added after a run", () => {
       sampleTrack({ id: "a", speaker: "Maya", duration_sec: 860 }),
       sampleTrack({ id: "p", speaker: "Priya", duration_sec: 851 }),
     ];
-    const [session] = prepareSessions({
-      ...sessionBase,
-      tracks,
-      transcribed: new Set(["a"]),
-      newTrackIds: new Set(["p"]),
-    });
+    const session = first(
+      prepareSessions({
+        ...sessionBase,
+        tracks,
+        transcribed: new Set(["a"]),
+        newTrackIds: new Set(["p"]),
+      }),
+    );
     expect(session.status).toBe("new");
     expect(session.sources.map((s) => s.state)).toEqual(["ready", "new"]);
   });
 
   it("keeps Needs a name ahead of New", () => {
-    const [session] = prepareSessions({
-      ...sessionBase,
-      tracks: [
-        sampleTrack({ id: "a", speaker: "Maya" }),
-        sampleTrack({ id: "p", speaker: null }),
-      ],
-      newTrackIds: new Set(["p"]),
-    });
-    expect(session.sources[1].state).toBe("needs-name");
+    const session = first(
+      prepareSessions({
+        ...sessionBase,
+        tracks: [
+          sampleTrack({ id: "a", speaker: "Maya" }),
+          sampleTrack({ id: "p", speaker: null }),
+        ],
+        newTrackIds: new Set(["p"]),
+      }),
+    );
+    expect(at(session.sources, 1).state).toBe("needs-name");
   });
 });
 
@@ -1823,17 +1899,19 @@ describe("what a one-run Skip may leave out", () => {
   });
 
   it("counts only the new files on the Add audio row", () => {
-    const [add] = readyRows({
-      ...base,
-      sourceCount: 5,
-      plan: {
-        newNames: ["Priya", "Joss"],
-        newFileCount: 2,
-        kept: 3,
-        settings: PLAN_SETTINGS,
-        skipped: new Set(),
-      },
-    });
+    const add = first(
+      readyRows({
+        ...base,
+        sourceCount: 5,
+        plan: {
+          newNames: ["Priya", "Joss"],
+          newFileCount: 2,
+          kept: 3,
+          settings: PLAN_SETTINGS,
+          skipped: new Set(),
+        },
+      }),
+    );
     expect(add.detail).toBe("Priya and Joss added, 2 files");
   });
 });
@@ -1942,7 +2020,7 @@ describe("what a run reused", () => {
       ] as never,
     });
     const done = readyRows({ ...base, sourceCount: 4, transcribed: true, job });
-    expect(done[1].detail).toBe("4 speakers");
+    expect(at(done, 1).detail).toBe("4 speakers");
     expect(done[3]).toMatchObject({
       detail: "Partly done: cleaned",
       details: "Clean",
@@ -2041,7 +2119,7 @@ describe("successful selected work", () => {
       detail: "Not run this time",
       runDisposition: "omitted",
     });
-    expect(rows[1].action).toBeUndefined();
+    expect(at(rows, 1).action).toBeUndefined();
     expect(rows[2]).toMatchObject({
       state: "queued",
       detail: "Not run this time",
@@ -2094,7 +2172,7 @@ describe("successful selected work", () => {
       detail: "Skipped this run",
       runDisposition: "omitted",
     });
-    expect(rows[1].action).toBeUndefined();
+    expect(at(rows, 1).action).toBeUndefined();
     expect(rows[2]).toMatchObject({
       state: "queued",
       detail: "Skipped this run",
@@ -2122,7 +2200,9 @@ describe("successful selected work", () => {
       detail: "Skipped this run",
       runDisposition: "omitted",
     });
-    expect(rows[3].detail).not.toMatch(/Noise|volume|balance|stems assembled/);
+    expect(at(rows, 3).detail).not.toMatch(
+      /Noise|volume|balance|stems assembled/,
+    );
   });
 
   it.each([
@@ -2327,12 +2407,12 @@ describe("successful selected work", () => {
       state: "queued",
       detail: "Skipped this run",
     });
-    expect(rows[1].action).toBeUndefined();
+    expect(at(rows, 1).action).toBeUndefined();
     expect(rows[2]).toMatchObject({
       state: "queued",
       detail: "Skipped this run",
     });
-    expect(rows[3].state).toBe("running");
+    expect(at(rows, 3).state).toBe("running");
     expect(rows.some((row) => "runDisposition" in row)).toBe(false);
     expect(phaseFor(rows).phase).toBe("transcribing");
   });
@@ -2357,7 +2437,7 @@ describe("successful selected work", () => {
         skip_steps: skipped,
       }),
     );
-    expect(shared[2].state).toBe("running");
+    expect(at(shared, 2).state).toBe("running");
     const failed = rowsFor(
       selected(
         [
@@ -2368,7 +2448,7 @@ describe("successful selected work", () => {
         { status: "running", skip_steps: skipped },
       ),
     );
-    expect(failed[2].state).toBe("failed");
+    expect(at(failed, 2).state).toBe("failed");
     expect(phaseFor(failed).phase).toBe("failed");
   });
 
@@ -2411,8 +2491,8 @@ describe("successful selected work", () => {
       ]),
       { approximateTiming: null },
     );
-    expect(rows[3].detail).toBe("Cleaned and levelled all 3 tracks");
-    expect(rows[3].details).toBe("4 holes filled");
+    expect(at(rows, 3).detail).toBe("Cleaned and levelled all 3 tracks");
+    expect(at(rows, 3).details).toBe("4 holes filled");
   });
 
   it("does not count a no-op bed as Clean work", () => {
@@ -2429,8 +2509,8 @@ describe("successful selected work", () => {
       ]),
       { approximateTiming: null },
     );
-    expect(rows[3].runDisposition).not.toBe("partial");
-    expect(rows[3].detail).not.toContain("skipped (");
+    expect(at(rows, 3).runDisposition).not.toBe("partial");
+    expect(at(rows, 3).detail).not.toContain("skipped (");
   });
 
   it("reads a full Clean run as complete when the optional bed did not run", () => {
@@ -2444,7 +2524,7 @@ describe("successful selected work", () => {
       ]),
       { approximateTiming: null },
     );
-    expect(rows[3].runDisposition).not.toBe("partial");
+    expect(at(rows, 3).runDisposition).not.toBe("partial");
   });
 
   it.each(["error", "cancelled"])(

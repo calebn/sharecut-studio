@@ -25,6 +25,7 @@ import {
 import { useDaw } from "../../state/useDaw";
 import { reviewContent } from "../../storybook/reviewContent";
 import { SaveIndicator } from "../../system/SaveIndicator";
+import { first } from "../../test/at";
 import { minimalProject, offlineConflict } from "../../test/fixtures";
 import { useReviewAttention } from "../hosts/useReviewAttention";
 import { saveIndicatorOf } from "./useSaveIndicator";
@@ -385,7 +386,7 @@ describe("useSaveState", () => {
     );
     offlineStore.loadHostCommandCount.mockClear();
     offlineStore.loadHostCommandCount.mockResolvedValue(0);
-    fireEvent.click(screen.getAllByRole("button", { name: /^Retry/ })[0]);
+    fireEvent.click(first(screen.getAllByRole("button", { name: /^Retry/ })));
     await settle();
     expect(offlineStore.loadHostCommandCount).toHaveBeenCalledWith(PATH);
     expect(target).not.toHaveFocus();

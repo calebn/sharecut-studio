@@ -8,6 +8,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { first } from "../../test/at";
 
 const wire = vi.hoisted(() => ({
   release: vi.fn(),
@@ -453,7 +454,7 @@ describe("Review host pickups", () => {
         "suggestion_id=ss-r",
       );
       await userEvent.click(
-        screen.getAllByText("Insert Session 2 at 12:04")[0],
+        first(screen.getAllByText("Insert Session 2 at 12:04")),
       );
       expect(screen.queryByRole("button", { name: "Next take" })).toBeNull();
     });

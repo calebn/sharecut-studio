@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { at, first } from "../test/at";
 import {
   consentLine,
   DECLINED_TEXT,
@@ -114,10 +115,10 @@ describe("joinGuestModel", () => {
   });
 
   it("leaves the name row open for a blank name", () => {
-    expect(joinGuestModel({ ...ready, name: "  " }).rows[0].state).toBe(
+    expect(first(joinGuestModel({ ...ready, name: "  " }).rows).state).toBe(
       "queued",
     );
-    expect(joinGuestModel({ ...ready, name: "123" }).rows[0].state).toBe(
+    expect(first(joinGuestModel({ ...ready, name: "123" }).rows).state).toBe(
       "done",
     );
   });
@@ -153,23 +154,24 @@ describe("joinGuestModel", () => {
     ["lost", "failed", "Reconnect your microphone first", "retry"],
   ] as const)("the %s mic is a %s row", (status, state, reason, action) => {
     const model = joinGuestModel({ ...ready, mic: { status } });
-    expect(model.rows[1].state).toBe(state);
-    expect(model.rows[1].action?.kind).toBe(action);
+    expect(at(model.rows, 1).state).toBe(state);
+    expect(at(model.rows, 1).action?.kind).toBe(action);
     expect(model.primary.reason).toBe(reason);
     expect(model.ready).toBe(false);
   });
 
   it("words the denied and prompting rows", () => {
     expect(
-      joinGuestModel({ ...ready, mic: { status: "denied" } }).rows[1].title,
+      at(joinGuestModel({ ...ready, mic: { status: "denied" } }).rows, 1).title,
     ).toBe("Microphone blocked");
     expect(
-      joinGuestModel({ ...ready, mic: { status: "prompting" } }).rows[1].detail,
+      at(joinGuestModel({ ...ready, mic: { status: "prompting" } }).rows, 1)
+        .detail,
     ).toBe("Waiting for your browser…");
   });
 
   it("shows the input name on a ready mic", () => {
-    expect(joinGuestModel(ready).rows[1].detail).toBe("MacBook Mic");
+    expect(at(joinGuestModel(ready).rows, 1).detail).toBe("MacBook Mic");
   });
 
   it("adds the too-loud line while the mic clips, and does not block joining", () => {
@@ -294,8 +296,8 @@ describe("joinGuestModel blocker and notes", () => {
       ...ready,
       blocker: { text: "Checking this device…" },
     });
-    expect(model.rows[0]).toMatchObject({ state: "running" });
-    expect(model.rows[0].action).toBeUndefined();
+    expect(first(model.rows)).toMatchObject({ state: "running" });
+    expect(first(model.rows).action).toBeUndefined();
     expect(model.primary.reason).toBe("Wait for the storage check first");
   });
 

@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useRecordHostStore } from "../../../record/hostStore";
 import { shareOptionsFixture } from "../../../stages/deliver/shareFixture";
+import { first } from "../../../test/at";
 import { hostShareRow, recordSnapshot } from "../../../test/fixtures";
 import { InviteBody } from "./InviteBody";
 
@@ -252,7 +253,7 @@ describe("Invite ready row while the review link is made", () => {
       />,
     );
     const roles = within(
-      screen.getAllByRole("group", { name: "Who can open it" })[0],
+      first(screen.getAllByRole("group", { name: "Who can open it" })),
     ).getAllByRole("button");
     expect(roles.length).toBeGreaterThan(0);
     for (const role of roles) expect(role).toBeDisabled();

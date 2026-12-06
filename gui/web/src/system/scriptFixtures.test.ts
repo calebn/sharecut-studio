@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
+import { at, first } from "../test/at";
 import { replaceSpan, SCRIPT_TURNS, textOfSpan } from "./scriptFixtures";
 
 const texts = (turn: number) =>
-  replaceSpan(SCRIPT_TURNS, { start: 12, end: 14 }, "tiny studio")[
-    turn
-  ].words.map((w) => `${w.index}:${w.text}`);
+  at(
+    replaceSpan(SCRIPT_TURNS, { start: 12, end: 14 }, "tiny studio"),
+    turn,
+  ).words.map((w) => `${w.index}:${w.text}`);
 
 describe("script fixtures", () => {
   it("reads a span as one string", () => {
@@ -30,8 +32,10 @@ describe("script fixtures", () => {
     ]);
     expect(texts(1)[0]).toBe("19:Thanks");
     expect(
-      replaceSpan(SCRIPT_TURNS, { start: 12, end: 14 }, "tiny studio")[3]
-        .words[0],
+      first(
+        at(replaceSpan(SCRIPT_TURNS, { start: 12, end: 14 }, "tiny studio"), 3)
+          .words,
+      ),
     ).toEqual({ index: 44, key: "episode:44", text: "So," });
   });
 
@@ -41,13 +45,11 @@ describe("script fixtures", () => {
       { start: 12, end: 12 },
       "a very small",
     );
-    expect(turns[0].words.slice(11, 16).map((w) => w.text)).toEqual([
-      "a",
-      "a",
-      "very",
-      "small",
-      "room",
-    ]);
-    expect(turns[3].words[0].index).toBe(47);
+    expect(
+      first(turns)
+        .words.slice(11, 16)
+        .map((w) => w.text),
+    ).toEqual(["a", "a", "very", "small", "room"]);
+    expect(first(at(turns, 3).words).index).toBe(47);
   });
 });

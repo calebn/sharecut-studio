@@ -1,6 +1,7 @@
 import { act, render, screen } from "@testing-library/react";
 import { StrictMode, useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { first } from "../../test/at";
 import {
   FakeResizeObserver,
   stubResizeObserver,
@@ -65,7 +66,7 @@ describe("useFrameHeaderBoundary", () => {
       "159px",
     );
     expect(FakeResizeObserver.all).toHaveLength(1);
-    expect(FakeResizeObserver.all[0].targets).toEqual([frame, header]);
+    expect(first(FakeResizeObserver.all).targets).toEqual([frame, header]);
   });
 
   it("remeasures rendered geometry after header or root text size changes", () => {
@@ -110,7 +111,7 @@ describe("useFrameHeaderBoundary", () => {
     expect(
       document.documentElement.style.getPropertyValue("--unrelated-root-value"),
     ).toBe("1rem");
-    expect(FakeResizeObserver.all[0].disconnected).toBe(true);
+    expect(first(FakeResizeObserver.all).disconnected).toBe(true);
 
     view.rerender(<Frame shell="phone" revision={3} />);
     expect(document.documentElement.style.getPropertyValue(PROPERTY)).toBe(

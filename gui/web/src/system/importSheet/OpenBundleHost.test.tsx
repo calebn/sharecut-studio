@@ -24,6 +24,7 @@ import {
 import { SegmentLibrary } from "../../segments/SegmentLibrary";
 import { useSegmentLibrary } from "../../segments/useSegmentLibrary";
 import { useDawStore } from "../../state/dawStore";
+import { at, first } from "../../test/at";
 import { stubViewportShell } from "../../test/viewportShell";
 import { ApiError } from "../../utils/apiError";
 import { BundleImportHost } from "./BundleImportHost";
@@ -144,7 +145,9 @@ describe("OpenBundleHost", () => {
       expect.any(AbortSignal),
     );
     expect(dropInbox).toHaveBeenCalledExactlyOnceWith(ID);
-    expect(previewSegment.mock.calls[0][0].name).toBe("cold-open.sharecutseg");
+    expect(first(previewSegment.mock.calls)[0].name).toBe(
+      "cold-open.sharecutseg",
+    );
   });
 
   it("stages a file pushed while it is mounted, and each id once", async () => {
@@ -269,7 +272,7 @@ describe("OpenBundleHost", () => {
     );
     await waitFor(() => expect(fetchInbox).toHaveBeenCalledTimes(2));
     await sheet();
-    expect(fetchInbox.mock.calls[1].slice(0, 2)).toEqual([
+    expect(at(fetchInbox.mock.calls, 1).slice(0, 2)).toEqual([
       ID_2,
       "second.sharecutseg",
     ]);

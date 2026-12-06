@@ -7,6 +7,7 @@ import {
   type ExportRequest,
 } from "../../stages/deliver/deliverLogic";
 import { useDawStore } from "../../state/dawStore";
+import { at, first } from "../../test/at";
 import { deferred } from "../../test/deferred";
 import {
   EXPORT_FINISHED,
@@ -501,7 +502,7 @@ describe("the export flow over the server's routes", () => {
       flow.reload();
     });
     await waitFor(() => expect(server.settingsRequests).toHaveLength(3));
-    expect(server.settingsRequests[1].signal?.aborted).toBe(true);
+    expect(at(server.settingsRequests, 1).signal?.aborted).toBe(true);
 
     await act(async () => latest.resolve(new Response(null, { status: 503 })));
     expect(flow.settingsStatus).toBe("unknown");
@@ -531,7 +532,7 @@ describe("the export flow over the server's routes", () => {
       flow.setSelected(["mp3"]);
     });
     await waitFor(() => expect(server.settingsRequests).toHaveLength(2));
-    expect(server.settingsRequests[0].signal?.aborted).toBe(true);
+    expect(first(server.settingsRequests).signal?.aborted).toBe(true);
     await act(async () => latest.resolve(available("latest")));
     expect(flow.settingsStatus).toBe("different");
     await act(async () => earlier.resolve(available()));
@@ -559,7 +560,7 @@ describe("the export flow over the server's routes", () => {
     expect(useDawStore.getState().projectEpoch).toBeGreaterThan(
       store.projectEpoch,
     );
-    expect(server.settingsRequests[0].signal?.aborted).toBe(true);
+    expect(first(server.settingsRequests).signal?.aborted).toBe(true);
     await loaded();
     expect(flow.run).toEqual({ kind: "idle" });
     server.reopen();
@@ -616,7 +617,7 @@ describe("the export flow over the server's routes", () => {
     });
     await waitFor(() => expect(flow.loadedGeneration).toBe(1));
     expect
-      .soft(flow.settings?.choices[0].spec)
+      .soft(first(flow.settings?.choices ?? []).spec)
       .toEqual({ ext: "mp3", bitrate_kbps: 128 });
     expect.soft(flow.selected).toEqual(["mp3"]);
     await waitFor(() => expect(flow.settingsStatus).toBe("match"));

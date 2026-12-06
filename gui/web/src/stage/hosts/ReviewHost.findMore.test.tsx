@@ -10,6 +10,7 @@ import {
 import type { Question } from "../../feedback/ask";
 import { useDawStore } from "../../state/dawStore";
 import { answerQuestions } from "../../test/ask";
+import { first } from "../../test/at";
 import { minimalProject, pendingEditView } from "../../test/fixtures";
 import {
   modelStatus,
@@ -165,7 +166,7 @@ describe("Find more in the Review host", () => {
     await waitFor(async () => expect(await button()).toBeEnabled());
     await userEvent.click(await button());
     await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
-    expect(confirm.mock.calls[0][0].message).toContain(
+    expect(first(first(confirm.mock.calls)).message).toContain(
       "the 1 undecided suggestion",
     );
     expect(startPipelineRun).not.toHaveBeenCalled();
@@ -468,7 +469,7 @@ describe("Find more in the Review host", () => {
     await waitFor(async () => expect(await button()).toBeEnabled());
     await userEvent.click(await button());
     await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
-    expect(confirm.mock.calls[0][0].message).toContain(
+    expect(first(first(confirm.mock.calls)).message).toContain(
       "1 undecided suggestion ",
     );
   });

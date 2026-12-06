@@ -25,6 +25,7 @@ import { ModelsProvider } from "../../models/ModelsProvider";
 import { ModelsContext, useModels } from "../../models/useModels";
 import { useDawStore } from "../../state/dawStore";
 import { expectNoA11yViolations } from "../../test/a11y";
+import { first as firstItem } from "../../test/at";
 import { deferred } from "../../test/deferred";
 import { waitForDialogFocus } from "../../test/dialogFocus";
 import { stubMatchMedia } from "../../test/matchMedia";
@@ -749,7 +750,9 @@ describe("HomeScreen", () => {
         recent({ folder_missing: true, path: `${EP}.2` }),
       ]);
       render(<HomeScreen />);
-      const [first] = await screen.findAllByRole("button", { name: REMOVE });
+      const first = firstItem(
+        await screen.findAllByRole("button", { name: REMOVE }),
+      );
       await user.click(first);
       const one = await screen.findByText("Removed from list: Rosa and Maya.");
       await user.click(await screen.findByRole("button", { name: REMOVE }));
@@ -2541,7 +2544,7 @@ describe("HomeScreen", () => {
       expect(options.some((text) => text.includes("Connect agent"))).toBe(true);
       expect(options.some((text) => text.includes("Play / pause"))).toBe(false);
       expect(options.some((text) => text.includes("Go to Edit"))).toBe(false);
-      const first = within(palette).getAllByRole("option")[0];
+      const first = firstItem(within(palette).getAllByRole("option"));
       expect(
         within(palette).getByRole("combobox", { name: "Search commands" }),
       ).toHaveAttribute("aria-activedescendant", first.id);

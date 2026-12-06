@@ -22,6 +22,7 @@ import type { DownloadOutcome } from "../../models/types";
 import { ModelsContext } from "../../models/useModels";
 import { useDawStore } from "../../state/dawStore";
 import { jobMediaKey, mediaKeyOf } from "../../state/jobMedia";
+import { at, first } from "../../test/at";
 import {
   minimalProject,
   pipelineJobSnapshot,
@@ -205,7 +206,7 @@ describe("usePrepareRun auto-run", () => {
     expect(start).not.toHaveBeenCalled();
     rerender({ ingestBusy: false, mediaKey: "a:/a.wav" });
     await waitFor(() => expect(start).toHaveBeenCalledOnce());
-    expect(start.mock.calls[0][1]).toMatchObject({ useWorkingSet: true });
+    expect(first(start.mock.calls)[1]).toMatchObject({ useWorkingSet: true });
     expect(useDawStore.getState().pipelineJob?.id).toBe("j1");
   });
 
@@ -373,7 +374,7 @@ describe("usePrepareRun keep my fixes", () => {
     const { result } = setup();
     await act(async () => result.current.retranscribe());
     expect(start).toHaveBeenCalledOnce();
-    expect(start.mock.calls[0][1]).toMatchObject({
+    expect(first(start.mock.calls)[1]).toMatchObject({
       forceTranscribe: true,
       overwriteEdited: false,
     });
@@ -485,7 +486,7 @@ describe("usePrepareRun keep my fixes", () => {
     await act(async () => result.current.retranscribe());
     await act(async () => result.current.replaceFixes());
     expect(start).toHaveBeenCalledOnce();
-    expect(start.mock.calls[0][1]).toMatchObject({
+    expect(first(start.mock.calls)[1]).toMatchObject({
       forceTranscribe: true,
       overwriteEdited: true,
     });
@@ -536,7 +537,7 @@ describe("usePrepareRun after a model download", () => {
       await waitFor(() => expect(result.current.model?.id).toBe("whisper"));
       arrive();
       await waitFor(() => expect(start).toHaveBeenCalledTimes(2));
-      expect(start.mock.calls[1][1]).toMatchObject({
+      expect(at(start.mock.calls, 1)[1]).toMatchObject({
         fromStep: "transcribe_tracks",
         overwriteEdited: true,
         ...flag,
@@ -551,7 +552,7 @@ describe("usePrepareRun after a model download", () => {
     await waitFor(() => expect(result.current.model?.id).toBe("whisper"));
     arrive();
     await waitFor(() => expect(start).toHaveBeenCalledTimes(2));
-    expect(start.mock.calls[1][1]).toMatchObject({
+    expect(at(start.mock.calls, 1)[1]).toMatchObject({
       fromStep: "tighten_tracks",
       forceTranscribe: false,
       retimeWords: false,
@@ -623,7 +624,7 @@ describe("usePrepareRun word timing", () => {
     expect(start).not.toHaveBeenCalled();
     land();
     await waitFor(() => expect(start).toHaveBeenCalledOnce());
-    expect(start.mock.calls[0][1]).toMatchObject({ retimeWords: true });
+    expect(first(start.mock.calls)[1]).toMatchObject({ retimeWords: true });
     expect(result.current.approximateTiming).toBeNull();
   });
 
@@ -672,7 +673,7 @@ describe("usePrepareRun Run while waiting", () => {
     ws.cfg!.enabled_steps = ["ingest_tracks", "clean_audio"];
     await act(async () => result.current.run("run"));
     expect(result.current.waiting).toBe(true);
-    expect(start.mock.calls[0][1]?.enabledSteps).toEqual([
+    expect(first(start.mock.calls)[1]?.enabledSteps).toEqual([
       "ingest_tracks",
       "clean_audio",
     ]);
@@ -772,7 +773,7 @@ describe("usePrepareRun Try again after a failed start", () => {
     await waitFor(() => expect(result.current.startError).toBe("Network down"));
     await act(async () => result.current.tryAgain());
     expect(start).toHaveBeenCalledTimes(2);
-    expect(start.mock.calls[1][1]).toMatchObject({
+    expect(at(start.mock.calls, 1)[1]).toMatchObject({
       fromStep: "transcribe_tracks",
       forceTranscribe: true,
       overwriteEdited: true,
@@ -785,7 +786,7 @@ describe("usePrepareRun Try again after a failed start", () => {
     await act(async () => result.current.run("run", false, "tighten_tracks"));
     await waitFor(() => expect(result.current.startError).toBe("Network down"));
     await act(async () => result.current.tryAgain());
-    expect(start.mock.calls[1][1]).toMatchObject({
+    expect(at(start.mock.calls, 1)[1]).toMatchObject({
       fromStep: "tighten_tracks",
       forceTranscribe: false,
     });
@@ -804,7 +805,7 @@ describe("usePrepareRun Try again after a failed start", () => {
       }),
     );
     await act(async () => result.current.tryAgain());
-    expect(start.mock.calls[2][1]).toMatchObject({
+    expect(at(start.mock.calls, 2)[1]).toMatchObject({
       fromStep: undefined,
       forceTranscribe: false,
     });
@@ -843,7 +844,7 @@ describe("usePrepareRun refused over hand fixes", () => {
       }),
     );
     await act(async () => result.current.replaceFixes());
-    expect(start.mock.calls[0][1]).toMatchObject({
+    expect(first(start.mock.calls)[1]).toMatchObject({
       fromStep: "transcribe_tracks",
       forceTranscribe: false,
       overwriteEdited: true,
@@ -967,7 +968,7 @@ describe("usePrepareRun with audio added after a run", () => {
       await result.current.run("run", false, undefined, new Set(["clean"]));
     });
     expect(start).toHaveBeenCalledOnce();
-    expect(start.mock.calls[0][1]).toMatchObject({
+    expect(first(start.mock.calls)[1]).toMatchObject({
       skipSteps: expect.arrayContaining(["clean_audio"]),
     });
   });
@@ -984,7 +985,7 @@ describe("usePrepareRun with audio added after a run", () => {
     expect(start).not.toHaveBeenCalled();
     act(() => useDawStore.setState({ pipelineJob: null }));
     await waitFor(() => expect(start).toHaveBeenCalledOnce());
-    expect(start.mock.calls[0][1]).toMatchObject({
+    expect(first(start.mock.calls)[1]).toMatchObject({
       skipSteps: expect.arrayContaining(["align_tracks"]),
     });
   });
@@ -1003,7 +1004,7 @@ describe("Prepare request lifetime", () => {
     await act(async () =>
       result.current.run("run", false, "transcribe_tracks", skipped),
     );
-    const original = structuredClone(start.mock.calls[0]);
+    const original = structuredClone(first(start.mock.calls));
     skipped.clear();
     ws.cfg.config.transcribe = { model: "large-v3-turbo" };
     ws.cfg = pipelineConfig({
@@ -1051,7 +1052,7 @@ describe("Prepare request lifetime", () => {
     ws.cfg = pipelineConfig({ enabled_steps: ["clean_audio"] });
     act(() => useDawStore.setState({ pipelineJob: null }));
     await waitFor(() => expect(start).toHaveBeenCalledOnce());
-    expect(start.mock.calls[0][1]).toMatchObject({
+    expect(first(start.mock.calls)[1]).toMatchObject({
       fromStep: "tighten_tracks",
       config: original?.config,
       enabledSteps: original?.enabled_steps,
@@ -1075,7 +1076,7 @@ describe("Prepare request lifetime", () => {
     expect(start).toHaveBeenCalledOnce();
     await act(async () => result.current.replaceFixes());
     expect(start).toHaveBeenCalledTimes(2);
-    expect(start.mock.calls[1][1]).toMatchObject({
+    expect(at(start.mock.calls, 1)[1]).toMatchObject({
       forceTranscribe: true,
       overwriteEdited: true,
     });
@@ -1197,7 +1198,7 @@ describe("Prepare operation ownership", () => {
     expect(result.current.keepFixes?.names).toEqual(["MAYA"]);
     expect(start).not.toHaveBeenCalled();
     await act(async () => result.current.replaceFixes());
-    const original = structuredClone(start.mock.calls[0]);
+    const original = structuredClone(first(start.mock.calls));
     expect(original[1]).toMatchObject({
       overwriteEdited: true,
       forceTranscribe: true,
@@ -1345,7 +1346,7 @@ it("does not resave old working settings when a stopped request resumes", async 
     config: { transcribe: { model: "small.en" } },
   });
   await act(async () => result.current.run("run"));
-  expect(start.mock.calls[0][1]).toMatchObject({ useWorkingSet: true });
+  expect(first(start.mock.calls)[1]).toMatchObject({ useWorkingSet: true });
   ws.cfg = pipelineConfig({
     enabled_steps: ["clean_audio"],
     unattended: false,

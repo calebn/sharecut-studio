@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { at, first } from "../test/at";
 import { type LaneMarker, layoutMarkers } from "./markerLayout";
 
 const ALL: readonly LaneMarker[] = [
@@ -335,7 +336,9 @@ describe("layoutMarkers target reach", () => {
               root,
             ).filter((item) => item.type === "marker");
             if (items.length < 2) continue;
-            const [a, b] = items.map(effective);
+            const mapped = items.map(effective);
+            const a = at(mapped, 0);
+            const b = at(mapped, 1);
             expect(a.to).toBeLessThanOrEqual(b.from + 1e-9);
           }
         }
@@ -389,7 +392,8 @@ describe("layoutMarkers target reach", () => {
           undefined,
           root,
         );
-        const [clip, pin] = items;
+        const clip = first(items);
+        const pin = at(items, 1);
         expect(pin.reachStart).toBeLessThanOrEqual(
           (pin.left - clip.right) / 2 + 1e-9,
         );

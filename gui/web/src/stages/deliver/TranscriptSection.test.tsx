@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { expectNoA11yViolations } from "../../test/a11y";
+import { first } from "../../test/at";
 import { TranscriptSection } from "./TranscriptSection";
 import {
   SAMPLE_FILES,
@@ -318,7 +319,7 @@ describe("TranscriptSection", () => {
       preview: {
         ...preview.preview,
         shown: Array.from({ length: 6 }, (_, i) => ({
-          ...preview.preview.shown[0],
+          ...first(preview.preview.shown),
           startSec: i * 10,
         })),
       },
