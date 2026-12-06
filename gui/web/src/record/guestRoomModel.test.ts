@@ -1480,6 +1480,87 @@ describe("guestTakes", () => {
     expect(guestTakes(null, me, [], { 0: clip(0, 1) })).toEqual([]);
   });
 
+  const reportedSnapshot = () =>
+    recordSnapshot({
+      state: "stopped",
+      take_index: 0,
+      participants: [host, me],
+      takes: [{ ...take(0, ["p_host", "p_g"]), segment_reports: { p_g: 2 } }],
+    });
+
+  it("keeps saving indeterminate until all reported segments appear", () => {
+    for (const saves of [
+      [],
+      [saved(0)],
+      [saved(0), saved(0)],
+      [saved(0), { ...saved(0), segment: 2 }],
+    ]) {
+      expect(
+        guestTakes(reportedSnapshot(), me, saves, { 0: clip(0, 1000) })[0]
+          ?.people[0]?.line,
+      ).toEqual({
+        kind: "saving-indeterminate",
+      });
+    }
+  });
+
+  it("keeps saving indeterminate for a gap in observed segments without a report", () => {
+    const [row] = guestTakes(
+      snapshot(),
+      me,
+      [saved(0), { ...saved(0), segment: 2 }],
+      { 0: clip(0, 1000) },
+    );
+    expect(row?.people[0]?.line).toEqual({ kind: "saving-indeterminate" });
+  });
+
+  it("shows known progress and then saved when the reported tail arrives", () => {
+    const tail = { ...saved(0), segment: 1 };
+    const clippings = { 0: clip(0, 1000) };
+    expect(
+      guestTakes(
+        reportedSnapshot(),
+        me,
+        [
+          saved(0),
+          { ...tail, state: "saving", chunks: { acked: 1, total: 3 } },
+        ],
+        clippings,
+      )[0]?.people[0]?.line,
+    ).toEqual({ kind: "saving", done: 1, total: 3 });
+    expect(
+      guestTakes(reportedSnapshot(), me, [saved(0), tail], clippings)[0]
+        ?.people[0],
+    ).toMatchObject({ line: { kind: "saved" }, clipTimes: ["0:01"] });
+  });
+
+  it("keeps the legacy empty and single saved segment feedback without a report", () => {
+    const clippings = { 0: clip(0, 1000) };
+    expect(
+      guestTakes(snapshot(), me, [], clippings)[0]?.people[0]?.line,
+    ).toEqual({
+      kind: "saving",
+      done: 0,
+      total: 1,
+    });
+    expect(
+      guestTakes(snapshot(), me, [saved(0)], clippings)[0]?.people[0]?.line,
+    ).toEqual({
+      kind: "saved",
+    });
+  });
+
+  it("omits the current rolling take while recording", () => {
+    expect(
+      guestTakes(
+        { ...reportedSnapshot(), state: "recording" },
+        me,
+        [saved(0)],
+        { 0: clip(0, 1000) },
+      ),
+    ).toEqual([]);
+  });
+
   it("shows saving progress from the chunks until every segment is saved", () => {
     const [row] = guestTakes(
       snapshot(),

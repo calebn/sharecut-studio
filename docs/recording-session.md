@@ -1087,8 +1087,8 @@ Saving:
 - *Guest:* only their own clipping, read from their OPFS keeper metadata for every
   finished take (`useTakeClipping` for the current take, `usePastTakeClipping` for
   earlier ones). The guest room gets a Takes tab in its Comments rail only once one of
-  their takes clipped; it lists the clipped takes with their own line and no Hear.
-  A producer has none. Until a Takes tab exists the rail is named "Comments" (the
+  their takes clipped; it lists the clipped takes with their own line and no Hear. A missing
+  reported or observed segment keeps the own line at Saving, without a made-up percentage. A producer has none. Until a Takes tab exists the rail is named "Comments" (the
   accessible name of the rail, and of the phone sheet); with one it is named "Comments
   and takes". The Comments toggle in the dock reads as pressed only while the Comments
   tab is showing, so on the Takes tab it is not pressed, and pressing it there shows the

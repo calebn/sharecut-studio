@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { expectNoA11yViolations, expectOutsideLiveRegions } from "../test/a11y";
 import { recordParticipant, recordSnapshot } from "../test/fixtures";
+import { stubViewportShell } from "../test/viewportShell";
 import { GuestRoomApp } from "./GuestRoomApp";
 import { roomToneClock } from "./roomTone";
 import type { RecordUploadProgress } from "./upload/useRecordUpload";
@@ -1013,6 +1014,7 @@ describe("GuestRoomApp in the room", () => {
   });
 
   describe("post-take clipping summary", () => {
+    afterEach(() => vi.unstubAllGlobals());
     const takeOne = {
       take_index: 0,
       session_start_wall_ms: 1000,
@@ -1076,6 +1078,93 @@ describe("GuestRoomApp in the room", () => {
       ).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /Hear/ })).toBeNull();
       await expectNoA11yViolations(container);
+    });
+
+    it("keeps my clipped take Saving until its reported rolling tail is acknowledged", async () => {
+      stubViewportShell("phone");
+      const reported = {
+        ...stoppedTake,
+        takes: [{ ...takeOne, segment_reports: { p_g: 2 } }],
+      };
+      const ownPrefix = {
+        take: 0,
+        segment: 0,
+        state: "saved" as const,
+        chunks: null,
+        landFailed: false,
+      };
+      const common = {
+        snapshot: reported,
+        takeClipping: clipped,
+        takeClippings: { 0: clipped },
+        localSegments: 2,
+        localRecording: true,
+        captureSettled: true,
+      };
+      fakeRoom({
+        ...common,
+        upload: {
+          fileAck: false,
+          pending: true,
+          total: 1,
+          acked: 1,
+          seenSegments: 2,
+          segments: [ownPrefix],
+        },
+      });
+      const { rerender } = render(<GuestRoomApp token="t" />);
+      expect(
+        screen.queryByRole("button", { name: "Done" }),
+      ).not.toBeInTheDocument();
+      await openTakes();
+      await userEvent.click(screen.getByRole("button", { name: /Take 1/ }));
+      const tray = screen.getByRole("list", { name: "Takes" });
+      expect(within(tray).getByText("Saving", { exact: true })).toBeVisible();
+      expect(within(tray).queryByText(/^Saved/)).not.toBeInTheDocument();
+      expect(within(tray).queryByRole("progressbar")).not.toBeInTheDocument();
+      fakeRoom({
+        ...common,
+        upload: {
+          fileAck: false,
+          uploading: true,
+          total: 4,
+          acked: 2,
+          seenSegments: 2,
+          segments: [
+            ownPrefix,
+            {
+              ...ownPrefix,
+              segment: 1,
+              state: "saving",
+              chunks: { acked: 1, total: 3 },
+            },
+          ],
+        },
+      });
+      rerender(<GuestRoomApp token="t" />);
+      expect(within(tray).getByText("Saving 33%")).toBeVisible();
+      expect(
+        screen.queryByRole("button", { name: "Done" }),
+      ).not.toBeInTheDocument();
+      fakeRoom({
+        ...common,
+        upload: {
+          fileAck: true,
+          landed: true,
+          total: 4,
+          acked: 4,
+          seenSegments: 2,
+          segments: [ownPrefix, { ...ownPrefix, segment: 1 }],
+        },
+      });
+      rerender(<GuestRoomApp token="t" />);
+      expect(
+        within(tray).getByText("Saved · Clipped 2 times · 1:05, 2:10"),
+      ).toBeVisible();
+      expect(
+        within(tray).queryByRole("button", { name: /Hear/ }),
+      ).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Done" })).toBeVisible();
     });
 
     it("shows nothing for a clean take", () => {

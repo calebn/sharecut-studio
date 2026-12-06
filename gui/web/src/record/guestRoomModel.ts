@@ -4,7 +4,7 @@ import type { RoomAlertInput } from "../system/roomAlertModel";
 import { clockText, type RoomPhase } from "../system/roomPhase";
 import type { RoomSaving } from "../system/roomTileModel";
 import type { RoomPerson, RoomRole } from "../system/roomViewModel";
-import type { TakeInput, TakeLineInput } from "../system/takesTrayModel";
+import type { TakeInput } from "../system/takesTrayModel";
 import { dbToFraction } from "../ui/metering";
 import { NETWORK_COVER_COPY } from "./bootCopy";
 import { hostRoomPhase } from "./hostRoomPhase";
@@ -16,7 +16,7 @@ import {
   type RoomAlertSource,
   roomAlerts,
 } from "./roomAlerts";
-import type { SegmentSave } from "./saveStatus";
+import { ownTakeSaveLine, type SegmentSave } from "./saveStatus";
 import type { RecordParticipant, RecordSnapshot } from "./types";
 import type { KeeperRecoveryActions } from "./upload/useKeeperRecoveryActions";
 import type { RecordUploadProgress } from "./upload/useRecordUpload";
@@ -118,17 +118,6 @@ export function holdsJoinSheet(input: SheetHold): boolean {
   );
 }
 
-function ownLine(saves: readonly SegmentSave[]): TakeLineInput {
-  if (saves.length > 0 && saves.every((save) => save.state === "saved")) {
-    return { kind: "saved" };
-  }
-  const total = saves.reduce((sum, save) => sum + (save.chunks?.total ?? 0), 0);
-  const done = saves.reduce((sum, save) => sum + (save.chunks?.acked ?? 0), 0);
-  return total > 0
-    ? { kind: "saving", done, total }
-    : { kind: "saving", done: 0, total: 1 };
-}
-
 /**
  * The guest's Takes tray: the finished takes in which their own mic clipped,
  * each with only their own line. A clean take is not listed, and nobody
@@ -178,7 +167,10 @@ export function guestTakes(
       people: [
         {
           person: { name: me.display_name, colorIndex },
-          line: ownLine(saves.filter((save) => save.take === take.take_index)),
+          line: ownTakeSaveLine(
+            saves.filter((save) => save.take === take.take_index),
+            take.segment_reports?.[me.participant_id],
+          ),
           clipTimes: clipping.regions.map((region) =>
             clockText(region.startMs / 1000),
           ),

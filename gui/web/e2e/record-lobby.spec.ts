@@ -20,7 +20,7 @@ import {
   recordingWavs,
 } from "./keeperOpfs";
 import { CHROMIUM_FAKE_MEDIA_ARGS } from "./launchOptions";
-import { LAPTOP } from "./recordLiveTake";
+import { LAPTOP, PHONE } from "./recordLiveTake";
 import {
   clickHostTransport,
   createRecordRoom,
@@ -2779,6 +2779,120 @@ test("host stays Saving until every reported segment of a take is acknowledged",
         await expect(
           tray.getByRole("button", { name: "Hear Take 1" }),
         ).toBeVisible();
+      } finally {
+        release.resolve();
+      }
+    });
+  });
+});
+
+test("phone guest own clipped take waits for the actual final segment ACK", async ({
+  browser,
+}) => {
+  await withShareableProject(async (projectPath) => {
+    await withBrowserPages(browser, [LAPTOP, PHONE], async ([host, guest]) => {
+      if (!host || !guest) throw new Error("missing fixture page");
+      await markSharecutE2e(host);
+      await markSharecutE2e(guest);
+      await openProject(host, projectPath, { query: "&e2e=1" });
+      const room = await createRecordRoom(host, projectPath);
+      const view = await openHostRecordRoom(host);
+      await joinAsGuest(guest, room.guest.token, "Ava");
+      const ownAcked = new Set<number>();
+      guest.on("response", async (response) => {
+        if (
+          response.request().method() !== "POST" ||
+          !new URL(response.url()).pathname.endsWith("/upload") ||
+          !response.ok()
+        )
+          return;
+        const ack = (await response.json().catch(() => null)) as {
+          take_index: number;
+          segment_index: number;
+          file_ack?: boolean;
+        } | null;
+        if (ack?.take_index === 0 && ack.file_ack)
+          ownAcked.add(ack.segment_index);
+      });
+      await clickHostTransport(
+        host,
+        view.getByRole("button", { name: "Record", exact: true }),
+        projectPath,
+        "Start",
+        "recording",
+      );
+      await expect(roomPill(guest)).toHaveText(/^\d+:\d{2} · Take 1$/);
+      await expect
+        .poll(
+          async () =>
+            (await hostRecordSnapshot(host, projectPath)).recording_ms,
+        )
+        .toBeGreaterThan(1500);
+      await clickHostTransport(
+        host,
+        view.getByRole("button", { name: "Pause take", exact: true }),
+        projectPath,
+        "Pause",
+        "paused",
+      );
+      await expect.poll(() => [...ownAcked], { timeout: 60_000 }).toEqual([0]);
+      await guest.waitForResponse(
+        (response) =>
+          response.request().method() === "GET" &&
+          new URL(response.url()).pathname.endsWith("/upload") &&
+          response.ok(),
+      );
+      const pausedMs = (await hostRecordSnapshot(host, projectPath))
+        .recording_ms;
+      const release = deferred<void>();
+      let held = false;
+      await guest.route(
+        (url) => url.pathname.endsWith("/upload"),
+        async (route) => {
+          if (route.request().method() === "GET") {
+            held = true;
+            await release.promise;
+          }
+          await route.continue();
+        },
+      );
+      try {
+        await clickHostTransport(
+          host,
+          view.getByRole("button", { name: "Resume recording", exact: true }),
+          projectPath,
+          "Resume",
+          "recording",
+        );
+        await expect(roomPill(guest)).toHaveText(/^\d+:\d{2} · Take 1$/);
+        await expect
+          .poll(
+            async () =>
+              (await hostRecordSnapshot(host, projectPath)).recording_ms,
+          )
+          .toBeGreaterThan(pausedMs + 1500);
+        await stopHostTake(host, view, projectPath);
+        await expect.poll(() => held).toBe(true);
+        expect([...ownAcked]).toEqual([0]);
+        await expect(guest.getByRole("button", { name: "Done" })).toHaveCount(
+          0,
+        );
+        await guest.locator(".sys-room-view-peek").click();
+        await guest.getByRole("tab", { name: "Takes" }).click();
+        await guest
+          .getByRole("button", { name: /^Take 1/, expanded: false })
+          .click();
+        const tray = guest.getByRole("list", { name: "Takes" });
+        await expect(tray.getByText("Saving", { exact: true })).toBeVisible();
+        await expect(tray.getByText(/^Saved/)).toHaveCount(0);
+        await expect(tray.getByRole("progressbar")).toHaveCount(0);
+        release.resolve();
+        await expect
+          .poll(() => [...ownAcked], { timeout: 60_000 })
+          .toEqual([0, 1]);
+        await expect(tray.getByText(/^Saved · Clipped/)).toBeVisible();
+        await expect(tray.getByRole("button", { name: /Hear/ })).toHaveCount(0);
+        await expect(guest.getByRole("button", { name: "Done" })).toBeVisible();
       } finally {
         release.resolve();
       }
