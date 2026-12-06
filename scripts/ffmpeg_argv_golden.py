@@ -207,7 +207,7 @@ class Suite:
         eng = self.engine
         self.record(
             "decode_full_f32",
-            eng.decode_full_f32(self.tone_a, sample_rate=48000, layout=["-ac", "1"]),
+            eng.decode_full_f32(self.tone_a, sample_rate=24000, layout=["-ac", "1"]),
         )
         rate, channels, chunks = eng.stream_pcm_f32(self.tone_a, chunk_frames=30000)
         pcm = np.concatenate(list(chunks))
