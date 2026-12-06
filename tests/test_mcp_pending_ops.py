@@ -284,6 +284,10 @@ def test_review_required_false_and_dry_run_and_timing_validation(pending_project
         mcp_pipeline.apply_ducking_tool(pending_project, timing=cast(Any, "not-a-dict"))
     assert bad_type.value.code == "ducking_bad_param"
 
+    with pytest.raises(CodedValueError) as bad_bool:
+        mcp_pipeline.apply_ducking_tool(pending_project, timing={"attack_sec": True})
+    assert bad_bool.value.code == "ducking_bad_param"
+
 
 def test_propose_commands_conflict_on_stale_baseline_or_missing_track(
     pending_project: str,
