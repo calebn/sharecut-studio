@@ -151,7 +151,6 @@
     "gui/routes/record_upload_http.py::ingest_record_upload_request": 126,
     "gui/routes/review_share.py::daw_ws": 268,
     "gui/server.py::create_app": 270,
-    "pipeline/runner.py::PipelineRunner.run": 133,
     "pipeline/steps.py::mix_with_music": 129,
     "pipeline/steps.py::transcribe_tracks": 193,
     "services/app/gui_launch.py::ensure_viewer": 189,

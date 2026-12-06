@@ -38,6 +38,7 @@ from podcast_mcp.edits.transcript_reuse import (
     run_transcribe_plan,
     track_is_transcribed,
 )
+from podcast_mcp.edits.transcript_search import derive_combined_transcript
 from podcast_mcp.edits.transcript_timing import (
     TranscriptTimingChangedError,
     WordTimingTarget,
@@ -278,9 +279,7 @@ class TranscriptService(WorkspaceService):
         if format == "timestamps":
             return format_transcript_timestamps(p, defaults=self.ws.effective_config())
         if combined:
-            transcript = p.combined_transcript or merge_transcripts_via_engine(
-                p, defaults=self.ws.effective_config(), engine_cls=TranscriptionEngine
-            )
+            transcript = derive_combined_transcript(p, defaults=self.ws.effective_config())
             return transcript.model_dump_json(indent=2)
         import json
 
@@ -322,10 +321,7 @@ class TranscriptService(WorkspaceService):
                 render_lock(self.ws.project, timeout=REQUEST_RENDER_LOCK_TIMEOUT_SEC),
                 self.ws.transaction() as p,
             ):
-                before = p.combined_transcript
                 result = self._write_files(p, wanted, with_text, limits)
-                if p.combined_transcript != before:
-                    self.ws.save()
         except RenderBusyError as exc:
             raise ExportBusyError(
                 "Another export of this project is running. Try again when it finishes."
@@ -384,7 +380,6 @@ class TranscriptService(WorkspaceService):
         with_text: bool,
         limits: CaptionLimits | None,
     ) -> TranscriptExport:
-        """The preview half of an export, rendered from ``p`` (which it may merge in memory)."""
         defaults = self.ws.effective_config()
         limits = limits or _configured_limits(defaults)
         turns = timeline_utterances(p, defaults)

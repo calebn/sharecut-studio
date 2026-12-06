@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.edits.transcript_search import ensure_combined_transcript
+from podcast_mcp.engines.transcript_sync import rebuild_combined
 from podcast_mcp.export.names import sanitize_export_stem
 from podcast_mcp.gui.routes.export_files import list_exported_files
 from podcast_mcp.models import Transcript, TranscriptWord, load_project, save_project
@@ -23,7 +23,7 @@ def test_dotted_project_stem_keeps_detailed_and_readable_formats_distinct(
             words=[TranscriptWord(text="Hello", start=0.0, end=0.5)],
         )
     ]
-    ensure_combined_transcript(project, defaults=load_defaults())
+    rebuild_combined(project, defaults=load_defaults())
     save_project(project, minimal_project)
     ws = ProjectWorkspace.open(minimal_project)
     with write_grant(WriteGrantKind.DISPATCHER):
@@ -55,7 +55,6 @@ def test_dotted_project_stem_keeps_detailed_and_readable_formats_distinct(
 
     def edit_transcript(project) -> None:
         project.transcripts[0].words[0].text = "Changed"
-        ensure_combined_transcript(project, defaults=load_defaults())
 
     with write_grant(WriteGrantKind.DISPATCHER):
         ws.mutate("before identity test edit", "after identity test edit", edit_transcript)

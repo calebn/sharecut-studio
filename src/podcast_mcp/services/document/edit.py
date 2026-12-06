@@ -169,13 +169,9 @@ class EditService(PendingOpsServiceMixin, CutMutatingService):
         use_inaudible_opt: bool | None = None,
     ) -> list[EditDecision]:
         self._require_refine_clear()
-        with self.ws.transaction() as project:
-            saved = project.combined_transcript
-            if not self.search(query, track_id=track_id, speaker=speaker) and (
-                project.combined_transcript == saved
-            ):
+        with self.ws.transaction():
+            if not self.search(query, track_id=track_id, speaker=speaker):
                 return []
-            project.combined_transcript = saved
             return self.ws.mutate(
                 "before cut text match",
                 "after cut text match",

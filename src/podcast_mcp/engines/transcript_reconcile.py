@@ -10,7 +10,10 @@ from podcast_mcp.engines.bleed_text_match import overlap_text_match_losers
 from podcast_mcp.engines.lane_words import WordKey, transcript_word_key, word_key
 from podcast_mcp.engines.pcm_cache import TrackRmsCacheSet
 from podcast_mcp.engines.reconciliation_state import mark_reconciliation_fresh
-from podcast_mcp.engines.transcript_sync import rebuild_combined
+from podcast_mcp.engines.transcript_sync import (
+    combined_inputs_key,
+    rebuild_combined_if_inputs_moved,
+)
 from podcast_mcp.models import EpisodeProject, Transcript, TranscriptWord
 from podcast_mcp.models.words_revision import set_word
 from podcast_mcp.util.progress import (
@@ -249,6 +252,7 @@ def reconcile_transcript(
             project, policy=pol, audibility_map=audibility_map, caches=caches, defaults=defaults
         )
 
+        inputs_before = combined_inputs_key(project)
         result = ReconciliationResult()
         apply_suppression = not dry_run
         for tr in project.transcripts:
@@ -270,7 +274,7 @@ def reconcile_transcript(
                 )
 
         if update_status or apply_suppression:
-            rebuild_combined(project, defaults=defaults)
+            rebuild_combined_if_inputs_moved(project, inputs_before, defaults=defaults)
             mark_reconciliation_fresh(project, defaults=defaults)
             result.applied = True
 

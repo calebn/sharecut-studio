@@ -39,7 +39,6 @@ from podcast_mcp.engines.session_timeline import (
     clip_timeline_overlap_to_source,
     seam_source_clocks_over_clips,
 )
-from podcast_mcp.engines.transcript_sync import rebuild_combined
 from podcast_mcp.models import (
     AppliedEditRecord,
     Clip,
@@ -577,7 +576,6 @@ def apply_restores(
     for plan in plans:
         record = next(r for r in project.editorial.edit_log if r.id == plan.record_id)
         _restore_one(project, record, done, defaults)
-    rebuild_combined(project, defaults=defaults)
     update_timeline_duration(project)
     summary = planned_summary(plans)
     return change_summary(

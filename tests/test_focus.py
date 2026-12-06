@@ -209,7 +209,8 @@ def test_focus_helpers_and_empty_segments():
             )
         ]
     )
-    assert _episode_duration(project) == 12.0
+    segments = macro_focus_segments(project.combined_transcript.utterances)
+    assert _episode_duration(project, segments) == 12.0
     empty = EpisodeProject.create("empty", "/tmp/ws")
     empty.combined_transcript = CombinedTranscript(utterances=[])
     assert propose_focus_cuts(empty, {"focus": {"enabled": True}}) == []

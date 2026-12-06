@@ -9,7 +9,7 @@ shifted or remapped. Consumers that need timeline positions map through
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.engines.ranges import SPAN_EPS_S, overlaps_remove_range
@@ -27,33 +27,39 @@ from podcast_mcp.models import (
     Transcript,
     TranscriptKey,
 )
-from podcast_mcp.models.words_revision import set_words, words_revision
+from podcast_mcp.models.words_revision import set_words
 from podcast_mcp.util.intervals import merge_intervals
+
+MergeWord = tuple[float, float, str, bool]
+MergeTranscript = tuple[str, str | None, str, tuple[MergeWord, ...]]
 
 
 @dataclass(frozen=True, slots=True)
 class CombinedInputsKey:
-    """Identity of the inputs ``merge_transcripts`` reads.
+    """Immutable values read by the combined merge, not a global dirty flag."""
 
-    Covers the words revision, each transcript's object identity with its track_id and source_id,
-    and each track's id and speaker, in order. Word and archive edits are seen only through the
-    words revision (``set_word``, ``set_words``, in-place word assignment); a plain-list ``words``
-    rewritten with ``model_copy(update=)`` is not. ``held`` keeps the transcript objects alive so
-    their ids cannot be reused while the key exists; it is excluded from equality and hashing.
-    """
+    transcripts: tuple[MergeTranscript, ...]
 
-    revision: int
-    transcripts: tuple[tuple[int, str, str | None], ...]
-    tracks: tuple[tuple[str, str | None], ...]
-    held: tuple[Transcript, ...] = field(compare=False, repr=False)
+
+def _merge_word_values(transcript: Transcript) -> tuple[MergeWord, ...]:
+    return transcript.memoize_words(
+        "combined.semantic_inputs",
+        lambda: tuple((w.start, w.end, w.text, w.suppressed) for w in transcript.words),
+    )
 
 
 def combined_inputs_key(project: EpisodeProject) -> CombinedInputsKey:
+    speakers = {track.id: track.speaker or track.id for track in project.tracks}
     return CombinedInputsKey(
-        revision=words_revision(),
-        transcripts=tuple((id(t), t.track_id, t.source_id) for t in project.transcripts),
-        tracks=tuple((tr.id, tr.speaker) for tr in project.tracks),
-        held=tuple(project.transcripts),
+        transcripts=tuple(
+            (
+                t.track_id,
+                t.source_id,
+                speakers.get(t.track_id, t.track_id),
+                _merge_word_values(t),
+            )
+            for t in project.transcripts
+        ),
     )
 
 
@@ -87,7 +93,7 @@ def rebuild_combined_if_inputs_moved(
 ) -> None:
     if (
         project.combined_transcript is None
-        or not project.transcripts
+        or (not project.transcripts and not key_before.transcripts)
         or combined_inputs_key(project) == key_before
     ):
         return

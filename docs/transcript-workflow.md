@@ -15,6 +15,8 @@ Deep dives: [transcript-reconcile.md](transcript-reconcile.md), [transcript-prec
 
 Agent skill hub: [.agents/skills/podcast-transcript-workflow/SKILL.md](../.agents/skills/podcast-transcript-workflow/SKILL.md).
 
+Combined reads derive current per-source text without repairing the persisted artifact. For an initialized transcript, semantic edits update the stored combined before the history snapshot; pure placement and metadata-only changes preserve it. Transcript export never saves its read projection. See [history](history.md) for the distinction between absent, explicit empty and legacy combined-only data.
+
 ## Four layers
 
 | Layer | What it does | Changes text? | Changes audio? | Skill |

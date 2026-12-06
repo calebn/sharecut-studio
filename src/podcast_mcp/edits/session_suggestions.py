@@ -27,7 +27,6 @@ from podcast_mcp.edits.session_gap import open_session_gap
 from podcast_mcp.edits.timeline_ops import plan_ripple_delete, ripple_delete_range
 from podcast_mcp.engines.ranges import SPAN_EPS_S
 from podcast_mcp.engines.track_media import refresh_timeline_duration
-from podcast_mcp.engines.transcript_sync import rebuild_combined
 from podcast_mcp.models import (
     CutSpeech,
     EpisodeProject,
@@ -455,7 +454,6 @@ def _accept_insert(
         )
     comments = _place_comments(project, row.takes, at_sec)
     refresh_timeline_duration(project)
-    rebuild_combined(project, defaults=defaults)
     row.status = "accepted"
     return {
         "suggestion": row.model_dump(mode="json"),
@@ -662,7 +660,6 @@ def _apply_replace(
     placed = _place_takes(project, takes, from_sec)
     comments = _place_comments(project, takes, from_sec)
     refresh_timeline_duration(project)
-    rebuild_combined(project, defaults=defaults)
     comments_not_placed = sum(len(take.comments) for take in row.takes if take.take_index != chosen)
     discarded = discard_unchosen_takes(project, row, chosen)
     row.selected_take = chosen

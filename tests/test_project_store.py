@@ -120,6 +120,42 @@ def _two_track_project(minimal_project):
     return store, project
 
 
+def test_explicit_empty_combined_mirror_is_atomic_and_retryable(minimal_project, monkeypatch):
+    from podcast_mcp.models import CombinedTranscript
+
+    store, project = _two_track_project(minimal_project)
+    cache = project.transcripts_dir() / "combined.json"
+    original = cache.read_bytes()
+    from podcast_mcp.project import store as store_module
+
+    atomic_write = store_module.atomic_write
+
+    def fail_combined(path, writer, **kwargs):
+        if path == cache:
+
+            def fail_after_write(handle):
+                writer(handle)
+                raise OSError("combined mirror failed")
+
+            return atomic_write(path, fail_after_write, **kwargs)
+        return atomic_write(path, writer, **kwargs)
+
+    project.combined_transcript = CombinedTranscript()
+    with monkeypatch.context() as scoped:
+        scoped.setattr(store_module, "atomic_write", fail_combined)
+        with pytest.raises(OSError, match="combined mirror failed"):
+            store.commit(project)
+    assert cache.read_bytes() == original
+    assert store.load().combined_transcript == CombinedTranscript()
+
+    store.commit(project)
+    assert json.loads(cache.read_bytes()) == {"utterances": []}
+    project.combined_transcript = None
+    store.commit(project)
+    assert store.load().combined_transcript is None
+    assert json.loads(cache.read_bytes()) == {"utterances": []}
+
+
 def _cache_stamps(project) -> dict[str, tuple[int, int]]:
     return {
         path.name: (path.stat().st_ino, path.stat().st_mtime_ns)

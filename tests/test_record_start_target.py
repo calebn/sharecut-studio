@@ -659,7 +659,7 @@ def test_a_start_session_moves_review_state_in_a_project_without_clips(
     assert state["chapters"] == [4.5]
 
 
-def test_the_stale_rollback_rebuilds_the_combined_transcript(
+def test_the_stale_rollback_preserves_the_combined_transcript(
     minimal_project, sample_wav, tmp_workspace
 ):
     ws = _seed(minimal_project, sample_wav)
@@ -675,10 +675,11 @@ def test_the_stale_rollback_rebuilds_the_combined_transcript(
     with (
         patch.object(RecordLandingService, "_ack_generation_current", generation_current),
         patch.object(RecordLandingService, "_mark_registered_landing", lambda *_a, **_k: False),
-        patch("podcast_mcp.services.record.landing.rebuild_combined") as rebuilt,
+        patch("podcast_mcp.engines.transcript_sync.merge_transcripts_via_engine") as rebuilt,
     ):
         _land(ws)
-    assert rebuilt.call_count >= 2
+    assert rebuilt.call_count == 0
+    assert ws.project.combined_transcript is None
 
 
 def test_opening_time_inside_a_pending_replace_range_is_refused(

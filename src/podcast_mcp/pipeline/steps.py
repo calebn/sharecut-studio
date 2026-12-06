@@ -48,7 +48,7 @@ from podcast_mcp.pipeline.mix_stems import (
     refresh_non_dialogue_stems as _refresh_segment_lane_stems,
 )
 from podcast_mcp.pipeline.results import StepOutcome, StepReuse
-from podcast_mcp.util.atomic_json import write_json_atomic, write_text_atomic
+from podcast_mcp.util.atomic_json import write_json_atomic
 from podcast_mcp.util.atomic_render import render_atomic
 from podcast_mcp.util.batch_scope import batch_scope, frozen_state
 from podcast_mcp.util.coded_error import CodedValueError
@@ -405,10 +405,11 @@ def reconcile_transcript(project: EpisodeProject, defaults: dict[str, Any]) -> S
 
 
 def merge_transcript(project: EpisodeProject, defaults: dict[str, Any]) -> StepSummary:
-    engine = TranscriptionEngine(defaults=defaults)
-    project.combined_transcript = engine.merge_transcripts(project)
-    out = project.transcripts_dir() / "combined.json"
-    write_text_atomic(out, project.combined_transcript.model_dump_json(indent=2))
+    if project.transcripts or project.combined_transcript is None:
+        from podcast_mcp.engines.transcript_sync import rebuild_combined
+
+        rebuild_combined(project, defaults=defaults)
+    assert project.combined_transcript is not None
     utts = project.combined_transcript.utterances or []
     return f"{len(utts)} utterances"
 

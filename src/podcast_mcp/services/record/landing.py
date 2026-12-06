@@ -45,7 +45,6 @@ from podcast_mcp.engines.render_invalidations import record_invalidation
 from podcast_mcp.engines.room_tone import room_tone_source_id
 from podcast_mcp.engines.track_ids import slug_track_id
 from podcast_mcp.engines.track_media import refresh_timeline_duration
-from podcast_mcp.engines.transcript_sync import rebuild_combined
 from podcast_mcp.models import (
     EpisodeProject,
     InsertAnchor,
@@ -1436,8 +1435,6 @@ class RecordLandingService:
                 first = not landed_before
                 session_params.update(session_number=number, session_first=first)
                 refresh_timeline_duration(project)
-                if shifted:
-                    rebuild_combined(project, defaults=self.workspace.effective_config())
                 if touched:
                     record_invalidation(project, track_ids=sorted(touched), reason="other")
                 if fallback and align is not None:
@@ -1658,8 +1655,6 @@ class RecordLandingService:
             defaults=defaults,
             keep_comment_ids=self._own_comment_ids(self._snapshot()),
         )
-        if closed:
-            rebuild_combined(project, defaults=defaults)
         return closed
 
     def _require_last_take(self, project: EpisodeProject, take: int) -> None:

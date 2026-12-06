@@ -9,7 +9,7 @@ from itertools import pairwise
 from typing import Any
 
 from podcast_mcp.config.defaults import EffectiveConfig
-from podcast_mcp.edits.transcript_search import ensure_combined_transcript
+from podcast_mcp.edits.transcript_search import derive_combined_transcript
 from podcast_mcp.engines.session_timeline import SessionTimeline, clip_plays_lane
 from podcast_mcp.engines.utterance_runs import transcript_word_runs
 from podcast_mcp.export.readable_transcript import ReadableEntry, readable_turns
@@ -107,7 +107,7 @@ def timeline_utterances(
     """
     if window is not None:
         return _windowed_utterances(project, window)
-    combined = ensure_combined_transcript(project, defaults=defaults)
+    combined = derive_combined_transcript(project, defaults=defaults)
     st = SessionTimeline(project)
     out: list[TimelineUtterance] = []
     for u in combined.utterances:

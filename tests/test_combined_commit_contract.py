@@ -1,28 +1,18 @@
 """Pin ``combined_transcript`` after each command that can rewrite it (#1849 S0).
 
-Every expectation is what ``develop`` does, measured by running the command
-(``tests/combined_contract_helpers.py::observe``), not what the design wants. A row changed by a
-later slice (S2 hook, S3 call-site deletion) is re-pinned to the measured new behavior and keeps
-its id, with ``Case.s2_changes`` or ``Case.s3_untouched`` naming the states that moved. Each command runs through its real entry point from three entry states.
+Historical row IDs retain the measured S0-S5 behaviors. S6 re-pins only the owner-approved
+lifecycle: placement/no-op mutations preserve the entering value; actual semantic changes
+refresh an initialized combined; ordinary commands do not initialize an absent one.
+Each command runs through its real entry point from three entry states.
 
-* ``fresh``: combined equals ``merge_transcripts`` of the project.
-* ``stale``: combined deliberately differs from the merge (a pipeline that paused at a gate,
-  a legacy file, a canned seed).
-* ``none``: combined is ``None`` and, for a command that works without words, the project has
-  no transcripts at all. A command that edits words keeps its transcripts here, with a ``None``
-  combined, because it cannot run without them.
+* ``fresh``: combined equals the merge of the project.
+* ``stale``: combined deliberately differs from the merge.
+* ``none``: combined is absent; commands that edit words still have source transcripts.
 
-For each, the stored value must agree in memory, in ``episode.sharecut``, in
-``transcripts/combined.json``, in the after-history snapshot, and after undo then redo.
-
-Two quirks of today's behavior are named in the ids, because the refactor must either keep or
-knowingly change them:
-
-* ``h1`` (normalizing rebuild): a command that moved no merge input still calls
-  ``rebuild_combined``, which refreshes a stale combined and turns ``None`` into an empty
-  transcript.
-* ``h2`` (never rebuilds): a command that changes words but never calls ``rebuild_combined``
-  leaves a stale or ``None`` combined as it was.
+Assert memory, canonical project, cache mirror, history snapshot and undo/redo. An initialized
+empty transcript mirrors empty data, while absence leaves an existing cache untouched.
+Historical ``h1`` marks placement-only normalization; ``h2`` marks commands that formerly
+did not rebuild. IDs record those origins even when S6 removes the old quirk.
 """
 
 from __future__ import annotations
@@ -50,6 +40,7 @@ from combined_contract_helpers import (
     observe,
     open_workspace,
     run_case,
+    saved_combined,
     texts,
 )
 from pause_policy_public_helpers import (
@@ -224,6 +215,7 @@ WORD_CASES = [
         lambda ws: AnalysisService(ws).suppress_low_audibility(),
         (),
         arrange=_every_word_suppressed,
+        quirk="h1",
         may_commit_nothing=True,
     ),
     Case(
@@ -241,7 +233,6 @@ WORD_CASES = [
         stale=UNTOUCHED,
         none=UNTOUCHED,
         quirk="h2",
-        s2_changes=(State.STALE,),
     ),
 ]
 
@@ -937,10 +928,15 @@ def test_a_render_preview_outside_a_commit_rebuilds_combined_after_its_reconcile
     state: State, tmp_path: Path, ten_second_silence_wav: Path
 ) -> None:
     ws = open_workspace(tmp_path / "ep", ten_second_silence_wav, state)
+    stored = ws.project.combined_transcript
     project = ws.checkpoint()
     rerender_preview(project, defaults=ws.effective_config())
-    assert texts(project.combined_transcript) == ()
-    assert project.combined_transcript == merged(project)
+    if state is State.NONE:
+        assert project.combined_transcript is None
+    else:
+        assert texts(project.combined_transcript) == ()
+        assert project.combined_transcript == merged(project)
+    assert saved_combined(ws) == stored
 
 
 def _glossary_context(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1127,7 +1123,7 @@ def test_set_track_meta_patches_the_stored_speaker_in_place_without_a_rebuild(
 
 
 @pytest.mark.parametrize("state", [State.STALE], ids=lambda state: f"{state}")
-def test_empty_rebuild_leaves_the_stale_combined_json_file_in_place(
+def test_legacy_combined_only_survives_gap_delete(
     state: State, tmp_path: Path, ten_second_silence_wav: Path
 ) -> None:
     case = next(c for c in TIMELINE_CASES if c.name == "gap_delete_lane_without_transcript")
@@ -1135,12 +1131,17 @@ def test_empty_rebuild_leaves_the_stale_combined_json_file_in_place(
         open_workspace(tmp_path / "ep", ten_second_silence_wav, state, arrange=case.arrange),
         case.run,
     )
-    assert texts(seen.memory) == ()
-    assert texts(seen.saved) == ()
-    assert texts(seen.snapshot) == ()
-    assert seen.entry_json is not None
-    assert seen.combined_json == seen.entry_json
-    assert seen.combined_json != json_of(seen.memory)
+    assert seen.entry is not None
+    assert_channels(seen, seen.entry)
+
+
+def test_semantic_empty_mirrors_and_undo_redo(tmp_path: Path, ten_second_silence_wav: Path) -> None:
+    seen = observe(
+        open_workspace(tmp_path / "ep", ten_second_silence_wav, State.STALE),
+        lambda ws: AnalysisService(ws).suppress_low_audibility(),
+    )
+    assert seen.memory is not None and not seen.memory.utterances
+    assert_channels(seen, seen.expected_rebuilt)
 
 
 DRY_RUN_CASES = [

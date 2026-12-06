@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterator
-from contextlib import ExitStack, contextmanager
+from contextlib import contextmanager
 from unittest.mock import patch
 
 import pytest
@@ -830,6 +830,11 @@ def test_a_decided_session_cannot_be_accepted_again(ws) -> None:
 
 def test_the_combined_transcript_is_rebuilt_once(ws) -> None:
     _words(ws, "host", ("hello", 2.5, 2.9))
+    from podcast_mcp.engines.transcript_sync import rebuild_combined
+
+    ws.mutate(
+        "before merge", "after merge", lambda p: rebuild_combined(p, defaults=ws.effective_config())
+    )
     sid = _stage_replace(ws, 2.0, 4.0, {0: [("host", 0.0, 3.0)]})
     calls: list[int] = []
 
@@ -899,23 +904,15 @@ def _project_with_comment_and_words(ws) -> EpisodeProject:
     return ws.project
 
 
-_REBUILD_BINDINGS = (
-    "podcast_mcp.engines.transcript_sync",
-    "podcast_mcp.edits.timeline_ops",
-    "podcast_mcp.edits.session_suggestions",
-    "podcast_mcp.edits.cut_application",
-    "podcast_mcp.edits.strip_silence",
-    "podcast_mcp.edits.edit_log",
-)
-
-
 @contextmanager
 def _counting_every_rebuild(calls: list[int]) -> Iterator[None]:
-    with ExitStack() as stack:
-        for module in _REBUILD_BINDINGS:
-            stack.enter_context(
-                patch(f"{module}.rebuild_combined", lambda *a, **k: calls.append(1))
-            )
+    from podcast_mcp.engines.transcript_sync import merge_transcripts_via_engine
+
+    def count(*args, **kwargs):
+        calls.append(1)
+        return merge_transcripts_via_engine(*args, **kwargs)
+
+    with patch("podcast_mcp.engines.transcript_sync.merge_transcripts_via_engine", count):
         yield
 
 

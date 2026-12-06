@@ -12,13 +12,13 @@ from typing import Any, Literal
 
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.tighten_reasons import is_filler_reason
-from podcast_mcp.edits.transcript_search import ensure_combined_transcript
+from podcast_mcp.edits.transcript_search import derive_combined_transcript
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.play_audit import premix_path
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.waveform_media import track_pyramid
 from podcast_mcp.engines.waveform_pyramid import PyramidMeta, pyramid_peak
-from podcast_mcp.models import EpisodeProject, SocialClipCandidate
+from podcast_mcp.models import CombinedTranscript, EpisodeProject, SocialClipCandidate
 from podcast_mcp.util.atomic_file import publish_completed_file
 from podcast_mcp.util.atomic_json import write_text_atomic
 from podcast_mcp.util.coded_error import CodedValueError
@@ -177,14 +177,13 @@ def _score_utterance(
     return min(1.0, max(0.0, score)), reasons
 
 
-def _episode_duration(project: EpisodeProject) -> float:
+def _episode_duration(project: EpisodeProject, combined: CombinedTranscript) -> float:
     best = 0.0
     for t in project.tracks:
         if t.media and t.media.duration_sec:
             best = max(best, t.media.duration_sec)
     if best > 0:
         return best
-    combined = project.combined_transcript
     if combined and combined.utterances:
         return combined.utterances[-1].end
     return 0.0
@@ -211,8 +210,8 @@ def propose_social_clips(
     cfg = defaults.get("social_clips", {})
     min_sec, max_sec = _platform_limits(defaults, platform)
     limit = max_clips or int(cfg.get("max_candidates", 12))
-    combined = ensure_combined_transcript(project, defaults=defaults)
-    duration_sec = _episode_duration(project)
+    combined = derive_combined_transcript(project, defaults=defaults)
+    duration_sec = _episode_duration(project, combined)
     st = SessionTimeline(project)
     pyramids: _PyramidCache = {}
     by_track: dict[str, list[tuple[SourceSec, SourceSec]]] = {}

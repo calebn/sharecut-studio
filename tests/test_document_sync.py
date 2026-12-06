@@ -1189,7 +1189,7 @@ def test_document_correct_and_suppress_transcript(minimal_project):
     assert suppressed["ok"]
     ws4 = ProjectWorkspace.open(minimal_project)
     assert ws4.project.transcripts[0].words[0].suppressed is True
-    assert ws4.project.combined_transcript is not None
+    assert ws4.project.combined_transcript is None
 
     unsuppressed = svc.submit(
         DocumentCommand(

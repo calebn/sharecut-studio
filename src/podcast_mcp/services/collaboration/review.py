@@ -169,15 +169,9 @@ class ReviewService:
         no_history = HistoryListResult(
             cursor=0, head_id="", can_undo=False, can_redo=False, entries=[], groups=[]
         )
-        project = self.ws.project
-        # Building the view caches the merged transcript on the project; undo that.
-        cached_transcript = project.combined_transcript
-        try:
-            dumped = dump_projection_in_place(
-                self.ws, projection="full", audience="guest", history=no_history
-            )
-        finally:
-            project.combined_transcript = cached_transcript
+        dumped = dump_projection_in_place(
+            self.ws, projection="full", audience="guest", history=no_history
+        )
         return build_timeline_snapshot(dumped)
 
     def _clean_uncommitted_media(

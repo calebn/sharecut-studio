@@ -30,7 +30,7 @@ from podcast_mcp.edits.session_air import SessionAir
 from podcast_mcp.edits.source_removals import ScopeChangedAtApproval
 from podcast_mcp.edits.speech_energy_guard import PeerSpeechBlocked
 from podcast_mcp.edits.tighten_reasons import is_pause_reason
-from podcast_mcp.edits.transcript_search import ensure_combined_transcript, search_transcript
+from podcast_mcp.edits.transcript_search import derive_combined_transcript, search_transcript
 from podcast_mcp.engines.session_timeline import SessionTimeline, clip_plays_lane
 from podcast_mcp.models import (
     CombinedTranscript,
@@ -723,7 +723,7 @@ def cut_utterance(
     defaults: EffectiveConfig,
 ) -> EditDecision:
     tid, source_id, start, end, text = time_range_from_utterance(
-        ensure_combined_transcript(project, defaults=defaults), utterance_index
+        derive_combined_transcript(project, defaults=defaults), utterance_index
     )
     return _cut_transcript_source_range(
         project,
@@ -802,7 +802,7 @@ def _cut_transcript_source_range(
 
 
 def format_transcript_timestamps(project: EpisodeProject, *, defaults: EffectiveConfig) -> str:
-    combined = ensure_combined_transcript(project, defaults=defaults)
+    combined = derive_combined_transcript(project, defaults=defaults)
     return "\n".join(
         f"[{i}] {u.start:.2f}-{u.end:.2f}s {u.speaker} ({u.track_id}): {u.text}"
         for i, u in enumerate(combined.utterances)
