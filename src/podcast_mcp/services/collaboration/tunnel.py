@@ -432,7 +432,7 @@ class TunnelClient:
         streams: dict[str, TextWsStream],
     ) -> None:
         """Dial the local GUI guest WS and bridge text frames both ways."""
-        import websockets  # type: ignore[import-untyped]
+        import websockets
         from websockets.exceptions import ConnectionClosed
 
         stream_id = str(open_data.get("id") or "")
@@ -557,7 +557,7 @@ class TunnelClient:
     async def _run_once(self) -> None:
         """Single connect → hello → register → proxy until disconnect."""
         import httpx
-        import websockets  # type: ignore[import-untyped]
+        import websockets
 
         cfg = self._cfg
         if self._enrollment is not None:

@@ -193,8 +193,8 @@ def read_bucket_cors(client: Any, bucket: str) -> list[dict[str, Any]] | None:
 
 def make_admin_client(cfg: ObjectStoreConfig, creds: AdminCredentials) -> Any:
     try:
-        import boto3  # type: ignore[import-untyped]
-        from botocore.client import Config  # type: ignore[import-untyped]
+        import boto3
+        from botocore.client import Config
     except ImportError as exc:
         raise BucketSetupError(
             "boto3 is required; install with: pip install 'podcast-mcp[object-store]'"
