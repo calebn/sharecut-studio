@@ -2006,8 +2006,8 @@ cannot. Every button runs the same `record.*` command as the palette.
   question in a dialog. The palette's **Stop recording** runs without the question.
 - **Saving status.** After Stop, a list names each recorded participant (never
   a producer) with "Saving to project…" or "Saved to project", one line per
-  segment when a participant has several (`saveStatus.ts`).
-  The host's own recording reads the same way beside it.
+  segment when a participant has several (`saveStatus.ts`). The host's own recording reads the same way. The room and Takes tray count a person as saved only after all expected segment indices have file ACKs.
+  Expected indices include all reported segments and any higher observed index. The tray shows Saving without a percentage while a segment row is missing.
 - **Land.** There is no Land button. The server lands each segment on its file
   ACK, so a saved recording reaches the timeline on its own. When that land
   fails, the take's row in the Takes tray shows **Retry** on that person's line,

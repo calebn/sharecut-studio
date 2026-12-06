@@ -100,8 +100,18 @@ describe("recordBadge", () => {
       } as Partial<RecordSnapshot>,
       {
         hostSegments: [
-          { take_index: 0, participant_id: "p_host", file_ack: true },
-          { take_index: 0, participant_id: "a", file_ack: false },
+          {
+            take_index: 0,
+            segment_index: 0,
+            participant_id: "p_host",
+            file_ack: true,
+          },
+          {
+            take_index: 0,
+            segment_index: 0,
+            participant_id: "a",
+            file_ack: false,
+          },
         ],
       },
     );
@@ -110,6 +120,38 @@ describe("recordBadge", () => {
       progress: 0.5,
       alert: false,
     });
+  });
+
+  it("keeps the stopped badge saving until the reported rolling tail is acknowledged", () => {
+    const snapshot: Partial<RecordSnapshot> = {
+      state: "stopped",
+      take_index: 0,
+      takes: [
+        {
+          take_index: 0,
+          session_start_wall_ms: 0,
+          session_start_iso: "t",
+          stopped_wall_ms: 1_216_000,
+          pauses: [],
+          consented_participant_ids: ["p_host"],
+          segment_reports: { p_host: 2 },
+        },
+      ],
+    };
+    const prefix = {
+      take_index: 0,
+      segment_index: 0,
+      participant_id: "p_host",
+      acked_parts: [0],
+      file_ack: true,
+    };
+    const tail = { ...prefix, segment_index: 1 };
+    expect(
+      recordBadge(roomOf(snapshot, { hostSegments: [prefix] }), source),
+    ).toEqual({ kind: "saving", progress: 0, alert: false });
+    expect(
+      recordBadge(roomOf(snapshot, { hostSegments: [prefix, tail] }), source),
+    ).toEqual({ kind: "idle" });
   });
 
   it("leaves the ring unfilled when a stopped take has nobody to save", () => {

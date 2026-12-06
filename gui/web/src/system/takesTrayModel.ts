@@ -10,6 +10,7 @@ import type { StatusRowState } from "./StatusRow";
 export type TakeLineInput =
   | { kind: "saved" }
   | { kind: "saving"; done: number; total: number }
+  | { kind: "saving-indeterminate" }
   | { kind: "offline" }
   | { kind: "land-failed" };
 
@@ -95,6 +96,8 @@ export function takeLine(entry: TakePersonInput): TakeLine {
         retry: false,
       };
     }
+    case "saving-indeterminate":
+      return { ...base, state: "running", detail: "Saving", retry: false };
     case "offline":
       return {
         ...base,
@@ -120,6 +123,9 @@ function aggregate(
   if (lines.some((line) => line.state === "failed")) return { state: "failed" };
   const running = lines.filter((line) => line.state === "running");
   if (running.length > 0) {
+    if (running.some((line) => line.progress === undefined)) {
+      return { state: "running" };
+    }
     const total = lines.reduce(
       (sum, line) => sum + (line.state === "done" ? 1 : (line.progress ?? 0)),
       0,

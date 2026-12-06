@@ -46,6 +46,8 @@ function lineOf(
       return { kind: "land-failed" };
     case "saving":
       return { kind: "saving", ...progressOf(rows) };
+    case "saving-indeterminate":
+      return { kind: "saving-indeterminate" };
     case "waiting":
       return open ? { kind: "saving", done: 0, total: 1 } : { kind: "offline" };
   }

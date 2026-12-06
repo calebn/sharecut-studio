@@ -5,7 +5,7 @@ import {
   preRollLeftMs,
   preRollNumeral,
 } from "./preRollClock";
-import type { SegmentAckRow } from "./saveStatus";
+import { type SegmentAckRow, segmentCoverage } from "./saveStatus";
 import type { RecordSnapshot } from "./types";
 
 type PhaseOptions = {
@@ -18,10 +18,10 @@ export function takeSaveCounts(
   snapshot: RecordSnapshot,
   segments: readonly SegmentAckRow[],
 ): { saved: number; total: number } {
-  const roster = new Set(
-    snapshot.takes?.find((take) => take.take_index === snapshot.take_index)
-      ?.consented_participant_ids ?? [],
+  const take = snapshot.takes?.find(
+    (take) => take.take_index === snapshot.take_index,
   );
+  const roster = new Set(take?.consented_participant_ids ?? []);
   const rows = segments.filter(
     (row) =>
       row.take_index === snapshot.take_index &&
@@ -29,10 +29,12 @@ export function takeSaveCounts(
   );
   const people = new Set(rows.map((row) => row.participant_id));
   const done = new Set(
-    [...people].filter((id) =>
-      rows
-        .filter((row) => row.participant_id === id)
-        .every((row) => row.file_ack),
+    [...people].filter(
+      (id) =>
+        segmentCoverage(
+          rows.filter((row) => row.participant_id === id),
+          take?.segment_reports?.[id],
+        ).fileAck,
     ),
   );
   return { saved: done.size, total: Math.max(roster.size, people.size) };
