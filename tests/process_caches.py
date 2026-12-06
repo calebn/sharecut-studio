@@ -84,6 +84,14 @@ ISOLATED: dict[str, str] = {
     "podcast_mcp.engines.bleed_gate:_WARNED": (
         "Keyed by track id and reasons; a test that asserts the warning must see the first one."
     ),
+    "podcast_mcp.project.store:_SNAPSHOT_NORM_CACHE": (
+        "Keyed by resolved snapshot path and file_stamp; tests rewrite snapshot files at the same "
+        "path inside one clock tick, so each test starts empty."
+    ),
+    "podcast_mcp.engines.utterance_runs:_MERGED_ROWS_CACHE": (
+        "Keyed by words revision, transcript identities, and track speakers; cleared between "
+        "tests so retained Transcript references do not leak across tests."
+    ),
 }
 
 SHARED: dict[str, str] = {

@@ -282,6 +282,9 @@ def build_project_view(
     return ProjectView(**fields, tracks=track_views)
 
 
+_DEFAULT_BUILD_PROJECT_VIEW = build_project_view
+
+
 def dump_project_projection(
     source: Path | ProjectWorkspace,
     *,
@@ -367,6 +370,10 @@ def dump_project_projection(
         return base
     # A view build is read-only, so each recording's path is resolved once, not per clip.
     with batch_scope():
+        if build_project_view is not _DEFAULT_BUILD_PROJECT_VIEW:
+            return build_project_view(
+                ws, projection=proj, history=history, audience=audience
+            ).model_dump()
         fields, track_views = _assemble_project_view_fields(
             ws, projection=proj, history=history, audience=audience
         )
