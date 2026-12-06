@@ -417,6 +417,10 @@
   font-size: var(--font-size-small);
 }
 
+.dv-clip-actions {
+  flex-wrap: wrap;
+}
+
 .dv-clip-approved {
   display: inline-flex;
   align-items: center;
