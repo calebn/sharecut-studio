@@ -832,6 +832,7 @@ def optimize_timeline_cut_range(
     *,
     config: InaudibleCutConfig | None = None,
     force_enabled: bool | None = None,
+    timeline: SessionTimeline | None = None,
     defaults: EffectiveConfig,
 ) -> OptimizedCutRange:
     if timeline_end <= timeline_start:
@@ -839,19 +840,14 @@ def optimize_timeline_cut_range(
             "timeline_end must be after timeline_start. Pick a timeline_end later than timeline_start.",
             code="range_end_before_start",
         )
-    st = SessionTimeline(project)
+    st = timeline or SessionTimeline(project)
     source_start = st.timeline_to_source(track_id, TimelineSec(timeline_start))
     source_end = st.timeline_to_source(track_id, TimelineSec(timeline_end))
     if source_start is None or source_end is None or source_end <= source_start:
         track = project.track_by_id(track_id)
+        mode: CutMode = detect_track_cut_mode(track) if track else "waveform_only"
         return OptimizedCutRange(
-            start=timeline_start,
-            end=timeline_end,
-            mode=detect_track_cut_mode(track) if track else "waveform_only",
-            shifted_start_ms=0.0,
-            shifted_end_ms=0.0,
-            confidence=0.0,
-            details={"strategy": "passthrough"},
+            timeline_start, timeline_end, mode, 0.0, 0.0, 0.0, {"strategy": "passthrough"}
         )
     cfg = config or InaudibleCutConfig.from_defaults(defaults=defaults)
     enabled = _effective_cut_optimization_enabled(cfg, force_enabled)
@@ -864,22 +860,29 @@ def optimize_timeline_cut_range(
         force_enabled=enabled,
         defaults=defaults,
     )
+    out_start = (
+        float(st.source_to_timeline_clamped(track_id, SourceSec(optimized.start)))
+        if enabled
+        else timeline_start
+    )
+    out_end = (
+        float(st.source_to_timeline_clamped(track_id, SourceSec(optimized.end)))
+        if enabled
+        else timeline_end
+    )
     return OptimizedCutRange(
-        start=(
-            _source_to_timeline(project, track_id, optimized.start) if enabled else timeline_start
-        ),
-        end=(_source_to_timeline(project, track_id, optimized.end) if enabled else timeline_end),
-        mode=optimized.mode,
-        shifted_start_ms=(optimized.start - source_start) * 1000.0,
-        shifted_end_ms=(optimized.end - source_end) * 1000.0,
-        confidence=optimized.confidence,
-        details=optimized.details,
+        out_start,
+        out_end,
+        optimized.mode,
+        (optimized.start - source_start) * 1000.0,
+        (optimized.end - source_end) * 1000.0,
+        optimized.confidence,
+        optimized.details,
     )
 
 
 def recommend_micro_fades(
     config: InaudibleCutConfig | None = None, *, defaults: EffectiveConfig
 ) -> dict[str, int]:
-    cfg = config or InaudibleCutConfig.from_defaults(defaults=defaults)
-    fade = max(1, cfg.micro_fade_ms)
+    fade = max(1, (config or InaudibleCutConfig.from_defaults(defaults=defaults)).micro_fade_ms)
     return {"fade_in_ms": fade, "fade_out_ms": fade}

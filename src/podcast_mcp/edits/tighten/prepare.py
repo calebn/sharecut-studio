@@ -79,6 +79,7 @@ class _PreparedCut:
     reason: str
     review_required: bool
     heard_pause: float | None = None
+    pause_verified_for_coalesce: bool = False
     peer_observation_span: tuple[float, float] | None = None
     peers_speaking: bool = False
 
@@ -141,7 +142,7 @@ def _prepare_candidate(
     audio_caches: Mapping[str, TrackAudioCache] | None = None,
     session_air: SessionAir | None = None,
     timeline_caches: TrackRmsCacheSet | None = None,
-    force_enabled: bool | None = None,
+    timeline: SessionTimeline | None = None,
     _retention_retry: bool = False,
 ) -> _PreparedCut | CutRejected:
     """Waveform-optimize, risk-assess and edge-check one candidate. Read-only w.r.t.
@@ -170,7 +171,6 @@ def _prepare_candidate(
         cache=jump_cache,
         audio_cache=audio_cache,
         word_index=word_index,
-        force_enabled=force_enabled,
     )
     cut_start, cut_end = opt.start, opt.end
     if candidate.strictly_bounded:
@@ -251,24 +251,25 @@ def _prepare_candidate(
         return gated
     plan, guard, flags = gated.plan, gated.guard, gated.flags
     peer_observation_span = None
+    pause_verified_for_coalesce = False
     measured: ResolvedCutScope | None = None
     if _clamp_to_candidate(candidate, plan.start, plan.end) != (plan.start, plan.end):
         return CutRejected("bounds")
     if candidate.cut_kind == "pause" and not mute_mode:
+        st = timeline or (session_air.timeline if session_air else None) or SessionTimeline(project)
         words = cut_placement.pause_words(
-            project, candidate.track_id, candidate.start, candidate.gap_end or candidate.end
+            project,
+            candidate.track_id,
+            candidate.start,
+            candidate.gap_end or candidate.end,
+            timeline=st,
         )
         if isinstance(words, CutRejected):
             return words
         before, after = words
-        timeline = SessionTimeline(project)
-        before_span = timeline.exact_source_span(
-            track_id, SourceSec(before.start), SourceSec(before.end)
-        )
-        after_span = timeline.exact_source_span(
-            track_id, SourceSec(after.start), SourceSec(after.end)
-        )
-        span = timeline.exact_source_span(track_id, SourceSec(plan.start), SourceSec(plan.end))
+        before_span = st.exact_source_span(track_id, SourceSec(before.start), SourceSec(before.end))
+        after_span = st.exact_source_span(track_id, SourceSec(after.start), SourceSec(after.end))
+        span = st.exact_source_span(track_id, SourceSec(plan.start), SourceSec(plan.end))
         if before_span is None or after_span is None or span is None:
             return CutRejected("source_geometry")
         air = session_air or SessionAir(
@@ -277,6 +278,7 @@ def _prepare_candidate(
                 **(audio_caches or {}),
                 **({track_id: audio_cache} if audio_cache is not None else {}),
             },
+            timeline=st,
         )
         splice_fade_ms = recommend_cut_fade_ms(
             project,
@@ -288,26 +290,28 @@ def _prepare_candidate(
             cache=jump_cache,
             audio_cache=audio_cache,
         )
-        held = cut_placement.held_pause_observation_span(
-            project,
-            EditDecision(
-                id=candidate.hit_id,
-                track_id=track_id,
-                start=plan.start,
-                end=plan.end,
-                crossfade_ms=splice_fade_ms,
-                timebase="source",
-            ),
-            span,
-            words,
-            defaults,
+        held_edit = EditDecision(
+            id=candidate.hit_id,
+            track_id=track_id,
+            start=plan.start,
+            end=plan.end,
+            crossfade_ms=splice_fade_ms,
+            timebase="source",
+        )
+        held_args = (project, held_edit, span, words, defaults)
+        held = (
+            cut_placement.held_pause_observation_span(*held_args, timeline=timeline)
+            if timeline is not None
+            else cut_placement.held_pause_observation_span(*held_args)
         )
         acoustic = bool(tighten.get("breath_handling", {}).get("enabled", True))
         observation_span = (held.lo, held.hi)
         observation = air.pause_observation(*observation_span, acoustic=acoustic)
         if isinstance(observation, PauseAirSkip):
             return CutRejected(observation.value)
-        original = cut_placement.original_pause_support(project, track_id, words, observation)
+        original = cut_placement.original_pause_support(
+            project, track_id, words, observation, timeline=st
+        )
         if isinstance(original, CutRejected):
             return original
         quiet = merge_intervals(
@@ -315,7 +319,7 @@ def _prepare_candidate(
         )
         retained = sum(hi - lo for lo, hi in subtract_intervals(quiet, [(plan.start, plan.end)]))
         floor, _solo = retained_pause_floor_sec(
-            project, track_id, before.end, after.start, defaults, peer_indexes
+            project, track_id, before.end, after.start, defaults, peer_indexes, timeline=st
         )
         shortfall = max(0.0, floor - retained)
         if shortfall > 1e-6:
@@ -381,7 +385,7 @@ def _prepare_candidate(
                     audio_caches=audio_caches,
                     session_air=air,
                     timeline_caches=timeline_caches,
-                    force_enabled=force_enabled,
+                    timeline=timeline,
                     _retention_retry=True,
                 )
                 if isinstance(retry, CutRejected):
@@ -397,11 +401,9 @@ def _prepare_candidate(
             return CutRejected("no_air")
         removal = RippleRemoval.of([TrackExtent(track_id, float(span[0]), float(span[1]))])
         loss = float(span[1] - span[0]) - (plan.replace_gap_sec or 0.0)
-        heard = (
-            gated.heard_pause
-            or air.silence_around(float(span[0]), float(span[1]))
-            or candidate.pause_sec
-        )
+        session_silence = air.silence_around(float(span[0]), float(span[1]))
+        heard = gated.heard_pause or session_silence or candidate.pause_sec
+        pause_verified_for_coalesce = session_silence is not None and heard == session_silence
         gated = replace(gated, heard_pause=heard)
         if loss <= 0:
             return CutRejected("pause_not_shorter")
@@ -419,18 +421,14 @@ def _prepare_candidate(
             return CutRejected("pause_effects", (effects,))
         plan = replace(plan, effects=effects)
         if isinstance(observation, MeasuredPause):
-            final_span = timeline.exact_source_span(
-                track_id, SourceSec(plan.start), SourceSec(plan.end)
-            )
+            final_span = st.exact_source_span(track_id, SourceSec(plan.start), SourceSec(plan.end))
             if final_span is None or not (
                 observation_span[0] <= final_span[0] < final_span[1] <= observation_span[1]
             ):
                 return CutRejected("source_geometry")
             support = tuple(
-                (float(start), float(end))
-                for start, end in timeline.map_source_span(
-                    track_id, SourceSec(plan.start), SourceSec(plan.end)
-                )
+                (float(s), float(e))
+                for s, e in st.map_source_span(track_id, SourceSec(plan.start), SourceSec(plan.end))
             )
             try:
                 outcome = _cut_scope(
@@ -514,6 +512,7 @@ def _prepare_candidate(
         reason=reason,
         review_required=review_required,
         heard_pause=gated.heard_pause,
+        pause_verified_for_coalesce=pause_verified_for_coalesce,
         peer_observation_span=peer_observation_span,
         peers_speaking=bool(guard is not None and guard.blocked),
     )
@@ -591,6 +590,7 @@ def _finish_candidate(
         scope=prepared.scope,
         decision_type="mute" if mute else "remove",
         pause_sec=prepared.heard_pause,
+        pause_verified_for_coalesce=prepared.pause_verified_for_coalesce,
         peers_speaking=prepared.peers_speaking,
     )
 
@@ -635,6 +635,7 @@ def analyze_candidates(
     peer_indexes: dict[str, PeerTrackSpeechIndex] | None,
     word_indexes: Mapping[str, CutWordIndex],
     timeline_caches: TrackRmsCacheSet | None = None,
+    session_air: SessionAir | None = None,
     max_workers: int | None = None,
 ) -> list[_AnalyzedCut | CutRejected]:
     """Analyze ``candidates``, results in candidate order (threaded when ``max_workers`` is N >= 2, or by default with enrolled speaker profiles; 1 is serial).
@@ -646,7 +647,8 @@ def analyze_candidates(
     other (:func:`_resolve_analyzed_cuts`), so a trim whose twin does not survive is not
     lost with it.
     """
-    session_air = SessionAir(project, audio_caches=audio_caches, word_indexes=word_indexes)
+    air = session_air or SessionAir(project, audio_caches=audio_caches, word_indexes=word_indexes)
+    timeline = air.timeline
     if timeline_caches is None:
         timeline_caches = shared_timeline_rms_caches(project, defaults=defaults)
 
@@ -660,8 +662,9 @@ def analyze_candidates(
             word_index=word_indexes.get(candidate.track_id),
             peer_indexes=peer_indexes,
             audio_caches=audio_caches,
-            session_air=session_air,
+            session_air=air,
             timeline_caches=timeline_caches,
+            timeline=timeline,
         )
         if isinstance(prepared, CutRejected):
             return prepared

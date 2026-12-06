@@ -246,16 +246,16 @@ def _peer_spoke_between(
     *,
     project: EpisodeProject | None,
     peer_indexes: dict[str, PeerTrackSpeechIndex] | None,
+    timeline: SessionTimeline | None = None,
 ) -> bool:
     peer_index = peer_indexes.get(track_id) if peer_indexes is not None else None
     if peer_index is None or b_start <= a_start:
         return False
     if project is not None:
+        st = timeline or SessionTimeline(project)
         spans: list[tuple[float, float]] = [
             (float(lo), float(hi))
-            for lo, hi in SessionTimeline(project).map_source_span(
-                track_id, SourceSec(a_start), SourceSec(b_start)
-            )
+            for lo, hi in st.map_source_span(track_id, SourceSec(a_start), SourceSec(b_start))
         ]
     else:
         spans = [(a_start, b_start)]
@@ -301,6 +301,7 @@ class _RetakeContext:
     existing_spans: Sequence[tuple[float, float]]
     project: EpisodeProject | None
     peer_indexes: dict[str, PeerTrackSpeechIndex] | None
+    timeline: SessionTimeline | None = None
 
 
 def _score_take2_window(
@@ -416,6 +417,7 @@ def _eval_take2_candidate(
         b_start,
         project=ctx.project,
         peer_indexes=ctx.peer_indexes,
+        timeline=ctx.timeline,
     ):
         return None
 
@@ -449,6 +451,7 @@ def _eval_take2_candidate(
                 take2_units[-1].end,
                 project=ctx.project,
                 peer_indexes=ctx.peer_indexes,
+                timeline=ctx.timeline,
             ):
                 break
         if len(take2_token_set) < 2 or take1_content_set.isdisjoint(take2_content_set):
@@ -552,6 +555,7 @@ def _collect_retake_candidates(
     peer_indexes: dict[str, PeerTrackSpeechIndex] | None = None,
     existing_spans: Sequence[tuple[float, float]] = (),
     existing_candidates: Sequence[_CutCandidate] = (),
+    timeline: SessionTimeline | None = None,
 ) -> list[_CutCandidate]:
     """Find separated and multi-sentence retakes on one dialogue track (always review-only)."""
     max_gap_sec = bounded_float(
@@ -583,6 +587,7 @@ def _collect_retake_candidates(
         existing_spans=[*existing_spans, *((c.start, c.end) for c in existing_candidates)],
         project=project,
         peer_indexes=peer_indexes,
+        timeline=timeline,
     )
     candidates: list[_CutCandidate] = []
     i = 0

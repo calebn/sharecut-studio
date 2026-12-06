@@ -61,15 +61,15 @@ def _pause_trim_end_for_timeline_floor(
     gap_start: float,
     gap_end: float,
     floor_sec: float,
+    *,
+    timeline: SessionTimeline | None = None,
 ) -> float | None:
-    timeline = SessionTimeline(project)
-    first = timeline.source_to_timeline(track_id, SourceSec(gap_start))
-    last = timeline.source_to_timeline(track_id, SourceSec(gap_end))
+    st = timeline or SessionTimeline(project)
+    first = st.source_to_timeline(track_id, SourceSec(gap_start))
+    last = st.source_to_timeline(track_id, SourceSec(gap_end))
     if first is None or last is None:
         return None
-    pieces = sorted(
-        timeline.map_timeline_spans(track_id, first, last), key=lambda p: p.source_start
-    )
+    pieces = sorted(st.map_timeline_spans(track_id, first, last), key=lambda p: p.source_start)
     remaining = floor_sec
     target = gap_end
     for piece in reversed(pieces):
@@ -92,15 +92,19 @@ def _pause_trim_end_for_timeline_floor(
     for end in reversed(ends):
         if (
             end > gap_start + 0.02
-            and timeline.exact_source_span(track_id, SourceSec(gap_start), SourceSec(end))
-            is not None
+            and st.exact_source_span(track_id, SourceSec(gap_start), SourceSec(end)) is not None
         ):
             return end
     return None
 
 
 def _timeline_pause_gap_sec(
-    project: EpisodeProject, track_id: str, gap_start: float, gap_end: float
+    project: EpisodeProject,
+    track_id: str,
+    gap_start: float,
+    gap_end: float,
+    *,
+    timeline: SessionTimeline | None = None,
 ) -> float:
     """Audible timeline duration remaining in a source word gap.
 
@@ -112,9 +116,8 @@ def _timeline_pause_gap_sec(
     have a clip -- material a ripple already deleted contributes nothing.
     """
 
-    spans = SessionTimeline(project).map_source_span(
-        track_id, SourceSec(gap_start), SourceSec(gap_end)
-    )
+    st = timeline or SessionTimeline(project)
+    spans = st.map_source_span(track_id, SourceSec(gap_start), SourceSec(gap_end))
     return sum(float(end) - float(start) for start, end in spans)
 
 
@@ -208,6 +211,7 @@ def _collect_candidates(
     project: EpisodeProject | None = None,
     skip_counts: dict[str, int] | None = None,
     peer_indexes: dict[str, PeerTrackSpeechIndex] | None = None,
+    timeline: SessionTimeline | None = None,
 ) -> list[_CutCandidate]:
     """Find filler-cluster, repetition, and long-pause candidates (read-only).
 
@@ -240,6 +244,7 @@ def _collect_candidates(
                     project=project,
                     peer_indexes=retake_peers,
                     existing_candidates=rep_candidates,
+                    timeline=timeline,
                 )
             )
     for i, word in enumerate(words):
@@ -255,14 +260,22 @@ def _collect_candidates(
                     # hears any more. Measure what actually remains on the timeline
                     # before proposing a cut sized off the (possibly much larger)
                     # source gap.
-                    gap = _timeline_pause_gap_sec(project, track_id, gap_start, gap_end)
+                    gap = _timeline_pause_gap_sec(
+                        project, track_id, gap_start, gap_end, timeline=timeline
+                    )
                     if gap < max_pause:
                         continue
                     retain, solo = retained_pause_floor_sec(
-                        project, track_id, gap_start, gap_end, defaults, peer_indexes
+                        project,
+                        track_id,
+                        gap_start,
+                        gap_end,
+                        defaults,
+                        peer_indexes,
+                        timeline=timeline,
                     )
                     trim_end = _pause_trim_end_for_timeline_floor(
-                        project, track_id, gap_start, gap_end, retain
+                        project, track_id, gap_start, gap_end, retain, timeline=timeline
                     )
                 else:
                     retain = float(tighten.get("min_retained_pause_sec", 0.18))

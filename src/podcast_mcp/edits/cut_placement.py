@@ -124,7 +124,11 @@ def source_remove_lanes(
 
 
 def inspect_source_remove_placement(
-    project: EpisodeProject, edit: EditDecision, *, check_witness: bool = True
+    project: EpisodeProject,
+    edit: EditDecision,
+    *,
+    check_witness: bool = True,
+    timeline: SessionTimeline | None = None,
 ) -> tuple[TimelineSec, TimelineSec] | CutScopeHold:
     if (
         edit.type not in (EditDecisionType.REMOVE, EditDecisionType.MUTE)
@@ -141,19 +145,19 @@ def inspect_source_remove_placement(
     if pause and edit.scope == "track":
         return CutScopeHold(edit.id, (), "stored_track_pause")
     track_id = require_track_id(edit)
-    timeline = SessionTimeline(project)
+    st = timeline or SessionTimeline(project)
     span: tuple[TimelineSec, TimelineSec] | None
     if edit.source_timeline_span is not None:
         lane_clips = [c for c in project.clips if clip_plays_lane(project, c, track_id)]
         if lane_clips:
-            spans = timeline.map_placements_source_span(
+            spans = st.map_placements_source_span(
                 track_id,
                 project.equivalent_source_ids(track_id, edit.source_id),
                 SourceSec(edit.start),
                 SourceSec(edit.end),
             )
         elif None in project.equivalent_source_ids(track_id, edit.source_id):
-            spans = timeline.map_source_span(track_id, SourceSec(edit.start), SourceSec(edit.end))
+            spans = st.map_source_span(track_id, SourceSec(edit.start), SourceSec(edit.end))
         else:
             spans = []
         expected = edit.source_timeline_span
@@ -180,7 +184,7 @@ def inspect_source_remove_placement(
     else:
         if edit.source_id is not None:
             return CutScopeHold(edit.id, (), "source_geometry")
-        span = timeline.exact_source_span(track_id, SourceSec(edit.start), SourceSec(edit.end))
+        span = st.exact_source_span(track_id, SourceSec(edit.start), SourceSec(edit.end))
     if span is None:
         track = project.track_by_id(track_id)
         if (
@@ -195,7 +199,7 @@ def inspect_source_remove_placement(
         ):
             return CutScopeHold(edit.id, (), "media_extent_unavailable")
         return CutScopeHold(edit.id, (), "source_geometry")
-    lanes = source_remove_lanes(project, timeline, edit, *span)
+    lanes = source_remove_lanes(project, st, edit, *span)
     allowed = (
         {track_id}
         if edit.scope == "track" or edit.type == EditDecisionType.MUTE
@@ -369,14 +373,13 @@ def original_pause_support(
     track_id: str,
     words: tuple[TranscriptWord, TranscriptWord],
     observation: GeometricPause | MeasuredPause,
+    *,
+    timeline: SessionTimeline | None = None,
 ) -> OriginalQuietSupport | CutRejected:
-
-    timeline = SessionTimeline(project)
+    st = timeline or SessionTimeline(project)
     before, after = words
-    before_span = timeline.exact_source_span(
-        track_id, SourceSec(before.start), SourceSec(before.end)
-    )
-    after_span = timeline.exact_source_span(track_id, SourceSec(after.start), SourceSec(after.end))
+    before_span = st.exact_source_span(track_id, SourceSec(before.start), SourceSec(before.end))
+    after_span = st.exact_source_span(track_id, SourceSec(after.start), SourceSec(after.end))
     if before_span is None or after_span is None or before_span[1] > after_span[0]:
         return CutRejected("source_geometry")
     origin = project.track_by_id(track_id)
@@ -388,7 +391,7 @@ def original_pause_support(
         return CutRejected("source_geometry")
     images = []
     for track in project.tracks:
-        lane = timeline.lane_clip_spans(track.id)
+        lane = st.lane_clip_spans(track.id)
         if not lane and (
             not track.timeline_empty
             and track.media is not None
@@ -454,7 +457,7 @@ def original_pause_support(
     pieces = []
     cursor = float(before_span[1])
     for placement in sorted(
-        timeline.map_timeline_spans(track_id, before_span[1], after_span[0]),
+        st.map_timeline_spans(track_id, before_span[1], after_span[0]),
         key=lambda piece: piece.timeline_start,
     ):
         if abs(float(placement.timeline_start) - cursor) > 1e-6:
@@ -554,14 +557,19 @@ def pause_neighbours(
 
 
 def pause_words(
-    project: EpisodeProject, track_id: str, start: float, end: float
+    project: EpisodeProject,
+    track_id: str,
+    start: float,
+    end: float,
+    *,
+    timeline: SessionTimeline | None = None,
 ) -> tuple[TranscriptWord, TranscriptWord] | CutRejected:
     before, after = pause_neighbours(project, track_id, start, end)
     if before is None or after is None:
         return CutRejected("no_air")
-    timeline = SessionTimeline(project)
+    st = timeline or SessionTimeline(project)
     for word in (before, after):
-        span = timeline.exact_source_span(track_id, SourceSec(word.start), SourceSec(word.end))
+        span = st.exact_source_span(track_id, SourceSec(word.start), SourceSec(word.end))
         if span is None:
             return CutRejected("source_geometry")
     return before, after
@@ -579,16 +587,14 @@ def held_pause_observation_span(
     span: tuple[float, float],
     words: tuple[TranscriptWord, TranscriptWord],
     defaults: EffectiveConfig,
+    *,
+    timeline: SessionTimeline | None = None,
 ) -> HeldPauseSpan:
     """The timeline span a held pause is observed over and the gap between its words."""
     track_id = require_track_id(edit)
-    timeline = SessionTimeline(project)
-    before_span = timeline.exact_source_span(
-        track_id, SourceSec(words[0].start), SourceSec(words[0].end)
-    )
-    after_span = timeline.exact_source_span(
-        track_id, SourceSec(words[1].start), SourceSec(words[1].end)
-    )
+    st = timeline or SessionTimeline(project)
+    before_span = st.exact_source_span(track_id, SourceSec(words[0].start), SourceSec(words[0].end))
+    after_span = st.exact_source_span(track_id, SourceSec(words[1].start), SourceSec(words[1].end))
     assert before_span is not None and after_span is not None
     reach = fade_reach_sec(project, edit, defaults)
     return HeldPauseSpan(

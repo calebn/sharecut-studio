@@ -146,29 +146,26 @@ def _optimized_ripple_span(
     use_inaudible_opt: bool | None,
     *,
     defaults: EffectiveConfig,
+    timeline: SessionTimeline | None = None,
 ) -> tuple[float, float]:
     """The median of each dialogue track's inaudible-optimized bounds for one cut."""
-    starts: list[float] = []
-    ends: list[float] = []
-    for tid in dialogue_track_ids(project):
-        opt = optimize_timeline_cut_range(
+    opts = [
+        optimize_timeline_cut_range(
             project,
             tid,
             timeline_start,
             timeline_end,
             force_enabled=use_inaudible_opt,
+            timeline=timeline,
             defaults=defaults,
         )
-        starts.append(opt.start)
-        ends.append(opt.end)
-    if not starts:
+        for tid in dialogue_track_ids(project)
+    ]
+    if not opts:
         return timeline_start, timeline_end
-    starts.sort()
-    ends.sort()
-    start, end = starts[len(starts) // 2], ends[len(ends) // 2]
-    if end <= start:
-        start, end = starts[0], ends[-1]
-    return start, end
+    starts, ends = sorted(o.start for o in opts), sorted(o.end for o in opts)
+    mid = len(opts) // 2
+    return (starts[0], ends[-1]) if ends[mid] <= starts[mid] else (starts[mid], ends[mid])
 
 
 def plan_ripple_delete(
@@ -178,6 +175,7 @@ def plan_ripple_delete(
     *,
     edited_track_ids: list[str] | tuple[str, ...] = (),
     use_inaudible_opt: bool | None = None,
+    timeline: SessionTimeline | None = None,
     defaults: EffectiveConfig,
 ) -> RippleRemoval:
     """The span :func:`_write_ripple_delete` removes after inaudible optimization.
@@ -190,12 +188,16 @@ def plan_ripple_delete(
             "timeline_end must be after timeline_start. Pick a timeline_end later than timeline_start.",
             code="range_end_before_start",
         )
-    start, end = _optimized_ripple_span(
-        project, timeline_start, timeline_end, use_inaudible_opt, defaults=defaults
+    s, e = _optimized_ripple_span(
+        project,
+        timeline_start,
+        timeline_end,
+        use_inaudible_opt,
+        defaults=defaults,
+        timeline=timeline,
     )
     return RippleRemoval.of(
-        [TrackExtent(tid, start, end) for tid in dict.fromkeys(edited_track_ids)],
-        unselected=[(start, end)],
+        [TrackExtent(tid, s, e) for tid in dict.fromkeys(edited_track_ids)], unselected=[(s, e)]
     )
 
 

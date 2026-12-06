@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import math
+import threading
 from collections.abc import Iterator, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from itertools import chain, pairwise
 from typing import TYPE_CHECKING, Any
 
@@ -22,6 +23,8 @@ from podcast_mcp.edits.tighten_reasons import (
     ACOUSTIC_FILLER_REASON,
 )
 from podcast_mcp.edits.voiced_runs import (
+    HOP_SEC,
+    VoicedRun,
     voiced_runs,
 )
 from podcast_mcp.engines.analysis_policy import AnalysisPolicy
@@ -53,6 +56,32 @@ class _AcousticPeers:
 
     caches: Mapping[str, TrackAudioCache]
     lags: PeerCopyLags
+    _voiced_cache: dict[tuple[str, float, tuple[int, int] | None], tuple[VoicedRun, ...]] = field(
+        default_factory=dict, init=False, repr=False, compare=False
+    )
+    _lock: threading.Lock = field(
+        default_factory=threading.Lock, init=False, repr=False, compare=False
+    )
+
+    def peer_voiced_runs(
+        self, peer_id: str, cache: TrackAudioCache, start: float, end: float
+    ) -> tuple[VoicedRun, ...]:
+        t0 = math.floor(max(0.0, start) / HOP_SEC) * HOP_SEC
+        key = (peer_id, t0, cache.waveform._index_range(t0, end))
+        with self._lock:
+            cached = self._voiced_cache.get(key)
+        if cached is not None:
+            return cached
+        runs = tuple(
+            voiced_runs(
+                cache.waveform,
+                start,
+                end,
+                floor_db=cache.profile.voice_floor_db,
+            )
+        )
+        with self._lock:
+            return self._voiced_cache.setdefault(key, runs)
 
 
 def _peer_voiced_at(
@@ -86,11 +115,11 @@ def _peer_voiced_at(
         reach = peers.lags.sec(peer_id, track_id, defaults=defaults)
         copy = peers.lags.sec(track_id, peer_id, defaults=defaults)
         lo, hi = start + reach, end + reach
-        for run in voiced_runs(
-            cache.waveform,
+        for run in peers.peer_voiced_runs(
+            peer_id,
+            cache,
             lo - _PEER_VOICE_CONTEXT_SEC,
             hi + _PEER_VOICE_CONTEXT_SEC,
-            floor_db=cache.profile.voice_floor_db,
         ):
             if run[1] <= lo or run[0] >= hi:
                 continue

@@ -31,6 +31,7 @@ from podcast_mcp.engines.mute_regions import (
     source_span_is_muted,
 )
 from podcast_mcp.engines.pcm_cache import TrackRmsCacheSet
+from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import (
     ClipMuteRegion,
     EditDecision,
@@ -126,6 +127,7 @@ def _resolve_analyzed_cuts(
     muted: Mapping[str, Sequence[ClipMuteRegion]] | None = None,
     skip_counts: dict[str, int] | None = None,
     project: EpisodeProject | None = None,
+    timeline: SessionTimeline | None = None,
 ) -> list[_AnalyzedCut]:
     """Resolve overlaps between analyzed cuts, preserving candidate order.
 
@@ -190,6 +192,7 @@ def _resolve_analyzed_cuts(
                 project,
                 _decision_for_analyzed(result),
                 heard_pause_sec=result.pause_sec,
+                timeline=timeline,
             )
             if isinstance(assessed, CutScopeHold):
                 _count_skip(
@@ -252,15 +255,12 @@ def _resolve_analyzed_cuts(
                 else None
                 for idx, (candidate, result) in enumerate(pairs)
             ],
+            timeline=timeline,
         )
         for _ in twins:
             _count_skip(skip_counts, "shared_pause")
         dropped |= twins
-    return [
-        result
-        for idx, (_candidate, result) in enumerate(pairs)
-        if result is not None and idx not in dropped
-    ]
+    return [r for idx, (_, r) in enumerate(pairs) if r is not None and idx not in dropped]
 
 
 def _decision_for_analyzed(result: _AnalyzedCut) -> EditDecision:
@@ -288,12 +288,13 @@ def _apply_analyzed_cut(
     *,
     defaults: EffectiveConfig,
     timeline_caches: TrackRmsCacheSet | None = None,
+    timeline: SessionTimeline | None = None,
 ) -> EditDecision:
     """Append the decision; the caller must have passed `_resolve_analyzed_cuts`."""
     decision = _decision_for_analyzed(result)
     if decision.review_required and (is_pause_reason(decision.reason) or result.peers_speaking):
         record_suggested_cut_speech(
-            project, decision, defaults=defaults, timeline_caches=timeline_caches
+            project, decision, defaults=defaults, timeline_caches=timeline_caches, timeline=timeline
         )
     project.edit_decisions.append(decision)
     return decision

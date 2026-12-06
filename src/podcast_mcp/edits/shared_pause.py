@@ -54,19 +54,24 @@ class _Placed:
         )
 
 
-def shared_pause_twins(project: EpisodeProject, claims: Sequence[PauseClaim | None]) -> set[int]:
+def shared_pause_twins(
+    project: EpisodeProject,
+    claims: Sequence[PauseClaim | None],
+    *,
+    timeline: SessionTimeline | None = None,
+) -> set[int]:
     """The indices of ``claims`` that duplicate a longer trim on another track.
 
     ``None`` entries are not session pause trims and are left alone. The longest trims
     are considered first (the earliest of equals), so a trim is dropped only for one that
     stays.
     """
-    timeline = SessionTimeline(project)
+    st = timeline or SessionTimeline(project)
     placed: list[_Placed] = []
     for index, claim in enumerate(claims):
         if claim is None:
             continue
-        lo, hi = source_span_timeline_bounds(timeline, claim.track_id, claim.start, claim.end)
+        lo, hi = source_span_timeline_bounds(st, claim.track_id, claim.start, claim.end)
         if lo is not None and hi is not None:
             placed.append(_Placed(index, claim, lo, hi))
     staying: list[_Placed] = []
