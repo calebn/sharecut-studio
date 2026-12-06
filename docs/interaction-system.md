@@ -433,10 +433,16 @@ Back-to-back plain edits of one kind (cut, delete, split) fold into one toast.
 A producer passes `kind` to `announceStatus`, and `mergedEdits` in
 `state/uiSlice.ts` (called from `feedbackPatch`) folds the new edit into the
 standing toast when both are status toasts of that kind, the new edit follows
-the standing one in History, and neither carries an action, a gesture or a
-`reverse`. The same entry never folds twice, and the 25th edit is the last: the
-next one starts a new toast. A fresh toast id restarts the Undo lifetime. The
-live region speaks the new edit's own message; the visible text is the count.
+the standing one in History, and neither carries an action, a gesture, a
+`reopen` or a `reverse`. That includes a `1.5 s` lapse-merge window
+(`LAPSE_MERGE_MS`) so a same-kind plain edit whose history head lands just
+before the producer announces still folds into the standing toast (unless it
+was already undone). The same entry never folds twice, and the 25th edit
+(`MERGE_CAP`) is the last: the next one starts a new toast. A fresh toast id
+restarts the Undo lifetime, and `FeedbackToast` labels the button `Undo all`; a
+partial walk-back drops the merged toast instead of offering a stale
+`Undo all`. The live region speaks the new edit's own message; the visible text
+is the count.
 
 ## Keyboard and touch equivalents
 
