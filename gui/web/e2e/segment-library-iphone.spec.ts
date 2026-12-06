@@ -311,7 +311,7 @@ const python = process.env.CI
   ? "python"
   : path.join(repoRoot, ".venv/bin/python");
 
-function fixture(prefix: string, name: string) {
+function fixture(prefix: string, name: string, drift = true) {
   const workspaceDir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
   registerE2eCleanupWorkspace(workspaceDir);
   const projectPath = execFileSync(
@@ -330,15 +330,17 @@ function fixture(prefix: string, name: string) {
         "ws = create_daw_export_project(Path(sys.argv[1]).resolve())",
         "store = SegmentStore()",
         "first = save_segment(ws, store, name=sys.argv[2], clip_ids=['moved'], role=TrackRole.INTRO)",
-        "submit_segment_insert(ws.path, first.id, 'end', version=first.version)",
-        "second = save_segment(ProjectWorkspace.open(ws.path, adopt=False), store, name=sys.argv[2], clip_ids=['overlap'], role=TrackRole.INTRO)",
-        "assert second.version == 2",
-        "rows = report_segment_drift(ws.path, store)",
-        "assert len(rows) == 1 and rows[0]['state'] == 'newer'",
+        "if sys.argv[3] == 'drift':",
+        "    submit_segment_insert(ws.path, first.id, 'end', version=first.version)",
+        "    second = save_segment(ProjectWorkspace.open(ws.path, adopt=False), store, name=sys.argv[2], clip_ids=['overlap'], role=TrackRole.INTRO)",
+        "    assert second.version == 2",
+        "    rows = report_segment_drift(ws.path, store)",
+        "    assert len(rows) == 1 and rows[0]['state'] == 'newer'",
         "print(ws.path)",
       ].join("\n"),
       workspaceDir,
       name,
+      drift ? "drift" : "single",
     ],
     {
       cwd: repoRoot,
@@ -397,5 +399,127 @@ for (const viewport of [
       undefined,
       (prefix) => fixture(prefix, name),
     );
+  });
+}
+
+const REUSE_VIEWPORTS = [
+  { name: "SE portrait", width: 375, height: 667 },
+  { name: "SE landscape", width: 667, height: 375 },
+  { name: "15 Plus portrait", width: 430, height: 932 },
+  { name: "15 Plus landscape", width: 932, height: 430 },
+  { name: "iPad Pro 11 portrait", width: 834, height: 1194 },
+  { name: "iPad Pro 11 landscape", width: 1194, height: 834 },
+] as const;
+
+for (const { cell, theme, reducedMotion } of withAppearance(REUSE_VIEWPORTS)) {
+  test.describe(`segment reuse ${cell.name} browser viewport`, () => {
+    test.use({
+      viewport: { width: cell.width, height: cell.height },
+      hasTouch: true,
+      isMobile: true,
+      deviceScaleFactor: 1,
+    });
+
+    test("opens the real library, inserts one saved segment and undoes it", async ({
+      page,
+    }) => {
+      const name = "Synthetic intro";
+      await withShareableProject(
+        async (projectPath) => {
+          await page.emulateMedia({
+            colorScheme: theme,
+            reducedMotion: reducedMotion ? "reduce" : "no-preference",
+          });
+          await openProject(page, projectPath);
+          const timeline = () =>
+            JSON.parse(fs.readFileSync(projectPath, "utf8")).timeline;
+          const before = timeline();
+          const openPaletteCard = async (label: string) => {
+            await openProjectDialog(page, "palette");
+            const search = page.getByRole("combobox", {
+              name: "Search commands",
+            });
+            await search.fill(label);
+            await page
+              .getByRole("option", { name: new RegExp(`^${label}`) })
+              .tap();
+            const dialog = page.getByRole("dialog", { name: label });
+            await expect(dialog).toBeVisible();
+            await expect(page.getByRole("dialog")).toHaveCount(1);
+            await expect(
+              page.getByRole("dialog", { name: "Commands and shortcuts" }),
+            ).toBeHidden();
+            await expect
+              .poll(() =>
+                page
+                  .locator(
+                    ".bottom-sheet-scrim:visible, .command-palette-scrim:visible",
+                  )
+                  .count(),
+              )
+              .toBeLessThanOrEqual(1);
+            return dialog;
+          };
+          const library = await openPaletteCard("Segment library");
+          await expect(library.getByText(name, { exact: true })).toBeVisible();
+          await expectTouchTargets(library);
+          await expectNoHorizontalScroll(page);
+          await expectSurfaceAxeClean(page, '[role="dialog"]');
+          await library
+            .getByRole("button", { name: "Close", exact: true })
+            .tap();
+          await expect(library).toBeHidden();
+          const insert = await openPaletteCard("Insert segment");
+          const option = insert.getByRole("radio", { name: new RegExp(name) });
+          const label = option.locator("xpath=ancestor::label[1]");
+          await label.scrollIntoViewIfNeeded();
+          expect(
+            (await label.boundingBox())?.height ?? 0,
+          ).toBeGreaterThanOrEqual(43);
+          await label.tap();
+          const apply = insert.getByRole("button", {
+            name: "Insert",
+            exact: true,
+          });
+          await expect(apply).toBeEnabled();
+          await expectTouchTargets(insert);
+          await expectNoHorizontalScroll(page);
+          await expectSurfaceAxeClean(page, '[role="dialog"]');
+          await apply.tap();
+          await expect(insert).toBeHidden();
+          await expect
+            .poll(() => timeline().clips.length)
+            .toBeGreaterThan(before.clips.length);
+          const added = timeline().clips.filter(
+            (clip: { segment_ref?: unknown }) => clip.segment_ref,
+          );
+          expect(added).toHaveLength(1);
+          const raw = path.join(path.dirname(projectPath), "raw");
+          expect(
+            fs
+              .readdirSync(raw)
+              .some(
+                (file) =>
+                  file.startsWith("segment-") &&
+                  fs.statSync(path.join(raw, file)).size > 0,
+              ),
+          ).toBe(true);
+          await page
+            .locator(".ui-toast-region--app")
+            .getByRole("button", { name: "Undo", exact: true })
+            .tap();
+          await expect.poll(() => timeline().clips).toEqual(before.clips);
+          await expect.poll(() => timeline().tracks).toEqual(before.tracks);
+          await expect(page.getByRole("dialog")).toHaveCount(0);
+          await expect(
+            page.locator(
+              ".bottom-sheet-scrim:visible, .command-palette-scrim:visible",
+            ),
+          ).toHaveCount(0);
+        },
+        undefined,
+        (prefix) => fixture(prefix, name, false),
+      );
+    });
   });
 }
