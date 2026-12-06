@@ -305,6 +305,7 @@ type Drag = {
   start: number;
   container: number;
   dock: number;
+  rootPx: number;
   height: number;
 };
 
@@ -342,13 +343,14 @@ function Phone({
       const container = (el?.offsetParent ?? el?.parentElement)?.clientHeight;
       if (!el || !container) return false;
       const start = el.getBoundingClientRect().height;
+      const rootPx = rootFontPx();
       const dock =
         el
           .querySelector<HTMLElement>(".sys-inspector-dock")
           ?.getBoundingClientRect().height ||
-        rootFontPx() * DOCK_REM ||
+        rootPx * DOCK_REM ||
         DOCK_PX;
-      drag.current = { start, container, dock, height: start };
+      drag.current = { start, container, dock, rootPx, height: start };
       samples.current = [];
       setDragging(start);
       return true;
@@ -376,6 +378,7 @@ function Phone({
         gesture.container,
         gesture.start <= gesture.dock + DOCK_TOLERANCE_PX,
         gesture.dock,
+        gesture.rootPx,
       );
       if (next === "dismiss") onDismiss();
       else if (next !== detent) onDetentChange(next);

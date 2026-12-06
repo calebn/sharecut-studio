@@ -178,6 +178,13 @@ held sideways) compact the editor:
   half height with the Action bar as its dock (the peek strip and the compact
   drawer are gone, #2294 W3c2b). `BottomSheet`'s generic `placement="column"` and its frame rule remain
   until the legacy bodies go (W3c).
+  At the half detent (`data-detent="half"`), the sheet takes at least 19 rem
+  capped at `92% - 4rem` (`max(50%, min(19rem, calc(92% - 4rem)))`), and
+  `inspectorSheetMath.ts` (`detentHeight` / `settleDetent`) uses the same floor
+  so drag settle matches CSS. Taller phones (`390×844`) stay at `50%`, while
+  narrow/short phones (`320×640`, `320×568`) keep the selection name and at
+  least the first two fields wholly inside `.sys-inspector-scroll` without
+  scrolling while leaving timeline room below `full` (`92%`).
   At the full detent, the grip hit area starts at the sheet edge and the
   scrolling surface reserves that same target height for it.
 - **A volume-envelope point leaves its lane in view (#1694, #1714).** An

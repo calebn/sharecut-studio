@@ -12,6 +12,8 @@ export const INSPECTOR_DETENTS: readonly InspectorDetent[] = [
 /** The dock is 4 rem, so this is its height at the default root size; the sheet measures the real one. */
 export const DOCK_PX = 64;
 const HALF_SHARE = 0.5;
+/** Minimum half height so 320 px phones show the header name and first two rows without scrolling, capped below full. */
+const HALF_MIN_REM = 19;
 const FULL_SHARE = 0.92;
 /** Released this far below the dock the sheet is dismissed; a flick dismisses only a sheet that began at the dock. */
 const DISMISS_PX = 24;
@@ -68,9 +70,15 @@ export function detentHeight(
   detent: InspectorDetent,
   container: number,
   dock = DOCK_PX,
+  rootPx = DEFAULT_REM_PX,
 ) {
   if (detent === "dock") return dock;
-  return container * (detent === "half" ? HALF_SHARE : FULL_SHARE);
+  if (detent === "full") return container * FULL_SHARE;
+  const minHalf = Math.min(
+    HALF_MIN_REM * (rootPx || DEFAULT_REM_PX),
+    container * FULL_SHARE - dock,
+  );
+  return Math.max(container * HALF_SHARE, minHalf);
 }
 
 /** The sheet follows the finger from the top of the dock to the full detent, and below the dock down to nothing. */
@@ -105,6 +113,7 @@ export function settleDetent(
   container: number,
   fromDock = false,
   dock = DOCK_PX,
+  rootPx = DEFAULT_REM_PX,
 ): InspectorDetent | "dismiss" {
   const projected = height + velocity * FLICK_MS;
   const bar = dock - DISMISS_PX;
@@ -112,7 +121,9 @@ export function settleDetent(
   let best: InspectorDetent = "dock";
   let bestGap = Number.POSITIVE_INFINITY;
   for (const detent of INSPECTOR_DETENTS) {
-    const gap = Math.abs(projected - detentHeight(detent, container, dock));
+    const gap = Math.abs(
+      projected - detentHeight(detent, container, dock, rootPx),
+    );
     if (gap < bestGap) {
       best = detent;
       bestGap = gap;
