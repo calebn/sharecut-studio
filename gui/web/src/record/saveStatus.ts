@@ -30,23 +30,60 @@ export type SegmentAckRow = RecordSegmentAck & {
   segment_index: number;
 };
 
+export function coversAllSegments(
+  indices: readonly number[],
+  reportedCount = 0,
+): boolean {
+  const observed = new Set<number>();
+  let expected = reportedCount;
+  for (const index of indices) {
+    observed.add(index);
+    expected = Math.max(expected, index + 1);
+  }
+  return observed.size === expected;
+}
+
 export function segmentCoverage(
   rows: readonly SegmentAckRow[],
   reportedCount = 0,
 ) {
-  const observed = new Set<number>();
-  let expected = reportedCount;
-  for (const row of rows) {
-    observed.add(row.segment_index);
-    expected = Math.max(expected, row.segment_index + 1);
-  }
-  const complete = observed.size === expected;
+  const complete = coversAllSegments(
+    rows.map((row) => row.segment_index),
+    reportedCount,
+  );
   const hasAllRows = complete && rows.length > 0;
   return {
     complete,
     fileAck: hasAllRows && rows.every((row) => row.file_ack),
     landed: hasAllRows && rows.every((row) => row.landed),
   };
+}
+
+type OwnTakeSaveLine =
+  | { kind: "saved" }
+  | { kind: "saving-indeterminate" }
+  | { kind: "saving"; done: number; total: number };
+
+export function ownTakeSaveLine(
+  saves: readonly SegmentSave[],
+  reportedCount?: number,
+): OwnTakeSaveLine {
+  if (
+    !coversAllSegments(
+      saves.map((save) => save.segment),
+      reportedCount,
+    )
+  ) {
+    return { kind: "saving-indeterminate" };
+  }
+  if (saves.length > 0 && saves.every((save) => save.state === "saved")) {
+    return { kind: "saved" };
+  }
+  const total = saves.reduce((sum, save) => sum + (save.chunks?.total ?? 0), 0);
+  const done = saves.reduce((sum, save) => sum + (save.chunks?.acked ?? 0), 0);
+  return total > 0
+    ? { kind: "saving", done, total }
+    : { kind: "saving", done: 0, total: 1 };
 }
 
 /**
