@@ -650,6 +650,74 @@ def test_edit_transcript_and_preview_cut(minimal_project):
     assert "start" in json.loads(preview.stdout)
 
 
+def test_cli_transcript_mutations_journal_the_named_commands(minimal_project):
+    from podcast_mcp.services.document_sync import DocumentSyncService
+
+    project = _setup_edit_project(minimal_project)
+    store = DocumentSyncService.open(project).store
+    start = len(store.commands_after(0))
+
+    def invoke(command, *args):
+        return runner.invoke(
+            app, ["transcript", command, "--project", str(project), "--track", "host", *args]
+        )
+
+    stale = invoke("correct", "--word-index", "0", "--text", "Hi", "--expected-text", "wrong")
+    assert stale.exit_code == 1
+    assert "changed since you read it" in stale.stderr
+    assert store.commands_after(0)[start:] == []
+    assert load_project(project).transcripts[0].words[0].text == "hello"
+
+    before = project.read_bytes()
+    empty = invoke("correct", "--word-index", "0", "--text", " ")
+    assert empty.exit_code == 1
+    assert "correction text must not be empty" in empty.stderr and "empty_text" in empty.stderr
+    malformed = invoke(
+        "cleanup-batch", "--corrections-json", '{"words":[{"word_index":0,"text":3}]}'
+    )
+    assert malformed.exit_code == 1
+    assert project.read_bytes() == before
+    assert store.commands_after(0)[start:] == []
+
+    word = invoke("correct", "--word-index", "0", "--text", "Hi", "--expected-text", "hello")
+    assert word.exit_code == 0, word.output
+    assert word.stdout == "Corrected.\n"
+    phrase = invoke(
+        "correct-phrase", "--start-word-index", "0", "--end-word-index", "1", "--text", "Hi there"
+    )
+    assert phrase.exit_code == 0, phrase.output
+    assert phrase.stdout == "Corrected.\n"
+    suppressed = invoke("suppress-word", "--word-index", "0")
+    assert suppressed.exit_code == 0, suppressed.output
+    assert json.loads(suppressed.stdout)["suppressed"] is True
+    automatic = invoke("suppress-word", "--word-index", "0", "--automatic")
+    assert automatic.exit_code == 0, automatic.output
+    assert json.loads(automatic.stdout)["audibility_locked"] is False
+    cleanup = invoke(
+        "cleanup-batch", "--corrections-json", '{"words":[{"word_index":1,"text":"everyone"}]}'
+    )
+    assert cleanup.exit_code == 0, cleanup.output
+    assert cleanup.stdout == "Applied 1 correction(s).\n"
+
+    words = load_project(project).transcripts[0].words
+    assert [w.text for w in words] == ["Hi", "everyone"]
+    assert words[0].suppressed and not words[0].audibility_locked
+
+    rows = store.commands_after(0)[start:]
+    assert [row["type"] for row in rows] == [
+        "CorrectTranscriptWord",
+        "CorrectTranscriptPhrase",
+        "SetTranscriptWordSuppressed",
+        "SetTranscriptWordAutomatic",
+        "ApplyTranscriptCleanup",
+    ]
+    assert all(row["role"] == "cli" for row in rows)
+    assert rows[0]["payload"]["expected_text"] == "hello"
+    assert rows[2]["payload"]["result"] == json.loads(suppressed.stdout)
+    assert rows[3]["payload"]["result"] == json.loads(automatic.stdout)
+    assert rows[4]["payload"]["result"] == {"track_id": "host", "applied": 1}
+
+
 def test_transcript_correct_phrase_cmd(minimal_project):
     project = _setup_edit_project(minimal_project)
     result = runner.invoke(

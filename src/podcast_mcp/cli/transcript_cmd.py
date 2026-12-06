@@ -7,18 +7,23 @@ from typing import Any
 
 import typer
 import yaml
+from pydantic import ValidationError
 
 from podcast_mcp.cli.context import get_progress
-from podcast_mcp.edits.transcript_correct import TranscriptTextChangedError
+from podcast_mcp.cli.cut_speech import cli_actor
 from podcast_mcp.export.transcript import CaptionLimits, format_clock, resolve_caption_limits
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import TranscriptService
+from podcast_mcp.services.document_sync import submit_host_command_result
+from podcast_mcp.services.document_sync.errors import DocumentConflictError
 from podcast_mcp.services.media import (
     TranscriptContextBusyError,
     TranscriptPrecorrectService,
     TranscriptRefineService,
 )
+from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.project_state import TRANSCRIPT_CONTEXT_BUSY_MESSAGE
+from podcast_mcp.util.text import has_meaningful_text
 
 transcript_app = typer.Typer(help="Transcript correction and export.")
 context_app = typer.Typer(help="Episode transcript context and glossary.")
@@ -79,14 +84,29 @@ def transcript_correct_cmd(
         help="Recording id whose words --word-index counts; required on a multi-take track.",
     ),
 ) -> None:
-    ws = ProjectWorkspace.open(project)
     try:
-        TranscriptService(ws).correct_word(
-            track, word_index, text, expected_text=expected_text, source_id=source
+        submit_host_command_result(
+            project,
+            "CorrectTranscriptWord",
+            {
+                "track_id": track,
+                "source_id": source,
+                "word_index": word_index,
+                "text": text,
+                "expected_text": expected_text,
+            },
+            client_id=cli_actor(),
+            role="cli",
         )
-    except TranscriptTextChangedError as exc:
+    except DocumentConflictError as exc:
+        if exc.code != "transcript_changed":
+            raise
         typer.echo(str(exc), err=True)
         raise typer.Exit(1) from exc
+    except ValidationError as exc:
+        if not has_meaningful_text(text):
+            raise CodedValueError("correction text must not be empty", code="empty_text") from exc
+        raise
     typer.echo("Corrected.")
 
 
@@ -117,14 +137,19 @@ def transcript_correct_phrase_cmd(
     ``correct`` is a better fit for casing/phrase fixes that must keep
     original timings; use this for merging split ASR tokens or short phrases.
     """
-    ws = ProjectWorkspace.open(project)
-    TranscriptService(ws).correct_phrase(
-        track,
-        start_word_index,
-        end_word_index,
-        text,
-        expected_text=expected_text,
-        source_id=source,
+    submit_host_command_result(
+        project,
+        "CorrectTranscriptPhrase",
+        {
+            "track_id": track,
+            "source_id": source,
+            "start_word_index": start_word_index,
+            "end_word_index": end_word_index,
+            "text": text,
+            "expected_text": expected_text,
+        },
+        client_id=cli_actor(),
+        role="cli",
     )
     typer.echo("Corrected.")
 
@@ -244,25 +269,21 @@ def transcript_suppress_word_cmd(
         raise typer.BadParameter(
             "--automatic is mutually exclusive with --suppressed/--unsuppressed."
         )
-    ws = ProjectWorkspace.open(project)
-    if automatic:
-        result = (
-            TranscriptService(ws)
-            .set_word_automatic(track, word_index, expected_text=expected_text, source_id=source)
-            .model_dump()
-        )
-    else:
-        result = (
-            TranscriptService(ws)
-            .set_word_suppressed(
-                track,
-                word_index,
-                suppressed if suppressed is not None else True,
-                expected_text=expected_text,
-                source_id=source,
-            )
-            .model_dump()
-        )
+    payload = {
+        "track_id": track,
+        "source_id": source,
+        "word_index": word_index,
+        "expected_text": expected_text,
+    }
+    result = submit_host_command_result(
+        project,
+        "SetTranscriptWordAutomatic" if automatic else "SetTranscriptWordSuppressed",
+        payload
+        if automatic
+        else {**payload, "suppressed": suppressed if suppressed is not None else True},
+        client_id=cli_actor(),
+        role="cli",
+    )
     typer.echo(json.dumps(result, indent=2))
 
 
@@ -280,17 +301,20 @@ def transcript_cleanup_batch_cmd(
     ),
 ) -> None:
     """Batch word + phrase corrections on one track in a single undo step."""
-    ws = ProjectWorkspace.open(project)
     try:
         payload = json.loads(corrections_json)
     except json.JSONDecodeError as exc:
         raise typer.BadParameter(f"--corrections-json is not valid JSON: {exc}") from exc
     if not isinstance(payload, dict):
         raise typer.BadParameter("--corrections-json must be a JSON object")
-    words = payload.get("words")
-    phrases = payload.get("phrases")
-    n = TranscriptService(ws).apply_transcript_cleanup(track, words=words, phrases=phrases)
-    typer.echo(f"Applied {n} correction(s).")
+    result = submit_host_command_result(
+        project,
+        "ApplyTranscriptCleanup",
+        {"track_id": track, "words": payload.get("words"), "phrases": payload.get("phrases")},
+        client_id=cli_actor(),
+        role="cli",
+    )
+    typer.echo(f"Applied {result['applied']} correction(s).")
 
 
 @transcript_app.command("review")
