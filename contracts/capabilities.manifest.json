@@ -2755,6 +2755,7 @@
           "get_transcript_vocabulary_tool",
           "set_transcript_vocabulary_tool",
           "precorrect_transcript_tool",
+          "precorrect_report_tool",
           "transcript_refine_status_tool",
           "transcript_refine_brief_tool",
           "transcript_refine_done_tool",

@@ -7,7 +7,7 @@ import {
 } from "@testing-library/react";
 import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { loadHistoryDiff } from "../api";
+import { loadCorrectionReport, loadHistoryDiff } from "../api";
 import { executePointerCommand } from "../commands/pointer";
 import { useDawStore } from "../state/dawStore";
 import { DawProvider } from "../state/store";
@@ -24,6 +24,7 @@ import { HistoryPanel } from "./HistoryPanel";
 vi.mock("../api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api")>()),
   loadHistoryDiff: vi.fn(),
+  loadCorrectionReport: vi.fn(),
 }));
 
 vi.mock("../commands/pointer", async (importOriginal) => ({
@@ -111,6 +112,7 @@ describe("HistoryPanel list", () => {
 
   afterEach(() => {
     vi.mocked(loadHistoryDiff).mockReset();
+    vi.mocked(loadCorrectionReport).mockReset();
     vi.mocked(executePointerCommand).mockReset();
   });
 
@@ -140,6 +142,45 @@ describe("HistoryPanel list", () => {
         .getState()
         .setProject({ ...project, history: { ...project.history, groups } });
     });
+
+  it("loads the report for the selected correction step only on request", async () => {
+    const project = historyProject(2);
+    project.history.groups = project.history.groups.map((group, index) => ({
+      ...group,
+      operation: "precorrect_transcript",
+      params: { command_id: `edit-${index}` },
+    }));
+    vi.mocked(loadHistoryDiff).mockResolvedValue(diffOf("corrected"));
+    vi.mocked(loadCorrectionReport).mockResolvedValue({
+      report_status: "available",
+      report: { glossary: { count: 7 } },
+    });
+    const { container } = render(
+      <DawProvider projectPath="/tmp/p.json" initialProject={project}>
+        <HistoryPanel />
+      </DawProvider>,
+    );
+    fireEvent.click(rowAt(container, 0)!);
+    await screen.findByText("corrected");
+    expect(loadCorrectionReport).not.toHaveBeenCalled();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Show correction report" }),
+    );
+    await screen.findByRole("button", { name: "Hide correction report" });
+    expect(loadCorrectionReport).toHaveBeenCalledWith("/tmp/p.json", "edit-0");
+    fireEvent.click(rowAt(container, 1)!);
+    await screen.findByRole("button", { name: "Show correction report" });
+    expect(loadCorrectionReport).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/glossary/)).toBeNull();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Show correction report" }),
+    );
+    await screen.findByRole("button", { name: "Hide correction report" });
+    expect(loadCorrectionReport).toHaveBeenLastCalledWith(
+      "/tmp/p.json",
+      "edit-1",
+    );
+  });
 
   it("ignores a pending diff failure after unmount in StrictMode", async () => {
     let rejectDiff!: (error: Error) => void;

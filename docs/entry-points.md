@@ -52,6 +52,11 @@ Rules:
 `agent.transcript` includes host vocabulary read/write tools. CLI removal flags
 and MCP replacement writes use `TranscriptPrecorrectService`; revision checks
 and prompt limits stay in the service rather than adapters.
+Explicit correction applies the named `PrecorrectTranscript` command through
+`precorrect_transcript_tool` or `podcast transcript precorrect --apply`; the
+read-only `precorrect_report_tool` and `podcast transcript precorrect-report`
+read a saved step. Studio History displays the detailed result on request; it
+does not send the correction command.
 
 ## Governance
 
