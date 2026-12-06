@@ -91,9 +91,14 @@ def _raw_transcript(ws: ProjectWorkspace) -> dict[str, Any] | None:
     project = ws.project
     if project.transcripts:
         try:
-            from podcast_mcp.edits.transcript_search import ensure_combined_transcript
+            from podcast_mcp.edits.transcript_search import (
+                combined_transcript_dict,
+                ensure_combined_transcript,
+            )
 
-            return ensure_combined_transcript(project, defaults=ws.effective_config()).model_dump()
+            if project.combined_transcript is None:
+                ensure_combined_transcript(project, defaults=ws.effective_config())
+            return combined_transcript_dict(project)
         except (ValueError, TypeError):
             return None
     if project.combined_transcript is not None:
@@ -161,20 +166,14 @@ def build_track_views(
     return track_views
 
 
-def build_project_view(
+def _assemble_project_view_fields(
     source: Path | ProjectWorkspace,
     *,
     projection: ViewProjection | str = ViewProjection.FULL,
     history: HistoryListResult | None = None,
     audience: Literal["host", "guest"] = "host",
-) -> ProjectView:
-    """Assemble a DAW ProjectView.
-
-    ``FULL`` includes transcript ``words[]`` and history groups.
-    ``SHELL`` omits those heavy keys and sets ``meta.hydration`` flags.
-    Other projections raise — use :func:`dump_project_projection`.
-    Pass ``history`` to reuse a precomputed ``HistoryService.list_entries()`` result.
-    """
+) -> tuple[dict[str, Any], list[TrackView]]:
+    del audience
     proj = (
         projection
         if isinstance(projection, ViewProjection)
@@ -239,28 +238,48 @@ def build_project_view(
         ),
     }
 
-    return ProjectView(
-        project_path=str(project_path.resolve()),
-        meta=meta,
-        timeline_duration_sec=duration,
-        tracks=track_views,
-        clips=clips,
-        chapters=chapters,
-        pending_edits=map_pending_edits_to_timeline(
+    fields: dict[str, Any] = {
+        "project_path": str(project_path.resolve()),
+        "meta": meta,
+        "timeline_duration_sec": duration,
+        "clips": clips,
+        "chapters": chapters,
+        "pending_edits": map_pending_edits_to_timeline(
             project, pending, unsure_words=TranscriptService(ws).unsure_words_for(pending)
         ),
-        session_suggestions=session_suggestions_for_view(project),
-        edit_boundaries=map_edit_boundaries(project),
-        applied_edits=map_applied_edits_to_timeline(project, applied),
-        effects_by_track=effects_by_track,
-        envelopes=[e.model_dump() for e in project.mix.automation_envelopes],
-        social_clips=social_clips_for_view(project),
-        comments=comments_for_view(project),
-        render_status=render_status,
-        edit_impact=impact,
-        history=history_payload,
-        transcript=transcript,
+        "session_suggestions": session_suggestions_for_view(project),
+        "edit_boundaries": map_edit_boundaries(project),
+        "applied_edits": map_applied_edits_to_timeline(project, applied),
+        "effects_by_track": effects_by_track,
+        "envelopes": [e.model_dump() for e in project.mix.automation_envelopes],
+        "social_clips": social_clips_for_view(project),
+        "comments": comments_for_view(project),
+        "render_status": render_status,
+        "edit_impact": impact,
+        "history": history_payload,
+        "transcript": transcript,
+    }
+    return fields, track_views
+
+
+def build_project_view(
+    source: Path | ProjectWorkspace,
+    *,
+    projection: ViewProjection | str = ViewProjection.FULL,
+    history: HistoryListResult | None = None,
+    audience: Literal["host", "guest"] = "host",
+) -> ProjectView:
+    """Assemble a DAW ProjectView.
+
+    ``FULL`` includes transcript ``words[]`` and history groups.
+    ``SHELL`` omits those heavy keys and sets ``meta.hydration`` flags.
+    Other projections raise — use :func:`dump_project_projection`.
+    Pass ``history`` to reuse a precomputed ``HistoryService.list_entries()`` result.
+    """
+    fields, track_views = _assemble_project_view_fields(
+        source, projection=projection, history=history, audience=audience
     )
+    return ProjectView(**fields, tracks=track_views)
 
 
 def dump_project_projection(
@@ -348,9 +367,11 @@ def dump_project_projection(
         return base
     # A view build is read-only, so each recording's path is resolved once, not per clip.
     with batch_scope():
-        return build_project_view(
+        fields, track_views = _assemble_project_view_fields(
             ws, projection=proj, history=history, audience=audience
-        ).model_dump()
+        )
+        fields["tracks"] = [t.model_dump() for t in track_views]
+        return fields
 
 
 def projection_dependencies(

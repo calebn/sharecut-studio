@@ -119,6 +119,8 @@ def _cache_state(model: Transcript | CombinedTranscript, *, detach: bool) -> dic
 
 _VocabularyCacheKey = tuple[Path, _FileSignature, _FileSignature | None]
 _VOCABULARY_CACHE: BoundedCache[_VocabularyCacheKey, TranscriptVocabularyState] = BoundedCache(16)
+_SnapshotCacheKey = tuple[str, _FileSignature]
+_SNAPSHOT_NORM_CACHE: BoundedCache[_SnapshotCacheKey, dict[str, Any]] = BoundedCache(4)
 
 
 def _file_signature(path: Path) -> _FileSignature:
@@ -142,7 +144,9 @@ def history_snapshot_path(index_path: Path, entry_id: str) -> Path:
 
 def snapshot_from_project(project: EpisodeProject) -> ProjectStateSnapshot:
     """``project``'s editable state as a history snapshot (what undo/redo restores)."""
-    return ProjectStateSnapshot.model_validate(snapshot_editable_state(project))
+    snap = ProjectStateSnapshot.model_construct(**snapshot_editable_state(project, mode="json"))
+    snap._json_normalized = True
+    return snap
 
 
 def read_history_index(index_path: Path) -> ProjectHistory | None:
@@ -248,6 +252,36 @@ class HistoryMatch(StrEnum):
     STATE_DIFFERS = "its current entry holds other state (a commit that never landed)"
 
 
+def _normalize_snapshot_dict(raw: dict[str, Any]) -> dict[str, Any]:
+    """Strip non-undoable fields (pipeline step & review versions) without mutating ``raw``."""
+    state = dict(raw)
+    state.pop("render_last_completed_step", None)
+    review = state.get("review")
+    if isinstance(review, dict):
+        state["review"] = {
+            k: v for k, v in review.items() if k not in ("versions", "active_version_id")
+        }
+    return state
+
+
+def snapshot_json_dict(snap: ProjectStateSnapshot) -> dict[str, Any]:
+    """JSON-mode dict of ``snap``; avoids re-dumping snapshots already built in JSON mode."""
+    if snap._json_normalized:
+        return {name: getattr(snap, name) for name in ProjectStateSnapshot.model_fields}
+    return snap.model_dump(mode="json", by_alias=True)
+
+
+def _load_history_snapshot_validated(path: Path, snapshot_file: str) -> ProjectStateSnapshot:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or "timeline" not in data:
+        raise ValueError(
+            f"History snapshot {snapshot_file} is not v2 format (missing timeline section)."
+        )
+    snap = ProjectStateSnapshot.model_validate(data)
+    snap._json_normalized = True
+    return snap
+
+
 def read_history_snapshot(project: EpisodeProject, entry: HistoryEntry) -> ProjectStateSnapshot:
     """``entry``'s snapshot file parsed (the one reader of history snapshots).
 
@@ -259,12 +293,52 @@ def read_history_snapshot(project: EpisodeProject, entry: HistoryEntry) -> Proje
     ``ProjectStore._remove_pruned_snapshots`` does.
     """
     path = project.workspace_path() / entry.snapshot_file
-    data = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(data, dict) or "timeline" not in data:
-        raise ValueError(
-            f"History snapshot {entry.snapshot_file} is not v2 format (missing timeline section)."
-        )
-    return ProjectStateSnapshot.model_validate(data)
+    return _load_history_snapshot_validated(path, entry.snapshot_file)
+
+
+def read_history_snapshot_normalized(
+    project: EpisodeProject, entry: HistoryEntry
+) -> dict[str, Any]:
+    """Normalized comparison dict for ``entry``'s snapshot on disk, cached by file stamp.
+
+    A missing, modified, or corrupt file misses the cache and raises the same
+    ``OSError`` / ``ValueError`` as :func:`read_history_snapshot`.
+    """
+    path = project.workspace_path() / entry.snapshot_file
+    stamp = _file_signature(path)
+    cache_key = (str(path.resolve()), stamp)
+    cached = _SNAPSHOT_NORM_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+    snap = _load_history_snapshot_validated(path, entry.snapshot_file)
+    normalized = _normalize_snapshot_dict(snapshot_json_dict(snap))
+    try:
+        if _file_signature(path) == stamp:
+            _SNAPSHOT_NORM_CACHE.put(cache_key, normalized)
+    except OSError:
+        pass
+    return normalized
+
+
+def cache_written_history_snapshot(path: Path, snapshot: ProjectStateSnapshot) -> None:
+    """Remember a freshly written snapshot file's normalized state under its disk stamp."""
+    try:
+        stamp = _file_signature(path)
+    except OSError:
+        return
+    _SNAPSHOT_NORM_CACHE.put(
+        (str(path.resolve()), stamp),
+        _normalize_snapshot_dict(snapshot_json_dict(snapshot)),
+    )
+
+
+def history_snapshot_matches(
+    project: EpisodeProject, entry: HistoryEntry, snapshot: ProjectStateSnapshot
+) -> bool:
+    """Whether ``entry``'s snapshot file on disk holds the same undoable state as ``snapshot``."""
+    return read_history_snapshot_normalized(project, entry) == _normalize_snapshot_dict(
+        snapshot_json_dict(snapshot)
+    )
 
 
 def snapshots_equal(a: ProjectStateSnapshot, b: ProjectStateSnapshot) -> bool:
@@ -278,16 +352,9 @@ def snapshots_equal(a: ProjectStateSnapshot, b: ProjectStateSnapshot) -> bool:
     keep them, so a change to only them (publishing, encoding or uploading a review mix)
     is not a step.
     """
-    a_state = a.model_dump(mode="json", by_alias=True)
-    b_state = b.model_dump(mode="json", by_alias=True)
-    a_state.pop("render_last_completed_step", None)
-    b_state.pop("render_last_completed_step", None)
-    for state in (a_state, b_state):
-        review = state.get("review")
-        if isinstance(review, dict):
-            review.pop("versions", None)
-            review.pop("active_version_id", None)
-    return a_state == b_state
+    return _normalize_snapshot_dict(snapshot_json_dict(a)) == _normalize_snapshot_dict(
+        snapshot_json_dict(b)
+    )
 
 
 def match_history_to_project(project: EpisodeProject, history: ProjectHistory) -> HistoryMatch:
@@ -310,13 +377,13 @@ def match_history_to_project(project: EpisodeProject, history: ProjectHistory) -
         return HistoryMatch.NO_CURRENT_ENTRY
     entry = history.entries[history.cursor]
     try:
-        saved = read_history_snapshot(project, entry)
+        saved = read_history_snapshot_normalized(project, entry)
     except (OSError, ValueError):  # ValueError includes pydantic.ValidationError
         log.warning(
             "History snapshot %s is missing or unreadable", entry.snapshot_file, exc_info=True
         )
         return HistoryMatch.SNAPSHOT_UNREADABLE
-    if snapshots_equal(saved, snapshot_from_project(project)):
+    if saved == _normalize_snapshot_dict(snapshot_editable_state(project, mode="json")):
         return HistoryMatch.MATCHES
     return HistoryMatch.STATE_DIFFERS
 

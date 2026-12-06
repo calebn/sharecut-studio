@@ -87,7 +87,10 @@ def audio_identity(
 
 
 def _audio_matches(
-    project: EpisodeProject, job: TranscribeJob, current: Transcript, sha: str
+    project: EpisodeProject,
+    job: TranscribeJob,
+    current: Transcript,
+    sha: str | Callable[[], str],
 ) -> bool:
     """Whether ``current``'s words came from the media hashed as ``sha``.
 
@@ -95,9 +98,13 @@ def _audio_matches(
     job was only ever transcribed from other audio (re-trimmed or re-aligned since).
     """
     if current.audio_sha256 is not None:
-        return current.audio_sha256 == sha
+        digest = sha() if callable(sha) else sha
+        return current.audio_sha256 == digest
     seen = cached_audio_keys(project, job.cache_id)
-    return not seen or sha[:16] in seen
+    if not seen:
+        return True
+    digest = sha() if callable(sha) else sha
+    return digest[:16] in seen
 
 
 _SHA_MEMO_LIMIT = 256
@@ -131,7 +138,7 @@ def track_is_transcribed(project: EpisodeProject, track_id: str) -> bool:
         job = TranscribeJob(track_id, None, resolve_under_workspace(project, track.media.path))
         if not job.audio.is_file():
             return False
-        return _audio_matches(project, job, current, _current_sha(job, current))
+        return _audio_matches(project, job, current, lambda: _current_sha(job, current))
     except (ValueError, OSError):
         return False
 

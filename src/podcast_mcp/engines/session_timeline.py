@@ -250,12 +250,6 @@ def _gap_neighbor_drifts(idx: _TrackIndex, tl_sec: float) -> list[float]:
     return out
 
 
-def _merge_intervals(
-    intervals: list[tuple[float, float]], merge_gap: float
-) -> list[tuple[float, float]]:
-    return merge_intervals(intervals, gap=merge_gap)
-
-
 def map_timeline_spans_over_clips(
     clips: Sequence[Clip],
     timeline_spans: Sequence[tuple[float, float]],
@@ -283,7 +277,7 @@ def map_timeline_spans_over_clips(
                 continue
             src_start = span.source_start + (ov_start - span.timeline_start)
             out.append((src_start, src_start + (ov_end - ov_start)))
-    return [(SourceSec(s), SourceSec(e)) for s, e in _merge_intervals(out, merge_gap)]
+    return [(SourceSec(s), SourceSec(e)) for s, e in merge_intervals(out, gap=merge_gap)]
 
 
 def clip_timeline_overlap_to_source(
@@ -1045,19 +1039,21 @@ class SessionTimeline:
     def _map_source_span(
         idx: _TrackIndex | None, start: SourceSec, end: SourceSec
     ) -> list[tuple[TimelineSec, TimelineSec]]:
-        if end <= start:
+        s0, e0 = float(start), float(end)
+        if e0 <= s0:
             return []
         if idx is None:
-            return [(TimelineSec(float(start)), TimelineSec(float(end)))]
+            return [(TimelineSec(s0), TimelineSec(e0))]
         out: list[tuple[float, float]] = []
-        for span in _candidates_source(idx, float(start), float(end)):
-            ov_start = max(float(start), span.source_start)
-            ov_end = min(float(end), span.source_end)
-            if ov_end <= ov_start + _EPS:
-                continue
-            tl_start = span.timeline_start + (ov_start - span.source_start)
-            out.append((tl_start, tl_start + (ov_end - ov_start)))
-        return [(TimelineSec(s), TimelineSec(e)) for s, e in _merge_intervals(out, _MERGE_EPS)]
+        for span in _candidates_source(idx, s0, e0):
+            ov_start = s0 if s0 >= span.source_start else span.source_start
+            ov_end = e0 if e0 <= span.source_end else span.source_end
+            if ov_end > ov_start + _EPS:
+                tl_start = span.timeline_start + (ov_start - span.source_start)
+                out.append((tl_start, tl_start + (ov_end - ov_start)))
+        if len(out) <= 1:
+            return [(TimelineSec(s), TimelineSec(e)) for s, e in out]
+        return [(TimelineSec(s), TimelineSec(e)) for s, e in merge_intervals(out, gap=_MERGE_EPS)]
 
     def map_timeline_span(
         self, track_id: str, start: TimelineSec, end: TimelineSec
@@ -1067,7 +1063,9 @@ class SessionTimeline:
             (float(span.source_start), float(span.source_end))
             for span in self.map_timeline_spans(track_id, start, end)
         ]
-        return [(SourceSec(s), SourceSec(e)) for s, e in _merge_intervals(source_spans, _MERGE_EPS)]
+        return [
+            (SourceSec(s), SourceSec(e)) for s, e in merge_intervals(source_spans, gap=_MERGE_EPS)
+        ]
 
     def map_timeline_spans(
         self, track_id: str, start: TimelineSec, end: TimelineSec
@@ -1189,7 +1187,9 @@ class SessionTimeline:
                 ce = min(float(e), float(tl_end))
                 if ce > cs + _EPS:
                     raw.append((cs, ce))
-        return [(TimelineSec(s), TimelineSec(e)) for s, e in _merge_intervals(raw, merge_gap_sec)]
+        return [
+            (TimelineSec(s), TimelineSec(e)) for s, e in merge_intervals(raw, gap=merge_gap_sec)
+        ]
 
     def timeline_extent(self, track_id: str) -> tuple[TimelineSec, SourceSec] | None:
         """(timeline end, source end at that point) of the last placed clip."""

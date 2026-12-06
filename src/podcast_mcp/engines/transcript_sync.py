@@ -17,7 +17,7 @@ from podcast_mcp.engines.session_timeline import (
     map_timeline_spans_over_clips,
     word_source_span,
 )
-from podcast_mcp.engines.transcribe import TranscriptionEngine
+from podcast_mcp.engines.utterance_runs import merge_project_transcripts
 from podcast_mcp.models import (
     ArchivedTranscriptWord,
     Clip,
@@ -56,19 +56,21 @@ def combined_inputs_key(project: EpisodeProject) -> CombinedInputsKey:
 
 
 def rebuild_combined(project: EpisodeProject, *, defaults: EffectiveConfig) -> None:
-    project.combined_transcript = TranscriptionEngine(defaults=defaults).merge_transcripts(project)
+    del defaults
+    project.combined_transcript = merge_project_transcripts(project)
 
 
 def rebuild_combined_if_inputs_moved(
     project: EpisodeProject, key_before: CombinedInputsKey, *, defaults: EffectiveConfig
 ) -> None:
+    del defaults
     if (
         project.combined_transcript is None
         or not project.transcripts
         or combined_inputs_key(project) == key_before
     ):
         return
-    merged = TranscriptionEngine(defaults=defaults).merge_transcripts(project)
+    merged = merge_project_transcripts(project)
     if merged != project.combined_transcript:
         project.combined_transcript = merged
 

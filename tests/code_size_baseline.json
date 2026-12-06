@@ -147,7 +147,6 @@
     "engines/timeline_render.py::placed_track_audio": 147,
     "export/episode.py::export_episode_deliverables": 134,
     "feed/fields.py::_optional_rows": 213,
-    "gui/mapper.py::map_transcript_utterances_to_timeline": 122,
     "gui/routes/host.py::host_ws": 409,
     "gui/routes/record_share.py::record_ws": 403,
     "gui/routes/record_upload_http.py::ingest_record_upload_request": 126,

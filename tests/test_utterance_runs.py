@@ -183,3 +183,164 @@ def test_merge_transcripts_uses_shared_runs() -> None:
             for u in actual
         ]
         assert actual_compare == expected
+
+
+def test_combined_transcript_and_gui_mapping_skip_word_aligner_probe(tmp_path, monkeypatch):
+    from podcast_mcp.edits.transcript_search import (
+        combined_transcript_dict,
+        ensure_combined_transcript,
+    )
+    from podcast_mcp.engines import asr_options
+    from podcast_mcp.gui.mapper import map_transcript_utterances_to_timeline
+
+    def no_probe(*_args, **_kwargs):
+        raise AssertionError("read-only transcript merge/mapping must not probe word aligner")
+
+    monkeypatch.setattr(asr_options, "word_aligner_installed", no_probe)
+    p = EpisodeProject.create("no-aligner", str(tmp_path))
+    p.timeline.tracks = [
+        Track(
+            id="host",
+            label="Host",
+            role=TrackRole.DIALOGUE,
+            speaker="Host",
+            media=MediaAsset(path="raw/host.wav", duration_sec=10.0),
+        )
+    ]
+    p.timeline.clips = [
+        Clip(id="c1", track_id="host", source_start=0.0, source_end=10.0, timeline_start=0.0)
+    ]
+    p.transcripts = [
+        Transcript(
+            track_id="host",
+            words=[
+                TranscriptWord(text="hello", start=0.0, end=0.4),
+                TranscriptWord(text="world", start=0.5, end=0.9),
+            ],
+        )
+    ]
+    combined = ensure_combined_transcript(p, defaults=load_defaults())
+    raw = combined_transcript_dict(p)
+    assert combined.model_dump() == raw
+    mapped = map_transcript_utterances_to_timeline(p, raw, include_words=True)
+    assert mapped is not None
+    assert len(mapped["utterances"]) == 1
+    assert mapped["utterances"][0]["text"] == "hello world"
+
+
+def test_map_transcript_utterances_parity_multi_source_timing_flags_and_cuts(tmp_path):
+    from podcast_mcp.edits.transcript_search import combined_transcript_dict
+    from podcast_mcp.gui.mapper import map_transcript_utterances_to_timeline
+    from podcast_mcp.models import SourceRecording
+    from podcast_mcp.models.clip_timing import ClipTiming, QuietSpan, TimingStep
+
+    p = EpisodeProject.create("parity", str(tmp_path))
+    raw_dir = tmp_path / "raw"
+    raw_dir.mkdir(parents=True, exist_ok=True)
+    (raw_dir / "host.wav").write_bytes(b"a")
+    (raw_dir / "take2.wav").write_bytes(b"b")
+    (raw_dir / "bleed.wav").write_bytes(b"c")
+    p.sources = [SourceRecording(id="take2", path="raw/take2.wav", duration_sec=6.0)]
+    p.timeline.tracks = [
+        Track(
+            id="host",
+            label="Host",
+            role=TrackRole.DIALOGUE,
+            speaker="Host",
+            media=MediaAsset(path="raw/host.wav", duration_sec=12.0),
+        ),
+        Track(
+            id="bleed",
+            label="Bleed",
+            role=TrackRole.DIALOGUE,
+            speaker="Bleed",
+            media=MediaAsset(path="raw/bleed.wav", duration_sec=10.0),
+        ),
+    ]
+    # Clip with virtual timing step (removes [2.0, 4.0) from source), partial coverage, and second take.
+    p.timeline.clips = [
+        Clip(
+            id="c1",
+            track_id="host",
+            source_start=0.0,
+            source_end=8.0,
+            timeline_start=0.0,
+            timing=ClipTiming(
+                steps=[TimingStep(at=2.0, delta_sec=-2.0, quiet=QuietSpan(start_s=2.0, end_s=4.0))]
+            ),
+        ),
+        Clip(
+            id="c2",
+            track_id="host",
+            source_id="take2",
+            source_start=0.0,
+            source_end=4.0,
+            timeline_start=10.0,
+        ),
+        Clip(
+            id="b1",
+            track_id="bleed",
+            source_start=0.0,
+            source_end=6.0,
+            timeline_start=0.0,
+        ),
+    ]
+    p.transcripts = [
+        Transcript(
+            track_id="host",
+            words=[
+                TranscriptWord(text="lead", start=0.0, end=0.2, suppressed=True),
+                TranscriptWord(text="one", start=0.3, end=0.6, audibility_locked=True),
+                TranscriptWord(text="skip", start=0.7, end=1.0, ignored=True),
+                TranscriptWord(text="two", start=1.1, end=1.5),
+                # Cut away inside virtual timing skip [2.0, 4.0)
+                TranscriptWord(text="cut", start=2.5, end=3.2),
+                # Surviving after timing step
+                TranscriptWord(text="after", start=5.0, end=5.4),
+                # Past clip end (cut away)
+                TranscriptWord(text="gone", start=9.0, end=9.5),
+            ],
+        ),
+        Transcript(
+            track_id="host",
+            source_id="take2",
+            words=[TranscriptWord(text="second", start=1.0, end=1.5)],
+        ),
+        Transcript(
+            track_id="bleed",
+            words=[TranscriptWord(text="echo", start=1.0, end=1.4, suppressed=True)],
+        ),
+    ]
+
+    for include_words in (False, True):
+        mapped = map_transcript_utterances_to_timeline(
+            p, combined_transcript_dict(p), include_words=include_words
+        )
+        assert mapped is not None
+        by_text = {u["text"]: u for u in mapped["utterances"]}
+        u_main = by_text["one skip two"]
+        assert u_main["edge_suppressed_word_indices"] == [0]
+        assert u_main["ignored_word_indices"] == [2]
+        assert u_main["locked_word_indices"] == [1]
+        assert u_main["text_without_ignored"] == "one two"
+        assert u_main["mappable"] is True
+        assert by_text["cut"]["mappable"] is False
+        assert by_text["cut"]["timeline_start"] is None
+        assert by_text["after"]["mappable"] is True
+        assert by_text["after"]["timeline_start"] == 3.0
+        assert by_text["gone"]["mappable"] is False
+        assert by_text["second"]["mappable"] is True
+        assert by_text["second"]["timeline_start"] == 11.0
+        assert by_text["echo"]["suppressed_only"] is True
+        if include_words:
+            assert [w["text"] for w in u_main["words"]] == ["lead", "one", "skip", "two"]
+
+    # In-place word edit invalidates both combined cache and TrackWordSummary memo.
+    p.transcripts[0].words[2].ignored = False
+    mapped_after = map_transcript_utterances_to_timeline(
+        p, combined_transcript_dict(p), include_words=False
+    )
+    assert mapped_after is not None
+    u_after = next(u for u in mapped_after["utterances"] if u["text"] == "one skip two")
+    assert "ignored_word_indices" not in u_after
+    assert "text_without_ignored" not in u_after
