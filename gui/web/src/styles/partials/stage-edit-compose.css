@@ -1,0 +1,62 @@
+/* In-place New comment field on Edit (popover by the Player on desktop/tablet,
+   dock above the Player on phone and folded/short frames). */
+
+.sys-inspector--compose {
+  inline-size: 20rem;
+  max-inline-size: min(20rem, 100vw - 2rem);
+}
+
+.sys-inspector--compose .sys-inspector-scroll {
+  padding: var(--space-3) var(--space-4);
+}
+
+.edit-compose {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  max-block-size: 50dvh;
+  min-block-size: 0;
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-bg-base);
+  border-block-start: thin solid var(--color-border-subtle);
+}
+
+.edit-workspace:has(.edit-compose)
+  :is(.sys-inspector--phone, .sys-inspector--takeover) {
+  display: none;
+}
+
+html[data-frame-short] .edit-compose {
+  position: fixed;
+  inset: 0 0 var(--frame-bottom-chrome);
+  z-index: var(--z-sheet);
+  max-block-size: none;
+}
+
+.edit-compose > .rv-compose {
+  min-block-size: 0;
+  padding-block-end: 0;
+  overflow-y: auto;
+}
+
+.edit-compose .sys-composer {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  background: var(--color-bg-base);
+}
+
+.edit-compose .sys-composer[data-compact] .sys-composer-field {
+  flex-wrap: wrap;
+}
+
+.edit-compose .sys-composer-field .sys-composer-body {
+  flex: 1 1 6rem;
+  min-inline-size: 6rem;
+}
+
+.edit-compose .sys-composer-close,
+.edit-compose .sys-composer-submit {
+  min-block-size: var(--touch-min);
+  min-inline-size: var(--touch-min);
+}

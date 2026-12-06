@@ -22,6 +22,7 @@ import { HostBody } from "../hosts/HostBody";
 import type { LoadFailure } from "../hosts/hostModels";
 import { useStageScroll } from "../useStageScroll";
 import { EditActionBar } from "./EditActionBar";
+import { EditComposer } from "./EditComposer";
 import { EditCorner } from "./EditCorner";
 import { EditOverview } from "./EditOverview";
 import { type EditArrangement, EditWorkspaceView } from "./EditWorkspaceView";
@@ -342,12 +343,15 @@ function EditWorkspaceAdapter({
         />
       }
       sheet={
-        <InspectorHost
-          shell={shell}
-          sheet={inspector}
-          root={root}
-          regionRef={inspectorRegion}
-        />
+        <>
+          <InspectorHost
+            shell={shell}
+            sheet={inspector}
+            root={root}
+            regionRef={inspectorRegion}
+          />
+          <EditComposer guestShare={guestShare} />
+        </>
       }
       bindings={{
         root: setRoot,

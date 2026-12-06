@@ -1,7 +1,8 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { useDawStore } from "../state/dawStore";
 import { noComposer } from "../test/composerStore";
 import { minimalProject } from "../test/fixtures";
+import { registerEditComposer } from "./editComposerMount";
 import { clearRegisteredCommands } from "./execute";
 import { executePointerCommand } from "./pointer";
 import { registerDawCommands } from "./register";
@@ -146,5 +147,78 @@ describe("comment.draftAt on a selection whose words are refreshing", () => {
       reason: "Refreshing the transcript. Try again in a moment.",
     });
     expect(useDawStore.getState().commentDraft).toBeNull();
+  });
+});
+
+describe("comment.draftAt on Edit", () => {
+  let unmount: () => void;
+  beforeEach(() => {
+    useDawStore.setState({ stage: "edit", shellBreakpoint: "desktop" });
+    unmount = registerEditComposer();
+  });
+  afterEach(() => unmount());
+
+  it("opens the Review queue when no Edit composer is mounted", async () => {
+    unmount();
+    await executePointerCommand("comment.draftAt", { atTime: 12 });
+    const state = useDawStore.getState();
+    expect(state.stage).toBe("review");
+    expect(state.commentDraft?.startSec).toBe(12);
+    unmount = registerEditComposer();
+  });
+
+  it.each([
+    ["atTime and keepPin", { atTime: 12, keepPin: true }],
+    ["atTime", { atTime: 12 }],
+  ])("stays on Edit with the composer open, %s", async (_name, args) => {
+    await executePointerCommand("comment.draftAt", args);
+    const state = useDawStore.getState();
+    expect(state.stage).toBe("edit");
+    expect(state.composer.surface).toBe("composer");
+    expect(state.commentDraft?.startSec).toBe(12);
+  });
+
+  it("stays on Edit with no args, anchored at the playhead", async () => {
+    useDawStore.setState({ playheadSec: 33 });
+    await executePointerCommand("comment.draftAt", {});
+    const state = useDawStore.getState();
+    expect(state.stage).toBe("edit");
+    expect(state.composer.surface).toBe("composer");
+    expect(state.commentDraft?.startSec).toBe(33);
+  });
+
+  it("stays on Edit for an Editor link", async () => {
+    useDawStore.setState({ guestMode: "edit" });
+    await executePointerCommand("comment.draftAt", { atTime: 12 });
+    expect(useDawStore.getState().stage).toBe("edit");
+    expect(useDawStore.getState().composer.surface).toBe("composer");
+  });
+
+  it("stays on Edit when the phone layout is used", async () => {
+    useDawStore.setState({ shellBreakpoint: "phone" });
+    await executePointerCommand("comment.draftAt", { atTime: 12 });
+    expect(useDawStore.getState().stage).toBe("edit");
+    expect(useDawStore.getState().composer.surface).toBe("composer");
+  });
+});
+
+describe("comment.draftAt off Edit", () => {
+  it.each(["review", "prepare", "deliver", "record"] as const)(
+    "opens the Review queue from %s as before",
+    async (stage) => {
+      useDawStore.setState({ stage, shellBreakpoint: "desktop" });
+      await executePointerCommand("comment.draftAt", { atTime: 12 });
+      const state = useDawStore.getState();
+      expect(state.stage).toBe("review");
+      expect(state.composer.surface).toBe("composer");
+      expect(state.commentDraft?.startSec).toBe(12);
+    },
+  );
+
+  it("keeps the phone Listen layout of a commenter on Review", async () => {
+    useDawStore.setState({ shellBreakpoint: "phone", guestMode: "comment" });
+    await executePointerCommand("comment.draftAt", { atTime: 12 });
+    expect(useDawStore.getState().stage).toBe("review");
+    expect(useDawStore.getState().composer.draft?.resume).toBe(false);
   });
 });
