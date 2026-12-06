@@ -519,6 +519,10 @@
   .dv-field .ui-segmented > * {
     min-inline-size: var(--touch-min);
   }
+
+  .dv-chapter-title {
+    min-block-size: var(--touch-min);
+  }
 }
 
 .dv-clip-trim {
@@ -641,5 +645,27 @@
 
   .dv-page .fd-finding-text {
     flex: 1 1 min(14rem, 100%);
+  }
+}
+
+@container dv-stage (max-width: 18rem) {
+  .dv-chapters {
+    display: grid;
+    gap: var(--space-3);
+  }
+
+  .dv-chapter {
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-3);
+  }
+
+  .dv-chapter > .sys-scrub,
+  .dv-chapter-title {
+    flex: 0 0 100%;
+    inline-size: 100%;
+  }
+
+  .dv-chapter > button:first-of-type {
+    margin-inline-start: auto;
   }
 }

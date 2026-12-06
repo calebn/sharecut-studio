@@ -9,6 +9,7 @@ import { registerE2eCleanupWorkspace } from "./cleanupManifest";
 import { cutsSavedText } from "./cutsSavedText";
 import { postDocumentCommand, postHistoryMove } from "./documentCommand";
 import { assertDisposableE2eProject, e2eProjectPath } from "./env";
+import { fontsReady } from "./fontsReady";
 import { createEpisodeFromHome, openHome } from "./home";
 import { test } from "./isolatedProject";
 import {
@@ -17,6 +18,7 @@ import {
 } from "./liveProject";
 import { openPhoneMix } from "./phoneMix";
 import { openPhoneTimeline } from "./phoneTimeline";
+import { setRootFontSize } from "./rootFontSize";
 import { createScriptRecordingIdentityProject } from "./scriptRecordingIdentityProject";
 import {
   silenceWav,
@@ -701,6 +703,112 @@ for (const width of [1024, 1440]) {
 
 test.describe("Stage shell on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test("Deliver chapter fields and actions fit and stay reachable at enlarged text", async ({
+    page,
+    isolatedProject,
+  }) => {
+    await openStageProject(page, isolatedProject, { stage: "deliver" });
+    const chapters = page.getByRole("region", {
+      name: "Chapters",
+      exact: true,
+    });
+    await chapters.getByRole("button", { name: "Add at playhead" }).click();
+    const row = chapters.locator(".dv-chapter").first();
+    const time = row.getByRole("spinbutton");
+    const title = row.getByRole("textbox");
+    const play = row.getByRole("button", { name: /^Play from/ });
+    const remove = row.getByRole("button", { name: /^Remove/ });
+    const controls = [time, title, play, remove];
+    await expect(row).toBeVisible();
+
+    for (const [width, height] of [
+      [320, 568],
+      [360, 640],
+      [390, 844],
+    ]) {
+      await page.setViewportSize({ width, height });
+      for (const fontSize of [32, 16, 20, 24, 28]) {
+        await setRootFontSize(page, fontSize);
+        await fontsReady(page);
+        await expect
+          .poll(
+            () =>
+              row.evaluate((element) => {
+                const r = element.getBoundingClientRect();
+                const fields = [
+                  element.querySelector('[role="spinbutton"]')!,
+                  element.querySelector("input")!,
+                  ...element.querySelectorAll("button"),
+                ];
+                const boxes = fields.map((field) =>
+                  field.getBoundingClientRect(),
+                );
+                const title = fields[1];
+                const titleStyle = getComputedStyle(title);
+                return {
+                  withinRow: boxes.every(
+                    (box) =>
+                      box.left >= r.left - 0.5 && box.right <= r.right + 0.5,
+                  ),
+                  touchSize: boxes.every(
+                    (box) => box.width >= 44 && box.height >= 44,
+                  ),
+                  titleSpace:
+                    title.clientWidth -
+                      parseFloat(titleStyle.paddingInlineStart) -
+                      parseFloat(titleStyle.paddingInlineEnd) >=
+                    parseFloat(titleStyle.fontSize) * 2,
+                  separate: boxes.every((a, i) =>
+                    boxes
+                      .slice(i + 1)
+                      .every(
+                        (b) =>
+                          Math.min(a.right, b.right) -
+                            Math.max(a.left, b.left) <=
+                            0.5 ||
+                          Math.min(a.bottom, b.bottom) -
+                            Math.max(a.top, b.top) <=
+                            0.5,
+                      ),
+                  ),
+                };
+              }),
+            { message: `Chapter row at ${width}px and ${fontSize}px text` },
+          )
+          .toEqual({
+            withinRow: true,
+            touchSize: true,
+            titleSpace: true,
+            separate: true,
+          });
+
+        for (const control of controls) {
+          await control.evaluate((element) =>
+            element.scrollIntoView({ block: "center", inline: "nearest" }),
+          );
+          await control.tap({ trial: true });
+        }
+      }
+    }
+
+    await setRootFontSize(page, 32);
+    await time.focus();
+    for (const control of controls) {
+      await expect(control).toBeFocused();
+      if (control !== remove) await page.keyboard.press("Tab");
+    }
+    const original = await title.inputValue();
+    await title.fill("Discard this draft");
+    await title.press("Escape");
+    await expect(title).toHaveValue(original);
+    await expect(title).toBeFocused();
+    await title.fill("A longer chapter title");
+    await title.press("Enter");
+    await expect(title).toHaveValue("A longer chapter title");
+    await remove.tap();
+    await expect(row).toHaveCount(0);
+  });
 
   test("Deliver reports a phone-width Script cut before and after reopening", async ({
     page,
