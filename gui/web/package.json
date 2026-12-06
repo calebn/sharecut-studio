@@ -28,6 +28,7 @@
     "test:layout": "vitest run --config vitest.stories.config.ts layout.browser",
     "test:e2e:storybook": "playwright test --config=playwright.storybook.config.ts",
     "profile:remaining": "vite-node scripts/profile-remaining.ts",
+    "profile:soak": "vite-node scripts/profile-remaining.ts --preset three-hour --scene soak",
     "profile:compare": "vite-node scripts/profile-compare.ts",
     "profile:summary": "vite-node scripts/profile-summary.ts"
   },

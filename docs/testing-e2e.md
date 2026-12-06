@@ -421,13 +421,15 @@ npm --prefix gui/web run profile:remaining -- --preset small --out /tmp/editor-s
 npm --prefix gui/web run profile:compare -- --baseline /tmp/editor-small-baseline --holdout /tmp/editor-small-holdout --out /tmp/editor-small-budget.json
 npm --prefix gui/web run profile:remaining -- --preset small --out /tmp/editor-small-candidate
 npm --prefix gui/web run profile:compare -- --budget /tmp/editor-small-budget.json --candidate /tmp/editor-small-candidate --out /tmp/editor-small-comparison.json
+npm --prefix gui/web run profile:soak -- --out /tmp/editor-soak-smoke
+DAW_SOAK_DURATION_SEC=1800 npm --prefix gui/web run profile:soak -- --out /tmp/editor-soak-30m
 ```
 
 Use an independently generated holdout for each preset. Run on a quiet worker
 with no other browser, fixture decode, build, or full suite. The runner reuses the
 existing Playwright process/port cleanup and starts a fresh server/context for
-each scene. `--scene clip|boundary|playback|cold-waveform|seek|trim`
-(comma-separated for several; `seek` and `trim` run only when named, see [Seek and trim profile](#seek-and-trim-profile-opt-in))
+each scene. `--scene clip|boundary|playback|cold-waveform|seek|trim|soak`
+(comma-separated for several; `seek`, `trim`, and `soak` run only when named, see [Seek and trim profile](#seek-and-trim-profile-opt-in))
 selects scenes for validity debugging; a selected scene does not establish
 whole-issue coverage. `--trace --scene cold-waveform` retains a separate Chrome
 diagnostic trace. It uses diagnostic sample phases excluded from primary timing budgets.
@@ -495,6 +497,8 @@ was 4.300 s; the save window was 12.907 s, with exactly one durable
 `TrimClipEdge` and exact Undo restoration of saved geometry and history. The
 larger three-hour workflow remains incomplete. These local cloud Chromium
 samples and attribution counters are not input-to-visual latency or p95 acceptance.
+
+The parameterized `soak` stability scene (`profile:soak` or `profile:remaining -- --preset three-hour --scene soak`) exercises sustained editing on the `three-hour` four-track fixture for `DAW_SOAK_DURATION_SEC` seconds (or `--duration-sec SEC`, defaulting to `15` s for quick smoke verification and `1800` s for `#4461`'s 30-minute editing stability check). Each cycle performs distinct ruler seeks across the 3-hour timeline, zoom-in/zoom-out with horizontal wheel scroll, Script pane open/close toggling, a durable `MoveClips` command followed by exact `UndoHistory` restoration, and a renderer `requestAnimationFrame` heartbeat, with periodic post-GC memory snapshots outside measured cycle windows. It retains `soak-summary.json` (`durationTargetSec`, `elapsedSec`, `cyclesCompleted`, `pageErrors`, `crashes`, `maxHeartbeatMs`, `memorySamples`, `heapGrowthBytes`, `domGrowthNodes`, `longTasks`) and enforces zero crashes, zero page errors, at least one completed cycle, `maxHeartbeatMs < 5000`, and bounded post-GC heap and DOM growth.
 `--tone-seconds 20` adds deterministic nonzero PCM only at the start of each
 source; the remaining full-length payload is sparse silence. This establishes
 actual graph sampling during bounded playback without generating dense long

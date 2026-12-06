@@ -8,6 +8,7 @@ import {
 } from "../e2e/editorProfilePresets";
 import { acquireE2ePortLease } from "../e2e/port";
 import { runE2e } from "../e2e/runE2e";
+import { parseSoakDurationSec } from "../e2e/soakHarness";
 
 const { values } = parseArgs({
   options: {
@@ -15,6 +16,7 @@ const { values } = parseArgs({
     repeat: { type: "string", default: "1" },
     out: { type: "string" },
     scene: { type: "string" },
+    "duration-sec": { type: "string" },
     trace: { type: "boolean", default: false },
     "keep-fixture": { type: "boolean", default: false },
   },
@@ -26,9 +28,10 @@ const allScenes = [
   "cold-waveform",
   "seek",
   "trim",
+  "soak",
 ];
 const defaultScenes = allScenes.filter(
-  (name) => name !== "seek" && name !== "trim",
+  (name) => name !== "seek" && name !== "trim" && name !== "soak",
 );
 const selected = values.scene?.split(",");
 const preset = values.preset ?? "small";
@@ -40,8 +43,14 @@ if (
   selected?.some((name) => !allScenes.includes(name))
 )
   throw new Error(
-    "Usage: profile:remaining -- --preset small|large|three-hour --repeat N --out NEW_DIRECTORY [--scene NAME[,NAME]] [--trace] [--keep-fixture]",
+    "Usage: profile:remaining -- --preset small|large|three-hour --repeat N --out NEW_DIRECTORY [--scene NAME[,NAME]] [--duration-sec SEC] [--trace] [--keep-fixture]",
   );
+const durationSec =
+  values["duration-sec"] !== undefined
+    ? parseSoakDurationSec(values["duration-sec"])
+    : selected?.includes("soak")
+      ? parseSoakDurationSec(process.env.DAW_SOAK_DURATION_SEC)
+      : undefined;
 const output = path.resolve(values.out);
 if (fs.existsSync(output))
   throw new Error(`Refusing to overwrite retained evidence: ${output}`);
@@ -83,6 +92,9 @@ for (let repeat = 1; repeat <= Number(values.repeat); repeat++) {
       DAW_PROFILE_SCENE: scene,
       DAW_PROFILE_TRACE: values.trace ? "1" : "",
       DAW_PROFILE_REPEAT: String(repeat),
+      ...(durationSec !== undefined
+        ? { DAW_SOAK_DURATION_SEC: String(durationSec) }
+        : {}),
     });
     const leaseEnv = { ...process.env, DAW_E2E_PORT: undefined };
     const code = await runE2e(
