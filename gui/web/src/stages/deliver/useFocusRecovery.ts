@@ -10,20 +10,30 @@ type Lost = {
 
 const FOCUSABLE = "input, button, [tabindex]";
 
+function isDisabled(el: Element): boolean {
+  return (
+    (el instanceof HTMLButtonElement && el.disabled) ||
+    (el instanceof HTMLInputElement && el.disabled) ||
+    el.getAttribute("aria-disabled") === "true"
+  );
+}
+
 /**
  * Keeps keyboard focus inside the stage when the focused control goes away or
- * disables. It lands on an element with the same `data-focus-key`, else the one
- * named by its `data-focus-then`, else the item now at the same place in the
- * same `data-focus-list`, else the stage root.
+ * disables. It lands on an element with the same `data-focus-key`, else the
+ * first enabled one named by its `data-focus-then`, else the item now at the
+ * same place in the same `data-focus-list`, else the stage root.
  */
 export function useFocusRecovery(root: HTMLElement | null): void {
   const last = useRef<Lost | null>(null);
+  const pending = useRef<Lost | null>(null);
 
   useEffect(() => {
     if (!root) return;
     const remember = (event: FocusEvent) => {
       const el = event.target;
       if (!(el instanceof Element) || el === root) return;
+      pending.current = null;
       const list = el.closest<HTMLElement>("[data-focus-list]");
       const item = list ? el.closest("li") : null;
       last.current = {
@@ -38,27 +48,56 @@ export function useFocusRecovery(root: HTMLElement | null): void {
         index: item && list ? [...list.children].indexOf(item) : 0,
       };
     };
+    const clearPending = () => {
+      pending.current = null;
+    };
     root.addEventListener("focusin", remember);
-    return () => root.removeEventListener("focusin", remember);
+    root.addEventListener("pointerdown", clearPending);
+    return () => {
+      root.removeEventListener("focusin", remember);
+      root.removeEventListener("pointerdown", clearPending);
+    };
   }, [root]);
 
   useLayoutEffect(() => {
-    const lost = last.current;
-    if (!root || !lost) return;
-    const gone =
-      !lost.el.isConnected ||
-      (lost.el instanceof HTMLButtonElement && lost.el.disabled);
+    if (!root) return;
     const active = root.ownerDocument.activeElement;
+    const keyed = [
+      ...root.querySelectorAll<HTMLElement>("[data-focus-key]"),
+    ].filter((el) => !isDisabled(el));
+    const named = (keys: string | null) => {
+      if (!keys) return null;
+      for (const key of keys.trim().split(/\s+/)) {
+        if (!key) continue;
+        const match = keyed.find(
+          (el) => el.getAttribute("data-focus-key") === key,
+        );
+        if (match) return match;
+      }
+      return null;
+    };
+
+    const deferred = pending.current;
+    if (deferred) {
+      if (active !== root) {
+        pending.current = null;
+      } else {
+        const ready = named(deferred.key) ?? named(deferred.then);
+        if (ready) {
+          pending.current = null;
+          ready.focus({ preventScroll: true });
+          return;
+        }
+      }
+    }
+
+    const lost = last.current;
+    if (!lost) return;
+    const gone = !lost.el.isConnected || isDisabled(lost.el);
     const stranded =
       !active || active === root.ownerDocument.body || active === lost.el;
     if (!gone || !stranded) return;
     last.current = null;
-    const keyed = [...root.querySelectorAll<HTMLElement>("[data-focus-key]")];
-    const named = (key: string | null) =>
-      key
-        ? (keyed.find((el) => el.getAttribute("data-focus-key") === key) ??
-          null)
-        : null;
     const byKey = named(lost.key) ?? named(lost.then);
     if (byKey) return byKey.focus({ preventScroll: true });
     const list = lost.list
@@ -71,6 +110,11 @@ export function useFocusRecovery(root: HTMLElement | null): void {
     const target =
       near?.querySelector<HTMLElement>(FOCUSABLE) ??
       list?.closest("section")?.querySelector<HTMLElement>("button");
-    (target ?? root).focus({ preventScroll: true });
+    if (target) {
+      target.focus({ preventScroll: true });
+      return;
+    }
+    if (lost.key || lost.then) pending.current = lost;
+    root.focus({ preventScroll: true });
   });
 }

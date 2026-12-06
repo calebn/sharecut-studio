@@ -397,6 +397,8 @@ export function EpisodeFile({
                     label: "Cancel",
                     onAction: onCancel,
                     disabledReason: exportState.cancelReason,
+                    focusKey: "export:cancel",
+                    focusThen: "export:primary export:retry export:run",
                   }
                 : undefined
             }
@@ -423,6 +425,8 @@ export function EpisodeFile({
                   label: "Try again",
                   onAction: options.onExportAgain,
                   disabledReason: blocker,
+                  focusKey: "export:retry",
+                  focusThen: "export:cancel export:run",
                 }
               : undefined
           }
@@ -439,6 +443,8 @@ export function EpisodeFile({
                   label: "Export again",
                   onAction: options.onExportAgain,
                   disabledReason: blocker,
+                  focusKey: "export:retry",
+                  focusThen: "export:cancel export:primary export:run",
                 }
               : undefined
           }
@@ -461,6 +467,8 @@ export function EpisodeFile({
             label: "Export again",
             onAction: onExport,
             disabledReason: blocker,
+            focusKey: "export:stale-rerun",
+            focusThen: "export:cancel export:primary export:run",
           }}
         />
       ) : null}
@@ -552,7 +560,7 @@ function PartFiles({
       <ExportedFiles
         {...parts}
         grouped="label"
-        largeFileNote="A Part is large. Use Wi-Fi, or choose the mp3."
+        largeFileNote="A Part is large. Use Wi-Fi, or choose the MP3."
         staleLabel="Export is out of date"
       />
     </div>

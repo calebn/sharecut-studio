@@ -538,7 +538,7 @@ export async function setScrub(
 ): Promise<void> {
   await field.focus();
   await field.press("Enter");
-  await page.keyboard.press("Control+A");
+  await page.keyboard.press("ControlOrMeta+A");
   await page.keyboard.type(value);
   await page.keyboard.press("Enter");
 }

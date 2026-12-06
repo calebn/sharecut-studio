@@ -269,4 +269,25 @@ describe("StatusRow unavailable", () => {
     expect(screen.queryByRole("progressbar")).toBeNull();
     await expectNoA11yViolations(container);
   });
+
+  it("forwards action focusKey and focusThen attributes to the action button", () => {
+    render(
+      <StatusRow
+        state="running"
+        title="Exporting"
+        action={{
+          label: "Cancel",
+          onAction: vi.fn(),
+          focusKey: "export:cancel",
+          focusThen: "export:primary export:retry export:run",
+        }}
+      />,
+    );
+    const button = screen.getByRole("button", { name: "Cancel" });
+    expect(button).toHaveAttribute("data-focus-key", "export:cancel");
+    expect(button).toHaveAttribute(
+      "data-focus-then",
+      "export:primary export:retry export:run",
+    );
+  });
 });

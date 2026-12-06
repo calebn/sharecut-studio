@@ -29,6 +29,8 @@ export function ExportButton({
         variant={after ? "default" : "primary"}
         className="dv-export"
         disabledReason={exporting ? "Exporting now." : blocker}
+        data-focus-key="export:run"
+        data-focus-then="export:cancel export:primary export:retry"
         {...reason.describedBy}
         title={showShortcut ? `${verb.label}${hintOf(verb)}` : verb.label}
         onClick={onExport}
@@ -55,6 +57,8 @@ function AfterExportPrimary({
           variant="primary"
           className="dv-export"
           disabledReason="Exporting now."
+          data-focus-key="export:primary"
+          data-focus-then="export:cancel export:run"
         >
           <SystemIcon name="download" size={18} />
           Download all
@@ -64,6 +68,8 @@ function AfterExportPrimary({
           archive={after.archive}
           className="primary dv-export"
           iconSize={18}
+          focusKey="export:primary"
+          focusThen="export:cancel export:run"
           onStarted={after.onStarted}
         />
       );
@@ -73,6 +79,8 @@ function AfterExportPrimary({
           variant="primary"
           className="dv-export"
           disabledReason={busy ? "Exporting now." : undefined}
+          data-focus-key="export:primary"
+          data-focus-then="export:cancel export:run"
           onClick={() => after.onReveal?.(after.file)}
         >
           <SystemIcon name="folder-open" size={18} />

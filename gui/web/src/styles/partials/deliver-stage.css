@@ -646,6 +646,36 @@
   .dv-page .fd-finding-text {
     flex: 1 1 min(14rem, 100%);
   }
+
+  .dv-page
+    :is(
+      .dv-exported,
+      .dv-file-group,
+      .dv-files,
+      .dv-primary,
+      .dv-part,
+      .dv-part-field
+    ) {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
+
+  .dv-page .dv-file-row {
+    flex-wrap: wrap;
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
+
+  .dv-page :is(.dv-file-name, .dv-file-bytes, .dv-file-stale, .dv-save) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .dv-page .dv-file-action {
+    flex: 0 1 auto;
+    max-inline-size: 100%;
+    min-block-size: var(--touch-min);
+  }
 }
 
 @container dv-stage (max-width: 18rem) {

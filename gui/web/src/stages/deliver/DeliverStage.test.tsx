@@ -557,8 +557,26 @@ describe("clips", () => {
 });
 
 describe("focus after Export", () => {
-  it("stays inside the stage when the focused Export button goes away", () => {
+  it("moves focus to Cancel when the focused Export button disables while running", () => {
     const all = props();
+    const { rerender } = render(<DeliverStage {...all} />);
+    const button = screen.getByRole("button", { name: /^Export/ });
+    button.focus();
+    const running: ExportState = {
+      phase: "running",
+      progress: 0.1,
+      detail: "",
+    };
+    act(() => {
+      rerender(<DeliverStage {...all} exportState={running} />);
+    });
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Cancel" }),
+    );
+  });
+
+  it("stays inside the stage when Export disables without a Cancel control", () => {
+    const all = props({ onCancel: undefined });
     const { rerender } = render(<DeliverStage {...all} />);
     const button = screen.getByRole("button", { name: /^Export/ });
     button.focus();
