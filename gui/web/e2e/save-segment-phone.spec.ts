@@ -9,7 +9,7 @@ import {
   expectActionsPinned,
   expectResizes,
 } from "./segmentSheet";
-import { openProject, openToolsIfFolded } from "./stageNav";
+import { openProject, openToolsIfFolded, runPaletteCommand } from "./stageNav";
 import { setTheme, type Theme, withAppearance } from "./theme";
 
 const CELLS = [
@@ -86,6 +86,25 @@ async function openCard(
   await expect(sheet).toBeVisible();
   return sheet;
 }
+
+test("Edit palette opens the existing segment cards", async ({ page }) => {
+  await openProject(page, e2eProjectPath);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openPhoneTimeline(page);
+  const clip = page.locator(".clip-hit").first();
+  await clip.click();
+  await expect(clip).toHaveAttribute("aria-pressed", "true");
+  await runPaletteCommand(page, "Save as segment");
+  const save = page.getByRole("dialog", { name: "Save as segment" });
+  await expect(save.getByRole("textbox", { name: "Name" })).toBeVisible();
+  await save.getByRole("button", { name: "Cancel" }).click();
+  await expect(save).toBeHidden();
+  await runPaletteCommand(page, "Insert segment");
+  const insert = page.getByRole("dialog", { name: "Insert segment" });
+  await expect(insert).toBeVisible();
+  await insert.getByRole("button", { name: "Cancel" }).click();
+  await expect(insert).toBeHidden();
+});
 
 for (const { cell, theme, reducedMotion } of withAppearance(CELLS)) {
   test.describe(`save as segment iphone ${cell.name}`, () => {

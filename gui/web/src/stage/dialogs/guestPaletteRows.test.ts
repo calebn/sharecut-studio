@@ -20,7 +20,7 @@ import {
   setProxyPitchStretchAvailable,
 } from "../../state/playbackSpeed";
 import { recordAt } from "../../test/at";
-import { minimalProject, sampleTrack } from "../../test/fixtures";
+import { clipRow, minimalProject, sampleTrack } from "../../test/fixtures";
 import { paletteCommands } from "./commandPaletteRows";
 import hostRows from "./hostPaletteRows.json";
 
@@ -106,6 +106,8 @@ const HOST_ONLY_AND_RECORD = [
   "room.pause",
   "room.stop",
   "room.take",
+  "segment.insert",
+  "segment.save",
   "settings.open",
   "share.manage",
   "stage.prepare",
@@ -270,6 +272,56 @@ describe("a guest link's palette", () => {
     const hostIds = hostRows.map(([id]) => id);
     expect(now.map(([id]) => id)).toEqual(hostIds);
     expect(now).toEqual(hostRows);
+  });
+
+  it("shows existing segment commands in Edit with the exact save selection reason", () => {
+    rows("host", "edit");
+    expect(reasonMap().get("segment.save")).toBe(
+      "Select a clip or a range to save",
+    );
+    expect(reasonMap().get("segment.insert")).toBeNull();
+    const clip = clipRow({
+      id: "a",
+      track_id: "host",
+      timeline_start: 0,
+      timeline_end: 10,
+    });
+    const peer = clipRow({
+      id: "b",
+      track_id: "guest",
+      timeline_start: 0,
+      timeline_end: 10,
+    });
+    const project = minimalProject({
+      tracks: [sampleTrack(), sampleTrack({ id: "guest" })],
+      clips: { tracks: { host: [clip], guest: [peer] }, clip_count: 2 },
+    });
+    setStore({
+      project,
+      selection: { kind: "clip", id: "a", trackId: "host" },
+    });
+    expect(reasonMap().get("segment.save")).toBeNull();
+    setStore({ selection: { kind: "clip", id: "gone", trackId: "host" } });
+    expect(reasonMap().get("segment.save")).toBe("The selected clips changed");
+    const target = makeRangeTarget(project, [{ start: 1, end: 2 }], ["host"])!;
+    setStore({ selection: { kind: "range", target } });
+    expect(reasonMap().get("segment.save")).toBe(
+      "A segment keeps every track. Select a timeline range across all tracks",
+    );
+    const all = makeRangeTarget(
+      project,
+      [{ start: 1, end: 2 }],
+      ["host", "guest"],
+    )!;
+    setStore({ selection: { kind: "range", target: all } });
+    expect(reasonMap().get("segment.save")).toBeNull();
+    setStore({ stage: "review" });
+    expect(reasonMap().get("segment.save")).toBe(
+      "Open Edit to change the timeline",
+    );
+    expect(reasonMap().get("segment.insert")).toBe(
+      "Open Edit to change the timeline",
+    );
   });
 
   it("keeps every row while the role's project has not loaded", () => {

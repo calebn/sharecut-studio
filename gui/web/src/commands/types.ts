@@ -30,6 +30,8 @@ export type ContextPredicateId =
   | "editStageMoveSelectedTrackUp"
   | "editStageMoveSelectedTrackDown"
   | "editStageSplitSpeakers"
+  | "editStageSaveSegment"
+  | "editStageInsertSegment"
   | "editStageOrRangeSuggest"
   | "hasProject"
   | "timelineSurface"

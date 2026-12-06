@@ -1,4 +1,9 @@
 import {
+  SEGMENT_HOST_ONLY,
+  SEGMENT_INSERT_HOST_ONLY,
+  segmentSelectionOf,
+} from "../edit/segmentSelection";
+import {
   canApplyPass12,
   canComment,
   canEditEnvelopes,
@@ -85,6 +90,7 @@ export type CommandContext = {
   hasInspectorSelection: boolean;
   afterCutActive: boolean;
   suggestionSelected: boolean;
+  segmentSaveAvailability: () => ReturnType<typeof segmentSelectionOf>;
   following: boolean;
   toastShown: boolean;
   recordStageActive: boolean;
@@ -227,6 +233,7 @@ export function buildCommandContext(
     hasInspectorSelection: selection != null || s.rangeArmed,
     afterCutActive: afterCutActive(s, key?.shiftKey ? "prev" : "next"),
     suggestionSelected: selection?.kind === "pending",
+    segmentSaveAvailability: () => segmentSelectionOf(s.project, selection),
     following: s.followingClientId != null,
     toastShown: s.feedbackToast !== null,
     recordStageActive: s.stage === "record",
@@ -295,6 +302,23 @@ export function evaluateWhen(
       return ctx.stage === "edit"
         ? { ok: true }
         : { ok: false, reason: "Open Edit to change the timeline" };
+    case "editStageSaveSegment":
+    case "editStageInsertSegment": {
+      const inEdit = evaluateWhen("editStage", ctx);
+      if (!inEdit.ok) return inEdit;
+      if (!ctx.canManageProjects) {
+        return {
+          ok: false,
+          reason:
+            when === "editStageSaveSegment"
+              ? SEGMENT_HOST_ONLY
+              : SEGMENT_INSERT_HOST_ONLY,
+        };
+      }
+      if (when === "editStageInsertSegment") return { ok: true };
+      const availability = ctx.segmentSaveAvailability();
+      return availability.ok ? { ok: true } : availability;
+    }
     case "suggestionSelected": {
       const inEdit = evaluateWhen("editStage", ctx);
       if (!inEdit.ok) return inEdit;
@@ -517,6 +541,8 @@ export function gateNeverRuns(
   switch (when) {
     case "canManageProjects":
     case "hostProjectLoaded":
+    case "editStageSaveSegment":
+    case "editStageInsertSegment":
       return true;
     case "stageAllowed:record":
     case "stageAllowed:prepare":

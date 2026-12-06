@@ -37,6 +37,8 @@ const WHEN_HINTS: Record<string, string> = {
   canArmRange: "Project loaded; a link needs Editor access",
   timelineSurface: "Project loaded, on a link with a timeline",
   editStageOrRangeSuggest: "Edit stage, or a link that suggests edits",
+  editStageSaveSegment: "Host in Edit with a saveable selection",
+  editStageInsertSegment: "Host in Edit with a project loaded",
   "stageAllowed:record": "Project loaded, host only",
   "stageAllowed:prepare": "Project loaded, host only",
   "stageAllowed:edit": "Project loaded, host or editor link",

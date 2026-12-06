@@ -32,6 +32,11 @@ export type SegmentSelection = {
 
 export type SegmentSelectionRefusal = { ok: false; reason: string };
 
+export const SEGMENT_HOST_ONLY =
+  "Only the host can save to the segment library";
+export const SEGMENT_INSERT_HOST_ONLY =
+  "Only the host can insert from the segment library";
+
 export const NO_SEGMENT_SELECTION = "Select a clip or a range to save";
 
 export function guessSegmentKind(
