@@ -30,6 +30,7 @@ from podcast_mcp.services.document import (
     TimelineService,
     insert_saved_segment,
     require_approval_room_tone,
+    update_saved_segment,
 )
 from podcast_mcp.services.document_sync.edit_handler_results import (
     ApplyAutoEditsResult,
@@ -493,6 +494,18 @@ def insert_segment(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]
         expected_revision=p.get("expected_revision"),
     )
     return inserted.journal()
+
+
+def update_segment(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
+    clip_id, version = str(p["clip_id"]), int(p["version"])
+    expected = str(p["expected_revision"])
+    return ws.mutate(
+        "before update segment",
+        "after update segment",
+        lambda project: update_saved_segment(project, clip_id, version, expected_revision=expected),
+        operation="update_segment",
+        params={"clip_id": clip_id, "version": version},
+    ).model_dump()
 
 
 def insert_gap(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:

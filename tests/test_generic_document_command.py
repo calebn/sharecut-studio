@@ -27,7 +27,7 @@ from podcast_mcp.util.coded_error import CodedValueError
 
 runner = CliRunner()
 
-REFUSED = {"InsertSegment", "SetFeedShow"}
+REFUSED = {"InsertSegment", "SetFeedShow", "UpdateSegment"}
 
 
 @pytest.fixture
@@ -53,9 +53,11 @@ def test_every_registry_type_is_submittable_or_has_a_reasoned_refusal() -> None:
         assert row.submittable is (spec.generic_refusal is None)
         if not row.submittable:
             assert row.refusal and row.refusal == spec.generic_refusal
-            assert {"InsertSegment": "segment_insert_tool", "SetFeedShow": "feed_set"}[
-                command_type
-            ] in row.refusal
+            assert {
+                "InsertSegment": "segment_insert_tool",
+                "SetFeedShow": "feed_set",
+                "UpdateSegment": "segment_update_tool",
+            }[command_type] in row.refusal
 
 
 @pytest.mark.parametrize("command_type", sorted(COMMANDS))

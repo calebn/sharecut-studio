@@ -15,7 +15,7 @@ from podcast_mcp.segments.store import AddResult, SegmentStore
 from podcast_mcp.segments.summary import damaged_fix, library_rows, show_segment
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import parse_range, report_segment_drift, save_segment
-from podcast_mcp.services.document_sync import submit_segment_insert
+from podcast_mcp.services.document_sync import submit_segment_insert, submit_segment_update
 
 segment_app = typer.Typer(help="The segment library: intros, outros, sponsor reads and stings.")
 
@@ -231,6 +231,26 @@ def segment_insert_cmd(
                 "role it does so only when the segment was saved to duck under "
                 "speech, otherwise name its track with --track."
             )
+
+
+@segment_app.command("update")
+def segment_update_cmd(
+    project: Path = typer.Argument(..., help="Path to episode.sharecut"),
+    clip_id: str = typer.Argument(..., help="The inserted clip to update"),
+    version: int = typer.Option(..., "--version", min=1, help="Exact newer library version"),
+    apply: bool = typer.Option(False, "--apply", help="Apply the reviewed preview"),
+    expected_revision: str | None = typer.Option(None, "--expected-revision"),
+) -> None:
+    """Preview or explicitly update one unchanged, same-layout segment clip."""
+    result = submit_segment_update(
+        project,
+        clip_id,
+        version,
+        dry_run=not apply,
+        expected_revision=expected_revision,
+        client_id="cli",
+    )
+    typer.echo(_json(result.model_dump(mode="json")))
 
 
 @segment_app.command("drift")

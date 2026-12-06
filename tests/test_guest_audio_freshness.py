@@ -52,7 +52,7 @@ from podcast_mcp.models.episode import (
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import sanitize_guest_document_event
-from podcast_mcp.services.document import FeedService, TranscriptService
+from podcast_mcp.services.document import FeedService, TranscriptService, preview_segment_update
 from podcast_mcp.services.document.bleed_inspection import inspect_clip_bleed
 from podcast_mcp.services.document.boundary import (
     RollBoundaryTarget,
@@ -77,6 +77,7 @@ from test_room_tone_extract import (
     _project,
     _write_wav,
 )
+from test_segment_update_entrypoints import _real_version
 from test_segments_insert import _save
 
 Sections = dict[tuple[str, str | None], Any]
@@ -510,6 +511,20 @@ def _segment(rig: Rig) -> str:
     return _save(rig.root.parent, "Warm Intro").id
 
 
+def _segment_update_payload(rig: Rig, _target: Target) -> dict[str, Any]:
+    first = _real_version(rig.root.parent / "old-version", 330)
+    rig.host(
+        "InsertSegment",
+        {"segment_id": first.id, "version": first.version, "at": "end", "placement": "own_lane"},
+    )
+    second = _real_version(rig.root.parent / "new-version", 510)
+    clip = next(
+        c for c in rig.ws.project.clips if c.segment_ref and c.segment_ref.segment_id == first.id
+    )
+    preview = preview_segment_update(rig.ws, clip.id, second.version)
+    return {"clip_id": clip.id, "version": second.version, "expected_revision": preview.revision}
+
+
 def _session(rig: Rig, t: Target) -> None:
     """An insert and a replace suggestion, staged the way the record room leaves them."""
     shutil.copyfile(rig.root / "raw" / "host.wav", rig.root / "raw" / "take.wav")
@@ -698,6 +713,7 @@ CASES: dict[str, Case] = {
     "GotoHistory": Case(lambda r, t: {"index": 0}, _add_effect),
     "InsertGap": _once(lambda r, t: {"at_time": 1.0, "duration_sec": 0.5}),
     "InsertSegment": _once(lambda r, t: {"segment_id": _segment(r), "at": "start"}),
+    "UpdateSegment": _once(_segment_update_payload),
     "MoveByText": _once(
         lambda r, t: {"source_query": "hello", "destination_query": "again", "position": "after"}
     ),

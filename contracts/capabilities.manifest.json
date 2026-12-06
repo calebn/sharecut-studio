@@ -3184,7 +3184,8 @@
           "segment_show_tool",
           "segment_save_tool",
           "segment_insert_tool",
-          "segment_drift_tool"
+          "segment_drift_tool",
+          "segment_update_tool"
         ],
         "cli": "podcast segment"
       },

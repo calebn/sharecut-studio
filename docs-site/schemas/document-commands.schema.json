@@ -15054,6 +15054,139 @@
       "title": "UpdatePendingEditPayload",
       "type": "object"
     },
+    "UpdateSegmentCommand": {
+      "properties": {
+        "causation_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Causation Id"
+        },
+        "client_id": {
+          "title": "Client Id",
+          "type": "string"
+        },
+        "client_seq": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Seq"
+        },
+        "command_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "payload": {
+          "$ref": "#/$defs/UpdateSegmentPayload"
+        },
+        "role": {
+          "default": "viewer",
+          "enum": [
+            "agent",
+            "viewer",
+            "cli",
+            "guest"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "structural_mode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Structural Mode"
+        },
+        "token": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Token"
+        },
+        "type": {
+          "const": "UpdateSegment",
+          "default": "UpdateSegment",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "client_id",
+        "payload"
+      ],
+      "title": "UpdateSegmentCommand",
+      "type": "object"
+    },
+    "UpdateSegmentPayload": {
+      "properties": {
+        "clip_id": {
+          "minLength": 1,
+          "title": "Clip Id",
+          "type": "string"
+        },
+        "expected_revision": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Expected Revision",
+          "type": "string"
+        },
+        "version": {
+          "minimum": 1,
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "clip_id",
+        "version",
+        "expected_revision"
+      ],
+      "title": "UpdateSegmentPayload",
+      "type": "object"
+    },
     "UpdateSocialClipCommand": {
       "properties": {
         "causation_id": {
@@ -15641,6 +15774,7 @@
       "UpdateChapter": "#/$defs/UpdateChapterCommand",
       "UpdateComment": "#/$defs/UpdateCommentCommand",
       "UpdatePendingEdit": "#/$defs/UpdatePendingEditCommand",
+      "UpdateSegment": "#/$defs/UpdateSegmentCommand",
       "UpdateSocialClip": "#/$defs/UpdateSocialClipCommand",
       "UpdateSocialClipDetails": "#/$defs/UpdateSocialClipDetailsCommand",
       "VerifyTranscript": "#/$defs/VerifyTranscriptCommand"
@@ -15872,6 +16006,9 @@
     },
     {
       "$ref": "#/$defs/InsertSegmentCommand"
+    },
+    {
+      "$ref": "#/$defs/UpdateSegmentCommand"
     },
     {
       "$ref": "#/$defs/FillRoomToneCommand"

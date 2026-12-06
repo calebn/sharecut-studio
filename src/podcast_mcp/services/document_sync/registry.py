@@ -722,6 +722,15 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             mcp=named("segment_insert_tool"),
             cli=named("podcast segment insert"),
         ),
+        "UpdateSegment": CommandSpec(
+            payload=p.UpdateSegmentPayload,
+            handler=edits.update_segment,
+            generic_refusal="preview with segment_update_tool or podcast segment update, then pass its exact revision token",
+            host_only_reason="reads the host's own segment library, like InsertSegment",
+            gui=NO_GUI_SENDER,
+            mcp=named("segment_update_tool"),
+            cli=named("podcast segment update"),
+        ),
         "FillRoomTone": CommandSpec(
             payload=p.FillRoomTonePayload,
             handler=edits.fill_room_tone,

@@ -198,6 +198,7 @@ SNAPSHOT: dict[str, tuple[str, str, str]] = {
     "MoveSegment": ("MoveSegmentPayload", "edits.move_segment", "editor"),
     "InsertGap": ("InsertGapPayload", "edits.insert_gap", "editor"),
     "InsertSegment": ("InsertSegmentPayload", "edits.insert_segment", "host"),
+    "UpdateSegment": ("UpdateSegmentPayload", "edits.update_segment", "host"),
     "FillRoomTone": ("FillRoomTonePayload", "edits.fill_room_tone", "editor"),
     "ExtractRoomToneBed": ("ExtractRoomToneBedPayload", "edits.extract_room_tone_bed", "host"),
     "ClearExtractedRoomToneBed": (

@@ -1,0 +1,195 @@
+from __future__ import annotations
+
+import struct
+import wave
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+from podcast_mcp.models import TrackRole
+from podcast_mcp.project.store import WriteGrantKind, write_grant
+from podcast_mcp.segments.model import (
+    SEGMENT_JSON,
+    MediaEntry,
+    SegmentClip,
+    SegmentFile,
+    segment_id_for,
+    segment_json,
+)
+from podcast_mcp.segments.store import SegmentStore, sha256_file
+from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.document.history import HistoryService
+from podcast_mcp.services.document.segment_insert import insert_saved_segment
+from podcast_mcp.services.document.segment_update import (
+    SegmentUpdateApplied,
+    preview_segment_update,
+)
+from podcast_mcp.services.document_sync.handlers.edits import update_segment
+from podcast_mcp.util.coded_error import CodedValueError
+
+
+def _version(root: Path, store: SegmentStore, edition: int, *, duration: int = 1) -> SegmentFile:
+    folder = root / f"edition-{edition}"
+    folder.mkdir()
+    path = folder / "clip.wav"
+    with wave.open(str(path), "wb") as handle:
+        handle.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+        handle.writeframes(struct.pack("<h", edition * 100) * 16000 * duration)
+    segment = SegmentFile(
+        id=segment_id_for("Intro"),
+        name="Intro",
+        kind="intro",
+        role=TrackRole.INTRO,
+        clips=[SegmentClip(audio=path.name, offset_sec=0, duration_sec=duration, fade_in_ms=15)],
+        media={path.name: MediaEntry(sha256=sha256_file(path), bytes=path.stat().st_size)},
+    )
+    (folder / SEGMENT_JSON).write_text(segment_json(segment))
+    result = store.add(folder)
+    return store.get(result.id, result.version)
+
+
+@pytest.fixture
+def inserted(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> Iterator[tuple[ProjectWorkspace, SegmentStore, SegmentFile, SegmentFile]]:
+    monkeypatch.setenv("PODCAST_CONFIG_DIR", str(tmp_path / "config"))
+    store = SegmentStore()
+    old = _version(tmp_path, store, 1)
+    new = _version(tmp_path, store, 2)
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws = ProjectWorkspace.create(tmp_path / "ws")
+        insert_saved_segment(ws, old.id, 0, version=old.version, store=store, placement="own_lane")
+        yield ws, store, old, new
+
+
+def _update(ws, clip_id, version, *, expected_revision, store):
+    assert store.directory == SegmentStore().directory
+    return SegmentUpdateApplied.model_validate(
+        update_segment(
+            ws, {"clip_id": clip_id, "version": version, "expected_revision": expected_revision}
+        )
+    )
+
+
+def test_update_is_explicit_byte_verified_and_one_undo_step(inserted) -> None:
+    ws, store, old, new = inserted
+    clip = ws.project.clips[0]
+    old_source = ws.project.source_by_id(clip.source_id)
+    assert old_source is not None
+    old_audio = Path(ws.project.workspace_dir) / old_source.path
+    before = ws.path.read_bytes()
+    raw_before = list(old_audio.parent.iterdir())
+    report = preview_segment_update(ws, clip.id, new.version, store=store)
+    assert ws.path.read_bytes() == before
+    assert list(old_audio.parent.iterdir()) == raw_before
+    assert report.installed_content_sha256 == old.content_sha256
+    assert report.target_content_sha256 == new.content_sha256
+    before_clip = clip.model_dump()
+    before_track = ws.project.tracks[0].model_dump()
+    result = _update(
+        ws, report.clip_id, new.version, expected_revision=report.revision, store=store
+    )
+    assert result.target_version == new.version
+    updated = ws.project.clips[0]
+    assert updated.model_dump(exclude={"source_id", "segment_ref"}) == {
+        k: v for k, v in before_clip.items() if k not in {"source_id", "segment_ref"}
+    }
+    assert ws.project.tracks[0].model_dump() == before_track
+    source = ws.project.source_by_id(updated.source_id)
+    assert source is not None
+    new_audio = Path(ws.project.workspace_dir) / source.path
+    assert sha256_file(new_audio) == new.media[new.clips[0].audio].sha256
+    assert sha256_file(old_audio) == old.media[old.clips[0].audio].sha256
+    assert updated.segment_ref.version == new.version
+    HistoryService(ws).undo()
+    assert ws.project.clips[0].model_dump() == before_clip
+    HistoryService(ws).redo()
+    assert ws.project.clips[0].segment_ref.version == new.version
+    assert sha256_file(old_audio) == old.media[old.clips[0].audio].sha256
+
+
+def test_update_refuses_stale_preview_and_edited_clip(inserted) -> None:
+    ws, store, _, new = inserted
+    clip = ws.project.clips[0]
+    report = preview_segment_update(ws, clip.id, new.version, store=store)
+    ws.mutate("before move", "after move", lambda p: setattr(p.clips[0], "timeline_start", 0.5))
+    before = ws.path.read_bytes()
+    with pytest.raises(CodedValueError) as caught:
+        _update(ws, report.clip_id, new.version, expected_revision=report.revision, store=store)
+    assert caught.value.code == "segment_update_changed"
+    assert ws.path.read_bytes() == before
+    ws.mutate("before trim", "after trim", lambda p: setattr(p.clips[0], "source_end", 0.5))
+    with pytest.raises(CodedValueError) as caught:
+        preview_segment_update(ws, clip.id, new.version, store=store)
+    assert caught.value.code == "segment_update_unsupported"
+
+
+def test_preview_rechecks_saved_project_under_lock(inserted) -> None:
+    ws, store, _, new = inserted
+    report = preview_segment_update(ws, ws.project.clips[0].id, new.version, store=store)
+    other = ProjectWorkspace.open(ws.path)
+    other.mutate("before move", "after move", lambda p: setattr(p.clips[0], "timeline_start", 0.5))
+    before = ws.path.read_bytes()
+    raw_before = sorted(p.name for p in (ws.path.parent / "raw").iterdir())
+    with pytest.raises(CodedValueError) as caught:
+        _update(ws, report.clip_id, new.version, expected_revision=report.revision, store=store)
+    assert caught.value.code == "segment_update_changed"
+    assert ws.path.read_bytes() == before
+    assert sorted(p.name for p in (ws.path.parent / "raw").iterdir()) == raw_before
+
+
+def test_update_refuses_newest_version_change(inserted, tmp_path: Path) -> None:
+    ws, store, _, new = inserted
+    report = preview_segment_update(ws, ws.project.clips[0].id, new.version, store=store)
+    newer = _version(tmp_path, store, 3)
+    assert newer.version > new.version
+    before = ws.path.read_bytes()
+    with pytest.raises(CodedValueError) as caught:
+        _update(ws, report.clip_id, new.version, expected_revision=report.revision, store=store)
+    assert caught.value.code == "segment_update_changed"
+    assert ws.path.read_bytes() == before
+
+
+def test_update_refuses_changed_layout(inserted, tmp_path: Path) -> None:
+    ws, store, _, _ = inserted
+    newer = _version(tmp_path, store, 3, duration=2)
+    with pytest.raises(CodedValueError) as caught:
+        preview_segment_update(ws, ws.project.clips[0].id, newer.version, store=store)
+    assert caught.value.code == "segment_update_unsupported"
+
+
+def test_update_preserves_unrelated_occurrence_with_shared_old_source(inserted) -> None:
+    ws, store, old, new = inserted
+    insert_saved_segment(ws, old.id, 0, version=old.version, store=store, placement="own_lane")
+    assert len(ws.project.clips) == 2
+    selected, other = ws.project.clips
+    assert selected.source_id == other.source_id
+    untouched = other.model_dump()
+    other_track = ws.project.track_by_id(other.track_id).model_dump()
+    report = preview_segment_update(ws, selected.id, new.version, store=store)
+    _update(ws, report.clip_id, new.version, expected_revision=report.revision, store=store)
+    assert next(c for c in ws.project.clips if c.id == other.id).model_dump() == untouched
+    assert ws.project.track_by_id(other.track_id).model_dump() == other_track
+    assert len(ws.project.sources) == 2
+
+
+def test_update_refuses_annotation_on_selected_track(inserted) -> None:
+    from podcast_mcp.models import AutomationEnvelope, AutomationPoint
+
+    ws, store, _, new = inserted
+    selected = ws.project.clips[0]
+    ws.mutate(
+        "before envelope",
+        "after envelope",
+        lambda p: p.mix.automation_envelopes.append(
+            AutomationEnvelope(
+                track_id=selected.track_id,
+                points=[AutomationPoint(id="one", time=0, value=0.6)],
+            )
+        ),
+    )
+    with pytest.raises(CodedValueError) as caught:
+        preview_segment_update(ws, selected.id, new.version, store=store)
+    assert caught.value.code == "segment_update_unsupported"

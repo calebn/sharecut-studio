@@ -27,7 +27,12 @@ from podcast_mcp.services.document_sync.service import DocumentSyncService
 from podcast_mcp.util.coded_error import CodedKeyError, CodedValueError
 
 if TYPE_CHECKING:
-    from podcast_mcp.services.document import SegmentInsertApplied, SegmentInsertPreview
+    from podcast_mcp.services.document import (
+        SegmentInsertApplied,
+        SegmentInsertPreview,
+        SegmentUpdateApplied,
+        SegmentUpdatePreview,
+    )
 
 
 def submit_host_document_command(
@@ -252,3 +257,33 @@ def submit_segment_insert(
     return SegmentInsertApplied.model_validate(
         {**host_command_result(reply), "history_head_id": reply.get("history_head_id")}
     )
+
+
+def submit_segment_update(
+    project_path: str | Path,
+    clip_id: str,
+    version: int,
+    *,
+    dry_run: bool = True,
+    expected_revision: str | None = None,
+    client_id: str = "mcp-agent",
+) -> SegmentUpdatePreview | SegmentUpdateApplied:
+    """Preview a replacement, or apply the exact reviewed version to one clip."""
+    from podcast_mcp.services.document import SegmentUpdateApplied, preview_segment_update
+
+    if dry_run:
+        return preview_segment_update(
+            ProjectWorkspace.open(project_path, adopt=False), clip_id, version
+        )
+    if expected_revision is None:
+        raise CodedValueError(
+            "Preview the segment update first and pass its revision.",
+            code="segment_update_preview_required",
+        )
+    reply = submit_host_document_command(
+        project_path,
+        "UpdateSegment",
+        {"clip_id": clip_id, "version": version, "expected_revision": expected_revision},
+        client_id=client_id,
+    )
+    return SegmentUpdateApplied.model_validate(host_command_result(reply))
