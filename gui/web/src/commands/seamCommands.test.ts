@@ -18,6 +18,7 @@ import {
   hearAcross,
   ROLL_CONFLICT_MESSAGE,
   replayIfInspected,
+  restoreAppliedMute,
   restoreSeam,
   rollSeam,
   rollSkipMessage,
@@ -467,5 +468,68 @@ describe("hearAcross", () => {
     expect(playRange).toHaveBeenLastCalledWith(
       expect.objectContaining({ start: 0, end: 3 }),
     );
+  });
+});
+
+describe("restoreAppliedMute", () => {
+  it("restores a ready automatic mute, clears selection, and announces", async () => {
+    const mute = appliedEditRecord({
+      id: "m1",
+      operation: "approve_edits",
+      track_ids: [TRACK],
+      source_start: 1,
+      source_end: 2.5,
+      timeline_start: 1,
+      timeline_end: 2.5,
+      params: { mute: true },
+      restore: { state: "ready" },
+    });
+    load(R, [mute]);
+    useDawStore.setState({
+      selection: { kind: "appliedMute", id: "m1", trackId: TRACK },
+    });
+    expect(await restoreAppliedMute("m1")).toEqual({ status: "ok" });
+    expect(api.restoreAppliedEdit).toHaveBeenCalledExactlyOnceWith(PATH, [
+      "m1",
+    ]);
+    expect(useDawStore.getState().selection).toBeNull();
+    expect(useDawStore.getState().statusAnnouncement).toBe(
+      "Restored 1.5 s mute",
+    );
+  });
+
+  it("refuses blocked and history_only mutes without calling the server", async () => {
+    const blocked = appliedEditRecord({
+      id: "m-blocked",
+      operation: "approve_edits",
+      track_ids: [TRACK],
+      params: { mute: true },
+      restore: {
+        state: "blocked",
+        code: "overlapped_by_later",
+        message: "Blocked by later edit",
+        blocked_by: ["e2"],
+      },
+    });
+    load(R, [blocked]);
+    expect(await restoreAppliedMute("m-blocked")).toEqual({
+      status: "disabled",
+      reason: "Blocked by later edit",
+    });
+    expect(api.restoreAppliedEdit).not.toHaveBeenCalled();
+
+    const hist = appliedEditRecord({
+      id: "m-hist",
+      operation: "approve_edits",
+      track_ids: [TRACK],
+      params: { mute: true },
+      restore: { state: "history_only" },
+    });
+    load(R, [hist]);
+    expect(await restoreAppliedMute("m-hist")).toEqual({
+      status: "disabled",
+      reason: "Undo this in History",
+    });
+    expect(api.restoreAppliedEdit).not.toHaveBeenCalled();
   });
 });

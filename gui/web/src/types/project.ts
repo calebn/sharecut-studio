@@ -604,6 +604,8 @@ export type Selection =
   | { kind: "pending"; id: string; trackId: string }
   /** `id` is the server's edit boundary id (`eb:{left}:{right}`). */
   | { kind: "seam"; id: string; trackId: string }
+  /** `id` is the applied edit record id in `project.applied_edits.records`. */
+  | { kind: "appliedMute"; id: string; trackId: string }
   /** `trackIds` holds every selected track, `trackId` included, when more than one is selected. */
   | { kind: "track"; trackId: string; trackIds?: readonly string[] }
   | { kind: "chapter"; id: string; time: number }

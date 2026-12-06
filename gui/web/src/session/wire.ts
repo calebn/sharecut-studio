@@ -12,7 +12,7 @@ export function selectionToWire(
   sel: Selection,
   envelopes?: AutomationEnvelope[],
 ): ViewerSessionSnapshot["selection"] {
-  if (!sel || sel.kind === "bleedAttenuation") {
+  if (!sel || sel.kind === "bleedAttenuation" || sel.kind === "appliedMute") {
     return null;
   }
   if (sel.kind === "clip") {
@@ -89,6 +89,7 @@ function selectionExists(
 ): boolean {
   switch (sel.kind) {
     case "bleedAttenuation":
+    case "appliedMute":
       return false;
     case "clip":
       return Object.values(project.clips.tracks).some((clips) =>
@@ -190,6 +191,11 @@ export function wireSelectionPatch(
   return {
     selection,
     pendingWireSelection:
-      sel && sel.kind !== "bleedAttenuation" && !selection ? sel : null,
+      sel &&
+      sel.kind !== "bleedAttenuation" &&
+      sel.kind !== "appliedMute" &&
+      !selection
+        ? sel
+        : null,
   };
 }

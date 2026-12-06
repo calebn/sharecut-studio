@@ -27,7 +27,7 @@ import {
   rangeIsCurrent,
   resolveSelectionRange,
 } from "../edit/rangeSelection";
-import { keepPlan, type Seam, seamById } from "../edit/seam";
+import { type Seam, seamById } from "../edit/seam";
 import { segmentSelectionOf } from "../edit/segmentSelection";
 import {
   canApplyPass12,
@@ -98,10 +98,14 @@ import {
 } from "./rangeActions";
 import { announceRefusal } from "./refusal";
 import {
+  appliedMuteKeepReason,
   EDITING_OFF_REASON,
   hearAcross,
+  hearAppliedMute,
+  keepSelectedAppliedMute,
   replayIfInspected,
   restoreSeam,
+  seamKeepReason,
   setSeamJoin,
 } from "./seamCommands";
 import { seekTransport } from "./seek";
@@ -211,6 +215,8 @@ async function hearVerb(facts: EditFacts): Promise<ExecuteResult> {
       const seam = currentSeam();
       return seam ? hearAcross(seam) : disabled("This seam is gone");
     }
+    case "appliedMute":
+      return hearAppliedMute(facts.span, HEAR_PAD_SEC);
     case "chapter":
     case "social":
     case "comment":
@@ -459,6 +465,7 @@ async function keep(facts: EditFacts): Promise<ExecuteResult> {
     if (seam?.kind !== "cut") return disabled("Nothing was cut here");
     return restoreSeam(seam);
   }
+  if (facts.kind === "appliedMute") return keepSelectedAppliedMute();
   if (facts.kind === "words") {
     if (!facts.holdsCut) return disabled("Nothing was cut here");
     // The server restores a mute but not a removal; a removal comes back with
@@ -962,6 +969,7 @@ export const WIRED_VERBS: Readonly<Record<EditKind, readonly BarId[]>> = {
   range: ["hear", "split", "comment", "record", "export", "more", "inspect"],
   clip: ["hear", "split", "comment", "cut", "more", "inspect"],
   seam: ["hear", "joinType", "keep", "comment", "inspect"],
+  appliedMute: ["hear", "keep", "inspect"],
   suggestion: ["hearBefore", "hearAfter", "keep", "comment", "more", "inspect"],
   chapter: ["hear", "fixText", "remove", "inspect"],
   social: ["hear", "comment", "remove", "inspect"],
@@ -1168,12 +1176,14 @@ export function barModelOf(
         !hasShareCapability(s.shareCapabilities, "comment")
       )
         return { id, disabledReason: "This share cannot add comments" };
-      if (
-        id === "keep" &&
-        facts.kind === "seam" &&
-        !canApplyPass12(s.projectPath, s.guestMode, s.shareCapabilities)
-      )
-        return { id, disabledReason: EDITING_OFF_REASON };
+      if (id === "keep" && facts.kind === "seam") {
+        const reason = seamKeepReason(s);
+        return reason ? { id, disabledReason: reason } : item;
+      }
+      if (id === "keep" && facts.kind === "appliedMute") {
+        const reason = appliedMuteKeepReason(s);
+        return reason ? { id, disabledReason: reason } : item;
+      }
       if (id === "keep" && facts.kind === "suggestion") {
         const reason = pendingVerbReason(facts, s);
         return {
@@ -1185,16 +1195,6 @@ export function barModelOf(
       if (id === "fixText" && facts.kind !== "chapter") {
         const available = fixTextAvailability(s);
         return available.ok ? item : { id, disabledReason: available.reason };
-      }
-      if (id === "keep" && facts.kind === "seam") {
-        const seam = currentSeam();
-        const plan =
-          seam?.kind === "cut"
-            ? keepPlan(seam, s.guestMode ? "guest" : "host")
-            : null;
-        return plan?.kind === "disabled"
-          ? { id, disabledReason: plan.reason }
-          : item;
       }
       if (id === "keep" && facts.kind === "bleed") {
         const reason = bleedKeepReason();

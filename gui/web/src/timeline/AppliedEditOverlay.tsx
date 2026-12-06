@@ -1,5 +1,6 @@
 import { memo, useMemo } from "react";
 import type { AppliedEditRecord, ClipRow } from "../types/project";
+import { isRestorableMuteRecord } from "../utils/appliedRecords";
 import { appliedKind, markerVariant } from "../utils/editMarkerRegistry";
 import { appliedEditTicks } from "./appliedEditTicks";
 
@@ -27,8 +28,14 @@ export const AppliedEditOverlay = memo(function AppliedEditOverlay({
 }: AppliedEditOverlayProps) {
   // `appliedEditTicks` still filters by `trackId` on purpose, though
   // TimelineView passes this lane its own slice (see PendingEditOverlay).
+  // Individually restorable automatic mutes are rendered interactively by `AppliedMuteLayer`.
   const ticks = useMemo(
-    () => appliedEditTicks(records, trackId, clips),
+    () =>
+      appliedEditTicks(
+        records.filter((record) => !isRestorableMuteRecord(record)),
+        trackId,
+        clips,
+      ),
     [records, trackId, clips],
   );
 

@@ -189,6 +189,7 @@ export function inspectKeyOf(selection: Selection): string | null {
     case "clip":
     case "pending":
     case "seam":
+    case "appliedMute":
     case "chapter":
     case "social":
     case "comment":
@@ -259,4 +260,22 @@ export function chapterSelectionAfter(
     return { kind: "chapter", id: only.title, time: only.time };
   }
   return null;
+}
+
+/**
+ * Clear an `appliedMute` selection when its record is no longer in `project`
+ * (for example after Restore succeeds or Undo removes it).
+ */
+export function pruneSelection(
+  selection: Selection,
+  project: ProjectView | null,
+): Selection {
+  if (
+    selection?.kind === "appliedMute" &&
+    project &&
+    !project.applied_edits.records.some((record) => record.id === selection.id)
+  ) {
+    return null;
+  }
+  return selection;
 }

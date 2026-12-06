@@ -19,6 +19,7 @@ import {
   EDITOR_CAPABILITIES,
   editBoundaries,
   minimalProject,
+  sampleTrack,
   VIEWER_CAPABILITIES,
 } from "../test/fixtures";
 import { HISTORY_ROOT_ID } from "../types/project";
@@ -77,6 +78,7 @@ vi.mock("../api", async (importOriginal) => ({
   ),
   setTranscriptWordsIgnored: vi.fn(async () => "h-ignore"),
   setClipJoin: vi.fn(async () => undefined),
+  restoreAppliedEdit: vi.fn(async () => undefined),
 }));
 
 const runRangeAction = vi.hoisted(() =>
@@ -1981,6 +1983,80 @@ describe("seam bar", () => {
       (item) => item.id === "keep",
     );
     expect(keep?.disabledReason).toBeUndefined();
+  });
+
+  it("wires Hear and Keep for a selected appliedMute and disables Keep when blocked", async () => {
+    const mute = appliedEditRecord({
+      id: "m1",
+      operation: "approve_edits",
+      track_ids: [MIRA],
+      timeline_start: 1,
+      timeline_end: 2.5,
+      source_start: 1,
+      source_end: 2.5,
+      params: { mute: true },
+      restore: { state: "ready" },
+    });
+    const withMute = minimalProject({
+      tracks: [sampleTrack({ id: MIRA })],
+      clips: {
+        tracks: {
+          [MIRA]: [
+            clipRow({
+              id: "c1",
+              track_id: MIRA,
+              source_start: 0,
+              source_end: 6,
+              timeline_start: 0,
+              timeline_end: 6,
+            }),
+          ],
+        },
+        clip_count: 1,
+      },
+      applied_edits: { count: 1, records: [mute] },
+    });
+    host(
+      { kind: "appliedMute", id: "m1", trackId: MIRA },
+      { project: withMute },
+    );
+    const model = barModelOf(factsOf()!, useDawStore.getState());
+    expect(model.items.map((i) => i.id)).toEqual(["hear", "keep", "inspect"]);
+    expect(
+      model.items.find((i) => i.id === "keep")?.disabledReason,
+    ).toBeUndefined();
+
+    playRange.mockClear();
+    expect(await runEditVerb("hear", factsOf()!)).toEqual({ status: "ok" });
+    expect(playRange).toHaveBeenCalledTimes(1);
+
+    expect(await runEditVerb("keep", factsOf()!)).toEqual({ status: "ok" });
+    expect(api.restoreAppliedEdit).toHaveBeenCalledWith("/tmp/episode", ["m1"]);
+
+    const blockedMute = {
+      ...mute,
+      id: "m2",
+      restore: {
+        state: "blocked" as const,
+        code: "overlapped_by_later",
+        message: "Blocked by later edit",
+        blocked_by: ["e2"],
+      },
+    };
+    host(
+      { kind: "appliedMute", id: "m2", trackId: MIRA },
+      {
+        project: {
+          ...withMute,
+          applied_edits: { count: 1, records: [blockedMute] },
+        },
+      },
+    );
+    const blockedKeep = barModelOf(
+      factsOf()!,
+      useDawStore.getState(),
+    ).items.find((i) => i.id === "keep");
+    expect(blockedKeep?.disabledReason).toBe("Blocked by later edit");
   });
 });
 

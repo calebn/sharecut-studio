@@ -142,6 +142,8 @@ export function inspectorHeading(
         ? { icon: "split", name: "Split" }
         : { icon: "scissors", name: "Cut" };
     }
+    case "appliedMute":
+      return { icon: "volume-x", name: "Automatic mute" };
     case "chapter":
       return { icon: "flag", name: "Chapter" };
     case "social":

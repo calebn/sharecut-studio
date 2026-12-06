@@ -150,6 +150,16 @@ const matrix: [string, Partial<EditFacts>, ResolvedBar][] = [
     },
   ],
   [
+    "applied mute",
+    { kind: "appliedMute" },
+    {
+      leading: null,
+      bar: ["hear", "keep", "inspect"],
+      more: [],
+      primary: null,
+    },
+  ],
+  [
     "cut suggestion",
     { kind: "suggestion", suggestedAction: "cut", pendingOffersCut: true },
     {

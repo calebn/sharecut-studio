@@ -15,6 +15,7 @@ const CHOOSER_KIND: Record<HitKind, ChooserKind> = {
   "fade-in": "fade-in",
   "fade-out": "fade-out",
   roll: "seam",
+  "applied-mute": "applied-mute",
   "pending-start": "suggestion",
   "pending-end": "suggestion",
   "pending-flag": "suggestion",

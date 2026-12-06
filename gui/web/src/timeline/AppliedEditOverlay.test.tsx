@@ -159,4 +159,39 @@ describe("AppliedEditOverlay", () => {
     expect(container.querySelector(".applied-tick")).not.toBeNull();
     await expectNoA11yViolations(container);
   });
+
+  it("omits ticks for individually restorable mutes rendered by AppliedMuteLayer", () => {
+    const { container } = render(
+      <AppliedEditOverlay
+        records={[
+          appliedEditRecord({
+            id: "mute-ready",
+            operation: "approve_edits",
+            source_start: 0.5,
+            source_end: 1,
+            params: { mute: true },
+            restore: { state: "ready" },
+          }),
+          appliedEditRecord({
+            id: "mute-blocked",
+            operation: "approve_edits",
+            source_start: 1.2,
+            source_end: 1.8,
+            params: { mute: true },
+            restore: {
+              state: "blocked",
+              code: "overlapped_by_later",
+              message: "Blocked",
+              blocked_by: ["x"],
+            },
+          }),
+        ]}
+        clips={clips}
+        trackId="mira-voice"
+        zoomPxPerSec={20}
+      />,
+    );
+    expect(container.querySelector(".applied-edit-layer")).toBeNull();
+    expect(container.querySelectorAll(".applied-tick")).toHaveLength(0);
+  });
 });

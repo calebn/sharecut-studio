@@ -146,5 +146,11 @@ describe("inspectorShortName for the phone dock", () => {
         project,
       ),
     ).toBe("Mira clip");
+    expect(
+      inspectorHeading(
+        { kind: "appliedMute", id: "m1", trackId: "host" },
+        project,
+      ),
+    ).toEqual({ icon: "volume-x", name: "Automatic mute" });
   });
 });

@@ -90,6 +90,7 @@ const project = minimalProject({
 /** The id and time each kind's target has in `project`. */
 const TARGET: Record<HitKind, { id: string; sec: number }> = {
   "bleed-attenuation": { id: "region-key", sec: 20 },
+  "applied-mute": { id: "m1", sec: 15 },
   "envelope-point": { id: "e1", sec: 16 },
   "pending-start": { id: "p1", sec: 20 },
   "pending-end": { id: "p1", sec: 24 },

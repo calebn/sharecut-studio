@@ -146,6 +146,10 @@ export const ACTION_SETS: Readonly<Record<EditKind, ActionSet>> = {
     ],
     more: [],
   },
+  appliedMute: {
+    bar: [bar("hear"), bar("keep"), bar("inspect")],
+    more: [],
+  },
   suggestion: {
     bar: [
       bar("hearBefore"),

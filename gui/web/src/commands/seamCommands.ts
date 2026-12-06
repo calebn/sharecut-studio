@@ -6,6 +6,7 @@ import {
   setClipJoin,
 } from "../api";
 import { refreshDocumentProject } from "../document/applyDocumentUpdate";
+import { appliedMuteRestorePlan } from "../edit/appliedMute";
 import { appliedJoinLength } from "../edit/joinRender";
 import { rollJoinInterval } from "../edit/rollLimits";
 import { type CutSeam, keepPlan, type Seam, seamById } from "../edit/seam";
@@ -15,6 +16,7 @@ import { trackEditSave } from "../state/documentSendOrder";
 import { inspectorOpenFor } from "../state/selection";
 import type { JoinMode } from "../types/project";
 import { ApiError, errorMessage } from "../utils/apiError";
+import { isMuteRecord } from "../utils/appliedRecords";
 import { joinModeOf } from "../utils/editMarkerRegistry";
 import { toastCopy } from "../utils/toastCatalog";
 import { playSpan } from "./playSpan";
@@ -211,6 +213,82 @@ export async function rollSeam(
   }
 }
 
+type KeepPolicyState = Pick<
+  ReturnType<typeof useDawStore.getState>,
+  "projectPath" | "guestMode" | "shareCapabilities" | "project" | "selection"
+>;
+
+async function runRestoreIds(
+  projectPath: string,
+  projectEpoch: number,
+  ids: readonly string[],
+  toast: string,
+): Promise<ExecuteResult> {
+  try {
+    await trackEditSave(projectPath, restoreAppliedEdit(projectPath, ids));
+  } catch (error) {
+    const reason = errorMessage(error);
+    if (useDawStore.getState().projectEpoch === projectEpoch) {
+      await refreshDocumentProject(projectPath).catch(() => undefined);
+      useDawStore.getState().announceStatus(reason, { tone: "error" });
+    }
+    return { status: "disabled", reason, told: true };
+  }
+  const live = useDawStore.getState();
+  if (live.projectEpoch === projectEpoch) {
+    live.setSelection(null);
+    live.announceStatus(toast);
+  }
+  return { status: "ok" };
+}
+
+export function hearAppliedMute(
+  span: { start: number; end: number } | null,
+  padSec = 1,
+): ExecuteResult {
+  return span
+    ? playSpan(Math.max(0, span.start - padSec), span.end + padSec, 0)
+    : { status: "disabled", reason: "Nothing to hear here" };
+}
+
+export function seamKeepReason(s: KeepPolicyState): string | null {
+  if (!canApplyPass12(s.projectPath, s.guestMode, s.shareCapabilities)) {
+    return EDITING_OFF_REASON;
+  }
+  const seam =
+    s.project && s.selection?.kind === "seam"
+      ? seamById(s.project, s.selection.id)
+      : null;
+  const plan =
+    seam?.kind === "cut"
+      ? keepPlan(seam, s.guestMode ? "guest" : "host")
+      : null;
+  return plan?.kind === "disabled" ? plan.reason : null;
+}
+
+export function appliedMuteKeepReason(s: KeepPolicyState): string | null {
+  if (!canApplyPass12(s.projectPath, s.guestMode, s.shareCapabilities)) {
+    return EDITING_OFF_REASON;
+  }
+  const selectionId =
+    s.selection?.kind === "appliedMute" ? s.selection.id : null;
+  const record = selectionId
+    ? s.project?.applied_edits.records.find((r) => r.id === selectionId)
+    : undefined;
+  const plan = record
+    ? appliedMuteRestorePlan(record, s.guestMode ? "guest" : "host")
+    : null;
+  return plan?.kind === "disabled" ? plan.reason : null;
+}
+
+export async function keepSelectedAppliedMute(): Promise<ExecuteResult> {
+  const selection = useDawStore.getState().selection;
+  if (selection?.kind !== "appliedMute") {
+    return { status: "disabled", reason: "Nothing was muted here" };
+  }
+  return restoreAppliedMute(selection.id);
+}
+
 export async function restoreSeam(seam: CutSeam): Promise<ExecuteResult> {
   const store = useDawStore.getState();
   const { projectPath, projectEpoch, project } = store;
@@ -228,22 +306,40 @@ export async function restoreSeam(seam: CutSeam): Promise<ExecuteResult> {
   if (plan.kind === "disabled") {
     return { status: "disabled", reason: plan.reason };
   }
-  try {
-    await trackEditSave(projectPath, restoreAppliedEdit(projectPath, plan.ids));
-  } catch (error) {
-    const reason = errorMessage(error);
-    if (useDawStore.getState().projectEpoch === projectEpoch) {
-      await refreshDocumentProject(projectPath).catch(() => undefined);
-      useDawStore.getState().announceStatus(reason, { tone: "error" });
-    }
-    return { status: "disabled", reason, told: true };
+  return runRestoreIds(
+    projectPath,
+    projectEpoch,
+    plan.ids,
+    toastCopy("edit.seamRestored", current.removedSec, plan.trackCount),
+  );
+}
+
+export async function restoreAppliedMute(
+  recordId: string,
+): Promise<ExecuteResult> {
+  const store = useDawStore.getState();
+  const { projectPath, projectEpoch, project } = store;
+  if (
+    !project ||
+    !canApplyPass12(projectPath, store.guestMode, store.shareCapabilities)
+  ) {
+    return { status: "disabled", reason: EDITING_OFF_REASON };
   }
-  const live = useDawStore.getState();
-  if (live.projectEpoch === projectEpoch) {
-    live.setSelection(null);
-    live.announceStatus(
-      toastCopy("edit.seamRestored", current.removedSec, plan.trackCount),
-    );
+  const record = project.applied_edits.records.find((r) => r.id === recordId);
+  if (!record || !isMuteRecord(record)) {
+    return { status: "disabled", reason: "Nothing was muted here" };
   }
-  return { status: "ok" };
+  const plan = appliedMuteRestorePlan(
+    record,
+    store.guestMode ? "guest" : "host",
+  );
+  if (plan.kind === "disabled") {
+    return { status: "disabled", reason: plan.reason };
+  }
+  return runRestoreIds(
+    projectPath,
+    projectEpoch,
+    [record.id],
+    toastCopy("edit.muteRestored", plan.durationSec, plan.trackCount),
+  );
 }

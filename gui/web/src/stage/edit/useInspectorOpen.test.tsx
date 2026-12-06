@@ -223,6 +223,7 @@ const EVERY_KIND: Record<SelectionKind, NonNullable<Selection>> = {
   },
   pending: { kind: "pending", id: "p1", trackId: "host" },
   seam: { kind: "seam", id: "eb:a:b", trackId: "host" },
+  appliedMute: { kind: "appliedMute", id: "m1", trackId: "host" },
   track: { kind: "track", trackId: "host" },
   chapter: { kind: "chapter", id: "Intro", time: 3 },
   social: { kind: "social", id: "s1" },

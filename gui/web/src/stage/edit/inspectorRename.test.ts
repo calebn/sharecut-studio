@@ -66,6 +66,7 @@ describe("inspectorRename", () => {
     "transcriptRange",
     "pending",
     "seam",
+    "appliedMute",
     "chapter",
     "social",
     "comment",

@@ -8,6 +8,7 @@ export type ChooserKind =
   | "fade-in"
   | "fade-out"
   | "seam"
+  | "applied-mute"
   | "comment"
   | "suggestion"
   | "envelope-point"
@@ -30,6 +31,7 @@ export const KIND_ICONS: Record<ChooserKind, SystemIconName> = {
   "fade-in": "fade-in",
   "fade-out": "fade",
   seam: "blend",
+  "applied-mute": "volume-x",
   comment: "message-square",
   suggestion: "wand-sparkles",
   "envelope-point": "spline",
@@ -45,6 +47,7 @@ export const KIND_NAMES: Record<ChooserKind, string> = {
   "fade-in": "Fade in",
   "fade-out": "Fade out",
   seam: "Seam",
+  "applied-mute": "Automatic mute",
   comment: "Comment",
   suggestion: "Suggestion",
   "envelope-point": "Envelope point",
