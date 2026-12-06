@@ -17,14 +17,20 @@ from __future__ import annotations
 import json
 import logging
 import math
+import wave
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 
+from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.media_probe import has_several_audio_streams
-from podcast_mcp.engines.ungated_audio import load_mono_full
+from podcast_mcp.engines.ungated_audio import (
+    load_mono_full,
+    resampler_grid,
+    resampler_locality,
+)
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.util.atomic_json import write_text_atomic
 from podcast_mcp.util.batch_scope import scoped
@@ -38,8 +44,11 @@ from podcast_mcp.util.dsp import (
     frame_rms_db_stream,
 )
 from podcast_mcp.util.hashing import short_digest
+from podcast_mcp.util.process import SubprocessError
 from podcast_mcp.util.project_state import FileRevision, file_revision
 from podcast_mcp.util.tracks import track_audio_path
+from podcast_mcp.util.wav import open_wav
+from podcast_mcp.util.wav_pcm import decode_integer_pcm_mono
 
 log = logging.getLogger(__name__)
 
@@ -274,6 +283,148 @@ def track_profile(samples: np.ndarray, sample_rate: int) -> LevelProfile:
     return level_profile(samples, sample_rate, whole_track=True) or SILENT
 
 
+_RESAMPLE_CHUNK_SEC = 30.0
+_MAX_RESAMPLED_NONZERO_CHUNKS = 6
+
+
+def _is_all_zero_pcm(raw: bytes) -> bool:
+    """True when every byte of signed integer PCM ``raw`` is zero (exact digital silence)."""
+    n = len(raw)
+    q = n - (n & 7)
+    if q and np.frombuffer(raw, dtype=np.uint64, count=q // 8).any():
+        return False
+    return not (q < n and np.frombuffer(raw, dtype=np.uint8, offset=q).any())
+
+
+def _wav_native_frame_levels_db(
+    wf: wave.Wave_read, *, sample_rate: int, channels: int, width: int, nframes: int
+) -> np.ndarray | None:
+    frame = max(1, round(sample_rate * LEVEL_FRAME_SEC))
+    chunk = frame * max(1, round(_PROFILE_CHUNK_SEC / LEVEL_FRAME_SEC))
+    frame_bytes = channels * width
+    parts: list[np.ndarray] = []
+    read_frames = 0
+    while read_frames < nframes:
+        to_read = min(chunk, nframes - read_frames)
+        raw = wf.readframes(to_read)
+        got_frames = len(raw) // frame_bytes
+        if got_frames == 0:
+            break
+        read_frames += got_frames
+        if _is_all_zero_pcm(raw):
+            n_full = got_frames // frame
+            if n_full:
+                parts.append(np.full(n_full, DIGITAL_SILENCE_DB, dtype=np.float64))
+            continue
+        samples = decode_integer_pcm_mono(raw, width=width, channels=channels).astype(np.float32)
+        if samples.size >= frame:
+            parts.append(frame_rms_db(samples, frame, frame, floor_db=DIGITAL_SILENCE_DB))
+    if read_frames != nframes:
+        return None
+    if not parts:
+        return np.empty(0, dtype=np.float64)
+    return parts[0] if len(parts) == 1 else np.concatenate(parts)
+
+
+def _wav_resampled_frame_levels_db(
+    wf: wave.Wave_read, *, in_rate: int, out_rate: int, channels: int, width: int, nframes: int
+) -> np.ndarray | None:
+    loc = resampler_locality(in_rate, out_rate)
+    if loc is None:
+        return None
+    warm_up, guard = loc
+    inputs, outputs = resampler_grid(in_rate, out_rate)
+    out_frame = max(1, round(out_rate * LEVEL_FRAME_SEC))
+    unit_out = math.lcm(outputs, out_frame)
+    unit_in = (unit_out // outputs) * inputs
+    chunk_sec = min(_RESAMPLE_CHUNK_SEC, _PROFILE_CHUNK_SEC)
+    chunk_units = max(1, round((chunk_sec * out_rate) / unit_out))
+    chunk_in = chunk_units * unit_in
+    frame_bytes = channels * width
+    parts: list[np.ndarray] = []
+    nonzero_chunks = 0
+    pos = 0
+    while pos < nframes:
+        end = min(nframes, pos + chunk_in)
+        is_last = end == nframes
+        read_lo = max(0, pos - warm_up)
+        read_hi = nframes if is_last else min(nframes, end + guard)
+        wf.setpos(read_lo)
+        raw = wf.readframes(read_hi - read_lo)
+        if len(raw) // frame_bytes != read_hi - read_lo:
+            return None
+        if _is_all_zero_pcm(raw):
+            if not is_last:
+                parts.append(
+                    np.full(
+                        (chunk_units * unit_out) // out_frame, DIGITAL_SILENCE_DB, dtype=np.float64
+                    )
+                )
+                pos = end
+                continue
+            if (end - pos) % inputs == 0 and (end - pos) >= 4 * (warm_up + guard):
+                n_frames = ((end - pos) // inputs * outputs) // out_frame
+                if n_frames:
+                    parts.append(np.full(n_frames, DIGITAL_SILENCE_DB, dtype=np.float64))
+                pos = end
+                continue
+        nonzero_chunks += 1
+        if nonzero_chunks >= _MAX_RESAMPLED_NONZERO_CHUNKS and not is_last:
+            return None
+        samples = decode_integer_pcm_mono(raw, width=width, channels=channels).astype(np.float32)
+        resampled = FFmpegEngine.resample_streams(iter([samples]), in_rate, [out_rate])[out_rate]
+        drop = ((pos - read_lo) // inputs) * outputs
+        core = resampled[drop:] if is_last else resampled[drop : drop + chunk_units * unit_out]
+        if core.size >= out_frame:
+            parts.append(frame_rms_db(core, out_frame, out_frame, floor_db=DIGITAL_SILENCE_DB))
+        pos = end
+    if not parts:
+        return np.empty(0, dtype=np.float64)
+    return parts[0] if len(parts) == 1 else np.concatenate(parts)
+
+
+def _wav_frame_levels_db(path: Path, sample_rate: int) -> np.ndarray | None:
+    """10 ms frame levels of an uncompressed PCM WAV, streamed in chunks.
+
+    Reads native-rate WAVs directly in numpy and locally-resampleable WAVs (44.1/48 kHz to
+    8/16 kHz) with exact ``resampler_locality`` margins, skipping all-zero digital-silence
+    chunks without invoking ffmpeg. Returns ``None`` for non-WAVs, compressed/float encodings,
+    layouts above stereo, continuous un-gated resampled files, or truncated payloads so the
+    caller falls back seamlessly to :func:`load_mono_full`.
+    """
+    if path.suffix.lower() != ".wav" or sample_rate <= 0:
+        return None
+    try:
+        with open_wav(path) as wf:
+            in_rate = int(wf.getframerate() or 0)
+            channels = int(wf.getnchannels() or 0)
+            width = int(wf.getsampwidth() or 0)
+            nframes = int(wf.getnframes() or 0)
+            comptype = str(wf.getcomptype() or "NONE")
+            if (
+                in_rate <= 0
+                or channels not in (1, 2)
+                or width not in (2, 3, 4)
+                or nframes <= 0
+                or comptype != "NONE"
+            ):
+                return None
+            if in_rate == sample_rate:
+                return _wav_native_frame_levels_db(
+                    wf, sample_rate=sample_rate, channels=channels, width=width, nframes=nframes
+                )
+            return _wav_resampled_frame_levels_db(
+                wf,
+                in_rate=in_rate,
+                out_rate=sample_rate,
+                channels=channels,
+                width=width,
+                nframes=nframes,
+            )
+    except (OSError, EOFError, wave.Error, SubprocessError):
+        return None
+
+
 # Bounded: a long-lived server measures every revision of every file it ever opens.
 _FILE_PROFILES: BoundedCache[tuple[str, FileRevision, int], LevelProfile] = BoundedCache(256)
 
@@ -316,8 +467,12 @@ def file_level_profile(
     if profile is None:
         if levels is None:
             if samples is None:
-                samples = load_mono_full(resolved, sample_rate=sample_rate)
-            levels = frame_levels_db(samples, sample_rate)
+                levels = _wav_frame_levels_db(resolved, sample_rate)
+                if levels is None:
+                    samples = load_mono_full(resolved, sample_rate=sample_rate)
+            if levels is None:
+                assert samples is not None
+                levels = frame_levels_db(samples, sample_rate)
         profile = profile_from_levels(levels, whole_track=True) or SILENT
     if record and write_record:
         _write_record(record, profile)

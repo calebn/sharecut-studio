@@ -13,8 +13,11 @@ The cache reports the level profile it was given (a batch's base profile, see
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+import math
+import wave
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
 
@@ -24,6 +27,9 @@ from podcast_mcp.engines.level_profile import LevelProfile
 from podcast_mcp.engines.pcm_cache import TrackRmsCache
 from podcast_mcp.engines.ungated_audio import resampler_grid, resampler_locality
 from podcast_mcp.util.parallel import run_parallel
+from podcast_mcp.util.process import SubprocessError
+from podcast_mcp.util.wav import open_wav
+from podcast_mcp.util.wav_pcm import decode_integer_pcm_mono
 
 _NO_SAMPLES = np.empty(0, dtype=np.float32)
 
@@ -191,3 +197,79 @@ def resampled_window(
     if lo + max(0, kept_last - kept_first) > got.size:
         return None
     return got[lo : lo + max(0, kept_last - kept_first)], kept_first, total
+
+
+class _TruncatedWavError(Exception):
+    """A WAV read stopped short of its declared frame count."""
+
+
+def windowed_recording_rms_cache(
+    path: Path,
+    start_sec: float,
+    end_sec: float,
+    *,
+    sample_rate: int,
+    profile: Callable[[], LevelProfile],
+    min_duration_sec: float = 0.0,
+    max_window_fraction: float = 1.0,
+    slack_samples: int = 4,
+) -> WindowedTrackRmsCache | None:
+    """Bounded PCM WAV window at ``sample_rate``, matching :meth:`TrackRmsCache.from_recording`.
+
+    Reads only the frames needed for ``[start_sec, end_sec]`` (plus local resampler margin
+    when ``in_rate != sample_rate``). Calls ``profile()`` only after confirming the WAV is
+    supported and the window succeeded, so non-WAV or non-local recordings fall back to a
+    full decode without computing a throwaway profile first.
+    """
+    if path.suffix.lower() != ".wav" or sample_rate <= 0:
+        return None
+    lo = max(0.0, float(start_sec))
+    hi = max(lo, float(end_sec))
+    try:
+        with open_wav(path) as wf:
+            in_rate = int(wf.getframerate() or 0)
+            channels = int(wf.getnchannels() or 0)
+            width = int(wf.getsampwidth() or 0)
+            nframes = int(wf.getnframes() or 0)
+            comptype = str(wf.getcomptype() or "NONE")
+            if (
+                in_rate <= 0
+                or nframes <= 0
+                or channels not in (1, 2)
+                or width not in (2, 3, 4)
+                or comptype != "NONE"
+            ):
+                return None
+            duration_sec = nframes / in_rate
+            if min_duration_sec > 0.0 and duration_sec <= min_duration_sec:
+                return None
+            if max_window_fraction < 1.0 and (hi - lo) >= duration_sec * max_window_fraction:
+                return None
+
+            def read_piece(a: int, b: int) -> np.ndarray:
+                if b <= a:
+                    return np.empty(0, dtype=np.float32)
+                wf.setpos(a)
+                raw = wf.readframes(b - a)
+                decoded = decode_integer_pcm_mono(raw, width=width, channels=channels).astype(
+                    np.float32
+                )
+                if decoded.size != b - a:
+                    raise _TruncatedWavError
+                return decoded
+
+            first = max(0, math.floor(lo * sample_rate) - slack_samples)
+            last = math.ceil(hi * sample_rate) + slack_samples
+            found = resampled_window(Piece(nframes, read_piece), in_rate, sample_rate, first, last)
+    except (OSError, EOFError, wave.Error, SubprocessError, _TruncatedWavError):
+        return None
+    if found is None or found[2] == 0:
+        return None
+    window, kept_first, total = found
+    return WindowedTrackRmsCache(
+        window,
+        first_index=kept_first,
+        total_size=total,
+        sample_rate=sample_rate,
+        profile=profile(),
+    )

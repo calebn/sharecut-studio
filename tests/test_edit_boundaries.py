@@ -352,13 +352,12 @@ def test_map_edit_boundaries_maps_only_the_words_that_reach_each_cutaway(
         [f"w{i}" for i in range(10, 20)],
         [f"w{i}" for i in range(30, 50)],
     ]
-    # One full transcript map per recording; cutaway membership uses cached spans (#1610).
-    assert len(asked) == 1
-    assert len(asked[0]) == 100
+    # Non-zero-duration cutaway words never need timeline span mapping (#4461).
+    assert asked == []
 
 
-def test_map_edit_boundaries_maps_words_once_per_recording(minimal_project, monkeypatch):
-    """Cutaway joins share one selected word map per track recording (#1610)."""
+def test_map_edit_boundaries_maps_zero_duration_words_lazily(minimal_project, monkeypatch):
+    """Cutaway joins skip word mapping when no zero-duration words exist and map only zero-duration hits (#4461)."""
     ws = ProjectWorkspace.open(minimal_project)
     ws.project.timeline.tracks = [
         Track(
@@ -390,15 +389,30 @@ def test_map_edit_boundaries_maps_words_once_per_recording(minimal_project, monk
             ],
         )
     ]
-    calls = 0
+    asked: list[list[tuple[float, float]]] = []
     original = SessionTimeline.map_selected_word_spans
 
     def counted(self, track_id, source_id, words):
-        nonlocal calls
-        calls += 1
+        asked.append(list(words))
         return original(self, track_id, source_id, words)
 
     monkeypatch.setattr(SessionTimeline, "map_selected_word_spans", counted)
     rows = map_edit_boundaries(ws.project)
     assert len(rows) == len(clips) - 1
-    assert calls == 1
+    assert asked == []
+
+    # Add zero-duration words: one at c0's end (excluded), one inside c0..c1 cutaway (included),
+    # and one outside any cutaway (never mapped).
+    ws.project.transcripts[0].words.extend(
+        [
+            TranscriptWord(text="z-on-edge", start=5.0, end=5.0),
+            TranscriptWord(text="z-in-cut", start=7.5, end=7.5),
+            TranscriptWord(text="z-outside", start=1.0, end=1.0),
+        ]
+    )
+    rows_with_zero = map_edit_boundaries(ws.project)
+    first_texts = [w["text"] for w in rows_with_zero[0]["cutaway_word_ids"]]
+    assert "z-on-edge" not in first_texts
+    assert "z-in-cut" in first_texts
+    assert "z-outside" not in first_texts
+    assert asked == [[(5.0, 5.0)], [(7.5, 7.5)]]

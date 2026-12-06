@@ -799,3 +799,68 @@ def test_proxy_system_save_after_external_edit_still_rejects_pre_external_stamp(
     )
     assert ok.status_code == 200, ok.text
     assert ok.json()["ok"] is True
+
+
+def test_consecutive_warm_submits_reuse_ownership_certificate_without_reloading(
+    minimal_project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    svc = DocumentSyncService.open(minimal_project)
+    loads = 0
+    real_load = svc.ws._store.load
+
+    def counted_load() -> Any:
+        nonlocal loads
+        loads += 1
+        return real_load()
+
+    monkeypatch.setattr(svc.ws._store, "load", counted_load)
+
+    first_file = _file_wire(minimal_project)
+    first = svc.submit(
+        DocumentCommand(
+            type="AddComment",
+            payload={"body": "First warm write", "author": "viewer", "timeline_start": 1.0},
+            client_id="viewer-warm",
+            role="viewer",
+            client_seq=1,
+            command_id="cmd-warm-1",
+            expected_file=first_file,
+        )
+    )
+    assert first["ok"] is True
+    assert loads == 0
+
+    second_file = first["snapshot"]["file"]
+    second = svc.submit(
+        DocumentCommand(
+            type="AddComment",
+            payload={"body": "Second warm write", "author": "viewer", "timeline_start": 2.0},
+            client_id="viewer-warm",
+            role="viewer",
+            client_seq=2,
+            command_id="cmd-warm-2",
+            expected_file=second_file,
+        )
+    )
+    assert second["ok"] is True
+    assert loads == 0
+
+    # An out-of-band file write still invalidates the certificate, reloads, and raises 409.
+    stale_after_second = second["snapshot"]["file"]
+    _bump_project_on_disk(minimal_project, name="External Write After Warm")
+    with pytest.raises(DocumentConflictError) as exc_info:
+        svc.submit(
+            DocumentCommand(
+                type="AddComment",
+                payload={"body": "Stale third write", "author": "viewer", "timeline_start": 3.0},
+                client_id="viewer-warm",
+                role="viewer",
+                client_seq=3,
+                command_id="cmd-warm-3",
+                expected_file=stale_after_second,
+            )
+        )
+    assert exc_info.value.code == "client_outdated"
+    assert loads == 1
+    assert load_project(minimal_project).name == "External Write After Warm"
+    assert len(load_project(minimal_project).comments) == 2

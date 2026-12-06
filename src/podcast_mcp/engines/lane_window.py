@@ -110,6 +110,7 @@ def lane_clip_placements(project: EpisodeProject, track: Track) -> list[tuple[Cl
     )
     ignored = _ignored_word_regions(project)
     sample_rates: dict[Path, int | None] = {}
+    resolved_media: dict[str | None, Path | None] = {}
     if not clips:
         if track.timeline_empty or track.media is None:
             return []
@@ -125,7 +126,9 @@ def lane_clip_placements(project: EpisodeProject, track: Track) -> list[tuple[Cl
     return [
         (clip, placement)
         for clip in clips
-        for placement in _clip_placements(project, track, clip, ignored, sample_rates)
+        for placement in _clip_placements(
+            project, track, clip, ignored, sample_rates, resolved_media
+        )
     ]
 
 
@@ -166,12 +169,18 @@ def _clip_placements(
     clip: Clip,
     ignored: IgnoredWordRegions,
     sample_rates: dict[Path, int | None],
+    resolved_media: dict[str | None, Path | None] | None = None,
 ) -> list[Placement]:
     """One placement per constant-shift piece the clip plays as (one for an untimed clip)."""
-    try:
-        media: Path | None = resolve_clip_audio_path(project, track, clip)
-    except (OSError, ValueError):
-        media = None
+    if resolved_media is not None and clip.source_id in resolved_media:
+        media = resolved_media[clip.source_id]
+    else:
+        try:
+            media = resolve_clip_audio_path(project, track, clip)
+        except (OSError, ValueError):
+            media = None
+        if resolved_media is not None:
+            resolved_media[clip.source_id] = media
     ignored_regions = ignored.for_clip(clip)
     return [
         _piece_placement(
