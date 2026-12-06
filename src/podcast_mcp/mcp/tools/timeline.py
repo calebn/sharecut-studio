@@ -6,6 +6,7 @@ from mcp.server import MCPServer
 
 from podcast_mcp.mcp.args import JsonObject, JsonObjectList
 from podcast_mcp.mcp.serialize import to_json
+from podcast_mcp.mcp.tools._pending_ops import add_chapter_tool as add_chapter_tool
 from podcast_mcp.models import Clip, EditMode, FadeCurve
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import (
@@ -814,13 +815,6 @@ def clear_extracted_room_tone_bed_tool(project_path: str, track_id: str) -> str:
         submit_host_command_result(
             project_path, "ClearExtractedRoomToneBed", {"track_id": track_id}
         )
-    )
-
-
-def add_chapter_tool(project_path: str, at_time: float, title: str) -> str:
-    """Add a chapter marker at a timeline time."""
-    return to_json(
-        submit_host_command_result(project_path, "AddChapter", {"time": at_time, "title": title})
     )
 
 

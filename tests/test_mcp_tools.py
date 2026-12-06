@@ -175,7 +175,7 @@ def test_set_envelope(tmp_path):
     project.timeline.duration_sec = 30.0
     save_project(project)
     points = [{"time": 0, "value": 0}, {"time": 1, "value": 1}]
-    result = mcp_server.set_envelope(path, "music", points)
+    result = mcp_server.set_envelope(path, "music", points, review_required=False)
     assert result == "Envelope set for music (2 points)"
 
 
@@ -188,19 +188,20 @@ def test_set_envelope_goes_through_document_log_and_baseline(tmp_path):
     project.timeline.tracks.append(Track(id="music", label="Music"))
     save_project(project)
     first = [{"id": "a", "time": 0, "value": 1}]
-    mcp_server.set_envelope(path, "music", first)
+    mcp_server.set_envelope(path, "music", first, review_required=False)
     svc = DocumentSyncService.open(path)
     assert svc.store.get_snapshot()["last_type"] == "SetEnvelope"
 
     # A peer edit landed after the agent read ``first``: conflict, no overwrite.
     peer = [{"id": "a", "time": 0, "value": 0.25}]
-    mcp_server.set_envelope(path, "music", peer, expected_points=first)
+    mcp_server.set_envelope(path, "music", peer, expected_points=first, review_required=False)
     with pytest.raises(DocumentConflictError, match="not applied"):
         mcp_server.set_envelope(
             path,
             "music",
             [{"id": "a", "time": 0, "value": 0.9}],
             expected_points=first,
+            review_required=False,
         )
     stored = load_project(Path(path)).volume_envelope_for("music")
     assert stored is not None
@@ -1033,8 +1034,8 @@ def test_set_envelope_refuses_a_time_past_the_timeline_end(tmp_path):
     project.timeline.tracks.append(Track(id="music", label="Music"))
     project.timeline.duration_sec = 30.0
     save_project(project)
-    assert mcp_server.set_envelope(path, "music", [{"time": 30, "value": 1}]) == (
-        "Envelope set for music (1 points)"
-    )
+    assert mcp_server.set_envelope(
+        path, "music", [{"time": 30, "value": 1}], review_required=False
+    ) == ("Envelope set for music (1 points)")
     with pytest.raises(ValueError, match="from 0 to 30 seconds, the end of the timeline"):
-        mcp_server.set_envelope(path, "music", [{"time": 31, "value": 1}])
+        mcp_server.set_envelope(path, "music", [{"time": 31, "value": 1}], review_required=False)

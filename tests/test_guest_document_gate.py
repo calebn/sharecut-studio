@@ -62,6 +62,9 @@ COMMENTER = capabilities_for_role("commenter")
 EDITOR = capabilities_for_role("editor")
 COMMENTER_COMMANDS = {
     "SuggestPendingEdit",
+    "ProposeChapter",
+    "ProposeDucking",
+    "ProposeEnvelope",
     "UpdatePendingEdit",
     "EditSelectedRange",
     "SplitAtTime",

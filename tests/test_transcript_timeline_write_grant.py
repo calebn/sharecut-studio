@@ -122,7 +122,7 @@ def test_no_registered_transcript_or_timeline_tool_uses_notify_after_mutation(
 @pytest.mark.parametrize(
     ("tool_name", "extra_args", "expected_command"),
     [
-        ("add_chapter_tool", {"at_time": 1.0, "title": "Intro"}, "AddChapter"),
+        ("add_chapter_tool", {"at_time": 1.0, "title": "Intro"}, "ProposeChapter"),
         ("add_effect_tool", {"track_id": "host", "effect": "agate"}, "AddEffect"),
         (
             "correct_transcript_tool",

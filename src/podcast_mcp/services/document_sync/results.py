@@ -55,6 +55,7 @@ DocumentCommandType = Literal[
     "AddChapter",
     "UpdateChapter",
     "DeleteChapter",
+    "ProposeChapter",
     "SetFeedField",
     "ClearFeedField",
     "AddSocialClip",
@@ -66,6 +67,8 @@ DocumentCommandType = Literal[
     "DeleteSocialClip",
     "SetEnvelope",
     "ApplyDucking",
+    "ProposeDucking",
+    "ProposeEnvelope",
     "EditSelectedRange",
     "SuggestPendingEdit",
     "StageTimeRangeCut",
@@ -174,6 +177,22 @@ class DeleteSocialClipResult(TypedDict):
 class SetEnvelopeResult(TypedDict):
     track_id: str
     count: int
+
+
+class ProposePendingOpResult(TypedDict):
+    """Result returned when proposing a reviewable chapter, ducking, or envelope edit."""
+
+    decision_id: str
+    operation: Literal["propose_chapter", "propose_ducking", "propose_envelope"]
+    type: Literal["add_chapter", "apply_ducking", "set_envelope"]
+    status: Literal["pending_review"]
+    pending: Literal[True]
+    decision: dict[str, Any]
+    chapter: NotRequired[dict[str, Any]]
+    plan_token: NotRequired[str | None]
+    affected_tracks: NotRequired[list[str]]
+    track_id: NotRequired[str]
+    count: NotRequired[int]
 
 
 class TranscriptReplacedResult(TypedDict):

@@ -3,9 +3,15 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, Literal
 
+from podcast_mcp.edits.edit_reasons import (
+    NL_CHAPTER_REASON,
+    NL_DUCKING_REASON,
+    NL_ENVELOPE_REASON,
+)
 from podcast_mcp.edits.envelopes import envelope_matches_baseline
+from podcast_mcp.models import EditDecision
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import ClipService, EditService, TimelineService
 from podcast_mcp.services.document_sync.ducking import check_plan_token, plan_ducking
@@ -13,11 +19,13 @@ from podcast_mcp.services.document_sync.errors import DocumentConflictError
 from podcast_mcp.services.document_sync.results import (
     ApproveSocialClipsResult,
     DeleteSocialClipResult,
+    ProposePendingOpResult,
     ProposeSocialClipsResult,
     RejectSocialClipsResult,
     SetEnvelopeResult,
 )
 from podcast_mcp.services.pipeline import PipelineService
+from podcast_mcp.util.coded_error import CodedValueError
 
 
 def add_chapter(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
@@ -175,3 +183,93 @@ def suggest_pending_edit(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str
         edit_type=str(p["edit_type"]) if p.get("edit_type") is not None else None,
         author=p.get("_author"),
     )
+
+
+def _pending_op_result(
+    decision: EditDecision,
+    *,
+    operation: Literal["propose_chapter", "propose_ducking", "propose_envelope"],
+    op_type: Literal["add_chapter", "apply_ducking", "set_envelope"],
+) -> ProposePendingOpResult:
+    return {
+        "decision_id": decision.id,
+        "operation": operation,
+        "type": op_type,
+        "status": "pending_review",
+        "pending": True,
+        "decision": decision.model_dump(exclude={"bound_pad"}),
+    }
+
+
+def _resolved_reason(p: Mapping[str, Any], default: str) -> str:
+    reason = str(p.get("reason") or "").strip()
+    return reason or default
+
+
+def handle_propose_chapter(ws: ProjectWorkspace, p: dict[str, Any]) -> ProposePendingOpResult:
+    decision = EditService(ws).propose_chapter(
+        time=float(p["time"]),
+        title=str(p["title"]),
+        end=float(p["end"]) if p.get("end") is not None else None,
+        url=str(p["url"]) if p.get("url") is not None else None,
+        reason=_resolved_reason(p, NL_CHAPTER_REASON),
+        author=p.get("_author"),
+    )
+    out = _pending_op_result(decision, operation="propose_chapter", op_type="add_chapter")
+    out["chapter"] = decision.chapter_proposal.model_dump() if decision.chapter_proposal else {}
+    return out
+
+
+def handle_propose_ducking(ws: ProjectWorkspace, p: dict[str, Any]) -> ProposePendingOpResult:
+    options = {
+        key: p[key]
+        for key in (
+            "attack_sec",
+            "hold_sec",
+            "release_sec",
+            "min_gap_sec",
+            "min_speech_sec",
+            "expected_plan_token",
+            "expected_points",
+        )
+        if p.get(key) is not None
+    }
+    try:
+        decision = EditService(ws).propose_ducking(
+            track_ids=p.get("track_ids"),
+            dialogue_track_ids=p.get("dialogue_track_ids"),
+            depth_db=p.get("depth_db"),
+            reason=_resolved_reason(p, NL_DUCKING_REASON),
+            author=p.get("_author"),
+            **options,
+        )
+    except CodedValueError as exc:
+        if exc.code == "document_conflict":
+            raise DocumentConflictError(str(exc)) from exc
+        raise
+    proposal = decision.ducking_proposal
+    out = _pending_op_result(decision, operation="propose_ducking", op_type="apply_ducking")
+    out["plan_token"] = proposal.plan_token if proposal else None
+    out["affected_tracks"] = list(proposal.target_track_ids) if proposal else []
+    return out
+
+
+def handle_propose_envelope(ws: ProjectWorkspace, p: dict[str, Any]) -> ProposePendingOpResult:
+    track_id = str(p["track_id"])
+    try:
+        decision = EditService(ws).propose_envelope(
+            track_id=track_id,
+            points=list(p.get("points") or []),
+            expected_points=p.get("expected_points"),
+            reason=_resolved_reason(p, NL_ENVELOPE_REASON),
+            author=p.get("_author"),
+        )
+    except CodedValueError as exc:
+        if exc.code in {"document_conflict", "envelope_track_missing"}:
+            raise DocumentConflictError(str(exc)) from exc
+        raise
+    proposal = decision.envelope_proposal
+    out = _pending_op_result(decision, operation="propose_envelope", op_type="set_envelope")
+    out["track_id"] = track_id
+    out["count"] = len(proposal.points) if proposal else 0
+    return out

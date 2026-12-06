@@ -19,6 +19,10 @@ if TYPE_CHECKING:
         command_context_for_role,
         command_context_for_share,
     )
+    from podcast_mcp.services.document_sync.ducking import (
+        DuckingTimingOverrides,
+        validate_ducking_timing,
+    )
     from podcast_mcp.services.document_sync.edit_handler_results import (
         ApplyAutoEditsResult,
         ApplyEditPlanResult,
@@ -85,6 +89,7 @@ if TYPE_CHECKING:
         DocumentCommandType,
         InsertedUtterance,
         ListDelta,
+        ProposePendingOpResult,
         ProposeSocialClipsResult,
         RecordHistoryResult,
         RejectSocialClipsResult,
@@ -197,6 +202,7 @@ __all__ = [
     "DocumentSubmitAppliedReply",
     "DocumentSubmitResult",
     "DocumentSyncService",
+    "DuckingTimingOverrides",
     "FileStampBody",
     "GuestDocumentCommandWire",
     "GuestDocumentState",
@@ -204,6 +210,7 @@ __all__ = [
     "HeldEditSummary",
     "InsertedUtterance",
     "ListDelta",
+    "ProposePendingOpResult",
     "ProposeSocialClipsResult",
     "RecordHistoryResult",
     "RejectEditsResult",
@@ -262,6 +269,7 @@ __all__ = [
     "submit_paste_segment",
     "submit_segment_insert",
     "submit_system_mutation",
+    "validate_ducking_timing",
     "validate_payload",
 ]
 
@@ -316,6 +324,7 @@ _MODULE_BY_NAME = {
     "HeldEditSummary": "edit_handler_results",
     "InsertedUtterance": "results",
     "ListDelta": "results",
+    "ProposePendingOpResult": "results",
     "ProposeSocialClipsResult": "results",
     "RecordHistoryResult": "results",
     "RejectEditsResult": "edit_handler_results",
@@ -381,6 +390,8 @@ _MODULE_BY_NAME = {
     "submit_paste_segment": "host_submit",
     "submit_segment_insert": "host_submit",
     "submit_system_mutation": "system_submit",
+    "DuckingTimingOverrides": "ducking",
+    "validate_ducking_timing": "ducking",
     "validate_payload": "payloads",
 }
 

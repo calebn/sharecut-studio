@@ -231,7 +231,7 @@ def test_mcp_timeline_effects_and_chapters(tmp_path, sample_wav):
     unknown = next(item for item in listed["effects"] if item["effect"] == "volume")
     assert unknown["supported"] is False
     assert "will not be rendered" in unknown["warning"]
-    ch = json.loads(mcp_timeline.add_chapter_tool(path, 0.0, "Intro"))
+    ch = json.loads(mcp_timeline.add_chapter_tool(path, 0.0, "Intro", review_required=False))
     assert ch["title"] == "Intro"
     chapters = json.loads(mcp_timeline.list_chapters_tool(path))
     assert len(chapters) >= 1

@@ -145,6 +145,7 @@ SNAPSHOT: dict[str, tuple[str, str, str]] = {
         "host",
     ),
     "AddChapter": ("AddChapterPayload", "markers.add_chapter", "editor"),
+    "ProposeChapter": ("ProposeChapterPayload", "markers.handle_propose_chapter", "commenter"),
     "UpdateChapter": ("UpdateChapterPayload", "markers.update_chapter", "editor"),
     "DeleteChapter": ("DeleteChapterPayload", "markers.delete_chapter", "editor"),
     "SetFeedField": ("SetFeedFieldPayload", "feed.set_feed_field", "editor"),
@@ -173,7 +174,9 @@ SNAPSHOT: dict[str, tuple[str, str, str]] = {
     ),
     "DeleteSocialClip": ("DeleteSocialClipPayload", "markers.delete_social_clip", "editor"),
     "SetEnvelope": ("SetEnvelopePayload", "markers.set_envelope", "editor"),
+    "ProposeEnvelope": ("ProposeEnvelopePayload", "markers.handle_propose_envelope", "commenter"),
     "ApplyDucking": ("ApplyDuckingPayload", "markers.apply_ducking", "host"),
+    "ProposeDucking": ("ProposeDuckingPayload", "markers.handle_propose_ducking", "commenter"),
     "EditSelectedRange": (
         "EditSelectedRangePayload",
         "edits.edit_selected_range",
@@ -262,7 +265,7 @@ def _access(command_type: str) -> str:
 
 def test_snapshot_covers_every_command_type() -> None:
     assert set(SNAPSHOT) == set(get_args(DocumentCommandType))
-    assert len(SNAPSHOT) == 98
+    assert len(SNAPSHOT) == 101
 
 
 @pytest.mark.parametrize("command_type", sorted(SNAPSHOT))
@@ -459,6 +462,9 @@ AUDITED_TWINS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "InsertGap": (("insert_gap_tool",), ("podcast edit insert-gap",)),
     "MoveByText": (("move_by_text_tool",), ("podcast edit move",)),
     "SuggestPendingEdit": (("submit_document_command_tool",), ("podcast doc submit",)),
+    "ProposeChapter": (("add_chapter_tool",), ("podcast edit add-chapter", GENERIC_CLI)),
+    "ProposeDucking": (("apply_ducking_tool",), ("podcast edit duck", GENERIC_CLI)),
+    "ProposeEnvelope": (("set_envelope",), (GENERIC_CLI,)),
 }
 
 

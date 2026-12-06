@@ -1183,7 +1183,7 @@ def test_a_stdio_mutation_appears_on_an_open_studio_socket(
         frame = next_document_frame()
 
     assert frame["type"] == "Applied"
-    assert frame["command"]["type"] == "AddChapter"
+    assert frame["command"]["type"] == "ProposeChapter"
 
 
 def test_a_studio_that_stays_silent_is_reported_not_bypassed(

@@ -875,7 +875,14 @@ class DocumentSyncService:
 
         from podcast_mcp.services.document_sync.projections import projection_for_command
 
-        if command.type in {"SetEnvelope", "FillRoomTone", "ApplyDucking"}:
+        if command.type in {
+            "SetEnvelope",
+            "FillRoomTone",
+            "ApplyDucking",
+            "ProposeChapter",
+            "ProposeDucking",
+            "ProposeEnvelope",
+        }:
             from podcast_mcp.services.document_sync.payloads import validate_payload
 
             command.payload = dict(validate_payload(command.type, command.payload))
