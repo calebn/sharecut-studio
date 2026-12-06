@@ -895,7 +895,11 @@ test.describe("Stage shell on a phone", () => {
     await expect(done).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(title).toHaveText("Save on leaving the group");
-    await expect(title).not.toBeFocused();
+    await expect(
+      listing.getByRole("button", {
+        name: "Transcript SRT · VTT. Open transcript",
+      }),
+    ).toBeFocused();
     await expect
       .poll(() => edits)
       .toEqual(["set", "set", "unset", "set", "unset", "set", "set"]);

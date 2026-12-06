@@ -201,6 +201,17 @@ describe("FeedSection", () => {
     expect(title()).toHaveFocus();
   });
 
+  it("Escape on an edit action discards the draft without an edit", async () => {
+    const { user, onAction } = setup();
+    await user.click(title());
+    await user.keyboard("{End} draft");
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Done" })).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(onAction).not.toHaveBeenCalled();
+    expect(title()).toHaveFocus();
+  });
+
   it("commits on leaving the edit group without taking focus back", async () => {
     const { user, onAction } = setup();
     await user.click(title());
@@ -217,7 +228,21 @@ describe("FeedSection", () => {
     expect(
       screen.getByRole("button", { name: "Nobody asked the river draft" }),
     ).not.toHaveFocus();
-    expect(document.activeElement).not.toBe(document.body);
+    expect(
+      screen.getByRole("button", {
+        name: "Transcript SRT · VTT. Open transcript",
+      }),
+    ).toHaveFocus();
+    await user.click(
+      screen.getByRole("button", { name: "Nobody asked the river draft" }),
+    );
+    await user.keyboard("{End} again");
+    await user.tab({ shift: true });
+    expect(screen.getByRole("button", { name: "XML" })).toHaveFocus();
+    expect(onAction).toHaveBeenCalledTimes(2);
+    expect(onAction).toHaveBeenLastCalledWith(
+      edit("set", "item.title", "Nobody asked the river draft again"),
+    );
   });
 
   it("the strip button is the one fix button and it opens the value", async () => {
