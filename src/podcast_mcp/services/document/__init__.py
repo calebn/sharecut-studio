@@ -64,6 +64,7 @@ if TYPE_CHECKING:
     from podcast_mcp.services.document.export_files import (
         CLIPS_DIRNAME,
         ArchivePlan,
+        ExportCopyInExportDirError,
         ExportedFile,
         ExportedFileKind,
         ExportFilesService,
@@ -308,6 +309,7 @@ __all__ = [
     "EmptyHistoryDiffResult",
     "EpisodeService",
     "ExportBusyError",
+    "ExportCopyInExportDirError",
     "ExportFilesService",
     "ExportedFile",
     "ExportedFileKind",
@@ -496,6 +498,7 @@ _MODULE_BY_NAME = {
     "with_audio_check": "edit",
     "EpisodeService": "episode",
     "CLIPS_DIRNAME": "export_files",
+    "ExportCopyInExportDirError": "export_files",
     "ExportFilesService": "export_files",
     "ExportedFile": "export_files",
     "ExportedFileKind": "export_files",

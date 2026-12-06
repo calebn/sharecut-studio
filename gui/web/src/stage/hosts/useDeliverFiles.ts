@@ -100,8 +100,8 @@ export function useDeliverFiles(
                 if (!currentDeliver()) return;
                 const code = error instanceof ApiError ? error.code : null;
                 const message =
-                  code === "export_copy_exists"
-                    ? toastCopy("deliver.exportCopyExists")
+                  code === "export_copy_in_export_dir"
+                    ? toastCopy("deliver.exportCopyInExportDir")
                     : code === "export_copy_no_picker"
                       ? toastCopy("deliver.exportCopyNoPicker")
                       : code === "export_copy_changed" ||

@@ -132,11 +132,11 @@ describe("useDeliverFiles", () => {
     expect(announce).not.toHaveBeenCalled();
 
     mocks.saveCopy.mockRejectedValueOnce(
-      new ApiError("exists", "export_copy_exists", 409),
+      new ApiError("in export dir", "export_copy_in_export_dir", 409),
     );
     await result.current.onSaveCopy?.(file);
     expect(announce).toHaveBeenLastCalledWith(
-      "That folder already has a file with this name. Choose another folder.",
+      "Choose a folder outside this episode's export folder.",
       { tone: "error" },
     );
 
@@ -145,7 +145,7 @@ describe("useDeliverFiles", () => {
     );
     await result.current.onSaveCopy?.(file);
     expect(announce).toHaveBeenLastCalledWith(
-      "This computer couldn't open a folder picker. Use Download in your browser.",
+      "This computer couldn't open a save dialog. Use Download in your browser.",
       { tone: "error" },
     );
 
@@ -163,7 +163,7 @@ describe("useDeliverFiles", () => {
     );
     await result.current.onSaveCopy?.(file);
     expect(announce).toHaveBeenLastCalledWith(
-      "Studio couldn't save that copy. Choose another folder or try again.",
+      "Studio couldn't save that copy. Choose another location or try again.",
       { tone: "error" },
     );
   });

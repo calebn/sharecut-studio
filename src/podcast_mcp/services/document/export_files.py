@@ -50,8 +50,13 @@ from podcast_mcp.services.pipeline import (
     current_source_digest,
     export_config_snapshot,
 )
-from podcast_mcp.util.atomic_render import recover_replace_journals, write_new_file
-from podcast_mcp.util.coded_error import CodedFileNotFoundError
+from podcast_mcp.util.atomic_file import atomic_write
+from podcast_mcp.util.atomic_render import recover_replace_journals
+from podcast_mcp.util.coded_error import (
+    CodedFileNotFoundError,
+    CodedPermissionError,
+    CodedValueError,
+)
 from podcast_mcp.util.fingerprint import FileStamp, file_stamp
 from podcast_mcp.util.pinned_media import open_pinned_media
 from podcast_mcp.util.project_state import RenderBusyError, render_lock, render_lock_held
@@ -164,6 +169,12 @@ def _directory_stamp(path: Path, *, follow_symlinks: bool) -> FileStamp | None:
     except (FileNotFoundError, NotADirectoryError):
         return None
     return file_stamp(stamp) if S_ISDIR(stamp.st_mode) else None
+
+
+class ExportCopyInExportDirError(CodedPermissionError):
+    """Refusal when a Save a copy destination lands inside the episode's canonical export folder."""
+
+    code = "export_copy_in_export_dir"
 
 
 class ExportFilesService:
@@ -376,11 +387,26 @@ class ExportFilesService:
                 return found
         raise CodedFileNotFoundError("That export file is not listed.", code="export_file_gone")
 
-    def save_copy(self, found: ServedFile, folder: Path) -> None:
-        """Publish a copy without changing the canonical export or replacing a file."""
-        if not folder.is_dir():
-            raise FileNotFoundError(folder)
-        destination = folder / found.path.name
+    def save_copy(self, found: ServedFile, destination: Path) -> None:
+        """Publish a copy to *destination* without touching the canonical export folder."""
+        if not destination.name:
+            raise CodedValueError("Destination must name a file.", code="export_copy_failed")
+        if destination.is_dir():
+            raise IsADirectoryError(destination)
+        if not destination.parent.is_dir():
+            raise FileNotFoundError(destination.parent)
+        export_dir = self.ws.project.export_dir().resolve()
+        dest_resolved = destination.resolve()
+        parent_resolved = destination.parent.resolve()
+        if (
+            dest_resolved == export_dir
+            or dest_resolved.is_relative_to(export_dir)
+            or parent_resolved == export_dir
+            or parent_resolved.is_relative_to(export_dir)
+        ):
+            raise ExportCopyInExportDirError(
+                "Choose a folder outside this episode's export folder."
+            )
 
         def copy_to_temp(output: IO[bytes]) -> None:
             with open_pinned_media(found.path) as source:
@@ -391,7 +417,7 @@ class ExportFilesService:
                 if file_stamp(os.fstat(source.fileno())) != before:
                     raise CodedFileNotFoundError("The export changed.", code="export_copy_changed")
 
-        write_new_file(destination, copy_to_temp)
+        atomic_write(destination, copy_to_temp)
 
     def list(self) -> list[ExportedFile]:
         """Every listed file; see ``listed``."""

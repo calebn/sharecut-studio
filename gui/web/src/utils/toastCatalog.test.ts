@@ -21,14 +21,14 @@ describe("toastCatalog", () => {
     expect(toastCopy("deliver.exportCopyChanged")).toBe(
       "That export changed. Refresh the file list and try again.",
     );
-    expect(toastCopy("deliver.exportCopyExists")).toBe(
-      "That folder already has a file with this name. Choose another folder.",
-    );
     expect(toastCopy("deliver.exportCopyFailed")).toBe(
-      "Studio couldn't save that copy. Choose another folder or try again.",
+      "Studio couldn't save that copy. Choose another location or try again.",
+    );
+    expect(toastCopy("deliver.exportCopyInExportDir")).toBe(
+      "Choose a folder outside this episode's export folder.",
     );
     expect(toastCopy("deliver.exportCopyNoPicker")).toBe(
-      "This computer couldn't open a folder picker. Use Download in your browser.",
+      "This computer couldn't open a save dialog. Use Download in your browser.",
     );
     expect(toastCopy("deliver.exportCopySaved")).toBe("Export copy saved.");
     expect(toastCopy("deliver.exportLostTrack")).toBe(

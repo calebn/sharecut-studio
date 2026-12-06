@@ -11,8 +11,10 @@ import pytest
 from podcast_mcp.gui.host_file_dialog import (
     HostPickResult,
     _normalize_chosen,
+    _normalize_save_path,
     pick_episode_project_path,
     pick_folder,
+    pick_save_path,
 )
 from podcast_mcp.models.episode import EPISODE_PROJECT_FILENAME
 from podcast_mcp.util import process
@@ -62,6 +64,10 @@ def test_ios_has_no_file_dialog_and_never_spawns_one(monkeypatch: pytest.MonkeyP
     assert pick_folder() == HostPickResult(
         unavailable=True,
         detail="No OS folder dialog for platform 'iOS'; paste the path instead.",
+    )
+    assert pick_save_path("ep.mp3") == HostPickResult(
+        unavailable=True,
+        detail="No OS save dialog for platform 'iOS'.",
     )
 
 
@@ -301,3 +307,146 @@ def test_project_file_extension_is_spelled_once_in_every_platform_dialog(
         f"*.{PROJECT_FILE_EXTENSION}" in call or f'"{PROJECT_FILE_EXTENSION}"' in call
         for call in seen
     )
+
+
+def test_normalize_save_path_handles_cancel_control_chars_and_new_files(tmp_path: Path) -> None:
+    assert _normalize_save_path(None) == HostPickResult(cancelled=True)
+    assert _normalize_save_path("   \r\n\0") == HostPickResult(cancelled=True)
+    assert _normalize_save_path(f"{tmp_path / 'bad'}\0mid.mp3").unavailable
+
+    target = tmp_path / "does-not-exist-yet.mp3"
+    assert not target.exists()
+    out = _normalize_save_path(f"  {target}\r\n\0")
+    assert out == HostPickResult(path=str(target.resolve()))
+
+
+def test_pick_save_path_unknown_platform(host) -> None:
+    host(replace(GENERIC_POSIX, system_label="Plan9"))
+    out = pick_save_path("ep.mp3")
+    assert out.unavailable
+    assert out.detail == "No OS save dialog for platform 'Plan9'."
+
+
+def test_pick_save_path_macos_uses_argv_and_handles_cancel_and_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, host
+) -> None:
+    host(MACOS)
+    seen_argv: list[list[str]] = []
+    dest = tmp_path / "renamed-copy.mp3"
+
+    def _run(argv, **_kwargs):
+        seen_argv.append(argv)
+        return MagicMock(returncode=0, stdout=f"{dest}\n", stderr="")
+
+    monkeypatch.setattr("podcast_mcp.gui.host_file_dialog.process.run", _run)
+    dirty_name = '-"weird"\'name\n\0\x07.mp3'
+    dirty_title = 'Save "copy"\r\n\0'
+    out = pick_save_path(dirty_name, title=dirty_title)
+    assert out == HostPickResult(path=str(dest.resolve()))
+
+    argv = seen_argv[0]
+    assert argv[0:3] == ["osascript", "-e", argv[2]]
+    assert argv[3] == "--"
+    assert argv[4] == 'Save "copy"'
+    assert argv[5] == '-"weird"\'name.mp3'
+    assert "weird" not in argv[2]
+    assert 'Save "copy"' not in argv[2]
+    assert "choose file name" in argv[2]
+
+    monkeypatch.setattr(
+        "podcast_mcp.gui.host_file_dialog.process.run",
+        lambda *_a, **_k: MagicMock(returncode=0, stdout="\n", stderr=""),
+    )
+    assert pick_save_path("ep.mp3").cancelled
+
+    monkeypatch.setattr(
+        "podcast_mcp.gui.host_file_dialog.process.run",
+        lambda *_a, **_k: MagicMock(returncode=1, stdout="", stderr="osascript: failed"),
+    )
+    failed = pick_save_path("ep.mp3")
+    assert failed.unavailable
+    assert failed.detail == "osascript: failed"
+
+
+def test_pick_save_path_windows_uses_env_vars_and_overwrite_prompt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, host
+) -> None:
+    host(WINDOWS)
+    monkeypatch.setattr("podcast_mcp.gui.host_file_dialog.shutil.which", _which_only("powershell"))
+    seen: list[tuple[list[str], dict[str, str] | None]] = []
+    dest = tmp_path / "renamed-copy.mp3"
+
+    def _run(argv, **kwargs):
+        seen.append((argv, kwargs.get("env")))
+        return MagicMock(returncode=0, stdout=f"{dest}\r\n", stderr="")
+
+    monkeypatch.setattr("podcast_mcp.gui.host_file_dialog.process.run", _run)
+    dirty_name = 'ep\'s "$copy"\n\0.mp3'
+    dirty_title = "Save 'copy'\r\n"
+    out = pick_save_path(dirty_name, title=dirty_title)
+    assert out == HostPickResult(path=str(dest.resolve()))
+
+    argv, env = seen[0]
+    ps_script = argv[-1]
+    assert "SaveFileDialog" in ps_script
+    assert "$d.OverwritePrompt = $true" in ps_script
+    assert "$env:SHARECUT_DIALOG_TITLE" in ps_script
+    assert "$env:SHARECUT_DIALOG_FILENAME" in ps_script
+    assert "ep's" not in ps_script
+    assert env is not None
+    assert env["SHARECUT_DIALOG_TITLE"] == "Save 'copy'"
+    assert env["SHARECUT_DIALOG_FILENAME"] == 'ep\'s "$copy".mp3'
+
+    monkeypatch.setattr(
+        "podcast_mcp.gui.host_file_dialog.process.run",
+        lambda *_a, **_k: MagicMock(returncode=0, stdout="", stderr=""),
+    )
+    assert pick_save_path("ep.mp3").cancelled
+
+    monkeypatch.setattr("podcast_mcp.gui.host_file_dialog.shutil.which", lambda _n: None)
+    assert pick_save_path("ep.mp3").unavailable
+
+
+def test_pick_save_path_linux_zenity_kdialog_cancel_and_missing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, host
+) -> None:
+    host(LINUX)
+    dest = tmp_path / "custom.mp3"
+    seen: list[list[str]] = []
+
+    def _run(argv, **_kwargs):
+        seen.append(argv)
+        return MagicMock(returncode=0, stdout=f"{dest}\n", stderr="")
+
+    monkeypatch.setattr("podcast_mcp.gui.host_file_dialog.process.run", _run)
+    monkeypatch.setattr("podcast_mcp.gui.host_file_dialog.shutil.which", _which_only("zenity"))
+    assert pick_save_path("-leading-dash.mp3\0", title="Save copy\n") == HostPickResult(
+        path=str(dest.resolve())
+    )
+    assert seen[0] == [
+        "/usr/bin/zenity",
+        "--file-selection",
+        "--save",
+        "--confirm-overwrite",
+        "--title=Save copy",
+        "--filename=-leading-dash.mp3",
+    ]
+
+    monkeypatch.setattr("podcast_mcp.gui.host_file_dialog.shutil.which", _which_only("kdialog"))
+    assert pick_save_path("-ep.mp3", title="Save copy") == HostPickResult(path=str(dest.resolve()))
+    assert seen[1] == [
+        "/usr/bin/kdialog",
+        "--getsavefilename",
+        "./-ep.mp3",
+        "--title",
+        "Save copy",
+    ]
+
+    monkeypatch.setattr(
+        "podcast_mcp.gui.host_file_dialog.process.run",
+        lambda *_a, **_k: MagicMock(returncode=1, stdout="", stderr=""),
+    )
+    assert pick_save_path("ep.mp3").cancelled
+
+    monkeypatch.setattr("podcast_mcp.gui.host_file_dialog.shutil.which", lambda _n: None)
+    assert pick_save_path("ep.mp3").unavailable
