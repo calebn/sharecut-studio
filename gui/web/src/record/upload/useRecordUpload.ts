@@ -490,7 +490,9 @@ export function useRecordUpload(args: UploadArgs): RecordUploadProgress {
   const [scope, setScope] = useState(args);
   if (!sameScope(scope, args)) {
     setScope(args);
-    setProgress({ ...progress, denominatorSlots: 0 });
+    if (progress.denominatorSlots !== 0) {
+      setProgress({ ...progress, denominatorSlots: 0 });
+    }
   }
   const argsRef = useRef(args);
   const ackedTake = useRef<string | null>(null);
