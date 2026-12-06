@@ -124,3 +124,6 @@ Add episode-specific entries to `show_glossary.yaml`.
 - **Before:** podcast-transcript-workflow, podcast-transcript-precorrect
 - **After:** podcast-focus-episode, podcast-tighten-dialogue, podcast-edit-natural-language
 - **Escalation:** podcast-transcript-audition
+
+If reviewing a specific explicit precorrect edit, read its report by `command_id`
+through `precorrect_report_tool`; the latest report file may have changed since then.

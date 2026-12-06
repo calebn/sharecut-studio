@@ -27,7 +27,7 @@ from podcast_mcp.util.coded_error import CodedValueError
 
 runner = CliRunner()
 
-REFUSED = {"InsertSegment", "SetFeedShow", "UpdateSegment"}
+REFUSED = {"InsertSegment", "SetFeedShow", "UpdateSegment", "PrecorrectTranscript"}
 
 
 @pytest.fixture
@@ -57,6 +57,7 @@ def test_every_registry_type_is_submittable_or_has_a_reasoned_refusal() -> None:
                 "InsertSegment": "segment_insert_tool",
                 "SetFeedShow": "feed_set",
                 "UpdateSegment": "segment_update_tool",
+                "PrecorrectTranscript": "precorrect_transcript_tool",
             }[command_type] in row.refusal
 
 

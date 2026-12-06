@@ -282,7 +282,7 @@ def test_proxy_variants_and_proxy_media_route_through_submit_system(
     )
 
 
-def test_transcript_precorrect_routes_through_submit_system(minimal_project: Path) -> None:
+def test_transcript_precorrect_routes_through_named_command(minimal_project: Path) -> None:
     assert write_guard_mode() == "strict"
     proj = load_project(minimal_project)
     proj.transcripts = [
@@ -305,12 +305,13 @@ def test_transcript_precorrect_routes_through_submit_system(minimal_project: Pat
 
     rows = DocumentSyncService.open(minimal_project).store.commands_after(0)
     assert len(rows) == 1
-    _assert_system_row(
-        rows[0],
-        client_id="system:transcript_precorrect",
-        label="transcript precorrect",
-        projection="full",
-    )
+    assert rows[0]["type"] == "PrecorrectTranscript"
+    assert rows[0]["payload"] == {
+        "result": {"report_id": outcome["report_id"], "report_version": 1}
+    }
+    assert rows[0]["command_id"] == outcome["command_id"]
+    assert outcome["report_status"] == "available"
+    assert outcome["report"]["glossary"]["count"] == 1
 
 
 def test_speaker_service_routes_all_four_writers_through_submit_system(

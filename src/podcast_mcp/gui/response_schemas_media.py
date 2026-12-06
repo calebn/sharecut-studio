@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -146,6 +146,27 @@ class TranscriptVocabularyResponse(BaseModel):
     revision: str | None
     needs_retranscription: bool
     edited_tracks: list[str]
+
+
+class PrecorrectReportUnavailableResponse(BaseModel):
+    command_id: str
+    report_id: str
+    report_version: Literal[1]
+    report_status: Literal["unavailable"]
+
+
+class PrecorrectReportAvailableResponse(BaseModel):
+    command_id: str
+    report_id: str
+    report_version: Literal[1]
+    report_status: Literal["available"]
+    applied: bool
+    glossary_applied: int
+    cross_track_applied: int
+    speaker_ran: bool
+    speaker_skipped_reason: str | None
+    report_path: str | None
+    report: dict[str, Any]
 
 
 class TranscriptRefineWaiveResponse(BaseModel):

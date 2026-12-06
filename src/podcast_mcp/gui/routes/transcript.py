@@ -7,6 +7,8 @@ from fastapi import APIRouter, Query, Request
 
 from podcast_mcp.edits.transcript_timing import TranscriptTimingChangedError, WordTimingTarget
 from podcast_mcp.gui.response_schemas_media import (
+    PrecorrectReportAvailableResponse,
+    PrecorrectReportUnavailableResponse,
     TranscriptLanguageStatusResponse,
     TranscriptRefineWaiveResponse,
     TranscriptReplacementPreview,
@@ -75,6 +77,21 @@ def transcript_vocabulary_put(
         )
     except VocabularyConflictError as exc:
         raise coded_exception_error(409, exc, code="vocabulary_conflict") from exc
+    except ValueError as exc:
+        raise bad_request_error(exc) from exc
+
+
+@router.get(
+    "/api/transcript/precorrect/report",
+    response_model=PrecorrectReportAvailableResponse | PrecorrectReportUnavailableResponse,
+)
+def precorrect_report(
+    request: Request, path: str = Query(...), command_id: str = Query(...)
+) -> Mapping[str, Any]:
+    """Read the immutable report of a committed correction; never reapply it."""
+    project_path = resolve_project(path, request)
+    try:
+        return TranscriptPrecorrectService(ProjectWorkspace.open(project_path)).report(command_id)
     except ValueError as exc:
         raise bad_request_error(exc) from exc
 

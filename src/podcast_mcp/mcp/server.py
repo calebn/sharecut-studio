@@ -241,6 +241,7 @@ from podcast_mcp.mcp.tools.transcript import (  # noqa: E402, F401
     list_exported_transcripts,
     low_audibility_words_tool,
     low_confidence_words_tool,
+    precorrect_report_tool,
     precorrect_transcript_tool,
     set_transcript_vocabulary_tool,
     set_word_automatic_tool,

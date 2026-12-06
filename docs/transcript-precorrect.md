@@ -58,6 +58,18 @@ existing words.
 - `deferred_queue` — items for interactive cleanup (`low_similarity`, `anomalous_word_duration`, …)
 - `garble_hits` — regex pattern matches still present
 
+For an explicit `--apply`, the `PrecorrectTranscript` command journals a compact
+report reference and one undoable history step. The detailed outcome is stored
+as `artifacts/precorrect/reports/v1/<report_id>.json`; its identifier remains
+linked to that step across Undo/Redo, later edits and restart. The CLI/MCP apply
+response includes the complete report and `command_id`. Read again without
+reapplying using `podcast transcript precorrect-report --project episode.sharecut
+--command-id ID` or `precorrect_report_tool`. In Studio, select the correction
+step in History and choose **Show correction report**. Details are only loaded
+on request; if missing or unreadable, retry the read rather than the edit.
+Pipeline runs and dry runs retain the latest report file above; those do not
+create named correction-report references.
+
 ## Cross-track sync
 
 Runs after glossary and optional speaker pass. Uses `overlap_duplicate_report` pairs where text **does not** already match, **on mic pairs with a measured bleed path** only (`TrackRmsCacheSet.echo_pairs`, the `echo_risk` pairs reconcile uses): two mics carry one utterance only across such a path, so a text mismatch on any other pair is two people talking and is neither rewritten nor deferred (#774). On the lab tape that removed the 20 deferrals on pairs with the remote participant (17 `duration_mismatch`, 3 `ambiguous_audibility`).

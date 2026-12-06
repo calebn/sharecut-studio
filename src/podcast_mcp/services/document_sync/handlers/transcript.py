@@ -15,6 +15,7 @@ from podcast_mcp.services.document_sync.results import (
     TranscriptReplacedResult,
     TranscriptVerifiedResult,
 )
+from podcast_mcp.services.media import TranscriptPrecorrectService
 
 
 def _expected_text(p: dict[str, Any]) -> str | None:
@@ -138,3 +139,7 @@ def apply_transcript_cleanup(ws: ProjectWorkspace, p: dict[str, Any]) -> Transcr
 def verify_transcript(ws: ProjectWorkspace, p: dict[str, Any]) -> TranscriptVerifiedResult:
     verified = TranscriptService(ws).verify_transcript(str(p["track_id"]), list(p["corrections"]))
     return {"verified": verified}
+
+
+def precorrect_transcript(ws: ProjectWorkspace, _p: dict[str, Any]) -> Mapping[str, Any]:
+    return TranscriptPrecorrectService(ws).apply_named()

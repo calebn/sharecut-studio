@@ -6491,6 +6491,118 @@
       "title": "PhraseCorrectionItem",
       "type": "object"
     },
+    "PrecorrectTranscriptCommand": {
+      "properties": {
+        "causation_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Causation Id"
+        },
+        "client_id": {
+          "title": "Client Id",
+          "type": "string"
+        },
+        "client_seq": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Seq"
+        },
+        "command_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "payload": {
+          "$ref": "#/$defs/PrecorrectTranscriptPayload"
+        },
+        "role": {
+          "default": "viewer",
+          "enum": [
+            "agent",
+            "viewer",
+            "cli",
+            "guest"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "structural_mode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Structural Mode"
+        },
+        "token": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Token"
+        },
+        "type": {
+          "const": "PrecorrectTranscript",
+          "default": "PrecorrectTranscript",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "client_id",
+        "payload"
+      ],
+      "title": "PrecorrectTranscriptCommand",
+      "type": "object"
+    },
+    "PrecorrectTranscriptPayload": {
+      "additionalProperties": false,
+      "properties": {},
+      "title": "PrecorrectTranscriptPayload",
+      "type": "object"
+    },
     "ProposeChapterCommand": {
       "properties": {
         "causation_id": {
@@ -15715,6 +15827,7 @@
       "MoveClips": "#/$defs/MoveClipsCommand",
       "MoveSegment": "#/$defs/MoveSegmentCommand",
       "PasteSegment": "#/$defs/PasteSegmentCommand",
+      "PrecorrectTranscript": "#/$defs/PrecorrectTranscriptCommand",
       "ProposeChapter": "#/$defs/ProposeChapterCommand",
       "ProposeDucking": "#/$defs/ProposeDuckingCommand",
       "ProposeEnvelope": "#/$defs/ProposeEnvelopeCommand",
@@ -15898,6 +16011,9 @@
     },
     {
       "$ref": "#/$defs/VerifyTranscriptCommand"
+    },
+    {
+      "$ref": "#/$defs/PrecorrectTranscriptCommand"
     },
     {
       "$ref": "#/$defs/CorrectTranscriptPhraseCommand"

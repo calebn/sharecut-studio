@@ -61,3 +61,7 @@ See [docs/transcript-precorrect.md](../../docs/transcript-precorrect.md#cross-tr
 `artifacts/transcript_precorrect_report.json` — hand off `deferred_queue` to [podcast-transcript-refine](../podcast-transcript-refine/SKILL.md).
 
 Optional speaker detail: [podcast-speaker-attribution](../podcast-speaker-attribution/SKILL.md).
+
+For explicit apply, the result includes `command_id`; use `precorrect_report_tool`
+or `podcast transcript precorrect-report --project P --command-id ID` to read the
+full saved report again without repeating the edit.

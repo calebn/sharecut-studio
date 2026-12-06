@@ -1709,6 +1709,27 @@ export interface PopulatedHistoryDiffResult {
   summary: Array<string>;
 }
 
+export interface PrecorrectReportAvailableResponse {
+  command_id: string;
+  report_id: string;
+  report_version: 1;
+  report_status: "available";
+  applied: boolean;
+  glossary_applied: number;
+  cross_track_applied: number;
+  speaker_ran: boolean;
+  speaker_skipped_reason: string | null;
+  report_path: string | null;
+  report: Record<string, unknown>;
+}
+
+export interface PrecorrectReportUnavailableResponse {
+  command_id: string;
+  report_id: string;
+  report_version: 1;
+  report_status: "unavailable";
+}
+
 export interface ProfileWarmCancelResult {
   status: "requested" | "inactive";
 }
@@ -3327,6 +3348,9 @@ export interface ApiRouteResponses {
   readonly "GET /api/shares": HostSharesListResponse;
   readonly "GET /api/speaker/doctor": SpeakerDoctorResponse;
   readonly "GET /api/transcript/language-status": TranscriptLanguageStatusResponse;
+  readonly "GET /api/transcript/precorrect/report":
+    | PrecorrectReportAvailableResponse
+    | PrecorrectReportUnavailableResponse;
   readonly "GET /api/transcript/refine/status": TranscriptRefineStatusView;
   readonly "GET /api/transcript/vocabulary": TranscriptVocabularyResponse;
   readonly "GET /api/tunnel/status": TunnelStatusResponse;

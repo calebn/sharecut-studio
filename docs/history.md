@@ -539,3 +539,8 @@ its JSON rather than null.
 Adapters dump the model with `model_dump()` before serializing, so the MCP
 tools and the document-plane `undo_history` / `redo_history` replies keep their
 existing JSON, byte for byte. The CLI `history goto` reads the attributes.
+
+Explicit transcript precorrection stores a bounded report reference on its History
+step. Selecting it in Studio offers **Show correction report**; missing details
+show an unavailable state with a retry read. Undo/Redo do not rerun correction or
+change its stored report. See [Transcript precorrect](transcript-precorrect.md#report).

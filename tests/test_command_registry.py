@@ -151,6 +151,11 @@ SNAPSHOT: dict[str, tuple[str, str, str]] = {
     "SetFeedField": ("SetFeedFieldPayload", "feed.set_feed_field", "editor"),
     "ClearFeedField": ("ClearFeedFieldPayload", "feed.clear_feed_field", "editor"),
     "SetFeedShow": ("SetFeedShowPayload", "feed.set_feed_show", "host"),
+    "PrecorrectTranscript": (
+        "PrecorrectTranscriptPayload",
+        "transcript.precorrect_transcript",
+        "host",
+    ),
     "AddSocialClip": ("AddSocialClipPayload", "markers.add_social_clip", "editor"),
     "UpdateSocialClip": ("UpdateSocialClipPayload", "markers.update_social_clip", "editor"),
     "ProposeSocialClips": (

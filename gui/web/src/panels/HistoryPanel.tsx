@@ -21,6 +21,7 @@ import { BUSY_REASON } from "../ui/disabledReason";
 import { errorMessage } from "../utils/apiError";
 import { plural } from "../utils/format";
 import { historyGroupKey } from "../utils/historyGroupKey";
+import { CorrectionReport } from "./CorrectionReport";
 
 function groupTitle(g: HistoryGroup): string {
   return g.title ?? g.label ?? g.operation ?? "snapshot";
@@ -85,6 +86,13 @@ export function HistoryPanel() {
   const groups = project?.history.groups ?? EMPTY_GROUPS;
   const keys = useMemo(() => groups.map(historyGroupKey), [groups]);
   const selectedIndex = selectedKey === null ? -1 : keys.indexOf(selectedKey);
+  const selectedGroup = groups[selectedIndex];
+  const correctionId =
+    !guest &&
+    selectedGroup?.operation === "precorrect_transcript" &&
+    typeof selectedGroup.params?.command_id === "string"
+      ? selectedGroup.params.command_id
+      : null;
   const focusedIndex = focusedKey === null ? -1 : keys.indexOf(focusedKey);
   /** The selected step left `groups` (redo tail dropped, history reloaded). */
   const selectionStale = selectedKey !== null && selectedIndex === -1;
@@ -321,6 +329,13 @@ export function HistoryPanel() {
                 <li key={`${line}-${i}`}>{line}</li>
               ))}
             </ul>
+          )}
+          {shownDiff && correctionId && (
+            <CorrectionReport
+              key={`${projectPath}:${correctionId}`}
+              projectPath={projectPath}
+              commandId={correctionId}
+            />
           )}
           {shownDiff && showRaw && (
             <pre className="history-raw">
