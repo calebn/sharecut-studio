@@ -1035,10 +1035,10 @@ describe("Review host comments", () => {
       expect(screen.queryByRole("textbox", { name: "Your name" })).toBeNull();
     });
 
-    it("lands on the composer when Edit opens a draft", async () => {
+    it("lands on the composer when Prepare opens a draft", async () => {
       mount();
       act(() => {
-        useDawStore.setState({ stage: "edit" });
+        useDawStore.setState({ stage: "prepare" });
         openCommentDraft({ startSec: 42, endSec: 47 });
       });
       expect(useDawStore.getState().stage).toBe("review");

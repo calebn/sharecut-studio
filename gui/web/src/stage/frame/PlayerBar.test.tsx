@@ -7,7 +7,16 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
+import { registerEditComposer } from "../../commands/editComposerMount";
 import { clearRegisteredCommands } from "../../commands/execute";
 import { executePointerCommand } from "../../commands/pointer";
 import { registerDawCommands } from "../../commands/register";
@@ -298,8 +307,9 @@ describe("PlayerBar", () => {
       },
     );
 
-    it("starts a draft at the playhead and opens Comments", async () => {
+    it("starts a draft at the playhead and stays on Edit", async () => {
       const user = userEvent.setup();
+      onTestFinished(registerEditComposer());
       useDawStore.setState({ stage: "edit", playheadSec: 3 });
       render(<PlayerBar />);
       await user.click(comment() as HTMLElement);
@@ -308,7 +318,7 @@ describe("PlayerBar", () => {
           startSec: 3,
         }),
       );
-      expect(useDawStore.getState().stage).toBe("review");
+      expect(useDawStore.getState().stage).toBe("edit");
     });
   });
 

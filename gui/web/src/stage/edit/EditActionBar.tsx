@@ -220,6 +220,7 @@ function EditActionBarImpl({
       activityJob: s.activityJob,
     })),
   );
+  const composing = useDawStore((s) => s.commentDraft !== null);
   const floating = form === "floating";
   const facts = useMemo(
     () =>
@@ -306,6 +307,7 @@ function EditActionBarImpl({
   );
 
   if (!facts || !model || !project) return null;
+  if (composing && !floating && !inInspector) return null;
   if (floating && !anchor.present) return null;
   if (!model.items.length && !model.primary) return null;
 
