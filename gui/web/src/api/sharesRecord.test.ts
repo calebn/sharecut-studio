@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { shareProjectKey } from "../shareMode";
+import { at, first } from "../test/at";
 import {
   createHostRecordRoom,
   createHostShare,
@@ -71,7 +72,7 @@ describe("loadHostRecordSessions", () => {
     await expect(
       loadHostRecordSessions("/tmp/ep isode.sharecut"),
     ).resolves.toEqual(sessions);
-    expect(String(hostFetch.mock.calls[0][0])).toContain(
+    expect(String(first(first(hostFetch.mock.calls)))).toContain(
       "/api/record/sessions?path=%2Ftmp%2Fep%20isode.sharecut",
     );
   });
@@ -113,7 +114,9 @@ describe("loadHostRecordSessions", () => {
       ),
     );
 
-    const [session] = await loadHostRecordSessions("/tmp/episode.sharecut");
+    const session = first(
+      await loadHostRecordSessions("/tmp/episode.sharecut"),
+    );
     expect(session.participants).toEqual([
       {
         participant_id: "p_ava",
@@ -272,8 +275,8 @@ describe("host revoke and restore", () => {
       headers: code ? { "X-Sharecut-Error-Code": code } : {},
     });
   const sent = (call = 0) => ({
-    url: String(hostFetch.mock.calls[call][0]),
-    body: JSON.parse(String(hostFetch.mock.calls[call][1].body)),
+    url: String(first(at(hostFetch.mock.calls, call))),
+    body: JSON.parse(String(at(at(hostFetch.mock.calls, call), 1).body)),
   });
 
   beforeEach(() => {
@@ -434,14 +437,16 @@ describe("host record recovery API", () => {
       url: "https://share.example.test/rec/minted-tok",
       expires_at: "2026-12-11T00:00:00+00:00",
     });
-    expect(String(hostFetch.mock.calls[0][0])).toContain(
+    expect(String(first(first(hostFetch.mock.calls)))).toContain(
       "/api/record/sessions/sess-1/recovery-link",
     );
-    expect(hostFetch.mock.calls[0][1].method).toBe("POST");
-    expect(JSON.parse(String(hostFetch.mock.calls[0][1].body))).toEqual({
-      path: project,
-      participant_id: "p_ava",
-    });
+    expect(at(first(hostFetch.mock.calls), 1).method).toBe("POST");
+    expect(JSON.parse(String(at(first(hostFetch.mock.calls), 1).body))).toEqual(
+      {
+        path: project,
+        participant_id: "p_ava",
+      },
+    );
   });
 
   it("revokes a recovery link via DELETE with encoded path", async () => {
@@ -459,10 +464,10 @@ describe("host record recovery API", () => {
     await expect(
       revokeRecordRecoveryLink(project, "sess-1", "p_ava"),
     ).resolves.toBeUndefined();
-    expect(String(hostFetch.mock.calls[0][0])).toContain(
+    expect(String(first(first(hostFetch.mock.calls)))).toContain(
       "/api/record/sessions/sess-1/recovery-link/p_ava?path=%2Ftmp%2Fep%20isode.sharecut",
     );
-    expect(hostFetch.mock.calls[0][1].method).toBe("DELETE");
+    expect(at(first(hostFetch.mock.calls), 1).method).toBe("DELETE");
   });
 
   it("lands a session with conflict_mode and optional participant/take filters", async () => {
@@ -500,16 +505,18 @@ describe("host record recovery API", () => {
         },
       ],
     });
-    expect(String(hostFetch.mock.calls[0][0])).toContain(
+    expect(String(first(first(hostFetch.mock.calls)))).toContain(
       "/api/record/sessions/sess-1/land",
     );
-    expect(hostFetch.mock.calls[0][1].method).toBe("POST");
-    expect(JSON.parse(String(hostFetch.mock.calls[0][1].body))).toEqual({
-      path: project,
-      conflict_mode: "replace",
-      participant_id: "p_ava",
-      take_index: 0,
-    });
+    expect(at(first(hostFetch.mock.calls), 1).method).toBe("POST");
+    expect(JSON.parse(String(at(first(hostFetch.mock.calls), 1).body))).toEqual(
+      {
+        path: project,
+        conflict_mode: "replace",
+        participant_id: "p_ava",
+        take_index: 0,
+      },
+    );
   });
 
   it("refuses recovery API calls for a guest share without calling fetch", async () => {

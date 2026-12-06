@@ -25,6 +25,7 @@ import {
 } from "../api";
 import { useDawStore } from "../state/dawStore";
 import { expectNoA11yViolations } from "../test/a11y";
+import { first as firstItem } from "../test/at";
 import { waitForDialogFocus } from "../test/dialogFocus";
 import { StatusLiveRegion } from "../ui/StatusLiveRegion";
 import { ApiError } from "../utils/apiError";
@@ -303,7 +304,7 @@ describe("HelpDialog", () => {
     expect(await navigator.clipboard.readText()).toBe(issueUrl);
     expect(copyAnnouncements(COPIED)).toHaveLength(1);
     expect(screen.getByRole("dialog")).toContainElement(
-      copyAnnouncements(COPIED)[0],
+      firstItem(copyAnnouncements(COPIED)),
     );
   });
 
@@ -319,7 +320,7 @@ describe("HelpDialog", () => {
     ).toBeVisible();
     expect(copyAnnouncements(COPIED)).toHaveLength(1);
     expect(screen.getByRole("dialog")).not.toContainElement(
-      copyAnnouncements(COPIED)[0],
+      firstItem(copyAnnouncements(COPIED)),
     );
     expect(useDawStore.getState().feedbackToast).toBe(standing);
     act(() => {
@@ -969,7 +970,7 @@ describe("HelpDialog support receipts and errors", () => {
     expect(await navigator.clipboard.readText()).toBe("R-7K9M-2P4Q");
     expect(copyAnnouncements(REF_COPIED)).toHaveLength(1);
     expect(screen.getByRole("dialog")).toContainElement(
-      copyAnnouncements(REF_COPIED)[0],
+      firstItem(copyAnnouncements(REF_COPIED)),
     );
     await expectNoA11yViolations(container);
   });
@@ -1151,7 +1152,7 @@ describe("HelpDialog support receipts and errors", () => {
     expect(screen.getByText("R-4455-6677")).toBeVisible();
     expect(copyAnnouncements(REF_COPY_FAILED)).toHaveLength(1);
     expect(screen.getByRole("dialog")).not.toContainElement(
-      copyAnnouncements(REF_COPY_FAILED)[0],
+      firstItem(copyAnnouncements(REF_COPY_FAILED)),
     );
   });
 
@@ -1566,7 +1567,7 @@ describe("HelpDialog offline outbox and Reports view", () => {
     expect(await navigator.clipboard.readText()).toBe("R-2345-6789");
     expect(announcements("Reference copied.")).toHaveLength(1);
     expect(screen.getByRole("dialog")).not.toContainElement(
-      announcements("Reference copied.")[0],
+      firstItem(announcements("Reference copied.")),
     );
 
     // Clipboard refusal fallback on Copy issue link.
@@ -1583,7 +1584,7 @@ describe("HelpDialog offline outbox and Reports view", () => {
     ).toBeVisible();
     expect(announcements(ISSUE_COPY_FAILED)).toHaveLength(1);
     expect(screen.getByRole("dialog")).not.toContainElement(
-      announcements(ISSUE_COPY_FAILED)[0],
+      firstItem(announcements(ISSUE_COPY_FAILED)),
     );
 
     // Retry, discard local, cancel, and delete restore focus inside dialog (never body).
@@ -1601,7 +1602,7 @@ describe("HelpDialog offline outbox and Reports view", () => {
     expect(cancelOutboxMock).toHaveBeenCalledWith(second.id);
 
     const deleteButtons = screen.getAllByRole("button", { name: "Delete" });
-    await user.click(deleteButtons[0]);
+    await user.click(firstItem(deleteButtons));
     expect(deleteOutboxMock).toHaveBeenCalledWith(first.id);
     await waitFor(() => {
       expect(screen.getByRole("dialog")).toContainElement(

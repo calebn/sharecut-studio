@@ -20,11 +20,9 @@ vi.mock("../api/boundary", async (original) => ({
 const clip = clipRow({ id: "c1", track_id: "t1" });
 
 function Harness() {
-  const bounds = trimNeighborBounds(
-    useDawStore.getState().project!.clips.tracks.t1,
-    0,
-    "ripple",
-  );
+  const lane = useDawStore.getState().project?.clips.tracks.t1;
+  if (!lane) throw new Error("Missing t1 lane");
+  const bounds = trimNeighborBounds(lane, 0, "ripple");
   const h = useClipEdgeHandles({
     clip,
     trackId: "t1",
@@ -48,11 +46,9 @@ function Harness() {
 }
 
 function FadeHarness() {
-  const bounds = trimNeighborBounds(
-    useDawStore.getState().project!.clips.tracks.t1,
-    0,
-    "ripple",
-  );
+  const lane = useDawStore.getState().project?.clips.tracks.t1;
+  if (!lane) throw new Error("Missing t1 lane");
+  const bounds = trimNeighborBounds(lane, 0, "ripple");
   const h = useClipEdgeHandles({
     clip,
     trackId: "t1",

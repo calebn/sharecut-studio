@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { placeLikeRender } from "../audio/renderClock";
+import { first, at as itemAt } from "../test/at";
 import { clipRow } from "../test/fixtures";
 import { JOIN_GAP_TOLERANCE_SEC } from "../types/limits.generated";
 import type { ClipRow } from "../types/project";
@@ -476,12 +477,13 @@ describe("joinDraftOverlapMs caps the borrow at half the source gap", () => {
     expect(cases.length).toBeGreaterThanOrEqual(3);
     for (const c of cases) {
       const rows = c.clips as unknown as ClipRow[];
-      const right = rows[1];
+      const leftRow = first(rows);
+      const right = itemAt(rows, 1);
       const xf = Math.max(
-        Math.min(rows[0].fade_out_ms, right.fade_in_ms),
-        Math.floor(Math.max(rows[0].fade_out_ms, right.fade_in_ms) / 2),
+        Math.min(leftRow.fade_out_ms, right.fade_in_ms),
+        Math.floor(Math.max(leftRow.fade_out_ms, right.fade_in_ms) / 2),
       );
-      expect([c.name, joinDraftOverlapMs(rows[0], right, xf)]).toEqual([
+      expect([c.name, joinDraftOverlapMs(leftRow, right, xf)]).toEqual([
         c.name,
         right.join_crossfade_ms,
       ]);

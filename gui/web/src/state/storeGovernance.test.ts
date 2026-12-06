@@ -172,7 +172,7 @@ function pickDawCalls(text: string): PickDawCall[] {
         j = argumentLiteralEnd - 1;
         continue;
       }
-      const ch = text[j];
+      const ch = text.charAt(j);
       if ("([{<".includes(ch)) {
         depth += 1;
       } else if (")]}>".includes(ch)) {
@@ -192,7 +192,8 @@ function pickDawCalls(text: string): PickDawCall[] {
       if (match === null) {
         literal = false;
       } else {
-        keys.push(match[1] ?? match[2]);
+        const key = match[1] ?? match[2];
+        if (key !== undefined) keys.push(key);
       }
     }
     calls.push({ keys, literal });
@@ -229,7 +230,7 @@ function bodyAt(text: string, from: number): string {
       i = skipped;
       continue;
     }
-    const ch = text[i];
+    const ch = text.charAt(i);
     if ("([{".includes(ch)) {
       depth += 1;
     } else if (")]}".includes(ch)) {
@@ -264,7 +265,7 @@ function bodyStartAfter(text: string, paramsEnd: number): number | undefined {
         i = skipped;
         continue;
       }
-      const ch = text[i];
+      const ch = text.charAt(i);
       if (text.startsWith("=>", i)) {
         if (depth === 0) {
           break;

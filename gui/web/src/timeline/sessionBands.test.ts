@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { first } from "../test/at";
 import type { ClipRow } from "../types/project";
 import { bandSelected, sessionBands } from "./sessionBands";
 
@@ -38,7 +39,7 @@ describe("sessionBands", () => {
   });
 
   it("keeps rec-s1- apart from rec-s10-", () => {
-    const [band] = sessionBands(tracks, [row("s10", 10)]);
+    const band = first(sessionBands(tracks, [row("s10", 10)]));
     expect(band.clipIds).toEqual(["c"]);
   });
 

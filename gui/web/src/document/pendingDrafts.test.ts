@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { first } from "../test/at";
 import {
   clipRow,
   minimalProject,
@@ -92,7 +93,7 @@ describe("pending document display drafts", () => {
       true,
     );
     finishDocumentDraft("old");
-    expect(overlayDocumentDrafts(before).tracks[0].fader_db).toBe(-4);
+    expect(first(overlayDocumentDrafts(before).tracks).fader_db).toBe(-4);
     beginDocumentDraft(
       "new",
       "SetTrackFader",
@@ -250,7 +251,7 @@ describe("a queued pending-edit range draft", () => {
     pending_edits: [saved],
   });
   const range = (p: typeof base) => {
-    const e = p.pending_edits[0];
+    const e = first(p.pending_edits);
     return [e.source_start, e.source_end, e.timeline_end];
   };
   const expected = {
@@ -305,7 +306,7 @@ describe("a queued pending-edit range draft", () => {
         },
       ],
     };
-    const shown = overlayDocumentDrafts(peer).pending_edits[0];
+    const shown = first(overlayDocumentDrafts(peer).pending_edits);
     expect([shown.source_start, shown.source_end]).toEqual([18, 25]);
   });
 
@@ -345,10 +346,10 @@ describe("a queued pending-edit range draft", () => {
         source_start: 21,
       })),
     }));
-    const shown = overlayDocumentDrafts(base).pending_edits[0];
+    const shown = first(overlayDocumentDrafts(base).pending_edits);
     expect([shown.source_start, shown.source_end]).toEqual([21, 25]);
     expect(
-      overlayDocumentDrafts(base, false).pending_edits[0].source_start,
+      first(overlayDocumentDrafts(base, false).pending_edits).source_start,
     ).toBe(20);
     clearPreviewDraft("start", owner);
   });
@@ -419,7 +420,7 @@ describe("a queued pending-edit range draft", () => {
       steps.forEach(([edge, value], i) => {
         save(`c${i}`, { [edge]: value, expected });
       });
-      const shown = overlayDocumentDrafts(base).pending_edits[0];
+      const shown = first(overlayDocumentDrafts(base).pending_edits);
       expect([shown.source_start, shown.source_end]).toEqual(want);
     },
   );

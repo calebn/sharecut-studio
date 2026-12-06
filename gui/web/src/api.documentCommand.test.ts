@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { at, first } from "./test/at";
 
 const loadHostCommandQueue = vi.fn();
 const enqueueHostCommand = vi.fn();
@@ -94,7 +95,7 @@ describe("host document command queue", () => {
       setClipFade("/tmp/episode.sharecut", "c1", 1, 1, expected),
     ).resolves.toEqual({ queued: true, undo: null });
     expected.fade_in_ms = 0;
-    const command = enqueueHostCommand.mock.calls[0][1] as {
+    const command = at(first(enqueueHostCommand.mock.calls), 1) as {
       command_id: string;
       client_id: string;
       client_seq: number;
@@ -200,14 +201,14 @@ describe("host document command queue", () => {
         client_seq: 8,
       }),
     ).rejects.toMatchObject({ code: "clip_fade_changed", status: 409 });
-    expect(JSON.parse(fetchSpy.mock.calls[0][1]?.body as string)).toMatchObject(
-      {
-        command_id: "saved-fade",
-        client_id: "guest",
-        client_seq: 8,
-        payload,
-      },
-    );
+    expect(
+      JSON.parse(first(fetchSpy.mock.calls)[1]?.body as string),
+    ).toMatchObject({
+      command_id: "saved-fade",
+      client_id: "guest",
+      client_seq: 8,
+      payload,
+    });
     expect(settleGuestCommandOutcome).toHaveBeenCalledWith(
       "fade",
       "saved-fade",
@@ -976,7 +977,7 @@ describe("host document command queue", () => {
       historyHead: null,
       held: [],
     });
-    const command = enqueueHostCommand.mock.calls[0][1] as {
+    const command = at(first(enqueueHostCommand.mock.calls), 1) as {
       command_id: string;
       client_id: string;
       client_seq: number;

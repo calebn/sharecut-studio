@@ -14,6 +14,7 @@ import { registerDawCommands } from "../commands/register";
 import { useDawKeymapListener } from "../keymap/listener";
 import { useDawStore } from "../state/dawStore";
 import { expectNoA11yViolations } from "../test/a11y";
+import { at, first } from "../test/at";
 import { clipRow, minimalProject, sampleTrack } from "../test/fixtures";
 import { place, press } from "../test/hitDom";
 import {
@@ -2013,7 +2014,10 @@ describe("ClipBlock waveform", () => {
       await waitFor(() => expect(trimClipEdge).toHaveBeenCalled());
       await act(async () => {});
       expect(trimClipEdge).toHaveBeenCalledTimes(1);
-      expect(vi.mocked(trimClipEdge).mock.calls[0][3]).toBeCloseTo(3, 5);
+      expect(at(first(vi.mocked(trimClipEdge).mock.calls), 3)).toBeCloseTo(
+        3,
+        5,
+      );
     });
 
     it.each(["pointercancel", "Escape"])(
@@ -2042,7 +2046,10 @@ describe("ClipBlock waveform", () => {
         await waitFor(() => expect(trimClipEdge).toHaveBeenCalled());
         await act(async () => {});
         expect(trimClipEdge).toHaveBeenCalledTimes(1);
-        expect(vi.mocked(trimClipEdge).mock.calls[0][3]).toBeCloseTo(3, 5);
+        expect(at(first(vi.mocked(trimClipEdge).mock.calls), 3)).toBeCloseTo(
+          3,
+          5,
+        );
       },
     );
 
@@ -2280,13 +2287,16 @@ describe("ClipBlock waveform", () => {
       router.dispose();
 
       expect(onMovePreview).toHaveBeenCalledTimes(1);
-      expect(onMovePreview.mock.calls[0][1]).toMatchObject({
+      expect(at(first(onMovePreview.mock.calls), 1)).toMatchObject({
         clientX: 90,
         clientY: 50,
       });
       expect(onMoveCommit).toHaveBeenCalledTimes(1);
-      expect(onMoveCommit.mock.calls[0][0]).toBe("c1");
-      expect(onMoveCommit.mock.calls[0][1].deltaSec).toBeCloseTo(0.8, 5);
+      expect(first(first(onMoveCommit.mock.calls))).toBe("c1");
+      expect(at(first(onMoveCommit.mock.calls), 1).deltaSec).toBeCloseTo(
+        0.8,
+        5,
+      );
     });
 
     it("bumps at the session start, a clip's hard limit, and says so", () => {
@@ -2323,7 +2333,7 @@ describe("ClipBlock waveform", () => {
       router.dispose();
 
       expect(onMoveCommit).toHaveBeenCalledTimes(1);
-      expect(onMoveCommit.mock.calls[0][1].deltaSec).toBe(20);
+      expect(at(first(onMoveCommit.mock.calls), 1).deltaSec).toBe(20);
     });
 
     it("ignores a second finger lifting after the move saved, and keeps one save (#1034)", () => {

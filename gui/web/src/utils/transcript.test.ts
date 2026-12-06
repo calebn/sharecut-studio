@@ -3,6 +3,7 @@ import {
   presenceAnchor,
   transcriptWordPresenceAnchor,
 } from "../presence/anchors";
+import { at, first } from "../test/at";
 import type {
   CombinedUtterance,
   ProjectView,
@@ -108,9 +109,9 @@ describe("isUtteranceActive / findActiveUtteranceIndex", () => {
   ];
 
   it("marks half-open interval as active", () => {
-    expect(isUtteranceActive(rows[1], 5)).toBe(true);
-    expect(isUtteranceActive(rows[1], 9.99)).toBe(true);
-    expect(isUtteranceActive(rows[1], 10)).toBe(false);
+    expect(isUtteranceActive(at(rows, 1), 5)).toBe(true);
+    expect(isUtteranceActive(at(rows, 1), 9.99)).toBe(true);
+    expect(isUtteranceActive(at(rows, 1), 10)).toBe(false);
   });
 
   it("finds the covering index", () => {
@@ -204,14 +205,14 @@ describe("groupConsecutiveSpeakerTurns", () => {
     ];
     const turns = groupConsecutiveSpeakerTurns(rows);
     expect(turns).toHaveLength(2);
-    expect(turns[0].utterances.map((x) => x.text)).toEqual([
+    expect(first(turns).utterances.map((x) => x.text)).toEqual([
       "of",
       "don't know",
       "my",
     ]);
-    expect(turns[0].startIndex).toBe(0);
-    expect(turns[0].endIndex).toBe(2);
-    expect(turns[1].speaker).toBe("Vicky");
+    expect(first(turns).startIndex).toBe(0);
+    expect(first(turns).endIndex).toBe(2);
+    expect(at(turns, 1).speaker).toBe("Vicky");
   });
 
   it("splits when track changes even if speaker label matches", () => {
@@ -240,7 +241,7 @@ describe("groupConsecutiveSpeakerTurns", () => {
         timeline_end: 11,
       }),
     ]);
-    expect(turnSeekSec(turns[0])).toBe(10);
+    expect(turnSeekSec(first(turns))).toBe(10);
   });
 });
 

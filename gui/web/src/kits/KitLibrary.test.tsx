@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../api/kits";
 import { useDawStore } from "../state/dawStore";
 import { expectNoA11yViolations } from "../test/a11y";
+import { first } from "../test/at";
 import { deferred } from "../test/deferred";
 import { ApiError } from "../utils/apiError";
 import {
@@ -392,7 +393,7 @@ describe("KitLibrary", () => {
     download.mockReturnValueOnce(pending.promise);
     const { unmount } = await ready();
     await exportShowKit(user);
-    const signal = download.mock.calls[0][1] as AbortSignal;
+    const signal = first(download.mock.calls)[1] as AbortSignal;
     expect(signal.aborted).toBe(false);
     unmount();
     expect(signal.aborted).toBe(true);

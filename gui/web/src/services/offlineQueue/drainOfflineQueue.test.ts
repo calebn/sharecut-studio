@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { shareProjectKey } from "../../shareMode";
+import { first } from "../../test/at";
 import { ApiError } from "../../utils/apiError";
 import type { QueuedCommand } from "./offlineStore";
 import { chainQueuedEnvelopeBaseline } from "./queuedEnvelopeBaseline";
@@ -107,7 +108,7 @@ describe("drainHostOfflineQueue", () => {
     current = [cmd("later")];
     send.finish();
     await vi.waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
-    expect(submit.mock.calls[0][3]).toMatchObject({
+    expect(first(submit.mock.calls)[3]).toMatchObject({
       command_id: "later",
       replaying: true,
     });
@@ -366,7 +367,7 @@ describe("drainHostOfflineQueue", () => {
       "foreign",
       "mine",
     ]);
-    expect(submit.mock.calls[0][3]).toMatchObject({
+    expect(first(submit.mock.calls)[3]).toMatchObject({
       command_id: "foreign",
       client_id: "other-tab",
       client_seq: 7,

@@ -2,6 +2,7 @@ import { act, fireEvent, render } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { setClipFade } from "../api";
 import { useDawStore } from "../state/dawStore";
+import { first } from "../test/at";
 import { clipRow, minimalProject, sampleTrack } from "../test/fixtures";
 import type { ClipRow } from "../types/project";
 import { trimNeighborBounds } from "../utils/trimLimits";
@@ -16,7 +17,8 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 function Harness({ clip }: { clip: ClipRow }) {
-  const lane = useDawStore.getState().project!.clips.tracks.guest;
+  const lane = useDawStore.getState().project?.clips.tracks.guest;
+  if (!lane) throw new Error("Missing guest lane");
   const bounds = trimNeighborBounds(
     lane,
     lane.findIndex((c) => c.id === clip.id),
@@ -69,7 +71,9 @@ it("saves a fade on the original clip", async () => {
     },
   });
   useDawStore.getState().hydrate("/tmp/one.json", origin);
-  const original = origin.clips.tracks.guest[0]!;
+  const guestLane = origin.clips.tracks.guest;
+  if (!guestLane) throw new Error("Missing guest lane");
+  const original = first(guestLane);
   const savedButton = render(<Harness clip={original} />).getByRole("button", {
     name: "Fade",
   });

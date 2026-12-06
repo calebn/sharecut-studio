@@ -3,6 +3,7 @@ import { rangeEditMode } from "../shareMode";
 import { paletteCommands } from "../stage/dialogs/commandPaletteRows";
 import { useDawStore } from "../state/dawStore";
 import { playheadScrollRegistry } from "../state/playheadScrollRegistry";
+import { recordAt } from "../test/at";
 import { minimalProject } from "../test/fixtures";
 import { STAGE_IDS } from "../types/stage";
 import { COMMANDS } from "./catalog";
@@ -209,7 +210,9 @@ describe("stage commands", () => {
     "%s is enabled for a suggest-only link on Review",
     (id) => {
       const ctx = as("commenter", "review");
-      expect(evaluateWhen(COMMANDS[id].when, ctx)).toEqual({ ok: true });
+      expect(evaluateWhen(recordAt(COMMANDS, id).when, ctx)).toEqual({
+        ok: true,
+      });
       expect(rowReason(id)).toBe("Choose a range");
     },
   );
@@ -253,7 +256,7 @@ describe("stage commands", () => {
   )("%s off Edit matches rangeEditMode suggest for %s", (id, role) => {
     const ctx = as(role, "review");
     const [, caps] = ROLES[role];
-    expect(evaluateWhen(COMMANDS[id].when, ctx).ok).toBe(
+    expect(evaluateWhen(recordAt(COMMANDS, id).when, ctx).ok).toBe(
       rangeEditMode("share:tok", caps ? [...caps] : null, false) === "suggest",
     );
   });

@@ -4,6 +4,7 @@ import * as api from "../api";
 import { loadDocumentState } from "../api/project";
 import { useProjectBootstrap } from "../hooks/useProjectBootstrap";
 import { useDawStore } from "../state/dawStore";
+import { first } from "../test/at";
 import { minimalProject } from "../test/fixtures";
 import { movingLikeTheQueue } from "../test/queueDraft";
 import {
@@ -55,6 +56,12 @@ function clip(id: string, trackId: string, start: number): ClipRow {
     source_duration_sec: null,
     recording_key: null,
   };
+}
+
+function trackClips(trackId: string): ClipRow[] {
+  const clips = useDawStore.getState().project?.clips.tracks[trackId];
+  if (!clips) throw new Error(`Missing clips for track ${trackId}`);
+  return clips;
 }
 
 describe("edit.moveClips", () => {
@@ -177,9 +184,7 @@ describe("edit.moveClips", () => {
         undo: replyId,
         baseHead: "peer-edit",
       });
-      expect(
-        useDawStore.getState().project?.clips.tracks.guest[0].timeline_start,
-      ).toBe(4);
+      expect(first(trackClips("guest")).timeline_start).toBe(4);
     },
   );
   it("keeps an editor server refusal recoverable without Undo", async () => {
@@ -197,9 +202,7 @@ describe("edit.moveClips", () => {
       status: "disabled",
       reason: "Edits not allowed",
     });
-    expect(
-      useDawStore.getState().project?.clips.tracks.host[0].timeline_start,
-    ).toBe(0);
+    expect(first(trackClips("host")).timeline_start).toBe(0);
     expect(useDawStore.getState().feedbackToast).toMatchObject({
       message: "Move failed: Edits not allowed",
       undo: null,
@@ -221,9 +224,7 @@ describe("edit.moveClips", () => {
       status: "disabled",
       reason: "Edits not allowed",
     });
-    expect(
-      useDawStore.getState().project?.clips.tracks.host[0].timeline_start,
-    ).toBe(0);
+    expect(first(trackClips("host")).timeline_start).toBe(0);
     expect(useDawStore.getState().feedbackToast).toBeNull();
     expect(api.moveClips).not.toHaveBeenCalled();
   });
@@ -268,9 +269,7 @@ describe("edit.moveClips", () => {
       held.resolve(null);
       await blocker;
       const result = await moving;
-      expect(
-        useDawStore.getState().project?.clips.tracks.host[0]?.timeline_start,
-      ).toBe(0);
+      expect(first(trackClips("host")).timeline_start).toBe(0);
       expect(useDawStore.getState().project).toBe(before);
       expect(result.status).toBe("disabled");
       expect(api.moveClips).not.toHaveBeenCalled();
@@ -301,9 +300,7 @@ describe("edit.moveClips", () => {
     await moving;
     expect(useDawStore.getState().project).toBe(optimistic);
     expect(useDawStore.getState().statusAnnouncement).toBe("Reopened episode");
-    expect(
-      useDawStore.getState().project?.clips.tracks.guest[0]?.timeline_start,
-    ).toBe(4);
+    expect(first(trackClips("guest")).timeline_start).toBe(4);
     next.unmount();
   });
 });

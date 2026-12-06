@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { at, first } from "../test/at";
 import { appliedEditRecord, clipRow } from "../test/fixtures";
 import type { ExactRangeTarget } from "../types/project";
 import { appliedEditTicks, appliedEditTitle } from "./appliedEditTicks";
@@ -61,7 +62,7 @@ describe("appliedEditTicks", () => {
       appliedEditTicks([record], TRACK, clips).map((tick) => tick.sec),
     ).toEqual([2, 2.25]);
     expect(
-      appliedEditTicks([record], TRACK, [clips[0], clips[2]]).map(
+      appliedEditTicks([record], TRACK, [first(clips), at(clips, 2)]).map(
         (tick) => tick.sec,
       ),
     ).toEqual([2.25]);

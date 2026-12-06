@@ -9,6 +9,7 @@ import {
 } from "../document/authorityState";
 import { useDawStore } from "../state/dawStore";
 import { selectedClipIdsOf, tracksSelection } from "../state/selection";
+import { at } from "../test/at";
 import { clipRow, minimalProject, sampleTrack } from "../test/fixtures";
 import { clearRegisteredCommands, execute } from "./execute";
 import { registerDawCommands } from "./register";
@@ -257,11 +258,13 @@ it("keeps the second live Split's right piece selected after serialized saves", 
   await first;
   await vi.waitFor(() => expect(posts).toBe(2));
   const final = projection(8, "second-left", "second-right");
-  final.clips.tracks.host.unshift(
+  const finalHost = final.clips.tracks.host;
+  if (!finalHost) throw new Error("Missing final host clips");
+  finalHost.unshift(
     clipRow({ id: "first-left", track_id: "host", timeline_end: 5 }),
   );
-  final.clips.tracks.host[1].timeline_start = 5;
-  final.clips.tracks.host[1].source_start = 5;
+  at(finalHost, 1).timeline_start = 5;
+  at(finalHost, 1).source_start = 5;
   final.clips.clip_count = 3;
   secondReply(
     response({

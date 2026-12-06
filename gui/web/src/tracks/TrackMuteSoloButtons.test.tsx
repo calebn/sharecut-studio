@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { useDawStore } from "../state/dawStore";
 import { DawProvider } from "../state/store";
 import { expectNoA11yViolations } from "../test/a11y";
+import { at, first } from "../test/at";
 import { minimalProject, sampleTrack } from "../test/fixtures";
 import { TrackMuteSoloButtons } from "./TrackMuteSoloButtons";
 
@@ -34,8 +35,8 @@ function renderButtons({
   act(() => {
     useDawStore.setState({ viewerMute, soloTracks });
   });
-  const [mute, solo] = screen.getAllByRole("button");
-  return { ...view, mute, solo };
+  const buttons = screen.getAllByRole("button");
+  return { ...view, mute: first(buttons), solo: at(buttons, 1) };
 }
 
 describe("TrackMuteSoloButtons (#386)", () => {

@@ -270,12 +270,14 @@ describe("anchoredPlayheadAfterProject", () => {
         clip_count: 2,
       },
     });
+    const music = prev.clips.tracks.music;
+    if (!music) throw new Error("Missing music clips");
     const next = minimalProject({
       tracks: prev.tracks,
       timeline_duration_sec: 55,
       clips: {
         tracks: {
-          music: prev.clips.tracks.music,
+          music,
           host: [
             clip({
               id: "h1-a",

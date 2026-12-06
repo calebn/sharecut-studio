@@ -1,6 +1,7 @@
 import { act, render, screen } from "@testing-library/react";
 import { useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { at, first as firstItem } from "../test/at";
 import { FakeResizeObserver, stubResizeObserver } from "../test/resizeObserver";
 import { sourceFiles } from "../test/sourceFiles";
 import {
@@ -34,17 +35,17 @@ function Harness({
 
 describe("useResizeObserver", () => {
   it("observes the ref'd element and calls back with the entries", () => {
-    const onResize = vi.fn();
+    const onResize = vi.fn<(entries: readonly ResizeObserverEntry[]) => void>();
     render(<Harness onResize={onResize} />);
     const box = screen.getByTestId("box");
     expect(FakeResizeObserver.all).toHaveLength(1);
-    expect(FakeResizeObserver.all[0].targets).toEqual([box]);
+    expect(firstItem(FakeResizeObserver.all).targets).toEqual([box]);
 
     act(() => {
-      FakeResizeObserver.all[0].fire();
+      firstItem(FakeResizeObserver.all).fire();
     });
     expect(onResize).toHaveBeenCalledTimes(1);
-    expect(onResize.mock.calls[0][0][0].target).toBe(box);
+    expect(firstItem(firstItem(onResize.mock.calls)[0]).target).toBe(box);
   });
 
   it("observes every element a getter returns, and none when it returns null", () => {
@@ -76,7 +77,7 @@ describe("useResizeObserver", () => {
     expect(FakeResizeObserver.all).toHaveLength(1);
 
     act(() => {
-      FakeResizeObserver.all[0].fire();
+      firstItem(FakeResizeObserver.all).fire();
     });
     expect(first).not.toHaveBeenCalled();
     expect(second).toHaveBeenCalledTimes(1);
@@ -89,7 +90,7 @@ describe("useResizeObserver", () => {
     const { rerender } = render(<Harness onResize={onResize} extra={[a, b]} />);
     rerender(<Harness onResize={onResize} extra={[b, a]} />);
     expect(FakeResizeObserver.all).toHaveLength(1);
-    expect(FakeResizeObserver.all[0].disconnected).toBe(false);
+    expect(firstItem(FakeResizeObserver.all).disconnected).toBe(false);
   });
 
   it("observes several targets (ref, element, getter) with one observer, skipping nulls and duplicates", () => {
@@ -101,14 +102,14 @@ describe("useResizeObserver", () => {
     );
     const box = screen.getByTestId("box");
     expect(FakeResizeObserver.all).toHaveLength(1);
-    expect(FakeResizeObserver.all[0].targets).toEqual([box, otherEl]);
+    expect(firstItem(FakeResizeObserver.all).targets).toEqual([box, otherEl]);
     document.body.removeChild(otherEl);
   });
 
   it("disconnects on unmount", () => {
     const onResize = vi.fn();
     const { unmount } = render(<Harness onResize={onResize} />);
-    const ro = FakeResizeObserver.all[0];
+    const ro = firstItem(FakeResizeObserver.all);
     unmount();
     expect(ro.disconnected).toBe(true);
   });
@@ -117,14 +118,14 @@ describe("useResizeObserver", () => {
     const onResize = vi.fn();
     const { rerender } = render(<Harness onResize={onResize} />);
     const firstBox = screen.getByTestId("box");
-    const firstRo = FakeResizeObserver.all[0];
+    const firstRo = firstItem(FakeResizeObserver.all);
 
     rerender(<Harness onResize={onResize} swap />);
     const secondBox = screen.getByTestId("box");
     expect(secondBox).not.toBe(firstBox);
     expect(firstRo.disconnected).toBe(true);
     expect(FakeResizeObserver.all).toHaveLength(2);
-    expect(FakeResizeObserver.all[1].targets).toEqual([secondBox]);
+    expect(at(FakeResizeObserver.all, 1).targets).toEqual([secondBox]);
   });
 
   it("re-observes when a getter target's element changes between renders", () => {
@@ -138,21 +139,21 @@ describe("useResizeObserver", () => {
     );
     const box = screen.getByTestId("box");
     expect(FakeResizeObserver.all).toHaveLength(1);
-    expect(FakeResizeObserver.all[0].targets).toEqual([box]);
+    expect(firstItem(FakeResizeObserver.all).targets).toEqual([box]);
 
     // null -> element: the getter's target appears after the first commit.
     current = a;
     rerender(<Harness onResize={onResize} extra={[getter]} />);
-    expect(FakeResizeObserver.all[0].disconnected).toBe(true);
+    expect(firstItem(FakeResizeObserver.all).disconnected).toBe(true);
     expect(FakeResizeObserver.all).toHaveLength(2);
-    expect(FakeResizeObserver.all[1].targets).toEqual([box, a]);
+    expect(at(FakeResizeObserver.all, 1).targets).toEqual([box, a]);
 
     // element A -> element B.
     current = b;
     rerender(<Harness onResize={onResize} extra={[getter]} />);
-    expect(FakeResizeObserver.all[1].disconnected).toBe(true);
+    expect(at(FakeResizeObserver.all, 1).disconnected).toBe(true);
     expect(FakeResizeObserver.all).toHaveLength(3);
-    expect(FakeResizeObserver.all[2].targets).toEqual([box, b]);
+    expect(at(FakeResizeObserver.all, 2).targets).toEqual([box, b]);
   });
 
   it("observes nothing while disabled, then observes when enabled", () => {
@@ -164,10 +165,10 @@ describe("useResizeObserver", () => {
 
     rerender(<Harness onResize={onResize} enabled />);
     expect(FakeResizeObserver.all).toHaveLength(1);
-    expect(FakeResizeObserver.all[0].disconnected).toBe(false);
+    expect(firstItem(FakeResizeObserver.all).disconnected).toBe(false);
 
     rerender(<Harness onResize={onResize} enabled={false} />);
-    expect(FakeResizeObserver.all[0].disconnected).toBe(true);
+    expect(firstItem(FakeResizeObserver.all).disconnected).toBe(true);
   });
 
   it("is a no-op without ResizeObserver", () => {

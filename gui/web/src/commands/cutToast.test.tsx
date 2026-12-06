@@ -7,6 +7,7 @@ import { resetQueuedCutsForTests } from "../stage/edit/script/cutHits";
 import { registerCutToast } from "../stage/edit/script/cutToast";
 import { useDawStore } from "../state/dawStore";
 import { resetFeedbackRepeatForTests } from "../state/uiSlice";
+import { first } from "../test/at";
 import { deferred } from "../test/deferred";
 import { COMMENTER_CAPABILITIES, clipRow } from "../test/fixtures";
 import { scriptUtterance, scriptWord, seedScript } from "../test/scriptHostKit";
@@ -287,7 +288,8 @@ describe("cut toast after a words cut", () => {
 
   it("does not count earlier cut words kept in the transcript", async () => {
     const earlier = knows();
-    earlier[0].words = earlier[0].words!.map((w, at) =>
+    const firstUtterance = first(earlier);
+    firstUtterance.words = firstUtterance.words!.map((w, at) =>
       at < 2
         ? { ...w, mappable: false, timeline_start: null, timeline_end: null }
         : w,

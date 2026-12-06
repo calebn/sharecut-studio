@@ -1,6 +1,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../api/segments";
+import { at, first } from "../test/at";
 import { deferred } from "../test/deferred";
 import { ApiError } from "../utils/apiError";
 import { SEGMENT_FILE, waiting } from "./fixtures";
@@ -216,7 +217,7 @@ describe("useSegmentImport", () => {
     preview.mockReturnValueOnce(pending.promise);
     const { result } = setup();
     act(() => result.current.choose(SEGMENT_FILE()));
-    const signal = preview.mock.calls[0][1] as AbortSignal;
+    const signal = first(preview.mock.calls)[1] as AbortSignal;
 
     act(() => result.current.cancel());
     expect(signal.aborted).toBe(true);
@@ -265,7 +266,7 @@ describe("useSegmentImport", () => {
     preview.mockReturnValueOnce(pending.promise);
     const second = setup();
     act(() => second.result.current.choose(SEGMENT_FILE()));
-    const signal = preview.mock.calls[1][1] as AbortSignal;
+    const signal = at(preview.mock.calls, 1)[1] as AbortSignal;
     second.unmount();
     expect(signal.aborted).toBe(true);
   });

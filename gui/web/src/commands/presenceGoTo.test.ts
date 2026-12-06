@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { useDawStore } from "../state/dawStore";
+import { recordAt } from "../test/at";
 import { minimalProject, sessionClient, sessionRoster } from "../test/fixtures";
 import { COMMANDS } from "./catalog";
 import { clearRegisteredCommands, execute } from "./execute";
@@ -41,7 +42,7 @@ afterEach(() => {
 
 describe("presence.goTo", () => {
   it("is a session command that ends an earlier follow", () => {
-    expect(COMMANDS["presence.goTo"].breaksFollow).toBe(true);
+    expect(recordAt(COMMANDS, "presence.goTo").breaksFollow).toBe(true);
   });
 
   it("opens their stage and moves the playhead once, without following", async () => {

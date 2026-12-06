@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { duckingReplanCount } from "../state/duckingReplan";
+import { first } from "../test/at";
 import { pipelineConfig } from "../test/pipelineConfigFixture";
 import { apiFetch, HOST_KEY } from "./http";
 import { openJobStream } from "./jobStream";
@@ -39,7 +40,7 @@ describe("loadTranscriptLanguageStatus", () => {
     await expect(
       loadTranscriptLanguageStatus("/p/ep.json", "es"),
     ).resolves.toEqual(body);
-    expect(vi.mocked(apiFetch).mock.calls[0][1]).toEqual({
+    expect(first(vi.mocked(apiFetch).mock.calls)[1]).toEqual({
       host: "/api/transcript/language-status?path=%2Fp%2Fep.json&language=es",
     });
   });
@@ -47,7 +48,7 @@ describe("loadTranscriptLanguageStatus", () => {
   it("sends no language for auto", async () => {
     vi.mocked(apiFetch).mockResolvedValue(new Response("{}", { status: 200 }));
     await loadTranscriptLanguageStatus("/p/ep.json", null);
-    expect(vi.mocked(apiFetch).mock.calls[0][1]).toEqual({
+    expect(first(vi.mocked(apiFetch).mock.calls)[1]).toEqual({
       host: "/api/transcript/language-status?path=%2Fp%2Fep.json",
     });
   });

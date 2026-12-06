@@ -3,6 +3,7 @@ import { submitDocumentCommand } from "../api/documentEdits";
 import { getClipboard, setClipboard } from "../edit/clipboard";
 import { makeRangeTarget, markScriptRange } from "../edit/rangeSelection";
 import { useDawStore } from "../state/dawStore";
+import { at, first } from "../test/at";
 import { noComposer } from "../test/composerStore";
 import { deferred } from "../test/deferred";
 import { clipRow, minimalProject, sampleTrack } from "../test/fixtures";
@@ -79,7 +80,7 @@ describe("shared range action policy and commands", () => {
       },
     });
     expect(
-      rangeActionDescriptors(useDawStore.getState(), target)[0].reason,
+      first(rangeActionDescriptors(useDawStore.getState(), target)).reason,
     ).toBeNull();
     useDawStore.setState({
       projectPath: "share:token",
@@ -87,7 +88,7 @@ describe("shared range action policy and commands", () => {
       shareCapabilities: ["view"],
     });
     expect(
-      rangeActionDescriptors(useDawStore.getState(), target)[0].reason,
+      first(rangeActionDescriptors(useDawStore.getState(), target)).reason,
     ).toBeNull();
   });
   it("exposes the same six actions with host labels", () =>
@@ -196,7 +197,7 @@ describe("shared range action policy and commands", () => {
     vi.mocked(submitDocumentCommand).mockResolvedValue({ type: "Applied" });
     expect(await execute("range.cut")).toEqual({ status: "ok" });
     expect(submitDocumentCommand).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(submitDocumentCommand).mock.calls[0][1]).toBe(
+    expect(at(first(vi.mocked(submitDocumentCommand).mock.calls), 1)).toBe(
       "EditSelectedRange",
     );
   });

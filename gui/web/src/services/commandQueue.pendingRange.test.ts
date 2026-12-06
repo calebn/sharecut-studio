@@ -6,6 +6,7 @@ import {
   overlayDocumentDrafts,
 } from "../document/pendingDrafts";
 import { useDawStore } from "../state/dawStore";
+import { first } from "../test/at";
 import { minimalProject, pendingEditView } from "../test/fixtures";
 import { submitQueuedDocumentCommand } from "./commandQueue";
 
@@ -72,7 +73,9 @@ describe("a pending-edit range save through the command queue", () => {
     const result = await submit();
     expect(result.queued).toBe(true);
     expect(hasDocumentDrafts()).toBe(true);
-    expect(overlayDocumentDrafts(base).pending_edits[0].source_end).toBe(25);
+    expect(first(overlayDocumentDrafts(base).pending_edits).source_end).toBe(
+      25,
+    );
   });
 
   it.each([

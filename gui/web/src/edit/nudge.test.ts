@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { patchPendingEdit } from "../document/projectPatch";
+import { at, first } from "../test/at";
 import {
   clipRow,
   minimalProject,
@@ -295,12 +296,10 @@ describe("withNudge", () => {
   it("previews a trim as a ripple: later clips on the track move with its end", () => {
     const trimOut: NudgeField = { ...trimIn, edge: "out" };
     const next = withNudge(project, trimOut, 12.5);
+    const hostClips = next.clips.tracks.host;
+    if (!hostClips) throw new Error("Missing host clips");
     expect(
-      next.clips.tracks.host.map((c) => [
-        c.id,
-        c.timeline_start,
-        c.timeline_end,
-      ]),
+      hostClips.map((c) => [c.id, c.timeline_start, c.timeline_end]),
     ).toEqual([
       ["a", 0, 10],
       ["b", 10, 12.5],
@@ -338,13 +337,16 @@ describe("withNudge", () => {
       },
     });
     const next = withNudge(multi, { ...trimIn, edge: "out" }, 11.5);
-    const spans = (trackId: string) =>
-      next.clips.tracks[trackId].map((c) => [
+    const spans = (trackId: string) => {
+      const trackClips = next.clips.tracks[trackId];
+      if (!trackClips) throw new Error(`Missing clips for ${trackId}`);
+      return trackClips.map((c) => [
         c.timeline_start,
         c.timeline_end,
         c.source_start,
         c.source_end,
       ]);
+    };
     expect(spans("host")).toEqual([
       [0, 10, 0, 10],
       [10, 11.5, 10, 11.5],
@@ -359,16 +361,18 @@ describe("withNudge", () => {
   });
 
   it("previews a pending edge on its region and an envelope point in order", () => {
-    const pending = withNudge(project, pendingEnd, 24.05).pending_edits[0];
+    const pending = first(withNudge(project, pendingEnd, 24.05).pending_edits);
     expect([
       pending.source_end,
       pending.timeline_end,
       pending.timeline_spans,
     ]).toEqual([24.05, 24.05, [{ start: 20, end: 24.05 }]]);
-    expect(withNudge(project, pointLevel, 0.5).envelopes[0].points).toEqual([
-      { id: "e1", time: 9.95, value: 0.5 },
-      { id: "e2", time: 10.5, value: 1 },
-    ]);
+    expect(first(withNudge(project, pointLevel, 0.5).envelopes).points).toEqual(
+      [
+        { id: "e1", time: 9.95, value: 0.5 },
+        { id: "e2", time: 10.5, value: 1 },
+      ],
+    );
   });
 });
 
@@ -454,7 +458,7 @@ describe("a pending edge as a draft preview", () => {
       );
     expect(
       sameNudgeBase(
-        { ...project, pending_edits: [project.pending_edits[1]] },
+        { ...project, pending_edits: [at(project.pending_edits, 1)] },
         project,
         pendingEnd,
       ),
@@ -473,13 +477,18 @@ describe("a pending edge as a draft preview", () => {
     const moved = withNudge(project, pendingEnd, 24.05);
     expect(withNudgeReverted(moved, project, pendingEnd)).toEqual(project);
     const other = withNudge(moved, { ...pendingEnd, edge: "start" }, 20.5);
-    const back = withNudgeReverted(other, project, pendingEnd).pending_edits[0];
+    const back = first(
+      withNudgeReverted(other, project, pendingEnd).pending_edits,
+    );
     expect([back.source_start, back.source_end, back.timeline_spans]).toEqual([
       20.5,
       23.95,
       [{ start: 20.5, end: 23.95 }],
     ]);
-    const gone = { ...project, pending_edits: [project.pending_edits[1]] };
+    const gone = {
+      ...project,
+      pending_edits: [at(project.pending_edits, 1)],
+    };
     expect(withNudgeReverted(gone, project, pendingEnd)).toBe(gone);
     expect(withNudgeReverted(moved, gone, pendingEnd)).toBe(moved);
   });

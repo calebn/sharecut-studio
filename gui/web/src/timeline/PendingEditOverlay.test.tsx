@@ -33,6 +33,7 @@ import { shareProjectKey } from "../shareMode";
 import { PendingEditBody } from "../stage/edit/PendingEditBody";
 import { useDawStore } from "../state/dawStore";
 import { expectNoA11yViolations } from "../test/a11y";
+import { at, first } from "../test/at";
 import {
   COMMENTER_CAPABILITIES,
   clipRow,
@@ -326,12 +327,12 @@ describe("PendingEditOverlay handles", () => {
     fireEvent.pointerMove(end, { clientX: 130, pointerId: 1 });
     fireEvent.pointerUp(end, { clientX: 130, pointerId: 1 });
     await waitFor(() => expect(updatePendingEdit).toHaveBeenCalledTimes(1));
-    const args = vi.mocked(updatePendingEdit).mock.calls[0];
-    expect(args[0]).toBe("/tmp/p.json");
-    expect(args[1]).toBe("cut_1");
-    expect(args[2]).toBeCloseTo(0);
-    expect(args[3]).toBeCloseTo(5);
-    expect(args[4]).toBe(false);
+    const args = first(vi.mocked(updatePendingEdit).mock.calls);
+    expect(at(args, 0)).toBe("/tmp/p.json");
+    expect(at(args, 1)).toBe("cut_1");
+    expect(at(args, 2)).toBeCloseTo(0);
+    expect(at(args, 3)).toBeCloseTo(5);
+    expect(at(args, 4)).toBe(false);
   });
 
   it("commits the bounded raw range when a successful final lookup has no ticks", async () => {

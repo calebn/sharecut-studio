@@ -12,6 +12,7 @@ import * as api from "../api/segments";
 import { useDawStore } from "../state/dawStore";
 import { BundleImportHost } from "../system/importSheet/BundleImportHost";
 import { expectNoA11yViolations } from "../test/a11y";
+import { first } from "../test/at";
 import { deferred } from "../test/deferred";
 import { stubViewportShell } from "../test/viewportShell";
 import { zipFile } from "../test/zipFile";
@@ -370,7 +371,7 @@ describe("drop", () => {
     const body = await list();
     fireEvent.drop(body, dropOf([SEGMENT_FILE()]));
     await screen.findByRole("dialog", { name: "Import a segment" });
-    expect(preview.mock.calls[0][0].name).toBe("cold-open.sharecutseg");
+    expect(first(preview.mock.calls)[0].name).toBe("cold-open.sharecutseg");
   });
 
   it("refuses a file that is not a segment or kit file, naming the extensions", async () => {
@@ -508,8 +509,10 @@ describe("Export", () => {
       .mockImplementation(() => {});
     await exportRow();
     await waitFor(() => expect(announced()).toBe("Shared Cold open"));
-    const sent = (share.mock.calls[0] as unknown as [{ files: File[] }])[0]
-      .files[0];
+    const [shareArg] = first(share.mock.calls) as unknown as [
+      { files: File[] },
+    ];
+    const sent = first(shareArg.files);
     expect(sent.name).toBe("cold-open.sharecutseg");
     expect(sent.type).toBe("application/zip");
     expect(click).not.toHaveBeenCalled();

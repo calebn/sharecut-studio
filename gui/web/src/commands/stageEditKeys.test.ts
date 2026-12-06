@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { matchKeymapCommands } from "../keymap/registry";
 import { useDawStore } from "../state/dawStore";
+import { recordAt } from "../test/at";
 import { minimalProject, sampleTrack } from "../test/fixtures";
 import type { StageId } from "../types/stage";
 import { COMMANDS } from "./catalog";
@@ -29,7 +30,7 @@ function enabledEditCommands(key: (typeof KEYS)[number]): string[] {
     false,
   )
     .filter((cmd) => cmd.id.startsWith("edit."))
-    .filter((cmd) => evaluateWhen(COMMANDS[cmd.id].when, ctx).ok)
+    .filter((cmd) => evaluateWhen(recordAt(COMMANDS, cmd.id).when, ctx).ok)
     .map((cmd) => cmd.id);
 }
 
@@ -95,7 +96,7 @@ function enabledTrackCommands(key: string): string[] {
     false,
   )
     .filter((cmd) => cmd.id.startsWith("track."))
-    .filter((cmd) => evaluateWhen(COMMANDS[cmd.id].when, ctx).ok)
+    .filter((cmd) => evaluateWhen(recordAt(COMMANDS, cmd.id).when, ctx).ok)
     .map((cmd) => cmd.id);
 }
 

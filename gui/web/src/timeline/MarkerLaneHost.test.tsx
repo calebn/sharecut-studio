@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { resolvePresenceAnchor } from "../presence/anchors";
 import { expectNoA11yViolations } from "../test/a11y";
+import { at, first } from "../test/at";
 import { sampleComment } from "../test/fixtures";
 import type {
   ChapterMarker,
@@ -85,7 +86,7 @@ describe("laneMarkers", () => {
   });
 
   it("names a chapter by its time and title", () => {
-    expect(chapterMarkerId(chapters[0])).toBe("2-Intro");
+    expect(chapterMarkerId(first(chapters))).toBe("2-Intro");
   });
 });
 
@@ -217,7 +218,7 @@ describe("MarkerLaneHost", () => {
     expect(onMoveChapter).not.toHaveBeenCalled();
     fireEvent.keyUp(chapter, { key: "ArrowRight" });
     expect(onMoveChapter).toHaveBeenCalledTimes(1);
-    const [from, next] = onMoveChapter.mock.calls[0];
+    const [from, next] = first(onMoveChapter.mock.calls);
     expect(from).toEqual({ time: 2, title: "Intro" });
     expect(next).toBeCloseTo(2.2);
   });
@@ -253,7 +254,7 @@ describe("MarkerLaneHost", () => {
     fireEvent.keyDown(clip, { key: "ArrowLeft", shiftKey: true });
     fireEvent.keyUp(clip, { key: "ArrowLeft" });
     expect(onMoveSocial).toHaveBeenCalledTimes(1);
-    const [id, start, end] = onMoveSocial.mock.calls[0];
+    const [id, start, end] = first(onMoveSocial.mock.calls);
     expect(id).toBe("s1");
     expect(start).toBeCloseTo(9);
     expect(end).toBeCloseTo(13);
@@ -326,7 +327,7 @@ describe("MarkerLaneHost", () => {
     fireEvent.pointerMove(chapter, { pointerId: 1, clientX: 144 });
     fireEvent.pointerUp(chapter, { pointerId: 1, clientX: 144 });
     await waitFor(() => expect(onMoveChapter).toHaveBeenCalled());
-    expect(onMoveChapter.mock.calls[0][1]).toBeCloseTo(16.7, 5);
+    expect(at(first(onMoveChapter.mock.calls), 1)).toBeCloseTo(16.7, 5);
   });
 
   it("keeps a chapter dragged past an off-grid episode end on the 0.1 s grid (#2960)", async () => {
@@ -336,7 +337,7 @@ describe("MarkerLaneHost", () => {
     fireEvent.pointerMove(chapter, { pointerId: 1, clientX: 1500 });
     fireEvent.pointerUp(chapter, { pointerId: 1, clientX: 1500 });
     await waitFor(() => expect(onMoveChapter).toHaveBeenCalled());
-    expect(onMoveChapter.mock.calls[0][1]).toBeCloseTo(40, 5);
+    expect(at(first(onMoveChapter.mock.calls), 1)).toBeCloseTo(40, 5);
   });
 
   it("saves a snapped chapter without float drift (#2960)", async () => {
@@ -349,7 +350,7 @@ describe("MarkerLaneHost", () => {
     fireEvent.pointerMove(chapter, { pointerId: 1, clientX: 152 });
     fireEvent.pointerUp(chapter, { pointerId: 1, clientX: 152 });
     await waitFor(() => expect(onMoveChapter).toHaveBeenCalled());
-    expect(onMoveChapter.mock.calls[0][1]).toBe(6.3);
+    expect(at(first(onMoveChapter.mock.calls), 1)).toBe(6.3);
   });
 
   it("does not start a chapter drag while the duration is unknown", () => {

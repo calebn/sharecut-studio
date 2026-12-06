@@ -5,6 +5,7 @@ import * as api from "../api/segments";
 import { useDawStore } from "../state/dawStore";
 import { BundleImportHost } from "../system/importSheet/BundleImportHost";
 import { expectNoA11yViolations } from "../test/a11y";
+import { first } from "../test/at";
 import { deferred } from "../test/deferred";
 import { ApiError } from "../utils/apiError";
 import { stopAudition } from "./audition";
@@ -496,7 +497,7 @@ describe("export", () => {
     download.mockReturnValueOnce(pending.promise);
     const { unmount } = await ready();
     await exportColdOpen(user);
-    const signal = download.mock.calls[0][1] as AbortSignal;
+    const signal = first(download.mock.calls)[1] as AbortSignal;
     expect(signal.aborted).toBe(false);
     unmount();
     expect(signal.aborted).toBe(true);

@@ -3,6 +3,7 @@ import { loadBoundaryContext } from "../api/boundary";
 import { saveClipEdge } from "../edit/clipEdgeSave";
 import { submitLiveHistoryCommand } from "../services/commandQueue";
 import { useDawStore } from "../state/dawStore";
+import { first } from "../test/at";
 import { clipRow, minimalProject, sampleTrack } from "../test/fixtures";
 import type { HistoryEntryId } from "../types/project";
 import { clearRegisteredCommands } from "./execute";
@@ -62,7 +63,9 @@ it("holds Undo while a manual gap trim loads its boundary token until the trim i
     },
   });
 
-  const gap = saveClipEdge("/tmp/ep", project.clips.tracks.host[0], {
+  const hostClips = project.clips.tracks.host;
+  if (!hostClips) throw new Error("Missing host clips");
+  const gap = saveClipEdge("/tmp/ep", first(hostClips), {
     kind: "trim",
     edge: "out",
     sourceSec: 1.5,

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { at, first } from "../test/at";
 import { IOS_WHISPER_CATALOG } from "../test/iosFixtures";
 import { WHISPER_CATALOG } from "../test/renderWithModels";
 import { WHISPER_SIZES, whisperSizeOptions } from "./capability";
@@ -23,13 +24,13 @@ describe("whisperSizeOptions", () => {
         id: "small.en-q5_1",
         name: "Recommended",
         size: "190 MB",
-        description: IOS_WHISPER_CATALOG[0].description,
+        description: first(IOS_WHISPER_CATALOG).description,
       },
       {
         id: "base.en-q5_1",
         name: "Less accurate",
         size: "60 MB",
-        description: IOS_WHISPER_CATALOG[1].description,
+        description: at(IOS_WHISPER_CATALOG, 1).description,
       },
     ]);
   });
@@ -39,7 +40,10 @@ describe("whisperSizeOptions", () => {
   });
 
   it("describes each desktop size: Fast and Balanced are English only, Best covers other languages", () => {
-    const [fast, balanced, best] = whisperSizeOptions([], "faster_whisper");
+    const sizes = whisperSizeOptions([], "faster_whisper");
+    const fast = first(sizes);
+    const balanced = at(sizes, 1);
+    const best = at(sizes, 2);
     expect(fast.description).toMatch(/English only/);
     expect(balanced.description).toMatch(/English only/);
     expect(best.description).toMatch(/language/i);

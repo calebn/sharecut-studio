@@ -18,6 +18,7 @@ import {
   vi,
 } from "vitest";
 import { cdp, page } from "vitest/browser";
+import { first } from "../test/at";
 import {
   observeCleanupErrors,
   reportCleanupRejections,
@@ -490,7 +491,7 @@ for (const theme of THEMES) {
       it(`${base.title} / ${base.storyName}`, async () => {
         const errors = await observeStory(async (host, errors) => {
           const widths = widthsFor(base);
-          await page.viewport(widths[0], HEIGHT);
+          await page.viewport(first(widths), HEIGHT);
           await base.run({ canvasElement: host, globals: { theme } });
           if (base.tags.includes("wide-only")) {
             const reason = base.parameters.wideOnlyReason;

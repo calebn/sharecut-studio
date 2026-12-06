@@ -7,6 +7,7 @@ import {
   type Mock,
   vi,
 } from "vitest";
+import { first } from "../test/at";
 import { shareOrSave } from "./shareOrSave";
 
 const FILE = { blob: new Blob(["zip"]), filename: "a.sharecutkit" };
@@ -60,10 +61,10 @@ describe("shareOrSave", () => {
     device({ coarse: true, canShare: true, share });
     expect(await shareOrSave(FILE)).toEqual({ kind: "shared" });
     expect(share).toHaveBeenCalledOnce();
-    const [data] = share.mock.calls[0] as unknown as [{ files: File[] }];
+    const [data] = first(share.mock.calls) as unknown as [{ files: File[] }];
     expect(data.files).toHaveLength(1);
-    expect(data.files[0].name).toBe("a.sharecutkit");
-    expect(data.files[0].type).toBe("application/zip");
+    expect(first(data.files).name).toBe("a.sharecutkit");
+    expect(first(data.files).type).toBe("application/zip");
     expect(clicked).toEqual([]);
   });
 
@@ -126,11 +127,11 @@ describe("shareOrSave", () => {
     const share = vi.fn(async (_data: ShareData) => {});
     device({ coarse: true, canShare: true, share });
     await shareOrSave(FILE);
-    const asked = canShare.mock.calls[0][0] as { files: File[] };
-    const shared = share.mock.calls[0][0];
+    const asked = first(canShare.mock.calls)[0] as { files: File[] };
+    const shared = first(share.mock.calls)[0];
     expect(Object.keys(shared)).toEqual(["files"]);
     expect(asked.files).toHaveLength(1);
-    expect(asked.files[0].name).toBe("a.sharecutkit");
+    expect(first(asked.files).name).toBe("a.sharecutkit");
     expect(shared.files).toEqual(asked.files);
   });
 

@@ -1,6 +1,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../api/kits";
+import { first } from "../test/at";
 import { deferred } from "../test/deferred";
 import { ApiError } from "../utils/apiError";
 import {
@@ -174,7 +175,7 @@ describe("useKitImport", () => {
       useKitImport({ onChanged, onDone }),
     );
     act(() => hook.current.choose(KIT_FILE()));
-    const signal = preview.mock.calls[0][1] as AbortSignal;
+    const signal = first(preview.mock.calls)[1] as AbortSignal;
     act(() => hook.current.cancel());
     expect(signal.aborted).toBe(true);
     await act(async () => pending.resolve(waitingKit()));
@@ -499,7 +500,7 @@ describe("useKitImport after the first try", () => {
       useKitImport({ onChanged, onDone }),
     );
     act(() => hook.current.choose(KIT_FILE()));
-    const signal = preview.mock.calls[0][1] as AbortSignal;
+    const signal = first(preview.mock.calls)[1] as AbortSignal;
     unmount();
     expect(signal.aborted).toBe(true);
     await act(async () => pending.resolve(waitingKit()));
@@ -542,7 +543,9 @@ describe("useKitImport after a partial add", () => {
 
     act(() => hook.current.add());
     await waitFor(() => expect(hook.current.state.phase).toBe("preview"));
-    await waitFor(() => expect(shown()?.entries[0].outcome).toBe("unchanged"));
+    await waitFor(() =>
+      expect(first(shown()?.entries ?? []).outcome).toBe("unchanged"),
+    );
     expect(shown()?.entries.map((entry) => entry.outcome)).toEqual([
       "unchanged",
       "new_version",

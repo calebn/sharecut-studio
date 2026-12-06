@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { at, first as firstItem } from "../test/at";
 import { blockStorage } from "../test/blockStorage";
 import { createMonotonicSeq, nextSeq } from "./monotonicSeq";
 
@@ -126,13 +127,13 @@ describe("createMonotonicSeq blocked storage", () => {
     });
     const first = createMonotonicSeq(key, { onCorrupt: "throw" });
     const issued = [first.next(), first.next()];
-    expect(issued[0]).toBeGreaterThan(now);
-    expect(issued[1]).toBeGreaterThan(issued[0]);
+    expect(firstItem(issued)).toBeGreaterThan(now);
+    expect(at(issued, 1)).toBeGreaterThan(firstItem(issued));
     vi.restoreAllMocks();
     const reloaded = createMonotonicSeq(key, { onCorrupt: "throw" });
     const afterReload = reloaded.next();
     expect(afterReload).toBe(8);
-    expect(afterReload).toBeLessThan(issued[0]);
+    expect(afterReload).toBeLessThan(firstItem(issued));
   });
 });
 

@@ -1,6 +1,7 @@
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { expectNoA11yViolations } from "../test/a11y";
+import { at, first } from "../test/at";
 import { partial, rule } from "../test/cssRules";
 import { sampleComment } from "../test/fixtures";
 import { AuditionOverlay } from "./AuditionOverlay";
@@ -30,8 +31,10 @@ describe("timeline range overlays", () => {
         />
       </main>,
     );
-    const [range, point] =
+    const overlays =
       container.querySelectorAll<HTMLElement>(".audition-overlay");
+    const range = first(overlays);
+    const point = at(overlays, 1);
     expect(range.style.left).toBe("40px");
     expect(range.style.width).toBe("160px");
     expect(range.textContent).toBe("Preview range");

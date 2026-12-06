@@ -16,6 +16,7 @@ import { nudgeAxis, nudgeStep } from "../edit/nudge";
 import { softBoundaries } from "../edit/nudgeBoundaries";
 import { TOUCH_SLOP_PX } from "../hooks/gestureConstants";
 import { argsFromKeyEvent, KEYMAP_COMMANDS } from "../keymap/registry";
+import { first as firstItem } from "../test/at";
 import {
   clipRow,
   minimalProject,
@@ -218,7 +219,8 @@ describe("touch paths", () => {
     );
     root.append(point, other);
     const first = () =>
-      resolveHits(root, { x: 203, y: 116 }, "mouse", point)[0].candidate.kind;
+      firstItem(resolveHits(root, { x: 203, y: 116 }, "mouse", point)).candidate
+        .kind;
     expect(first()).toBe("chapter");
     other.removeAttribute("data-hit-selected");
     other.focus();

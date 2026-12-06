@@ -5,6 +5,7 @@ import { KEYMAP_COMMANDS, matchKeymapCommands } from "../keymap/registry";
 import { isProgrammaticUi, withProgrammaticUi } from "../presence/followSync";
 import { useDawStore } from "../state/dawStore";
 import { trackEditSave } from "../state/documentSendOrder";
+import { recordAt } from "../test/at";
 import { minimalProject, sampleTrack } from "../test/fixtures";
 import {
   SRC_ROOT,
@@ -403,8 +404,9 @@ describe("command governance", () => {
 
   it("every keymap id exists in the command catalog", () => {
     for (const k of KEYMAP_COMMANDS) {
-      expect(COMMANDS[k.id], k.id).toBeDefined();
-      expect(k.when).toBe(COMMANDS[k.id].when);
+      const def = recordAt(COMMANDS, k.id);
+      expect(def, k.id).toBeDefined();
+      expect(k.when).toBe(def.when);
     }
   });
 
@@ -459,7 +461,7 @@ describe("command governance", () => {
       "edit.addChapter",
     ];
     for (const id of hostProjectCommands) {
-      expect(COMMANDS[id].when, id).toBe("hostProjectLoaded");
+      expect(recordAt(COMMANDS, id).when, id).toBe("hostProjectLoaded");
     }
     clearRegisteredCommands();
     registerDawCommands();
@@ -500,9 +502,11 @@ describe("command governance", () => {
   it("gates stage navigation and history on the link's role", () => {
     const stages = ["record", "prepare", "edit", "review", "deliver"] as const;
     for (const stage of stages) {
-      expect(COMMANDS[`stage.${stage}`].when).toBe(`stageAllowed:${stage}`);
+      expect(recordAt(COMMANDS, `stage.${stage}`).when).toBe(
+        `stageAllowed:${stage}`,
+      );
     }
-    expect(COMMANDS["edit.history"].when).toBe("canEditMix");
+    expect(recordAt(COMMANDS, "edit.history").when).toBe("canEditMix");
     const project = { meta: { name: "t" }, tracks: [] } as never;
     const open = (mode: string | null) => {
       useDawStore.setState({

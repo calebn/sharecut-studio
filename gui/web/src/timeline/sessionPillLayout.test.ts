@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { at, first } from "../test/at";
 import type { SessionBand } from "./sessionBands";
 import { layoutPills, pillWidthPx } from "./sessionPillLayout";
 
@@ -37,12 +38,12 @@ describe("layoutPills", () => {
 
   it("moves a pill right of the previous one when bands overlap", () => {
     const placed = layoutPills([band(1, 0, 30), band(2, 1, 5)], px10, 500);
-    expect(placed[1].left).toBe(placed[0].left + w + 2);
+    expect(at(placed, 1).left).toBe(first(placed).left + w + 2);
   });
 
   it("pulls a pill left so it stays inside the width at the right edge", () => {
     const placed = layoutPills([band(1, 49, 50)], px10, 500);
-    expect(placed[0].left + placed[0].width).toBe(500);
+    expect(first(placed).left + first(placed).width).toBe(500);
   });
 
   it("hides a later pill that cannot fit without covering an earlier one", () => {
@@ -51,7 +52,7 @@ describe("layoutPills", () => {
     for (const [i, p] of placed.entries()) {
       if (i > 0)
         expect(p.left).toBeGreaterThan(
-          placed[i - 1].left + placed[i - 1].width,
+          at(placed, i - 1).left + at(placed, i - 1).width,
         );
     }
   });
@@ -76,7 +77,7 @@ describe("layoutPills", () => {
         expect(p.left + p.width).toBeLessThanOrEqual(500);
         if (i > 0) {
           expect(p.left).toBeGreaterThanOrEqual(
-            placed[i - 1].left + placed[i - 1].width,
+            at(placed, i - 1).left + at(placed, i - 1).width,
           );
         }
       }

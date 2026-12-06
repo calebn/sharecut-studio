@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { recordAt } from "../test/at";
 import {
   applyPresenceDelta,
   EMPTY_ROSTER,
@@ -16,7 +17,7 @@ describe("rosterFromList", () => {
       { client_id: "b", role: "agent" },
     ]);
     expect(Object.keys(roster)).toEqual(["a", "b"]);
-    expect(roster.a.role).toBe("viewer");
+    expect(recordAt(roster, "a").role).toBe("viewer");
   });
 
   it("reuses a prev entry's identity when its value is unchanged", () => {
@@ -145,7 +146,7 @@ describe("applyPresenceDelta", () => {
     const result = applyPresenceDelta(roster, 3, "a", { label: "New" }, 3);
     expect(result.outcome).toBe("applied");
     expect(result.version).toBe(3);
-    expect(result.roster.a.label).toBe("New");
+    expect(recordAt(result.roster, "a").label).toBe("New");
   });
 
   it("drops a delta at an older version", () => {

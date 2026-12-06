@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { first } from "../test/at";
 import { minimalProject, sampleTrack } from "../test/fixtures";
 import type {
   AppliedEditRecord,
@@ -477,7 +478,7 @@ describe("reuseUnchanged", () => {
       ],
     };
     const out = reuseUnchanged(prev, next);
-    expect(out.applied_edits.records[0].restore).toEqual(blocked);
+    expect(first(out.applied_edits.records).restore).toEqual(blocked);
     expect(out.applied_edits.records[1]).toBe(prev.applied_edits.records[1]);
   });
 

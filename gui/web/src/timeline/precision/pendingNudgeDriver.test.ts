@@ -11,6 +11,7 @@ import {
 } from "../../document/pendingDrafts";
 import { type NudgeField, saveNudge, withNudge } from "../../edit/nudge";
 import { useDawStore } from "../../state/dawStore";
+import { first } from "../../test/at";
 import { deferred } from "../../test/deferred";
 import {
   clipRow,
@@ -328,9 +329,14 @@ describe("pending nudge preview", () => {
     refreshDocumentDisplay();
     expect(edit().source_end).toBe(24.05);
     expect(edit().timeline_end).toBe(24.05);
+    const trackLabel = () => {
+      const tracks = useDawStore.getState().project?.tracks;
+      if (!tracks) throw new Error("Missing tracks");
+      return first(tracks).label;
+    };
     push(withLabel("renamed"));
     expect(edit().source_end).toBe(24.05);
-    expect(useDawStore.getState().project?.tracks[0].label).toBe("renamed");
+    expect(trackLabel()).toBe("renamed");
     finishDocumentDraft("cmd1");
     refreshDocumentDisplay();
     expect(edit().source_end).toBe(23.95);
@@ -363,14 +369,19 @@ describe("pending nudge preview", () => {
     const drag = driver(END);
     drag.begin();
     drag.show(24.05);
+    const trackLabel = () => {
+      const tracks = useDawStore.getState().project?.tracks;
+      if (!tracks) throw new Error("Missing tracks");
+      return first(tracks).label;
+    };
     push(withLabel("renamed"));
-    expect(useDawStore.getState().project?.tracks[0].label).toBe("renamed");
+    expect(trackLabel()).toBe("renamed");
     expect(edit().source_end).toBe(24.05);
     drag.show(24.1);
-    expect(useDawStore.getState().project?.tracks[0].label).toBe("renamed");
+    expect(trackLabel()).toBe("renamed");
     expect(edit().source_end).toBe(24.1);
     drag.cancel();
-    expect(useDawStore.getState().project?.tracks[0].label).toBe("renamed");
+    expect(trackLabel()).toBe("renamed");
     expect(edit()).toEqual(clipped);
   });
 

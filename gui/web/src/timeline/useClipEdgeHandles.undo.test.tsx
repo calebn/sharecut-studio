@@ -30,7 +30,8 @@ const clip = clipRow({
 });
 
 function Harness({ handle }: { handle: "fade-in" | "trim-out" }) {
-  const lane = useDawStore.getState().project!.clips.tracks.host;
+  const lane = useDawStore.getState().project?.clips.tracks.host;
+  if (!lane) throw new Error("Missing host lane");
   const bounds = trimNeighborBounds(lane, 0, "ripple");
   const h = useClipEdgeHandles({
     clip,

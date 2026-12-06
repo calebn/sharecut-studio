@@ -5,6 +5,7 @@ import {
   resetDocumentAuthority,
 } from "../document/authorityState";
 import { useDawStore } from "../state/dawStore";
+import { first } from "../test/at";
 import { clipRow, minimalProject } from "../test/fixtures";
 import { submitQueuedDocumentCommand } from "./commandQueue";
 import type {
@@ -142,9 +143,9 @@ describe.each(paths)("gain recovery for %s", (path) => {
         code: "clip_gain_changed",
         status: 409,
       });
-      expect(
-        useDawStore.getState().project?.clips.tracks.host[0].gain_db ?? 0,
-      ).toBe(0);
+      const hostClips = useDawStore.getState().project?.clips.tracks.host;
+      if (!hostClips) throw new Error("Missing host clips");
+      expect(first(hostClips).gain_db ?? 0).toBe(0);
       expect(documentAuthority.seq).toBe(2);
       expect(fetchSpy.mock.calls[1]?.[0]).toBe(
         path.startsWith("share:")
@@ -170,9 +171,9 @@ describe.each(paths)("gain recovery for %s", (path) => {
       message: refusal,
       code: "clip_gain_changed",
     });
-    expect(useDawStore.getState().project?.clips.tracks.host[0].gain_db).toBe(
-      6,
-    );
+    const hostClips = useDawStore.getState().project?.clips.tracks.host;
+    if (!hostClips) throw new Error("Missing host clips");
+    expect(first(hostClips).gain_db).toBe(6);
   });
 
   it("does not refresh an unrelated conflict", async () => {

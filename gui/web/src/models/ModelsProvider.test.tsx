@@ -17,6 +17,7 @@ import type {
 } from "../api";
 import * as api from "../api";
 import { setupOf } from "../stages/home/homeModel";
+import { first } from "../test/at";
 import { deferred } from "../test/deferred";
 import { IOS_HOST, IOS_WHISPER_CATALOG } from "../test/iosFixtures";
 import { DESKTOP_HOST } from "../test/renderWithModels";
@@ -209,7 +210,9 @@ describe("ModelsProvider", () => {
     );
     await act(() => result.current.refresh());
     expect(fetchStatus).toHaveBeenCalledTimes(2);
-    expect(result.current.models![0].state.kind).toBe("installed");
+    const models = result.current.models;
+    if (!models) throw new Error("Missing models");
+    expect(first(models).state.kind).toBe("installed");
     expect(run).not.toHaveBeenCalled();
   });
 
