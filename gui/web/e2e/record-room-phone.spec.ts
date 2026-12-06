@@ -427,8 +427,8 @@ test.describe("record room on a phone", () => {
                       ).getUint32(4, true) ===
                         wav.size - 8,
                   )
-                  .map((wav) => wav.path.split("/").at(-1))
-                  .sort(),
+                  .map((wav) => wav.path.split("/").at(-1) ?? "")
+                  .sort((a, b) => a.localeCompare(b)),
               )
               .toEqual(["0.wav", "1.wav"]);
             const wavs = await ownWavs();
