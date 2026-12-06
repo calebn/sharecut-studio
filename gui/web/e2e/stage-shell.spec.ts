@@ -49,7 +49,7 @@ import {
   stageTab,
   waitForLanding,
 } from "./stageNav";
-import { setTheme } from "./theme";
+import { setTheme, withAppearance } from "./theme";
 import { openScript } from "./transcriptEdit";
 import { withBrowserPages, withTwoBrowserPages } from "./twoBrowserPages";
 
@@ -1603,6 +1603,191 @@ test.describe("Stage shell on a phone", () => {
       page.getByRole("link", { name: "Skip to player" }),
     ).toHaveCount(0);
   });
+
+  async function expectCleanOverflowHeader(
+    page: Page,
+    viewportWidth: number,
+  ): Promise<void> {
+    await expectNoHorizontalScroll(page);
+    const header = page.locator(".sys-app-header-host");
+    await expect(header.getByRole("button", { name: "Invite" })).toHaveCount(0);
+    await expect(header.getByRole("button", { name: "Palette" })).toHaveCount(
+      0,
+    );
+
+    const geometry = await page.evaluate((maxWidth) => {
+      const host = document.querySelector(".sys-app-header-host");
+      const bar = document.querySelector<HTMLElement>(".sys-app-header");
+      if (!host || !bar) return { error: "missing header" };
+      const hostRect = host.getBoundingClientRect();
+      const buttons = [...host.querySelectorAll<HTMLButtonElement>("button")]
+        .filter((el) => {
+          const r = el.getBoundingClientRect();
+          return (
+            r.width > 0.5 &&
+            r.height > 0.5 &&
+            getComputedStyle(el).display !== "none"
+          );
+        })
+        .map((el) => ({
+          name:
+            el.getAttribute("aria-label") || el.textContent?.trim() || "button",
+          rect: el.getBoundingClientRect(),
+        }));
+      const tooSmall = buttons
+        .filter((b) => b.rect.width < 43.5 || b.rect.height < 43.5)
+        .map((b) => `${b.name}:${b.rect.width}x${b.rect.height}`);
+      const outOfBounds = buttons
+        .filter(
+          (b) =>
+            b.rect.left < hostRect.left - 0.5 ||
+            b.rect.right > Math.min(hostRect.right, maxWidth) + 0.5 ||
+            b.rect.top < hostRect.top - 0.5 ||
+            b.rect.bottom > hostRect.bottom + 0.5,
+        )
+        .map((b) => b.name);
+      const overlaps: string[] = [];
+      for (let i = 0; i < buttons.length; i += 1) {
+        for (let j = i + 1; j < buttons.length; j += 1) {
+          const a = buttons[i]!.rect;
+          const b = buttons[j]!.rect;
+          const w = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+          const h = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+          if (w > 0.5 && h > 0.5) {
+            overlaps.push(`${buttons[i]!.name}<->${buttons[j]!.name}`);
+          }
+        }
+      }
+      return {
+        headerScrollOverflow: bar.scrollWidth > bar.clientWidth + 0.5,
+        tooSmall,
+        outOfBounds,
+        overlaps,
+      };
+    }, viewportWidth);
+    expect(geometry).toEqual({
+      headerScrollOverflow: false,
+      tooSmall: [],
+      outOfBounds: [],
+      overlaps: [],
+    });
+
+    const overflowButton = header.getByRole("button", {
+      name: /^(More|Stage menu, )/,
+    });
+    await expect(overflowButton).toBeVisible();
+    await overflowButton.click();
+    const overflowMenu = page.getByRole("menu", { name: /^(More|Stages)$/ });
+    await expect(overflowMenu).toBeVisible();
+    await overflowMenu
+      .getByRole("menuitem", { name: "Invite", exact: true })
+      .click();
+    const inviteSheet = page.getByRole("dialog", { name: "Invite" });
+    await expect(inviteSheet).toBeVisible();
+    await inviteSheet
+      .getByRole("button", { name: "Close", exact: true })
+      .click();
+    await expect(inviteSheet).toBeHidden();
+
+    await overflowButton.click();
+    await expect(overflowMenu).toBeVisible();
+    await overflowMenu
+      .getByRole("menuitem", { name: "Search commands and people" })
+      .click();
+    const palette = page.getByRole("dialog", {
+      name: "Commands and shortcuts",
+    });
+    await expect(palette).toBeVisible();
+    await palette.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(palette).toBeHidden();
+
+    const projectMenu = await openProjectMenu(page);
+    await expect(
+      projectMenu.getByRole("menuitem", { name: "All projects" }),
+    ).toBeVisible();
+    await expectNoHorizontalScroll(page);
+    await page.keyboard.press("Escape");
+    await expect(projectMenu).toBeHidden();
+  }
+
+  for (const viewport of [
+    { width: 390, height: 844 },
+    { width: 320, height: 640 },
+  ]) {
+    test(`phone header keeps Share, Search, and Project reachable at 150% and 200% text on dynamic bump at ${viewport.width}x${viewport.height}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(viewport);
+      await openStageProject(page, e2eProjectPath, { stage: "review" });
+      await setRootFontSize(page, 16);
+      const header = page.locator(".sys-app-header-host");
+      if (viewport.width === 390) {
+        await expect(
+          header.getByRole("button", { name: "Invite" }),
+        ).toBeVisible();
+        await expect(
+          header.getByRole("button", { name: "Palette" }),
+        ).toBeVisible();
+        await expect(header.getByRole("button", { name: "More" })).toHaveCount(
+          0,
+        );
+      }
+
+      for (const rootPx of [24, 32]) {
+        await setRootFontSize(page, rootPx);
+        await goToStage(page, "review");
+        await expectCleanOverflowHeader(page, viewport.width);
+        await goToStage(page, "edit");
+        await expectCleanOverflowHeader(page, viewport.width);
+      }
+
+      if (viewport.width === 390) {
+        await setRootFontSize(page, 16);
+        await goToStage(page, "review");
+        await expect(
+          header.getByRole("button", { name: "Invite" }),
+        ).toBeVisible();
+        await expect(
+          header.getByRole("button", { name: "Palette" }),
+        ).toBeVisible();
+        await expect(header.getByRole("button", { name: "More" })).toHaveCount(
+          0,
+        );
+      }
+    });
+  }
+
+  for (const {
+    cell: { viewport, rootPx },
+    theme,
+    reducedMotion,
+  } of withAppearance([
+    { viewport: { width: 320, height: 640 }, rootPx: 24 },
+    { viewport: { width: 320, height: 640 }, rootPx: 32 },
+    { viewport: { width: 390, height: 844 }, rootPx: 24 },
+    { viewport: { width: 390, height: 844 }, rootPx: 32 },
+  ])) {
+    test(`phone header keeps Share, Search, and Project reachable and axe-clean on initial load at ${rootPx}px text on ${viewport.width}x${viewport.height} (${theme})`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(viewport);
+      await page.emulateMedia({
+        reducedMotion: reducedMotion ? "reduce" : "no-preference",
+      });
+      await page.addInitScript((size) => {
+        document.addEventListener("DOMContentLoaded", () => {
+          document.documentElement.style.fontSize = `${size}px`;
+        });
+      }, rootPx);
+      await openStageProject(page, e2eProjectPath, { stage: "review" });
+      await setTheme(page, theme);
+      await expectCleanOverflowHeader(page, viewport.width);
+      await expectPageAxeClean(page);
+      await goToStage(page, "edit");
+      await expectCleanOverflowHeader(page, viewport.width);
+      await expectPageAxeClean(page);
+    });
+  }
 });
 
 test.describe("Stage shell on a guest link", () => {

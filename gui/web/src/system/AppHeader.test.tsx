@@ -1643,6 +1643,166 @@ describe("AppHeader at 20 rem and under", () => {
   });
 });
 
+describe("AppHeader at 150% and 200% root text size", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    document.documentElement.style.fontSize = "";
+  });
+
+  function mockHostWidth(width: number) {
+    const box = (w: number, h: number) =>
+      ({
+        x: 0,
+        y: 0,
+        left: 0,
+        top: 0,
+        right: w,
+        bottom: h,
+        width: w,
+        height: h,
+        toJSON: () => ({}),
+      }) as DOMRect;
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
+      function rect(this: Element) {
+        return this.classList.contains("sys-app-header-host")
+          ? box(width, 44)
+          : box(0, 0);
+      },
+    );
+  }
+
+  it("folds Share and Search into More when root font-size jumps dynamically without a host resize, and restores them at 16px", async () => {
+    stubResizeObserver();
+    mockHostWidth(390);
+    document.documentElement.style.fontSize = "16px";
+    const onInvite = vi.fn();
+    const onPalette = vi.fn();
+    const onMenuCommand = vi.fn();
+    const user = userEvent.setup();
+
+    const { container } = render(
+      <AppHeader
+        title="Episode 14"
+        save={SAVE}
+        onInvite={onInvite}
+        onPalette={onPalette}
+        onRename={vi.fn()}
+        onMenuCommand={onMenuCommand}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "Invite" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Palette" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "More" })).toBeNull();
+
+    // Bump to 24px (150% text: 390 / 24 = 16.25rem <= 20rem) without firing ResizeObserver.
+    act(() => {
+      document.documentElement.style.fontSize = "24px";
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "More" })).toBeInTheDocument(),
+    );
+    expect(screen.queryByRole("button", { name: "Invite" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Palette" })).toBeNull();
+
+    // Bump to 32px (200% text: 390 / 32 = 12.19rem <= 20rem): More and Project remain reachable & accessible.
+    act(() => {
+      document.documentElement.style.fontSize = "32px";
+    });
+    const more = screen.getByRole("button", { name: "More" });
+    await user.click(more);
+    await expectNoA11yViolations(container);
+    await user.click(
+      screen.getByRole("menuitem", { name: "Search commands and people" }),
+    );
+    expect(onPalette).toHaveBeenCalledTimes(1);
+
+    await user.click(more);
+    await user.click(screen.getByRole("menuitem", { name: "Invite" }));
+    expect(onInvite).toHaveBeenCalledTimes(1);
+
+    const project = screen.getByRole("button", { name: /Episode 14/ });
+    await user.click(project);
+    expect(
+      screen.getByRole("menuitem", { name: "Rename project" }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("menuitem", { name: "All projects" }));
+    expect(onMenuCommand).toHaveBeenCalledWith("projects");
+
+    // Restoring 16px restores the right-side controls without requiring a host resize.
+    act(() => {
+      document.documentElement.style.fontSize = "16px";
+    });
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Invite" }),
+      ).toBeInTheDocument(),
+    );
+    expect(screen.getByRole("button", { name: "Palette" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "More" })).toBeNull();
+  });
+
+  it.each([320, 360, 390])(
+    "enters overflow immediately at %ipx with 32px root font-size and keeps Share, Search, and Project accessible",
+    async (width) => {
+      stubResizeObserver();
+      mockHostWidth(width);
+      document.documentElement.style.fontSize = "32px";
+      const onInvite = vi.fn();
+      const onPalette = vi.fn();
+      const onMenuCommand = vi.fn();
+      const user = userEvent.setup();
+
+      const { container } = render(
+        <AppHeader
+          title="Episode 14"
+          save={SAVE}
+          onInvite={onInvite}
+          onPalette={onPalette}
+          onRename={vi.fn()}
+          onMenuCommand={onMenuCommand}
+        />,
+      );
+
+      expect(screen.queryByRole("button", { name: "Invite" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Palette" })).toBeNull();
+      const more = screen.getByRole("button", { name: "More" });
+      await expectNoA11yViolations(container);
+
+      await user.click(more);
+      await user.click(screen.getByRole("menuitem", { name: "Invite" }));
+      expect(onInvite).toHaveBeenCalledTimes(1);
+
+      await user.click(more);
+      await user.click(
+        screen.getByRole("menuitem", { name: "Search commands and people" }),
+      );
+      expect(onPalette).toHaveBeenCalledTimes(1);
+
+      await user.click(screen.getByRole("button", { name: /Episode 14/ }));
+      await user.click(screen.getByRole("menuitem", { name: "All projects" }));
+      expect(onMenuCommand).toHaveBeenCalledWith("projects");
+    },
+  );
+
+  it("falls back to 16px root font-size when computed fontSize is empty in jsdom", () => {
+    stubResizeObserver();
+    mockHostWidth(320);
+    // Unset fontSize -> getComputedStyle returns "" in jsdom -> rootFontPx() falls back to 16px (320 <= 20 * 16).
+    document.documentElement.style.fontSize = "";
+    render(
+      <AppHeader
+        title="Episode 14"
+        onInvite={() => undefined}
+        onPalette={() => undefined}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "More" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Invite" })).toBeNull();
+  });
+});
+
 describe("the Editor's phone header, in the styles", () => {
   const css = systemCss().replace(/\s+/g, " ");
 

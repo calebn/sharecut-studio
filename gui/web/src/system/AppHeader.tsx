@@ -1,9 +1,11 @@
 import {
   type ReactNode,
   type RefObject,
+  useCallback,
   useEffect,
   useEffectEvent,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -19,6 +21,7 @@ import {
   useResizeObserver,
 } from "../ui";
 import { useMenuClose } from "../ui/menuClose";
+import { rootFontPx } from "../ui/rootFont";
 import { roleCan } from "../utils/can";
 import { AppearanceControl } from "./AppearanceControl";
 import { AppMenuItems } from "./AppMenuItems";
@@ -32,7 +35,9 @@ import { SaveIndicator, type SaveIndicatorProps } from "./SaveIndicator";
 import { StageBar, type StageBarProps } from "./StageBar";
 import { StageMenu } from "./StageMenu";
 import { SystemIcon } from "./SystemIcon";
+import { ROOT_ATTRIBUTES } from "./useBarFit";
 import { useActingKeyDown } from "./useCoachTip";
+import { useRem } from "./useRem";
 import { useStageLabelFit } from "./useStageLabelFit";
 import { VerbButton } from "./VerbButton";
 import { type NewVersionUpdate, VersionLine } from "./VersionLine";
@@ -393,14 +398,58 @@ const RIGHT_SIDE_MIN_REM = 20;
 /**
  * Whether the header is too narrow for its right side. The side is not
  * rendered then, so a control the layout hides is not left in the tree.
+ * Recomputes on host resize AND whenever the root font size changes (text zoom,
+ * dynamic style/class updates, or font load) so `rightGivesWay` never goes
+ * stale when the header's pixel width stays fixed.
  */
 function useNarrowHeader(host: RefObject<HTMLElement | null>): boolean {
   const [narrow, setNarrow] = useState(false);
+  const observedWidthRef = useRef(0);
+  const rem = useRem(host);
+
+  const measure = useCallback(
+    (observedWidth?: number) => {
+      if (observedWidth !== undefined) {
+        observedWidthRef.current = observedWidth;
+      }
+      const domWidth = host.current?.getBoundingClientRect().width ?? 0;
+      const width = domWidth > 0 ? domWidth : observedWidthRef.current;
+      const next = width > 0 && width <= RIGHT_SIDE_MIN_REM * rootFontPx();
+      setNarrow((prev) => (prev === next ? prev : next));
+    },
+    [host],
+  );
+
   useResizeObserver(host, (entries) => {
-    const width = entries.at(-1)?.contentRect.width ?? 0;
-    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
-    setNarrow(width > 0 && width <= RIGHT_SIDE_MIN_REM * rem);
+    const entry = entries.find((item) => item.target === host.current);
+    measure(entry?.contentRect?.width);
   });
+
+  useLayoutEffect(() => {
+    if (rem > 0) measure();
+  }, [rem, measure]);
+
+  useLayoutEffect(() => {
+    if (typeof MutationObserver === "undefined") return;
+    const again = () => measure();
+    const root = new MutationObserver(again);
+    root.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ROOT_ATTRIBUTES,
+    });
+    const fonts = document.fonts;
+    let live = true;
+    void fonts?.ready.then(() => {
+      if (live) again();
+    });
+    fonts?.addEventListener?.("loadingdone", again);
+    return () => {
+      live = false;
+      root.disconnect();
+      fonts?.removeEventListener?.("loadingdone", again);
+    };
+  }, [measure]);
+
   return narrow;
 }
 

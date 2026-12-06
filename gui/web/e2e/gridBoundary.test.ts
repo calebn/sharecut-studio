@@ -180,6 +180,11 @@ const AXIS_LOOPS: Record<string, { loops: number; reason: string }> = {
     reason:
       "the busy Making link label's contrast differs per theme and per text size, and the Deliver page must wrap at 200, 250 and 300% text, so both are the subject; the huge-text loops run the Invite sheet at 200%, 250% and 300% on two phones, where the root size and the viewport are the subject; the link target sweep runs the Invite sheet at the 16 and 32 px roots because the record note link wraps to a taller line at 200% text (#3787)",
   },
+  "stage-shell.spec.ts": {
+    loops: 1,
+    reason:
+      "dynamic root font-size transitions (16px to 24px/32px and back) without a viewport resize are the subject of the phone header overflow check (#5205)",
+  },
 };
 
 /** A loop is over an axis when its binding is named for one or its list holds the axis values. */
