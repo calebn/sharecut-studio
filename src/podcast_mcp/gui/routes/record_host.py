@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Query, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
@@ -73,12 +73,12 @@ class RecordCommandBody(BaseModel):
 def get_record_state(
     request: Request,
     path: str = Query(..., description="Path to episode.sharecut"),
-) -> dict[str, Any]:
+) -> dict[str, Any] | Response:
     project_path = resolve_project(path, request)
     ws = ProjectWorkspace.open(project_path)
     session_id = RecordSessionService.active_session_id(ws.project)
     if not session_id:
-        raise coded_http_error(404, "no active record room", code="record_room_not_found")
+        return Response(status_code=204)
     return dict(
         with_unsaved_takes(
             ws.project, RecordSessionService(ws.project, session_id=session_id).snapshot()

@@ -112,7 +112,7 @@ export async function hostRecordSnapshot(
   const res = await host.request.get("/api/record/state", {
     params: { path: projectPath },
   });
-  expect(res.ok(), await res.text()).toBeTruthy();
+  expect(res.status(), await res.text()).toBe(200);
   return (await res.json()) as HostRecordSnapshot;
 }
 

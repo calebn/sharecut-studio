@@ -11,6 +11,7 @@ import {
   expectRemintRefused,
   type HostRecordSnapshot,
   hostRecordConnected,
+  hostRecordSnapshot,
   LandingPendingError,
   landedTrackPeak,
   landedTrackPeakOrPending,
@@ -80,6 +81,7 @@ function hostWithRecordStates(
         : entry;
     return {
       ok: () => true,
+      status: () => 200,
       text: async () => JSON.stringify(snapshot),
       json: async () => snapshot,
     };
@@ -505,6 +507,22 @@ describe("currentTake", () => {
     expect(() => currentTake(snapshot)).toThrow(
       /no open take in record snapshot/,
     );
+  });
+});
+
+describe("hostRecordSnapshot", () => {
+  it("fails clearly on 204 No Content instead of parsing an empty body", async () => {
+    const get = vi.fn(async () => ({
+      ok: () => true,
+      status: () => 204,
+      text: async () => "",
+      json: async () => {
+        throw new SyntaxError("Unexpected end of JSON input");
+      },
+    }));
+    await expect(
+      hostRecordSnapshot({ request: { get } } as never, "/p/x.json"),
+    ).rejects.toThrow(/204/);
   });
 });
 

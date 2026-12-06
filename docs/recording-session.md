@@ -170,7 +170,7 @@ earlier Record visit; only the snapshot's hydration is Record-only) the click
 also asks it for new rows and waits for that answer (a late answer from before
 the take landed must not hold a saved room). Cached rows are never used when
 no poll runs. If the poll does not answer within 8 s, stops, or its project
-changes, the rows are unknown and the server's room decides: no room (404), or
+changes, the rows are unknown and the server's room decides: no room (204), or
 a room nothing is owed on, is created; only a room with a take holds, with
 "Checking what has saved is taking too long. Try again in a moment." The host's
 own keeper state is read as well. After the hold the click checks that the
@@ -1977,7 +1977,7 @@ stateDiagram-v2
 The Record stage offers only actions that can succeed and says why the rest
 cannot. Every button runs the same `record.*` command as the palette.
 
-- **No room.** When `GET /api/record/state` reports no room (404), the stage
+- **No room.** When `GET /api/record/state` reports no room (204), the stage
   drops any stale snapshot and shows "No record room yet. Creating one copies a
   guest link you can send." with **Create record room** (`record.createRoom`).
   It mints the guest and producer links in place, copies the guest link and

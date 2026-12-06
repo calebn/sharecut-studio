@@ -5,8 +5,8 @@ import { expect, test } from "@playwright/test";
 import { registerE2eCleanupWorkspace } from "./cleanupManifest";
 import { assertDisposableE2eProject, e2eProjectPath } from "./env";
 import { createEpisodeFromHome, openHome } from "./home";
-import { switchE2eProject } from "./shareableProject";
-import { goToStage, runPaletteCommand } from "./stageNav";
+import { switchE2eProject, withShareableProject } from "./shareableProject";
+import { goToStage, openProject, runPaletteCommand } from "./stageNav";
 
 test("new project stays fresh without an audio error on desktop and phone", async ({
   page,
@@ -81,4 +81,45 @@ test("new project stays fresh without an audio error on desktop and phone", asyn
       }
     }
   }
+});
+
+test("switching to Record with no active room receives 204 and logs zero errors", async ({
+  page,
+}) => {
+  await withShareableProject(async (projectPath) => {
+    const failedResponses: string[] = [];
+    const consoleErrors: string[] = [];
+    const pageErrors: string[] = [];
+    const recordStateStatuses: number[] = [];
+
+    page.on("response", (response) => {
+      if (new URL(response.url()).pathname === "/api/record/state") {
+        recordStateStatuses.push(response.status());
+      }
+      if (response.status() >= 400) {
+        failedResponses.push(`${response.status()} ${response.url()}`);
+      }
+    });
+    page.on("console", (message) => {
+      if (message.type() === "error") {
+        consoleErrors.push(message.text());
+      }
+    });
+    page.on("pageerror", (error) => {
+      pageErrors.push(error.message);
+    });
+
+    await openProject(page, projectPath, { stage: "edit" });
+    await goToStage(page, "record");
+
+    await expect(
+      page.getByRole("button", { name: "Create record room" }),
+    ).toBeVisible();
+    await expect(page.getByText("No record room yet")).toBeVisible();
+    expect(recordStateStatuses.length).toBeGreaterThanOrEqual(1);
+    expect(recordStateStatuses.every((status) => status === 204)).toBe(true);
+    expect(failedResponses).toEqual([]);
+    expect(consoleErrors).toEqual([]);
+    expect(pageErrors).toEqual([]);
+  });
 });

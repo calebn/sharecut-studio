@@ -6,6 +6,7 @@ import {
   createHostShare,
   landHostRecordSession,
   loadHostRecordSessions,
+  loadHostRecordState,
   mintRecordRecoveryLink,
   restoreHostRoom,
   restoreHostShare,
@@ -547,6 +548,68 @@ describe("host record recovery API", () => {
       name: "ApiError",
       status: 403,
       code: "record_recovery_forbidden",
+    });
+  });
+});
+
+describe("loadHostRecordState", () => {
+  beforeEach(() => {
+    hostFetch.mockReset();
+    vi.stubGlobal("fetch", hostFetch);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("returns null on 204 No Content without parsing a body", async () => {
+    hostFetch.mockResolvedValue(new Response(null, { status: 204 }));
+
+    await expect(
+      loadHostRecordState("/tmp/ep isode.sharecut"),
+    ).resolves.toBeNull();
+    expect(String(first(first(hostFetch.mock.calls)))).toContain(
+      "/api/record/state?path=%2Ftmp%2Fep%20isode.sharecut",
+    );
+  });
+
+  it("returns the snapshot on 200", async () => {
+    const snapshot = {
+      session_id: "sess-1",
+      state: "lobby",
+      take_index: -1,
+      recording_ms: 0,
+      participants: [],
+    };
+    hostFetch.mockResolvedValue(
+      new Response(JSON.stringify(snapshot), { status: 200 }),
+    );
+
+    await expect(loadHostRecordState("/tmp/episode.sharecut")).resolves.toEqual(
+      snapshot,
+    );
+  });
+
+  it("returns null for a guest share without calling fetch", async () => {
+    await expect(
+      loadHostRecordState(shareProjectKey("tok")),
+    ).resolves.toBeNull();
+    expect(hostFetch).not.toHaveBeenCalled();
+  });
+
+  it.each([404, 500])("throws ApiError on %i responses", async (status) => {
+    hostFetch.mockResolvedValue(
+      new Response(JSON.stringify({ detail: "failed" }), {
+        status,
+        headers:
+          status === 404
+            ? { "X-Sharecut-Error-Code": "record_room_not_found" }
+            : {},
+      }),
+    );
+
+    await expect(
+      loadHostRecordState("/tmp/episode.sharecut"),
+    ).rejects.toMatchObject({
+      name: "ApiError",
+      status,
     });
   });
 });

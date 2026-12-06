@@ -912,7 +912,7 @@ Keyboard **`=` / `+` / `-` / `\`** (zoom in / out / fit session width) require *
 | `POST /api/shares/{token}/revoke` | Revoke a live share; `restorable: true` keeps it restorable for 10 s |
 | `POST /api/shares/{token}/restore`, `POST /api/shares/rooms/{session_id}/restore` | Undo a restorable revoke inside its window; host-only |
 | `POST /api/shares/record/{source_token}/replace` | Replace a closed record invite in the same room with its original role and expiry; host-only. |
-| `GET /api/record/state?path=` | Host record-room snapshot plus `unlanded_take`, `unlanded_takes`, `unlanded_saving` (takes still uploading), `unlanded_stalled` (recordings that never finished), `land_first_possible` (false in an accepted or skipped session; 404 if no room) |
+| `GET /api/record/state?path=` | Host record-room snapshot plus `unlanded_take`, `unlanded_takes`, `unlanded_saving` (takes still uploading), `unlanded_stalled` (recordings that never finished), `land_first_possible` (false in an accepted or skipped session; 204 if no room) |
 | `POST /api/record/command` | Host record command (`Start` / `Pause` / `Resume` / `Stop`) |
 | `GET /api/record/upload?path=` | Host full-quality recording ACK status for **all** participants |
 | `POST /api/record/upload` | Host `p_host` full-quality recording chunks (5 MB part cap) |

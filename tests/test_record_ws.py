@@ -523,17 +523,19 @@ def test_oversize_and_revoked_token(minimal_project, sample_wav, tmp_workspace, 
         pass
 
 
-def test_record_state_404_without_room(minimal_project, sample_wav, tmp_workspace, monkeypatch):
+def test_record_state_204_without_room(minimal_project, sample_wav, tmp_workspace, monkeypatch):
     _isolate()
     ws = _seed_premix(minimal_project, sample_wav)
     client = TestClient(create_app())
     res = client.get("/api/record/state", params={"path": str(ws.path)})
-    assert res.status_code == 404
+    assert res.status_code == 204
+    assert res.content == b""
     posted = client.post(
         "/api/record/command",
         json={"path": str(ws.path), "command_type": "Start", "payload": {}},
     )
     assert posted.status_code == 404
+    assert posted.headers["X-Sharecut-Error-Code"] == "record_room_not_found"
 
 
 def test_host_ws_attaches_record_plane_after_room_mint(

@@ -30,6 +30,8 @@ export interface EpisodeParameters {
   record?: RecordSnapshot;
   /** JSON bodies by request path, or by `METHOD /path` for one method. Any other request gets a 503. */
   responses?: Record<string, unknown>;
+  /** Requests to these paths (`/path` or `METHOD /path`) answer 204 No Content with an empty body. */
+  noContent?: string[];
   /** Requests to these paths (`/path` or `METHOD /path`) never answer, so a story can hold a loading state. */
   hang?: string[];
 }
@@ -65,6 +67,7 @@ function requestKeys(input: Parameters<typeof fetch>[0], init?: RequestInit) {
 function installStubs(
   responses: Record<string, unknown>,
   hang: string[],
+  noContent: string[],
 ): { abortHanging: () => void } {
   const hanging = new Set<() => void>();
   globalThis.fetch = (input, init) => {
@@ -76,6 +79,9 @@ function installStubs(
         hanging.add(abort);
         init?.signal?.addEventListener("abort", abort, { once: true });
       });
+    if (noContent.some((key) => keys.includes(key))) {
+      return Promise.resolve(new Response(null, { status: 204 }));
+    }
     const key = keys.find((candidate) => candidate in responses);
     return Promise.resolve(
       new Response(key ? JSON.stringify(responses[key]) : NO_SERVER, {
@@ -127,7 +133,11 @@ export function hydrateEpisode(
   const previous = useDawStore.getState();
   const previousRecord = useRecordHostStore.getState();
   const restoreStorage = snapshotLocalStorage();
-  const stubs = installStubs(config.responses ?? {}, config.hang ?? []);
+  const stubs = installStubs(
+    config.responses ?? {},
+    config.hang ?? [],
+    config.noContent ?? [],
+  );
   registerDawCommands();
   registerCutToast();
   registerAfterCutNav();
