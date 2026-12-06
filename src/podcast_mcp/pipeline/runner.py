@@ -4,6 +4,7 @@ import logging
 import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime
+from typing import Any
 
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.engines.audibility_reuse import audibility_run_scope
@@ -46,14 +47,14 @@ from podcast_mcp.util.project_state import (
 
 logger = logging.getLogger(__name__)
 
-StepFn = Callable[[EpisodeProject, dict], str | StepOutcome | None]
+StepFn = Callable[[EpisodeProject, dict[str, Any]], str | StepOutcome | None]
 
 
 def _run_step_published(
     project: EpisodeProject,
     name: str,
     fn: StepFn,
-    step_defaults: dict,
+    step_defaults: dict[str, Any],
     persist: Callable[[], object] | None = None,
 ) -> str | StepOutcome | None:
     """Run ``fn`` on a private copy of ``project``; publish its changes in one locked swap (#357).

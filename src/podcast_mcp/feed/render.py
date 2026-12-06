@@ -14,7 +14,7 @@ from email.utils import format_datetime
 from podcast_mcp.export.transcript import TRANSCRIPT_MIME
 from podcast_mcp.feed.extras import Element
 from podcast_mcp.feed.fields import FIELDS, FieldSpec, Tag, parse_moment
-from podcast_mcp.feed.model import FeedView, Measured, Soundbite
+from podcast_mcp.feed.model import FeedView, FieldKey, Measured, ScalarFact, Soundbite
 from podcast_mcp.feed.notes import MEDIA_URL_KEY, NOTES_KEY, clean_text
 from podcast_mcp.feed.urls import (
     CHAPTERS_MIME,
@@ -128,7 +128,7 @@ def _scalars(parent: ET.Element, view: FeedView, scope: str, build: _Builder) ->
             _put(parent, tag, value, build, notes=spec.key == NOTES_KEY)
 
 
-def _value(spec: FieldSpec, view: FeedView, facts: dict) -> object:
+def _value(spec: FieldSpec, view: FeedView, facts: dict[FieldKey, ScalarFact]) -> object:
     if spec.key == NOTES_KEY:
         return view.notes_html
     if spec.section == "art":
@@ -137,7 +137,11 @@ def _value(spec: FieldSpec, view: FeedView, facts: dict) -> object:
         return None
     fact = facts.get(spec.key)
     value = None if fact is None else fact.value
-    return _rfc2822(value) if spec.key == "item.pubDate" and value else value
+    return (
+        _rfc2822(value)
+        if spec.key == "item.pubDate" and isinstance(value, str) and value
+        else value
+    )
 
 
 def _hosting(view: FeedView) -> tuple[str, str] | None:

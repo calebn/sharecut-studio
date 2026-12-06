@@ -97,7 +97,15 @@ DOWNLOAD_TASK_ID = "bootstrap.bytes"
 class _HttpsRedirectHandler(urllib.request.HTTPRedirectHandler):
     max_redirections = _MAX_REDIRECTS
 
-    def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[no-untyped-def]
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: IO[bytes],
+        code: int,
+        msg: str,
+        headers: http.client.HTTPMessage,
+        newurl: str,
+    ) -> urllib.request.Request | None:
         parsed = urllib.parse.urlparse(newurl)
         if parsed.scheme != "https":
             raise RedirectRefusedError(f"refusing non-HTTPS redirect to {newurl}")

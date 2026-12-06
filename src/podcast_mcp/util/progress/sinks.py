@@ -227,7 +227,7 @@ def install_mcp_progress(server: Any) -> None:
         with bind_progress(reporter), progress_task(name, name, reporter=reporter, mark_id=name):
             return await call_next(arguments)
 
-    server.add_tool = add_tool  # type: ignore[method-assign]
+    server.add_tool = add_tool
     wrap_call_tool(server, around_call)
     server._podcast_progress_installed = True
 

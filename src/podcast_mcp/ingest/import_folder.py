@@ -16,7 +16,7 @@ MANY_FILES_WARN = 8
 SHORT_FILE_RATIO = 0.5
 VendorHint = Literal["zoom", "riverside", "zencastr", "squadcast", "unknown"]
 
-_VENDOR_TOKENS: tuple[str, ...] = ("zoom", "riverside", "zencastr", "squadcast")
+_VENDOR_TOKENS: tuple[VendorHint, ...] = ("zoom", "riverside", "zencastr", "squadcast")
 _NOISE_TOKENS = frozenset(
     {
         "audio",
@@ -97,7 +97,7 @@ def detect_vendor_hint(*texts: str) -> VendorHint:
     blob = " ".join(texts).lower()
     for token in _VENDOR_TOKENS:
         if token in blob:
-            return token  # type: ignore[return-value]
+            return token
     return "unknown"
 
 

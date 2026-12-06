@@ -29,7 +29,7 @@ def sqlite_connection_finalizer(
     connection: sqlite3.Connection,
     *,
     lock: AbstractContextManager[object] | None = None,
-) -> weakref.finalize:
+) -> weakref.finalize[[sqlite3.Connection, AbstractContextManager[object] | None], object]:
     """Adopt a connection without retaining its owner or waiting on locks at exit."""
     try:
         cleanup = weakref.finalize(owner, _close_finalized_sqlite, connection, lock)
@@ -42,7 +42,10 @@ def sqlite_connection_finalizer(
         raise
 
 
-def close_sqlite_connection(connection: sqlite3.Connection, cleanup: weakref.finalize) -> None:
+def close_sqlite_connection(
+    connection: sqlite3.Connection,
+    cleanup: weakref.finalize[[sqlite3.Connection, AbstractContextManager[object] | None], object],
+) -> None:
     """Detach lifetime cleanup only after explicit close succeeds."""
     connection.close()
     cleanup.detach()

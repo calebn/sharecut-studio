@@ -5,7 +5,7 @@ from pathlib import Path
 
 import typer
 
-from podcast_mcp.ingest.consolidate import alignment_report
+from podcast_mcp.ingest.consolidate import AlignMode, alignment_report
 from podcast_mcp.ingest.manifest import IngestManifest
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import (
@@ -99,7 +99,7 @@ def ingest_report_cmd(
         90.0, "--analysis-duration", help="Window length (sec)"
     ),
     out: Path | None = typer.Option(None, "--out", help="Write JSON report to this path"),
-    align_mode: str = typer.Option(
+    align_mode: AlignMode = typer.Option(
         "auto",
         "--align-mode",
         help="Cross-speaker sync: auto, transcript, or audio",
@@ -116,7 +116,7 @@ def ingest_report_cmd(
         audio_dir,
         analysis_start_sec=analysis_start,
         analysis_duration_sec=analysis_duration,
-        align_mode=align_mode,  # type: ignore[arg-type]
+        align_mode=align_mode,
         transcript_path=transcript,
     )
     if out:

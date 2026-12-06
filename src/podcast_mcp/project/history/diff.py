@@ -10,7 +10,7 @@ def _plain_decision(decision: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in decision.items() if k != "bound_pad"}
 
 
-def _clip_key(clip: dict) -> str:
+def _clip_key(clip: dict[str, Any]) -> str:
     return str(clip.get("id", ""))
 
 

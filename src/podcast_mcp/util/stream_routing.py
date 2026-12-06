@@ -58,9 +58,9 @@ def install() -> None:
     """Put the routing proxies in front of ``sys.stdout`` and ``sys.stderr`` (idempotent)."""
     with _install_lock:
         if not isinstance(sys.stdout, _RoutedStream):
-            sys.stdout = _RoutedStream(sys.stdout, _stdout_sink)  # type: ignore[assignment]
+            sys.stdout = _RoutedStream(sys.stdout, _stdout_sink)
         if not isinstance(sys.stderr, _RoutedStream):
-            sys.stderr = _RoutedStream(sys.stderr, _stderr_sink)  # type: ignore[assignment]
+            sys.stderr = _RoutedStream(sys.stderr, _stderr_sink)
 
 
 @contextmanager

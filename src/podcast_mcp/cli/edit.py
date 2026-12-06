@@ -724,7 +724,7 @@ def edit_strip_silence_cmd(
     typer.echo(json.dumps(result, indent=2))
 
 
-def _ripple_delete_summary(result: dict) -> str:
+def _ripple_delete_summary(result: dict[str, Any]) -> str:
     """One-line verdict for a ripple-delete result (``--json`` has the rest).
 
     ``ripple-delete`` otherwise prints ~200 lines of per-detector JSON with no
@@ -853,8 +853,8 @@ def edit_delete_clips_cmd(
     """Delete whole clips; the audio checks hold a harsh ripple unless overridden."""
     clip_ids = [x.strip() for x in ids.split(",") if x.strip()]
 
-    def delete() -> dict:
-        payload: dict = {
+    def delete() -> dict[str, Any]:
+        payload: dict[str, Any] = {
             "clip_ids": clip_ids,
             "mode": mode.value,
             "override_audio_checks": override_checks,

@@ -27,8 +27,10 @@ decodes strings meant for ``str | None``). Delete ``FreeTextFuncMetadata`` and
 
 from __future__ import annotations
 
+import weakref
+from collections.abc import Callable
 from types import NoneType, UnionType
-from typing import Any, TypeAlias, Union, get_args, get_origin
+from typing import Any, Protocol, TypeAlias, Union, cast, get_args, get_origin
 
 from mcp.server import MCPServer
 from mcp.server.mcpserver.tools import Tool
@@ -67,18 +69,25 @@ def _keep_free_text(tool: Tool) -> Tool:
     return tool
 
 
+_FREE_TEXT_MANAGERS: weakref.WeakSet[Any] = weakref.WeakSet()
+
+
+class _ToolManagerProtocol(Protocol):
+    add_tool: Callable[..., Tool]
+
+
 def install_free_text_args(server: MCPServer) -> None:
     """Make every tool added to ``server`` from now on keep free text verbatim.
 
     Install before ``register_all``. Idempotent: a second call is a no-op.
     """
-    manager = server._tool_manager
-    if getattr(manager, "_podcast_free_text_installed", False):
+    manager = cast(_ToolManagerProtocol, server._tool_manager)
+    if manager in _FREE_TEXT_MANAGERS:
         return
     original_add_tool = manager.add_tool
 
     def add_tool(*args: Any, **kwargs: Any) -> Tool:
         return _keep_free_text(original_add_tool(*args, **kwargs))
 
-    manager.add_tool = add_tool  # type: ignore[method-assign]
-    manager._podcast_free_text_installed = True  # type: ignore[attr-defined]
+    manager.add_tool = add_tool
+    _FREE_TEXT_MANAGERS.add(manager)

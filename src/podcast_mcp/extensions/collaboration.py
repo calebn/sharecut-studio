@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from typing import TYPE_CHECKING
 
 from podcast_mcp.extensions.api_version import HOST_API_VERSION
 from podcast_mcp.extensions.features import (
@@ -13,6 +14,10 @@ from podcast_mcp.extensions.features import (
     FEATURE_TUNNEL_STATUS,
 )
 from podcast_mcp.extensions.registry import FeatureRegistry
+
+if TYPE_CHECKING:
+    from fastapi import Request
+    from mcp.server import MCPServer
 
 logger = logging.getLogger(__name__)
 
@@ -35,10 +40,10 @@ class CollaborationExtension:
 
         registry.add_cli_registrar(_register_cli, source=self.name)
 
-        def _register_mcp(mcp: object) -> None:
+        def _register_mcp(mcp: MCPServer) -> None:
             from podcast_mcp.mcp.tools import review as review_tools
 
-            review_tools.register_share(mcp)  # type: ignore[arg-type]
+            review_tools.register_share(mcp)
 
         registry.add_mcp_registrar(_register_mcp, source=self.name)
 
@@ -85,18 +90,20 @@ class CollaborationExtension:
         registry.add(FEATURE_SHARE_UI_BANNER, source=self.name)
         registry.add(FEATURE_TUNNEL_STATUS, source=self.name)
 
-        def _review_spa(**kwargs: object) -> object:
+        def _review_spa(
+            *,
+            request: Request,
+            token: str,
+            index_html: str,
+            kind: str = "review",
+        ) -> str:
             from podcast_mcp.services.collaboration import (
                 render_record_spa_html,
                 render_share_spa_html,
                 share_public_origin,
             )
 
-            request = kwargs["request"]
-            token = str(kwargs["token"])
-            index_html = str(kwargs["index_html"])
-            kind = str(kwargs.get("kind") or "review")
-            origin = share_public_origin(str(request.base_url))  # type: ignore[attr-defined]
+            origin = share_public_origin(str(request.base_url))
             if kind == "record":
                 return render_record_spa_html(
                     token,
