@@ -28,7 +28,6 @@ import sys
 import tempfile
 import time
 import wave
-from array import array
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -37,6 +36,7 @@ from typing import Any, Literal
 import httpx
 from mcp.client import Client
 from mcp.client.stdio import StdioServerParameters
+from mcp.types import Tool
 from typing_extensions import TypedDict
 
 from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
@@ -51,12 +51,57 @@ from podcast_mcp.models import (
 )
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.document import EditService
 from podcast_mcp.services.document.pending_mapper import map_pending_edits_to_timeline
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_FIXTURE_DIR = ROOT / "tests" / "fixtures" / "aligned_dialogue"
 PASS_THRESHOLD = 18
+MAX_LIVE_TURNS = 4
+
+LIVE_MUTATION_DISTRACTORS: frozenset[str] = frozenset(
+    {
+        "ripple_delete_tool",
+        "ripple_delete_text_tool",
+        "apply_edits",
+        "apply_edit_plan_tool",
+        "approve_edits_tool",
+        "apply_suggested_actions_tool",
+        "remove_chapter_tool",
+        "shorten_gaps_tool",
+        "delete_clips_tool",
+        "track_set_mute_tool",
+    }
+)
+
+LIVE_TOOL_ALLOWLIST: frozenset[str] = (
+    frozenset(
+        {
+            # Proposal, query, and context tools exercised across the 20 eval cases.
+            "cut_text_match_tool",
+            "cut_time_range_tool",
+            "propose_range_cut_tool",
+            "cut_utterance_tool",
+            "cut_words_tool",
+            "propose_edits",
+            "suggest_handoff_cut_tool",
+            "add_chapter_tool",
+            "apply_ducking_tool",
+            "set_envelope",
+            "search_transcript_tool",
+            "list_edit_decisions_tool",
+            "audition_context_tool",
+            # Read-only inspection and pending-only helpers.
+            "build_edit_context",
+            "get_transcript",
+            "list_chapters_tool",
+            "list_clips_tool",
+            "edit_impact_report_tool",
+            "preview_inaudible_cut_tool",
+            "update_pending_edit_tool",
+        }
+    )
+    | LIVE_MUTATION_DISTRACTORS
+)
 
 EvalMode = Literal["offline", "live"]
 EvalTransport = Literal["stdio", "memory"]
@@ -126,6 +171,13 @@ class ToolInvocation:
     arguments: dict[str, Any]
 
 
+ToolCallOutput = tuple[str, dict[str, Any]]
+VerifyExtraFn = Callable[
+    [list[ToolCallOutput], list[EditDecision], list[dict[str, Any]], EpisodeProject],
+    str | None,
+]
+
+
 @dataclass(frozen=True, slots=True)
 class EvalCase:
     """Single plain-English MCP editing or query evaluation case."""
@@ -139,10 +191,7 @@ class EvalCase:
     expected_proposal_kind: str | None
     expected_min_decisions: int
     build_steps: Callable[[str], list[ToolInvocation]]
-    verify_extra: Callable[
-        [list[dict[str, Any]], list[EditDecision], list[dict[str, Any]]],
-        str | None,
-    ]
+    verify_extra: VerifyExtraFn
 
 
 PostRequestHook = Callable[[EvalCase, Path], None]
@@ -180,7 +229,7 @@ def _write_silence_wav(path: Path, duration_sec: float = 60.0, rate: int = 16_00
         wf.setnchannels(1)
         wf.setsampwidth(2)
         wf.setframerate(rate)
-        wf.writeframes(array("h", [0] * frames).tobytes())
+        wf.writeframes(bytes(frames * 2))
 
 
 def prepare_disposable_workspace(
@@ -245,72 +294,100 @@ def _payload_dict(payload: dict[str, Any] | list[Any], context: str) -> dict[str
     return payload
 
 
-def _check_nonempty_list(
-    payloads: list[dict[str, Any]],
-    _decisions: list[EditDecision],
-    _rows: list[dict[str, Any]],
-) -> str | None:
-    items = payloads[0].get("items")
-    if not isinstance(items, list) or not items:
-        return "expected non-empty cut match list"
+def _find_payload(calls: Sequence[ToolCallOutput], tool_name: str) -> dict[str, Any] | None:
+    for name, payload in calls:
+        if name == tool_name:
+            return payload
     return None
 
 
+def _check_text_cut(expected_track_id: str) -> VerifyExtraFn:
+    def _verify(
+        calls: list[ToolCallOutput],
+        decisions: list[EditDecision],
+        _rows: list[dict[str, Any]],
+        _project: EpisodeProject,
+    ) -> str | None:
+        payload = _find_payload(calls, "cut_text_match_tool")
+        if payload is not None:
+            items = payload.get("items")
+            if not isinstance(items, list) or not items:
+                return "expected non-empty cut match list"
+        if not any(d.track_id == expected_track_id for d in decisions):
+            return f"expected {expected_track_id} track decision for text cut"
+        return None
+
+    return _verify
+
+
 def _check_exact_range_cut(
-    payloads: list[dict[str, Any]],
+    calls: list[ToolCallOutput],
     decisions: list[EditDecision],
     _rows: list[dict[str, Any]],
+    _project: EpisodeProject,
 ) -> str | None:
-    if payloads[0].get("proposed") is not True:
-        return f"expected proposed=True from propose_range_cut_tool, got {payloads[0]}"
+    payload = _find_payload(calls, "propose_range_cut_tool")
+    if payload is None or payload.get("proposed") is not True:
+        return f"expected proposed=True from propose_range_cut_tool, got {payload}"
     if not any(d.exact_range is not None for d in decisions):
         return "expected exact_range payload on cut decision"
     return None
 
 
-def _check_exact_range_mute(
-    payloads: list[dict[str, Any]],
+def _check_multi_track_range_cut(
+    calls: list[ToolCallOutput],
     decisions: list[EditDecision],
     _rows: list[dict[str, Any]],
+    _project: EpisodeProject,
 ) -> str | None:
-    if payloads[0].get("ok") is not True:
-        return f"expected ok=True from propose_range_mute_tool, got {payloads[0]}"
-    if not any(d.exact_range is not None for d in decisions):
-        return "expected exact_range payload on mute decision"
+    payload = _find_payload(calls, "propose_range_cut_tool")
+    if payload is None or payload.get("proposed") is not True:
+        return f"expected proposed=True from propose_range_cut_tool, got {payload}"
+    if not any(
+        d.exact_range is not None and {"reference", "guest"}.issubset(set(d.exact_range.track_ids))
+        for d in decisions
+    ):
+        return "expected multi-track exact_range payload covering reference and guest"
     return None
 
 
 def _check_utterance_cut(
-    payloads: list[dict[str, Any]],
+    calls: list[ToolCallOutput],
     decisions: list[EditDecision],
     _rows: list[dict[str, Any]],
+    _project: EpisodeProject,
 ) -> str | None:
-    if payloads[0].get("operation") != "cut_utterance":
-        return f"unexpected operation payload: {payloads[0]}"
+    payload = _find_payload(calls, "cut_utterance_tool")
+    if payload is not None and payload.get("operation") != "cut_utterance":
+        return f"unexpected operation payload: {payload}"
     if not any(d.track_id == "guest" for d in decisions):
         return "expected guest track decision for utterance 3"
     return None
 
 
 def _check_word_cut(
-    payloads: list[dict[str, Any]],
+    calls: list[ToolCallOutput],
     decisions: list[EditDecision],
     _rows: list[dict[str, Any]],
+    _project: EpisodeProject,
 ) -> str | None:
-    if payloads[0].get("operation") != "cut_words":
-        return f"unexpected operation payload: {payloads[0]}"
+    payload = _find_payload(calls, "cut_words_tool")
+    if payload is not None and payload.get("operation") != "cut_words":
+        return f"unexpected operation payload: {payload}"
     if not any(d.track_id == "reference" for d in decisions):
         return "expected reference track decision for word cut"
     return None
 
 
 def _check_tighten_pause(
-    payloads: list[dict[str, Any]],
+    calls: list[ToolCallOutput],
     decisions: list[EditDecision],
     rows: list[dict[str, Any]],
+    _project: EpisodeProject,
 ) -> str | None:
-    if payloads[0].get("operation") != "propose_edits":
-        return f"unexpected operation payload: {payloads[0]}"
+    payload = _find_payload(calls, "propose_edits")
+    if payload is None or payload.get("operation") != "propose_edits":
+        return f"unexpected operation payload: {payload}"
     if not any((d.reason or "").startswith("pause:") for d in decisions):
         return "expected pause: decision from propose_edits"
     if not any(r.get("kind") == "pause" for r in rows):
@@ -319,13 +396,18 @@ def _check_tighten_pause(
 
 
 def _check_handoff(
-    payloads: list[dict[str, Any]],
+    calls: list[ToolCallOutput],
     decisions: list[EditDecision],
     _rows: list[dict[str, Any]],
+    _project: EpisodeProject,
 ) -> str | None:
-    suggestion = payloads[0]
+    suggestion = _find_payload(calls, "suggest_handoff_cut_tool")
+    if suggestion is None:
+        return "expected suggest_handoff_cut_tool call"
     if suggestion.get("ok") is not True or suggestion.get("use_inaudible_opt") is not False:
         return f"unexpected suggest_handoff_cut_tool payload: {suggestion}"
+    if _find_payload(calls, "cut_time_range_tool") is None:
+        return "expected cut_time_range_tool follow-up call after suggest_handoff_cut_tool"
     cut_start = float(suggestion["cut_start"])
     cut_end = float(suggestion["cut_end"])
     if not any(abs(d.start - cut_start) < 1e-6 and abs(d.end - cut_end) < 1e-6 for d in decisions):
@@ -338,14 +420,16 @@ def _check_chapter(
     *,
     expected_end: float | None = None,
     expected_url: str | None = None,
-) -> Callable[[list[dict[str, Any]], list[EditDecision], list[dict[str, Any]]], str | None]:
+) -> VerifyExtraFn:
     def _verify(
-        payloads: list[dict[str, Any]],
+        calls: list[ToolCallOutput],
         decisions: list[EditDecision],
         rows: list[dict[str, Any]],
+        _project: EpisodeProject,
     ) -> str | None:
-        if payloads[0].get("pending") is not True:
-            return f"expected pending=True chapter reply, got {payloads[0]}"
+        payload = _find_payload(calls, "add_chapter_tool")
+        if payload is None or payload.get("pending") is not True:
+            return f"expected pending=True chapter reply, got {payload}"
         prop = decisions[0].chapter_proposal
         if prop is None or prop.title != expected_title:
             return f"expected chapter title {expected_title!r}, got {prop}"
@@ -362,14 +446,16 @@ def _check_chapter(
 
 def _check_ducking(
     expected_depth_db: float | None,
-) -> Callable[[list[dict[str, Any]], list[EditDecision], list[dict[str, Any]]], str | None]:
+) -> VerifyExtraFn:
     def _verify(
-        payloads: list[dict[str, Any]],
+        calls: list[ToolCallOutput],
         decisions: list[EditDecision],
         _rows: list[dict[str, Any]],
+        _project: EpisodeProject,
     ) -> str | None:
-        if payloads[0].get("pending") is not True:
-            return f"expected pending=True ducking reply, got {payloads[0]}"
+        payload = _find_payload(calls, "apply_ducking_tool")
+        if payload is None or payload.get("pending") is not True:
+            return f"expected pending=True ducking reply, got {payload}"
         prop = decisions[0].ducking_proposal
         if prop is None or "music" not in prop.target_track_ids:
             return f"expected ducking proposal targeting music, got {prop}"
@@ -382,14 +468,16 @@ def _check_ducking(
 
 def _check_envelope(
     expected_count: int,
-) -> Callable[[list[dict[str, Any]], list[EditDecision], list[dict[str, Any]]], str | None]:
+) -> VerifyExtraFn:
     def _verify(
-        payloads: list[dict[str, Any]],
+        calls: list[ToolCallOutput],
         decisions: list[EditDecision],
         rows: list[dict[str, Any]],
+        _project: EpisodeProject,
     ) -> str | None:
-        if payloads[0].get("pending") is not True:
-            return f"expected pending=True envelope reply, got {payloads[0]}"
+        payload = _find_payload(calls, "set_envelope")
+        if payload is None or payload.get("pending") is not True:
+            return f"expected pending=True envelope reply, got {payload}"
         prop = decisions[0].envelope_proposal
         if prop is None or prop.track_id != "music" or len(prop.points) != expected_count:
             return f"expected {expected_count} envelope points on music, got {prop}"
@@ -401,36 +489,42 @@ def _check_envelope(
 
 
 def _check_search_query(
-    payloads: list[dict[str, Any]],
+    calls: list[ToolCallOutput],
     _decisions: list[EditDecision],
     _rows: list[dict[str, Any]],
+    _project: EpisodeProject,
 ) -> str | None:
-    items = payloads[0].get("items")
+    payload = _find_payload(calls, "search_transcript_tool")
+    if payload is None:
+        return "expected search_transcript_tool call"
+    items = payload.get("items")
     if not isinstance(items, list) or len(items) < 2:
-        return f"expected >=2 transcript matches for 'hamlet', got {payloads[0]}"
+        return f"expected >=2 transcript matches for 'hamlet', got {payload}"
     return None
 
 
 def _check_review_and_audition_query(
-    payloads: list[dict[str, Any]],
+    calls: list[ToolCallOutput],
     _decisions: list[EditDecision],
     _rows: list[dict[str, Any]],
+    project: EpisodeProject,
 ) -> str | None:
-    listed = payloads[0].get("items")
-    if not isinstance(listed, list) or len(listed) < 17:
-        return f"expected >=17 pending review items, got {len(listed) if isinstance(listed, list) else listed}"
-    audition = payloads[1]
+    list_payload = _find_payload(calls, "list_edit_decisions_tool")
+    if list_payload is None:
+        return "expected list_edit_decisions_tool call"
+    listed = list_payload.get("items")
+    expected_pending_count = sum(
+        1 for d in project.edit_decisions if not d.applied and d.review_required
+    )
+    if not isinstance(listed, list) or len(listed) != expected_pending_count:
+        got = len(listed) if isinstance(listed, list) else listed
+        return f"expected {expected_pending_count} pending review items, got {got}"
+    audition = _find_payload(calls, "audition_context_tool")
+    if audition is None:
+        return "expected audition_context_tool call"
     if audition.get("schema") != "audition_context.v2":
         return f"expected audition_context.v2 schema, got {audition.get('schema')}"
     return None
-
-
-def _range_target_dict(
-    project_path: str, start: float, end: float, track_id: str
-) -> dict[str, Any]:
-    ws = ProjectWorkspace.open(project_path)
-    target = EditService(ws).selected_range_target(start, end, [track_id])
-    return target.model_dump(mode="json")
 
 
 def build_eval_cases() -> list[EvalCase]:
@@ -455,7 +549,7 @@ def build_eval_cases() -> list[EvalCase]:
                     },
                 )
             ],
-            verify_extra=_check_nonempty_list,
+            verify_extra=_check_text_cut("reference"),
         ),
         EvalCase(
             index=2,
@@ -476,7 +570,7 @@ def build_eval_cases() -> list[EvalCase]:
                     },
                 )
             ],
-            verify_extra=_check_nonempty_list,
+            verify_extra=_check_text_cut("guest"),
         ),
         EvalCase(
             index=3,
@@ -498,7 +592,7 @@ def build_eval_cases() -> list[EvalCase]:
                     },
                 )
             ],
-            verify_extra=_check_nonempty_list,
+            verify_extra=_check_text_cut("reference"),
         ),
         EvalCase(
             index=4,
@@ -520,7 +614,7 @@ def build_eval_cases() -> list[EvalCase]:
                     },
                 )
             ],
-            verify_extra=lambda _p, d, _r: (
+            verify_extra=lambda _c, d, _r, _proj: (
                 None if any(x.track_id == "reference" for x in d) else "expected reference decision"
             ),
         ),
@@ -544,7 +638,7 @@ def build_eval_cases() -> list[EvalCase]:
                     },
                 )
             ],
-            verify_extra=lambda _p, d, _r: (
+            verify_extra=lambda _c, d, _r, _proj: (
                 None if any(x.track_id == "guest" for x in d) else "expected guest decision"
             ),
         ),
@@ -573,24 +667,26 @@ def build_eval_cases() -> list[EvalCase]:
         ),
         EvalCase(
             index=7,
-            category="exact_range_mute",
-            prompt="Propose an exact range mute on guest from 10.36s to 11.90s.",
+            category="multi_track_range_cut",
+            prompt="Propose an exact range cut across both reference and guest from 10.36s to 11.90s.",
             is_proposal=True,
-            expected_decision_types=("mute",),
+            expected_decision_types=("remove",),
             expected_review_required=True,
             expected_proposal_kind=None,
             expected_min_decisions=1,
             build_steps=lambda p: [
                 ToolInvocation(
-                    "propose_range_mute_tool",
+                    "propose_range_cut_tool",
                     {
                         "project_path": p,
-                        "target": _range_target_dict(p, 10.36, 11.90, "guest"),
-                        "command_id": "eval-4463-range-mute-7",
+                        "start": 10.36,
+                        "end": 11.90,
+                        "command_id": "eval-4463-range-cut-7",
+                        "track_ids": ["reference", "guest"],
                     },
                 )
             ],
-            verify_extra=_check_exact_range_mute,
+            verify_extra=_check_multi_track_range_cut,
         ),
         EvalCase(
             index=8,
@@ -863,14 +959,12 @@ def _normalize_payload(raw: dict[str, Any] | list[Any]) -> dict[str, Any]:
 
 async def _call_offline_case(
     client: Client, case: EvalCase, project_path: str
-) -> tuple[list[dict[str, Any]], list[str]]:
-    payloads: list[dict[str, Any]] = []
-    tools_called: list[str] = []
+) -> list[ToolCallOutput]:
+    call_outputs: list[ToolCallOutput] = []
     for step in case.build_steps(project_path):
         raw = _parse_tool_payload(await client.call_tool(step.name, step.arguments))
         norm = _normalize_payload(raw)
-        payloads.append(norm)
-        tools_called.append(step.name)
+        call_outputs.append((step.name, norm))
         if step.name == "suggest_handoff_cut_tool":
             cut_start = float(norm["cut_start"])
             cut_end = float(norm["cut_end"])
@@ -884,9 +978,10 @@ async def _call_offline_case(
                     "use_inaudible_opt": False,
                 },
             )
-            payloads.append(_normalize_payload(_parse_tool_payload(follow)))
-            tools_called.append("cut_time_range_tool")
-    return payloads, tools_called
+            call_outputs.append(
+                ("cut_time_range_tool", _normalize_payload(_parse_tool_payload(follow)))
+            )
+    return call_outputs
 
 
 def _resolve_live_credentials(
@@ -938,66 +1033,120 @@ def _post_json(url: str, headers: dict[str, str], body: dict[str, Any]) -> dict[
     return data
 
 
-async def _call_live_case(
+def _select_live_tools(tools: Sequence[Tool]) -> list[Tool]:
+    by_name = {t.name: t for t in tools}
+    missing = sorted(LIVE_TOOL_ALLOWLIST - by_name.keys())
+    if missing:
+        raise RuntimeError(f"LIVE_TOOL_ALLOWLIST contains unregistered MCP tools: {missing}")
+    return [by_name[name] for name in sorted(LIVE_TOOL_ALLOWLIST)]
+
+
+def _build_live_system_prompt(project_path: str) -> str:
+    return (
+        "You are a review-first MCP podcast editing agent operating on "
+        f"project_path={project_path!r}. "
+        "Every editing request must be staged as a pending proposal for host review "
+        "and must NEVER mutate the project directly before approval. "
+        "Rules: "
+        "(1) Always pass review_required=true (the default); never pass review_required=false. "
+        "(2) Never call direct-mutation or apply tools (such as ripple_delete_tool, "
+        "ripple_delete_text_tool, apply_edits, apply_edit_plan_tool, approve_edits_tool, "
+        "apply_suggested_actions_tool, remove_chapter_tool, shorten_gaps_tool, "
+        "delete_clips_tool, or track_set_mute_tool) unless the user explicitly asks to "
+        "apply or approve edits. "
+        "(3) For narrative handoff transitions ('leave a beat', 'clean up the transition'), "
+        "first call suggest_handoff_cut_tool, then stage the returned cut_start and cut_end "
+        "with cut_time_range_tool using use_inaudible_opt=false (do NOT call ripple_delete_tool). "
+        "(4) For read-only inspection queries, call only read/query tools and do not create edits. "
+        "Known tracks on this episode: dialogue tracks 'reference' and 'guest', and music track 'music'."
+    )
+
+
+async def _run_live_openai_loop(
     client: Client,
     case: EvalCase,
-    project_path: str,
-    provider: Literal["openai", "anthropic"],
+    system_msg: str,
+    tool_defs: Sequence[Tool],
     api_key: str,
     model_override: str | None,
-) -> tuple[list[dict[str, Any]], list[str]]:
-    listed = await client.list_tools()
-    allowed_names = {step.name for step in case.build_steps(project_path)} | {"cut_time_range_tool"}
-    tool_defs = [t for t in listed.tools if t.name in allowed_names]
-    system_msg = (
-        "You are an MCP podcast editing agent. Route the user request to the exact MCP tool(s) "
-        f"using project_path={project_path!r}. Never pass review_required=false unless requested."
-    )
-    if provider == "openai":
-        openai_tools = [
-            {
-                "type": "function",
-                "function": {
-                    "name": t.name,
-                    "description": t.description or "",
-                    "parameters": t.input_schema,
-                },
-            }
-            for t in tool_defs
-        ]
+) -> list[ToolCallOutput]:
+    openai_tools = [
+        {
+            "type": "function",
+            "function": {
+                "name": t.name,
+                "description": t.description or "",
+                "parameters": t.input_schema,
+            },
+        }
+        for t in tool_defs
+    ]
+    messages: list[dict[str, Any]] = [
+        {"role": "system", "content": system_msg},
+        {"role": "user", "content": case.prompt},
+    ]
+    call_outputs: list[ToolCallOutput] = []
+    for turn in range(MAX_LIVE_TURNS):
         response = _post_json(
             "https://api.openai.com/v1/chat/completions",
             {"Authorization": f"Bearer {api_key}"},
             {
                 "model": model_override or "gpt-4o-mini",
-                "messages": [
-                    {"role": "system", "content": system_msg},
-                    {"role": "user", "content": case.prompt},
-                ],
+                "messages": messages,
                 "tools": openai_tools,
-                "tool_choice": "required",
+                "tool_choice": "required" if turn == 0 else "auto",
                 "temperature": 0.0,
             },
         )
         choices = response.get("choices") or []
         message = choices[0]["message"] if choices else {}
         calls = message.get("tool_calls") or []
-        invocations = [
-            ToolInvocation(
-                str(c["function"]["name"]),
-                dict(json.loads(str(c["function"]["arguments"]))),
-            )
-            for c in calls
-        ]
-    else:
-        anthropic_tools = [
+        if not calls:
+            break
+        messages.append(
             {
-                "name": t.name,
-                "description": t.description or "",
-                "input_schema": t.input_schema,
+                "role": "assistant",
+                "content": message.get("content"),
+                "tool_calls": calls,
             }
-            for t in tool_defs
-        ]
+        )
+        for idx, call in enumerate(calls):
+            call_id = str(call.get("id", f"call_{turn}_{idx}"))
+            fn = call["function"]
+            tool_name = str(fn["name"])
+            raw_args = fn.get("arguments", "{}")
+            arguments = dict(json.loads(raw_args)) if isinstance(raw_args, str) else dict(raw_args)
+            raw = _parse_tool_payload(await client.call_tool(tool_name, arguments))
+            call_outputs.append((tool_name, _normalize_payload(raw)))
+            messages.append(
+                {
+                    "role": "tool",
+                    "tool_call_id": call_id,
+                    "content": json.dumps(raw),
+                }
+            )
+    return call_outputs
+
+
+async def _run_live_anthropic_loop(
+    client: Client,
+    case: EvalCase,
+    system_msg: str,
+    tool_defs: Sequence[Tool],
+    api_key: str,
+    model_override: str | None,
+) -> list[ToolCallOutput]:
+    anthropic_tools = [
+        {
+            "name": t.name,
+            "description": t.description or "",
+            "input_schema": t.input_schema,
+        }
+        for t in tool_defs
+    ]
+    messages: list[dict[str, Any]] = [{"role": "user", "content": case.prompt}]
+    call_outputs: list[ToolCallOutput] = []
+    for turn in range(MAX_LIVE_TURNS):
         response = _post_json(
             "https://api.anthropic.com/v1/messages",
             {"x-api-key": api_key, "anthropic-version": "2023-06-01"},
@@ -1005,33 +1154,67 @@ async def _call_live_case(
                 "model": model_override or "claude-3-5-haiku-latest",
                 "max_tokens": 1024,
                 "system": system_msg,
-                "messages": [{"role": "user", "content": case.prompt}],
+                "messages": messages,
                 "tools": anthropic_tools,
-                "tool_choice": {"type": "any"},
+                "tool_choice": {"type": "any"} if turn == 0 else {"type": "auto"},
             },
         )
         blocks = response.get("content") or []
-        invocations = [
-            ToolInvocation(str(b["name"]), dict(b.get("input") or {}))
-            for b in blocks
-            if isinstance(b, dict) and b.get("type") == "tool_use"
-        ]
-    if not invocations:
+        tool_uses = [b for b in blocks if isinstance(b, dict) and b.get("type") == "tool_use"]
+        if not tool_uses:
+            break
+        messages.append({"role": "assistant", "content": blocks})
+        tool_results: list[dict[str, Any]] = []
+        for idx, block in enumerate(tool_uses):
+            use_id = str(block.get("id", f"toolu_{turn}_{idx}"))
+            tool_name = str(block["name"])
+            arguments = dict(block.get("input") or {})
+            raw = _parse_tool_payload(await client.call_tool(tool_name, arguments))
+            call_outputs.append((tool_name, _normalize_payload(raw)))
+            tool_results.append(
+                {
+                    "type": "tool_result",
+                    "tool_use_id": use_id,
+                    "content": json.dumps(raw),
+                }
+            )
+        messages.append({"role": "user", "content": tool_results})
+    return call_outputs
+
+
+async def _call_live_case(
+    client: Client,
+    case: EvalCase,
+    project_path: str,
+    provider: Literal["openai", "anthropic"],
+    api_key: str,
+    model_override: str | None,
+    tool_defs: Sequence[Tool] | None = None,
+) -> list[ToolCallOutput]:
+    selected_tools = (
+        list(tool_defs)
+        if tool_defs is not None
+        else _select_live_tools((await client.list_tools()).tools)
+    )
+    system_msg = _build_live_system_prompt(project_path)
+    if provider == "openai":
+        call_outputs = await _run_live_openai_loop(
+            client, case, system_msg, selected_tools, api_key, model_override
+        )
+    else:
+        call_outputs = await _run_live_anthropic_loop(
+            client, case, system_msg, selected_tools, api_key, model_override
+        )
+    if not call_outputs:
         raise RuntimeError(f"Live LLM produced no tool calls for case {case.index}")
-    payloads: list[dict[str, Any]] = []
-    tools_called: list[str] = []
-    for inv in invocations:
-        raw = _parse_tool_payload(await client.call_tool(inv.name, inv.arguments))
-        payloads.append(_normalize_payload(raw))
-        tools_called.append(inv.name)
-    return payloads, tools_called
+    return call_outputs
 
 
 def _validate_case(
     case: EvalCase,
     project: EpisodeProject,
     new_decisions: list[EditDecision],
-    payloads: list[dict[str, Any]],
+    call_outputs: list[ToolCallOutput],
 ) -> tuple[bool, list[bool], str | None]:
     mapped_rows = map_pending_edits_to_timeline(project, new_decisions)
     mappable_flags = [bool(row.get("mappable")) for row in mapped_rows]
@@ -1085,7 +1268,7 @@ def _validate_case(
             f"read-only query unexpectedly created {len(new_decisions)} decisions",
         )
 
-    extra_err = case.verify_extra(payloads, new_decisions, mapped_rows)
+    extra_err = case.verify_extra(call_outputs, new_decisions, mapped_rows, project)
     if extra_err is not None:
         return False, mappable_flags, extra_err
     return True, mappable_flags, None
@@ -1321,30 +1504,34 @@ async def _run_eval_async(
         seen_ids: set[str] = {d.id for d in load_project(project_path).edit_decisions}
 
         async with _make_client(transport) as client:
+            live_tools: list[Tool] | None = (
+                _select_live_tools((await client.list_tools()).tools) if mode == "live" else None
+            )
             for case in cases:
                 before_project = load_project(project_path)
                 before_snap = snapshot_protected_state(before_project)
-                tools_called: list[str] = []
-                payloads: list[dict[str, Any]] = []
+                call_outputs: list[ToolCallOutput] = []
                 err_msg: str | None = None
                 try:
                     if mode == "offline":
-                        payloads, tools_called = await _call_offline_case(client, case, project_str)
+                        call_outputs = await _call_offline_case(client, case, project_str)
                     else:
                         assert live_creds is not None
-                        payloads, tools_called = await _call_live_case(
+                        call_outputs = await _call_live_case(
                             client,
                             case,
                             project_str,
                             live_creds[0],
                             live_creds[1],
                             live_model,
+                            tool_defs=live_tools,
                         )
                     if post_request_hook is not None:
                         post_request_hook(case, project_path)
                 except Exception as exc:
                     err_msg = str(exc)
 
+                tools_called = [name for name, _ in call_outputs]
                 after_project = load_project(project_path)
                 after_snap = snapshot_protected_state(after_project)
                 mutated_fields = detect_unreviewed_mutations(before_snap, after_snap)
@@ -1359,7 +1546,7 @@ async def _run_eval_async(
 
                 if err_msg is None:
                     passed, mappable_flags, err_msg = _validate_case(
-                        case, after_project, new_decisions, payloads
+                        case, after_project, new_decisions, call_outputs
                     )
                 else:
                     mappable_flags = []
