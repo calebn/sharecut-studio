@@ -41,7 +41,7 @@ _ADAPTER_EXCEPTIONS = {
 
 _DOMAIN_PACKAGES = ("podcast_mcp.edits", "podcast_mcp.engines", "podcast_mcp.pipeline")
 _ADAPTER_NAMES = ("gui", "cli", "mcp")
-_ADAPTER_DOMAIN_ALLOWLIST_SIZE = 38
+_ADAPTER_DOMAIN_ALLOWLIST_SIZE = 32
 _ADAPTER_DOMAIN_ALLOWLIST: dict[str, set[str]] = {
     "podcast_mcp.cli.cut_speech": {
         "podcast_mcp.edits.audio_check_override",
@@ -81,14 +81,6 @@ _ADAPTER_DOMAIN_ALLOWLIST: dict[str, set[str]] = {
         "podcast_mcp.edits.timeline_span",
         "podcast_mcp.engines.session_timeline",
         "podcast_mcp.engines.utterance_runs",
-    },
-    "podcast_mcp.gui.pending_mapper": {
-        "podcast_mcp.edits.cut_policy",
-        "podcast_mcp.edits.pending_preview",
-        "podcast_mcp.edits.range_target",
-        "podcast_mcp.edits.tighten_hits",
-        "podcast_mcp.edits.timeline_span",
-        "podcast_mcp.engines.session_timeline",
     },
     "podcast_mcp.gui.routes.document": {
         "podcast_mcp.edits.bleed_restore_targets",

@@ -132,6 +132,10 @@ if TYPE_CHECKING:
         OffSpeakerSummary,
     )
     from podcast_mcp.services.document.overlap_results import OverlapDuplicateReport
+    from podcast_mcp.services.document.pending_mapper import (
+        PendingEditTimelineRow,
+        map_pending_edits_to_timeline,
+    )
     from podcast_mcp.services.document.play import PlayRequest, PlayService, TransportPath
     from podcast_mcp.services.document.play_compose_results import (
         AuditionContextReport,
@@ -335,6 +339,7 @@ __all__ = [
     "OffSpeakerSummary",
     "OverlapDuplicateReport",
     "PasteSegmentResult",
+    "PendingEditTimelineRow",
     "PendingPreviewSpan",
     "PlayRequest",
     "PlayService",
@@ -413,6 +418,7 @@ __all__ = [
     "describe_fields",
     "drain_approval_warm",
     "insert_saved_segment",
+    "map_pending_edits_to_timeline",
     "parse_range",
     "plan_archive",
     "preview_segment_insert",
@@ -524,7 +530,9 @@ _MODULE_BY_NAME = {
     "PENDING_PREVIEW_PAD_DEFAULT_SEC": "play_pending",
     "PENDING_PREVIEW_PAD_MAX_SEC": "play_pending",
     "PENDING_PREVIEW_PAD_MIN_SEC": "play_pending",
+    "PendingEditTimelineRow": "pending_mapper",
     "PendingPreviewSpan": "play_pending",
+    "map_pending_edits_to_timeline": "pending_mapper",
     "PlayRequest": "play",
     "PlayService": "play",
     "TransportPath": "play",

@@ -6,6 +6,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from typing_extensions import TypedDict
+
 from podcast_mcp.edits.cut_policy import review_fields
 from podcast_mcp.edits.pending_preview import preview_window_for_edit
 from podcast_mcp.edits.range_target import range_is_current
@@ -32,6 +34,66 @@ _PENDING_OP_TYPES = frozenset(
 )
 
 
+class _UnsureFields(TypedDict, total=False):
+    unsure_words: Sequence[Mapping[str, Any]]
+    unsure_count: int
+
+
+class _ProposalFields(TypedDict, total=False):
+    kind: str
+    sound_kind: str | None
+    label: str | None
+    suggested_action: str | None
+    chapter_title: str | None
+    chapter_url: str | None
+    ducking_depth_db: float | None
+    ducking_region_count: int | None
+    point_count: int | None
+
+
+class PendingEditTimelineRow(TypedDict, total=False):
+    """Timeline-mapped pending edit row returned to the DAW projection."""
+
+    exact_range: dict[str, Any] | None
+    id: str
+    author: str | None
+    track_id: str
+    track_ids: list[str]
+    type: str
+    reason: str | None
+    source_start: float | None
+    source_end: float | None
+    timeline_start: float | None
+    timeline_end: float | None
+    source_start_timeline: float | None
+    source_end_timeline: float | None
+    timeline_spans: list[dict[str, float]]
+    mappable: bool
+    suggest_reason: str | None
+    crossfade_ms: float | None
+    boundary_mode: str | None
+    cut_confidence: float | None
+    review_required: bool
+    applied: bool
+    timebase: str
+    scope: str
+    join_risk: dict[str, Any] | None
+    harsh: bool
+    listen_one_by_one: bool
+    unsure_words: Sequence[Mapping[str, Any]]
+    unsure_count: int
+    kind: str
+    sound_kind: str | None
+    label: str | None
+    suggested_action: str | None
+    chapter_title: str | None
+    chapter_url: str | None
+    ducking_depth_db: float | None
+    ducking_region_count: int | None
+    point_count: int | None
+    why: str | None
+
+
 @dataclass(frozen=True, slots=True)
 class _MappedSpan:
     mappable: bool
@@ -48,7 +110,7 @@ class _MappedSpan:
 
 def _unsure_fields(
     unsure_words: Mapping[str, Sequence[Mapping[str, Any]]] | None, edit_id: str
-) -> dict[str, Any]:
+) -> _UnsureFields:
     if unsure_words is None:
         return {}
     words = unsure_words.get(edit_id, [])
@@ -80,7 +142,7 @@ def _resolve_track_ids(
     return (decision.track_id or ""), ids
 
 
-def _proposal_fields(decision: EditDecision) -> dict[str, Any]:
+def _proposal_fields(decision: EditDecision) -> _ProposalFields:
     if decision.type == EditDecisionType.ADD_CHAPTER:
         ch = decision.chapter_proposal
         return {
@@ -117,7 +179,13 @@ def _proposal_fields(decision: EditDecision) -> dict[str, Any]:
             "suggested_action": None,
             "point_count": point_count,
         }
-    return dict(review_fields(decision.reason))
+    fields = review_fields(decision.reason)
+    return {
+        "kind": fields["kind"],
+        "sound_kind": fields["sound_kind"],
+        "label": fields["label"],
+        "suggested_action": fields["suggested_action"],
+    }
 
 
 def _timeline_span_for_op(decision: EditDecision) -> _MappedSpan:
@@ -237,12 +305,12 @@ def _map_one_decision(
     speaker_names: Mapping[str, str | None],
     decision: EditDecision,
     unsure_words: Mapping[str, Sequence[Mapping[str, Any]]] | None,
-) -> dict[str, Any]:
+) -> PendingEditTimelineRow:
     type_val = decision.type.value if hasattr(decision.type, "value") else str(decision.type)
     span = _map_decision_spans(project, timeline, decision, type_val)
     track_id, track_ids = _resolve_track_ids(decision, span.exact_range_track_ids)
     preview = preview_window_for_edit(project, decision)
-    return {
+    row: PendingEditTimelineRow = {
         "exact_range": decision.exact_range.model_dump(mode="json")
         if decision.exact_range
         else None,
@@ -271,10 +339,11 @@ def _map_one_decision(
         "join_risk": join_risk_from_decision(decision),
         "harsh": is_harsh_tighten_hit(decision),
         "listen_one_by_one": is_listen_one_by_one_hit(decision),
-        **_unsure_fields(unsure_words, decision.id),
-        **_proposal_fields(decision),
         "why": why_line(decision, speaker_name=speaker_names.get(track_id)),
     }
+    row.update(_unsure_fields(unsure_words, decision.id))
+    row.update(_proposal_fields(decision))
+    return row
 
 
 def map_pending_edits_to_timeline(
@@ -292,6 +361,6 @@ def map_pending_edits_to_timeline(
     timeline = SessionTimeline(project)
     speaker_names = {t.id: t.speaker for t in project.tracks}
     return [
-        _map_one_decision(project, timeline, speaker_names, decision, unsure_words)
+        dict(_map_one_decision(project, timeline, speaker_names, decision, unsure_words))
         for decision in decisions
     ]

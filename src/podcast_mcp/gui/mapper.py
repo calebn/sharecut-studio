@@ -25,9 +25,6 @@ from podcast_mcp.engines.utterance_runs import (
     utterance_text,
     word_in_source_window,
 )
-from podcast_mcp.gui.pending_mapper import (
-    map_pending_edits_to_timeline as map_pending_edits_to_timeline,
-)
 from podcast_mcp.models import (
     AppliedEditRecord,
     Clip,
@@ -35,6 +32,9 @@ from podcast_mcp.models import (
     Transcript,
 )
 from podcast_mcp.services.collaboration import GuestWords
+from podcast_mcp.services.document import (
+    map_pending_edits_to_timeline as map_pending_edits_to_timeline,
+)
 from podcast_mcp.util.intervals import HalfOpenIntervalIndex
 from podcast_mcp.util.timebase import TimelineSec
 

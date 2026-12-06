@@ -106,14 +106,14 @@ Review lists every unsure word as its own item, whether or not the transcript ch
 | `repeat` | `repetition` |
 | `false-start` | `restart` |
 | `sound` | `acoustic`, `laugh`, `possible_word` |
-| `proposal` | `null` (`add_chapter`, `apply_ducking`, `set_envelope` proposals from `gui/pending_mapper.py`) |
+| `proposal` | `null` (`add_chapter`, `apply_ducking`, `set_envelope` proposals from `services/document/pending_mapper.py`) |
 | `other` | `null` (missing or unrecognized reason) |
 
 `types/project.ts` types the union as `PendingKind`. The Review stage maps `PendingKind` to its `DecisionKind` vocabulary (`proposal` maps to the non-bulk `Proposals` group with `Approve` / `Reject` and `0` saved seconds). Every row of the sound table in `cut_policy.py` has a reason code that produces it, so `sound_kind` is one of `filler`, `pause`, `repetition`, `restart`, `acoustic`, `laugh` or `possible_word`.
 
 ### Timeline-clock pending proposals (`add_chapter`, `apply_ducking`, `set_envelope`)
 
-`gui/pending_mapper.py::map_pending_edits_to_timeline` (re-exported by `gui/mapper.py` and `gui/__init__.py`) maps timeline-clock proposal operations without source-clock bounds (`source_start: null`, `source_end: null`, `source_start_timeline: null`, `source_end_timeline: null`, `timebase: "timeline"`, `mappable: true`, `kind: "proposal"`, `suggested_action: null`) and attaches proposal metadata onto each `PendingEditView` row:
+`services/document/pending_mapper.py::map_pending_edits_to_timeline` (re-exported by `services/document`, `gui/mapper.py`, and `gui/__init__.py`) maps timeline-clock proposal operations without source-clock bounds (`source_start: null`, `source_end: null`, `source_start_timeline: null`, `source_end_timeline: null`, `timebase: "timeline"`, `mappable: true`, `kind: "proposal"`, `suggested_action: null`) and attaches proposal metadata onto each `PendingEditView` row:
 
 - `add_chapter`: `track_id: ""`, `track_ids: []`, `label: "Chapter"`, `chapter_title`, `chapter_url`.
 - `apply_ducking`: `track_ids` (from `decision.track_ids` / `target_track_ids` / `proposal.track_ids`), `track_id: track_ids[0] ?? ""`, `label: "Music ducking"`, `ducking_depth_db`, `ducking_region_count`, `point_count`.
