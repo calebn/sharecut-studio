@@ -39,6 +39,7 @@ import {
 } from "./feedbackActionFocus";
 import { useToastDock } from "./toastDock";
 import { undoneText } from "./undoneText";
+import { useToastProgress } from "./useToastProgress";
 
 /** Safari reports a fully shown card a hair under 1 at fractional zoom or toolbar heights. */
 const VISIBLE_RATIO = 0.95;
@@ -72,6 +73,7 @@ export function FeedbackToast({ host = null }: { host?: HTMLElement | null }) {
   }));
   // An edit still on its way may make this toast's entry stale once it lands.
   // A press waits for it and runs only if the entry is still the newest step.
+  const progress = useToastProgress(toast);
   const saving = useDocumentBusy(projectPath);
   const waiting = useWaitingMove(projectPath);
   const [undoing, setUndoing] = useState(false);
@@ -88,6 +90,8 @@ export function FeedbackToast({ host = null }: { host?: HTMLElement | null }) {
     return region;
   });
   const returnFocusRef = useRef<HTMLElement | null>(null);
+  const progressOriginRef = useRef<HTMLElement | null>(null);
+  const stopDeferredReturn = useRef<(() => void) | null>(null);
   const remembered = portal.querySelector<HTMLElement>(
     `[${FEEDBACK_FOCUS_ATTRIBUTE}]`,
   );
@@ -117,9 +121,13 @@ export function FeedbackToast({ host = null }: { host?: HTMLElement | null }) {
         .querySelector(`[${FEEDBACK_FOCUS_ATTRIBUTE}]`)
         ?.removeAttribute(FEEDBACK_FOCUS_ATTRIBUTE);
       returnFocusRef.current = null;
+      progressOriginRef.current = null;
+      stopDeferredReturn.current?.();
+      stopDeferredReturn.current = null;
     };
     const rememberFocus = (event: FocusEvent) => {
       if (event.target instanceof HTMLElement) {
+        const previous = returnFocusRef.current;
         forgetFocus();
         if (
           portal.contains(event.target) &&
@@ -127,10 +135,20 @@ export function FeedbackToast({ host = null }: { host?: HTMLElement | null }) {
         ) {
           event.target.setAttribute(FEEDBACK_FOCUS_ATTRIBUTE, "");
           const toast = useDawStore.getState().feedbackToast;
+          if (toast?.progressJob)
+            progressOriginRef.current = toast.returnFocus?.() ?? null;
+          const related =
+            event.relatedTarget instanceof HTMLElement
+              ? event.relatedTarget
+              : null;
           returnFocusRef.current =
-            (toast?.reverse?.share
+            (toast?.reverse?.share || toast?.progressJob
               ? restoreOrigin(toast.returnFocus?.() ?? null)
-              : null) ?? currentSheetClose(portal.parentElement);
+              : null) ??
+            (toast?.progressJob && related
+              ? restoreOrigin(portal.contains(related) ? previous : related)
+              : null) ??
+            currentSheetClose(portal.parentElement);
         }
       }
     };
@@ -153,6 +171,7 @@ export function FeedbackToast({ host = null }: { host?: HTMLElement | null }) {
       document.removeEventListener("focusin", rememberFocus);
       document.removeEventListener("pointerdown", outsidePointer, true);
       unsubscribe();
+      stopDeferredReturn.current?.();
     };
   }, [portal]);
 
@@ -248,14 +267,48 @@ export function FeedbackToast({ host = null }: { host?: HTMLElement | null }) {
     )
       return;
     focused.removeAttribute(FEEDBACK_FOCUS_ATTRIBUTE);
-    const target = restoreOrigin(origin) ?? currentSheetClose(host);
+    const target =
+      restoreOrigin(returnFocusRef.current) ??
+      restoreOrigin(origin) ??
+      currentSheetClose(host);
     returnFocusRef.current = null;
     const active = document.activeElement;
-    if (
-      isValidFocusTarget(target) &&
-      (active === focused || active === document.body)
-    )
+    if (active !== focused && active !== document.body) return;
+    if (isValidFocusTarget(target)) {
       target.focus({ preventScroll: true });
+      return;
+    }
+    // The initiating Export button is temporarily disabled while cancelling.
+    // Keep focus on the toast's Dismiss until the original control is usable.
+    const progressOrigin = progressOriginRef.current;
+    const fallback = portal.querySelector<HTMLElement>("[data-toast-dismiss]");
+    if (
+      !progressOrigin?.isConnected ||
+      !progressOrigin.matches(":disabled, [aria-disabled='true']") ||
+      modalOpen() ||
+      !isValidFocusTarget(fallback)
+    )
+      return;
+    fallback.focus({ preventScroll: true });
+    const restore = () => {
+      const active = document.activeElement;
+      if (active !== fallback || !progressOrigin.isConnected || modalOpen()) {
+        observer.disconnect();
+        return;
+      }
+      const target = restoreOrigin(progressOrigin);
+      if (target) {
+        observer.disconnect();
+        target.focus({ preventScroll: true });
+      }
+    };
+    const observer = new MutationObserver(restore);
+    observer.observe(progressOrigin, {
+      attributes: true,
+      attributeFilter: ["disabled", "aria-disabled"],
+    });
+    stopDeferredReturn.current = () => observer.disconnect();
+    restore();
   });
 
   const toastReturn = useRef<HTMLElement | null>(null);
@@ -481,6 +534,7 @@ export function FeedbackToast({ host = null }: { host?: HTMLElement | null }) {
             preventScroll: true,
           });
       }}
+      progress={progress ?? undefined}
       onUndo={onUndo}
       timeoutMs={toast?.dwellMs ?? undefined}
       restartKey={retired}

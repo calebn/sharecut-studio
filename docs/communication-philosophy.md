@@ -402,7 +402,10 @@ the empty state, not a separate discovery task.
   Status row on Deliver, the presence avatars, the Needs attention summary, a job failure row, or the open touch target chooser, whose count its menu name carries and whose lift hint its caption shows) passes
   `{ toast: false }`. A job with no persistent row toasts instead: Edit's
   Export shows "Exporting 0:01–0:03 (full mix)…" with Cancel while it runs,
-  "Cancelling export…" after Cancel, and its outcome replaces that toast in
+  a phase subtitle and elapsed time after two seconds, and a hairline for known
+  progress. Only phase changes and quarter-progress milestones speak through
+  the existing live region without replacing the toast.
+  The toast shows "Cancelling export…" after Cancel, and its outcome replaces that toast in
   the same place ("Exported …", "Export cancelled." or "Couldn't export … Try
   Export again."). The running toast can be dismissed; Cancel export stays on
   the Action bar. The open Invite sheet's status line is that exception:
@@ -737,6 +740,7 @@ shipped at the port; #1031 shipped it. The adjacent MCP note shipped in #1027.
 
 ## Changelog
 
+- 2026-12-06 Edit range Export adds the approved compact progress row inside its running toast (#5225): the phase, elapsed after two seconds, and a determinate hairline follow its own job. Phase and quarter-progress milestones are spoken through the existing live region; when Cancel disappears, focus returns to the valid originating control or the control from which the action was reached. If Export is temporarily disabled, Dismiss holds focus until Export is usable again, unless focus has since moved.
 - 2026-12-04 Editor guests see **Updating mix** while the host's premix rebuilds (#3605, owner decision `cmsg_01JPrLKppEDPeYGwF77MLf6JNTEWB82RLvz5fgT8ZKMxdo`): `render_status.premix.rebuilding` (derived from the live `render_preview` job and capped by `rebuilding_until`) pushes to open sessions on job start and end. An open Editor link shows the **Updating mix** pill in place of **Mix out of date**; Viewer and Commenter links stay on their frozen review version without change.
 - 2026-12-03 Edit's Export says it is running, failed or was cancelled (#5225): while it runs, a toast reads "Exporting 0:01–0:03 (full mix)…" (or "Exporting the full mix…") with Cancel, and the Action bar's Cancel export shows a stop glyph; after Cancel it reads "Cancelling export…", then "Export cancelled." when nothing was written. A job that fails says "Couldn't export 0:01–0:03 (full mix). Try Export again." and never the server's text; a lost connection says "Lost track of the export. It may still finish; check Deliver." A failed cancel keeps a toast with Cancel. The running toast can be dismissed, and an Undo toast from an earlier edit gives way to it (Undo stays on Mod+Z and History). No new term.
 - 2026-12-03 Home (`Get ShareCut ready`) and the `Models` sheet now share the same missing and compatible-version audio-tools titles (`"Audio tools are missing."`, `"Audio tools need a compatible version."`, `"ShareCut's audio tools are missing."`), recovery guidance, and setup guide link (shown in a browser or source install, omitted on desktop and iPhone) (#4025). Edited the Audio tools term.

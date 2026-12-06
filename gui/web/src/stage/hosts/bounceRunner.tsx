@@ -204,6 +204,11 @@ export function BounceRunnerProvider({ children }: { children: ReactNode }) {
                   action: { label: "Cancel", run: cancelFromToast },
                   dwellMs: CUE_DWELL_MS,
                   returnFocus,
+                  progressJob: {
+                    id: job.id,
+                    projectPath: path,
+                    projectEpoch: epoch,
+                  },
                 });
               },
             },
@@ -331,13 +336,16 @@ export function BounceRunnerProvider({ children }: { children: ReactNode }) {
           action: { label: "Cancel", run: cancelFromToast },
           dwellMs: CUE_DWELL_MS,
           returnFocus,
+          ...(projectPath
+            ? { progressJob: { id: r.jobId, projectPath, projectEpoch } }
+            : {}),
         });
       } else {
         announceStatus(message, { tone: "error" });
       }
     }
     return { status: "ok" };
-  }, [announceStatus, showCue, cancelFromToast]);
+  }, [announceStatus, showCue, cancelFromToast, projectPath, projectEpoch]);
 
   useEffect(() => {
     cancelRef.current = cancel;

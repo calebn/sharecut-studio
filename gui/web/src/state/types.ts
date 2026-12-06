@@ -196,6 +196,7 @@ export interface FeedbackToast {
   /** Says what a gesture is doing; it clears when the gesture ends or the mode changes. */
   gesture: boolean;
   action: ToastAction | null;
+  progressJob?: ToastProgressJob;
   /** What kind of edit the toast reports; consecutive edits of one kind merge. */
   kind: ToastKind | null;
   /** The edits folded into this toast, newest first (`entries[0]` is `undo`); null for a lone edit. */
@@ -257,8 +258,15 @@ export type ToastAction = {
   run: () => void | Promise<void>;
 };
 
+export type ToastProgressJob = {
+  id: string;
+  projectPath: string;
+  projectEpoch: number;
+};
+
 export interface AnnounceOptions {
   action?: ToastAction;
+  progressJob?: ToastProgressJob;
   /** Edits of the same kind announced back to back fold into one toast. */
   kind?: ToastKind;
   /** Offer Undo on the toast for this entry (the command reply's `replyHistoryHead`). */
