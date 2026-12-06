@@ -125,7 +125,7 @@ export function FeedValue({ field, fact, edit, onEdit }: Props) {
         onEnd={end}
         group={{
           wrapper: { className: "fd-editing", "data-field": field },
-          renderActions: ({ save, cancel, cancelOnEscape }) => (
+          renderActions: ({ save, cancel }) => (
             <div className="fd-editing-actions">
               <span id={hint} className="fd-hint">
                 Enter to save, Esc to cancel
@@ -134,7 +134,6 @@ export function FeedValue({ field, fact, edit, onEdit }: Props) {
                 <Button
                   variant="link"
                   onMouseDown={(event) => event.preventDefault()}
-                  onKeyDown={cancelOnEscape}
                   onClick={() => cancel(handBack)}
                 >
                   {spec.reset}
@@ -143,7 +142,6 @@ export function FeedValue({ field, fact, edit, onEdit }: Props) {
               <Button
                 className="fd-done"
                 onMouseDown={(event) => event.preventDefault()}
-                onKeyDown={cancelOnEscape}
                 onClick={save}
               >
                 Done

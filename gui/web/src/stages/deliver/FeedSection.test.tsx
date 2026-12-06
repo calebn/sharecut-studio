@@ -168,6 +168,17 @@ describe("FeedSection", () => {
     expect(field).toHaveFocus();
     expect(field).toHaveValue("Nobody asked the river pinned draft");
     expect(onAction).toHaveBeenCalledTimes(1);
+    await user.keyboard("{Escape}");
+    expect(
+      screen.queryByRole("textbox", { name: "Edit episode title" }),
+    ).toBeNull();
+    const reopened = screen.getByRole("button", {
+      name: "Nobody asked the river pinned",
+    });
+    expect(reopened).toHaveFocus();
+    expect(onAction).toHaveBeenCalledTimes(1);
+    await user.click(reopened);
+    await user.keyboard("{End} draft");
     await user.tab();
     await user.tab();
     await user.keyboard("{Enter}");
@@ -198,17 +209,6 @@ describe("FeedSection", () => {
       [edit("set", "item.title", "Nobody asked the river pinned")],
       [edit("unset", "item.title")],
     ]);
-    expect(title()).toHaveFocus();
-  });
-
-  it("Escape on an edit action discards the draft without an edit", async () => {
-    const { user, onAction } = setup();
-    await user.click(title());
-    await user.keyboard("{End} draft");
-    await user.tab();
-    expect(screen.getByRole("button", { name: "Done" })).toHaveFocus();
-    await user.keyboard("{Escape}");
-    expect(onAction).not.toHaveBeenCalled();
     expect(title()).toHaveFocus();
   });
 
