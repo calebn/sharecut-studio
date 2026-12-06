@@ -34,6 +34,7 @@ from podcast_mcp.services.document_sync import (
     DocumentSyncService,
     document_db_path,
     note_render_metadata_save,
+    submit_system_mutation,
 )
 from podcast_mcp.services.document_sync.commands import DocumentCommand
 from podcast_mcp.services.document_sync.errors import DocumentConflictError
@@ -603,3 +604,198 @@ def test_ensure_premix_records_render_save_only_without_concurrent_edits(
     )
     assert conflict.status_code == 409
     assert conflict.headers["X-Sharecut-Error-Code"] == "client_outdated"
+
+
+def test_cache_metadata_system_mutations_preserve_expected_file_unit_and_http(
+    minimal_project: Path,
+) -> None:
+    app = create_app(served_project=minimal_project)
+    client = TestClient(app)
+
+    state = client.get("/api/document/state", params={"path": str(minimal_project)})
+    assert state.status_code == 200
+    pre_cache_file = state.json()["file"]
+
+    submit_system_mutation(
+        ProjectWorkspace.open(minimal_project),
+        "save proxy manifest",
+        lambda p: setattr(p.render, "reconciliation_stale", True),
+        mode="save",
+        client_id="system:proxy",
+        projection="shell",
+    )
+    after_proxy = _file_wire(minimal_project)
+    assert after_proxy != pre_cache_file
+    check_expected_file(pre_cache_file, after_proxy, project_path=minimal_project)
+
+    submit_system_mutation(
+        ProjectWorkspace.open(minimal_project),
+        "encode review mp3",
+        lambda p: setattr(p.render, "reconciliation_stale", False),
+        mode="mutate",
+        client_id="system:review_media",
+        projection="full",
+    )
+    after_review_media = _file_wire(minimal_project)
+    assert after_review_media != after_proxy
+    check_expected_file(pre_cache_file, after_review_media, project_path=minimal_project)
+
+    resp = client.post(
+        "/api/document/command",
+        params={"path": str(minimal_project)},
+        json=_comment_body(
+            command_id="cmd-after-media-cache",
+            client_seq=1,
+            expected_file=pre_cache_file,
+        ),
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["ok"] is True
+    assert len(load_project(minimal_project).comments) == 1
+
+
+def test_guest_editor_command_succeeds_after_proxy_manifest_system_save(
+    minimal_project: Path, sample_wav: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("PODCAST_CONFIG_DIR", str(tmp_path / "cfg"))
+    ws = ProjectWorkspace.open(minimal_project)
+    artifacts = minimal_project.parent / "artifacts"
+    artifacts.mkdir(parents=True, exist_ok=True)
+    (artifacts / "premix.wav").write_bytes(sample_wav.read_bytes())
+    version = ReviewService(ws).publish(label="proxy-cache")
+    token = ShareService(ws).create(
+        review_version_id=version["id"],
+        capabilities=capabilities_for_role(ReviewRole.EDITOR),
+    )["token"]
+
+    app = create_app(served_project=minimal_project)
+    client = TestClient(app)
+    pre_proxy_file = _file_wire(minimal_project)
+
+    submit_system_mutation(
+        ProjectWorkspace.open(minimal_project),
+        "save proxy manifest",
+        lambda p: setattr(p.render, "reconciliation_stale", True),
+        mode="save",
+        client_id="system:proxy",
+        projection="shell",
+    )
+    assert _file_wire(minimal_project) != pre_proxy_file
+
+    ok = client.post(
+        f"/api/review/{token}/daw/document/command",
+        json={
+            "client_id": "guest-1",
+            "client_seq": 1,
+            "command_id": "guest-cmd-after-proxy",
+            "role": "guest",
+            "type": "AddChapter",
+            "payload": {"title": "After Proxy Cache", "time": 1.0},
+            "expected_file": pre_proxy_file,
+        },
+    )
+    assert ok.status_code == 200, ok.text
+    assert ok.json()["ok"] is True
+    assert any(ch.title == "After Proxy Cache" for ch in load_project(minimal_project).chapters)
+
+
+def test_editorial_system_mutation_still_triggers_409_client_outdated(
+    minimal_project: Path,
+) -> None:
+    app = create_app(served_project=minimal_project)
+    client = TestClient(app)
+
+    state = client.get("/api/document/state", params={"path": str(minimal_project)})
+    assert state.status_code == 200
+    stale_file = state.json()["file"]
+
+    submit_system_mutation(
+        ProjectWorkspace.open(minimal_project),
+        "editorial system save",
+        lambda p: setattr(p, "name", "Editorial System Rename"),
+        mode="save",
+        client_id="system:episode",
+    )
+    after_editorial = _file_wire(minimal_project)
+    assert after_editorial != stale_file
+
+    with pytest.raises(DocumentConflictError) as exc_info:
+        check_expected_file(stale_file, after_editorial, project_path=minimal_project)
+    assert exc_info.value.code == "client_outdated"
+
+    conflict = client.post(
+        "/api/document/command",
+        params={"path": str(minimal_project)},
+        json=_comment_body(
+            command_id="cmd-after-editorial-system",
+            client_seq=1,
+            expected_file=stale_file,
+        ),
+    )
+    assert conflict.status_code == 409
+    assert conflict.headers["X-Sharecut-Error-Code"] == "client_outdated"
+
+    ok = client.post(
+        "/api/document/command",
+        params={"path": str(minimal_project)},
+        json=_comment_body(
+            command_id="cmd-after-editorial-system",
+            client_seq=1,
+            expected_file=after_editorial,
+        ),
+    )
+    assert ok.status_code == 200, ok.text
+    assert ok.json()["ok"] is True
+
+
+def test_proxy_system_save_after_external_edit_still_rejects_pre_external_stamp(
+    minimal_project: Path,
+) -> None:
+    app = create_app(served_project=minimal_project)
+    client = TestClient(app)
+
+    state = client.get("/api/document/state", params={"path": str(minimal_project)})
+    assert state.status_code == 200
+    pre_external_file = state.json()["file"]
+
+    post_external_file = _bump_project_on_disk(minimal_project, name="External Before Proxy")
+
+    submit_system_mutation(
+        ProjectWorkspace.open(minimal_project),
+        "save proxy manifest",
+        lambda p: setattr(p.render, "reconciliation_stale", True),
+        mode="save",
+        client_id="system:proxy",
+        projection="shell",
+    )
+    after_proxy = _file_wire(minimal_project)
+    assert after_proxy != post_external_file
+
+    with pytest.raises(DocumentConflictError) as exc_info:
+        check_expected_file(pre_external_file, after_proxy, project_path=minimal_project)
+    assert exc_info.value.code == "client_outdated"
+    check_expected_file(post_external_file, after_proxy, project_path=minimal_project)
+
+    conflict = client.post(
+        "/api/document/command",
+        params={"path": str(minimal_project)},
+        json=_comment_body(
+            command_id="cmd-pre-external",
+            client_seq=1,
+            expected_file=pre_external_file,
+        ),
+    )
+    assert conflict.status_code == 409
+    assert conflict.headers["X-Sharecut-Error-Code"] == "client_outdated"
+
+    ok = client.post(
+        "/api/document/command",
+        params={"path": str(minimal_project)},
+        json=_comment_body(
+            command_id="cmd-post-external",
+            client_seq=2,
+            expected_file=post_external_file,
+        ),
+    )
+    assert ok.status_code == 200, ok.text
+    assert ok.json()["ok"] is True
