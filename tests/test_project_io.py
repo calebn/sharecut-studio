@@ -3,9 +3,11 @@ from __future__ import annotations
 import json
 import logging
 import os
+from pathlib import Path
 
 import pytest
 
+from podcast_mcp.models import EpisodeProject, save_project
 from podcast_mcp.project.io import (
     RETIRED_PROJECT_FILENAME,
     adopt_retired_entry_file,
@@ -376,3 +378,241 @@ def test_rewrite_workspace_dir_rejects_non_object(tmp_path):
         raise AssertionError("expected ValueError")
     except ValueError as exc:
         assert "JSON object" in str(exc)
+
+
+def _rich_serialization_project(tmp_path: Path) -> EpisodeProject:
+    from podcast_mcp.models.clip_timing import ClipTiming, QuietSpan, TimingStep
+    from podcast_mcp.models.episode import (
+        ArchivedTranscriptWord,
+        Clip,
+        ClipBleedRestore,
+        ClipJoinMode,
+        ClipMuteRegion,
+        ClipOffSpeakerMuteRegion,
+        CombinedTranscript,
+        CombinedUtterance,
+        FadeCurve,
+        MediaAsset,
+        SegmentRef,
+        SourceSpan,
+        Track,
+        Transcript,
+        TranscriptWord,
+    )
+
+    project = EpisodeProject.create("Café — 日本語 🎙️", str(tmp_path))
+    project.tracks = [
+        Track(
+            id="host",
+            label="Host Café",
+            speaker="Host Café",
+            media=MediaAsset(path="raw/host.wav", duration_sec=60.0),
+        )
+    ]
+    explicit_empty = Clip.model_validate(
+        {
+            "id": "c_explicit_empty",
+            "track_id": "host",
+            "source_start": 5.0,
+            "source_end": 10.0,
+            "timeline_start": 5.0,
+            "off_speaker_mute_regions": [],
+            "bleed_restore": None,
+        }
+    )
+    non_default = Clip(
+        id="c_full",
+        track_id="host",
+        source_start=10.0,
+        source_end=20.0,
+        timeline_start=10.0,
+        fade_in_ms=15,
+        fade_out_ms=25,
+        fade_in_curve=FadeCurve.EQUAL_POWER,
+        fade_out_curve=FadeCurve.S,
+        gain_db=-3.5,
+        join_in_mode=ClipJoinMode.CROSSFADE,
+        mute_regions=[ClipMuteRegion(start_s=11.0, end_s=11.5, gain_db=-12.0)],
+        off_speaker_mute_regions=[
+            ClipOffSpeakerMuteRegion(start_s=12.0, end_s=12.5, fade_out_ms=5, fade_in_ms=5)
+        ],
+        bleed_restore=ClipBleedRestore(
+            source_sha256="b" * 64, regions=[SourceSpan(start_s=12.0, end_s=12.5)]
+        ),
+        timing=ClipTiming(
+            steps=[
+                TimingStep(
+                    at=15.0,
+                    delta_sec=-0.25,
+                    quiet=QuietSpan(start_s=14.8, end_s=15.5),
+                )
+            ]
+        ),
+        segment_ref=SegmentRef(segment_id="intro", version=2, content_sha256="c" * 64),
+    )
+    project.clips = [
+        Clip(id="c_default", track_id="host", source_start=0.0, source_end=5.0, timeline_start=0.0),
+        explicit_empty,
+        non_default,
+    ]
+    project.transcripts = [
+        Transcript(
+            track_id="host",
+            language="en",
+            asr_language="en",
+            vocabulary_revision="v1",
+            audio_sha256="a" * 64,
+            audio_size=1024,
+            audio_mtime_ns=123456789,
+            words=[
+                TranscriptWord(
+                    text='café\n"quoted"\\日本語 🎙️',
+                    start=0.0,
+                    end=0.5,
+                    confidence=0.91,
+                    trimmed_from=(0.0, 0.6),
+                ),
+                TranscriptWord(text="world", start=0.6, end=1.0, suppressed=True),
+            ],
+            archived_words=[
+                ArchivedTranscriptWord(
+                    ordinal=1,
+                    word=TranscriptWord(text="archived", start=0.5, end=0.6),
+                )
+            ],
+        )
+    ]
+    project.combined_transcript = CombinedTranscript(
+        utterances=[
+            CombinedUtterance(
+                track_id="host",
+                speaker="Host Café",
+                start=0.0,
+                end=1.0,
+                text="café world 🎙️",
+            )
+        ]
+    )
+    return project
+
+
+def test_save_project_matches_pydantic_model_dump_json_bit_for_bit(tmp_path):
+    project = _rich_serialization_project(tmp_path)
+    for join_fade_max_ms in (None, 40):
+        project.timeline.join_fade_max_ms = join_fade_max_ms
+        saved_path = save_project(project, tmp_path / "episode.sharecut")
+        portable = project.model_copy(
+            update={"meta": project.meta.model_copy(update={"workspace_dir": "."})}
+        )
+        expected = portable.model_dump_json(indent=2, by_alias=True).encode("utf-8")
+        actual = saved_path.read_bytes()
+        assert actual == expected
+        assert json.loads(actual) == json.loads(expected)
+        # Second warm save reuses memoized transcript bytes with identical output.
+        save_project(project, tmp_path / "episode.sharecut")
+        assert saved_path.read_bytes() == expected
+
+
+def test_clip_and_timeline_fast_json_cover_all_model_fields():
+    from podcast_mcp.models.episode import Clip, TimelineSection
+
+    assert set(Clip.model_fields) == {
+        "id",
+        "track_id",
+        "source_start",
+        "source_end",
+        "timeline_start",
+        "source_id",
+        "fade_in_ms",
+        "fade_out_ms",
+        "fade_in_curve",
+        "fade_out_curve",
+        "gain_db",
+        "join_in_mode",
+        "mute_regions",
+        "off_speaker_mute_regions",
+        "bleed_restore",
+        "timing",
+        "segment_ref",
+    }
+    assert set(TimelineSection.model_fields) == {
+        "duration_sec",
+        "tracks",
+        "clips",
+        "join_fade_max_ms",
+    }
+
+
+def test_transcript_serialization_cache_invalidates_on_word_scalar_and_archive_edits(tmp_path):
+    from podcast_mcp.models.episode import ArchivedTranscriptWord, Transcript, TranscriptWord
+
+    project = _rich_serialization_project(tmp_path)
+    out = tmp_path / "episode.sharecut"
+
+    def assert_matches_pydantic() -> dict[str, object]:
+        save_project(project, out)
+        portable = project.model_copy(
+            update={"meta": project.meta.model_copy(update={"workspace_dir": "."})}
+        )
+        expected = portable.model_dump_json(indent=2, by_alias=True).encode("utf-8")
+        actual = out.read_bytes()
+        assert actual == expected
+        return json.loads(actual)
+
+    assert_matches_pydantic()
+    tr = project.transcripts[0]
+
+    # Scalar metadata mutations invalidate cached bytes immediately.
+    tr.language = "fr"
+    assert assert_matches_pydantic()["transcripts"]["per_track"][0]["language"] == "fr"
+    tr.vocabulary_revision = "v2"
+    assert assert_matches_pydantic()["transcripts"]["per_track"][0]["vocabulary_revision"] == "v2"
+    tr.audio_sha256 = "f" * 64
+    tr.audio_size = 2048
+    tr.audio_mtime_ns = 999999
+    tr.user_edited = True
+    assert assert_matches_pydantic()["transcripts"]["per_track"][0]["audio_sha256"] == "f" * 64
+
+    # Word attribute and list mutations invalidate cached bytes immediately.
+    tr.words[0].text = "updated café"
+    assert (
+        assert_matches_pydantic()["transcripts"]["per_track"][0]["words"][0]["text"]
+        == "updated café"
+    )
+    tr.words.append(TranscriptWord(text="extra", start=1.1, end=1.4))
+    assert len(assert_matches_pydantic()["transcripts"]["per_track"][0]["words"]) == 3
+
+    # Archived word list and ordinal/word mutations invalidate cached bytes immediately.
+    tr.archived_words[0].ordinal = 7
+    assert (
+        assert_matches_pydantic()["transcripts"]["per_track"][0]["archived_words"][0]["ordinal"]
+        == 7
+    )
+    tr.archived_words[0].word.text = "archived-updated"
+    assert (
+        assert_matches_pydantic()["transcripts"]["per_track"][0]["archived_words"][0]["word"][
+            "text"
+        ]
+        == "archived-updated"
+    )
+    tr.archived_words.append(
+        ArchivedTranscriptWord(ordinal=8, word=TranscriptWord(text="more", start=2.0, end=2.2))
+    )
+    assert len(assert_matches_pydantic()["transcripts"]["per_track"][0]["archived_words"]) == 2
+
+    # Shallow copy sharing TranscriptWords with changed scalar metadata never returns stale bytes.
+    copied = tr.model_copy(update={"language": "de"})
+    project.transcripts = [copied]
+    assert assert_matches_pydantic()["transcripts"]["per_track"][0]["language"] == "de"
+
+    # Untracked plain list constructed via model_construct bypasses cache safely.
+    untracked = Transcript.model_construct(
+        track_id="host",
+        language="es",
+        words=[TranscriptWord(text="uno", start=0.0, end=0.5)],
+        archived_words=[],
+    )
+    project.transcripts = [untracked]
+    assert assert_matches_pydantic()["transcripts"]["per_track"][0]["words"][0]["text"] == "uno"
+    untracked.words[0].text = "dos"
+    assert assert_matches_pydantic()["transcripts"]["per_track"][0]["words"][0]["text"] == "dos"

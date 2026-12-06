@@ -960,3 +960,129 @@ def test_history_snapshot_cache_invalidates_on_disk_modify_corrupt_and_delete(mi
     py_snap = ProjectStateSnapshot(timeline={"ts": ts, "pair": (1, 2)})
     json_snap = ProjectStateSnapshot.model_validate(json.loads(py_snap.model_dump_json()))
     assert snapshots_equal(py_snap, json_snap) is True
+
+
+def test_write_snapshot_bit_for_bit_parity_and_invalidation(tmp_path):
+    from datetime import UTC, datetime
+
+    from podcast_mcp.models.clip_timing import ClipTiming, QuietSpan, TimingStep
+    from podcast_mcp.models.episode import (
+        ArchivedTranscriptWord,
+        Clip,
+        ClipBleedRestore,
+        ClipJoinMode,
+        ClipMuteRegion,
+        ClipOffSpeakerMuteRegion,
+        CombinedTranscript,
+        CombinedUtterance,
+        FadeCurve,
+        MediaAsset,
+        SegmentRef,
+        SourceSpan,
+        Track,
+        Transcript,
+        TranscriptWord,
+    )
+    from podcast_mcp.models.history import ProjectStateSnapshot
+
+    project = EpisodeProject.create("Snapshot Café 🎙️", str(tmp_path))
+    project.tracks = [Track(id="host", label="Host", media=MediaAsset(path="raw/host.wav"))]
+    project.timeline.join_fade_max_ms = 35
+    project.clips = [
+        Clip(id="c0", track_id="host", source_start=0.0, source_end=4.0, timeline_start=0.0),
+        Clip.model_validate(
+            {
+                "id": "c1",
+                "track_id": "host",
+                "source_start": 4.0,
+                "source_end": 8.0,
+                "timeline_start": 4.0,
+                "off_speaker_mute_regions": [],
+                "bleed_restore": None,
+            }
+        ),
+        Clip(
+            id="c2",
+            track_id="host",
+            source_start=8.0,
+            source_end=14.0,
+            timeline_start=8.0,
+            gain_db=-2.0,
+            fade_in_curve=FadeCurve.EQUAL_POWER,
+            fade_out_curve=FadeCurve.S,
+            join_in_mode=ClipJoinMode.CROSSFADE,
+            mute_regions=[ClipMuteRegion(start_s=9.0, end_s=9.5)],
+            off_speaker_mute_regions=[
+                ClipOffSpeakerMuteRegion(start_s=10.0, end_s=10.5, fade_out_ms=5, fade_in_ms=5)
+            ],
+            bleed_restore=ClipBleedRestore(
+                source_sha256="a" * 64, regions=[SourceSpan(start_s=10.0, end_s=10.5)]
+            ),
+            timing=ClipTiming(
+                steps=[
+                    TimingStep(
+                        at=11.0,
+                        delta_sec=-0.1,
+                        quiet=QuietSpan(start_s=10.8, end_s=11.3),
+                    )
+                ]
+            ),
+            segment_ref=SegmentRef(segment_id="seg", version=1, content_sha256="d" * 64),
+        ),
+    ]
+    project.transcripts = [
+        Transcript(
+            track_id="host",
+            language="en",
+            vocabulary_revision="rev1",
+            words=[TranscriptWord(text="café 日本語", start=0.0, end=0.5, trimmed_from=(0.0, 0.6))],
+            archived_words=[
+                ArchivedTranscriptWord(
+                    ordinal=1, word=TranscriptWord(text="old", start=0.5, end=0.6)
+                )
+            ],
+        )
+    ]
+    project.combined_transcript = CombinedTranscript(
+        utterances=[
+            CombinedUtterance(track_id="host", speaker="Host", start=0.0, end=0.5, text="café")
+        ]
+    )
+
+    # Cold + warm write_snapshot match model_dump_json bit-for-bit.
+    for entry_id in ("cold00000001", "warm00000002"):
+        snap = snapshot_from_project(project)
+        rel = write_snapshot(project, snap, entry_id)
+        expected = snap.model_dump_json(indent=2, by_alias=True).encode("utf-8")
+        assert (tmp_path / rel).read_bytes() == expected
+
+    # Snapshot taken BEFORE mutating transcript still writes the pre-mutation state.
+    snap_before = snapshot_from_project(project)
+    project.transcripts[0].words[0].text = "after-word"
+    project.transcripts[0].language = "de"
+    rel_before = write_snapshot(project, snap_before, "before000003")
+    assert (tmp_path / rel_before).read_bytes() == snap_before.model_dump_json(
+        indent=2, by_alias=True
+    ).encode("utf-8")
+    assert (
+        json.loads((tmp_path / rel_before).read_text(encoding="utf-8"))["transcripts"]["per_track"][
+            0
+        ]["language"]
+        == "en"
+    )
+
+    # Mutating a snapshot dict's scalar metadata invalidates the transcript byte hint safely.
+    snap_mutated = snapshot_from_project(project)
+    snap_mutated.transcripts["per_track"][0]["language"] = "ja"
+    rel_mut = write_snapshot(project, snap_mutated, "mut000000004")
+    assert (tmp_path / rel_mut).read_bytes() == snap_mutated.model_dump_json(
+        indent=2, by_alias=True
+    ).encode("utf-8")
+
+    # Non-normalized manual snapshot with Python types still falls back cleanly.
+    ts = datetime(2026, 5, 1, 12, 0, tzinfo=UTC)
+    manual = ProjectStateSnapshot(timeline={"ts": ts, "pair": (1, 2)})
+    rel_manual = write_snapshot(project, manual, "manual000005")
+    assert (tmp_path / rel_manual).read_bytes() == manual.model_dump_json(
+        indent=2, by_alias=True
+    ).encode("utf-8")

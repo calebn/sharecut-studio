@@ -40,7 +40,12 @@ from podcast_mcp.models.pending_ops import (
     EditTimebase,
     EnvelopeProposal,
 )
-from podcast_mcp.models.project_format import SUPPORTED_PROJECT_VERSION, require_v2_document
+from podcast_mcp.models.project_format import (
+    SUPPORTED_PROJECT_VERSION,
+    portable_project_json_chunks,
+    require_v2_document,
+    write_json_chunks_atomic,
+)
 from podcast_mcp.models.words_revision import (
     bump_words_revision,
     bumps_words_revision,
@@ -357,31 +362,27 @@ class SegmentRef(BaseModel):
     content_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
-def _omit_serialized(data: dict[str, Any], *checks: tuple[str, bool]) -> dict[str, Any]:
-    for key, drop in checks:
-        if drop:
-            data.pop(key, None)
-    return data
+_FADE_CURVE_LINEAR = FadeCurve.LINEAR
 
 
 def _serialize_clip_presence(clip: Clip, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-    return _omit_serialized(
-        handler(clip),
-        (
-            "off_speaker_mute_regions",
-            "off_speaker_mute_regions" not in clip.model_fields_set
-            and not clip.off_speaker_mute_regions,
-        ),
-        (
-            "bleed_restore",
-            "bleed_restore" not in clip.model_fields_set and clip.bleed_restore is None,
-        ),
-        ("gain_db", clip.gain_db == 0.0),
-        ("fade_in_curve", clip.fade_in_curve is FadeCurve.LINEAR),
-        ("fade_out_curve", clip.fade_out_curve is FadeCurve.LINEAR),
-        ("timing", clip.timing is None),
-        ("segment_ref", clip.segment_ref is None),
-    )
+    data: dict[str, Any] = handler(clip)
+    fields_set = clip.__pydantic_fields_set__
+    if not clip.off_speaker_mute_regions and "off_speaker_mute_regions" not in fields_set:
+        data.pop("off_speaker_mute_regions", None)
+    if clip.bleed_restore is None and "bleed_restore" not in fields_set:
+        data.pop("bleed_restore", None)
+    if clip.gain_db == 0.0:
+        data.pop("gain_db", None)
+    if clip.fade_in_curve is _FADE_CURVE_LINEAR:
+        data.pop("fade_in_curve", None)
+    if clip.fade_out_curve is _FADE_CURVE_LINEAR:
+        data.pop("fade_out_curve", None)
+    if clip.timing is None:
+        data.pop("timing", None)
+    if clip.segment_ref is None:
+        data.pop("segment_ref", None)
+    return data
 
 
 class Clip(BaseModel):
@@ -1141,6 +1142,15 @@ class SourceRecording(BaseModel):
     clipping_truncated: bool = False
 
 
+def _serialize_timeline_join_fade(
+    section: TimelineSection, handler: SerializerFunctionWrapHandler
+) -> dict[str, Any]:
+    data: dict[str, Any] = handler(section)
+    if section.join_fade_max_ms is None:
+        data.pop("join_fade_max_ms", None)
+    return data
+
+
 class TimelineSection(BaseModel):
     duration_sec: float | None = None
     tracks: list[Track] = Field(default_factory=list)
@@ -1149,9 +1159,7 @@ class TimelineSection(BaseModel):
 
     # Omit return annotation so Pydantic keeps TimelineSection's schema.
     _serialize_join_fade_limit = model_serializer(mode="wrap")(
-        lambda self, handler: _omit_serialized(
-            handler(self), ("join_fade_max_ms", self.join_fade_max_ms is None)
-        )
+        lambda self, handler: _serialize_timeline_join_fade(self, handler)
     )
 
 
@@ -1925,32 +1933,22 @@ def save_project(project: EpisodeProject, path: Path | None = None) -> Path:
         # A portable copy snapshots the admitted source, then explicitly creates its output.
         # The two scopes do not overlap, and the caller's loaded workspace stays bound.
         with operation(project_ref(project)) if bound is not None else nullcontext():
-            payload = _portable_project_json(project)
+            chunks = portable_project_json_chunks(project)
         with creation(out.parent):
-            return _write_project_json(out, payload)
+            return write_json_chunks_atomic(out, chunks, creation_mode=0o666)
     admission = (
         creation(out.parent)
         if bound is None and not out.parent.exists()
         else operation(project_ref(project) if bound else out.parent)
     )
     with admission as ref:
-        saved = _write_project_json(out, _portable_project_json(project))
+        saved = write_json_chunks_atomic(
+            out, portable_project_json_chunks(project), creation_mode=0o666
+        )
         if bound is None or bound.entry is None:
             project.bind_workspace(WorkspaceRef(ref.path, ref.generation, out.name))
         return saved
 
 
 def _portable_project_json(project: EpisodeProject) -> str:
-    project.version = SUPPORTED_PROJECT_VERSION
-    # Reload resolves the actual workspace, so the serialized path stays portable.
-    portable_meta = project.meta.model_copy(update={"workspace_dir": "."})
-    portable_project = project.model_copy(update={"meta": portable_meta})
-    return portable_project.model_dump_json(indent=2, by_alias=True)
-
-
-def _write_project_json(out: Path, payload: str) -> Path:
-    from podcast_mcp.util.atomic_json import write_text_atomic
-
-    out.parent.mkdir(parents=True, exist_ok=True)
-    write_text_atomic(out, payload, creation_mode=0o666)
-    return out
+    return b"".join(portable_project_json_chunks(project)).decode("utf-8")

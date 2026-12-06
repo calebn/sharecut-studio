@@ -551,3 +551,34 @@ def test_adopt_history_index_raises_on_a_corrupt_index(tmp_path) -> None:
     index_path.write_text("{not json")
     with pytest.raises(ValueError):
         ProjectStore(path).adopt_history_index(project)
+
+
+def test_commit_and_history_record_invalidate_transcript_cache_across_edits(
+    minimal_project,
+) -> None:
+    store, project = _two_track_project(minimal_project)
+    history = HistoryManager(store)
+
+    def assert_committed_and_snap_exact(label: str) -> None:
+        entry = history.record(project, label, force=True)
+        store.commit(project)
+        portable = project.model_copy(
+            update={"meta": project.meta.model_copy(update={"workspace_dir": "."})}
+        )
+        assert store.project_path.read_bytes() == portable.model_dump_json(
+            indent=2, by_alias=True
+        ).encode("utf-8")
+        snap_path = project.workspace_path() / entry.snapshot_file
+        snap = history._read_snapshot(project, entry)
+        assert snap_path.read_bytes() == snap.model_dump_json(indent=2, by_alias=True).encode(
+            "utf-8"
+        )
+
+    assert_committed_and_snap_exact("initial")
+    project.transcripts[0].language = "fr"
+    assert_committed_and_snap_exact("lang-change")
+    project.transcripts[0].audio_sha256 = "e" * 64
+    project.transcripts[0].vocabulary_revision = "vocab-2"
+    assert_committed_and_snap_exact("meta-change")
+    project.transcripts[0].words[0].text = "bonjour café"
+    assert_committed_and_snap_exact("word-change")

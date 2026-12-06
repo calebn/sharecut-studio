@@ -27,7 +27,11 @@ from podcast_mcp.models import (
 )
 from podcast_mcp.models.episode import project_not_found
 from podcast_mcp.models.history import HistoryEntry, ProjectHistory, ProjectStateSnapshot
-from podcast_mcp.models.project_format import snapshot_editable_state
+from podcast_mcp.models.project_format import (
+    serialize_normalized_snapshot_chunks,
+    snapshot_editable_state,
+    snapshot_editable_state_with_hint,
+)
 from podcast_mcp.project.invariants import validate_project_invariants
 from podcast_mcp.util.atomic_file import atomic_write
 from podcast_mcp.util.atomic_json import load_json_object, write_json_atomic
@@ -145,8 +149,10 @@ def history_snapshot_path(index_path: Path, entry_id: str) -> Path:
 
 def snapshot_from_project(project: EpisodeProject) -> ProjectStateSnapshot:
     """``project``'s editable state as a history snapshot (what undo/redo restores)."""
-    snap = ProjectStateSnapshot.model_construct(**snapshot_editable_state(project, mode="json"))
+    state, transcript_hint = snapshot_editable_state_with_hint(project)
+    snap = ProjectStateSnapshot.model_construct(**state)
     snap._json_normalized = True
+    snap._transcript_hint = transcript_hint
     return snap
 
 
@@ -270,6 +276,13 @@ def snapshot_json_dict(snap: ProjectStateSnapshot) -> dict[str, Any]:
     if snap._json_normalized:
         return {name: getattr(snap, name) for name in ProjectStateSnapshot.model_fields}
     return snap.model_dump(mode="json", by_alias=True)
+
+
+def snapshot_json_chunks(snap: ProjectStateSnapshot) -> tuple[bytes, ...]:
+    """UTF-8 JSON byte chunks for ``snap`` matching ``model_dump_json(indent=2, by_alias=True)``."""
+    if not snap._json_normalized:
+        return (snap.model_dump_json(indent=2, by_alias=True).encode("utf-8"),)
+    return serialize_normalized_snapshot_chunks(snapshot_json_dict(snap), snap._transcript_hint)
 
 
 def _load_history_snapshot_validated(path: Path, snapshot_file: str) -> ProjectStateSnapshot:
