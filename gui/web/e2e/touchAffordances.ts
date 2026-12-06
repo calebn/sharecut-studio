@@ -3,6 +3,7 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 import { expectPageAxeClean } from "./axe";
 import { e2eProjectPath } from "./env";
 import { controlGeometry } from "./inspectorResponsiveEvidence";
+import { settleAnimations } from "./motion";
 import { openHostProject } from "./overlayReachability";
 import { openPhoneTimeline } from "./phoneTimeline";
 import {
@@ -1075,15 +1076,11 @@ async function admittedPointerClick(page: Page, control: Locator) {
 
 async function settleDrawer(sheet: Locator): Promise<void> {
   await expect.poll(() => sheet.getAttribute("data-drawer-motion")).toBeNull();
-  await settle(sheet);
+  await settleAnimations(sheet);
 }
 
 async function settle(locator: Locator): Promise<void> {
-  await locator.evaluate(async (element) => {
-    await Promise.all(
-      element.getAnimations().map((animation) => animation.finished),
-    );
-  });
+  await settleAnimations(locator);
 }
 
 async function boxEvidence(locator: Locator) {

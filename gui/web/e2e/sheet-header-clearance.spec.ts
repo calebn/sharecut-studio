@@ -8,6 +8,7 @@ import {
 } from "@playwright/test";
 import { openHostProject } from "./overlayReachability";
 import { openPhoneTimeline } from "./phoneTimeline";
+import { settleSheet } from "./sheetSettle";
 import { openProjectDialog } from "./stageNav";
 import { setTheme } from "./theme";
 
@@ -66,12 +67,8 @@ async function openFullInvite(page: Page) {
     }));
     expect(Math.abs(heights.panel - heights.slot)).toBeLessThanOrEqual(1);
   }
-  await sheet.evaluate(async (element) => {
-    await Promise.all(
-      element
-        .getAnimations({ subtree: true })
-        .map((animation) => animation.finished),
-    );
+  await settleSheet(sheet);
+  await sheet.evaluate(async () => {
     await document.fonts.ready;
     await new Promise<void>((resolve) =>
       requestAnimationFrame(() => requestAnimationFrame(() => resolve())),

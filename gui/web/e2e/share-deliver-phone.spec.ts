@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { expectPageAxeClean } from "./axe";
 import { contrastRatio } from "./contrastRatio";
+import { settleAnimations } from "./motion";
 import { createRecordRoom } from "./recordRoom";
 import { setRootFontSize } from "./rootFontSize";
 import { withShareableProject } from "./shareableProject";
@@ -207,8 +208,8 @@ async function expectMakingLabelReadable(
       .click();
     const making = sheet.getByRole("button", { name: /^Making link…/ });
     await expect(making).toBeVisible();
-    const during = await making.evaluate(async (button) => {
-      await Promise.all(button.getAnimations().map((a) => a.finished));
+    await settleAnimations(making);
+    const during = await making.evaluate((button) => {
       let background = "rgba(0, 0, 0, 0)";
       for (
         let el: Element | null = button;
