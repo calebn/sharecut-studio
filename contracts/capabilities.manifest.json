@@ -2454,6 +2454,32 @@
       }
     },
     {
+      "id": "daw.segment.library",
+      "label": "Segment library",
+      "effect": "view",
+      "service": "SegmentStore and KitStore (existing Segment library sheet)",
+      "industry_standard_key": false,
+      "gates": [
+        "canManageProjects"
+      ],
+      "surfaces": {
+        "command": "segment.library",
+        "gui": [
+          "SettingsSheet",
+          "SegmentLibrarySheet"
+        ]
+      },
+      "omit": {
+        "keyboard_reason": "sheet from Home or project palette and Settings",
+        "guest": true
+      },
+      "tooltip": "Open your saved segments and kits",
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
+    },
+    {
       "id": "daw.settings.open",
       "label": "Settings\u2026",
       "effect": "view",

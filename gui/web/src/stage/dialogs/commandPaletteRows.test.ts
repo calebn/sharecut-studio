@@ -28,6 +28,7 @@ describe("paletteCommands on Home", () => {
         "mcp.connect",
         "models.open",
         "project.open",
+        "segment.library",
         "settings.open",
       ].sort(),
     );

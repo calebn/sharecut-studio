@@ -935,6 +935,7 @@ describe("Models and Keyboard shortcuts rows", () => {
   });
 
   it("closes Settings and opens the Segment library, reachable in an episode and on Home", async () => {
+    registerHostCommands();
     inProject();
     const user = userEvent.setup();
     render(<Harness />);

@@ -870,6 +870,15 @@ export const COMMANDS: Record<string, CommandDef> = {
     notes:
       "Host-only sheet listing every model by what it does, with its state, size and a Get",
   },
+  "segment.library": {
+    id: "segment.library",
+    category: "ui",
+    label: "Segment library",
+    keywords: ["segments", "kits", "intro", "outro", "sponsor", "reuse"],
+    home: true,
+    when: "canManageProjects",
+    notes: "Opens the existing Segment library sheet from Home or a project",
+  },
   "settings.open": {
     id: "settings.open",
     category: "ui",

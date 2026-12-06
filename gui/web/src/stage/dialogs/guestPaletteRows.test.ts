@@ -107,6 +107,7 @@ const HOST_ONLY_AND_RECORD = [
   "room.stop",
   "room.take",
   "segment.insert",
+  "segment.library",
   "segment.save",
   "settings.open",
   "share.manage",

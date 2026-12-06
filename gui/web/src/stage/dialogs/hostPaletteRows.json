@@ -99,6 +99,7 @@
   ["help.diagnosticsBundle", null],
   ["help.guides", null],
   ["models.open", null],
+  ["segment.library", null],
   ["settings.open", null],
   ["export.deliverables", null],
   ["project.new", null],

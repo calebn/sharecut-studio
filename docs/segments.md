@@ -172,7 +172,7 @@ The web client is `gui/web/src/api/segments.ts` (`loadSegments`, `loadSegment`, 
 Studio shows the library in two places, both reading `GET /api/segments` through `gui/web/src/api/segments.ts` and living in `gui/web/src/segments/`. The show kit screens are under [Show kit](#show-kit) and [Kits section (web)](#kits-section-web).
 
 - **Home.** A Segment library section after Recent, owned by `HomeScreen` (it holds the `useSegmentLibrary` hook and hands `HomeView` a `library` slot). It is a real table on a wide Home and a list on a narrow one. On a first-run Home with no episodes and no segments it stays out of the way; with segments it shows.
-- **Settings.** A Segment library row in the Settings sheet (`chrome.segmentLibraryOpen`) opens `SegmentLibrarySheet` (the Library sheet), a bottom sheet on a phone and the end-edge sheet elsewhere. Settings also opens inside an episode, so `dawApp` mounts the sheet too, without waiting for `syncEnabled`. The sheet reads the list only while open.
+- **Settings.** The host can search for Segment library in Commands and shortcuts from Home or any project. Both the palette and the Settings row use `segment.library` (`chrome.segmentLibraryOpen`) to open `SegmentLibrarySheet` (the Library sheet), a bottom sheet on a phone and the end-edge sheet elsewhere. Settings also opens inside an episode, so `dawApp` mounts the sheet too, without waiting for `syncEnabled`. The sheet reads the list only while open.
 
 A row shows the name, `v{version}` (with `· N versions` only when there is more than one), the kind, and a length computed from the clips (the end of the last clip; the list rows carry no `duration_sec`). Studio does not show "Used in N episodes": the library records no usage.
 
@@ -186,7 +186,7 @@ A row shows the name, `v{version}` (with `· N versions` only when there is more
 
 **Damaged rows** are listed, never hidden: a warning chip ("Can't be played or inserted"), the id and the `problem`, no Play, and Remove only.
 
-Loading is a skeleton after 300 ms, a failed read shows the reason with Try again, and the empty state does not promise a way to save. There is no separate palette command for the library. In Edit the host can search for Save as segment or Insert segment in Commands and shortcuts; both use the same commands as the Action bar and have no default key. Save shows the existing selection refusal when unavailable. Running either command closes the palette before opening the existing card.
+Loading is a skeleton after 300 ms, a failed read shows the reason with Try again, and the empty state does not promise a way to save. In Edit the host can search for Save as segment or Insert segment in Commands and shortcuts; both use the same commands as the Action bar and have no default key. Save shows the existing selection refusal when unavailable. Running either command closes the palette before opening the existing card.
 
 **Save as segment.** The Edit stage's More menu (host only) has a Save as segment row for a clip selection or a range. It runs the `segment.save` command, which sets `chrome.saveSegmentOpen`; `stage/edit/SaveSegmentHost.tsx` shows `SaveSegmentCard` (an anchored popover beside the selection on desktop, a bottom sheet on a phone) with a Name, a Kind and a line such as "3 clips, 0:22". `edit/segmentSelection.ts` maps the selection to `saveSegment`:
 
@@ -322,7 +322,7 @@ The one Import button in the segment toolbar (`system/importSheet/BundleImportBu
 - A Studio screen or an "update this segment" command for drift, and the "newer version, Update or Keep" prompt (the report exists, see [Drift](#drift)). Ducking is built: `podcast edit duck`, `apply_ducking_tool` and Studio's "Duck music under speech" in the track inspector ([envelopes.md § Ducking](envelopes.md#ducking)); attack, hold and release have no Studio control.
 - A Studio screen to rename a segment, or to edit, pin the version of or rename a kit (Studio lists, auditions, removes, saves from a selection, inserts, exports and imports a segment file, and lists, saves, exports and imports kits, see [Studio](#studio) and [Kits section (web)](#kits-section-web)).
 - A compound document command that makes a whole kit one undo step.
-- A separate command-palette row for the library, and default keys for `segment.save` and `segment.insert`.
+- Default keys for `segment.save`, `segment.insert` or `segment.library`.
 - "Used in N episodes" on a library row: the library records no usage.
 - Kit files under `podcast segment`: kits export and import with `podcast kit export` and `podcast kit import`, and `segment export` takes one id.
 - Library access for guests. The library is host only and no share role reaches it.

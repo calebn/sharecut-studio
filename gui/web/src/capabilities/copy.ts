@@ -402,6 +402,10 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
     label: "Manage models…",
     tooltip: "See every model and get the ones you want",
   },
+  "daw.segment.library": {
+    label: "Segment library",
+    tooltip: "Open your saved segments and kits",
+  },
   "daw.settings.open": {
     label: "Settings…",
     tooltip:
@@ -717,6 +721,7 @@ export const GUI_SURFACE_TO_CAPABILITY: Record<string, string> = {
   "home.models": "daw.models.open",
   ModelsSheet: "daw.models.open",
   SettingsSheet: "daw.settings.open",
+  SegmentLibrarySheet: "daw.segment.library",
   deliverStage: "daw.export.deliverables",
   deliverTranscript: "daw.export.transcript",
   projectMenu: "daw.project.home",
