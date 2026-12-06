@@ -10,6 +10,9 @@ from podcast_mcp.engines.track_ids import slug_track_id
 from podcast_mcp.engines.track_media import resolve_workspace_raw_audio
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import EpisodeService
+from podcast_mcp.services.document_sync.handlers.media_import import (
+    commit_media_import_batch,
+)
 from podcast_mcp.util.coded_error import CodedValueError
 
 
@@ -63,6 +66,14 @@ def set_track_media(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any
     track_id = str(p["track_id"])
     candidate = resolve_workspace_raw_audio(Path(ws.project.workspace_dir), str(p["rel_path"]))
     return EpisodeService(ws).set_track_media_dispatched(track_id, str(candidate)).model_dump()
+
+
+def import_media_batch(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
+    return commit_media_import_batch(
+        ws,
+        batch_id=str(p["batch_id"]),
+        items=list(p["items"]),
+    )
 
 
 def set_track_meta(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:

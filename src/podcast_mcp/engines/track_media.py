@@ -51,6 +51,19 @@ def clip_media_duration(project: EpisodeProject, track: Track, clip: Clip) -> fl
     return media_dur
 
 
+def apply_full_span_media_asset(
+    project: EpisodeProject,
+    track: Track,
+    media: MediaAsset,
+) -> MediaAsset:
+    """Attach a pre-probed *media* asset and replace *track*'s clips with one full-span clip."""
+    track.media = media
+    duration = float(media.duration_sec or 0.0)
+    set_track_clips(project, track.id, [full_span_clip(track.id, duration)])
+    refresh_timeline_duration(project)
+    return media
+
+
 def apply_full_span_media(
     project: EpisodeProject,
     track: Track,
@@ -60,11 +73,7 @@ def apply_full_span_media(
 ) -> MediaAsset:
     """Set *track*.media from probe and replace that track's clips with one full-span clip."""
     media = media_asset_from_path(audio_path, store_path=store_path)
-    track.media = media
-    duration = float(media.duration_sec or 0.0)
-    set_track_clips(project, track.id, [full_span_clip(track.id, duration)])
-    refresh_timeline_duration(project)
-    return media
+    return apply_full_span_media_asset(project, track, media)
 
 
 def resolve_workspace_raw_audio(workspace_dir: Path, rel_path: str) -> Path:

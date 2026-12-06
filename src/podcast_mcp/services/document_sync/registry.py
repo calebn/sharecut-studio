@@ -64,6 +64,10 @@ from podcast_mcp.services.document_sync.command_spec import (
     PreviewHandler as PreviewHandler,
 )
 from podcast_mcp.services.document_sync.command_spec import (
+    check_registry_complete,
+    project_edit_surface_commands,
+)
+from podcast_mcp.services.document_sync.command_spec import (
     exempt as exempt,
 )
 from podcast_mcp.services.document_sync.command_spec import (
@@ -72,7 +76,6 @@ from podcast_mcp.services.document_sync.command_spec import (
 from podcast_mcp.services.document_sync.command_spec import (
     named as named,
 )
-from podcast_mcp.services.document_sync.command_spec import project_edit_surface_commands
 from podcast_mcp.services.document_sync.commands import DocumentCommandType
 from podcast_mcp.services.document_sync.handlers import (
     comments,
@@ -910,6 +913,14 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             mcp=named("track_add_empty_tool", GENERIC_MCP),
             cli=named(GENERIC_CLI),
         ),
+        "ImportMediaBatch": CommandSpec(
+            payload=p.ImportMediaBatchPayload,
+            handler=episode.import_media_batch,
+            guest=ReviewRole.EDITOR,
+            gui=GUI_SENT,
+            mcp=named(GENERIC_MCP),
+            cli=named(GENERIC_CLI),
+        ),
         "SetTrackMedia": CommandSpec(
             payload=p.SetTrackMediaPayload,
             handler=episode.set_track_media,
@@ -968,21 +979,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
 
 
 def _check_complete() -> None:
-    types = set(get_args(DocumentCommandType))
-    if set(COMMANDS) != types:
-        raise RuntimeError(
-            "document command registry out of sync with DocumentCommandType: "
-            f"missing {sorted(types - set(COMMANDS))}, extra {sorted(set(COMMANDS) - types)}"
-        )
-    if set(p.PAYLOAD_MODELS) != set(COMMANDS):
-        raise RuntimeError(
-            "payload models out of sync with the document command registry: "
-            f"payload without a spec {sorted(set(p.PAYLOAD_MODELS) - set(COMMANDS))}, "
-            f"spec without a payload {sorted(set(COMMANDS) - set(p.PAYLOAD_MODELS))}"
-        )
-    wrong = sorted(t for t, s in COMMANDS.items() if p.PAYLOAD_MODELS.get(t) is not s.payload)
-    if wrong:
-        raise RuntimeError(f"registry payload differs from the payloads module for {wrong}")
+    check_registry_complete(COMMANDS, p.PAYLOAD_MODELS, set(get_args(DocumentCommandType)))
 
 
 _check_complete()

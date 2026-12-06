@@ -164,3 +164,24 @@ def project_edit_surface_commands(
                 entry["exempt"] = {"reason": decision.reason}
         view[command_type] = entry
     return view
+
+
+def check_registry_complete(
+    commands: Mapping[str, CommandSpec],
+    payload_models: Mapping[str, type[BaseModel]],
+    command_types: set[str],
+) -> None:
+    if set(commands) != command_types:
+        raise RuntimeError(
+            "document command registry out of sync with DocumentCommandType: "
+            f"missing {sorted(command_types - set(commands))}, extra {sorted(set(commands) - command_types)}"
+        )
+    if set(payload_models) != set(commands):
+        raise RuntimeError(
+            "payload models out of sync with the document command registry: "
+            f"payload without a spec {sorted(set(payload_models) - set(commands))}, "
+            f"spec without a payload {sorted(set(commands) - set(payload_models))}"
+        )
+    wrong = sorted(t for t, s in commands.items() if payload_models.get(t) is not s.payload)
+    if wrong:
+        raise RuntimeError(f"registry payload differs from the payloads module for {wrong}")

@@ -16,9 +16,16 @@ from podcast_mcp.engines.ffmpeg import (
     LateMpegAudioError,
 )
 from podcast_mcp.models.episode import workspace_artifacts_dir
+from podcast_mcp.services.media.import_staging import (
+    stage_complete_upload,
+    stage_complete_upload_from_parts,
+    staged_batch_dir,
+    validate_batch_id,
+)
 from podcast_mcp.services.media.media_store_results import (
     UploadChunkDone,
     UploadChunkPending,
+    UploadChunkStaged,
     UploadedFile,
 )
 from podcast_mcp.util import host_platform
@@ -225,7 +232,9 @@ def write_upload_chunk(
     upload_id: str | None,
     chunk_index: int,
     total_chunks: int,
-) -> UploadChunkDone | UploadChunkPending:
+    stage_only: bool = False,
+    batch_id: str | None = None,
+) -> UploadChunkDone | UploadChunkStaged | UploadChunkPending:
     """Append/assemble chunked upload; returns ``complete`` when all chunks arrived."""
     sweep_stale_uploads(workspace_dir)
     chunk_limit = gui_media_chunk_max_bytes()
@@ -238,7 +247,17 @@ def write_upload_chunk(
         raise CodedValueError(f"total_chunks exceeds max {max_chunks}", code="invalid_upload_chunk")
     if chunk_index < 0 or chunk_index >= total_chunks:
         raise CodedValueError("chunk_index out of range", code="invalid_upload_chunk")
+    valid_batch = validate_batch_id(batch_id) if stage_only else None
     if total_chunks == 1:
+        if stage_only:
+            assert valid_batch is not None
+            return stage_complete_upload(
+                workspace_dir,
+                batch_id=valid_batch,
+                filename=filename,
+                data=data,
+                item_id=(upload_id or "").strip() or None,
+            )
         out = write_complete_upload(workspace_dir, filename=filename, data=data)
         return {**out, "complete": True, "upload_id": upload_id or ""}
 
@@ -251,7 +270,11 @@ def write_upload_chunk(
     uid = (upload_id or "").strip() or uuid.uuid4().hex
     if not re.fullmatch(r"[a-fA-F0-9_-]{8,64}", uid):
         raise CodedValueError("invalid upload_id", code="invalid_upload_chunk")
-    part_dir = uploads_dir(workspace_dir) / uid
+    if stage_only:
+        assert valid_batch is not None
+        part_dir = staged_batch_dir(workspace_dir, valid_batch) / ".parts" / uid
+    else:
+        part_dir = uploads_dir(workspace_dir) / uid
     part_dir.mkdir(parents=True, exist_ok=True)
     meta = part_dir / "meta.txt"
     if not meta.exists():
@@ -272,9 +295,7 @@ def write_upload_chunk(
     assembled_bytes = sum(p.stat().st_size for p in received)
     limit = gui_media_max_bytes()
     if assembled_bytes > limit:
-        for p in part_dir.iterdir():
-            p.unlink(missing_ok=True)
-        part_dir.rmdir()
+        shutil.rmtree(part_dir, ignore_errors=True)
         raise CodedValueError(f"upload exceeds {limit} bytes", code="upload_too_large")
     if len(received) < total_chunks:
         return {
@@ -288,13 +309,20 @@ def write_upload_chunk(
     lines = meta.read_text(encoding="utf-8").splitlines()
     final_name = lines[0] if lines else safe_audio_filename(filename)
     try:
+        if stage_only:
+            assert valid_batch is not None
+            return stage_complete_upload_from_parts(
+                workspace_dir,
+                batch_id=valid_batch,
+                filename=final_name,
+                part_paths=expected,
+                item_id=uid,
+            )
         out = write_complete_upload_from_parts(
             workspace_dir,
             filename=final_name,
             part_paths=expected,
         )
     finally:
-        for p in part_dir.iterdir():
-            p.unlink(missing_ok=True)
-        part_dir.rmdir()
+        shutil.rmtree(part_dir, ignore_errors=True)
     return {**out, "complete": True, "upload_id": uid}

@@ -247,7 +247,14 @@ _ROUTE_NOTES: dict[tuple[str, str], tuple[str, str]] = {
         "role's command set",
         "Typed body — see Document commands",
     ),
-    ("POST", "/api/review/{token}/daw/media/upload"): ("Editor", "Chunked audio into host raw/"),
+    ("POST", "/api/review/{token}/daw/media/upload"): (
+        "Editor",
+        "Chunked audio into host raw/ or batch staging",
+    ),
+    ("DELETE", "/api/review/{token}/daw/media/upload/{batch_id}"): (
+        "Editor",
+        "Cancel an uncommitted staged media import batch",
+    ),
     ("POST", "/api/review/{token}/comments"): ("comment", "Timeline comment (REST)"),
     ("POST", "/api/review/{token}/comments/{comment_id}/replies"): ("reply", "Reply (REST)"),
     ("POST", "/api/review/{token}/comments/{comment_id}/actions/{action_id}/done"): (
@@ -393,6 +400,9 @@ _ROUTE_AGENT: dict[tuple[str, str], str] = {
     ),
     ("POST", "/api/review/{token}/daw/document/command"): "guest_submit_document_command",
     ("POST", "/api/review/{token}/daw/media/upload"): "guest_upload_media",
+    ("DELETE", "/api/review/{token}/daw/media/upload/{batch_id}"): (
+        "http-only: browser staged-import cancel; not a guest MCP tool"
+    ),
     ("POST", "/api/review/{token}/comments"): "guest_add_comment",
     ("POST", "/api/review/{token}/comments/{comment_id}/replies"): "guest_add_reply",
     ("POST", "/api/review/{token}/comments/{comment_id}/actions/{action_id}/done"): (

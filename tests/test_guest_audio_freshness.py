@@ -64,7 +64,11 @@ from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.services.document_sync.commands import DocumentCommand
 from podcast_mcp.services.document_sync.projection_delta import split
 from podcast_mcp.services.document_sync.registry import COMMANDS
-from podcast_mcp.services.media import TranscriptPrecorrectService, proxy_variants
+from podcast_mcp.services.media import (
+    TranscriptPrecorrectService,
+    proxy_variants,
+    write_upload_chunk,
+)
 from podcast_mcp.util.batch_scope import batch_scope, frozen_state, unscoped
 from podcast_mcp.util.hashing import sha256_file
 from podcast_mcp.util.project_state import file_revision
@@ -641,6 +645,34 @@ def _first_social_clip(rig: Rig) -> str:
     return rig.ws.project.social_clip_candidates[0].id
 
 
+def _import_media_batch_payload(rig: Rig, target: Target) -> dict[str, Any]:
+    batch_id = "deadbeef01"
+    raw_bytes = (rig.root / "raw" / "replacement.wav").read_bytes()
+    staged = write_upload_chunk(
+        rig.root,
+        filename="replacement.wav",
+        data=raw_bytes,
+        upload_id=None,
+        chunk_index=0,
+        total_chunks=1,
+        stage_only=True,
+        batch_id=batch_id,
+    )
+    assert staged["complete"] is True
+    stage_id = staged.get("stage_id")
+    assert isinstance(stage_id, str)
+    return {
+        "batch_id": batch_id,
+        "items": [
+            {
+                "stage_id": stage_id,
+                "track_id": target.track,
+                "replace_existing": True,
+            }
+        ],
+    }
+
+
 DIALOGUE = (TrackRole.DIALOGUE,)
 NON_DIALOGUE = tuple(role for role in ROLES if role is not TrackRole.DIALOGUE)
 # A cut staged on the fixture's other lanes, whose two clips play one recording, is refused
@@ -730,6 +762,7 @@ CASES: dict[str, Case] = {
     "FadeJoins": Case(lambda r, t: {"track_id": t.track}),
     "FillRoomTone": Case(lambda r, t: {"track_id": t.track}, _gap),
     "GotoHistory": Case(lambda r, t: {"index": 0}, _add_effect),
+    "ImportMediaBatch": Case(_import_media_batch_payload),
     "InsertGap": _once(lambda r, t: {"at_time": 1.0, "duration_sec": 0.5}),
     "InsertSegment": _once(lambda r, t: {"segment_id": _segment(r), "at": "start"}),
     "UpdateSegment": _once(_segment_update_payload),

@@ -128,6 +128,10 @@ if TYPE_CHECKING:
     )
     from podcast_mcp.services.document.kit_apply import KitApplyReport, submit_kit_apply
     from podcast_mcp.services.document.kit_offer import report_kit_offer
+    from podcast_mcp.services.document.media_import import (
+        plan_media_import_batch,
+        rollback_uncommitted_raw_files,
+    )
     from podcast_mcp.services.document.off_speaker_results import (
         OffSpeakerApplied,
         OffSpeakerPreview,
@@ -433,6 +437,7 @@ __all__ = [
     "map_pending_edits_to_timeline",
     "parse_range",
     "plan_archive",
+    "plan_media_import_batch",
     "preview_segment_insert",
     "preview_segment_insert_on",
     "preview_segment_update",
@@ -441,6 +446,7 @@ __all__ = [
     "report_segment_drift",
     "require_approval_room_tone",
     "require_room_tone_pools",
+    "rollback_uncommitted_raw_files",
     "save_segment",
     "score_golden_ear",
     "score_retake_census",
@@ -566,6 +572,8 @@ _MODULE_BY_NAME = {
     "KitApplyReport": "kit_apply",
     "save_segment": "segment_capture",
     "report_kit_offer": "kit_offer",
+    "plan_media_import_batch": "media_import",
+    "rollback_uncommitted_raw_files": "media_import",
     "report_segment_drift": "segment_drift",
     "SessionSuggestionService": "session_suggestion",
     "RoomToneBedReply": "room_tone_bed",

@@ -71,6 +71,15 @@ from podcast_mcp.services.document_sync.payloads_history import (
 from podcast_mcp.services.document_sync.payloads_history import (
     _HistoryMovePayload as _HistoryMovePayload,
 )
+from podcast_mcp.services.document_sync.payloads_media import (
+    ImportMediaBatchCommand as ImportMediaBatchCommand,
+)
+from podcast_mcp.services.document_sync.payloads_media import (
+    ImportMediaBatchItem as ImportMediaBatchItem,
+)
+from podcast_mcp.services.document_sync.payloads_media import (
+    ImportMediaBatchPayload as ImportMediaBatchPayload,
+)
 from podcast_mcp.services.document_sync.proposal_payloads import (
     DocumentCommandEnvelope as DocumentCommandEnvelope,
 )
@@ -1801,6 +1810,7 @@ DocumentCommandBody = Annotated[
     | SkipSessionSuggestionCommand
     | SelectSessionTakeCommand
     | AddTrackCommand
+    | ImportMediaBatchCommand
     | SetTrackMediaCommand
     | SetTrackMetaCommand
     | SetTrackFaderCommand

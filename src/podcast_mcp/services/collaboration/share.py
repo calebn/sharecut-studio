@@ -98,8 +98,6 @@ from podcast_mcp.services.document_sync import (
     submit_guest_comment_command,
 )
 from podcast_mcp.services.media import (
-    UploadChunkDone,
-    UploadChunkPending,
     WaveformStatusResult,
     review_guest_audio_path,
     upload_review_version_to_object_store,
@@ -2606,30 +2604,6 @@ def share_audition_context_image(
         if not resolved.is_file():
             raise CodedFileNotFoundError("diagnostic image not found", code="image_not_found")
         return resolved
-
-
-def share_upload_media(
-    token: str,
-    *,
-    filename: str,
-    data: bytes,
-    upload_id: str | None = None,
-    chunk_index: int = 0,
-    total_chunks: int = 1,
-) -> UploadChunkDone | UploadChunkPending:
-    """Chunked upload into host ``raw/`` (requires ``edit``)."""
-    from podcast_mcp.services.media import write_upload_chunk
-
-    _row, ws = require_share_edit(token)
-    with operation(project_ref(ws.project)):
-        return write_upload_chunk(
-            ws.project.workspace_path(),
-            filename=filename,
-            data=data,
-            upload_id=upload_id,
-            chunk_index=chunk_index,
-            total_chunks=total_chunks,
-        )
 
 
 def share_audio_path(token: str) -> Path:

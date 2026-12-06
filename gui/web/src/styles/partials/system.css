@@ -3718,17 +3718,21 @@ html[data-shell="phone"] .sys-toast-dock {
 
 .sys-home-recent-head {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
   align-items: center;
   gap: var(--space-3) var(--space-4);
 }
 
 .sys-home-recent-head > .sys-open-trigger {
-  grid-area: 1 / 3;
+  grid-area: 1 / 4;
 }
 
 .sys-home-recent-head > .sys-open-form {
   grid-area: 2 / 1 / 3 / -1;
+}
+
+.sys-home-working-cancel {
+  grid-area: 1 / 3;
 }
 
 .sys-home-working {
@@ -3839,7 +3843,8 @@ html[data-shell="phone"] .sys-toast-dock {
   visibility: hidden;
 }
 
-.sys-home-recent-head[data-held] > :not(.sys-home-working) {
+.sys-home-recent-head[data-held]
+  > :not(.sys-home-working, .sys-home-working-cancel) {
   visibility: hidden;
 }
 

@@ -66,7 +66,7 @@ from podcast_mcp.services.document_sync import (
     document_command_json_schema,
     parse_document_command,
 )
-from podcast_mcp.services.media import UploadChunkDone, UploadChunkPending
+from podcast_mcp.services.media import UploadChunkDone, UploadChunkPending, UploadChunkStaged
 from podcast_mcp.services.remote_mcp.allowlist import tool_allowed
 from podcast_mcp.services.remote_mcp.context import get_remote_mcp_context
 from podcast_mcp.services.remote_mcp.results import (
@@ -286,7 +286,7 @@ def guest_upload_media(
     upload_id: str | None = None,
     chunk_index: int = 0,
     total_chunks: int = 1,
-) -> UploadChunkDone | UploadChunkPending:
+) -> UploadChunkDone | UploadChunkStaged | UploadChunkPending:
     """Chunked media upload (``edit``). Same as ``POST …/daw/media/upload``."""
     import base64
 

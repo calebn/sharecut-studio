@@ -91,6 +91,8 @@ export type HomeViewProps = {
   notice?: string;
   /** A quiet progress line while Home works ("Importing 2 files…"). */
   working?: string;
+  /** Cancel callback while `working` is in a cancellable phase (e.g. staging an import). */
+  onCancelWorking?: () => void;
   /** The card being opened while `working` shows. */
   busyId?: string;
   /** Spoken politely after a card is removed ("Removed from list: Name."); a new `seq` re-announces the same text. Names only, never a path. */
@@ -231,6 +233,7 @@ export function HomeView({
   openOther = NO_OPEN_OTHER,
   notice,
   working,
+  onCancelWorking,
   busyId,
   removedAnnouncement,
   library,
@@ -483,6 +486,15 @@ export function HomeView({
                 <p className="sys-home-working" role="status">
                   {working}
                 </p>
+              ) : null}
+              {working && onCancelWorking ? (
+                <button
+                  type="button"
+                  className="sys-text-btn sys-home-working-cancel"
+                  onClick={onCancelWorking}
+                >
+                  Cancel
+                </button>
               ) : null}
               {canOpenOther ? (
                 <OpenOther {...openOther} onChooseFolder={onOpenOther} />

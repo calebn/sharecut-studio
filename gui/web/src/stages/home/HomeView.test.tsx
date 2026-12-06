@@ -926,6 +926,18 @@ describe("HomeView library slot", () => {
     setup();
     expect(screen.queryByRole("region", { name: "Library slot" })).toBeNull();
   });
+
+  it("renders a native Cancel button beside working status when onCancelWorking is provided", async () => {
+    const onCancelWorking = vi.fn();
+    const { user } = setup({
+      working: "Importing 2 files · 45%",
+      onCancelWorking,
+    });
+    expect(screen.getByText("Importing 2 files · 45%")).toBeVisible();
+    const cancel = screen.getByRole("button", { name: "Cancel" });
+    await user.click(cancel);
+    expect(onCancelWorking).toHaveBeenCalledOnce();
+  });
 });
 
 describe("StartTile size 80", () => {

@@ -9004,6 +9004,187 @@
         "title": "IceServerResponse",
         "type": "object"
       },
+      "ImportMediaBatchCommand": {
+        "properties": {
+          "causation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Causation Id"
+          },
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "client_seq": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Seq"
+          },
+          "command_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "payload": {
+            "$ref": "#/components/schemas/ImportMediaBatchPayload"
+          },
+          "role": {
+            "default": "viewer",
+            "enum": [
+              "agent",
+              "viewer",
+              "cli",
+              "guest"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "structural_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Structural Mode"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token"
+          },
+          "type": {
+            "const": "ImportMediaBatch",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_id",
+          "type",
+          "payload"
+        ],
+        "title": "ImportMediaBatchCommand",
+        "type": "object"
+      },
+      "ImportMediaBatchItem": {
+        "additionalProperties": false,
+        "description": "One validated staged file to attach or add as a track inside ``ImportMediaBatch``.",
+        "properties": {
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "replace_existing": {
+            "default": false,
+            "title": "Replace Existing",
+            "type": "boolean"
+          },
+          "role": {
+            "$ref": "#/components/schemas/TrackRole",
+            "default": "dialogue"
+          },
+          "speaker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speaker"
+          },
+          "stage_id": {
+            "title": "Stage Id",
+            "type": "string"
+          },
+          "track_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Track Id"
+          }
+        },
+        "required": [
+          "stage_id"
+        ],
+        "title": "ImportMediaBatchItem",
+        "type": "object"
+      },
+      "ImportMediaBatchPayload": {
+        "additionalProperties": false,
+        "description": "Commit one staged media batch into the episode project in a single atomic history step.",
+        "properties": {
+          "batch_id": {
+            "title": "Batch Id",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ImportMediaBatchItem"
+            },
+            "minItems": 1,
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "batch_id",
+          "items"
+        ],
+        "title": "ImportMediaBatchPayload",
+        "type": "object"
+      },
       "InaudibleCutDetails": {
         "properties": {
           "absorb_trailing_silence": {
@@ -9623,6 +9804,25 @@
           "file"
         ],
         "title": "Measured",
+        "type": "object"
+      },
+      "MediaUploadCancelResponse": {
+        "description": "Wire payload for ``DELETE /api/media/upload/{batch_id}`` and guest equivalent.",
+        "properties": {
+          "batch_id": {
+            "title": "Batch Id",
+            "type": "string"
+          },
+          "cancelled": {
+            "title": "Cancelled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "cancelled",
+          "batch_id"
+        ],
+        "title": "MediaUploadCancelResponse",
         "type": "object"
       },
       "Minted": {
@@ -19931,6 +20131,17 @@
         "title": "TimingStep",
         "type": "object"
       },
+      "TrackRole": {
+        "enum": [
+          "dialogue",
+          "music",
+          "sfx",
+          "intro",
+          "outro"
+        ],
+        "title": "TrackRole",
+        "type": "string"
+      },
       "TrackView": {
         "properties": {
           "balance_measured_lufs": {
@@ -21583,6 +21794,69 @@
           "bytes"
         ],
         "title": "UploadChunkPending",
+        "type": "object"
+      },
+      "UploadChunkStaged": {
+        "properties": {
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "channels": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channels"
+          },
+          "complete": {
+            "const": true,
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "duration_sec": {
+            "title": "Duration Sec",
+            "type": "number"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "sample_rate": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sample Rate"
+          },
+          "stage_id": {
+            "title": "Stage Id",
+            "type": "string"
+          },
+          "upload_id": {
+            "title": "Upload Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "complete",
+          "upload_id",
+          "stage_id",
+          "filename",
+          "bytes",
+          "duration_sec",
+          "sample_rate",
+          "channels"
+        ],
+        "title": "UploadChunkStaged",
         "type": "object"
       },
       "ValidationError": {
@@ -23253,6 +23527,7 @@
                     "FadeJoins": "#/components/schemas/FadeJoinsCommand",
                     "FillRoomTone": "#/components/schemas/FillRoomToneCommand",
                     "GotoHistory": "#/components/schemas/GotoHistoryCommand",
+                    "ImportMediaBatch": "#/components/schemas/ImportMediaBatchCommand",
                     "InsertGap": "#/components/schemas/InsertGapCommand",
                     "InsertSegment": "#/components/schemas/InsertSegmentCommand",
                     "LabelSpeakerWindow": "#/components/schemas/LabelSpeakerWindowCommand",
@@ -23621,6 +23896,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/AddTrackCommand"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ImportMediaBatchCommand"
                   },
                   {
                     "$ref": "#/components/schemas/SetTrackMediaCommand"
@@ -24215,7 +24493,7 @@
     },
     "/api/review/{token}/daw/media/upload": {
       "post": {
-        "description": "Editor links only: chunked upload into host ``raw/`` (then SetTrackMedia).",
+        "description": "Editor links only: chunked upload into host ``raw/`` or staging (then SetTrackMedia/ImportMediaBatch).",
         "parameters": [
           {
             "in": "path",
@@ -24274,6 +24552,32 @@
               "title": "Total Chunks",
               "type": "integer"
             }
+          },
+          {
+            "in": "query",
+            "name": "stage_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Stage Only",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "batch_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Batch Id"
+            }
           }
         ],
         "responses": {
@@ -24286,9 +24590,59 @@
                       "$ref": "#/components/schemas/UploadChunkDone"
                     },
                     {
+                      "$ref": "#/components/schemas/UploadChunkStaged"
+                    },
+                    {
                       "$ref": "#/components/schemas/UploadChunkPending"
                     }
                   ]
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        }
+      }
+    },
+    "/api/review/{token}/daw/media/upload/{batch_id}": {
+      "delete": {
+        "description": "Editor links only: remove uncommitted staged files for *batch_id*.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "batch_id",
+            "required": true,
+            "schema": {
+              "title": "Batch Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaUploadCancelResponse"
                 }
               }
             },

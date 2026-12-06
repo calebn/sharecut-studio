@@ -12,7 +12,10 @@ from podcast_mcp.gui.response_schemas import (
     FeedServedResponse,
     SpeakerMoveLaneSpanResponse,
 )
-from podcast_mcp.gui.response_schemas_host import MediaUploadResponse
+from podcast_mcp.gui.response_schemas_host import (
+    MediaUploadCancelResponse,
+    MediaUploadResponse,
+)
 from podcast_mcp.gui.response_schemas_media import TranscriptPreviewTurnResponse
 from podcast_mcp.gui.response_schemas_ops import FeaturesManifestResponse
 from podcast_mcp.gui.response_schemas_record import (
@@ -503,6 +506,7 @@ __all__ = [
     "GuestTranscriptExportFileResponse",
     "GuestTranscriptExportResponse",
     "GuestTranscriptVocabularyResponse",
+    "MediaUploadCancelResponse",
     "MediaUploadResponse",
     "ProjectProjectionPatchResponse",
     "ProjectView",

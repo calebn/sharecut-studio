@@ -10,8 +10,8 @@ vi.mock("../api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../api")>();
   return {
     ...actual,
-    addTrackCommand: vi.fn(),
-    setTrackMediaCommand: vi.fn(),
+    cancelStagedMediaBatch: vi.fn(),
+    importMediaBatchCommand: vi.fn(),
     uploadMediaFile: vi.fn(),
   };
 });
@@ -21,25 +21,50 @@ vi.mock("../document/applyDocumentUpdate", () => ({
 }));
 
 const uploadMock = vi.mocked(api.uploadMediaFile);
-const addTrackMock = vi.mocked(api.addTrackCommand);
+const batchCommitMock = vi.mocked(api.importMediaBatchCommand);
+const cancelBatchMock = vi.mocked(api.cancelStagedMediaBatch);
 const refreshMock = vi.mocked(refreshDocumentProject);
+
+function stagedResponse(
+  file: File,
+  opts?: api.UploadMediaOptions | ((fraction: number) => void),
+  index = 1,
+): api.MediaUploadResult {
+  const batchId =
+    typeof opts === "object" && opts?.batchId ? opts.batchId : "deadbeef0001";
+  const itemId = `aabbccdd000${index}`;
+  return {
+    complete: true,
+    upload_id: itemId,
+    stage_id: `${batchId}/${itemId}`,
+    filename: file.name,
+    bytes: file.size,
+    duration_sec: 1.5,
+  };
+}
 
 describe("ingestFiles", () => {
   beforeEach(() => {
     uploadMock.mockReset();
-    addTrackMock.mockReset();
-    vi.mocked(api.setTrackMediaCommand).mockReset();
+    batchCommitMock.mockReset();
+    cancelBatchMock.mockReset();
     refreshMock.mockReset();
+    cancelBatchMock.mockResolvedValue({
+      cancelled: true,
+      batch_id: "deadbeef0001",
+    });
+    batchCommitMock.mockResolvedValue({});
     useDawStore.setState({
       projectPath: "/tmp/test/episode.sharecut",
       project: minimalProject(),
       ingestBusy: false,
+      ingestFileCount: 0,
       statusAnnouncement: "",
+      feedbackToast: null,
     });
   });
 
-  it("announces the failure instead of stalling on 'Importing…'", async () => {
-    addTrackMock.mockResolvedValue({});
+  it("announces the failure, cancels staging, and never commits instead of stalling on 'Importing…'", async () => {
     uploadMock.mockRejectedValue(new Error("unsupported audio format"));
     const file = new File(["not audio"], "corrupt.wav", {
       type: "audio/wav",
@@ -47,6 +72,8 @@ describe("ingestFiles", () => {
 
     await expect(ingestFiles([file], { kind: "new" })).resolves.toBeUndefined();
 
+    expect(batchCommitMock).not.toHaveBeenCalled();
+    expect(cancelBatchMock).toHaveBeenCalledOnce();
     const s = useDawStore.getState();
     expect(s.statusAnnouncement).toBe(
       "Import failed: unsupported audio format",
@@ -54,13 +81,14 @@ describe("ingestFiles", () => {
     expect(s.ingestBusy).toBe(false);
   });
 
-  it("refuses a non-audio file before any track or upload exists", async () => {
+  it("refuses a non-audio file before any upload or commit exists", async () => {
     const file = new File(["hello"], "notes.txt", { type: "text/plain" });
 
     await ingestFiles([file], { kind: "new" });
 
-    expect(addTrackMock).not.toHaveBeenCalled();
+    expect(batchCommitMock).not.toHaveBeenCalled();
     expect(uploadMock).not.toHaveBeenCalled();
+    expect(cancelBatchMock).not.toHaveBeenCalled();
     expect(refreshMock).not.toHaveBeenCalled();
     const s = useDawStore.getState();
     expect(s.statusAnnouncement).toBe(
@@ -69,28 +97,38 @@ describe("ingestFiles", () => {
     expect(s.ingestBusy).toBe(false);
   });
 
-  it("still imports the audio picked in the same batch as a non-audio file", async () => {
-    addTrackMock.mockResolvedValue({});
-    uploadMock.mockResolvedValue({
-      complete: true,
-      rel_path: "media/good.wav",
-    });
+  it("still imports the audio picked in the same batch as a non-audio file via one ImportMediaBatch", async () => {
+    uploadMock.mockImplementation(async (_path, file, opts) =>
+      stagedResponse(file, opts),
+    );
+    batchCommitMock.mockResolvedValue({ history_head_id: "e-good" });
     refreshMock.mockResolvedValue(minimalProject());
     const good = new File(["RIFF...."], "good.wav", { type: "audio/wav" });
     const bad = new File(["hello"], "notes.txt", { type: "text/plain" });
 
     await ingestFiles([bad, good], { kind: "new" });
 
-    expect(addTrackMock).toHaveBeenCalledTimes(1);
-    expect(addTrackMock.mock.calls[0]?.[1]).toMatchObject({ track_id: "good" });
     expect(uploadMock).toHaveBeenCalledTimes(1);
+    expect(batchCommitMock).toHaveBeenCalledTimes(1);
+    const [path, payload, opts] = batchCommitMock.mock.calls[0]!;
+    expect(path).toBe("/tmp/test/episode.sharecut");
+    expect(payload.items).toEqual([
+      expect.objectContaining({
+        track_id: "good",
+        label: "good",
+        replace_existing: false,
+      }),
+    ]);
+    expect(opts?.commandId).toMatch(/^[a-zA-Z0-9_-]{8,}$/);
+    expect(useDawStore.getState().feedbackToast).toMatchObject({
+      undo: "e-good",
+    });
     const line = useDawStore.getState().statusAnnouncement ?? "";
     expect(line).toMatch(/^Added /);
     expect(line).toContain("notes.txt is not an audio file.");
   });
 
   it("keeps the failure line when a mixed batch's audio file is refused by the server", async () => {
-    addTrackMock.mockResolvedValue({});
     uploadMock.mockRejectedValue(new Error("unsupported audio format"));
     refreshMock.mockResolvedValue(minimalProject());
     const good = new File(["RIFF...."], "good.wav", { type: "audio/wav" });
@@ -98,6 +136,8 @@ describe("ingestFiles", () => {
 
     await ingestFiles([bad, good], { kind: "new" });
 
+    expect(batchCommitMock).not.toHaveBeenCalled();
+    expect(cancelBatchMock).toHaveBeenCalledOnce();
     expect(useDawStore.getState().statusAnnouncement).toBe(
       "Import failed: unsupported audio format — notes.txt is not an audio file. WAV, MP3, M4A, FLAC, AIFF and OGG work.",
     );
@@ -112,25 +152,39 @@ describe("ingestFiles", () => {
     expect(useDawStore.getState().statusAnnouncement).toBe(
       "2 of those files are not audio. WAV, MP3, M4A, FLAC, AIFF and OGG work.",
     );
-    expect(addTrackMock).not.toHaveBeenCalled();
+    expect(batchCommitMock).not.toHaveBeenCalled();
   });
 
-  it("refreshes the project after a failed import so files that landed show", async () => {
-    addTrackMock.mockResolvedValue({});
-    uploadMock.mockRejectedValue(new Error("unsupported audio format"));
+  it("aborts an invalid middle file, cancels staged batch, and never commits partial tracks", async () => {
+    let idx = 0;
+    uploadMock.mockImplementation(async (_path, file, opts) => {
+      idx += 1;
+      if (file.name === "corrupt.wav") {
+        throw new Error("not a playable audio file");
+      }
+      return stagedResponse(file, opts, idx);
+    });
     refreshMock.mockResolvedValue(minimalProject());
-    const file = new File(["not audio"], "corrupt.wav", { type: "audio/wav" });
 
-    await ingestFiles([file], { kind: "new" });
+    await ingestFiles(
+      [
+        new File(["a"], "good1.wav", { type: "audio/wav" }),
+        new File(["bad"], "corrupt.wav", { type: "audio/wav" }),
+        new File(["c"], "good2.wav", { type: "audio/wav" }),
+      ],
+      { kind: "new" },
+    );
 
+    expect(uploadMock).toHaveBeenCalledTimes(2);
+    expect(batchCommitMock).not.toHaveBeenCalled();
+    expect(cancelBatchMock).toHaveBeenCalledOnce();
     expect(refreshMock).toHaveBeenCalledWith("/tmp/test/episode.sharecut");
     expect(useDawStore.getState().statusAnnouncement).toBe(
-      "Import failed: unsupported audio format",
+      "Import failed: not a playable audio file",
     );
   });
 
   it("announces non-Error failures without crashing", async () => {
-    addTrackMock.mockResolvedValue({});
     uploadMock.mockRejectedValue("network gone");
     const file = new File(["not audio"], "corrupt.wav", {
       type: "audio/wav",
@@ -143,12 +197,11 @@ describe("ingestFiles", () => {
     );
   });
 
-  it("announces success and clears busy state when the import works", async () => {
-    addTrackMock.mockResolvedValue({});
-    uploadMock.mockResolvedValue({
-      complete: true,
-      rel_path: "media/good.wav",
-    });
+  it("announces success with 1-step Undo and clears busy state when the import works", async () => {
+    uploadMock.mockImplementation(async (_path, file, opts) =>
+      stagedResponse(file, opts),
+    );
+    batchCommitMock.mockResolvedValue({ history_head_id: "e-new-1" });
     refreshMock.mockResolvedValue(minimalProject());
     const file = new File(["RIFF...."], "good.wav", { type: "audio/wav" });
 
@@ -156,12 +209,111 @@ describe("ingestFiles", () => {
 
     const s = useDawStore.getState();
     expect(s.statusAnnouncement).toMatch(/^Added good/);
+    expect(s.feedbackToast).toMatchObject({ undo: "e-new-1" });
+    expect(s.selection).toEqual({ kind: "track", trackId: "good" });
     expect(s.ingestBusy).toBe(false);
   });
 
-  describe("the import status line", () => {
+  it("preserves unique track selection when importing duplicate filenames on host new-file picker", async () => {
+    useDawStore.setState({
+      project: minimalProject({
+        tracks: [sampleTrack({ id: "take", label: "Take" })],
+      }),
+    });
+    let idx = 0;
+    uploadMock.mockImplementation(async (_path, file, opts) =>
+      stagedResponse(file, opts, ++idx),
+    );
+    batchCommitMock.mockResolvedValue({
+      history_head_id: "e-dup",
+      command: {
+        payload: {
+          result: { focus_track_id: "take_3", replaced_track_id: null },
+        },
+      },
+    });
+    refreshMock.mockResolvedValue(minimalProject());
+
+    await ingestFiles(
+      [new File(["a"], "take.wav"), new File(["b"], "take.wav")],
+      { kind: "new" },
+    );
+
+    const payload = batchCommitMock.mock.calls[0]![1];
+    expect(payload.items.map((item) => item.track_id)).toEqual([
+      "take_2",
+      "take_3",
+    ]);
+    expect(useDawStore.getState().selection).toEqual({
+      kind: "track",
+      trackId: "take_3",
+    });
+  });
+
+  it("cancels during staging via the toast Cancel action without committing", async () => {
+    let capturedSignal: AbortSignal | undefined;
+    uploadMock.mockImplementation(
+      (_path, _file, opts) =>
+        new Promise((_resolve, reject) => {
+          const signal = typeof opts === "object" ? opts.signal : undefined;
+          capturedSignal = signal;
+          signal?.addEventListener("abort", () => {
+            reject(new DOMException("Upload aborted", "AbortError"));
+          });
+        }),
+    );
+
+    const pending = ingestFiles(
+      [new File(["a"], "a.wav"), new File(["b"], "b.wav")],
+      { kind: "new" },
+    );
+    await Promise.resolve();
+
+    const cancelAction = useDawStore.getState().feedbackToast?.action;
+    expect(cancelAction?.label).toBe("Cancel");
+    await cancelAction?.run();
+    await pending;
+
+    expect(capturedSignal?.aborted).toBe(true);
+    expect(cancelBatchMock).toHaveBeenCalledOnce();
+    expect(batchCommitMock).not.toHaveBeenCalled();
+    expect(useDawStore.getState().statusAnnouncement).toBe("Import cancelled.");
+    expect(useDawStore.getState().ingestBusy).toBe(false);
+  });
+
+  it("ignores a late Cancel click once ImportMediaBatch commit has started", async () => {
+    let releaseCommit!: (value: Record<string, unknown>) => void;
+    let savedCancelAction: (() => void | Promise<void>) | undefined;
+    uploadMock.mockImplementation(async (_path, file, opts) => {
+      savedCancelAction = () =>
+        useDawStore.getState().feedbackToast?.action?.run();
+      return stagedResponse(file, opts);
+    });
+    batchCommitMock.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          releaseCommit = resolve;
+        }),
+    );
+    refreshMock.mockResolvedValue(minimalProject());
+
+    const pending = ingestFiles([new File(["a"], "a.wav")], { kind: "new" });
+    await vi.waitFor(() => expect(batchCommitMock).toHaveBeenCalledOnce());
+
+    // Invoking the stale cancel handle after commit started must NOT mark it cancelled
+    await savedCancelAction?.();
+    releaseCommit({ history_head_id: "e-committed" });
+    await pending;
+
+    expect(cancelBatchMock).not.toHaveBeenCalled();
+    expect(useDawStore.getState().statusAnnouncement).toMatch(/^Added a/);
+    expect(useDawStore.getState().feedbackToast).toMatchObject({
+      undo: "e-committed",
+    });
+  });
+
+  describe("the import status line and progress", () => {
     beforeEach(() => {
-      addTrackMock.mockResolvedValue({});
       refreshMock.mockResolvedValue(minimalProject());
     });
 
@@ -173,10 +325,14 @@ describe("ingestFiles", () => {
           lines.push(line);
         }
       });
-      uploadMock.mockImplementation(async (_path, file) => ({
-        complete: true,
-        rel_path: `media/${file.name}`,
-      }));
+      let idx = 0;
+      uploadMock.mockImplementation(async (_path, file, opts) => {
+        if (typeof opts === "object" && opts.onProgress) {
+          opts.onProgress(0.5);
+          opts.onProgress(1);
+        }
+        return stagedResponse(file, opts, ++idx);
+      });
       try {
         await ingestFiles(files, { kind: "new" });
       } finally {
@@ -185,17 +341,19 @@ describe("ingestFiles", () => {
       return lines;
     }
 
-    it("says '1 file' for one file", async () => {
+    it("says '1 file' and reports chunk progress for one file", async () => {
       const lines = await importingLines([new File(["RIFF"], "a.wav")]);
-      expect(lines).toEqual(["Importing 1 file…"]);
+      expect(lines[0]).toBe("Importing 1 file…");
+      expect(lines).toContain("Importing 1 file · 50%");
     });
 
-    it("says '2 files' for two files", async () => {
+    it("says '2 files' and reports byte-weighted progress across files", async () => {
       const lines = await importingLines([
         new File(["RIFF"], "a.wav"),
         new File(["RIFF"], "b.wav"),
       ]);
-      expect(lines).toEqual(["Importing 2 files…"]);
+      expect(lines[0]).toBe("Importing 2 files…");
+      expect(lines).toContain("Importing 2 files · 50%");
     });
 
     it("keeps the refused-file suffix after the count", async () => {
@@ -203,27 +361,22 @@ describe("ingestFiles", () => {
         new File(["RIFF"], "a.wav"),
         new File(["hello"], "notes.txt", { type: "text/plain" }),
       ]);
-      expect(lines).toHaveLength(1);
       expect(lines[0]).toMatch(/^Importing 1 file… — /);
       expect(lines[0]).toContain("notes.txt is not an audio file.");
     });
   });
 
   it("stays busy until the last of two overlapping imports settles", async () => {
-    addTrackMock.mockResolvedValue({});
     let release: () => void = () => undefined;
     uploadMock.mockImplementationOnce(
-      () =>
+      (_path, file, opts) =>
         new Promise(
-          (resolve) =>
-            (release = () =>
-              resolve({ complete: true, rel_path: "media/a.wav" })),
+          (resolve) => (release = () => resolve(stagedResponse(file, opts, 1))),
         ),
     );
-    uploadMock.mockResolvedValueOnce({
-      complete: true,
-      rel_path: "media/b.wav",
-    });
+    uploadMock.mockImplementationOnce(async (_path, file, opts) =>
+      stagedResponse(file, opts, 2),
+    );
     refreshMock.mockResolvedValue(minimalProject());
     const slow = ingestFiles([new File(["a"], "a.wav")], { kind: "new" });
     await ingestFiles([new File(["b"], "b.wav")], { kind: "new" });
@@ -246,19 +399,25 @@ describe("ingestFiles", () => {
       });
     });
 
-    it("replaces it without asking, and offers Undo for the swap", async () => {
+    it("replaces it without asking via one ImportMediaBatch, and offers Undo for the swap", async () => {
       const { asked } = answerQuestions(true);
-      uploadMock.mockResolvedValue({
-        complete: true,
-        rel_path: "media/take2.wav",
-      });
+      uploadMock.mockImplementation(async (_path, f, opts) =>
+        stagedResponse(f, opts),
+      );
       refreshMock.mockResolvedValue(minimalProject());
-      vi.mocked(api.setTrackMediaCommand).mockResolvedValueOnce({
+      batchCommitMock.mockResolvedValueOnce({
         history_head_id: "e-swap",
       });
       await ingestFiles([file], { kind: "track", id: "guest" });
       expect(asked).toEqual([]);
       expect(uploadMock).toHaveBeenCalledOnce();
+      expect(batchCommitMock).toHaveBeenCalledOnce();
+      expect(batchCommitMock.mock.calls[0]![1].items).toEqual([
+        expect.objectContaining({
+          track_id: "guest",
+          replace_existing: true,
+        }),
+      ]);
       expect(useDawStore.getState().feedbackToast).toMatchObject({
         undo: "e-swap",
       });
@@ -268,35 +427,25 @@ describe("ingestFiles", () => {
     });
 
     it("keeps same-track replacements in drop order when the later upload is ready first", async () => {
-      let finishFirst!: (
-        value: Awaited<ReturnType<typeof api.uploadMediaFile>>,
-      ) => void;
-      let finishSecond!: (
-        value: Awaited<ReturnType<typeof api.uploadMediaFile>>,
-      ) => void;
-      const firstUpload = new Promise<
-        Awaited<ReturnType<typeof api.uploadMediaFile>>
-      >((resolve) => {
+      let finishFirst!: (value: api.MediaUploadResult) => void;
+      let finishSecond!: (value: api.MediaUploadResult) => void;
+      const firstUpload = new Promise<api.MediaUploadResult>((resolve) => {
         finishFirst = resolve;
       });
-      const secondUpload = new Promise<
-        Awaited<ReturnType<typeof api.uploadMediaFile>>
-      >((resolve) => {
+      const secondUpload = new Promise<api.MediaUploadResult>((resolve) => {
         finishSecond = resolve;
       });
       uploadMock
         .mockImplementationOnce(() => firstUpload)
         .mockImplementationOnce(() => secondUpload);
       const applied: string[] = [];
-      vi.mocked(api.setTrackMediaCommand).mockImplementation(
-        async (_path, _id, media) => {
-          applied.push(media);
-          return {
-            history_head_id:
-              media === "media/earlier.wav" ? "e-earlier" : "e-later",
-          };
-        },
-      );
+      batchCommitMock.mockImplementation(async (_path, payload) => {
+        const sid = payload.items[0]!.stage_id;
+        applied.push(sid);
+        return {
+          history_head_id: sid.endsWith("0001") ? "e-earlier" : "e-later",
+        };
+      });
       refreshMock.mockResolvedValue(minimalProject());
       const first = ingestFiles([new File(["a"], "earlier.wav")], {
         kind: "track",
@@ -306,16 +455,25 @@ describe("ingestFiles", () => {
         kind: "track",
         id: "guest",
       });
-      finishSecond({ complete: true, rel_path: "media/later.wav" });
+      finishSecond({
+        complete: true,
+        stage_id: "deadbeef0002/aabbccdd0002",
+      });
       await secondUpload;
       await Promise.resolve();
       const appliedBeforeFirstFinished = [...applied];
       const busyWhileWaiting = useDawStore.getState().ingestBusy;
-      finishFirst({ complete: true, rel_path: "media/earlier.wav" });
+      finishFirst({
+        complete: true,
+        stage_id: "deadbeef0001/aabbccdd0001",
+      });
       await Promise.all([first, second]);
       expect(appliedBeforeFirstFinished).toEqual([]);
       expect(busyWhileWaiting).toBe(true);
-      expect(applied).toEqual(["media/earlier.wav", "media/later.wav"]);
+      expect(applied).toEqual([
+        "deadbeef0001/aabbccdd0001",
+        "deadbeef0002/aabbccdd0002",
+      ]);
       expect(useDawStore.getState().feedbackToast).toMatchObject({
         undo: "e-later",
       });
@@ -337,12 +495,10 @@ describe("ingestFiles", () => {
             }),
         )
         .mockResolvedValue(minimalProject());
-      uploadMock
-        .mockResolvedValueOnce({ complete: true, rel_path: "media/first.wav" })
-        .mockResolvedValueOnce({
-          complete: true,
-          rel_path: "media/second.wav",
-        });
+      let idx = 0;
+      uploadMock.mockImplementation(async (_path, f, opts) =>
+        stagedResponse(f, opts, ++idx),
+      );
       const events: string[] = [];
       const undoHeads: Array<string | null | undefined> = [];
       const announce = useDawStore.getState().announceStatus;
@@ -353,7 +509,7 @@ describe("ingestFiles", () => {
           announce(message, options);
         },
       });
-      vi.mocked(api.setTrackMediaCommand)
+      batchCommitMock
         .mockResolvedValueOnce({ history_head_id: "e-first" })
         .mockResolvedValueOnce({ history_head_id: "e-second" });
 
@@ -379,18 +535,6 @@ describe("ingestFiles", () => {
       );
       expect(results).toHaveLength(2);
       expect(undoHeads).toEqual(["e-first", "e-second"]);
-      expect(api.setTrackMediaCommand).toHaveBeenNthCalledWith(
-        1,
-        "/tmp/test/episode.sharecut",
-        "guest",
-        "media/first.wav",
-      );
-      expect(api.setTrackMediaCommand).toHaveBeenNthCalledWith(
-        2,
-        "/tmp/test/episode.sharecut",
-        "guest",
-        "media/second.wav",
-      );
       expect(useDawStore.getState().feedbackToast).toMatchObject({
         undo: "e-second",
       });
@@ -431,11 +575,10 @@ describe("ingestFiles", () => {
             }),
         )
         .mockResolvedValue(minimalProject());
-      uploadMock.mockImplementation(async (_path, file) => ({
-        complete: true,
-        rel_path: `media/${file.name}`,
-      }));
-      vi.mocked(api.setTrackMediaCommand)
+      uploadMock.mockImplementation(async (_path, f, opts) =>
+        stagedResponse(f, opts),
+      );
+      batchCommitMock
         .mockResolvedValueOnce({ history_head_id: "e-first" })
         .mockResolvedValueOnce({ history_head_id: "e-second" });
       const first = ingestFiles([new File(["a"], "first.wav")], {
@@ -463,11 +606,10 @@ describe("ingestFiles", () => {
           ],
         }),
       });
-      uploadMock.mockImplementation(async (_path, file) => ({
-        complete: true,
-        rel_path: `media/${file.name}`,
-      }));
-      vi.mocked(api.setTrackMediaCommand)
+      uploadMock.mockImplementation(async (_path, f, opts) =>
+        stagedResponse(f, opts),
+      );
+      batchCommitMock
         .mockResolvedValueOnce({ history_head_id: "e-first" })
         .mockResolvedValueOnce({ history_head_id: "e-second" });
       refreshMock
@@ -502,11 +644,10 @@ describe("ingestFiles", () => {
             started();
           }),
       );
-      uploadMock.mockImplementation(async (_path, file) => ({
-        complete: true,
-        rel_path: `media/${file.name}`,
-      }));
-      vi.mocked(api.setTrackMediaCommand).mockResolvedValue({});
+      uploadMock.mockImplementation(async (_path, f, opts) =>
+        stagedResponse(f, opts),
+      );
+      batchCommitMock.mockResolvedValue({});
       const first = ingestFiles([new File(["a"], "first.wav")], {
         kind: "track",
         id: "guest",
@@ -537,12 +678,16 @@ describe("ingestFiles", () => {
       });
       uploadMock
         .mockRejectedValueOnce(new Error("first upload failed"))
-        .mockResolvedValueOnce({ complete: true, rel_path: "media/second.wav" })
-        .mockResolvedValueOnce({ complete: true, rel_path: "media/third.wav" });
+        .mockImplementationOnce(async (_p, f, opts) =>
+          stagedResponse(f, opts, 2),
+        )
+        .mockImplementationOnce(async (_p, f, opts) =>
+          stagedResponse(f, opts, 3),
+        );
       refreshMock
         .mockRejectedValueOnce(new Error("recovery refresh failed"))
         .mockResolvedValue(minimalProject());
-      vi.mocked(api.setTrackMediaCommand)
+      batchCommitMock
         .mockResolvedValueOnce({ history_head_id: "e-second" })
         .mockResolvedValueOnce({ history_head_id: "e-third" });
 
@@ -565,18 +710,7 @@ describe("ingestFiles", () => {
         /^Replaced Guest/,
       );
       expect(announcements).toContain("Import failed: first upload failed");
-      expect(api.setTrackMediaCommand).toHaveBeenNthCalledWith(
-        1,
-        "/tmp/test/episode.sharecut",
-        "guest",
-        "media/second.wav",
-      );
-      expect(api.setTrackMediaCommand).toHaveBeenNthCalledWith(
-        2,
-        "/tmp/test/episode.sharecut",
-        "guest",
-        "media/third.wav",
-      );
+      expect(batchCommitMock).toHaveBeenCalledTimes(2);
       expect(useDawStore.getState().feedbackToast).toMatchObject({
         undo: "e-third",
       });
@@ -585,21 +719,15 @@ describe("ingestFiles", () => {
     });
 
     it("keeps a held target replacement independent from other targets and new imports", async () => {
-      let releaseGuest!: (
-        value: Awaited<ReturnType<typeof api.uploadMediaFile>>,
-      ) => void;
-      uploadMock
-        .mockImplementationOnce(
-          () =>
-            new Promise((resolve) => {
-              releaseGuest = resolve;
-            }),
-        )
-        .mockImplementation(async (_path, file) => ({
-          complete: true,
-          rel_path: `media/${file.name}`,
-        }));
-      addTrackMock.mockResolvedValue({});
+      let releaseGuest!: (value: api.MediaUploadResult) => void;
+      uploadMock.mockImplementation(async (_path, f, opts) => {
+        if (f.name === "guest.wav") {
+          return new Promise((resolve) => {
+            releaseGuest = resolve;
+          });
+        }
+        return stagedResponse(f, opts);
+      });
       refreshMock.mockResolvedValue(minimalProject());
       const guest = ingestFiles([new File(["a"], "guest.wav")], {
         kind: "track",
@@ -615,34 +743,23 @@ describe("ingestFiles", () => {
       await Promise.all([host, added]);
       const guestStillBusy = useDawStore.getState().ingestBusy;
       const countWhileGuestHeld = useDawStore.getState().ingestFileCount;
-      releaseGuest({ complete: true, rel_path: "media/guest.wav" });
+      releaseGuest({
+        complete: true,
+        stage_id: "deadbeef0009/aabbccdd0009",
+      });
       await guest;
 
       expect(guestStillBusy).toBe(true);
       expect(countWhileGuestHeld).toBe(1);
-      expect(api.setTrackMediaCommand).toHaveBeenCalledWith(
-        "/tmp/test/episode.sharecut",
-        "host",
-        "media/host.wav",
-      );
-      expect(addTrackMock).toHaveBeenCalledWith("/tmp/test/episode.sharecut", {
-        track_id: "new",
-        label: "new",
-      });
-      expect(api.setTrackMediaCommand).toHaveBeenCalledWith(
-        "/tmp/test/episode.sharecut",
-        "guest",
-        "media/guest.wav",
-      );
+      expect(batchCommitMock).toHaveBeenCalledTimes(3);
       expect(useDawStore.getState().ingestBusy).toBe(false);
     });
 
     it("does not report an old import failure in a newly opened project", async () => {
-      uploadMock.mockResolvedValue({
-        complete: true,
-        rel_path: "media/take2.wav",
-      });
-      vi.mocked(api.setTrackMediaCommand).mockResolvedValue({});
+      uploadMock.mockImplementation(async (_path, f, opts) =>
+        stagedResponse(f, opts),
+      );
+      batchCommitMock.mockResolvedValue({});
       refreshMock.mockImplementationOnce(async () => {
         useDawStore.setState({
           projectPath: "/tmp/other/episode.sharecut",
@@ -658,29 +775,39 @@ describe("ingestFiles", () => {
       expect(useDawStore.getState().ingestBusy).toBe(false);
     });
 
-    it("changes nothing when the project switched during the upload", async () => {
-      vi.mocked(api.setTrackMediaCommand).mockClear();
-      uploadMock.mockImplementation(async () => {
+    it("changes nothing and cancels staging when the project switched during the upload", async () => {
+      uploadMock.mockImplementation(async (_path, f, opts) => {
         useDawStore.setState({ projectPath: "/tmp/other/episode.sharecut" });
-        return { complete: true, rel_path: "media/take2.wav" };
+        return stagedResponse(f, opts);
       });
       await ingestFiles([file], { kind: "track", id: "guest" });
-      expect(api.setTrackMediaCommand).not.toHaveBeenCalled();
+      expect(batchCommitMock).not.toHaveBeenCalled();
+      expect(cancelBatchMock).toHaveBeenCalledOnce();
       expect(refreshMock).not.toHaveBeenCalled();
     });
 
-    it("offers Undo for the swap when several files are dropped", async () => {
-      uploadMock.mockResolvedValue({
-        complete: true,
-        rel_path: "media/take.wav",
-      });
+    it("commits replacement + extras in ONE ImportMediaBatch and offers 1-step Undo", async () => {
+      let idx = 0;
+      uploadMock.mockImplementation(async (_path, f, opts) =>
+        stagedResponse(f, opts, ++idx),
+      );
       refreshMock.mockResolvedValue(minimalProject());
-      vi.mocked(api.setTrackMediaCommand)
-        .mockResolvedValueOnce({ history_head_id: "e-extra" })
-        .mockResolvedValueOnce({ history_head_id: "e-swap" });
+      batchCommitMock.mockResolvedValueOnce({ history_head_id: "e-swap" });
       await ingestFiles([file, new File(["b"], "Extra.wav")], {
         kind: "track",
         id: "guest",
+      });
+      expect(batchCommitMock).toHaveBeenCalledOnce();
+      const items = batchCommitMock.mock.calls[0]![1].items;
+      expect(items).toHaveLength(2);
+      expect(items[0]).toMatchObject({
+        track_id: "guest",
+        replace_existing: true,
+      });
+      expect(items[1]).toMatchObject({
+        track_id: "extra",
+        label: "Extra",
+        replace_existing: false,
       });
       expect(useDawStore.getState().feedbackToast).toMatchObject({
         undo: "e-swap",
@@ -694,60 +821,92 @@ describe("ingestFiles", () => {
 
 describe("ingestIntoNewProject", () => {
   const PATH = "/ws/new/episode.sharecut";
-  const setMediaMock = vi.mocked(api.setTrackMediaCommand);
 
   beforeEach(() => {
     uploadMock.mockReset();
-    addTrackMock.mockReset();
-    setMediaMock.mockReset();
-    addTrackMock.mockResolvedValue({});
-    setMediaMock.mockResolvedValue({});
-    uploadMock.mockImplementation(async (_path, file) => ({
-      complete: true,
-      rel_path: `raw/${file.name}`,
-    }));
+    batchCommitMock.mockReset();
+    cancelBatchMock.mockReset();
+    batchCommitMock.mockResolvedValue({});
+    cancelBatchMock.mockResolvedValue({
+      cancelled: true,
+      batch_id: "deadbeef0001",
+    });
+    let idx = 0;
+    uploadMock.mockImplementation(async (_path, file, opts) =>
+      stagedResponse(file, opts, ++idx),
+    );
   });
 
-  it("adds one track per file to a project the store has not opened", async () => {
+  it("stages all files and commits ONE ImportMediaBatch for a project the store has not opened", async () => {
     useDawStore.setState({ projectPath: "", project: null });
     const files = [new File(["a"], "Rosa.wav"), new File(["b"], "Maya.wav")];
-    await ingestIntoNewProject(PATH, files);
-    expect(addTrackMock).toHaveBeenCalledWith(PATH, {
-      track_id: "rosa",
-      label: "Rosa",
-    });
-    expect(addTrackMock).toHaveBeenCalledWith(PATH, {
-      track_id: "maya",
-      label: "Maya",
-    });
-    expect(setMediaMock).toHaveBeenCalledWith(PATH, "rosa", "raw/Rosa.wav");
-    expect(setMediaMock).toHaveBeenCalledWith(PATH, "maya", "raw/Maya.wav");
+    const result = await ingestIntoNewProject(PATH, files);
+    expect(result).toEqual({ added: 2 });
+    expect(uploadMock).toHaveBeenCalledTimes(2);
+    expect(batchCommitMock).toHaveBeenCalledOnce();
+    const [path, payload, opts] = batchCommitMock.mock.calls[0]!;
+    expect(path).toBe(PATH);
+    expect(opts?.commandId).toMatch(/^[a-zA-Z0-9_-]{8,}$/);
+    expect(payload.items).toEqual([
+      expect.objectContaining({
+        track_id: "rosa",
+        label: "Rosa",
+        replace_existing: false,
+      }),
+      expect.objectContaining({
+        track_id: "maya",
+        label: "Maya",
+        replace_existing: false,
+      }),
+    ]);
   });
 
-  it("numbers two files with the same name apart", async () => {
+  it("numbers two files with the same name apart inside the batch", async () => {
     await ingestIntoNewProject(PATH, [
       new File(["a"], "take.wav"),
       new File(["b"], "take.wav"),
     ]);
-    expect(addTrackMock.mock.calls.map((c) => c[1]?.track_id)).toEqual([
-      "take",
-      "take_2",
-    ]);
+    expect(
+      batchCommitMock.mock.calls[0]![1].items.map((item) => item.track_id),
+    ).toEqual(["take", "take_2"]);
   });
 
-  it("stops at the first failure and says how many files were added", async () => {
-    uploadMock.mockImplementation(async (_path, file) => {
+  it("cancels staging on invalid middle file and commits zero tracks", async () => {
+    let idx = 0;
+    uploadMock.mockImplementation(async (_path, file, opts) => {
       if (file.name === "b.wav") throw new Error("Disk full.");
-      return { complete: true, rel_path: `raw/${file.name}` };
+      return stagedResponse(file, opts, ++idx);
     });
     const result = await ingestIntoNewProject(PATH, [
       new File(["a"], "a.wav"),
       new File(["b"], "b.wav"),
       new File(["c"], "c.wav"),
     ]);
-    expect(result.added).toBe(1);
+    expect(result.added).toBe(0);
     expect(result.failed).toEqual(new Error("Disk full."));
-    expect(addTrackMock).toHaveBeenCalledTimes(2);
+    expect(batchCommitMock).not.toHaveBeenCalled();
+    expect(cancelBatchMock).toHaveBeenCalledOnce();
+  });
+
+  it("cancels staging cleanly when AbortSignal fires before commit", async () => {
+    const controller = new AbortController();
+    uploadMock.mockImplementation(
+      (_path, _file, opts) =>
+        new Promise((_resolve, reject) => {
+          const signal = typeof opts === "object" ? opts.signal : undefined;
+          signal?.addEventListener("abort", () => {
+            reject(new DOMException("Upload aborted", "AbortError"));
+          });
+        }),
+    );
+    const pending = ingestIntoNewProject(PATH, [new File(["a"], "a.wav")], {
+      signal: controller.signal,
+    });
+    controller.abort();
+    const result = await pending;
+    expect(result).toEqual({ added: 0, cancelled: true });
+    expect(batchCommitMock).not.toHaveBeenCalled();
+    expect(cancelBatchMock).toHaveBeenCalledOnce();
   });
 
   it("reports every file added when none fails", async () => {

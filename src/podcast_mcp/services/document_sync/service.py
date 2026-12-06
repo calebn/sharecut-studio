@@ -331,6 +331,14 @@ def _empty_journal_snapshot() -> sr.DocumentJournalSnapshot:
     return {"server_seq": 0}
 
 
+def _cleanup_committed_import_batch(project: EpisodeProject, payload: Mapping[str, Any]) -> None:
+    batch_id = payload.get("batch_id")
+    if isinstance(batch_id, str):
+        from podcast_mcp.services.media import cleanup_staged_batch_best_effort
+
+        cleanup_staged_batch_best_effort(project.workspace_path(), batch_id)
+
+
 def journal_saved_command(store: SyncStore, project: EpisodeProject) -> JournalCommandRow | None:
     """Reconcile a command a crash saved to the project without its journal row (#575).
 
@@ -362,6 +370,8 @@ def journal_saved_command(store: SyncStore, project: EpisodeProject) -> JournalC
             )
         return None
     if store.find_by_command_id(saved.command_id) is not None:
+        if saved.type == "ImportMediaBatch":
+            _cleanup_committed_import_batch(project, saved.payload)
         return None
     row, _snap, claimed = store.append_and_apply(
         command_id=saved.command_id,
@@ -383,6 +393,8 @@ def journal_saved_command(store: SyncStore, project: EpisodeProject) -> JournalC
     )
     if claimed:
         return None
+    if saved.type == "ImportMediaBatch":
+        _cleanup_committed_import_batch(project, saved.payload)
     log.warning(
         "Journaled a command saved without its journal row after a crash (#575): %s",
         saved.command_id,
@@ -875,6 +887,7 @@ class DocumentSyncService:
             "ProposeChapter",
             "ProposeDucking",
             "ProposeEnvelope",
+            "ImportMediaBatch",
         }:
             from podcast_mcp.services.document_sync.payloads import validate_payload
 
@@ -906,6 +919,8 @@ class DocumentSyncService:
             file_before = _file_wire(self.ws.loaded_file_revision)
             existing = existing_document_command(store, command)
             if existing is not None:
+                if command.type == "ImportMediaBatch":
+                    _cleanup_committed_import_batch(self.ws.project, command.payload)
                 retry_snap: sr.DocumentSnapshot = (
                     self.document_snapshot(projection="shell")
                     if need_snapshot

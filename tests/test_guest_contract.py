@@ -427,6 +427,9 @@ PROBES: dict[tuple[str, str], Probe] = {
     ("POST", "/api/review/{token}/daw/media/upload"): Probe(
         _review("share_upload_media"), {"params": {"filename": "x.wav"}, "content": b"RIFF"}
     ),
+    ("DELETE", "/api/review/{token}/daw/media/upload/{batch_id}"): Probe(
+        _review("share_cancel_staged_media")
+    ),
     ("POST", "/api/review/{token}/comments"): Probe(
         _review("share_add_comment"), {"json": {"body": "b", "author": "A", "timeline_start": 0}}
     ),
@@ -705,7 +708,15 @@ def _expand(template: str, world: World) -> str:
     token = world.record_token if rec else world.token
     return re.sub(
         r"\{(\w+)(?::path)?\}",
-        lambda m: token if m[1] == "token" else "0" if m[1] == "chunk_idx" else "x1",
+        lambda m: (
+            token
+            if m[1] == "token"
+            else "0"
+            if m[1] == "chunk_idx"
+            else "deadbeef01"
+            if m[1] == "batch_id"
+            else "x1"
+        ),
         template,
     )
 

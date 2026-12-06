@@ -15,6 +15,17 @@ class UploadChunkDone(UploadedFile):
     upload_id: str
 
 
+class UploadChunkStaged(TypedDict):
+    complete: Literal[True]
+    upload_id: str
+    stage_id: str
+    filename: str
+    bytes: int
+    duration_sec: float
+    sample_rate: int | None
+    channels: int | None
+
+
 class UploadChunkPending(TypedDict):
     complete: Literal[False]
     upload_id: str

@@ -3,7 +3,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   createEpisodeProject,
   duplicateRecentProject,
-  enqueueSetupRun,
   forgetRecentProject,
   listRecentProjects,
   openEpisodeProject,
@@ -18,7 +17,7 @@ import { FeedbackToast } from "../../feedback/FeedbackToast";
 import { HelpHost } from "../../home/HelpHost";
 import { usePointerType } from "../../hooks/usePointerType";
 import { useWindowFileDrop } from "../../hooks/useWindowFileDrop";
-import { ingestIntoNewProject, pickAudioFiles } from "../../ingest/ingestFiles";
+import { pickAudioFiles } from "../../ingest/ingestFiles";
 import { KitLibrary, useKitLibrary } from "../../kits";
 import { ModelsSheet, useModels, versionProblemSentence } from "../../models";
 import {
@@ -37,7 +36,6 @@ import type { ProjectCardData } from "../../system/ProjectCard";
 import { StatusLiveRegion } from "../../ui/StatusLiveRegion";
 import {
   ApiError,
-  errorMessage,
   openPathFailure,
   PROJECT_VERSION_NEWER_CODE,
   PROJECT_VERSION_UNSUPPORTED_CODE,
@@ -57,13 +55,13 @@ import { OPEN_OTHER_QUERY_PARAM, projectUrl } from "../../utils/projectUrl";
 import { getTab, removeTab, setTab } from "../../utils/tabStorage";
 import { applySoundScanStart } from "../prepare/applySoundScanStart";
 import { HomeView } from "./HomeView";
+import { runHomeFileImport } from "./homeImport";
 import {
   bundleToGet,
   cardsOf,
   downloadTotals,
   episodeNameFromFiles,
   importingLine,
-  importStoppedLine,
   setupOf,
   toolsMissing,
   toolsUnsupportedSentence,
@@ -220,6 +218,9 @@ export function HomeScreen() {
   const [now] = useState(() => new Date());
   const [notice, setNotice] = useState<string | undefined>();
   const [working, setWorking] = useState<string | undefined>();
+  const [cancelWorking, setCancelWorking] = useState<
+    (() => void) | undefined
+  >();
   const [busyId, setBusyId] = useState<string | undefined>();
   const [pathMode, setPathMode] = useState(wantsPathField);
   const [path, setPath] = useState("");
@@ -314,6 +315,7 @@ export function HomeScreen() {
       if (!event.persisted) return;
       busy.current = false;
       setWorking(undefined);
+      setCancelWorking(undefined);
       setBusyId(undefined);
       setReload((n) => n + 1);
     };
@@ -350,6 +352,7 @@ export function HomeScreen() {
         if (!leaving) {
           busy.current = false;
           setWorking(undefined);
+          setCancelWorking(undefined);
           setBusyId(undefined);
         }
         setNotice((now) => (now === BUSY ? undefined : now));
@@ -433,43 +436,14 @@ export function HomeScreen() {
       }
       const name = episodeNameFromFiles(files, new Date());
       return guarded(
-        async () => {
-          if (files.length === 0) return undefined;
-          const created = await createEpisodeProject("", name);
-          await applySoundScanStart(created.project_path);
-          const ingested = await ingestIntoNewProject(
-            created.project_path,
-            files,
-          );
-          if (ingested.failed !== undefined) {
-            setReload((n) => n + 1);
-            setNotice(
-              importStoppedLine({
-                reason: errorMessage(ingested.failed),
-                added: ingested.added,
-                total: files.length,
-                name: created.name,
-                projectPath: created.project_path,
-              }),
-            );
-            return undefined;
-          }
-          let queued: boolean;
-          try {
-            queued = await enqueueSetupRun(created.project_path);
-          } catch {
-            setReload((n) => n + 1);
-            setNotice(
-              `Audio was added to "${created.name}". Open it from Recent episodes to start processing.`,
-            );
-            return undefined;
-          }
-          writeOpenIntent(created.project_path, {
-            stage: "prepare",
-            autoRun: !queued || undefined,
-          });
-          return navigateToProject(created.project_path);
-        },
+        () =>
+          runHomeFileImport(files, name, {
+            setWorking,
+            setCancelWorking,
+            setNotice,
+            reloadRecents: () => setReload((n) => n + 1),
+            navigate: navigateToProject,
+          }),
         (error) => setNotice(startFailure(error, name)),
         importingLine(files.length),
       );
@@ -716,6 +690,7 @@ export function HomeScreen() {
             : notice
         }
         working={working}
+        onCancelWorking={cancelWorking}
         busyId={busyId}
         removedAnnouncement={removedLine}
         canOpenOther={models.canPickFolder}

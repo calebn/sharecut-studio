@@ -34,6 +34,7 @@ export type DocumentCommandType =
   | "FadeJoins"
   | "FillRoomTone"
   | "GotoHistory"
+  | "ImportMediaBatch"
   | "InsertGap"
   | "InsertSegment"
   | "LabelSpeakerWindow"
@@ -141,6 +142,7 @@ export const DocumentCommand = {
   FadeJoins: "FadeJoins",
   FillRoomTone: "FillRoomTone",
   GotoHistory: "GotoHistory",
+  ImportMediaBatch: "ImportMediaBatch",
   InsertGap: "InsertGap",
   InsertSegment: "InsertSegment",
   LabelSpeakerWindow: "LabelSpeakerWindow",

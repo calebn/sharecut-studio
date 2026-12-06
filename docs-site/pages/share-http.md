@@ -54,7 +54,8 @@ using MCP; REST `/comments*` is the HTTP twin for clients that do not use docume
 | `POST` | `…/daw/export/jobs/{job_id}/cancel` | `Editor` | Cancel one export job of this project (works with PODCAST_GUEST_RENDER off) |
 | `GET` | `…/daw/export/jobs/{job_id}/events` | `Editor` | SSE status frames of one export job; closes when the job ends or the link is revoked |
 | `GET` | `…/daw/export/status` | `Editor` | Read the share project's export jobs (fixed copy, no host paths) |
-| `POST` | `…/daw/media/upload` | `Editor` | Chunked audio into host raw/ |
+| `POST` | `…/daw/media/upload` | `Editor` | Chunked audio into host raw/ or batch staging |
+| `DELETE` | `…/daw/media/upload/{batch_id}` | `Editor` | Cancel an uncommitted staged media import batch |
 | `GET` | `…/daw/meta` | `view` | mtime/size + document server_seq for poll reload (server_seq omitted when document.db is unreadable) |
 | `GET` | `…/daw/pending-preview` | `play + view` | Listen-first Current/Suggested/A/B WAV (not host speakers) |
 | `GET` | `…/daw/pending-preview-image` | `play + view` | Waveform or spectrogram of the listen-first extract |

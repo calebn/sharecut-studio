@@ -21,9 +21,6 @@ from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 from starlette.websockets import WebSocketState
 
-from podcast_mcp.feed.fields import guest_pinnable
-from podcast_mcp.feed.model import FeedEdit, SetEdit
-from podcast_mcp.feed.resolve import pin_row
 from podcast_mcp.gui import response_schemas_review as rr
 from podcast_mcp.gui.audio import pending_preview_headers, pinned_audio_response
 from podcast_mcp.gui.routes.boundary import BoundaryContextInput
@@ -48,6 +45,7 @@ from podcast_mcp.gui.routes.share_common import (
     check_share_token,
     is_direct_loopback,
     rate_limit_share,
+    require_guest_show_edit,
     share_features_manifest,
 )
 from podcast_mcp.gui.routes.waveform import (
@@ -102,6 +100,7 @@ from podcast_mcp.services.collaboration import (
     share_audition_context_image_cached,
     share_audition_context_info,
     share_author,
+    share_cancel_staged_media,
     share_daw_audio_path,
     share_daw_meta,
     share_daw_project_view,
@@ -124,7 +123,6 @@ from podcast_mcp.services.document import (
     PENDING_PREVIEW_PAD_DEFAULT_SEC,
     PENDING_PREVIEW_PAD_MAX_SEC,
     PENDING_PREVIEW_PAD_MIN_SEC,
-    SHOW_KEY,
     EditService,
     FeedService,
     PublishedFeedService,
@@ -160,7 +158,6 @@ from podcast_mcp.util.body_limits import BodyTooLarge, payload_too_large_respons
 from podcast_mcp.util.coded_error import (
     CodedFileNotFoundError,
     CodedKeyError,
-    CodedPermissionError,
     CodedValueError,
     GuardRefusal,
     guest_message_for_code,
@@ -664,31 +661,6 @@ def write_feed_file_as_guest(token: str) -> dict[str, Any]:
         return served_feed(FeedService(ProjectWorkspace.open(ws.path)), guest=True)
 
 
-def require_guest_show_edit(edit: FeedEdit) -> None:
-    """Raise unless an Editor share may make ``edit``: a plain show value the registry lets a guest pin.
-
-    Choosing the show and where files are hosted stay with the host, and so does artwork named
-    by a file path on the host's machine. A key that is not a show setting, or is not edited by
-    a pin, gets the coded refusal that says so; every set and unset passes this check.
-    """
-    key = edit.key
-    if key == SHOW_KEY:
-        raise CodedPermissionError(
-            "That setting is changed by the host", code="share_capability_required"
-        )
-    spec = pin_row(key)
-    if spec.scope != "show":
-        raise CodedValueError(
-            f"{key} is an episode setting; it is edited on the episode",
-            code="feed_field_not_editable",
-        )
-    value = edit.value if isinstance(edit, SetEdit) else None
-    if not guest_pinnable(key, "show", value):
-        raise CodedPermissionError(
-            "That setting is changed by the host", code="share_capability_required"
-        )
-
-
 @router.post(
     "/api/review/{token}/feed/edit",
     response_model=rr.FeedServedResponse,
@@ -753,8 +725,10 @@ async def post_daw_media_upload(
     upload_id: str | None = Query(None),
     chunk_index: int = Query(0, ge=0),
     total_chunks: int = Query(1, ge=1),
+    stage_only: bool = Query(False),
+    batch_id: str | None = Query(None),
 ) -> Mapping[str, Any] | JSONResponse:
-    """Editor links only: chunked upload into host ``raw/`` (then SetTrackMedia)."""
+    """Editor links only: chunked upload into host ``raw/`` or staging (then SetTrackMedia/ImportMediaBatch)."""
     _check_token(token)
     _rate_limit(token, "mutate")
     limit = gui_media_chunk_max_bytes()
@@ -771,7 +745,22 @@ async def post_daw_media_upload(
             upload_id=upload_id,
             chunk_index=chunk_index,
             total_chunks=total_chunks,
+            stage_only=stage_only,
+            batch_id=batch_id,
         )
+
+
+@router.delete(
+    "/api/review/{token}/daw/media/upload/{batch_id}",
+    response_model=rr.MediaUploadCancelResponse,
+)
+def delete_daw_media_upload_batch(token: str, batch_id: str) -> rr.MediaUploadCancelResponse:
+    """Editor links only: remove uncommitted staged files for *batch_id*."""
+    _check_token(token)
+    _rate_limit(token, "mutate")
+    with guest_boundary(log, "review media upload cancel"):
+        cancelled = share_cancel_staged_media(token, batch_id=batch_id)
+        return rr.MediaUploadCancelResponse(cancelled=cancelled, batch_id=batch_id)
 
 
 @router.post("/api/review/{token}/comments", response_model=rr.CommentResponse)

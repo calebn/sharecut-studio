@@ -425,6 +425,12 @@
     },
     {
       "gate": "host",
+      "handler": "podcast_mcp.gui.routes.media:cancel_media_upload",
+      "method": "DELETE",
+      "path": "/api/media/upload/{batch_id}"
+    },
+    {
+      "gate": "host",
       "handler": "podcast_mcp.gui.routes.document:pending_preview_audio",
       "method": "GET",
       "path": "/api/pending-preview"
@@ -861,6 +867,12 @@
       "handler": "podcast_mcp.gui.routes.review_share:post_daw_media_upload",
       "method": "POST",
       "path": "/api/review/{token}/daw/media/upload"
+    },
+    {
+      "gate": "guest",
+      "handler": "podcast_mcp.gui.routes.review_share:delete_daw_media_upload_batch",
+      "method": "DELETE",
+      "path": "/api/review/{token}/daw/media/upload/{batch_id}"
     },
     {
       "gate": "guest",
