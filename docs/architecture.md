@@ -95,6 +95,8 @@ The projection guard remains in
 
 The document facade exposes `HistoryDiffResult`, `HistoryMoveResult`,
 `HistoryMoveRerenderedResult`, `FeedFieldPinResult` and the word flag results (`WordSuppressedResult`, `WordAutomaticResult`, `WordsIgnoredResult`); the media facade, `WaveformStatusResult`.
+Service methods return typed Pydantic models, `TypedDict`s, or `Mapping` shapes rather than bare `dict`s (enforced by `tests/test_service_result_types.py`).
+MCP tool adapters serialize solely through `mcp/serialize.py`, with zero raw `json.dumps(` calls in `mcp/tools/`.
 Adapters preserve replies. See [diff](history.md#history-diff-results), [moves](history.md#history-move-results), [waveform](waveform.md).
 
 ### Jobs

@@ -120,6 +120,28 @@ def test_enroll_track_keys(tmp_path, sample_wav):
     assert json.loads(json.dumps(result)) == result
 
 
+def test_enroll_returns_profile_speaker_id_in_both_branches(tmp_path, sample_wav):
+    svc = _service(tmp_path, sample_wav)
+    backend = MockSpeakerBackend()
+    ctx_patch, backend_patch = _enroll_patches(backend)
+    with (
+        ctx_patch,
+        backend_patch,
+        patch(f"{_MOD}.enroll_track", return_value=SimpleNamespace(speaker_id="HostSpeaker")),
+    ):
+        track_result = svc.enroll(track_id="host")
+    assert track_result == {"enrolled": ["HostSpeaker"], "backend": backend.name()}
+
+    ctx_patch2, backend_patch2 = _enroll_patches(backend)
+    with (
+        ctx_patch2,
+        backend_patch2,
+        patch(f"{_MOD}.enroll_segment", return_value=SimpleNamespace(speaker_id="SegmentSpeaker")),
+    ):
+        segment_result = svc.enroll(speaker_id="Ann", track_id="host", start_sec=0.0, end_sec=1.0)
+    assert segment_result == {"enrolled": ["SegmentSpeaker"], "backend": backend.name()}
+
+
 def test_enroll_segment_keys(tmp_path, sample_wav):
     svc = _service(tmp_path, sample_wav)
     backend = MockSpeakerBackend()

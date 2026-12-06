@@ -50,6 +50,8 @@ from podcast_mcp.services.document import (
 )
 from podcast_mcp.services.document_sync import (
     DocumentConflictError,
+    DocumentSnapshot,
+    DocumentSubmitResult,
     DocumentSyncService,
     actor_for_host_role,
     command_context_for_role,
@@ -101,7 +103,7 @@ def get_document_comments(
     path: str = Query(...),
     client_id: str = Query("viewer"),
     role: str = Query("viewer"),
-) -> dict[str, Any]:
+) -> DocumentSnapshot:
     require_authz(request, client_id=client_id, role=role)
     project_path = resolve_project(path, request)
     svc = DocumentSyncService.open(project_path)
@@ -117,7 +119,7 @@ def get_document_state(
     request: Request,
     path: str = Query(...),
     phase: str = Query("shell", pattern="^(shell|detail|full)$"),
-) -> dict[str, Any]:
+) -> DocumentSnapshot:
     require_authz(request)
     project_path = resolve_project(path, request)
     pin_served_if_allowed(request, project_path)
@@ -133,7 +135,7 @@ def post_document_command(
     body: DocumentCommandRequest,
     request: Request,
     path: str = Query(...),
-) -> dict[str, Any]:
+) -> DocumentSubmitResult:
     require_authz(
         request,
         client_id=body.client_id,

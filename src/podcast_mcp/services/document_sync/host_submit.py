@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from podcast_mcp.models import EditMode
 from podcast_mcp.models.history import HISTORY_ROOT_ID
@@ -69,12 +69,15 @@ def submit_host_document_command(
         if not command_id:
             raise CodedValueError("command_id must be nonempty", code="command_id_empty")
         cmd.command_id = command_id
-    return svc.submit(
-        cmd,
-        actor=resolved_actor,
-        range_policy=range_policy,
-        trusted_context=trusted_context,
-        include_snapshot=include_snapshot,
+    return cast(
+        dict[str, Any],
+        svc.submit(
+            cmd,
+            actor=resolved_actor,
+            range_policy=range_policy,
+            trusted_context=trusted_context,
+            include_snapshot=include_snapshot,
+        ),
     )
 
 
