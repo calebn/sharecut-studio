@@ -2545,6 +2545,21 @@ the written WAV within 1 ms), `keeper/takeClipping.test.ts`, `alertGates.test.ts
 `upload/params.test.ts`, `tests/test_record_upload.py`,
 `tests/test_record_landing.py` and `tests/test_clipping_regions.py`.
 
+### Continuous keeper rolls
+
+`keeper/rollingCapture.test.ts` covers exact resampling and split PCM, mute,
+automatic completed-prefix upload while its tail is pending, delayed finalization,
+failure/retry, Pause/Stop and reload at a small constructor-only sample limit.
+The real Chromium OPFS sync-worker and writable fallback seams are covered by
+`keeper/rollingCapture.browser.test.tsx` (run from `gui/web`):
+
+```sh
+npx vitest run --config vitest.stories.config.ts src/record/keeper/rollingCapture.browser.test.tsx
+```
+
+These checks do not substitute for elapsed long-duration, production transport,
+physical-device or relay listening proof.
+
 ### Rest of the contract (CI when those PRs land)
 
 | Area | How |
