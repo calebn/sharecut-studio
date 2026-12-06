@@ -146,9 +146,14 @@ describe("transparent host keeper continuation", () => {
     expect((await complete(sink, 0)).meta.samplesWritten).toBe(96);
   });
 
-  it.each(["close", "hash"] as const)(
-    "drains continuation while earlier %s is held and fences Stop",
-    async (heldOperation) => {
+  it.each([
+    ["close", "stopped"],
+    ["hash", "stopped"],
+    ["close", "paused"],
+    ["hash", "paused"],
+  ] as const)(
+    "drains continuation while earlier %s is held and fences %s",
+    async (heldOperation, terminal) => {
       const sink = new MemorySink();
       const entered = deferred();
       const release = deferred();
@@ -187,15 +192,15 @@ describe("transparent host keeper continuation", () => {
         expect((await sink.read(path(1)))?.length).toBe(44 + (32 + 20) * 2),
       );
       expect(session.files).toHaveLength(0);
-      let stopped = false;
+      let settled = false;
       const stop = session
-        .apply(gate({ roomState: "stopped", recordingMs: 4 }))
+        .apply(gate({ roomState: terminal, recordingMs: 4 }))
         .then(() => {
-          stopped = true;
+          settled = true;
         });
       await vi.waitFor(() => expect(session.isWriting).toBe(false));
       session.push(packet(10), rate);
-      expect(stopped).toBe(false);
+      expect(settled).toBe(false);
       release.resolve();
       await stop;
       expect(session.error).toBeNull();
@@ -210,63 +215,72 @@ describe("transparent host keeper continuation", () => {
     },
   );
 
-  it("retains the two recoverable files when an earlier detached hash fails and retry advances", async () => {
-    const sink = new MemorySink();
-    const entered = deferred();
-    const release = deferred();
-    const originalReadBlob = sink.readBlob.bind(sink);
-    sink.readBlob = async (wavPath) => {
-      if (wavPath === path(0)) {
+  it.each(["close", "hash"] as const)(
+    "retains the two recoverable files when an earlier detached %s fails and retry advances",
+    async (operation) => {
+      const sink = new MemorySink();
+      const entered = deferred();
+      const release = deferred();
+      const failure = async () => {
         entered.resolve();
         await release.promise;
-        throw new Error("synthetic closed keeper read failed");
+        throw new Error("synthetic keeper seal failed");
+      };
+      const originalOpen = sink.open.bind(sink);
+      const originalReadBlob = sink.readBlob.bind(sink);
+      sink.open = async (wavPath) => {
+        const stream = await originalOpen(wavPath);
+        return wavPath === path(0) && operation === "close"
+          ? { ...stream, close: failure }
+          : stream;
+      };
+      sink.readBlob = async (wavPath) => {
+        if (wavPath === path(0) && operation === "hash") await failure();
+        return originalReadBlob(wavPath);
+      };
+      const errors: Error[] = [];
+      const reports: [number, number][] = [];
+      const session = new KeeperSession(sink, (error) => errors.push(error), {
+        maxSegmentSamples: 96,
+        onSegmentOpen: (take, count) => reports.push([take, count]),
+      });
+      await session.apply(gate());
+      session.push(packet(128), rate);
+      await entered.promise;
+      await vi.waitFor(async () =>
+        expect((await sink.read(path(1)))?.length).toBe(44 + 32 * 2),
+      );
+      await session.apply(gate({ recordingMs: 100 }));
+      release.resolve();
+      await vi.waitFor(() =>
+        expect(session.error?.message).toBe("synthetic keeper seal failed"),
+      );
+      expect(session.isWriting).toBe(false);
+      expect(errors).toHaveLength(1);
+      expect(session.files).toHaveLength(0);
+      await session.retry();
+      expect(session.error).toBeNull();
+      expect(session.isWriting).toBe(true);
+      session.push(packet(48, 128), rate);
+      await session.apply(gate({ roomState: "stopped", recordingMs: 101 }));
+      for (const [i, frames] of [96, 32].entries()) {
+        const meta = parseKeeperMeta(await sink.read(keeperMetaPath(path(i))));
+        expect(meta?.complete).toBe(false);
+        expect((await sink.read(path(i)))?.length).toBe(44 + frames * 2);
       }
-      return originalReadBlob(wavPath);
-    };
-    const errors: Error[] = [];
-    const reports: [number, number][] = [];
-    const session = new KeeperSession(sink, (error) => errors.push(error), {
-      maxSegmentSamples: 96,
-      onSegmentOpen: (take, count) => reports.push([take, count]),
-    });
-    await session.apply(gate());
-    session.push(packet(128), rate);
-    await entered.promise;
-    await vi.waitFor(async () =>
-      expect((await sink.read(path(1)))?.length).toBe(44 + 32 * 2),
-    );
-    await session.apply(gate({ recordingMs: 100 }));
-    release.resolve();
-    await vi.waitFor(() =>
-      expect(session.error?.message).toBe(
-        "synthetic closed keeper read failed",
-      ),
-    );
-    expect(session.isWriting).toBe(false);
-    expect(errors).toHaveLength(1);
-    expect(session.files).toHaveLength(0);
-    await session.retry();
-    expect(session.error).toBeNull();
-    expect(session.isWriting).toBe(true);
-    session.push(packet(48, 128), rate);
-    await session.apply(gate({ roomState: "stopped", recordingMs: 101 }));
-    for (const [i, frames] of [96, 32].entries()) {
-      const meta = parseKeeperMeta(await sink.read(keeperMetaPath(path(i))));
-      expect(meta?.complete).toBe(false);
-      expect((await sink.read(path(i)))?.length).toBe(44 + frames * 2);
-    }
-    expect(reports).toEqual([
-      [0, 1],
-      [0, 2],
-      [0, 3],
-    ]);
-    expect(session.files.map((m) => m.segmentIndex)).toEqual([2]);
-    expect((await complete(sink, 2)).meta).toMatchObject({
-      segmentIndex: 2,
-      joinOffsetMs: 100,
-      samplesWritten: 48,
-    });
-  });
+      expect(reports).toEqual([
+        [0, 1],
+        [0, 2],
+        [0, 3],
+      ]);
+      expect(session.files.map((m) => m.segmentIndex)).toEqual([2]);
+      expect((await complete(sink, 2)).meta).toMatchObject({
+        segmentIndex: 2,
+        joinOffsetMs: 100,
+        samplesWritten: 48,
+      });
+    },
+  );
 
   it("keeps pause/resume recording-clock offsets and reload reserves the next index", async () => {
     const sink = new MemorySink();
