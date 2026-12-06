@@ -6,7 +6,7 @@ import {
   loadSegments,
   type SegmentDriftRow,
   type SegmentListRow,
-} from "../../api/segments";
+} from "../../api";
 import { announceLibraryChanged } from "../../segments/libraryChanged";
 import { useDawStore } from "../../state/dawStore";
 import { deferred } from "../../test/deferred";
@@ -15,8 +15,8 @@ import { parseHistoryEntryId } from "../../types/project";
 import { FrameAlerts } from "./FrameAlerts";
 import { SegmentDriftNotice } from "./SegmentDriftNotice";
 
-vi.mock("../../api/segments", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../api/segments")>()),
+vi.mock("../../api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../api")>()),
   loadSegmentDrift: vi.fn(),
   loadSegments: vi.fn(),
 }));
