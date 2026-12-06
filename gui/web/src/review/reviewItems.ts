@@ -333,11 +333,13 @@ function contextsForTargets(
       },
     );
     if (candidates.length !== matches.length) continue;
-    const signature = JSON.stringify(candidates[0]);
+    const first = candidates[0];
+    if (!first) continue;
+    const signature = JSON.stringify(first);
     if (
       candidates.every((candidate) => JSON.stringify(candidate) === signature)
     )
-      contexts.set(id, candidates[0].context);
+      contexts.set(id, first.context);
   }
   return contexts;
 }

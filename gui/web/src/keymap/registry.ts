@@ -1122,9 +1122,9 @@ const PRINTABLE_ASCII_KEY = /^[\x21-\x7e]$/;
 function keyFromCode(code: string | undefined): string | null {
   if (!code) return null;
   const letter = /^Key([A-Z])$/.exec(code);
-  if (letter) return letter[1];
+  if (letter) return letter[1] ?? null;
   const digit = /^(?:Digit|Numpad)([0-9])$/.exec(code);
-  if (digit) return digit[1];
+  if (digit) return digit[1] ?? null;
   return PUNCTUATION_CODE_KEYS[code] ?? null;
 }
 

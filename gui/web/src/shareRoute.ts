@@ -2,12 +2,14 @@ export type ShareRoute = { kind: "review" | "record"; token: string };
 
 export function parseShareRoute(pathname: string): ShareRoute | null {
   const rec = pathname.match(/^\/rec\/([^/]+)\/?$/);
-  if (rec) {
-    return { kind: "record", token: decodeURIComponent(rec[1]) };
+  const recToken = rec?.[1];
+  if (recToken !== undefined) {
+    return { kind: "record", token: decodeURIComponent(recToken) };
   }
   const review = pathname.match(/^\/r\/([^/]+)\/?$/);
-  if (review) {
-    return { kind: "review", token: decodeURIComponent(review[1]) };
+  const reviewToken = review?.[1];
+  if (reviewToken !== undefined) {
+    return { kind: "review", token: decodeURIComponent(reviewToken) };
   }
   return null;
 }

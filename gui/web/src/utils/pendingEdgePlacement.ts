@@ -29,5 +29,6 @@ export function pendingEdgePlacement(
       Math.abs(projected - timelineSec) <= ENDPOINT_EPSILON_SEC
     );
   });
-  return matches.length === 1 ? { kind: "clip", clip: matches[0] } : null;
+  const match = matches.length === 1 ? matches[0] : undefined;
+  return match ? { kind: "clip", clip: match } : null;
 }

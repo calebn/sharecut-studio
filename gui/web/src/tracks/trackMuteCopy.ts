@@ -76,7 +76,8 @@ export function soloPillCopy(
   unnamed: number,
 ): { label: string; detail: string } {
   const count = names.length + unnamed;
-  if (names.length === 0) {
+  const firstName = names[0];
+  if (firstName === undefined) {
     return { label: "on", detail: `Solo on. ${SOLO_TAIL}` };
   }
   const rest =
@@ -84,7 +85,7 @@ export function soloPillCopy(
       ? []
       : [`${unnamed} other ${unnamed === 1 ? "track" : "tracks"}`];
   return {
-    label: count === 1 ? names[0] : `${count} tracks`,
+    label: count === 1 ? firstName : `${count} tracks`,
     detail: `Solo ${joinNames([...names, ...rest])}. ${SOLO_TAIL}`,
   };
 }

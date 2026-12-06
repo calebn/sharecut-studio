@@ -196,11 +196,14 @@ function samePlacementTranslation(
   const after = incoming.timeline_spans ?? [];
   if (before.length !== after.length) return false;
   const delta = (incoming.timeline_start ?? 0) - (previous.timeline_start ?? 0);
-  return before.every(
-    (span, index) =>
-      Math.abs(span.start + delta - after[index].start) < 1e-7 &&
-      Math.abs(span.end + delta - after[index].end) < 1e-7,
-  );
+  return before.every((span, index) => {
+    const afterSpan = after[index];
+    return (
+      afterSpan !== undefined &&
+      Math.abs(span.start + delta - afterSpan.start) < 1e-7 &&
+      Math.abs(span.end + delta - afterSpan.end) < 1e-7
+    );
+  });
 }
 
 type Placement = ProjectView["clips"]["tracks"][string][number];

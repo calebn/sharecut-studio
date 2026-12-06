@@ -139,15 +139,18 @@ function save(sink: ByteSink, state: Checkpoint): Promise<void> {
 function candidate(parts: string[], file: string): string | null {
   if (parts.length !== 4 || !validParts(parts)) return null;
   const match = /^(0|[1-9]\d*)\.wav$/.exec(file);
-  if (!match) return null;
+  const sessionId = parts[1];
+  const takePart = parts[2];
+  const participantId = parts[3];
+  if (!match || !sessionId || !takePart || !participantId) return null;
   const segmentIndex = Number(match[1]);
-  const takeIndex = Number(parts[2]);
+  const takeIndex = Number(takePart);
   if (!Number.isSafeInteger(segmentIndex) || !Number.isSafeInteger(takeIndex))
     return null;
   return keeperWavPath({
-    sessionId: parts[1],
+    sessionId,
     takeIndex,
-    participantId: parts[3],
+    participantId,
     segmentIndex,
   });
 }
@@ -322,6 +325,7 @@ async function scan(
     result.visited < KEEPER_CLEANUP_ENTRY_BUDGET
   ) {
     const frame = state.frames[state.frames.length - 1];
+    if (!frame) break;
     const path = frame.parts.join("/");
     result.visited += 1;
     try {

@@ -46,14 +46,15 @@ export function sessionClipSet(
       }
     }
   }
-  if (found.length === 0) {
+  found.sort((a, b) => a.start - b.start || a.id.localeCompare(b.id));
+  const first = found[0];
+  if (!first) {
     return null;
   }
-  found.sort((a, b) => a.start - b.start || a.id.localeCompare(b.id));
   return {
-    startSec: found[0].start,
+    startSec: first.start,
     endSec,
-    primary: { id: found[0].id, trackId: found[0].trackId },
+    primary: { id: first.id, trackId: first.trackId },
     clipIds: found.map((c) => c.id),
   };
 }

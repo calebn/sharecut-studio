@@ -66,9 +66,11 @@ const PENDING_KIND_OF_TYPE: Record<string, PendingMarkerKind> = {
 };
 
 export function knownPendingKind(type: string): PendingMarkerKind | null {
-  return Object.hasOwn(PENDING_KIND_OF_TYPE, type)
-    ? PENDING_KIND_OF_TYPE[type]
-    : null;
+  return (
+    (Object.hasOwn(PENDING_KIND_OF_TYPE, type)
+      ? PENDING_KIND_OF_TYPE[type]
+      : undefined) ?? null
+  );
 }
 
 export function pendingKind(type: string): PendingMarkerKind {

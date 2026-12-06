@@ -143,7 +143,8 @@ const tidy = (v: number) => Math.round(v * 1e6) / 1e6;
 function laneClip(project: ProjectView, trackId: string, clipId: string) {
   const lane = project.clips.tracks[trackId] ?? [];
   const index = lane.findIndex((c) => c.id === clipId);
-  return index < 0 ? null : { lane, index, clip: lane[index] };
+  const clip = index < 0 ? undefined : lane[index];
+  return clip ? { lane, index, clip } : null;
 }
 
 function pendingEdit(project: ProjectView, editId: string) {
@@ -186,7 +187,8 @@ function pendingEdge(
 function envelopePoint(project: ProjectView, trackId: string, pointId: string) {
   const points = sortedVolumePoints(project.envelopes, trackId);
   const index = points.findIndex((p) => p.id === pointId);
-  return index < 0 ? null : { points, index, point: points[index] };
+  const point = index < 0 ? undefined : points[index];
+  return point ? { points, index, point } : null;
 }
 
 /** `field` against `project`, or null if its target is gone. */

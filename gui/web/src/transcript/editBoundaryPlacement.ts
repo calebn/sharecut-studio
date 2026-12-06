@@ -65,8 +65,8 @@ export function placeEditBoundaries(
 
     const words = turns[turnIndex]?.words ?? [];
     let afterWordIndex = -1;
-    for (let wi = 0; wi < words.length; wi++) {
-      if (words[wi].timelineEnd <= boundary.timeline_join_sec + 0.05) {
+    for (const [wi, word] of words.entries()) {
+      if (word.timelineEnd <= boundary.timeline_join_sec + 0.05) {
         afterWordIndex = wi;
       }
     }

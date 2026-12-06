@@ -29,7 +29,12 @@ export function releaseVelocity(
   releaseAt: number,
 ): number {
   let end = samples.length - 1;
-  while (end > 0 && samples[end].y === samples[end - 1].y) end -= 1;
+  while (end > 0) {
+    const curr = samples[end];
+    const prev = samples[end - 1];
+    if (!curr || !prev || curr.y !== prev.y) break;
+    end -= 1;
+  }
   const last = samples[end];
   if (!last || end === 0 || releaseAt - last.t > DRAWER_STOP_MS) return 0;
   const first = samples.find((s) => last.t - s.t <= DRAWER_VELOCITY_WINDOW_MS);
@@ -52,6 +57,9 @@ export function settleDetent<T>(
 ): T {
   const target = projectedHeight(heightPx, velocity);
   let best = heights[0];
+  if (!best) {
+    throw new Error("settleDetent requires at least one detent");
+  }
   for (const entry of heights) {
     if (Math.abs(entry[1] - target) < Math.abs(best[1] - target)) best = entry;
   }
