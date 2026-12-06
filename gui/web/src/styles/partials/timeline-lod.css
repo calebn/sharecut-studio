@@ -1,0 +1,6 @@
+.clip-block.clip-lod-run {
+  z-index: var(--z-clip);
+  pointer-events: none;
+  cursor: default;
+  padding: 0;
+}

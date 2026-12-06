@@ -22,6 +22,7 @@ interface SeamLayerProps {
   isMoving: (clipId: string) => boolean;
   onSelectSeam: (seamId: string) => void;
   viewWindow?: LaneViewportWindow | null;
+  retainClipIds?: ReadonlySet<string>;
 }
 
 function drawn(seam: Seam): boolean {
@@ -108,6 +109,7 @@ export const SeamLayer = memo(function SeamLayer({
   isMoving,
   onSelectSeam,
   viewWindow = null,
+  retainClipIds,
 }: SeamLayerProps) {
   const project = useDaw((s) => s.project);
   const selectedId = useDaw((s) =>
@@ -129,18 +131,23 @@ export const SeamLayer = memo(function SeamLayer({
     [seams, isMoving],
   );
   const visibleSeams = useMemo(() => {
-    if (!viewWindow) {
-      return drawnSeams;
-    }
     const indices = visibleSeamIndices({
       seams: drawnSeams,
       zoomPxPerSec,
       window: viewWindow,
       selectedSeamId: selectedId,
       rollPreview,
+      retainClipIds,
     });
     return indices.map((i) => drawnSeams[i]!);
-  }, [drawnSeams, viewWindow, zoomPxPerSec, selectedId, rollPreview]);
+  }, [
+    drawnSeams,
+    viewWindow,
+    zoomPxPerSec,
+    selectedId,
+    rollPreview,
+    retainClipIds,
+  ]);
   return (
     <>
       {visibleSeams.map((seam) => (

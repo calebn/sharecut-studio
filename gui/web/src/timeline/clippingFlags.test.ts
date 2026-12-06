@@ -76,4 +76,22 @@ describe("clippingFlags", () => {
     );
     expect(shown[0]?.label).toBe("t9");
   });
+
+  it("caches untouched track arrays and invalidates when the track label changes", () => {
+    const t1Clips = [
+      clip({
+        id: "c1",
+        clipping_regions: [{ start_s: 11, end_s: 12 }],
+      }),
+    ];
+    const first = clippingFlags({ t1: t1Clips }, [{ id: "t1", label: "Ava" }]);
+    const second = clippingFlags({ t1: t1Clips }, [{ id: "t1", label: "Ava" }]);
+    expect(second[0]).toBe(first[0]);
+
+    const relabeled = clippingFlags({ t1: t1Clips }, [
+      { id: "t1", label: "Host" },
+    ]);
+    expect(relabeled[0]).not.toBe(first[0]);
+    expect(relabeled[0]?.label).toBe("Host");
+  });
 });

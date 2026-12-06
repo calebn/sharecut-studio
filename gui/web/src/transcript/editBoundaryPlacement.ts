@@ -30,19 +30,29 @@ export function placeEditBoundaries(
   turns: readonly PlacementTurn[],
   boundaries: readonly EditBoundaryView[],
 ): BoundaryPlacement[] {
+  if (boundaries.length === 0) {
+    return [];
+  }
+  const turnStarts = turns.map((turn) => {
+    if (turn.words.length === 0) {
+      return Number.NEGATIVE_INFINITY;
+    }
+    let min = Number.POSITIVE_INFINITY;
+    for (const word of turn.words) {
+      if (word.timelineStart < min) {
+        min = word.timelineStart;
+      }
+    }
+    return min;
+  });
   const out: BoundaryPlacement[] = [];
   for (const boundary of boundaries) {
     let turnIndex = -1;
     for (let i = 0; i < turns.length; i++) {
-      const turn = turns[i];
-      if (turn.trackId !== boundary.track_id) {
+      if (turns[i]!.trackId !== boundary.track_id) {
         continue;
       }
-      const turnStart =
-        turn.words.length > 0
-          ? Math.min(...turn.words.map((w) => w.timelineStart))
-          : Number.NEGATIVE_INFINITY;
-      if (turnStart <= boundary.timeline_join_sec + 1e-3) {
+      if (turnStarts[i]! <= boundary.timeline_join_sec + 1e-3) {
         turnIndex = i;
       }
     }

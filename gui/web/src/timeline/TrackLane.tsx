@@ -47,6 +47,7 @@ import { LaneEnvelope } from "./LaneEnvelope";
 import { LaneRippleLayer } from "./LaneRippleLayer";
 import { laneColor, laneColorIndex } from "./laneColors";
 import { laneProps } from "./laneProps";
+import { lodClipPlan, visibleJoinPairs } from "./lodLaneItems";
 import { PendingEditOverlay } from "./PendingEditOverlay";
 import { ProsodyOverlay } from "./ProsodyOverlay";
 import { SeamLayer } from "./SeamLayer";
@@ -56,7 +57,6 @@ import {
   VIRTUALIZE_MIN_CLIPS,
 } from "./useLaneViewportWindow";
 import type { RangeGesture } from "./useRangeGesture";
-import { visibleClipIndices, visibleJoinPairs } from "./visibleLaneItems";
 
 const NOOP = () => undefined;
 
@@ -270,9 +270,9 @@ export function TrackLaneView({
     focusedClipId,
     activeRippleClipId,
   ]);
-  const visibleIndices = useMemo(
+  const lodPlan = useMemo(
     () =>
-      visibleClipIndices({
+      lodClipPlan({
         clips,
         zoomPxPerSec,
         window: viewWindow,
@@ -418,7 +418,7 @@ export function TrackLaneView({
                 />
               ))
             : null}
-          {visibleIndices.map((i) => {
+          {lodPlan.clipIndices.map((i) => {
             const clip = clips[i]!;
             const next = clips[i + 1];
             const trimBounds = trimNeighborBounds(clips, i, TRIM_MODE);
@@ -469,6 +469,18 @@ export function TrackLaneView({
               />
             );
           })}
+          {lodPlan.coalescedRuns.map((run) => (
+            <div
+              key={run.key}
+              className="clip-block clip-lod-run"
+              aria-hidden="true"
+              style={{
+                left: run.startSec * zoomPxPerSec,
+                width: Math.max(1, (run.endSec - run.startSec) * zoomPxPerSec),
+                backgroundColor: laneColor(track.role, trackIndex),
+              }}
+            />
+          ))}
           {bleedInspection?.read.state === "ready" &&
           bleedInspection.occurrence.trackId === track.id &&
           !rollPreview &&
@@ -528,6 +540,7 @@ export function TrackLaneView({
             isMoving={isMoving}
             onSelectSeam={selectSeam}
             viewWindow={viewWindow}
+            retainClipIds={retainClipIds}
           />
           {/* Move ghosts draw raw media on purpose. A stem is per lane and on
               the timeline clock, so the destination lane's stem read at the

@@ -449,8 +449,10 @@ export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
   const comments = project?.comments ?? EMPTY_ARR;
   const clipFlags = useMemo(
     () =>
-      project ? clippingFlags(project.clips.tracks, project.tracks) : EMPTY_ARR,
-    [project],
+      projectClipTracks && projectTracks
+        ? clippingFlags(projectClipTracks, projectTracks)
+        : EMPTY_ARR,
+    [projectClipTracks, projectTracks],
   );
   const selectedMarkerId =
     selection?.kind === "chapter"
