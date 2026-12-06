@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { type BrowserContext, expect, type Page } from "@playwright/test";
+import type { FeedEdit, Served } from "../src/types/feedView";
 import type { ProjectView } from "../src/types/project";
 import { expectPageAxeClean } from "./axe";
 import { registerE2eCleanupWorkspace } from "./cleanupManifest";
@@ -18,6 +19,7 @@ import {
 } from "./liveProject";
 import { openPhoneMix } from "./phoneMix";
 import { openPhoneTimeline } from "./phoneTimeline";
+import { readyPodcastListing } from "./podcastListingFixture";
 import { setRootFontSize } from "./rootFontSize";
 import { createScriptRecordingIdentityProject } from "./scriptRecordingIdentityProject";
 import {
@@ -703,6 +705,153 @@ for (const width of [1024, 1440]) {
 
 test.describe("Stage shell on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test("edited podcast title actions stay inside the listing at enlarged text", async ({
+    page,
+    isolatedProject,
+    baseURL,
+  }) => {
+    const origin = new URL(baseURL!).origin;
+    const ready = readyPodcastListing;
+    let served: Served = { view: ready, itemXml: "" };
+    const edits: string[] = [];
+    let unexpectedFeedRequests = 0;
+    await page.route("**/*", async (route) => {
+      const url = new URL(route.request().url());
+      if (url.origin !== origin) return route.abort();
+      if (url.pathname === "/api/feed" && route.request().method() === "GET") {
+        return route.fulfill({ json: served });
+      }
+      if (
+        url.pathname === "/api/feed/edit" &&
+        route.request().method() === "POST"
+      ) {
+        const { edit } = route.request().postDataJSON() as { edit: FeedEdit };
+        expect(edit.key).toBe("item.title");
+        edits.push(edit.op);
+        served = {
+          ...served,
+          view: {
+            ...served.view,
+            item: {
+              ...served.view.item,
+              "item.title":
+                edit.op === "set"
+                  ? {
+                      value: edit.value,
+                      source: { kind: "pinned", by: "person", drifted: false },
+                    }
+                  : ready.item["item.title"],
+            },
+            file: "stale",
+          },
+        };
+        return route.fulfill({ json: served });
+      }
+      if (url.pathname.startsWith("/api/feed")) {
+        unexpectedFeedRequests += 1;
+        return route.abort();
+      }
+      return route.continue();
+    });
+
+    await openStageProject(page, isolatedProject, { stage: "deliver" });
+    const listing = page.getByRole("article", {
+      name: "How it will look in a podcast app",
+    });
+    const title = listing.locator('[data-field="item.title"] .fd-value');
+    const field = listing.getByRole("textbox", { name: "Edit episode title" });
+    const reset = listing.getByRole("button", { name: "Use auto" });
+    const done = listing.getByRole("button", { name: "Done" });
+    const original = "Nobody asked the river";
+    await expect(title).toHaveText(original);
+    await title.focus();
+    await title.press("Enter");
+    await field.fill("Rivers and old roads");
+    await field.press("Enter");
+    await expect(title).toHaveText("Rivers and old roads");
+    await expect(title).toBeFocused();
+    await expect.poll(() => edits).toEqual(["set"]);
+
+    for (const [width, height] of [
+      [320, 568],
+      [360, 640],
+      [390, 844],
+    ]) {
+      await page.setViewportSize({ width, height });
+      for (const fontSize of [32, 16, 20, 24, 28]) {
+        await setRootFontSize(page, fontSize);
+        await fontsReady(page);
+        await title.focus();
+        await title.press("Enter");
+        await expect(field).toBeFocused();
+        await expect
+          .poll(
+            () =>
+              listing.locator(".fd-editing").evaluate((element) => {
+                const bounds = element.getBoundingClientRect();
+                const stage = document.querySelector(".dv-page")!;
+                const buttons = [...element.querySelectorAll("button")];
+                const boxes = buttons
+                  .map((button) => button.getBoundingClientRect())
+                  .filter((box) => box.width > 0 && box.height > 0);
+                return {
+                  panelFits: stage.scrollWidth <= stage.clientWidth + 1,
+                  actionsFit:
+                    boxes.length === 2 &&
+                    boxes.every(
+                      (box) =>
+                        box.left >= bounds.left - 0.5 &&
+                        box.right <= bounds.right + 0.5 &&
+                        box.width >= 44 &&
+                        box.height >= 44,
+                    ),
+                  separate: boxes.every((a, i) =>
+                    boxes
+                      .slice(i + 1)
+                      .every(
+                        (b) =>
+                          Math.min(a.right, b.right) -
+                            Math.max(a.left, b.left) <=
+                            0.5 ||
+                          Math.min(a.bottom, b.bottom) -
+                            Math.max(a.top, b.top) <=
+                            0.5,
+                      ),
+                  ),
+                };
+              }),
+            {
+              message: `Podcast title actions at ${width}px and ${fontSize}px text`,
+            },
+          )
+          .toEqual({ panelFits: true, actionsFit: true, separate: true });
+
+        for (const button of [reset, done]) {
+          await button.evaluate((element) =>
+            element.scrollIntoView({ block: "center", inline: "nearest" }),
+          );
+          await button.tap({ trial: true });
+        }
+        await field.fill("Discard this draft");
+        await field.press("Escape");
+        await expect(title).toHaveText("Rivers and old roads");
+        await expect(title).toBeFocused();
+      }
+    }
+
+    await title.press("Enter");
+    await field.fill("Another chapter of the river");
+    await done.tap();
+    await expect(title).toHaveText("Another chapter of the river");
+    await expect.poll(() => edits).toEqual(["set", "set"]);
+    await title.focus();
+    await title.press("Enter");
+    await reset.tap();
+    await expect(title).toHaveText(original);
+    await expect.poll(() => edits).toEqual(["set", "set", "unset"]);
+    expect(unexpectedFeedRequests).toBe(0);
+  });
 
   test("Deliver chapter fields and actions fit and stay reachable at enlarged text", async ({
     page,
