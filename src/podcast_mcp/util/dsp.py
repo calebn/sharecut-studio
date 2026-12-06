@@ -7,8 +7,9 @@ level floors and pitch ranges cannot silently drift between private copies.
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Hashable, Iterable, Sequence
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Protocol
 
 import numpy as np
@@ -77,7 +78,7 @@ def frame_rms_db(
     return out
 
 
-class BandShape(Protocol):
+class BandShape(Hashable, Protocol):
     """The gain a zero-phase band applies, and how much white noise it passes."""
 
     def gain(self, freqs: np.ndarray) -> np.ndarray:
@@ -164,6 +165,14 @@ def next_fast_len(n: int) -> int:
     return best
 
 
+@lru_cache(maxsize=64)
+def _band_gain_curve(size: int, sample_rate: int, band: BandShape) -> np.ndarray:
+    """Cached read-only frequency-response amplitude gain for ``(size, sample_rate, band)``."""
+    gain = band.gain(np.fft.rfftfreq(size, d=1.0 / sample_rate))
+    gain.setflags(write=False)
+    return gain
+
+
 def band_filter(samples: np.ndarray, sample_rate: int, band: BandShape) -> np.ndarray:
     """``samples`` through ``band``: zero-phase, applied over the whole array.
 
@@ -174,9 +183,43 @@ def band_filter(samples: np.ndarray, sample_rate: int, band: BandShape) -> np.nd
         return samples
     size = next_fast_len(samples.size)
     spectrum = np.fft.rfft(samples, n=size)
-    spectrum *= band.gain(np.fft.rfftfreq(size, d=1.0 / sample_rate))
+    spectrum *= _band_gain_curve(size, sample_rate, band)
     filtered = np.fft.irfft(spectrum, n=size)[: samples.size]
     return np.where(samples != 0.0, filtered, 0.0).astype(samples.dtype, copy=False)
+
+
+def frame_bands_filtered_db(
+    samples: np.ndarray,
+    sample_rate: int,
+    frame: int,
+    bands: tuple[BandShape, ...],
+    *,
+    floor_db: float = DIGITAL_SILENCE_DB,
+) -> tuple[np.ndarray, ...]:
+    """Per-frame dB levels of ``samples`` through each band in ``bands``, sharing RMS and FFT.
+
+    Bit-for-bit identical to calling :func:`frame_band_filtered_db` once per band, while
+    computing the unfiltered frame RMS, forward FFT, and non-zero gate mask only once.
+    """
+    if not bands:
+        return ()
+    full = frame_rms_db(samples, frame, frame, floor_db=floor_db)
+    if samples.size < 64 or full.size == 0:
+        return tuple(full.copy() for _ in bands)
+    size = next_fast_len(samples.size)
+    spectrum = np.fft.rfft(samples, n=size)
+    scaled = np.empty_like(spectrum)
+    nonzero = samples != 0.0
+    out: list[np.ndarray] = []
+    for band in bands:
+        np.multiply(
+            spectrum, _band_gain_curve(size, sample_rate, band), out=scaled, casting="same_kind"
+        )
+        filtered = np.fft.irfft(scaled, n=size)[: samples.size]
+        gated = np.where(nonzero, filtered, 0.0).astype(samples.dtype, copy=False)
+        heard = frame_rms_db(gated, frame, frame, floor_db=floor_db)
+        out.append(np.minimum(full, heard))
+    return tuple(out)
 
 
 def frame_band_filtered_db(

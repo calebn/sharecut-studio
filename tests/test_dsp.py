@@ -17,6 +17,7 @@ from podcast_mcp.util.dsp import (
     db_to_amplitude,
     frame_band_db,
     frame_band_filtered_db,
+    frame_bands_filtered_db,
     frame_db_stream,
     frame_level_noise_db,
     frame_peak_db,
@@ -491,3 +492,47 @@ def test_valley_depths_db_matches_the_per_frame_walk(quantized, dtype):
             levels = np.round(levels / 4.0) * 4.0
         expected = [valley_depth_db(levels, k) for k in range(size)]
         assert valley_depths_db(levels).tolist() == expected
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_frame_bands_filtered_db_matches_single_band_bit_for_bit(dtype) -> None:
+    rate = 16_000
+    frame = 160
+    bands = (SPEECH_BAND, LOW_BAND)
+    rng = np.random.default_rng(17)
+
+    gated = rng.normal(0.0, 0.05, 8000).astype(dtype)
+    gated[1000:2500] = 0.0
+    gated[5000:6000] = 0.0
+
+    full_block = rng.normal(0.0, 0.02, 32 * rate).astype(dtype)
+    full_block[4 * rate : 5 * rate] = 0.0
+
+    cases = [
+        ("empty", np.empty(0, dtype=dtype), frame),
+        ("short_under_frame", rng.normal(0.0, 0.1, 32).astype(dtype), frame),
+        ("short_under_64_with_frames", rng.normal(0.0, 0.1, 48).astype(dtype), 16),
+        ("under_frame_over_64", rng.normal(0.0, 0.1, 100).astype(dtype), frame),
+        ("gated_zeros", gated, frame),
+        ("full_32s_block", full_block, frame),
+    ]
+    for name, samples, fsize in cases:
+        got = frame_bands_filtered_db(samples, rate, fsize, bands)
+        assert len(got) == len(bands), name
+        for band, actual in zip(bands, got, strict=True):
+            expected = frame_band_filtered_db(samples, rate, fsize, band)
+            assert np.array_equal(actual, expected), f"{name} ({band})"
+
+    assert frame_bands_filtered_db(gated, rate, frame, ()) == ()
+
+
+def test_band_gain_curve_is_cached_and_read_only() -> None:
+    from podcast_mcp.util.dsp import _band_gain_curve
+
+    first = _band_gain_curve(1024, 16_000, SPEECH_BAND)
+    second = _band_gain_curve(1024, 16_000, SPEECH_BAND)
+
+    assert first is second
+    assert not first.flags.writeable
+    with pytest.raises(ValueError, match="read-only"):
+        first[0] = 0.0

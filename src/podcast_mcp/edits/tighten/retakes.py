@@ -71,6 +71,8 @@ class _Unit:
     start: float
     end: float
     ends_question: bool = False
+    token_set: frozenset[str] = frozenset()
+    content_set: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -82,15 +84,19 @@ class _RetakeMatch:
 
 
 def _build_unit(words: list[TranscriptWord], indices: list[int]) -> _Unit:
+    tokens = tuple(lexicon_form(words[i].text) for i in indices)
+    token_set = frozenset(tokens)
     return _Unit(
         word_indices=tuple(indices),
-        tokens=tuple(lexicon_form(words[i].text) for i in indices),
+        tokens=tokens,
         raw_texts=tuple(words[i].text for i in indices),
         start_i=indices[0],
         end_i=indices[-1],
         start=words[indices[0]].start,
         end=words[indices[-1]].end,
         ends_question=_ends_question(words[indices[-1]].text),
+        token_set=token_set,
+        content_set=token_set - _NON_CONTENT_WORDS,
     )
 
 
@@ -226,9 +232,8 @@ def _group_logical_sentences(take_units: Sequence[_Unit]) -> list[tuple[tuple[st
 
 
 def _unit_shares_tokens(unit: _Unit, other_tokens: tuple[str, ...]) -> bool:
-    unit_content = {t for t in unit.tokens if t not in _NON_CONTENT_WORDS}
-    if unit_content:
-        return bool(unit_content & set(other_tokens))
+    if unit.content_set:
+        return not unit.content_set.isdisjoint(other_tokens)
     if any(t not in _NON_CONTENT_WORDS for t in other_tokens):
         return False
     return sum((Counter(unit.tokens) & Counter(other_tokens)).values()) >= 2
@@ -317,6 +322,14 @@ def _score_take2_window(
         has_explicit_retake_phrase=has_explicit_retake_phrase,
     ):
         return None
+    if m >= 2:
+        take1_first_content = [t for t in take1_units[0].tokens if t not in _NON_CONTENT_WORDS]
+        if not _unit_shares_tokens(
+            take2_units[0], take1_units[0].tokens
+        ) or not _has_opening_anchor(
+            take1_units[0].tokens, take2_units[0].tokens, take1_first_content
+        ):
+            return None
     tokens_b = tuple(tok for unit in take2_units for tok in unit.tokens)
     if k >= 2 and not _take1_units_aligned(
         tuple(len(unit.tokens) for unit in take1_units), tokens_a, tokens_b
@@ -328,26 +341,18 @@ def _score_take2_window(
         sents_a, sents_b, has_repair_cue=has_repair_cue
     ):
         return None
-    if m >= 2:
-        take1_first_content = [t for t in take1_units[0].tokens if t not in _NON_CONTENT_WORDS]
-        if not _unit_shares_tokens(
-            take2_units[0], take1_units[0].tokens
-        ) or not _has_opening_anchor(
-            take1_units[0].tokens, take2_units[0].tokens, take1_first_content
+    if m >= 2 and m > k and not _unit_shares_tokens(take2_units[-1], tokens_a):
+        prefix_tokens_b = tuple(tok for unit in take2_units[:k] for tok in unit.tokens)
+        if (
+            _retake_similarity(
+                tokens_a,
+                prefix_tokens_b,
+                has_repair_cue=has_repair_cue,
+                take1_clean_end=take1_clause_end,
+            )
+            is None
         ):
             return None
-        if m > k and not _unit_shares_tokens(take2_units[-1], tokens_a):
-            prefix_tokens_b = tuple(tok for unit in take2_units[:k] for tok in unit.tokens)
-            if (
-                _retake_similarity(
-                    tokens_a,
-                    prefix_tokens_b,
-                    has_repair_cue=has_repair_cue,
-                    take1_clean_end=take1_clause_end,
-                )
-                is None
-            ):
-                return None
     multi_sentence_redo = len(sents_a) >= 2 and len(sents_b) >= 2
     sim = _retake_similarity(
         tokens_a,
@@ -417,14 +422,22 @@ def _eval_take2_candidate(
     take1_clean_sentence = _ends_clean_sentence(take1_units[-1].raw_texts[-1])
     take1_clause_end = _ends_clause(take1_units[-1].raw_texts[-1])
     has_repair_cue = _contains_repair_cue(cue_tokens, ends_question=take1_units[-1].ends_question)
+    take1_content_set = frozenset().union(*(unit.content_set for unit in take1_units))
+    if not has_repair_cue and len(take1_content_set) < 2:
+        return None
     has_explicit_retake_phrase = _contains_explicit_retake_phrase(cue_tokens)
     tail_j = _build_unit(words, list(head_j.word_indices[strip_len:])) if strip_len else head_j
     if not _valid_take_units((tail_j,), ctx.excluded_word_indexes):
         return None
     best_score: tuple[float, float, int] | None = None
     best_match: _RetakeMatch | None = None
+    take2_token_set: set[str] = set()
+    take2_content_set: set[str] = set()
     for m in range(1, min(_MAX_SENTENCES_PER_TAKE, len(units) - j) + 1):
         take2_units = (tail_j, *units[j + 1 : j + m])
+        added = take2_units[-1]
+        take2_token_set.update(added.token_set)
+        take2_content_set.update(added.content_set)
         if m >= 2:
             if take2_units[-1].start - take2_units[-2].end > ctx.max_gap_sec:
                 break
@@ -438,6 +451,10 @@ def _eval_take2_candidate(
                 peer_indexes=ctx.peer_indexes,
             ):
                 break
+        if len(take2_token_set) < 2 or take1_content_set.isdisjoint(take2_content_set):
+            continue
+        if not has_repair_cue and len(take2_content_set) < 2:
+            continue
         score = _score_take2_window(
             take1_units,
             take2_units,
@@ -474,6 +491,10 @@ def _find_best_retake_match(
         return None
     if _has_intra_take_gap(take1_units, ctx.max_gap_sec):
         return None
+    take1_token_set = frozenset().union(*(unit.token_set for unit in take1_units))
+    take1_content_set = frozenset().union(*(unit.content_set for unit in take1_units))
+    if len(take1_token_set) < 2 or not take1_content_set:
+        return None
 
     active_cue_words = _active_cue_words(take1_units[-1], ctx.cue_words)
     for j in range(i + k, len(units)):
@@ -486,25 +507,30 @@ def _find_best_retake_match(
         if len(inter_tokens) > _MAX_INTERVENING_WORDS:
             break
 
-        prefix_len = _consume_cue_tokens(
-            head_j.tokens, head_j.raw_texts, ctx.cue_phrases, active_cue_words
-        )
-        strip_options = [0]
-        if prefix_len > 0 and len(head_j.tokens) - prefix_len >= 3:
-            strip_options.append(prefix_len)
+        max_m = min(_MAX_SENTENCES_PER_TAKE, len(units) - j)
+        if any(
+            not take1_content_set.isdisjoint(units[u_idx].content_set)
+            for u_idx in range(j, j + max_m)
+        ):
+            prefix_len = _consume_cue_tokens(
+                head_j.tokens, head_j.raw_texts, ctx.cue_phrases, active_cue_words
+            )
+            strip_options = [0]
+            if prefix_len > 0 and len(head_j.tokens) - prefix_len >= 3:
+                strip_options.append(prefix_len)
 
-        best_score: tuple[float, float, int] | None = None
-        best_match: _RetakeMatch | None = None
-        for strip_len in strip_options:
-            candidate = _eval_take2_candidate(words, units, i, k, j, strip_len, ctx)
-            if candidate is None:
-                continue
-            score, match = candidate
-            if best_score is None or score > best_score:
-                best_score = score
-                best_match = match
-        if best_match is not None:
-            return best_match
+            best_score: tuple[float, float, int] | None = None
+            best_match: _RetakeMatch | None = None
+            for strip_len in strip_options:
+                candidate = _eval_take2_candidate(words, units, i, k, j, strip_len, ctx)
+                if candidate is None:
+                    continue
+                score, match = candidate
+                if best_score is None or score > best_score:
+                    best_score = score
+                    best_match = match
+            if best_match is not None:
+                return best_match
         if intervening and not _is_cue_tokens(
             inter_tokens,
             inter_raw,

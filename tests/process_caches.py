@@ -110,6 +110,9 @@ SHARED: dict[str, str] = {
     "podcast_mcp.engines.bleed_echo:_cached_profiles": "Keyed by every profile input.",
     "podcast_mcp.engines.asr_silence:_cached_silent_fraction": "Keyed by every input.",
     "podcast_mcp.engines.session_timeline:_build_index": "Keyed by the full clip tuple.",
+    "podcast_mcp.util.dsp:_band_gain_curve": (
+        "Pure function of (size, sample_rate, band) returning a read-only array."
+    ),
     "podcast_mcp.edits.join_cost_spectral:_mel_filterbank": "Pure function of (sr, n_fft).",
     "podcast_mcp.engines.copy_timbre:_smoothing_matrix": "Pure function of the band width.",
     "podcast_mcp.services.collaboration.share:_review_versions_at_revision": (
