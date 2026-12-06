@@ -86,11 +86,15 @@ Full mix leaves out muted tracks; selected and soloed tracks are exported as
 chosen. A range that holds no clip says "Nothing audible in this range."
 `Mod+E` with a range or words selected runs the same export; with none it opens
 Deliver for the mastered export. While it runs a toast says "Exporting
-0:01–0:03 (full mix)…" with Cancel, and the verb reads Cancel export with a
+0:01–0:03 (full mix)…" with Cancel, a live phase subtitle, elapsed time once
+two seconds have passed, and a hairline showing known progress. The single live
+region announces phase and quarter-progress milestones. The verb reads Cancel export with a
 stop glyph, greyed with its reason until the job has started and while it
 cancels. The running toast can be dismissed (Dismiss or Escape) and the next
 announcement replaces it; Cancel export stays on the bar. After Cancel the toast
-reads "Cancelling export…", then "Export cancelled." when nothing was written. A
+reads "Cancelling export…", then "Export cancelled." when nothing was written.
+When the focused Cancel disappears, focus returns to the originating control when
+it is available; Dismiss holds focus while that control is disabled. A
 job that fails says "Couldn't export 0:01–0:03 (full mix). Try Export again.";
 a lost connection says "Lost track of the export. It may still finish; check
 Deliver."; a cancel that fails keeps a toast with Cancel. Leaving Edit does not
