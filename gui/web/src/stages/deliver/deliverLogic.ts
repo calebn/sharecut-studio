@@ -91,6 +91,8 @@ export type ReadinessFacts = {
   chapters: number;
   /** Seconds the edits remove; the same number Review shows. */
   editsSaved: number;
+  /** True when pending review is clear and a restorable applied edit can be inspected in Edit. */
+  hasRestorableEdits?: boolean;
 };
 
 export type ReadinessFix = { label: string; stage: StageId; target?: string };
@@ -200,6 +202,15 @@ export function readinessRows(facts: ReadinessFacts): ReadinessRow[] {
       state: "done",
       title: "Edits saved",
       detail: formatCutsSaved(facts.editsSaved),
+      ...(facts.hasRestorableEdits
+        ? {
+            fix: {
+              label: "Inspect in Edit",
+              stage: "edit" as const,
+              target: "auto-edits",
+            },
+          }
+        : {}),
     },
   ];
 }

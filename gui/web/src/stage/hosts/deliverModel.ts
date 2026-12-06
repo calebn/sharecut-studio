@@ -129,6 +129,7 @@ export type DeliverFactsInput = {
   transcriptOutOfDate?: boolean;
   chapterCount: number;
   removedSeconds: number;
+  hasRestorableEdits?: boolean;
 };
 
 export function deliverFacts(input: DeliverFactsInput): ReadinessFacts {
@@ -146,6 +147,7 @@ export function deliverFacts(input: DeliverFactsInput): ReadinessFacts {
     ...(input.transcriptOutOfDate ? { transcriptOutOfDate: true } : {}),
     chapters: input.chapterCount,
     editsSaved: input.removedSeconds,
+    ...(input.hasRestorableEdits ? { hasRestorableEdits: true } : {}),
   };
 }
 
@@ -156,10 +158,14 @@ export type FixRoute =
       stage: StageId;
       section?: "queue";
       comment?: true;
+      inspectRestore?: true;
     };
 
 export function fixRoute(stage: StageId, target?: string): FixRoute {
   if (target === "mix") return { kind: "refreshMix" };
+  if (stage === "edit" && target === "auto-edits") {
+    return { kind: "stage", stage, inspectRestore: true };
+  }
   if (stage === "review") {
     if (target === "suggestions" || target === "unsure-words")
       return { kind: "stage", stage, section: "queue" };

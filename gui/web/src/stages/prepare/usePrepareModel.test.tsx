@@ -18,12 +18,15 @@ import {
   startPipelineRun,
   waitForBootstrapJob,
 } from "../../api";
+import { clearRegisteredCommands } from "../../commands/execute";
+import { registerDawCommands } from "../../commands/register";
 import { usePipelineWorkingSet } from "../../hooks/usePipelineWorkingSet";
 import { ModelsProvider } from "../../models/ModelsProvider";
 import type { DownloadOutcome } from "../../models/types";
 import { ModelsContext, useModels } from "../../models/useModels";
 import { useDawStore } from "../../state/dawStore";
 import {
+  appliedEditRecord,
   minimalProject,
   pipelineJobSnapshot,
   sampleTrack,
@@ -596,5 +599,84 @@ it("replays Prepare's captured Fast request once after the adopted Fast target i
     expect(runBootstrap).not.toHaveBeenCalled();
   } finally {
     workingSet.mockImplementation(originalImplementation);
+  }
+});
+
+it("links the done Clean and level row to Edit Track Inspector when a restorable track auto-edit exists", async () => {
+  clearRegisteredCommands();
+  registerDawCommands();
+  try {
+    useDawStore.setState({
+      stage: "prepare",
+      selection: null,
+      inspectorKey: null,
+      project: minimalProject({
+        tracks: [sampleTrack({ id: "maya" })],
+        transcript: {
+          utterances: [
+            {
+              track_id: "maya",
+              speaker: "Maya",
+              start: 0,
+              end: 1,
+              text: "Stored words",
+            },
+          ],
+        },
+        applied_edits: {
+          count: 1,
+          records: [
+            appliedEditRecord({
+              id: "bal-1",
+              operation: "balance_levels",
+              track_ids: ["maya"],
+              restore: { state: "ready" },
+            }),
+          ],
+        },
+      }),
+      pipelineJob: pipelineJobSnapshot({
+        id: "finished",
+        status: "ok",
+        steps: [
+          {
+            name: "transcribe_tracks",
+            status: "ok",
+            elapsed_sec: 1,
+            error: null,
+          },
+          {
+            name: "clean_audio",
+            status: "ok",
+            elapsed_sec: 1,
+            error: null,
+          },
+        ],
+      }),
+    });
+
+    render(
+      <ModelsContext.Provider
+        value={modelsApi({ status: modelStatus(registryRows()) })}
+      >
+        <Stage />
+      </ModelsContext.Provider>,
+    );
+
+    const inspectBtn = screen.getByRole("button", {
+      name: "Inspect in Edit, Clean and level",
+    });
+    fireEvent.click(inspectBtn);
+
+    await waitFor(() => {
+      expect(useDawStore.getState().stage).toBe("edit");
+    });
+    expect(useDawStore.getState().selection).toEqual({
+      kind: "track",
+      trackId: "maya",
+    });
+    expect(useDawStore.getState().inspectorKey).toBe("track:maya");
+  } finally {
+    clearRegisteredCommands();
   }
 });

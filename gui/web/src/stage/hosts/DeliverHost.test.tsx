@@ -1148,6 +1148,56 @@ describe("Deliver host readiness facts", () => {
     expect(row).toHaveTextContent("No cuts yet");
     expect(row).not.toHaveTextContent("0.0 s");
   });
+
+  it("links the Edits saved row to Edit with the primary restorable track selected when no review items are pending", async () => {
+    const base = projectAt("h1");
+    useDawStore.setState({
+      stage: "deliver",
+      selection: null,
+      inspectorKey: null,
+    });
+    useDawStore.getState().setProject({
+      ...base,
+      edit_impact: {
+        ...base.edit_impact,
+        pending_review_count: 0,
+        total_removed_sec: 0,
+      },
+      applied_edits: {
+        count: 1,
+        records: [
+          {
+            id: "gf-1",
+            applied_at: "2026-12-05T12:00:00Z",
+            operation: "fill_gate_holes",
+            track_ids: ["host"],
+            timeline_start: null,
+            timeline_end: null,
+            source_start: null,
+            source_end: null,
+            reason: "mode auto",
+            params: { mode: "auto" },
+            restore: { state: "ready" },
+          },
+        ],
+      },
+    });
+    render(<DeliverStage />);
+    const row = (await screen.findByText("Edits saved")).closest("li");
+    expect(row).not.toBeNull();
+    const inspectBtn = within(row!).getByRole("button", {
+      name: "Inspect in Edit",
+    });
+    await userEvent.click(inspectBtn);
+    await waitFor(() => {
+      expect(useDawStore.getState().stage).toBe("edit");
+    });
+    expect(useDawStore.getState().selection).toEqual({
+      kind: "track",
+      trackId: "host",
+    });
+    expect(useDawStore.getState().inspectorKey).toBe("track:host");
+  });
 });
 
 describe("Deliver host clip titles and approvals", () => {

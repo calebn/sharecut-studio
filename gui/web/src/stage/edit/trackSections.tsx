@@ -32,6 +32,7 @@ import { note } from "./sheetNote";
 import { TrackKindControl } from "./TrackKindControl";
 import { TrackLevelNote } from "./TrackLevelNote";
 import { AddTrackPerson, TrackPerson } from "./TrackPerson";
+import { useTrackAutoEditSection } from "./trackAutoEditSections";
 import { kindOf, roleForKind, TRACK_KINDS } from "./trackKind";
 import { personId, useEpisodePeople } from "./trackPeople";
 import { useDuckingPreview } from "./useDuckingPreview";
@@ -127,6 +128,7 @@ export function useTrackSections(
       canEditMix(projectPath, guestMode, shareCapabilities),
     ) === null;
   const duckPreview = useDuckingPreview(duckable);
+  const autoEditSection = useTrackAutoEditSection(trackId);
   if (trackId === null) return null;
   if (rangeArmed && selection?.kind === "track") return [];
   if (!track)
@@ -419,5 +421,6 @@ export function useTrackSections(
           },
         ]
       : []),
+    ...(autoEditSection ? [autoEditSection] : []),
   ];
 }

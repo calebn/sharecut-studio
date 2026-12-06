@@ -10,13 +10,17 @@ import { appliedMuteRestorePlan } from "../edit/appliedMute";
 import { appliedJoinLength } from "../edit/joinRender";
 import { rollJoinInterval } from "../edit/rollLimits";
 import { type CutSeam, keepPlan, type Seam, seamById } from "../edit/seam";
+import {
+  isTrackAutoEditRecord,
+  trackAutoEditRestorePlan,
+} from "../edit/trackAutoEdits";
 import { canApplyPass12 } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
 import { trackEditSave } from "../state/documentSendOrder";
 import { inspectorOpenFor } from "../state/selection";
 import type { JoinMode } from "../types/project";
 import { ApiError, errorMessage } from "../utils/apiError";
-import { isMuteRecord } from "../utils/appliedRecords";
+import { appliedEditTitle, isMuteRecord } from "../utils/appliedRecords";
 import { joinModeOf } from "../utils/editMarkerRegistry";
 import { toastCopy } from "../utils/toastCatalog";
 import { playSpan } from "./playSpan";
@@ -223,6 +227,7 @@ async function runRestoreIds(
   projectEpoch: number,
   ids: readonly string[],
   toast: string,
+  clearSelection = true,
 ): Promise<ExecuteResult> {
   try {
     await trackEditSave(projectPath, restoreAppliedEdit(projectPath, ids));
@@ -236,7 +241,7 @@ async function runRestoreIds(
   }
   const live = useDawStore.getState();
   if (live.projectEpoch === projectEpoch) {
-    live.setSelection(null);
+    if (clearSelection) live.setSelection(null);
     live.announceStatus(toast);
   }
   return { status: "ok" };
@@ -341,5 +346,43 @@ export async function restoreAppliedMute(
     projectEpoch,
     [record.id],
     toastCopy("edit.muteRestored", plan.durationSec, plan.trackCount),
+  );
+}
+
+export async function restoreTrackAutoEdit(
+  recordId: string,
+): Promise<ExecuteResult> {
+  const store = useDawStore.getState();
+  const { projectPath, projectEpoch, project } = store;
+  if (
+    !project ||
+    !canApplyPass12(projectPath, store.guestMode, store.shareCapabilities)
+  ) {
+    return { status: "disabled", reason: EDITING_OFF_REASON };
+  }
+  const record = project.applied_edits.records.find((r) => r.id === recordId);
+  if (!record || !isTrackAutoEditRecord(record)) {
+    return {
+      status: "disabled",
+      reason: "Automatic edit is no longer on the track",
+    };
+  }
+  const plan = trackAutoEditRestorePlan(
+    record,
+    store.guestMode ? "guest" : "host",
+  );
+  if (plan.kind === "disabled") {
+    return { status: "disabled", reason: plan.reason };
+  }
+  return runRestoreIds(
+    projectPath,
+    projectEpoch,
+    [record.id],
+    toastCopy(
+      "edit.trackAutoEditRestored",
+      appliedEditTitle(record),
+      plan.trackCount,
+    ),
+    false,
   );
 }

@@ -198,6 +198,11 @@ describe("fixRoute", () => {
       { kind: "stage", stage: "review", section: "queue" },
     ],
     ["edit", "peaks", { kind: "stage", stage: "edit" }],
+    [
+      "edit",
+      "auto-edits",
+      { kind: "stage", stage: "edit", inspectRestore: true },
+    ],
   ] as const)("%s %s", (stage, target, route) => {
     expect(fixRoute(stage, target)).toEqual(route);
   });

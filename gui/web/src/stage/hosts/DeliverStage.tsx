@@ -17,6 +17,7 @@ import {
   documentScope,
 } from "../../document/authorityState";
 import { useTranscriptDetail } from "../../document/useTranscriptDetail";
+import { primaryAutoEditSelection } from "../../edit/trackAutoEdits";
 import { useHasFeature } from "../../extensions/FeaturesContext";
 import { FEATURE_SHARE_UI_MENU } from "../../extensions/features";
 import { useNowSec } from "../../hooks/useNowSec";
@@ -133,6 +134,13 @@ function runFix(route: FixRoute) {
         ?.filter((c) => !c.resolved)
         .sort((a, b) => a.timeline_start - b.timeline_start)[0];
       if (first) state.setSelection({ kind: "comment", id: first.id });
+    } else if (route.inspectRestore) {
+      const state = useDawStore.getState();
+      const target = primaryAutoEditSelection(state.project);
+      if (target) {
+        state.setSelection(target);
+        state.setInspectorOpen(true);
+      }
     }
     runPointerCommand(
       `stage.${route.stage}`,
@@ -507,6 +515,10 @@ function DeliverStageAdapter({ loadFailure }: DeliverStageProps) {
     transcriptOutOfDate: breakdown.reconcileStale,
     chapterCount: page.chapters.length,
     removedSeconds: project.edit_impact.total_removed_sec,
+    hasRestorableEdits:
+      project.edit_impact.pending_review_count === 0 &&
+      project.applied_edits.count > 0 &&
+      primaryAutoEditSelection(project) !== null,
   });
   const playClip = (id: string) => {
     const clip = page.clips.find((c) => c.id === id);

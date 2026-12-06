@@ -44,7 +44,7 @@ The ring around each track's avatar follows its live output level. A hollow
 ring marks a track whose stem is out of date. A clipped
 track keeps a danger ring and badge on its avatar after playback stops. The
 avatar stays free for opening track details. To reset the light, tap the
-track's avatar twice (or tap it, then **Inspect**), then choose **Clear clip light** in the track inspector. With reduced motion enabled, the
+track's avatar twice (or tap it, then **Inspect**), then choose **Clear clip light** in the track inspector. Track-wide automatic edits (auto levels, gate fill, and extracted room-tone beds) appear in the track inspector's **Automatic edits** section with individual **Restore** controls (blocked or History-only records explain why), and Prepare's completed **Clean and level** row and Deliver's **Edits saved** row link directly via **Inspect in Edit** when restorable edits exist. With reduced motion enabled, the
 meter bar stays still while clip detection continues.
 
 Every seam shows as a small diamond on the top edge of the lane: filled for a cut, hollow for a split. Tap one to select its seam; touch and hold it, then drag, to roll the seam. The action bar offers Hear, Join type (Hard edge, Fade, Crossfade) and, on a cut, Keep; Inspect opens the seam sheet with a Length field. Individually restorable automatic mutes appear on their affected track with a speaker-slash badge; tap one to select it, hear it, or open the Inspector to **Restore** it (blocked mutes explain why), while non-restorable applied mutes stay thin, untappable ticks.

@@ -23,7 +23,8 @@ export type ReadyAction =
   | "replace"
   /** Leave this row out of the next run only; nothing is saved. */
   | "skip"
-  | "include";
+  | "include"
+  | "inspect-auto-edits";
 
 export type ReadyActionArgs =
   | [row: ReadyRowId, action: ReadyAction]
