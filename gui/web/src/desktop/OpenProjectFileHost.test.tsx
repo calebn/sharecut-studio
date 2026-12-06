@@ -19,12 +19,11 @@ import {
   CLOSE_GUARD_PARAM,
 } from "./useDesktopCloseGuard";
 
-const { invoke, isTauri, openEpisodeProject } = vi.hoisted(() => ({
-  invoke: vi.fn<(...args: unknown[]) => Promise<unknown>>(async () => null),
+const { isTauri, openEpisodeProject } = vi.hoisted(() => ({
   isTauri: vi.fn(() => true),
   openEpisodeProject: vi.fn(),
 }));
-vi.mock("@tauri-apps/api/core", () => ({ invoke, isTauri }));
+vi.mock("@tauri-apps/api/core", () => ({ isTauri }));
 vi.mock("../api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api")>()),
   openEpisodeProject,
@@ -53,23 +52,17 @@ function push(path: string) {
 }
 
 beforeEach(() => {
-  invoke.mockReset();
-  invoke.mockResolvedValue(null);
   isTauri.mockReturnValue(true);
   openEpisodeProject.mockReset();
   openEpisodeProject.mockReturnValue(new Promise(() => undefined));
   clearRegisteredCommands();
   _resetProjectOpenInFlightForTests();
   _resetOpenProjectFileForTests();
-  delete (window as unknown as Record<string, unknown>)
-    .__sharecutOpenProjectFile;
   useDawStore.setState({ projectPath: "", statusAnnouncement: "" });
   window.history.replaceState({ k: 1 }, "", "/");
 });
 
 afterEach(() => {
-  delete (window as unknown as Record<string, unknown>)
-    .__sharecutOpenProjectFile;
   window.history.replaceState(null, "", "/");
   _resetPageCloseRiskForTests();
   _resetProjectOpenInFlightForTests();
@@ -169,58 +162,87 @@ describe("OpenProjectFileHost", () => {
     expect(said()).toBe("Episode already open");
   });
 
-  it("installs window.__sharecutOpenProjectFile before calling take_pending_project_file_cmd and opens a returned pending path", async () => {
-    let sawHandlerDuringInvoke = false;
-    invoke.mockImplementation(async (cmd: unknown) => {
-      if (cmd === "take_pending_project_file_cmd") {
-        sawHandlerDuringInvoke =
-          typeof (window as unknown as Record<string, unknown>)
-            .__sharecutOpenProjectFile === "function";
-        return PATH;
-      }
-      return null;
+  it("queues the currently open project when another open is already in flight and re-pins it", async () => {
+    const other = "/Users/ana/second/episode.sharecut";
+    useDawStore.setState({ projectPath: PATH });
+    let resolveOther!: (v: { project_path: string; name: string }) => void;
+    openEpisodeProject
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveOther = resolve;
+          }),
+      )
+      .mockResolvedValueOnce({ project_path: PATH, name: "episode" });
+    const assign = vi.fn();
+    const real = window.location;
+    Object.defineProperty(window, "location", {
+      configurable: true,
+      value: { ...real, href: real.href, assign },
     });
-    const view = render(<OpenProjectFileHost />);
-    await flush();
-    expect(sawHandlerDuringInvoke).toBe(true);
-    expect(invoke).toHaveBeenCalledWith("take_pending_project_file_cmd");
-    expect(openEpisodeProject).toHaveBeenCalledExactlyOnceWith(PATH);
+    try {
+      render(<OpenProjectFileHost />);
+      push(other);
+      await flush();
+      expect(openEpisodeProject).toHaveBeenCalledExactlyOnceWith(other);
 
-    view.unmount();
-    expect(
-      (window as unknown as Record<string, unknown>).__sharecutOpenProjectFile,
-    ).toBeUndefined();
+      push(PATH);
+      await act(async () => {
+        resolveOther({ project_path: other, name: "second" });
+      });
+      await flush();
+      await flush();
+
+      expect(openEpisodeProject).toHaveBeenCalledTimes(2);
+      expect(openEpisodeProject).toHaveBeenNthCalledWith(2, PATH);
+      expect(assign).not.toHaveBeenCalled();
+      expect(said()).toBe("Episode already open");
+    } finally {
+      Object.defineProperty(window, "location", {
+        configurable: true,
+        value: real,
+      });
+    }
   });
 
-  it("opens a path passed to window.__sharecutOpenProjectFile while mounted", async () => {
-    render(<OpenProjectFileHost />);
-    const handler = (window as unknown as Record<string, unknown>)
-      .__sharecutOpenProjectFile as ((p: string) => void) | undefined;
-    expect(handler).toBeDefined();
-    act(() => {
-      handler?.(" /Users/ana/second/episode.sharecut ");
-    });
-    await flush();
-    expect(openEpisodeProject).toHaveBeenCalledExactlyOnceWith(
-      "/Users/ana/second/episode.sharecut",
-    );
-  });
-
-  it("ignores a pending path from take_pending_project_file_cmd if unmounted before it resolves", async () => {
-    let resolvePending!: (value: string | null) => void;
-    invoke.mockImplementationOnce(
+  it("applies latest-wins queueing when multiple paths arrive before mount", async () => {
+    const first = "/Users/ana/a/episode.sharecut";
+    const second = "/Users/ana/b/episode.sharecut";
+    let resolveFirst!: (v: { project_path: string; name: string }) => void;
+    openEpisodeProject.mockImplementationOnce(
       () =>
         new Promise((resolve) => {
-          resolvePending = resolve;
+          resolveFirst = resolve;
         }),
     );
-    const view = render(<OpenProjectFileHost />);
-    view.unmount();
-    await act(async () => {
-      resolvePending(PATH);
-      await Promise.resolve();
+    const assign = vi.fn();
+    const real = window.location;
+    Object.defineProperty(window, "location", {
+      configurable: true,
+      value: { ...real, href: real.href, assign },
     });
-    expect(openEpisodeProject).not.toHaveBeenCalled();
+    try {
+      (window as unknown as Record<string, unknown>)[OPEN_PROJECT_QUEUE_KEY] = [
+        first,
+        second,
+        first,
+      ];
+      render(<OpenProjectFileHost />);
+      await flush();
+      await act(async () => {
+        resolveFirst({ project_path: first, name: "a" });
+      });
+      await flush();
+      expect(openEpisodeProject).toHaveBeenCalledExactlyOnceWith(first);
+      expect(assign).toHaveBeenCalledOnce();
+      const opened = new URL(String(assign.mock.calls[0]?.[0]));
+      expect(opened.searchParams.get("project")).toBe(first);
+    } finally {
+      Object.defineProperty(window, "location", {
+        configurable: true,
+        value: real,
+      });
+    }
   });
 
   it("says why a second project is refused during a recording and does not retry", async () => {

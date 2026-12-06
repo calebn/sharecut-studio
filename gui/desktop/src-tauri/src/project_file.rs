@@ -54,12 +54,15 @@ pub fn project_file_from_file_url(url: &Url) -> Option<PathBuf> {
     if !matches!(url.host_str(), None | Some("") | Some("localhost")) {
         return None;
     }
+    if is_network_path(url.path()) {
+        return None;
+    }
     validated_project_file(url.to_file_path().ok()?)
 }
 
 fn validated_project_file(path: PathBuf) -> Option<PathBuf> {
     let text = path.to_str()?;
-    if text.chars().any(char::is_control) || !path.is_absolute() {
+    if text.chars().any(char::is_control) || !path.is_absolute() || is_network_path(text) {
         return None;
     }
     if path.components().any(|part| match part {
@@ -188,10 +191,19 @@ impl ProjectFileSlot {
         self.page_ready = false;
     }
 
-    /// Called when the engine page mounts: marks the page ready and returns any buffered path.
+    /// Called when the engine page finishes loading: marks the page ready and returns any buffered path.
     pub fn mark_ready_and_take(&mut self) -> Option<PathBuf> {
         self.page_ready = true;
         self.pending.take()
+    }
+
+    /// Handle `PageLoadEvent::Finished`: ignore splash or wrong-origin loads, otherwise mark ready
+    /// and hand over any buffered path.
+    pub fn on_page_finished(&mut self, url: &str, engine_port: Option<u16>) -> Option<PathBuf> {
+        if !crate::engine::is_engine_page_url(url, engine_port) {
+            return None;
+        }
+        self.mark_ready_and_take()
     }
 }
 
@@ -344,6 +356,28 @@ mod tests {
         assert_eq!(from_args(&[remote_text.as_str()], &dir.0), None);
         let remote_url = Url::parse(&remote_text).expect("remote file url");
         assert_eq!(project_file_from_file_url(&remote_url), None);
+
+        let unc_localhost = "file://localhost//server/share/episode.sharecut";
+        assert_eq!(from_args(&[unc_localhost], &dir.0), None);
+        let unc_url = Url::parse(unc_localhost).expect("unc file url");
+        assert_eq!(project_file_from_file_url(&unc_url), None);
+        #[cfg(unix)]
+        {
+            // On Unix, `//...` resolves via fs::metadata to the existing local file,
+            // and `%2F` after the leading slash decodes via `to_file_path()` to `//...`,
+            // proving `is_network_path` inside `validated_project_file` rejects it.
+            let encoded_double_slash = format!(
+                "file://localhost/%2F{}",
+                file.to_str().unwrap().trim_start_matches('/')
+            );
+            let encoded_url = Url::parse(&encoded_double_slash).expect("encoded double slash url");
+            let decoded = encoded_url.to_file_path().expect("decodes to // path");
+            assert!(is_network_path(decoded.to_str().unwrap()));
+            assert!(std::fs::metadata(&decoded).is_ok());
+            assert_eq!(from_args(&[encoded_double_slash.as_str()], &dir.0), None);
+            assert_eq!(project_file_from_file_url(&encoded_url), None);
+            assert_eq!(validated_project_file(decoded), None);
+        }
     }
 
     #[test]
@@ -589,6 +623,53 @@ mod tests {
         assert_eq!(
             slot.mark_ready_and_take(),
             Some(PathBuf::from("/d/episode.sharecut"))
+        );
+    }
+
+    #[test]
+    fn slot_ignores_splash_and_wrong_port_page_loads_until_engine_page_finishes() {
+        let mut slot = ProjectFileSlot::default();
+        assert_eq!(
+            slot.receive(PathBuf::from("/a/episode.sharecut")),
+            ReceiveAction::Buffered
+        );
+        // Splash loads before or after engine_port is known must not mark the page ready or drain.
+        for (url, port) in [
+            ("tauri://localhost/", None),
+            ("tauri://localhost/", Some(51234)),
+            ("http://tauri.localhost/", Some(51234)),
+            ("https://asset.localhost/index.html", Some(51234)),
+            ("http://127.0.0.1:9999/", Some(51234)),
+            ("http://127.0.0.1:0/", Some(0)),
+            ("http://127.0.0.1:51234/", None),
+        ] {
+            assert_eq!(slot.on_page_finished(url, port), None, "{url} {port:?}");
+            assert_eq!(
+                slot.receive(PathBuf::from("/a/episode.sharecut")),
+                ReceiveAction::Buffered,
+                "slot must stay unready after {url} {port:?}"
+            );
+        }
+
+        // Engine page finishes loading -> buffered open is returned and slot becomes ready.
+        assert_eq!(
+            slot.on_page_finished("http://127.0.0.1:51234/?project=%2Fx", Some(51234)),
+            Some(PathBuf::from("/a/episode.sharecut"))
+        );
+        assert_eq!(
+            slot.receive(PathBuf::from("/b/episode.sharecut")),
+            ReceiveAction::DeliverNow
+        );
+
+        // Reload starts -> slot buffers again until the new engine page finishes.
+        slot.mark_navigating();
+        assert_eq!(
+            slot.receive(PathBuf::from("/c/episode.sharecut")),
+            ReceiveAction::Buffered
+        );
+        assert_eq!(
+            slot.on_page_finished("http://127.0.0.1:51234/", Some(51234)),
+            Some(PathBuf::from("/c/episode.sharecut"))
         );
     }
 }
