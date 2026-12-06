@@ -47,6 +47,7 @@ def test_record_routes_without_room(minimal_project: Path, client: TestClient) -
     state_res = client.get("/api/record/state", params={"path": p})
     assert state_res.status_code == 204, state_res.text
     assert state_res.content == b""
+    _check(client.get("/api/record/ice-servers", params={"path": p}), 404, "record_room_not_found")
     _check(
         client.post("/api/record/command", json={"path": p, "command_type": "start"}),
         404,

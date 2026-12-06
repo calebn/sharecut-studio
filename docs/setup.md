@@ -967,6 +967,17 @@ read pipeline settings.
 | `PODCAST_REPORT_PUBLIC_BASE_URL` |  | The relay's public HTTPS origin, used in report links. |
 | `PODCAST_REPORT_GITHUB_TOKEN` |  | Server-only token that files report issues. |
 
+**Recording and ICE**
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `PODCAST_ICE_STUN_URLS` | `stun:stun.l.google.com:19302` | Comma-separated STUN URLs (stun:/stuns:) for recording WebRTC monitor audio. |
+| `PODCAST_TURN_URLS` |  | Comma-separated TURN URLs (turn:/turns:, e.g. UDP/TCP 3478 and TLS 443) for NAT-traversed monitor audio. |
+| `PODCAST_TURN_SECRET` |  | Shared secret for short-lived RFC 5389 / coturn TURN REST HMAC-SHA1 monitor credentials. |
+| `PODCAST_TURN_TTL_SECONDS` | `3600` | Lifetime in seconds for minted TURN monitor credentials (clamped to 60..86400). |
+| `PODCAST_TURN_PROVIDER_URL` |  | Optional HTTPS credential-fetch URL (e.g. Cloudflare Realtime TURN) that returns short-lived ICE servers. |
+| `PODCAST_TURN_PROVIDER_TOKEN` |  | Optional Bearer token sent server-side to PODCAST_TURN_PROVIDER_URL. |
+
 **Distribution metadata**
 
 | Variable | Default | Meaning |

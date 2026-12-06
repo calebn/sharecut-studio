@@ -1,0 +1,32 @@
+# Optional self-hosted coturn TURN/STUN overlay for live recording monitor audio (#3709).
+#
+# Copy turnserver.conf.example to turnserver.conf, set static-auth-secret to the same value
+# as PODCAST_TURN_SECRET on the Studio host, and provision TLS certificates under ./turn-certs.
+#
+# Single-IP hosts already binding :443 for Caddy can either assign a second IP
+# (TURN_TLS_BIND=203.0.113.2:443), put coturn on a dedicated TURN host/subdomain, or
+# front both behind a Layer-4 TLS SNI multiplexer.
+#
+# Example:
+#   docker compose -f deploy/relay/docker-compose.turn.yml up -d
+services:
+  coturn:
+    image: coturn/coturn:4.6.3-alpine
+    restart: unless-stopped
+    ports:
+      - "3478:3478/udp"
+      - "3478:3478/tcp"
+      - "${TURN_TLS_BIND:-443}:443/tcp"
+      - "${TURN_RELAY_PORT_RANGE:-49152-49407}:${TURN_RELAY_PORT_RANGE:-49152-49407}/udp"
+    volumes:
+      - "${TURN_CONFIG_FILE:-./turnserver.conf}:/etc/coturn/turnserver.conf:ro"
+      - "${TURN_TLS_CERT_DIR:-./turn-certs}:/etc/coturn/certs:ro"
+    command: ["-c", "/etc/coturn/turnserver.conf"]
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - "nc -z 127.0.0.1 3478 || exit 1"
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s

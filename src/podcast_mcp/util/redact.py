@@ -32,7 +32,13 @@ _BOOT_TOKEN = re.compile(
 _AUTH_HEADER = re.compile(r"(?i)(authorization\s*:\s*)(\S.+)")
 _COOKIE_HEADER = re.compile(r"(?i)(cookie\s*:\s*)(.+)")
 _SECRET_ASSIGN = re.compile(
-    r"(?i)(secret|password|api[_-]?key|token)=(\S+)",
+    r"(?i)(secret|password|api[_-]?key|token|credential)=(\S+)",
+)
+_JSON_SECRET_FIELD = re.compile(
+    r"""(?i)(["'](?:credential|turn_secret|turn_provider_token|podcast_turn_secret|podcast_turn_provider_token)["']\s*:\s*)(["'])((?:\\.|(?!\2).)*)\2"""
+)
+_TURN_SECRET_KV = re.compile(
+    r"(?i)(\b(?:turn_secret|turn_provider_token|podcast_turn_secret|podcast_turn_provider_token|credential)\s*:\s*)(?!null\b|none\b|true\b|false\b|<redacted>)([^\s,\"'}{\]]+)"
 )
 _HOST_SESSION = re.compile(
     rf"({re.escape(SESSION_COOKIE)}=|{re.escape(EXCHANGE_PATH)}\?{EXCHANGE_PARAM}=)([^\s;&]+)"
@@ -47,7 +53,8 @@ _IPV6 = re.compile(
     r"|\b(?:[0-9a-fA-F]{1,4}:){1,7}:\b"
 )
 _HEX_RUN = re.compile(r"(?<![0-9A-Fa-f])[0-9A-Fa-f]{32,}(?![0-9A-Fa-f])")
-_B64_RUN = re.compile(r"(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{32,}={1,2}(?![A-Za-z0-9+/=])")
+# Covers 28-char RFC 5389 / coturn base64 HMAC-SHA1 credentials (27 chars + "=") and longer tokens.
+_B64_RUN = re.compile(r"(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{27,}={1,2}(?![A-Za-z0-9+/=])")
 # Delimiter boundary before a relative/POSIX path token (start of string, whitespace, or common
 # message/JSON/shell delimiters). Fixed-width so every anchored branch scans in O(N) time.
 _PATH_BOUND = r"[\s'\"(\[=,:;<>{}]"
@@ -268,6 +275,8 @@ def sanitize(
     out = _BOOT_TOKEN.sub(r"\1\2<redacted>", out)
     out = _AUTH_HEADER.sub(r"\1<redacted>", out)
     out = _COOKIE_HEADER.sub(r"\1<redacted>", out)
+    out = _JSON_SECRET_FIELD.sub(r"\1\2<redacted>\2", out)
+    out = _TURN_SECRET_KV.sub(r"\1<redacted>", out)
     out = _SECRET_ASSIGN.sub(lambda m: f"{m.group(1)}=<redacted>", out)
     out = _HOST_SESSION.sub(r"\1<redacted>", out)
     out = redact_share_paths(out)
@@ -343,9 +352,12 @@ def compile_secret_redactor(
         if decoded_masked != decoded:
             out = decoded_masked
         out = _AUTH_HEADER.sub(r"\1<redacted>", out)
+        out = _JSON_SECRET_FIELD.sub(r"\1\2<redacted>\2", out)
+        out = _TURN_SECRET_KV.sub(r"\1<redacted>", out)
         out = _SECRET_ASSIGN.sub(lambda m: f"{m.group(1)}=<redacted>", out)
         out = _HOST_SESSION.sub(r"\1<redacted>", out)
         out = redact_share_paths(out)
+        out = _B64_RUN.sub("<b64>", out)
         return _HEX_RUN.sub("<hex>", out)
 
     return redact

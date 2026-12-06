@@ -581,6 +581,42 @@ separate idea is AEC-style reference cancellation (other close-mic as far-end)
 on a *processed* stem — same adaptive-filter family as AEC3, not N−1 routing,
 and never overwrite dry `raw/`.
 
+## ICE and TURN relay (NAT traversal)
+
+Live monitor audio uses standard WebRTC ICE with `iceTransportPolicy: "all"` (never forced to `"relay"`): direct peer-to-peer paths are preferred whenever NAT traversal succeeds, and TURN is used only as fallback for symmetric NATs or restrictive firewalls (such as UDP-blocked corporate or hotel networks via `turns:` on TCP 443). Full-quality local recordings (keepers) are captured locally and uploaded over HTTPS, so they never transit TURN.
+
+### Configuration and credential minting
+
+Host-side ICE settings live in the optional `ice:` section of `relay.yaml` or in `PODCAST_ICE_*` / `PODCAST_TURN_*` environment variables (`config/ice.py`, `services/collaboration/ice_config.py`, `docs/setup.md`):
+
+- **STUN default / fallback:** `PODCAST_ICE_STUN_URLS` (default `stun:stun.l.google.com:19302`). Every URL is validated strictly to `stun:`, `stuns:`, `turn:`, or `turns:`. When TURN is unconfigured or an external provider fails, `resolve_ice_servers()` falls back cleanly to STUN-only (`has_turn: false`, `expires_at_ms: null`) and never blocks room join.
+- **Self-hosted TURN REST (RFC 5389 / coturn `use-auth-secret`):** Set `PODCAST_TURN_URLS` (comma-separated `turn:` / `turns:` URIs, e.g. UDP 3478, TCP 3478, TLS 443) and `PODCAST_TURN_SECRET`. Credentials are minted per room with `username = "<expiry>:<scope>"` (opaque sanitized room scope, never host paths or share tokens) and `credential = base64(HMAC-SHA1(secret, username))`. `PODCAST_TURN_TTL_SECONDS` defaults to `3600` (1 hour) and is clamped to `60..86400`.
+- **External credential-fetch provider seam:** Set `PODCAST_TURN_PROVIDER_URL` (HTTPS required, except loopback HTTP for local tests; redirects refused) and optional `PODCAST_TURN_PROVIDER_TOKEN` (sent server-side only as `Authorization: Bearer …`). The host POSTs `{"ttl": <seconds>, "scope": <scope>}` with a 3 s timeout and accepts both Cloudflare Realtime TURN (`iceServers`) and snake_case (`ice_servers`) responses. Any network, HTTP, or parse error logs a redacted warning and falls back to TURN REST (if configured) or STUN-only.
+
+### Delivery and refresh endpoints
+
+- `GET /api/record/ice-servers?path=…` (host-authenticated, `Cache-Control: no-store`): returns `{ice_servers, expires_at_ms, has_turn}` for the active record room (`404 record_room_not_found` when no room is open).
+- `GET /api/rec/{token}/bootstrap` (`Cache-Control: no-store`): live rooms (`mode: "record"`) include `ice_servers` and `ice_expires_at_ms`; recovery-only links (`mode: "record_recovery"`) omit them because recovery never runs WebRTC.
+- `GET /api/rec/{token}/ice-servers` (`Cache-Control: no-store`, rate-limited): requires `monitor` capability on an active record share (`403` for recovery-only links, `404` for revoked/unknown tokens) so long recording sessions can refresh short-lived credentials before `expires_at_ms`.
+
+### Privacy and threat model
+
+- **Relayed media scope:** When a peer falls back to TURN, their monitor audio (lossy Opus, DTLS-SRTP encrypted end-to-end between browsers) transits the TURN server, which sees peer IP addresses and relayed packet metadata/timing but cannot decrypt DTLS-SRTP media payloads. Full-quality local recordings never use TURN.
+- **No persistence or log leakage:** `PODCAST_TURN_SECRET`, `PODCAST_TURN_PROVIDER_TOKEN`, and minted credentials are omitted from `repr`, never persisted in `episode.sharecut`, `shares.json`, or `sync.db`, served with `Cache-Control: no-store`, and scrubbed by `util.redact` (covering JSON fields, key-value pairs, `configured_secrets()`, and 28-character base64 HMAC-SHA1 digests).
+- **SSRF protection:** Self-hosted `deploy/relay/turnserver.conf.example` blocks relaying to loopback, RFC 1918 private networks, link-local ranges, and cloud metadata (`169.254.169.254`) via `denied-peer-ip`.
+
+### Self-hosted coturn vs managed TURN cost comparison
+
+`deploy/relay/docker-compose.turn.yml` and `deploy/relay/turnserver.conf.example` provide an optional `coturn` deployment listening on UDP/TCP 3478 and TLS 443. Because ShareCut live rooms are audio-only Opus (~48 kbps ≈ 6 KB/s ≈ 21.6 MB/hour per directed stream), worst-case full-relay bandwidth is modest even for a full mesh of $N$ recorded participants ($N(N-1)$ directed streams):
+
+| Mesh size ($N$ recorded peers) | Directed streams ($N(N-1)$) | Worst-case relayed egress (48 kbps Opus) | Per-participant relayed egress | Managed TURN at ~$0.05/GB (e.g. Cloudflare Realtime TURN after 1 TB/mo free) | Self-hosted `coturn` (on existing relay VPS or dedicated $6/mo 1 TB VPS) |
+| --- | --- | --- | --- | --- | --- |
+| 2 peers (1 host + 1 guest) | 2 | ~43 MB/hr | ~22 MB/hr | ~$0.002/hr ($0 under 1 TB free tier) | $0 marginal on relay VPS (or $6/mo fixed) |
+| 3 peers (1 host + 2 guests) | 6 | ~130 MB/hr | ~43 MB/hr | ~$0.006/hr ($0 under 1 TB free tier) | $0 marginal on relay VPS (or $6/mo fixed) |
+| 4 peers (1 host + 3 guests) | 12 | ~259 MB/hr | ~65 MB/hr | ~$0.013/hr (~$1.30 per 100 hrs if over free tier) | $0 marginal on relay VPS (or $6/mo fixed) |
+
+In practice, most home broadband pairs connect directly over STUN, so only a subset of sessions ever consume TURN bytes. Managed TURN (e.g. Cloudflare Realtime TURN via `PODCAST_TURN_PROVIDER_URL`) gives global anycast POPs and port-443 TLS with zero server maintenance; self-hosted `coturn` keeps traffic on operator-controlled infrastructure with predictable fixed hosting cost.
+
 ## Keeper file spec
 
 WAV 48 kHz / 16-bit / mono. Files are keyed

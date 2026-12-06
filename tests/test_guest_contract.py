@@ -437,6 +437,9 @@ PROBES: dict[tuple[str, str], Probe] = {
         Site(collaboration, "share_selected_range_audio"), {"json": {"target": RANGE}}
     ),
     ("GET", "/api/rec/{token}/bootstrap"): Probe(Site(record_share, "record_bootstrap")),
+    ("GET", "/api/rec/{token}/ice-servers"): Probe(
+        Site(record_share, "record_ice_servers_for_share")
+    ),
     ("GET", "/api/rec/{token}/features"): Probe(Site(record_share, "share_features_manifest")),
     ("GET", UPLOAD): Probe(Site(RecordUploadService, "status")),
     ("POST", UPLOAD): Probe(

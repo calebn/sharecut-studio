@@ -434,6 +434,35 @@ VARIABLES: tuple[Variable, ...] = (
         ("PODCAST_REPORT_GITHUB_TOKEN", "Server-only token that files report issues."),
     ),
     *_group(
+        "Recording and ICE",
+        (
+            "PODCAST_ICE_STUN_URLS",
+            "Comma-separated STUN URLs (stun:/stuns:) for recording WebRTC monitor audio.",
+            "stun:stun.l.google.com:19302",
+        ),
+        (
+            "PODCAST_TURN_URLS",
+            "Comma-separated TURN URLs (turn:/turns:, e.g. UDP/TCP 3478 and TLS 443) for NAT-traversed monitor audio.",
+        ),
+        (
+            "PODCAST_TURN_SECRET",
+            "Shared secret for short-lived RFC 5389 / coturn TURN REST HMAC-SHA1 monitor credentials.",
+        ),
+        (
+            "PODCAST_TURN_TTL_SECONDS",
+            "Lifetime in seconds for minted TURN monitor credentials (clamped to 60..86400).",
+            "3600",
+        ),
+        (
+            "PODCAST_TURN_PROVIDER_URL",
+            "Optional HTTPS credential-fetch URL (e.g. Cloudflare Realtime TURN) that returns short-lived ICE servers.",
+        ),
+        (
+            "PODCAST_TURN_PROVIDER_TOKEN",
+            "Optional Bearer token sent server-side to PODCAST_TURN_PROVIDER_URL.",
+        ),
+    ),
+    *_group(
         "Distribution metadata",
         ("PODCAST_DISTRIBUTION_SUPPORT_URL", "Support link injected by the desktop host."),
         ("PODCAST_DISTRIBUTION_PRIVACY_URL", "Privacy link injected by the desktop host."),

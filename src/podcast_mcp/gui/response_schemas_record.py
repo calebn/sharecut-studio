@@ -377,6 +377,22 @@ class RecordRecoveryBootstrapTakeResponse(BaseModel):
     owed_segments: int
 
 
+class IceServerResponse(BaseModel):
+    """Single WebRTC ``RTCIceServer`` configuration entry."""
+
+    urls: str | list[str]
+    username: str | None = None
+    credential: str | None = None
+
+
+class RecordIceServersResponse(BaseModel):
+    """Wire payload for ``GET /api/record/ice-servers`` and ``GET /api/rec/{token}/ice-servers``."""
+
+    ice_servers: list[IceServerResponse]
+    expires_at_ms: int | None = None
+    has_turn: bool = False
+
+
 class RecordBootstrapLiveResponse(BaseModel):
     """Live recording bootstrap payload for ``GET /api/rec/{token}/bootstrap``."""
 
@@ -390,6 +406,8 @@ class RecordBootstrapLiveResponse(BaseModel):
     room: RecordBootstrapRoomCapsResponse
     build: RecordBootstrapBuildResponse
     expires_at: str | None
+    ice_servers: list[IceServerResponse] = Field(default_factory=list)
+    ice_expires_at_ms: int | None = None
 
 
 class RecordBootstrapRecoveryResponse(BaseModel):
@@ -613,6 +631,7 @@ __all__ = [
     "DocumentSplitOutcomeResponse",
     "DocumentSplitPieceResponse",
     "DocumentStateResponse",
+    "IceServerResponse",
     "McpEndpointDiscoveryResponse",
     "RecordAssignTrackResponse",
     "RecordBootstrapBuildResponse",
@@ -623,6 +642,7 @@ __all__ = [
     "RecordBootstrapRoomCapsResponse",
     "RecordDiscardTakeResponse",
     "RecordEndTargetResponse",
+    "RecordIceServersResponse",
     "RecordInsertTargetResponse",
     "RecordLiveCommentResponse",
     "RecordParticipantStateResponse",

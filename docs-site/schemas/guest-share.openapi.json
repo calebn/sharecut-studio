@@ -8958,6 +8958,52 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "IceServerResponse": {
+        "description": "Single WebRTC ``RTCIceServer`` configuration entry.",
+        "properties": {
+          "credential": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credential"
+          },
+          "urls": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            ],
+            "title": "Urls"
+          },
+          "username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Username"
+          }
+        },
+        "required": [
+          "urls"
+        ],
+        "title": "IceServerResponse",
+        "type": "object"
+      },
       "InaudibleCutDetails": {
         "properties": {
           "absorb_trailing_silence": {
@@ -11809,6 +11855,24 @@
             ],
             "title": "Expires At"
           },
+          "ice_expires_at_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ice Expires At Ms"
+          },
+          "ice_servers": {
+            "items": {
+              "$ref": "#/components/schemas/IceServerResponse"
+            },
+            "title": "Ice Servers",
+            "type": "array"
+          },
           "kind": {
             "title": "Kind",
             "type": "string"
@@ -12092,6 +12156,39 @@
           }
         },
         "title": "RecordHistoryPayload",
+        "type": "object"
+      },
+      "RecordIceServersResponse": {
+        "description": "Wire payload for ``GET /api/record/ice-servers`` and ``GET /api/rec/{token}/ice-servers``.",
+        "properties": {
+          "expires_at_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At Ms"
+          },
+          "has_turn": {
+            "default": false,
+            "title": "Has Turn",
+            "type": "boolean"
+          },
+          "ice_servers": {
+            "items": {
+              "$ref": "#/components/schemas/IceServerResponse"
+            },
+            "title": "Ice Servers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "ice_servers"
+        ],
+        "title": "RecordIceServersResponse",
         "type": "object"
       },
       "RecordRecoveryBootstrapTakeResponse": {
@@ -21742,6 +21839,43 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/FeaturesManifestResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        }
+      }
+    },
+    "/api/rec/{token}/ice-servers": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordIceServersResponse"
                 }
               }
             },

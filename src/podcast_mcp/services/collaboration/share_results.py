@@ -5,6 +5,8 @@ from typing import Any, Literal, NotRequired
 
 from typing_extensions import TypedDict
 
+from podcast_mcp.services.collaboration.ice_config import IceServerDict
+
 
 class TunnelStatusRecord(TypedDict):
     schema: int
@@ -102,6 +104,8 @@ class RecordBootstrapLivePayload(TypedDict):
     room: RecordBootstrapRoomCaps
     build: RecordBootstrapBuild
     expires_at: str | None
+    ice_servers: list[IceServerDict]
+    ice_expires_at_ms: int | None
 
 
 class RecordBootstrapRecoveryPayload(TypedDict):
