@@ -83,7 +83,9 @@ function fanItems(
 } {
   const sizes = chooserPageSizes(targets.length);
   const start = sizes.slice(0, page).reduce((sum, size) => sum + size, 0);
-  const end = start + sizes[page];
+  const size = sizes[page];
+  if (size === undefined) throw new Error("Chooser page outside target list");
+  const end = start + size;
   const items: FanItem[] = targets
     .slice(start, end)
     .map((target) => ({ kind: "target", target }));
@@ -207,6 +209,8 @@ function Fan({
     >
       {items.map((item, index) => {
         const center = layout.centers[index];
+        if (center === undefined)
+          throw new Error("Missing chooser chip center");
         if (item.kind !== "target") {
           const more = item.kind === "more";
           const name = more

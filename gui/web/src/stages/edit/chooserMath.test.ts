@@ -288,6 +288,8 @@ describe("chooserChipPx in a short box", () => {
 });
 
 it("partitions every target into pages that fit their navigation controls", () => {
+  expect(chooserPageSizes(0)).toEqual([0]);
+  expect(chooserPageSizes(1)).toEqual([1]);
   for (let total = 2; total <= 100; total++) {
     const sizes = chooserPageSizes(total);
     expect(sizes.reduce((a, b) => a + b, 0)).toBe(total);
