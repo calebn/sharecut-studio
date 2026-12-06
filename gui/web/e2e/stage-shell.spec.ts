@@ -913,6 +913,176 @@ test.describe("Stage shell on a phone", () => {
     expect(unexpectedFeedRequests).toBe(0);
   });
 
+  test("Approved clip actions fit and stay reachable at enlarged text", async ({
+    page,
+    baseURL,
+  }) => {
+    const origin = new URL(baseURL!).origin;
+    let clipCommands = 0;
+    await page.route("**/*", async (route) => {
+      const request = route.request();
+      if (new URL(request.url()).origin !== origin) return route.abort();
+      if (
+        request.method() === "POST" &&
+        /UpdateSocialClip|ProposeSocialClips|DeleteSocialClip/.test(
+          request.postData() ?? "",
+        )
+      ) {
+        clipCommands += 1;
+        return route.abort();
+      }
+      return route.continue();
+    });
+    await withShareableProject(
+      async (projectPath) => {
+        await openStageProject(page, projectPath, { stage: "deliver" });
+        const clips = page.getByRole("region", { name: "Clips", exact: true });
+        const approved = clips.locator(".dv-clip[data-approved]");
+        const suggested = clips.locator(".dv-clip:not([data-approved])");
+        const unapprove = approved.getByRole("button", { name: /^Unapprove / });
+        const approve = suggested.getByRole("button", { name: /^Approve / });
+        const actions = [
+          approve,
+          suggested.getByRole("button", { name: /^More for / }),
+          unapprove,
+          approved.getByRole("button", { name: /^More for / }),
+        ];
+        await expect(
+          approved.getByText("Approved", { exact: true }),
+        ).toBeVisible();
+        for (const [width, height] of [
+          [320, 568],
+          [360, 640],
+          [390, 844],
+        ]) {
+          await page.setViewportSize({ width, height });
+          for (const fontSize of [32, 16]) {
+            await setRootFontSize(page, fontSize);
+            await fontsReady(page);
+            await expect
+              .poll(
+                () =>
+                  clips.evaluate((section) => {
+                    const stage = document.querySelector(".dv-page")!;
+                    const rows = [...section.querySelectorAll(".dv-clip")];
+                    return {
+                      pageFits: stage.scrollWidth <= stage.clientWidth + 1,
+                      rowsFit: rows.every((card) => {
+                        const row = card.querySelector(".dv-clip-actions")!;
+                        const bounds = row.getBoundingClientRect();
+                        const cardBounds = card.getBoundingClientRect();
+                        const items = [...row.children];
+                        const boxes = items.map((item) =>
+                          item.getBoundingClientRect(),
+                        );
+                        return (
+                          row.scrollWidth <= row.clientWidth + 1 &&
+                          boxes.every(
+                            (box) =>
+                              box.left >= bounds.left - 0.5 &&
+                              box.right <= bounds.right + 0.5 &&
+                              box.left >= cardBounds.left - 0.5 &&
+                              box.right <= cardBounds.right + 0.5,
+                          ) &&
+                          items.every(
+                            (item, i) =>
+                              item.scrollWidth <= item.clientWidth + 1 &&
+                              (item.tagName !== "BUTTON" ||
+                                (boxes[i].width >= 44 &&
+                                  boxes[i].height >= 44)),
+                          ) &&
+                          boxes.every((a, i) =>
+                            boxes
+                              .slice(i + 1)
+                              .every(
+                                (b) =>
+                                  Math.min(a.right, b.right) -
+                                    Math.max(a.left, b.left) <=
+                                    0.5 ||
+                                  Math.min(a.bottom, b.bottom) -
+                                    Math.max(a.top, b.top) <=
+                                    0.5,
+                              ),
+                          )
+                        );
+                      }),
+                    };
+                  }),
+                {
+                  message: `Clip actions at ${width}px and ${fontSize}px text`,
+                },
+              )
+              .toEqual({ pageFits: true, rowsFit: true });
+            for (const action of actions) {
+              await action.evaluate((element) =>
+                element.scrollIntoView({ block: "center", inline: "nearest" }),
+              );
+              await action.tap({ trial: true });
+            }
+            await expect
+              .poll(() =>
+                page
+                  .locator(".dv-page")
+                  .evaluate((element) => element.scrollLeft),
+              )
+              .toBe(0);
+          }
+        }
+        await setRootFontSize(page, 32);
+        const title = suggested.getByRole("textbox");
+        const original = await title.inputValue();
+        await title.focus();
+        await title.fill("Discard this draft");
+        await title.press("Escape");
+        await expect(title).toHaveValue(original);
+        await expect(title).toBeFocused();
+        await page.keyboard.press("Tab");
+        await expect(approve).toBeFocused();
+        await page.keyboard.press("Tab");
+        await expect(actions[1]).toBeFocused();
+        expect(clipCommands).toBe(0);
+      },
+      (projectPath) => switchE2eProject(projectPath, baseURL),
+      (prefix) => {
+        const fixture = createRelocatedE2eProject(prefix);
+        const project = JSON.parse(
+          fs.readFileSync(fixture.projectPath, "utf8"),
+        ) as {
+          timeline: { tracks: { id: string }[] };
+          social: { clip_candidates: Record<string, unknown>[] };
+        };
+        const track = project.timeline.tracks[0].id;
+        project.social.clip_candidates = [
+          {
+            id: "layout-suggested",
+            track_id: track,
+            start: 18,
+            end: 24,
+            score: 0.74,
+            title_suggestion:
+              "A conversation about the old mill and the memories of our neighborhood",
+            approved: false,
+          },
+          {
+            id: "layout-approved",
+            track_id: track,
+            start: 30,
+            end: 35,
+            score: 0.92,
+            title_suggestion: "The last walk by the river",
+            approved: true,
+            review_required: false,
+          },
+        ];
+        fs.writeFileSync(
+          fixture.projectPath,
+          `${JSON.stringify(project, null, 2)}\n`,
+        );
+        return fixture;
+      },
+    );
+  });
+
   test("Deliver chapter fields and actions fit and stay reachable at enlarged text", async ({
     page,
     isolatedProject,
