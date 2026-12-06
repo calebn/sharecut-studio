@@ -277,6 +277,7 @@ export {
 export type {
   DamagedSegmentRow,
   SegmentClipRow,
+  SegmentDriftRow,
   SegmentFileDownload,
   SegmentImportOutcome,
   SegmentImportPreview,
@@ -300,6 +301,7 @@ export {
   downloadSegmentFile,
   insertSegment,
   isDamagedSegment,
+  loadSegmentDrift,
   loadSegments,
   previewSegmentImport,
   previewSegmentInsert,
