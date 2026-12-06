@@ -16,10 +16,10 @@ required-job checks on the branch tip, with nothing pushed and no storybook disp
 `cleanup` deletes this run's temporary branch and sweeps any created over a day ago, by the epoch in its name.
 Needs `GITHUB_REPOSITORY` and a `GITHUB_TOKEN` (or `GH_TOKEN`) the `gh` CLI can use.
 `GITHUB_TOKEN` cannot push changes to `.github/workflows/*`. When the fast-forward range touches them
-and `PROMOTE_TOKEN` (a PAT with contents and workflows write; the workflow passes the repository
-secret `PROMOTE_TOKEN`, else `RELEASE_PLEASE_TOKEN`) is set, it is used for the temporary-branch push
-and the final push to the target; every other call keeps `GITHUB_TOKEN`. A rejected PAT push is
-reported by branch name and exits 1.
+and `PROMOTE_TOKEN` (minted as a GitHub App installation token from `PROMOTE_APP_ID` +
+`PROMOTE_APP_PRIVATE_KEY`, with `PROMOTE_TOKEN` / `RELEASE_PLEASE_TOKEN` PAT fallback) is set, it
+is used for the temporary-branch push and the final push to the target; every other call keeps
+`GITHUB_TOKEN`. A rejected push is reported by branch name with scrubbed stderr diagnostics and exits 1.
 """
 
 from __future__ import annotations
@@ -86,14 +86,20 @@ class Gh(Protocol):
 
 
 MIN_SECRET_LENGTH = 8
+AUTHORIZATION_HEADER = re.compile(r"(?i)\bauthorization\s*:\s*[^\r\n]+")
 
 
 def scrub(text: str) -> str:
-    values = {os.environ.get(name, "") for name in (PROMOTE_TOKEN_ENV, "GH_TOKEN", "GITHUB_TOKEN")}
-    for value in sorted(values, key=len, reverse=True):
+    raw = {os.environ.get(name, "") for name in (PROMOTE_TOKEN_ENV, "GH_TOKEN", "GITHUB_TOKEN")}
+    secrets: set[str] = set()
+    for value in raw:
         if len(value.strip()) >= MIN_SECRET_LENGTH:
-            text = text.replace(value, "***")
-    return text
+            secrets.add(value)
+            secrets.add(base64.b64encode(value.encode()).decode())
+            secrets.add(base64.b64encode(f"x-access-token:{value}".encode()).decode())
+    for secret in sorted(secrets, key=len, reverse=True):
+        text = text.replace(secret, "***")
+    return AUTHORIZATION_HEADER.sub("***", text)
 
 
 class GhCli:
@@ -308,8 +314,12 @@ def wait_for_runs(
 def push_reported(git: Git, sha: str, branch: str, token: str | None) -> bool:
     try:
         git.push(sha, branch, token)
-    except subprocess.CalledProcessError:
-        print(f"push of {branch} was rejected")
+    except subprocess.CalledProcessError as exc:
+        detail = scrub(exc.stderr or "").strip()
+        if detail:
+            print(f"push of {branch} was rejected: {detail}")
+        else:
+            print(f"push of {branch} was rejected")
         return False
     return True
 

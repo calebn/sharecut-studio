@@ -39,12 +39,35 @@ jobs:
         with:
           python-version: "3.14"
 
+      - name: Check promote GitHub App credentials
+        id: promote-app-creds
+        env:
+          APP_ID: ${{ secrets.PROMOTE_APP_ID }}
+          PRIVATE_KEY: ${{ secrets.PROMOTE_APP_PRIVATE_KEY }}
+        run: |
+          if [ -n "$APP_ID" ] && [ -n "$PRIVATE_KEY" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Mint promote GitHub App token
+        id: promote-app-token
+        if: steps.promote-app-creds.outputs.configured == 'true'
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ secrets.PROMOTE_APP_ID }}
+          private-key: ${{ secrets.PROMOTE_APP_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-workflows: write
+
       - name: Fast-forward the release branch to the validated develop commit
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DRY_RUN: ${{ inputs.dry-run }}
           TARGET: ${{ inputs.target || 'main' }}
-          PROMOTE_TOKEN: ${{ secrets.PROMOTE_TOKEN || secrets.RELEASE_PLEASE_TOKEN }}
+          PROMOTE_TOKEN: ${{ steps.promote-app-token.outputs.token || secrets.PROMOTE_TOKEN || secrets.RELEASE_PLEASE_TOKEN }}
         run: |
           args=(--target "$TARGET")
           if [ "$DRY_RUN" = "true" ]; then args+=(--no-push); fi

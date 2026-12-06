@@ -183,6 +183,34 @@ def test_promote_runs_the_script_cleans_up_always_and_never_forces() -> None:
     assert "--force" not in (WORKFLOWS / "promote.yml").read_text(encoding="utf-8")
 
 
+def test_promote_mints_github_app_token_when_configured_with_pat_fallback() -> None:
+    steps = workflow("promote")["jobs"]["promote"]["steps"]
+    creds = next(step for step in steps if step.get("id") == "promote-app-creds")
+    mint = next(step for step in steps if step.get("id") == "promote-app-token")
+    run = next(step for step in steps if "promote.py run" in step.get("run", ""))
+
+    assert steps.index(creds) < steps.index(mint) < steps.index(run)
+    assert creds["env"] == {
+        "APP_ID": "${{ secrets.PROMOTE_APP_ID }}",
+        "PRIVATE_KEY": "${{ secrets.PROMOTE_APP_PRIVATE_KEY }}",
+    }
+    assert '"$GITHUB_OUTPUT"' in creds["run"]
+    assert "configured=true" in creds["run"] and "configured=false" in creds["run"]
+    assert mint["if"] == "steps.promote-app-creds.outputs.configured == 'true'"
+    assert mint["uses"] == "actions/create-github-app-token@v3"
+    assert mint["with"] == {
+        "app-id": "${{ secrets.PROMOTE_APP_ID }}",
+        "private-key": "${{ secrets.PROMOTE_APP_PRIVATE_KEY }}",
+        "repositories": "${{ github.event.repository.name }}",
+        "permission-contents": "write",
+        "permission-workflows": "write",
+    }
+    assert (
+        run["env"]["PROMOTE_TOKEN"]
+        == "${{ steps.promote-app-token.outputs.token || secrets.PROMOTE_TOKEN || secrets.RELEASE_PLEASE_TOKEN }}"
+    )
+
+
 def test_promote_alerts_on_scheduled_and_real_runs_but_not_dry_runs() -> None:
     alert = workflow("promote")["jobs"]["nightly-alert"]
     assert alert["needs"] == "promote"
