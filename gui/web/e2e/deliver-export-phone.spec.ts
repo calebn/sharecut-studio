@@ -4,11 +4,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, type Page, type Response, test } from "@playwright/test";
 import type { PipelineJobSnapshot } from "../src/types/pipeline";
+import { expectPageAxeClean } from "./axe";
 import { repoRoot } from "./env";
+import { expectNoHorizontalScroll } from "./modelsMock";
 import {
   expectFitsViewport,
   expectVisibleInOverlay,
 } from "./overlayReachability";
+import { setRootFontSize } from "./rootFontSize";
 import { withShareableProject } from "./shareableProject";
 import {
   deliverPage,
@@ -62,10 +65,19 @@ const postTo = (response: Response, endpoint: string) =>
 
 async function finishJob(
   page: Page,
-  response: Response,
+  response: {
+    ok(): boolean;
+    text(): Promise<string>;
+    json(): Promise<unknown>;
+  },
 ): Promise<PipelineJobSnapshot> {
   expect(response.ok(), await response.text()).toBe(true);
-  const { job } = (await response.json()) as { job: { id: string } };
+  const payload = (await response.json()) as {
+    job?: { id: string };
+    job_id?: string;
+  };
+  const jobId = payload.job?.id ?? payload.job_id;
+  if (!jobId) throw new Error("Export response did not return a job id");
   await expect
     .poll(
       async () => {
@@ -75,7 +87,7 @@ async function finishJob(
           job?: PipelineJobSnapshot;
         };
         const jobs = body.jobs ?? (body.job ? [body.job] : []);
-        return jobs.find((candidate) => candidate.id === job.id)?.status;
+        return jobs.find((candidate) => candidate.id === jobId)?.status;
       },
       { timeout: 45_000 },
     )
@@ -86,8 +98,8 @@ async function finishJob(
     job?: PipelineJobSnapshot;
   };
   const current =
-    body.jobs?.find((candidate) => candidate.id === job.id) ?? body.job;
-  if (current?.id !== job.id)
+    body.jobs?.find((candidate) => candidate.id === jobId) ?? body.job;
+  if (current?.id !== jobId)
     throw new Error("Completed export job is unavailable");
   expect(current.status, current.error ?? undefined).toBe("ok");
   return current;
@@ -286,5 +298,271 @@ test("phone replaces a named Part only after confirmation and preserves the epis
     expect(
       members.some((member) => path.basename(member).startsWith(`${name}.`)),
     ).toBe(false);
+  });
+});
+
+test("desktop 1280x800: keyboard Export focus moves to Cancel while running, then Download all or Try again", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await withShareableProject(async (projectPath) => {
+    await openProject(page, projectPath);
+    await goToStage(page, "deliver");
+    await refreshMix(page);
+
+    let holdGate: Promise<void> | null = null;
+    let releaseHold: (() => void) | null = null;
+    const armHold = () => {
+      holdGate = new Promise<void>((resolve) => {
+        releaseHold = resolve;
+      });
+    };
+    const release = () => {
+      releaseHold?.();
+      holdGate = null;
+      releaseHold = null;
+    };
+
+    let mockFailPhase: "none" | "running" | "error" = "none";
+    const failJobId = "e2e-fail-export";
+    const makeFailJob = (status: "running" | "error"): PipelineJobSnapshot => ({
+      id: failJobId,
+      project_path: projectPath,
+      from_step: null,
+      only_step: null,
+      kind: "export",
+      status,
+      current: null,
+      total: null,
+      message: status === "running" ? "Exporting" : "Export failed",
+      error: status === "error" ? "Simulated export failure" : null,
+      elapsed_sec: 0.1,
+      steps: [],
+    });
+
+    await page.route("**/api/export/deliverables", async (route) => {
+      if (mockFailPhase === "running") {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ job_id: failJobId }),
+        });
+        return;
+      }
+      await route.continue();
+    });
+
+    await page.route("**/api/pipeline/status", async (route) => {
+      if (mockFailPhase !== "none") {
+        const snapshot = makeFailJob(mockFailPhase);
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            running: mockFailPhase === "running",
+            job: snapshot,
+            jobs: [snapshot],
+          }),
+        });
+        return;
+      }
+      if (holdGate) {
+        const res = await route.fetch();
+        const json = (await res.json()) as {
+          jobs?: PipelineJobSnapshot[];
+          job?: PipelineJobSnapshot | null;
+        };
+        const runningOnly = (job: PipelineJobSnapshot): PipelineJobSnapshot =>
+          job.kind === "export"
+            ? { ...job, status: "running", message: "Exporting" }
+            : job;
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            ...json,
+            ...(json.jobs ? { jobs: json.jobs.map(runningOnly) } : {}),
+            ...(json.job ? { job: runningOnly(json.job) } : {}),
+          }),
+        });
+        return;
+      }
+      await route.continue();
+    });
+
+    await page.route("**/api/pipeline/events*", async (route) => {
+      if (holdGate) {
+        await holdGate;
+      }
+      if (mockFailPhase !== "none") {
+        const snapshot = makeFailJob("error");
+        await route.fulfill({
+          status: 200,
+          contentType: "text/event-stream",
+          body: `data: ${JSON.stringify({ type: "done", job: snapshot })}\n\n`,
+        });
+        return;
+      }
+      await route.continue();
+    });
+
+    const cancelBtn = episodeFile(page).getByRole("button", {
+      name: "Cancel",
+      exact: true,
+    });
+    const downloadAll = page.getByRole("link", { name: /^Download all / });
+    const tryAgain = episodeFile(page).getByRole("button", {
+      name: "Try again",
+      exact: true,
+    });
+
+    try {
+      armHold();
+      const exp = exportButton(page);
+      await exp.focus();
+      await expect(exp).toBeFocused();
+      await page.keyboard.press("Enter");
+
+      await expect(cancelBtn).toBeEnabled();
+      await expect(cancelBtn).toBeFocused();
+      const activeWhileRunning = await page.evaluate(
+        () =>
+          document.activeElement?.className ?? document.activeElement?.tagName,
+      );
+      expect(activeWhileRunning).not.toContain("dv-stage");
+      expect(activeWhileRunning).not.toBe("BODY");
+
+      release();
+      await expect
+        .poll(
+          () =>
+            page.evaluate(() => ({
+              key: document.activeElement?.getAttribute("data-focus-key"),
+              tag: document.activeElement?.tagName,
+              cls: document.activeElement?.className,
+            })),
+          { timeout: 30_000 },
+        )
+        .toMatchObject({
+          key: expect.stringMatching(/^export:(primary|run)$/),
+        });
+      await expect(downloadAll).toBeVisible({ timeout: 30_000 });
+
+      // Second export that fails while running so Export again -> Cancel -> Try again -> Cancel is proven.
+      const again = exportButton(page);
+      mockFailPhase = "running";
+      armHold();
+      await again.focus();
+      await expect(again).toBeFocused();
+      await page.keyboard.press("Enter");
+
+      await expect(cancelBtn).toBeEnabled();
+      await expect(cancelBtn).toBeFocused();
+
+      mockFailPhase = "error";
+      release();
+      await expect(tryAgain).toBeFocused({ timeout: 30_000 });
+
+      mockFailPhase = "none";
+      armHold();
+      await page.keyboard.press("Enter");
+      await expect(cancelBtn).toBeEnabled();
+      await expect(cancelBtn).toBeFocused();
+
+      release();
+      await expect
+        .poll(
+          () =>
+            page.evaluate(() => ({
+              key: document.activeElement?.getAttribute("data-focus-key"),
+              tag: document.activeElement?.tagName,
+              cls: document.activeElement?.className,
+            })),
+          { timeout: 30_000 },
+        )
+        .toMatchObject({
+          key: expect.stringMatching(/^export:(primary|run)$/),
+        });
+    } finally {
+      release();
+      mockFailPhase = "none";
+      await page.unroute("**/api/pipeline/events*");
+      await page.unroute("**/api/pipeline/status");
+      await page.unroute("**/api/export/deliverables");
+    }
+  });
+});
+
+test.describe("phone 200% text exported files reflow", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test("390x844 and 320x640 at 200% text keep exported files within bounds, >=44px tall, and axe clean", async ({
+    page,
+  }) => {
+    await withShareableProject(async (projectPath) => {
+      await openProject(page, projectPath);
+      const bounceRes = await page.request.post("/api/export/bounce", {
+        data: { path: projectPath, start_s: 1, end_s: 3 },
+      });
+      await finishJob(page, bounceRes);
+
+      await goToStage(page, "deliver");
+      await refreshMix(page);
+      await finishJob(page, await clickExport(page));
+
+      const file = episodeFile(page);
+      await expect(
+        file.getByRole("heading", { name: "Exports of a selection" }),
+      ).toBeVisible();
+      await expect(
+        file.getByRole("link", { name: /^Download .*\.wav,/ }).first(),
+      ).toBeVisible();
+
+      await setRootFontSize(page, 32);
+
+      for (const vp of [
+        { width: 390, height: 844 },
+        { width: 320, height: 640 },
+      ]) {
+        await page.setViewportSize(vp);
+        await expectNoHorizontalScroll(page);
+
+        const metrics = await page.evaluate(() => {
+          const dvPage = document.querySelector(".dv-page");
+          const region = document.querySelector(
+            'section[aria-label="Episode file"], [aria-label="Episode file"]',
+          );
+          return {
+            docScrollW: document.documentElement.scrollWidth,
+            innerW: window.innerWidth,
+            pageScrollW: dvPage ? dvPage.scrollWidth : 0,
+            pageClientW: dvPage ? dvPage.clientWidth : 0,
+            regionScrollW: region ? region.scrollWidth : 0,
+            regionClientW: region ? region.clientWidth : 0,
+          };
+        });
+        expect(metrics.docScrollW).toBeLessThanOrEqual(metrics.innerW);
+        expect(metrics.pageScrollW).toBeLessThanOrEqual(metrics.pageClientW);
+        expect(metrics.regionScrollW).toBeLessThanOrEqual(
+          metrics.regionClientW,
+        );
+
+        const actions = file.locator(".dv-file-action");
+        const count = await actions.count();
+        expect(count).toBeGreaterThan(0);
+        for (let i = 0; i < count; i++) {
+          const action = actions.nth(i);
+          await action.scrollIntoViewIfNeeded();
+          const box = await action.boundingBox();
+          expect(box).not.toBeNull();
+          expect(box!.x).toBeGreaterThanOrEqual(-1);
+          expect(box!.x + box!.width).toBeLessThanOrEqual(vp.width + 1);
+          expect(box!.height).toBeGreaterThanOrEqual(44);
+        }
+      }
+
+      await page.setViewportSize({ width: 390, height: 844 });
+      await expectPageAxeClean(page);
+    });
   });
 });

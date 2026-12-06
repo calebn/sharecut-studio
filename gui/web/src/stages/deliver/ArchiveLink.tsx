@@ -11,6 +11,8 @@ type Props = {
   className: string;
   iconSize: number;
   running?: boolean;
+  focusKey?: string;
+  focusThen?: string;
   onStarted?: () => void;
 };
 
@@ -19,6 +21,8 @@ export function ArchiveLink({
   className,
   iconSize,
   running = false,
+  focusKey,
+  focusThen,
   onStarted,
 }: Props) {
   if (running)
@@ -27,6 +31,8 @@ export function ArchiveLink({
         className={className}
         aria-label={archiveLabel(archive)}
         disabledReason={RUNNING_REASON}
+        data-focus-key={focusKey}
+        data-focus-then={focusThen}
       >
         <SystemIcon name="download" size={iconSize} />
         Download all
@@ -38,6 +44,8 @@ export function ArchiveLink({
       href={archive.href}
       download={archive.name}
       aria-label={archiveLabel(archive)}
+      data-focus-key={focusKey}
+      data-focus-then={focusThen}
       onClick={() => onStarted?.()}
     >
       <SystemIcon name="download" size={iconSize} />

@@ -31,6 +31,8 @@ export type StatusRowProps = {
     disabledReason?: string;
     /** Draw the action filled, for the one step to take. */
     primary?: boolean;
+    focusKey?: string;
+    focusThen?: string;
   };
   /** A quieter action beside the main one, such as Save a copy next to Resume saving. */
   secondaryAction?: {
@@ -134,6 +136,8 @@ export function StatusRow({
                 }
                 aria-label={action.name}
                 disabledReason={action.disabledReason}
+                data-focus-key={action.focusKey}
+                data-focus-then={action.focusThen}
                 {...reason.describedBy}
                 onClick={action.onAction}
               >

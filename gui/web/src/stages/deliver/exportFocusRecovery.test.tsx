@@ -1,0 +1,216 @@
+import { act, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { expectNoA11yViolations } from "../../test/a11y";
+import { defaultModelsWrapper } from "../../test/renderWithModels";
+import { DeliverStage, type DeliverStageProps } from "./DeliverStage";
+import {
+  CHAPTERS,
+  CLEAR_FACTS,
+  CLIPS,
+  DONE,
+  exportedFilesOf,
+  FAILED,
+  NEVER,
+  PART_FILES,
+  REQUEST,
+  RUNNING,
+  SETTINGS,
+  TOTAL,
+} from "./deliverFixture";
+import type { ExportState } from "./deliverLogic";
+import { EpisodeFile } from "./EpisodeFile";
+import { listenOf } from "./listenFixture";
+
+function stageProps(extra: Partial<DeliverStageProps> = {}): DeliverStageProps {
+  return {
+    facts: CLEAR_FACTS,
+    total: TOTAL,
+    initialSettings: SETTINGS,
+    initialChapters: CHAPTERS,
+    initialClips: CLIPS,
+    saveTo: "Field Notes/export",
+    exportState: NEVER,
+    clock: { time: "0:00", total: "52:00" },
+    getPlayheadSec: () => 724,
+    listen: listenOf({ url: null }),
+    onFix: vi.fn(),
+    onExport: vi.fn(),
+    onCancel: vi.fn(),
+    onChangeFolder: vi.fn(),
+    onPlayFrom: vi.fn(),
+    onPlayClip: vi.fn(),
+    onFindClips: vi.fn(),
+    onOpenClipInEdit: vi.fn(),
+    exportOptions: {
+      onExportAgain: vi.fn(),
+    },
+    ...extra,
+  };
+}
+
+function renderStage(extra: Partial<DeliverStageProps> = {}) {
+  const all = stageProps(extra);
+  const view = render(<DeliverStage {...all} />, {
+    wrapper: defaultModelsWrapper,
+  });
+  return {
+    ...view,
+    all,
+    rerenderStage: (next: Partial<DeliverStageProps>) =>
+      act(() => {
+        view.rerender(<DeliverStage {...all} {...next} />);
+      }),
+  };
+}
+
+describe("Deliver export keyboard focus recovery", () => {
+  it("moves focus from Export to Cancel when running, even after a starting-disabled tick", () => {
+    const { rerenderStage } = renderStage();
+    const exportBtn = screen.getByRole("button", { name: /^Export$/ });
+    exportBtn.focus();
+    expect(document.activeElement).toBe(exportBtn);
+
+    rerenderStage({
+      exportState: {
+        phase: "running",
+        progress: null,
+        detail: "Starting export…",
+        cancelReason:
+          "The export is still starting. Cancel once it has started.",
+      },
+    });
+    const stage = document.querySelector(".dv-stage") as HTMLElement;
+    expect(document.activeElement).toBe(stage);
+
+    rerenderStage({ exportState: RUNNING });
+    const cancelBtn = screen.getByRole("button", { name: "Cancel" });
+    expect(cancelBtn).toBeEnabled();
+    expect(document.activeElement).toBe(cancelBtn);
+  });
+
+  it.each([
+    {
+      access: "reveal" as const,
+      expectedRole: "button" as const,
+      expectedName: "Reveal in folder",
+    },
+    {
+      access: "download" as const,
+      expectedRole: "link" as const,
+      expectedName: /^Download all /,
+    },
+  ])(
+    "moves focus from Cancel to $expectedName when export finishes ($access)",
+    ({ access, expectedRole, expectedName }) => {
+      const files = exportedFilesOf(REQUEST, access);
+      const { rerenderStage } = renderStage({
+        exportState: RUNNING,
+        files,
+      });
+      const cancelBtn = screen.getByRole("button", { name: "Cancel" });
+      cancelBtn.focus();
+      expect(document.activeElement).toBe(cancelBtn);
+
+      rerenderStage({ exportState: DONE, files });
+      expect(document.activeElement).toBe(
+        screen.getByRole(expectedRole, { name: expectedName }),
+      );
+    },
+  );
+
+  it("moves focus from Cancel to Export when export finishes without an after primary", () => {
+    const { rerenderStage } = renderStage({
+      exportState: RUNNING,
+    });
+    const cancelBtn = screen.getByRole("button", { name: "Cancel" });
+    cancelBtn.focus();
+
+    rerenderStage({ exportState: DONE });
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: /^Export$/ }),
+    );
+  });
+
+  it("moves focus from Cancel to Try again on failure, and back to Cancel on retry", () => {
+    const { rerenderStage } = renderStage({ exportState: RUNNING });
+    const cancelBtn = screen.getByRole("button", { name: "Cancel" });
+    cancelBtn.focus();
+
+    rerenderStage({ exportState: FAILED });
+    const retryBtn = screen.getByRole("button", { name: "Try again" });
+    expect(document.activeElement).toBe(retryBtn);
+
+    rerenderStage({ exportState: RUNNING });
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Cancel" }),
+    );
+  });
+
+  it("moves focus from Cancel to Export again (or Export) when cancelled", () => {
+    const cancelled: ExportState = {
+      phase: "cancelled",
+      detail: "Export cancelled.",
+    };
+    const first = renderStage({ exportState: RUNNING });
+    screen.getByRole("button", { name: "Cancel" }).focus();
+    first.rerenderStage({ exportState: cancelled });
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Export again" }),
+    );
+    first.unmount();
+
+    const noAgain = renderStage({
+      exportState: RUNNING,
+      exportOptions: undefined,
+    });
+    screen.getByRole("button", { name: "Cancel" }).focus();
+    noAgain.rerenderStage({ exportState: cancelled });
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: /^Export$/ }),
+    );
+  });
+
+  it("renders one ExportButton in the phone foot and recovers focus across Export -> Cancel -> Reveal", () => {
+    const files = exportedFilesOf(REQUEST, "reveal");
+    const { container, rerenderStage } = renderStage({
+      layout: "phone",
+      files,
+    });
+    expect(container.querySelectorAll(".dv-export")).toHaveLength(1);
+    expect(container.querySelector(".dv-foot .dv-export")).not.toBeNull();
+
+    const exportBtn = screen.getByRole("button", { name: /^Export$/ });
+    exportBtn.focus();
+    rerenderStage({ exportState: RUNNING, files });
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Cancel" }),
+    );
+
+    rerenderStage({ exportState: DONE, files });
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Reveal in folder" }),
+    );
+  });
+
+  it("uses uppercase MP3 in the Parts large-file note and passes axe", async () => {
+    const { container } = render(
+      <EpisodeFile
+        settings={SETTINGS}
+        total={TOTAL}
+        exportState={DONE}
+        files={{
+          access: "download",
+          files: PART_FILES,
+          archive: null,
+        }}
+        hasTranscriptSection={false}
+        onSettings={() => {}}
+        onExport={() => {}}
+      />,
+    );
+    expect(
+      screen.getByText("A Part is large. Use Wi-Fi, or choose the MP3."),
+    ).toBeVisible();
+    await expectNoA11yViolations(container);
+  });
+});
