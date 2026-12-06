@@ -48,7 +48,7 @@ describe("guest render preview", () => {
     );
   });
 
-  it("reports a cancelled job as a failure", async () => {
+  it("returns a cancelled result for a cancelled job", async () => {
     vi.stubGlobal(
       "fetch",
       vi
@@ -64,8 +64,10 @@ describe("guest render preview", () => {
           ),
         ),
     );
-    await expect(startRenderPreview("share:token-1")).rejects.toThrow(
-      "Render preview failed",
-    );
+    await expect(startRenderPreview("share:token-1")).resolves.toEqual({
+      mode: "sync",
+      ok: false,
+      cancelled: true,
+    });
   });
 });

@@ -221,6 +221,7 @@ export type {
 } from "./api/pipeline";
 export {
   cancelPipelineRun,
+  cancelRenderPreview,
   enqueueSetupRun,
   followExportJob,
   followJobToOk,

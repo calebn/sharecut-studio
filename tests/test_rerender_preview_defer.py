@@ -299,3 +299,77 @@ def test_the_policy_reconciles_on_render_only_when_neither_switch_turns_it_off()
     assert AnalysisPolicy().reconciles_on_render is True
     assert AnalysisPolicy(reconcile_on_render=False).reconciles_on_render is False
     assert AnalysisPolicy(transcript_mode="off").reconciles_on_render is False
+
+
+def test_post_pipeline_cancel_cooperatively_cancels_running_render_preview(
+    minimal_project, monkeypatch
+) -> None:
+    import threading
+    from pathlib import Path
+
+    import pytest
+
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+
+    from podcast_mcp.gui.server import create_app
+    from podcast_mcp.pipeline import runner as runner_module
+    from podcast_mcp.services.app import ProjectWorkspace
+    from podcast_mcp.util.project_state import render_lock
+
+    in_assemble = threading.Event()
+    release_assemble = threading.Event()
+    assemble_calls = 0
+    mix_calls = 0
+
+    def fake_assemble(project: EpisodeProject, _defaults: dict) -> str:
+        nonlocal assemble_calls
+        assemble_calls += 1
+        if assemble_calls == 1:
+            in_assemble.set()
+            assert release_assemble.wait(timeout=5)
+        return "assembled"
+
+    def fake_mix(project: EpisodeProject, _defaults: dict) -> str:
+        nonlocal mix_calls
+        mix_calls += 1
+        project.artifacts_dir().mkdir(parents=True, exist_ok=True)
+        (project.artifacts_dir() / "premix.wav").write_bytes(b"RIFF")
+        return "mixed"
+
+    monkeypatch.setitem(runner_module._STEP_MAP, "assemble_timeline", fake_assemble)
+    monkeypatch.setitem(runner_module._STEP_MAP, "mix_with_music", fake_mix)
+
+    app = create_app()
+    client = TestClient(app)
+
+    started = client.post("/api/pipeline/render-preview", json={"path": str(minimal_project)})
+    assert started.status_code == 200
+    job_id = started.json()["job"]["id"]
+    assert in_assemble.wait(timeout=5)
+
+    cancelled = client.post("/api/pipeline/cancel", json={"job_id": job_id})
+    assert cancelled.status_code == 200
+    release_assemble.set()
+
+    job = app.state.jobs.get_job(job_id)
+    assert job is not None
+    done = app.state.jobs.wait(job, timeout=5.0)
+    assert done.status == "cancelled"
+    assert done.error is None
+    assert done.message == "Render preview cancelled"
+    assert mix_calls == 0
+
+    # Project file remains intact and render_lock is released cleanly.
+    ws = ProjectWorkspace.open(Path(minimal_project))
+    with render_lock(ws.project, timeout=1.0):
+        pass
+
+    # A follow-up render_preview runs to completion.
+    follow_up = client.post("/api/pipeline/render-preview", json={"path": str(minimal_project)})
+    assert follow_up.status_code == 200
+    next_job = app.state.jobs.get_job(follow_up.json()["job"]["id"])
+    assert next_job is not None
+    done_next = app.state.jobs.wait(next_job, timeout=5.0)
+    assert done_next.status == "ok"
+    assert mix_calls == 1
