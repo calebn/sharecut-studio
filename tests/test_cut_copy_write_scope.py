@@ -23,7 +23,7 @@ from typing import Any
 
 import pytest
 
-from podcast_mcp.edits import cut_application, cut_effects, edit_log, transcript_cuts
+from podcast_mcp.edits import cut_application, cut_effects, edit_log_archive, transcript_cuts
 from podcast_mcp.edits.audio_check_override import audio_check_override
 from podcast_mcp.edits.cut_application import (
     TimelineCut,
@@ -31,7 +31,6 @@ from podcast_mcp.edits.cut_application import (
     _apply_source_remove,
     _checked_trim,
     _range_candidate,
-    apply_edit_plan,
     apply_lower,
     apply_prefix_edits,
     apply_timeline_cut,
@@ -40,6 +39,7 @@ from podcast_mcp.edits.cut_application import (
 )
 from podcast_mcp.edits.cut_placement import CutScopeHold
 from podcast_mcp.edits.cut_speech import UnconfirmedCutSpeech
+from podcast_mcp.edits.edit_plan import apply_edit_plan
 from podcast_mcp.edits.range_target import range_geometry, range_media_seal
 from podcast_mcp.edits.ripple import RippleRemoval, TrackExtent, plan_trim
 from podcast_mcp.edits.source_removals import ScopeChangedAtApproval
@@ -940,7 +940,7 @@ def _deterministic_ids_and_clock(monkeypatch: pytest.MonkeyPatch) -> None:
         def now(_tz=None):
             return fixed_now
 
-    monkeypatch.setattr(edit_log, "datetime", FixedDatetime)
+    monkeypatch.setattr(edit_log_archive, "datetime", FixedDatetime)
     monkeypatch.setattr(render_invalidations, "datetime", FixedDatetime)
     counter = 0
 

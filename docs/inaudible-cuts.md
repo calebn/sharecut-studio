@@ -367,8 +367,10 @@ disposition. `edits/cut_placement.py` owns current source-placement validation a
 original-recording pad eligibility. Only `edits/cut_application.py` and the read-only
 projection in `edits/timeline_span.py` call `inspect_source_remove_placement` directly.
 Preview and audition share that projection. `inspect_source_remove` and
-`require_source_remove` live in `cut_application.py` and are still called from
-`decisions`, `transcript_cuts` and `tighten/apply` (#1813).
+`require_source_remove` live in `cut_application.py` and are called from
+`decision_updates` (`update_pending_edit`) and `transcript_cuts` (#1813); `apply_edit_plan`
+lives above both in `edits/edit_plan.py`, and `edits/` forms a runtime import DAG with zero
+function-level imports in the core cut modules (`tests/test_cut_module_imports.py`).
 The detector modules supply measurements. Held application measures fixed edges without
 another optimizer. The current checked-geometry implementation is transitional. It does
 not yet assess complete final effects across every cut path. Automatic join fades now run

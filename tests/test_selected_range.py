@@ -9,7 +9,7 @@ from pydantic import ValidationError
 
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.cut_application import approve_edits
-from podcast_mcp.edits.decisions import update_pending_edit
+from podcast_mcp.edits.decision_updates import update_pending_edit
 from podcast_mcp.edits.edit_log import plan_restores
 from podcast_mcp.edits.range_edits import _refuse_overlapping, edit_selected_range
 from podcast_mcp.edits.range_target import RangeChangedError, range_geometry, range_media_seal

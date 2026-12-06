@@ -13,7 +13,8 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from podcast_mcp.config.defaults import EffectiveConfig
-from podcast_mcp.edits.cut_policy import decision_policy
+from podcast_mcp.edits import cut_safety
+from podcast_mcp.edits.cut_policy import decision_policy, is_non_speech_sound
 from podcast_mcp.edits.decisions import edit_timeline_range
 from podcast_mcp.models import (
     EditDecision,
@@ -102,8 +103,6 @@ def another_speaker_over(
     None means the audio could not be read; a caller must not treat it as "nobody talks over
     it", or a passing read failure becomes a recorded decision.
     """
-    from podcast_mcp.edits import cut_safety
-
     if decision.track_id is None:
         return None
     try:
@@ -125,8 +124,6 @@ def record_sound_action(
     project: EpisodeProject, decision: EditDecision, action: Literal["lower", "leave"]
 ) -> None:
     """Remember that ``decision``'s sound was lowered or left, so a re-run does not redo it."""
-    from podcast_mcp.edits.cut_policy import is_non_speech_sound
-
     if (
         decision.timebase != "source"
         or decision.track_id is None
@@ -165,8 +162,6 @@ def is_decided_sound(project: EpisodeProject, decision: EditDecision) -> bool:
 
 def drop_decided_sounds(project: EpisodeProject) -> int:
     """Drop pending non-speech proposals of sounds already lowered or left; returns the count."""
-    from podcast_mcp.edits.cut_policy import is_non_speech_sound
-
     kept = [
         e
         for e in project.edit_decisions

@@ -858,7 +858,44 @@ def test_record_suggested_cut_speech_annotates_a_valid_remove(monkeypatch):
     assert decision.cut_speech == expected
 
 
-def _restricted_cut_access(code: str, *, caller: str = "") -> set[str]:
+def _resolve_import_from(node: ast.ImportFrom, caller: str) -> str:
+    mod = node.module or ""
+    if node.level == 0:
+        return mod
+    if not caller:
+        pkg_parts: list[str] = ["podcast_mcp"]
+    else:
+        rel_parts = list(Path(caller).with_suffix("").parts)
+        if rel_parts:
+            rel_parts.pop()
+        pkg_parts = ["podcast_mcp", *rel_parts]
+    up = node.level - 1
+    if up > len(pkg_parts):
+        return ""
+    prefix = ".".join(pkg_parts[: len(pkg_parts) - up])
+    if prefix and mod:
+        return f"{prefix}.{mod}"
+    return prefix or mod
+
+
+def _resolve_relative_module(name: str, package: str) -> str:
+    dots = len(name) - len(name.lstrip("."))
+    if dots == 0:
+        return name
+    pkg_parts = package.split(".") if package else []
+    up = dots - 1
+    if up > len(pkg_parts):
+        return ""
+    prefix = ".".join(pkg_parts[: len(pkg_parts) - up])
+    tail = name[dots:]
+    if prefix and tail:
+        return f"{prefix}.{tail}"
+    return prefix or tail
+
+
+def _restricted_cut_access(code: str, *, caller: str = "") -> dict[str, int]:
+    from collections import Counter
+
     restricted = {
         "podcast_mcp.edits.cut_safety.protect_cut_breaths",
         "podcast_mcp.edits.cut_safety.assess_cross_track_speech",
@@ -891,36 +928,157 @@ def _restricted_cut_access(code: str, *, caller: str = "") -> set[str]:
                 "_range_candidate",
             )
         )
+    restricted_by_mod: dict[str, set[str]] = {}
+    for qname in restricted:
+        mod_name, _sym = qname.rsplit(".", 1)
+        restricted_by_mod.setdefault(mod_name, set()).add(qname)
+
+    caller_pkg = (
+        ".".join(["podcast_mcp", *Path(caller).with_suffix("").parts[:-1]])
+        if caller
+        else "podcast_mcp"
+    )
     tree = ast.parse(code)
     nodes = tuple(ast.walk(tree))
     aliases: dict[str, str] = {}
-    found: set[str] = set()
+    counts: Counter[str] = Counter()
+    import_module_calls: dict[int, str] = {}
+    import_module_vars: dict[str, tuple[int, str]] = {}
+    resolved_import_calls: set[int] = set()
+
     for node in nodes:
-        if isinstance(node, ast.ImportFrom) and node.module:
+        if isinstance(node, ast.ImportFrom):
+            resolved_mod = _resolve_import_from(node, caller)
             for alias in node.names:
-                qualified = f"{node.module}.{alias.name}"
+                if alias.name == "*":
+                    for qname in sorted(restricted_by_mod.get(resolved_mod, ())):
+                        counts[qname] += 1
+                    continue
+                qualified = f"{resolved_mod}.{alias.name}" if resolved_mod else alias.name
                 aliases[alias.asname or alias.name] = qualified
                 if qualified in restricted:
-                    found.add(qualified)
+                    counts[qualified] += 1
         elif isinstance(node, ast.Import):
             for alias in node.names:
                 aliases[alias.asname or alias.name.split(".")[0]] = (
                     alias.name if alias.asname else alias.name.split(".")[0]
                 )
 
+    def _import_module_target(call: ast.Call) -> str | None:
+        func_name = qualified_name(call.func)
+        if func_name not in {"importlib.import_module", "import_module"}:
+            return None
+        name_arg = call.args[0] if call.args else None
+        if name_arg is None:
+            name_arg = next((kw.value for kw in call.keywords if kw.arg == "name"), None)
+        if not (isinstance(name_arg, ast.Constant) and isinstance(name_arg.value, str)):
+            return None
+        raw_name = name_arg.value
+        if raw_name.startswith("."):
+            pkg_arg = call.args[1] if len(call.args) >= 2 else None
+            if pkg_arg is None:
+                pkg_arg = next((kw.value for kw in call.keywords if kw.arg == "package"), None)
+            pkg = (
+                pkg_arg.value
+                if isinstance(pkg_arg, ast.Constant) and isinstance(pkg_arg.value, str)
+                else caller_pkg
+            )
+            return _resolve_relative_module(raw_name, pkg)
+        return raw_name
+
     def qualified_name(node: ast.expr) -> str:
         if isinstance(node, ast.Name):
             return aliases.get(node.id, node.id)
         if isinstance(node, ast.Attribute):
-            return f"{qualified_name(node.value)}.{node.attr}"
+            base = qualified_name(node.value)
+            return f"{base}.{node.attr}" if base else ""
+        if isinstance(node, ast.Call):
+            target = _import_module_target(node)
+            if target is not None:
+                return target
         return ""
 
+    def _mark_resolved(expr: ast.expr) -> None:
+        if isinstance(expr, ast.Call):
+            resolved_import_calls.add(id(expr))
+        elif isinstance(expr, ast.Name) and expr.id in import_module_vars:
+            resolved_import_calls.add(import_module_vars[expr.id][0])
+
+    # Pre-scan simple bindings: `mod = importlib.import_module(...)`, `alias = mod`,
+    # `fn = getattr(mod, "sym")`.
     for node in nodes:
-        if isinstance(node, ast.Attribute):
+        if isinstance(node, ast.Assign):
+            rhs = node.value
+            targets = [t.id for t in node.targets if isinstance(t, ast.Name)]
+        elif (
+            isinstance(node, ast.AnnAssign)
+            and node.value is not None
+            and isinstance(node.target, ast.Name)
+        ):
+            rhs = node.value
+            targets = [node.target.id]
+        else:
+            continue
+        if isinstance(rhs, ast.Call):
+            target_mod = _import_module_target(rhs)
+            if target_mod is not None:
+                import_module_calls[id(rhs)] = target_mod
+                for name in targets:
+                    aliases[name] = target_mod
+                    import_module_vars[name] = (id(rhs), target_mod)
+                continue
+            func_q = qualified_name(rhs.func)
+            if (
+                func_q in {"getattr", "builtins.getattr"}
+                and len(rhs.args) >= 2
+                and isinstance(rhs.args[1], ast.Constant)
+                and isinstance(rhs.args[1].value, str)
+            ):
+                owner = qualified_name(rhs.args[0])
+                cand = f"{owner}.{rhs.args[1].value}"
+                if cand in restricted:
+                    for name in targets:
+                        aliases[name] = cand
+                    continue
+        rhs_q = qualified_name(rhs)
+        if rhs_q in restricted or rhs_q in restricted_by_mod:
+            for name in targets:
+                aliases[name] = rhs_q
+
+    for node in nodes:
+        if isinstance(node, ast.Call):
+            target_mod = _import_module_target(node)
+            if target_mod is not None and target_mod in restricted_by_mod:
+                import_module_calls[id(node)] = target_mod
+            func_q = qualified_name(node.func)
+            if func_q in {"getattr", "builtins.getattr"} and len(node.args) >= 2:
+                owner = qualified_name(node.args[0])
+                if owner in restricted_by_mod:
+                    _mark_resolved(node.args[0])
+                    attr_arg = node.args[1]
+                    if isinstance(attr_arg, ast.Constant) and isinstance(attr_arg.value, str):
+                        cand = f"{owner}.{attr_arg.value}"
+                        if cand in restricted:
+                            counts[cand] += 1
+                    else:
+                        for qname in sorted(restricted_by_mod[owner]):
+                            counts[qname] += 1
+        elif isinstance(node, ast.Attribute):
             qualified = qualified_name(node)
             if qualified in restricted:
-                found.add(qualified)
-    return found
+                counts[qualified] += 1
+                _mark_resolved(node.value)
+        elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+            qualified = aliases.get(node.id, "")
+            if qualified in restricted:
+                counts[qualified] += 1
+
+    for call_id, mod_name in import_module_calls.items():
+        if mod_name in restricted_by_mod and call_id not in resolved_import_calls:
+            for qname in sorted(restricted_by_mod[mod_name]):
+                counts[qname] += 1
+
+    return dict(counts)
 
 
 def test_cut_safety_boundary_owns_remove_placement_and_guard_imports():
@@ -934,29 +1092,31 @@ def test_cut_safety_boundary_owns_remove_placement_and_guard_imports():
             )
         )
     }
-    by_name: dict[str, set[str]] = {}
-    for caller, names in consumers.items():
-        for name in names:
-            by_name.setdefault(name.removeprefix("podcast_mcp.edits."), set()).add(caller)
-    # Explicit allowlist: any added or removed consumer fails this equality. timeline_span.py is
-    # the recorded read-only preview projection exception to the placement guard.
+    by_name: dict[str, dict[str, int]] = {}
+    for caller, name_counts in consumers.items():
+        for name, count in name_counts.items():
+            key = name.removeprefix("podcast_mcp.edits.")
+            by_name.setdefault(key, {})[caller] = count
+    # Explicit allowlist with exact per-file occurrence counts: any added/removed consumer or
+    # extra occurrence inside an allowlisted file fails this equality. timeline_span.py is the
+    # recorded read-only preview projection exception to the placement guard.
     expected = {
         "cut_placement.inspect_source_remove_placement": {
-            "edits/cut_application.py",
-            "edits/timeline_span.py",
+            "edits/cut_application.py": 8,
+            "edits/timeline_span.py": 2,
         },
         "cut_placement.original_pause_support": {
-            "edits/cut_safety.py",
-            "edits/tighten/prepare.py",
+            "edits/cut_safety.py": 2,
+            "edits/tighten/prepare.py": 1,
         },
-        "cut_safety.assess_cross_track_speech": {"edits/suggested_actions.py"},
+        "cut_safety.assess_cross_track_speech": {"edits/suggested_actions.py": 1},
         "cut_safety.resolve_cut_scope": {
-            "edits/tighten/gate.py",
-            "edits/transcript_cuts.py",
+            "edits/tighten/gate.py": 2,
+            "edits/transcript_cuts.py": 2,
         },
         "cut_safety.assess_proposed_cut": {
-            "edits/tighten/prepare.py",
-            "services/document/join_analysis.py",
+            "edits/tighten/prepare.py": 1,
+            "services/document/join_analysis.py": 1,
         },
     }
     assert by_name == expected
@@ -1025,6 +1185,93 @@ def test_cut_safety_boundary_owns_remove_placement_and_guard_imports():
 
     assert cut_placement.inspect_source_remove_placement(project, mute) == (1, 2)
     assert cut_placement.inspect_source_remove_placement(project, remove) == (1, 2)
+
+
+def test_restricted_cut_access_catches_relative_star_dynamic_and_duplicate_calls():
+    # 1. Relative imports at single-dot and multi-dot depth
+    assert _restricted_cut_access(
+        "from .cut_placement import inspect_source_remove_placement as guard\nguard()",
+        caller="edits/other.py",
+    ) == {"podcast_mcp.edits.cut_placement.inspect_source_remove_placement": 2}
+    assert _restricted_cut_access(
+        "from ..cut_safety import assess_proposed_cut",
+        caller="edits/tighten/other.py",
+    ) == {"podcast_mcp.edits.cut_safety.assess_proposed_cut": 1}
+    assert _restricted_cut_access(
+        "from ...edits.cut_safety import resolve_cut_scope",
+        caller="services/document/other.py",
+    ) == {"podcast_mcp.edits.cut_safety.resolve_cut_scope": 1}
+    assert _restricted_cut_access(
+        "from . import cut_placement; cut_placement.original_pause_support()",
+        caller="edits/other.py",
+    ) == {"podcast_mcp.edits.cut_placement.original_pause_support": 1}
+
+    # 2. Star imports on restricted owner modules
+    star_abs = _restricted_cut_access("from podcast_mcp.edits.cut_placement import *")
+    assert {
+        "podcast_mcp.edits.cut_placement.inspect_source_remove_placement",
+        "podcast_mcp.edits.cut_placement._witnessed_source_span_has_unsafe_overlap",
+        "podcast_mcp.edits.cut_placement.original_pause_support",
+    } <= set(star_abs)
+    star_rel = _restricted_cut_access(
+        "from .cut_safety import *",
+        caller="edits/other.py",
+    )
+    assert {
+        "podcast_mcp.edits.cut_safety.protect_cut_breaths",
+        "podcast_mcp.edits.cut_safety.assess_cross_track_speech",
+        "podcast_mcp.edits.cut_safety.resolve_cut_scope",
+        "podcast_mcp.edits.cut_safety.assess_proposed_cut",
+    } <= set(star_rel)
+
+    # 3. getattr and importlib.import_module bypasses
+    assert _restricted_cut_access(
+        'from podcast_mcp.edits import cut_safety; getattr(cut_safety, "assess_proposed_cut")()'
+    ) == {"podcast_mcp.edits.cut_safety.assess_proposed_cut": 1}
+    dyn_attr = _restricted_cut_access(
+        "import podcast_mcp.edits.cut_placement as cp; getattr(cp, dyn_name)()"
+    )
+    assert "podcast_mcp.edits.cut_placement.inspect_source_remove_placement" in dyn_attr
+    assert _restricted_cut_access(
+        'import importlib\nm = importlib.import_module("podcast_mcp.edits.cut_safety")\n'
+        "m.assess_proposed_cut()"
+    ) == {"podcast_mcp.edits.cut_safety.assess_proposed_cut": 1}
+    assert _restricted_cut_access(
+        "from importlib import import_module\n"
+        'getattr(import_module(".cut_placement", "podcast_mcp.edits"), '
+        '"inspect_source_remove_placement")()'
+    ) == {"podcast_mcp.edits.cut_placement.inspect_source_remove_placement": 1}
+    bare_import_mod = _restricted_cut_access(
+        'import importlib\nimportlib.import_module("podcast_mcp.edits.cut_placement").__dict__[k]'
+    )
+    assert "podcast_mcp.edits.cut_placement.inspect_source_remove_placement" in bare_import_mod
+
+    # 4. Duplicate calls inside an allowlisted file increase its occurrence count
+    once = _restricted_cut_access(
+        "from podcast_mcp.edits import cut_safety\ncut_safety.assess_proposed_cut()",
+        caller="edits/tighten/prepare.py",
+    )
+    twice = _restricted_cut_access(
+        "from podcast_mcp.edits import cut_safety\n"
+        "cut_safety.assess_proposed_cut()\n"
+        "cut_safety.assess_proposed_cut()",
+        caller="edits/tighten/prepare.py",
+    )
+    assert once == {"podcast_mcp.edits.cut_safety.assess_proposed_cut": 1}
+    assert twice == {"podcast_mcp.edits.cut_safety.assess_proposed_cut": 2}
+    name_once = _restricted_cut_access(
+        "from podcast_mcp.edits.cut_placement import inspect_source_remove_placement\n"
+        "inspect_source_remove_placement()",
+        caller="edits/timeline_span.py",
+    )
+    name_twice = _restricted_cut_access(
+        "from podcast_mcp.edits.cut_placement import inspect_source_remove_placement\n"
+        "inspect_source_remove_placement()\n"
+        "inspect_source_remove_placement()",
+        caller="edits/timeline_span.py",
+    )
+    assert name_once == {"podcast_mcp.edits.cut_placement.inspect_source_remove_placement": 2}
+    assert name_twice == {"podcast_mcp.edits.cut_placement.inspect_source_remove_placement": 3}
 
 
 def _replay(project: EpisodeProject) -> None:

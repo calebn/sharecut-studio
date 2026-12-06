@@ -1,14 +1,14 @@
 from __future__ import annotations
 
-import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field, ValidationError
 
 from podcast_mcp.config.defaults import EffectiveConfig
+from podcast_mcp.edits.edit_log_archive import archive_decision as archive_decision
+from podcast_mcp.edits.edit_log_archive import archive_timeline_op as archive_timeline_op
 from podcast_mcp.edits.pipeline_restorers import (
     TrackStateConflict,
     apply_clear_extracted_bed,
@@ -41,11 +41,9 @@ from podcast_mcp.engines.session_timeline import (
 )
 from podcast_mcp.engines.transcript_sync import rebuild_combined
 from podcast_mcp.models import (
-    AppliedEditInverse,
     AppliedEditRecord,
     Clip,
     ClipOffSpeakerMuteRegion,
-    EditDecision,
     EpisodeProject,
     ReinsertClips,
     UnmuteSource,
@@ -77,81 +75,6 @@ GUEST_LOCAL_RESTORE_MESSAGE = (
     "This cut can't be put back on its own. "
     "Undo takes back your own latest change; for anything else, ask the host."
 )
-
-
-def _new_log_id() -> str:
-    return f"alog_{uuid.uuid4().hex[:8]}"
-
-
-def archive_decision(
-    project: EpisodeProject,
-    decision: EditDecision,
-    *,
-    operation: str,
-    timeline_start: float | None = None,
-    timeline_end: float | None = None,
-    params: dict[str, Any] | None = None,
-    track_ids: list[str] | None = None,
-    inverse: AppliedEditInverse | None = None,
-) -> AppliedEditRecord:
-    ids = (
-        list(track_ids)
-        if track_ids is not None
-        else ([decision.track_id] if decision.track_id else [])
-    )
-    record = AppliedEditRecord(
-        id=_new_log_id(),
-        applied_at=datetime.now(UTC).isoformat(),
-        operation=operation,
-        decision_ids=[decision.id],
-        track_ids=ids,
-        source_start=(params or {}).get("source_start", decision.start)
-        if decision.exact_range is None
-        else None,
-        source_end=(params or {}).get("source_end", decision.end)
-        if decision.exact_range is None
-        else None,
-        timeline_start=timeline_start,
-        timeline_end=timeline_end,
-        reason=decision.reason,
-        crossfade_ms=(params or {}).get("crossfade_ms", decision.crossfade_ms),
-        boundary_mode=decision.boundary_mode,
-        cut_confidence=decision.cut_confidence,
-        params=params or {},
-        inverse=inverse,
-    )
-    project.editorial.edit_log.append(record)
-    return record
-
-
-def archive_timeline_op(
-    project: EpisodeProject,
-    *,
-    operation: str,
-    track_ids: list[str],
-    timeline_start: float | None = None,
-    timeline_end: float | None = None,
-    source_start: float | None = None,
-    source_end: float | None = None,
-    reason: str | None = None,
-    params: dict[str, Any] | None = None,
-    inverse: AppliedEditInverse | None = None,
-) -> AppliedEditRecord:
-    record = AppliedEditRecord(
-        id=_new_log_id(),
-        applied_at=datetime.now(UTC).isoformat(),
-        operation=operation,
-        track_ids=track_ids,
-        source_start=source_start,
-        source_end=source_end,
-        timeline_start=timeline_start,
-        timeline_end=timeline_end,
-        reason=reason,
-        params=params or {},
-        inverse=inverse,
-    )
-    project.editorial.edit_log.append(record)
-    return record
 
 
 def seam_source_by_track(

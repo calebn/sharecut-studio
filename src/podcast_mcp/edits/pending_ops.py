@@ -4,14 +4,16 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Mapping, Sequence
-from typing import TYPE_CHECKING, Any
+from dataclasses import dataclass
+from typing import Any
 
 from pydantic import ValidationError
 
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.chapters import add_chapter, validate_chapter_inputs
+from podcast_mcp.edits.cut_labels import cut_label
 from podcast_mcp.edits.ducking import DuckingPlans, plan_ducking
-from podcast_mcp.edits.edit_log import archive_decision
+from podcast_mcp.edits.edit_log_archive import archive_decision
 from podcast_mcp.edits.edit_reasons import (
     NL_CHAPTER_REASON,
     NL_DUCKING_REASON,
@@ -35,8 +37,16 @@ from podcast_mcp.models import (
 )
 from podcast_mcp.util.coded_error import CodedValueError
 
-if TYPE_CHECKING:
-    from podcast_mcp.edits.decisions import HeldEdit
+
+@dataclass(frozen=True)
+class HeldEdit:
+    """A pending cut Approve all left in the list, with the reason the list shows."""
+
+    edit_id: str
+    label: str
+    reason: str
+    code: str = ""
+
 
 PENDING_OP_TYPES = frozenset(
     {
@@ -490,9 +500,6 @@ def apply_pending_ops(
         try:
             apply_pending_op(project, decision, defaults=defaults)
         except CodedValueError as exc:
-            from podcast_mcp.edits.decisions import HeldEdit
-            from podcast_mcp.edits.source_removals import cut_label
-
             project.mix.automation_envelopes = saved_envelopes
             project.editorial.chapters = saved_chapters
             del project.editorial.edit_log[saved_log_len:]

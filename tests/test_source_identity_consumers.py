@@ -8,7 +8,7 @@ import pytest
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.cut_application import apply_auto_edits, approve_edits
 from podcast_mcp.edits.cut_placement import CutScopeHold
-from podcast_mcp.edits.decisions import update_pending_edit
+from podcast_mcp.edits.decision_updates import update_pending_edit
 from podcast_mcp.edits.inaudible_cuts import CutWordIndex
 from podcast_mcp.edits.pending_preview import _timeline_span
 from podcast_mcp.edits.source_removals import ScopeChangedAtApproval
@@ -207,7 +207,7 @@ def test_edit_service_resize_does_not_retarget_another_source_occurrence(
     ) == pytest.approx((10.1, 10.3))
     if snap:
         monkeypatch.setattr(
-            "podcast_mcp.edits.decisions.optimize_source_cut_range",
+            "podcast_mcp.edits.decision_updates.optimize_source_cut_range",
             lambda *_args, **_kwargs: SimpleNamespace(
                 start=2.1, end=2.3, mode="waveform_only", confidence=0.9
             ),
@@ -797,7 +797,7 @@ def test_pending_source_remove_snap_keeps_source_identity(tmp_path, source_id, m
             confidence=0.9,
         )
 
-    monkeypatch.setattr("podcast_mcp.edits.decisions.optimize_source_cut_range", optimize)
+    monkeypatch.setattr("podcast_mcp.edits.decision_updates.optimize_source_cut_range", optimize)
     updated = update_pending_edit(
         project,
         decision.id,

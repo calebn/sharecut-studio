@@ -7,13 +7,13 @@ import pytest
 from pause_policy_public_helpers import room, voice, write_wav
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.cut_application import apply_auto_edits, apply_prefix_edits, approve_edits
+from podcast_mcp.edits.decision_updates import update_pending_edit
 from podcast_mcp.edits.decisions import (
     edit_impact_report,
     format_edit_impact_markdown,
     reject_edits,
     retire_unplayed_pending,
     unplayed_pending_ids,
-    update_pending_edit,
 )
 from podcast_mcp.edits.edit_log import plan_restore
 from podcast_mcp.edits.range_edits import edit_selected_range
@@ -273,7 +273,7 @@ def test_update_pending_edit_with_snap_passthrough(tmp_path, monkeypatch):
         confidence = 0.8
 
     monkeypatch.setattr(
-        "podcast_mcp.edits.decisions.optimize_source_cut_range",
+        "podcast_mcp.edits.decision_updates.optimize_source_cut_range",
         lambda *a, **k: _Opt(),
     )
     updated = update_pending_edit(

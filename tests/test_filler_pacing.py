@@ -158,7 +158,7 @@ def test_insert_room_tone_pad_skips_track_without_left_clip():
 
 
 def test_update_pending_edit_rejects_inverted_range():
-    from podcast_mcp.edits.decisions import update_pending_edit
+    from podcast_mcp.edits.decision_updates import update_pending_edit
 
     project = _project([TranscriptWord(text="um", start=1.0, end=1.2)])
     project.edit_decisions = [

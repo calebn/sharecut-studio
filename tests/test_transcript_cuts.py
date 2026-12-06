@@ -5,8 +5,9 @@ import wave
 import pytest
 
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.edits.cut_application import apply_edit_plan, approve_edits
+from podcast_mcp.edits.cut_application import approve_edits
 from podcast_mcp.edits.cut_safety import ResolvedCutScope
+from podcast_mcp.edits.edit_plan import apply_edit_plan
 from podcast_mcp.edits.transcript_cuts import (
     append_remove_decision,
     coalesce_edits,
