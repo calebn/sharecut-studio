@@ -1,7 +1,13 @@
 import { WaveformFetchError } from "../api";
 import { isShareProjectKey } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
+import type { ShellBreakpoint } from "../state/types";
 import { listenerSet } from "./listenerSet";
+import {
+  getWaveformQualityTier,
+  onWaveformQualityTierChange,
+  type WaveformQualityTier,
+} from "./qualityTier";
 
 const MB = 1024 * 1024;
 
@@ -13,16 +19,25 @@ export const WAVEFORM_BUDGETS = {
 
 export type WaveformBudget = (typeof WAVEFORM_BUDGETS)["desktop"];
 
-/** Budget for the current shell, read at call time (evictions are rare). */
-export function waveformBudget(): WaveformBudget {
-  return useDawStore.getState().shellBreakpoint === "phone"
+/** Budget for the shell and quality tier, read at call time (evictions are rare). */
+export function waveformBudget(
+  shell: ShellBreakpoint = useDawStore.getState().shellBreakpoint,
+  tier: WaveformQualityTier = getWaveformQualityTier(),
+): WaveformBudget {
+  return shell === "phone" || tier === "lite"
     ? WAVEFORM_BUDGETS.phone
     : WAVEFORM_BUDGETS.desktop;
 }
 
 const shellTrimmed = new Set<{ trim(): void }>();
 
-/** Re-apply `cache`'s budget whenever the shell breakpoint changes (desktop ↔ phone); returns an unregister. */
+function trimAllRegisteredCaches(): void {
+  for (const cache of shellTrimmed) {
+    cache.trim();
+  }
+}
+
+/** Re-apply `cache`'s budget whenever the shell breakpoint or quality tier changes; returns an unregister. */
 export function trimOnShellChange(cache: { trim(): void }): () => void {
   shellTrimmed.add(cache);
   return () => {
@@ -32,19 +47,37 @@ export function trimOnShellChange(cache: { trim(): void }): () => void {
 
 useDawStore.subscribe((state, prev) => {
   if (state.shellBreakpoint !== prev.shellBreakpoint) {
-    for (const cache of shellTrimmed) {
-      cache.trim();
-    }
+    trimAllRegisteredCaches();
   }
 });
 
-/** Waveform fetches in flight: 4 against the host, 3 through a share. */
-export function fetchLimit(projectPath: string): number {
+onWaveformQualityTierChange(trimAllRegisteredCaches);
+
+/** Waveform fetches in flight: 4 against the host, 3 through a share, 2 in `"lite"` mode. */
+export const FETCH_LIMIT_LITE = 2;
+
+export function fetchLimit(
+  projectPath: string,
+  tier: WaveformQualityTier = getWaveformQualityTier(),
+): number {
+  if (tier === "lite") {
+    return FETCH_LIMIT_LITE;
+  }
   return isShareProjectKey(projectPath) ? 3 : 4;
 }
 
 /** Raster jobs outstanding in the worker. */
 export const RASTER_JOBS_OUTSTANDING = 4;
+export const RASTER_JOBS_OUTSTANDING_LITE = 2;
+
+/** Raster jobs outstanding in the worker: 4 in `"standard"`, 2 in `"lite"`. */
+export function rasterJobsLimit(
+  tier: WaveformQualityTier = getWaveformQualityTier(),
+): number {
+  return tier === "lite"
+    ? RASTER_JOBS_OUTSTANDING_LITE
+    : RASTER_JOBS_OUTSTANDING;
+}
 
 /** Raster worker restarts after a crash before backend `none` (re-armed by RASTER_RESTART_REARM_TILES). */
 export const RASTER_WORKER_RESTARTS = 2;

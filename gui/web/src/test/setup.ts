@@ -6,6 +6,7 @@ import { resetLoadingClockForTests } from "../stage/frame/loadingClock";
 import { resetHostReach } from "../state/hostReach";
 import { resetPublishKeyForTests } from "../state/publishKey";
 import { resetFeedbackRepeatForTests } from "../state/uiSlice";
+import { resetWaveformQualityTierForTests } from "../waveform/qualityTier";
 import { resetQuestions } from "./ask";
 
 // axe color-contrast probes canvas; jsdom has no implementation.
@@ -28,6 +29,19 @@ class ResizeObserverStub {
 }
 vi.stubGlobal("ResizeObserver", ResizeObserverStub);
 
+// Keep Vitest on the >= 4-core standard tier regardless of CI runner vCPU count;
+// qualityTier tests override hardware explicitly.
+if (
+  typeof navigator !== "undefined" &&
+  (!Number.isFinite(navigator.hardwareConcurrency) ||
+    navigator.hardwareConcurrency < 4)
+) {
+  Object.defineProperty(navigator, "hardwareConcurrency", {
+    configurable: true,
+    value: 8,
+  });
+}
+
 afterEach(() => {
   cleanup();
   // Module-level singletons (one DAW store per JS runtime): reset so no test
@@ -38,4 +52,5 @@ afterEach(() => {
   resetLoadingClockForTests();
   resetQuestions();
   resetFeedbackRepeatForTests();
+  resetWaveformQualityTierForTests();
 });

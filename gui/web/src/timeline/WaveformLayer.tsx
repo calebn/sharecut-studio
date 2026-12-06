@@ -36,6 +36,7 @@ import {
   subscribePyramid,
   type TileQueueRequest,
 } from "../waveform/pyramidStore";
+import { useWaveformQualityTier } from "../waveform/qualityTier";
 import {
   hasRaster,
   requestRaster,
@@ -233,6 +234,7 @@ function WaveformLayerView({
     ampZoom * postFaderDisplayGain(clipGainDb + (postFader ? gainDb : 0));
   const theme = useResolvedTheme();
   const dprReal = useDevicePixelRatio();
+  const qualityTier = useWaveformQualityTier();
   const held = useHeldReady(
     projectPath,
     mediaRef,
@@ -249,7 +251,9 @@ function WaveformLayerView({
     [el, colorVar, theme],
   );
 
-  const { d } = renderScale(dprReal);
+  const { d } = renderScale(
+    qualityTier === "lite" ? Math.min(dprReal, 1) : dprReal,
+  );
   const heightDev = heightDevice(heightCss, d);
   const origin = tileOrigin({ clipLeftCss, mediaStartSec, zoom, dprReal });
   // A primitive, so scrolling re-renders the layer only when tiles change.

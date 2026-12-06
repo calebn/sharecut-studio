@@ -431,9 +431,9 @@ Revocation stops new requests only.
     key, until a poll no longer lists that key as ready). `useWaveformStatus(projectPath, kind, ref)` returns one entry,
     with the same object identity while it is unchanged.
 - **Data** (budgets in `budgets.ts`: bitmaps 128 MB, or 48 MB on the phone
-  shell; tiles 64 or 32 MB; PCM 32 MB; 4 fetches in flight on the host and
-  3 through a share, tiles and PCM combined; the caches re-trim when the
-  shell breakpoint changes; a slot freed by either store
+  shell / in `"lite"` mode; tiles 64 or 32 MB; PCM 32 MB; 4 fetches in flight on the host and
+  3 through a share, or 2 in `"lite"` mode, tiles and PCM combined; the caches re-trim when the
+  shell breakpoint or quality tier changes; a slot freed by either store
   wakes both, via `waveformFetchGate.onRelease`, a `listenerSet`. When PCM is
   queued, the tile store leaves one shared fetch slot available for it rather
   than depending on listener registration order).
@@ -491,7 +491,7 @@ Revocation stops new requests only.
     makes a bitmap from pixels: in Playwright's WPE WebKit that crashed the
     web process from a `WebCore: Worker` thread (#1110). A bitmap the page
     cannot build counts as an error reply.
-  - `rasterClient.ts` keeps at most 4 jobs outstanding. It drops queued jobs
+  - `rasterClient.ts` keeps at most 4 jobs outstanding (2 in `"lite"` mode). It drops queued jobs
     that are no longer wanted, but caches results that arrive late. A
     provisional request never replaces a queued exact one. A `postMessage`
     that throws frees its slot and reports the key, and a result whose job
@@ -663,9 +663,9 @@ The ceiling was chosen under every engine's layout limit. Blink and WebKit store
   drawing only the points inside it), the tiles in 512 px tiles plus overscan. A ruler never
   mounts more than `ceil((viewport + 4096) / 70) + 1` ticks. Only the Levels point being dragged stays mounted outside the window, so pointer capture survives a scroll; a selected or focused point that leaves the window is unmounted.
 
-**Budgets:** the bitmap cache holds 128 MB (48 MB on the phone shell), data
-tiles 64 MB (32 MB on the phone shell) and PCM 32 MB. There are 4 fetches in
-flight on the host and 3 through a share, and 4 raster jobs outstanding.
+**Budgets & slow-machine `"lite"` tier:** the bitmap cache holds 128 MB (48 MB on the phone shell or in `"lite"` mode), data
+tiles 64 MB (32 MB on the phone shell or in `"lite"` mode) and PCM 32 MB. There are 4 fetches in
+flight on the host and 3 through a share (2 in `"lite"` mode), and 4 raster jobs outstanding (2 in `"lite"` mode). `qualityTier.ts` selects `"lite"` automatically when the host is below the 4-core CPU / 8 GB RAM floor (`hardwareConcurrency < 4` or `deviceMemory < 8`) or under sustained main-thread pressure (`PerformanceObserver` `longtask`: >= 4 tasks >= 50 ms totaling >= 600 ms inside 5,000 ms, cooling back down to `"standard"` after 30,000 ms without new long tasks unless below the hardware floor). In `"lite"` mode `WaveformLayer` also caps paint DPR to 1 (`min(dpr, 1)`), avoiding HiDPI pixel bloat on slow devices.
 **Desktop webviews:** WebGL2 in a worker needs `OffscreenCanvas`. Where a
 webview lacks it (older WKWebView, some WebKitGTK builds), or a GPU context
 is lost, the CPU worker draws the same pixels

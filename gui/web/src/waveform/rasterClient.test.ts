@@ -13,6 +13,7 @@ import {
   RASTER_RESTART_REARM_TILES,
   RASTER_WORKER_RESTARTS,
 } from "./budgets";
+import { setHardwareEnvironmentForTests } from "./qualityTier";
 import {
   crashRasterWorker,
   getRasterBackend,
@@ -163,6 +164,17 @@ describe("rasterClient", () => {
     expect(w.posted).toHaveLength(5);
     expect(rasterTilesRendered()).toBe(2);
     expect(rasterTilesByMode()).toEqual({ pyramid: 2, pcm: 0, line: 0 });
+  });
+
+  it("caps outstanding raster jobs at 2 in lite mode", () => {
+    setHardwareEnvironmentForTests({ deviceMemory: 4 });
+    for (const k of ["a", "b", "c", "d"]) {
+      requestRaster(req(k));
+    }
+    const w = FakeRasterWorker.last!;
+    expect(w.posted).toHaveLength(2);
+    w.reply({ type: "done", id: 1, bitmap: bitmap(), backend: "webgl2" });
+    expect(w.posted).toHaveLength(3);
   });
 
   it("caches results, stale ones too, and provisional ones as stand-ins", () => {
