@@ -110,6 +110,52 @@ html[data-surface="home"][data-shell] {
 /* Every child sits in a fixed row, never one set by DOM order: the 1fr row is
    the stage body whether or not the Player or tab bar render. The landscape
    column block below re-places them by grid-area. */
+.stage-skip-link {
+  position: fixed;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.stage-skip-link:focus,
+.stage-skip-link:focus-visible {
+  position: fixed;
+  inset-block-start: calc(env(safe-area-inset-top) + var(--space-3));
+  inset-inline-start: calc(env(safe-area-inset-left) + var(--space-3));
+  z-index: var(--z-command-palette);
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  overflow: visible;
+  clip-path: none;
+  white-space: nowrap;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-overlay);
+  color: var(--color-text-on-overlay);
+  box-shadow: var(--shadow-floating);
+  font-size: var(--font-size-ui);
+  font-weight: 600;
+  line-height: 1.25;
+  text-decoration: none;
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: var(--focus-ring-offset);
+}
+
+@media (forced-colors: active) {
+  .stage-skip-link:focus,
+  .stage-skip-link:focus-visible {
+    box-shadow: none;
+    text-decoration: underline;
+  }
+}
+
 .stage-frame-header {
   grid-row: 1;
 }
@@ -241,6 +287,17 @@ html[data-surface="home"][data-shell] {
 
 .stage-frame-player {
   grid-row: 4;
+}
+
+/* Keyboard skip-to-player lands on the landmark; show an inset focus ring on
+   keyboard focus while keeping pointer clicks ring-free. */
+.stage-frame-player:focus {
+  outline: none;
+}
+
+.stage-frame-player:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: calc(var(--focus-ring-width) * -1);
 }
 
 .stage-frame-tabs {

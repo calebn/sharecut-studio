@@ -7,10 +7,12 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { createRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearRegisteredCommands } from "../../commands/execute";
 import { registerDawCommands } from "../../commands/register";
 import { useDawStore } from "../../state/dawStore";
+import { expectNoA11yViolations } from "../../test/a11y";
 import { first } from "../../test/at";
 import { blockStorage } from "../../test/blockStorage";
 import {
@@ -27,6 +29,7 @@ import {
   resetEditStakesForTests,
 } from "../../utils/editStakes";
 import { StageFrame } from "./StageFrame";
+import { STAGE_PLAYER_ID, StageFrameView } from "./StageFrameView";
 
 vi.mock("../../services/offlineQueue/offlineStore", async (importOriginal) => ({
   ...(await importOriginal<
@@ -911,5 +914,106 @@ describe("StageFrame player bar with nothing to play", () => {
     mount();
     act(() => useDawStore.getState().setIsPlaying(true));
     expect(playback()).toBeInTheDocument();
+  });
+});
+
+describe("StageFrame skip to player", () => {
+  const skipLinkQuery = () =>
+    screen.queryByRole("link", { name: "Skip to player" });
+
+  it.each(["edit", "prepare", "review", "deliver"] as const)(
+    "renders Skip to player as the first focusable element on %s when Player is shown",
+    async (stage) => {
+      seedTrack();
+      useDawStore.setState({ stage });
+      const user = userEvent.setup();
+      const { container } = mount();
+      const link = screen.getByRole("link", { name: "Skip to player" });
+      expect(link).toHaveAttribute("href", `#${STAGE_PLAYER_ID}`);
+      const firstFocusable = container.querySelector(
+        '.stage-frame a[href], .stage-frame button, .stage-frame input, .stage-frame select, .stage-frame textarea, .stage-frame [tabindex]:not([tabindex="-1"])',
+      );
+      expect(firstFocusable).toBe(link);
+      await user.tab();
+      expect(link).toHaveFocus();
+    },
+  );
+
+  it("omits Skip to player on Record even when tracks exist", () => {
+    seedTrack();
+    useDawStore.setState({ stage: "record" });
+    mount();
+    expect(skipLinkQuery()).toBeNull();
+  });
+
+  it("omits Skip to player when no audio hides Player", () => {
+    useDawStore.setState({
+      stage: "edit",
+      isPlaying: false,
+      sourcePreview: null,
+    });
+    mount();
+    expect(skipLinkQuery()).toBeNull();
+  });
+
+  it("focuses #stage-player, sets timelineFocused, and preserves location.hash when activated", async () => {
+    seedTrack();
+    useDawStore.setState({ timelineFocused: false });
+    window.history.replaceState(null, "", window.location.pathname);
+    const user = userEvent.setup();
+    mount();
+    await user.tab();
+    const link = screen.getByRole("link", { name: "Skip to player" });
+    expect(link).toHaveFocus();
+    await user.click(link);
+    const playerRegion = screen.getByRole("region", {
+      name: "Playback controls",
+    });
+    expect(playerRegion).toHaveAttribute("id", STAGE_PLAYER_ID);
+    expect(playerRegion).toHaveAttribute("tabindex", "-1");
+    expect(playerRegion).toHaveFocus();
+    expect(useDawStore.getState().timelineFocused).toBe(true);
+    expect(window.location.hash).toBe("");
+  });
+
+  it("passes a RefObject player binding through StageFrameView while keeping skip focus working", async () => {
+    const playerRef = createRef<HTMLDivElement>();
+    const user = userEvent.setup();
+    render(
+      <StageFrameView
+        shell="desktop"
+        stage="edit"
+        stageLabel="Edit"
+        header={<button type="button">Header</button>}
+        player={<button type="button">Play</button>}
+        bindings={{ player: playerRef }}
+      >
+        <p>body</p>
+      </StageFrameView>,
+    );
+    const playerRegion = screen.getByRole("region", {
+      name: "Playback controls",
+    });
+    expect(playerRef.current).toBe(playerRegion);
+    await user.click(screen.getByRole("link", { name: "Skip to player" }));
+    expect(playerRegion).toHaveFocus();
+  });
+
+  it("passes axe checks in default, skip-link-focused, and player-focused states", async () => {
+    seedTrack();
+    const user = userEvent.setup();
+    const { container } = mount();
+    await expectNoA11yViolations(container);
+
+    const link = screen.getByRole("link", { name: "Skip to player" });
+    await user.tab();
+    expect(link).toHaveFocus();
+    await expectNoA11yViolations(container);
+
+    await user.click(link);
+    expect(
+      screen.getByRole("region", { name: "Playback controls" }),
+    ).toHaveFocus();
+    await expectNoA11yViolations(container);
   });
 });

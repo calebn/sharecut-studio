@@ -5,7 +5,7 @@ import path from "node:path";
 import { type BrowserContext, expect, type Page } from "@playwright/test";
 import type { FeedEdit, Served } from "../src/types/feedView";
 import type { ProjectView } from "../src/types/project";
-import { expectPageAxeClean } from "./axe";
+import { expectPageAxeClean, expectSurfaceAxeClean } from "./axe";
 import { registerE2eCleanupWorkspace } from "./cleanupManifest";
 import { cutsSavedText } from "./cutsSavedText";
 import { postDocumentCommand, postHistoryMove } from "./documentCommand";
@@ -47,7 +47,9 @@ import {
   type Stage,
   setAudition,
   stageTab,
+  waitForLanding,
 } from "./stageNav";
+import { setTheme } from "./theme";
 import { openScript } from "./transcriptEdit";
 import { withBrowserPages, withTwoBrowserPages } from "./twoBrowserPages";
 
@@ -588,6 +590,70 @@ test.describe("Stage shell on desktop", () => {
     ).toBeVisible();
     await menu.getByRole("menuitem", { name: "All projects" }).click();
     await expect(page).not.toHaveURL(/project=/);
+  });
+
+  test("Skip to player is Tab stop 1, focuses Playback controls for Space and Tab, stays axe-clean, and hides on Record", async ({
+    page,
+    isolatedProject,
+  }) => {
+    await renderPreview(page, isolatedProject);
+    await page.goto(`/?project=${encodeURIComponent(isolatedProject)}`);
+    await waitForLanding(page);
+    const playback = page.getByRole("region", { name: "Playback controls" });
+    await expect(playback).toBeVisible();
+
+    await page.keyboard.press("Tab");
+    const skipLink = page.getByRole("link", { name: "Skip to player" });
+    await expect(skipLink).toBeFocused();
+    await expect(skipLink).toBeVisible();
+
+    const box = await skipLink.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.width).toBeGreaterThan(10);
+    expect(box!.height).toBeGreaterThan(10);
+    expect(box!.x).toBeGreaterThanOrEqual(0);
+    expect(box!.y).toBeGreaterThanOrEqual(0);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(1280);
+    expect(box!.y + box!.height).toBeLessThanOrEqual(800);
+
+    await setTheme(page, "light");
+    await expect(skipLink).toBeFocused();
+    await expectPageAxeClean(page);
+    await expectSurfaceAxeClean(page, ".stage-skip-link");
+
+    await setTheme(page, "dark");
+    await expect(skipLink).toBeFocused();
+    await expectPageAxeClean(page);
+    await expectSurfaceAxeClean(page, ".stage-skip-link");
+
+    await page.keyboard.press("Enter");
+    const stagePlayer = page.locator("#stage-player");
+    await expect(stagePlayer).toBeFocused();
+    expect(await page.evaluate(() => window.location.hash)).toBe("");
+
+    const play = player(page).getByRole("button", { name: /^(Play|Pause)$/ });
+    await expect(play).toHaveAttribute("aria-label", /Play/);
+    await page.keyboard.press("Space");
+    await expect(play).toHaveAttribute("aria-label", /Pause/);
+    await page.keyboard.press("Space");
+    await expect(play).toHaveAttribute("aria-label", /Play/);
+
+    await page.keyboard.press("Tab");
+    expect(
+      await page.evaluate(() => {
+        const active = document.activeElement;
+        return (
+          active !== null &&
+          active.id !== "stage-player" &&
+          active.closest(".stage-frame-player") !== null
+        );
+      }),
+    ).toBe(true);
+
+    await goToStage(page, "record");
+    await expect(
+      page.getByRole("link", { name: "Skip to player" }),
+    ).toHaveCount(0);
   });
 });
 
@@ -1462,6 +1528,80 @@ test.describe("Stage shell on a phone", () => {
     await expectNoHorizontalScroll(page);
     await goToStage(page, "edit");
     await expectPageAxeClean(page);
+  });
+
+  test("Skip to player works without shifting layout or clipping", async ({
+    page,
+  }) => {
+    await page.goto(`/?project=${encodeURIComponent(e2eProjectPath)}`);
+    await waitForLanding(page);
+    await expect(
+      page.getByRole("region", { name: "Playback controls" }),
+    ).toBeVisible();
+
+    const layoutBefore = await page.evaluate(() => {
+      const header = document
+        .querySelector(".stage-frame-header")!
+        .getBoundingClientRect();
+      const body = document
+        .querySelector(".stage-frame-body")!
+        .getBoundingClientRect();
+      return {
+        headerTop: header.top,
+        headerHeight: header.height,
+        bodyTop: body.top,
+        bodyHeight: body.height,
+      };
+    });
+
+    await page.keyboard.press("Tab");
+    const skipLink = page.getByRole("link", { name: "Skip to player" });
+    await expect(skipLink).toBeFocused();
+    await expect(skipLink).toBeVisible();
+
+    const skipBox = await skipLink.boundingBox();
+    expect(skipBox).not.toBeNull();
+    expect(skipBox!.x).toBeGreaterThanOrEqual(0);
+    expect(skipBox!.y).toBeGreaterThanOrEqual(0);
+    expect(skipBox!.x + skipBox!.width).toBeLessThanOrEqual(390);
+    expect(skipBox!.y + skipBox!.height).toBeLessThanOrEqual(844);
+
+    const layoutFocused = await page.evaluate(() => {
+      const header = document
+        .querySelector(".stage-frame-header")!
+        .getBoundingClientRect();
+      const body = document
+        .querySelector(".stage-frame-body")!
+        .getBoundingClientRect();
+      return {
+        headerTop: header.top,
+        headerHeight: header.height,
+        bodyTop: body.top,
+        bodyHeight: body.height,
+      };
+    });
+    expect(layoutFocused).toEqual(layoutBefore);
+
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#stage-player")).toBeFocused();
+    expect(await page.evaluate(() => window.location.hash)).toBe("");
+
+    await page.keyboard.press("Tab");
+    expect(
+      await page.evaluate(() => {
+        const active = document.activeElement;
+        return (
+          active !== null &&
+          active.id !== "stage-player" &&
+          active.closest(".stage-frame-player") !== null
+        );
+      }),
+    ).toBe(true);
+
+    await goToStage(page, "record");
+    await expect(
+      page.getByRole("link", { name: "Skip to player" }),
+    ).toHaveCount(0);
   });
 });
 
