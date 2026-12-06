@@ -147,6 +147,14 @@ def scoped(key: Hashable, make: Callable[[], T]) -> T:
     return scope.get_or_make(key, make)
 
 
+def scoped_get(key: Hashable, default: Any = None) -> Any:
+    """Return the active scope's value for ``key`` without inserting, else ``default``."""
+    scope = _scope.get()
+    if scope is None:
+        return default
+    return scope.get(key, default)
+
+
 def shared_while_batching(key: Hashable, make: Callable[[], T]) -> T:
     """:func:`scoped`, but shared by batches running at once; the last to end frees it.
 
