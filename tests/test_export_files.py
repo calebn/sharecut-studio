@@ -2162,21 +2162,23 @@ def test_editor_listing_exposes_last_exported_at_and_updates_revision_on_audio_m
     assert guest_updated["last_exported_at"] == "2023-11-14T23:13:20Z"
 
 
-def test_desktop_save_copy_keeps_the_export_and_refuses_overwrite(
+def test_desktop_save_copy_renames_overwrites_atomically_and_guards_export_dir(
     ws, folder, local, client, tmp_path, monkeypatch
 ) -> None:
     from podcast_mcp.gui.host_file_dialog import HOST_PICK_LOCK, HostPickResult
 
-    destination = tmp_path / "chosen"
-    destination.mkdir()
-    chosen = []
+    destination_dir = tmp_path / "chosen"
+    destination_dir.mkdir()
+    renamed = destination_dir / "custom-name.mp3"
+    seen_defaults: list[str] = []
+    next_result: list[HostPickResult] = [HostPickResult(path=str(renamed))]
 
-    def picker(*, for_export_copy: bool) -> HostPickResult:
-        assert for_export_copy
-        chosen.append(destination)
-        return HostPickResult(path=str(destination))
+    def picker(default_name: str, *, title: str = "Save a copy") -> HostPickResult:
+        assert title == "Save a copy"
+        seen_defaults.append(default_name)
+        return next_result[0]
 
-    monkeypatch.setattr("podcast_mcp.gui.routes.export_files.pick_folder", picker)
+    monkeypatch.setattr("podcast_mcp.gui.routes.export_files.pick_save_path", picker)
     name = f"{sanitize_export_stem(ws.project.name)}.mp3"
     payload = {"path": str(ws.path), "id": name}
     route = "/api/export/files/save-copy"
@@ -2186,24 +2188,81 @@ def test_desktop_save_copy_keeps_the_export_and_refuses_overwrite(
     with HOST_PICK_LOCK:
         busy = local.post(route, json=payload)
     assert (busy.status_code, busy.headers[CODE]) == (409, "file_dialog_open")
-    assert chosen == []
+    assert seen_defaults == []
+
+    # Save with rename outside export/
     saved = local.post(route, json=payload)
     assert (saved.status_code, saved.json()) == (200, {"saved": True})
-    assert (destination / name).read_bytes() == original
-    (destination / name).write_bytes(b"existing bytes")
-    refused = local.post(route, json=payload)
-    assert (refused.status_code, refused.headers[CODE]) == (409, "export_copy_exists")
-    assert (destination / name).read_bytes() == b"existing bytes"
+    assert seen_defaults == [name]
+    assert renamed.read_bytes() == original
+    assert list(destination_dir.iterdir()) == [renamed]
+
+    # Overwrite an existing file outside export/ atomically
+    renamed.write_bytes(b"existing bytes")
+    overwritten = local.post(route, json=payload)
+    assert (overwritten.status_code, overwritten.json()) == (200, {"saved": True})
+    assert renamed.read_bytes() == original
     assert (folder / name).read_bytes() == original
-    assert list(destination.iterdir()) == [destination / name]
+    assert list(destination_dir.iterdir()) == [renamed]
+
+    # Refuse direct path inside canonical export/
+    next_result[0] = HostPickResult(path=str(folder / "new-copy.mp3"))
+    refused_direct = local.post(route, json=payload)
+    assert (refused_direct.status_code, refused_direct.headers[CODE]) == (
+        409,
+        "export_copy_in_export_dir",
+    )
+    assert not (folder / "new-copy.mp3").exists()
+
+    # Refuse symlink outside export/ resolving into canonical export/
+    symlink_into_export = destination_dir / "link-into-export.mp3"
+    symlink_into_export.symlink_to(folder / name)
+    next_result[0] = HostPickResult(path=str(symlink_into_export))
+    refused_symlink = local.post(route, json=payload)
+    assert (refused_symlink.status_code, refused_symlink.headers[CODE]) == (
+        409,
+        "export_copy_in_export_dir",
+    )
+    assert (folder / name).read_bytes() == original
+
+    # Refuse symlink inside export/ pointing outside export/
+    outside_target = destination_dir / "outside-target.mp3"
+    outside_target.write_bytes(b"keep me")
+    symlink_in_export = folder / "link-out.mp3"
+    symlink_in_export.symlink_to(outside_target)
+    next_result[0] = HostPickResult(path=str(symlink_in_export))
+    refused_in_export_link = local.post(route, json=payload)
+    assert (refused_in_export_link.status_code, refused_in_export_link.headers[CODE]) == (
+        409,
+        "export_copy_in_export_dir",
+    )
+    assert outside_target.read_bytes() == b"keep me"
+
+    # Refuse directory target and missing parent directory
+    next_result[0] = HostPickResult(path=str(destination_dir))
+    refused_dir = local.post(route, json=payload)
+    assert (refused_dir.status_code, refused_dir.headers[CODE]) == (409, "export_copy_failed")
+
+    next_result[0] = HostPickResult(path=str(tmp_path / "missing-parent" / "copy.mp3"))
+    refused_missing = local.post(route, json=payload)
+    assert (refused_missing.status_code, refused_missing.headers[CODE]) == (
+        409,
+        "export_copy_failed",
+    )
+
+    # Picker unavailable maps to export_copy_no_picker
+    next_result[0] = HostPickResult(unavailable=True, detail="no dialog")
+    no_picker = local.post(route, json=payload)
+    assert (no_picker.status_code, no_picker.headers[CODE]) == (409, "export_copy_no_picker")
+    assert no_picker.json()["detail"] == "This computer couldn't open a save dialog."
 
 
 def test_desktop_save_copy_cancel_does_not_write(ws, folder, local, monkeypatch) -> None:
     from podcast_mcp.gui.host_file_dialog import HostPickResult
 
     monkeypatch.setattr(
-        "podcast_mcp.gui.routes.export_files.pick_folder",
-        lambda **_kwargs: HostPickResult(cancelled=True),
+        "podcast_mcp.gui.routes.export_files.pick_save_path",
+        lambda *_args, **_kwargs: HostPickResult(cancelled=True),
     )
     name = f"{sanitize_export_stem(ws.project.name)}.mp3"
     contents = list(folder.iterdir())
@@ -2223,8 +2282,30 @@ def test_save_copy_accepts_maximum_export_stem(ws, tmp_path, suffix: str) -> Non
     )
     destination = tmp_path / "chosen"
     destination.mkdir()
+    target = destination / name
 
-    ExportFilesService(ws, host_files=True).save_copy(listed, destination)
+    ExportFilesService(ws, host_files=True).save_copy(listed, target)
 
-    assert (destination / name).read_bytes() == source.read_bytes()
-    assert list(destination.iterdir()) == [destination / name]
+    assert target.read_bytes() == source.read_bytes()
+    assert list(destination.iterdir()) == [target]
+
+
+def test_save_copy_preserves_existing_file_when_source_changes_mid_copy(ws, tmp_path) -> None:
+    source = tmp_path / "source.mp3"
+    source.write_bytes(b"original export")
+    stamp = source.stat()
+    listed = ServedFile(
+        "source.mp3", "audio", source, "application/octet-stream", stamp.st_mtime_ns, stamp.st_size
+    )
+    destination_dir = tmp_path / "chosen"
+    destination_dir.mkdir()
+    target = destination_dir / "copy.mp3"
+    target.write_bytes(b"keep existing bytes")
+    source.write_bytes(b"changed export content")
+
+    with pytest.raises(CodedFileNotFoundError) as exc_info:
+        ExportFilesService(ws, host_files=True).save_copy(listed, target)
+
+    assert exc_info.value.code == "export_copy_changed"
+    assert target.read_bytes() == b"keep existing bytes"
+    assert list(destination_dir.iterdir()) == [target]

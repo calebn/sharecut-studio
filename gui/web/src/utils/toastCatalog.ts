@@ -31,12 +31,12 @@ export const TOAST_COPY = {
   "deliver.exportCancelled": "Export cancelled.",
   "deliver.exportCopyChanged":
     "That export changed. Refresh the file list and try again.",
-  "deliver.exportCopyExists":
-    "That folder already has a file with this name. Choose another folder.",
   "deliver.exportCopyFailed":
-    "Studio couldn't save that copy. Choose another folder or try again.",
+    "Studio couldn't save that copy. Choose another location or try again.",
+  "deliver.exportCopyInExportDir":
+    "Choose a folder outside this episode's export folder.",
   "deliver.exportCopyNoPicker":
-    "This computer couldn't open a folder picker. Use Download in your browser.",
+    "This computer couldn't open a save dialog. Use Download in your browser.",
   "deliver.exportCopySaved": "Export copy saved.",
   "deliver.exportFailed": (detail: string) => `Export failed. ${detail}`,
   "deliver.exportLostTrack":

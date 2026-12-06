@@ -284,6 +284,6 @@ def reveal_export_file(
     response_model=ExportFileSaveCopyResponse,
 )
 def save_export_file_copy(body: ExportRevealRequest, request: Request) -> dict[str, bool]:
-    """Copy one listed file into a chosen local folder; loopback peers only."""
+    """Save a copy of one listed file to a chosen path; loopback peers only."""
     ws = ProjectWorkspace.open(resolve_project(body.path, request), adopt=False)
     return save_exported_file_copy(request, ws, body.id)
