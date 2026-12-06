@@ -706,7 +706,7 @@ for (const width of [1024, 1440]) {
 test.describe("Stage shell on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
-  test("edited podcast title actions stay inside the listing at enlarged text", async ({
+  test("edited podcast title actions stay reachable by touch and keyboard at enlarged text", async ({
     page,
     isolatedProject,
     baseURL,
@@ -850,6 +850,55 @@ test.describe("Stage shell on a phone", () => {
     await reset.tap();
     await expect(title).toHaveText(original);
     await expect.poll(() => edits).toEqual(["set", "set", "unset"]);
+
+    await title.focus();
+    await title.press("Enter");
+    await field.fill("Keyboard pinned title");
+    await field.press("Enter");
+    await expect(title).toHaveText("Keyboard pinned title");
+    await title.press("Enter");
+    await field.fill("Draft to discard");
+    await page.keyboard.press("Tab");
+    await expect(reset).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(done).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(reset).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue("Draft to discard");
+    await expect.poll(() => edits).toEqual(["set", "set", "unset", "set"]);
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Space");
+    await expect(title).toHaveText(original);
+    await expect(title).toBeFocused();
+    await expect
+      .poll(() => edits)
+      .toEqual(["set", "set", "unset", "set", "unset"]);
+
+    await title.press("Enter");
+    await field.fill("Keyboard saved title");
+    await page.keyboard.press("Tab");
+    await expect(done).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(title).toHaveText("Keyboard saved title");
+    await expect(title).toBeFocused();
+    await expect
+      .poll(() => edits)
+      .toEqual(["set", "set", "unset", "set", "unset", "set"]);
+
+    await title.press("Enter");
+    await field.fill("Save on leaving the group");
+    await page.keyboard.press("Tab");
+    await expect(reset).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(done).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(title).toHaveText("Save on leaving the group");
+    await expect(title).not.toBeFocused();
+    await expect
+      .poll(() => edits)
+      .toEqual(["set", "set", "unset", "set", "unset", "set", "set"]);
     expect(unexpectedFeedRequests).toBe(0);
   });
 
