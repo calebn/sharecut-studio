@@ -66,7 +66,7 @@ class _PlayCompose(_PlayStems):
                     timeline_start,
                     timeline_end,
                     skew_warn_sec=warn_sec,
-                    detail=detail,  # type: ignore[arg-type]
+                    detail=detail,
                     include_dsp=include_dsp,
                     prosody_params=prosody_params,
                     defaults=self._defaults,

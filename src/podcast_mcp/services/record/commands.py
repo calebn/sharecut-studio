@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import Any, Literal, TypeGuard
 from uuid import uuid4
 
 from pydantic import (
@@ -95,6 +95,10 @@ HOST_ONLY: frozenset[str] = frozenset(
 )
 REQUIRES_JOIN_CAP: frozenset[str] = frozenset({"Consent", "SetMuted", "SegmentReport"})
 REQUIRES_COMMENT_CAP: frozenset[str] = frozenset({"Comment"})
+
+
+def _is_record_command_type(command_type: str) -> TypeGuard[RecordCommandType]:
+    return command_type in COMMAND_TYPES
 
 
 class RecordAuthzError(PermissionError):
@@ -292,6 +296,8 @@ class RecordCommand:
         client_seq: int | None,
         command_id: str | None = None,
     ) -> RecordCommand:
+        if not _is_record_command_type(command_type):
+            raise CodedValueError("unknown record command type", code="invalid_record_request")
         cleaned = dict(validate_record_payload(command_type, payload or {}))
         if command_type in {"Join", "UpdateName"} and role != "host":
             renamed = sanitize_display_name(cleaned.get("display_name"), guest=True)
@@ -302,7 +308,7 @@ class RecordCommand:
         if command_type == "Join":
             pid = pid or cleaned.get("participant_id")
         return cls(
-            type=command_type,  # type: ignore[arg-type]
+            type=command_type,
             payload=cleaned,
             client_id=client_id,
             role=role,

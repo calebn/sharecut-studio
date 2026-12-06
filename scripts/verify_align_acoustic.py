@@ -27,6 +27,7 @@ from pathlib import Path
 from podcast_mcp.edits.conversation_align import (
     MAX_WORD_AUDIBILITY_SEC,
     NGRAM_N,
+    WordToken,
     acoustic_clip_offset,
     filter_long_tokens,
     first_utterance_span,
@@ -37,10 +38,10 @@ from podcast_mcp.edits.conversation_align import (
     union_intervals,
     words_to_tokens,
 )
-from podcast_mcp.models import load_project
+from podcast_mcp.models import EpisodeProject, load_project
 
 
-def _wav(project, track_id: str) -> Path:
+def _wav(project: EpisodeProject, track_id: str) -> Path:
     track = next(t for t in project.tracks if t.id == track_id)
     clip = next((c for c in project.clips if c.track_id == track_id), None)
     if clip is None:
@@ -51,14 +52,14 @@ def _wav(project, track_id: str) -> Path:
     return path
 
 
-def _tokens_for(project, track_id: str):
+def _tokens_for(project: EpisodeProject, track_id: str) -> list[WordToken]:
     tr = next((t for t in project.transcripts if t.track_id == track_id), None)
     if tr is None:
         raise SystemExit(f"no transcript for {track_id}")
     return words_to_tokens(list(tr.words or []))
 
 
-def verify_occupancy(project, *, src: str, ref: str) -> int:
+def verify_occupancy(project: EpisodeProject, *, src: str, ref: str) -> int:
     src_clip = next(c for c in project.clips if c.track_id == src)
     src_tok = _tokens_for(project, src)
     dialogue_ids = [t.id for t in project.tracks if getattr(t.role, "value", t.role) == "dialogue"]
@@ -112,7 +113,7 @@ def verify_occupancy(project, *, src: str, ref: str) -> int:
     return 0
 
 
-def verify_acoustic(args) -> int:
+def verify_acoustic(args: argparse.Namespace) -> int:
     project = load_project(args.project)
     ref = _wav(project, args.ref)
     src = _wav(project, args.src)

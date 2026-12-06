@@ -17,9 +17,7 @@ from podcast_mcp.edits.chapters import (
 )
 from podcast_mcp.edits.clip_fades import ClipFadeBaseline, ClipFadeEdit
 from podcast_mcp.edits.clip_gain import ClipGainBaseline
-from podcast_mcp.edits.cut_speech import (
-    assess_cut_speech,
-)
+from podcast_mcp.edits.cut_speech import assess_cut_speech
 from podcast_mcp.edits.edit_reasons import (
     GUEST_SUGGEST_DELETE_REASON,
     GUEST_SUGGEST_RIPPLE_DELETE_REASON,
@@ -49,10 +47,7 @@ from podcast_mcp.edits.timeline_ops import (
     roll_clip_join,
     split_clips_at,
 )
-from podcast_mcp.edits.transcript_cuts import (
-    append_remove_decision,
-    append_split_decision,
-)
+from podcast_mcp.edits.transcript_cuts import append_remove_decision, append_split_decision
 from podcast_mcp.engines.clips_ops import roll_step_stop
 from podcast_mcp.models import ChapterMarker, CutIntent, EditMode, EpisodeProject, FadeCurve
 from podcast_mcp.services.collaboration import get_share_registry
@@ -80,10 +75,7 @@ from podcast_mcp.services.document.fill_room_tone_results import (
 from podcast_mcp.services.document.join_analysis import _JoinAnalysis
 from podcast_mcp.services.document.join_fade_results import CrossfadeJoinsResult, FadeJoinsResult
 from podcast_mcp.services.document.join_mode_results import SetClipJoinResult, SetJoinModeResult
-from podcast_mcp.services.document.roll_join_results import (
-    RollAppliedResult,
-    RollUnchangedResult,
-)
+from podcast_mcp.services.document.roll_join_results import RollAppliedResult, RollUnchangedResult
 from podcast_mcp.services.document.service_base import CutMutatingService
 from podcast_mcp.services.document.shorten_word_gaps_results import (
     ShortenWordGapsApplied,
@@ -318,7 +310,12 @@ class TimelineService(CutMutatingService, _JoinAnalysis):
         return restore_clip_bleed(self.ws, target)
 
     def _mutate_clips(
-        self, label: str, apply: Callable[[EpisodeProject], T], *, operation: str, params: dict
+        self,
+        label: str,
+        apply: Callable[[EpisodeProject], T],
+        *,
+        operation: str,
+        params: dict[str, Any],
     ) -> T:
         return self.ws.mutate(
             f"before {label}", f"after {label}", apply, operation=operation, params=params
@@ -364,7 +361,7 @@ class TimelineService(CutMutatingService, _JoinAnalysis):
             params={"ms": ms},
         )
 
-    def move_clips(self, clips: list[dict]) -> MoveClipsResult:
+    def move_clips(self, clips: list[dict[str, Any]]) -> MoveClipsResult:
         return self.ws.mutate(
             "before move clips",
             "after move clips",
@@ -585,7 +582,7 @@ class TimelineService(CutMutatingService, _JoinAnalysis):
         """
         times = [float(at_time), *(float(t) for t in extra_at_times or [])]
 
-        def mutate(p):
+        def mutate(p: EpisodeProject) -> SplitAtTimeResult | ProposeSplitResult:
             tids = list(track_ids) if track_ids else dialogue_track_ids(p)
             if not tids:
                 raise CodedValueError("no tracks to split", code="no_tracks_to_split")
@@ -601,7 +598,7 @@ class TimelineService(CutMutatingService, _JoinAnalysis):
                     for t in times
                 ]
                 return ProposeSplitResult(operation="propose_split", edit=edits[0], edits=edits)
-            summary: dict | None = None
+            summary: dict[str, Any] | None = None
             failure: CodedValueError | None = None
             split_times: list[float] = []
             first_right_pieces: list[dict[str, str]] | None = None
@@ -741,7 +738,7 @@ class TimelineService(CutMutatingService, _JoinAnalysis):
         self,
         insert_at: float,
         duration: float,
-        extracts: list[dict],
+        extracts: list[dict[str, Any]],
         *,
         mode: EditMode,
     ) -> PasteSegmentResult:
@@ -801,17 +798,16 @@ class TimelineService(CutMutatingService, _JoinAnalysis):
         )
 
     def add_chapter(self, at_time: float, title: str) -> ChapterMarker:
-        def mutate(p) -> ChapterMarker:
-            return add_chapter(p, at_time, title)
-
-        return self.ws.mutate("before add chapter", "after add chapter", mutate)
+        return self.ws.mutate(
+            "before add chapter", "after add chapter", lambda p: add_chapter(p, at_time, title)
+        )
 
     def remove_chapter(self, title: str) -> RemovedChapter:
-        def mutate(p) -> RemovedChapter:
-            ok = remove_chapter(p, title)
-            return RemovedChapter(removed=ok, title=title)
-
-        return self.ws.mutate("before remove chapter", "after remove chapter", mutate)
+        return self.ws.mutate(
+            "before remove chapter",
+            "after remove chapter",
+            lambda p: RemovedChapter(removed=remove_chapter(p, title), title=title),
+        )
 
     def update_chapter(
         self,
@@ -821,17 +817,20 @@ class TimelineService(CutMutatingService, _JoinAnalysis):
         time: float,
         title: str,
     ) -> ChapterMarker:
-        def mutate(p) -> ChapterMarker:
-            return update_chapter(p, old_time, old_title, time=time, title=title)
-
-        return self.ws.mutate("before update chapter", "after update chapter", mutate)
+        return self.ws.mutate(
+            "before update chapter",
+            "after update chapter",
+            lambda p: update_chapter(p, old_time, old_title, time=time, title=title),
+        )
 
     def delete_chapter(self, time: float, title: str) -> DeletedChapter:
-        def mutate(p) -> DeletedChapter:
-            ok = delete_chapter(p, time, title)
-            return DeletedChapter(deleted=ok, time=time, title=title)
+        return self.ws.mutate(
+            "before delete chapter",
+            "after delete chapter",
+            lambda p: DeletedChapter(
+                deleted=delete_chapter(p, time, title), time=time, title=title
+            ),
+        )
 
-        return self.ws.mutate("before delete chapter", "after delete chapter", mutate)
-
-    def list_chapters(self) -> list[dict]:
+    def list_chapters(self) -> list[dict[str, Any]]:
         return [c.model_dump() for c in list_chapters(self.ws.project)]

@@ -121,7 +121,7 @@ class AnalysisService(AnalysisReportService):
         """Strip silence islands; ``use_inaudible_opt`` is ignored (API compat)."""
         tid = self._resolve(track_id, speaker)
 
-        def mutate(p) -> StripSilenceResult:
+        def mutate(p: EpisodeProject) -> StripSilenceResult:
             return strip_silence_result(
                 strip_silence(
                     p,
@@ -328,7 +328,9 @@ class AnalysisService(AnalysisReportService):
             measured, stale=reason is not None, stale_reason=reason, balance=balance
         )
 
-    def apply_fade_recommendations(self, recommendations: list[dict]) -> AppliedFadeUpdates:
+    def apply_fade_recommendations(
+        self, recommendations: list[dict[str, Any]]
+    ) -> AppliedFadeUpdates:
         return self.ws.mutate(
             "before apply fade recommendations",
             "after apply fade recommendations",
@@ -354,13 +356,13 @@ class AnalysisService(AnalysisReportService):
         *,
         track_id: str | None = None,
         speaker: str | None = None,
-        word_keys: list[dict] | None = None,
+        word_keys: list[dict[str, Any]] | None = None,
     ) -> SuppressLowAudibilityResult:
         tid: str | None = None
         if track_id or speaker:
             tid = self._resolve(track_id, speaker)
 
-        def mutate(p) -> SuppressLowAudibilityResult:
+        def mutate(p: EpisodeProject) -> SuppressLowAudibilityResult:
             return cast(
                 SuppressLowAudibilityResult,
                 suppress_low_audibility_words(
@@ -380,8 +382,8 @@ class AnalysisService(AnalysisReportService):
         *,
         track_id: str | None = None,
         speaker: str | None = None,
-        word_keys: list[dict] | None = None,
-        exclude_word_keys: list[dict] | None = None,
+        word_keys: list[dict[str, Any]] | None = None,
+        exclude_word_keys: list[dict[str, Any]] | None = None,
         start_sec: float | None = None,
         end_sec: float | None = None,
         apply: Literal[False],
@@ -394,8 +396,8 @@ class AnalysisService(AnalysisReportService):
         *,
         track_id: str | None = None,
         speaker: str | None = None,
-        word_keys: list[dict] | None = None,
-        exclude_word_keys: list[dict] | None = None,
+        word_keys: list[dict[str, Any]] | None = None,
+        exclude_word_keys: list[dict[str, Any]] | None = None,
         start_sec: float | None = None,
         end_sec: float | None = None,
         apply: Literal[True] = True,
@@ -407,8 +409,8 @@ class AnalysisService(AnalysisReportService):
         *,
         track_id: str | None = None,
         speaker: str | None = None,
-        word_keys: list[dict] | None = None,
-        exclude_word_keys: list[dict] | None = None,
+        word_keys: list[dict[str, Any]] | None = None,
+        exclude_word_keys: list[dict[str, Any]] | None = None,
         start_sec: float | None = None,
         end_sec: float | None = None,
         apply: bool = True,
@@ -434,7 +436,7 @@ class AnalysisService(AnalysisReportService):
                 ),
             )
 
-        def mutate(p) -> SuppressBleedApplied:
+        def mutate(p: EpisodeProject) -> SuppressBleedApplied:
             return cast(
                 SuppressBleedApplied,
                 suppress_bleed_words(
@@ -461,8 +463,8 @@ class AnalysisService(AnalysisReportService):
         *,
         track_id: str | None = None,
         speaker: str | None = None,
-        word_keys: list[dict] | None = None,
-        exclude_word_keys: list[dict] | None = None,
+        word_keys: list[dict[str, Any]] | None = None,
+        exclude_word_keys: list[dict[str, Any]] | None = None,
         start_sec: float | None = None,
         end_sec: float | None = None,
         progress: ProgressReporter | None = None,
@@ -772,7 +774,7 @@ class AnalysisService(AnalysisReportService):
         if track_id or speaker:
             tid = self._resolve(track_id, speaker)
 
-        def mutate(p) -> ReconcileTranscriptResult:
+        def mutate(p: EpisodeProject) -> ReconcileTranscriptResult:
             return cast(
                 ReconcileTranscriptResult,
                 run_reconciliation(

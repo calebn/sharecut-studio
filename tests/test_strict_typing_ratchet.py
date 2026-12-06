@@ -1,15 +1,17 @@
-"""Shrink-only ratchets for strict Python (mypy) and TypeScript typing (#5500).
+"""Strict typing guardrails for Python (mypy) and TypeScript (#5500).
 
-Enforces three invariants across ``pyproject.toml``, ``src/``, and ``gui/web/.oxlintrc.json``:
+Enforces four invariants across ``pyproject.toml``, ``src/``, ``scripts/``, and ``gui/web/``:
 
-1. Global ``[tool.mypy]`` keeps all seven strict flags enabled across both
-   ``src/podcast_mcp`` and ``src/podcast_relay`` without global ``ignore_missing_imports``.
-   The temporary legacy-relaxation override only shrinks against ``LEGACY_MYPY_MODULES``,
+1. Global ``[tool.mypy]`` keeps all seven strict flags enabled across ``src/podcast_mcp``,
+   ``src/podcast_relay``, and ``scripts`` without global ``ignore_missing_imports``.
+   Zero legacy first-party module overrides are allowed (``LEGACY_MYPY_MODULES`` is empty),
    and every ``ignore_missing_imports = true`` override stays strictly third-party.
-2. Per-file ``# type: ignore`` comment counts under ``src/podcast_mcp`` and
-   ``src/podcast_relay`` never exceed ``TYPE_IGNORE_CAPS``, and stale entries fail.
+2. Zero ``# type: ignore`` comments exist under ``src/podcast_mcp``, ``src/podcast_relay``,
+   or ``scripts`` (``TYPE_IGNORE_CAPS`` is empty).
 3. Frontend ``gui/web/.oxlintrc.json`` retains ``typescript/no-explicit-any: "error"``
    and ``typescript/ban-ts-comment: "error"``.
+4. Frontend ``gui/web/tsconfig.app.json`` (extended by ``tsconfig.stories.json``) and
+   ``gui/web/tsconfig.node.json`` keep ``strict`` and ``noUncheckedIndexedAccess`` enabled.
 """
 
 from __future__ import annotations
@@ -26,6 +28,10 @@ ROOT = Path(__file__).resolve().parents[1]
 PYPROJECT_PATH = ROOT / "pyproject.toml"
 SRC_ROOT = ROOT / "src"
 OXLINTRC_PATH = ROOT / "gui" / "web" / ".oxlintrc.json"
+TSCONFIG_PATHS: tuple[Path, ...] = (
+    ROOT / "gui" / "web" / "tsconfig.app.json",
+    ROOT / "gui" / "web" / "tsconfig.node.json",
+)
 
 STRICT_MYPY_FLAGS: tuple[str, ...] = (
     "disallow_untyped_defs",
@@ -36,52 +42,14 @@ STRICT_MYPY_FLAGS: tuple[str, ...] = (
     "warn_unused_ignores",
     "strict_equality",
 )
-REQUIRED_MYPY_FILES: tuple[str, ...] = ("src/podcast_mcp", "src/podcast_relay")
-FIRST_PARTY_PACKAGES: tuple[str, ...] = ("podcast_mcp", "podcast_relay")
+REQUIRED_MYPY_FILES: tuple[str, ...] = ("src/podcast_mcp", "src/podcast_relay", "scripts")
+FIRST_PARTY_PACKAGES: tuple[str, ...] = ("podcast_mcp", "podcast_relay", "scripts")
 
 _TYPE_IGNORE_RE = re.compile(r"#\s*type:\s*ignore")
 
-LEGACY_MYPY_MODULES: frozenset[str] = frozenset(
-    {
-        "podcast_mcp.services.app.workspace",
-        "podcast_mcp.services.collaboration.guest_requests",
-        "podcast_mcp.services.collaboration.review_peaks",
-        "podcast_mcp.services.document.analysis",
-        "podcast_mcp.services.document.analysis_reports",
-        "podcast_mcp.services.document.clip",
-        "podcast_mcp.services.document.comment",
-        "podcast_mcp.services.document.edit",
-        "podcast_mcp.services.document.edit_suggest",
-        "podcast_mcp.services.document.effects",
-        "podcast_mcp.services.document.episode",
-        "podcast_mcp.services.document.export_files",
-        "podcast_mcp.services.document.play",
-        "podcast_mcp.services.document.play_follow",
-        "podcast_mcp.services.document.play_support",
-        "podcast_mcp.services.document.timeline",
-        "podcast_mcp.services.document.transcript",
-        "podcast_mcp.services.document_sync.policy",
-        "podcast_mcp.services.media.bounce",
-        "podcast_mcp.services.media.ingest",
-        "podcast_mcp.services.media.speaker",
-        "podcast_mcp.services.media.transcript_precorrect",
-        "podcast_mcp.services.pipeline.preview",
-        "podcast_mcp.services.pipeline.service",
-        "podcast_mcp.services.record.service",
-        "podcast_mcp.services.share_auth.oauth_flow",
-        "podcast_mcp.services.support.doctor",
-        "podcast_mcp.util.dsp",
-    }
-)
+LEGACY_MYPY_MODULES: frozenset[str] = frozenset()
 
-TYPE_IGNORE_CAPS: dict[str, int] = {
-    "src/podcast_mcp/services/document/play_compose.py": 1,
-    "src/podcast_mcp/services/document/play_session.py": 1,
-    "src/podcast_mcp/services/media/ingest.py": 1,
-    "src/podcast_mcp/services/record/commands.py": 1,
-    "src/podcast_mcp/services/session_sync/service.py": 2,
-    "src/podcast_mcp/util/process.py": 4,
-}
+TYPE_IGNORE_CAPS: dict[str, int] = {}
 
 
 def _is_first_party_module(name: str) -> bool:
@@ -109,6 +77,10 @@ def _check_global_mypy_config(mypy_cfg: dict[str, Any]) -> list[str]:
     for required in REQUIRED_MYPY_FILES:
         if required not in files:
             errors.append(f"[tool.mypy].files must include {required!r}")
+    if mypy_cfg.get("explicit_package_bases") is not True:
+        errors.append("[tool.mypy].explicit_package_bases must be true")
+    if "src" not in mypy_cfg.get("mypy_path", []):
+        errors.append("[tool.mypy].mypy_path must include 'src'")
     if mypy_cfg.get("ignore_missing_imports", False) is not False:
         errors.append("[tool.mypy] must not enable global ignore_missing_imports")
     for flag in STRICT_MYPY_FLAGS:
@@ -141,6 +113,9 @@ def _check_mypy_overrides(
     if len(legacy_blocks) > 1:
         errors.append(f"expected at most 1 legacy override block, found {len(legacy_blocks)}")
         return errors
+
+    if legacy_blocks and not pinned_legacy:
+        errors.append("legacy mypy override block must not exist once LEGACY_MYPY_MODULES is empty")
 
     legacy_modules: list[str] = _override_modules(legacy_blocks[0]) if legacy_blocks else []
     if legacy_blocks:
@@ -215,6 +190,19 @@ def _check_oxlint_strict_rules(oxlint_cfg: dict[str, Any]) -> list[str]:
     return errors
 
 
+def _strip_jsonc_comments(text: str) -> str:
+    return re.sub(r"/\*.*?\*/", "", text, flags=re.DOTALL)
+
+
+def _check_tsconfig_strict_flags(tsconfig: dict[str, Any], *, name: str) -> list[str]:
+    opts = tsconfig.get("compilerOptions", {})
+    errors: list[str] = []
+    for flag in ("strict", "noUncheckedIndexedAccess"):
+        if opts.get(flag) is not True:
+            errors.append(f"{name} compilerOptions.{flag} must be true")
+    return errors
+
+
 def test_global_mypy_config_enforces_strict_mode() -> None:
     data = tomllib.loads(PYPROJECT_PATH.read_text(encoding="utf-8"))
     mypy_cfg = data["tool"]["mypy"]
@@ -223,10 +211,10 @@ def test_global_mypy_config_enforces_strict_mode() -> None:
     assert _check_mypy_overrides(overrides, pinned_legacy=LEGACY_MYPY_MODULES) == []
 
 
-def test_src_type_ignores_stay_within_shrink_only_caps() -> None:
+def test_src_and_scripts_have_zero_type_ignores() -> None:
     counts = _scan_type_ignores()
     over = _over_cap(counts, TYPE_IGNORE_CAPS)
-    assert not over, f"new or increased # type: ignore comments in src/: {over}"
+    assert not over, f"new or increased # type: ignore comments in src/ or scripts/: {over}"
     stale = _stale_caps(counts, TYPE_IGNORE_CAPS)
     assert not stale, f"remove stale entries from TYPE_IGNORE_CAPS: {stale}"
 
@@ -234,6 +222,12 @@ def test_src_type_ignores_stay_within_shrink_only_caps() -> None:
 def test_frontend_oxlint_forbids_explicit_any_and_ts_comments() -> None:
     oxlint_cfg = json.loads(OXLINTRC_PATH.read_text(encoding="utf-8"))
     assert _check_oxlint_strict_rules(oxlint_cfg) == []
+
+
+def test_frontend_tsconfigs_enforce_strict_and_no_unchecked_indexed_access() -> None:
+    for path in TSCONFIG_PATHS:
+        cfg = json.loads(_strip_jsonc_comments(path.read_text(encoding="utf-8")))
+        assert _check_tsconfig_strict_flags(cfg, name=path.name) == []
 
 
 def test_ratchet_helpers_catch_mypy_config_regressions(tmp_path: Path) -> None:
@@ -251,6 +245,9 @@ def test_ratchet_helpers_catch_mypy_config_regressions(tmp_path: Path) -> None:
     }
     global_errors = _check_global_mypy_config(bad_global)
     assert any("src/podcast_relay" in e for e in global_errors)
+    assert any("scripts" in e for e in global_errors)
+    assert any("explicit_package_bases" in e for e in global_errors)
+    assert any("mypy_path" in e for e in global_errors)
     assert any("ignore_missing_imports" in e for e in global_errors)
     assert any("disallow_untyped_defs" in e for e in global_errors)
 
@@ -293,6 +290,13 @@ def test_ratchet_helpers_catch_mypy_config_regressions(tmp_path: Path) -> None:
     assert any("new modules added" in e for e in single_errors)
     assert any("stale entries" in e for e in single_errors)
 
+    empty_pin_errors = _check_mypy_overrides(
+        [{"module": ["podcast_mcp.mod_a"], "disallow_untyped_defs": False}],
+        pinned_legacy=frozenset(),
+        src_root=src_root,
+    )
+    assert any("must not exist once LEGACY_MYPY_MODULES is empty" in e for e in empty_pin_errors)
+
 
 def test_ratchet_helpers_ignore_strings_and_catch_new_or_stale_type_ignores(
     tmp_path: Path,
@@ -308,11 +312,20 @@ def test_ratchet_helpers_ignore_strings_and_catch_new_or_stale_type_ignores(
         encoding="utf-8",
     )
 
+    scripts_dir = tmp_path / "scripts"
+    scripts_dir.mkdir(parents=True)
+    (scripts_dir / "bad_script.py").write_text(
+        "y = 2  # type: ignore[assignment]\n",
+        encoding="utf-8",
+    )
+
     counts = _scan_type_ignores(tmp_path)
-    assert counts == {"src/podcast_mcp/flagged.py": 1}
-    assert _over_cap(counts, {"src/podcast_mcp/flagged.py": 1}) == {}
-    assert _over_cap(counts, {"src/podcast_mcp/flagged.py": 0}) == {"src/podcast_mcp/flagged.py": 1}
-    assert _over_cap(counts, {}) == {"src/podcast_mcp/flagged.py": 1}
+    assert counts == {"src/podcast_mcp/flagged.py": 1, "scripts/bad_script.py": 1}
+    assert _over_cap(counts, {"src/podcast_mcp/flagged.py": 1}) == {"scripts/bad_script.py": 1}
+    assert _over_cap(counts, {"src/podcast_mcp/flagged.py": 0, "scripts/bad_script.py": 1}) == {
+        "src/podcast_mcp/flagged.py": 1
+    }
+    assert _over_cap(counts, {}) == {"src/podcast_mcp/flagged.py": 1, "scripts/bad_script.py": 1}
     assert _stale_caps(counts, {"src/podcast_mcp/flagged.py": 1, "src/podcast_mcp/gone.py": 1}) == [
         "src/podcast_mcp/gone.py"
     ]
@@ -321,3 +334,13 @@ def test_ratchet_helpers_ignore_strings_and_catch_new_or_stale_type_ignores(
 def test_oxlint_guardrail_rejects_relaxed_rules() -> None:
     assert _check_oxlint_strict_rules({"rules": {"typescript/no-explicit-any": "warn"}}) != []
     assert _check_oxlint_strict_rules({"rules": {}}) != []
+
+
+def test_tsconfig_guardrail_rejects_relaxed_flags() -> None:
+    assert _check_tsconfig_strict_flags({"compilerOptions": {"strict": True}}, name="app") != []
+    assert (
+        _check_tsconfig_strict_flags(
+            {"compilerOptions": {"noUncheckedIndexedAccess": True}}, name="app"
+        )
+        != []
+    )

@@ -73,13 +73,15 @@ def require(condition: bool, message: str) -> None:
 
 
 def snapshot_model() -> type[BaseModel]:
-    fields = {}
+    fields: dict[str, Any] = {}
     for name in ProjectStateSnapshot.model_fields:
         if name == "meta":
+            meta_name_ann: Any = ProjectMeta.model_fields["name"].annotation
+            meta_align_ann: Any = ProjectMeta.model_fields["ingest_alignment"].annotation
             meta = create_model(
                 "SnapshotMeta",
-                name=(ProjectMeta.model_fields["name"].annotation, None),
-                ingest_alignment=(ProjectMeta.model_fields["ingest_alignment"].annotation, None),
+                name=(meta_name_ann, None),
+                ingest_alignment=(meta_align_ann, None),
             )
             fields[name] = (meta | None, None)
         elif name == "render_last_completed_step":
@@ -148,9 +150,8 @@ def shape_lock() -> dict[str, Any]:
 
     for model in models.values():
         visit(model)
-    bundle = create_model(
-        "PersistedShapes", **{name: (model, ...) for name, model in models.items()}
-    )
+    bundle_fields: dict[str, Any] = {name: (model, ...) for name, model in models.items()}
+    bundle = create_model("PersistedShapes", **bundle_fields)
     return {
         "project_version": SUPPORTED_PROJECT_VERSION,
         "schemas": {
@@ -353,6 +354,7 @@ def check_policy(root: Path, base: str, candidate: dict[str, Any]) -> ReleaseLed
     ledger = read_ledger(root)
     if old_ledger is None:
         return ledger
+    assert old_lock is not None
     previous = ReleaseLedger.model_validate_json(old_ledger)
     require(
         ledger.releases[: len(previous.releases)] == previous.releases,

@@ -5,11 +5,15 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
-from biome_format import biome_format_ts
-
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from scripts.biome_format import biome_format_ts
+
 CONTRACT = ROOT / "contracts" / "timeline-zoom.json"
 OUT = ROOT / "gui" / "web" / "src" / "utils" / "timelineZoom.generated.ts"
 

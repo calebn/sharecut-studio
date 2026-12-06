@@ -5,7 +5,7 @@ from typing import Any, cast
 
 from podcast_mcp.edits.edit_reasons import GUEST_SUGGEST_REASON
 from podcast_mcp.edits.transcript_cuts import append_remove_decision
-from podcast_mcp.models import EditDecisionType
+from podcast_mcp.models import EditDecisionType, EpisodeProject
 from podcast_mcp.services.document.edit_wire_results import SuggestedEdit
 from podcast_mcp.util.coded_error import CodedValueError
 
@@ -26,7 +26,7 @@ def suggest_mutation(
         raise CodedValueError("edit_type must be remove or mute", code="edit_type_invalid")
     decision_type = EditDecisionType.MUTE if raw == "mute" else EditDecisionType.REMOVE
 
-    def mutate(p) -> SuggestedEdit:
+    def mutate(p: EpisodeProject) -> SuggestedEdit:
         decision = append_remove_decision(
             p,
             track_id,

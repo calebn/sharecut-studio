@@ -5,11 +5,15 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
-from biome_format import biome_format_ts
-
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from scripts.biome_format import biome_format_ts
+
 MANIFEST = ROOT / "contracts" / "capabilities.manifest.json"
 OUT = ROOT / "gui" / "web" / "src" / "capabilities" / "copy.ts"
 

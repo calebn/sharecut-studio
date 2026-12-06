@@ -27,7 +27,7 @@ def _schema() -> dict[str, Any]:
     sys.path.insert(0, str(ROOT / "src"))
     from podcast_mcp.services.document_sync import document_command_json_schema
 
-    data = document_command_json_schema()
+    data = dict(document_command_json_schema())
     data["$schema"] = "https://json-schema.org/draft/2020-12/schema"
     data["$id"] = "https://github.com/calebn/sharecut-studio/schemas/document-commands.schema.json"
     data["title"] = "DocumentCommandBody"

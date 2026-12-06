@@ -7,12 +7,24 @@ import argparse
 import json
 import sys
 from pathlib import Path
+from typing import Any
 
 import yaml
 
 _REPO = Path(__file__).resolve().parents[1]
+if str(_REPO) not in sys.path:
+    sys.path.insert(0, str(_REPO))
 sys.path.insert(0, str(_REPO / "src"))
 
+# Import parser from sibling script
+from scripts.build_synthetic_bleed_fixture import (
+    _apply_bleed_events,
+    _render_clean_track,
+    _validate_bleed,
+)
+from scripts.import_ami_words import import_meeting_words
+
+from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.transcribe import TranscriptionEngine
 from podcast_mcp.models.episode import (
@@ -25,16 +37,6 @@ from podcast_mcp.models.episode import (
     TranscriptWord,
 )
 from podcast_mcp.project.store import ProjectStore
-
-# Import parser from sibling script
-sys.path.insert(0, str(_REPO / "scripts"))
-from build_synthetic_bleed_fixture import (
-    _apply_bleed_events,
-    _render_clean_track,
-    _validate_bleed,
-)
-from import_ami_words import import_meeting_words
-from podcast_mcp.config.defaults import load_defaults
 
 DEFAULT_MEETING = "ES2002a"
 DEFAULT_SLICE = (120.0, 180.0)
@@ -63,7 +65,7 @@ def _overlap_bleed_events(
     host_gain_db: float = -8.0,
     guest_gain_db: float = -24.0,
     pad: float = 0.15,
-) -> list[dict]:
+) -> list[dict[str, Any]]:
     windows: list[tuple[float, float]] = []
     for hw in host_words:
         for gw in guest_words:

@@ -9,6 +9,7 @@ import subprocess
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import yaml
 
@@ -33,7 +34,7 @@ DEFAULT_DURATION_SEC = 60.0
 SAMPLE_RATE = 48000
 
 
-def _default_manifest() -> dict:
+def _default_manifest() -> dict[str, Any]:
     host_words = [
         ("welcome", 2.0, 2.6),
         ("to", 2.6, 2.9),
@@ -225,7 +226,7 @@ def _apply_bleed_events(
     engine: FFmpegEngine,
     *,
     tracks: dict[str, Path],
-    bleed_events: list[dict],
+    bleed_events: list[dict[str, Any]],
     out_dir: Path,
 ) -> dict[str, Path]:
     result = {tid: path for tid, path in tracks.items()}
@@ -310,7 +311,7 @@ def _validate_bleed(
     pipeline_steps.assemble_timeline(project, defaults)
     store.commit(project)
     policy = AnalysisPolicy(transcript_mode="reconcile")
-    rows = audibility_map(project, policy=policy)
+    rows = audibility_map(project, policy=policy, defaults=defaults)
     bleed = sum(1 for r in rows if r.get("audibility_status") == "bleed")
     if bleed < min_bleed_total:
         raise RuntimeError(
@@ -380,7 +381,7 @@ def _write_project(
 def build_fixture(
     out_root: Path,
     *,
-    manifest: dict | None = None,
+    manifest: dict[str, Any] | None = None,
     validate: bool = True,
 ) -> None:
     manifest = manifest or _default_manifest()

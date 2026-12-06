@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 from podcast_mcp.engines.timemap import TimelineMapError
 from podcast_mcp.models import TrackRole
@@ -93,7 +94,7 @@ class PlayService(_PlaySession, _PlayFollow, _PlayBoundary):
         if not dialogue:
             raise CodedValueError("compare requires dialogue tracks", code="compare_needs_dialogue")
 
-        segments: list[dict] = []
+        segments: list[dict[str, Any]] = []
         last_wav: Path | None = None
         last_cmd: list[str] | None = None
         busy = False

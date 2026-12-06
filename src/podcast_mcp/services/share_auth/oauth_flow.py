@@ -5,7 +5,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import secrets
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any
 from urllib.parse import urlencode
 
@@ -77,8 +77,8 @@ def exchange_code(
     *,
     code: str,
     code_verifier: str,
-    http_post=None,
-    http_get=None,
+    http_post: Callable[..., Mapping[str, Any]] | None = None,
+    http_get: Callable[..., Any] | None = None,
 ) -> OAuthUserProfile:
     """Exchange auth code → profile ``{sub, email, email_verified, display_name}``.
 

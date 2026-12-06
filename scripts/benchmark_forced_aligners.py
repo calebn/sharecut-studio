@@ -21,10 +21,12 @@ from typing import Any
 
 import numpy as np
 
-if str(Path(__file__).resolve().parent) not in sys.path:
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
+_REPO = Path(__file__).resolve().parents[1]
+if str(_REPO) not in sys.path:
+    sys.path.insert(0, str(_REPO))
 
-from benchmark_word_boundaries import benchmark, native_prediction
+from scripts.benchmark_word_boundaries import benchmark, native_prediction
+
 from podcast_mcp.engines.ctc_forced_align import (
     DEFAULT_MAX_GAP_SEC,
     DEFAULT_MAX_WINDOW_SEC,
@@ -701,24 +703,25 @@ def run_suite(
             )
         write_json_atomic(runs_dir / f"{item.item_id}.agree.json", report)
 
-    summary = {
+    scored_agg: dict[str, Any] = {
+        label: aggregate(reports) for label, reports in scored.items() if reports
+    }
+    agreement_agg: dict[str, Any] = {
+        label: aggregate(
+            [{"metrics": entry["metrics"], "provenance": entry["provenance"]} for entry in reports]
+        )
+        for label, reports in agreements.items()
+    }
+    summary: dict[str, Any] = {
         "target": target,
         "items": [item.item_id for item in items],
-        "scored": {label: aggregate(reports) for label, reports in scored.items() if reports},
-        "agreement": {
-            label: aggregate(
-                [
-                    {"metrics": entry["metrics"], "provenance": entry["provenance"]}
-                    for entry in reports
-                ]
-            )
-            for label, reports in agreements.items()
-        },
+        "scored": scored_agg,
+        "agreement": agreement_agg,
     }
     write_json_atomic(runs_dir / "summary.json", summary)
-    for label, agg in summary["scored"].items():
+    for label, agg in scored_agg.items():
         print(f"{label} scored: {json.dumps(agg)}")
-    for label, agg in summary["agreement"].items():
+    for label, agg in agreement_agg.items():
         print(f"{label} agreement: {json.dumps(agg)}")
     return summary
 

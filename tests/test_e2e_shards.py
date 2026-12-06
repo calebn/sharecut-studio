@@ -220,7 +220,7 @@ def test_planner_keeps_the_first_of_a_duplicated_spec() -> None:
 
 
 def test_main_shards_refuses_an_empty_shard(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(es, "planned_shards", lambda count: [["a.spec.ts"], []])
+    monkeypatch.setattr(cp.e2e_shards, "planned_shards", lambda count: [["a.spec.ts"], []])
     with pytest.raises(ValueError, match="main shard"):
         cp.main_shards()
 

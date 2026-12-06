@@ -34,16 +34,15 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, Literal
 
-if str(Path(__file__).resolve().parent) not in sys.path:
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-
-import branches
-import e2e_shards
-from ci_native import NativeSelection, select_native
-from path_vocab import Glob
-from version_policy import problems
-
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from scripts import branches, e2e_shards
+from scripts.ci_native import NativeSelection, select_native
+from scripts.path_vocab import Glob
+from scripts.version_policy import problems
+
 PULL_REQUEST = "pull_request"
 PUSH = "push"
 # A pytest file that names gui/web reads it (source, config, generated copies).
@@ -62,7 +61,9 @@ SCRIPT_REF_RES = (
     re.compile(r"""scripts/(\w+)\.py"""),
     re.compile(r"""["']scripts["']\s*/\s*["'](\w+)\.py["']"""),
     re.compile(r"""^\s*(?:from|import)\s+(\w+)""", re.MULTILINE),
+    re.compile(r"""^\s*(?:from|import)\s+scripts\.(\w+)""", re.MULTILINE),
 )
+_FROM_SCRIPTS_RE = re.compile(r"""^\s*from\s+scripts\s+import\s+\(?([^#\n)]+)""", re.MULTILINE)
 MAIN_SHARDS = 6
 PR_WEBKIT_SHARDS = 3
 # Browser specs a pull request runs: the critical paths. The promotion run keeps the rest.
@@ -694,6 +695,11 @@ def _script_readers(root: Path, reader: re.Pattern[str]) -> set[str]:
 
 def _referenced_scripts(source: str, scripts: Iterable[str]) -> set[str]:
     named = {name for ref in SCRIPT_REF_RES for name in ref.findall(source)}
+    for raw in _FROM_SCRIPTS_RE.findall(source):
+        for part in raw.split(","):
+            token = part.strip().split(" as ", 1)[0].strip()
+            if token:
+                named.add(token)
     return named & set(scripts)
 
 

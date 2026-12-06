@@ -16,7 +16,7 @@ from podcast_mcp.clips import (
     update_social_clip_times,
 )
 from podcast_mcp.engines.waveform_media import ensure_project_waveforms
-from podcast_mcp.models import SocialClipCandidate
+from podcast_mcp.models import EpisodeProject, SocialClipCandidate
 from podcast_mcp.services.app import ProjectWorkspace
 
 
@@ -39,7 +39,7 @@ class ClipService:
             self.ws.project, sources=False, defaults=self.ws.effective_config()
         )
 
-        def mutate(p) -> list[SocialClipCandidate]:
+        def mutate(p: EpisodeProject) -> list[SocialClipCandidate]:
             return propose_social_clips(
                 p,
                 self._defaults,
@@ -67,7 +67,7 @@ class ClipService:
         )
 
     def approve(self, ids: Sequence[str]) -> int:
-        def mutate(p) -> int:
+        def mutate(p: EpisodeProject) -> int:
             return approve_social_clips(p, list(ids))
 
         return self.ws.mutate(
@@ -77,7 +77,7 @@ class ClipService:
         )
 
     def reject(self, ids: Sequence[str]) -> int:
-        def mutate(p) -> int:
+        def mutate(p: EpisodeProject) -> int:
             return reject_social_clips(p, list(ids))
 
         return self.ws.mutate(
@@ -94,7 +94,7 @@ class ClipService:
         end: float,
         title: str | None = None,
     ) -> SocialClipCandidate:
-        def mutate(p) -> SocialClipCandidate:
+        def mutate(p: EpisodeProject) -> SocialClipCandidate:
             return add_manual_social_clip(p, track_id=track_id, start=start, end=end, title=title)
 
         return self.ws.mutate(
@@ -104,7 +104,7 @@ class ClipService:
         )
 
     def update_times(self, clip_id: str, *, start: float, end: float) -> SocialClipCandidate:
-        def mutate(p) -> SocialClipCandidate:
+        def mutate(p: EpisodeProject) -> SocialClipCandidate:
             return update_social_clip_times(p, clip_id, start=start, end=end)
 
         return self.ws.mutate(
@@ -122,7 +122,7 @@ class ClipService:
     ) -> SocialClipCandidate:
         """Retitle and/or approve or unapprove one clip as a single undo step."""
 
-        def mutate(p) -> SocialClipCandidate:
+        def mutate(p: EpisodeProject) -> SocialClipCandidate:
             return update_social_clip_details(p, clip_id, title=title, approved=approved)
 
         return self.ws.mutate(

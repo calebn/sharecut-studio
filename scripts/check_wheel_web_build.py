@@ -170,12 +170,16 @@ def wheel_defaults(wheel: Path) -> None:
         raise SystemExit(f"{wheel.name}: defaults missing {missing}")
 
 
+class _CasePreservingConfigParser(configparser.ConfigParser):
+    def optionxform(self, optionstr: str) -> str:
+        return optionstr
+
+
 def _declared_extensions(wheel: Path, archive: zipfile.ZipFile, names: set[str]) -> set[str]:
     """Union of the ``podcast_mcp.extensions`` keys over every dist-info in the wheel."""
     declared: set[str] = set()
     for name in sorted(n for n in names if n.endswith(".dist-info/entry_points.txt")):
-        parser = configparser.ConfigParser(delimiters=("=",), interpolation=None)
-        parser.optionxform = str  # type: ignore[assignment,method-assign]
+        parser = _CasePreservingConfigParser(delimiters=("=",), interpolation=None)
         try:
             parser.read_string(archive.read(name).decode("utf-8"))
         except (configparser.Error, UnicodeDecodeError) as exc:

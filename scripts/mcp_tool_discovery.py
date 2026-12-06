@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Any, cast
+from collections.abc import Callable
+from typing import Any, TypeVar, cast
+
+_F = TypeVar("_F", bound=Callable[..., Any])
 
 
 def discover_mcp_tool_names() -> set[str]:
@@ -12,14 +15,14 @@ def discover_mcp_tool_names() -> set[str]:
         def __init__(self) -> None:
             self.tools: list[str] = []
 
-        def tool(self, *args, **kwargs):
-            def deco(fn):
+        def tool(self, *args: Any, **kwargs: Any) -> Callable[[_F], _F]:
+            def deco(fn: _F) -> _F:
                 self.tools.append(fn.__name__)
                 return fn
 
             return deco
 
-        def add_tool(self, fn, name=None, **kwargs):
+        def add_tool(self, fn: Callable[..., Any], name: str | None = None, **kwargs: Any) -> None:
             self.tools.append(name or fn.__name__)
 
     fake = FakeMcp()

@@ -14,6 +14,7 @@ from podcast_mcp.edits.transcript_precorrect import PrecorrectOutcome, run_preco
 from podcast_mcp.edits.transcript_reuse import language_changed
 from podcast_mcp.engines.analysis_policy import AnalysisPolicy
 from podcast_mcp.engines.asr_options import normalize_language
+from podcast_mcp.models import EpisodeProject
 from podcast_mcp.project.io import open_project, read_transcript_vocabulary_state
 from podcast_mcp.project.store import TranscriptVocabularyState
 from podcast_mcp.project.transcript_context import (
@@ -220,7 +221,7 @@ class TranscriptPrecorrectService:
         ctx = self.load_context()
         policy = AnalysisPolicy.from_defaults(defaults)
 
-        def mutate(p):
+        def mutate(p: EpisodeProject) -> PrecorrectOutcome:
             result = run_precorrect_transcript(
                 p,
                 dry_run=False,

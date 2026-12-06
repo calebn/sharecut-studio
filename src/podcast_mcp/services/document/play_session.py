@@ -7,7 +7,7 @@ import json
 import logging
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 from podcast_mcp.edits.pending_preview import DEFAULT_AB_GAP_SEC, DEFAULT_SESSION_PAD_SEC
 from podcast_mcp.edits.session_suggestions import apply_session_suggestion_for_preview
@@ -42,6 +42,17 @@ class _NotCached(Exception):
 SESSION_PREVIEW_REV = 2
 # The shortest window a preview renders, as in a pending preview.
 _MIN_WINDOW_SEC = 0.05
+
+
+def _parse_hear_mode(mode: str) -> Literal["current", "suggested", "ab"]:
+    kind = (mode or "ab").strip().lower()
+    if kind == "current":
+        return "current"
+    if kind == "suggested":
+        return "suggested"
+    if kind == "ab":
+        return "ab"
+    raise CodedValueError("mode must be current, suggested, or ab", code="compare_mode_invalid")
 
 
 def _timeline_end(project: EpisodeProject) -> float:
@@ -79,11 +90,7 @@ class _PlaySession(_PlayPending):
         the take of a replace, already chosen by the caller; Current ignores it. With
         ``cached_only`` a side that is not already rendered gives None, and nothing is rendered.
         """
-        kind = (mode or "ab").strip().lower()
-        if kind not in _PENDING_SIDES:
-            raise CodedValueError(
-                "mode must be current, suggested, or ab", code="compare_mode_invalid"
-            )
+        kind = _parse_hear_mode(mode)
         pad = max(0.0, float(pad_sec))
         gap = max(0.0, float(gap_sec if gap_sec is not None else DEFAULT_AB_GAP_SEC))
         # One scope for the sides: a path resolution or decode of an unchanged file is paid once.
@@ -127,7 +134,7 @@ class _PlaySession(_PlayPending):
         return SessionHearResult(
             suggestion_id=row.id,
             kind=row.kind,
-            mode=kind,  # type: ignore[arg-type]
+            mode=kind,
             take_index=detail.get("take_index"),
             pad_sec=pad,
             wav=str(wav),

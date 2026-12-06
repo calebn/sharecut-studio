@@ -8,7 +8,8 @@ and never takes a host filesystem path.
 from __future__ import annotations
 
 import unicodedata
-from typing import Annotated, Literal
+from collections.abc import Mapping
+from typing import Annotated, Literal, Self
 
 from pydantic import AfterValidator, BaseModel, Field, field_validator, model_validator
 
@@ -248,9 +249,11 @@ class GuestSpeakerSplitRequest(GuestRequest):
 
     @field_validator("enrollment")
     @classmethod
-    def _bounded_samples(cls, value):
+    def _bounded_samples(
+        cls, value: dict[str, list[tuple[float, float]]] | None
+    ) -> Mapping[str, list[tuple[float, float]]] | None:
         """Overlapping spans merge, so a speaker's samples cost what they cover, once."""
-        merged = {}
+        merged: dict[str, list[tuple[float, float]]] = {}
         for name, spans in (value or {}).items():
             if not all(0 <= start < end < float("inf") for start, end in spans):
                 raise ValueError(f"{name}: each span needs 0 <= start < end")
@@ -275,7 +278,7 @@ class GuestSpeakerMoveLaneSpanRequest(GuestRequest):
     timeline_end: float = Field(allow_inf_nan=False)
 
     @model_validator(mode="after")
-    def _forward(self):
+    def _forward(self) -> Self:
         if self.timeline_end <= self.timeline_start:
             raise ValueError("the range must end after it starts")
         return self

@@ -171,8 +171,8 @@ def parse_contract(raw: Mapping[str, Any]) -> Contract:
         )
         for name, row in _field(raw, "sdks", dict, "contract").items()
     }
-    beeware = {
-        canonicalize_name(name): BeewareRow(
+    beeware: dict[str, BeewareRow] = {
+        str(canonicalize_name(name)): BeewareRow(
             _field(row, "version", str, f"beeware_wheels.{name}"),
             _field(row, "reason", str, f"beeware_wheels.{name}"),
             {
@@ -654,8 +654,7 @@ def ensure_support(contract: Contract, cache: Path) -> Path:
 
 def build_engine_wheel(out_dir: Path) -> Path:
     """The real engine wheel; hatch puts the web build, contracts and defaults into it."""
-    sys.path.insert(0, str(ROOT / "scripts"))
-    import build_sidecar
+    from scripts import build_sidecar
 
     build_sidecar.ensure_web_dist(rebuild=False)
     out_dir.mkdir(parents=True, exist_ok=True)

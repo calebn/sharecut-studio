@@ -22,11 +22,12 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Literal
 
-if str(Path(__file__).resolve().parent) not in sys.path:
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
+_REPO = str(Path(__file__).resolve().parents[1])
+if _REPO not in sys.path:
+    sys.path.insert(0, _REPO)
 
-import branches
-from path_vocab import Glob, GlobError
+from scripts import branches
+from scripts.path_vocab import Glob, GlobError
 
 CONTRACT_PATH = "contracts/docs-sync.json"
 AGENTS_PATH = "AGENTS.md"

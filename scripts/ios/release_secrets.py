@@ -20,6 +20,8 @@ from scripts.ios.private_paths import text_forms
 
 class Secret:
     __slots__ = ("_value", "label")
+    _value: str
+    label: str
 
     def __init__(self, value: str, label: str) -> None:
         object.__setattr__(self, "_value", value)
@@ -74,10 +76,10 @@ HOLD = 256
 
 class Redactor:
     def __init__(
-        self, secrets: Iterable[Secret] = (), directories: Mapping[str, Path | str] = ()
+        self, secrets: Iterable[Secret] = (), directories: Mapping[str, Path | str] | None = None
     ) -> None:
         tokens: dict[str, str] = {}
-        for name, directory in dict(directories).items():
+        for name, directory in dict(directories or {}).items():
             for form in text_forms(str(directory)):
                 tokens.setdefault(form, f"<{name}>")
         for secret in secrets:

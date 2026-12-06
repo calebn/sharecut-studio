@@ -19,6 +19,7 @@ from podcast_mcp.models import EpisodeProject, workspace_artifacts_dir
 from podcast_mcp.project.io import resolve_project_path
 from podcast_mcp.services.session_sync.commands import (
     GUEST_CLIENT_ID_PREFIX,
+    CommandType,
     SyncCommand,
     TransportRole,
     audition_mode_from_source,
@@ -732,10 +733,10 @@ class SessionSyncService:
         }
         if selection is not None:
             payload["selection"] = selection
-        ctype = "AuditionInViewer" if dry_run else "PlayOsAudio"
+        ctype: CommandType = "AuditionInViewer" if dry_run else "PlayOsAudio"
         return self.submit(
             SyncCommand(
-                type=ctype,  # type: ignore[arg-type]
+                type=ctype,
                 payload=payload,
                 client_id=client_id,
                 role=role,
@@ -745,7 +746,7 @@ class SessionSyncService:
 
     def submit_control(
         self,
-        ctype: str,
+        ctype: CommandType,
         payload: dict[str, Any],
         *,
         client_id: str = "agent-control",
@@ -753,7 +754,7 @@ class SessionSyncService:
     ) -> SubmitResult:
         return self.submit(
             SyncCommand(
-                type=ctype,  # type: ignore[arg-type]
+                type=ctype,
                 payload=payload,
                 client_id=client_id,
                 role=role,

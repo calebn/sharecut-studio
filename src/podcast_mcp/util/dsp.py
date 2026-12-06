@@ -10,7 +10,7 @@ import math
 from collections.abc import Callable, Hashable, Iterable, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import Protocol
+from typing import Any, Protocol
 
 import numpy as np
 
@@ -522,15 +522,15 @@ def valley_depth_db(levels: np.ndarray, k: int) -> float:
     return depth
 
 
-def _shallower_side_climb(values: list) -> list:
+def _shallower_side_climb(values: list[Any]) -> list[Any]:
     """Per frame, the climb over the frame on its left side, in one pass.
 
     That is the highest level strictly between the frame and the nearest earlier frame
     under it (or the start), less the frame's own level; ``0.0`` when no frame sits between.
     Levels keep their own dtype, so a float32 track subtracts in float32 as the walk did.
     """
-    stack: list[tuple] = []
-    climb: list = []
+    stack: list[tuple[Any, Any]] = []
+    climb: list[Any] = []
     for value in values:
         peak = None
         while stack and stack[-1][0] >= value:

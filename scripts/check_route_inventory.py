@@ -259,7 +259,7 @@ def build_app(*, bundle: bool = True, bind_host: str = "127.0.0.1") -> Any:
     previous = {name: os.environ.get(name) for name in pinned}
     os.environ.update(pinned)
     try:
-        from podcast_mcp.gui.routes import auth
+        import podcast_mcp.gui.routes.auth as auth
         from podcast_mcp.gui.server import create_app
 
         with tempfile.TemporaryDirectory() as raw:

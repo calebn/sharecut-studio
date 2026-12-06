@@ -1,14 +1,16 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 import yaml
 
 from podcast_mcp.edits.conversation_align import ingest_alignment_meta_key
 from podcast_mcp.engines.alignment_audit import (
+    SessionStartScore,
     VADWindowRMSCache,
     check_drift,
     render_comparison_waveforms,
@@ -24,6 +26,7 @@ from podcast_mcp.engines.session_timeline import (
     shift_at,
 )
 from podcast_mcp.ingest.consolidate import (
+    AlignMode,
     ConsolidateResult,
     consolidate_speakers,
     session_content_offset,
@@ -40,6 +43,7 @@ from podcast_mcp.ingest.manifest import IngestManifest, SessionConfig, SpeakerGr
 from podcast_mcp.models import (
     EPISODE_PROJECT_FILENAME,
     Clip,
+    EpisodeProject,
     SourceRecording,
     SpeakerIngestAlignment,
     Track,
@@ -113,9 +117,12 @@ class ImportFolderReport:
     written: bool
 
 
+_ALIGN_MODES: dict[str, AlignMode] = {"auto": "auto", "audio": "audio", "transcript": "transcript"}
+
+
 def _timeline_vad_intervals(
-    project,
-    track,
+    project: EpisodeProject,
+    track: Track,
     *,
     window_start_sec: float,
     window_end_sec: float,
@@ -143,7 +150,9 @@ def _timeline_vad_intervals(
     return out
 
 
-def _window_pieces(clip, window_start_sec: float, window_end_sec: float):
+def _window_pieces(
+    clip: Clip, window_start_sec: float, window_end_sec: float
+) -> Iterator[tuple[float, float, float]]:
     """``(source_a, source_b, shift)`` for each stretch of ``clip`` inside the timeline window.
 
     A clip with a timing map plays several stretches, each with its own shift.
@@ -161,7 +170,7 @@ def _window_pieces(clip, window_start_sec: float, window_end_sec: float):
             yield lo - shift, hi - shift, shift
 
 
-def _waveform_file_start(project, track) -> float:
+def _waveform_file_start(project: EpisodeProject, track: Track) -> float:
     """File time of timeline 0 on the track's first clip (0 when unclipped).
 
     Negative when the clip starts after timeline 0; the waveform renderer then pads
@@ -246,6 +255,10 @@ class IngestService:
         align_mode: str = "auto",
         transcript_path: Path | None = None,
     ) -> ConsolidateResult:
+        if (parsed_align_mode := _ALIGN_MODES.get(align_mode)) is None:
+            raise CodedValueError(
+                "align_mode must be auto, audio, or transcript", code="ingest_align_mode_invalid"
+            )
         raw_dir = Path(self.ws.project.workspace_dir) / "raw"
         return consolidate_speakers(
             manifest,
@@ -255,7 +268,7 @@ class IngestService:
             analysis_duration_sec=analysis_duration_sec,
             extract_start_sec=extract_start_sec,
             extract_duration_sec=extract_duration_sec,
-            align_mode=align_mode,  # type: ignore[arg-type]
+            align_mode=parsed_align_mode,
             transcript_path=transcript_path,
         )
 
@@ -384,7 +397,7 @@ class IngestService:
             rel = str(resolved.relative_to(ws_path)).replace("\\", "/")
             media_by_speaker[name] = media_asset_from_path(resolved, store_path=rel)
 
-        def mutate(p) -> None:
+        def mutate(p: EpisodeProject) -> None:
             warnings.clear()
             from podcast_mcp.edits.ingest_placement import place_ingest_sources
             from podcast_mcp.engines.clips_ops import new_clip_id, set_track_clips
@@ -565,7 +578,7 @@ def _suggest_alignment_for_manifest(
 
             def report_candidate(
                 index: int,
-                _score,
+                _score: SessionStartScore,
                 guest_name: str = guest_name,
                 guest_index: int = guest_index,
                 scoring_progress: ProgressTask = scoring_progress,
@@ -732,7 +745,7 @@ def _yaml_snippet_for_manifest(
     return "\n".join(lines) + "\n"
 
 
-def write_alignment_report(path: Path, rows: list[dict]) -> Path:
+def write_alignment_report(path: Path, rows: list[dict[str, Any]]) -> Path:
     return write_json_atomic(path, rows)
 
 
@@ -801,10 +814,7 @@ def _override_label(filename: str, speakers_override: Mapping[str, str] | None) 
         return None
     if filename in speakers_override:
         return speakers_override[filename]
-    stem = Path(filename).stem
-    if stem in speakers_override:
-        return speakers_override[stem]
-    return None
+    return speakers_override.get(Path(filename).stem)
 
 
 def _unique_speaker_name(name: str, used: set[str], *, fallback_index: int) -> str:
@@ -828,10 +838,7 @@ def _manifest_from_scan(scan: FolderScan, labels: Mapping[str, str]) -> IngestMa
         SpeakerGroup(name=name, sources=sources) for name, sources in sources_by_label.items()
     ]
     reference = _pick_reference_speaker(speakers)
-    return IngestManifest(
-        session=SessionConfig(reference_speaker=reference),
-        speakers=speakers,
-    )
+    return IngestManifest(session=SessionConfig(reference_speaker=reference), speakers=speakers)
 
 
 def _stem_is_host_token(stem: str) -> bool:
@@ -847,20 +854,15 @@ def _pick_reference_speaker(speakers: list[SpeakerGroup]) -> str:
 
 def _write_ingest_manifest(path: Path, manifest: IngestManifest) -> None:
     _assert_manifest_writable(path)
-    dest = path.expanduser()
-    if dest.is_symlink():
+    if (dest := path.expanduser()).is_symlink():
         raise CodedValueError(
             f"refusing to write manifest through symlink: {path}", code="ingest_manifest_symlink"
         )
     data = manifest.model_dump(exclude_none=True)
-    if not data.get("align_anchors"):
-        data.pop("align_anchors", None)
-    if not data.get("exclude"):
-        data.pop("exclude", None)
-    write_text_atomic(
-        dest,
-        yaml.safe_dump(data, sort_keys=False, allow_unicode=True),
-    )
+    for key in ("align_anchors", "exclude"):
+        if not data.get(key):
+            data.pop(key, None)
+    write_text_atomic(dest, yaml.safe_dump(data, sort_keys=False, allow_unicode=True))
 
 
 def _normalize_speakers_override(

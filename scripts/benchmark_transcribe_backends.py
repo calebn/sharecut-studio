@@ -12,13 +12,15 @@ import time
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 _REPO = Path(__file__).resolve().parents[1]
+if str(_REPO) not in sys.path:
+    sys.path.insert(0, str(_REPO))
 sys.path.insert(0, str(_REPO / "src"))
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+from scripts.benchmark_transcription_scorecard import run_scorecard
 
-from benchmark_transcription_scorecard import run_scorecard
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.engines.transcribe import TranscriptionEngine
 from podcast_mcp.engines.whisper_cpp import (
@@ -72,7 +74,7 @@ def _fixture_audio(fixture: Path) -> list[tuple[str, Path]]:
 
 def _audio_for_run(
     audio: Path, *, max_duration_sec: float | None
-) -> tuple[Path, tempfile.TemporaryDirectory | None]:
+) -> tuple[Path, tempfile.TemporaryDirectory[str] | None]:
     if max_duration_sec is None:
         return audio, None
     tmp = tempfile.TemporaryDirectory(prefix="benchmark-audio-")
@@ -102,7 +104,7 @@ def _with_accuracy(
     *,
     track_id: str,
     transcript: Transcript | None,
-    ground_truth: dict[str, list] | None,
+    ground_truth: dict[str, list[Any]] | None,
 ) -> TrackResult:
     if transcript is None or not ground_truth or track_id not in ground_truth:
         return result
@@ -133,7 +135,7 @@ def benchmark_faster_whisper(
     model_size: str,
     language: str,
     warmup: bool,
-    ground_truth: dict[str, list] | None,
+    ground_truth: dict[str, list[Any]] | None,
 ) -> TrackResult:
     engine = TranscriptionEngine(model_size=model_size, device="cpu", defaults=load_defaults())
     label = f"faster-whisper/{model_size}"
@@ -167,7 +169,7 @@ def benchmark_whisper_cpp(
     model: str,
     language: str,
     warmup: bool,
-    ground_truth: dict[str, list] | None,
+    ground_truth: dict[str, list[Any]] | None,
 ) -> TrackResult:
     label = f"whisper.cpp/{model}"
     try:
@@ -366,7 +368,7 @@ def main() -> int:
         if not args.skip_whisper_cpp:
             print(f"whisper.cpp unavailable: {exc}", file=sys.stderr)
 
-    temp_dirs: list[tempfile.TemporaryDirectory] = []
+    temp_dirs: list[tempfile.TemporaryDirectory[str]] = []
     try:
         for name, audio in tracks:
             if not audio.is_file():
@@ -421,13 +423,13 @@ def main() -> int:
     return 0
 
 
-def _cross_backend_wer(results: list[TrackResult]) -> list[dict]:
+def _cross_backend_wer(results: list[TrackResult]) -> list[dict[str, Any]]:
     by_track: dict[str, dict[str, str]] = {}
     for result in results:
         if result.error or not result.hypothesis_text_full:
             continue
         by_track.setdefault(result.track, {})[result.backend] = result.hypothesis_text_full
-    out: list[dict] = []
+    out: list[dict[str, Any]] = []
     for track, hyps in sorted(by_track.items()):
         backends = list(hyps.keys())
         if len(backends) < 2:
@@ -459,7 +461,9 @@ def _wer_suffix(result: TrackResult) -> str:
     return f" WER={pct}% ({result.wer_errors}/{result.reference_word_count})"
 
 
-def _summarize(results: list[TrackResult], *, cross_wer: list[dict] | None = None) -> dict:
+def _summarize(
+    results: list[TrackResult], *, cross_wer: list[dict[str, Any]] | None = None
+) -> dict[str, Any]:
     by_backend: dict[str, list[float]] = {}
     wer_by_backend: dict[str, list[tuple[int, int]]] = {}
     for r in results:
@@ -496,7 +500,7 @@ def _summarize(results: list[TrackResult], *, cross_wer: list[dict] | None = Non
     }
 
 
-def _print_summary(summary: dict) -> None:
+def _print_summary(summary: dict[str, Any]) -> None:
     print("\n## Summary")
     for backend, sec in summary.get("total_sec_by_backend", {}).items():
         print(f"- {backend}: {sec}s total (both tracks)")

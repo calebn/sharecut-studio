@@ -460,7 +460,7 @@ def build_audition_context(
     timeline_end: float,
     *,
     skew_warn_sec: float = DEFAULT_SKEW_WARN_SEC,
-    detail: DetailLevel = "summary",
+    detail: str = "summary",
     render_visual_pngs: bool | None = None,
     include_dsp: bool = True,
     include_prosody: bool = True,

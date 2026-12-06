@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / ".github/workflows/release-desktop-build.yml"
 DESKTOP_CHECK = ROOT / ".github/workflows/desktop.yml"
 load_script("ci_plan", register=True)
-native = sys.modules["ci_native"]
+native = sys.modules["scripts.ci_native"]
 
 REQUIRED_SECRETS = (
     "SOURCE_REPOSITORY_SSH_KEY",

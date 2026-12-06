@@ -477,7 +477,7 @@ def _windows_imports(binary: Path) -> list[str]:
     address, size = struct.unpack_from("<II", data, optional + 120)
     if not 20 <= size <= 20 * 1024:
         raise ValueError("invalid PE import table size")
-    imports = []
+    imports: list[str] = []
     for index in range(size // 20):
         descriptor = struct.unpack_from("<IIIII", data, offset(address + index * 20, 20))
         if not any(descriptor):

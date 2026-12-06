@@ -118,14 +118,14 @@ make format-py-check  # ruff format --check
 make generated-check  # every generated artifact and contract check (tests/test_generated_artifacts.py), plus the two Biome-formatted exporters
 make hooks            # lint-staged formats staged Ruff/Biome; check-only pre-commit hooks (incl. service-boundaries)
 make worktree-setup   # new git worktree: hooks + venv + gui/web node_modules (pre-commit stops until it has run)
-make typecheck        # mypy (global strict across src/podcast_mcp and src/podcast_relay)
+make typecheck        # mypy (global strict across src/podcast_mcp, src/podcast_relay, and scripts)
 ```
 
 Do not silence findings with `# noqa` / `# nosec` without explicit approval — fix code or tighten tool config.
 
 ### Strict typing and ratchets
 
-`[tool.mypy]` enforces global strict typing across `src/podcast_mcp` and `src/podcast_relay` (`disallow_untyped_defs`, `disallow_incomplete_defs`, `check_untyped_defs`, `disallow_any_generics`, `no_implicit_optional`, `warn_unused_ignores`, `strict_equality`) with narrow `ignore_missing_imports` overrides only for stubless third-party libraries and a shrink-only legacy `podcast_mcp` allowlist. `tests/test_strict_typing_ratchet.py` pins that config, caps per-file `# type: ignore` counts under `src/` (`TYPE_IGNORE_CAPS` via `tokenize`), and asserts `gui/web/.oxlintrc.json` keeps `typescript/no-explicit-any` and `typescript/ban-ts-comment` as errors. For local IDE/CLI diagnostics only (zero new CI jobs), `[project.optional-dependencies].dev` adds `basedpyright` (`[tool.basedpyright]`, `typeCheckingMode = "standard"`, `.vscode/settings.json`).
+`[tool.mypy]` enforces global strict typing across `src/podcast_mcp`, `src/podcast_relay`, and `scripts` (`disallow_untyped_defs`, `disallow_incomplete_defs`, `check_untyped_defs`, `disallow_any_generics`, `no_implicit_optional`, `warn_unused_ignores`, `strict_equality`) with zero legacy module waivers and narrow `ignore_missing_imports` overrides only for stubless third-party libraries. `tests/test_strict_typing_ratchet.py` pins that config, forbids `# type: ignore` comments across `src/` and `scripts/` (via `tokenize`), asserts `gui/web/.oxlintrc.json` keeps `typescript/no-explicit-any` and `typescript/ban-ts-comment` as errors, and pins `strict` and `noUncheckedIndexedAccess` in `gui/web/tsconfig.app.json` (extended by `tsconfig.stories.json`) and `gui/web/tsconfig.node.json`. For local IDE/CLI diagnostics only (zero new CI jobs), `[project.optional-dependencies].dev` adds `basedpyright` (`[tool.basedpyright]`, `typeCheckingMode = "standard"`, `.vscode/settings.json`).
 
 `make lint-py` also enforces the platform ban (Ruff `TID251`; `tests/test_host_platform_guard.py` pins its scope). A test chooses a host with the `host` fixture or `using(row)`, never by patching `sys` or `os`. A row of another kernel than the machine's raises `ForeignKernelError` at the first syscall site (`host_platform.syscall_kernel()`), so build the row with `dataclasses.replace(current(), ...)`; a test that replaces the syscall layer opts in with `using(row, real_syscalls=False)`. See [contributing.md § Host platform](contributing.md#host-platform).
 

@@ -676,9 +676,10 @@ def test_the_toolchain_bin_mode_prints_the_directory_for_the_shell_script(
 
 
 def _fake_sidecar(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setitem(
-        sys.modules, "build_sidecar", SimpleNamespace(ensure_web_dist=lambda rebuild: None)
-    )
+    fake = SimpleNamespace(ensure_web_dist=lambda rebuild: None)
+    monkeypatch.setitem(sys.modules, "scripts.build_sidecar", fake)
+    if "scripts" in sys.modules:
+        monkeypatch.setattr(sys.modules["scripts"], "build_sidecar", fake, raising=False)
     monkeypatch.setattr(sys, "path", list(sys.path))
 
 

@@ -245,7 +245,7 @@ class PipelineService:
         progress: ProgressReporter | None = None,
         unattended: bool = False,
         config: Mapping[str, Any] | None = None,
-        cancel_check=None,
+        cancel_check: Callable[[], bool] | None = None,
         on_model_wait: Callable[[PipelineRunIntent | PipelineRetryUnavailable], None] | None = None,
         on_step_reuse: StepReuseReporter | None = None,
     ) -> PipelineRunResult:
@@ -271,7 +271,7 @@ class PipelineService:
         intent: PipelineRunIntent,
         *,
         progress: ProgressReporter | None = None,
-        cancel_check=None,
+        cancel_check: Callable[[], bool] | None = None,
         on_model_wait: Callable[[PipelineRunIntent | PipelineRetryUnavailable], None] | None = None,
         on_step_reuse: StepReuseReporter | None = None,
     ) -> PipelineRunResult:
@@ -297,7 +297,7 @@ class PipelineService:
         skip_steps: list[str] | None,
         progress: ProgressReporter | None,
         unattended: bool,
-        cancel_check,
+        cancel_check: Callable[[], bool] | None,
         on_model_wait: Callable[[PipelineRunIntent | PipelineRetryUnavailable], None] | None,
         on_step_reuse: StepReuseReporter | None,
         intent: PipelineRunIntent | None = None,
@@ -434,7 +434,7 @@ class PipelineService:
             export_qc_path=qc_path,
         )
 
-    def set_envelope(self, track_id: str, points: list[dict]) -> int:
+    def set_envelope(self, track_id: str, points: list[dict[str, Any]]) -> int:
         return self.set_envelopes({track_id: points})[track_id]
 
     @classmethod
@@ -445,7 +445,7 @@ class PipelineService:
 
     def set_envelopes(
         self,
-        envelopes: Mapping[str, list[dict]],
+        envelopes: Mapping[str, list[dict[str, Any]]],
         *,
         operation: str | None = None,
         label: str = "set envelope",
@@ -499,7 +499,7 @@ class PipelineService:
             ):
                 return False
 
-            def reconcile(p) -> bool:
+            def reconcile(p: EpisodeProject) -> bool:
                 if not reconciliation_is_stale(p, defaults=defaults):
                     raise SkipSystemMutation(False)
                 if (
@@ -529,7 +529,7 @@ class PipelineService:
         """
         if rerender:
 
-            def mutate(p) -> PreviewRender:
+            def mutate(p: EpisodeProject) -> PreviewRender:
                 return rerender_preview(
                     p,
                     progress=progress,
@@ -571,7 +571,7 @@ class PipelineService:
 
     def export_audio(
         self,
-        formats: list[dict] | None = None,
+        formats: list[dict[str, Any]] | None = None,
         *,
         cancel_check: Callable[[], bool] | None = None,
     ) -> AudioExportResult:
@@ -621,7 +621,7 @@ class PipelineService:
         self,
         start_s: float,
         end_s: float,
-        formats: list[dict] | None = None,
+        formats: list[dict[str, Any]] | None = None,
         *,
         name: str | None = None,
         overwrite: bool = False,

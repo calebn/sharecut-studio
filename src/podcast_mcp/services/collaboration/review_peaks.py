@@ -16,6 +16,7 @@ import weakref
 from pathlib import Path
 
 from podcast_mcp.engines.asr_silence import peak_envelope
+from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.collaboration.review_versions import get_version, review_artifacts_dir
 from podcast_mcp.services.collaboration.share import open_share_workspace
 from podcast_mcp.services.collaboration.share_capabilities import CAP_PLAY, has_capability
@@ -68,7 +69,7 @@ def _read_sidecar(path: Path) -> list[float] | None:
     return [float(v) for v in data] if valid else None
 
 
-def episode_peaks(project, version_id: str) -> list[float]:
+def episode_peaks(project: EpisodeProject, version_id: str) -> list[float]:
     """512 peaks (0..1) of the frozen review mix, from the sidecar when present.
 
     ``[]`` for an unknown version, a missing local file, a silent mix (cached) or a
@@ -111,7 +112,7 @@ def episode_peaks(project, version_id: str) -> list[float]:
         return peaks
 
 
-def review_peaks_target(token: str, version_id: str | None = None):
+def review_peaks_target(token: str, version_id: str | None = None) -> tuple[EpisodeProject, str]:
     """Authorize a peaks read: the play capability, and a matching version when one is asked.
 
     Returns ``(project, version_id)``. Checked before any rate bucket or audio slot is

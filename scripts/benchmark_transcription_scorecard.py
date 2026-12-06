@@ -204,7 +204,7 @@ def run_scorecard(
         if any(word.end <= word.start for word in words):
             raise ValueError(f"Reference contains untimed words for track {track_id!r}")
 
-    report = {
+    report: dict[str, Any] = {
         "created_at": datetime.now(UTC).isoformat(),
         "fixture": str(fixture),
         "reference_source": reference_source,

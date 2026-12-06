@@ -81,6 +81,7 @@ from podcast_mcp.services.record.state import (
 )
 from podcast_mcp.services.record.upload import cached_record_upload_store, parse_session_id
 from podcast_mcp.services.session_sync import (
+    SyncStore,
     cached_store,
     cached_sync_store,
     drop_cached_stores_for_tests,
@@ -460,8 +461,7 @@ def _filter_live_comments_for_guest(obj: Any, participant_id: str) -> Any:
 
 def _strip_host_snapshot_keys(event: Mapping[str, Any]) -> Mapping[str, Any]:
     """Drop what only the host needs from a snapshot: where the session lands."""
-    snapshot = event.get("snapshot")
-    if not isinstance(snapshot, dict):
+    if not isinstance(snapshot := event.get("snapshot"), dict):
         return event
     return {**event, "snapshot": {k: v for k, v in snapshot.items() if k != "target"}}
 
@@ -478,7 +478,7 @@ def _strip_lease_keys(obj: Any) -> Any:
     return obj
 
 
-def _store_for(project: EpisodeProject):
+def _store_for(project: EpisodeProject) -> SyncStore:
     return cached_sync_store(
         sync_db_path(project), table_prefix="record_", workspace_ref=project_ref(project)
     )
