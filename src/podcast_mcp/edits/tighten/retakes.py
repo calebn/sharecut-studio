@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -11,21 +10,35 @@ from typing import TYPE_CHECKING, Any
 
 from podcast_mcp.config.defaults import bounded_float
 from podcast_mcp.edits.tighten.candidate import _CutCandidate
-from podcast_mcp.edits.tighten.lexicon import _prev_nonsuppressed, _span_confidence
+from podcast_mcp.edits.tighten.lexicon import (
+    _backchannel_set,
+    _discourse_marker_set,
+    _lexicon,
+    _lexicon_phrase_hits,
+    _prev_nonsuppressed,
+    _span_confidence,
+)
 from podcast_mcp.edits.tighten.repeats import _bounded_repeat_start
 from podcast_mcp.edits.tighten.retakes_vocab import (
-    _ABBREVIATIONS,
     _BASE_CUE_PHRASES,
     _BASE_CUE_WORDS,
-    _CLOSED_CLASS_CONTRAST_WORDS,
-    _CONTRACTION_EXPANSIONS,
-    _EXPLICIT_RETAKE_PHRASES,
-    _NEGATION_WORDS,
     _NEGATIVE_ANSWER_WORDS,
-    _REPAIR_CUE_WORDS,
+    _NON_CONTENT_WORDS,
+    _RESTART_MARKER_RE,
     _STOPWORDS,
-    _TRAILING_CONTRAST_NEGATORS,
     _TRAILING_STUMBLE_STOPWORDS,
+    _contains_explicit_retake_phrase,
+    _contains_repair_cue,
+    _count_non_shared_after_prefix,
+    _ends_clean_sentence,
+    _ends_question,
+    _ends_sentence,
+    _has_closed_class_contrast,
+    _has_modality_flip,
+    _has_negation_mismatch,
+    _has_opening_anchor,
+    _is_excluded_or_interjection_unit,
+    _ordered_coverage,
 )
 from podcast_mcp.edits.tighten_reasons import RESTART_RETAKE_REASON_PREFIX
 from podcast_mcp.engines.session_timeline import SessionTimeline
@@ -45,7 +58,6 @@ _MAX_SENTENCES_PER_TAKE = 4
 _PEER_SUBSTANTIVE_DURATION_SEC = 1.2
 _PEER_SUBSTANTIVE_WORDS = 3
 _EXISTING_SPAN_OVERLAP_FRACTION = 0.5
-_RESTART_MARKER_RE = re.compile(r"(?:[-\u2013\u2014]|\.\.\.|\u2026)$")
 
 
 @dataclass(frozen=True)
@@ -66,27 +78,6 @@ class _RetakeMatch:
     take2_tail: _Unit | None
     end_i: int
     next_kept_i: int
-
-
-def _ends_sentence(raw_text: str) -> bool:
-    stripped = raw_text.strip().rstrip("\"'\u201d\u2019)]")
-    if not stripped:
-        return False
-    if stripped[-1] in ("?", "!"):
-        return True
-    if stripped[-1] != ".":
-        return False
-    if stripped.endswith("..."):
-        return True
-    lower = stripped.lower()
-    if lower in _ABBREVIATIONS:
-        return False
-    return not (len(stripped) == 2 and stripped[0].isalpha())
-
-
-def _ends_question(raw_text: str) -> bool:
-    stripped = raw_text.strip().rstrip("\"'\u201d\u2019)]")
-    return bool(stripped) and (stripped[-1] == "?" or stripped.endswith("?!"))
 
 
 def _build_unit(words: list[TranscriptWord], indices: list[int]) -> _Unit:
@@ -194,133 +185,25 @@ def _active_cue_words(take1_end: _Unit, cue_words: frozenset[str]) -> frozenset[
     return cue_words
 
 
-def _contains_phrase(tokens: tuple[str, ...], phrases: tuple[tuple[str, ...], ...]) -> bool:
-    n = len(tokens)
-    for phrase in phrases:
-        plen = len(phrase)
-        if plen > n:
-            continue
-        for start in range(n - plen + 1):
-            if tokens[start : start + plen] == phrase:
-                return True
-    return False
+def _valid_take_units(
+    take_units: Sequence[_Unit],
+    excluded_word_indexes: frozenset[int],
+) -> bool:
+    """Reject takes with wholly filler/backchannel/interjection units or clean <3-word units."""
+    multi = len(take_units) >= 2
+    for unit in take_units:
+        if _is_excluded_or_interjection_unit(unit.word_indices, unit.tokens, excluded_word_indexes):
+            return False
+        if multi and len(unit.tokens) < 3 and _ends_clean_sentence(unit.raw_texts[-1]):
+            return False
+    return True
 
 
-def _contains_explicit_retake_phrase(cue_tokens: tuple[str, ...]) -> bool:
-    return _contains_phrase(cue_tokens, _EXPLICIT_RETAKE_PHRASES)
-
-
-def _contains_repair_cue(cue_tokens: tuple[str, ...], *, ends_question: bool) -> bool:
-    if not cue_tokens:
-        return False
-    if _contains_phrase(cue_tokens, _BASE_CUE_PHRASES):
-        return True
-    repair_words = (
-        _REPAIR_CUE_WORDS - _NEGATIVE_ANSWER_WORDS if ends_question else _REPAIR_CUE_WORDS
+def _has_intra_take_gap(take_units: Sequence[_Unit], max_gap_sec: float) -> bool:
+    return any(
+        take_units[idx + 1].start - take_units[idx].end > max_gap_sec
+        for idx in range(len(take_units) - 1)
     )
-    return any(tok in repair_words for tok in cue_tokens)
-
-
-def _is_negation_token(token: str) -> bool:
-    return token in _NEGATION_WORDS or token.endswith(("n't", "n\u2019t"))
-
-
-def _expand_contractions(tokens: Sequence[str]) -> tuple[str, ...]:
-    out: list[str] = []
-    for tok in tokens:
-        expanded = _CONTRACTION_EXPANSIONS.get(tok.replace("\u2019", "'"))
-        if expanded is not None:
-            out.extend(expanded)
-        else:
-            out.append(tok)
-    return tuple(out)
-
-
-def _has_negation_mismatch(
-    tokens_a: Sequence[str],
-    tokens_b: Sequence[str],
-    *,
-    take1_clean_end: bool = False,
-) -> bool:
-    exp_a = _expand_contractions(tokens_a)
-    exp_b = _expand_contractions(tokens_b)
-    opcodes = SequenceMatcher(None, exp_a, exp_b, autojunk=False).get_opcodes()
-    last_idx = len(opcodes) - 1
-    for idx, (tag, i1, i2, j1, j2) in enumerate(opcodes):
-        if tag == "equal":
-            continue
-        if idx == last_idx and tag == "insert" and i1 == len(exp_a):
-            if take1_clean_end and j1 < j2 and exp_b[j1] in _TRAILING_CONTRAST_NEGATORS:
-                return True
-            continue
-        neg_a = sum(1 for tok in exp_a[i1:i2] if _is_negation_token(tok))
-        neg_b = sum(1 for tok in exp_b[j1:j2] if _is_negation_token(tok))
-        if neg_a != neg_b:
-            return True
-    return False
-
-
-def _has_closed_class_contrast(tokens_a: Sequence[str], tokens_b: Sequence[str]) -> bool:
-    exp_a = _expand_contractions(tokens_a)
-    exp_b = _expand_contractions(tokens_b)
-    counts_a = Counter(exp_a)
-    counts_b = Counter(exp_b)
-    for tag, i1, i2, j1, j2 in SequenceMatcher(None, exp_a, exp_b, autojunk=False).get_opcodes():
-        if tag != "replace":
-            continue
-        dropped = {
-            tok
-            for tok in exp_a[i1:i2]
-            if tok in _CLOSED_CLASS_CONTRAST_WORDS and counts_a[tok] > counts_b[tok]
-        }
-        added = {
-            tok
-            for tok in exp_b[j1:j2]
-            if tok in _CLOSED_CLASS_CONTRAST_WORDS and counts_b[tok] > counts_a[tok]
-        }
-        if dropped and added:
-            return True
-    return False
-
-
-def _ordered_coverage(tokens_a: Sequence[str], tokens_b: Sequence[str]) -> float:
-    if not tokens_a:
-        return 0.0
-    blocks = SequenceMatcher(None, tokens_a, tokens_b, autojunk=False).get_matching_blocks()
-    return sum(block.size for block in blocks) / len(tokens_a)
-
-
-def _has_opening_anchor(
-    tokens_a: Sequence[str], tokens_b: Sequence[str], content_a: Sequence[str]
-) -> bool:
-    if tokens_a[:2] == tokens_b[:2]:
-        return True
-    return bool(content_a) and content_a[0] in tokens_b[:4]
-
-
-def _ends_clean_sentence(raw_text: str) -> bool:
-    stripped = raw_text.strip().rstrip("\"'\u201d\u2019)]")
-    if not stripped or _RESTART_MARKER_RE.search(stripped):
-        return False
-    return _ends_sentence(raw_text)
-
-
-def _count_non_shared_after_prefix(
-    tokens: Sequence[str], other_content: Sequence[str], prefix_len: int
-) -> int:
-    remaining = Counter(other_content)
-    for tok in tokens[:prefix_len]:
-        if tok not in _STOPWORDS and remaining[tok] > 0:
-            remaining[tok] -= 1
-    non_shared = 0
-    for tok in tokens[prefix_len:]:
-        if tok in _STOPWORDS:
-            continue
-        if remaining[tok] > 0:
-            remaining[tok] -= 1
-        else:
-            non_shared += 1
-    return non_shared
 
 
 def _retake_similarity(
@@ -336,12 +219,8 @@ def _retake_similarity(
         return None
     if len(set(tokens_a)) < 2 or len(set(tokens_b)) < 2:
         return None
-    content_a = [t for t in tokens_a if t not in _STOPWORDS]
-    content_b = [t for t in tokens_b if t not in _STOPWORDS]
-    if (len(content_a) >= 3 and len(set(content_a)) < 2) or (
-        len(content_b) >= 3 and len(set(content_b)) < 2
-    ):
-        return None
+    content_a = [t for t in tokens_a if t not in _NON_CONTENT_WORDS]
+    content_b = [t for t in tokens_b if t not in _NON_CONTENT_WORDS]
     counts_b = Counter(content_b)
     shared_content = sum((Counter(content_a) & counts_b).values())
     shared_tokens = sum((Counter(tokens_a) & Counter(tokens_b)).values())
@@ -351,10 +230,12 @@ def _retake_similarity(
         if a != b:
             break
         prefix_len += 1
-    prefix_content = sum(1 for t in tokens_a[:prefix_len] if t not in _STOPWORDS)
+    prefix_content = sum(1 for t in tokens_a[:prefix_len] if t not in _NON_CONTENT_WORDS)
 
-    non_shared_after_prefix = _count_non_shared_after_prefix(tokens_a, content_b, prefix_len)
-    non_shared_b_after_prefix = _count_non_shared_after_prefix(tokens_b, content_a, prefix_len)
+    non_stop_a = [t for t in tokens_a if t not in _STOPWORDS]
+    non_stop_b = [t for t in tokens_b if t not in _STOPWORDS]
+    non_shared_after_prefix = _count_non_shared_after_prefix(tokens_a, non_stop_b, prefix_len)
+    non_shared_b_after_prefix = _count_non_shared_after_prefix(tokens_b, non_stop_a, prefix_len)
 
     # Parallel / anaphora contrast guard: "A + X." -> "A + Y." without an explicit repair cue.
     if (
@@ -375,6 +256,8 @@ def _retake_similarity(
     cue_short_redo = (
         has_repair_cue and prefix_len >= 3 and prefix_content >= 1 and shared_tokens >= 3
     )
+    if not cue_short_redo and (len(set(content_a)) < 2 or len(set(content_b)) < 2):
+        return None
     # Rhetorical / anaphora guard: short opening stem followed by divergent endings.
     if (
         not cue_short_redo
@@ -383,11 +266,7 @@ def _retake_similarity(
     ):
         return None
 
-    if (
-        not cue_short_redo
-        and shared_content < 2
-        and not (shared_tokens >= 3 and len(tokens_a) <= 4 and non_shared_after_prefix == 0)
-    ):
+    if not cue_short_redo and shared_content < 2:
         return None
 
     ordered_cov = _ordered_coverage(tokens_a, tokens_b)
@@ -411,10 +290,10 @@ def _retake_similarity(
 
 
 def _unit_shares_tokens(unit: _Unit, other_tokens: tuple[str, ...]) -> bool:
-    unit_content = {t for t in unit.tokens if t not in _STOPWORDS}
+    unit_content = {t for t in unit.tokens if t not in _NON_CONTENT_WORDS}
     if unit_content:
         return bool(unit_content & set(other_tokens))
-    if any(t not in _STOPWORDS for t in other_tokens):
+    if any(t not in _NON_CONTENT_WORDS for t in other_tokens):
         return False
     return sum((Counter(unit.tokens) & Counter(other_tokens)).values()) >= 2
 
@@ -477,6 +356,7 @@ class _RetakeContext:
     max_gap_sec: float
     cue_phrases: tuple[tuple[str, ...], ...]
     cue_words: frozenset[str]
+    excluded_word_indexes: frozenset[int]
     existing_spans: Sequence[tuple[float, float]]
     project: EpisodeProject | None
     peer_indexes: dict[str, PeerTrackSpeechIndex] | None
@@ -493,18 +373,11 @@ def _score_take2_window(
 ) -> tuple[float, float, int] | None:
     k = len(take1_units)
     m = len(take2_units)
-    if (
-        take1_clean_end
-        and take1_units[-1].ends_question
-        and not has_explicit_retake_phrase
-        and (
-            not take2_units[-1].ends_question
-            or (
-                k == 1
-                and _ends_clean_sentence(take2_units[0].raw_texts[-1])
-                and not take2_units[0].ends_question
-            )
-        )
+    if _has_modality_flip(
+        [(u.raw_texts[-1], u.ends_question) for u in take1_units],
+        [(u.raw_texts[-1], u.ends_question) for u in take2_units],
+        take1_clean_end=take1_clean_end,
+        has_explicit_retake_phrase=has_explicit_retake_phrase,
     ):
         return None
     tokens_b = tuple(tok for unit in take2_units for tok in unit.tokens)
@@ -516,11 +389,13 @@ def _score_take2_window(
     if (
         k > m
         and _ends_clean_sentence(take1_units[0].raw_texts[-1])
-        and not ({t for t in take1_units[-1].tokens if t not in _STOPWORDS} <= set(tokens_b))
+        and not (
+            {t for t in take1_units[-1].tokens if t not in _NON_CONTENT_WORDS} <= set(tokens_b)
+        )
     ):
         return None
     if m >= 2:
-        take1_first_content = [t for t in take1_units[0].tokens if t not in _STOPWORDS]
+        take1_first_content = [t for t in take1_units[0].tokens if t not in _NON_CONTENT_WORDS]
         if not _unit_shares_tokens(
             take2_units[0], take1_units[0].tokens
         ) or not _has_opening_anchor(
@@ -619,10 +494,25 @@ def _eval_take2_candidate(
     has_repair_cue = _contains_repair_cue(cue_tokens, ends_question=take1_units[-1].ends_question)
     has_explicit_retake_phrase = _contains_explicit_retake_phrase(cue_tokens)
     tail_j = _build_unit(words, list(head_j.word_indices[strip_len:])) if strip_len else head_j
+    if not _valid_take_units((tail_j,), ctx.excluded_word_indexes):
+        return None
     best_score: tuple[float, float, int] | None = None
     best_match: _RetakeMatch | None = None
     for m in range(1, min(_MAX_SENTENCES_PER_TAKE, len(units) - j) + 1):
         take2_units = (tail_j, *units[j + 1 : j + m])
+        if m >= 2:
+            if take2_units[-1].start - take2_units[-2].end > ctx.max_gap_sec:
+                break
+            if not _valid_take_units(take2_units, ctx.excluded_word_indexes):
+                break
+            if _peer_spoke_between(
+                ctx.track_id,
+                b_start,
+                take2_units[-1].end,
+                project=ctx.project,
+                peer_indexes=ctx.peer_indexes,
+            ):
+                break
         score = _score_take2_window(
             take1_units,
             take2_units,
@@ -654,16 +544,22 @@ def _find_best_retake_match(
     take1_units = units[i : i + k]
     if sum(len(unit.tokens) for unit in take1_units) < 3:
         return None
+    if not _valid_take_units(take1_units, ctx.excluded_word_indexes):
+        return None
+    if _has_intra_take_gap(take1_units, ctx.max_gap_sec):
+        return None
 
     active_cue_words = _active_cue_words(take1_units[-1], ctx.cue_words)
     for j in range(i + k, len(units)):
+        head_j = units[j]
+        if head_j.start - take1_units[-1].end > ctx.max_gap_sec:
+            break
         intervening = units[i + k : j]
         inter_tokens = tuple(tok for unit in intervening for tok in unit.tokens)
         inter_raw = tuple(raw for unit in intervening for raw in unit.raw_texts)
         if len(inter_tokens) > _MAX_INTERVENING_WORDS:
             break
 
-        head_j = units[j]
         prefix_len = _consume_cue_tokens(
             head_j.tokens, head_j.raw_texts, ctx.cue_phrases, active_cue_words
         )
@@ -716,11 +612,22 @@ def _collect_retake_candidates(
     if len(units) < 2:
         return []
     cue_phrases, cue_words = _cue_vocab(tighten)
+    backchannels = _backchannel_set(tighten)
+    filler_lexicon = _lexicon(tighten.get("filler_words", [])) | _discourse_marker_set(tighten)
+    excluded_word_indexes = frozenset(
+        word_index
+        for start_i, end_i, _token in (
+            *_lexicon_phrase_hits(words, backchannels, include_suppressed=True),
+            *_lexicon_phrase_hits(words, filler_lexicon | backchannels),
+        )
+        for word_index in range(start_i, end_i + 1)
+    )
     ctx = _RetakeContext(
         track_id=track_id,
         max_gap_sec=max_gap_sec,
         cue_phrases=cue_phrases,
         cue_words=cue_words,
+        excluded_word_indexes=excluded_word_indexes,
         existing_spans=[*existing_spans, *((c.start, c.end) for c in existing_candidates)],
         project=project,
         peer_indexes=peer_indexes,
@@ -728,8 +635,12 @@ def _collect_retake_candidates(
     candidates: list[_CutCandidate] = []
     i = 0
     while i < len(units) - 1:
+        max_k = 1
+        k_limit = min(_MAX_SENTENCES_PER_TAKE, len(units) - i)
+        while max_k < k_limit and units[i + max_k].start - units[i + max_k - 1].end <= max_gap_sec:
+            max_k += 1
         matched: _RetakeMatch | None = None
-        for k in range(min(_MAX_SENTENCES_PER_TAKE, len(units) - i), 0, -1):
+        for k in range(max_k, 0, -1):
             matched = _find_best_retake_match(words, units, i, k, ctx)
             if matched is not None:
                 break

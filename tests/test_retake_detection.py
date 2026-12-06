@@ -13,6 +13,7 @@ from podcast_mcp.edits.tighten import propose_tighten_edits
 from podcast_mcp.edits.tighten.apply import _resolve_analyzed_cuts
 from podcast_mcp.edits.tighten.candidate import _AnalyzedCut, _CutCandidate
 from podcast_mcp.edits.tighten.collect import _collect_candidates
+from podcast_mcp.edits.tighten.retakes import _collect_retake_candidates
 from podcast_mcp.edits.tighten.retakes_vocab import (
     _CLOSED_CLASS_CONTRAST_WORDS,
     _CONTRACTION_EXPANSIONS,
@@ -32,6 +33,7 @@ from podcast_mcp.models import (
     Transcript,
     TranscriptWord,
 )
+from podcast_mcp.project.io import open_project
 from podcast_mcp.services.document.retake_census import RetakeCensus
 
 
@@ -1222,3 +1224,219 @@ def test_stopwords_covered_by_closed_class_contrast_or_contractions() -> None:
         )
     ]
     assert uncovered == []
+
+
+@pytest.mark.parametrize(
+    "unit_tokens",
+    [
+        ["Uh", "-huh."],
+        ["Mm", "-hmm."],
+        ["You", "know."],
+        ["Oh,", "yeah."],
+        ["Oh,", "wow!"],
+        ["Yeah,", "sure."],
+        ["Right,", "okay."],
+        ["Good", "point."],
+    ],
+)
+def test_negative_backchannels_fillers_and_short_interjections_never_retake(
+    tmp_path: Path, unit_tokens: list[str]
+) -> None:
+    words = _build_words([(unit_tokens, 0.8)] * 4)
+    tighten = load_defaults()["tighten"]
+    assert _collect_retake_candidates(words, "host", tighten, peer_indexes={}) == []
+
+    # Solo track through full propose_tighten_edits.
+    solo_project = _project_with_audio(tmp_path / "solo", words)
+    solo_proposal = propose_tighten_edits(solo_project, _defaults_no_pauses())
+    assert _retake_decisions(solo_proposal.decisions) == []
+
+    # Multi-track with 1-word peer prompts that do not trip peer-speech gating.
+    prompt_starts = [words[1].end + 0.1, words[3].end + 0.1, words[5].end + 0.1]
+    guest_words = [
+        TranscriptWord(text=prompt, start=start, end=round(start + 0.25, 4), confidence=0.95)
+        for prompt, start in zip(["Right?", "Really?", "Yeah?"], prompt_starts, strict=True)
+    ]
+    duo_project = _project_with_audio(tmp_path / "duo", words, guest_words=guest_words)
+    duo_proposal = propose_tighten_edits(duo_project, _defaults_no_pauses())
+    assert _retake_decisions(duo_proposal.decisions) == []
+
+
+@pytest.mark.parametrize(
+    "segments",
+    [
+        [
+            (["Big", "and", "big."], 0.9),
+            (["Big", "and", "big."], 0.5),
+        ],
+        [
+            (["Wow", "we", "wow."], 0.9),
+            (["Wow", "we", "wow."], 0.5),
+        ],
+    ],
+)
+def test_negative_single_unique_content_word_rejected(
+    tmp_path: Path, segments: list[tuple[list[str], float]]
+) -> None:
+    words = _build_words(segments)
+    project = _project_with_audio(tmp_path, words)
+    proposal = propose_tighten_edits(project, _defaults_no_pauses())
+    assert _retake_decisions(proposal.decisions) == []
+
+
+def test_negative_lana_uh_cluster_fixture_emits_zero_retakes_without_peer_gating() -> None:
+    fixture = Path("tests/fixtures/lab_tighten/lana_uh_cluster/episode.sharecut")
+    _, project = open_project(fixture)
+    tighten = load_defaults()["tighten"]
+    for transcript in project.transcripts:
+        cands = _collect_retake_candidates(
+            transcript.words,
+            transcript.track_id,
+            tighten,
+            project=project,
+            peer_indexes={},
+        )
+        assert cands == []
+
+
+def test_positive_pause_split_short_incomplete_fragment_still_detected(tmp_path: Path) -> None:
+    words = _build_words(
+        [
+            (["Today", "we"], 0.8),
+            (["are", "talking", "about", "audio."], 1.2),
+            (["Today", "we", "are", "talking", "about", "audio."], 0.5),
+        ]
+    )
+    project = _project_with_audio(tmp_path, words)
+    proposal = propose_tighten_edits(project, _defaults_no_pauses())
+    retakes = _retake_decisions(proposal.decisions)
+    assert len(retakes) == 1
+    assert retakes[0].end <= words[6].start
+
+
+@pytest.mark.parametrize(
+    "segments",
+    [
+        [
+            (["We", "can", "fix", "room", "echo", "in", "post."], 0.8),
+            (["Can", "we", "fix", "room", "echo", "in", "post?"], 0.5),
+        ],
+        [
+            (["Audio", "quality", "is", "our", "top", "priority."], 0.8),
+            (["Is", "audio", "quality", "our", "top", "priority?"], 0.5),
+        ],
+        [
+            (["Listeners", "notice", "every", "bad", "audio", "edit."], 0.8),
+            (["Do", "listeners", "notice", "every", "bad", "audio", "edit?"], 0.5),
+        ],
+        [
+            (["You", "recorded", "the", "whole", "episode", "yesterday."], 0.8),
+            (["You", "recorded", "the", "whole", "episode", "yesterday?"], 0.5),
+        ],
+        [
+            (["Can", "we", "fix", "room", "echo", "in", "post?"], 0.3),
+            (["Every", "host", "asks", "that", "same", "question."], 0.8),
+            (["We", "can", "fix", "room", "echo", "in", "post."], 0.3),
+            (["Every", "host", "asks", "that", "same", "question."], 0.5),
+        ],
+    ],
+)
+def test_negative_bidirectional_and_multi_sentence_modality_flips_rejected(
+    tmp_path: Path, segments: list[tuple[list[str], float]]
+) -> None:
+    words = _build_words(segments)
+    project = _project_with_audio(tmp_path, words)
+    proposal = propose_tighten_edits(project, _defaults_no_pauses())
+    assert _retake_decisions(proposal.decisions) == []
+
+
+@pytest.mark.parametrize(
+    ("segments", "take2_start_idx"),
+    [
+        (
+            [
+                (["Can", "we", "fix", "room"], 0.9),
+                (["Can", "we", "fix", "room", "echo", "in", "post?"], 0.5),
+            ],
+            4,
+        ),
+        (
+            [
+                (["Can", "we", "fix", "room..."], 0.9),
+                (["Can", "we", "fix", "room", "echo", "in", "post?"], 0.5),
+            ],
+            4,
+        ),
+        (
+            [
+                (["We", "can", "fix", "room", "echo", "in", "post."], 0.8),
+                (
+                    [
+                        "Let",
+                        "me",
+                        "try",
+                        "that",
+                        "again,",
+                        "can",
+                        "we",
+                        "fix",
+                        "room",
+                        "echo",
+                        "in",
+                        "post?",
+                    ],
+                    0.5,
+                ),
+            ],
+            12,
+        ),
+    ],
+)
+def test_positive_incomplete_take1_and_explicit_phrase_modality_retakes_detected(
+    tmp_path: Path, segments: list[tuple[list[str], float]], take2_start_idx: int
+) -> None:
+    words = _build_words(segments)
+    project = _project_with_audio(tmp_path, words)
+    proposal = propose_tighten_edits(project, _defaults_no_pauses())
+    retakes = _retake_decisions(proposal.decisions)
+    assert len(retakes) == 1
+    assert retakes[0].review_required is True
+    assert retakes[0].applied is False
+    assert retakes[0].end <= words[take2_start_idx].start
+
+
+def test_negative_intra_take_gap_exceeding_max_gap_rejected(tmp_path: Path) -> None:
+    words = _build_words(
+        [
+            (["Welcome", "to", "the", "podcast."], 60.0),
+            (["Today", "we", "discuss", "audio", "editing."], 1.5),
+            (["Welcome", "to", "the", "podcast."], 60.0),
+            (["Today", "we", "discuss", "audio", "editing."], 0.5),
+        ]
+    )
+    project = _project_with_audio(tmp_path, words, duration_sec=135.0)
+    proposal = propose_tighten_edits(project, _defaults_no_pauses())
+    assert _retake_decisions(proposal.decisions) == []
+
+
+def test_negative_peer_speech_inside_multi_sentence_take2_rejected(tmp_path: Path) -> None:
+    host_words = _build_words(
+        [
+            (["We", "started", "this", "project", "last", "year."], 0.3),
+            (["It", "grew", "faster", "than", "anyone", "expected."], 1.2),
+            (["We", "started", "this", "project", "last", "year."], 3.2),
+            (["It", "grew", "faster", "than", "anyone", "expected."], 0.5),
+        ]
+    )
+    # Guest speaks 6 words (~2.5s) strictly between take2_units[0] and take2_units[1].
+    guest_start = host_words[17].end + 0.3
+    guest_words = _build_words(
+        [(["Oh", "wow,", "tell", "me", "more", "about", "that!"], 0.2)],
+        word_dur=0.32,
+        word_gap=0.05,
+        start_at=guest_start,
+    )
+    assert guest_words[-1].end < host_words[18].start
+    project = _project_with_audio(tmp_path, host_words, guest_words=guest_words)
+    proposal = propose_tighten_edits(project, _defaults_no_pauses())
+    assert _retake_decisions(proposal.decisions) == []
