@@ -655,6 +655,35 @@ test.describe("Stage shell on desktop", () => {
       page.getByRole("link", { name: "Skip to player" }),
     ).toHaveCount(0);
   });
+
+  test("pressing / or ? on desktop Edit opens Commands and shortcuts, and typing / searches without closing it", async ({
+    page,
+  }) => {
+    await openProject(page);
+    await goToStage(page, "edit");
+    const palette = page.getByRole("dialog", {
+      name: "Commands and shortcuts",
+    });
+    const search = palette.getByRole("combobox", { name: "Search commands" });
+
+    await page.keyboard.press("/");
+    await expect(palette).toBeVisible();
+    await expect(search).toBeFocused();
+
+    await page.keyboard.type("/");
+    await expect(palette).toBeVisible();
+    await expect(search).toHaveValue("/");
+
+    await page.keyboard.press("Escape");
+    await expect(palette).toBeHidden();
+
+    await page.keyboard.press("?");
+    await expect(palette).toBeVisible();
+    await expect(search).toBeFocused();
+
+    await page.keyboard.press("Escape");
+    await expect(palette).toBeHidden();
+  });
 });
 
 for (const width of [1024, 1440]) {

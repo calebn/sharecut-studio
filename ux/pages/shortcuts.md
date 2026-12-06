@@ -4,7 +4,7 @@ ShareCut Studio shortcut reference for hosts and UX partners.
 
 > **Google Docs:** use **Copy Markdown** on this UX site, then paste into Docs. Keep this page as the source of truth — it regenerates from the product keymap.
 
-Live product cheatsheet: press **?** in ShareCut Studio.
+Live product cheatsheet: press **/** or **?** in ShareCut Studio.
 
 Host capability matrix (GUI / MCP / CLI / skills): [docs.sharecut.studio/#/capabilities](https://docs.sharecut.studio/#/capabilities).
 
@@ -14,7 +14,7 @@ Host capability matrix (GUI / MCP / CLI / skills): [docs.sharecut.studio/#/capab
 
 Shortcuts dispatch through the ShareCut Studio command bus (`execute(id)`). Character keys (letters, digits, Space) are scoped by context (WCAG 2.1.4). **Mod** = ⌘ on macOS / Ctrl elsewhere. A **Scrub field** is a draggable number in the Inspector or a track header; while it has focus it keeps every key except Escape, so these shortcuts (Mod+Z, S, Backspace and the rest) do not run from it. A focused radio (a Person choice) keeps the bare arrow keys, and a segment of a segmented control (the track Kind) keeps Arrow Up and Down, so those keys do not move the track from there.
 
-Open the in-app cheatsheet with **?** while ShareCut Studio is focused.
+Open the in-app cheatsheet with **/** or **?** while ShareCut Studio is focused.
 
 A stage shortcut announces the new stage and moves focus into its content, including when Stage bar padding had focused the current tab. Direct tab activation leaves the announcement to the tab. The compact Stage menu uses the same announcement path as a shortcut.
 
@@ -115,7 +115,7 @@ A stage shortcut announces the new stage and moves focus into its content, inclu
 | `R` | Record (`room.take`) | roomTakeIdle | R starts a take; hold R to stop it |
 | `R` | Stop take (`room.stop`) | roomTakeLive | Hold R for 600 ms to stop the take |
 | `P` | Pause or resume take (`room.pause`) | roomTakeLive |  |
-| `?` | Commands and shortcuts (`ui.toggleCommandPalette`) | Always (when not typing in a field or on a focused Scrub field) | Also Shift+/ |
+| `/` | Commands and shortcuts (`ui.toggleCommandPalette`) | Always (when not typing in a field or on a focused Scrub field) | Also Shift+/ |
 | Palette only | Export full mix (`export.bounce`) | Loaded host project | Palette only: exports the whole episode's audible tracks in place (export/bounces/) |
 | `Mod+E` | Export deliverables… (`export.deliverables`) | Loaded host project | Mod+E: with one range or words selected, exports that range unmastered in place (export/bounces/) and keeps the stage; otherwise opens Deliver for the mastered export/ via PipelineService. The Edit action bar Export verb also exports the tracks or the whole episode unmastered in place |
 | Palette only | New project… (`project.new`) | Host project management | Palette only |

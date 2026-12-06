@@ -797,7 +797,7 @@ export const KEYMAP_COMMANDS: readonly KeymapCommand[] = [
     id: "ui.toggleCommandPalette",
     category: "ui",
     label: "Commands and shortcuts",
-    keys: ["?"],
+    keys: ["/", "?"],
     bareKey: true,
     when: "always",
     notes: "Also Shift+/",

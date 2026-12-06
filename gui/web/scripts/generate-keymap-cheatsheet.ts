@@ -119,7 +119,7 @@ function generatedBody(linkStyle: "docs" | "ux"): string {
   );
   lines.push("");
   lines.push(
-    "Open the in-app cheatsheet with **?** while ShareCut Studio is focused.",
+    "Open the in-app cheatsheet with **/** or **?** while ShareCut Studio is focused.",
   );
   lines.push("");
 
@@ -215,7 +215,7 @@ function wrapUxPage(body: string): string {
     "",
     "> **Google Docs:** use **Copy Markdown** on this UX site, then paste into Docs. Keep this page as the source of truth — it regenerates from the product keymap.",
     "",
-    "Live product cheatsheet: press **?** in ShareCut Studio.",
+    "Live product cheatsheet: press **/** or **?** in ShareCut Studio.",
     "",
     "Host capability matrix (GUI / MCP / CLI / skills): [docs.sharecut.studio/#/capabilities](https://docs.sharecut.studio/#/capabilities).",
     "",
