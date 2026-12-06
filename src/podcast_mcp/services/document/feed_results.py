@@ -8,3 +8,9 @@ class FeedFieldPinResult(BaseModel):
 
     key: str
     pinned: bool
+
+
+class FeedShowLinkResult(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    show_id: str | None

@@ -233,6 +233,7 @@ def test_runtime_type_hints_for_core_and_small_handlers() -> None:
         episode_mod.reorder_track,
         feed_mod.set_feed_field,
         feed_mod.clear_feed_field,
+        feed_mod.set_feed_show,
         history_mod.undo_history,
         history_mod.redo_history,
         history_mod.goto_history,

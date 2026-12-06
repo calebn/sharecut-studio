@@ -26,7 +26,7 @@ from podcast_mcp.services.document import feed as feed_service
 from podcast_mcp.services.document.feed import describe_fields
 from podcast_mcp.services.document_sync import DocumentSyncService, submit_host_document_command
 from podcast_mcp.services.document_sync.handlers.feed import clear_feed_field, set_feed_field
-from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.coded_error import CodedError, CodedValueError
 
 
 class OneShow(NoShows):
@@ -295,6 +295,38 @@ def test_linking_a_show_that_is_gone_is_refused_and_creates_nothing(
     assert load_project(episode).feed.show_id is None
 
 
+@pytest.mark.parametrize("damage", ["gone", "corrupt"])
+def test_a_show_that_changes_during_linking_is_refused_without_edit(
+    episode: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, damage: str
+) -> None:
+    from podcast_mcp.feed.show_store import ShowStore
+
+    store = ShowStore(tmp_path / "shows")
+    row = store.create("Fresh Show")
+    monkeypatch.setattr(feed_service, "default_show_source", lambda: store)
+    real_shows = store.shows
+
+    def changed_shows():
+        found = real_shows()
+        show_path = store.directory / f"{row.id}.yaml"
+        if damage == "gone":
+            show_path.unlink()
+        else:
+            show_path.write_text("not a show", encoding="utf-8")
+        return found
+
+    monkeypatch.setattr(store, "shows", changed_shows)
+    entries = len(load_project(episode).history.entries)
+    with pytest.raises(CodedError) as raised:
+        _service(episode).apply(SetEdit(key="show", value=row.id, link=True), "person")
+    assert raised.value.code == (
+        "feed_show_not_found" if damage == "gone" else "feed_show_unreadable"
+    )
+    assert load_project(episode).feed.show_id is None
+    assert len(load_project(episode).history.entries) == entries
+    assert _rows(episode) == []
+
+
 def test_choosing_a_show_by_name_still_creates_it_without_the_link_flag(
     episode: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -389,6 +421,7 @@ def test_the_service_has_one_show_source_for_the_caller_and_the_handler() -> Non
         "write",
         "set_field",
         "clear_field",
+        "set_show_link",
     }
 
 

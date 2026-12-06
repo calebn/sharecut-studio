@@ -29,7 +29,7 @@ Each episode edit is one undo step: `history_undo` reverses it. Show values (`ch
 
 Do this once per podcast, and only with the person's words for each value. Never invent a title, description, owner email or hosting address.
 
-1. `feed_read(project_path, "show")`. `kind: none` means no show yet: ask the person for the show's name, then `feed_set(project_path, "show", name)`. It creates the show and links the episode. `kind: choose` lists the shows on this machine: ask which, then `feed_set(project_path, "show", id)`. `kind: ready` needs nothing.
+1. `feed_read(project_path, "show")`. `kind: none` means no show yet: ask the person for the show's name, then `feed_set(project_path, "show", name)`. It creates the show and links the episode; the link undoes with history, not the independent show creation. `kind: choose` lists the shows on this machine: ask which, then `feed_set(project_path, "show", id)`. `kind: ready` needs nothing.
 2. Fill the rows the findings name, one `feed_set` each: `channel.description`, `channel.link`, `channel.category`, `channel.explicit`, `channel.author`, `channel.owner.name`, `channel.owner.email`, `channel.image` (an https address or a `.jpg` / `.png` path on this machine).
 3. Ask where files will be hosted and set `channel.mediaUrl` to the address with `{file}` where the file name goes, for example `https://cdn.example.com/show/{file}`.
    Use a public address and keep credentials with the hosting service. If the listing reports credentials in a saved address, replace or clear the named field before writing the feed.

@@ -508,6 +508,18 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             mcp=named("feed_unset"),
             cli=named("podcast feed unset"),
         ),
+        "SetFeedShow": CommandSpec(
+            payload=p.SetFeedShowPayload,
+            handler=feed.set_feed_show,
+            host_only_reason="links an episode to a show in the host's own show store",
+            generic_refusal=(
+                "resolve or create the show through feed_set/feed_unset with field show, "
+                "or podcast feed set/unset show"
+            ),
+            gui=NO_GUI_SENDER,
+            mcp=named("feed_set", "feed_unset"),
+            cli=named("podcast feed set", "podcast feed unset"),
+        ),
         "AddSocialClip": CommandSpec(
             payload=p.AddSocialClipPayload,
             handler=markers.add_social_clip,
