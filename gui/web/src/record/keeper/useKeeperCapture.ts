@@ -227,12 +227,19 @@ export function useKeeperCapture({
         markUnfinalizedCapture(true);
       }
       const existingError = session.error;
+      const pauseCutoffMs =
+        gate.snapshot.state === "paused" &&
+        typeof gate.snapshot.recording_ms === "number" &&
+        gate.snapshot.recording_ms > 0
+          ? gate.snapshot.recording_ms
+          : undefined;
       await session.apply({
         role: gate.role,
         consented: gate.consented,
         roomState: gate.snapshot.state,
         takeIndex: gate.snapshot.take_index,
         recordingMs: gate.recordingMs,
+        ...(pauseCutoffMs !== undefined ? { pauseCutoffMs } : {}),
         muted: gate.muted,
         streamAvailable: gate.streamAvailable,
         sessionId: gate.snapshot.session_id,

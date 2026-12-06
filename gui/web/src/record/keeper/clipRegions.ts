@@ -81,6 +81,34 @@ export class ClipRegionTracker {
     return true;
   }
 
+  truncateToSamples(maxSamples: number): boolean {
+    if (maxSamples <= 0) {
+      const changed = this.spans.length > 0 || this.capped;
+      this.reset();
+      return changed;
+    }
+    const next: { first: number; last: number }[] = [];
+    let changed = false;
+    for (const span of this.spans) {
+      if (span.first >= maxSamples) {
+        changed = true;
+        continue;
+      }
+      const last = Math.min(span.last, maxSamples - 1);
+      if (last !== span.last) {
+        changed = true;
+      }
+      next.push({ first: span.first, last });
+    }
+    if (!changed) {
+      return false;
+    }
+    this.spans = next;
+    this.notifiedLast = next[next.length - 1]?.last ?? -1;
+    this.capped = false;
+    return true;
+  }
+
   regionsMs(): KeeperClipRegion[] {
     return this.spans.map((span) => {
       const startMs = Math.floor((span.first * 1000) / KEEPER_SAMPLE_RATE);
