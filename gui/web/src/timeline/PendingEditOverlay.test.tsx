@@ -1508,3 +1508,63 @@ describe("PendingEditOverlayView and a page interrupt", () => {
     expect(onCommitSpan).toHaveBeenCalledOnce();
   });
 });
+
+describe("PendingEditOverlayView for timeline-clock pending proposals", () => {
+  it("renders ducking and envelope overlays without handles or 'source bounds unavailable'", () => {
+    const ducking: PendingEditView = {
+      ...edit,
+      id: "duck_1",
+      track_id: "host",
+      track_ids: ["host"],
+      type: "apply_ducking",
+      reason: "nl:ducking",
+      source_start: null,
+      source_end: null,
+      source_start_timeline: null,
+      source_end_timeline: null,
+      timeline_start: 1,
+      timeline_end: 5,
+      timeline_spans: [{ start: 1, end: 5 }],
+      timebase: "timeline",
+      kind: "proposal",
+      label: "Music ducking",
+      why: "Duck music (-12 dB)",
+    };
+    const envelope: PendingEditView = {
+      ...ducking,
+      id: "env_1",
+      type: "set_envelope",
+      reason: "nl:envelope",
+      label: "Volume envelope",
+      why: "Set volume envelope",
+    };
+    const { container } = render(
+      <PendingEditOverlayView
+        edits={[ducking, envelope]}
+        trackId="host"
+        zoomPxPerSec={100}
+        selectedId="duck_1"
+        projectPath="/tmp/p.json"
+        timelineWidthPx={1000}
+        clipsByTrack={{}}
+        canAdjust
+        onSelect={vi.fn()}
+        onCommitSpan={vi.fn()}
+      />,
+    );
+    expect(container.querySelector(".pending-overlay.ducking")).not.toBeNull();
+    expect(container.querySelector(".pending-overlay.envelope")).not.toBeNull();
+    expect(container.querySelectorAll(".pending-handle")).toHaveLength(0);
+    expect(
+      screen.getByRole("button", {
+        name: "Pending apply_ducking edit, Music ducking 4.0s · pending",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", {
+        name: "Pending set_envelope edit, Volume envelope 4.0s · pending",
+      }),
+    ).toBeInTheDocument();
+    expect(container.textContent).not.toContain("source bounds unavailable");
+  });
+});

@@ -11,13 +11,11 @@ import type { ClipRow, PendingEditView } from "../types/project";
 import { useResizeObserver } from "../ui/useResizeObserver";
 import { errorMessage } from "../utils/apiError";
 import { markerVariant, pendingKind } from "../utils/editMarkerRegistry";
-import { pendingEditTrackIds } from "../utils/edits";
+import { isPendingProposalOp, pendingEditTrackIds } from "../utils/edits";
 import {
   pendingReasonLabel,
   pendingRetimeRefusal,
-  pendingTypeLabel,
 } from "../utils/pendingEditLabels";
-import { formatTimeMs } from "../utils/time";
 import { clipsForOriginTrack } from "../utils/timebase";
 import { hitTargetProps, OWN_TAP_HIT_SURFACE_PROPS } from "./hitTargets";
 import {
@@ -30,8 +28,10 @@ import {
   pendingEdgePreview,
   pendingOuterEndpoint,
 } from "./pendingEdgeDrag";
+import { pendingOverlayLabel } from "./pendingOverlayLabel";
 import { pendingOverlayWidthPx } from "./pendingOverlayWidth";
 import { snapActive } from "./snapOverlay";
+import "./PendingEditOverlay.css";
 
 export interface PendingEditOverlayViewProps {
   edits: readonly PendingEditView[];
@@ -107,21 +107,6 @@ function touchTargetPx(): number {
   return targetRem * rootRem();
 }
 
-function labelFor(edit: PendingEditView): string {
-  if (edit.exact_range) {
-    const islands = edit.exact_range.intervals
-      .map((r) => `${formatTimeMs(r.start)} – ${formatTimeMs(r.end)}`)
-      .join(" · ");
-    return `${pendingTypeLabel(edit.type)} ${islands} · ${edit.exact_range.track_ids.join(", ")} · pending`;
-  }
-  if (edit.source_start == null || edit.source_end == null)
-    return `${pendingTypeLabel(edit.type)} · source bounds unavailable`;
-  const duration = Math.max(0, edit.source_end - edit.source_start);
-  const durationLabel = `${duration.toFixed(1)}s`;
-  const status = edit.reason?.includes(":suggest") ? "suggested" : "pending";
-  return `${pendingTypeLabel(edit.type)} ${durationLabel} · ${status}`;
-}
-
 /** Where the floating label may reach on the inline end: the viewport, or the Inspector column's edge (#1696). */
 function floatRight(): number {
   return (
@@ -191,13 +176,18 @@ function PendingEditRegion({
   const pointerKind = useDawStore((state) => state.pointerKind);
 
   const isSplit = edit.type === "split";
+  const isTimelineProposal =
+    edit.timebase === "timeline" || isPendingProposalOp(edit.type);
   const originClips = useMemo(
     () => clipsForOriginTrack(clipsByTrack, edit.track_id),
     [clipsByTrack, edit.track_id],
   );
   const isOriginLane = trackId === edit.track_id;
   const startPlacement =
-    isOriginLane && edit.source_start != null && !edit.exact_range
+    isOriginLane &&
+    !isTimelineProposal &&
+    edit.source_start != null &&
+    !edit.exact_range
       ? pendingEdgePlacement(
           originClips,
           edit.source_start,
@@ -205,7 +195,10 @@ function PendingEditRegion({
         )
       : null;
   const endPlacement =
-    isOriginLane && edit.source_end != null && !edit.exact_range
+    isOriginLane &&
+    !isTimelineProposal &&
+    edit.source_end != null &&
+    !edit.exact_range
       ? pendingEdgePlacement(
           originClips,
           edit.source_end,
@@ -214,6 +207,7 @@ function PendingEditRegion({
       : null;
   const canDragStart =
     !isSplit &&
+    !isTimelineProposal &&
     canAdjust &&
     pendingOuterEndpoint(
       "start",
@@ -226,6 +220,7 @@ function PendingEditRegion({
     spanIndex === 0;
   const canDragEnd =
     !isSplit &&
+    !isTimelineProposal &&
     canAdjust &&
     pendingOuterEndpoint(
       "end",
@@ -345,7 +340,7 @@ function PendingEditRegion({
     "--pending-handle-end-offset": `${endHandleOffset}px`,
     "--pending-handle-half-width": `${handleHalfWidth}px`,
   };
-  const regionLabel = labelFor(edit);
+  const regionLabel = pendingOverlayLabel(edit);
 
   const cancelGesture = () => {
     if (currentGesture.current.kind !== "idle") {
@@ -898,6 +893,8 @@ export function PendingEditOverlayView({
                   frozenReview,
                 ) &&
                 !edit.exact_range &&
+                edit.timebase !== "timeline" &&
+                !isPendingProposalOp(edit.type) &&
                 edit.source_start != null &&
                 edit.source_end != null
               }

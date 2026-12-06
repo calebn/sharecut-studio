@@ -52,6 +52,7 @@ describe("kind of a pending edit", () => {
     ["repeat", "repeat"],
     ["false-start", "false-start"],
     ["sound", "sound"],
+    ["proposal", "proposal"],
     ["other", "suggestion"],
   ] satisfies [PendingKind, string][])("maps %s to %s", (wire, kind) => {
     expect(itemOf({ kind: wire }).kind).toBe(kind);
@@ -216,6 +217,87 @@ describe("reviewEntriesOf", () => {
 
   it("passes the table action through", () => {
     expect(itemOf({ suggested_action: "leave" }).suggested).toBe("leave");
+  });
+
+  it("maps add_chapter, apply_ducking, and set_envelope proposals with zero saved seconds", () => {
+    const tracks = [{ id: "music", label: "Music" }];
+    const [chapter, ducking, envelope] = reviewEntriesOf(
+      [
+        pendingEditView({
+          id: "ch1",
+          type: "add_chapter",
+          track_id: "",
+          track_ids: [],
+          kind: "proposal",
+          label: "Chapter",
+          chapter_title: "Deep Dive",
+          timeline_start: 65,
+          timeline_end: 65,
+          timeline_spans: [{ start: 65, end: 65 }],
+          source_start: null,
+          source_end: null,
+          timebase: "timeline",
+          why: "Chapter “Deep Dive”",
+        }),
+        pendingEditView({
+          id: "duck1",
+          type: "apply_ducking",
+          track_id: "music",
+          track_ids: ["music"],
+          kind: "proposal",
+          label: "Music ducking",
+          timeline_start: 2,
+          timeline_end: 12,
+          timeline_spans: [{ start: 2, end: 12 }],
+          source_start: null,
+          source_end: null,
+          timebase: "timeline",
+          why: "Duck music (-12 dB)",
+        }),
+        pendingEditView({
+          id: "env1",
+          type: "set_envelope",
+          track_id: "music",
+          track_ids: ["music"],
+          kind: "proposal",
+          label: "Volume envelope",
+          timeline_start: 0,
+          timeline_end: 10,
+          timeline_spans: [{ start: 0, end: 10 }],
+          source_start: null,
+          source_end: null,
+          timebase: "timeline",
+          why: "Set Music volume envelope",
+        }),
+      ],
+      tracks,
+    );
+    expect(chapter?.item).toEqual({
+      id: "edit:ch1",
+      kind: "proposal",
+      at: 65,
+      savedSeconds: 0,
+    });
+    expect(chapter?.content.card.title).toBe("Deep Dive");
+    expect(chapter?.item.speaker).toBeUndefined();
+
+    expect(ducking?.item).toEqual({
+      id: "edit:duck1",
+      kind: "proposal",
+      at: 2,
+      savedSeconds: 0,
+      speaker: { id: "music", label: "Music" },
+    });
+    expect(ducking?.content.card.title).toBe("Music ducking");
+
+    expect(envelope?.item).toEqual({
+      id: "edit:env1",
+      kind: "proposal",
+      at: 0,
+      savedSeconds: 0,
+      speaker: { id: "music", label: "Music" },
+    });
+    expect(envelope?.content.card.title).toBe("Volume envelope");
   });
 
   it("never sets unsure or blocked, and ignores sound_kind and reason", () => {

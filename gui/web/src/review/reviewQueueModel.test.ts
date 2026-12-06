@@ -66,6 +66,7 @@ describe("queue order", () => {
       "repeat",
       "pause",
       "filler",
+      "proposal",
       "pickup",
       "comment",
       "unsure-word",
@@ -80,6 +81,7 @@ describe("queue order", () => {
       "unsure-word",
       "comment",
       "pickup",
+      "proposal",
       "filler",
       "pause",
       "repeat",
@@ -824,5 +826,23 @@ describe("what a set of edits saves", () => {
         }),
       ]),
     ).toBe(0);
+  });
+
+  it("groups proposals under Proposals with no bulk action and Approve verb", () => {
+    const proposal: ReviewItem = {
+      id: "edit:ch1",
+      kind: "proposal",
+      at: 65,
+      savedSeconds: 0,
+    };
+    const [group] = groupQueue([proposal]);
+    expect(group).toMatchObject({
+      kind: "proposal",
+      label: "Proposals",
+      bulk: null,
+      held: 0,
+    });
+    expect(itemVerb(proposal)).toBe("approve");
+    expect(filterCounts([proposal]).suggestions).toBe(1);
   });
 });

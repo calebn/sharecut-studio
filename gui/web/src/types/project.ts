@@ -152,6 +152,7 @@ export type PendingKind =
   | "repeat"
   | "false-start"
   | "sound"
+  | "proposal"
   | "other";
 
 /**
@@ -214,6 +215,11 @@ export interface PendingEditView {
   suggested_action?: "cut" | "shorten" | "lower" | "leave" | null;
   /** Server sentence for a readable, recognized reason on an authorless row; otherwise null, so the card omits it. Does not prove engine origin. */
   why?: string | null;
+  chapter_title?: string | null;
+  chapter_url?: string | null;
+  ducking_depth_db?: number | null;
+  ducking_region_count?: number | null;
+  point_count?: number | null;
 }
 
 export type RestoreState =

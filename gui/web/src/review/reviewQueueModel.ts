@@ -75,6 +75,7 @@ const QUEUE_KIND: Readonly<Record<DecisionKind, ReturnType<typeof kind>>> = {
   "unsure-word": kind("Unsure words", "checks"),
   comment: kind("Comments", "comments"),
   pickup: kind("Pickups", "suggestions"),
+  proposal: kind("Proposals", "suggestions"),
   filler: kind("Fillers", "suggestions", true),
   pause: kind("Pauses", "suggestions", true),
   repeat: kind("Repeats", "suggestions", true),

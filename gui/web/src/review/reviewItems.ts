@@ -13,6 +13,8 @@ import type {
   TranscriptCheckStatus,
   TranscriptWordView,
 } from "../types/project";
+import { isPendingProposalOp } from "../utils/edits";
+import { pendingTypeLabel } from "../utils/pendingEditLabels";
 import { formatTimeShort } from "../utils/time";
 import { wordSeekSec, wordsForUtterance } from "../utils/transcript";
 import type { ReviewContent, UnsureContext } from "./ReviewQueue";
@@ -30,6 +32,7 @@ const KIND_OF: Readonly<Record<PendingKind, DecisionKind>> = {
   repeat: "repeat",
   "false-start": "false-start",
   sound: "sound",
+  proposal: "proposal",
   other: "suggestion",
 };
 
@@ -368,10 +371,14 @@ function entryOf(
   const suggested = !action
     ? undefined
     : (SUGGESTED.find((a) => a === action) ?? ("leave" as const));
-  // Mirrors the server's `edit_time_behavior`: a mute, a track-scope cut or an
-  // exact-range cut leaves the timeline length alone, so it saves nothing.
+  const isProposal = edit.kind === "proposal" || isPendingProposalOp(edit.type);
+  // Mirrors the server's `edit_time_behavior`: a mute, a track-scope cut, an
+  // exact-range cut, or a proposal leaves the timeline length alone, so it saves nothing.
   const inPlace =
-    edit.type === "mute" || edit.scope === "track" || !!edit.exact_range;
+    edit.type === "mute" ||
+    edit.scope === "track" ||
+    !!edit.exact_range ||
+    isProposal;
   const spans =
     suggested === "lower" || suggested === "leave" || inPlace
       ? []
@@ -379,7 +386,11 @@ function entryOf(
           .filter((s) => Number.isFinite(s.end - s.start) && s.end > s.start)
           .map((s) => [s.start, s.end] as const);
   const savedSeconds = unionSeconds(spans);
-  const title = edit.label ?? "Suggestion";
+  const title =
+    edit.type === "add_chapter" && edit.chapter_title
+      ? edit.chapter_title
+      : (edit.label ??
+        (isProposal ? pendingTypeLabel(edit.type) : "Suggestion"));
   const time = Number.isFinite(at) ? formatTimeShort(at) : "Unplaced";
   const rawWords = edit.unsure_words ?? [];
   const words = rawWords.filter(
@@ -404,7 +415,10 @@ function entryOf(
   return {
     item: {
       id: reviewIdOf(edit.id),
-      kind: decisionKindOf(edit.kind),
+      kind:
+        edit.kind === "other" && isProposal
+          ? "proposal"
+          : decisionKindOf(edit.kind),
       at,
       savedSeconds,
       ...(spans.length ? { spans } : {}),

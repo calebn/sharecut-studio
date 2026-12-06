@@ -22,8 +22,8 @@ const TYPES = [...new Set(KINDS.map((kind) => EDIT_MARKERS[kind].type))];
 
 describe("edit marker registry", () => {
   it("gives every kind a label and a type", () => {
-    expect(KINDS).toHaveLength(9);
-    expect(TYPES).toHaveLength(5);
+    expect(KINDS).toHaveLength(12);
+    expect(TYPES).toHaveLength(8);
     for (const kind of KINDS) {
       expect(markerLabel(kind).length).toBeGreaterThan(0);
     }
@@ -42,6 +42,9 @@ describe("edit marker registry", () => {
     expect(pendingKind("remove")).toBe("pending-remove");
     expect(pendingKind("mute")).toBe("pending-mute");
     expect(pendingKind("split")).toBe("pending-split");
+    expect(pendingKind("add_chapter")).toBe("pending-chapter");
+    expect(pendingKind("apply_ducking")).toBe("pending-ducking");
+    expect(pendingKind("set_envelope")).toBe("pending-envelope");
     expect(pendingKind("toString")).toBe("pending-remove");
     expect(pendingKind("weird")).toBe("pending-remove");
   });
@@ -50,6 +53,9 @@ describe("edit marker registry", () => {
     expect(pendingTypeLabel("remove")).toBe("Cut");
     expect(pendingTypeLabel("mute")).toBe("Mute");
     expect(pendingTypeLabel("split")).toBe("Split");
+    expect(pendingTypeLabel("add_chapter")).toBe("Chapter");
+    expect(pendingTypeLabel("apply_ducking")).toBe("Music ducking");
+    expect(pendingTypeLabel("set_envelope")).toBe("Volume envelope");
     expect(pendingTypeLabel("trim")).toBe("Trim");
   });
 

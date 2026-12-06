@@ -1,7 +1,7 @@
 """Read-only DAW-style web viewer for episode projects."""
 
 from podcast_mcp.gui.assembler import build_project_view, dump_project_projection
-from podcast_mcp.gui.mapper import map_pending_edits_to_timeline
+from podcast_mcp.gui.pending_mapper import map_pending_edits_to_timeline
 
 __all__ = [
     "build_project_view",
