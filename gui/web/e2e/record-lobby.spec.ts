@@ -10,6 +10,7 @@ import {
 } from "@playwright/test";
 import { PCM_WAV_HEADER_BYTES } from "../src/audio/wavHeader";
 import { KEEPER_OPFS_ROOT } from "../src/record/keeper/opfsPath";
+import type { SegmentAckRow } from "../src/record/saveStatus";
 import { deferred } from "../src/test/deferred";
 import { expectSurfaceAxeClean } from "./axe";
 import {
@@ -19,6 +20,7 @@ import {
   recordingWavs,
 } from "./keeperOpfs";
 import { CHROMIUM_FAKE_MEDIA_ARGS } from "./launchOptions";
+import { LAPTOP } from "./recordLiveTake";
 import {
   clickHostTransport,
   createRecordRoom,
@@ -2645,5 +2647,141 @@ test.describe("join sheet on a phone", () => {
         expect(field.y + field.height).toBeLessThanOrEqual(508);
       },
     );
+  });
+});
+
+test("host stays Saving until every reported segment of a take is acknowledged", async ({
+  browser,
+}) => {
+  await withShareableProject(async (projectPath) => {
+    await withBrowserPages(browser, [LAPTOP], async ([host]) => {
+      if (!host) throw new Error("missing host");
+      await markSharecutE2e(host);
+      await openProject(host, projectPath, { query: "&e2e=1" });
+      await createRecordRoom(host, projectPath);
+      const view = await openHostRecordRoom(host);
+      const rows = async () => {
+        const res = await host.request.get("/api/record/upload", {
+          params: { path: projectPath },
+        });
+        expect(res.ok()).toBeTruthy();
+        return ((await res.json()).segments as SegmentAckRow[]).filter(
+          (x) => x.take_index === 0 && x.participant_id === "p_host",
+        );
+      };
+      const report = async () => {
+        const res = await host.request.get("/api/record/state", {
+          params: { path: projectPath },
+        });
+        expect(res.ok()).toBeTruthy();
+        const snapshot = (await res.json()) as {
+          takes: {
+            take_index: number;
+            segment_reports?: Record<string, number>;
+          }[];
+        };
+        return snapshot.takes.find((x) => x.take_index === 0)?.segment_reports
+          ?.p_host;
+      };
+      await clickHostTransport(
+        host,
+        view.getByRole("button", { name: "Record", exact: true }),
+        projectPath,
+        "Start",
+        "recording",
+      );
+      await expect
+        .poll(
+          async () =>
+            (await hostRecordSnapshot(host, projectPath)).recording_ms,
+        )
+        .toBeGreaterThan(1000);
+      await clickHostTransport(
+        host,
+        view.getByRole("button", { name: "Pause take", exact: true }),
+        projectPath,
+        "Pause",
+        "paused",
+      );
+      await expect
+        .poll(
+          async () =>
+            (await rows()).map((x) => [x.segment_index, x.file_ack, x.landed]),
+          { timeout: 60_000 },
+        )
+        .toEqual([[0, true, true]]);
+      const pausedMs = (await hostRecordSnapshot(host, projectPath))
+        .recording_ms;
+      const release = deferred<void>();
+      let held = false;
+      await host.route("**/api/record/upload?**", async (route) => {
+        if (route.request().method() === "POST") {
+          held = true;
+          await release.promise;
+        }
+        await route.continue();
+      });
+      try {
+        await clickHostTransport(
+          host,
+          view.getByRole("button", { name: "Resume recording", exact: true }),
+          projectPath,
+          "Resume",
+          "recording",
+        );
+        await expect
+          .poll(
+            async () =>
+              (await hostRecordSnapshot(host, projectPath)).recording_ms,
+          )
+          .toBeGreaterThan(pausedMs + 1000);
+        await expect.poll(report).toBe(2);
+        await expect(roomPill(host)).toHaveText(/^\d+:\d{2} · Take 1$/);
+        await stopHostTake(host, view, projectPath);
+        await expect.poll(() => held).toBe(true);
+        expect(await report()).toBe(2);
+        expect(
+          (await rows()).map((x) => [x.segment_index, x.file_ack]),
+        ).toEqual([[0, true]]);
+        await expect(roomPill(host)).toHaveText("Saving · 0 of 1");
+        await expect(stageTab(host, "record")).toHaveAccessibleName(
+          /^Record.*Saving/,
+        );
+        await view.getByRole("tab", { name: "Takes" }).click();
+        await view
+          .getByRole("button", { name: /^Take 1/, expanded: false })
+          .click();
+        const tray = view.getByRole("list", { name: "Takes" });
+        await expect(tray.getByText("Saving", { exact: true })).toBeVisible();
+        await expect(tray.getByText(/^Saved(?: · Clipped .+)?$/)).toHaveCount(
+          0,
+        );
+        await expect(
+          tray.getByRole("button", { name: "Hear Take 1" }),
+        ).toHaveCount(0);
+        release.resolve();
+        await expect
+          .poll(
+            async () =>
+              (await rows()).map((x) => [
+                x.segment_index,
+                x.file_ack,
+                x.landed,
+              ]),
+            { timeout: 60_000 },
+          )
+          .toEqual([
+            [0, true, true],
+            [1, true, true],
+          ]);
+        await expect(roomPill(host)).toHaveText("Saved");
+        await expect(tray.getByText(/^Saved(?: · Clipped .+)?$/)).toBeVisible();
+        await expect(
+          tray.getByRole("button", { name: "Hear Take 1" }),
+        ).toBeVisible();
+      } finally {
+        release.resolve();
+      }
+    });
   });
 });

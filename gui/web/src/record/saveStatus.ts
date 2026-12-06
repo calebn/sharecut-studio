@@ -30,6 +30,25 @@ export type SegmentAckRow = RecordSegmentAck & {
   segment_index: number;
 };
 
+export function segmentCoverage(
+  rows: readonly SegmentAckRow[],
+  reportedCount = 0,
+) {
+  const observed = new Set<number>();
+  let expected = reportedCount;
+  for (const row of rows) {
+    observed.add(row.segment_index);
+    expected = Math.max(expected, row.segment_index + 1);
+  }
+  const complete = observed.size === expected;
+  const hasAllRows = complete && rows.length > 0;
+  return {
+    complete,
+    fileAck: hasAllRows && rows.every((row) => row.file_ack),
+    landed: hasAllRows && rows.every((row) => row.landed),
+  };
+}
+
 /**
  * `fresh` replaces the same segment in `known`; a known segment this pass has
  * not reached yet stays listed, so the list never drops a row mid-pass.

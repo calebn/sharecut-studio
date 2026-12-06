@@ -1,10 +1,15 @@
 import type { TakeClipping } from "./keeper/clipRegions";
 import { HOST_PARTICIPANT_ID } from "./roomPeople";
-import type { SegmentAckRow } from "./saveStatus";
+import { type SegmentAckRow, segmentCoverage } from "./saveStatus";
 import { clippingFromRows } from "./takeClippingRows";
 import type { RecordSnapshot, TakeState } from "./types";
 
-export type TakePersonStatus = "waiting" | "saving" | "saved" | "failed";
+export type TakePersonStatus =
+  | "waiting"
+  | "saving"
+  | "saving-indeterminate"
+  | "saved"
+  | "failed";
 
 export type TakeInput = {
   take: number;
@@ -35,14 +40,17 @@ function lengthOf(take: TakeState, snapshot: RecordSnapshot): number {
   return Math.max(0, (end - take.session_start_wall_ms - paused) / 1000);
 }
 
-function statusOf(rows: readonly SegmentAckRow[]): TakePersonStatus {
-  if (rows.length === 0) {
-    return "waiting";
-  }
+function statusOf(
+  rows: readonly SegmentAckRow[],
+  reportedCount?: number,
+): TakePersonStatus {
   if (rows.some((row) => row.land_failed)) {
     return "failed";
   }
-  return rows.every((row) => row.file_ack) ? "saved" : "saving";
+  const coverage = segmentCoverage(rows, reportedCount);
+  if (!coverage.complete) return "saving-indeterminate";
+  if (rows.length === 0) return "waiting";
+  return coverage.fileAck ? "saved" : "saving";
 }
 
 export function takeInputs(
@@ -62,11 +70,10 @@ export function takeInputs(
   return (snapshot.takes ?? []).map((take) => {
     const open =
       take.take_index === snapshot.take_index && snapshot.state !== "stopped";
+    const rows = segments.filter((row) => row.take_index === take.take_index);
+    const rowsOf = (id: string) =>
+      rows.filter((row) => row.participant_id === id);
     const people = take.consented_participant_ids.map((id) => {
-      const rows = segments.filter(
-        (row) =>
-          row.take_index === take.take_index && row.participant_id === id,
-      );
       const own =
         id === HOST_PARTICIPANT_ID &&
         clipping?.takeIndex === take.take_index &&
@@ -77,18 +84,27 @@ export function takeInputs(
       return {
         id,
         name: names.get(id) ?? id,
-        status: statusOf(rows),
+        status: statusOf(rowsOf(id), take.segment_reports?.[id]),
         ...(found ? { clipping: found } : {}),
       };
     });
-    const rows = segments.filter((row) => row.take_index === take.take_index);
+    const participantIds = new Set([
+      ...take.consented_participant_ids,
+      ...rows.map((row) => row.participant_id),
+    ]);
     return {
       take: take.take_index + 1,
       takeIndex: take.take_index,
       lengthSec: lengthOf(take, snapshot),
       open,
       people,
-      landed: rows.length > 0 && rows.every((row) => row.landed),
+      landed:
+        rows.length > 0 &&
+        [...participantIds].every((id) => {
+          const ownRows = rowsOf(id);
+          const coverage = segmentCoverage(ownRows, take.segment_reports?.[id]);
+          return coverage.complete && (ownRows.length === 0 || coverage.landed);
+        }),
     };
   });
 }
