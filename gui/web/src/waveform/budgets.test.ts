@@ -8,14 +8,22 @@ import {
   FetchGate,
   fetchLimit,
   holdBackMs,
+  RASTER_JOBS_OUTSTANDING,
+  RASTER_JOBS_OUTSTANDING_LITE,
+  rasterJobsLimit,
   trimOnShellChange,
   WAVEFORM_BUDGETS,
   waveformBudget,
 } from "./budgets";
+import {
+  resetWaveformQualityTierForTests,
+  setHardwareEnvironmentForTests,
+} from "./qualityTier";
 
 describe("waveform budgets", () => {
   afterEach(() => {
     useDawStore.getState().setShellBreakpoint("desktop");
+    resetWaveformQualityTierForTests();
   });
 
   it("re-trims registered caches when the shell changes", () => {
@@ -44,6 +52,32 @@ describe("waveform budgets", () => {
   it("allows 4 host fetches and 3 guest fetches", () => {
     expect(fetchLimit("/tmp/p.json")).toBe(4);
     expect(fetchLimit("share:tok")).toBe(3);
+  });
+
+  it("uses compact budgets and halved concurrency in lite mode", () => {
+    expect(waveformBudget("desktop", "standard")).toBe(
+      WAVEFORM_BUDGETS.desktop,
+    );
+    expect(waveformBudget("desktop", "lite")).toBe(WAVEFORM_BUDGETS.phone);
+    expect(waveformBudget("tablet", "lite")).toBe(WAVEFORM_BUDGETS.phone);
+    expect(fetchLimit("/tmp/p.json", "lite")).toBe(2);
+    expect(fetchLimit("share:tok", "lite")).toBe(2);
+    expect(rasterJobsLimit("standard")).toBe(RASTER_JOBS_OUTSTANDING);
+    expect(rasterJobsLimit("lite")).toBe(RASTER_JOBS_OUTSTANDING_LITE);
+    expect(rasterJobsLimit("lite")).toBe(2);
+
+    const cache = { trim: vi.fn() };
+    const stop = trimOnShellChange(cache);
+    try {
+      setHardwareEnvironmentForTests({ hardwareConcurrency: 2 });
+      expect(cache.trim).toHaveBeenCalledOnce();
+      expect(waveformBudget()).toBe(WAVEFORM_BUDGETS.phone);
+      expect(fetchLimit("/tmp/p.json")).toBe(2);
+      expect(fetchLimit("share:tok")).toBe(2);
+      expect(rasterJobsLimit()).toBe(2);
+    } finally {
+      stop();
+    }
   });
 });
 

@@ -2,9 +2,9 @@ import { errorMessage } from "../utils/apiError";
 import { type BitmapEntry, bitmapCache } from "./bitmapCache";
 import {
   RASTER_JOB_RETRIES,
-  RASTER_JOBS_OUTSTANDING,
   RASTER_RESTART_REARM_TILES,
   RASTER_WORKER_RESTARTS,
+  rasterJobsLimit,
 } from "./budgets";
 import { listenerSet } from "./listenerSet";
 import type {
@@ -18,7 +18,7 @@ import type { RasterBackend, RasterJob, RasterMode } from "./types";
 
 /**
  * Main-thread side of the raster worker. The worker starts lazily; at most
- * 4 jobs are outstanding. A queued job that is no longer wanted is dropped
+ * `rasterJobsLimit()` jobs are outstanding (4 standard, 2 in `"lite"` mode). A queued job that is no longer wanted is dropped
  * before sending (never render stale work), but a result that arrives after
  * it stopped being wanted is still cached. A crashed worker (`onerror`, e.g.
  * out of memory, or `onmessageerror`) is restarted up to
@@ -308,7 +308,7 @@ function pump(): void {
   }
   const dropped: string[] = [];
   const unsent: string[] = [];
-  while (sent.size < RASTER_JOBS_OUTSTANDING && queue.size > 0) {
+  while (sent.size < rasterJobsLimit() && queue.size > 0) {
     let best: RasterRequest | null = null;
     for (const [key, req] of queue) {
       if (!req.wanted()) {

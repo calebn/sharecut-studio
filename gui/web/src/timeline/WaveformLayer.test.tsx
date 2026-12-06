@@ -11,6 +11,10 @@ import {
   WAVEFORM_LAYER_PROPS,
 } from "../test/waveform";
 import { bitmapCache } from "../waveform/bitmapCache";
+import {
+  recordLongTaskForTests,
+  setHardwareEnvironmentForTests,
+} from "../waveform/qualityTier";
 import type { RasterRequest } from "../waveform/rasterClient";
 import type { StatusEntry } from "../waveform/types";
 
@@ -455,5 +459,39 @@ describe("WaveformLayer", () => {
     mount({ zoom: 100 });
     const fineAlpha = rasters()[0]!.job.edge[3];
     expect(coarseAlpha).toBeLessThan(fineAlpha!);
+  });
+
+  it("keeps HiDPI paint scale in standard mode and caps DPR to 1 in lite mode", () => {
+    vi.stubGlobal("devicePixelRatio", 2);
+    setHardwareEnvironmentForTests({
+      hardwareConcurrency: 8,
+      deviceMemory: 16,
+    });
+    const view = mount();
+    expect(view.tiles()[0]!.width).toBe(1024);
+    expect(view.tiles()[0]!.height).toBe(100);
+    expect(rasters()[0]!.job).toMatchObject({ cols: 1024, rows: 100 });
+
+    state.rasters = [];
+    act(() => {
+      setHardwareEnvironmentForTests({ hardwareConcurrency: 2 });
+    });
+    expect(view.tiles()[0]!.width).toBe(512);
+    expect(view.tiles()[0]!.height).toBe(50);
+    expect(rasters()[0]!.job).toMatchObject({ cols: 512, rows: 50 });
+
+    view.unmount();
+    state.rasters = [];
+    setHardwareEnvironmentForTests({
+      hardwareConcurrency: 8,
+      deviceMemory: 16,
+    });
+    recordLongTaskForTests(200, 100);
+    recordLongTaskForTests(200, 200);
+    recordLongTaskForTests(200, 300);
+    recordLongTaskForTests(200, 400);
+    const underPressure = mount();
+    expect(underPressure.tiles()[0]!.width).toBe(512);
+    expect(underPressure.tiles()[0]!.height).toBe(50);
   });
 });
