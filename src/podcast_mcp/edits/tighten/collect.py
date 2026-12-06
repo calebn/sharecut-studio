@@ -19,7 +19,11 @@ from podcast_mcp.util.timebase import SourceSec
 
 if TYPE_CHECKING:
     pass
-from podcast_mcp.edits.pause_floor import PeerTrackSpeechIndex, retained_pause_floor_sec
+from podcast_mcp.edits.pause_floor import (
+    PeerTrackSpeechIndex,
+    peer_speech_indexes,
+    retained_pause_floor_sec,
+)
 from podcast_mcp.edits.tighten.candidate import (
     _candidate_order,
     _count_skip,
@@ -45,6 +49,9 @@ from podcast_mcp.edits.tighten.lexicon import (
 )
 from podcast_mcp.edits.tighten.repeats import (
     _collect_repetition_candidates,
+)
+from podcast_mcp.edits.tighten.retakes import (
+    _collect_retake_candidates,
 )
 
 
@@ -217,7 +224,24 @@ def _collect_candidates(
     words = transcript.words
     candidates = _collect_filler_candidates(words, track_id, tighten, skip_counts=skip_counts)
     if bool(tighten.get("repetition_candidates", True)):
-        candidates.extend(_collect_repetition_candidates(words, track_id, tighten))
+        rep_candidates = _collect_repetition_candidates(words, track_id, tighten)
+        candidates.extend(rep_candidates)
+        if bool(tighten.get("retake_candidates", True)):
+            retake_peers = (
+                peer_indexes
+                if peer_indexes is not None or project is None or len(project.transcripts) < 2
+                else peer_speech_indexes(project)
+            )
+            candidates.extend(
+                _collect_retake_candidates(
+                    words,
+                    track_id,
+                    tighten,
+                    project=project,
+                    peer_indexes=retake_peers,
+                    existing_candidates=rep_candidates,
+                )
+            )
     for i, word in enumerate(words):
         if word.suppressed:
             continue

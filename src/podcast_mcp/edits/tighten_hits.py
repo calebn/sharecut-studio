@@ -18,6 +18,7 @@ from typing import Any
 from podcast_mcp.edits.cut_policy import review_kind, sound_kind
 from podcast_mcp.edits.tighten_reasons import (
     RESTART_PARTIAL_REASON_PREFIX,
+    RESTART_RETAKE_REASON_PREFIX,
     is_pause_reason,
     pause_gap_sec,
     reason_flags,
@@ -100,12 +101,15 @@ def why_line(decision: EditDecision, *, speaker_name: str | None) -> str | None:
             return None
         return f"{name} says “{word}” twice" if name else f"“{word}” is said twice"
     if kind == "restart":
-        if (decision.reason or "").startswith(RESTART_PARTIAL_REASON_PREFIX):
+        reason = decision.reason or ""
+        if reason.startswith(RESTART_PARTIAL_REASON_PREFIX):
             return (
                 f"{name} cuts off a word and says it again"
                 if name
                 else "A word is cut off and said again"
             )
+        if reason.startswith(RESTART_RETAKE_REASON_PREFIX):
+            return f"{name} redid this take" if name else "This take was redone"
         return f"{name} repeats a phrase" if name else "A phrase is repeated"
     if kind == "laugh":
         return "Might be a laugh; listen before cutting"

@@ -28,6 +28,7 @@ TIGHTEN_INTENSITY_PRESETS: Final[dict[str, dict[str, Any]]] = {
         "min_retained_pause_sec": 0.5,
         "min_retained_solo_pause_sec": 0.75,
         "repetition_candidates": False,
+        "retake_candidates": False,
         "acoustic_gap_filler": {"enabled": False},
     },
     "medium": {},
@@ -39,6 +40,7 @@ TIGHTEN_INTENSITY_PRESETS: Final[dict[str, dict[str, Any]]] = {
         "min_retained_solo_pause_sec": 0.3,
         "max_cut_risk_score": 0.8,
         "repetition_candidates": True,
+        "retake_candidates": True,
         "acoustic_gap_filler": {"enabled": True},
     },
 }

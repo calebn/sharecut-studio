@@ -361,6 +361,8 @@ Pipeline auto-tighten stays **off** (`tighten.enabled: false`) until the golden-
 | `tighten.apply_non_speech` | `true` | Run `apply_sound_actions`: apply each non-speech sound's suggested action in one undo step, independent of `tighten.enabled`; `false` leaves the sounds pending |
 | `tighten.intensity` | `medium` | `light` / `medium` / `aggressive` preset overlay applied at propose time |
 | `tighten.repetition_candidates` | `true` | Propose review-only `repetition:` / `restart:` hits (`light` turns this off) |
+| `tighten.retake_candidates` | `true` | Propose review-only `restart:retake:` hits for separated / multi-sentence retakes (`light` and `repetition_candidates: false` turn this off; never auto-applied) |
+| `tighten.retake_max_gap_sec` | `20.0` | Maximum gap (seconds) between Take 1 and Take 2 for separated retake detection |
 | `tighten.filler_words` | um, uh, erm, ah, like, you know, sort of, kind of | Lexicon; ASR words match with case and edge punctuation ignored (`Um.` = `um`) |
 | `tighten.discourse_markers` | like, you know, sort of, kind of | Demoted tokens (adjacent-token phrase match): candidates only with an adjacent true disfluency/repeat, pause ≥ `discourse_pause_sec`, or ASR confidence &lt; `discourse_confidence_max`. Missing key = defaults; `[]` disables demotion. |
 | `tighten.backchannels` | uh huh, uh-huh, mm hmm, mm-hmm, mm hm, mm-hm, mhm, uh-uh | Acknowledgments matched before fillers (split `Uh` + `-huh.` included) and never proposed; counted as `backchannel:{phrase}` skips. `[]` disables. |
