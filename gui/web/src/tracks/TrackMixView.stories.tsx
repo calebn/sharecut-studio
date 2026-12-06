@@ -242,6 +242,7 @@ export const NameAboveControlsAt320: Story = {
     ).toBeVisible();
     if (canvasElement.getBoundingClientRect().width === 0) return;
     const [long, , short] = mixRows(canvasElement);
+    if (!long || !short) throw new Error("Expected long and short mix rows");
     for (const row of [long, short]) {
       await expect(
         mixName(row).getBoundingClientRect().bottom,

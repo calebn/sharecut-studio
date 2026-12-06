@@ -212,8 +212,14 @@ function Live(props: SplitSpeakersProps) {
       setPhase("splitting");
     },
   };
+  const firstSession = one.sessions[0];
+  const firstSource = firstSession?.sources[0];
+  const manySession = many.sessions[0];
+  if (!firstSource || !manySession) {
+    throw new Error("Expected SplitSpeakers demo session fixtures");
+  }
   const recording: PrepareSource = {
-    ...one.sessions[0].sources[0],
+    ...firstSource,
     progress: 0.4,
     splitDetail: "About 1 min left",
   };
@@ -222,7 +228,7 @@ function Live(props: SplitSpeakersProps) {
       {...props}
       phase={phase}
       recording={recording}
-      voices={many.sessions[0].sources}
+      voices={manySession.sources}
       actions={actions}
       toast={toast}
       onUndo={() => {
@@ -283,10 +289,9 @@ export const NameVoices: Story = {
     await expect(
       canvas.getByRole("button", { name: "Hear voice 2" }),
     ).toBeVisible();
-    await userEvent.type(
-      canvas.getAllByLabelText(/^Speaker name/)[1],
-      "Anneke",
-    );
+    const secondName = canvas.getAllByLabelText(/^Speaker name/)[1];
+    if (!secondName) throw new Error("Expected second speaker name input");
+    await userEvent.type(secondName, "Anneke");
     await expect(
       canvas.getByRole("button", { name: "Hear Anneke" }),
     ).toBeVisible();

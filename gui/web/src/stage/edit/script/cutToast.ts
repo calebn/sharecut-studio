@@ -35,7 +35,9 @@ function cuttableHits(
   return findMatches(model.turns, words, false).filter(
     (hit) =>
       !hit.indices.some((index) => {
-        const key = wordKey(model.refs[index]);
+        const ref = model.refs[index];
+        if (!ref) return false;
+        const key = wordKey(ref);
         return cutKeys.has(key) || cutAway.has(key);
       }),
   );
@@ -48,7 +50,7 @@ export function navigableHits(
 ) {
   const { refs } = host.model;
   return cuttableHits(host, words, cutKeys).filter((hit) =>
-    hit.indices.every((index) => refs[index].wordIndex != null),
+    hit.indices.every((index) => refs[index]?.wordIndex != null),
   );
 }
 
@@ -104,7 +106,8 @@ function buildCutToast(
     const index = model.indexOf(ref);
     if (index === undefined) continue;
     cutKeys.add(wordKey(ref));
-    cutTexts.push(texts[index]);
+    const text = texts[index];
+    if (text !== undefined) cutTexts.push(text);
   }
   const words = cutTexts.join(" ");
   if (words === "") return null;

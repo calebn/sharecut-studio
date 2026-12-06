@@ -91,9 +91,13 @@ export const AfterCutNextOccurrence: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const [first] = await canvas.findAllByRole("button", { name: /^Let's/ });
+    if (!first) throw new Error("Expected Let's word button");
     await userEvent.click(first);
     const cut = first.getAttribute("data-word-key") ?? "";
     const [trackId, sourceId, wordIndex] = cut.split(":");
+    if (!trackId || wordIndex === undefined) {
+      throw new Error(`Unexpected word key: ${cut}`);
+    }
     const store = useDawStore.getState();
     store.setSelection(null);
     store.setAfterCut({
@@ -203,6 +207,7 @@ export const Speaker: Story = {
     const [name] = await canvas.findAllByRole("button", {
       name: "Mira, change speaker",
     });
+    if (!name) throw new Error("Expected Mira speaker button");
     await userEvent.click(name);
     await expect(
       await within(document.body).findByRole("radio", { name: /Mira/ }),

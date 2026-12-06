@@ -241,7 +241,9 @@ export const NeedsSpeakerNames: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const names = canvas.getAllByLabelText(/^Speaker name/);
-    await userEvent.type(names[0], "Maya");
+    const firstName = names[0];
+    if (!firstName) throw new Error("Expected speaker name input");
+    await userEvent.type(firstName, "Maya");
     await expect(
       canvas.getByRole("button", { name: "Hear Maya" }),
     ).toBeVisible();
@@ -462,6 +464,7 @@ export const Phone: Story = {
     // jsdom has no layout, so the stage reads as wide there; the browser runs the phone checks.
     if (canvasElement.getBoundingClientRect().width === 0) return;
     const heading = canvas.getAllByRole("heading", { level: 2 })[0];
+    if (!heading) throw new Error("Expected Getting ready heading");
     const summary = within(heading).getByRole("button", {
       name: /Getting ready: 1 of 5 done/,
     });

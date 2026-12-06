@@ -62,11 +62,12 @@ function entryOf(row: ShownRow): Entry | null {
   const rowEnd = utterance.timeline_end ?? rowStart;
   if (row.kind === "live") {
     const heard = heardWords(utterance);
-    if (heard.length === 0) return null;
+    const first = heard[0];
+    if (!first) return null;
     return {
       utterance,
       heard,
-      first: heard[0].start ?? 0,
+      first: first.start ?? 0,
       until: Math.max(
         ...heard.map(
           ({ word }) => word.timeline_end ?? word.timeline_start ?? 0,

@@ -139,7 +139,7 @@ export function pieceStart(piece: ScriptPiece): number {
     case "word":
       return piece.word.index;
     case "muted":
-      return piece.words[0].index;
+      return piece.words[0]?.index ?? 0;
     default:
       return piece.start;
   }
@@ -150,10 +150,22 @@ export function pieceEnd(piece: ScriptPiece): number {
     case "word":
       return piece.word.index;
     case "muted":
-      return piece.words[piece.words.length - 1].index;
+      return piece.words.at(-1)?.index ?? 0;
     default:
       return piece.end;
   }
+}
+
+export function pieceRange(pieces: readonly ScriptPiece[]): {
+  lo: number;
+  hi: number;
+} {
+  const first = pieces[0];
+  const last = pieces.at(-1);
+  return {
+    lo: first ? pieceStart(first) : -1,
+    hi: last ? pieceEnd(last) : -1,
+  };
 }
 
 const sameMark = (a: ScriptMark | undefined, b: ScriptMark | undefined) =>
@@ -175,21 +187,23 @@ export function piecesOf(
   let at = 0;
   while (at < words.length) {
     const word = words[at];
+    if (!word) break;
     const mark =
       word.mark?.kind === "cut" && showCutText && !word.mark.seamOnly
         ? undefined
         : word.mark;
     let next = at + 1;
-    while (
-      mark !== undefined &&
-      next < words.length &&
-      sameMark(mark, words[next].mark)
-    ) {
+    while (mark !== undefined && next < words.length) {
+      const candidate = words[next];
+      if (!candidate || !sameMark(mark, candidate.mark)) break;
       next += 1;
     }
     const run = words.slice(at, next);
+    const firstWord = run[0];
+    const lastWord = run.at(-1);
+    if (!firstWord || !lastWord) break;
     const text = run.map((w) => w.text).join(" ");
-    const span = { start: run[0].index, end: run[run.length - 1].index };
+    const span = { start: firstWord.index, end: lastWord.index };
     if (mark?.kind === "cut") {
       pieces.push({
         kind: "cut",
@@ -252,12 +266,15 @@ export function withEditing(
       pieceStart(piece) <= editing.end && pieceEnd(piece) >= editing.start,
   );
   if (touched.length === 0) return pieces;
+  const firstTouched = touched[0];
+  const lastTouched = touched.at(-1);
+  if (!firstTouched || !lastTouched) return pieces;
   const slot: ScriptPiece = {
     kind: "editing",
-    start: pieceStart(touched[0]),
-    end: pieceEnd(touched[touched.length - 1]),
+    start: pieceStart(firstTouched),
+    end: pieceEnd(lastTouched),
   };
-  const first = pieces.indexOf(touched[0]);
+  const first = pieces.indexOf(firstTouched);
   return [
     ...pieces.slice(0, first),
     slot,

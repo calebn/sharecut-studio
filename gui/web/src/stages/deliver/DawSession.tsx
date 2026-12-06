@@ -45,7 +45,7 @@ const destinations = {
 type Run =
   | { phase: "idle" | "running" }
   | { phase: "failed"; message: string }
-  | { phase: "done"; id: string };
+  | { phase: "done"; id: string | undefined };
 type Props = {
   projectPath: string;
   files: DeliverFiles;

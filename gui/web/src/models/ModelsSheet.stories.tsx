@@ -88,8 +88,10 @@ export const IPhoneTranscription: Story = {
     await expect(
       within(sheet).queryByRole("button", { name: /^Best/ }),
     ).toBeNull();
+    const firstCatalog = IOS_WHISPER_CATALOG[0];
+    if (!firstCatalog) throw new Error("Expected iOS Whisper catalog entry");
     await expect(
-      within(sheet).getByText(IOS_WHISPER_CATALOG[0].description),
+      within(sheet).getByText(firstCatalog.description),
     ).toBeVisible();
   },
 };

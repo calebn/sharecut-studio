@@ -46,9 +46,12 @@ export const Cards: Story = {
     await expect(args.onOpen).toHaveBeenCalledWith("garden", "prepare");
   },
 };
+const firstProject = PROJECTS[0];
+if (!firstProject) throw new Error("Expected first project fixture");
+
 export const Rows: Story = { args: { variant: "row" } };
 export const FolderMoved: Story = {
-  args: { projects: [PROJECTS[0], MISSING] },
+  args: { projects: [firstProject, MISSING] },
   play: async ({ args, canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(canvas.getByRole("button", { name: /^Find/ }));
@@ -57,7 +60,7 @@ export const FolderMoved: Story = {
   },
 };
 export const FolderMovedRemoves: Story = {
-  args: { projects: [PROJECTS[0], MISSING] },
+  args: { projects: [firstProject, MISSING] },
   play: async ({ args, canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(
@@ -69,12 +72,12 @@ export const FolderMovedRemoves: Story = {
 };
 /** The worst case for the card's action band: a two-line name. */
 export const FolderMovedLongName: Story = {
-  args: { projects: [PROJECTS[0], MISSING_LONG] },
+  args: { projects: [firstProject, MISSING_LONG] },
 };
 export const RowsFolderMoved: Story = {
-  args: { variant: "row", projects: [PROJECTS[0], MISSING] },
+  args: { variant: "row", projects: [firstProject, MISSING] },
 };
 export const RowsFolderMovedLongName: Story = {
-  args: { variant: "row", projects: [PROJECTS[0], MISSING_LONG] },
+  args: { variant: "row", projects: [firstProject, MISSING_LONG] },
   globals: { viewport: { value: "mobile390", isRotated: false } },
 };

@@ -65,11 +65,14 @@ export function findMatches(
   for (const group of byTranscript.values()) {
     let at = 0;
     while (at + needle.length <= group.length) {
-      if (needle.every((token, offset) => group[at + offset].key === token)) {
-        const [first, ...rest] = group
+      if (needle.every((token, offset) => group[at + offset]?.key === token)) {
+        const slice = group
           .slice(at, at + needle.length)
           .map((word) => word.index);
-        hits.push({ indices: [first, ...rest] });
+        const first = slice[0];
+        if (first !== undefined) {
+          hits.push({ indices: [first, ...slice.slice(1)] });
+        }
         at += needle.length;
       } else {
         at += 1;
@@ -126,22 +129,25 @@ export function replacementChanges(
   return hits.filter((hit) => {
     const old = hit.indices.map((index) => words.get(index)?.text ?? "");
     const parts = old.map(edges);
+    const firstBefore = parts[0]?.[0] ?? "";
+    const lastAfter = parts.at(-1)?.[2] ?? "";
     const made =
       old.length === next.length
         ? next.map((token, at) => {
             const [before, , after] = edges(token);
+            const part = parts[at];
             return (
-              (before ? "" : parts[at][0]) + token + (after ? "" : parts[at][2])
+              (before ? "" : (part?.[0] ?? "")) +
+              token +
+              (after ? "" : (part?.[2] ?? ""))
             );
           })
         : next.map((token, at) => {
             const [before, , after] = edges(token);
             return (
-              (at === 0 && !before ? parts[0][0] : "") +
+              (at === 0 && !before ? firstBefore : "") +
               token +
-              (at === next.length - 1 && !after
-                ? parts[parts.length - 1][2]
-                : "")
+              (at === next.length - 1 && !after ? lastAfter : "")
             );
           });
     return (

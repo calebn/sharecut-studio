@@ -39,16 +39,23 @@ export function playKeyAt(index: PlayIndex, sec: number): string {
   let hi = entries.length;
   while (lo < hi) {
     const mid = (lo + hi) >> 1;
-    if (entries[mid].start <= sec) lo = mid + 1;
+    const entry = entries[mid];
+    if (entry && entry.start <= sec) lo = mid + 1;
     else hi = mid;
   }
   const last = lo - 1;
   const playing: number[] = [];
-  for (let at = last; at >= 0 && reach[at] > sec; at--) {
-    if (entries[at].end > sec) playing.push(entries[at].index);
+  for (
+    let at = last;
+    at >= 0 && (reach[at] ?? Number.NEGATIVE_INFINITY) > sec;
+    at--
+  ) {
+    const entry = entries[at];
+    if (entry && entry.end > sec) playing.push(entry.index);
   }
   playing.sort((a, b) => a - b);
-  return `${playing.join(",")}|${last >= 0 ? entries[last].index : ""}`;
+  const lastEntry = last >= 0 ? entries[last] : undefined;
+  return `${playing.join(",")}|${lastEntry ? lastEntry.index : ""}`;
 }
 
 export type ScriptPlaybackProps = {

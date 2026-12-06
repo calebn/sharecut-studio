@@ -56,6 +56,7 @@ import {
   type FindHit,
   linkCuts,
   pieceEnd,
+  pieceRange,
   pieceStart,
   piecesOf,
   type ScriptCaret,
@@ -1087,11 +1088,13 @@ export const ScriptPane = forwardRef<ScriptPaneHandle, ScriptPaneProps>(
             : [],
         ),
       );
+      const firstSlot = slots[0];
+      const lastSlot = slots.at(-1);
       return {
-        editTurn: slots[0]?.turn ?? -1,
+        editTurn: firstSlot?.turn ?? -1,
         editSlot:
-          slots.length > 0
-            ? { start: slots[0].start, end: slots[slots.length - 1].end }
+          firstSlot && lastSlot
+            ? { start: firstSlot.start, end: lastSlot.end }
             : null,
       };
     }, [piecesByTurn]);
@@ -1109,10 +1112,7 @@ export const ScriptPane = forwardRef<ScriptPaneHandle, ScriptPaneProps>(
       return {
         stops: all,
         stopPos: new Map(all.map((stop, at) => [stop.start, at])),
-        ranges: piecesByTurn.map((pieces) => ({
-          lo: pieces.length > 0 ? pieceStart(pieces[0]) : -1,
-          hi: pieces.length > 0 ? pieceEnd(pieces[pieces.length - 1]) : -1,
-        })),
+        ranges: piecesByTurn.map(pieceRange),
         markTurns: marks,
       };
     }, [piecesByTurn]);
@@ -1127,13 +1127,13 @@ export const ScriptPane = forwardRef<ScriptPaneHandle, ScriptPaneProps>(
           ...(canSpeaker ? (["speaker"] as const) : []),
           ...(canSeekTurn ? (["time"] as const) : []),
         ];
-        const first = stopsOf(piecesByTurn[turnIndex])[0]?.start;
+        const first = stopsOf(piecesByTurn[turnIndex] ?? [])[0]?.start;
         if (controls.length === 0 || first === undefined) return;
         const at = stopPos.get(first) ?? 0;
         byTurn.set(turn.id, {
           controls,
           first,
-          before: at > 0 ? stops[at - 1].start : undefined,
+          before: at > 0 ? stops[at - 1]?.start : undefined,
         });
         byStop.set(first, turn.id);
       });
@@ -1365,7 +1365,8 @@ export const ScriptPane = forwardRef<ScriptPaneHandle, ScriptPaneProps>(
         let high = stops.length;
         while (low < high) {
           const middle = (low + high) >>> 1;
-          const word = registry.current.get(stops[middle].start);
+          const stop = stops[middle];
+          const word = stop && registry.current.get(stop.start);
           if (!word || !body.contains(word)) {
             low = middle + 1;
             continue;
@@ -1475,9 +1476,8 @@ export const ScriptPane = forwardRef<ScriptPaneHandle, ScriptPaneProps>(
           if (!el || !bodyRef.current?.contains(el)) return null;
           const now = live.current;
           const at = now.stopPos.get(Number(el.dataset.stop));
-          return at !== undefined && now.stops[at].kind === "word"
-            ? now.stops[at].start
-            : null;
+          const stop = at !== undefined ? now.stops[at] : undefined;
+          return stop?.kind === "word" ? stop.start : null;
         },
         stopAt: (x, y) => {
           const body = bodyRef.current;
@@ -1488,7 +1488,7 @@ export const ScriptPane = forwardRef<ScriptPaneHandle, ScriptPaneProps>(
             ?.closest<HTMLElement>("[data-stop]");
           if (hit && body.contains(hit)) {
             const at = now.stopPos.get(Number(hit.dataset.stop));
-            if (at !== undefined) return now.stops[at];
+            if (at !== undefined) return now.stops[at] ?? null;
           }
           const origin = body.getBoundingClientRect();
           const at = nearestStop(
@@ -1733,9 +1733,10 @@ export const ScriptPane = forwardRef<ScriptPaneHandle, ScriptPaneProps>(
             now.selection,
             vertical,
           );
-          if (!moved) return;
+          const movedStop = moved ? now.stops[moved.to] : undefined;
+          if (!moved || !movedStop) return;
           goalX.current = vertical?.goalX ?? null;
-          focusStop(now.stops[moved.to].start);
+          focusStop(movedStop.start);
           if (moved.selection) {
             now.props.onSelect?.(moved.selection);
           } else if (moved.caret !== undefined) {
@@ -2189,8 +2190,9 @@ export const ScriptPane = forwardRef<ScriptPaneHandle, ScriptPaneProps>(
         point.x - origin.left + body.scrollLeft,
         point.y - origin.top + body.scrollTop,
       );
-      if (at === null) return;
-      const next = dragEdge(now.stops, now.selection, edge, now.stops[at]);
+      const targetStop = at === null ? undefined : now.stops[at];
+      if (!targetStop) return;
+      const next = dragEdge(now.stops, now.selection, edge, targetStop);
       if (next) now.props.onSelect?.(next);
     };
 
@@ -2526,15 +2528,15 @@ export const ScriptPane = forwardRef<ScriptPaneHandle, ScriptPaneProps>(
             onScroll={() => reconcileViewport({ kind: "scroll" })}
           >
             {turns.map((turn, turnIndex) => {
-              const { lo, hi } = ranges[turnIndex];
+              const { lo, hi } = ranges[turnIndex] ?? { lo: -1, hi: -1 };
               return (
                 <TurnView
                   key={turn.id}
                   turn={turn}
-                  pieces={piecesByTurn[turnIndex]}
+                  pieces={piecesByTurn[turnIndex] ?? []}
                   continued={continuesSpeaker(turn, turns[turnIndex - 1])}
-                  playing={playingByTurn[turnIndex]}
-                  selection={selectionByTurn[turnIndex]}
+                  playing={playingByTurn[turnIndex] ?? []}
+                  selection={selectionByTurn[turnIndex] ?? null}
                   selectedCut={
                     selection?.kind === "cut" &&
                     markTurns.get(`cut:${selection.id}`)?.has(turnIndex)
@@ -2547,8 +2549,8 @@ export const ScriptPane = forwardRef<ScriptPaneHandle, ScriptPaneProps>(
                       ? selection.id
                       : undefined
                   }
-                  carets={caretsByTurn[turnIndex]}
-                  found={foundByTurn[turnIndex]}
+                  carets={caretsByTurn[turnIndex] ?? []}
+                  found={foundByTurn[turnIndex] ?? []}
                   tabStop={tabStop >= lo && tabStop <= hi ? tabStop : -1}
                   renderEditor={
                     turnIndex === editTurn ? renderEditor : undefined
@@ -2718,7 +2720,10 @@ const TurnView = memo(function TurnView({
               <Fragment key={w.index - turnBase}>
                 {at > 0 ? (
                   <Gap
-                    selected={gapSelected(piece.words[at - 1].index, w.index)}
+                    selected={gapSelected(
+                      piece.words[at - 1]?.index ?? w.index,
+                      w.index,
+                    )}
                   />
                 ) : null}
                 {carets.length > 0 ? (

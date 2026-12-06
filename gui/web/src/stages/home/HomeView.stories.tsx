@@ -128,8 +128,11 @@ export const SetupDownloading: Story = {
     },
   },
 };
+const firstRecent = RECENTS[0];
+if (!firstRecent) throw new Error("Expected recent project fixture");
+
 export const Opening: Story = {
-  args: { working: "Opening…", busyId: RECENTS[0].id },
+  args: { working: "Opening…", busyId: firstRecent.id },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByText("Opening…")).toBeVisible();
@@ -156,7 +159,7 @@ export const CardMenu: Story = {
     await userEvent.click(
       within(document.body).getByRole("menuitem", { name: "Remove from list" }),
     );
-    await expect(args.onRemoveProject).toHaveBeenCalledWith(RECENTS[0].id);
+    await expect(args.onRemoveProject).toHaveBeenCalledWith(firstRecent.id);
   },
 };
 export const AppMenu: Story = {

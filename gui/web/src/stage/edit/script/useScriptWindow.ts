@@ -68,7 +68,8 @@ export function useScriptWindow(
       let hi = firsts.length - 1;
       while (lo < hi) {
         const mid = (lo + hi + 1) >> 1;
-        if (firsts[mid] <= index) lo = mid;
+        const first = firsts[mid];
+        if (first !== undefined && first <= index) lo = mid;
         else hi = mid - 1;
       }
       return lo;

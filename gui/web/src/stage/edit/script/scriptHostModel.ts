@@ -90,11 +90,12 @@ export function scriptHostModelOf(
   for (const turn of model.turns) {
     for (const word of turn.words) {
       texts[word.index] = word.text;
+      const ref = model.refs[word.index];
       if (
         word.lowConfidence &&
         !silent.has(word.index) &&
-        model.refs[word.index]?.wordIndex != null &&
-        !cutAway.has(wordKey(model.refs[word.index]))
+        ref?.wordIndex != null &&
+        !cutAway.has(wordKey(ref))
       ) {
         unsure.push(word.index);
       }

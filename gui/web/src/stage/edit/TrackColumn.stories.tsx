@@ -209,6 +209,7 @@ export const Playing: Story = {
   },
   play: async ({ canvasElement }) => {
     const mira = canvasElement.querySelectorAll<HTMLElement>(".sys-track")[0];
+    if (!mira) throw new Error("Expected Mira track element");
     await waitFor(() =>
       expect(
         Number(mira.style.getPropertyValue("--sys-track-level")),

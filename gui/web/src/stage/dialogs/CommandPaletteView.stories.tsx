@@ -245,6 +245,7 @@ export const Groups: Story = {
     const gestures = within(dialog).getByRole("group", { name: "Gestures" });
     await expect(within(gestures).queryAllByRole("option")).toHaveLength(0);
     const undo = within(gestures).getAllByRole("listitem")[0];
+    if (!undo) throw new Error("Expected gesture list item");
     await expect(undo).toHaveTextContent("Two-finger tap: Undo");
     await userEvent.click(undo);
     await expect(args.onRun).toHaveBeenCalledTimes(1);

@@ -49,9 +49,12 @@ export function useDemoSessions(
         all.map((one) => {
           const at = one.sources.findIndex((source) => source.id === id);
           const to = direction === "up" ? at - 1 : at + 1;
-          if (at < 0 || to < 0 || to >= one.sources.length) return one;
+          const fromSource = one.sources[at];
+          const toSource = one.sources[to];
+          if (at < 0 || !fromSource || !toSource) return one;
           const next = [...one.sources];
-          [next[at], next[to]] = [next[to], next[at]];
+          next[at] = toSource;
+          next[to] = fromSource;
           return { ...one, sources: next };
         }),
       );

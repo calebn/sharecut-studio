@@ -338,9 +338,10 @@ export function ProjectCardList({
       End: last,
     };
     const next = keys[event.key];
-    if (next === undefined) return;
+    const target = next === undefined ? undefined : projects[next];
+    if (next === undefined || !target) return;
     event.preventDefault();
-    setActiveId(projects[next].id);
+    setActiveId(target.id);
     listRef.current
       ?.querySelectorAll<HTMLButtonElement>("[data-project-open]")
       [next]?.focus();

@@ -175,12 +175,15 @@ export const NoClipsOnTimeline: Story = {
   args: { hasClips: false, movable: new Set<string>() },
 };
 
+const firstParticipant = session.participants[0];
+if (!firstParticipant) throw new Error("Expected session participant fixture");
+
 export const NewTrackWithOneTrack: Story = {
   args: {
     tracks: [{ id: "t_ava", label: "Ava" }],
     session: {
       ...session,
-      participants: [session.participants[0]],
+      participants: [firstParticipant],
     },
   },
   play: async ({ canvasElement, args }) => {

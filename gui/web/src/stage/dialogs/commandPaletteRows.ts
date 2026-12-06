@@ -85,7 +85,7 @@ export function paletteCommands(
     .map((id) => COMMANDS[id])
     // The palette does not list itself.
     .filter(
-      (def) =>
+      (def): def is NonNullable<typeof def> =>
         def != null &&
         def.paletteRunnable !== false &&
         def.id !== "ui.toggleCommandPalette" &&

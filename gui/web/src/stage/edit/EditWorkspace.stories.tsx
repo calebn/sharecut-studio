@@ -100,6 +100,7 @@ export const SwitchAndReturn: Story = {
     );
     const zoomed = useDawStore.getState().zoomPxPerSec;
     const stages = canvas.getAllByRole("tablist", { name: "Stages" })[0];
+    if (!stages) throw new Error("Expected Stages tablist");
     await userEvent.click(within(stages).getByRole("tab", { name: /Review/ }));
     await waitFor(() =>
       expect(canvasElement.querySelector(".timeline-scroll")).toBeNull(),
@@ -476,9 +477,11 @@ export const TabletRangeHint: Story = {
     await expect(
       await canvas.findByRole("group", { name: "Tracks" }),
     ).toBeVisible();
-    await userEvent.click(
-      canvas.getAllByRole("button", { name: "Select range" })[0],
-    );
+    const selectRange = canvas.getAllByRole("button", {
+      name: "Select range",
+    })[0];
+    if (!selectRange) throw new Error("Expected Select range button");
+    await userEvent.click(selectRange);
   },
 };
 

@@ -15,7 +15,7 @@ export function bucketPeaks(
     const to = Math.floor(((bucket + 1) * peaks.length) / buckets);
     let loudest = 0;
     for (let index = from; index < to; index++) {
-      loudest = Math.max(loudest, peaks[index]);
+      loudest = Math.max(loudest, peaks[index] ?? 0);
     }
     folded.push(loudest);
   }

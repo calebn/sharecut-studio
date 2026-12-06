@@ -105,45 +105,48 @@ async function openMenu(canvasElement: HTMLElement, name: string) {
 }
 
 export const Project: Story = {
-  render: () => (
-    <Demo label="Project menu" trigger="Episode 14">
-      {(close) => (
-        <>
-          <MenuItem
-            onSelect={close}
-            shortcut={capsOf(verbOf("fixText").keys[0]).join(" ")}
-          >
-            <span className="sys-menu-field">
-              <SystemIcon name="text-cursor-input" size={16} />
-              <span className="sr-only">Rename project, </span>
-              <span className="sys-menu-field-text">Episode 14</span>
-            </span>
-          </MenuItem>
-          <MenuSection label="Recent">
-            <PlainRow icon="history" onSelect={close}>
-              Episode 13
+  render: () => {
+    const fixTextKey = verbOf("fixText").keys[0];
+    return (
+      <Demo label="Project menu" trigger="Episode 14">
+        {(close) => (
+          <>
+            <MenuItem
+              onSelect={close}
+              shortcut={fixTextKey ? capsOf(fixTextKey).join(" ") : undefined}
+            >
+              <span className="sys-menu-field">
+                <SystemIcon name="text-cursor-input" size={16} />
+                <span className="sr-only">Rename project, </span>
+                <span className="sys-menu-field-text">Episode 14</span>
+              </span>
+            </MenuItem>
+            <MenuSection label="Recent">
+              <PlainRow icon="history" onSelect={close}>
+                Episode 13
+              </PlainRow>
+              <PlainRow icon="history" onSelect={close}>
+                Pilot cut
+              </PlainRow>
+            </MenuSection>
+            <MenuSeparator />
+            <PlainRow icon="folder-open" onSelect={close}>
+              All projects
             </PlainRow>
-            <PlainRow icon="history" onSelect={close}>
-              Pilot cut
+            <PlainRow icon="settings" onSelect={close}>
+              Settings
             </PlainRow>
-          </MenuSection>
-          <MenuSeparator />
-          <PlainRow icon="folder-open" onSelect={close}>
-            All projects
-          </PlainRow>
-          <PlainRow icon="settings" onSelect={close}>
-            Settings
-          </PlainRow>
-          <PlainRow icon="plug" onSelect={close}>
-            Connect agent
-          </PlainRow>
-          <PlainRow icon="circle-help" onSelect={close}>
-            Help
-          </PlainRow>
-        </>
-      )}
-    </Demo>
-  ),
+            <PlainRow icon="plug" onSelect={close}>
+              Connect agent
+            </PlainRow>
+            <PlainRow icon="circle-help" onSelect={close}>
+              Help
+            </PlainRow>
+          </>
+        )}
+      </Demo>
+    );
+  },
   play: ({ canvasElement }) => openMenu(canvasElement, "Episode 14"),
 };
 
