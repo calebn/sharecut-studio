@@ -551,3 +551,37 @@ def test_build_track_audio_caches_skips_thread_pool_for_missing_or_serial(tmp_pa
         serial = build_track_audio_caches(project, ["host", "guest"], max_workers=1)
         assert list(serial) == ["host", "guest"]
         assert pools == []
+
+
+def test_build_track_audio_caches_skips_track_when_is_file_raises_permission_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    project = _decoded_project(tmp_path, "host", _speech_over_room(2))
+    locked_path = tmp_path / "raw" / "locked.wav"
+    project.timeline.tracks.append(
+        Track(
+            id="locked",
+            label="locked",
+            role=TrackRole.DIALOGUE,
+            media=MediaAsset(path="raw/locked.wav", duration_sec=2.0),
+        )
+    )
+
+    real_is_file = Path.is_file
+
+    def guarded_is_file(self: Path) -> bool:
+        if self == locked_path:
+            raise PermissionError(f"permission denied: {self}")
+        return real_is_file(self)
+
+    monkeypatch.setattr(Path, "is_file", guarded_is_file)
+
+    with caplog.at_level(logging.DEBUG, logger="podcast_mcp.edits.audio_cache"):
+        caches = build_track_audio_caches(project, ["locked", "host"])
+
+    assert list(caches) == ["host"]
+    assert any(
+        "audio cache skipped for track locked" in rec.getMessage()
+        and "permission denied" in rec.getMessage()
+        for rec in caplog.records
+    )

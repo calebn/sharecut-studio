@@ -329,10 +329,11 @@ def build_track_audio_caches(
     for tid in dict.fromkeys(track_ids):
         try:
             path = track_audio_path(project, tid)
+            is_file = path.is_file()
         except Exception as exc:
             log.debug("audio cache skipped for track %s: %s", tid, exc)
             continue
-        if not path.is_file():
+        if not is_file:
             log.debug("audio cache skipped for track %s: %s not found", tid, path)
             continue
         resolved.append((tid, path))
