@@ -20,6 +20,7 @@ def submit_pipeline_mutation(
     before: str | None = None,
     after: str | None = None,
     operation: str | None = None,
+    on_committed: Callable[[FileRevision | None], None] | None = None,
 ) -> T:
     """Apply an undoable pipeline mutation through the document dispatcher."""
     from podcast_mcp.services.document_sync import SystemHistorySpec, submit_system_mutation
@@ -36,6 +37,7 @@ def submit_pipeline_mutation(
             after=after or f"after {label}",
             operation=operation,
         ),
+        on_committed=on_committed,
     )
 
 

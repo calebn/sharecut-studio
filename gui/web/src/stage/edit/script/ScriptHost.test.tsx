@@ -6,13 +6,16 @@ import {
   screen,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { NOTICE_SETTLE_MS } from "../../../hooks/useTranscriptStaleNotice";
 import { useDawStore } from "../../../state/dawStore";
 import {
+  reconcileOnly,
   scriptUtterance,
   scriptUtterances,
   scriptWord,
   seedScript,
+  setTranscriptLoading,
   transcribeRun,
 } from "../../../test/scriptHostKit";
 import {
@@ -24,6 +27,11 @@ import { useScriptModel } from "./useScriptModel";
 
 const seekTransport = vi.hoisted(() => vi.fn());
 vi.mock("../../../commands/seek", () => ({ seekTransport }));
+const runPointerCommand = vi.hoisted(() => vi.fn());
+vi.mock("../../../commands/pointer", () => ({ runPointerCommand }));
+const lastProps = vi.hoisted(() => ({
+  current: null as null | import("../../../system/ScriptPane").ScriptPaneProps,
+}));
 const paneRenders = vi.hoisted(() => vi.fn());
 vi.mock("../../../system/ScriptPane", async (original) => {
   const actual = await original<typeof import("../../../system/ScriptPane")>();
@@ -35,6 +43,7 @@ vi.mock("../../../system/ScriptPane", async (original) => {
       import("../../../system/ScriptPane").ScriptPaneProps
     >((props, ref) => {
       paneRenders();
+      lastProps.current = props;
       return <actual.ScriptPane {...props} ref={ref} />;
     }),
   };
@@ -127,8 +136,137 @@ describe("ScriptHost statuses", () => {
     const onUpdate = vi.fn();
     render(<ScriptHost status={{ kind: "outOfDate", onUpdate }} />);
     expect(screen.getByText("Transcript out of date")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Update" }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Update transcript" }),
+    );
     expect(onUpdate).toHaveBeenCalledOnce();
+  });
+});
+
+describe("ScriptHost transcript out of date from the store", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    runPointerCommand.mockReset();
+    useDawStore.setState({ activityJob: null, renderPreviewBusy: false });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const settled = () => {
+    act(() => {
+      vi.advanceTimersByTime(NOTICE_SETTLE_MS);
+    });
+  };
+  const notice = () => screen.queryByText("Transcript out of date");
+
+  it("shows the notice when the words are ready and the reconcile has stayed stale", () => {
+    seedScript({ project: reconcileOnly() });
+    render(<ScriptHost />);
+    expect(notice()).toBeNull();
+    settled();
+    expect(notice()).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Update transcript" }),
+    ).toHaveTextContent("Update");
+  });
+
+  it("lets loading, transcribing and empty win over the store notice and the prop", () => {
+    seedScript({ project: reconcileOnly(), utterances: [] });
+    const { unmount } = render(
+      <ScriptHost status={{ kind: "outOfDate", onUpdate: () => {} }} />,
+    );
+    settled();
+    expect(notice()).toBeNull();
+    expect(screen.getByText("No transcript yet")).toBeInTheDocument();
+    unmount();
+
+    seedScript({ project: reconcileOnly() });
+    useDawStore.setState({ pipelineJob: transcribeRun() });
+    const second = render(
+      <ScriptHost status={{ kind: "outOfDate", onUpdate: () => {} }} />,
+    );
+    settled();
+    expect(notice()).toBeNull();
+    expect(screen.getByText("Transcribing")).toBeInTheDocument();
+    second.unmount();
+
+    seedScript({ project: reconcileOnly() });
+    setTranscriptLoading(true);
+    render(<ScriptHost />);
+    settled();
+    expect(notice()).toBeNull();
+  });
+
+  it("leaves Fix text, replace, cut and speaker available while the notice shows", () => {
+    seedScript({ project: reconcileOnly() });
+    render(<ScriptHost />);
+    settled();
+    expect(notice()).toBeInTheDocument();
+    expect(lastProps.current?.onFixText).toBeDefined();
+    expect(lastProps.current?.onSpeaker).toBeDefined();
+  });
+
+  it("keeps an open Fix field when the notice appears", async () => {
+    seedScript({ project: reconcileOnly() });
+    render(<ScriptHost />);
+    await userEvent.click(word("friends"));
+    await userEvent.keyboard("{Enter}");
+    expect(
+      screen.getByRole("textbox", { name: /^Fix text/ }),
+    ).toBeInTheDocument();
+    settled();
+    expect(notice()).toBeInTheDocument();
+    expect(
+      screen.getByRole("textbox", { name: /^Fix text/ }),
+    ).toBeInTheDocument();
+  });
+
+  it("runs Refresh mix once, as a manual command, and moves focus to Find", async () => {
+    seedScript({ project: reconcileOnly() });
+    render(<ScriptHost />);
+    settled();
+    const update = screen.getByRole("button", { name: "Update transcript" });
+    update.focus();
+    await userEvent.click(update);
+    expect(runPointerCommand).toHaveBeenCalledTimes(1);
+    expect(runPointerCommand).toHaveBeenCalledWith("render.refreshMix", {
+      subject: "transcript",
+    });
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: /^Find/ }),
+    );
+  });
+
+  it("moves focus to Find even when the click never focused the button", () => {
+    seedScript({ project: reconcileOnly() });
+    render(<ScriptHost />);
+    settled();
+    (document.activeElement as HTMLElement | null)?.blur();
+    expect(document.activeElement).toBe(document.body);
+    fireEvent.click(screen.getByRole("button", { name: "Update transcript" }));
+    expect(runPointerCommand).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: /^Find/ }),
+    );
+  });
+
+  it("leaves focus alone when it sits on a word outside the notice", () => {
+    seedScript({ project: reconcileOnly() });
+    render(<ScriptHost />);
+    settled();
+    word("friends").focus();
+    fireEvent.click(screen.getByRole("button", { name: "Update transcript" }));
+    expect(document.activeElement).toBe(word("friends"));
+  });
+
+  it("drops the notice as soon as a render starts", () => {
+    seedScript({ project: reconcileOnly() });
+    render(<ScriptHost />);
+    settled();
+    expect(notice()).toBeInTheDocument();
+    act(() => useDawStore.setState({ renderPreviewBusy: true }));
+    expect(notice()).toBeNull();
   });
 });
 

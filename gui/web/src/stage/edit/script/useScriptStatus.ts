@@ -7,7 +7,6 @@ export const selectTranscriptLoading = (
   s: ReturnType<typeof useDawStore.getState>,
 ) => s.project?.meta.hydration?.transcript_words === false;
 
-/** The Script's state from the store; the host adds Out of date from its `status` prop. */
 export function useScriptStatus(
   hasWords: boolean,
   onTranscribe: (() => void) | undefined,
