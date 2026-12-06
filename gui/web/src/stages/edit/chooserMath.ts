@@ -39,10 +39,10 @@ export const CHOOSER_BASE_REM_PX = 16;
 /** The most chips drawn at once, including navigation. */
 export const CHOOSER_MAX_CHIPS = 5;
 
-export function chooserPageSizes(total: number): number[] {
+export function chooserPageSizes(total: number): [number, ...number[]] {
   if (total <= CHOOSER_MAX_CHIPS) return [total];
   const edgeCapacity = CHOOSER_MAX_CHIPS - 1;
-  const sizes = [edgeCapacity];
+  const sizes: [number, ...number[]] = [edgeCapacity];
   let remaining = total - edgeCapacity;
   while (remaining > edgeCapacity) {
     const middleCapacity = CHOOSER_MAX_CHIPS - 2;
@@ -147,7 +147,7 @@ export function layoutChips(
       y: finger.y + rise - Math.sign(rise) * sag * t * t,
     };
   });
-  const middle = (xs[0] + xs[xs.length - 1]) / 2;
+  const middle = ((xs[0] ?? Number.NaN) + (xs.at(-1) ?? Number.NaN)) / 2;
   const captionHalf = Math.min(
     (CHOOSER_CAPTION_HALF_PX * rem) / CHOOSER_BASE_REM_PX,
     (bounds.right - bounds.left) / 2 - CHOOSER_EDGE_PX,

@@ -122,6 +122,26 @@ describe("chooserTargetsOf", () => {
     expect(targets.map((t) => t.id)).toEqual(["1", "2", "0"]);
   });
 
+  it("keeps stable preference order when first-page positions and priorities coincide", () => {
+    const hits = Array.from({ length: 6 }, (_, i) =>
+      hit("clip", { x: 100, time: i + 1, selected: i === 2 }),
+    );
+    const targets = chooserTargetsOf(hits);
+    expect(targets.map(({ id }) => id)).toEqual(["2", "0", "1", "3", "4", "5"]);
+    expect(targets.map(({ label }) => label)).toEqual([
+      "00:03.000, selected",
+      "00:01.000",
+      "00:02.000",
+      "00:04.000",
+      "00:05.000",
+      "00:06.000",
+    ]);
+  });
+
+  it("has no targets for an empty hit snapshot", () => {
+    expect(chooserTargetsOf([])).toEqual([]);
+  });
+
   it("labels each target by its name and time, leaving out a name that repeats its kind", () => {
     const labels = (...hits: ResolvedHit[]) =>
       chooserTargetsOf(hits).map((t) => t.label);

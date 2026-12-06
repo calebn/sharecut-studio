@@ -68,27 +68,31 @@ function labelOf(hit: ResolvedHit, timeOverride?: string): string {
 function trackColorOf(element: Element): number {
   const row = element.closest<HTMLElement>(".lane-row[data-track-id]");
   const tracks = useDawStore.getState().project?.tracks ?? [];
-  const index = tracks.findIndex((t) => t.id === row?.dataset.trackId);
-  return index < 0 ? 0 : laneColorIndex(tracks[index].role, index);
+  for (const [index, track] of tracks.entries()) {
+    if (track.id === row?.dataset.trackId)
+      return laneColorIndex(track.role, index);
+  }
+  return 0;
 }
+
+type IndexedHit = { index: number; hit: ResolvedHit };
 
 /**
  * Keep distinct kinds first because chips of one kind share an icon.
  */
-function preferredIndices(
-  hits: readonly ResolvedHit[],
+function preferredHits(
+  all: readonly IndexedHit[],
   count: number,
-): number[] {
-  const all = hits.map((_, index) => index);
+): IndexedHit[] {
   const seen = new Set<ChooserKind>();
-  const firstOfKind = all.filter((index) => {
-    const kind = CHOOSER_KIND[hits[index].candidate.kind];
+  const firstOfKind = all.filter(({ hit }) => {
+    const kind = CHOOSER_KIND[hit.candidate.kind];
     if (seen.has(kind)) return false;
     seen.add(kind);
     return true;
   });
   const ranked = [
-    ...all.filter((index) => hits[index].candidate.selected),
+    ...all.filter(({ hit }) => hit.candidate.selected),
     ...firstOfKind,
     ...all,
   ];
@@ -114,28 +118,30 @@ function timeTag(sec: number, digits: number): string {
  * edits are follow-ups). Returns a map from hit index to tag, empty unless two
  * or more points are kept.
  */
-function pointTags(
-  kept: readonly number[],
-  hits: readonly ResolvedHit[],
-): Map<number, string> {
-  const points = kept.filter(
-    (index) => CHOOSER_KIND[hits[index].candidate.kind] === "envelope-point",
+function pointTags(page: readonly IndexedHit[]): Map<number, string> {
+  const points = page.filter(
+    ({ hit }) => CHOOSER_KIND[hit.candidate.kind] === "envelope-point",
   );
   const tags = new Map<number, string>();
   if (points.length < 2) return tags;
-  const distinct = (texts: string[]) => new Set(texts).size === texts.length;
-  const details = points.map((index) => hitDetail(hits[index].element));
-  const gains = details.every((detail) => detail)
-    ? details.map((detail) => `${detail}${MULTIPLY}`)
-    : null;
+  const distinct = (pairs: readonly { text: string }[]) =>
+    new Set(pairs.map(({ text }) => text)).size === pairs.length;
+  const gains = points.flatMap(({ index, hit }) => {
+    const detail = hitDetail(hit.element);
+    return detail ? [{ index, text: `${detail}${MULTIPLY}` }] : [];
+  });
   const byTime = [0, 1, 3]
     .map((digits) =>
-      points.map((index) => timeTag(hitTimeSec(hits[index].element), digits)),
+      points.map(({ index, hit }) => ({
+        index,
+        text: timeTag(hitTimeSec(hit.element), digits),
+      })),
     )
     .find(distinct);
-  const texts = gains && distinct(gains) ? gains : byTime;
-  if (!texts) return tags;
-  points.forEach((index, i) => tags.set(index, texts[i]));
+  const pairs =
+    gains.length === points.length && distinct(gains) ? gains : byTime;
+  if (!pairs) return tags;
+  for (const { index, text } of pairs) tags.set(index, text);
   return tags;
 }
 
@@ -148,28 +154,25 @@ export function chooserTargetsOf(
   hits: readonly ResolvedHit[],
 ): ChooserTarget[] {
   const sizes = chooserPageSizes(hits.length);
-  const kept = preferredIndices(hits, sizes[0]).sort(
+  const all = hits.map((hit, index) => ({ index, hit }));
+  const kept = preferredHits(all, sizes[0]).sort(
     (a, b) =>
-      hits[a].candidate.x - hits[b].candidate.x ||
-      hits[b].candidate.priority - hits[a].candidate.priority,
+      a.hit.candidate.x - b.hit.candidate.x ||
+      b.hit.candidate.priority - a.hit.candidate.priority,
   );
-  const rest = hits.flatMap((_, index) =>
-    kept.includes(index) ? [] : [index],
-  );
+  const rest = all.filter((item) => !kept.includes(item));
   const ordered = [...kept, ...rest];
   const tags = new Map<number, string>();
   let offset = 0;
   for (const size of sizes) {
     for (const [index, tag] of pointTags(
       ordered.slice(offset, offset + size),
-      hits,
     )) {
       tags.set(index, tag);
     }
     offset += size;
   }
-  return ordered.map((index) => {
-    const hit = hits[index];
+  return ordered.map(({ index, hit }) => {
     const tag = tags.get(index);
     return {
       id: String(index),
