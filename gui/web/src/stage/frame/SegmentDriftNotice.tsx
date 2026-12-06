@@ -11,6 +11,10 @@ import { useDaw } from "../../state/useDaw";
 import { FRAME_ALERT_PRIORITY, useFrameAlert } from "./useFrameAlert";
 
 type NewerSegment = { id: string; name: string; version: number };
+type Dismissed = { scope: string; versions: ReadonlySet<string> };
+
+const versionKey = ({ id, version }: NewerSegment) =>
+  JSON.stringify([id, version]);
 
 function newerSegments(
   report: readonly SegmentDriftRow[],
@@ -47,7 +51,7 @@ export function SegmentDriftNotice({ guestShare }: { guestShare: boolean }) {
     key: string;
     segments: NewerSegment[];
   } | null>(null);
-  const [dismissed, setDismissed] = useState<string | null>(null);
+  const [dismissed, setDismissed] = useState<Dismissed | null>(null);
   const key = JSON.stringify([
     path,
     epoch,
@@ -88,16 +92,18 @@ export function SegmentDriftNotice({ guestShare }: { guestShare: boolean }) {
     return () => controller.abort();
   }, [enabled, key, path]);
 
-  const segments = enabled && report?.key === key ? report.segments : [];
-  const identity = JSON.stringify([
-    path,
-    epoch,
-    segments.map(({ id, version }) => [id, version]),
-  ]);
+  const scope = JSON.stringify([path, epoch]);
+  const acknowledged = dismissed?.scope === scope ? dismissed.versions : null;
+  const segments =
+    enabled && report?.key === key
+      ? report.segments.filter(
+          (segment) => !acknowledged?.has(versionKey(segment)),
+        )
+      : [];
   const first = segments[0];
   useFrameAlert(
     FRAME_ALERT_PRIORITY.offer + 1,
-    first && dismissed !== identity
+    first
       ? {
           state: "needs-you",
           title:
@@ -107,7 +113,14 @@ export function SegmentDriftNotice({ guestShare }: { guestShare: boolean }) {
           detail: "This episode keeps its inserted audio.",
           action: {
             label: "Keep current audio",
-            onAction: () => setDismissed(identity),
+            onAction: () =>
+              setDismissed({
+                scope,
+                versions: new Set([
+                  ...(acknowledged ?? []),
+                  ...segments.map(versionKey),
+                ]),
+              }),
           },
         }
       : null,
