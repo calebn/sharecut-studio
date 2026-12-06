@@ -21,7 +21,7 @@ Read **[docs/transcript-workflow.md](../../docs/transcript-workflow.md)** for th
 | 3 | Refine — context/grammar fixes | **podcast-transcript-refine** | `require_transcript_refine` (agent clears via `refine-done`) |
 | 4 | Escalate — one span, listen-first | **podcast-transcript-audition** | On demand from refine |
 
-Quick single-word fix: **podcast-transcript-correct** (use refine for batches).
+Quick single-word fix: **podcast-transcript-correct** (use refine for batches). CLI word and phrase corrections, suppression/automatic changes, and cleanup batches use the same named document commands as MCP.
 
 ## Full pipeline checkpoint
 

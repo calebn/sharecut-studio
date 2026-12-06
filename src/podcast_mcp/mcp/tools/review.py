@@ -49,10 +49,16 @@ def list_session_suggestions_tool(project_path: str, status: str = "") -> str:
 
 def skip_session_suggestion_tool(project_path: str, suggestion_id: str) -> str:
     """Skip a pending staged session (one undo step). Refuses one that is not pending."""
-    from podcast_mcp.services.document import SessionSuggestionService
+    from podcast_mcp.services.document_sync import submit_host_command_result
 
-    ws = ProjectWorkspace.open(project_path)
-    return to_json(SessionSuggestionService(ws).skip(suggestion_id))
+    return to_json(
+        submit_host_command_result(
+            project_path,
+            "SkipSessionSuggestion",
+            {"suggestion_id": suggestion_id},
+            client_id="mcp:host",
+        )
+    )
 
 
 def accept_session_suggestion_tool(
@@ -121,10 +127,16 @@ def select_session_take_tool(project_path: str, suggestion_id: str, take_index: 
     (track_not_recorded), a range that changed (stale_anchor) and anything else accepting that
     take refuses. Choosing the take already chosen changes nothing.
     """
-    from podcast_mcp.services.document import SessionSuggestionService
+    from podcast_mcp.services.document_sync import submit_host_command_result
 
-    ws = ProjectWorkspace.open(project_path)
-    return to_json(SessionSuggestionService(ws).select_take(suggestion_id, take_index))
+    return to_json(
+        submit_host_command_result(
+            project_path,
+            "SelectSessionTake",
+            {"suggestion_id": suggestion_id, "take_index": take_index},
+            client_id="mcp:host",
+        )
+    )
 
 
 def hear_session_suggestion_tool(

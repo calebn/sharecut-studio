@@ -92,11 +92,16 @@ def review_skip_session_suggestion_cmd(
     suggestion_id: str = typer.Option(..., "--id", help="Suggestion id from session-suggestions"),
 ) -> None:
     """Skip a pending staged session. Its recordings stay in the project."""
-    from podcast_mcp.services.document import SessionSuggestionService
+    from podcast_mcp.services.document_sync import submit_host_command_result
 
-    ws = ProjectWorkspace.open(project)
     try:
-        row = SessionSuggestionService(ws).skip(suggestion_id)
+        row = submit_host_command_result(
+            project,
+            "SkipSessionSuggestion",
+            {"suggestion_id": suggestion_id},
+            client_id=cli_actor(),
+            role="cli",
+        )
     except CodedError as exc:
         typer.echo(describe_error(exc), err=True)
         raise typer.Exit(1) from exc
@@ -136,11 +141,16 @@ def review_select_session_take_cmd(
     that is not pending, an insert, an unknown take, a take that did not record every track and
     a range that has changed.
     """
-    from podcast_mcp.services.document import SessionSuggestionService
+    from podcast_mcp.services.document_sync import submit_host_command_result
 
-    ws = ProjectWorkspace.open(project)
     try:
-        result = SessionSuggestionService(ws).select_take(suggestion_id, take)
+        result = submit_host_command_result(
+            project,
+            "SelectSessionTake",
+            {"suggestion_id": suggestion_id, "take_index": take},
+            client_id=cli_actor(),
+            role="cli",
+        )
     except CodedError as exc:
         typer.echo(describe_error(exc), err=True)
         raise typer.Exit(1) from exc

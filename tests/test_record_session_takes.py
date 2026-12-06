@@ -17,11 +17,13 @@ from podcast_mcp.mcp.tools.review import (
     accept_session_suggestion_tool,
     list_session_takes_tool,
     select_session_take_tool,
+    skip_session_suggestion_tool,
 )
-from podcast_mcp.models import Transcript, TranscriptWord
+from podcast_mcp.models import Transcript, TranscriptWord, load_project
 from podcast_mcp.project.history.summary import format_history_group_title
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import HistoryService, PlayService
+from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.util.coded_error import CodedValueError
 from test_record_replace_accept import SID, _everything, _stage_replace, _words
 from test_record_session_preview import (
@@ -535,6 +537,68 @@ def test_mcp_lists_and_picks(ws, minimal_project) -> None:
     assert picked["selected_take"] == 0
     accepted = json.loads(accept_session_suggestion_tool(str(minimal_project), sid))
     assert (accepted["take_index"], accepted["discarded_takes"]) == (0, [1, 2])
+
+
+@pytest.mark.parametrize("surface", ["cli", "mcp"])
+def test_staged_session_decisions_journal_the_named_commands(ws, surface) -> None:
+    sid = _replace(ws, 3.0, 5.0, THREE_TAKES)
+    project = str(ws.path)
+    store = DocumentSyncService.open(ws.path).store
+    start = len(store.commands_after(0))
+
+    def select(take: int) -> dict:
+        if surface == "mcp":
+            return json.loads(select_session_take_tool(project, sid, take))
+        result = CLI.invoke(
+            cli_app,
+            [
+                "review",
+                "select-session-take",
+                "--project",
+                project,
+                "--id",
+                sid,
+                "--take",
+                str(take),
+            ],
+        )
+        assert result.exit_code == 0, result.output
+        return json.loads(result.stdout)
+
+    def skip() -> dict:
+        if surface == "mcp":
+            return json.loads(skip_session_suggestion_tool(project, sid))
+        result = CLI.invoke(
+            cli_app, ["review", "skip-session-suggestion", "--project", project, "--id", sid]
+        )
+        assert result.exit_code == 0, result.output
+        return json.loads(result.stdout)
+
+    picked = select(0)
+    assert picked["selected_take"] == 0
+    chosen = load_project(ws.path)
+    assert chosen.editorial.session_suggestions[0].selected_take == 0
+    assert select(0) == picked
+    assert load_project(ws.path).history.head_id() == chosen.history.head_id()
+    skipped = skip()
+    assert skipped["status"] == "skipped"
+    saved = load_project(ws.path)
+    assert saved.editorial.session_suggestions[0].status == "skipped"
+    assert (
+        saved.editorial.session_suggestions[0].takes
+        == chosen.editorial.session_suggestions[0].takes
+    )
+
+    rows = store.commands_after(0)[start:]
+    assert [row["type"] for row in rows] == [
+        "SelectSessionTake",
+        "SelectSessionTake",
+        "SkipSessionSuggestion",
+    ]
+    assert [row["role"] for row in rows] == ["cli" if surface == "cli" else "agent"] * 3
+    assert [row["payload"]["result"] for row in rows] == [picked, picked, skipped]
+    assert all(row["payload"]["suggestion_id"] == sid for row in rows)
+    assert [row["payload"]["take_index"] for row in rows[:2]] == [0, 0]
 
 
 def test_the_gui_routes_list_and_pick(ws) -> None:

@@ -426,8 +426,10 @@ them with a warning, or use Studio Re-transcribe, which names the edited tracks 
 **What counts as an edit:** `user_edited` is set by `TranscriptService` (`correct_word`,
 `correct_phrase`, `set_word_suppressed`, `set_word_automatic`, `set_words_ignored`, `verify_transcript`, transcript cleanup),
 which MCP tools, CLI (`podcast transcript correct`, `correct-phrase`, `suppress-word`,
-`cleanup-batch`) and Studio document commands all
-use, and only when the words actually changed. Automated passes stay unmarked on
+`cleanup-batch`) and Studio all reach through their named document commands.
+The commands validate the same typed payloads on each surface (for example, correction
+text must be valid plain text and cleanup entries must have text strings). The flag is
+set only when the words actually changed. Automated passes stay unmarked on
 purpose because re-running the pipeline re-derives them: precorrect (glossary and
 cross-track), reconciliation, speaker attribution, audio-quality and bleed
 suppression, and transcript sync. Editing `episode.sharecut` by hand is not
