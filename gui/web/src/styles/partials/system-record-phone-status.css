@@ -1,0 +1,24 @@
+.sys-room-view[data-width="phone"]:not([data-embedded]) .sys-pill {
+  flex: none;
+  max-inline-size: 100%;
+  margin-inline-start: auto;
+}
+
+.sys-room-view[data-width="phone"]:not([data-embedded]) .sys-pill-text {
+  min-inline-size: 0;
+}
+
+.sys-room-view[data-width="phone"]:not([data-embedded])
+  .sys-room-view-header
+  > .sys-pill {
+  block-size: auto;
+  min-block-size: var(--control-height-compact);
+}
+
+.sys-room-view[data-width="phone"]:not([data-embedded])
+  .sys-room-view-header
+  > .sys-pill
+  > .sys-pill-text {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

@@ -1295,16 +1295,6 @@
   white-space: normal;
 }
 
-.sys-room-view[data-width="phone"]:not([data-embedded]) .sys-pill {
-  flex: none;
-  max-inline-size: 100%;
-  margin-inline-start: auto;
-}
-
-.sys-room-view[data-width="phone"]:not([data-embedded]) .sys-pill-text {
-  min-inline-size: 0;
-}
-
 .sys-room-view[data-width="phone"] .sys-room-view-stage,
 .sys-room-view[data-width="phone-landscape"] .sys-room-view-stage {
   gap: var(--space-3);
