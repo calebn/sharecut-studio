@@ -197,6 +197,17 @@ class TightenProposal:
         }
 
 
+def _working_edit_decisions_copy(
+    project: EpisodeProject, edit_decisions: list[EditDecision]
+) -> EpisodeProject:
+    """Shallow-copy ``project`` and ``editorial`` with freshly copied ``edit_decisions``."""
+    editorial = project.editorial.model_copy()
+    editorial.__dict__["edit_decisions"] = [e.model_copy(deep=True) for e in edit_decisions]
+    working = project.model_copy()
+    working.__dict__["editorial"] = editorial
+    return working
+
+
 def _apply_and_coalesce_cuts(
     project: EpisodeProject,
     resolved: list[Any],
@@ -209,10 +220,9 @@ def _apply_and_coalesce_cuts(
     skip_counts: dict[str, int],
 ) -> tuple[list[EditDecision], list[EditDecision]]:
     """Apply resolved cuts on a working copy, coalesce per track, and flag possible words."""
-    working = project.model_copy(deep=True)
+    initial = retained if retained is not None else project.edit_decisions
+    working = _working_edit_decisions_copy(project, initial)
     pin_ignored_word_regions(working)
-    if retained is not None:
-        working.edit_decisions = retained
     # Apply serially, in the same order the candidates were gathered, so decision
     # ordering/coalescing behavior is identical to the fully-serial path.
     proposed: list[EditDecision] = [

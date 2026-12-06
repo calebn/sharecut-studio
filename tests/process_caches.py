@@ -114,6 +114,18 @@ SHARED: dict[str, str] = {
         "Pure function of (size, sample_rate, band) returning a read-only array."
     ),
     "podcast_mcp.edits.join_cost_spectral:_mel_filterbank": "Pure function of (sr, n_fft).",
+    "podcast_mcp.edits.join_cost_spectral:_lsf_unit_grid": (
+        "Pure function of n_fft returning read-only angle and unit-circle arrays."
+    ),
+    "podcast_mcp.edits.join_cost_spectral:hann_window": (
+        "Pure function of window length returning a read-only array."
+    ),
+    "podcast_mcp.edits.join_cost_spectral:_dct_matrix": (
+        "Pure function of (n_mfcc, n_m) returning a read-only DCT-II matrix."
+    ),
+    "podcast_mcp.edits.join_cost_spectral:_rfft_freqs": (
+        "Pure function of (n_fft, sr) returning a read-only frequency grid."
+    ),
     "podcast_mcp.engines.copy_timbre:_smoothing_matrix": "Pure function of the band width.",
     "podcast_mcp.services.collaboration.share:_review_versions_at_revision": (
         "Keyed by project path and file revision."

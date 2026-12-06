@@ -379,40 +379,61 @@ def _score_samples(samples: np.ndarray, idx: int, config: InaudibleCutConfig) ->
 
 
 _SCORE_HALF_WINDOW = 16
+_EDGE_COUNTS_F64 = np.concatenate((np.arange(16, 32), np.arange(32, 16, -1))).astype(np.float64)
+_EDGE_COUNTS_F32 = _EDGE_COUNTS_F64.astype(np.float32)
+_EDGE_COUNTS_F32.flags.writeable = _EDGE_COUNTS_F64.flags.writeable = False
 
 
 def _score_all_samples(samples: np.ndarray, config: InaudibleCutConfig) -> np.ndarray:
-    """:func:`_score_samples` of every index; interior indices in bulk, the edges one by one."""
+    """:func:`_score_samples` of every index; vectorized for windows wider than 32 samples."""
     size = samples.size
-    scores = np.empty(size, dtype=np.float64)
+    if size == 0:
+        return np.empty(0, dtype=np.float64)
     lo, hi = _SCORE_HALF_WINDOW, size - _SCORE_HALF_WINDOW
-    if hi > lo:
-        idx = slice(lo, hi)
-        windows = np.lib.stride_tricks.sliding_window_view(samples**2, 2 * _SCORE_HALF_WINDOW)
-        local_rms = np.sqrt(np.mean(windows[: hi - lo], axis=1)).astype(np.float64)
-        cur = samples[idx]
-        prev, nxt = samples[lo - 1 : hi - 1], samples[lo + 1 : hi + 1]
-        crossed = (
-            ((prev <= 0) & (cur >= 0))
-            | ((cur <= 0) & (nxt >= 0))
-            | (prev.astype(np.float64) * cur.astype(np.float64) < 0)
-        )
-        zero_cross = np.where(
-            crossed,
-            0.0,
-            np.minimum(np.minimum(np.abs(prev), np.abs(cur)), np.abs(nxt)).astype(np.float64),
-        )
-        continuity = np.abs(nxt - prev).astype(np.float64)
-        scores[idx] = (
-            config.weight_energy * (np.abs(cur).astype(np.float64) + local_rms)
-            + config.weight_zero_cross * zero_cross
-            + config.weight_continuity * continuity
-        )
-    else:
-        lo = hi = 0
-    for i in (*range(min(lo, size)), *range(max(hi, lo), size)):
-        scores[i] = _score_samples(samples, i, config)
-    return scores
+    if hi <= lo:
+        return np.array([_score_samples(samples, i, config) for i in range(size)], dtype=np.float64)
+    sq = samples**2
+    mean_dtype = sq.dtype if np.issubdtype(sq.dtype, np.floating) else np.dtype(np.float64)
+    local_rms = np.empty(size, dtype=np.float64)
+    win = np.lib.stride_tricks.sliding_window_view(sq, 2 * lo)[: hi - lo]
+    local_rms[lo:hi] = np.sqrt(win.sum(axis=1) / mean_dtype.type(2 * lo))
+    edge_sums = np.array(
+        [
+            *(sq[:e].sum() for e in range(lo, 2 * lo)),
+            *(sq[s:].sum() for s in range(size - 2 * lo, hi)),
+        ],
+        dtype=mean_dtype,
+    )
+    counts = _EDGE_COUNTS_F32 if mean_dtype == np.float32 else _EDGE_COUNTS_F64
+    edge_rms = np.sqrt(edge_sums / counts).astype(np.float64)
+    local_rms[:lo], local_rms[hi:] = edge_rms[:lo], edge_rms[lo:]
+    prev, nxt = (
+        np.concatenate((samples[:1], samples[:-1])),
+        np.concatenate((samples[1:], samples[-1:])),
+    )
+    crossed = (
+        ((prev <= 0) & (samples >= 0))
+        | ((samples <= 0) & (nxt >= 0))
+        | (prev.astype(np.float64) * samples.astype(np.float64) < 0)
+    )
+    abs_cur = np.abs(samples).astype(np.float64)
+    zero_cross = np.where(
+        crossed, 0.0, np.minimum(np.minimum(np.abs(prev), np.abs(samples)), np.abs(nxt))
+    ).astype(np.float64)
+    zero_cross[0], zero_cross[-1] = abs_cur[0], abs_cur[-1]
+    return (
+        config.weight_energy * (abs_cur + local_rms)
+        + config.weight_zero_cross * zero_cross
+        + config.weight_continuity * np.abs(nxt - prev).astype(np.float64)
+    )
+
+
+def _read_audio_window(
+    path: Path, start: float, duration: float, sample_rate: int, audio_cache: TrackAudioCache | None
+) -> np.ndarray:
+    if audio_cache is not None and audio_cache.waveform.sample_rate == sample_rate:
+        return audio_cache.window(start, start + duration)
+    return load_mono_window(path, start_sec=start, duration_sec=duration, sample_rate=sample_rate)
 
 
 def _snap_boundary_to_waveform(
@@ -427,12 +448,7 @@ def _snap_boundary_to_waveform(
     window = side_window_sec if side_window_sec is not None else config.search_window_ms / 1000.0
     start = max(0.0, center_time - window)
     duration = max(0.01, window * 2)
-    if audio_cache is not None and audio_cache.waveform.sample_rate == sample_rate:
-        samples = audio_cache.window(start, start + duration)
-    else:
-        samples = load_mono_window(
-            path, start_sec=start, duration_sec=duration, sample_rate=sample_rate
-        )
+    samples = _read_audio_window(path, start, duration, sample_rate, audio_cache)
     if samples.size < 8:
         return center_time
     scores = _score_all_samples(samples, config)
@@ -441,19 +457,16 @@ def _snap_boundary_to_waveform(
 
 
 def _rms_db_hops(
-    samples: np.ndarray,
-    sample_rate: int,
-    *,
-    hop_ms: int,
+    samples: np.ndarray, sample_rate: int, *, hop_ms: int
 ) -> list[tuple[float, float]]:
     """Return (offset_sec_from_window_start, rms_db) hops."""
     hop = max(1, int(sample_rate * hop_ms / 1000.0))
-    out: list[tuple[float, float]] = []
-    for i in range(0, max(0, samples.size - hop + 1), hop):
-        seg = samples[i : i + hop]
-        rms = float(np.sqrt(np.mean(seg.astype(np.float64) ** 2)) + 1e-12)
-        out.append((i / sample_rate, 20.0 * math.log10(rms)))
-    return out
+    count = samples.size // hop
+    if count == 0:
+        return []
+    frames = samples[: count * hop].reshape(count, hop)
+    rms = np.sqrt(np.square(frames, dtype=np.float64).sum(axis=1) / hop) + 1e-12
+    return [(i * hop / sample_rate, 20.0 * math.log10(r)) for i, r in enumerate(rms.tolist())]
 
 
 def _next_word_start_at_or_after(
@@ -493,15 +506,7 @@ def _quietest_hop_end(
     if look_dur < 0.02:
         return None
     try:
-        if audio_cache is not None and audio_cache.waveform.sample_rate == sample_rate:
-            samples = audio_cache.window(look_start, look_start + look_dur)
-        else:
-            samples = load_mono_window(
-                path,
-                start_sec=look_start,
-                duration_sec=look_dur,
-                sample_rate=sample_rate,
-            )
+        samples = _read_audio_window(path, look_start, look_dur, sample_rate, audio_cache)
     except Exception as exc:
         log.debug("Could not inspect trailing audio near %.3fs: %s", cut_end, exc)
         return None
@@ -605,15 +610,7 @@ def _region_is_quiet(
     if end <= start + 0.01:
         return True
     try:
-        if audio_cache is not None and audio_cache.waveform.sample_rate == sample_rate:
-            samples = audio_cache.window(start, end)
-        else:
-            samples = load_mono_window(
-                path,
-                start_sec=start,
-                duration_sec=end - start,
-                sample_rate=sample_rate,
-            )
+        samples = _read_audio_window(path, start, end - start, sample_rate, audio_cache)
     except Exception as exc:
         log.debug("Could not inspect quiet audio from %.3fs to %.3fs: %s", start, end, exc)
         return False

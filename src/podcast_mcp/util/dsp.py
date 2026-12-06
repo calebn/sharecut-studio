@@ -68,10 +68,17 @@ def frame_rms_db(
     """Vectorized per-frame RMS dB for overlapping ``frame``-sample windows every ``hop``."""
     if frame <= 0 or hop <= 0 or samples.size < frame:
         return np.empty(0, dtype=np.float64)
-    windows = np.lib.stride_tricks.sliding_window_view(samples, frame)[::hop]
-    if max_frames is not None:
-        windows = windows[:max_frames]
-    rms = np.sqrt(np.mean(np.square(windows, dtype=np.float64), axis=1))
+    if hop == frame:
+        count = samples.size // frame
+        windows = samples[: count * frame].reshape(count, frame)
+        if max_frames is not None:
+            windows = windows[:max_frames]
+        rms = np.sqrt(np.square(windows, dtype=np.float64).sum(axis=1) / frame)
+    else:
+        windows = np.lib.stride_tricks.sliding_window_view(samples, frame)[::hop]
+        if max_frames is not None:
+            windows = windows[:max_frames]
+        rms = np.sqrt(np.mean(np.square(windows, dtype=np.float64), axis=1))
     out = np.full(rms.shape, floor_db, dtype=np.float64)
     loud = rms >= DIGITAL_SILENCE_RMS
     out[loud] = 20.0 * np.log10(rms[loud])
