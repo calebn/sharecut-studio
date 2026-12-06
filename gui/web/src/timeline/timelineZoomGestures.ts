@@ -87,6 +87,15 @@ function supportsSafariGestureEvents(): boolean {
   );
 }
 
+function twoTouchPair(touches: TouchList): [Touch, Touch] | null {
+  if (touches.length !== 2) {
+    return null;
+  }
+  const first = touches[0];
+  const second = touches[1];
+  return first !== undefined && second !== undefined ? [first, second] : null;
+}
+
 export type TimelineZoomOptions = {
   /** Read at event time: a region inside `el` that never claims zoom. */
   exclude?: () => Element | null;
@@ -140,17 +149,19 @@ export function attachTimelineZoomGestures(
   };
 
   const onTouchStart = (e: TouchEvent) => {
-    if (e.touches.length !== 2) {
+    const pair = twoTouchPair(e.touches);
+    if (!pair) {
       return;
     }
-    const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
-    const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+    const [first, second] = pair;
+    const midX = (first.clientX + second.clientX) / 2;
+    const midY = (first.clientY + second.clientY) / 2;
     if (!claims(midX, midY, e.target)) {
       pinch = null;
       return;
     }
-    const dx = e.touches[0].clientX - e.touches[1].clientX;
-    const dy = e.touches[0].clientY - e.touches[1].clientY;
+    const dx = first.clientX - second.clientX;
+    const dy = first.clientY - second.clientY;
     pinch = {
       dist: Math.hypot(dx, dy),
       zoom: handlers.getZoom(),
@@ -158,17 +169,22 @@ export function attachTimelineZoomGestures(
   };
 
   const onTouchMove = (e: TouchEvent) => {
-    if (e.touches.length !== 2 || !pinch) {
+    if (!pinch) {
       return;
     }
-    const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
-    const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+    const pair = twoTouchPair(e.touches);
+    if (!pair) {
+      return;
+    }
+    const [first, second] = pair;
+    const midX = (first.clientX + second.clientX) / 2;
+    const midY = (first.clientY + second.clientY) / 2;
     if (!claims(midX, midY, e.target)) {
       return;
     }
     e.preventDefault();
-    const dx = e.touches[0].clientX - e.touches[1].clientX;
-    const dy = e.touches[0].clientY - e.touches[1].clientY;
+    const dx = first.clientX - second.clientX;
+    const dy = first.clientY - second.clientY;
     const dist = Math.hypot(dx, dy);
     const scale = dist / Math.max(1, pinch.dist);
     handlers.applyZoomAt(pinch.zoom * scale, midX);

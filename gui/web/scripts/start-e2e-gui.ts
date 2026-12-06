@@ -18,6 +18,9 @@ const [command, ...args] = guiCommand({
   pinProject,
   projectPath: projectPath ?? "",
 });
+if (command === undefined) {
+  throw new Error("Expected guiCommand to return an executable");
+}
 const env = e2eRuntimeEnv(process.env, `${process.pid}-${port}`);
 if (env.UX_DEMO_SCREENSHOTS) {
   if (!projectPath || !env.UX_DEMO_GUEST_TOKENS)
