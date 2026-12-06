@@ -12,6 +12,7 @@ import { registerDawCommands } from "../commands/register";
 import { patchTrackMix } from "../document/projectPatch";
 import { shareProjectKey } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
+import { at, first } from "../test/at";
 import {
   clipRow,
   minimalProject,
@@ -253,12 +254,12 @@ describe("useAudioTransport project transitions", () => {
           expect([samples?.[0], samples?.[2048]]).toEqual([0.25, -0.125]);
           expect(contexts).toHaveLength(1);
           unmount();
-          await act(async () => contexts[0].finishClose());
+          await act(async () => at(contexts, 0).finishClose());
           expect(playbackMeterSource()).toBeNull();
           return;
         }
         const oldMeter = await prime();
-        const old = contexts[0];
+        const old = at(contexts, 0);
         act(() => {
           useDawStore
             .getState()
@@ -302,8 +303,8 @@ describe("useAudioTransport project transitions", () => {
           const samples = playbackMeterSource()?.read("host");
           expect([samples?.[0], samples?.[2048]]).toEqual([0.25, -0.125]);
           unmount();
-          expect(contexts[1].close).toHaveBeenCalledOnce();
-          await act(async () => contexts[1].finishClose());
+          expect(at(contexts, 1).close).toHaveBeenCalledOnce();
+          await act(async () => at(contexts, 1).finishClose());
           expect(playbackMeterSource()).toBeNull();
           expect(contexts).toHaveLength(2);
         }
@@ -323,7 +324,7 @@ describe("useAudioTransport project transitions", () => {
     const { unmount } = renderHook(() => useAudioTransport());
     act(() => useDawStore.getState().setIsPlaying(true));
     await act(async () => {});
-    const player = FakeAudio.instances[0];
+    const player = at(FakeAudio.instances, 0);
     player.currentTime = 10;
     act(() => useDawStore.getState().setPlayheadSec(10.1, "playback"));
     expect(player.currentTime).toBe(10);
@@ -345,7 +346,7 @@ describe("useAudioTransport project transitions", () => {
     useDawStore.getState().setProject(trackProject("raw/host.wav"));
     useDawStore.getState().setAuditionMode("raw");
     const { unmount } = renderHook(() => useAudioTransport());
-    const player = FakeAudio.instances[0];
+    const player = at(FakeAudio.instances, 0);
     player.readyState = 4;
     act(() => useDawStore.getState().setIsPlaying(true));
     await act(async () => {});
@@ -402,7 +403,7 @@ describe("useAudioTransport project transitions", () => {
       });
       state.setAuditionMode("raw");
       const { unmount } = renderHook(() => useAudioTransport());
-      const player = FakeAudio.instances[0];
+      const player = at(FakeAudio.instances, 0);
       player.readyState = 4;
       act(() => useDawStore.getState().setIsPlaying(true));
       await act(async () => {});
@@ -422,7 +423,7 @@ describe("useAudioTransport project transitions", () => {
     useDawStore.getState().setProject(trackProject("raw/host.wav"));
     useDawStore.getState().setAuditionMode("raw");
     const { unmount } = renderHook(() => useAudioTransport());
-    const player = FakeAudio.instances[0];
+    const player = at(FakeAudio.instances, 0);
     player.readyState = 4;
     act(() => useDawStore.getState().setIsPlaying(true));
     await act(async () => {});
@@ -461,7 +462,7 @@ describe("useAudioTransport project transitions", () => {
     const { unmount } = renderHook(() => useAudioTransport());
     act(() => state.setIsPlaying(true));
     await act(async () => {});
-    const player = FakeAudio.instances[0];
+    const player = at(FakeAudio.instances, 0);
     expect(player.paused).toBe(false);
     expect(frames.length).toBeGreaterThan(0);
     act(() => state.setPlayUntilSec(12));
@@ -580,7 +581,8 @@ describe("useAudioTransport project transitions", () => {
       state.setAuditionMode("raw");
       state.setPlaybackRate(rate);
       const { unmount } = renderHook(() => useAudioTransport());
-      const [host, peer] = FakeAudio.instances;
+      const host = at(FakeAudio.instances, 0);
+      const peer = at(FakeAudio.instances, 1);
       host.readyState = peer.readyState = 4;
       act(() => state.setIsPlaying(true));
       await act(async () => {});
@@ -657,9 +659,10 @@ describe("useAudioTransport project transitions", () => {
 
   it("reports a missing premix for a guest with redacted path and unknown duration", () => {
     const guestProject = trackProject("/tmp/host.wav");
-    guestProject.tracks[0].media_path = null;
-    guestProject.tracks[0].duration_sec = null;
-    guestProject.tracks[0].has_source_audio = true;
+    const guestTrack = first(guestProject.tracks);
+    guestTrack.media_path = null;
+    guestTrack.duration_sec = null;
+    guestTrack.has_source_audio = true;
     useDawStore
       .getState()
       .hydrate("share:guest", guestProject, "view", ["play"]);
@@ -711,7 +714,7 @@ describe("useAudioTransport project transitions", () => {
       }),
     );
     const { unmount } = renderHook(() => useAudioTransport());
-    const oldPlayer = FakeAudio.instances[0];
+    const oldPlayer = at(FakeAudio.instances, 0);
     expect(oldPlayer).toBeDefined();
 
     act(() => {
@@ -1005,7 +1008,7 @@ describe("exact raw source preview", () => {
     });
     const { unmount } = renderHook(() => useAudioTransport());
     await act(async () => {});
-    const player = FakeAudio.instances[0];
+    const player = at(FakeAudio.instances, 0);
     expect(player.src).toContain("source_id=extra");
     expect(player.currentTime).toBe(2);
     expect(player.volume).toBe(1);
@@ -1222,7 +1225,7 @@ describe("source preview asset error ownership", () => {
         );
         useLayoutEffect(() => {
           if (injectOldError)
-            FakeAudio.instances[0].dispatchEvent(new Event("error"));
+            at(FakeAudio.instances, 0).dispatchEvent(new Event("error"));
         }, [sourceId]);
       });
       await act(async () => {});

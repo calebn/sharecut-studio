@@ -2,6 +2,7 @@ import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { loadSessionMeta, loadSessionState } from "../api";
 import { useDawStore } from "../state/dawStore";
+import { at, first } from "../test/at";
 import { deferred } from "../test/deferred";
 import { FakeWebSocket } from "../test/fakeWebSocket";
 import { minimalProject } from "../test/fixtures";
@@ -92,7 +93,7 @@ afterEach(() => {
 it("accepts a lower session sequence after selecting another project", async () => {
   mount();
   await act(async () => {
-    FakeWebSocket.instances[0].emit({
+    first(FakeWebSocket.instances).emit({
       plane: "session",
       type: "Snapshot",
       snapshot: state(50, 4),
@@ -105,7 +106,7 @@ it("accepts a lower session sequence after selecting another project", async () 
   expect(useDawStore.getState().lastAppliedRevision).toBe(0);
   expect(useDawStore.getState().lastAppliedCommandId).toBeNull();
   await act(async () => {
-    FakeWebSocket.instances[1].emit({
+    at(FakeWebSocket.instances, 1).emit({
       plane: "session",
       type: "Snapshot",
       snapshot: state(1, 9),

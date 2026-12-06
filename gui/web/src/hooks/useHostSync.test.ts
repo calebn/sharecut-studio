@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { currentServerClockOffsetMs } from "../presence/clock";
 import { useDawStore } from "../state/dawStore";
 import { flushInbound, pendingInboundCount } from "../sync/inboundQueue";
+import { at } from "../test/at";
 import { FakeWebSocket } from "../test/fakeWebSocket";
 import { minimalProject } from "../test/fixtures";
 import { stubRaf } from "../test/raf";
@@ -60,17 +61,17 @@ describe("useHostSync presence", () => {
     await act(async () => {
       await Promise.resolve();
     });
-    expect(FakeWebSocket.instances[0].url).toContain("label=Host");
+    expect(at(FakeWebSocket.instances, 0).url).toContain("label=Host");
     interval.mockClear();
     useDawStore.setState({ playheadSec: 3, isPlaying: true });
     await act(async () => {
       await Promise.resolve();
     });
-    const frames = FakeWebSocket.instances[0].sent.map(
+    const frames = at(FakeWebSocket.instances, 0).sent.map(
       (s) => JSON.parse(s) as { type: string },
     );
     expect(frames.some((f) => f.type === "Presence")).toBe(true);
-    const raw = FakeWebSocket.instances[0].sent.find((s) =>
+    const raw = at(FakeWebSocket.instances, 0).sent.find((s) =>
       s.includes('"Presence"'),
     );
     expect(raw?.startsWith('{"type":"Presence"')).toBe(true);
@@ -101,7 +102,7 @@ describe("useHostSync presence", () => {
     });
     rerender({ apply: next });
     act(() => {
-      FakeWebSocket.instances[0].emit({
+      at(FakeWebSocket.instances, 0).emit({
         plane: "session",
         type: "Snapshot",
         snapshot: {
@@ -189,7 +190,7 @@ describe("useHostSync presence", () => {
       ),
     );
     await act(async () => {
-      FakeWebSocket.instances[0].emit({
+      at(FakeWebSocket.instances, 0).emit({
         plane: "session",
         type: "Presence",
         server_time_ns: (Date.now() + 400) * 1e6,
@@ -221,7 +222,7 @@ describe("useHostSync presence", () => {
       ),
     );
     await act(async () => {
-      FakeWebSocket.instances[0].emit({
+      at(FakeWebSocket.instances, 0).emit({
         type: "Snapshot",
         plane: "record",
         snapshot: {
@@ -259,7 +260,7 @@ describe("useHostSync presence", () => {
     });
     expect(useRecordHostStore.getState().connected).toBe(true);
     await act(async () => {
-      FakeWebSocket.instances[0].close();
+      at(FakeWebSocket.instances, 0).close();
     });
     expect(useRecordHostStore.getState().connected).toBe(false);
     expect(useRecordHostStore.getState().dropped).toBe(true);
@@ -302,7 +303,7 @@ describe("useHostSync presence", () => {
     await act(async () => {
       await Promise.resolve();
     });
-    const old = FakeWebSocket.instances[0];
+    const old = at(FakeWebSocket.instances, 0);
     const lateClose = old.onclose;
     old.close = () => undefined; // real sockets fire close later
     rerender({ path: "/tmp/other.project.json" });
@@ -346,8 +347,8 @@ describe("useHostSync presence", () => {
         await vi.advanceTimersByTimeAsync(60);
       });
       expect(postSessionState).not.toHaveBeenCalled();
-      const viewerStateFrames = FakeWebSocket.instances[0].sent
-        .map(
+      const viewerStateFrames = at(FakeWebSocket.instances, 0)
+        .sent.map(
           (s) =>
             JSON.parse(s) as {
               type: string;
@@ -356,11 +357,12 @@ describe("useHostSync presence", () => {
         )
         .filter((f) => f.type === "ViewerState");
       expect(viewerStateFrames).toHaveLength(1);
-      clientIdRef.current = viewerStateFrames[0].snapshot?.client_id ?? null;
+      clientIdRef.current =
+        at(viewerStateFrames, 0).snapshot?.client_id ?? null;
       expect(clientIdRef.current).toBeTruthy();
 
       await act(async () => {
-        FakeWebSocket.instances[0].emit({
+        at(FakeWebSocket.instances, 0).emit({
           plane: "session",
           type: "Echo",
           command: {
@@ -377,7 +379,7 @@ describe("useHostSync presence", () => {
         });
       });
       await act(async () => {
-        FakeWebSocket.instances[0].emit({
+        at(FakeWebSocket.instances, 0).emit({
           plane: "session",
           type: "Applied",
           prev_seq: 0,
@@ -393,7 +395,7 @@ describe("useHostSync presence", () => {
       });
       expect(apply).not.toHaveBeenCalled();
       await act(async () => {
-        FakeWebSocket.instances[0].emit({
+        at(FakeWebSocket.instances, 0).emit({
           plane: "session",
           type: "Applied",
           prev_seq: 1,
@@ -443,7 +445,7 @@ describe("useHostSync presence", () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(60);
       });
-      const socket = FakeWebSocket.instances[0];
+      const socket = at(FakeWebSocket.instances, 0);
       expect(
         socket.sent.filter((frame) => frame.includes('"ViewerState"')),
       ).toHaveLength(1);
@@ -499,8 +501,8 @@ describe("useHostSync presence", () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(60);
       });
-      const frames = FakeWebSocket.instances[0].sent
-        .map(
+      const frames = at(FakeWebSocket.instances, 0)
+        .sent.map(
           (s) =>
             JSON.parse(s) as {
               type: string;
@@ -521,7 +523,9 @@ describe("useHostSync presence", () => {
       expect(postSessionState).toHaveBeenCalledTimes(1);
       expect(postSessionState).toHaveBeenCalledWith(
         "/tmp/ep.project.json",
-        expect.objectContaining({ client_id: frames[0].snapshot?.client_id }),
+        expect.objectContaining({
+          client_id: at(frames, 0).snapshot?.client_id,
+        }),
       );
     } finally {
       vi.useRealTimers();
@@ -556,7 +560,7 @@ describe("useHostSync presence", () => {
         await vi.advanceTimersByTimeAsync(60);
       });
       const viewerStateFrames = () =>
-        FakeWebSocket.instances[0].sent.filter((s) =>
+        at(FakeWebSocket.instances, 0).sent.filter((s) =>
           s.includes('"ViewerState"'),
         );
       expect(viewerStateFrames()).toHaveLength(1);
@@ -610,8 +614,8 @@ describe("useHostSync presence", () => {
         await Promise.resolve();
       });
       const viewerStateFrames = () =>
-        FakeWebSocket.instances[0].sent
-          .map(
+        at(FakeWebSocket.instances, 0)
+          .sent.map(
             (s) =>
               JSON.parse(s) as {
                 type: string;
@@ -620,7 +624,7 @@ describe("useHostSync presence", () => {
           )
           .filter((f) => f.type === "ViewerState");
       const echo = (clientId: string | undefined, seq: number) =>
-        FakeWebSocket.instances[0].emit({
+        at(FakeWebSocket.instances, 0).emit({
           plane: "session",
           type: "Echo",
           command: { type: "ViewerState", client_id: clientId, role: "viewer" },
@@ -641,7 +645,7 @@ describe("useHostSync presence", () => {
       });
       expect(viewerStateFrames()).toHaveLength(2);
 
-      const clientId = viewerStateFrames()[0].snapshot?.client_id;
+      const clientId = at(viewerStateFrames(), 0).snapshot?.client_id;
       await act(async () => {
         echo(clientId, 1);
       });
@@ -690,8 +694,8 @@ describe("useHostSync presence", () => {
         await Promise.resolve();
       });
       const viewerStateFrames = () =>
-        FakeWebSocket.instances[0].sent
-          .map(
+        at(FakeWebSocket.instances, 0)
+          .sent.map(
             (s) =>
               JSON.parse(s) as {
                 type: string;
@@ -700,7 +704,7 @@ describe("useHostSync presence", () => {
           )
           .filter((f) => f.type === "ViewerState");
       const echo = (clientId: string | undefined, seq: number) =>
-        FakeWebSocket.instances[0].emit({
+        at(FakeWebSocket.instances, 0).emit({
           plane: "session",
           type: "Echo",
           command: { type: "ViewerState", client_id: clientId, role: "viewer" },
@@ -721,7 +725,7 @@ describe("useHostSync presence", () => {
       });
       expect(viewerStateFrames()).toHaveLength(2);
 
-      const clientId = viewerStateFrames()[0].snapshot?.client_id;
+      const clientId = at(viewerStateFrames(), 0).snapshot?.client_id;
       await act(async () => {
         echo(clientId, 1);
         echo(clientId, 2);
@@ -761,8 +765,8 @@ describe("useHostSync presence", () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(60);
       });
-      const frames = FakeWebSocket.instances[0].sent
-        .map(
+      const frames = at(FakeWebSocket.instances, 0)
+        .sent.map(
           (s) =>
             JSON.parse(s) as {
               type: string;
@@ -770,10 +774,10 @@ describe("useHostSync presence", () => {
             },
         )
         .filter((f) => f.type === "ViewerState");
-      const clientId = frames[0].snapshot?.client_id;
+      const clientId = at(frames, 0).snapshot?.client_id;
 
       await act(async () => {
-        FakeWebSocket.instances[0].emit({
+        at(FakeWebSocket.instances, 0).emit({
           plane: "session",
           type: "Echo",
           command: { type: "ViewerState", client_id: clientId, role: "viewer" },
@@ -815,8 +819,8 @@ describe("useHostSync presence", () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(60);
       });
-      const frames = FakeWebSocket.instances[0].sent
-        .map(
+      const frames = at(FakeWebSocket.instances, 0)
+        .sent.map(
           (s) =>
             JSON.parse(s) as {
               type: string;
@@ -824,10 +828,10 @@ describe("useHostSync presence", () => {
             },
         )
         .filter((f) => f.type === "ViewerState");
-      const clientId = frames[0].snapshot?.client_id;
+      const clientId = at(frames, 0).snapshot?.client_id;
 
       await act(async () => {
-        FakeWebSocket.instances[0].deliver({
+        at(FakeWebSocket.instances, 0).deliver({
           plane: "session",
           type: "Echo",
           command: { type: "ViewerState", client_id: clientId, role: "viewer" },
@@ -871,7 +875,7 @@ describe("useHostSync presence", () => {
       });
 
       await act(async () => {
-        FakeWebSocket.instances[0].emit({
+        at(FakeWebSocket.instances, 0).emit({
           plane: "session",
           type: "Error",
           code: "invalid_viewer_state",
@@ -921,8 +925,8 @@ describe("useHostSync presence", () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(60);
       });
-      const viewerStateFrames = FakeWebSocket.instances[0].sent.filter((s) =>
-        s.includes('"ViewerState"'),
+      const viewerStateFrames = at(FakeWebSocket.instances, 0).sent.filter(
+        (s) => s.includes('"ViewerState"'),
       );
       expect(viewerStateFrames).toHaveLength(2);
       expect(postSessionState).not.toHaveBeenCalled();
@@ -958,7 +962,7 @@ describe("useHostSync presence", () => {
         await vi.advanceTimersByTimeAsync(60);
       });
       expect(postSessionState).toHaveBeenCalledTimes(1);
-      const sentTypes = FakeWebSocket.instances[0].sent.map(
+      const sentTypes = at(FakeWebSocket.instances, 0).sent.map(
         (s) => (JSON.parse(s) as { type: string }).type,
       );
       expect(sentTypes).not.toContain("ViewerState");
@@ -991,7 +995,7 @@ describe("useHostSync presence", () => {
         await Promise.resolve();
       });
       await act(async () => {
-        FakeWebSocket.instances[0].close();
+        at(FakeWebSocket.instances, 0).close();
       });
       await act(async () => {
         await vi.advanceTimersByTimeAsync(60);
@@ -1004,7 +1008,7 @@ describe("useHostSync presence", () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(60);
       });
-      const frames = FakeWebSocket.instances[1].sent.filter((s) =>
+      const frames = at(FakeWebSocket.instances, 1).sent.filter((s) =>
         s.includes('"ViewerState"'),
       );
       expect(frames.length).toBeGreaterThan(0);
@@ -1038,14 +1042,14 @@ describe("useHostSync presence", () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(60);
       });
-      const frames = FakeWebSocket.instances[0].sent.filter((s) =>
+      const frames = at(FakeWebSocket.instances, 0).sent.filter((s) =>
         s.includes('"ViewerState"'),
       );
       expect(frames).toHaveLength(1);
       expect(postSessionState).not.toHaveBeenCalled();
 
       await act(async () => {
-        FakeWebSocket.instances[0].close();
+        at(FakeWebSocket.instances, 0).close();
       });
       await act(async () => {
         await vi.advanceTimersByTimeAsync(60);
@@ -1117,7 +1121,7 @@ describe("useHostSync presence", () => {
         },
       });
       await act(async () => {
-        FakeWebSocket.instances[0].emit({
+        at(FakeWebSocket.instances, 0).emit({
           plane: "session",
           type: "Snapshot",
           snapshot: {
@@ -1129,7 +1133,7 @@ describe("useHostSync presence", () => {
             is_playing: false,
           },
         });
-        FakeWebSocket.instances[0].emit(applied(2, "cmd-2"));
+        at(FakeWebSocket.instances, 0).emit(applied(2, "cmd-2"));
       });
       expect(apply).toHaveBeenCalledTimes(1);
       rerender({ revision: 2, commandId: "cmd-2" });
@@ -1142,11 +1146,11 @@ describe("useHostSync presence", () => {
         await Promise.resolve();
       });
       await act(async () => {
-        FakeWebSocket.instances[0].emit(applied(2, "cmd-2"));
+        at(FakeWebSocket.instances, 0).emit(applied(2, "cmd-2"));
       });
       expect(apply).toHaveBeenCalledTimes(1);
       await act(async () => {
-        FakeWebSocket.instances[0].emit(applied(3, "cmd-3"));
+        at(FakeWebSocket.instances, 0).emit(applied(3, "cmd-3"));
       });
       expect(apply).toHaveBeenCalledTimes(2);
     } finally {
@@ -1186,7 +1190,7 @@ describe("useHostSync presence", () => {
         await vi.advanceTimersByTimeAsync(60);
       });
       expect(finishPublish).toBeDefined();
-      const sock = FakeWebSocket.instances[0];
+      const sock = at(FakeWebSocket.instances, 0);
       await act(async () => {
         sock.readyState = FakeWebSocket.OPEN;
         sock.onopen?.();
@@ -1210,7 +1214,7 @@ describe("useHostSync presence", () => {
           type: "Echo",
           command: {
             type: "ViewerState",
-            client_id: frames[0].snapshot?.client_id,
+            client_id: at(frames, 0).snapshot?.client_id,
             role: "viewer",
           },
           snapshot: { server_seq: 3, last_command_id: "cmd-3" },
@@ -1280,7 +1284,7 @@ describe("useHostSync presence", () => {
         await Promise.resolve();
       });
       await act(async () => {
-        FakeWebSocket.instances[0].emit({
+        at(FakeWebSocket.instances, 0).emit({
           plane: "session",
           type: "Snapshot",
           snapshot: {
@@ -1332,7 +1336,7 @@ describe("useHostSync presence", () => {
         true,
       ),
     );
-    const socket = FakeWebSocket.instances[0];
+    const socket = at(FakeWebSocket.instances, 0);
     await act(async () => {
       socket.emit({
         plane: "session",
@@ -1427,7 +1431,7 @@ describe("useHostSync presence", () => {
           true,
         ),
       );
-      const socket = FakeWebSocket.instances[0];
+      const socket = at(FakeWebSocket.instances, 0);
       await act(async () => {
         socket.emit({
           plane: "session",
@@ -1470,7 +1474,10 @@ describe("useHostSync presence", () => {
           },
         });
         flushInbound();
-        responses[0]({
+        at(
+          responses,
+          0,
+        )({
           server_seq: 3,
           last_command_id: "cmd-3",
           playhead_sec: 3,
@@ -1483,7 +1490,10 @@ describe("useHostSync presence", () => {
       });
       expect(loadSessionState).toHaveBeenCalledTimes(2);
       await act(async () => {
-        responses[1]({
+        at(
+          responses,
+          1,
+        )({
           server_seq: 4,
           last_command_id: "cmd-4",
           playhead_sec: 4,
@@ -1529,7 +1539,7 @@ describe("useHostSync presence", () => {
         await Promise.resolve();
       });
       await act(async () => {
-        FakeWebSocket.instances[0].emit({
+        at(FakeWebSocket.instances, 0).emit({
           plane: "session",
           type: "Snapshot",
           snapshot: {
@@ -1586,7 +1596,7 @@ describe("useHostSync presence", () => {
       await Promise.resolve();
     });
     listener.mockClear();
-    const sock = FakeWebSocket.instances[0];
+    const sock = at(FakeWebSocket.instances, 0);
     await act(async () => {
       sock.deliver({
         plane: "session",
@@ -1668,7 +1678,7 @@ describe("useHostSync presence", () => {
     });
     const unsub = useDawStore.subscribe(listener);
     await act(async () => {
-      FakeWebSocket.instances[0].emit({
+      at(FakeWebSocket.instances, 0).emit({
         plane: "session",
         type: "Ping",
         server_time_ns: (Date.now() + 100) * 1e6,
@@ -1697,7 +1707,7 @@ describe("useHostSync presence", () => {
     await act(async () => {
       await Promise.resolve();
     });
-    const sock = FakeWebSocket.instances[0];
+    const sock = at(FakeWebSocket.instances, 0);
     await act(async () => {
       sock.deliver({
         type: "Snapshot",
@@ -1735,7 +1745,7 @@ describe("useHostSync presence", () => {
     await act(async () => {
       await Promise.resolve();
     });
-    const sock = FakeWebSocket.instances[0];
+    const sock = at(FakeWebSocket.instances, 0);
     await act(async () => {
       sock.emit({
         plane: "session",
@@ -1774,7 +1784,7 @@ describe("useHostSync presence", () => {
     await act(async () => {
       await Promise.resolve();
     });
-    const sock = FakeWebSocket.instances[0];
+    const sock = at(FakeWebSocket.instances, 0);
     await act(async () => {
       sock.emit({
         plane: "session",
@@ -1817,7 +1827,7 @@ describe("useHostSync presence", () => {
     await act(async () => {
       await Promise.resolve();
     });
-    const sock = FakeWebSocket.instances[0];
+    const sock = at(FakeWebSocket.instances, 0);
     await act(async () => {
       sock.emit({
         plane: "session",

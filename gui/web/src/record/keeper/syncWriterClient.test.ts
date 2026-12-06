@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { at, first, last } from "../../test/at";
 import {
   createSyncWriterClient,
   SYNC_WRITER_READY_TIMEOUT_MS,
@@ -48,7 +49,7 @@ describe("createSyncWriterClient", () => {
   it("waits for ready, posts open and resolves a stream", async () => {
     vi.useFakeTimers();
     const { posted, stream } = await openReady();
-    expect(posted[0].msg).toEqual({ type: "open", id: 1, path: "a.wav" });
+    expect(first(posted).msg).toEqual({ type: "open", id: 1, path: "a.wav" });
     expect(stream).toBeDefined();
   });
 
@@ -60,15 +61,15 @@ describe("createSyncWriterClient", () => {
     worker.emit({ type: "result", id: 2 });
     await w1;
     expect(Array.from(data)).toEqual([1, 2, 3, 4]);
-    const first = posted[1];
-    expect(first.msg).toMatchObject({ type: "write", offset: 44 });
-    expect(first.transfer).toEqual([
-      (first.msg as { bytes: ArrayBuffer }).bytes,
+    const second = at(posted, 1);
+    expect(second.msg).toMatchObject({ type: "write", offset: 44 });
+    expect(second.transfer).toEqual([
+      (second.msg as { bytes: ArrayBuffer }).bytes,
     ]);
     const w2 = stream.write(new Uint8Array(2));
     worker.emit({ type: "result", id: 3 });
     await w2;
-    expect(posted[2].msg).toMatchObject({ type: "write", offset: 48 });
+    expect(at(posted, 2).msg).toMatchObject({ type: "write", offset: 48 });
   });
 
   it("closes once and terminates", async () => {
@@ -77,7 +78,7 @@ describe("createSyncWriterClient", () => {
     const c = stream.close();
     worker.emit({ type: "result", id: 2 });
     await c;
-    expect(posted[1].msg.type).toBe("close");
+    expect(at(posted, 1).msg.type).toBe("close");
     expect(terminate).toHaveBeenCalledTimes(1);
     await stream.close();
     expect(posted).toHaveLength(2);
@@ -176,7 +177,7 @@ describe("createSyncWriterClient", () => {
     );
     for (const name of ["a", "b"]) {
       const p = client.open(name);
-      workers[workers.length - 1].worker.emit({
+      last(workers).worker.emit({
         type: "ready",
         supported: true,
       });
@@ -205,10 +206,10 @@ describe("createSyncWriterClient", () => {
       },
       { openTimeoutMs: 50 },
     );
-    const last = () => workers[workers.length - 1].worker;
+    const lastWorker = () => last(workers).worker;
     const hang = async (name: string) => {
       const p = client.open(name);
-      last().emit({ type: "ready", supported: true });
+      lastWorker().emit({ type: "ready", supported: true });
       await tick();
       const assertion = expect(p).rejects.toBeInstanceOf(
         SyncWriterUnavailableError,
@@ -218,9 +219,9 @@ describe("createSyncWriterClient", () => {
     };
     await hang("a");
     const ok = client.open("b");
-    last().emit({ type: "ready", supported: true });
+    lastWorker().emit({ type: "ready", supported: true });
     await tick();
-    last().emit({ type: "result", id: 1 });
+    lastWorker().emit({ type: "result", id: 1 });
     await ok;
     await hang("c");
     void client.open("d").catch(() => undefined);

@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { at, first } from "../test/at";
 import type { ClipRow } from "../types/project";
 import { buildRenderClock, placeLikeRender } from "./renderClock";
 
@@ -30,7 +31,10 @@ describe("render clock pinned to timeline_render._place_clips (#1888)", () => {
   it.each(CASES)("places every clip where the render does: $name", (c) => {
     const { placed } = placeLikeRender(rows(c));
     placed.forEach((clip, index) => {
-      expect(clip.timeline_start).toBeCloseTo(c.clips[index].placed_start, 9);
+      expect(clip.timeline_start).toBeCloseTo(
+        at(c.clips, index).placed_start,
+        9,
+      );
     });
   });
 
@@ -72,7 +76,7 @@ describe("render clock pinned to timeline_render._place_clips (#1888)", () => {
   });
 
   it("is the identity for a project with no blending crossfade", () => {
-    const clock = buildRenderClock(rows(CASES[0]));
+    const clock = buildRenderClock(rows(first(CASES)));
     expect(clock.identity).toBe(true);
     expect(clock.renderedAt("host", 7.5)).toBe(7.5);
     expect(clock.authoredAt("host", 7.5)).toBe(7.5);
@@ -139,13 +143,17 @@ describe("render clock pinned to timeline_render._place_clips (#1888)", () => {
 
   it("stays the identity through float noise in abutting cut clips", () => {
     const starts = [0, 0.123, 1.457, 2.891, 3.333, 7.771];
-    const clips = starts.slice(0, -1).map((start, index) => ({
-      ...rows(CASES[0])[0],
-      id: `n${index}`,
-      timeline_start: start,
-      timeline_end: starts[index + 1],
-      source_end: starts[index + 1] - start,
-    }));
+    const baseClip = first(rows(first(CASES)));
+    const clips = starts.slice(0, -1).map((start, index) => {
+      const end = at(starts, index + 1);
+      return {
+        ...baseClip,
+        id: `n${index}`,
+        timeline_start: start,
+        timeline_end: end,
+        source_end: end - start,
+      };
+    });
     const clock = buildRenderClock(clips);
     expect(clock.identity).toBe(true);
     expect(clock.renderedAt("host", 3)).toBe(3);

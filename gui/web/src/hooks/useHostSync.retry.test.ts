@@ -4,6 +4,7 @@ import { applyDocumentSnapshot } from "../document/applyDocumentUpdate";
 import { resetDocumentSeqForTests } from "../document/cursor";
 import { useDawStore } from "../state/dawStore";
 import { flushInbound } from "../sync/inboundQueue";
+import { at, first } from "../test/at";
 import { FakeWebSocket } from "../test/fakeWebSocket";
 import { minimalProject } from "../test/fixtures";
 import { useHostSync } from "./useHostSync";
@@ -58,8 +59,8 @@ function mount() {
 it("grows retry delay across open sockets until both initial planes have applied", async () => {
   const hook = mount();
   act(() => {
-    FakeWebSocket.instances[0].open();
-    FakeWebSocket.instances[0].close();
+    first(FakeWebSocket.instances).open();
+    first(FakeWebSocket.instances).close();
   });
   act(() => {
     vi.advanceTimersByTime(249);
@@ -68,7 +69,7 @@ it("grows retry delay across open sockets until both initial planes have applied
   act(() => {
     vi.advanceTimersByTime(1);
   });
-  const second = FakeWebSocket.instances[1];
+  const second = at(FakeWebSocket.instances, 1);
   act(() => {
     second.open();
     second.emit(session);
@@ -79,7 +80,7 @@ it("grows retry delay across open sockets until both initial planes have applied
   act(() => {
     vi.advanceTimersByTime(1);
   });
-  const third = FakeWebSocket.instances[2];
+  const third = at(FakeWebSocket.instances, 2);
   act(() => {
     third.open();
     third.deliver(session);
@@ -107,10 +108,10 @@ it("grows retry delay across open sockets until both initial planes have applied
 it("does not treat queued hello frames from a retired socket as initialization", () => {
   const hook = mount();
   act(() => {
-    FakeWebSocket.instances[0].close();
+    first(FakeWebSocket.instances).close();
     vi.advanceTimersByTime(250);
   });
-  const second = FakeWebSocket.instances[1];
+  const second = at(FakeWebSocket.instances, 1);
   act(() => {
     second.open();
     second.deliver(session);

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { first } from "../test/at";
 import {
   anyNeedsAttention,
   attentionCopy,
@@ -112,7 +113,7 @@ describe("recoveryModel", () => {
       planned_number: 3,
     });
 
-    expect(owesAudio(s1.participants[0])).toBe(true);
+    expect(owesAudio(first(s1.participants))).toBe(true);
     expect(
       sessionsOwingAudio([s1, s2Ended, s3Open]).map((s) => s.session_id),
     ).toEqual(["s1"]);

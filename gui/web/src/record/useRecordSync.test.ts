@@ -1,5 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { at } from "../test/at";
 import { FakeWebSocket } from "../test/fakeWebSocket";
 import { commentsQueueKey, postLiveComment } from "./liveCommentQueue";
 import { subscribeRecordSignal } from "./monitor/signalBus";
@@ -65,7 +66,7 @@ describe("useRecordSync", () => {
       await Promise.resolve();
       await Promise.resolve();
     });
-    const ws = FakeWebSocket.instances[0];
+    const ws = at(FakeWebSocket.instances, 0);
     expect(JSON.parse(ws.sent[0] || "{}").command_type).toBe("Join");
     await act(async () => {
       ws.emit({
@@ -119,7 +120,7 @@ describe("useRecordSync", () => {
         await Promise.resolve();
       });
       await act(async () => {
-        FakeWebSocket.instances[0].emit({
+        at(FakeWebSocket.instances, 0).emit({
           type: "Echo",
           plane: "record",
           participant_id: "p_g2",
@@ -149,7 +150,7 @@ describe("useRecordSync", () => {
       await Promise.resolve();
     });
     await act(async () => {
-      FakeWebSocket.instances[0].emit({
+      at(FakeWebSocket.instances, 0).emit({
         type: "Echo",
         plane: "record",
         participant_id: "p_g",
@@ -179,11 +180,11 @@ describe("useRecordSync", () => {
         lease: "abc",
       };
       await act(async () => {
-        FakeWebSocket.instances[0].emit(echo);
+        at(FakeWebSocket.instances, 0).emit(echo);
       });
       vi.setSystemTime(new Date("2026-11-13T00:00:00Z"));
       await act(async () => {
-        FakeWebSocket.instances[0].emit(echo);
+        at(FakeWebSocket.instances, 0).emit(echo);
       });
       expect(saveRecordParticipant).toHaveBeenLastCalledWith("tok", {
         participant_id: "p_g",
@@ -206,7 +207,7 @@ describe("useRecordSync", () => {
       await Promise.resolve();
     });
     await act(async () => {
-      FakeWebSocket.instances[0].emit({
+      at(FakeWebSocket.instances, 0).emit({
         type: "Echo",
         plane: "record",
         participant_id: "p_g",
@@ -226,7 +227,7 @@ describe("useRecordSync", () => {
       await Promise.resolve();
       await Promise.resolve();
     });
-    const ws = FakeWebSocket.instances[0];
+    const ws = at(FakeWebSocket.instances, 0);
     let sent = false;
     await act(async () => {
       sent = result.current.send("SegmentReport", {
@@ -247,7 +248,7 @@ describe("useRecordSync", () => {
       await Promise.resolve();
       await Promise.resolve();
     });
-    const ws = FakeWebSocket.instances[0];
+    const ws = at(FakeWebSocket.instances, 0);
     const frameCount = ws.sent.length;
     ws.readyState = FakeWebSocket.CLOSING;
 
@@ -283,7 +284,7 @@ describe("useRecordSync", () => {
       await Promise.resolve();
       await Promise.resolve();
     });
-    const ws = FakeWebSocket.instances[0];
+    const ws = at(FakeWebSocket.instances, 0);
     const frameCount = ws.sent.length;
     ws.readyState = FakeWebSocket.CLOSED;
     expect(
@@ -331,9 +332,11 @@ describe("useRecordSync", () => {
     });
     expect(FakeWebSocket.instances).toHaveLength(1);
     rerender({ name: "Mira" });
-    act(() => FakeWebSocket.instances[0].open());
+    act(() => at(FakeWebSocket.instances, 0).open());
     expect(FakeWebSocket.instances).toHaveLength(1);
-    expect(JSON.parse(FakeWebSocket.instances[0].sent[0])).toMatchObject({
+    expect(
+      JSON.parse(at(at(FakeWebSocket.instances, 0).sent, 0)),
+    ).toMatchObject({
       command_type: "Join",
       payload: { display_name: "Mira" },
     });
@@ -349,7 +352,7 @@ describe("useRecordSync", () => {
       await Promise.resolve();
       await Promise.resolve();
     });
-    const payload = JSON.parse(FakeWebSocket.instances[0].sent[0] || "{}")
+    const payload = JSON.parse(at(FakeWebSocket.instances, 0).sent[0] || "{}")
       .payload as { participant_id?: string; lease?: string };
     expect(payload.participant_id).toBe("p_g");
     expect(payload.lease).toBe("abc");
@@ -363,7 +366,7 @@ describe("useRecordSync", () => {
         await Promise.resolve();
         await Promise.resolve();
       });
-      const first = FakeWebSocket.instances[0];
+      const first = at(FakeWebSocket.instances, 0);
       await act(async () => {
         first.emit({ type: "Error", code: "lease_in_use" });
       });
@@ -388,7 +391,7 @@ describe("useRecordSync", () => {
         await Promise.resolve();
         await Promise.resolve();
       });
-      const first = FakeWebSocket.instances[0];
+      const first = at(FakeWebSocket.instances, 0);
       expect(
         JSON.parse(first.sent[0] || "{}").payload as { lease?: string },
       ).toMatchObject({ lease: "stale" });
@@ -407,7 +410,7 @@ describe("useRecordSync", () => {
         await Promise.resolve();
         await Promise.resolve();
       });
-      const second = FakeWebSocket.instances[1];
+      const second = at(FakeWebSocket.instances, 1);
       const payload = JSON.parse(second.sent[0] || "{}").payload as {
         lease?: string;
       };
@@ -430,7 +433,7 @@ describe("useRecordSync", () => {
         await Promise.resolve();
       });
       await act(async () => {
-        FakeWebSocket.instances[0].emit({
+        at(FakeWebSocket.instances, 0).emit({
           type: "Error",
           code: "invalid_lease",
         });
@@ -441,7 +444,9 @@ describe("useRecordSync", () => {
         await vi.advanceTimersByTimeAsync(300);
       });
       expect(FakeWebSocket.instances).toHaveLength(2);
-      const retry = JSON.parse(FakeWebSocket.instances[1].sent[0] || "{}") as {
+      const retry = JSON.parse(
+        at(FakeWebSocket.instances, 1).sent[0] || "{}",
+      ) as {
         payload: { participant_id?: string; lease?: string };
       };
       expect(retry.payload.participant_id).toBeUndefined();
@@ -477,11 +482,11 @@ describe("useRecordSync", () => {
         await Promise.resolve();
       });
       await act(async () => {
-        FakeWebSocket.instances[0].emit({
+        at(FakeWebSocket.instances, 0).emit({
           type: "Error",
           code: "invite_closed",
         });
-        FakeWebSocket.instances[0].close(4403);
+        at(FakeWebSocket.instances, 0).close(4403);
       });
       expect(result.current.error).toBe("invite_closed");
       await act(async () => {
@@ -506,7 +511,7 @@ describe("useRecordSync", () => {
         await Promise.resolve();
       });
       await act(async () => {
-        FakeWebSocket.instances[0].emit({
+        at(FakeWebSocket.instances, 0).emit({
           type: "Error",
           code: "invite_closed",
         });
@@ -535,7 +540,7 @@ describe("useRecordSync", () => {
         await Promise.resolve();
       });
       await act(async () => {
-        FakeWebSocket.instances[0].emit({
+        at(FakeWebSocket.instances, 0).emit({
           type: "Error",
           code: "invalid_lease",
         });
@@ -546,13 +551,15 @@ describe("useRecordSync", () => {
         await vi.advanceTimersByTimeAsync(300);
       });
       expect(FakeWebSocket.instances).toHaveLength(2);
-      const retry = JSON.parse(FakeWebSocket.instances[1].sent[0] || "{}") as {
+      const retry = JSON.parse(
+        at(FakeWebSocket.instances, 1).sent[0] || "{}",
+      ) as {
         payload: { participant_id?: string; lease?: string };
       };
       expect(retry.payload.participant_id).toBeUndefined();
       expect(retry.payload.lease).toBeUndefined();
       await act(async () => {
-        FakeWebSocket.instances[1].emit({
+        at(FakeWebSocket.instances, 1).emit({
           type: "Error",
           code: "invite_closed",
         });
@@ -576,7 +583,7 @@ describe("useRecordSync", () => {
         await Promise.resolve();
       });
       await act(async () => {
-        FakeWebSocket.instances[0].close(4403);
+        at(FakeWebSocket.instances, 0).close(4403);
       });
       expect(result.current.error).toBe("access_removed");
       expect(result.current.connected).toBe(false);
@@ -611,7 +618,7 @@ describe("useRecordSync", () => {
       await Promise.resolve();
       await Promise.resolve();
     });
-    const join = JSON.parse(FakeWebSocket.instances[0].sent[0] || "{}");
+    const join = JSON.parse(at(FakeWebSocket.instances, 0).sent[0] || "{}");
     expect(join.client_seq).toBe(7);
     expect(sessionStorage.getItem("record:tok-seq:client_seq")).toBe("7");
     expect(sessionStorage.getItem("record:tok:client_seq")).toBeNull();
@@ -624,7 +631,7 @@ describe("useRecordSync", () => {
       await Promise.resolve();
     });
     expect(
-      JSON.parse(FakeWebSocket.instances[0].sent[0] || "{}").client_seq,
+      JSON.parse(at(FakeWebSocket.instances, 0).sent[0] || "{}").client_seq,
     ).toBe(1);
     unmount();
     renderHook(() => useRecordSync("tok-remount", "Ava"));
@@ -632,7 +639,7 @@ describe("useRecordSync", () => {
       await Promise.resolve();
       await Promise.resolve();
     });
-    const second = FakeWebSocket.instances[1];
+    const second = at(FakeWebSocket.instances, 1);
     expect(JSON.parse(second.sent[0] || "{}").client_seq).toBe(2);
   });
 
@@ -675,7 +682,7 @@ describe("useRecordSync", () => {
       await Promise.resolve();
       await Promise.resolve();
     });
-    const ws = FakeWebSocket.instances[0];
+    const ws = at(FakeWebSocket.instances, 0);
     await act(async () => {
       ws.emit({ type: "Error", plane: "record", code: "rate_limited" });
     });
@@ -695,7 +702,7 @@ describe("useRecordSync", () => {
       await Promise.resolve();
       await Promise.resolve();
     });
-    const ws = FakeWebSocket.instances[0];
+    const ws = at(FakeWebSocket.instances, 0);
     await act(async () => {
       ws.emit({ type: "Error", plane: "record", code: "room_full" });
     });
@@ -725,7 +732,7 @@ describe("useRecordSync", () => {
         await Promise.resolve();
         await Promise.resolve();
       });
-      return { ...hook, ws: FakeWebSocket.instances[0] };
+      return { ...hook, ws: at(FakeWebSocket.instances, 0) };
     }
 
     it("keeps the held snapshot when an older one arrives later", async () => {
@@ -801,14 +808,14 @@ describe("useRecordSync", () => {
       vi.useFakeTimers();
       watching("watch");
       await settle();
-      const url = new URL(FakeWebSocket.instances[0].url);
+      const url = new URL(at(FakeWebSocket.instances, 0).url);
       expect(url.searchParams.get("observe")).toBe("1");
       expect(url.searchParams.has("name")).toBe(false);
       expect(url.searchParams.has("client_id")).toBe(true);
       await act(async () => {
         await vi.advanceTimersByTimeAsync(10_000);
       });
-      expect(FakeWebSocket.instances[0].sent).toEqual([]);
+      expect(at(FakeWebSocket.instances, 0).sent).toEqual([]);
     });
 
     it("joins on the same socket when the mode turns to join, and beats only after the Echo", async () => {
@@ -819,7 +826,7 @@ describe("useRecordSync", () => {
       });
       const hook = watching("watch");
       await settle();
-      const ws = FakeWebSocket.instances[0];
+      const ws = at(FakeWebSocket.instances, 0);
       hook.rerender({ m: "join" });
       expect(FakeWebSocket.instances).toHaveLength(1);
       expect(commands(ws)).toEqual([
@@ -855,7 +862,7 @@ describe("useRecordSync", () => {
       FakeWebSocket.reset({ autoOpen: false });
       const hook = watching("watch");
       await settle();
-      const ws = FakeWebSocket.instances[0];
+      const ws = at(FakeWebSocket.instances, 0);
       hook.rerender({ m: "join" });
       expect(ws.sent).toEqual([]);
       await act(async () => {
@@ -873,7 +880,7 @@ describe("useRecordSync", () => {
         const hook = watching("watch");
         await settle();
         await act(async () => {
-          FakeWebSocket.instances[0].close(4403);
+          at(FakeWebSocket.instances, 0).close(4403);
         });
         expect(hook.result.current.error).toBe("access_removed");
         await act(async () => {
@@ -888,11 +895,11 @@ describe("useRecordSync", () => {
         const hook = watching("watch");
         await settle();
         await act(async () => {
-          FakeWebSocket.instances[0].open();
-          FakeWebSocket.instances[0].emit(lobby(1, 10));
+          at(FakeWebSocket.instances, 0).open();
+          at(FakeWebSocket.instances, 0).emit(lobby(1, 10));
         });
         await act(async () => {
-          FakeWebSocket.instances[0].close(4403);
+          at(FakeWebSocket.instances, 0).close(4403);
         });
         expect(hook.result.current.error).toBeNull();
         expect(hook.result.current.snapshot).toBeNull();
@@ -903,7 +910,7 @@ describe("useRecordSync", () => {
         hook.rerender({ m: "join" });
         await settle();
         expect(FakeWebSocket.instances).toHaveLength(2);
-        const joining = FakeWebSocket.instances[1];
+        const joining = at(FakeWebSocket.instances, 1);
         expect(new URL(joining.url).searchParams.has("observe")).toBe(false);
         await act(async () => {
           joining.open();
@@ -929,8 +936,8 @@ describe("useRecordSync", () => {
         const hook = watching("watch");
         await settle();
         await act(async () => {
-          FakeWebSocket.instances[0].emit(closedFrame);
-          FakeWebSocket.instances[0].close(4403);
+          at(FakeWebSocket.instances, 0).emit(closedFrame);
+          at(FakeWebSocket.instances, 0).close(4403);
         });
         expect(hook.result.current.error).toBe(RECORD_INVITE_CLOSED);
         await act(async () => {
@@ -945,8 +952,8 @@ describe("useRecordSync", () => {
         const hook = watching("watch");
         await settle();
         await act(async () => {
-          FakeWebSocket.instances[0].emit(closedFrame);
-          FakeWebSocket.instances[0].close(4403);
+          at(FakeWebSocket.instances, 0).emit(closedFrame);
+          at(FakeWebSocket.instances, 0).close(4403);
         });
         expect(hook.result.current.error).toBeNull();
         hook.rerender({ m: "join" });
@@ -961,7 +968,7 @@ describe("useRecordSync", () => {
         await settle();
         hook.rerender({ m: "join" });
         await act(async () => {
-          FakeWebSocket.instances[0].emit({
+          at(FakeWebSocket.instances, 0).emit({
             plane: "record",
             type: "Echo",
             participant_id: "p_prod",
@@ -969,7 +976,7 @@ describe("useRecordSync", () => {
           });
         });
         await act(async () => {
-          FakeWebSocket.instances[0].close(4403);
+          at(FakeWebSocket.instances, 0).close(4403);
         });
         expect(hook.result.current.error).toBe("access_removed");
         await act(async () => {
@@ -985,7 +992,7 @@ describe("useRecordSync", () => {
         await settle();
         hook.rerender({ m: "join" });
         await act(async () => {
-          FakeWebSocket.instances[0].close(4403);
+          at(FakeWebSocket.instances, 0).close(4403);
         });
         expect(hook.result.current.error).toBeNull();
         await act(async () => {
@@ -993,7 +1000,9 @@ describe("useRecordSync", () => {
         });
         expect(FakeWebSocket.instances).toHaveLength(2);
         expect(
-          new URL(FakeWebSocket.instances[1].url).searchParams.has("observe"),
+          new URL(at(FakeWebSocket.instances, 1).url).searchParams.has(
+            "observe",
+          ),
         ).toBe(false);
       });
     });
@@ -1003,13 +1012,13 @@ describe("useRecordSync", () => {
       const hook = watching("watch");
       await settle();
       await act(async () => {
-        FakeWebSocket.instances[0].close(4429);
+        at(FakeWebSocket.instances, 0).close(4429);
       });
       expect(FakeWebSocket.instances).toHaveLength(1);
       hook.rerender({ m: "join" });
       await settle();
       expect(FakeWebSocket.instances).toHaveLength(2);
-      const joining = FakeWebSocket.instances[1];
+      const joining = at(FakeWebSocket.instances, 1);
       expect(new URL(joining.url).searchParams.has("observe")).toBe(false);
       expect(commands(joining).map((c) => c.command_type)).toEqual(["Join"]);
     });
@@ -1023,10 +1032,10 @@ describe("useRecordSync", () => {
       const hook = watching("watch");
       await settle();
       await act(async () => {
-        FakeWebSocket.instances[0].close(1006);
+        at(FakeWebSocket.instances, 0).close(1006);
         await vi.advanceTimersByTimeAsync(1000);
       });
-      const again = FakeWebSocket.instances[1];
+      const again = at(FakeWebSocket.instances, 1);
       expect(new URL(again.url).searchParams.get("observe")).toBe("1");
       expect(again.sent).toEqual([]);
       hook.rerender({ m: "join" });
@@ -1050,13 +1059,13 @@ describe("useRecordSync", () => {
       watching("watch");
       await settle();
       await act(async () => {
-        FakeWebSocket.instances[0].close(1006);
+        at(FakeWebSocket.instances, 0).close(1006);
         await vi.advanceTimersByTimeAsync(500);
       });
       expect(FakeWebSocket.instances).toHaveLength(2);
       await act(async () => {
-        FakeWebSocket.instances[1].emit(lobby(1, 10));
-        FakeWebSocket.instances[1].close(1006);
+        at(FakeWebSocket.instances, 1).emit(lobby(1, 10));
+        at(FakeWebSocket.instances, 1).close(1006);
         await vi.advanceTimersByTimeAsync(480);
       });
       expect(FakeWebSocket.instances).toHaveLength(3);
@@ -1065,7 +1074,7 @@ describe("useRecordSync", () => {
     it("clears the snapshot and closes the socket when the look ends", async () => {
       const hook = watching("watch");
       await settle();
-      const ws = FakeWebSocket.instances[0];
+      const ws = at(FakeWebSocket.instances, 0);
       await act(async () => {
         ws.emit(lobby(1, 10));
       });
@@ -1079,7 +1088,7 @@ describe("useRecordSync", () => {
     it("joins again on the same socket after a failed Join sent the mode back to watch", async () => {
       const hook = watching("watch");
       await settle();
-      const ws = FakeWebSocket.instances[0];
+      const ws = at(FakeWebSocket.instances, 0);
       hook.rerender({ m: "join" });
       hook.rerender({ m: "watch" });
       hook.rerender({ m: "join" });
@@ -1092,12 +1101,12 @@ describe("useRecordSync", () => {
       const hook = watching("watch");
       await settle();
       await act(async () => {
-        FakeWebSocket.instances[0].emit(lobby(1, 10));
+        at(FakeWebSocket.instances, 0).emit(lobby(1, 10));
       });
       expect(hook.result.current.snapshot?.watchers).toBe(1);
       expect(hook.result.current.counted).toBe(true);
       await act(async () => {
-        FakeWebSocket.instances[0].close(1006);
+        at(FakeWebSocket.instances, 0).close(1006);
       });
       expect(hook.result.current.snapshot).toBeNull();
       expect(hook.result.current.counted).toBe(false);
@@ -1109,7 +1118,7 @@ describe("useRecordSync", () => {
       expect(hook.result.current.snapshot).toBeNull();
       expect(hook.result.current.counted).toBe(false);
       await act(async () => {
-        FakeWebSocket.instances[1].close(4429);
+        at(FakeWebSocket.instances, 1).close(4429);
       });
       expect(hook.result.current.snapshot).toBeNull();
       await act(async () => {
@@ -1124,7 +1133,7 @@ describe("useRecordSync", () => {
       const hook = watching("watch");
       await settle();
       await act(async () => {
-        FakeWebSocket.instances[0].emit(lobby(1, 10));
+        at(FakeWebSocket.instances, 0).emit(lobby(1, 10));
       });
       expect(hook.result.current.counted).toBe(true);
       hook.rerender({ m: "off" });
@@ -1136,11 +1145,11 @@ describe("useRecordSync", () => {
       const hook = watching("watch");
       await settle();
       await act(async () => {
-        FakeWebSocket.instances[0].emit(lobby(1, 10));
+        at(FakeWebSocket.instances, 0).emit(lobby(1, 10));
       });
       hook.rerender({ m: "join" });
       await act(async () => {
-        FakeWebSocket.instances[0].close(1006);
+        at(FakeWebSocket.instances, 0).close(1006);
       });
       expect(hook.result.current.snapshot?.watchers).toBe(1);
       expect(hook.result.current.counted).toBe(false);
@@ -1152,11 +1161,11 @@ describe("useRecordSync", () => {
       const hook = watching("watch");
       await settle();
       await act(async () => {
-        FakeWebSocket.instances[0].emit(lobby(1, 10));
+        at(FakeWebSocket.instances, 0).emit(lobby(1, 10));
       });
       hook.rerender({ m: "join" });
       await act(async () => {
-        FakeWebSocket.instances[0].close(1006);
+        at(FakeWebSocket.instances, 0).close(1006);
       });
       expect(hook.result.current.snapshot).not.toBeNull();
       await act(async () => {
@@ -1164,7 +1173,7 @@ describe("useRecordSync", () => {
       });
       expect(FakeWebSocket.instances).toHaveLength(2);
       await act(async () => {
-        FakeWebSocket.instances[1].emit({
+        at(FakeWebSocket.instances, 1).emit({
           plane: "record",
           type: "Error",
           code: "invalid_state",
@@ -1176,7 +1185,7 @@ describe("useRecordSync", () => {
       expect(hook.result.current.error).toBe("invalid_state");
       expect(FakeWebSocket.instances).toHaveLength(3);
       expect(
-        new URL(FakeWebSocket.instances[2].url).searchParams.get("observe"),
+        new URL(at(FakeWebSocket.instances, 2).url).searchParams.get("observe"),
       ).toBe("1");
     });
 
@@ -1187,14 +1196,14 @@ describe("useRecordSync", () => {
       await settle();
       hook.rerender({ m: "join" });
       await act(async () => {
-        FakeWebSocket.instances[0].close(1006);
+        at(FakeWebSocket.instances, 0).close(1006);
       });
       await act(async () => {
         await vi.advanceTimersByTimeAsync(300);
       });
       expect(FakeWebSocket.instances).toHaveLength(2);
       await act(async () => {
-        FakeWebSocket.instances[1].emit({
+        at(FakeWebSocket.instances, 1).emit({
           plane: "record",
           type: "Echo",
           participant_id: "p_prod",
@@ -1212,7 +1221,7 @@ describe("useRecordSync", () => {
       FakeWebSocket.reset({ autoOpen: false });
       const hook = watching("watch");
       await settle();
-      const first = FakeWebSocket.instances[0];
+      const first = at(FakeWebSocket.instances, 0);
       hook.rerender({ m: "join" });
       await act(async () => {
         first.open();
@@ -1223,7 +1232,7 @@ describe("useRecordSync", () => {
       });
       expect(FakeWebSocket.instances).toHaveLength(2);
       expect(
-        new URL(FakeWebSocket.instances[1].url).searchParams.has("observe"),
+        new URL(at(FakeWebSocket.instances, 1).url).searchParams.has("observe"),
       ).toBe(false);
     });
 
@@ -1233,7 +1242,7 @@ describe("useRecordSync", () => {
       watching("join");
       await settle();
       await act(async () => {
-        FakeWebSocket.instances[0].close(1006);
+        at(FakeWebSocket.instances, 0).close(1006);
         await vi.advanceTimersByTimeAsync(300);
       });
       expect(FakeWebSocket.instances).toHaveLength(1);
@@ -1242,7 +1251,7 @@ describe("useRecordSync", () => {
     it("stops looking for good on a full room", async () => {
       const hook = watching("watch");
       await settle();
-      const ws = FakeWebSocket.instances[0];
+      const ws = at(FakeWebSocket.instances, 0);
       await act(async () => {
         ws.emit({ plane: "record", type: "Error", code: "room_full" });
       });

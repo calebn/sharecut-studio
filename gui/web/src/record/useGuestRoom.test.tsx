@@ -1,6 +1,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadRecordParticipant } from "../services/offlineQueue/offlineStore";
+import { at, first } from "../test/at";
 import { deferred } from "../test/deferred";
 import { seedPendingKeeper } from "../test/keepers";
 import { urlOf } from "../test/urlOf";
@@ -716,7 +717,7 @@ describe("useGuestRoom", () => {
     const { result } = renderHook(() => useGuestRoom("guest-tok"));
     expect(result.current.name).toBe("Ava Okafor");
     await waitFor(() => expect(result.current.me).not.toBeNull());
-    expect(new URL(socketUrls[0]).searchParams.get("name")).toBe("Guest");
+    expect(new URL(first(socketUrls)).searchParams.get("name")).toBe("Guest");
     expect(sockets[0]?.commands("Join")[0]).toMatchObject({
       payload: { display_name: "Guest" },
     });
@@ -779,7 +780,9 @@ describe("useGuestRoom", () => {
     await waitFor(() => expect(result.current.me?.consented).toBe(true));
     act(() => sockets[0]?.onclose?.({ code: 1006 }));
     await waitFor(() => expect(sockets).toHaveLength(2));
-    expect(new URL(socketUrls[1]).searchParams.get("name")).toBe("Ava Okafor");
+    expect(new URL(at(socketUrls, 1)).searchParams.get("name")).toBe(
+      "Ava Okafor",
+    );
     expect(sockets[1]?.commands("Join")[0]).toMatchObject({
       payload: { display_name: "Ava Okafor" },
     });
@@ -854,7 +857,7 @@ describe("useGuestRoom", () => {
     await waitFor(() => expect(result.current.me).not.toBeNull());
     act(() => sockets[0]?.onclose?.({ code: 1006 }));
     await waitFor(() => expect(sockets).toHaveLength(2));
-    expect(new URL(socketUrls[1]).searchParams.get("name")).toBe("Guest");
+    expect(new URL(at(socketUrls, 1)).searchParams.get("name")).toBe("Guest");
     expect(sockets[1]?.commands("Join")[0]).toMatchObject({
       payload: { display_name: "Guest" },
     });
@@ -1023,17 +1026,17 @@ describe("useGuestRoom", () => {
       const stream = result.current.mic.stream as MediaStream;
       act(() => result.current.declineHere());
       expect(result.current.mic.stream).toBeNull();
-      expect(stream.getTracks()[0].stop).toHaveBeenCalled();
+      expect(first(stream.getTracks()).stop).toHaveBeenCalled();
     });
 
     it("sends Consent false once, after Join, and only once the Echo has come", async () => {
       const { result } = await heldRoom();
       act(() => result.current.declineHere());
       act(() => sockets[0]?.onopen?.());
-      expect(commandOrder(sockets[0])).toEqual(["Join"]);
+      expect(commandOrder(first(sockets))).toEqual(["Join"]);
       act(() => hello(sockets[0]));
       await waitFor(() => expect(consents(sockets[0])).toEqual([false]));
-      expect(commandOrder(sockets[0])).toEqual(["Join", "Consent"]);
+      expect(commandOrder(first(sockets))).toEqual(["Join", "Consent"]);
     });
 
     it("sends nothing more once the room shows the decline, however many snapshots follow", async () => {
@@ -1530,7 +1533,7 @@ describe("useGuestRoom", () => {
       const { result } = renderHook(() => useGuestRoom("prod-tok"));
       await waitFor(() => expect(result.current.producer).toBe(true));
       await waitFor(() => expect(sockets).toHaveLength(1));
-      const looking = new URL(socketUrls[0]);
+      const looking = new URL(first(socketUrls));
       expect(looking.searchParams.get("observe")).toBe("1");
       expect(looking.searchParams.has("name")).toBe(false);
       expect(sockets[0]?.sent).toEqual([]);
@@ -1574,7 +1577,7 @@ describe("useGuestRoom", () => {
       expect(sockets[0]?.closed).toBe(true);
       act(() => result.current.setProducerDismissed(false));
       await waitFor(() => expect(sockets).toHaveLength(2));
-      expect(new URL(socketUrls[1]).searchParams.get("observe")).toBe("1");
+      expect(new URL(at(socketUrls, 1)).searchParams.get("observe")).toBe("1");
     });
   });
 

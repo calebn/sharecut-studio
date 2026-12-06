@@ -1,5 +1,6 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { first } from "../../test/at";
 import { recordSnapshot } from "../../test/fixtures";
 import type { RecordSnapshot } from "../types";
 import { KeeperSession } from "./session";
@@ -1255,7 +1256,7 @@ describe("useKeeperCapture segment reports", () => {
     rerender({ snapshot: behind });
     await waitFor(() => expect(report).toHaveBeenCalledTimes(2));
     expect(report).toHaveBeenLastCalledWith(0, 1);
-    const [take] = behind.takes;
+    const take = first(behind.takes);
     rerender({
       snapshot: {
         ...behind,

@@ -9,6 +9,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadRecordParticipant } from "../services/offlineQueue/offlineStore";
 import { expectNoA11yViolations } from "../test/a11y";
+import { at } from "../test/at";
 import { deferred } from "../test/deferred";
 import { seedPendingKeeper } from "../test/keepers";
 import { stubMatchMedia } from "../test/matchMedia";
@@ -436,7 +437,7 @@ describe("GuestRoomApp", () => {
     stubBootstrap();
     render(<GuestRoomApp token="guest-tok" />);
     await readyToJoin(getUserMedia);
-    const ws = sockets[0];
+    const ws = at(sockets, 0);
     const extraSnap = {
       plane: "record",
       type: "Applied",
@@ -459,7 +460,7 @@ describe("GuestRoomApp", () => {
     stubBootstrap();
     render(<GuestRoomApp token="guest-tok" />);
     await readyToJoin(getUserMedia);
-    const socket = sockets[0];
+    const socket = at(sockets, 0);
     socket.holdConsent = true;
     const refusalMessage = "Too many requests. Wait a moment and try again.";
     const refuse = () =>
@@ -539,14 +540,14 @@ describe("GuestRoomApp", () => {
     stubBootstrap();
     render(<GuestRoomApp token="guest-tok" />);
     await readyToJoin(getUserMedia);
-    sockets[0].holdConsent = true;
+    at(sockets, 0).holdConsent = true;
     await userEvent.click(joinButton());
     expect(screen.getByRole("button", { name: "Joining…" })).toHaveAttribute(
       "aria-disabled",
       "true",
     );
     expect(localStorage.getItem("sharecut.recordName")).toBeNull();
-    act(() => sockets[0].onmessage?.(snapshotMessage({}, true)));
+    act(() => at(sockets, 0).onmessage?.(snapshotMessage({}, true)));
     await screen.findByRole("button", { name: "Leave room" });
     expect(localStorage.getItem("sharecut.recordName")).toBe("Ava");
   });
@@ -555,14 +556,14 @@ describe("GuestRoomApp", () => {
     stubBootstrap();
     render(<GuestRoomApp token="guest-tok" />);
     await readyToJoin(getUserMedia);
-    sockets[0].holdConsent = true;
+    at(sockets, 0).holdConsent = true;
     await userEvent.click(joinButton());
     expect(screen.getByRole("button", { name: "Joining…" })).toHaveAttribute(
       "aria-disabled",
       "true",
     );
     act(() =>
-      sockets[0].onmessage?.({
+      at(sockets, 0).onmessage?.({
         data: JSON.stringify({
           plane: "record",
           type: "Error",
@@ -590,7 +591,7 @@ describe("GuestRoomApp", () => {
     );
     await waitFor(() => expect(joinButton()).toBeEnabled());
     const commands = () =>
-      sockets[0].sent.map(
+      at(sockets, 0).sent.map(
         (row) =>
           JSON.parse(row) as {
             command_type: string;
@@ -608,7 +609,7 @@ describe("GuestRoomApp", () => {
     const sent = commands().map((row) => row.command_type);
     const consent = sent.indexOf("Consent");
     expect(sent[consent - 1]).toBe("UpdateName");
-    expect(commands()[consent - 1].payload).toEqual({
+    expect(at(commands(), consent - 1).payload).toEqual({
       display_name: "Ava Okafor",
     });
   });
@@ -627,7 +628,7 @@ describe("GuestRoomApp", () => {
     );
     await waitFor(() => expect(joinButton()).toBeEnabled());
     await userEvent.click(joinButton());
-    const frames = sockets[0].sent.map(
+    const frames = at(sockets, 0).sent.map(
       (row) =>
         JSON.parse(row) as {
           command_type: string;
@@ -665,7 +666,7 @@ describe("GuestRoomApp", () => {
       await screen.findByRole("heading", { name: "Join the room" });
       await waitFor(() => expect(sockets).toHaveLength(1));
       act(() =>
-        sockets[0].onmessage?.(
+        at(sockets, 0).onmessage?.(
           snapshotMessage({ watchers: 1, server_time_ns: 5 }, null),
         ),
       );
@@ -686,21 +687,21 @@ describe("GuestRoomApp", () => {
       await screen.findByRole("button", { name: "Leave room" });
       expect(lineText()).toBeNull();
       act(() =>
-        sockets[0].onmessage?.(
+        at(sockets, 0).onmessage?.(
           snapshotMessage({ watchers: 1, server_time_ns: 10 }, true),
         ),
       );
       expect(lineText()).toBe(LINE);
       expect(polite()).toHaveTextContent(LINE);
       act(() =>
-        sockets[0].onmessage?.(
+        at(sockets, 0).onmessage?.(
           snapshotMessage({ watchers: 3, server_time_ns: 11 }, true),
         ),
       );
       expect(lineText()).toBe("3 people with the producer link are looking in");
       expect(polite()).toHaveTextContent(LINE);
       act(() =>
-        sockets[0].onmessage?.(
+        at(sockets, 0).onmessage?.(
           snapshotMessage({ watchers: 0, server_time_ns: 12 }, true),
         ),
       );
@@ -714,7 +715,7 @@ describe("GuestRoomApp", () => {
       await userEvent.click(joinButton());
       await screen.findByRole("button", { name: "Leave room" });
       const send = (extra: Record<string, unknown>) =>
-        act(() => sockets[0].onmessage?.(snapshotMessage(extra, true)));
+        act(() => at(sockets, 0).onmessage?.(snapshotMessage(extra, true)));
       send({ watchers: 0, server_time_ns: 9 });
       send({ watchers: 1, server_time_ns: 10 });
       expect(polite()).toHaveTextContent(LINE);
@@ -747,7 +748,7 @@ describe("GuestRoomApp", () => {
       await screen.findByRole("button", { name: "Leave room" });
       for (const [i, bad] of [-1, 2.5, "2", 1000].entries()) {
         act(() =>
-          sockets[0].onmessage?.(
+          at(sockets, 0).onmessage?.(
             snapshotMessage({ watchers: bad, server_time_ns: 10 + i }, true),
           ),
         );
@@ -763,7 +764,7 @@ describe("GuestRoomApp", () => {
       await screen.findByRole("button", { name: "Leave room" });
       const send = (patch: Record<string, unknown>, ns: number) =>
         act(() =>
-          sockets[0].onmessage?.(
+          at(sockets, 0).onmessage?.(
             snapshotMessage({ ...patch, server_time_ns: ns }, true),
           ),
         );
@@ -788,8 +789,8 @@ describe("GuestRoomApp", () => {
       expect(document.title).toBe("Join to listen | Shot of Truth");
     });
     await waitFor(() => expect(sockets).toHaveLength(1));
-    expect(new URL(sockets[0].url).searchParams.get("observe")).toBe("1");
-    expect(sockets[0].sent).toEqual([]);
+    expect(new URL(at(sockets, 0).url).searchParams.get("observe")).toBe("1");
+    expect(at(sockets, 0).sent).toEqual([]);
     expect(closeGuardSpy).toHaveBeenLastCalledWith(false, "guest", false);
     await expectNoA11yViolations(container);
   });
@@ -850,7 +851,7 @@ describe("GuestRoomApp", () => {
     render(<GuestRoomApp token="prod-tok" />);
     await waitFor(() => expect(sockets).toHaveLength(1));
     const close = vi.fn();
-    sockets[0].close = close;
+    at(sockets, 0).close = close;
     await userEvent.click(
       await screen.findByRole("button", { name: "Not now" }),
     );
@@ -876,7 +877,7 @@ describe("GuestRoomApp", () => {
       screen.getByRole("button", { name: "Join to listen" }),
     ).toBeInTheDocument();
     await waitFor(() => expect(sockets).toHaveLength(2));
-    expect(new URL(sockets[1].url).searchParams.get("observe")).toBe("1");
+    expect(new URL(at(sockets, 1).url).searchParams.get("observe")).toBe("1");
   });
 
   describe("a producer looking in before the press", () => {
@@ -892,7 +893,7 @@ describe("GuestRoomApp", () => {
     const ava = { ...guestSnap.participants[0], consented: true };
     const look = (patch: Record<string, unknown> = {}) =>
       act(() =>
-        sockets[0].onmessage?.(
+        at(sockets, 0).onmessage?.(
           snapshotMessage(
             {
               state: "recording",
@@ -917,18 +918,18 @@ describe("GuestRoomApp", () => {
       );
       await waitFor(() => {
         expect(
-          sockets[0].sent.filter((raw) => raw.includes('"Join"')),
+          at(sockets, 0).sent.filter((raw) => raw.includes('"Join"')),
         ).toHaveLength(1);
       });
-      act(() => sockets[0].onclose?.({ code: 1006 }));
+      act(() => at(sockets, 0).onclose?.({ code: 1006 }));
       await waitFor(() => expect(sockets).toHaveLength(2));
       await waitFor(() => {
         expect(
-          sockets[1].sent.filter((raw) => raw.includes('"Join"')),
+          at(sockets, 1).sent.filter((raw) => raw.includes('"Join"')),
         ).toHaveLength(1);
       });
       act(() =>
-        sockets[1].onmessage?.({
+        at(sockets, 1).onmessage?.({
           data: JSON.stringify({
             plane: "record",
             type: "Error",
@@ -955,7 +956,7 @@ describe("GuestRoomApp", () => {
       expect(document.querySelector(".sys-pill-text")?.textContent).toBe(
         "0:05 · Take 1",
       );
-      expect(sockets[0].sent).toEqual([]);
+      expect(at(sockets, 0).sent).toEqual([]);
       expect(document.title).toBe("Join to listen | Shot of Truth");
       expect(screen.queryByText("You")).toBeNull();
     });
@@ -990,7 +991,7 @@ describe("GuestRoomApp", () => {
       await lookIn();
       look({ watchers: 1 });
       await screen.findByRole("heading", { name: "Hana and Ava are here" });
-      act(() => sockets[0].onclose?.({ code: 4403 }));
+      act(() => at(sockets, 0).onclose?.({ code: 4403 }));
       expect(
         screen.queryByRole("heading", { name: "This session has ended" }),
       ).toBeNull();
@@ -1003,11 +1004,13 @@ describe("GuestRoomApp", () => {
       );
       await waitFor(() => expect(sockets).toHaveLength(2));
       expect(
-        new URL(sockets[1].url, "http://x").searchParams.has("observe"),
+        new URL(at(sockets, 1).url, "http://x").searchParams.has("observe"),
       ).toBe(false);
-      await waitFor(() => expect(sockets[1].sent.length).toBeGreaterThan(0));
-      expect(sockets[1].sent.join("")).toContain('"lease":"kept"');
-      act(() => sockets[1].onclose?.({ code: 4403 }));
+      await waitFor(() =>
+        expect(at(sockets, 1).sent.length).toBeGreaterThan(0),
+      );
+      expect(at(sockets, 1).sent.join("")).toContain('"lease":"kept"');
+      act(() => at(sockets, 1).onclose?.({ code: 4403 }));
       expect(
         await screen.findByRole("heading", { name: "This session has ended" }),
       ).toBeInTheDocument();
@@ -1020,14 +1023,14 @@ describe("GuestRoomApp", () => {
     it("shows the invite link closed cover when a look is refused with that error and no lease", async () => {
       await lookIn();
       act(() => {
-        sockets[0].onmessage?.({
+        at(sockets, 0).onmessage?.({
           data: JSON.stringify({
             plane: "record",
             type: "Error",
             code: "invite_closed",
           }),
         });
-        sockets[0].onclose?.({ code: 4403 });
+        at(sockets, 0).onclose?.({ code: 4403 });
       });
       expect(
         await screen.findByRole("heading", { name: "Invite link closed" }),
@@ -1037,7 +1040,7 @@ describe("GuestRoomApp", () => {
 
     it("shows the ended cover when a look is refused for a producer without a lease", async () => {
       await lookIn();
-      act(() => sockets[0].onclose?.({ code: 4403 }));
+      act(() => at(sockets, 0).onclose?.({ code: 4403 }));
       expect(
         await screen.findByRole("heading", { name: "This session has ended" }),
       ).toBeInTheDocument();
@@ -1066,7 +1069,7 @@ describe("GuestRoomApp", () => {
     it("ends the look on Not now: no pill, no people, no row", async () => {
       await lookIn();
       const close = vi.fn();
-      sockets[0].close = close;
+      at(sockets, 0).close = close;
       look({ watchers: 2, server_time_ns: 101 });
       expect(rowText()).not.toBeNull();
       await userEvent.click(screen.getByRole("button", { name: "Not now" }));
@@ -1084,7 +1087,7 @@ describe("GuestRoomApp", () => {
         screen.getByText(SEEN, { selector: ".sys-join-seen" }),
       ).toBeVisible();
       expect(document.querySelector(".sys-pill-text")).not.toBeNull();
-      act(() => sockets[0].onclose?.({ code: 4429 }));
+      act(() => at(sockets, 0).onclose?.({ code: 4429 }));
       expect(
         screen.queryByText(SEEN, { selector: ".sys-join-seen" }),
       ).toBeNull();
@@ -1120,7 +1123,7 @@ describe("GuestRoomApp", () => {
         "That isn't possible in the room's current state.",
       );
       expect(
-        new URL(sockets[2].url, "http://x").searchParams.get("observe"),
+        new URL(at(sockets, 2).url, "http://x").searchParams.get("observe"),
       ).toBe("1");
     });
 
@@ -1135,12 +1138,12 @@ describe("GuestRoomApp", () => {
       );
       await waitFor(() => {
         expect(
-          sockets[2].sent.filter((raw) => raw.includes('"Join"')),
+          at(sockets, 2).sent.filter((raw) => raw.includes('"Join"')),
         ).toHaveLength(1);
       });
-      act(() => sockets[2].onmessage?.(producerEcho));
+      act(() => at(sockets, 2).onmessage?.(producerEcho));
       act(() =>
-        sockets[2].onmessage?.(
+        at(sockets, 2).onmessage?.(
           producerSnapshot({ state: "recording", server_time_ns: 100 }),
         ),
       );
@@ -1165,13 +1168,13 @@ describe("GuestRoomApp", () => {
       );
       await waitFor(() => {
         expect(
-          sockets[0].sent.filter((raw) => raw.includes('"Join"')),
+          at(sockets, 0).sent.filter((raw) => raw.includes('"Join"')),
         ).toHaveLength(1);
       });
       expect(rowText()).toBe("Someone with the producer link is looking in");
       act(() => {
-        sockets[0].onmessage?.(producerEcho);
-        sockets[0].onmessage?.(
+        at(sockets, 0).onmessage?.(producerEcho);
+        at(sockets, 0).onmessage?.(
           producerSnapshot({
             state: "recording",
             take_index: 0,
@@ -1192,7 +1195,7 @@ describe("GuestRoomApp", () => {
       );
       await waitFor(() => {
         expect(
-          sockets[0].sent.filter((raw) => raw.includes('"Join"')),
+          at(sockets, 0).sent.filter((raw) => raw.includes('"Join"')),
         ).toHaveLength(1);
       });
       expect(sockets).toHaveLength(1);
@@ -1240,9 +1243,9 @@ describe("GuestRoomApp", () => {
       await screen.findByRole("button", { name: "Join to listen" }),
     );
     await waitFor(() => expect(sockets).toHaveLength(1));
-    act(() => sockets[0].onmessage?.(producerEcho));
+    act(() => at(sockets, 0).onmessage?.(producerEcho));
     act(() =>
-      sockets[0].onmessage?.(
+      at(sockets, 0).onmessage?.(
         producerSnapshot({ watchers: 0, server_time_ns: 10 }),
       ),
     );
@@ -1253,7 +1256,7 @@ describe("GuestRoomApp", () => {
     });
     expect(document.querySelector(".sys-room-looking-in")).toBeNull();
     act(() =>
-      sockets[0].onmessage?.(
+      at(sockets, 0).onmessage?.(
         producerSnapshot({ watchers: 2, server_time_ns: 11 }),
       ),
     );
@@ -1284,9 +1287,9 @@ describe("GuestRoomApp", () => {
       expect(sockets[0]?.sent.some((raw) => raw.includes('"Join"'))).toBe(true);
     });
     expect(sockets).toHaveLength(1);
-    const joins = sockets[0].sent.filter((raw) => raw.includes('"Join"'));
+    const joins = at(sockets, 0).sent.filter((raw) => raw.includes('"Join"'));
     expect(joins).toHaveLength(1);
-    expect(JSON.parse(joins[0]).payload.display_name).toBe("Pat");
+    expect(JSON.parse(at(joins, 0)).payload.display_name).toBe("Pat");
     const joining = screen.getByRole("button", { name: /Joining/ });
     expect(joining).toHaveAttribute("aria-busy", "true");
     expect(screen.getByRole("button", { name: "Not now" })).toBeEnabled();
@@ -1296,13 +1299,13 @@ describe("GuestRoomApp", () => {
     expect(screen.queryByText(/while a take is running/)).toBeNull();
     expect(screen.queryByText("Waiting")).toBeNull();
 
-    act(() => sockets[0].onmessage?.(producerEcho));
+    act(() => at(sockets, 0).onmessage?.(producerEcho));
     expect(
       screen.getByRole("heading", { name: "Join the room" }),
     ).toBeVisible();
 
     act(() =>
-      sockets[0].onmessage?.(
+      at(sockets, 0).onmessage?.(
         producerSnapshot({
           state: "recording",
           take_index: 0,
@@ -1332,13 +1335,13 @@ describe("GuestRoomApp", () => {
     );
     await waitFor(() => expect(sockets).toHaveLength(1));
     const close = vi.fn();
-    sockets[0].close = close;
+    at(sockets, 0).close = close;
     await screen.findByRole("button", { name: /Joining/ });
     return close;
   }
   const sendError = (code: string) =>
     act(() =>
-      sockets[0].onmessage?.({
+      at(sockets, 0).onmessage?.({
         data: JSON.stringify({ plane: "record", type: "Error", code }),
       }),
     );
@@ -1357,7 +1360,7 @@ describe("GuestRoomApp", () => {
       await userEvent.click(again);
       await waitFor(() => {
         expect(
-          sockets[0].sent.filter((raw) => raw.includes('"Join"')),
+          at(sockets, 0).sent.filter((raw) => raw.includes('"Join"')),
         ).toHaveLength(2);
       });
       expect(sockets).toHaveLength(1);
@@ -1375,12 +1378,12 @@ describe("GuestRoomApp", () => {
     );
     await waitFor(() => {
       expect(
-        sockets[0].sent.filter((raw) => raw.includes('"Join"')),
+        at(sockets, 0).sent.filter((raw) => raw.includes('"Join"')),
       ).toHaveLength(2);
     });
-    act(() => sockets[0].onmessage?.(producerEcho));
+    act(() => at(sockets, 0).onmessage?.(producerEcho));
     act(() =>
-      sockets[0].onmessage?.(
+      at(sockets, 0).onmessage?.(
         producerSnapshot({ state: "recording", server_time_ns: 100 }),
       ),
     );
@@ -1401,7 +1404,7 @@ describe("GuestRoomApp", () => {
     );
     await waitFor(() => {
       expect(
-        sockets[0].sent.filter((raw) => raw.includes('"Join"')),
+        at(sockets, 0).sent.filter((raw) => raw.includes('"Join"')),
       ).toHaveLength(2);
     });
     await sendError("rate_limited");
@@ -1420,7 +1423,7 @@ describe("GuestRoomApp", () => {
     expect(
       await screen.findByRole("region", { name: "Not in the room" }),
     ).toBeVisible();
-    expect(sockets[0].close).toHaveBeenCalled();
+    expect(at(sockets, 0).close).toHaveBeenCalled();
   });
 
   it.each([
@@ -1440,7 +1443,7 @@ describe("GuestRoomApp", () => {
       await screen.findByRole("region", { name: "Not in the room" }),
     ).toBeVisible();
     expect(screen.queryByRole("heading", { name: "Join the room" })).toBeNull();
-    expect(sockets[0].close).toHaveBeenCalled();
+    expect(at(sockets, 0).close).toHaveBeenCalled();
     await waitFor(() => {
       expect(document.title).toBe("Not in the room | Shot of Truth");
     });
@@ -1450,9 +1453,9 @@ describe("GuestRoomApp", () => {
     await pressJoinToListen();
     await userEvent.click(screen.getByRole("button", { name: "Not now" }));
     await screen.findByRole("region", { name: "Not in the room" });
-    act(() => sockets[0].onmessage?.(producerEcho));
+    act(() => at(sockets, 0).onmessage?.(producerEcho));
     act(() =>
-      sockets[0].onmessage?.(
+      at(sockets, 0).onmessage?.(
         producerSnapshot({ state: "recording", server_time_ns: 100 }),
       ),
     );
@@ -1467,9 +1470,9 @@ describe("GuestRoomApp", () => {
 
   it("moves focus to the room's title when the sheet closes on the confirmed room", async () => {
     await pressJoinToListen();
-    act(() => sockets[0].onmessage?.(producerEcho));
+    act(() => at(sockets, 0).onmessage?.(producerEcho));
     act(() =>
-      sockets[0].onmessage?.(producerSnapshot({ server_time_ns: 100 })),
+      at(sockets, 0).onmessage?.(producerSnapshot({ server_time_ns: 100 })),
     );
     await waitFor(() => {
       expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
@@ -1501,9 +1504,9 @@ describe("GuestRoomApp", () => {
       await screen.findByRole("button", { name: "Join to listen" }),
     );
     await waitFor(() => expect(sockets).toHaveLength(1));
-    act(() => sockets[0].onmessage?.(producerEcho));
+    act(() => at(sockets, 0).onmessage?.(producerEcho));
     act(() =>
-      sockets[0].onmessage?.(
+      at(sockets, 0).onmessage?.(
         producerSnapshot({
           state: "recording",
           take_index: 0,
@@ -1518,7 +1521,7 @@ describe("GuestRoomApp", () => {
       ).toBeNull();
     });
     act(() =>
-      sockets[0].onmessage?.(
+      at(sockets, 0).onmessage?.(
         producerSnapshot({
           participants: [],
           server_time_ns: 100,
@@ -1872,7 +1875,7 @@ describe("GuestRoomApp", () => {
     await screen.findByText("Waiting");
     await userEvent.click(screen.getByRole("button", { name: "Comments" }));
     expect(screen.getByPlaceholderText("Add a comment")).toBeDisabled();
-    sockets[0].onmessage?.(
+    at(sockets, 0).onmessage?.(
       snapshotMessage({ state: "recording", take_index: 0, recording_ms: 800 }),
     );
     await waitFor(() =>
@@ -1885,7 +1888,7 @@ describe("GuestRoomApp", () => {
     await userEvent.click(screen.getByRole("button", { name: "Post" }));
     await waitFor(() => {
       expect(
-        sockets[0].sent.some(
+        at(sockets, 0).sent.some(
           (raw) => raw.includes('"Comment"') && raw.includes("Retake that"),
         ),
       ).toBe(true);
@@ -1938,7 +1941,7 @@ describe("GuestRoomApp", () => {
       screen.queryByRole("button", { name: "Record room tone" }),
     ).toBeNull();
     expect(encodeRoomTone).not.toHaveBeenCalled();
-    sockets[0].onmessage?.(
+    at(sockets, 0).onmessage?.(
       snapshotMessage({
         room_tone: {
           round: 1,
@@ -2286,7 +2289,7 @@ describe("GuestRoomApp", () => {
       const puts: Put[] = [];
       stubUploadFetch(puts);
       await joinRoom();
-      sockets[0].onmessage?.(
+      at(sockets, 0).onmessage?.(
         snapshotMessage({
           room_tone: round(["p_other"]),
           countdown_left_ms: 0,
@@ -2313,7 +2316,7 @@ describe("GuestRoomApp", () => {
         () => new Promise((resolve) => (finish = resolve)),
       );
       await joinRoom();
-      sockets[0].onmessage?.(
+      at(sockets, 0).onmessage?.(
         snapshotMessage({
           room_tone: round(["p_other"]),
           countdown_left_ms: 0,
@@ -2354,7 +2357,7 @@ describe("GuestRoomApp", () => {
       const LINE = "Someone with the producer link is looking in";
       const send = (extra: Record<string, unknown>) =>
         act(() =>
-          sockets[0].onmessage?.(
+          at(sockets, 0).onmessage?.(
             snapshotMessage(
               { room_tone: round(["p_other"]), countdown_left_ms: 0, ...extra },
               true,
@@ -2409,8 +2412,8 @@ describe("GuestRoomApp", () => {
       const onTime: Put[] = [];
       stubUploadFetch(onTime);
       const first = await joinRoom();
-      sockets[0].onmessage?.(snapshotMessage({ room_tone: undefined }));
-      sockets[0].onmessage?.(
+      at(sockets, 0).onmessage?.(snapshotMessage({ room_tone: undefined }));
+      at(sockets, 0).onmessage?.(
         snapshotMessage({
           room_tone: round(["p_g"]),
           countdown_left_ms: 60_000,
@@ -2426,7 +2429,7 @@ describe("GuestRoomApp", () => {
       const late: Put[] = [];
       stubUploadFetch(late);
       await joinRoom();
-      sockets[0].onmessage?.(
+      at(sockets, 0).onmessage?.(
         snapshotMessage({
           room_tone: round(["p_other"]),
           countdown_left_ms: 0,
@@ -2453,7 +2456,7 @@ describe("GuestRoomApp", () => {
     ])("shows no prompt when %s", async (_name, patch) => {
       stubUploadFetch([]);
       await joinRoom();
-      sockets[0].onmessage?.(
+      at(sockets, 0).onmessage?.(
         snapshotMessage({
           room_tone: round(["p_other"]),
           countdown_left_ms: 0,
@@ -2469,7 +2472,7 @@ describe("GuestRoomApp", () => {
       stubUploadFetch(puts);
       render(<GuestRoomApp token="guest-tok" />);
       await readyToJoin(getUserMedia);
-      sockets[0].holdConsent = true;
+      at(sockets, 0).holdConsent = true;
       await userEvent.click(joinButton());
       await userEvent.click(screen.getByRole("button", { name: "Not now" }));
       const statusReads = () =>
@@ -2478,7 +2481,7 @@ describe("GuestRoomApp", () => {
           .mock.calls.filter(([input]) => urlOf(input).includes("/upload"));
       const before = statusReads().length;
       act(() =>
-        sockets[0].onmessage?.(
+        at(sockets, 0).onmessage?.(
           snapshotMessage(
             { room_tone: round(["p_other"]), countdown_left_ms: 0 },
             true,
@@ -2498,7 +2501,7 @@ describe("GuestRoomApp", () => {
     it("asks again after Stop when the guest joined during a take", async () => {
       stubUploadFetch([]);
       await joinRoom();
-      sockets[0].onmessage?.(
+      at(sockets, 0).onmessage?.(
         snapshotMessage({
           state: "recording",
           take_index: 0,
@@ -2508,7 +2511,7 @@ describe("GuestRoomApp", () => {
       );
       await new Promise((resolve) => setTimeout(resolve, 50));
       expect(recordButton()).toBeNull();
-      sockets[0].onmessage?.(
+      at(sockets, 0).onmessage?.(
         snapshotMessage({
           state: "stopped",
           take_index: 0,
@@ -2529,7 +2532,7 @@ describe("GuestRoomApp", () => {
         room_tone: round(["p_other"]),
         countdown_left_ms: 0,
       });
-      sockets[0].onmessage?.(late);
+      at(sockets, 0).onmessage?.(late);
       await userEvent.click(
         await screen.findByRole("button", { name: "Skip" }),
       );
@@ -2540,7 +2543,7 @@ describe("GuestRoomApp", () => {
       sockets.length = 0;
 
       await joinRoom();
-      sockets[0].onmessage?.(late);
+      at(sockets, 0).onmessage?.(late);
       await new Promise((resolve) => setTimeout(resolve, 50));
       expect(recordButton()).toBeNull();
     });
@@ -2553,7 +2556,7 @@ describe("GuestRoomApp", () => {
         room_tone: round(["p_other"]),
         countdown_left_ms: 0,
       });
-      sockets[0].onmessage?.(late);
+      at(sockets, 0).onmessage?.(late);
       await userEvent.click(
         await screen.findByRole("button", { name: "Record room tone" }),
       );
@@ -2583,8 +2586,8 @@ describe("GuestRoomApp", () => {
       );
 
       await joinRoom();
-      sockets[0].onmessage?.(late);
-      sockets[0].onmessage?.(
+      at(sockets, 0).onmessage?.(late);
+      at(sockets, 0).onmessage?.(
         snapshotMessage({
           state: "stopped",
           take_index: 0,
@@ -2706,14 +2709,14 @@ describe("GuestRoomApp", () => {
       const bootstraps = stubSlowUnreachable(releases);
       render(<GuestRoomApp token="guest-tok" />);
       await waitFor(() => expect(releases).toHaveLength(1));
-      await act(async () => releases[0]());
+      await act(async () => at(releases, 0)());
       await screen.findByRole("heading", { name: "Couldn't reach the room" });
       await userEvent.click(screen.getByRole("button", { name: "Try again" }));
       await waitFor(() => expect(releases).toHaveLength(2));
       act(() => {
         window.dispatchEvent(new Event("online"));
       });
-      await act(async () => releases[1]());
+      await act(async () => at(releases, 1)());
       expect(
         await screen.findByRole("heading", { name: "Join the room" }),
       ).toBeInTheDocument();
@@ -2725,11 +2728,11 @@ describe("GuestRoomApp", () => {
       const bootstraps = stubSlowUnreachable(releases);
       render(<GuestRoomApp token="guest-tok" />);
       await waitFor(() => expect(releases).toHaveLength(1));
-      await act(async () => releases[0]());
+      await act(async () => at(releases, 0)());
       await screen.findByRole("heading", { name: "Couldn't reach the room" });
       await userEvent.click(screen.getByRole("button", { name: "Try again" }));
       await waitFor(() => expect(releases).toHaveLength(2));
-      await act(async () => releases[1]());
+      await act(async () => at(releases, 1)());
       await screen.findByRole("heading", { name: "Couldn't reach the room" });
       expect(bootstraps()).toBe(2);
     });
@@ -2742,9 +2745,9 @@ describe("GuestRoomApp", () => {
       act(() => {
         window.dispatchEvent(new Event("online"));
       });
-      await act(async () => releases[0]());
+      await act(async () => at(releases, 0)());
       await waitFor(() => expect(releases).toHaveLength(2));
-      await act(async () => releases[1]());
+      await act(async () => at(releases, 1)());
       await screen.findByRole("heading", { name: "Couldn't reach the room" });
       expect(bootstraps()).toBe(2);
     });
@@ -2777,7 +2780,7 @@ describe("GuestRoomApp", () => {
     stubBootstrap();
     const { container } = render(<GuestRoomApp token="guest-tok" />);
     await waitFor(() => expect(sockets).toHaveLength(1));
-    sockets[0].onmessage?.({
+    at(sockets, 0).onmessage?.({
       data: JSON.stringify({
         plane: "record",
         type: "Error",
@@ -2803,7 +2806,7 @@ describe("GuestRoomApp", () => {
     stubBootstrap();
     const { container } = render(<GuestRoomApp token="guest-tok" />);
     await waitFor(() => expect(sockets).toHaveLength(1));
-    sockets[0].onclose?.({ code: 4403 });
+    at(sockets, 0).onclose?.({ code: 4403 });
     expect(
       await screen.findByRole("heading", { name: "This session has ended" }),
     ).toBeInTheDocument();
@@ -2823,17 +2826,17 @@ describe("GuestRoomApp", () => {
     await readyToJoin(getUserMedia);
     await userEvent.click(joinButton());
     await screen.findByText("Waiting");
-    sockets[0].onmessage?.(
+    at(sockets, 0).onmessage?.(
       snapshotMessage({ state: "recording", take_index: 0 }),
     );
-    sockets[0].onclose?.({ code: 4403 });
+    at(sockets, 0).onclose?.({ code: 4403 });
     await screen.findByRole("heading", {
       name: /This session has ended|didn't finish/,
     });
     await waitFor(() => {
-      expect(getUserMedia.mock.results[0].value).toBeDefined();
+      expect(at(getUserMedia.mock.results, 0).value).toBeDefined();
     });
-    const stream = await getUserMedia.mock.results[0].value;
+    const stream = await at(getUserMedia.mock.results, 0).value;
     await waitFor(() => expect(stream.getTracks()[0].stop).toHaveBeenCalled());
     await screen.findByRole("button", { name: "Save my recording" });
     await expectNoA11yViolations(container);
@@ -2882,7 +2885,7 @@ describe("GuestRoomApp", () => {
     render(<GuestRoomApp token="guest-tok" />);
     await readyToJoin(getUserMedia);
     await userEvent.click(screen.getByRole("button", { name: "Not now" }));
-    sockets[0].onmessage?.(snapshotMessage({ state: "lobby" }, false));
+    at(sockets, 0).onmessage?.(snapshotMessage({ state: "lobby" }, false));
     await userEvent.click(
       await screen.findByRole("button", { name: "Join recording" }),
     );
@@ -2893,7 +2896,9 @@ describe("GuestRoomApp", () => {
     await waitFor(() => expect(sheetButton).toBeEnabled());
     await userEvent.click(sheetButton);
     await screen.findByRole("button", { name: "Leave room" });
-    const consents = sockets[0].sent.filter((row) => row.includes('"Consent"'));
+    const consents = at(sockets, 0).sent.filter((row) =>
+      row.includes('"Consent"'),
+    );
     expect(consents.map((row) => JSON.parse(row).payload.accepted)).toEqual([
       false,
       true,
@@ -2906,7 +2911,7 @@ describe("GuestRoomApp", () => {
     await readyToJoin(getUserMedia);
     await userEvent.click(screen.getByRole("button", { name: "Not now" }));
     act(() =>
-      sockets[0].onmessage?.(snapshotMessage({ state: "lobby" }, false)),
+      at(sockets, 0).onmessage?.(snapshotMessage({ state: "lobby" }, false)),
     );
     await userEvent.click(
       await screen.findByRole("button", { name: "Join recording" }),
@@ -2967,7 +2972,7 @@ describe("GuestRoomApp", () => {
       await heldGuest();
       await userEvent.click(allowMic());
       await waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(1));
-      const stream = await getUserMedia.mock.results[0].value;
+      const stream = await at(getUserMedia.mock.results, 0).value;
       await userEvent.click(screen.getByRole("button", { name: "Not now" }));
       expect(
         await screen.findByText("You're not being recorded."),
@@ -2982,47 +2987,53 @@ describe("GuestRoomApp", () => {
       await waitFor(() =>
         expect(stream.getTracks()[0].stop).toHaveBeenCalled(),
       );
-      expect(sockets[0].sent).toEqual([]);
+      expect(at(sockets, 0).sent).toEqual([]);
     });
 
     it("tells the room once the room has answered this page's Join, and not before", async () => {
       await heldGuest();
       await userEvent.click(screen.getByRole("button", { name: "Not now" }));
       await screen.findByText("You're not being recorded.");
-      act(() => sockets[0].onopen?.());
-      expect(frameOrder(sockets[0])).toEqual(["Join"]);
-      act(() => hello(sockets[0]));
-      await waitFor(() => expect(consentFrames(sockets[0])).toEqual([false]));
-      expect(frameOrder(sockets[0])).toEqual(["Join", "Consent"]);
+      act(() => at(sockets, 0).onopen?.());
+      expect(frameOrder(at(sockets, 0))).toEqual(["Join"]);
+      act(() => hello(at(sockets, 0)));
+      await waitFor(() =>
+        expect(consentFrames(at(sockets, 0))).toEqual([false]),
+      );
+      expect(frameOrder(at(sockets, 0))).toEqual(["Join", "Consent"]);
       act(() =>
-        sockets[0].onmessage?.(snapshotMessage({ state: "lobby" }, false)),
+        at(sockets, 0).onmessage?.(snapshotMessage({ state: "lobby" }, false)),
       );
       act(() =>
-        sockets[0].onmessage?.(snapshotMessage({ state: "lobby" }, false)),
+        at(sockets, 0).onmessage?.(snapshotMessage({ state: "lobby" }, false)),
       );
-      expect(consentFrames(sockets[0])).toEqual([false]);
+      expect(consentFrames(at(sockets, 0))).toEqual([false]);
       expect(screen.getByText("You're not being recorded.")).toBeVisible();
     });
 
     it("keeps the scrim and sends the decline again when the lobby socket drops and the room forgets it", async () => {
       await heldGuest();
       await userEvent.click(screen.getByRole("button", { name: "Not now" }));
-      act(() => sockets[0].onopen?.());
-      act(() => hello(sockets[0]));
-      await waitFor(() => expect(consentFrames(sockets[0])).toEqual([false]));
+      act(() => at(sockets, 0).onopen?.());
+      act(() => hello(at(sockets, 0)));
+      await waitFor(() =>
+        expect(consentFrames(at(sockets, 0))).toEqual([false]),
+      );
       await waitFor(() =>
         expect(screen.getByText("You're not being recorded.")).toBeVisible(),
       );
       holdOpen = false;
       stubWebSocket(sockets, "silent");
-      act(() => sockets[0].onclose?.({ code: 1006 }));
+      act(() => at(sockets, 0).onclose?.({ code: 1006 }));
       await waitFor(() => expect(sockets).toHaveLength(2));
-      await waitFor(() => expect(frameOrder(sockets[1])).toEqual(["Join"]));
+      await waitFor(() => expect(frameOrder(at(sockets, 1))).toEqual(["Join"]));
       expect(
         screen.queryByRole("heading", { name: "Join the room" }),
       ).toBeNull();
-      act(() => hello(sockets[1], null));
-      await waitFor(() => expect(consentFrames(sockets[1])).toEqual([false]));
+      act(() => hello(at(sockets, 1), null));
+      await waitFor(() =>
+        expect(consentFrames(at(sockets, 1))).toEqual([false]),
+      );
       expect(
         screen.queryByRole("heading", { name: "Join the room" }),
       ).toBeNull();
@@ -3038,20 +3049,24 @@ describe("GuestRoomApp", () => {
       expect(
         await screen.findByRole("heading", { name: "Join the room" }),
       ).toBeVisible();
-      act(() => sockets[0].onopen?.());
-      act(() => hello(sockets[0]));
-      await waitFor(() => expect(sockets[0].sent.length).toBeGreaterThan(0));
-      expect(consentFrames(sockets[0])).toEqual([]);
+      act(() => at(sockets, 0).onopen?.());
+      act(() => hello(at(sockets, 0)));
+      await waitFor(() =>
+        expect(at(sockets, 0).sent.length).toBeGreaterThan(0),
+      );
+      expect(consentFrames(at(sockets, 0))).toEqual([]);
     });
 
     it("sends true after a decline the room already holds, and no second false once it echoes true", async () => {
       await heldGuest();
       await userEvent.click(screen.getByRole("button", { name: "Not now" }));
-      act(() => sockets[0].onopen?.());
-      act(() => hello(sockets[0]));
-      await waitFor(() => expect(consentFrames(sockets[0])).toEqual([false]));
+      act(() => at(sockets, 0).onopen?.());
+      act(() => hello(at(sockets, 0)));
+      await waitFor(() =>
+        expect(consentFrames(at(sockets, 0))).toEqual([false]),
+      );
       act(() =>
-        sockets[0].onmessage?.(snapshotMessage({ state: "lobby" }, false)),
+        at(sockets, 0).onmessage?.(snapshotMessage({ state: "lobby" }, false)),
       );
       await userEvent.click(
         await screen.findByRole("button", { name: "Join recording" }),
@@ -3062,22 +3077,22 @@ describe("GuestRoomApp", () => {
         await screen.findByRole("button", { name: "I'm wearing headphones" }),
       );
       await waitFor(() => expect(joinButton()).toBeEnabled());
-      sockets[0].holdConsent = true;
+      at(sockets, 0).holdConsent = true;
       await userEvent.click(joinButton());
       await waitFor(() =>
-        expect(consentFrames(sockets[0])).toEqual([false, true]),
+        expect(consentFrames(at(sockets, 0))).toEqual([false, true]),
       );
       expect(
         await screen.findByRole("button", { name: "Joining…" }),
       ).toBeVisible();
       act(() =>
-        sockets[0].onmessage?.(snapshotMessage({ state: "lobby" }, true)),
+        at(sockets, 0).onmessage?.(snapshotMessage({ state: "lobby" }, true)),
       );
       await screen.findByRole("button", { name: "Leave room" });
       expect(screen.queryByRole("button", { name: "Joining…" })).toBeNull();
-      expect(consentFrames(sockets[0])).toEqual([false, true]);
+      expect(consentFrames(at(sockets, 0))).toEqual([false, true]);
       act(() =>
-        sockets[0].onmessage?.(snapshotMessage({ state: "lobby" }, null)),
+        at(sockets, 0).onmessage?.(snapshotMessage({ state: "lobby" }, null)),
       );
       expect(
         await screen.findByRole("button", { name: "Join and record" }),
@@ -3088,12 +3103,12 @@ describe("GuestRoomApp", () => {
       stubBootstrap();
       render(<GuestRoomApp token="guest-tok" />);
       await readyToJoin(getUserMedia);
-      sockets[0].holdConsent = true;
+      at(sockets, 0).holdConsent = true;
       await userEvent.click(joinButton());
       expect(
         await screen.findByRole("button", { name: "Joining…" }),
       ).toBeVisible();
-      act(() => sockets[0].onclose?.({ code: 1006 }));
+      act(() => at(sockets, 0).onclose?.({ code: 1006 }));
       expect(
         await screen.findByRole("button", { name: "Join and record" }),
       ).toBeEnabled();
@@ -3107,11 +3122,11 @@ describe("GuestRoomApp", () => {
       await userEvent.click(
         await screen.findByRole("button", { name: "Not now" }),
       );
-      act(() => sockets[0].onopen?.());
+      act(() => at(sockets, 0).onopen?.());
       expect(
         await screen.findByRole("heading", { name: "The room is full" }),
       ).toBeVisible();
-      expect(consentFrames(sockets[0])).toEqual([]);
+      expect(consentFrames(at(sockets, 0))).toEqual([]);
     });
 
     it("closes the sheet from Escape and Close as well", async () => {
@@ -3146,8 +3161,8 @@ describe("GuestRoomApp", () => {
       const first = track();
       const second = track();
       getUserMedia
-        .mockReturnValueOnce(pending[0].promise)
-        .mockReturnValueOnce(pending[1].promise);
+        .mockReturnValueOnce(at(pending, 0).promise)
+        .mockReturnValueOnce(at(pending, 1).promise);
       stubBootstrap();
       const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
       render(<GuestRoomApp token="guest-tok" />);
@@ -3173,14 +3188,14 @@ describe("GuestRoomApp", () => {
       expect(getUserMedia).toHaveBeenCalledTimes(2);
       expect(screen.queryByText(STILL_WAITING)).toBeNull();
       await act(async () =>
-        pending[0].resolve({
+        at(pending, 0).resolve({
           getTracks: () => [first],
           getAudioTracks: () => [first],
         }),
       );
       expect(first.stop).toHaveBeenCalled();
       await act(async () =>
-        pending[1].resolve({
+        at(pending, 1).resolve({
           getTracks: () => [second],
           getAudioTracks: () => [second],
         }),
@@ -3204,7 +3219,7 @@ describe("GuestRoomApp", () => {
           noiseSuppression: false,
         }),
       };
-      getUserMedia.mockReturnValueOnce(pending[0].promise);
+      getUserMedia.mockReturnValueOnce(at(pending, 0).promise);
       stubBootstrap();
       render(<GuestRoomApp token="guest-tok" />);
       await userEvent.click(
@@ -3215,7 +3230,7 @@ describe("GuestRoomApp", () => {
         await screen.findByText("You're not being recorded."),
       ).toBeVisible();
       await act(async () =>
-        pending[0].resolve({
+        at(pending, 0).resolve({
           getTracks: () => [track],
           getAudioTracks: () => [track],
         }),

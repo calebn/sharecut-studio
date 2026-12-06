@@ -2,6 +2,7 @@ import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetDocumentSeqForTests } from "../document/cursor";
 import { useDawStore } from "../state/dawStore";
+import { first } from "../test/at";
 import { FakeWebSocket } from "../test/fakeWebSocket";
 import { minimalProject } from "../test/fixtures";
 import { SANITY_POLL_MS } from "./useFileMetaPoll";
@@ -58,13 +59,13 @@ describe("useGuestSyncAndProjectPoll", () => {
     expect(await metaCallsOver(1500)).toBe(1); // connecting: fallback poll only
 
     await act(async () => {
-      FakeWebSocket.instances[0].open();
+      first(FakeWebSocket.instances).open();
     });
     await vi.advanceTimersByTimeAsync(0); // useFileMetaPoll baseline read
     expect(await metaCallsOver(SANITY_POLL_MS)).toBe(1); // open: useProjectPoll only
 
     await act(async () => {
-      FakeWebSocket.instances[0].close();
+      first(FakeWebSocket.instances).close();
     });
     await vi.advanceTimersByTimeAsync(0); // fallback's immediate tick
     expect(await metaCallsOver(1500)).toBe(1); // closed: fallback poll only

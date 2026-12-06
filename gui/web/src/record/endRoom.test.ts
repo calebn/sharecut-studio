@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { first } from "../test/at";
 import { recordParticipant, recordSnapshot } from "../test/fixtures";
 import {
   type CreateRoomHoldInput,
@@ -437,7 +438,7 @@ describe("endRoomReadiness", () => {
     const saving = { takes: 1, saving: 1, stalled: 0 };
 
     it("is not owed while the next take saves: waiting, then ready", () => {
-      const partial = [rows1[0]];
+      const partial = [first(rows1)];
       expect(status(after(true), partial, { unsaved: saving })).toBe("waiting");
       expect(status(after(true), rows1, { unsaved: saving })).toBe("waiting");
       expect(status(after(true), rows1)).toBe("ready");
@@ -453,7 +454,7 @@ describe("endRoomReadiness", () => {
             take(["p_host"], { take_index: 1 }),
           ],
         });
-      const rows = [row("p_host"), rows1[0]];
+      const rows = [row("p_host"), first(rows1)];
       const counted = { takes: 1, saving: 0, stalled: 0 };
       expect(status(solo(true), rows, { unsaved: counted })).toBe("waiting");
       expect(status(solo(true), rows)).toBe("ready");
@@ -463,9 +464,9 @@ describe("endRoomReadiness", () => {
 
     it("treats an absent flag as the old behavior", () => {
       expect(status(after(undefined), rows1)).toBe(status(after(false), rows1));
-      expect(status(after(undefined), [rows1[0]], { unsaved: saving })).toBe(
-        "waiting",
-      );
+      expect(
+        status(after(undefined), [first(rows1)], { unsaved: saving }),
+      ).toBe("waiting");
     });
 
     it("leaves a discarded current take out, with no unsaved takes", () => {
@@ -538,7 +539,7 @@ describe("endRoomReadiness", () => {
       // Guest g1 is gone and excused; only take 1 is short for them. The discarded take 0 must not
       // count a second excused take that would hide a real saving take.
       const left = after(true, { participants: [host, gone] });
-      const rows = [row("p_host"), rows1[0]];
+      const rows = [row("p_host"), first(rows1)];
       expect(
         status(left, rows, {
           excuse: ["g1"],
