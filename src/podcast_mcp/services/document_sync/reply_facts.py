@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
-from typing import Any, Literal, NotRequired
+from collections.abc import Callable, Mapping
+from typing import Any, Literal, NotRequired, cast
 
 from typing_extensions import TypedDict
 
@@ -15,7 +15,10 @@ from podcast_mcp.edits.edit_log import (
     OVERLAPPED_BY_UNRESTORABLE_MUTE,
 )
 from podcast_mcp.edits.source_removals import guest_hold_reason, plain_label
+from podcast_mcp.models.history import StepOwners
+from podcast_mcp.services.document_sync import service_results as sr
 from podcast_mcp.services.document_sync.commands import DocumentCommand
+from podcast_mcp.services.session_sync import JournalCommandRow
 
 
 class RestoreConflictsAsk(TypedDict, total=False):
@@ -158,3 +161,111 @@ def _split_reply_facts(
         else:
             outcome["pieces"] = pieces
     return {"split_outcome": outcome}
+
+
+def _stored_asks(row: Mapping[str, Any]) -> sr.StoredConfirmationAsk:
+    """The confirmation a journaled command asked for, so a retry shows it again.
+
+    A command that asked to confirm changed nothing; its first reply carried the ask
+    beside the event, and a retry that lost that reply (a timeout) must get it too.
+    """
+    result = (row.get("payload") or {}).get("result")
+    ask = result.get("needs_confirmation") if isinstance(result, dict) else None
+    return {"needs_confirmation": ask} if ask is not None else {}
+
+
+def build_dry_run_reply(
+    command: DocumentCommand,
+    planned: Mapping[str, Any],
+    *,
+    server_seq: int,
+    audience: str,
+) -> sr.DocumentDryRunReply | sr.GuestDocumentSubmitReply:
+    """Build a non-mutating dry-run or planned-conflict reply for ``submit``."""
+    reply: dict[str, Any] = {
+        "ok": True,
+        "type": "Applied",
+        "command": {
+            "command_id": command.command_id,
+            "client_id": command.client_id,
+            "client_seq": command.client_seq,
+            "role": command.role,
+            "type": command.type,
+            "payload": {**command.payload, "result": planned},
+            "server_seq": server_seq,
+        },
+        "server_seq": server_seq,
+        **_restore_conflicts(command, planned, audience),
+    }
+    if command.payload.get("dry_run"):
+        reply["dry_run"] = True
+    if audience == "guest":
+        from podcast_mcp.services.collaboration import sanitize_guest_document_event
+
+        return cast(sr.GuestDocumentSubmitReply, sanitize_guest_document_event(reply))
+    return cast(sr.DocumentDryRunReply, reply)
+
+
+def build_retry_reply(
+    existing: JournalCommandRow,
+    retry_snap: sr.DocumentSnapshot,
+    *,
+    audience: str,
+    history_owners_fn: Callable[[], StepOwners],
+) -> sr.DocumentRetryReply | sr.GuestDocumentSubmitReply:
+    """Build an idempotent retry reply from an already-journaled command row."""
+    payload = existing.get("payload") or {}
+    retry_reply: dict[str, Any] = {
+        "ok": True,
+        "type": "Applied",
+        "command": existing,
+        "snapshot": retry_snap,
+        "server_seq": existing["server_seq"],
+        "idempotent": True,
+        **_stored_asks(existing),
+        **_review_reply_facts(str(existing["type"]), payload.get("result"), audience),
+        **_split_reply_facts(
+            str(existing["type"]), payload.get("result"), payload.get("track_ids")
+        ),
+    }
+    if audience == "guest":
+        from podcast_mcp.services.collaboration import sanitize_guest_document_event
+
+        sanitized = sanitize_guest_document_event(retry_reply)
+        return cast(
+            sr.GuestDocumentSubmitReply,
+            {**sanitized, "_history_owners": history_owners_fn()},
+        )
+    return cast(sr.DocumentRetryReply, retry_reply)
+
+
+def build_applied_reply(
+    command: DocumentCommand,
+    event: sr.DocumentAppliedEvent,
+    result_payload: Mapping[str, Any],
+    *,
+    audience: str,
+    head_before: str | None,
+    head_after: str | None,
+    guest_snapshot: Mapping[str, Any] | None,
+    history_owners: StepOwners,
+) -> sr.DocumentSubmitAppliedReply | sr.GuestDocumentSubmitReply:
+    """Build the host or guest reply for a newly applied and journaled command."""
+    confirmation = result_payload.get("needs_confirmation")
+    asks: dict[str, Any] = {"needs_confirmation": confirmation} if confirmation is not None else {}
+    asks.update(_restore_conflicts(command, result_payload, audience))
+    asks.update(_review_reply_facts(command.type, result_payload, audience))
+    asks.update(_split_reply_facts(command.type, result_payload, command.payload.get("track_ids")))
+    moved = {"history_head_id": head_after if head_after != head_before else None}
+    if result_payload.get("guest_step") is True:
+        asks["guest_step"] = True
+    if audience == "guest":
+        from podcast_mcp.services.collaboration import sanitize_guest_document_event
+
+        guest_snap = {"_guest_snapshot": guest_snapshot} if guest_snapshot is not None else {}
+        sanitized = sanitize_guest_document_event({**event, **guest_snap})
+        return cast(
+            sr.GuestDocumentSubmitReply,
+            {"ok": True, **sanitized, "_history_owners": history_owners, **asks, **moved},
+        )
+    return cast(sr.DocumentSubmitAppliedReply, {"ok": True, **event, **asks, **moved})
