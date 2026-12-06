@@ -295,23 +295,23 @@ def test_decode_full_f32_falls_back_to_ffmpeg_for_non_native_or_corrupt_wav(
         engine.decode_full_f32(corrupt, sample_rate=16_000, layout=["-ac", "1"])
     assert run_mock.call_count == 1
 
-    # 4. cancel_check routes native-rate mono PCM16 WAV through _capture_cancellable
+    # 4. cancel_check routes native-rate mono PCM16 WAV through cancellable ffmpeg popen
     wav_16k = tmp_path / "mono_16k.wav"
     wav_16k.write_bytes(pcm_wav_header(mono.nbytes, 16_000) + mono.tobytes())
-    real_capture = ffmpeg_runtime._capture_cancellable
+    real_popen = ffmpeg_runtime.popen
     with (
-        patch.object(ffmpeg_runtime, "_capture_cancellable", wraps=real_capture) as cap_mock,
+        patch.object(ffmpeg_runtime, "popen", wraps=real_popen) as popen_mock,
         pytest.raises(CancelledProgress),
     ):
         engine.decode_full_f32(
             wav_16k, sample_rate=16_000, layout=["-ac", "1"], cancel_check=lambda: True
         )
-    assert cap_mock.call_count == 1
-    with patch.object(ffmpeg_runtime, "_capture_cancellable", wraps=real_capture) as cap_mock:
+    assert popen_mock.call_count == 0
+    with patch.object(ffmpeg_runtime, "popen", wraps=real_popen) as popen_mock:
         decoded_cancellable = engine.decode_full_f32(
             wav_16k, sample_rate=16_000, layout=["-ac", "1"], cancel_check=lambda: False
         )
-    assert cap_mock.call_count == 1
+    assert popen_mock.call_count == 1
     np.testing.assert_array_equal(
         decoded_cancellable, mono.astype(np.float32) * np.float32(1.0 / 32768.0)
     )
