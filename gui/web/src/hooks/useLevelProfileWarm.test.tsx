@@ -50,17 +50,41 @@ function open(projectPath = path, seal = "one") {
 
 const idle = () => act(() => vi.advanceTimersByTimeAsync(PROFILE_WARM_IDLE_MS));
 
+function requestBody(init?: RequestInit) {
+  if (typeof init?.body !== "string")
+    throw new Error("expected JSON request body");
+  return JSON.parse(init.body);
+}
+
+function warmCalls() {
+  return fetchWarm.mock.calls.filter(([url]) =>
+    String(url).includes("/level-profile/warm"),
+  );
+}
+
 function units() {
-  return fetchWarm.mock.calls.map(([url, init]) => ({
-    path: new URL(url, "http://localhost").searchParams.get("path"),
-    ...JSON.parse(typeof init?.body === "string" ? init.body : "{}"),
-  }));
+  return warmCalls().map(([url, init]) => {
+    const { track_id, sample_rate } = JSON.parse(
+      typeof init?.body === "string" ? init.body : "{}",
+    );
+    return {
+      path: new URL(url, "http://localhost").searchParams.get("path"),
+      track_id,
+      sample_rate,
+    };
+  });
 }
 
 describe("useLevelProfileWarm", () => {
   beforeEach(() => {
     vi.useFakeTimers();
-    fetchWarm.mockReset().mockImplementation(async () => reply());
+    fetchWarm
+      .mockReset()
+      .mockImplementation(async (url) =>
+        reply(
+          String(url).includes("/level-profile/cancel") ? "requested" : "ready",
+        ),
+      );
     useDawStore.setState({ guestMode: null });
     useRecordHostStore.setState({
       preRoll: null,
@@ -98,11 +122,11 @@ describe("useLevelProfileWarm", () => {
       });
     });
     await idle();
-    expect(fetchWarm).toHaveBeenCalledTimes(2);
+    expect(warmCalls()).toHaveLength(2);
     act(() => open(path, "changed"));
     await idle();
     await idle();
-    expect(fetchWarm).toHaveBeenCalledTimes(4);
+    expect(warmCalls()).toHaveLength(4);
   });
 
   it("lets one outstanding unit finish and resumes only after playback and recording", async () => {
@@ -117,19 +141,19 @@ describe("useLevelProfileWarm", () => {
       initialProps: { keeperBusy: false },
     });
     await idle();
-    expect(fetchWarm).toHaveBeenCalledTimes(1);
+    expect(warmCalls()).toHaveLength(1);
     act(() => useDawStore.setState({ isPlaying: true }));
     await act(async () => complete(reply()));
     await idle();
-    expect(fetchWarm).toHaveBeenCalledTimes(1);
+    expect(warmCalls()).toHaveLength(1);
     act(() => useDawStore.setState({ isPlaying: false }));
     act(() => useRecordHostStore.setState({ startPending: true }));
     await idle();
-    expect(fetchWarm).toHaveBeenCalledTimes(1);
+    expect(warmCalls()).toHaveLength(1);
     hook.rerender({ keeperBusy: true });
     act(() => useRecordHostStore.setState({ startPending: false }));
     await idle();
-    expect(fetchWarm).toHaveBeenCalledTimes(1);
+    expect(warmCalls()).toHaveLength(1);
     hook.rerender({ keeperBusy: false });
     await idle();
     expect(units()).toEqual([
@@ -150,7 +174,7 @@ describe("useLevelProfileWarm", () => {
     await idle();
     act(() => open("/tmp/other.sharecut"));
     await idle();
-    expect(fetchWarm).toHaveBeenCalledTimes(1);
+    expect(warmCalls()).toHaveLength(1);
     await act(async () => complete(reply()));
     await idle();
     expect(units()).toEqual([
@@ -164,7 +188,7 @@ describe("useLevelProfileWarm", () => {
     renderHook(() => useWarm(true, false));
     await idle();
     await idle();
-    expect(fetchWarm).toHaveBeenCalledTimes(1);
+    expect(warmCalls()).toHaveLength(1);
     await act(() => vi.advanceTimersByTimeAsync(PROFILE_WARM_RETRY_MS));
     await idle();
     expect(units().map((unit) => unit.sample_rate)).toEqual([
@@ -193,15 +217,15 @@ describe("useLevelProfileWarm", () => {
     await act(async () => complete(reply()));
     expect(result.current).toMatchObject({ phase: "paused", checked: 1 });
     await idle();
-    expect(fetchWarm).toHaveBeenCalledTimes(1);
+    expect(warmCalls()).toHaveLength(1);
     act(() => useDawStore.setState({ isPlaying: true }));
     act(() => result.current?.onResume());
     expect(result.current?.phase).toBe("activity");
     await idle();
-    expect(fetchWarm).toHaveBeenCalledTimes(1);
+    expect(warmCalls()).toHaveLength(1);
     act(() => useDawStore.setState({ isPlaying: false }));
     await idle();
-    expect(fetchWarm).toHaveBeenCalledTimes(2);
+    expect(warmCalls()).toHaveLength(2);
     expect(result.current).toBeNull();
   });
 
@@ -267,12 +291,74 @@ describe("useLevelProfileWarm", () => {
     await act(async () => complete(reply()));
     expect(result.current).toMatchObject({ phase: "paused", checked: 0 });
     await idle();
-    expect(fetchWarm).toHaveBeenCalledTimes(1);
+    expect(warmCalls()).toHaveLength(1);
   });
 
   it("does not work for a guest or disabled host", async () => {
     renderHook(() => useWarm(false, false));
     await idle();
     expect(fetchWarm).not.toHaveBeenCalled();
+  });
+
+  it("pauses an active cancelled check without credit and resumes the same rate", async () => {
+    let complete!: (response: Response) => void;
+    fetchWarm.mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          complete = resolve;
+        }),
+    );
+    const { result } = renderHook(() => useWarm(true, false));
+    await idle();
+    const body = requestBody(warmCalls()[0][1]);
+    act(() => result.current?.onPause());
+    await act(async () => {});
+    const cancellation = fetchWarm.mock.calls.find(([url]) =>
+      String(url).includes("/level-profile/cancel"),
+    );
+    expect(cancellation).toBeDefined();
+    expect(requestBody(cancellation?.[1])).toEqual({
+      operation_id: body.operation_id,
+    });
+    await act(async () => complete(reply("cancelled")));
+    expect(result.current).toMatchObject({
+      phase: "paused",
+      checked: 0,
+      unavailable: 0,
+    });
+    await idle();
+    expect(warmCalls()).toHaveLength(1);
+    act(() => result.current?.onResume());
+    await idle();
+    expect(units().map((unit) => unit.sample_rate)).toEqual([16000, 16000]);
+    expect(result.current).toMatchObject({ checked: 1 });
+  });
+
+  it("retries an early cancellation against the same operation until acknowledged", async () => {
+    let complete!: (response: Response) => void;
+    fetchWarm
+      .mockImplementationOnce(
+        () =>
+          new Promise<Response>((resolve) => {
+            complete = resolve;
+          }),
+      )
+      .mockResolvedValueOnce(reply("inactive"));
+    const { result } = renderHook(() => useWarm(true, false));
+    await idle();
+    const id = requestBody(warmCalls()[0][1]).operation_id;
+    act(() => result.current?.onPause());
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    const cancellations = fetchWarm.mock.calls.filter(([url]) =>
+      String(url).includes("/level-profile/cancel"),
+    );
+    expect(cancellations).toHaveLength(2);
+    for (const [, init] of cancellations) {
+      expect(requestBody(init)).toEqual({ operation_id: id });
+    }
+    await act(async () => complete(reply("cancelled")));
+    act(() => result.current?.onResume());
+    await idle();
+    expect(requestBody(warmCalls()[1][1]).operation_id).not.toBe(id);
   });
 });

@@ -1702,8 +1702,12 @@ export interface PopulatedHistoryDiffResult {
   summary: Array<string>;
 }
 
+export interface ProfileWarmCancelResult {
+  status: "requested" | "inactive";
+}
+
 export interface ProfileWarmResult {
-  status: "ready" | "unavailable" | "deferred";
+  status: "ready" | "unavailable" | "deferred" | "cancelled";
 }
 
 /** Wire payload for ``POST /api/project/close``. */
@@ -3340,6 +3344,7 @@ export interface ApiRouteResponses {
   readonly "POST /api/diagnostics/outbox/{entry_id}/retry": DiagnosticsOutboxEntryResponse;
   readonly "POST /api/diagnostics/submit": DiagnosticsSubmitResponse;
   readonly "POST /api/document/command": DocumentCommandResponse;
+  readonly "POST /api/document/level-profile/cancel": ProfileWarmCancelResult;
   readonly "POST /api/document/level-profile/warm": ProfileWarmResult;
   readonly "POST /api/export/bounce": ExportJobStartedResponse;
   readonly "POST /api/export/daw": DawExportStarted;

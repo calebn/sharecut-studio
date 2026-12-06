@@ -7,12 +7,14 @@ import {
   useState,
 } from "react";
 import {
+  cancelLevelProfile,
   type ProfileRate,
   type ProfileWarmStatus,
   warmLevelProfile,
 } from "../api";
 import { useDawStore } from "../state/dawStore";
 import { isPipelineSlotBusy } from "../utils/pipeline";
+import { randomUuid } from "../utils/randomUuid";
 import { useTriggerEffect } from "./useTriggerEffect";
 
 export const PROFILE_WARM_IDLE_MS = 3000;
@@ -123,7 +125,28 @@ function reconcile(
 }
 
 // A request can still be decoding after the effect unmounts or switches projects.
-let inFlight: Promise<ProfileWarmStatus> | null = null;
+type Flight = {
+  path: string;
+  key: string;
+  operationId: string;
+  owner: symbol;
+  pending: Promise<ProfileWarmStatus>;
+  cancellationRequested: boolean;
+};
+
+let inFlight: Flight | null = null;
+
+async function cancelFlight(flight: Flight): Promise<void> {
+  if (flight.cancellationRequested) return;
+  flight.cancellationRequested = true;
+  // The cancel can arrive before the warm has acquired its slot. Retry briefly
+  // against this operation alone, never forget the still-outstanding warm.
+  for (let attempt = 0; attempt < 20 && inFlight === flight; attempt++) {
+    if (await cancelLevelProfile(flight.path, flight.operationId)) return;
+    if (inFlight !== flight) return;
+    await new Promise<void>((resolve) => setTimeout(resolve, 100));
+  }
+}
 
 /** Prepare one exact raw profile at a time, between foreground activity. */
 export function useLevelProfileWarm(
@@ -131,6 +154,7 @@ export function useLevelProfileWarm(
   recordingBusy: boolean,
   recordBusyNow: () => boolean,
 ): ProfilePreparation | null {
+  const [owner] = useState(() => Symbol("profile-preparation"));
   const projectPath = useDawStore((state) => state.projectPath);
   const sources = useDawStore(sourcesKey);
   const foregroundBusy = useDawStore(playbackOrJobBusy);
@@ -168,6 +192,26 @@ export function useLevelProfileWarm(
   const busy = recordingBusy || foregroundBusy;
 
   useTriggerEffect(() => {
+    const flight = inFlight;
+    if (
+      flight?.owner === owner &&
+      (!eligible ||
+        busy ||
+        model.paused ||
+        !units.some((unit) => unit.key === flight.key))
+    ) {
+      void cancelFlight(flight);
+    }
+  }, [eligible, busy, model.paused, units, owner]);
+
+  useTriggerEffect(
+    () => () => {
+      if (inFlight?.owner === owner) void cancelFlight(inFlight);
+    },
+    [owner],
+  );
+
+  useTriggerEffect(() => {
     const unit = units.find((item) => !model.results.has(item.key));
     if (
       !eligible ||
@@ -196,21 +240,38 @@ export function useLevelProfileWarm(
       )
         return;
       if (inFlight) {
-        await inFlight;
+        await inFlight.pending;
         schedule(PROFILE_WARM_IDLE_MS);
         return;
       }
-      const pending = warmLevelProfile(path, unit.trackId, unit.sampleRate);
-      inFlight = pending;
+      const operationId = randomUuid();
+      const pending = warmLevelProfile(
+        path,
+        unit.trackId,
+        unit.sampleRate,
+        operationId,
+      );
+      const flight: Flight = {
+        path,
+        key: unit.key,
+        owner,
+        operationId,
+        pending,
+        cancellationRequested: false,
+      };
+      inFlight = flight;
       setPreparation((previous) => ({ ...previous, active: unit.key }));
       const outcome = await pending;
-      inFlight = null;
+      if (inFlight === flight) inFlight = null;
       setPreparation((previous) => {
         if (
           previous.generation !== model.generation ||
           previous.active !== unit.key
         )
           return previous;
+        if (outcome === "cancelled") {
+          return { ...previous, active: null };
+        }
         if (outcome === "deferred" && attempts < 2) {
           return {
             ...previous,
@@ -228,7 +289,16 @@ export function useLevelProfileWarm(
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [eligible, busy, projectPath, sources, units, model, recordBusyNow]);
+  }, [
+    eligible,
+    busy,
+    projectPath,
+    sources,
+    units,
+    model,
+    recordBusyNow,
+    owner,
+  ]);
 
   const checked = [...model.results.values()].filter(
     (outcome) => outcome === "ready",

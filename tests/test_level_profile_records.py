@@ -10,6 +10,7 @@ import subprocess
 import wave
 from pathlib import Path
 from types import SimpleNamespace
+from uuid import uuid4
 
 import numpy as np
 import pytest
@@ -269,7 +270,7 @@ def test_host_prepares_exact_profiles_before_pending_edits(
         response = client.post(
             "/api/document/level-profile/warm",
             params={"path": str(path)},
-            json={"track_id": "host", "sample_rate": rate},
+            json={"track_id": "host", "sample_rate": rate, "operation_id": str(uuid4())},
         )
         assert response.json() == {"status": "ready"}, response.text
         assert len(_records(project)) == index
@@ -296,7 +297,7 @@ def test_host_prepares_exact_profiles_before_pending_edits(
     response = client.post(
         "/api/document/level-profile/warm",
         params={"path": str(path)},
-        json={"track_id": "host", "sample_rate": RATES[0]},
+        json={"track_id": "host", "sample_rate": RATES[0], "operation_id": str(uuid4())},
     )
     assert response.json() == {"status": "ready"}, response.text
     assert len(_records(project)) == 3
@@ -323,7 +324,7 @@ def test_profile_warm_slot_drops_other_work_and_leaves_foreground_readable(
     release = Event()
     real = audio_cache.track_level_profile
 
-    def hold(proj, track_id, *, sample_rate, record=False):
+    def hold(proj, track_id, *, sample_rate, record=False, cancel_check=None):
         if record:
             assert current_niceness() == 10
             assert not render_lock_held(proj)
@@ -338,7 +339,7 @@ def test_profile_warm_slot_drops_other_work_and_leaves_foreground_readable(
         return client.post(
             "/api/document/level-profile/warm",
             params={"path": str(path)},
-            json={"track_id": "host", "sample_rate": rate},
+            json={"track_id": "host", "sample_rate": rate, "operation_id": str(uuid4())},
         )
 
     with ThreadPoolExecutor(max_workers=1) as pool:
@@ -379,7 +380,7 @@ def test_profile_warm_defers_suspended_workspace_and_skips_non_dialogue(
         return client.post(
             "/api/document/level-profile/warm",
             params={"path": str(path)},
-            json={"track_id": track_id, "sample_rate": 16000},
+            json={"track_id": track_id, "sample_rate": 16000, "operation_id": str(uuid4())},
         ).json()
 
     monkeypatch.setattr(profile_warm, "is_workspace_warmup_suspended", lambda _: True)
@@ -388,3 +389,116 @@ def test_profile_warm_defers_suspended_workspace_and_skips_non_dialogue(
     assert prepare("music") == {"status": "unavailable"}
     assert prepare("missing") == {"status": "unavailable"}
     assert not _records(project)
+
+
+@pytest.mark.parametrize("shared", [False, True])
+@pytest.mark.parametrize("rate", RATES)
+def test_active_profile_cancel_preserves_foreground_and_exact_records(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, shared: bool, rate: int
+) -> None:
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    from fastapi.testclient import TestClient
+
+    from podcast_mcp.engines import decode_memo
+    from podcast_mcp.engines.ffmpeg import runtime
+    from podcast_mcp.gui.server import create_app
+    from podcast_mcp.models import save_project
+    from podcast_mcp.util.process import PIPE
+
+    project = _project(tmp_path)
+    raw = tmp_path / "raw" / "host.wav"
+    # A real decode with enough output to fill its pipe before the test releases it.
+    with wave.open(str(raw), "rb") as handle:
+        params = handle.getparams()
+        samples = handle.readframes(handle.getnframes())
+    with wave.open(str(raw), "wb") as handle:
+        handle.setparams(params)
+        for _ in range(15):
+            handle.writeframes(samples)
+    path = save_project(project)
+    saved = path.read_bytes()
+    source = raw.read_bytes()
+    monkeypatch.setattr(decode_memo, "_now_ns", lambda: time.time_ns() + 3600 * 10**9)
+
+    started, release = Event(), Event()
+    children = []
+    popen = runtime.popen
+
+    def observe(argv, **kwargs):
+        child = popen(argv, **kwargs)
+        if kwargs.get("stdout") == PIPE and argv[-2:] == ["f32le", "pipe:1"]:
+            children.append(child)
+            if len(children) == 1:
+                started.set()
+                assert release.wait(10)
+        return child
+
+    monkeypatch.setattr(runtime, "popen", observe)
+    client = TestClient(create_app())
+    operation_id = str(uuid4())
+
+    def prepare(id):
+        return client.post(
+            "/api/document/level-profile/warm",
+            params={"path": str(path)},
+            json={"track_id": "host", "sample_rate": rate, "operation_id": id},
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        warm = pool.submit(prepare, operation_id)
+        try:
+            assert started.wait(10)
+            assert children[0].poll() is None
+            foreground = None
+            if shared:
+                foreground = pool.submit(
+                    audio_cache.TrackRmsCache.from_recording, raw, sample_rate=rate
+                )
+                deadline = time.monotonic() + 5
+                while time.monotonic() < deadline:
+                    with decode_memo._MEMO._lock:
+                        if any(
+                            flight.users == 2 for flight in decode_memo._MEMO._building.values()
+                        ):
+                            break
+                    time.sleep(0.01)
+                else:
+                    pytest.fail("foreground never joined the same decode")
+            # A late cancellation for an earlier operation cannot stop this check.
+            stale = client.post(
+                "/api/document/level-profile/cancel",
+                params={"path": str(path)},
+                json={"operation_id": str(uuid4())},
+            )
+            assert stale.json() == {"status": "inactive"}
+            cancel = client.post(
+                "/api/document/level-profile/cancel",
+                params={"path": str(path)},
+                json={"operation_id": operation_id},
+            )
+            assert cancel.json() == {"status": "requested"}
+            # A different rate uses its own exact decode, even while a warm owns this slot.
+            assert track_level_profile(
+                project, "host", sample_rate=16000 if rate == 8000 else 8000
+            ).live
+        finally:
+            release.set()
+        assert warm.result(timeout=10).json() == {"status": "ready" if shared else "cancelled"}
+        if foreground is not None:
+            assert foreground.result(timeout=10).profile.live
+    exit_code = children[0].poll()
+    assert exit_code is not None
+    assert (exit_code == 0) is shared
+    assert len(_records(project)) == int(shared)
+    # A cancelled op has not written a profile; a new operation retries the exact decoder.
+    assert prepare(str(uuid4())).json() == {"status": "ready"}
+    assert len(children) == (1 if shared else 2)
+    assert len(_records(project)) == 1
+    expected = audio_cache.TrackRmsCache.from_timeline_stem(raw, sample_rate=rate)
+    got = audio_cache.TrackRmsCache.from_recording(raw, sample_rate=rate)
+    assert got.samples.tobytes() == expected.samples.tobytes()
+    assert got.profile == expected.profile
+    assert path.read_bytes() == saved and raw.read_bytes() == source

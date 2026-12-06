@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Hashable
+from collections.abc import Callable, Hashable
 from dataclasses import dataclass, field
 from functools import cached_property
 from pathlib import Path
@@ -82,15 +82,30 @@ class TrackRmsCache:
 
     @classmethod
     def from_timeline_stem(
-        cls, path: Path, *, sample_rate: int = RMS_SAMPLE_RATE, reuse_published: bool = False
+        cls,
+        path: Path,
+        *,
+        sample_rate: int = RMS_SAMPLE_RATE,
+        reuse_published: bool = False,
+        cancel_check: Callable[[], bool] | None = None,
     ) -> TrackRmsCache:
         load = load_published_stem_mono if reuse_published else load_mono_full
-        samples = load(path, sample_rate=sample_rate)
+        samples = (
+            load(path, sample_rate=sample_rate)
+            if cancel_check is None or reuse_published
+            else load_mono_full(path, sample_rate=sample_rate, cancel_check=cancel_check)
+        )
         profile = file_level_profile(path, samples, sample_rate=sample_rate)
         return cls(samples=samples, sample_rate=sample_rate, recording_profile=profile)
 
     @classmethod
-    def from_recording(cls, path: Path, *, sample_rate: int = RMS_SAMPLE_RATE) -> TrackRmsCache:
+    def from_recording(
+        cls,
+        path: Path,
+        *,
+        sample_rate: int = RMS_SAMPLE_RATE,
+        cancel_check: Callable[[], bool] | None = None,
+    ) -> TrackRmsCache:
         """:meth:`from_timeline_stem` for a raw workspace recording, decoded once per process.
 
         A repeat call while the file is unchanged gets a fresh cache over the first decode
@@ -98,11 +113,13 @@ class TrackRmsCache:
         Never use it for a temp render or a processed stem.
         """
         before = file_stamp(path) if path.is_file() else None
-        cache = decode_once(
-            path,
-            sample_rate,
-            lambda decoded: cls.from_timeline_stem(decoded, sample_rate=sample_rate),
-        )
+
+        def build(decoded: Path, cancel: Callable[[], bool] | None) -> TrackRmsCache:
+            if cancel is None:
+                return cls.from_timeline_stem(decoded, sample_rate=sample_rate)
+            return cls.from_timeline_stem(decoded, sample_rate=sample_rate, cancel_check=cancel)
+
+        cache = decode_once(path, sample_rate, build, cancel_check=cancel_check)
         keep_mono_full(path, cache.samples, sample_rate=sample_rate, unchanged_since=before)
         return cache
 

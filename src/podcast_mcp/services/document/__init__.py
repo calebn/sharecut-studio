@@ -145,7 +145,9 @@ if TYPE_CHECKING:
     )
     from podcast_mcp.services.document.profile_warm import (
         ProfileRate,
+        ProfileWarmCancelResult,
         ProfileWarmResult,
+        cancel_level_profile,
         warm_level_profile,
     )
     from podcast_mcp.services.document.retained_bleed_results import (
@@ -338,6 +340,7 @@ __all__ = [
     "PlayService",
     "PopulatedHistoryDiffResult",
     "ProfileRate",
+    "ProfileWarmCancelResult",
     "ProfileWarmResult",
     "ProposeSplitResult",
     "ProsodyOverlayReport",
@@ -404,6 +407,7 @@ __all__ = [
     "WordsIgnoredResult",
     "await_room_tone_pools",
     "build_golden_ear",
+    "cancel_level_profile",
     "cross_process_bridge",
     "cross_process_lease",
     "describe_fields",
@@ -459,7 +463,9 @@ _MODULE_BY_NAME = {
     "cross_process_lease": "cross_process_sync",
     "drain_approval_warm": "approval_warm",
     "warm_in_background": "approval_warm",
+    "cancel_level_profile": "profile_warm",
     "warm_level_profile": "profile_warm",
+    "ProfileWarmCancelResult": "profile_warm",
     "ProfileRate": "profile_warm",
     "ProfileWarmResult": "profile_warm",
     "queue_room_tone_pools": "approval_warm",
