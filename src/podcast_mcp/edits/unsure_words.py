@@ -81,6 +81,7 @@ def unsure_words_by_edit(
             edit.exact_range is not None
             or edit.timebase != "source"
             or edit.type == EditDecisionType.SPLIT
+            or edit.track_id is None
         ):
             continue
         entry = index_for(edit.track_id, edit.source_id)

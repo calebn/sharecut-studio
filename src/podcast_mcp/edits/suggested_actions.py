@@ -104,6 +104,8 @@ def another_speaker_over(
     """
     from podcast_mcp.edits import cut_safety
 
+    if decision.track_id is None:
+        return None
     try:
         return cut_safety.assess_cross_track_speech(
             project, decision.track_id, decision.start, decision.end, defaults=defaults
@@ -125,7 +127,11 @@ def record_sound_action(
     """Remember that ``decision``'s sound was lowered or left, so a re-run does not redo it."""
     from podcast_mcp.edits.cut_policy import is_non_speech_sound
 
-    if decision.timebase != "source" or not is_non_speech_sound(decision.reason):
+    if (
+        decision.timebase != "source"
+        or decision.track_id is None
+        or not is_non_speech_sound(decision.reason)
+    ):
         return
     project.editorial.sound_actions.append(
         SoundActionRecord(
@@ -144,6 +150,8 @@ def is_decided_sound(project: EpisodeProject, decision: EditDecision) -> bool:
     The record must be on the same track and the same recording (equivalent source ids, as
     ``apply_lower`` matches a clip).
     """
+    if decision.track_id is None:
+        return False
     sources = project.equivalent_source_ids(decision.track_id, decision.source_id)
     for record in project.editorial.sound_actions:
         if record.track_id != decision.track_id or record.source_id not in sources:

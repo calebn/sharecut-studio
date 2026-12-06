@@ -194,7 +194,7 @@ def _held_pause_span(
     project: EpisodeProject, edit: EditDecision, span: tuple[float, float], defaults: dict
 ) -> HeldPauseSpan | None:
     """The span a held pause is observed over; ``None`` for any other edit or a rejected pause."""
-    if not _is_pause(edit):
+    if not _is_pause(edit) or edit.track_id is None:
         return None
     words = pause_words(project, edit.track_id, edit.start, edit.end)
     if isinstance(words, CutRejected):
@@ -545,7 +545,7 @@ def _pause_words_seen(
     word on each side of the cut. Everything between and including those two decides it; a side
     with none is open ended, as a word added anywhere on it would end the rejection.
     """
-    if not _is_pause(edit):
+    if not _is_pause(edit) or edit.track_id is None:
         return None
     before, after = pause_neighbours(project, edit.track_id, edit.start, edit.end)
     lo = before.start if before is not None else -math.inf

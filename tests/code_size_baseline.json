@@ -128,7 +128,6 @@
     "edits/tighten/repeats.py::_collect_repetition_candidates": 193,
     "edits/transcript_bleed_mute.py::apply_transcript_bleed_mute": 205,
     "edits/transcript_cuts.py::add_remove_decision": 202,
-    "edits/transcript_cuts.py::coalesce_edits": 122,
     "edits/transcript_precorrect.py::run_cross_track_sync": 128,
     "edits/transcript_precorrect.py::run_precorrect_transcript": 122,
     "edits/verdict_cache.py::_payload": 134,

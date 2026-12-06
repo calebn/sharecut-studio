@@ -88,7 +88,7 @@ def pending_cut_target(
             operation,
         )
     placement = validated_source_edit_span(project, edit)
-    if placement is None:
+    if placement is None or edit.track_id is None:
         return {"status": "unavailable", "reason": "unresolved_placement"}
     owners = [edit.track_id]
     start, end = placement

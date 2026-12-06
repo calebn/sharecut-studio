@@ -68,8 +68,10 @@ class RetakeCensus:
         source_specific_tracks = {clip.track_id for clip in project.clips if clip.source_id}
         for edit in project.edit_decisions:
             reason = edit.reason or ""
-            if edit.applied or not reason.startswith(
-                (REPETITION_REASON_PREFIX, RESTART_REASON_PREFIX)
+            if (
+                edit.applied
+                or edit.track_id is None
+                or not reason.startswith((REPETITION_REASON_PREFIX, RESTART_REASON_PREFIX))
             ):
                 continue
             if edit.id in self.rows:

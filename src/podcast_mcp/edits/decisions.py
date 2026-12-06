@@ -20,6 +20,7 @@ from podcast_mcp.edits.inaudible_cuts import (
     CutWordIndex,
     optimize_source_cut_range,
 )
+from podcast_mcp.edits.pending_ops import is_pending_op
 from podcast_mcp.engines.clips_ops import clips_abut, clips_for_track
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import (
@@ -37,6 +38,8 @@ def edit_timeline_range(
     project: EpisodeProject, edit: EditDecision, timeline: SessionTimeline | None = None
 ) -> tuple[float, float] | None:
     """The timeline range a clip plays ``edit``'s source span at; ``None`` when none does."""
+    if edit.track_id is None:
+        return None
     start, end = source_span_timeline_bounds(
         timeline or SessionTimeline(project), edit.track_id, edit.start, edit.end
     )
@@ -47,6 +50,7 @@ def _plays_source_span(edit: EditDecision) -> bool:
     """Whether ``edit`` names source seconds that a clip has to play for it to apply."""
     return (
         not edit.applied
+        and edit.track_id is not None
         and edit.timebase == "source"
         and edit.exact_range is None
         and edit.type in (EditDecisionType.REMOVE, EditDecisionType.MUTE)
@@ -117,6 +121,7 @@ def _source_extents(removes: list[EditDecision]) -> dict[str, SourceExtent]:
             else LaneSourceExtent(e.track_id, e.start, e.end)
         )
         for e in removes
+        if e.track_id is not None
     }
 
 
@@ -236,6 +241,19 @@ def update_pending_edit(
                 edit.track_id = track_ids[0]
         return edit
 
+    if is_pending_op(edit):
+        raise CodedValueError(
+            "Pending chapter, ducking, and envelope proposals cannot be retimed directly; "
+            "reject and propose again.",
+            code="pending_op_not_retimed",
+        )
+
+    if edit.track_id is None:
+        raise CodedValueError(
+            "Pending operation has no track to retime.",
+            code="pending_op_not_retimed",
+        )
+
     if end <= start:
         raise CodedValueError(
             "end must be after start. Pick an end later than the start.",
@@ -255,15 +273,17 @@ def update_pending_edit(
         edit.end = end
     require_source_remove(project, edit)
     if snap:
+        track_id = edit.track_id
+        assert track_id is not None
         optimizer_kwargs: dict[str, Any] = {"defaults": defaults}
         if edit.source_id is not None:
-            selected_transcript = project.transcript_for_source(edit.track_id, edit.source_id)
+            selected_transcript = project.transcript_for_source(track_id, edit.source_id)
             optimizer_kwargs["word_index"] = CutWordIndex.from_transcript(
-                selected_transcript, edit.track_id
+                selected_transcript, track_id
             )
         opt = optimize_source_cut_range(
             project,
-            edit.track_id,
+            track_id,
             start,
             end,
             source_id=edit.source_id,
@@ -333,7 +353,11 @@ def edit_impact_report(project: EpisodeProject) -> dict:
         gap_count += sum(not clips_abut(left, right) for left, right in pairwise(track_clips))
     total_removed = 0.0
     for e in project.edit_decisions:
-        if e.type not in (EditDecisionType.REMOVE, EditDecisionType.MUTE):
+        if is_pending_op(e):
+            if not e.applied and e.review_required:
+                pending += 1
+            continue
+        if e.type not in (EditDecisionType.REMOVE, EditDecisionType.MUTE) or e.track_id is None:
             continue
         if e.applied:
             applied += 1

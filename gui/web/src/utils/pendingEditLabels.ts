@@ -21,6 +21,9 @@ const REASON_LABELS: Record<string, string> = {
   "nl:range": "Agent edit (time range)",
   "nl:manual": "Agent edit",
   "nl:words": "Agent edit (selected words)",
+  "nl:chapter": "Agent edit (chapter)",
+  "nl:ducking": "Agent edit (music ducking)",
+  "nl:envelope": "Agent edit (volume envelope)",
   other: "Other",
 };
 

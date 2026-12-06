@@ -10,7 +10,13 @@ from typing import TYPE_CHECKING, Any, Literal, TypeAlias
 import numpy as np
 
 from podcast_mcp.config.defaults import EffectiveConfig
-from podcast_mcp.edits import cut_speech, join_continuity, speech_energy_guard, verdict_cache
+from podcast_mcp.edits import (
+    cut_speech,
+    join_continuity,
+    pending_ops,
+    speech_energy_guard,
+    verdict_cache,
+)
 from podcast_mcp.edits.audio_cache import TrackAudioCache, recording_audio_cache, source_audio_cache
 from podcast_mcp.edits.breath_detect import (
     _LEVEL_CONTEXT_SEC,
@@ -630,12 +636,11 @@ def complete_effect_acoustics(
             edit = next((item for item in project.edit_decisions if item.id == edit_id), None)
             try:
                 if edit is None:
-                    raise CodedValueError(
-                        "pause contributor has no current edit. Refresh the pending edits and try again.",
-                        code="pause_edit_missing",
-                    )
-                recording = recording_audio_path(project, edit.track_id, edit.source_id)
-                recording = recording.resolve(strict=True)
+                    join_subjects[edit_id] = None
+                    continue
+                recording = recording_audio_path(
+                    project, pending_ops.require_track_id(edit), edit.source_id
+                ).resolve(strict=True)
                 placements: list[tuple[str, float]] = []
                 unresolved_placement = False
                 for effect in effects:
@@ -664,11 +669,11 @@ def complete_effect_acoustics(
                         for track_id, existing_offset in placements
                     ):
                         placements.append((effect.track_id, offset))
-                if unresolved_placement or len(placements) != 1:
-                    join_subjects[edit_id] = None
-                else:
-                    track_id, offset = next(iter(placements))
-                    join_subjects[edit_id] = (track_id, offset, recording)
+                join_subjects[edit_id] = (
+                    None
+                    if unresolved_placement or len(placements) != 1
+                    else (*placements[0], recording)
+                )
             except (KeyError, OSError, ValueError, SubprocessError):
                 join_subjects[edit_id] = None
     unavailable = unavailable or {}
@@ -999,8 +1004,8 @@ def assess_held_pause(
     audio_caches: dict[str, TrackAudioCache],
     manual: bool,
 ) -> HeldPause | CutRejected:
-
-    words = pause_words(project, edit.track_id, edit.start, edit.end)
+    tid = pending_ops.require_track_id(edit)
+    words = pause_words(project, tid, edit.start, edit.end)
     if isinstance(words, CutRejected):
         return words
     before, after = words
@@ -1017,29 +1022,30 @@ def assess_held_pause(
     )
     if isinstance(observation, PauseAirSkip):
         return CutRejected(observation.value)
-    original = original_pause_support(project, edit.track_id, words, observation)
+    original = original_pause_support(project, tid, words, observation)
     if isinstance(original, CutRejected):
         return original
     if not manual:
         if acoustic:
-            sounds = air.sounds_in(float(span[0]), float(span[1]), needs_speech=edit.track_id)
+            sounds = air.sounds_in(float(span[0]), float(span[1]), needs_speech=tid)
             if isinstance(sounds, PauseAirSkip):
                 return CutRejected(sounds.value)
-            for sound in sounds:
-                if (
-                    not sound.removable and min(sound.hi, span[1]) - max(sound.lo, span[0]) > 1e-6
-                ) or any(sound.lo + 1e-6 < edge < sound.hi - 1e-6 for edge in span):
-                    return CutRejected("pause_air")
+            if any(
+                (not s.removable and min(s.hi, span[1]) - max(s.lo, span[0]) > 1e-6)
+                or any(s.lo + 1e-6 < edge < s.hi - 1e-6 for edge in span)
+                for s in sounds
+            ):
+                return CutRejected("pause_air")
         quiet = merge_intervals(
             (float(piece.source_start), float(piece.source_end)) for piece in original.pieces
         )
         retained = sum(hi - lo for lo, hi in subtract_intervals(quiet, [(edit.start, edit.end)]))
         floor, _solo = retained_pause_floor_sec(
-            project, edit.track_id, before.end, after.start, defaults, None
+            project, tid, before.end, after.start, defaults, None
         )
         if retained < floor - 1e-6:
             return CutRejected("no_air")
-    removal = RippleRemoval.of([TrackExtent(edit.track_id, float(span[0]), float(span[1]))])
+    removal = RippleRemoval.of([TrackExtent(tid, float(span[0]), float(span[1]))])
     effects = bind_pause_effects(
         project,
         float(span[0]),
@@ -1079,7 +1085,6 @@ def observe_source_cut(
     timeline_caches: TrackRmsCacheSet,
     placed: tuple[CutScopeHold | None, tuple[TimelineSec, TimelineSec]],
 ) -> SourceCutObservations:
-
     placement, span = placed
     pause = (
         assess_held_pause(
@@ -1088,15 +1093,16 @@ def observe_source_cut(
         if is_pause_reason(edit.reason)
         else None
     )
+    tid = pending_ops.require_track_id(edit)
     removal = (
         None
         if edit.scope == "track"
-        else RippleRemoval.of([TrackExtent(edit.track_id, float(span[0]), float(span[1]))])
+        else RippleRemoval.of([TrackExtent(tid, float(span[0]), float(span[1]))])
     )
     mapped = (
         resolve_cut_scope(
             project,
-            edit.track_id,
+            tid,
             edit.start,
             edit.end,
             requested_scope=edit.scope or "session",
@@ -1114,13 +1120,7 @@ def observe_source_cut(
         if removal
         else None
     )
-    return SourceCutObservations(
-        span,
-        placement,
-        pause,
-        PeerObservations(mapped, speech),
-        removal,
-    )
+    return SourceCutObservations(span, placement, pause, PeerObservations(mapped, speech), removal)
 
 
 def complete_effect_placement(
@@ -1131,7 +1131,6 @@ def complete_effect_placement(
     pads: Sequence[PadEffect] = (),
     exact_range: ExactRangeTarget | None = None,
 ) -> CutScopeHold | None:
-
     if exact_range is not None:
         resolve_range(before, exact_range)
     if observation is not None:

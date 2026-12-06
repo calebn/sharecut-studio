@@ -35,10 +35,12 @@ MAX_PAD_SEC = 10.0
 _PREVIEWABLE_HOLDS = frozenset({"acoustic_edge", "peer_speech", "speaker_bleed"})
 
 SUGGEST_REASON_SPLIT = "A split does not change the mix until you delete a side."
+SUGGEST_REASON_CHAPTER = "A chapter marker does not change the audio."
 SUGGEST_REASON_UNMAPPED = "This cut is not on the current timeline."
 SUGGEST_REASON_NOTHING_LEFT = "Nothing is left to play around this edit once it is applied."
 MIN_SUGGESTED_SEC = 0.05
 SUGGEST_REASON_STALE_RANGE = "Selected audio changed. Select the range again."
+_ZERO_SHIFT_OPERATIONS = frozenset({"add_chapter", "apply_ducking", "set_envelope"})
 
 
 def validate_pad_sec(pad_sec: float) -> float:
@@ -118,13 +120,15 @@ def _timeline_span(project: EpisodeProject, edit: EditDecision) -> tuple[float, 
         if spans is None:
             return 0.0, 0.0, False
         return spans[0]["start"], spans[-1]["end"], True
-    timeline = SessionTimeline(project)
-    mappable, _spans, mapped_start, mapped_end = map_source_span_fields(
-        timeline, edit.track_id, edit.start, edit.end
-    )
-    if not mappable or mapped_start is None or mapped_end is None:
-        return 0.0, 0.0, False
-    return mapped_start, mapped_end, True
+    if decision_track_id := edit.track_id:
+        timeline = SessionTimeline(project)
+        mappable, _spans, mapped_start, mapped_end = map_source_span_fields(
+            timeline, decision_track_id, edit.start, edit.end
+        )
+        if not mappable or mapped_start is None or mapped_end is None:
+            return 0.0, 0.0, False
+        return mapped_start, mapped_end, True
+    return 0.0, 0.0, False
 
 
 def resolve_pending_preview(
@@ -176,6 +180,8 @@ def preview_window_for_edit(
 def _suggest_reason(type_val: str, mappable: bool) -> str | None:
     if type_val == EditDecisionType.SPLIT.value:
         return SUGGEST_REASON_SPLIT
+    if type_val == EditDecisionType.ADD_CHAPTER.value:
+        return SUGGEST_REASON_CHAPTER
     if not mappable:
         return SUGGEST_REASON_UNMAPPED
     return None
@@ -262,9 +268,12 @@ def apply_for_suggested(
 def _timeline_shift(record: AppliedEditRecord) -> float:
     """Seconds the timeline after ``record``'s span moved earlier when it applied.
 
-    Mutes, track punches and exact ranges leave a hole in place. A session ripple
-    closes its span and opens the paced pad (``replace_gap_sec``) in its place.
+    Mutes, track punches, exact ranges, chapters, ducking and volume envelopes leave
+    timeline length unchanged. A session ripple closes its span and opens the paced pad
+    (``replace_gap_sec``) in its place.
     """
+    if record.operation in _ZERO_SHIFT_OPERATIONS:
+        return 0.0
     params = record.params
     if params.get("mute") or params.get("scope") == "track" or "exact_range" in params:
         return 0.0

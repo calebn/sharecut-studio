@@ -5,7 +5,7 @@
   "type": "object",
   "required": ["version", "meta", "timeline", "editorial", "transcripts", "mix", "render"],
   "properties": {
-    "version": { "const": "2.7" },
+    "version": { "const": "2.8" },
     "meta": { "$ref": "#/$defs/ProjectMeta" },
     "sources": { "type": "array", "items": { "$ref": "#/$defs/SourceRecording" } },
     "timeline": { "$ref": "#/$defs/TimelineSection" },
@@ -1184,8 +1184,8 @@
         "source_id": { "type": ["string", "null"], "default": null },
         "source_timeline_span": { "anyOf": [{ "$ref": "#/$defs/RangeInterval" }, { "type": "null" }], "default": null, "description": "Timeline placement witness for a source-aware ordinary transcript cut; does not grant exact-range approval" },
         "id": { "type": "string" },
-        "track_id": { "type": "string" },
-        "type": { "enum": ["remove", "mute", "split"] },
+        "track_id": { "type": ["string", "null"], "default": null },
+        "type": { "enum": ["remove", "mute", "split", "add_chapter", "apply_ducking", "set_envelope"] },
         "start": { "type": "number" },
         "end": { "type": "number" },
         "crossfade_ms": { "type": "integer" },
@@ -1216,7 +1216,77 @@
           "anyOf": [{ "$ref": "#/$defs/BoundPad" }, { "type": "null" }],
           "default": null,
           "description": "The room tone this pending cut's pad plays on each lane, bound when the cut was proposed so a preview and every later approve play one fill; null until bound, and the apply then picks fresh"
+        },
+        "chapter_proposal": {
+          "anyOf": [{ "$ref": "#/$defs/ChapterProposal" }, { "type": "null" }],
+          "default": null
+        },
+        "ducking_proposal": {
+          "anyOf": [{ "$ref": "#/$defs/DuckingProposal" }, { "type": "null" }],
+          "default": null
+        },
+        "envelope_proposal": {
+          "anyOf": [{ "$ref": "#/$defs/EnvelopeProposal" }, { "type": "null" }],
+          "default": null
         }
+      }
+    },
+    "EnvelopePoint": {
+      "type": "object",
+      "required": ["time", "value"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "time": { "type": "number", "minimum": 0 },
+        "value": { "type": "number" }
+      }
+    },
+    "ChapterProposal": {
+      "type": "object",
+      "required": ["time", "title"],
+      "additionalProperties": false,
+      "properties": {
+        "time": { "type": "number", "minimum": 0 },
+        "title": { "type": "string" },
+        "end": { "type": ["number", "null"], "minimum": 0, "default": null },
+        "url": { "type": ["string", "null"], "default": null }
+      }
+    },
+    "DuckingProposal": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "track_ids": { "type": ["array", "null"], "items": { "type": "string" }, "default": null },
+        "dialogue_track_ids": { "type": ["array", "null"], "items": { "type": "string" }, "default": null },
+        "depth_db": { "type": ["number", "null"], "minimum": -40.0, "maximum": 0.0, "default": null },
+        "attack_sec": { "type": "number", "minimum": 0.0, "maximum": 10.0, "default": 0.25 },
+        "hold_sec": { "type": "number", "minimum": 0.0, "maximum": 10.0, "default": 0.35 },
+        "release_sec": { "type": "number", "minimum": 0.0, "maximum": 10.0, "default": 0.8 },
+        "min_gap_sec": { "type": "number", "minimum": 0.0, "maximum": 10.0, "default": 0.8 },
+        "min_speech_sec": { "type": "number", "minimum": 0.0, "maximum": 10.0, "default": 0.12 },
+        "expected_plan_token": { "type": ["string", "null"], "default": null },
+        "expected_points": {
+          "anyOf": [{ "type": "array", "items": { "$ref": "#/$defs/EnvelopePoint" } }, { "type": "null" }],
+          "default": null
+        },
+        "target_track_ids": { "type": "array", "items": { "type": "string" }, "default": [] },
+        "resolved_depth_db": { "type": ["number", "null"], "minimum": -40.0, "maximum": 0.0, "default": null },
+        "region_count": { "type": ["integer", "null"], "minimum": 0, "default": null },
+        "point_count": { "type": ["integer", "null"], "minimum": 0, "default": null },
+        "plan_token": { "type": ["string", "null"], "default": null }
+      }
+    },
+    "EnvelopeProposal": {
+      "type": "object",
+      "required": ["track_id"],
+      "additionalProperties": false,
+      "properties": {
+        "track_id": { "type": "string", "minLength": 1 },
+        "points": { "type": "array", "items": { "$ref": "#/$defs/EnvelopePoint" }, "default": [] },
+        "expected_points": {
+          "anyOf": [{ "type": "array", "items": { "$ref": "#/$defs/EnvelopePoint" } }, { "type": "null" }],
+          "default": null
+        },
+        "point_count": { "type": ["integer", "null"], "minimum": 0, "default": null }
       }
     },
     "BoundPad": {

@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from podcast_mcp.config.defaults import EffectiveConfig
-from podcast_mcp.edits import filler_pacing
+from podcast_mcp.edits import filler_pacing, pending_ops
 from podcast_mcp.edits.cut_application import (
     assess_source_offer,
     inspect_source_remove,
@@ -427,7 +427,11 @@ def _merge_groups(
 ) -> tuple[tuple[EditDecision, ...], ...]:
     by_key: dict[tuple[str, EditDecisionType], list[EditDecision]] = {}
     for row in rows:
-        if row.type in (EditDecisionType.REMOVE, EditDecisionType.MUTE) and row.exact_range is None:
+        if (
+            row.type in (EditDecisionType.REMOVE, EditDecisionType.MUTE)
+            and row.exact_range is None
+            and row.track_id is not None
+        ):
             by_key.setdefault((row.track_id, row.type), []).append(row)
     groups: list[tuple[EditDecision, ...]] = []
     for edits in by_key.values():
@@ -537,23 +541,17 @@ def coalesce_edits(
             survivor.boundary_intent = CutIntent.PROGRAMMATIC
             survivor.replace_gap_sec = _merged_pad_sec(project, group, defaults)
             if any(row.source_timeline_span is not None for row in group):
+                tid = pending_ops.require_track_id(survivor)
                 timeline = SessionTimeline(project)
-                has_lane_clips = any(
-                    clip_plays_lane(project, clip, survivor.track_id) for clip in project.clips
-                )
-                selected_source_ids = project.equivalent_source_ids(
-                    survivor.track_id, survivor.source_id
-                )
+                has_lane_clips = any(clip_plays_lane(project, clip, tid) for clip in project.clips)
+                selected_source_ids = project.equivalent_source_ids(tid, survivor.source_id)
                 if None in selected_source_ids and not has_lane_clips:
                     merged_spans = timeline.map_source_span(
-                        survivor.track_id, SourceSec(survivor.start), SourceSec(survivor.end)
+                        tid, SourceSec(survivor.start), SourceSec(survivor.end)
                     )
                 elif has_lane_clips:
                     merged_spans = timeline.map_placements_source_span(
-                        survivor.track_id,
-                        selected_source_ids,
-                        SourceSec(survivor.start),
-                        SourceSec(survivor.end),
+                        tid, selected_source_ids, SourceSec(survivor.start), SourceSec(survivor.end)
                     )
                 else:
                     merged_spans = []
@@ -609,13 +607,14 @@ def _merged_pad_sec(
     pad_sec = max(shortfalls, default=0.0)
     if len(shortfalls) < len(padded):
         top = group[0]
+        tid = pending_ops.require_track_id(top)
         paced = paced_pad_for_span(
             project,
-            top.track_id,
+            tid,
             top.start,
             top.end,
             defaults,
-            transcript=_cut_transcript_for_source(project, top.track_id, top.source_id)
+            transcript=_cut_transcript_for_source(project, tid, top.source_id)
             if top.source_timeline_span is not None
             else None,
         )

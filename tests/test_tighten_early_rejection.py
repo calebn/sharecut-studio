@@ -107,8 +107,17 @@ def test_synthetic_benchmark_decisions_match_what_develop_proposed(tmp_path):
         bench._synthetic_filler_project(600, tmp_path), _defaults(), replace_existing=True
     )
 
+    _non_tighten_fields = {"id", "chapter_proposal", "ducking_proposal", "envelope_proposal"}
+    for decision in proposal.decisions:
+        assert decision.chapter_proposal is None
+        assert decision.ducking_proposal is None
+        assert decision.envelope_proposal is None
     decisions = [
-        {key: value for key, value in d.model_dump(mode="json").items() if key != "id"}
+        {
+            key: value
+            for key, value in d.model_dump(mode="json").items()
+            if key not in _non_tighten_fields
+        }
         for d in proposal.decisions
     ]
     digest = hashlib.sha256(json.dumps(_rounded(decisions), sort_keys=True).encode()).hexdigest()

@@ -29,10 +29,7 @@ from podcast_mcp.edits import (
 )
 from podcast_mcp.edits.cut_application import apply_suggested_to_project, cut_copy
 from podcast_mcp.edits.cut_policy import review_fields
-from podcast_mcp.edits.cut_speech import (
-    CutSpeechConfirmation,
-    UnconfirmedCutSpeech,
-)
+from podcast_mcp.edits.cut_speech import CutSpeechConfirmation, UnconfirmedCutSpeech
 from podcast_mcp.edits.decisions import (
     AskedEdits,
     HeldEdit,
@@ -42,23 +39,15 @@ from podcast_mcp.edits.decisions import (
 )
 from podcast_mcp.edits.edit_reasons import NL_RANGE_REASON
 from podcast_mcp.edits.envelopes import volume_envelope_baseline
-from podcast_mcp.edits.join_continuity import (
-    assess_existing_join,
-)
+from podcast_mcp.edits.join_continuity import assess_existing_join
+from podcast_mcp.edits.pending_ops import is_pending_op
 from podcast_mcp.edits.range_edits import RangeAction, RangeEditResult
 from podcast_mcp.edits.source_removals import ScopeChangedAtApproval
 from podcast_mcp.edits.tighten.propose import with_audio_check as with_audio_check
-from podcast_mcp.edits.timeline_ops import (
-    plan_ripple_delete,
-    plan_ripple_delete_text,
-)
+from podcast_mcp.edits.timeline_ops import plan_ripple_delete, plan_ripple_delete_text
 from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
 from podcast_mcp.edits.transcript_search import TranscriptMatch
-from podcast_mcp.edits.unsure_words import (
-    NothingLeftToApply,
-    hold_unsure_actions,
-    hold_unsure_cuts,
-)
+from podcast_mcp.edits.unsure_words import NothingLeftToApply, hold_unsure_actions, hold_unsure_cuts
 from podcast_mcp.engines.render_status import render_status_report
 from podcast_mcp.models import CutIntent, EditDecision, EditMode
 from podcast_mcp.models.episode import ExactRangeTarget
@@ -91,14 +80,18 @@ from .boundary import (
     boundary_context,
 )
 from .edit_restore import applied_edits_with_restore, revert_applied
+from .pending_ops import PendingOpsServiceMixin
 
 log = logging.getLogger(__name__)
 T = TypeVar("T")
 
 
-class EditService(CutMutatingService):
+class EditService(PendingOpsServiceMixin, CutMutatingService):
     def _require_refine_clear(self) -> None:
         REFINE_GATE.assert_clear(self.ws.project, defaults=self.ws.effective_config())
+
+    def _mutate_op(self, label: str, fn: Any, **kw: Any) -> Any:
+        return self.ws.mutate(f"before {label}", f"after {label}", fn, **kw)
 
     def _mutate_refined(self, label: str, fn: Any) -> Any:
         self._require_refine_clear()
@@ -423,7 +416,9 @@ class EditService(CutMutatingService):
                 if not ids:
                     raise NothingLeftToApply
             selected = [e for e in p.edit_decisions if e.id in ids]
-            if not selected or any(e.exact_range is None for e in selected):
+            if not selected or any(
+                e.exact_range is None and not is_pending_op(e) for e in selected
+            ):
                 self._require_refine_clear()
             if not allow_exact and any(
                 e.id in ids and e.exact_range is not None for e in p.edit_decisions
@@ -576,7 +571,7 @@ class EditService(CutMutatingService):
                 )
             return reject_edits(p, ids)
 
-        return self.ws.mutate("before reject edits", "after reject edits", mutate)
+        return self._mutate_op("reject edits", mutate)
 
     def update_pending(
         self,

@@ -91,7 +91,7 @@ def _resolve_analyzed_cuts(
     held_ids: set[str] = set()
     for decision in existing:
         held_ids.add(decision.id)
-        if decision.applied:
+        if decision.applied and decision.track_id is not None:
             applied_spans.setdefault(decision.track_id, []).append((decision.start, decision.end))
     applied_index = {
         tid: HalfOpenIntervalIndex.build(spans) for tid, spans in applied_spans.items()

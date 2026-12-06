@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import Any
+from uuid import uuid4
 
 from podcast_mcp.edits.comment_remap import start_after_insert
 from podcast_mcp.engines.envelope_fades import shift_fade_point_id
-from podcast_mcp.models import AutomationEnvelope, EpisodeProject
+from podcast_mcp.engines.timeline_render import timeline_duration_sec
+from podcast_mcp.models import AutomationEnvelope, AutomationPoint, EpisodeProject
 from podcast_mcp.util.coded_error import CodedValueError
 
 
@@ -92,3 +94,55 @@ def shift_envelopes_for_insert(
         _shift_envelope(env, at_sec, span_s) if env.track_id in tracks else env
         for env in project.mix.automation_envelopes
     ]
+
+
+def write_volume_envelope(
+    project: EpisodeProject,
+    track_id: str,
+    points: Sequence[Mapping[str, Any]],
+    duration: float,
+) -> int:
+    """Validate and write a single track's volume automation envelope."""
+    if project.track_by_id(track_id) is None:
+        raise CodedValueError(
+            f"Volume envelope track {track_id!r} no longer exists",
+            code="envelope_track_missing",
+        )
+    validate_envelope_point_times(project, track_id, points, duration)
+    pts = [
+        AutomationPoint(
+            id=str(point["id"]) if "id" in point else str(uuid4()),
+            time=float(point["time"]),
+            value=float(point["value"]),
+        )
+        for point in points
+    ]
+    ids = [point.id for point in pts]
+    if len(ids) != len(set(ids)):
+        duplicate = next(i for i in ids if ids.count(i) > 1)
+        raise CodedValueError(
+            f"Volume envelope for {track_id!r} has more than one point with id "
+            f"{duplicate!r}; envelope point IDs must be unique.",
+            code="envelope_duplicate_point_id",
+        )
+    current = project.volume_envelope_for(track_id)
+    if current is None:
+        project.automation_envelopes.append(AutomationEnvelope(track_id=track_id, points=pts))
+    else:
+        index = next(i for i, e in enumerate(project.automation_envelopes) if e is current)
+        project.automation_envelopes[index] = AutomationEnvelope(
+            track_id=track_id, parameter=current.parameter, points=pts
+        )
+    return len(pts)
+
+
+def apply_envelopes(
+    project: EpisodeProject,
+    envelopes: Mapping[str, Sequence[Mapping[str, Any]]],
+) -> dict[str, int]:
+    """Validate and apply volume envelopes for one or more tracks."""
+    duration = timeline_duration_sec(project)
+    return {
+        track_id: write_volume_envelope(project, track_id, points, duration)
+        for track_id, points in envelopes.items()
+    }

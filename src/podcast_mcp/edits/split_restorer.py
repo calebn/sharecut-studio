@@ -80,14 +80,15 @@ def archive_split_decision(
     from podcast_mcp.edits.edit_log import archive_decision
 
     at_time = float(edit.start)
-    tids = list(edit.track_ids) if edit.track_ids else [edit.track_id]
+    tids = list(edit.track_ids) if edit.track_ids else ([edit.track_id] if edit.track_id else [])
+    affected = list(split_report.get("affected_tracks") or tids)
     return archive_decision(
         project,
         edit,
         operation="approve_split",
         timeline_start=at_time,
         timeline_end=at_time,
-        track_ids=list(split_report.get("affected_tracks") or tids),
+        track_ids=affected,
         params={
             "at_time": at_time,
             "track_ids": tids,
