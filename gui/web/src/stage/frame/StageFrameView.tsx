@@ -1,8 +1,15 @@
-import type { ReactNode, Ref } from "react";
+import {
+  type MouseEvent,
+  type ReactNode,
+  type Ref,
+  useCallback,
+  useRef,
+} from "react";
 import type { ShellBreakpoint } from "../../state/types";
 import type { StageId } from "../../types/stage";
 
 export const STAGE_BODY_ID = "stage-body";
+export const STAGE_PLAYER_ID = "stage-player";
 
 export type StageFrameViewProps = {
   shell: ShellBreakpoint;
@@ -49,6 +56,36 @@ export function StageFrameView({
   overlay,
   bindings,
 }: StageFrameViewProps) {
+  const playerElRef = useRef<HTMLDivElement | null>(null);
+  const playerBindingRef = bindings?.player;
+  const setPlayerRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      playerElRef.current = node;
+      if (typeof playerBindingRef === "function") {
+        const cleanup = playerBindingRef(node);
+        if (typeof cleanup === "function") {
+          return () => {
+            playerElRef.current = null;
+            cleanup();
+          };
+        }
+        return undefined;
+      }
+      if (playerBindingRef) {
+        playerBindingRef.current = node;
+      }
+      return undefined;
+    },
+    [playerBindingRef],
+  );
+  const handleSkipToPlayer = useCallback(
+    (event: MouseEvent<HTMLAnchorElement>) => {
+      event.preventDefault();
+      playerElRef.current?.focus({ preventScroll: true });
+    },
+    [],
+  );
+
   return (
     <div
       ref={bindings?.root}
@@ -61,6 +98,15 @@ export function StageFrameView({
         .join(" ")}
       data-stage={stage}
     >
+      {player ? (
+        <a
+          href={`#${STAGE_PLAYER_ID}`}
+          className="stage-skip-link"
+          onClick={handleSkipToPlayer}
+        >
+          Skip to player
+        </a>
+      ) : null}
       <div ref={bindings?.header} className="stage-frame-header">
         {header}
       </div>
@@ -76,10 +122,12 @@ export function StageFrameView({
       </main>
       {player ? (
         <div
-          ref={bindings?.player}
+          ref={setPlayerRef}
+          id={STAGE_PLAYER_ID}
           className="stage-frame-player"
           role="region"
           aria-label="Playback controls"
+          tabIndex={-1}
         >
           {player}
         </div>
