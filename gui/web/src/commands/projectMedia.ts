@@ -26,6 +26,8 @@ const PROJECT_SWITCH_BLOCKED = toastCopy("project.switchBlocked");
 export const REMOVE_ONE_TRACK = "Select one track to remove";
 
 let projectOpenInFlight = false;
+let inFlightProjectOpenPath: string | null = null;
+let queuedProjectOpenPath: string | null = null;
 let projectNewInFlight = false;
 /** Studio New stops waiting for the unpin after this long and stays open. */
 export const PROJECT_CLOSE_TIMEOUT_MS = 10_000;
@@ -33,6 +35,8 @@ export const PROJECT_CLOSE_TIMEOUT_MS = 10_000;
 export const PROJECT_NEW_RETRY_MS = 5_000;
 export function _resetProjectOpenInFlightForTests(): void {
   projectOpenInFlight = false;
+  inFlightProjectOpenPath = null;
+  queuedProjectOpenPath = null;
   projectNewInFlight = false;
 }
 function resolveInspectorTrackId(args: Record<string, unknown>): string | null {
@@ -165,6 +169,107 @@ function closeProjectAndGoHome(failure: string): ExecuteResult {
   return { status: "ok" };
 }
 
+function runProjectOpen(given: string): ExecuteResult {
+  if (desktopCloseGuardArmed()) {
+    useDawStore
+      .getState()
+      .announceStatus(PROJECT_SWITCH_BLOCKED, { tone: "error" });
+    return { status: "disabled", reason: PROJECT_SWITCH_BLOCKED, told: true };
+  }
+  if (projectOpenInFlight) {
+    if (given && given !== inFlightProjectOpenPath) {
+      queuedProjectOpenPath = given;
+    }
+    return { status: "ok" };
+  }
+  projectOpenInFlight = true;
+  inFlightProjectOpenPath = given || null;
+  void (async () => {
+    try {
+      let path: string | null = given || null;
+      try {
+        const picked = given ? null : await pickEpisodeProject();
+        if (picked == null) {
+          // A given path needs no picker.
+        } else if ("cancelled" in picked && picked.cancelled) {
+          if (picked.detail) {
+            useDawStore.getState().announceStatus(picked.detail);
+          }
+          return;
+        } else if ("unavailable" in picked && picked.unavailable) {
+          // No OS folder picker here: Home's Open other asks for the folder in a path field.
+          if (queuedProjectOpenPath !== null) {
+            return;
+          }
+          window.location.assign(
+            homeUrl(window.location.href, { openOther: true }),
+          );
+          return;
+        } else if ("project_path" in picked) {
+          path = picked.project_path;
+        }
+      } catch (err) {
+        const reason = openPathFailure(err) ?? errorMessage(err);
+        useDawStore
+          .getState()
+          .announceStatus(toastCopy("project.openFailed", reason), {
+            tone: "error",
+          });
+        return;
+      }
+      if (!path?.trim()) {
+        return;
+      }
+      const trimmedPath = path.trim();
+      inFlightProjectOpenPath = trimmedPath;
+      if (desktopCloseGuardArmed()) {
+        useDawStore
+          .getState()
+          .announceStatus(PROJECT_SWITCH_BLOCKED, { tone: "error" });
+        return;
+      }
+      try {
+        const out = await openEpisodeProject(trimmedPath);
+        if (queuedProjectOpenPath !== null) {
+          return;
+        }
+        if (desktopCloseGuardArmed()) {
+          useDawStore
+            .getState()
+            .announceStatus(PROJECT_SWITCH_BLOCKED, { tone: "error" });
+          return;
+        }
+        // The engine resolves the path; the file may already be the open project.
+        if (out.project_path === useDawStore.getState().projectPath) {
+          useDawStore
+            .getState()
+            .announceStatus(toastCopy("project.alreadyOpen"));
+          return;
+        }
+        window.location.assign(
+          projectUrl(window.location.href, out.project_path),
+        );
+      } catch (err) {
+        const reason = openPathFailure(err) ?? errorMessage(err);
+        useDawStore
+          .getState()
+          .announceStatus(toastCopy("project.openFailed", reason), {
+            tone: "error",
+          });
+      }
+    } finally {
+      projectOpenInFlight = false;
+      inFlightProjectOpenPath = null;
+      const next = queuedProjectOpenPath;
+      queuedProjectOpenPath = null;
+      if (next !== null) {
+        runProjectOpen(next);
+      }
+    }
+  })();
+  return { status: "ok" };
+}
+
 export function registerProjectMediaCommands(): void {
   registerCommand("project.new", () => closeProjectAndGoHome("New project"));
 
@@ -175,83 +280,7 @@ export function registerProjectMediaCommands(): void {
   registerCommand("project.open", (args) => {
     // `path` (the palette's Projects group) skips the picker and opens that episode.
     const given = typeof args.path === "string" ? args.path.trim() : "";
-    if (desktopCloseGuardArmed()) {
-      useDawStore
-        .getState()
-        .announceStatus(PROJECT_SWITCH_BLOCKED, { tone: "error" });
-      return { status: "disabled", reason: PROJECT_SWITCH_BLOCKED, told: true };
-    }
-    if (projectOpenInFlight) {
-      return { status: "ok" };
-    }
-    projectOpenInFlight = true;
-    void (async () => {
-      try {
-        let path: string | null = given || null;
-        try {
-          const picked = given ? null : await pickEpisodeProject();
-          if (picked == null) {
-            // A given path needs no picker.
-          } else if ("cancelled" in picked && picked.cancelled) {
-            if (picked.detail) {
-              useDawStore.getState().announceStatus(picked.detail);
-            }
-            return;
-          } else if ("unavailable" in picked && picked.unavailable) {
-            // No OS folder picker here: Home's Open other asks for the folder in a path field.
-            window.location.assign(
-              homeUrl(window.location.href, { openOther: true }),
-            );
-            return;
-          } else if ("project_path" in picked) {
-            path = picked.project_path;
-          }
-        } catch (err) {
-          const reason = openPathFailure(err) ?? errorMessage(err);
-          useDawStore
-            .getState()
-            .announceStatus(toastCopy("project.openFailed", reason), {
-              tone: "error",
-            });
-          return;
-        }
-        if (!path?.trim()) {
-          return;
-        }
-        if (desktopCloseGuardArmed()) {
-          useDawStore
-            .getState()
-            .announceStatus(PROJECT_SWITCH_BLOCKED, { tone: "error" });
-          return;
-        }
-        try {
-          const out = await openEpisodeProject(path.trim());
-          if (desktopCloseGuardArmed()) {
-            useDawStore
-              .getState()
-              .announceStatus(PROJECT_SWITCH_BLOCKED, { tone: "error" });
-            return;
-          }
-          // The engine resolves the path; the file may already be the open project.
-          if (out.project_path === useDawStore.getState().projectPath) {
-            return;
-          }
-          window.location.assign(
-            projectUrl(window.location.href, out.project_path),
-          );
-        } catch (err) {
-          const reason = openPathFailure(err) ?? errorMessage(err);
-          useDawStore
-            .getState()
-            .announceStatus(toastCopy("project.openFailed", reason), {
-              tone: "error",
-            });
-        }
-      } finally {
-        projectOpenInFlight = false;
-      }
-    })();
-    return { status: "ok" };
+    return runProjectOpen(given);
   });
 
   registerCommand("track.add", async () => {
