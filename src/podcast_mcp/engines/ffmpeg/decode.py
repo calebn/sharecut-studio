@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import functools
+import os
 import struct
 import tempfile
 import threading
@@ -56,7 +57,7 @@ def _decode_native_mono_pcm16_wav(path: Path, sample_rate: int) -> np.ndarray | 
     if path.suffix.lower() != ".wav":
         return None
     try:
-        with open_wav(path) as wf:
+        with path.open("rb") as fh, open_wav(fh) as wf:
             if (
                 wf.getnchannels() != 1
                 or wf.getsampwidth() != 2
@@ -66,6 +67,9 @@ def _decode_native_mono_pcm16_wav(path: Path, sample_rate: int) -> np.ndarray | 
                 return None
             nframes = wf.getnframes()
             if nframes <= 0:
+                return None
+            available = os.fstat(fh.fileno()).st_size - fh.tell()
+            if available < 0 or nframes * 2 > available:
                 return None
             raw = wf.readframes(nframes)
     except (wave.Error, EOFError, OSError, struct.error, RuntimeError, ValueError):
@@ -88,9 +92,7 @@ class DecodeMixin:
         cancel_check: Callable[[], bool] | None = None,
     ) -> np.ndarray:
         """Decode the first audio stream into a nonempty flat float32 byte view."""
-        if layout in ([], ["-ac", "1"]):
-            if cancel_check is not None and self.ffmpeg != IN_PROCESS_FFMPEG:
-                runtime.raise_if_cancel_requested(cancel_check)
+        if cancel_check is None and layout in ([], ["-ac", "1"]):
             direct = _decode_native_mono_pcm16_wav(path, sample_rate)
             if direct is not None:
                 return direct

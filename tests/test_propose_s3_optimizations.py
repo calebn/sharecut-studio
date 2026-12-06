@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import struct
+import tracemalloc
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import patch
@@ -34,6 +35,7 @@ from podcast_mcp.edits.peer_copy_lag import PeerCopyLags
 from podcast_mcp.edits.tighten.propose import propose_tighten_edits
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.ffmpeg import runtime as ffmpeg_runtime
+from podcast_mcp.engines.ffmpeg.decode import _decode_native_mono_pcm16_wav
 from podcast_mcp.engines.pcm_cache import TrackRmsCacheSet
 from podcast_mcp.models import (
     Clip,
@@ -293,13 +295,66 @@ def test_decode_full_f32_falls_back_to_ffmpeg_for_non_native_or_corrupt_wav(
         engine.decode_full_f32(corrupt, sample_rate=16_000, layout=["-ac", "1"])
     assert run_mock.call_count == 1
 
-    # 4. cancel_check aborts before reading native WAV
+    # 4. cancel_check routes native-rate mono PCM16 WAV through _capture_cancellable
     wav_16k = tmp_path / "mono_16k.wav"
     wav_16k.write_bytes(pcm_wav_header(mono.nbytes, 16_000) + mono.tobytes())
-    with pytest.raises(CancelledProgress):
+    real_capture = ffmpeg_runtime._capture_cancellable
+    with (
+        patch.object(ffmpeg_runtime, "_capture_cancellable", wraps=real_capture) as cap_mock,
+        pytest.raises(CancelledProgress),
+    ):
         engine.decode_full_f32(
             wav_16k, sample_rate=16_000, layout=["-ac", "1"], cancel_check=lambda: True
         )
+    assert cap_mock.call_count == 1
+    with patch.object(ffmpeg_runtime, "_capture_cancellable", wraps=real_capture) as cap_mock:
+        decoded_cancellable = engine.decode_full_f32(
+            wav_16k, sample_rate=16_000, layout=["-ac", "1"], cancel_check=lambda: False
+        )
+    assert cap_mock.call_count == 1
+    np.testing.assert_array_equal(
+        decoded_cancellable, mono.astype(np.float32) * np.float32(1.0 / 32768.0)
+    )
+
+
+def test_decode_full_f32_streaming_wav_header_falls_back_without_large_allocation(
+    tmp_path: Path,
+) -> None:
+    engine = FFmpegEngine()
+    mono = np.arange(-400, 400, dtype="<i2")
+    streaming_header = struct.pack(
+        "<4sI4s4sIHHIIHH4sI",
+        b"RIFF",
+        0xFFFFFFFF,
+        b"WAVE",
+        b"fmt ",
+        16,
+        1,
+        1,
+        16_000,
+        32_000,
+        2,
+        16,
+        b"data",
+        0xFFFFFFFF,
+    )
+    streamed = tmp_path / "streamed_pipe.wav"
+    streamed.write_bytes(streaming_header + mono.tobytes())
+
+    tracemalloc.start()
+    try:
+        direct = _decode_native_mono_pcm16_wav(streamed, 16_000)
+        _, peak_bytes = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert direct is None
+    assert peak_bytes < 1_000_000
+
+    real_run = ffmpeg_runtime.run
+    with patch.object(ffmpeg_runtime, "run", wraps=real_run) as run_mock:
+        decoded = engine.decode_full_f32(streamed, sample_rate=16_000, layout=["-ac", "1"])
+    assert run_mock.call_count == 1
+    np.testing.assert_array_equal(decoded, mono.astype(np.float32) * np.float32(1.0 / 32768.0))
 
 
 def _mini_project(tmp_path: Path) -> EpisodeProject:
