@@ -389,8 +389,34 @@ it("a still scrim is no button and a press on it keeps the dialog open", () => {
     screen.queryByRole("button", { name: "Close Join the room" }),
   ).toBeNull();
   const scrim = document.querySelector(".command-palette-scrim");
+  if (!scrim) throw new Error("Expected still scrim");
   expect(scrim).toHaveAttribute("aria-hidden", "true");
-  fireEvent.click(scrim as Element);
+  for (const pointerType of ["mouse", "touch"]) {
+    const press = Object.assign(
+      new Event("pointerdown", { bubbles: true, cancelable: true }),
+      { pointerType, isPrimary: true, button: 0 },
+    );
+    expect(fireEvent(scrim, press)).toBe(false);
+    expect(press.defaultPrevented).toBe(true);
+  }
+  for (const pointer of [
+    { pointerType: "mouse", isPrimary: true, button: 1 },
+    { pointerType: "mouse", isPrimary: true, button: 2 },
+    { pointerType: "touch", isPrimary: false, button: 0 },
+  ]) {
+    const press = Object.assign(
+      new Event("pointerdown", { bubbles: true, cancelable: true }),
+      pointer,
+    );
+    expect(fireEvent(scrim, press)).toBe(true);
+    expect(press.defaultPrevented).toBe(false);
+  }
+  const bodyPress = Object.assign(
+    new Event("pointerdown", { bubbles: true, cancelable: true }),
+    { pointerType: "touch", isPrimary: true, button: 0 },
+  );
+  expect(fireEvent(screen.getByText("Body"), bodyPress)).toBe(true);
+  fireEvent.click(scrim);
   expect(onClose).not.toHaveBeenCalled();
   expect(screen.getAllByRole("button", { name: /^Close/ })).toHaveLength(1);
 });
@@ -409,6 +435,12 @@ it("a dismissing scrim is out of the accessibility tree and the tab order, and a
   expect(
     within(dialog).getAllByRole("button", { name: /close/i }),
   ).toHaveLength(1);
+  const press = Object.assign(
+    new Event("pointerdown", { bubbles: true, cancelable: true }),
+    { pointerType: "mouse", isPrimary: true, button: 0 },
+  );
+  expect(fireEvent(scrim, press)).toBe(true);
+  expect(press.defaultPrevented).toBe(false);
   fireEvent.click(scrim);
   expect(onClose).toHaveBeenCalledTimes(1);
 });
