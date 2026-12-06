@@ -1,13 +1,33 @@
-import { apiFetch, NETWORK_ERROR_CODE, recordProjectKey } from "../../api/http";
-import { ApiError, isPermanentRejection } from "../../utils/apiError";
+import {
+  apiFetch,
+  apiSend,
+  NETWORK_ERROR_CODE,
+  recordProjectKey,
+} from "../../api/http";
+import type { RecordUploadPresignResponse } from "../../types/api.generated";
+import {
+  ApiError,
+  isAbortError,
+  isPermanentRejection,
+} from "../../utils/apiError";
+import { serializeClipRegions } from "../keeper/clipRegions";
 import { copyUploadBody, recordUploadSearchParams } from "./params";
 import type {
   RecordUploadAck,
+  RecordUploadPutArgs,
   RecordUploadStatus,
   RecordUploadTransport,
 } from "./transport";
 
-function headers(participantId: string, lease?: string): HeadersInit {
+const DIRECT_COMMIT_FALLBACK_CODES = new Set([
+  "record_upload_object_missing",
+  "direct_upload_unavailable",
+]);
+
+function headers(
+  participantId: string,
+  lease?: string,
+): Record<string, string> {
   return lease
     ? {
         "X-Record-Participant": participantId,
@@ -16,6 +36,53 @@ function headers(participantId: string, lease?: string): HeadersInit {
     : {
         "X-Record-Participant": participantId,
       };
+}
+
+function isAbort(error: unknown, signal?: AbortSignal): boolean {
+  if (signal?.aborted || isAbortError(error)) {
+    return true;
+  }
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    (error as { name?: unknown }).name === "AbortError"
+  );
+}
+
+function abortError(signal?: AbortSignal): DOMException | Error {
+  if (signal?.reason !== undefined && isAbortError(signal.reason)) {
+    return signal.reason;
+  }
+  return new DOMException("Aborted", "AbortError");
+}
+
+function buildCommitPayload(
+  objectKey: string,
+  args: RecordUploadPutArgs,
+): Record<string, unknown> {
+  const hasClipping = Boolean(
+    args.clippingRegions && args.clippingRegions.length > 0,
+  );
+  return {
+    object_key: objectKey,
+    take_index: args.takeIndex,
+    segment_index: args.segmentIndex,
+    part_seq: args.partSeq,
+    sha256: args.digest,
+    final: Boolean(args.final),
+    ...(args.fileSha256 ? { file_sha256: args.fileSha256 } : {}),
+    ...(args.expectedParts != null
+      ? { expected_parts: args.expectedParts }
+      : {}),
+    ...(args.joinOffsetMs != null ? { join_offset_ms: args.joinOffsetMs } : {}),
+    ...(hasClipping && args.clippingRegions
+      ? {
+          clipping: serializeClipRegions(args.clippingRegions),
+          clipping_truncated: Boolean(args.clippingTruncated),
+        }
+      : {}),
+    ...(args.kind ? { kind: args.kind } : {}),
+  };
 }
 
 /** True when a recovery request failed because the host is offline or unreachable. */
@@ -42,35 +109,133 @@ export function guestRecordUploadTransport(
   lease?: string,
 ): RecordUploadTransport {
   const key = recordProjectKey(token);
+  const authHeaders = headers(participantId, lease);
   return {
     async status(signal) {
       const res = await apiFetch(
         key,
         { guest: "/upload" },
-        { headers: headers(participantId, lease), signal },
+        { headers: authHeaders, signal },
       );
       return res.json() as Promise<RecordUploadStatus>;
     },
     async put(args) {
-      const q = recordUploadSearchParams(args);
-      const res = await apiFetch(
+      const relayPut = async (): Promise<RecordUploadAck> => {
+        if (args.signal?.aborted) {
+          throw abortError(args.signal);
+        }
+        const q = recordUploadSearchParams(args);
+        const res = await apiFetch(
+          key,
+          { guest: `/upload?${q}` },
+          {
+            method: "POST",
+            headers: authHeaders,
+            body: copyUploadBody(args.data),
+            signal: args.signal,
+          },
+        );
+        return res.json() as Promise<RecordUploadAck>;
+      };
+
+      if (args.signal?.aborted) {
+        throw abortError(args.signal);
+      }
+
+      const presignRes = await apiFetch(
         key,
-        { guest: `/upload?${q}` },
+        { guest: "/upload/presign" },
         {
           method: "POST",
-          headers: headers(participantId, lease),
-          body: copyUploadBody(args.data),
+          headers: { ...authHeaders, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            take_index: args.takeIndex,
+            segment_index: args.segmentIndex,
+            part_seq: args.partSeq,
+            byte_length: args.data.byteLength,
+            sha256: args.digest,
+            ...(args.kind ? { kind: args.kind } : {}),
+          }),
           signal: args.signal,
         },
       );
-      return res.json() as Promise<RecordUploadAck>;
+      const presign = (await presignRes.json()) as RecordUploadPresignResponse;
+      if (
+        presign.mode !== "direct" ||
+        typeof presign.url !== "string" ||
+        !presign.url ||
+        typeof presign.object_key !== "string" ||
+        !presign.object_key
+      ) {
+        return relayPut();
+      }
+
+      if (args.signal?.aborted) {
+        throw abortError(args.signal);
+      }
+
+      let putRes: Response;
+      try {
+        putRes = await apiSend(
+          key,
+          { url: presign.url },
+          {
+            method: "PUT",
+            credentials: "omit",
+            headers: presign.headers ?? {
+              "Content-Type": "application/octet-stream",
+            },
+            body: copyUploadBody(args.data),
+            signal: args.signal,
+          },
+        );
+      } catch (error) {
+        if (isAbort(error, args.signal)) {
+          throw error;
+        }
+        return relayPut();
+      }
+
+      if (!putRes.ok) {
+        if (args.signal?.aborted) {
+          throw abortError(args.signal);
+        }
+        return relayPut();
+      }
+
+      if (args.signal?.aborted) {
+        throw abortError(args.signal);
+      }
+
+      try {
+        const commitRes = await apiFetch(
+          key,
+          { guest: "/upload/commit" },
+          {
+            method: "POST",
+            headers: { ...authHeaders, "Content-Type": "application/json" },
+            body: JSON.stringify(buildCommitPayload(presign.object_key, args)),
+            signal: args.signal,
+          },
+        );
+        return commitRes.json() as Promise<RecordUploadAck>;
+      } catch (error) {
+        if (
+          error instanceof ApiError &&
+          error.code !== null &&
+          DIRECT_COMMIT_FALLBACK_CODES.has(error.code)
+        ) {
+          return relayPut();
+        }
+        throw error;
+      }
     },
     async revokeRoomTone(signal) {
       const q = new URLSearchParams({ kind: "room_tone" });
       await apiFetch(
         key,
         { guest: `/upload?${q}` },
-        { method: "DELETE", headers: headers(participantId, lease), signal },
+        { method: "DELETE", headers: authHeaders, signal },
       );
     },
   };

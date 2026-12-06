@@ -1609,6 +1609,11 @@ describe("GuestRoomApp", () => {
               { status: 200 },
             );
           }
+          if (url.endsWith("/upload/presign")) {
+            return new Response(JSON.stringify({ mode: "relay" }), {
+              status: 200,
+            });
+          }
           if (url.includes("/upload")) {
             if (init?.method === "POST") {
               puts.push(url);
@@ -1918,6 +1923,11 @@ describe("GuestRoomApp", () => {
             { status: 200 },
           );
         }
+        if (url.endsWith("/upload/presign")) {
+          return new Response(JSON.stringify({ mode: "relay" }), {
+            status: 200,
+          });
+        }
         if (url.includes("/upload") && init?.method === "POST") {
           uploads.push(url);
           return new Response(
@@ -1993,6 +2003,11 @@ describe("GuestRoomApp", () => {
               }),
               { status: 200 },
             );
+          }
+          if (url.endsWith("/upload/presign")) {
+            return new Response(JSON.stringify({ mode: "relay" }), {
+              status: 200,
+            });
           }
           if (url.includes("/upload")) {
             if (init?.method === "POST") {
@@ -2236,6 +2251,11 @@ describe("GuestRoomApp", () => {
           const url = urlOf(input);
           if (url.includes("/bootstrap")) {
             return new Response(JSON.stringify(uploadBootstrap), {
+              status: 200,
+            });
+          }
+          if (url.endsWith("/upload/presign")) {
+            return new Response(JSON.stringify({ mode: "relay" }), {
               status: 200,
             });
           }

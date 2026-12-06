@@ -1719,6 +1719,11 @@ describe("useGuestRoom", () => {
           if (!url.includes("/upload")) {
             return new Response("not found", { status: 404 });
           }
+          if (url.endsWith("/upload/presign")) {
+            return new Response(JSON.stringify({ mode: "relay" }), {
+              status: 200,
+            });
+          }
           if (init?.method === "POST") {
             puts.push(url);
             return new Response(
