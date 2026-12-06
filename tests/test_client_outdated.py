@@ -864,3 +864,46 @@ def test_consecutive_warm_submits_reuse_ownership_certificate_without_reloading(
     assert loads == 1
     assert load_project(minimal_project).name == "External Write After Warm"
     assert len(load_project(minimal_project).comments) == 2
+
+
+def test_uncertified_raw_write_during_post_commit_projection_invalidates_certificate(
+    minimal_project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import os
+
+    from podcast_mcp.services.document_sync import service as doc_service
+
+    svc = DocumentSyncService.open(minimal_project)
+    svc.document_snapshot()
+    real_comments = doc_service.comments_for_view
+    rewrote = False
+
+    def rewrite_during_post_commit(*args: Any, **kwargs: Any) -> Any:
+        nonlocal rewrote
+        result = real_comments(*args, **kwargs)
+        if not rewrote and svc.ws.project.comments:
+            rewrote = True
+            stat = minimal_project.stat()
+            original = minimal_project.read_bytes()
+            changed = original.replace(b"test_episode", b"next_episode")
+            assert changed != original and len(changed) == len(original)
+            with minimal_project.open("r+b") as handle:
+                handle.write(changed)
+            os.utime(minimal_project, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+        return result
+
+    monkeypatch.setattr(doc_service, "comments_for_view", rewrite_during_post_commit)
+    svc.submit(
+        DocumentCommand(
+            type="AddComment",
+            payload={"body": "Commit then raw write", "author": "viewer", "timeline_start": 1.0},
+            client_id="viewer-raw",
+            role="viewer",
+            client_seq=1,
+            command_id="cmd-raw-post-commit",
+        )
+    )
+    assert rewrote is True
+    monkeypatch.undo()
+    recovered = svc.document_snapshot()
+    assert recovered["project"]["meta"]["name"] == "next_episode"

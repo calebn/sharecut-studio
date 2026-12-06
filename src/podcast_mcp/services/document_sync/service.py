@@ -75,6 +75,8 @@ from podcast_mcp.services.document_sync.reply_facts import (
     _split_reply_facts,
 )
 from podcast_mcp.services.document_sync.snapshot_cache import (
+    FileCertificate,
+    OwnershipGuard,
     SnapshotKey,
     file_certificate,
     snapshot_cache,
@@ -440,7 +442,7 @@ class DocumentSyncService:
         self.project = ws.project
         self._store: SyncStore | None = None
         self._project_key = document_hub_key(ws.project)
-        self._certificate: tuple[int, int, int, int, int] | None = None
+        self._ownership = OwnershipGuard()
         self._pending_cache: tuple[SnapshotKey, dict[str, Any]] | None = None
         self._writing = False
 
@@ -476,27 +478,22 @@ class DocumentSyncService:
         store = self._existing_store()
         return _journal_server_seq(store) if store is not None else 0
 
+    @property
+    def _certificate(self) -> FileCertificate | None:
+        return self._ownership.certificate
+
+    @_certificate.setter
+    def _certificate(self, value: FileCertificate | None) -> None:
+        self._ownership.certificate = value
+
     @contextmanager
     def _project_ownership(self) -> Iterator[None]:
         with self.ws.transaction(
-            force_reload_if=lambda: file_certificate(self.ws.path) != self._certificate
+            force_reload_if=lambda: self._ownership.needs_reload(self.ws.path)
         ):
             self.project = self.ws.project
-            adopted = file_certificate(self.ws.path)
-            try:
+            with self._ownership.scope(self.ws):
                 yield
-            finally:
-                current = file_certificate(self.ws.path)
-                if current == adopted:
-                    self._certificate = adopted
-                elif (
-                    current is not None
-                    and self.ws.loaded_file_revision is not None
-                    and self.ws.loaded_file_revision == current[:4]
-                ):
-                    self._certificate = current
-                else:
-                    self._certificate = None
 
     def _snapshot_key(self, projection: str) -> SnapshotKey:
         from podcast_mcp.gui.assembler import projection_dependencies
@@ -1266,6 +1263,7 @@ class DocumentSyncService:
         """
         project = self.ws.project
         previous = project.document_sync.last_command
+        before_loaded = self.ws.loaded_file_revision
         revision = project_file_revision(project)
         project.document_sync.last_command = SavedDocumentCommand(
             command_id=command.command_id,
@@ -1313,6 +1311,7 @@ class DocumentSyncService:
             self.ws.project.document_sync.last_command = previous
             return result
         log_if_saved_command_dropped(self.ws.project, command.command_id)
+        self._ownership.record_commit(self.ws.path, before_loaded, self.ws.loaded_file_revision)
         return result
 
 

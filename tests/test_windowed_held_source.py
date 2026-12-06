@@ -211,3 +211,52 @@ def test_long_recording_apply_trim_uses_windowed_read_without_full_decode(
     )
     assert expected_acoustics.needs_review
     assert any(flag in (holds_windowed[0].detail or "") for flag in expected_acoustics.flags)
+
+
+def test_peer_profile_prefetch_runs_for_ripple_trim_and_not_general_voice_refs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from podcast_mcp.edits import speech_energy_guard
+    from podcast_mcp.engines.level_profile import _FILE_PROFILES
+
+    project, _ = _make_project(tmp_path, seconds=25.0, sample_rate=16000)
+    guest_wav = _write_wav(
+        tmp_path / "raw" / "guest.wav",
+        _synthetic_dialogue(25.0, sample_rate=16000, seed=29),
+        sample_rate=16000,
+    )
+    project.tracks.append(
+        Track(
+            id="guest",
+            label="Guest",
+            role=TrackRole.DIALOGUE,
+            media=MediaAsset(path="raw/guest.wav", duration_sec=25.0),
+        )
+    )
+    project.clips.append(
+        Clip(id="c2", track_id="guest", source_start=0.0, source_end=25.0, timeline_start=0.0)
+    )
+    defaults = load_defaults()
+    _FILE_PROFILES.clear()
+
+    pool_sizes: list[int | None] = []
+    real_run_parallel = windowed_source_cache.run_parallel
+
+    def spy_parallel(*args, **kwargs):
+        pool_sizes.append(kwargs.get("max_workers"))
+        return real_run_parallel(*args, **kwargs)
+
+    monkeypatch.setattr(windowed_source_cache, "run_parallel", spy_parallel)
+
+    # General _voice_refs must not spawn a prefetch pool.
+    speech_energy_guard._voice_refs(project, ["host", "guest"], None)
+    assert pool_sizes == []
+
+    # Ripple TrimClipEdge prefetches missing 8 kHz peer profiles in parallel.
+    _FILE_PROFILES.clear()
+    plan = plan_trim(project, "c1", "in", 0.5, mode=EditMode.RIPPLE)
+    cut_application.trim_holds(
+        project, plan, application_intent=CutIntent.PROGRAMMATIC, defaults=defaults
+    )
+    assert guest_wav.exists()
+    assert pool_sizes == [2]

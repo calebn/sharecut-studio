@@ -248,9 +248,12 @@ def prefetch_peer_profiles(
     caches: TrackRmsCacheSet | None,
     *,
     fallback: Callable[..., LevelProfile],
+    max_workers: int | None = None,
 ) -> None:
     """Compute missing 8 kHz peer profiles in parallel across tracks."""
     if caches is not None or fallback is not _default_track_level_profile:
+        return
+    if max_workers == 1:
         return
     missing: list[Path] = []
     for tid in dict.fromkeys(track_ids):
@@ -275,4 +278,5 @@ def prefetch_peer_profiles(
         except (OSError, ValueError, SubprocessError):
             return
 
-    run_parallel(missing, warm, max_workers=min(len(missing), 4))
+    limit = max_workers if max_workers and max_workers > 1 else 4
+    run_parallel(missing, warm, max_workers=min(len(missing), limit))
