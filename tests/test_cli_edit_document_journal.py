@@ -6,7 +6,14 @@ import pytest
 from typer.testing import CliRunner
 
 from podcast_mcp.cli.main import app
-from podcast_mcp.models import ChapterMarker, EditDecision, EditDecisionType, save_project
+from podcast_mcp.models import (
+    ChapterMarker,
+    CombinedTranscript,
+    CombinedUtterance,
+    EditDecision,
+    EditDecisionType,
+    save_project,
+)
 from podcast_mcp.project.merge import project_merge_data
 from podcast_mcp.project.store import WriteGrantKind, reset_write_counts_for_tests, write_counts
 from podcast_mcp.services.app import ProjectWorkspace
@@ -230,25 +237,35 @@ def test_zero_accepted_cli_hold_publishes_changed_visible_history(episode, initi
         assert saved.edit_decisions[0].cut_speech is not None
 
 
-def test_no_text_matches_only_writes_project_when_saved_lookup_state_changes(edit_project):
-    args = ["cut-text", "--query", "absent phrase", "--no-inaudible-opt"]
-    reset_write_counts_for_tests()
-    first = _invoke(edit_project, args)
-    assert first.exit_code == 0, first.output
-    assert first.stdout == "Created 0 cut(s)\n"
+@pytest.mark.parametrize("stale_combined", [False, True])
+def test_no_text_matches_preserves_saved_lookup_state(edit_project, stale_combined):
+    ws = ProjectWorkspace.open(edit_project)
+    if stale_combined:
+        ws.project.combined_transcript = CombinedTranscript(
+            utterances=[
+                CombinedUtterance(track_id="host", speaker="Host", start=0, end=1, text="stale")
+            ]
+        )
+        save_project(ws.project, ws.path)
+        ws.record_snapshot("stale fixture")
+    else:
+        assert ws.project.combined_transcript is None
     saved = project_merge_data(ProjectWorkspace.open(edit_project).project)
-    assert [row["type"] for row in _rows(edit_project)] == ["StageTextMatchCut"]
-    assert write_counts().get(WriteGrantKind.DISPATCHER.value, 0) >= 1
-    reset_write_counts_for_tests()
-    second = _invoke(edit_project, args)
-    assert second.exit_code == 0, second.output
-    assert second.stdout == first.stdout
-    assert project_merge_data(ProjectWorkspace.open(edit_project).project) == saved
-    assert [row["type"] for row in _rows(edit_project)] == [
-        "StageTextMatchCut",
-        "StageTextMatchCut",
-    ]
-    assert write_counts() == {}
+    before_bytes = edit_project.read_bytes()
+    cache = ws.project.transcripts_dir() / "combined.json"
+    cache_bytes = cache.read_bytes() if cache.is_file() else None
+
+    args = ["cut-text", "--query", "absent phrase", "--no-inaudible-opt"]
+    for count in (1, 2):
+        reset_write_counts_for_tests()
+        result = _invoke(edit_project, args)
+        assert result.exit_code == 0, result.output
+        assert result.stdout == "Created 0 cut(s)\n"
+        assert project_merge_data(ProjectWorkspace.open(edit_project).project) == saved
+        assert edit_project.read_bytes() == before_bytes
+        assert (cache.read_bytes() if cache.is_file() else None) == cache_bytes
+        assert [row["type"] for row in _rows(edit_project)] == ["StageTextMatchCut"] * count
+        assert write_counts() == {}
 
 
 def test_partial_approval_publishes_once_and_preserves_cli_override(episode):

@@ -22,6 +22,7 @@ from podcast_mcp.clips.social import (
     update_social_clip_times,
 )
 from podcast_mcp.config.defaults import load_defaults
+from podcast_mcp.edits.transcript_search import derive_combined_transcript
 from podcast_mcp.models import (
     CombinedTranscript,
     CombinedUtterance,
@@ -441,7 +442,9 @@ def test_propose_keeps_approved_and_list_filters(tmp_path):
 
 def test_episode_duration_returns_zero_without_sources(tmp_path):
     proj = EpisodeProject.create("t", str(tmp_path))
-    assert _episode_duration(proj) == 0.0
+    assert (
+        _episode_duration(proj, derive_combined_transcript(proj, defaults=load_defaults())) == 0.0
+    )
 
 
 def test_episode_duration_from_tracks_and_combined(tmp_path):
@@ -453,7 +456,9 @@ def test_episode_duration_from_tracks_and_combined(tmp_path):
             media=MediaAsset(path="host.wav", duration_sec=120.0),
         )
     ]
-    assert _episode_duration(proj) == 120.0
+    assert (
+        _episode_duration(proj, derive_combined_transcript(proj, defaults=load_defaults())) == 120.0
+    )
     proj.tracks = []
     proj.combined_transcript = CombinedTranscript(
         utterances=[
@@ -466,7 +471,9 @@ def test_episode_duration_from_tracks_and_combined(tmp_path):
             )
         ]
     )
-    assert _episode_duration(proj) == 45.0
+    assert (
+        _episode_duration(proj, derive_combined_transcript(proj, defaults=load_defaults())) == 45.0
+    )
 
 
 def _exported_clip() -> tuple[EpisodeProject, str]:

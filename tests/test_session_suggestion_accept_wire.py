@@ -16,6 +16,9 @@ from podcast_mcp.models import (
     StagedRoomTone,
     StagedTake,
 )
+from podcast_mcp.models.project_format import snapshot_editable_state
+from podcast_mcp.project.store import WriteGrantKind, write_grant
+from podcast_mcp.services.document.history import HistoryService
 from session_suggestion_wire_helpers import (
     ALL_SURFACES,
     THREE_TAKES,
@@ -6977,7 +6980,7 @@ OVERRIDES: dict[tuple[str, str], Any] = {
         ],
     },
     ("replace-overridden-at-once", "host"): {
-        "history_steps_added": [2],
+        "history_steps_added": [1],
         "outcomes": [
             {
                 "ok": {
@@ -7056,7 +7059,7 @@ OVERRIDES: dict[tuple[str, str], Any] = {
         ],
     },
     ("replace-overridden-at-once", "web"): {
-        "history_steps_added": [2],
+        "history_steps_added": [1],
         "outcomes": [
             {
                 "ok": {
@@ -7135,7 +7138,7 @@ OVERRIDES: dict[tuple[str, str], Any] = {
         ],
     },
     ("replace-own-track-speech-never-asks", "host"): {
-        "history_steps_added": [2],
+        "history_steps_added": [1],
         "outcomes": [
             {
                 "ok": {
@@ -7214,7 +7217,7 @@ OVERRIDES: dict[tuple[str, str], Any] = {
         ],
     },
     ("replace-own-track-speech-never-asks", "web"): {
-        "history_steps_added": [2],
+        "history_steps_added": [1],
         "outcomes": [
             {
                 "ok": {
@@ -7301,3 +7304,32 @@ _SURFACES = [(name, surface) for name, case in SCENARIOS.items() for surface in 
 def test_accept_wire(ws, name, surface):
     expected = OVERRIDES.get((name, surface), EXPECTED[name])
     assert dump(run(ws, SCENARIOS[name], surface)) == dump(expected)
+
+
+@pytest.mark.parametrize("surface", ["host", "web"])
+@pytest.mark.parametrize(
+    "name", ["replace-overridden-at-once", "replace-own-track-speech-never-asks"]
+)
+def test_wire_accept_preserves_missing_combined_and_exact_undo_redo(ws, name, surface):
+    scenario = SCENARIOS[name]
+    sid = scenario.build(ws)
+    ws.reload()
+    before = snapshot_editable_state(ws.project)
+    count = len(ws.project.history.entries)
+    assert before["transcripts"]["combined"] is None
+    assert "ok" in call(surface, ws, scenario.steps[0], sid)
+    ws.reload()
+    after = snapshot_editable_state(ws.project)
+    assert len(ws.project.history.entries) == count + 1
+    assert after["transcripts"]["combined"] is None
+    assert after["timeline"] != before["timeline"]
+    assert after["editorial"] != before["editorial"]
+    assert after["transcripts"]["per_track"] != before["transcripts"]["per_track"]
+    with write_grant(WriteGrantKind.DISPATCHER):
+        HistoryService(ws).undo()
+    ws.reload()
+    assert snapshot_editable_state(ws.project) == before
+    with write_grant(WriteGrantKind.DISPATCHER):
+        HistoryService(ws).redo()
+    ws.reload()
+    assert snapshot_editable_state(ws.project) == after
