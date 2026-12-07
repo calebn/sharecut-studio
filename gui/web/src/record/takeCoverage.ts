@@ -16,8 +16,11 @@ export type TakeCoverage =
     }
   | { kind: "none"; takeMs: number };
 
-/** Shorter holes are segment seams and rounding, not a lost mic. */
+/** A single hole this long is a lost mic. */
 const GAP_MIN_MS = 1500;
+
+/** Shorter holes are seams and rounding, unless a flapping mic leaves this much in all. */
+const MISSING_TOTAL_MS = 3000;
 
 const PCM_BYTES_PER_MS = 96;
 
@@ -42,14 +45,19 @@ export function takeLengthMs(
 /**
  * Active take time before a participant consented. A guest who joins mid-take
  * is not expected to hold audio for it, so coverage starts here. The server
- * keeps `consented_wall_ms` on the participant; a consent before the take
- * began, or none, leaves nothing to subtract.
+ * keeps one `consented_wall_ms` on the participant and overwrites it on every
+ * consent, so it speaks for this take only when it falls inside the take's
+ * window; before the take began, after it stopped, or none, nothing is subtracted.
  */
 export function consentLeadMs(
   take: TakeState,
   consentedWallMs: number | null | undefined,
 ): number {
-  if (consentedWallMs == null) {
+  if (
+    consentedWallMs == null ||
+    consentedWallMs < take.session_start_wall_ms ||
+    (take.stopped_wall_ms != null && consentedWallMs > take.stopped_wall_ms)
+  ) {
     return 0;
   }
   const paused = take.pauses.reduce((sum, pause) => {
@@ -75,23 +83,31 @@ export function takeCoverage(
   if (held.length === 0) {
     return { kind: "none", takeMs: takeMs - lead };
   }
-  const gaps: Span[] = [];
+  const holes: Span[] = [];
   let cursor = lead;
   let keptMs = 0;
   for (const span of held) {
-    if (span.startMs - cursor >= GAP_MIN_MS) {
-      gaps.push({ startMs: cursor, durationMs: span.startMs - cursor });
+    if (span.startMs > cursor) {
+      holes.push({ startMs: cursor, durationMs: span.startMs - cursor });
     }
-    const end = span.startMs + span.durationMs;
+    const end = Math.min(span.startMs + span.durationMs, takeMs);
     keptMs += Math.max(0, end - Math.max(cursor, span.startMs));
     cursor = Math.max(cursor, end);
   }
-  if (takeMs - cursor >= GAP_MIN_MS) {
-    gaps.push({ startMs: cursor, durationMs: takeMs - cursor });
+  if (takeMs > cursor) {
+    holes.push({ startMs: cursor, durationMs: takeMs - cursor });
   }
-  return gaps.length === 0
-    ? { kind: "full", takeMs: takeMs - lead, keptMs }
-    : { kind: "partial", takeMs: takeMs - lead, keptMs, gaps };
+  const gaps = holes.filter((hole) => hole.durationMs >= GAP_MIN_MS);
+  const missingMs = holes.reduce((sum, hole) => sum + hole.durationMs, 0);
+  if (gaps.length === 0 && missingMs < MISSING_TOTAL_MS) {
+    return { kind: "full", takeMs: takeMs - lead, keptMs };
+  }
+  return {
+    kind: "partial",
+    takeMs: takeMs - lead,
+    keptMs,
+    gaps: gaps.length > 0 ? gaps : holes,
+  };
 }
 
 export function spansFromMetas(metas: readonly KeeperMeta[]): Span[] {
