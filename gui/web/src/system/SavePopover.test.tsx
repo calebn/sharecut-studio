@@ -525,6 +525,29 @@ describe("SavePopover download lifecycle", () => {
     expect(again).not.toHaveTextContent("Couldn't");
   });
 
+  it("clears a failed Download's alert when Download is pressed again", async () => {
+    download.mockRejectedValueOnce(new Error("no"));
+    const { dialog } = open({ state: "saved", onDownload: download });
+    const button = within(dialog).getByRole("button", {
+      name: "Download a copy",
+    });
+    await act(async () => {
+      fireEvent.click(button);
+    });
+    expect(within(dialog).getByRole("alert")).toBeInTheDocument();
+    let finish: () => void = () => undefined;
+    download.mockImplementation(
+      () =>
+        new Promise<undefined>(
+          (resolve) => (finish = () => resolve(undefined)),
+        ),
+    );
+    fireEvent.click(button);
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+    await act(async () => finish());
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+  });
+
   it("starts one Download for two quick presses and marks the button busy", async () => {
     let finish: () => void = () => undefined;
     download.mockImplementation(
