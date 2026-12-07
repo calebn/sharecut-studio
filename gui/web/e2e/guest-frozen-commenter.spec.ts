@@ -407,3 +407,56 @@ for (const { name, options } of SIZES) {
     });
   });
 }
+
+const FOCUS_WITHIN_MS = 60_000;
+const FOCUS_TEST_TIMEOUT_MS = 240_000;
+
+async function activeIsHeaderControl(page: Page) {
+  return page.evaluate(() => {
+    const active = document.activeElement;
+    return (
+      active !== null &&
+      active !== document.body &&
+      active.closest(".sys-app-header") !== null &&
+      active.closest(".sys-save") === null
+    );
+  });
+}
+
+for (const { name, options } of SIZES) {
+  for (const role of ["viewer", "commenter"] as const) {
+    for (const how of ["Close", "Escape"] as const) {
+      test(`a ${role} on ${name} keeps focus in the header when ${how} closes the popover after the state turned saved`, async ({
+        browser,
+      }) => {
+        test.setTimeout(FOCUS_TEST_TIMEOUT_MS);
+        await withLink(browser, options, role, false, async (guest, token) => {
+          await openGuestShare(guest, token);
+          const pattern = `**/api/review/${token}/**`;
+          const refuse = (route: import("@playwright/test").Route) =>
+            route.abort("connectionrefused");
+          await guest.route(pattern, refuse);
+          const light = guest.locator(".sys-save-btn");
+          await expect(light).toBeVisible({ timeout: FOCUS_WITHIN_MS });
+          await light.focus();
+          await guest.keyboard.press("Enter");
+          const dialog = guest.getByRole("dialog");
+          await expect(dialog).toBeVisible();
+          await guest.unroute(pattern, refuse);
+          await expect(dialog).toContainText("All changes saved", {
+            timeout: FOCUS_WITHIN_MS,
+          });
+          await expect(dialog).toBeVisible();
+          if (how === "Close") {
+            await dialog.getByRole("button", { name: "Close" }).click();
+          } else {
+            await guest.keyboard.press("Escape");
+          }
+          await expect(dialog).toHaveCount(0);
+          await expect(light).toHaveCount(0);
+          expect(await activeIsHeaderControl(guest)).toBe(true);
+        });
+      });
+    }
+  }
+}
