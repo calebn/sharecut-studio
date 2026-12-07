@@ -2,19 +2,18 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-
 from podcast_mcp.edits.cut_placement import CutScopeHold, inspect_source_remove_placement
 from podcast_mcp.engines.session_timeline import SessionTimeline, clip_plays_lane
 from podcast_mcp.models import EditDecision, EditDecisionType, EpisodeProject
-from podcast_mcp.util.timebase import SourceSec, TimelineSec
+from podcast_mcp.util.timebase import SourceSec, TimelineSec, timeline_span_dicts
 
-
-def timeline_span_dicts(
-    spans: Sequence[tuple[TimelineSec, TimelineSec]],
-) -> list[dict[str, float]]:
-    """``[{"start", "end"}]`` rows for mapped timeline intervals."""
-    return [{"start": float(start), "end": float(end)} for start, end in spans]
+__all__ = [
+    "map_source_span_fields",
+    "source_remove_matches_approval_placement",
+    "source_remove_timeline_spans",
+    "timeline_span_dicts",
+    "validated_source_edit_span",
+]
 
 
 def map_source_span_fields(

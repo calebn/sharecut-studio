@@ -22,10 +22,16 @@ import numpy as np
 from podcast_mcp.edits.join_detectors import DetectorHit
 from podcast_mcp.util.dsp import (
     DIGITAL_SILENCE_RMS,
-    autocorr_peak,
     clamp01,
     linear_rms,
     rms_db,
+)
+from podcast_mcp.util.voicing import (
+    DEFAULT_PROBE_SEC,
+    F0_MAX_HZ,
+    F0_MIN_HZ,
+    yin_frame,
+    yin_pitch_probes,
 )
 
 log = logging.getLogger(__name__)
@@ -350,8 +356,9 @@ def _compare_sides(
     return SpectralJoinScores(mfcc=mfcc_score, lsf=lsf_score, mca=mca_score, weighted=weighted)
 
 
-_SPLICE_F0_MIN_HZ = 70.0
-_SPLICE_F0_MAX_HZ = 400.0
+_SPLICE_F0_MIN_HZ = F0_MIN_HZ
+_SPLICE_F0_MAX_HZ = F0_MAX_HZ
+_SPLICE_YIN_THRESHOLD = 0.35
 _SPLICE_N_FFT = 256
 
 
@@ -383,13 +390,34 @@ def side_floor_db(samples: np.ndarray, sample_rate: int) -> float:
 
 
 def estimate_f0(samples: np.ndarray, sr: int) -> float | None:
-    """Estimate voiced pitch F0 in Hz for one splice side, or ``None`` if unvoiced."""
+    """Estimate voiced pitch F0 in Hz for one splice side via YIN, or ``None`` if unvoiced."""
     if samples.size < sr * 0.02 or linear_rms(samples, epsilon=1e-20) < DIGITAL_SILENCE_RMS:
         return None
-    peak = autocorr_peak(samples, sr, fmin=_SPLICE_F0_MIN_HZ, fmax=_SPLICE_F0_MAX_HZ)
-    if peak is None or peak[1] < 0.3:  # pragma: no cover
+    probe_n = round(sr * DEFAULT_PROBE_SEC)
+    if samples.size > probe_n:
+        pairs = yin_pitch_probes(
+            samples,
+            sr,
+            probe_sec=DEFAULT_PROBE_SEC,
+            hop_sec=0.02,
+            fmin=_SPLICE_F0_MIN_HZ,
+            fmax=_SPLICE_F0_MAX_HZ,
+            threshold=_SPLICE_YIN_THRESHOLD,
+            reject_hum=True,
+        )
+        voiced_f0 = [f0 for conf, f0 in pairs if conf > 0.0 and f0 > 0.0]
+        if voiced_f0:
+            return float(np.median(voiced_f0))
         return None
-    return peak[0]
+    res = yin_frame(
+        samples,
+        sr,
+        fmin=_SPLICE_F0_MIN_HZ,
+        fmax=_SPLICE_F0_MAX_HZ,
+        threshold=_SPLICE_YIN_THRESHOLD,
+        reject_hum=True,
+    )
+    return res.f0_hz if res.voiced else None
 
 
 def late_energy_ratio(right: np.ndarray, sr: int) -> float:

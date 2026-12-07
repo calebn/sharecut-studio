@@ -20,14 +20,21 @@ from podcast_mcp.edits.audio_cache import track_level_profile
 from podcast_mcp.engines.align import AudioWindowUnavailableError, load_mono_window
 from podcast_mcp.engines.clips_ops import clips_for_track, splice_joins
 from podcast_mcp.models import Clip, EpisodeProject, TranscriptWord
-from podcast_mcp.util.dsp import autocorr_peak, bool_runs, bridge_short_dips, frame_rms_db
+from podcast_mcp.util.dsp import bool_runs, bridge_short_dips, frame_rms_db
 from podcast_mcp.util.process import CalledProcessError
 from podcast_mcp.util.tracks import track_audio_path
+from podcast_mcp.util.voicing import (
+    DEFAULT_PROBE_SEC,
+    F0_MAX_HZ,
+    F0_MIN_HZ,
+    YIN_THRESHOLD,
+    yin_frame,
+)
 
 Direction = Literal["clipped_onset", "clipped_tail"]
 Side = Literal["onset", "tail"]
 
-_VOICING_PROBE_SEC = 0.04
+_VOICING_PROBE_SEC = DEFAULT_PROBE_SEC
 
 
 @dataclass(frozen=True)
@@ -55,8 +62,8 @@ class JoinSpeechConfig:
     # Air kept between the voice edge and the suggested clip edge.
     pad_sec: float = 0.06
     voiced_peak: float = 0.28
-    f0_min_hz: float = 70.0
-    f0_max_hz: float = 350.0
+    f0_min_hz: float = F0_MIN_HZ
+    f0_max_hz: float = F0_MAX_HZ
     # How far past the edge to look for the ASR word the cut was placed against.
     asr_lookahead_sec: float = 0.6
 
@@ -106,8 +113,15 @@ class SpeechCrossing:
 def _voiced(frame: np.ndarray, sample_rate: int, config: JoinSpeechConfig) -> bool:
     if frame.size < sample_rate // 100:
         return False
-    peak = autocorr_peak(frame, sample_rate, fmin=config.f0_min_hz, fmax=config.f0_max_hz)
-    return peak is not None and peak[1] >= config.voiced_peak
+    res = yin_frame(
+        frame,
+        sample_rate,
+        fmin=config.f0_min_hz,
+        fmax=config.f0_max_hz,
+        threshold=YIN_THRESHOLD,
+        reject_hum=True,
+    )
+    return res.voiced and res.confidence >= config.voiced_peak
 
 
 def _run_is_voiced(

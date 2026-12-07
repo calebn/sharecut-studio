@@ -9,6 +9,7 @@ from pathlib import Path
 
 import numpy as np
 
+from podcast_mcp.edits.sibilant import SibilantProfile, calibrate_sibilant_profile
 from podcast_mcp.engines.level_profile import (
     LEVEL_FRAME_SEC,
     PROFILE_SAMPLE_RATE,
@@ -186,6 +187,7 @@ class TrackAudioCache:
 
     jump: TrackRmsCache  # JUMP_SAMPLE_RATE -- feeds measure_join_jump_db
     waveform: TrackRmsCache  # WAVEFORM_SAMPLE_RATE -- feeds boundary snap + breath detection
+    sibilant_words: tuple[tuple[str, float, float], ...] = ()
 
     def window(self, t_start: float, t_end: float) -> np.ndarray:
         """Raw samples at WAVEFORM_SAMPLE_RATE for [t_start, t_end)."""
@@ -228,6 +230,15 @@ class TrackAudioCache:
     def profile(self) -> LevelProfile:
         """The track's :class:`~podcast_mcp.engines.level_profile.LevelProfile`."""
         return self.waveform.profile
+
+    @cached_property
+    def sibilant_profile(self) -> SibilantProfile:
+        """Track-calibrated sibilant vs breath spectral thresholds."""
+        return calibrate_sibilant_profile(
+            self.waveform.samples,
+            int(self.waveform.sample_rate),
+            self.sibilant_words,
+        )
 
 
 def track_level_profile(
@@ -362,5 +373,19 @@ def build_track_audio_caches(
     for tid, path in resolved:
         cache = decoded[path]
         if cache is not None:
-            caches[tid] = cache
+            tr = project.transcript_for_track(tid)
+            words = (
+                tuple(
+                    (w.text, float(w.start), float(w.end))
+                    for w in tr.words
+                    if not w.suppressed and not w.suspect_hallucination
+                )
+                if tr and tr.words
+                else ()
+            )
+            caches[tid] = (
+                TrackAudioCache(jump=cache.jump, waveform=cache.waveform, sibilant_words=words)
+                if words
+                else cache
+            )
     return caches

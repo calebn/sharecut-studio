@@ -60,7 +60,7 @@ Use the short in-repo fixture (`tests/fixtures/join_continuity/`, ~3 s stems) fo
 
 Dialogue cuts default to **fade joins** (`join_in_mode=fade`) — butt splice with micro-fades, no overlap. Use `set_clip_join_tool` to set one join's mode and fades together (`set_join_mode_tool` changes the mode only). Use `fade_joins_tool` if joins click; `crossfade_joins_tool` only for explicit overlap blend.
 
-Quiet air after a cut end is absorbed up to the next word (leaving ~0.4s breath) when that gap is ≤2s — see `absorb_trailing_silence*` in defaults. This stops restart/ripple joins from leaving a double-breath. It is the **wrong** tool for “leave a beat between punchline and closing” — absorb **removes** that beat.
+Quiet air after a cut end is absorbed up to the next word (leaving ~0.4s breath, adapted within `[0.22s, 0.65s]` to cached prosody articulation rate and boundary strength when available) when that gap is ≤2s — see `absorb_trailing_silence*` in defaults. This stops restart/ripple joins from leaving a double-breath. It is the **wrong** tool for “leave a beat between punchline and closing” — absorb **removes** that beat.
 
 Sharecut Studio shows the same optimizer on the wave: quiet wash from visible tiles plus snap ticks from `preview_inaudible_cut` / windowed islands (`GET /api/waveform-snap`). Blade and trim magnet to those ticks. See [docs/inaudible-cuts.md](../../../docs/inaudible-cuts.md) § DAW snap overlay.
 

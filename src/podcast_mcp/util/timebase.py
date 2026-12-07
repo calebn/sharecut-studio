@@ -16,6 +16,7 @@ mypy flags mixed-clock call sites.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import NewType
 
 SourceSec = NewType("SourceSec", float)
@@ -32,3 +33,10 @@ def clock_label(sec: float | None) -> str:
     if m >= 60:
         return f"{m // 60}:{m % 60:02d}:{rem:04.1f}"
     return f"{m}:{rem:04.1f}"
+
+
+def timeline_span_dicts(
+    spans: Sequence[tuple[TimelineSec, TimelineSec]],
+) -> list[dict[str, float]]:
+    """``[{"start", "end"}]`` rows for mapped timeline intervals."""
+    return [{"start": float(start), "end": float(end)} for start, end in spans]
