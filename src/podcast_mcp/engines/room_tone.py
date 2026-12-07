@@ -62,12 +62,18 @@ from podcast_mcp.engines.alignment_key import (
 )
 from podcast_mcp.engines.media_probe import has_several_audio_streams
 from podcast_mcp.engines.session_timeline import source_span_on_timeline
+from podcast_mcp.engines.snr_adaptive import (
+    MIN_SNR_BELOW_SPEECH_DB,
+    PERIODICITY_BELOW_SPEECH_DB,
+    classify_track_floor,
+    has_voiced_speech_periodicity,
+)
 from podcast_mcp.engines.ungated_audio import held_mono_full
 from podcast_mcp.models import Clip, EpisodeProject, Track, TrackRole
 from podcast_mcp.util.atomic_json import write_text_atomic
 from podcast_mcp.util.batch_scope import scoped, unscoped
 from podcast_mcp.util.coded_error import CodedError
-from podcast_mcp.util.dsp import DIGITAL_SILENCE_DB, bool_runs, frame_rms_db_stream, rms_db
+from podcast_mcp.util.dsp import DIGITAL_SILENCE_DB, frame_rms_db_stream, rms_db
 from podcast_mcp.util.intervals import subtract_intervals
 from podcast_mcp.util.parallel import run_parallel
 from podcast_mcp.util.progress import CancelledProgress
@@ -88,9 +94,9 @@ SPEECH_PERCENTILE = 90.0
 FLOOR_BAND_DB = 10.0
 # A sample's RMS sits within this of the floor ...
 MAX_ABOVE_FLOOR_DB = 6.0
-# ... and at least this far under the speech level. The owner heard bleed turned down
-# 20 dB as an echo of the voice (#945), so a sample must sit 10 dB under that.
-MIN_BELOW_SPEECH_DB = 30.0
+# ... and at least this far under the speech level (#5587: 15 dB SNR floor; bleed and voice
+# are rejected separately by peer-envelope correlation and speech-band periodicity).
+MIN_BELOW_SPEECH_DB = MIN_SNR_BELOW_SPEECH_DB
 MAX_SPEECH_PROB = 0.5
 # A shorter run is a scrap between sounds; tiling it reads as a flutter, not a room.
 MIN_SAMPLE_SEC = 0.25
@@ -140,6 +146,7 @@ class Sample:
     end: float
     rms_db: float
     speech_prob: float | None
+    periodic_voice: bool = field(default=False, compare=False)
 
 
 @dataclass(frozen=True)
@@ -214,6 +221,14 @@ class BedUnavailable:
 
 Check = Callable[[Sample, TrackFloor], bool]
 
+
+def _is_unvoiced(s: Sample, t: TrackFloor) -> bool:
+    near = t.speech_db is not None and s.rms_db > t.speech_db - PERIODICITY_BELOW_SPEECH_DB
+    return (s.speech_prob is None or s.speech_prob < MAX_SPEECH_PROB) and not (
+        near and s.periodic_voice
+    )
+
+
 # A sample is room tone only when every row holds; the name is the reason it is not.
 CHECKS: tuple[tuple[str, Check], ...] = (
     ("above_floor", lambda s, t: s.rms_db <= t.floor_db + MAX_ABOVE_FLOOR_DB),
@@ -221,7 +236,7 @@ CHECKS: tuple[tuple[str, Check], ...] = (
         "near_speech",
         lambda s, t: t.speech_db is None or s.rms_db <= t.speech_db - MIN_BELOW_SPEECH_DB,
     ),
-    ("voiced", lambda s, t: s.speech_prob is None or s.speech_prob < MAX_SPEECH_PROB),
+    ("voiced", _is_unvoiced),
 )
 
 
@@ -1239,10 +1254,7 @@ def _measure(track: TrackFloor, span: Span) -> Sample | None:
     start, end = span
     try:
         audio = load_mono_window(
-            track.path,
-            start_sec=start,
-            duration_sec=end - start,
-            sample_rate=SAMPLE_RATE,
+            track.path, start_sec=start, duration_sec=end - start, sample_rate=SAMPLE_RATE
         )
         if audio.size == 0 or not np.all(np.isfinite(audio)):
             return None
@@ -1250,12 +1262,8 @@ def _measure(track: TrackFloor, span: Span) -> Sample | None:
     except Exception as exc:
         log.warning("room tone window %.2f-%.2f unmeasurable: %s", start, end, exc)
         return None
-    return Sample(
-        start=start,
-        end=end,
-        rms_db=rms_db(audio, floor_db=DIGITAL_SILENCE_DB),
-        speech_prob=speech_prob,
-    )
+    periodic = has_voiced_speech_periodicity(audio, SAMPLE_RATE)
+    return Sample(start, end, rms_db(audio, floor_db=DIGITAL_SILENCE_DB), speech_prob, periodic)
 
 
 def _voice_detector_missing() -> bool:
@@ -1311,23 +1319,19 @@ def track_floor(path: Path, *, content_sha256: str | None = None) -> FloorRead:
 def _track_floor(
     path: Path, revision: FileRevision, content_sha256: str | None = None
 ) -> FloorRead:
-    """Decode ``path`` once per file revision into its floor, speech level and quiet runs.
-
-    A track whose bed is digital silence (more of it is digital silence than live audio
-    at its floor) is gated and has no quiet runs: its holes already match its bed.
-    """
+    """Decode ``path`` once per file revision into its floor, speech level and quiet runs."""
     del revision  # part of the cache key: a replaced file is measured again
     from podcast_mcp.engines.ffmpeg import FFmpegEngine
 
     frame = round(SAMPLE_RATE * FRAME_SEC)
     try:
         held = held_mono_full(path, sample_rate=SAMPLE_RATE) if content_sha256 is None else None
-        if held is not None:
-            chunks = (held[i : i + _HELD_CHUNK] for i in range(0, held.size, _HELD_CHUNK))
-            frames = frame_rms_db_stream(chunks, frame, frame, floor_db=DIGITAL_SILENCE_DB)
-        else:
-            chunks = FFmpegEngine().stream_mono_f32(path, sample_rate=SAMPLE_RATE)
-            frames = frame_rms_db_stream(chunks, frame, frame, floor_db=DIGITAL_SILENCE_DB)
+        chunks = (
+            (held[i : i + _HELD_CHUNK] for i in range(0, held.size, _HELD_CHUNK))
+            if held is not None
+            else FFmpegEngine().stream_mono_f32(path, sample_rate=SAMPLE_RATE)
+        )
+        frames = frame_rms_db_stream(chunks, frame, frame, floor_db=DIGITAL_SILENCE_DB)
     except FileNotFoundError:
         return Unmeasured("missing_file", path)
     except Exception as exc:
@@ -1335,25 +1339,17 @@ def _track_floor(
         return Unmeasured("unreadable_file", path)
     if frames.size == 0 or not np.all(np.isfinite(frames)):
         return Unmeasured("unreadable_file", path)
-    live = frames > DIGITAL_SILENCE_DB
-    if not live.any():
-        return DigitalSilence(path)
-    floor_db = float(np.percentile(frames[live], FLOOR_PERCENTILE))
-    quiet = live & (frames <= floor_db + FLOOR_BAND_DB)
-    gated = np.count_nonzero(~live) > np.count_nonzero(quiet)
-    guard = round(SPEECH_GUARD_SEC / FRAME_SEC)
-    runs = [
-        (i + guard if i > 0 else i, j - guard if j < frames.size else j)
-        for i, j in ([] if gated else bool_runs(quiet))
-    ]
-    loud = frames[frames > floor_db + FLOOR_BAND_DB]
-    floor = TrackFloor(
-        path=path,
-        floor_db=floor_db,
-        speech_db=float(np.percentile(loud, SPEECH_PERCENTILE)) if loud.size else None,
-        runs=tuple((i * FRAME_SEC, j * FRAME_SEC) for i, j in runs if j > i),
+    classified = classify_track_floor(
+        frames,
+        frame_sec=FRAME_SEC,
+        floor_percentile=FLOOR_PERCENTILE,
+        floor_band_db=FLOOR_BAND_DB,
+        speech_percentile=SPEECH_PERCENTILE,
+        speech_guard_sec=SPEECH_GUARD_SEC,
     )
-    return LiveFloor(floor, bool(gated))
+    if classified is None:
+        return DigitalSilence(path)
+    return LiveFloor(TrackFloor(path, *classified[:3]), classified[3])
 
 
 def room_tone_bed(project: EpisodeProject, track_id: str) -> RecordedBedSample | BedUnavailable:

@@ -140,10 +140,16 @@ of one such path. `engines/audio_audit.py` builds the caches (`build_track_rms_c
 `build_reconciliation_caches`); callers import the classes from `pcm_cache`.
 
 A recording's gain moves every dBFS level in it, so no detector compares a level with a
-fixed dBFS value. Each track has one `LevelProfile` (`engines/level_profile.py`): its
-room (the 10th percentile of its 10 ms frames), its speech level (the 90th percentile of
-the live frames) and its loud level (the 99th). `file_level_profile` measures it once per
-audio file revision and sample rate, and every stage that reads the file at that rate
+fixed dBFS value. Each track has one `LevelProfile` (`engines/level_profile.py`, with pure
+SNR-adaptive helpers in `engines/snr_adaptive.py`, #5587): its room (`room_db`, excluding
+digital silence and detected lossy/dithered gate plateaus on gated tracks (`>= 10%` closed
+frames) when genuine sustained (`>= 100 ms`, `>= 5%` of track, `>= 15 dB` below speech) live
+non-speech room air exists, and using a 2-mode Otsu speech/room split on ungated tracks with
+at least 0.50 s of quiet room so >90%-speech tracks do not pull `room_db` into active speech),
+its speech level (the 90th percentile of the live frames), its loud level (the 99th), and
+optional speaker dynamic range (`dynamic_range_db`, measured over interior 400 ms
+active-speech blocks). `file_level_profile` measures it once per audio file revision and
+sample rate (`_RECORD_REV = 3`), and every stage that reads the file at that rate
 reads that one profile (`TrackRmsCache.profile`, `TrackAudioCache.profile`, the ASR
 evidence gate's `TrackEnergy.profile`). Inside an approval batch, `TrackRmsCache.profile` of the
 timeline caches is the track's profile before the batch's removes (carried sets and windowed
@@ -154,7 +160,10 @@ compared with, because band-limiting lowers white room tone more than voice (abo
 and `TrackEnergy` read an 8 kHz profile; tighten's waveform cache and
 `recording_profile` read 16 kHz. Every threshold is an offset from it:
 
-- The voice floor, `max(S - 27 dB, R + 6 dB)`, and the audibility floor and voice reach
+- The voice floor, `max(S - depth, R + 6 dB)`, where `depth` defaults to 27 dB and scales
+  smoothly with `dynamic_range_db` in `[18, 36]` dB around nominal 11.5 LU (widening for
+  expressive/wide-LRA speakers so whispered words stay audible, and tightening for heavily
+  compressed AGC call tracks), and the audibility floor and voice reach
   read from it. Tighten, reconcile, the ASR silence filter and its aligner evidence gate,
   word spans, joins, prosody segments and strip-silence all read these. Strip silence
   compares the 16 kHz 10 ms frame levels the floor was read from (`frame_levels_db`), not
@@ -635,14 +644,21 @@ streams. Render and the stem hash ignore a fill whose `audio_stream` is not 0 on
 media, so a fill measured on the default stream is not heard; the next `fill_gate_holes` run replaces it.
 On single-stream media the field stays unset and the fill stays in force.
 
-**Holes come from the media, not from our edits.** A hole is a run, on every channel, of
-samples below half a 16-bit step (−96 dBFS). It is at least 20 ms long, has at least one
-frame that is exactly zero on every channel, and has live audio on both sides. No
-microphone and converter hold exact zero for 20 ms, but a gate does. A lossy codec
-leaves sub-LSB residue at the gate's edges, and the run takes it in. Silence before the
-track's first sound or after its last is a late joiner or padding, not a gate closing
-between words, so it is never filled. Our own mutes, cuts and pads are not in the media,
-so they are never holes.
+**Holes come from the media, not from our edits.** A hole is either:
+- an exact digital-silence run on every channel of samples below half a 16-bit step (−96 dBFS),
+  at least 20 ms long, with at least one frame exactly zero on every channel and live audio on
+  both sides; or
+- a lossy/dithered near-floor gate plateau (`engines/snr_adaptive.py`, #5587): either at least
+  40 ms long with flat local variance and abrupt entry/exit step drops sitting below both
+  speech-bearing open-gate room air (`>= 15 dB` below, sustained `>= 100 ms` steady runs) and
+  speech (`>= 45 dB` below), or at least 100 ms at an ultra-flat deep codec floor (`>= 65 dB`
+  below voice, IQR `<= 0.20 dB`, `p90 - p10 <= 0.5 dB`, edge step `>= 6 dB`), so AAC/Opus/MP3
+  transcodes and 24-bit TPDF-dithered gated tracks with zero exact `0.0` samples are detected
+  and filled while ungated rooms (including tracks with intermittent peer bleed) stay untouched.
+
+Silence before the track's first sound or after its last is a late joiner or padding, not a
+gate closing between words, so it is never filled. Our own mutes, cuts and pads are not in the
+media, so they are never holes.
 
 **Fill sources**, tried in order:
 
@@ -651,7 +667,9 @@ so they are never holes.
 3. never another track. Bleed is never the main audio (#945). No source reads a peer.
 
 A track whose noise is not a floor stays silent. That means a measured noise less than
-30 dB under its own speech level (the room-tone sampler's rule), or nothing to measure:
+15 dB under its own speech level (`MIN_BELOW_SPEECH_DB = 15.0`, #5587, allowing untreated
+bedrooms and offices with 15–28 dB SNR to fill cleanly while peer-envelope correlation and
+speech-band periodicity reject foreign bleed and voice separately), or nothing to measure:
 no pauses of its own and no steady hold before its gate closes.
 
 **Comfort noise** follows telephony comfort-noise generation (CNG). The step measures
@@ -791,7 +809,7 @@ the two always sum to the room.
    for a lane that is gated so hard it has no live quiet stretch.
 
 No source reads another track (bleed is never the main audio, #945). The same credibility rule
-applies as for gate holes: the noise must sit 30 dB under the lane's speech, else the span
+applies as for gate holes: the noise must sit 15 dB under the lane's speech (`#5587`), else the span
 stays digital silence and the dry run says why (`room_tone_fill_reason`). `gate_fill.mode: off`
 switches this fill off with the other. An `attenuate` gate has no hole to fill and adds nothing.
 

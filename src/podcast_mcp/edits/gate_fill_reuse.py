@@ -34,7 +34,7 @@ log = logging.getLogger(__name__)
 GATE_FILL_REUSE_VERSION = 1
 # Bump whenever plan_gate_fill, detect_gate_holes, FILL_SOURCES, or _write_fill changes what
 # it produces from the same inputs, so older sidecars never skip a run of the new logic.
-ALGO_VERSION = 1
+ALGO_VERSION = 2
 
 _NUMERIC_GATE_FILL_FIELDS = (
     "media_size",

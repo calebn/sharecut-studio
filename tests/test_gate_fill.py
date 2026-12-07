@@ -662,8 +662,8 @@ def test_fill_never_carries_another_tracks_bleed(tmp_path: Path) -> None:
 
 
 def test_no_comfort_noise_when_the_noise_under_speech_is_not_credible(tmp_path: Path) -> None:
-    # Noise 15 dB under the voice is not a room floor; filling holes with it would hiss.
-    project = _project(tmp_path, _gated_track(room_db=-35.0))
+    # Noise under 15 dB below the voice is not a room floor; filling holes with it would hiss.
+    project = _project(tmp_path, _gated_track(room_db=-32.0))
 
     summary = fill_gate_holes(project, _defaults())
 

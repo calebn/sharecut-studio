@@ -90,6 +90,7 @@ from podcast_mcp.engines.room_tone import (
     room_tone_bed,
     track_floor,
 )
+from podcast_mcp.engines.snr_adaptive import FrameLevelAccumulator, detect_plateau_hole_bounds
 from podcast_mcp.models import EpisodeProject, GateFill, GateFillSource, Track, TrackRole
 from podcast_mcp.util.atomic_render import render_atomic
 from podcast_mcp.util.bounded_cache import BoundedCache
@@ -202,11 +203,11 @@ def _detect(path: Path, revision: FileRevision) -> GateHoles:
     # The media starts inside a silent run: one that ends before any live sample leads.
     in_run, run_start, run_zero = True, 0, False
     first_live: int | None = None
-    last_live = 0
-    lsb = math.inf
+    last_live, lsb, acc = 0, math.inf, FrameLevelAccumulator(sr)
     with closing(chunks):
         for chunk in chunks:
             block = np.asarray(chunk).reshape(-1, channels)
+            acc.push(block)
             magnitude = np.abs(block[block != 0.0])
             lsb = min(lsb, float(magnitude.min())) if magnitude.size else lsb
             silent = np.all(np.abs(block) < SILENT_AMPLITUDE, axis=1)
@@ -219,25 +220,26 @@ def _detect(path: Path, revision: FileRevision) -> GateHoles:
                 if edges[i] > 0:
                     in_run, run_start, run_zero = True, pos + i, False
                     continue
-                run_end = pos + i
-                interior = first_live is not None and first_live < run_start
-                if interior and run_end - run_start >= min_len:
-                    start = max(run_start - pos, 0)
-                    if run_zero or np.all(block[start:i] == 0.0, axis=1).any():
-                        bounds.append((run_start, run_end))
+                run_end, s0 = pos + i, max(run_start - pos, 0)
+                if (
+                    first_live is not None
+                    and first_live < run_start
+                    and run_end - run_start >= min_len
+                    and (run_zero or np.all(block[s0:i] == 0.0, axis=1).any())
+                ):
+                    bounds.append((run_start, run_end))
                 in_run = False
             if in_run and not run_zero:
-                start = max(run_start - pos, 0)
-                run_zero = bool(np.all(block[start:] == 0.0, axis=1).any())
+                run_zero = bool(np.all(block[max(run_start - pos, 0) :] == 0.0, axis=1).any())
             pos += block.shape[0]
-    return GateHoles(
+    live_bounds, merged = detect_plateau_hole_bounds(
+        acc.finish(),
         sample_rate=sr,
-        channels=channels,
-        frames=pos,
-        live=(first_live or 0, last_live),
-        bounds=tuple(bounds),
-        lsb=0.0 if math.isinf(lsb) else lsb,
+        total_frames=pos,
+        live_bounds=(first_live or 0, last_live),
+        existing_bounds=bounds,
     )
+    return GateHoles(sr, channels, pos, live_bounds, merged, 0.0 if math.isinf(lsb) else lsb)
 
 
 def _frame_len(sample_rate: int) -> int:
@@ -468,15 +470,7 @@ def _comfort_noise(
             f"its noise ({noise_db:.1f} dBFS) sits near its speech ({floor.speech_db:.1f} dBFS), "
             "not a floor"
         )
-    return FillLoop(
-        samples=loop,
-        level_db=noise_db,
-        noise_db=noise_db,
-        basis=noise.basis,
-        psd=noise.psd,
-        nfft=noise.nfft,
-        sample_rate=holes.sample_rate,
-    )
+    return FillLoop(loop, noise_db, noise_db, noise.basis, noise.psd, noise.nfft, holes.sample_rate)
 
 
 def synthesise_noise(
@@ -594,15 +588,7 @@ def _quiet_run_noise(
             f"its noise ({noise_db:.1f} dBFS) sits near its speech "
             f"({read.floor.speech_db:.1f} dBFS), not a floor"
         )
-    return FillLoop(
-        samples=loop,
-        level_db=noise_db,
-        noise_db=noise_db,
-        basis=noise.basis,
-        psd=noise.psd,
-        nfft=noise.nfft,
-        sample_rate=holes.sample_rate,
-    )
+    return FillLoop(loop, noise_db, noise_db, noise.basis, noise.psd, noise.nfft, holes.sample_rate)
 
 
 def measure_track_fill(

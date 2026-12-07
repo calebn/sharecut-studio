@@ -71,7 +71,7 @@ def test_probe_counts_audio_streams(tmp_path: Path, mono_wav: Path) -> None:
 
 
 def test_revisions_that_feed_decodes_keep_their_main_values() -> None:
-    assert level_profile._RECORD_REV == 2
+    assert level_profile._RECORD_REV == 3
     assert bleed_gate.BLEED_GATE_REV == 19
     assert room_tone._POOL_REV == 6
     assert waveform_pyramid._BUILD_REVISION == 2
@@ -345,7 +345,7 @@ def test_level_record_name_follows_the_first_stream_for_several_only(
     for path in (mono_wav, several):
         resolved = path.resolve()
         main_name = short_digest(
-            json.dumps([2, str(resolved), str(revision), str(level_profile.PROFILE_SAMPLE_RATE)])
+            json.dumps([3, str(resolved), str(revision), str(level_profile.PROFILE_SAMPLE_RATE)])
         )
         marker = records / f"{main_name}.json"
         marker.parent.mkdir(exist_ok=True)
