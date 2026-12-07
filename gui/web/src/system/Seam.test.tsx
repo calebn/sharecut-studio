@@ -95,6 +95,15 @@ describe("Seam as a diamond", () => {
   });
 });
 
+describe("Seam Space-plays mark", () => {
+  it("the hit carries data-space-plays as a pill and as a diamond", () => {
+    const { rerender } = render(<Seam {...cut} />);
+    expect(screen.getByRole("button")).toHaveAttribute("data-space-plays");
+    rerender(<Seam form="pill" removed="2.4 s" onSelect={vi.fn()} />);
+    expect(screen.getByRole("button")).toHaveAttribute("data-space-plays");
+  });
+});
+
 describe("Seam as a text pill", () => {
   const pill = {
     form: "pill",

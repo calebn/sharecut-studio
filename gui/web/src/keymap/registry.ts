@@ -120,8 +120,10 @@ export const KEYMAP_COMMANDS: readonly KeymapCommand[] = [
     keys: [" ", "Space"],
     bareKey: true,
     requireShift: false,
+    noRepeat: true,
     when: "editorFocused",
-    notes: "When timeline or transcript is focused; Shift+Space is Hear",
+    notes:
+      "When timeline or transcript is focused, including on a focused word, suggestion, seam, margin time or speaker, clip, pending edit, marker, region or volume point, where Enter does what a click does; Shift+Space is Hear",
   },
   {
     id: "transport.stop",

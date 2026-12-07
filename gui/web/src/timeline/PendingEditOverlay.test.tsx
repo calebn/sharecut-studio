@@ -200,6 +200,21 @@ describe("PendingEditOverlay handles", () => {
     },
   );
 
+  it("marks the body as Space-plays and neither edge handle, whose hint still says Enter or Space", () => {
+    const { container } = setup(10);
+    expect(container.querySelector(".pending-hit")).toHaveAttribute(
+      "data-space-plays",
+    );
+    for (const edge of ["start", "end"]) {
+      const handle = container.querySelector(`.pending-handle.${edge}`);
+      expect(handle).not.toBeNull();
+      expect(handle).not.toHaveAttribute("data-space-plays");
+    }
+    expect(container).toHaveTextContent(
+      "Press Enter or Space to open the inspector",
+    );
+  });
+
   it("writes nothing when the 50 ms minimum clamps a drag back to the same bounds", () => {
     const tiny = {
       ...edit,

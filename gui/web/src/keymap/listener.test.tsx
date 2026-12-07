@@ -21,6 +21,7 @@ import { askConfirm } from "../feedback/ask";
 import { useDawStore } from "../state/dawStore";
 import { trackEditSave } from "../state/documentSendOrder";
 import { setRoomKeys } from "../state/roomKeys";
+import { RECORD_NO_PLAYER_REASON } from "../state/transportAvailability";
 import { Player } from "../system/Player";
 import { setChrome } from "../test/chrome";
 import {
@@ -32,8 +33,10 @@ import {
 import { BottomSheet } from "../ui/BottomSheet";
 import { Dialog } from "../ui/Dialog";
 import { Menu, MenuItem } from "../ui/Menu";
+import { keymapHandoff } from "../ui/modalGate";
 import { ApiError } from "../utils/apiError";
 import { useDawKeymapListener } from "./listener";
+import { _resetKeymapOverridesForTests, setKeymapOverride } from "./remaps";
 
 const actualExecute = (
   await vi.importActual<typeof import("../commands/execute")>(
@@ -44,6 +47,11 @@ const actualExecute = (
 vi.mock("../commands/execute", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../commands/execute")>();
   return { ...actual, execute: vi.fn(actual.execute) };
+});
+
+vi.mock("../ui/modalGate", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../ui/modalGate")>();
+  return { ...actual, keymapHandoff: vi.fn(actual.keymapHandoff) };
 });
 
 vi.mock("../commands/bounceRunnerHandle", () => ({
@@ -64,6 +72,9 @@ function KeymapHost() {
   return (
     <>
       <button type="button">Boundary button</button>
+      <button type="button" data-space-plays="">
+        Script word
+      </button>
       <div data-testid="canvas">Timeline canvas</div>
     </>
   );
@@ -906,6 +917,278 @@ it("leaves a plain Space keyup alone and never takes a Space it did not handle",
   });
   screen.getByRole("button", { name: "Boundary button" }).dispatchEvent(up);
   expect(up.defaultPrevented).toBe(false);
+});
+
+function keyEvent(
+  target: Element,
+  type: "keydown" | "keyup",
+  init: KeyboardEventInit & { key: string },
+) {
+  const event = new KeyboardEvent(type, {
+    bubbles: true,
+    cancelable: true,
+    code: init.key === " " ? "Space" : init.key,
+    ...init,
+  });
+  target.dispatchEvent(event);
+  return event;
+}
+
+async function settle() {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+}
+
+function markedWord() {
+  const button = screen.getByRole("button", { name: "Script word" });
+  const click = vi.fn();
+  button.addEventListener("click", click);
+  button.focus();
+  return { button, click };
+}
+
+function recordKeys() {
+  const log: [string, boolean][] = [];
+  const record = (e: KeyboardEvent) => {
+    if (e.key === " ") log.push([e.type, e.defaultPrevented]);
+  };
+  window.addEventListener("keydown", record);
+  window.addEventListener("keyup", record);
+  return {
+    log,
+    stop: () => {
+      window.removeEventListener("keydown", record);
+      window.removeEventListener("keyup", record);
+    },
+  };
+}
+
+const executed = () => vi.mocked(execute).mock.calls.map(([id]) => id);
+
+describe("Space on a [data-space-plays] object", () => {
+  afterEach(() => {
+    _resetKeymapOverridesForTests();
+  });
+
+  beforeEach(() => {
+    vi.mocked(execute).mockImplementation(async () => ({ status: "ok" }));
+  });
+
+  it("plays on Space from a focused marked object and never clicks it", async () => {
+    const user = userEvent.setup();
+    render(<KeymapHost />);
+    const { button, click } = markedWord();
+    const prevented: boolean[] = [];
+    const record = (e: KeyboardEvent) => prevented.push(e.defaultPrevented);
+    window.addEventListener("keydown", record);
+    window.addEventListener("keyup", record);
+    await user.keyboard(" ");
+    window.removeEventListener("keydown", record);
+    window.removeEventListener("keyup", record);
+    expect(button).toHaveFocus();
+    await waitFor(() =>
+      expect(vi.mocked(execute)).toHaveBeenCalledWith(
+        "transport.togglePlay",
+        expect.anything(),
+        expect.objectContaining({ skipWhen: true }),
+      ),
+    );
+    expect(executed()).toEqual(["transport.togglePlay"]);
+    expect(click).not.toHaveBeenCalled();
+    expect(prevented).toEqual([true, true]);
+  });
+
+  it("keeps Enter as a marked object's activation", async () => {
+    const user = userEvent.setup();
+    render(<KeymapHost />);
+    const { click } = markedWord();
+    await user.keyboard("{Enter}");
+    await settle();
+    expect(click).toHaveBeenCalledTimes(1);
+    expect(executed()).toEqual([]);
+  });
+
+  it("does not click a marked object when Play is refused", async () => {
+    const user = userEvent.setup();
+    render(<KeymapHost />);
+    useDawStore.setState({ stage: "review", timelineFocused: false });
+    const { click } = markedWord();
+    const keys = recordKeys();
+    await user.keyboard(" ");
+    keys.stop();
+    await settle();
+    expect(executed()).not.toContain("transport.togglePlay");
+    expect(click).not.toHaveBeenCalled();
+    expect(keys.log).toEqual([
+      ["keydown", true],
+      ["keyup", true],
+    ]);
+  });
+
+  it("takes a marked object's Space keyup while a menu holds the keys", async () => {
+    const user = userEvent.setup();
+    render(<KeymapHost />);
+    const { click } = markedWord();
+    vi.mocked(keymapHandoff).mockReturnValueOnce([]);
+    const keys = recordKeys();
+    await user.keyboard(" ");
+    keys.stop();
+    await settle();
+    expect(keys.log).toEqual([
+      ["keydown", false],
+      ["keyup", true],
+    ]);
+    expect(click).not.toHaveBeenCalled();
+    expect(executed()).toEqual([]);
+  });
+
+  it("a marked Space inside a modal that hands on other keys neither plays nor clicks", async () => {
+    const user = userEvent.setup();
+    render(<KeymapHost />);
+    const { click } = markedWord();
+    vi.mocked(keymapHandoff).mockReturnValueOnce(["history.undo"]);
+    const keys = recordKeys();
+    await user.keyboard(" ");
+    keys.stop();
+    await settle();
+    expect(executed()).toEqual([]);
+    expect(click).not.toHaveBeenCalled();
+    expect(keys.log).toEqual([
+      ["keydown", true],
+      ["keyup", true],
+    ]);
+  });
+
+  it("a held Space on a marked object toggles once and never clicks", async () => {
+    const user = userEvent.setup();
+    render(<KeymapHost />);
+    const { click } = markedWord();
+    const keys = recordKeys();
+    await user.keyboard("[Space>3/]");
+    keys.stop();
+    await settle();
+    expect(executed()).toEqual(["transport.togglePlay"]);
+    expect(keys.log.length).toBeGreaterThan(1);
+    expect(keys.log.every(([, prevented]) => prevented)).toBe(true);
+    expect(click).not.toHaveBeenCalled();
+  });
+
+  it("Shift+Space on a marked object hears; releasing Shift first neither clicks nor toggles", async () => {
+    render(<KeymapHost />);
+    const { button } = markedWord();
+    keyEvent(button, "keydown", { key: " ", shiftKey: true });
+    keyEvent(button, "keyup", { key: "Shift" });
+    const repeat = keyEvent(button, "keydown", { key: " ", repeat: true });
+    const up = keyEvent(button, "keyup", { key: " " });
+    await settle();
+    expect(executed()).toEqual(["edit.hear"]);
+    expect(repeat.defaultPrevented).toBe(true);
+    expect(up.defaultPrevented).toBe(true);
+  });
+
+  it("Shift+Space on a marked object hears through a real key sequence and never clicks", async () => {
+    const user = userEvent.setup();
+    render(<KeymapHost />);
+    const { click } = markedWord();
+    const keys = recordKeys();
+    await user.keyboard("{Shift>}[Space>]{/Shift}[/Space]");
+    keys.stop();
+    await settle();
+    expect(executed()).toEqual(["edit.hear"]);
+    expect(keys.log.filter(([type]) => type === "keyup").at(-1)).toEqual([
+      "keyup",
+      true,
+    ]);
+    expect(click).not.toHaveBeenCalled();
+  });
+
+  it("leaves a marked object's Space native once Play is remapped off Space", async () => {
+    const user = userEvent.setup();
+    setKeymapOverride("transport.togglePlay", ["P"]);
+    render(<KeymapHost />);
+    const { click } = markedWord();
+    const keys = recordKeys();
+    await user.keyboard(" ");
+    keys.stop();
+    await settle();
+    expect(click).toHaveBeenCalledTimes(1);
+    expect(executed()).toEqual([]);
+    expect(keys.log).toEqual([
+      ["keydown", false],
+      ["keyup", false],
+    ]);
+  });
+
+  it("leaves a marked object's Shift+Space native once Hear is remapped", async () => {
+    const user = userEvent.setup();
+    setKeymapOverride("edit.hear", ["H"]);
+    render(<KeymapHost />);
+    markedWord();
+    const keys = recordKeys();
+    await user.keyboard("{Shift>}[Space]{/Shift}");
+    keys.stop();
+    await settle();
+    expect(executed()).not.toContain("edit.hear");
+    expect(executed()).not.toContain("transport.togglePlay");
+    expect(keys.log.filter(([type]) => type === "keyup")).toEqual([
+      ["keyup", false],
+    ]);
+  });
+
+  it("says the Record no-player line for a marked object like the body does", async () => {
+    const user = userEvent.setup();
+    vi.mocked(execute).mockImplementation(async () => ({
+      status: "disabled",
+      reason: RECORD_NO_PLAYER_REASON,
+    }));
+    render(<KeymapHost />);
+    useDawStore.setState({
+      stage: "record",
+      timelineFocused: true,
+      statusAnnouncement: "",
+    });
+    const { click } = markedWord();
+    await user.keyboard(" ");
+    await waitFor(() =>
+      expect(useDawStore.getState().statusAnnouncement).toBe(
+        RECORD_NO_PLAYER_REASON,
+      ),
+    );
+    expect(click).not.toHaveBeenCalled();
+  });
+});
+
+describe("a Space keyup the page never saw", () => {
+  beforeEach(() => {
+    vi.mocked(execute).mockImplementation(async () => ({ status: "ok" }));
+  });
+
+  it.each([
+    ["blur", true],
+    ["a new Space press", false],
+  ])(
+    "does not swallow a later button's Space after %s",
+    async (_name, blur) => {
+      render(<KeymapHost />);
+      keyEvent(screen.getByTestId("canvas"), "keydown", {
+        key: " ",
+        shiftKey: true,
+      });
+      await settle();
+      expect(executed()).toEqual(["edit.hear"]);
+      const button = screen.getByRole("button", { name: "Boundary button" });
+      if (blur) {
+        act(() => {
+          window.dispatchEvent(new Event("blur"));
+        });
+      } else {
+        keyEvent(button, "keydown", { key: " " });
+      }
+      const up = keyEvent(button, "keyup", { key: " " });
+      expect(up.defaultPrevented).toBe(false);
+    },
+  );
 });
 
 it("ignores a key while an IME composition is open", async () => {

@@ -2,6 +2,7 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import { updateChapter, updateSocialClip } from "../api";
 import { executePointerCommand } from "../commands/pointer";
 import { runAndAnnounceRefusal } from "../commands/refusal";
+import { SPACE_PLAYS } from "../keymap/typing";
 import { presenceAnchor, presenceAnchorProps } from "../presence/anchors";
 import { isShareProjectKey } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
@@ -306,6 +307,7 @@ export function MarkerLaneHost({
                 key={flag.id}
                 type="button"
                 className="clipping-marker"
+                {...SPACE_PLAYS}
                 style={{
                   left: flag.start * zoomPxPerSec,
                   width: Math.max(

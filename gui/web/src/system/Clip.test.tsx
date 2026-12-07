@@ -41,6 +41,17 @@ function setup(over: Partial<ClipProps> = {}) {
 
 const body = () => screen.getByRole("button", { name: "Maya, take 2" });
 
+describe("Clip Space-plays mark", () => {
+  it("marks the body and none of the handles", () => {
+    setup({ selected: true });
+    expect(body()).toHaveAttribute("data-space-plays");
+    const handles = screen.getAllByRole("slider");
+    expect(handles.length).toBeGreaterThan(0);
+    for (const handle of handles)
+      expect(handle).not.toHaveAttribute("data-space-plays");
+  });
+});
+
 describe("Clip label and size", () => {
   it("shows its name only when it is wider than 80 px, and always names the button", () => {
     const { container, rerender } = render(

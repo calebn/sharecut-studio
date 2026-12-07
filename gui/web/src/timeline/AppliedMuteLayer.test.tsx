@@ -201,4 +201,20 @@ describe("AppliedMuteLayer", () => {
     );
     await expectNoA11yViolations(container);
   });
+
+  it("marks the automatic mute as Space-plays", () => {
+    render(
+      <AppliedMuteLayer
+        records={[restorableMute()]}
+        clips={clips}
+        trackId="mira-voice"
+        zoomPxPerSec={20}
+        selectedId={null}
+        onSelect={vi.fn()}
+      />,
+    );
+    expect(
+      screen.getByRole("button", { name: /Automatic mute: off_speaker at/ }),
+    ).toHaveAttribute("data-space-plays");
+  });
 });

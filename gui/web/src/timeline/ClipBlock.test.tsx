@@ -3709,3 +3709,57 @@ describe("ClipBlockView", () => {
     });
   });
 });
+
+const spaceRole = String("dialogue");
+
+describe("ClipBlock Space-plays mark", () => {
+  beforeEach(() => {
+    useDawStore.getState().hydrate(
+      "/tmp/clip-space.project.json",
+      minimalProject({
+        tracks: [sampleTrack({ id: "host", duration_sec: 10 })],
+        clips: { tracks: { host: [clip] }, clip_count: 1 },
+      }),
+    );
+  });
+
+  it.each([false, true])(
+    "marks the body and no fade corner or trim handle (movable: %s)",
+    (canMove) => {
+      const { container } = render(
+        <ClipBlock
+          clip={{ ...clip, fade_in_ms: 100, fade_out_ms: 100 }}
+          trackId="host"
+          role={spaceRole}
+          zoomPxPerSec={50}
+          color="var(--color-clip-dialogue-0)"
+          selected
+          mediaRef="track:host"
+          nextClip={null}
+          neighborSourceLo={0}
+          neighborSourceHi={10}
+          rollPreview={null}
+          canMove={canMove}
+          onSelect={vi.fn()}
+          onSelectClip={vi.fn()}
+          onMovePreview={vi.fn()}
+          onMoveCommit={vi.fn()}
+          onMoveCancel={vi.fn()}
+        />,
+      );
+      expect(container.querySelector(".clip-hit")).toHaveAttribute(
+        "data-space-plays",
+      );
+      const handles = [
+        ".fade-corner.in",
+        ".fade-corner.out",
+        ".trim-handle.in",
+        ".trim-handle.out",
+      ].map((selector) => container.querySelector(selector));
+      for (const handle of handles) {
+        expect(handle).not.toBeNull();
+        expect(handle).not.toHaveAttribute("data-space-plays");
+      }
+    },
+  );
+});

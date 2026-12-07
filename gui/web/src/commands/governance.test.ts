@@ -138,7 +138,7 @@ const ON_KEY_DOWN_ALLOWLIST = new Set([
   "system/TakeSwitcher.tsx",
   // The Appearance radiogroup: the arrows pick the previous or next theme, wrapping at the ends.
   "system/AppearanceControl.tsx",
-  // The script pane's words, cut pills and suggested runs are one tab stop: Left and Right, Home and End move among them, Up and Down move by line, Shift extends the selection, Alt+Shift+Left and Right move its start, Enter selects a word or, on a selected word, starts Fix text, F2 starts Fix text, and Esc clears the selection. The margin controls (speaker name, time) take Enter and Space like buttons. Space is left alone for Play/Pause.
+  // The script pane's words, cut pills and suggested runs are one tab stop: Left and Right, Home and End move among them, Up and Down move by line, Shift extends the selection, Alt+Shift+Left and Right move its start, Enter selects a word or, on a selected word, starts Fix text, F2 starts Fix text, and Esc clears the selection. The margin controls (speaker name, time) take Enter like buttons; Space is Play/Pause through the keymap (data-space-plays).
   "system/ScriptPane.tsx",
   // The seam's button hands its keys and a roving tab index to the host that moves focus among marks; the script pane does so for its cut pills, which join the pane's one tab stop.
   "system/Seam.tsx",
@@ -392,6 +392,40 @@ describe("command governance", () => {
     }
 
     expect(offenders).toEqual([]);
+  });
+
+  it("writes data-space-plays only in keymap/typing.ts and spreads SPACE_PLAYS on every Space-plays object", () => {
+    const literal = "data-space-plays";
+    const owners = [
+      "system/ScriptPane.tsx",
+      "system/Seam.tsx",
+      "system/Marker.tsx",
+      "system/Clip.tsx",
+      "timeline/ClipBlockView.tsx",
+      "timeline/PendingEditOverlayView.tsx",
+      "timeline/MarkerLaneHost.tsx",
+      "timeline/AppliedMuteLayer.tsx",
+      "timeline/BleedAttenuationOverlay.tsx",
+    ];
+    const writers: string[] = [];
+    const missing: string[] = [];
+    const sources = new Map<string, string>();
+    for (const { rel, text } of sourceFiles()) {
+      sources.set(rel, text);
+      if (/\.(test|stories)\.tsx?$/.test(rel)) {
+        continue;
+      }
+      if (text.includes(literal)) {
+        writers.push(rel);
+      }
+    }
+    for (const rel of owners) {
+      if (!/\.\.\.SPACE_PLAYS\b/.test(sources.get(rel) ?? "")) {
+        missing.push(rel);
+      }
+    }
+    expect(writers).toEqual(["keymap/typing.ts"]);
+    expect(missing).toEqual([]);
   });
 
   it("registers no view.focus* no-op commands (#701)", () => {

@@ -1,10 +1,21 @@
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { registerPrimaryEditingCommands } from "../../../commands/editing";
+import { clearRegisteredCommands } from "../../../commands/execute";
+import { registerNavigationCommands } from "../../../commands/navigation";
+import { seekTransport } from "../../../commands/seek";
 import { makeRangeTarget } from "../../../edit/rangeSelection";
+import { useDawKeymapListener } from "../../../keymap/listener";
 import { useDawStore } from "../../../state/dawStore";
-import { seedScript, TWO_LANE_CLIPS } from "../../../test/scriptHostKit";
+import { sampleTrack } from "../../../test/fixtures";
+import {
+  scriptUtterance,
+  scriptWord,
+  seedScript,
+  TWO_LANE_CLIPS,
+} from "../../../test/scriptHostKit";
+import type { EditBoundaryView, PendingEditView } from "../../../types/project";
 import { ScriptHost } from "./ScriptHost";
 
 vi.mock("../../../commands/seek", () => ({ seekTransport: vi.fn() }));
@@ -113,5 +124,148 @@ describe("ScriptHost Escape order", () => {
     await user.click(screen.getByRole("button", { name: "Clear selection" }));
     expect(useDawStore.getState().selection).toBeNull();
     expect(document.activeElement).toHaveClass("sys-script-word");
+  });
+});
+
+const boundary = {
+  id: "eb:c1:c2",
+  track_id: "host",
+  left_clip_id: "c1",
+  right_clip_id: "c2",
+  timeline_join_sec: 12.5,
+  has_cutaway: true,
+  cutaway_source_start: 12.5,
+  cutaway_source_end: 14,
+  cutaway_word_ids: [
+    {
+      track_id: "host",
+      source_id: null,
+      word_index: -3,
+      text: "uh",
+      start: 12.5,
+      end: 12.9,
+    },
+  ],
+} as unknown as EditBoundaryView;
+
+const suggestion = {
+  id: "p1",
+  track_id: "host",
+  type: "remove",
+  author: "share:abc",
+  source_start: 13,
+  source_end: 13.6,
+  applied: false,
+} as unknown as PendingEditView;
+
+function Keys() {
+  useDawKeymapListener();
+  return null;
+}
+
+describe("ScriptHost Space", () => {
+  const togglePlaying = vi.fn();
+  const original = useDawStore.getState().togglePlaying;
+
+  beforeEach(() => {
+    clearRegisteredCommands();
+    registerNavigationCommands();
+    togglePlaying.mockReset();
+    seedScript({
+      utterances: [
+        scriptUtterance("host", "Maya", [
+          scriptWord("Welcome", 0, 12),
+          scriptWord("friends", 3, 12.5),
+          scriptWord("again", 4, 13.2),
+        ]),
+      ],
+      project: {
+        tracks: [
+          sampleTrack({ id: "host", speaker: "Maya" }),
+          sampleTrack({ id: "guest", speaker: "Anneke" }),
+        ],
+        clips: TWO_LANE_CLIPS,
+        edit_boundaries: [boundary],
+        pending_edits: [suggestion],
+      },
+    });
+    useDawStore.setState({ stage: "edit", togglePlaying });
+    vi.mocked(seekTransport).mockClear();
+  });
+
+  afterEach(() => {
+    useDawStore.setState({ togglePlaying: original });
+    clearRegisteredCommands();
+  });
+
+  it.each([
+    ["a clicked word", () => screen.getByRole("button", { name: /^friends/ })],
+    [
+      "a suggestion run",
+      () => screen.getByRole("button", { name: /^Suggested cut/ }),
+    ],
+    [
+      "a cut pill",
+      () => screen.getByRole("button", { name: /^Cut, .* removed$/ }),
+    ],
+    [
+      "a margin time",
+      () =>
+        screen.getAllByRole("button", {
+          name: /^Play from /,
+        })[0] as HTMLElement,
+    ],
+    [
+      "a margin speaker",
+      () =>
+        screen.getAllByRole("button", {
+          name: /Maya, change speaker/,
+        })[0] as HTMLElement,
+    ],
+  ])(
+    "Space on %s plays and pauses and keeps the selection",
+    async (name, target) => {
+      const user = userEvent.setup();
+      render(
+        <>
+          <Keys />
+          <ScriptHost />
+        </>,
+      );
+      if (name === "a clicked word") await user.click(target());
+      else target().focus();
+      const focused = target();
+      expect(focused).toHaveFocus();
+      const selection = useDawStore.getState().selection;
+      const seeks = vi.mocked(seekTransport).mock.calls.length;
+
+      await user.keyboard(" ");
+      expect(togglePlaying).toHaveBeenCalledTimes(1);
+      await user.keyboard(" ");
+      expect(togglePlaying).toHaveBeenCalledTimes(2);
+
+      expect(focused).toHaveFocus();
+      expect(useDawStore.getState().selection).toEqual(selection);
+      expect(vi.mocked(seekTransport).mock.calls).toHaveLength(seeks);
+      expect(screen.queryByRole("menu")).toBeNull();
+      expect(screen.queryByRole("dialog")).toBeNull();
+    },
+  );
+
+  it("Enter on an unselected word still selects and seeks", async () => {
+    const user = userEvent.setup();
+    render(
+      <>
+        <Keys />
+        <ScriptHost />
+      </>,
+    );
+    screen.getByRole("button", { name: "friends" }).focus();
+    await user.keyboard("{Enter}");
+    expect(useDawStore.getState().selection).toMatchObject({
+      kind: "transcriptRange",
+    });
+    expect(seekTransport).toHaveBeenCalled();
+    expect(togglePlaying).not.toHaveBeenCalled();
   });
 });

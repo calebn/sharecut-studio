@@ -495,7 +495,7 @@ export const Envelope = memo(function Envelope({
         }
         return;
       }
-      if (key === "Enter" || key === " ") {
+      if (key === "Enter" || (key === " " && dragging)) {
         stop(event);
         if (!dragging) onSelect(id);
         return;

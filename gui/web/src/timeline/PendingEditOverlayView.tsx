@@ -5,6 +5,7 @@ import { isHandleDrag } from "../edit/dragThreshold";
 import { listenForDragInterrupt } from "../hooks/useInterruptCancel";
 import { useTriggerEffect } from "../hooks/useTriggerEffect";
 import { useWaveformSnapTicks } from "../hooks/useWaveformSnapTicks";
+import { SPACE_PLAYS } from "../keymap/typing";
 import { canRetimePendingEdit } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
 import type { ClipRow, PendingEditView } from "../types/project";
@@ -821,6 +822,7 @@ function PendingEditRegion({
         <button
           type="button"
           className="pending-hit"
+          {...SPACE_PLAYS}
           {...(isSplit
             ? hitTargetProps("pending-flag", edit.id, start, {
                 selected,

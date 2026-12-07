@@ -224,14 +224,12 @@ describe("ScriptPane speaker and time by keyboard", () => {
     expect(word("one.")).toHaveFocus();
   });
 
-  it("presses with Enter and leaves Space to Play/Pause", async () => {
+  it("presses with Enter", async () => {
     const user = userEvent.setup();
     const handlers = margin();
     render(<ScriptPane {...handlers} />);
     word("Thanks").focus();
-    await user.keyboard("{ArrowLeft} ");
-    expect(handlers.onSpeaker).not.toHaveBeenCalled();
-    await user.keyboard("{Enter}");
+    await user.keyboard("{ArrowLeft}{Enter}");
     expect(handlers.onSpeaker).toHaveBeenCalledWith(
       "t2",
       screen.getByRole("button", { name: "Anneke de Vries, change speaker" }),

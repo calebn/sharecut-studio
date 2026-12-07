@@ -9,6 +9,7 @@ import {
 } from "react";
 import { capabilityTooltip } from "../capabilities/copy";
 import { isCrossfadeJoin, isCutJoin } from "../edit/joinRender";
+import { SPACE_PLAYS } from "../keymap/typing";
 import type { CoachHint } from "../system/CoachTip";
 import type { ClipRow } from "../types/project";
 import { RippleMark } from "../ui/RippleMark";
@@ -270,6 +271,7 @@ export function ClipBlockView({
         <button
           type="button"
           className={`clip-hit${canMove ? " clip-hit-moveable" : ""}`}
+          {...SPACE_PLAYS}
           title={title}
           aria-label={labels.select}
           aria-pressed={selected}

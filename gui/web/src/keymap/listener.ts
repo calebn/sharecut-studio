@@ -21,6 +21,7 @@ import {
   isButtonActivation,
   isChoiceControlArrow,
   isScrubValue,
+  isSpacePlaysKey,
   isTypingTarget,
 } from "./typing";
 
@@ -63,8 +64,7 @@ function endsAfterCut(e: KeyboardEvent): void {
  */
 export function useDawKeymapListener(): void {
   useEffect(() => {
-    // Shift+Space was handled on keydown: its keyup must not click the button.
-    let hearHeld = false;
+    let spaceTaken = false;
     let holdTimer: ReturnType<typeof setTimeout> | null = null;
     let holdKey = "";
     const cancelHold = () => {
@@ -81,9 +81,13 @@ export function useDawKeymapListener(): void {
     const onBlur = () => {
       cancelHold();
       release();
+      spaceTaken = false;
     };
     const onHidden = () => {
-      if (document.visibilityState === "hidden") release();
+      if (document.visibilityState === "hidden") {
+        release();
+        spaceTaken = false;
+      }
     };
     const onOverlay = () => {
       if (overlayOpen()) release();
@@ -92,11 +96,17 @@ export function useDawKeymapListener(): void {
     const onKeyUp = (e: KeyboardEvent) => {
       if (e.key.toLowerCase() === holdKey) cancelHold();
       if (held && e.code === held.code) release();
-      if (e.key !== " " || !hearHeld) return;
-      hearHeld = false;
-      e.preventDefault();
+      if (e.key !== " ") return;
+      if (
+        spaceTaken ||
+        (isSpacePlaysKey(e) && matchKeymapCommands(e).length > 0)
+      ) {
+        e.preventDefault();
+      }
+      spaceTaken = false;
     };
     const onKey = (e: KeyboardEvent) => {
+      if (e.key === " " && !e.repeat) spaceTaken = false;
       if (e.isComposing || e.keyCode === 229) {
         return;
       }
@@ -116,7 +126,12 @@ export function useDawKeymapListener(): void {
       ) {
         return;
       }
-      const matches = matchKeymapCommands(e).filter(
+      const bound = matchKeymapCommands(e);
+      if (isSpacePlaysKey(e) && bound.length > 0) {
+        e.preventDefault();
+        spaceTaken = true;
+      }
+      const matches = bound.filter(
         (cmd) => handedOn == null || handedOn.includes(cmd.id),
       );
       if (!matches.length) {
@@ -164,7 +179,7 @@ export function useDawKeymapListener(): void {
             continue;
           }
           e.preventDefault();
-          if (e.key === " " && e.shiftKey) hearHeld = true;
+          if (e.key === " ") spaceTaken = true;
           if (ignoresKeyRepeat(e, cmd)) {
             return;
           }

@@ -1,10 +1,28 @@
 import { describe, expect, it } from "vitest";
+import * as typing from "./typing";
 import {
   hasCommandModifier,
   isButtonActivation,
   isChoiceControlArrow,
   isScrubValue,
 } from "./typing";
+
+const { spacePlaysOn, isSpacePlaysKey } = typing as typeof typing & {
+  spacePlaysOn: (target: EventTarget | null) => boolean;
+  isSpacePlaysKey: (e: KeyboardEvent) => boolean;
+};
+
+function keyOn(target: EventTarget | null, init: KeyboardEventInit) {
+  const event = new KeyboardEvent("keydown", init);
+  Object.defineProperty(event, "target", { value: target });
+  return event;
+}
+
+function marked(tag = "button") {
+  const el = document.createElement(tag);
+  el.setAttribute("data-space-plays", "");
+  return el;
+}
 
 const mods = (
   m: Partial<{
@@ -43,6 +61,45 @@ describe("isButtonActivation", () => {
       ).toBe(false);
     },
   );
+});
+
+describe("isButtonActivation on a Space-plays object", () => {
+  it("isButtonActivation gives a bare Space on a [data-space-plays] button to the keymap and keeps Enter", () => {
+    const button = marked();
+    expect(isButtonActivation(keyOn(button, { key: " " }))).toBe(false);
+    expect(isButtonActivation(keyOn(button, { key: "Enter" }))).toBe(true);
+    expect(
+      isButtonActivation(keyOn(document.createElement("button"), { key: " " })),
+    ).toBe(true);
+  });
+
+  it("data-space-plays is the element's own, not inherited", () => {
+    const wrapper = marked("span");
+    const inner = document.createElement("button");
+    wrapper.append(inner);
+    expect(spacePlaysOn(wrapper)).toBe(true);
+    expect(spacePlaysOn(inner)).toBe(false);
+    expect(isButtonActivation(keyOn(inner, { key: " " }))).toBe(true);
+  });
+});
+
+describe("isSpacePlaysKey", () => {
+  it("takes Space and Shift+Space on a marked button only", () => {
+    const button = marked();
+    expect(isSpacePlaysKey(keyOn(button, { key: " " }))).toBe(true);
+    expect(isSpacePlaysKey(keyOn(button, { key: " ", shiftKey: true }))).toBe(
+      true,
+    );
+    for (const mod of ["ctrlKey", "altKey", "metaKey"] as const)
+      expect(isSpacePlaysKey(keyOn(button, { key: " ", [mod]: true }))).toBe(
+        false,
+      );
+    expect(isSpacePlaysKey(keyOn(button, { key: "Enter" }))).toBe(false);
+    expect(
+      isSpacePlaysKey(keyOn(document.createElement("button"), { key: " " })),
+    ).toBe(false);
+    expect(isSpacePlaysKey(keyOn(null, { key: " " }))).toBe(false);
+  });
 });
 
 describe("hasCommandModifier", () => {

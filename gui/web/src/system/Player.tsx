@@ -10,6 +10,7 @@ import {
 } from "react";
 import { useDragInterruptWatch } from "../hooks/useDragInterruptWatch";
 import { useLongPress } from "../hooks/useLongPress";
+import { ariaKeyShortcutsFor } from "../keymap/registry";
 import { presenceColorVar } from "../presence/colors";
 import { Menu, MenuSection, Pill, SegmentedControl, ToggleButton } from "../ui";
 import { unavailableReason } from "../ui/disabledReason";
@@ -179,6 +180,7 @@ function Play({
         alt={playing}
         label={playing ? "Pause" : "Play"}
         className="sys-play-btn"
+        aria-keyshortcuts={ariaKeyShortcutsFor("transport.togglePlay")}
         size={20}
         onClick={onPlayPause}
         aria-busy={state === "loading" ? true : undefined}

@@ -11,6 +11,7 @@ import {
 } from "react";
 import { HANDLE_DRAG_MIN_PX } from "../hooks/gestureConstants";
 import { listenForDragInterrupt } from "../hooks/useInterruptCancel";
+import { SPACE_PLAYS } from "../keymap/typing";
 import { presenceColorVar } from "../presence/colors";
 import { formatTime } from "../utils/time";
 import { useStableCallback } from "../utils/useStableCallback";
@@ -545,6 +546,7 @@ export const Clip = memo(function Clip({
           ref={bodyRef}
           type="button"
           className="sys-clip-body"
+          {...SPACE_PLAYS}
           tabIndex={tabIndex}
           aria-label={name}
           aria-pressed={selected}

@@ -7,6 +7,7 @@ import {
   useState,
 } from "react";
 import { useDragInterruptWatch } from "../hooks/useDragInterruptWatch";
+import { SPACE_PLAYS } from "../keymap/typing";
 import { HoverTip } from "./HoverTip";
 import { SystemIcon } from "./SystemIcon";
 import { useHoverTip } from "./useHoverTip";
@@ -260,6 +261,7 @@ export function Seam(props: SeamProps) {
         ref={setAnchor}
         type="button"
         className="sys-seam-hit"
+        {...SPACE_PLAYS}
         aria-label={name}
         aria-pressed={selected}
         aria-describedby={words ? wordsId : undefined}
