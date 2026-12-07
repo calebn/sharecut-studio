@@ -12,7 +12,6 @@ const savedDate = new Intl.DateTimeFormat(undefined, {
 const NAMED: [string, SaveIndicatorProps, string][] = [
   ["saved", { state: "saved" }, "Saved"],
   ["saving", { state: "saving" }, "Saving"],
-  ["offline", { state: "offline" }, "Not saved yet"],
   [
     "offline with a count",
     { state: "offline", waiting: 2 },

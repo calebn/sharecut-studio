@@ -51,14 +51,13 @@ function words(props: SaveIndicatorProps): { title: string; body: string } {
       };
     case "offline":
     case "waiting": {
-      const to = props.state === "waiting" ? "reach the host" : "send";
+      const to = props.state === "waiting" ? "send to the host" : "send";
       return {
         title: "Not saved yet",
-        body: count
-          ? count === 1
+        body:
+          count === 1
             ? `1 change is waiting to ${to}. It is kept on this device and sends on its own.`
-            : `${count} changes are waiting to ${to}. They are kept on this device and send on their own.`
-          : "Your changes are kept on this device and send on their own.",
+            : `${count} changes are waiting to ${to}. They are kept on this device and send on their own.`,
       };
     }
     case "away": {

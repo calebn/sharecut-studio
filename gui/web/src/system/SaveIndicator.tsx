@@ -4,16 +4,7 @@ import { STORAGE_LIGHT, type StorageCause } from "../state/storageHealth";
 import { SavePopover } from "./SavePopover";
 import { SystemIcon } from "./SystemIcon";
 
-export type SaveIndicatorProps = {
-  state:
-    | "saved"
-    | "saving"
-    | "offline"
-    | "waiting"
-    | "unreachable"
-    | "unkept"
-    | "away"
-    | "failed";
+type SaveIndicatorBase = {
   cause?: HostCause;
   storageCause?: StorageCause;
   failure?: "unreadable" | "project-unavailable" | "unknown";
@@ -27,6 +18,20 @@ export type SaveIndicatorProps = {
   action?: { kind: "retry" | "attention"; run: () => void };
   onDownload?: (signal: AbortSignal) => void | Promise<void>;
 };
+
+export type SaveIndicatorProps = SaveIndicatorBase &
+  (
+    | { state: "offline" | "waiting"; waiting: number }
+    | {
+        state:
+          | "saved"
+          | "saving"
+          | "unreachable"
+          | "unkept"
+          | "away"
+          | "failed";
+      }
+  );
 
 export const SAVED_COPY_TEXT =
   "Showing a saved copy because the host can't be reached. It is read-only.";
@@ -116,9 +121,7 @@ function Words({ props, name }: { props: SaveIndicatorProps; name: string }) {
     </span>
   ) : null;
   if (state === "offline" || state === "waiting") {
-    const text = waiting
-      ? `${waiting} waiting${state === "waiting" ? " to send" : ""}`
-      : "Offline";
+    const text = `${waiting} waiting${state === "waiting" ? " to send" : ""}`;
     return (
       <>
         <span className="sys-save-text">{text}</span>
