@@ -298,7 +298,13 @@ render:
   crossfade_curve: tri
 
 mix:
+  # Target music loudness under voiceover relative to dialogue LUFS (also the default depth
+  # for explicit ApplyDucking when no depth_db is passed).
   music_under_vo_db: -18.0
+  # How far music ducks down under speech from its unducked music-only bed level, in dB.
+  # 0.0 disables automatic speech ducking in mix_with_music (music stays steadily at
+  # dialogue LUFS + music_under_vo_db).
+  duck_db: -10.0
   fade_in_sec: 2.0
   fade_out_sec: 3.0
   # The premix sums tracks at unity (no 1/N), then trims the whole mix down so its

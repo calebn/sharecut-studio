@@ -149,7 +149,6 @@
     "gui/routes/record_share.py::record_ws": 403,
     "gui/routes/review_share.py::daw_ws": 268,
     "gui/server.py::create_app": 270,
-    "pipeline/steps.py::mix_with_music": 129,
     "pipeline/steps.py::transcribe_tracks": 193,
     "services/app/gui_launch.py::ensure_viewer": 189,
     "services/collaboration/review_versions.py::stage_version": 127,

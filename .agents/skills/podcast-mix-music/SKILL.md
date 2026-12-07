@@ -13,9 +13,10 @@ description: >-
 
 From `.agents/defaults/pipeline.yaml`:
 
-- Music under VO: ~-18 dB relative level on track
-- Fade in: 2s, fade out: 3s
-- Ducking depth: `mix.music_under_vo_db` (-18 dB), applied by `apply_ducking_tool`, not by the pipeline step
+- Music under VO: `mix.music_under_vo_db` (-18 dB relative to dialogue LUFS, staged onto each music/intro/outro track's `gain_db` by `mix_with_music`; `fader_db` stays untouched for user trim)
+- Automatic duck depth: `mix.duck_db` (-10 dB dip under dialogue from the unducked bed level in `mix_with_music`; `0.0` disables automatic ducking and holds music steadily at `dialogue LUFS + music_under_vo_db`)
+- Fade in: 2s, fade out: 3s (scaled proportionally whenever `fade_in_sec + fade_out_sec > duration` so short clips and stingers never invert or mute)
+- Explicit ducking depth: `apply_ducking_tool` defaults to `mix.music_under_vo_db` (-18 dB) when `depth_db` is omitted, and replaces automatic `mix:duck:` dips with explicit `duck:` dips that later `mix_with_music` runs preserve
 
 The premix is a unity sum (no 1/N) trimmed to `mix.premix_peak_ceiling_db` (true peak).
 
@@ -41,8 +42,8 @@ Run `apply_ducking_tool` (`podcast edit duck --project episode.sharecut`). It re
 - `depth_db` omitted is `mix.music_under_vo_db`. Optional `timing` (MCP `timing={...}` / CLI `--timing '{...}'`) sets `attack_sec`, `hold_sec`, `release_sec`, `min_gap_sec`, `min_speech_sec`. There is no threshold.
 - Fades and your own points are only ever lowered, never raised. Run it again after changing the cut or the settings: earlier generated points are replaced.
 - `pipeline run --only mix_with_music` refreshes a segment lane's stale stem, so it applies a dip made since the last render (the summary says `1 segment lane stem refreshed` or `N segment lane stems refreshed`).
-- Order does not matter: `mix_with_music` keeps the dip and your points and only re-places its four `mix:fade:` points. A cut does not move saved fade or dip points; a changed fade length or stem length makes the mix rerun re-place the fade points, and the dip near them is stale (the step summary says so); run ducking again. A mix run no longer deletes a `pan` envelope.
-- Speech with no transcript does not duck. Listen to a render for the level under speech and the first word.
+- Order does not matter: `mix_with_music` writes automatic speech ducking (`mix:duck:`) when no explicit `ApplyDucking` dips exist, and preserves explicit `ApplyDucking` dips (`duck:`) and your own points when present, re-placing only its four `mix:fade:` points. A cut does not move saved fade or dip points; a changed fade length or stem length makes the mix rerun re-place the fade points, and an explicit dip near them is stale (the step summary says so); run ducking again. A mix run no longer deletes a `pan` envelope.
+- When dialogue has no transcript yet, `mix_with_music` falls back to track-relative acoustic speech detection (`LevelProfile`) on dialogue stems for automatic ducking; explicit `apply_ducking_tool` still requires a transcript. Listen to a render for the level under speech and the first word.
 
 ## Custom envelopes
 

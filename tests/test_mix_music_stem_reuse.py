@@ -244,10 +244,10 @@ def _music_replaced(env: Env) -> None:
 
 def _gain(env: Env) -> None:
     env.ws.mutate(
-        "before gain",
-        "after gain",
-        lambda p: setattr(p.track_by_id("m0"), "gain_db", -6.0),
-        operation="set_track_gain",
+        "before clip gain",
+        "after clip gain",
+        lambda p: setattr(next(c for c in p.clips if c.track_id == "m0"), "gain_db", -6.0),
+        operation="set_clip_gain",
         params={"track_id": "m0"},
     )
 
@@ -259,10 +259,9 @@ RENDER_CASES = {
     "volume_envelope_edit": (_volume_point, {"m0"}),
     "ducking_point_edit": (_duck_point, {"m0"}),
     "music_file_replaced": (_music_replaced, {"m0"}),
-    "track_gain": (_gain, {"m0"}),
+    "clip_gain": (_gain, {"m0"}),
 }
-# gain_db is in the stem hash but is applied at the mix, so the stem bytes stay the same
-BYTES_UNCHANGED = {"track_gain"}
+BYTES_UNCHANGED: set[str] = set()
 
 
 @pytest.mark.parametrize("case", RENDER_CASES)

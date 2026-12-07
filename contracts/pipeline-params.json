@@ -156,6 +156,11 @@
       "type": "number"
     },
     {
+      "default": -10.0,
+      "path": "mix.duck_db",
+      "type": "number"
+    },
+    {
       "default": 2.0,
       "path": "mix.fade_in_sec",
       "type": "number"
