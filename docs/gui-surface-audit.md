@@ -245,15 +245,10 @@ old build before the layout fix. Eight beta-story coverage-policy tests pass.
   11″ landscape keeps the tablet shell (`hooks/useViewportClass.ts`). The Counts
   table and the coverage figures date from the 2026-10-25 snapshot.
 
-- [#5205](https://github.com/calebn/sharecut-studio/issues/5205) F4 and F6
-  shipped (#5553, #5562) without their spec lines, and the rows and Today lines
-  #5205 added describe more phone-shell behaviour than the spec has. Each item
-  below needs a spec line with a `Stage-Spec-Approved` trailer, or a code
+- [#5205](https://github.com/calebn/sharecut-studio/issues/5205) added rows and
+  Today lines that describe more phone-shell behaviour than the spec has. Each
+  item below needs a spec line with a `Stage-Spec-Approved` trailer, or a code
   change. Inspector sheet and card:
-  - The [Edit stage spec](design/stages/spec-edit.md) SHEET-INSPECTOR bullet
-    still says the phone sheet's half detent is 50 %; the code keeps 50 % but
-    never less than 18 rem, capped at the full detent less the dock
-    (`detentHeight` in `system/inspectorSheetMath.ts`).
   - The spec and design-system 4.8a say the Inspector card (desktop and tablet)
     and the phone sheet show Done (the spec allows a Close X beside Done on the
     card), but both show Close alone (`CloseButton` in
@@ -286,10 +281,6 @@ old build before the layout fix. Eight beta-story coverage-policy tests pass.
     playhead set is Split, Add chapter, Record, Paste, Export and Insert
     segment, with no Comment (`ACTION_SETS.playhead` in
     `system/editActionSets.ts`).
-  - On a folded frame (`html[data-frame-short]`) the dock is hidden and its
-    verbs, the Edit surface switch and Mix are in the Tools sheet
-    (`stage/edit/ToolsSheet.tsx`, `styles/partials/stage-edit.css`); the spec
-    has no folded-frame rule for the dock.
   Phone Edit stage:
   - Edit bar. The spec's SCR-PHONE-TIMELINE has a 44 px sub-bar with the
     surface switch centered, Fit on the left and the mixer icon and eye on the
@@ -297,7 +288,7 @@ old build before the layout fix. Eight beta-story coverage-policy tests pass.
     the switch, the overview strip and Mix (`stage/edit/PhoneEditSurfaceView.tsx`);
     Fit, zoom and the eye are in a floating group over the lanes
     (`stage/edit/EditCornerView.tsx`). The spec contradicts itself here: the
-    corner zoom cluster (spec-edit.md lines 319 and 976) floats Fit, zoom and
+    corner zoom cluster (spec-edit.md lines 319 and 981) floats Fit, zoom and
     the eye over the lanes, as the code does.
   - Find. The spec says Find opens from the eye or search in the sub-bar's right
     (SCR-PHONE-TEXT, and "Layers: eye popover in the Edit sub-bar" in the More
@@ -305,11 +296,6 @@ old build before the layout fix. Eight beta-story coverage-policy tests pass.
     playhead as icon buttons in the Script header, above the text
     (`system/ScriptPane.tsx`, passed `onFind` by `stage/edit/script/ScriptHost.tsx`);
     the phone Edit bar has no search or eye.
-  - Header fold. The SCR-PHONE-TIMELINE header line has no rule for a header 20
-    rem wide or less, where people, Invite and Search fold into the header's
-    More menu, or the Stage menu on a folded frame. The fold happens when
-    `narrow || compact || editorOnPhone` (`rightGivesWay` in
-    `system/AppHeader.tsx`, with `useNarrowHeader` for the width).
   Home-screen hint: the card reads "For full screen, tap Share, then Add to Home
   Screen." (`stages/home/HomeView.tsx`), where spec-review-deliver.md line 152
   says "Add to Home Screen for full screen." Its close control is an X icon
@@ -327,7 +313,7 @@ old build before the layout fix. Eight beta-story coverage-policy tests pass.
   ux/pages/brief.md line 123 still lists Listen / Timeline / Text / More; the
   BAN-HOME-SCREEN-HINT Today line in spec-review-deliver.md (line 150) still
   describes a banner inside the More hub, and the Home-screen hint row in
-  spec-edit.md (line 799) still says the Project menu.
+  spec-edit.md (line 804) still says the Project menu.
 
 - [#5205](https://github.com/calebn/sharecut-studio/issues/5205) also found two
   specs that disagree about the Home-screen hint. The More-hub table in the
