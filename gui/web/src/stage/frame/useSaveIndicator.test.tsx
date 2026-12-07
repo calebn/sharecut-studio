@@ -64,6 +64,25 @@ describe("useSaveIndicator", () => {
     expect(result.current?.savedAtMs).toBe(1_005_000);
   });
 
+  it("forgets the time when the project changes", async () => {
+    vi.setSystemTime(1_000_000);
+    const { result } = renderHook(() => useSaveIndicator());
+    await settle();
+    const send = beginDocumentSend(PATH, "c1");
+    await settle();
+    send.finish();
+    await settle();
+    expect(result.current?.savedAtMs).toBeDefined();
+    act(() => {
+      useDawStore
+        .getState()
+        .hydrate("/tmp/other-5061.sharecut", minimalProject(), null);
+    });
+    await settle();
+    expect(result.current).toMatchObject({ state: "saved" });
+    expect(result.current?.savedAtMs).toBeUndefined();
+  });
+
   it("gives a share guest no download", async () => {
     useDawStore.getState().hydrate("share:tok-5061", minimalProject(), null);
     useDawStore.setState({

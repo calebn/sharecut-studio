@@ -545,3 +545,24 @@ describe("SavePopover download lifecycle", () => {
     expect(seen?.aborted).toBe(true);
   });
 });
+
+describe("SavePopover just now", () => {
+  it("reads Saved just now, then All changes saved once a minute has passed", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(100_000);
+    const { dialog } = open({
+      state: "saved",
+      savedAtMs: 100_000 - 5_000,
+      onDownload: download,
+    });
+    expect(dialog).toHaveAccessibleName("Saved just now");
+    act(() => {
+      vi.advanceTimersByTime(54_000);
+    });
+    expect(dialog).toHaveAccessibleName("Saved just now");
+    act(() => {
+      vi.advanceTimersByTime(7_000);
+    });
+    expect(dialog).toHaveAccessibleName("All changes saved");
+  });
+});

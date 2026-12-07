@@ -166,6 +166,16 @@ export function SavePopover({
     target?.focus({ preventScroll: true });
   }, [open, actionKind, hasDownload, panelId]);
 
+  const [, setTick] = useState(0);
+  const savedAtMs = props.state === "saved" ? props.savedAtMs : undefined;
+  useEffect(() => {
+    if (!open || savedAtMs === undefined) return;
+    const left = savedAtMs + JUST_NOW_MS - Date.now();
+    if (left < 0) return;
+    const timer = window.setTimeout(() => setTick((n) => n + 1), left + 1);
+    return () => window.clearTimeout(timer);
+  }, [open, savedAtMs]);
+
   const runAction = () => {
     if (!action) return;
     onClose();
