@@ -3,7 +3,7 @@
 > - Stage icons: Prepare is `wand-sparkles` (not sliders), Edit is waveform with cursor (not scissors), Deliver is `send` (not the export arrow). Import is `file-plus`.
 > - Mini player and Player card became **Player** (56 px bar, expanded form). Review context strip became **Overview strip** (32 px).
 > - Job row, Check row, Model need row and the Readiness list became **Status row** and Status list. Status cover became **Cover**. History sheet, Models, Help and Connect agent sheets became **Sheet** instances. Source tile became **Start tile**. Comment row became **Queue row**. Following, version and stage chips became **Status pill**.
-> - Keys: J/K/L are transport everywhere. Review moves with ↓/↑ or Tab, and Later is ↓ (not L). Reply is C (not R). ⌘⇧C is dropped. ⌘N and ⌘R on Home became Mod+I and R. ⌘O and ⌘⇧O became Mod+O. ? opens the Palette. ⌘E stays as Mod+E.
+> - Keys: J/K/L are transport everywhere. Review moves with ↓/↑ or Tab, and Later is ↓ (not L). Reply is C (not R). ⌘⇧C is dropped. ⌘N and ⌘R on Home became Mod+I and R. ⌘O and ⌘⇧O became Mod+O. ? opens Commands and shortcuts. ⌘E stays as Mod+E.
 > - Icons: the listen role is `ear` (not eye). Editor role and "Open in Edit" use the Edit stage icon (not pencil). Producer is `ear` (not headphones). "Find more" is `wand-sparkles`. Keep stays `shield-check`.
 > - Swipe left on a comment row no longer resolves: swipe right is the primary (Resolve), and left is Keep or Remove. The phone Review buttons are one 64 px dock row (Keep, A/B, verb).
 > - Clip ideas use Approve (`check`), not Keep. Dismissing one is Remove.
@@ -92,7 +92,7 @@ One icon per verb, everywhere (principle 10, 11). Labels stay as accessible name
   - The one primary action: when Recent is empty, Import audio is the primary (filled tile). When projects exist, the first Project card (most recent) gets a 2 px accent focus ring on load and Enter opens it, so "continue where I left off" is one key.
   - Anticipated next action: reopening the last project (Enter, or the top-left card under the cursor's natural landing). After that: the stage chip tells them what's waiting.
   - Direct manipulation: drop audio files anywhere on Home creates a project named after the first file (or "Episode, 25 Oct" for several) in the default folder `~/ShareCut/<name>` and opens Prepare with import already running. No form.
-  - Keyboard: Enter opens focused card, arrows move between cards, Mod+I = Import (OS file picker), R = Record, Mod+O = Open other, ? = the Palette (its Help group).
+  - Keyboard: Enter opens focused card, arrows move between cards, Mod+I = Import (OS file picker), R = Record, Mod+O = Open other, ? = Commands and shortcuts (its Help group).
   - Phone: single column, 16 px gutters. Top: wordmark (24 px) and Help. Recent list as 72 px rows (waveform thumbnail 64 x 40 left, name, meta, stage chip right). The two Source tiles move to the bottom thumb zone as a fixed 2-up bar (each 72 px tall, full width halves) above the safe area. Swipe a row left reveals "Remove from list".
   - States: empty (no projects) shows the Source tiles at 220 px tall in the center and a one-line "Your episodes will appear here."; setup needed shows the Setup card (see SCR-SETUP) between the Source tiles and Recent; loading shows card skeletons (static grey blocks, no shimmer) after 300 ms; a missing project folder shows its card dimmed with "Folder moved" and a "Find…" button.
   - Copy: tiles "Import audio" / "Record"; empty line "Your episodes will appear here."
