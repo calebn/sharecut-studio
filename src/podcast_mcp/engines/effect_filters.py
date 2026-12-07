@@ -43,7 +43,7 @@ _EFFECT_PARAMS: Mapping[str, Mapping[str, _Param]] = MappingProxyType(
             "ratio": _Number(1, 20),
             "attack_ms": _Number(0.01, 2000),
             "release_ms": _Number(0.01, 9000),
-            "makeup_db": _Number(0, 64),
+            "makeup_db": _Number(0, 36),
         },
         "loudnorm": {"integrated_lufs": _Number(-70, -5), "true_peak_db": _Number(-9, 0)},
         "afftdn": {"nr": _Number(0.01, 97), "nf": _Number(-80, -20)},
@@ -127,8 +127,11 @@ def _compressor(params: Mapping[str, Any]) -> str:
         f":attack={params.get('attack_ms', 15)}"
         f":release={params.get('release_ms', 150)}"
     )
-    makeup = float(params.get("makeup_db", 0))
-    return f"{rendered}:makeup={makeup}" if makeup != 0.0 else rendered
+    makeup_db = float(params.get("makeup_db", 0))
+    if makeup_db == 0.0:
+        return rendered
+    makeup_linear = min(64.0, max(1.0, 10.0 ** (makeup_db / 20.0)))
+    return f"{rendered}:makeup={makeup_linear:.6g}"
 
 
 def _escape_filter_value(value: str) -> str:
@@ -184,6 +187,14 @@ ADAPTIVE_EFFECTS = frozenset({"loudnorm", "afftdn", "arnndn", "acompressor", "ag
 def supported_effect_names() -> tuple[str, ...]:
     """Return the stable, sorted names this renderer can apply to an FX chain."""
     return tuple(sorted(_EFFECT_FORMATTERS))
+
+
+def effect_param_bounds(effect: str, key: str) -> tuple[float, float]:
+    """Return ``(low, high)`` numeric bounds for a supported effect parameter."""
+    spec = _EFFECT_PARAMS[effect][key]
+    if not isinstance(spec, _Number):
+        raise TypeError(f"{effect}.{key} is not a numeric parameter")
+    return (spec.low, spec.high)
 
 
 def is_supported_effect(effect: str) -> bool:

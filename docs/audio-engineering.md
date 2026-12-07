@@ -1037,14 +1037,45 @@ a borderline source then retains cleanup rather than assuming cleanliness.
 The bypass does not change explicit denoising or gate presets, gate-hole fill,
 bleed handling, mastering or mix headroom protection.
 
+## Dynamics and cleanup calibration (`engines/dynamics_calibration.py`)
+
+Cleanup and dynamics parameters are calibrated to each track's `LevelProfile` and
+speaker pitch (`f0_p10_hz`) rather than fixed dBFS/Hz constants, with bounds read
+from `engines/effect_filters.py`:
+
+- **`acompressor` `makeup_db`** (`engines/effect_filters.py`): validated in
+  `[0, 36]` dB and converted to FFmpeg's linear gain parameter
+  `min(64.0, max(1.0, 10 ** (makeup_db / 20)))` (`:makeup=` omitted when `0`).
+- **Level-invariant compression** (`calibrated_compressor_params`): when
+  `compress_tracks` runs with the shipped default `compression.threshold_db`,
+  the threshold is set relative to `LevelProfile.loud_db`
+  (`loud_db - min(12, 3.0 / (1 - 1/ratio))`, clamped to `[-60, 0]` dB) so quiet
+  dynamic mics (`-30 LUFS`) and hot condensers (`-12 LUFS`) receive matching
+  `3–6 dB` peak gain reduction and crest factor. Explicit `compression.threshold_db`
+  overrides are honored verbatim.
+- **F0-adaptive highpass** (`calibrated_highpass_hz`): `clean_audio` sets HPF to
+  `round(clamp(0.78 * f0_p10_hz, 58, 110))` Hz (80 Hz fallback when unvoiced or
+  unavailable), reading cached `ProsodyProfile` `f0.p10_hz` first with a streamed
+  pure-numpy YIN fallback (`edits.prosody_profile.track_f0_p10_hz`). This keeps a
+  75 Hz baritone fundamental under 1.5 dB attenuation while attenuating 60 Hz
+  rumble under higher voices by >10 dB.
+- **Level-calibrated gate and clean-room NR guard** (`calibrated_gate_params`,
+  `calibrated_denoise_params`): `agate` sits 6 dB above `room_db` and stays at
+  least 12 dB under `voice_db` (omitted when contrast is insufficient so quiet
+  words are never chopped). `afftdn` sets `nf` to `room_db` clamped to `[-80, -20]`
+  and is skipped completely when `voice_db - room_db > 35 dB` (`NOISE_FLOOR_UNDER_VOICE_DB`)
+  to avoid spectral artifacts on clean rooms. `effects.presets.calibrate_preset_specs`
+  and `apply_preset_to_chain(..., profile=..., f0_p10_hz=...)` expose the same
+  calibration to preset callers.
+
 ## Cleanup quality scorecard (opt-in)
 
 For the proposed cleanup quality bar ([#4456](https://github.com/calebn/sharecut-studio/issues/4456)),
 `benchmark_cleanup_scorecard.py` measures a clean-track null and prepares blinded
 raw/processed pairs. It is an evidence runner, not a DSP change or an automatic
 preset recommendation. The bundled `clean_audio` and `compress_tracks` steps
-apply the 80 Hz highpass and dynamic compressor unless fresh clean-source
-evidence qualifies for the automatic bypass. `balance_tracks` records a
+apply the F0-adaptive highpass (80 Hz fallback) and LevelProfile-calibrated
+compressor unless fresh clean-source evidence qualifies for the automatic bypass. `balance_tracks` records a
 separate scalar gain. Noise reduction and gating are explicit existing presets,
 not part of the shipped default clean chain.
 
