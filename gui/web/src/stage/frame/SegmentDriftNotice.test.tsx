@@ -4,14 +4,18 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   loadSegmentDrift,
   loadSegments,
+  previewSegmentUpdate,
   type SegmentDriftRow,
   type SegmentListRow,
+  updateSegment,
 } from "../../api";
+
 import { announceLibraryChanged } from "../../segments/libraryChanged";
 import { useDawStore } from "../../state/dawStore";
 import { deferred } from "../../test/deferred";
 import { minimalProject } from "../../test/fixtures";
 import { parseHistoryEntryId } from "../../types/project";
+import { ApiError } from "../../utils/apiError";
 import { FrameAlerts } from "./FrameAlerts";
 import { SegmentDriftNotice } from "./SegmentDriftNotice";
 
@@ -19,7 +23,27 @@ vi.mock("../../api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../api")>()),
   loadSegmentDrift: vi.fn(),
   loadSegments: vi.fn(),
+  previewSegmentUpdate: vi.fn(),
+  updateSegment: vi.fn(),
 }));
+
+const preview = {
+  dry_run: true as const,
+  clip_id: "clip-1",
+  track_id: "track-1",
+  segment_id: "intro-1",
+  segment_name: "Cold open",
+  installed_version: 1,
+  target_version: 2,
+  installed_content_sha256: "a".repeat(64),
+  target_content_sha256: "b".repeat(64),
+  timeline_start: 1,
+  duration_sec: 2,
+  revision: "revision-1",
+};
+function selectOne(id = "clip-1") {
+  useDawStore.setState({ selection: { kind: "clip", id, trackId: "track-1" } });
+}
 
 const PATH = "/tmp/episode.sharecut";
 const row: SegmentDriftRow = {
@@ -37,6 +61,7 @@ function open(path = PATH, epoch = 1, clipCount = 1) {
     projectPath: path,
     projectEpoch: epoch,
     guestMode: null,
+    selection: null,
     project: minimalProject({ clips: { tracks: {}, clip_count: clipCount } }),
   });
 }
@@ -54,6 +79,11 @@ beforeEach(() => {
   open();
   vi.mocked(loadSegmentDrift).mockResolvedValue([row]);
   vi.mocked(loadSegments).mockResolvedValue(library());
+  vi.mocked(previewSegmentUpdate).mockResolvedValue(preview);
+  vi.mocked(updateSegment).mockResolvedValue({
+    queued: false,
+    historyHead: null,
+  });
 });
 
 describe("SegmentDriftNotice", () => {
@@ -61,9 +91,7 @@ describe("SegmentDriftNotice", () => {
     const project = useDawStore.getState().project;
     mount();
     expect(await screen.findByText(title)).toBeTruthy();
-    expect(
-      screen.getByText("This episode keeps its inserted audio."),
-    ).toBeTruthy();
+    expect(screen.getByText(/Select one copied clip to review/)).toBeTruthy();
     await userEvent.click(
       screen.getByRole("button", { name: "Keep current audio" }),
     );
@@ -78,6 +106,192 @@ describe("SegmentDriftNotice", () => {
     vi.mocked(loadSegments).mockResolvedValue(library(3));
     act(() => announceLibraryChanged());
     expect(await screen.findByText(title)).toBeTruthy();
+  });
+
+  it("reviews exactly one selected copy and applies only on explicit confirmation", async () => {
+    mount();
+    expect(await screen.findByText(title)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Review update" })).toBeNull();
+    act(() => selectOne());
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Review update" }),
+    );
+    expect(previewSegmentUpdate).toHaveBeenCalledWith(
+      PATH,
+      "clip-1",
+      2,
+      expect.any(AbortSignal),
+    );
+    expect(updateSegment).not.toHaveBeenCalled();
+    const confirm = await screen.findByRole("button", {
+      name: "Update selected clip",
+    });
+    expect(
+      screen.getByText(/Version 1 → 2.*Same place and length/),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Keep current audio" }),
+    ).toBeVisible();
+    await userEvent.click(confirm);
+    await waitFor(() =>
+      expect(updateSegment).toHaveBeenCalledWith(
+        PATH,
+        preview,
+        expect.objectContaining({ command_id: expect.any(String) }),
+      ),
+    );
+  });
+
+  it("never guesses from multiple clips and invalidates a reviewed copy on selection round trip", async () => {
+    act(() => selectOne());
+    mount();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Review update" }),
+    );
+    await screen.findByRole("button", { name: "Update selected clip" });
+    act(() => {
+      useDawStore.setState({
+        selection: {
+          kind: "clip",
+          id: "clip-1",
+          trackId: "track-1",
+          ids: ["clip-1", "clip-2"],
+        },
+      });
+    });
+    expect(
+      screen.queryByRole("button", { name: "Update selected clip" }),
+    ).toBeNull();
+    expect(screen.queryByRole("button", { name: "Review update" })).toBeNull();
+    act(() => selectOne());
+    expect(
+      await screen.findByRole("button", { name: "Review update" }),
+    ).toBeTruthy();
+    expect(updateSegment).not.toHaveBeenCalled();
+  });
+
+  it.each(["setSegmentLibraryOpen", "setSaveSegmentOpen"] as const)(
+    "does not revive an old revision after opening and closing %s",
+    async (setter) => {
+      act(() => selectOne());
+      mount();
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Review update" }),
+      );
+      await screen.findByRole("button", { name: "Update selected clip" });
+      act(() => useDawStore.getState()[setter](true));
+      await waitFor(() => expect(loadSegmentDrift).toHaveBeenCalledTimes(2));
+      expect(
+        await screen.findByRole("button", { name: "Review update" }),
+      ).toBeTruthy();
+      act(() => useDawStore.getState()[setter](false));
+      await waitFor(() => expect(loadSegmentDrift).toHaveBeenCalledTimes(3));
+      expect(
+        await screen.findByRole("button", { name: "Review update" }),
+      ).toBeTruthy();
+      expect(
+        screen.queryByRole("button", { name: "Update selected clip" }),
+      ).toBeNull();
+      await userEvent.click(
+        screen.getByRole("button", { name: "Review update" }),
+      );
+      await screen.findByRole("button", { name: "Update selected clip" });
+      act(() => {
+        useDawStore.getState()[setter](true);
+        useDawStore.getState()[setter](false);
+      });
+      expect(
+        await screen.findByRole("button", { name: "Review update" }),
+      ).toBeTruthy();
+      expect(updateSegment).not.toHaveBeenCalled();
+    },
+  );
+
+  it("invalidates the review when the library changes and Keep writes nothing", async () => {
+    act(() => selectOne());
+    const project = useDawStore.getState().project;
+    mount();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Review update" }),
+    );
+    await screen.findByRole("button", { name: "Update selected clip" });
+    act(() => announceLibraryChanged());
+    expect(
+      await screen.findByRole("button", { name: "Review update" }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Update selected clip" }),
+    ).toBeNull();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Review update" }),
+    );
+    await screen.findByRole("button", { name: "Update selected clip" });
+    await userEvent.click(
+      screen.getByRole("button", { name: "Keep current audio" }),
+    );
+    expect(screen.queryByText(title)).toBeNull();
+    expect(updateSegment).not.toHaveBeenCalled();
+    expect(useDawStore.getState().project).toBe(project);
+  });
+
+  it("shows a refusal from the selected-copy preview without an Update action", async () => {
+    vi.mocked(previewSegmentUpdate).mockRejectedValue(
+      new ApiError("incompatible", "segment_update_unsupported", 409),
+    );
+    act(() => selectOne());
+    mount();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Review update" }),
+    );
+    expect(
+      await screen.findByText(/does not match the newer version/),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Update selected clip" }),
+    ).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Keep current audio" }),
+    ).toBeEnabled();
+    expect(updateSegment).not.toHaveBeenCalled();
+  });
+
+  it("requires a new explicit review after a stale apply refusal", async () => {
+    vi.mocked(updateSegment).mockRejectedValueOnce(
+      new ApiError("changed", "segment_update_changed", 409),
+    );
+    act(() => selectOne());
+    mount();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Review update" }),
+    );
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Update selected clip" }),
+    );
+    expect(await screen.findByText(/episode or library changed/i)).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Update selected clip" }),
+    ).toBeNull();
+    expect(previewSegmentUpdate).toHaveBeenCalledTimes(1);
+    expect(updateSegment).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Review update" })).toBeEnabled();
+  });
+
+  it("drops a pending preview on project switch", async () => {
+    const pending = deferred<typeof preview>();
+    vi.mocked(previewSegmentUpdate).mockReturnValueOnce(pending.promise);
+    act(() => selectOne());
+    mount();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Review update" }),
+    );
+    const signal = vi.mocked(previewSegmentUpdate).mock.calls[0]?.[3];
+    act(() => open("/tmp/other.sharecut", 2));
+    await act(async () => pending.resolve(preview));
+    expect(signal?.aborted).toBe(true);
+    expect(
+      screen.queryByRole("button", { name: "Update selected clip" }),
+    ).toBeNull();
+    expect(updateSegment).not.toHaveBeenCalled();
   });
 
   it("keeps each acknowledged version dismissed when other segments appear or leave", async () => {

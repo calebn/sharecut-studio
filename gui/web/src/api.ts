@@ -305,6 +305,7 @@ export type {
   SegmentSaveRefusal,
   SegmentSaveRequest,
   SegmentSaveResult,
+  SegmentUpdatePreview,
 } from "./api/segments";
 export {
   cancelSegmentImport,
@@ -316,12 +317,14 @@ export {
   loadSegments,
   previewSegmentImport,
   previewSegmentInsert,
+  previewSegmentUpdate,
   removeSegment,
   saveSegment,
   segmentAudioUrl,
   segmentInsertRefusal,
   segmentSaveRefusal,
   stagedClipUrl,
+  updateSegment,
 } from "./api/segments";
 export {
   loadSessionTakes,

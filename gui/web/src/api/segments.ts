@@ -1,4 +1,5 @@
 import { withSessionTokenQuery } from "../sessionAuth";
+import type { SegmentUpdatePreviewResponse } from "../types/api.generated";
 import { DocumentCommand } from "../types/documentCommands.generated";
 import type { HistoryEntryId } from "../types/project";
 import type {
@@ -359,6 +360,68 @@ export async function previewSegmentInsert(
     throw new Error("The segment preview is missing its timeline revision.");
   }
   return preview;
+}
+
+export type SegmentUpdatePreview = SegmentUpdatePreviewResponse;
+
+export async function previewSegmentUpdate(
+  path: string,
+  clipId: string,
+  version: number,
+  signal?: AbortSignal,
+): Promise<SegmentUpdatePreview> {
+  const params = new URLSearchParams({
+    path,
+    clip_id: clipId,
+    version: String(version),
+  });
+  const res = await apiFetch(
+    HOST_KEY,
+    { host: `/api/segments/updates/preview?${params.toString()}` },
+    { signal },
+  );
+  const preview = (await res.json()) as SegmentUpdatePreview | null;
+  if (
+    preview?.dry_run !== true ||
+    preview.clip_id !== clipId ||
+    preview.target_version !== version ||
+    typeof preview.revision !== "string" ||
+    !preview.revision.trim() ||
+    !Number.isFinite(preview.timeline_start) ||
+    !Number.isFinite(preview.duration_sec)
+  ) {
+    throw new Error("The selected clip's update preview was not returned.");
+  }
+  return preview;
+}
+
+export async function updateSegment(
+  path: string,
+  preview: SegmentUpdatePreview,
+  opts?: Parameters<typeof submitDocumentCommand>[3],
+): Promise<{ queued: boolean; historyHead: HistoryEntryId | null }> {
+  const reply = await submitDocumentCommand(
+    path,
+    DocumentCommand.UpdateSegment,
+    {
+      clip_id: preview.clip_id,
+      version: preview.target_version,
+      expected_revision: preview.revision,
+    },
+    opts,
+  );
+  if (reply.queued === true) return { queued: true, historyHead: null };
+  const payload = isRecord(reply.command) ? reply.command.payload : null;
+  const result = isRecord(payload) ? payload.result : null;
+  if (
+    !isRecord(result) ||
+    result.operation !== "update_segment" ||
+    result.clip_id !== preview.clip_id ||
+    result.target_version !== preview.target_version
+  ) {
+    throw new Error("The selected clip's update result was not returned.");
+  }
+  return { queued: false, historyHead: replyHistoryHead(reply) };
 }
 
 export async function saveSegment(

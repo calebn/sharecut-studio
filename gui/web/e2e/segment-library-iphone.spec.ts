@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -17,7 +18,7 @@ import {
 import { setRootFontSize } from "./rootFontSize";
 import { e2eRuntimeEnv } from "./runtimeEnv";
 import { withShareableProject } from "./shareableProject";
-import { openProject, openProjectDialog } from "./stageNav";
+import { goToStage, openProject, openProjectDialog } from "./stageNav";
 import { withAppearance } from "./theme";
 
 test("Home palette and Settings open the same Segment library sheet", async ({
@@ -367,7 +368,7 @@ for (const viewport of [
         await expect(title).toBeVisible();
         const slot = page.locator(".sys-room-alert-slot");
         await expect(
-          slot.getByText("This episode keeps its inserted audio."),
+          slot.getByText(/Select one copied clip to review/),
         ).toBeVisible();
         await expectSurfaceAxeClean(page, ".sys-room-alert-slot");
         await expectNoHorizontalScroll(page);
@@ -521,5 +522,144 @@ for (const { cell, theme, reducedMotion } of withAppearance(REUSE_VIEWPORTS)) {
         (prefix) => fixture(prefix, name, false),
       );
     });
+  });
+}
+
+type UpdatedClip = {
+  id: string;
+  source_id?: string;
+  timeline_start: number;
+  segment_ref?: { version: number };
+};
+const updateClips = (projectPath: string): UpdatedClip[] =>
+  JSON.parse(fs.readFileSync(projectPath, "utf8")).timeline.clips;
+
+function runUpdateFixture(args: string[]): string {
+  return execFileSync(
+    python,
+    ["-m", "tests.segment_update_gui_fixture", ...args],
+    {
+      cwd: repoRoot,
+      encoding: "utf8",
+      env: e2eRuntimeEnv(process.env, `segment-update-${process.pid}`),
+    },
+  ).trim();
+}
+
+function updateFixture(prefix: string, copies: number) {
+  const workspaceDir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  registerE2eCleanupWorkspace(workspaceDir);
+  const projectPath = runUpdateFixture([
+    "create",
+    workspaceDir,
+    String(copies),
+  ]);
+  return { projectPath, workspaceDir };
+}
+
+function updateMixHash(projectPath: string, label: string) {
+  const proof = path.join(path.dirname(projectPath), `${label}.wav`);
+  runUpdateFixture(["render", projectPath, proof]);
+  return createHash("sha256").update(fs.readFileSync(proof)).digest("hex");
+}
+
+for (const scenario of [
+  { width: 1440, height: 900, copies: 1, text: 16 },
+  { width: 390, height: 844, copies: 2, text: 32 },
+]) {
+  test(`selected segment Update is explicit, compatible and undoable at ${scenario.width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(scenario);
+    await withShareableProject(
+      async (projectPath) => {
+        const original = updateClips(projectPath);
+        const target = original.find((clip) => clip.segment_ref)!;
+        const others = original.filter((clip) => clip.id !== target.id);
+        const beforeMix =
+          scenario.copies === 1 ? updateMixHash(projectPath, "Before") : null;
+        await openProject(page, projectPath);
+        await goToStage(page, "edit");
+        if (scenario.text === 32) await setRootFontSize(page, 32);
+        const notice = page.locator(".sys-room-alert-slot");
+        await expect(
+          notice.getByText("Season intro has a newer version"),
+        ).toBeVisible();
+        await expect(
+          notice.getByRole("button", { name: "Keep current audio" }),
+        ).toBeVisible();
+        await expect(
+          notice.getByRole("button", { name: "Review update" }),
+        ).toHaveCount(0);
+        const hit = page.locator(`[data-clip-id="${target.id}"] .clip-hit`);
+        await hit.click();
+        const review = notice.getByRole("button", { name: "Review update" });
+        await expect(review).toBeVisible({ timeout: 5000 });
+        const saved = fs.readFileSync(projectPath);
+        if (scenario.width === 1440) {
+          await review.focus();
+          await review.press("Enter");
+        } else await review.click();
+        const update = notice.getByRole("button", {
+          name: "Update selected clip",
+        });
+        await expect(update).toBeVisible();
+        expect(fs.readFileSync(projectPath)).toEqual(saved);
+        if (scenario.width === 1440) {
+          await page.keyboard.press("?");
+          const search = page.getByRole("combobox", {
+            name: "Search commands",
+          });
+          await search.fill("Segment library");
+          await search.press("Enter");
+          const library = page.getByRole("dialog", { name: "Segment library" });
+          await expect(library).toBeVisible();
+          await library
+            .getByRole("button", { name: "Close", exact: true })
+            .click();
+          await expect(library).toBeHidden();
+          await expect(update).toHaveCount(0);
+          await expect(review).toBeVisible();
+          await review.focus();
+          await review.press("Enter");
+          await expect(update).toBeVisible();
+          expect(fs.readFileSync(projectPath)).toEqual(saved);
+        }
+        await expectSurfaceAxeClean(page, ".sys-room-alert-slot");
+        await expectNoHorizontalScroll(page);
+        await expectTouchTargets(notice);
+        if (scenario.width === 1440) {
+          await update.focus();
+          await update.press("Enter");
+        } else await update.click();
+        await expect
+          .poll(
+            () =>
+              updateClips(projectPath).find((clip) => clip.id === target.id)
+                ?.segment_ref?.version,
+          )
+          .toBe(target.segment_ref!.version + 1);
+        expect(
+          updateClips(projectPath).filter((clip) => clip.id !== target.id),
+        ).toEqual(others);
+        if (beforeMix) {
+          expect(beforeMix).toBe(
+            "a5229939180b5bbd1a75415a24e2e9eb75dac55c3284d1e8cdf376a945328f35",
+          );
+          expect(updateMixHash(projectPath, "After")).toBe(
+            "064b0ac89d9eab3eade2e73822959ebca9ae2390d02750d40244d5f7f0906b3b",
+          );
+        }
+        await page
+          .locator(".ui-toast-region--app")
+          .getByRole("button", { name: "Undo", exact: true })
+          .click();
+        await expect.poll(() => updateClips(projectPath)).toEqual(original);
+        if (beforeMix)
+          expect(updateMixHash(projectPath, "Undo")).toBe(beforeMix);
+      },
+      undefined,
+      (prefix) => updateFixture(prefix, scenario.copies),
+    );
   });
 }

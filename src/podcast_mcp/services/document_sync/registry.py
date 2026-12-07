@@ -741,7 +741,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             handler=edits.update_segment,
             generic_refusal="preview with segment_update_tool or podcast segment update, then pass its exact revision token",
             host_only_reason="reads the host's own segment library, like InsertSegment",
-            gui=NO_GUI_SENDER,
+            gui=GUI_SENT,
             mcp=named("segment_update_tool"),
             cli=named("podcast segment update"),
         ),

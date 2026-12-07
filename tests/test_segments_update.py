@@ -193,3 +193,22 @@ def test_update_refuses_annotation_on_selected_track(inserted) -> None:
     with pytest.raises(CodedValueError) as caught:
         preview_segment_update(ws, selected.id, new.version, store=store)
     assert caught.value.code == "segment_update_unsupported"
+
+
+def test_studio_update_preview_reads_exact_selected_copy_without_changing_it(inserted) -> None:
+    from fastapi.testclient import TestClient
+
+    from podcast_mcp.gui.server import create_app
+
+    ws, store, _, new = inserted
+    clip = ws.project.clips[0]
+    before = ws.path.read_bytes()
+    expected = preview_segment_update(ws, clip.id, new.version, store=store)
+    client = TestClient(create_app(), client=("127.0.0.1", 50000))
+    response = client.get(
+        "/api/segments/updates/preview",
+        params={"path": str(ws.path), "clip_id": clip.id, "version": new.version},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json() == expected.model_dump()
+    assert ws.path.read_bytes() == before
