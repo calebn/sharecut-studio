@@ -18,6 +18,12 @@ export type NoteItem = {
   /** "12:04" on the recording clock. Null for a session-level note. */
   time: string | null;
   /**
+   * The take it was made in, counted from 1. Set only once the room has had more
+   * than one take, since each take's clock starts again at 0:00: rows then sort
+   * take by take under a "Take 2" divider.
+   */
+  take?: number;
+  /**
    * Notes only. Visibility applies to text notes; a marker is always shown to
    * everyone, so markers carry none.
    */
@@ -42,12 +48,27 @@ function clockSeconds(time: string): number {
 }
 
 /**
- * Chronological: a session-level note (no time) lands at the session start, so
- * it sorts first. Equal times keep the order the items arrive in, so ids are
+ * Chronological, take by take: a session-level note (no time) lands at the
+ * session start, so it sorts first. Equal times keep the order the items arrive in, so ids are
  * never compared as strings ("n10" before "n2").
  */
 export function sortNotes(items: readonly NoteItem[]): NoteItem[] {
-  return [...items].sort((a, b) => compareTime(a.time, b.time));
+  return [...items].sort(
+    (a, b) => (a.take ?? 0) - (b.take ?? 0) || compareTime(a.time, b.time),
+  );
+}
+
+/** Sorted rows split into runs of one take each; one run with no take when none is set. */
+export function notesByTake(
+  rows: readonly NoteItem[],
+): { take: number | undefined; items: NoteItem[] }[] {
+  const runs: { take: number | undefined; items: NoteItem[] }[] = [];
+  for (const item of rows) {
+    const last = runs.at(-1);
+    if (last && last.take === item.take) last.items.push(item);
+    else runs.push({ take: item.take, items: [item] });
+  }
+  return runs;
 }
 
 function compareTime(a: string | null, b: string | null): number {

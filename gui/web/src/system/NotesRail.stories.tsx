@@ -190,6 +190,28 @@ export const WithNotesAndMarkers: Story = {
   },
 };
 
+/** A room on its second take: each take's clock restarts, so a divider names the take. */
+export const AcrossTakes: Story = {
+  args: {
+    items: [
+      { ...NOTE_MAYA, id: "t1", time: "0:42", take: 1 },
+      { ...NOTE_ROSA, id: "t2", time: "0:10", take: 2 },
+      { ...MARKER_ROSA, id: "t2m", time: "0:30", take: 2 },
+    ],
+  },
+  render: (args) => <LiveRail {...args} />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText("Take 1")).toBeVisible();
+    await expect(canvas.getByText("Take 2")).toBeVisible();
+    // The dividers are for the eye; a screen reader hears the take in each row.
+    await expect(canvas.getAllByRole("listitem")).toHaveLength(3);
+    await expect(
+      canvas.getByRole("button", { name: /Take 2,\s*0:10/ }),
+    ).toBeVisible();
+  },
+};
+
 export const Drafting: Story = {
   args: {
     items: MIXED,

@@ -64,3 +64,45 @@ describe("noteItems own comments", () => {
     expect(items[0]?.mine).toBe(false);
   });
 });
+
+describe("noteItems across takes", () => {
+  const at = (id: string, take_index: number, recording_ms: number) => ({
+    ...comment(id, "p_g", id),
+    take_index,
+    recording_ms,
+  });
+
+  it("names each row's take once the room lists more than one take", () => {
+    const items = noteItems(
+      recordSnapshot({
+        participants: [host, guest],
+        comments: [at("a", 0, 42_000), at("b", 1, 10_000)],
+      }),
+    );
+    expect(items.map((item) => [item.take, item.time])).toEqual([
+      [1, "0:42"],
+      [2, "0:10"],
+    ]);
+  });
+
+  it("guard: leaves the take off while every comment is from one take", () => {
+    const items = noteItems(
+      recordSnapshot({
+        participants: [host, guest],
+        comments: [at("a", 1, 42_000), at("b", 1, 10_000)],
+      }),
+    );
+    expect(items.map((item) => item.take)).toEqual([undefined, undefined]);
+  });
+
+  it("names the take once a second take has started, before it has a comment", () => {
+    const items = noteItems(
+      recordSnapshot({
+        participants: [host, guest],
+        take_index: 1,
+        comments: [at("a", 0, 42_000)],
+      }),
+    );
+    expect(items.map((item) => item.take)).toEqual([1]);
+  });
+});
