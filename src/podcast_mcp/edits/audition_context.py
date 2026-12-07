@@ -648,11 +648,11 @@ def build_audition_context(
                     project, track_ids, timeline_start, timeline_end, defaults=defaults
                 )
             )
-            if rendered_lanes is None:
-                echo_hyps, echo_skipped = _echo_hypotheses(
-                    project, window, timeline_start, timeline_end, defaults=defaults
-                )
-                hypotheses.extend(echo_hyps)
+            # The bleed path is measured on fresh stems, so a window render does not replace it.
+            echo_hyps, echo_skipped = _echo_hypotheses(
+                project, window, timeline_start, timeline_end, defaults=defaults
+            )
+            hypotheses.extend(echo_hyps)
 
         visuals: list[dict[str, Any]] | None = None
         if detail == "visual":
@@ -696,7 +696,6 @@ def build_audition_context(
             needs_rerender=bool(render_status.get("needs_rerender")),
             echo_skipped=echo_skipped,
             whisper_word_times=bool(whisper_only_tracks),
-            window_render=rendered_lanes is not None,
         ),
         "warnings": warnings,
         "summary": _summary(tracks_out, warnings, comments),
@@ -1197,15 +1196,12 @@ def _limits(
     needs_rerender: bool,
     echo_skipped: bool = False,
     whisper_word_times: bool = False,
-    window_render: bool = False,
 ) -> list[str]:
     out = ["cannot_hear", "captions_are_transcript_not_audio"]
     if needs_rerender:
         out.append("needs_rerender")
     if echo_skipped:
         out.append("echo_check_needs_fresh_stems")
-    if window_render:
-        out.append("echo_check_not_run_on_window_render")
     if whisper_word_times:
         out.append("whisper_word_times")
     if detail == "visual":

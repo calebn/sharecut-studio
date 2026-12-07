@@ -20,6 +20,7 @@ from podcast_mcp.engines.bleed_echo import (
     echo_risk_pairs,
 )
 from podcast_mcp.engines.level_profile import track_profile
+from podcast_mcp.engines.window_render import RenderedLaneWindow
 from podcast_mcp.models import (
     Clip,
     EpisodeProject,
@@ -192,6 +193,18 @@ def _write_wav(path: Path, samples: np.ndarray) -> None:
         handle.writeframes(pcm.tobytes())
 
 
+def _window_renders(
+    tmp_path: Path, stems: dict[str, np.ndarray], start: float, end: float
+) -> dict[str, RenderedLaneWindow]:
+    """What ``fresh=True`` hands the context: one rendered lane per track, cut to the window."""
+    lanes: dict[str, RenderedLaneWindow] = {}
+    for tid, samples in stems.items():
+        path = tmp_path / "renders" / f"{tid}.wav"
+        _write_wav(path, samples[round(start * RATE) : round(end * RATE)])
+        lanes[tid] = RenderedLaneWindow.read(path, start, end)
+    return lanes
+
+
 def _stem_project(tmp_path: Path, stems: dict[str, np.ndarray]) -> EpisodeProject:
     project = EpisodeProject.create("echo", str(tmp_path))
     project.ensure_dirs()
@@ -255,9 +268,11 @@ def test_echo_profiles_need_two_fresh_stems(
     )
 
 
+@pytest.mark.parametrize("window_render", [False, True], ids=["stems", "window_render"])
 def test_audition_context_reports_echo_risk_with_a_listen_at_the_strongest_example(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, window_render: bool
 ) -> None:
+    """A fresh window render (``fresh=True``) still runs the echo check on the fresh stems (#5604)."""
     from podcast_mcp.edits.audition_context import build_audition_context
 
     host = _speech_like(20.0, seed=3)
@@ -270,7 +285,14 @@ def test_audition_context_reports_echo_risk_with_a_listen_at_the_strongest_examp
     )
     bleed_echo._cached_profiles.cache_clear()
 
-    ctx = build_audition_context(project, 3.0, 6.0, include_prosody=False, defaults=load_defaults())
+    lanes = (
+        _window_renders(tmp_path, {"host": host, "guest": guest}, 3.0, 6.0)
+        if window_render
+        else None
+    )
+    ctx = build_audition_context(
+        project, 3.0, 6.0, include_prosody=False, rendered_lanes=lanes, defaults=load_defaults()
+    )
     (hyp,) = [h for h in ctx["hypotheses"] if h["code"] == "echo_risk"]
     assert hyp["tracks"] == ["host", "guest"]
     assert hyp["severity"] == "warn"
@@ -289,6 +311,7 @@ def test_audition_context_reports_echo_risk_with_a_listen_at_the_strongest_examp
     assert listen["end"] - listen["start"] == pytest.approx(3.0)
     assert hyp["next"]["listen"] == listen["id"]
     assert "echo_check_needs_fresh_stems" not in ctx["limits"]
+    assert "echo_check_not_run_on_window_render" not in ctx["limits"]
 
 
 def test_audition_context_marks_the_echo_check_skipped_on_stale_stems(
