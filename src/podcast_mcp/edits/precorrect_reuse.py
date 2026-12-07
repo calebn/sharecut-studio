@@ -52,7 +52,7 @@ log = logging.getLogger(__name__)
 # Bump whenever run_precorrect_transcript, run_glossary_pass, run_speaker_attribution,
 # run_cross_track_sync, collect_anomalous_asr_duration_flags, or report/summary formatting
 # changes output for identical inputs.
-ALGO_VERSION = 1
+ALGO_VERSION = 2
 REUSE_PREFIX = "reused precorrect: "
 
 
@@ -289,7 +289,6 @@ def _audio_stamps(
 def _speaker_id_inputs(project: EpisodeProject, ctx: TranscriptContext) -> dict[str, Any] | None:
     """Capture speaker-ID backend, model file stamp, and enrolled profile file stamps."""
     from podcast_mcp import settings
-    from podcast_mcp.edits import transcript_precorrect
     from podcast_mcp.engines.models.speaker_ecapa import (
         SpeakerEcapaMissingError,
         _pin,
@@ -299,9 +298,8 @@ def _speaker_id_inputs(project: EpisodeProject, ctx: TranscriptContext) -> dict[
     )
     from podcast_mcp.engines.speaker_id import MOCK_BACKEND_ENV
 
-    run_speaker, skip_reason = transcript_precorrect._should_run_speaker(project, ctx, [])
-    if not run_speaker:
-        return {"run": False, "skip_reason": skip_reason}
+    if ctx.speaker_id.mode == "never":
+        return {"run": False, "skip_reason": "speaker_id.mode is never"}
 
     backend_cfg = (getattr(ctx.speaker_id, "backend", None) or "auto").lower()
     mock_env = settings.text(MOCK_BACKEND_ENV).lower() == "mock"
@@ -344,6 +342,7 @@ def _speaker_id_inputs(project: EpisodeProject, ctx: TranscriptContext) -> dict[
 
     return {
         "run": True,
+        "mode": ctx.speaker_id.mode,
         "backend": backend_cfg,
         "mock_env": mock_env,
         "override": str(override) if override is not None else None,

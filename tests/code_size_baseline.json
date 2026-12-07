@@ -129,7 +129,6 @@
     "edits/transcript_bleed_mute.py::apply_transcript_bleed_mute": 205,
     "edits/transcript_cuts.py::add_remove_decision": 202,
     "edits/transcript_precorrect.py::run_cross_track_sync": 128,
-    "edits/transcript_precorrect.py::run_precorrect_transcript": 122,
     "edits/verdict_cache.py::_payload": 134,
     "engines/audio.py::rendered_sources": 128,
     "engines/audio_audit.py::_measure_word_audibility": 224,

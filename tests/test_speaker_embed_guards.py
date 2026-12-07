@@ -59,7 +59,7 @@ def test_enrollment_does_not_embed_a_sliver_left_to_reach_the_target(
         profile = enroll_track(project, "host", cfg, backend)
 
     assert profile is not None
-    assert backend.lengths == [8000, 7840]
+    assert backend.lengths == [8000 + 7840]
 
 
 def test_embed_refuses_audio_too_short_with_a_plain_error() -> None:

@@ -976,7 +976,7 @@ def _guest_has_the_clearer_copy(monkeypatch: pytest.MonkeyPatch) -> None:
         "text_match": False,
     }
     module = "podcast_mcp.edits.transcript_precorrect"
-    monkeypatch.setattr(f"{module}.build_track_rms_caches", lambda *_a, **_k: _EchoPairs())
+    monkeypatch.setattr(f"{module}.build_reconciliation_caches", lambda *_a, **_k: _EchoPairs())
     monkeypatch.setattr(f"{module}.compute_word_audibility_map", lambda *_a, **_k: [])
     monkeypatch.setattr(
         f"{module}.overlap_duplicate_report", lambda *_a, **_k: {"pairs": [dict(pair)]}

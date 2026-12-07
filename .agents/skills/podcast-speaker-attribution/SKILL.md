@@ -15,7 +15,7 @@ Reconcile tags bleed by **which mic is louder** (RMS dominance). Same-room recor
 
 ## When precorrect runs speaker pass
 
-- `analysis.speaker_id.mode: auto` (default) and bleed count/ratio exceeds thresholds
+- `analysis.speaker_id.mode: auto` (default) when bleed count/ratio exceeds thresholds **or** cross-track sync produces `low_similarity` deferrals
 - `mode: always` forces the pass
 - `mode: never` — skip entirely; precorrect emits a skip message
 
@@ -33,7 +33,7 @@ Before enroll/compare on a new episode, ask how many distinct speakers (and name
 | Several people on one recording, want a lane each | `split --track T --speakers N --dry-run`, then `--apply` (below). The host can do it in Studio: track inspector → **Split speakers…** (a speaker count only: no names, no enrollment, owner crosstalk only; type each name on the new track's Source card; names and `--enroll` are MCP/CLI); Studio does not report overlap (the MCP/CLI result carries `crosstalk_sec`) and offers one Undo |
 | Two people on one mic, keep one lane | `enroll --speaker A --track T --start … --end …` (repeat per person) |
 | Debug one window | `podcast speaker score` or `speaker_score_tool` |
-| Re-build profiles after stem change | `podcast speaker enroll` then `gate-track --dry-run` |
+| Re-build profiles after source media change | `podcast speaker enroll` then `gate-track --dry-run` |
 | Speaker model not downloaded | Skip; precorrect continues with glossary + cross-track. Download it with `podcast bootstrap --component speaker-ecapa` or **Get** on the Models sheet (or the Source card's model row) in Studio |
 
 ## Commands

@@ -45,7 +45,7 @@ ASR prompts and leave existing words unchanged.
 
 ## Cross-track sync (after reconcile)
 
-`run_cross_track_sync` copies text from the audibility winner to the loser when:
+Runs after glossary and before the gated speaker pass, using unprocessed pre-gate RMS caches (`build_reconciliation_caches`, matching `reconcile_transcript`). Any `low_similarity` deferrals feed directly into the `speaker_id.mode: auto` trigger. `run_cross_track_sync` copies text from the audibility winner to the loser when:
 
 - Words overlap in time (`min_overlap_sec`, default 0.2 s)
 - Text similarity ≥ `min_similarity` (default 0.55) — identical tokens or high `SequenceMatcher` ratio; substring floor does **not** apply to short tokens inside longer ones (e.g. `"I"` / `"talking"`)

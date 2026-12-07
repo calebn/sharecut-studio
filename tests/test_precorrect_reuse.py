@@ -564,8 +564,11 @@ def test_invalidation_timeline_and_project_mutations(
             }
         ),
         json.dumps(
+            {"version": 1, "key": "k", "moved": False, "report_sha256": "abc", "summary": "ok"}
+        ),
+        json.dumps(
             {
-                "version": 1,
+                "version": precorrect_reuse.ALGO_VERSION,
                 "key": "k",
                 "moved": 0,
                 "report_sha256": "abc",
@@ -574,7 +577,7 @@ def test_invalidation_timeline_and_project_mutations(
         ),
         json.dumps(
             {
-                "version": 1,
+                "version": precorrect_reuse.ALGO_VERSION,
                 "key": "k",
                 "moved": True,
                 "report_sha256": "abc",
@@ -583,7 +586,7 @@ def test_invalidation_timeline_and_project_mutations(
         ),
         json.dumps(
             {
-                "version": 1,
+                "version": precorrect_reuse.ALGO_VERSION,
                 "key": "k",
                 "moved": False,
                 "report_sha256": "abc",
@@ -592,7 +595,7 @@ def test_invalidation_timeline_and_project_mutations(
         ),
         json.dumps(
             {
-                "version": 1,
+                "version": precorrect_reuse.ALGO_VERSION,
                 "key": "k",
                 "moved": False,
                 "report_sha256": "abc",

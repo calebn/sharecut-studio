@@ -13,7 +13,10 @@ from podcast_mcp.edits.transcript_correct import apply_transcript_corrections
 from podcast_mcp.edits.transcript_reconcile import overlap_duplicate_report
 from podcast_mcp.engines.analysis_policy import AnalysisPolicy
 from podcast_mcp.engines.asr_timing import word_duration_is_anomalous
-from podcast_mcp.engines.audio_audit import build_track_rms_caches, compute_word_audibility_map
+from podcast_mcp.engines.audio_audit import (
+    build_reconciliation_caches,
+    compute_word_audibility_map,
+)
 from podcast_mcp.engines.bleed_text_match import pair_word, pair_word_key
 from podcast_mcp.engines.transcribe import collect_anomalous_asr_duration_flags
 from podcast_mcp.models import EpisodeProject, TranscriptWord
@@ -302,7 +305,7 @@ def run_cross_track_sync(
     on any other pair is two people talking, neither fixed nor deferred (#774).
     """
     pol = policy or AnalysisPolicy.from_defaults(defaults=defaults)
-    caches = build_track_rms_caches(project, defaults=defaults)
+    caches = build_reconciliation_caches(project, defaults=defaults)
     rows = compute_word_audibility_map(
         project, policy=pol, progress=progress, caches=caches, defaults=defaults
     )
@@ -499,18 +502,25 @@ def run_precorrect_transcript(
         glossary_report = run_glossary_pass(project, ctx, dry_run=dry_run, progress=None)
         task.advance(1, message="Glossary done")
 
+        cross_report = run_cross_track_sync(
+            project,
+            ctx,
+            dry_run=dry_run,
+            policy=policy,
+            progress=None,
+            defaults=defaults,
+        )
+        task.advance(1, message="Cross-track done")
+
+        deferred_sync = cross_report.get("deferred_low_similarity", [])
         speaker_report: dict[str, Any] = {"ran": False, "skipped_reason": None}
-        run_speaker, skip_reason = _should_run_speaker(project, ctx, [])
+        run_speaker, skip_reason = _should_run_speaker(project, ctx, deferred_sync)
         if run_speaker:
             try:
                 from podcast_mcp.engines.speaker_id import run_speaker_attribution
 
                 speaker_report = run_speaker_attribution(
-                    project,
-                    ctx,
-                    dry_run=dry_run,
-                    policy=policy,
-                    progress=None,
+                    project, ctx, dry_run=dry_run, policy=policy, progress=None
                 )
                 result.speaker_ran = True
             except ImportError as exc:
@@ -527,18 +537,8 @@ def run_precorrect_transcript(
         result.speaker_skipped_reason = speaker_report.get("skipped_reason") or skip_reason
         task.advance(1, message="Speaker pass done")
 
-        cross_report = run_cross_track_sync(
-            project,
-            ctx,
-            dry_run=dry_run,
-            policy=policy,
-            progress=None,
-            defaults=defaults,
-        )
-        task.advance(1, message="Cross-track done")
-
         deferred: list[dict[str, Any]] = []
-        for item in cross_report.get("deferred_low_similarity", []):
+        for item in deferred_sync:
             deferred.append(
                 {
                     "kind": item.get("reason") or "low_similarity",
