@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import time
 from pathlib import Path
 
 import pytest
@@ -553,7 +552,9 @@ def test_host_ws_attaches_record_plane_after_room_mint(
         assert first["type"] == "Snapshot"
         ShareService(ws).create_record_room()
         host.send_json({"type": "Presence", "playhead_sec": 0, "client_seq": 2, "meta": {}})
-        rec = _drain_until(host, lambda m: m.get("plane") == "record", n=40)
+        rec = _drain_until(
+            host, lambda m: m.get("plane") == "record" and m.get("snapshot") is not None, n=40
+        )
         assert rec["type"] in {"Echo", "Snapshot", "Applied"}
         assert rec["snapshot"]["state"] == "lobby"
 
@@ -576,7 +577,7 @@ def test_host_ws_joins_a_room_minted_after_it_opened_without_a_frame(
         svc = RecordSessionService(ws.project, session_id=created["session_id"])
 
         def host_on_roster(message):
-            if message.get("plane") != "record":
+            if message.get("plane") != "record" or message.get("snapshot") is None:
                 return False
             return any(
                 person["participant_id"] == HOST_PARTICIPANT_ID
@@ -815,7 +816,9 @@ def test_host_record_watcher_detaches_when_the_room_closes(
     with client.websocket_connect(url) as host:
         assert host.receive_json()["type"] == "Snapshot"
         created = ShareService(ws).create_record_room()
-        _drain_until(host, lambda m: m.get("plane") == "record", n=40)
+        _drain_until(
+            host, lambda m: m.get("plane") == "record" and m.get("snapshot") is not None, n=40
+        )
         assert not left.is_set()
         ShareService(ws).revoke_room(created["session_id"])
         assert left.wait(5.0)
@@ -832,10 +835,12 @@ def test_two_host_session_sockets_survive_record_attach(
     url_b = f"/api/host/ws?document_client_id=doc-test&path={path}&client_id=host-b&role=viewer&label=HostB"
     with client.websocket_connect(url_a) as host_a:
         assert host_a.receive_json()["type"] == "Snapshot"
-        _drain_until(host_a, lambda m: m.get("plane") == "record")
+        _drain_until(host_a, lambda m: m.get("plane") == "record" and m.get("snapshot") is not None)
         with client.websocket_connect(url_b) as host_b:
             assert host_b.receive_json()["type"] == "Snapshot"
-            rec_b = _drain_until(host_b, lambda m: m.get("plane") == "record")
+            rec_b = _drain_until(
+                host_b, lambda m: m.get("plane") == "record" and m.get("snapshot") is not None
+            )
             assert rec_b["snapshot"]["state"] == "lobby"
             host_b.send_json({"type": "Presence", "playhead_sec": 0, "client_seq": 2, "meta": {}})
             echo = host_b.receive_json()
@@ -855,10 +860,12 @@ def test_closing_one_host_tab_keeps_p_host_connected(
     url_b = f"/api/host/ws?document_client_id=doc-test&path={path}&client_id=host-b&role=viewer&label=HostB"
     with client.websocket_connect(url_a) as host_a:
         assert host_a.receive_json()["type"] == "Snapshot"
-        _drain_until(host_a, lambda m: m.get("plane") == "record")
+        _drain_until(host_a, lambda m: m.get("plane") == "record" and m.get("snapshot") is not None)
         with client.websocket_connect(url_b) as host_b:
             assert host_b.receive_json()["type"] == "Snapshot"
-            _drain_until(host_b, lambda m: m.get("plane") == "record")
+            _drain_until(
+                host_b, lambda m: m.get("plane") == "record" and m.get("snapshot") is not None
+            )
         svc = RecordSessionService(ws.project, session_id=_created["session_id"])
         host = next(
             p for p in svc.snapshot()["participants"] if p["participant_id"] == HOST_PARTICIPANT_ID
@@ -877,7 +884,7 @@ def test_host_ws_start_after_attach_is_not_join_idempotent(
     ws, room, client = _room(minimal_project, sample_wav, tmp_workspace, monkeypatch)
     url = f"/api/host/ws?document_client_id=doc-test&path={quote(str(ws.path))}&client_id=host-a&role=viewer&label=Host"
     with client.websocket_connect(url) as host:
-        _drain_until(host, lambda m: m.get("plane") == "record")
+        _drain_until(host, lambda m: m.get("plane") == "record" and m.get("snapshot") is not None)
         token = room["guest"]["token"]
         with client.websocket_connect(f"/api/rec/{token}/ws") as guest:
             _join(guest, name="Ava")
@@ -1698,14 +1705,14 @@ def test_host_ws_sends_a_no_room_record_frame_once(
     _isolate()
     ws = _seed_premix(minimal_project, sample_wav)
     client = TestClient(create_app())
-    monkeypatch.setattr("podcast_mcp.gui.routes.host.HOST_RECORD_ATTACH_POLL_S", 0.05)
+    monkeypatch.setattr("podcast_mcp.gui.routes.host.HOST_RECORD_ATTACH_POLL_S", 0.001)
     with client.websocket_connect(_host_url(ws, "host-none")) as host:
         none = _drain_until(
             host, lambda m: m.get("plane") == "record" and m.get("type") == "Snapshot"
         )
         assert none["snapshot"] is None
         extra = []
-        for _ in range(3):
+        for _ in range(40):
             host.send_json({"type": "ViewerState", "snapshot": {"playhead_sec": 0}})
             while True:
                 msg = host.receive_json()
@@ -1713,8 +1720,7 @@ def test_host_ws_sends_a_no_room_record_frame_once(
                     assert msg["plane"] == "session"
                     break
                 extra.append(msg)
-            time.sleep(0.1)
-        # Several watch polls have passed: no second record-plane frame of any kind.
+        # Forty round trips span many watch polls: no second record-plane frame of any kind.
         assert [m for m in extra if m.get("plane") == "record"] == []
 
 
@@ -1814,7 +1820,9 @@ def test_host_ws_teardown_survives_record_disconnect_error(
     with contextlib.suppress(RuntimeError):
         with client.websocket_connect(url) as host:
             assert host.receive_json()["type"] == "Snapshot"
-            _drain_until(host, lambda m: m.get("plane") == "record")
+            _drain_until(
+                host, lambda m: m.get("plane") == "record" and m.get("snapshot") is not None
+            )
     hub = get_hub()
     assert disconnects == [HOST_PARTICIPANT_ID]
     # remove_client runs in the inner finally even though disconnect raised.
