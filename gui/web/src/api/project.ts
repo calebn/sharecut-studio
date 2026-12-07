@@ -84,6 +84,31 @@ export class UnusableAnswerError extends Error {
   }
 }
 
+export interface ProjectFileDownload {
+  blob: Blob;
+  filename: string;
+}
+
+const DISPOSITION_NAME = /filename="([A-Za-z0-9._-]+)"/;
+
+export async function downloadProjectFile(
+  projectPath: string,
+  signal?: AbortSignal,
+): Promise<ProjectFileDownload> {
+  const res = await apiFetch(
+    projectPath,
+    { host: `/api/project/file?path=${encodeURIComponent(projectPath)}` },
+    { signal },
+  );
+  const named = DISPOSITION_NAME.exec(
+    res.headers.get("content-disposition") ?? "",
+  );
+  return {
+    blob: await res.blob(),
+    filename: named?.[1] ?? "episode.sharecut",
+  };
+}
+
 export async function loadDocumentState(
   projectPath: string,
   phase: "shell" | "detail" | "full" = "shell",

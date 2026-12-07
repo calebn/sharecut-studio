@@ -190,4 +190,36 @@ describe("shareOrSave", () => {
     expect(await pending).toEqual({ kind: "cancelled" });
     expect(clicked).toEqual([]);
   });
+
+  it("shares the file with the type the caller gives", async () => {
+    const share = vi.fn(async (_data: ShareData) => {});
+    device({ coarse: true, canShare: true, share });
+    await shareOrSave({
+      blob: new Blob(["{}"]),
+      filename: "ep.sharecut",
+      type: "application/json",
+    });
+    const asked = first(canShare.mock.calls)[0] as { files: File[] };
+    expect(first(asked.files).type).toBe("application/json");
+    expect(first(first(share.mock.calls)[0].files ?? []).type).toBe(
+      "application/json",
+    );
+  });
+
+  it("falls back to a download when the share sheet cannot take the type", async () => {
+    const share = vi.fn(async () => {});
+    device({ coarse: true, canShare: false, share });
+    expect(
+      await shareOrSave({
+        blob: new Blob(["{}"]),
+        filename: "ep.sharecut",
+        type: "application/json",
+      }),
+    ).toEqual({
+      kind: "downloaded",
+      filename: "ep.sharecut",
+      afterShare: false,
+    });
+    expect(share).not.toHaveBeenCalled();
+  });
 });
