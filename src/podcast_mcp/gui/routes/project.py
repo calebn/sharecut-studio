@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import logging
+import re
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -31,6 +33,8 @@ from podcast_mcp.gui.response_schemas_media import WaveformSnapWindow
 from podcast_mcp.gui.response_schemas_ops import HealthResponse
 from podcast_mcp.gui.response_schemas_review import ProjectProjectionPatchResponse, ProjectView
 from podcast_mcp.gui.routes.deps import (
+    NO_STORE,
+    attachment_disposition,
     bad_request_error,
     coded_exception_error,
     coded_http_error,
@@ -41,6 +45,7 @@ from podcast_mcp.gui.routes.deps import (
     resolve_project,
 )
 from podcast_mcp.gui.routes.handoff import finalize_served_project, set_served_project
+from podcast_mcp.models.episode import EPISODE_PROJECT_FILENAME
 from podcast_mcp.project.io import (
     ensure_utf8_path,
     require_episode_project_file,
@@ -437,6 +442,47 @@ def get_project(
         raise bad_request_error(exc) from exc
     ws = ProjectWorkspace.open(project_path)
     return dump_project_projection(ws, projection=projection)
+
+
+def _project_file_download_name(project_path: Path, saved_at: float) -> str:
+    folder = re.sub(r"[^A-Za-z0-9._-]+", "-", project_path.parent.name).strip("-.") or "episode"
+    stamp = datetime.fromtimestamp(saved_at).strftime("%Y-%m-%d-%H%M")
+    return f"{folder}-{stamp}.sharecut"
+
+
+@router.get(
+    "/api/project/file",
+    dependencies=_HOST_GATE,
+    response_class=Response,
+    responses={200: {"content": {"application/json": {}}}},
+)
+def get_project_file(
+    request: Request,
+    path: str = Query(..., description="Path to episode.sharecut"),
+) -> Response:
+    project_path = resolve_project(path, request)
+    if project_path.name != EPISODE_PROJECT_FILENAME:
+        raise coded_http_error(
+            400, f"not a {EPISODE_PROJECT_FILENAME} file", code="project_path_invalid"
+        )
+    try:
+        saved_at = project_path.stat().st_mtime
+        data = project_path.read_bytes()
+    except OSError as exc:
+        raise coded_http_error(
+            404, f"Project not found: {project_path}", code="project_not_found"
+        ) from exc
+    return Response(
+        data,
+        media_type="application/json",
+        headers={
+            **NO_STORE,
+            "X-Content-Type-Options": "nosniff",
+            "Content-Disposition": attachment_disposition(
+                _project_file_download_name(project_path, saved_at)
+            ),
+        },
+    )
 
 
 @router.get(

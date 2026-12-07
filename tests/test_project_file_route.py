@@ -1,0 +1,144 @@
+from __future__ import annotations
+
+import os
+import re
+import time
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from podcast_mcp.gui.server import create_app
+from podcast_mcp.models.episode import EPISODE_PROJECT_FILENAME
+from podcast_mcp.util.coded_error import guest_message_for_code
+from podcast_mcp.util.proxy_paths import RELAYED_REQUEST_HEADER
+
+LOOPBACK = ("127.0.0.1", 50000)
+ROUTE = "/api/project/file"
+DISPOSITION = re.compile(
+    r'^attachment; filename="([A-Za-z0-9._-]+-\d{4}-\d{2}-\d{2}-\d{4}\.sharecut)"$'
+)
+
+
+def _host() -> TestClient:
+    return TestClient(create_app(), client=LOOPBACK)
+
+
+def test_the_host_gets_the_exact_saved_bytes_as_a_named_attachment(minimal_project: Path) -> None:
+    saved = minimal_project.read_bytes()
+    stamp = time.mktime((2026, 3, 9, 14, 5, 0, 0, 0, -1))
+    os.utime(minimal_project, (stamp, stamp))
+
+    res = _host().get(ROUTE, params={"path": str(minimal_project)})
+
+    assert res.status_code == 200
+    assert res.content == saved
+    assert res.headers["content-type"].startswith("application/json")
+    assert res.headers["cache-control"] == "no-store"
+    assert res.headers["x-content-type-options"] == "nosniff"
+    named = DISPOSITION.match(res.headers["content-disposition"])
+    assert named is not None
+    filename = named.group(1)
+    assert filename != EPISODE_PROJECT_FILENAME
+    assert filename.startswith(f"{minimal_project.parent.name}-")
+    assert filename.endswith("-2026-03-09-1405.sharecut")
+
+
+def test_the_folder_name_is_reduced_to_safe_characters(
+    tmp_path: Path, minimal_project: Path
+) -> None:
+    odd = tmp_path / "My show: ep 1 é"
+    odd.mkdir()
+    copy = odd / EPISODE_PROJECT_FILENAME
+    copy.write_bytes(minimal_project.read_bytes())
+
+    res = _host().get(ROUTE, params={"path": str(copy)})
+
+    assert res.status_code == 200
+    assert DISPOSITION.match(res.headers["content-disposition"]) is not None
+
+
+def test_a_relayed_request_is_refused(minimal_project: Path) -> None:
+    relayed = TestClient(create_app(), client=LOOPBACK, headers={RELAYED_REQUEST_HEADER: "1"})
+
+    res = relayed.get(ROUTE, params={"path": str(minimal_project)})
+
+    assert res.status_code == 403
+    assert res.json() == {"detail": guest_message_for_code("authz_denied")}
+    assert res.headers["X-Sharecut-Error-Code"] == "authz_denied"
+
+
+def test_a_file_that_is_not_the_episode_file_is_refused(minimal_project: Path) -> None:
+    notes = minimal_project.parent / "notes.json"
+    notes.write_text('{"secret": true}')
+
+    res = _host().get(ROUTE, params={"path": str(notes)})
+
+    assert res.status_code == 400
+    assert res.headers["X-Sharecut-Error-Code"] == "project_path_invalid"
+    assert b"secret" not in res.content
+
+
+def test_a_link_named_episode_sharecut_that_points_elsewhere_is_refused(tmp_path: Path) -> None:
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    target = outside / "private.txt"
+    target.write_text("not a project")
+    folder = tmp_path / "ep"
+    folder.mkdir()
+    link = folder / EPISODE_PROJECT_FILENAME
+    try:
+        link.symlink_to(target)
+    except OSError:
+        pytest.skip("symlinks unavailable")
+
+    res = _host().get(ROUTE, params={"path": str(link)})
+
+    assert res.status_code == 400
+    assert b"not a project" not in res.content
+
+
+def test_a_missing_file_is_not_found(tmp_path: Path) -> None:
+    res = _host().get(ROUTE, params={"path": str(tmp_path / EPISODE_PROJECT_FILENAME)})
+
+    assert res.status_code == 404
+    assert res.headers["X-Sharecut-Error-Code"] == "project_not_found"
+
+
+def test_a_pinned_server_refuses_another_project(minimal_project: Path, tmp_path: Path) -> None:
+    other = tmp_path / "other"
+    other.mkdir()
+    other_file = other / EPISODE_PROJECT_FILENAME
+    other_file.write_bytes(minimal_project.read_bytes())
+    pinned = TestClient(create_app(served_project=minimal_project), client=LOOPBACK)
+
+    assert pinned.get(ROUTE, params={"path": str(minimal_project)}).status_code == 200
+    res = pinned.get(ROUTE, params={"path": str(other_file)})
+
+    assert res.status_code == 403
+    assert res.headers["X-Sharecut-Error-Code"] == "project_path_not_allowed"
+
+
+def test_the_get_renames_and_adopts_nothing(tmp_path: Path, minimal_project: Path) -> None:
+    folder = tmp_path / "legacy"
+    folder.mkdir()
+    legacy = folder / "episode.project.json"
+    legacy.write_bytes(minimal_project.read_bytes())
+    before = sorted(p.name for p in folder.iterdir())
+
+    res = _host().get(ROUTE, params={"path": str(legacy)})
+
+    assert res.status_code == 400
+    assert sorted(p.name for p in folder.iterdir()) == before
+    assert legacy.read_bytes() == minimal_project.read_bytes()
+
+
+def test_a_good_read_changes_nothing_on_disk(minimal_project: Path) -> None:
+    folder = minimal_project.parent
+    before = {p.name: p.stat().st_mtime_ns for p in folder.iterdir() if p.is_file()}
+
+    res = _host().get(ROUTE, params={"path": str(minimal_project)})
+
+    assert res.status_code == 200
+    after = {p.name: p.stat().st_mtime_ns for p in folder.iterdir() if p.is_file()}
+    assert after == before

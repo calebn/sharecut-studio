@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 from fastapi import HTTPException, Query, Request, WebSocket
 from fastapi.exception_handlers import http_exception_handler
@@ -54,6 +56,14 @@ ERROR_CODE_HEADER = "X-Sharecut-Error-Code"
 NO_STORE = {"Cache-Control": "no-store"}
 SHARE_LOGIN_PATH = "/auth/login"
 PROJECT_NOT_FOUND_CODE = "project_not_found"
+
+
+def attachment_disposition(name: str) -> str:
+    fallback = re.sub(r'[^\x20-\x7e]|["\\]', "_", name)
+    header = f'attachment; filename="{fallback}"'
+    if fallback != name:
+        header += f"; filename*=utf-8''{quote(name)}"
+    return header
 
 
 class _AsciiJSONResponse(JSONResponse):
