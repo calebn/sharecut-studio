@@ -554,6 +554,23 @@ describe("RoomView on a phone", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("names the newest comment's take to a screen reader once there are takes", () => {
+    renderRoom({
+      viewerWidth: "phone",
+      notes: NOTES.map((n, i) => ({
+        ...n,
+        time: i ? "0:10" : "0:42",
+        take: i + 1,
+      })),
+    });
+    const peek = document.querySelector(".sys-room-view-peek") as HTMLElement;
+    expect(peek.querySelector(".sr-only")).toHaveTextContent("Take 2, 0:10");
+    expect(peek.querySelector(".sys-room-view-peek-time")).toHaveAttribute(
+      "aria-hidden",
+      "true",
+    );
+  });
+
   it("says there are no comments yet when the list is empty", () => {
     renderRoom({ viewerWidth: "phone" });
     expect(document.querySelector(".sys-room-view-peek")).toHaveTextContent(

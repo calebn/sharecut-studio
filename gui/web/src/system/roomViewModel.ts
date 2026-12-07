@@ -70,6 +70,8 @@ export type NotePeek = {
   author: string;
   text: string;
   time: string | null;
+  /** Set once the room has had a second take: the strip names it to a screen reader. */
+  take?: number;
 };
 
 export type RoomRecord = {
@@ -226,6 +228,7 @@ export function notePeek(
     author: latest.author.name,
     text: noteSnippet(latest),
     time: latest.time,
+    ...(latest.take === undefined ? {} : { take: latest.take }),
   };
 }
 

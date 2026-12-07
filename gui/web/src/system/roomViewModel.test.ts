@@ -562,6 +562,21 @@ describe("notePeek", () => {
     expect(notePeek(items, "guest", "Jon")?.text).toBe("Marker");
     expect(notePeek(items, "host", "Maya")?.text).toBe("Note b");
   });
+
+  it("takes the newest take's latest comment and carries its take", () => {
+    const peek = notePeek(
+      [note("a", "0:42", { take: 1 }), note("b", "0:10", { take: 2 })],
+      "host",
+      "Maya",
+    );
+    expect(peek).toMatchObject({ text: "Note b", time: "0:10", take: 2 });
+  });
+
+  it("guard: leaves the take off in a one-take room", () => {
+    expect(notePeek([note("a", "0:42")], "host", "Maya")).not.toHaveProperty(
+      "take",
+    );
+  });
 });
 
 describe("roomViewModel host", () => {

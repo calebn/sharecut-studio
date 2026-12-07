@@ -599,7 +599,18 @@ export function RoomView({
               ? `${model.peek.author}: ${model.peek.text}`
               : "No comments yet"}
           </span>
-          {model.peek?.time ? (
+          {model.peek?.time && model.peek.take !== undefined ? (
+            <>
+              {/* As in the rail: one phrase, "Take 2, 0:10", for a screen reader. */}
+              <span className="sr-only">{`Take ${model.peek.take}, ${model.peek.time}`}</span>
+              <span
+                className="sys-mono sys-room-view-peek-time"
+                aria-hidden="true"
+              >
+                {model.peek.time}
+              </span>
+            </>
+          ) : model.peek?.time ? (
             <span className="sys-mono sys-room-view-peek-time">
               {model.peek.time}
             </span>
