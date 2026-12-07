@@ -233,3 +233,27 @@ it("does not deliver a queued snapshot or offer from a retired socket", async ()
   expect(descriptions()).toEqual([]);
   expect(send).not.toHaveBeenCalled();
 });
+
+it("marks a record attach failure without touching the room, and a snapshot clears it", async () => {
+  const view = mount(null);
+  await act(async () => {
+    await Promise.resolve();
+  });
+  await deliver({
+    plane: "record",
+    type: "Error",
+    code: "record_attach_failed",
+  });
+  expect(useRecordHostStore.getState().recordAttachFailed).toBe(true);
+  expect(useRecordHostStore.getState().snapshot).toBeNull();
+  await deliver(snapshot(room("room")));
+  expect(useRecordHostStore.getState().recordAttachFailed).toBe(false);
+  expect(useRecordHostStore.getState().snapshot?.session_id).toBe("room");
+  await deliver({
+    plane: "record",
+    type: "Error",
+    code: "record_attach_failed",
+  });
+  view.unmount();
+  expect(useRecordHostStore.getState().recordAttachFailed).toBe(false);
+});

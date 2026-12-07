@@ -233,6 +233,7 @@ const BACK_EDGE_ALLOWLIST: Record<string, readonly string[]> = {
   ],
   "commands/edit -> views": [
     "commands/comments.ts -> comments/commentAnchor (static)",
+    "commands/context.ts -> record/hostStore (static)",
     "commands/editVerbs.ts -> system/actionBarSlots (type)",
     "commands/editVerbs.ts -> system/editActionSets (static)",
     "commands/editVerbs.ts -> ui/disabledReason (static)",
@@ -283,10 +284,10 @@ const ALLOWLIST_SIZE_BY_PAIR = {
   "api -> views": 3,
   "services -> commands/edit": 2,
   "commands/edit -> hooks": 2,
-  "commands/edit -> views": 15,
+  "commands/edit -> views": 16,
   "hooks -> views": 6,
 };
-const ALLOWLIST_SIZE = 53;
+const ALLOWLIST_SIZE = 54;
 
 const ID_SHAPE = /^(.+) -> (.+) \((static|type|dynamic)\)$/;
 

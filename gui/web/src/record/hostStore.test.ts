@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { timelineViewportRegistry } from "../state/timelineViewportRegistry";
 import { recordSnapshot } from "../test/fixtures";
-import { useRecordHostStore } from "./hostStore";
+import { recordRoomStatus, useRecordHostStore } from "./hostStore";
 import type { RecordSnapshot } from "./types";
 
 const scope = {
@@ -207,5 +207,56 @@ describe("the held Quiet please countdown", () => {
     store.getState().liftEnded("room-undo");
     expect(store.getState().recoveryRefreshTick).toBe(before + 2);
     expect(store.getState().endedSessionId).toBeNull();
+  });
+});
+
+describe("record room status", () => {
+  const store = () => useRecordHostStore.getState();
+  const reset = () =>
+    useRecordHostStore.setState({
+      endedSessionId: null,
+      snapshot: null,
+      connected: false,
+      recordAttachFailed: false,
+    });
+
+  beforeEach(reset);
+  afterEach(reset);
+
+  it("is open with a snapshot, none when attached without one, unknown otherwise", () => {
+    const status = () => recordRoomStatus(store());
+    expect(status()).toBe("unknown");
+    store().setConnected(true);
+    expect(status()).toBe("none");
+    store().setRecordAttachFailed(true);
+    expect(status()).toBe("unknown");
+    store().setConnected(false);
+    store().setRecordAttachFailed(false);
+    store().setSnapshot(recordSnapshot({ session_id: "s1", state: "lobby" }));
+    expect(status()).toBe("open");
+  });
+
+  it("clears an attach failure on an applied snapshot, a fresh socket and a reset", () => {
+    store().setRecordAttachFailed(true);
+    store().setSnapshot(recordSnapshot({ session_id: "s1", state: "lobby" }));
+    expect(store().recordAttachFailed).toBe(false);
+    store().setRecordAttachFailed(true);
+    store().setConnected(true);
+    expect(store().recordAttachFailed).toBe(false);
+    store().setRecordAttachFailed(true);
+    store().resetConnection();
+    expect(store().recordAttachFailed).toBe(false);
+  });
+
+  it("keeps an attach failure through a null snapshot and an ended room, which then reads none", () => {
+    store().setConnected(true);
+    store().setSnapshot(recordSnapshot({ session_id: "s1", state: "lobby" }));
+    store().setRecordAttachFailed(true);
+    store().setSnapshot(null);
+    expect(store().recordAttachFailed).toBe(true);
+    store().setRecordAttachFailed(false);
+    store().setSnapshot(recordSnapshot({ session_id: "s1", state: "lobby" }));
+    store().markEnded("s1");
+    expect(recordRoomStatus(store())).toBe("none");
   });
 });

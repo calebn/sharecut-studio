@@ -1706,7 +1706,7 @@
       "service": "ShareService",
       "industry_standard_key": false,
       "gates": [
-        "hostProjectLoaded"
+        "recordRoomOpen"
       ],
       "surfaces": {
         "command": "record.copyGuestLink"
@@ -1728,7 +1728,7 @@
       "service": "RecordSessionService",
       "industry_standard_key": false,
       "gates": [
-        "canManageProjects"
+        "recordRoomOpen"
       ],
       "surfaces": {
         "command": "record.start",
@@ -1758,7 +1758,7 @@
       "service": "RecordSessionService",
       "industry_standard_key": false,
       "gates": [
-        "canManageProjects"
+        "recordRoomOpen"
       ],
       "surfaces": {
         "command": "record.roomTone",
@@ -1788,7 +1788,7 @@
       "service": "RecordSessionService",
       "industry_standard_key": false,
       "gates": [
-        "canManageProjects"
+        "recordRoomOpen"
       ],
       "surfaces": {
         "command": "record.setPreRoll",
@@ -1818,7 +1818,7 @@
       "service": "RecordSessionService",
       "industry_standard_key": false,
       "gates": [
-        "canManageProjects"
+        "recordRoomOpen"
       ],
       "surfaces": {
         "command": "record.setTarget",
@@ -1845,7 +1845,7 @@
       "service": "RecordSessionService",
       "industry_standard_key": false,
       "gates": [
-        "canManageProjects"
+        "recordRoomOpen"
       ],
       "surfaces": {
         "command": "record.pause",
@@ -1875,7 +1875,7 @@
       "service": "RecordSessionService",
       "industry_standard_key": false,
       "gates": [
-        "canManageProjects"
+        "recordRoomOpen"
       ],
       "surfaces": {
         "command": "record.resume",
@@ -1905,7 +1905,7 @@
       "service": "RecordSessionService",
       "industry_standard_key": false,
       "gates": [
-        "canManageProjects"
+        "recordRoomOpen"
       ],
       "surfaces": {
         "command": "record.stop",
@@ -1935,7 +1935,7 @@
       "service": "RecordLandingService",
       "industry_standard_key": false,
       "gates": [
-        "canManageProjects"
+        "recordRoomOpen"
       ],
       "surfaces": {
         "command": "record.land",

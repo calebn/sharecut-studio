@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useRecordHostStore } from "../record/hostStore";
 import { useDawStore } from "../state/dawStore";
-import { minimalProject } from "../test/fixtures";
+import { minimalProject, recordSnapshot } from "../test/fixtures";
 import { clearRegisteredCommands, execute } from "./execute";
+import { executePointerCommand } from "./pointer";
 import { runAndAnnounceRefusal } from "./refusal";
 import { registerDawCommands } from "./register";
 
@@ -38,10 +39,23 @@ describe("record transport command failures", () => {
       statusAnnouncement: "",
     });
     useRecordHostStore.getState().setTransportError(null);
+    useRecordHostStore.setState({
+      connected: true,
+      snapshot: recordSnapshot({
+        state: "lobby",
+        take_index: 0,
+        pre_roll_enabled: false,
+      }),
+    });
   });
 
   afterEach(() => {
     useRecordHostStore.getState().setTransportError(null);
+    useRecordHostStore.setState({
+      connected: false,
+      snapshot: null,
+      recordAttachFailed: false,
+    });
   });
 
   it.each(TRANSPORT_COMMANDS)(
@@ -133,5 +147,51 @@ describe("record transport command failures", () => {
     const result = await execute("record.land");
     expect(result.status).toBe("disabled");
     expect(useRecordHostStore.getState().transportError).toBe("Land failed");
+  });
+
+  describe("with no record room", () => {
+    const ROOM_COMMANDS = [
+      ...TRANSPORT_COMMANDS.map(([id]) => id),
+      "record.setPreRoll",
+      "record.setTarget",
+      "record.land",
+    ];
+
+    it.each(ROOM_COMMANDS)(
+      "%s refuses without a request, an error or an announcement",
+      async (id) => {
+        useRecordHostStore.setState({ snapshot: null });
+        const refusal = {
+          status: "disabled",
+          reason: "Create a record room first.",
+        };
+        expect(await execute(id, {}, { skipWhen: true })).toEqual(refusal);
+        expect(await execute(id)).toEqual(refusal);
+        expect(await executePointerCommand(id)).toEqual(refusal);
+        expect(submit).not.toHaveBeenCalled();
+        expect(land).not.toHaveBeenCalled();
+        expect(useRecordHostStore.getState().transportError).toBeNull();
+        expect(useDawStore.getState().statusAnnouncement).toBe("");
+      },
+    );
+
+    it.each(["record.pause", "record.setPreRoll"])(
+      "%s still runs when the connection is unknown",
+      async (id) => {
+        useRecordHostStore.setState({ snapshot: null, connected: false });
+        submit.mockResolvedValue(undefined);
+        expect(await execute(id)).toEqual({ status: "ok" });
+        expect(submit).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it("record.land keeps the host-only refusal first", async () => {
+      useRecordHostStore.setState({ snapshot: null });
+      useDawStore.setState({ projectPath: "share:tok", guestMode: "edit" });
+      expect(await execute("record.land", {}, { skipWhen: true })).toEqual({
+        status: "disabled",
+        reason: "Landing recordings is host-only",
+      });
+    });
   });
 });

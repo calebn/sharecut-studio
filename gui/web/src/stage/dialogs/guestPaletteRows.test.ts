@@ -13,6 +13,7 @@ import {
 } from "../../commands/rangeActions";
 import { registerDawCommands } from "../../commands/register";
 import { makeRangeTarget } from "../../edit/rangeSelection";
+import { useRecordHostStore } from "../../record/hostStore";
 import { useDawStore } from "../../state/dawStore";
 import {
   resetProxyPitchStretchForTests,
@@ -20,7 +21,12 @@ import {
   setProxyPitchStretchAvailable,
 } from "../../state/playbackSpeed";
 import { recordAt } from "../../test/at";
-import { clipRow, minimalProject, sampleTrack } from "../../test/fixtures";
+import {
+  clipRow,
+  minimalProject,
+  recordSnapshot,
+  sampleTrack,
+} from "../../test/fixtures";
 import { paletteCommands } from "./commandPaletteRows";
 import hostRows from "./hostPaletteRows.json";
 
@@ -162,15 +168,53 @@ const COMMENTER_ROWS = [
   ["presence.unfollow", "Not following"],
 ];
 
+const RECORD_COMMAND_IDS = [
+  "record.copyGuestLink",
+  "record.start",
+  "record.roomTone",
+  "record.setPreRoll",
+  "record.setTarget",
+  "record.pause",
+  "record.resume",
+  "record.stop",
+  "record.land",
+];
+
 describe("a guest link's palette", () => {
   beforeEach(() => {
     clearRegisteredCommands();
     registerDawCommands();
     resetProxyPitchStretchForTests();
+    useRecordHostStore.setState({
+      connected: true,
+      snapshot: null,
+      recordAttachFailed: false,
+    });
   });
 
   afterEach(() => {
     resetProxyPitchStretchForTests();
+    useRecordHostStore.setState({
+      connected: false,
+      snapshot: null,
+      recordAttachFailed: false,
+    });
+  });
+
+  it("greys the record commands with no room, and enables them with a room or an unknown connection", () => {
+    const reasons = (): (string | null | undefined)[] => {
+      const map = new Map(rows("host", "edit"));
+      return RECORD_COMMAND_IDS.map((id) => map.get(id));
+    };
+    expect(reasons()).toEqual(
+      RECORD_COMMAND_IDS.map(() => "Create a record room first."),
+    );
+    useRecordHostStore.setState({ snapshot: recordSnapshot() });
+    expect(reasons()).toEqual(RECORD_COMMAND_IDS.map(() => null));
+    useRecordHostStore.setState({ snapshot: null, connected: false });
+    expect(reasons()).toEqual(RECORD_COMMAND_IDS.map(() => null));
+    useRecordHostStore.setState({ connected: true, recordAttachFailed: true });
+    expect(reasons()).toEqual(RECORD_COMMAND_IDS.map(() => null));
   });
 
   it("greys Playback speed on live links when pitch stretch is unavailable", () => {

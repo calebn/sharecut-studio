@@ -4,6 +4,12 @@ import {
   segmentSelectionOf,
 } from "../edit/segmentSelection";
 import {
+  NO_RECORD_ROOM_REASON,
+  type RecordRoomStatus,
+  recordRoomStatus,
+  useRecordHostStore,
+} from "../record/hostStore";
+import {
   canApplyPass12,
   canComment,
   canEditEnvelopes,
@@ -94,6 +100,8 @@ export type CommandContext = {
   following: boolean;
   toastShown: boolean;
   recordStageActive: boolean;
+  /** none only when the host socket is up and attached with no room; unknown allows. */
+  recordRoom: RecordRoomStatus;
   roomKeys: RoomKeyHandlers | null;
 };
 
@@ -237,6 +245,7 @@ export function buildCommandContext(
     following: s.followingClientId != null,
     toastShown: s.feedbackToast !== null,
     recordStageActive: s.stage === "record",
+    recordRoom: recordRoomStatus(useRecordHostStore.getState()),
     roomKeys: roomKeys(),
   };
 }
@@ -506,6 +515,13 @@ export function evaluateWhen(
       return ctx.recordStageActive
         ? { ok: true }
         : { ok: false, reason: "Record stage is not open" };
+    case "recordRoomOpen": {
+      const host = evaluateWhen("hostProjectLoaded", ctx);
+      if (!host.ok) return host;
+      return ctx.recordRoom === "none"
+        ? { ok: false, reason: NO_RECORD_ROOM_REASON }
+        : { ok: true };
+    }
     case "roomKeysActive":
       return ctx.roomKeys
         ? { ok: true }
@@ -541,6 +557,7 @@ export function gateNeverRuns(
   switch (when) {
     case "canManageProjects":
     case "hostProjectLoaded":
+    case "recordRoomOpen":
     case "editStageSaveSegment":
     case "editStageInsertSegment":
       return true;

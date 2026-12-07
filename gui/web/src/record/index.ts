@@ -34,6 +34,9 @@ export { hostRoomPhase } from "./hostRoomPhase";
 export {
   isHostRecordBusy,
   isHostRecordBusyNow,
+  NO_RECORD_ROOM_REASON,
+  type RecordRoomStatus,
+  recordRoomStatus,
   useRecordHostStore,
 } from "./hostStore";
 export { submitHostRecordTransport } from "./hostTransport";

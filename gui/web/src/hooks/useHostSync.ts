@@ -98,6 +98,7 @@ type DocumentWireMsg = {
 type RecordWireMsg = {
   plane: "record";
   type: string;
+  code?: string;
   snapshot?: RecordSnapshot;
 };
 type HostWireMsg = SessionWireMsg | DocumentWireMsg | RecordWireMsg;
@@ -479,6 +480,10 @@ export function useHostSync(
         record: {
           handle: (msg) => {
             if (msg.plane !== "record") return;
+            if (msg.type === "Error" && msg.code === "record_attach_failed") {
+              useRecordHostStore.getState().setRecordAttachFailed(true);
+              return;
+            }
             if (isRecordSignal(msg)) emitRecordSignal(msg);
             else if (msg.snapshot) {
               const snapshot = msg.snapshot;

@@ -160,15 +160,15 @@ Available via toolbar / `execute`; some also appear in Commands and shortcuts (`
 | Export transcript… | `export.transcript` | Loaded host project | Go to Deliver and focus the Transcript Export → export/ |
 | Share… | `share.manage` | Loaded host project | Open the Invite sheet on any stage: review, record and listen links. Args: at = record to open at the Record links |
 | Create record room | `record.createRoom` | Loaded host project | Mint guest + producer links in place and copy the guest link |
-| Copy guest link | `record.copyGuestLink` | Loaded host project | Copy the open record room's guest link |
-| Start recording | `record.start` | Host project management |  |
-| Capture room tone | `record.roomTone` | Host project management | Record 1 minute of room tone on ready devices between takes. Replace the host's saved room tone in Devices. |
-| Quiet please countdown | `record.setPreRoll` | Host project management | Turn the 3 second countdown before the first take on or off (args { enabled? }; no args toggles). New rooms keep the choice |
-| Set session target | `record.setTarget` | Host project management | Choose where this session lands (before the first take): the start or the end of the episode, or staged as an insert or replace |
-| Pause recording | `record.pause` | Host project management |  |
-| Resume recording | `record.resume` | Host project management |  |
-| Stop recording | `record.stop` | Host project management |  |
-| Land recording on timeline | `record.land` | Host project management |  |
+| Copy guest link | `record.copyGuestLink` | Host, with a record room open | Copy the open record room's guest link |
+| Start recording | `record.start` | Host, with a record room open |  |
+| Capture room tone | `record.roomTone` | Host, with a record room open | Record 1 minute of room tone on ready devices between takes. Replace the host's saved room tone in Devices. |
+| Quiet please countdown | `record.setPreRoll` | Host, with a record room open | Turn the 3 second countdown before the first take on or off (args { enabled? }; no args toggles). New rooms keep the choice |
+| Set session target | `record.setTarget` | Host, with a record room open | Choose where this session lands (before the first take): the start or the end of the episode, or staged as an insert or replace |
+| Pause recording | `record.pause` | Host, with a record room open |  |
+| Resume recording | `record.resume` | Host, with a record room open |  |
+| Stop recording | `record.stop` | Host, with a record room open |  |
+| Land recording on timeline | `record.land` | Host, with a record room open |  |
 | Connect agent… | `mcp.connect` | Host project management | Copy the local connection address for an AI app |
 | Report a problem… | `help.diagnosticsBundle` | Host project management | Host-only sanitized diagnostics zip for bug reports |
 | Guides | `help.guides` | Always (when not typing in a field or on a focused Scrub field) | Opens the documentation site in a new tab |
