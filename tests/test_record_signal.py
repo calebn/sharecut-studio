@@ -193,7 +193,9 @@ def test_host_signal_reaches_guest(minimal_project, sample_wav, tmp_workspace, m
     token = room["guest"]["token"]
     url = f"/api/host/ws?document_client_id=doc-test&path={quote(str(ws.path))}&client_id=host-a&role=viewer&label=Host"
     with client.websocket_connect(url) as host:
-        _drain_until(host, lambda m: m.get("plane") == "record", n=40)
+        _drain_until(
+            host, lambda m: m.get("plane") == "record" and m.get("snapshot") is not None, n=40
+        )
         with client.websocket_connect(f"/api/rec/{token}/ws?name=Ava") as guest:
             _join(guest, name="Ava")
             echo = _drain_until(guest, lambda m: m.get("type") == "Echo")
