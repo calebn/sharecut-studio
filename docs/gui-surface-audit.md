@@ -246,17 +246,25 @@ old build before the layout fix. Eight beta-story coverage-policy tests pass.
   table and the coverage figures date from the 2026-10-25 snapshot.
 
 - [#5205](https://github.com/calebn/sharecut-studio/issues/5205) F4 and F6
-  shipped (#5553, #5562) without their spec lines. The
+  shipped (#5553, #5562) without their spec lines, and the phone sheet's header
+  differs from the spec. The
   [Edit stage spec](design/stages/spec-edit.md) SHEET-INSPECTOR bullet still
   says the phone sheet's half detent is 50 %; the code keeps 50 % but never
   less than 18 rem, capped at the full detent less the dock (`detentHeight` in
   `system/inspectorSheetMath.ts`). The SCR-PHONE-TIMELINE header line has no
   rule for a header 20 rem wide or less, where people, Invite and Search fold
-  into the header's More menu, or the Stage menu on a folded frame
-  (`useNarrowHeader` in `system/AppHeader.tsx`). The More-hub table puts the
-  Home-screen hint in the Project menu; the code and
-  [spec-review-deliver](design/stages/spec-review-deliver.md) show it as a card
-  on Home. Each needs a spec line with a `Stage-Spec-Approved` trailer.
+  into the header's More menu, or the Stage menu on a folded frame. The fold
+  happens when `narrow || compact || editorOnPhone` (`rightGivesWay` in
+  `system/AppHeader.tsx`, with `useNarrowHeader` for the width). The spec and
+  design-system 4.8a say the phone sheet shows Done alone, but it shows Close
+  (`InspectorSheet.tsx`); only the full-screen takeover has Done. Each needs a
+  spec line with a `Stage-Spec-Approved` trailer.
+
+- [#5205](https://github.com/calebn/sharecut-studio/issues/5205) also found two
+  specs that disagree about the Home-screen hint. The More-hub table in the
+  [Edit stage spec](design/stages/spec-edit.md) puts it in the Project menu;
+  [spec-review-deliver](design/stages/spec-review-deliver.md) and the code show
+  it as a card on Home.
 
 - [#3543](https://github.com/calebn/sharecut-studio/issues/3543) tracks a Fix text
   shortcut mismatch in the [Edit stage spec](design/stages/spec-edit.md).
