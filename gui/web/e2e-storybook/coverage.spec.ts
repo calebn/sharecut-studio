@@ -55,11 +55,19 @@ const stories = Object.values(index.entries).filter(
   (entry) => entry.type === "story",
 );
 
-base("the Storybook index lists every story level", () => {
-  const levels = new Set(stories.map((story) => story.id.split("-")[0]));
-  expect([...levels]).toEqual(
-    expect.arrayContaining(["atoms", "molecules", "organisms", "templates"]),
+base("the Storybook index lists catalog sections in sidebar order", () => {
+  const sections = new Set(
+    Object.values(index.entries).map((entry) => entry.title.split("/")[0]),
   );
+  expect([...sections]).toEqual([
+    "Style guide",
+    "System",
+    "Stages",
+    "Atoms",
+    "Molecules",
+    "Organisms",
+    "Templates",
+  ]);
 });
 
 base("the geometry title sets name existing stories", () => {

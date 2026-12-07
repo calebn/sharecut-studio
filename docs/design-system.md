@@ -485,7 +485,7 @@ jsdom visibility checks.
    first three; **Organisms** are generic and reusable anywhere (Dialog,
    BottomSheet) and carry no domain-specific fixtures or copy. State-local
    domain screens use `Templates/<Name>`. No per-feature top-level categories
-   (not `Record/…`); `storySort` in `.storybook/preview.ts` orders Atoms →
+   (not `Record/…`); `storySorts` in `.storybook/main.ts` orders Atoms →
    Molecules → Organisms → Templates (with System and Stages first after
    Style guide) — don't add new top-level groups without
    updating it and this doc.
