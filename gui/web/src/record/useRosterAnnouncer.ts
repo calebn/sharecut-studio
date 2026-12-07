@@ -121,7 +121,8 @@ function observeRoster(
   const comments = new Set(rows.map((row) => row.id));
   if (before.comments) {
     for (const row of rows) {
-      if (!before.comments.has(row.id) && row.author !== meId) {
+      // A landed comment is history the room shows again (guest notes turned on), not news.
+      if (!before.comments.has(row.id) && row.author !== meId && !row.landed) {
         lines.push(
           row.body === MARKER_BODY
             ? `${nameOf(row.author)} added a marker`

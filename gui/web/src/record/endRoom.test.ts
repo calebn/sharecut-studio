@@ -340,6 +340,40 @@ describe("endRoomReadiness", () => {
     );
   });
 
+  it("does not wait on comments a saved take already put on the timeline", () => {
+    const comment = (id: string, landed?: boolean) =>
+      ({
+        id,
+        take_index: 0,
+        recording_ms: 0,
+        pressed_wall_ms: 0,
+        author: "g1",
+        body: "",
+        landed,
+      }) as const;
+    expect(status(room({ comments: [comment("c1", true)] }), both)).toBe(
+      "ready",
+    );
+    expect(
+      status(
+        room({ comments: [comment("c1", true), comment("c2", false)] }),
+        both,
+      ),
+    ).toBe("waiting");
+    const idle = recordSnapshot({
+      state: "lobby",
+      take_index: -1,
+      participants: [host],
+    });
+    const opts = { fetchedAfterStop: false, unsaved: null };
+    expect(status({ ...idle, comments: [comment("c1", true)] }, [], opts)).toBe(
+      "ready",
+    );
+    expect(status({ ...idle, comments: [comment("c1")] }, [], opts)).toBe(
+      "waiting",
+    );
+  });
+
   describe("the server's counts", () => {
     it("waits while a take is saving or not on the timeline, and fails on a stalled recording", () => {
       expect(status(room(), both, { unsaved: { ...SAVED, saving: 1 } })).toBe(

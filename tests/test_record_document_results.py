@@ -116,7 +116,7 @@ def test_record_service_signal_wire_parity(minimal_project) -> None:
     assert type(snap) is dict
     assert set(snap.keys()) == set(RecordSnapshotWire.__required_keys__)
     assert RecordSnapshotComment.__required_keys__ == frozenset(
-        {"id", "take_index", "recording_ms", "pressed_wall_ms", "author", "body"}
+        {"id", "take_index", "recording_ms", "pressed_wall_ms", "author", "body", "landed"}
     )
     assert TypeAdapter(RecordSnapshotWire).validate_python(snap, strict=True) == snap
 

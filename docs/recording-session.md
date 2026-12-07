@@ -469,7 +469,7 @@ replacement for the OPFS recovery path.
 | Consents | Yes | Yes | No (not recorded) |
 | Start / stop / pause | Yes | No | No (`control` later) |
 | Adds live comments | Yes | Yes | Yes |
-| Sees live comments (pre-landing) | All | Own and markers; others' comments only when the host turns on `guests_see_notes` | All |
+| Sees live comments (in the room, before and after landing) | All | Own and markers; others' comments only when the host turns on `guests_see_notes` | All |
 | Sees saving status ("Saving to project…", "Saved to project") | All participants, per segment | Own, per segment | None (no full-quality recording) |
 | Counts toward | Recorded cap (4) | Recorded cap (4) | Producer cap (2) |
 
@@ -1423,7 +1423,15 @@ WS must not fan out other comments to a guest while it is off.
 
 Stored in `record_live_comments` (same `sync.db`) until landing, keyed by
 client idempotency `id` (`live-…`). Comment commands are also appended to the
-record command log; the snapshot attaches unlanded sqlite rows. At landing each
+record command log; the snapshot attaches the room's sqlite rows, landed or
+not, so a saved take keeps its comments in the room's list for everyone who
+saw them (#5637; before, the list emptied on Saved to project and a guest read
+"No comments yet" as lost). A landed row stays in the room's list even if the
+host later edits or deletes its project comment; discarding the take removes it.
+Each row carries `landed`: clients wait only on rows with `landed` false (End
+room's "Wait for the live comments" hold) and announce only those. Rows come
+take by take in recording order; the list keeps every unlanded row and the
+latest 500 landed ones. At landing each
 becomes a normal `review.comments[]` entry through `add_comment` under
 `ProjectWorkspace.mutate()`
 (undoable) at

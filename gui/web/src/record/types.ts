@@ -4,6 +4,9 @@ import { SAVE_STATE_COPY } from "./saveStatus";
 
 export type { LiveComment } from "./liveCommentQueue";
 
+/** A live comment as the room lists it, saved takes' comments included (#5637). */
+export type RoomComment = LiveComment & { landed?: boolean };
+
 export type RecordRole = "host" | "guest" | "producer";
 export type RecordRoomState = "lobby" | "recording" | "paused" | "stopped";
 export type PauseReason = "host_reconnect";
@@ -123,7 +126,8 @@ export type RecordSnapshot = {
   server_time_ns?: number;
   /** Runtime only: how many people with the producer link are looking in. Absent from an older server. */
   watchers?: number;
-  comments?: LiveComment[];
+  /** The room's comments; `landed` is true once on the timeline (absent from an older server). */
+  comments?: RoomComment[];
   takes?: TakeState[];
   pause_reason?: PauseReason | null;
   host_offline_since_wall_ms?: number | null;
