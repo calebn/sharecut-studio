@@ -106,14 +106,21 @@ describe("SavePopover words", () => {
     expect(actions(dialog)).not.toContain("Retry");
   });
 
-  it("says what is waiting for a guest", () => {
+  it("says what is waiting to send to the host for a guest", () => {
     const { dialog } = open({
       state: "waiting",
       waiting: 2,
     });
     expect(dialog).toHaveAccessibleName("Not saved yet");
     expect(dialog).toHaveTextContent(
-      "2 changes are waiting to reach the host. They are kept on this device and send on their own.",
+      "2 changes are waiting to send to the host. They are kept on this device and send on their own.",
+    );
+  });
+
+  it("says one waiting change for a guest in the singular", () => {
+    const { dialog } = open({ state: "waiting", waiting: 1 });
+    expect(dialog).toHaveTextContent(
+      "1 change is waiting to send to the host. It is kept on this device and sends on its own.",
     );
   });
 

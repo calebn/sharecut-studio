@@ -165,12 +165,12 @@ type Story = StoryObj<GuestReviewProps>;
 
 export const Offline: Story = {
   args: {
-    save: { state: "offline" },
+    save: { state: "offline", waiting: 1 },
     queue: { items: [COMMENT], content: guestContent(false) },
   },
   play: async ({ canvasElement }) => {
     const view = within(canvasElement);
-    await expect(view.getByText("Offline")).toBeInTheDocument();
+    await expect(view.getByText("1 waiting")).toBeInTheDocument();
     await expectNoBanner(canvasElement);
   },
 };
