@@ -28,7 +28,12 @@ export type LeaveExit = {
 export type RecordDockMode =
   | ({ kind: "controls" } & LeaveExit)
   | ({ kind: "status"; text: ReactNode } & LeaveExit)
-  | ({ kind: "done"; text: ReactNode } & LeaveExit);
+  | ({
+      kind: "done";
+      text: ReactNode;
+      /** A take went wrong: the line is a status, which the save announcer never carries. */
+      problem?: true;
+    } & LeaveExit);
 
 const CONTROLS: RecordDockMode = { kind: "controls" };
 
@@ -198,7 +203,12 @@ export function RecordDock({
   if (dock.kind !== "controls") {
     center = (
       <>
-        <div className="sys-dock-status">{dock.text}</div>
+        <div
+          className="sys-dock-status"
+          role={dock.kind === "done" && dock.problem ? "status" : undefined}
+        >
+          {dock.text}
+        </div>
         {dock.kind === "done" ? notes : null}
       </>
     );

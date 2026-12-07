@@ -118,6 +118,25 @@ describe("RecordDock", () => {
     expect(onDone).toHaveBeenCalledOnce();
   });
 
+  it("speaks a lost take as a status, and leaves a plain save to the save announcer", () => {
+    const text = "Take 2 wasn't recorded on this device. Let Maya know.";
+    const { rerender } = render(
+      <RecordDock seat="guest" dock={{ kind: "done", text, problem: true }} />,
+    );
+    expect(screen.getByRole("status")).toHaveTextContent(text);
+    rerender(
+      <RecordDock
+        seat="guest"
+        dock={{ kind: "done", text: "Saved to project." }}
+      />,
+    );
+    expect(screen.queryByRole("status")).toBeNull();
+    rerender(
+      <RecordDock seat="guest" dock={{ kind: "status", text: "Saving" }} />,
+    );
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
   describe("a Leave with a warning", () => {
     afterEach(() => vi.useRealTimers());
     const warning = "Leaving stops recording here.";

@@ -309,6 +309,7 @@ function roomDock(
   if (phase.kind === "partly-saved") {
     return {
       kind: "done",
+      problem: true,
       text: `Part of take ${phase.take} is missing. ${clockText(phase.keptSec)} of ${clockText(phase.takeSec)} is saved to the project. Let ${host} know.`,
       ...exit,
     };
@@ -316,6 +317,7 @@ function roomDock(
   if (phase.kind === "not-recorded") {
     return {
       kind: "done",
+      problem: true,
       text: `Take ${phase.take} wasn't recorded on this device. Let ${host} know.`,
       ...exit,
     };
