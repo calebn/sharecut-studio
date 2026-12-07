@@ -220,6 +220,30 @@ async function retryKeepsTheStage(
   await rename(page, name);
   const status = saveStatus(page);
   await expect(status).toContainText("Save failed", { timeout: 10000 });
+  if (page.viewportSize()!.width < 420) {
+    const failedFit = await page.evaluate(() => ({
+      words: document.querySelector(".sys-save-text")!.getBoundingClientRect()
+        .width,
+      title: document
+        .querySelector(".sys-header-title")!
+        .getBoundingClientRect().width,
+      undo:
+        document
+          .querySelector(".sys-header-history > :first-child")
+          ?.getBoundingClientRect().width ?? 0,
+      redo:
+        document
+          .querySelector(".sys-header-history > :last-child")
+          ?.getBoundingClientRect().width ?? 0,
+    }));
+    expect(failedFit.words).toBeGreaterThan(20);
+    expect(failedFit.undo, "Undo stays at 390 px").toBeGreaterThan(0);
+    expect(failedFit.redo, "Redo steps aside").toBe(0);
+    expect(
+      failedFit.title,
+      "the Project name keeps 120 px",
+    ).toBeGreaterThanOrEqual(120);
+  }
   await expect(activeStage(page)).toContainText("Edit");
   const before = sent;
   failing = false;
@@ -232,6 +256,12 @@ async function retryKeepsTheStage(
   expect(sent, "Retry sends the kept change again").toBeGreaterThan(before);
   await expect(status).toContainText("Saved", { timeout: 15000 });
   await expect(saveLight(page)).toBeFocused();
+  if (page.viewportSize()!.width < 420) {
+    await expect(
+      page.locator(".sys-header-history > :last-child"),
+      "Redo is back after Saved",
+    ).toBeVisible();
+  }
   await expect(activeStage(page)).toContainText("Edit");
   await expect(page.getByRole("main", { name: "Edit" })).toBeVisible();
   const restored = page.waitForResponse(COMMAND, { timeout: 15000 });
@@ -268,13 +298,21 @@ test.describe("Retry on a failed save, phone", () => {
   test("sends the kept change again and stays on Edit, light", async ({
     page,
   }) => {
-    await retryKeepsTheStage(page, "light", "Retry phone light");
+    await retryKeepsTheStage(
+      page,
+      "light",
+      "Retry phone light · the long way round, part two",
+    );
   });
 
   test("sends the kept change again and stays on Edit, dark", async ({
     page,
   }) => {
-    await retryKeepsTheStage(page, "dark", "Retry phone dark");
+    await retryKeepsTheStage(
+      page,
+      "dark",
+      "Retry phone dark · the long way round, part two",
+    );
   });
 });
 
@@ -282,6 +320,8 @@ const SWEEP = [
   { width: 320, root: 16 },
   { width: 360, root: 16 },
   { width: 390, root: 16 },
+  { width: 412, root: 16 },
+  { width: 414, root: 16 },
   { width: 430, root: 16 },
   { width: 700, root: 16 },
   { width: 820, root: 16 },
@@ -310,7 +350,10 @@ test.describe("A failed save never overflows the header", () => {
           body: JSON.stringify({ detail: "disk full" }),
         }),
       );
-      await rename(page, `Sweep ${width} ${root}`);
+      await rename(
+        page,
+        `Sweep ${width} ${root} · the long way round, part two`,
+      );
       const status = saveStatus(page);
       await expect(status).toContainText("Save failed", { timeout: 10000 });
       const fit = await page.evaluate(() => {
@@ -330,15 +373,47 @@ test.describe("A failed save never overflows the header", () => {
             document.documentElement.clientWidth,
           farthest: Math.max(...right),
           wordsWidth: words.width,
+          title: document
+            .querySelector(".sys-header-title")!
+            .getBoundingClientRect().width,
+          history:
+            document
+              .querySelector(".sys-header-history")
+              ?.getBoundingClientRect().width ?? 0,
+          redo:
+            document
+              .querySelector(".sys-header-history > :last-child")
+              ?.getBoundingClientRect().width ?? 0,
+          short: document.querySelector(".sys-header-short") !== null,
           viewport: document.documentElement.clientWidth,
         };
       });
       expect(fit.scrolls).toBe(false);
       expect(fit.pageScrolls).toBe(false);
       expect(fit.farthest).toBeLessThanOrEqual(fit.viewport + 0.5);
-      const roomy = width / root >= 26;
-      if (roomy && width < 700) expect(fit.wordsWidth).toBeGreaterThan(20);
-      if (width / root < 26) expect(fit.wordsWidth).toBeLessThan(5);
+      const rem = width / root;
+      const phone = width <= 767;
+      const words = phone ? rem > 20 && (!fit.short || rem >= 26) : rem >= 26;
+      if (words && phone) expect(fit.wordsWidth).toBeGreaterThan(20);
+      if (words && phone && !fit.short && rem <= 36) {
+        expect(
+          fit.title,
+          "the Project name keeps 120 px",
+        ).toBeGreaterThanOrEqual(120);
+      }
+      if (!words) expect(fit.wordsWidth).toBeLessThan(5);
+      if (phone && fit.short && rem > 20) {
+        expect(fit.history, "a short frame keeps the history").toBeGreaterThan(
+          0,
+        );
+      } else if (phone && rem > 20 && rem < 26) {
+        expect(fit.redo, "Redo steps aside").toBe(0);
+        if (rem < 22.25) expect(fit.history, "Undo steps aside").toBe(0);
+        else expect(fit.history, "Undo stays").toBeGreaterThan(0);
+      } else if (phone && rem >= 26) {
+        expect(fit.history).toBeGreaterThan(0);
+        expect(fit.redo).toBeGreaterThan(0);
+      }
       await expect(saveLight(page)).toBeVisible();
       const dialog = await openPopover(page);
       const retry = dialog.getByRole("button", { name: "Retry", exact: true });
@@ -439,7 +514,7 @@ for (const { width, height } of [
       hasTouch: true,
     });
 
-    test("keeps the project name 120 px wide, the same saved and failed", async ({
+    test("keeps the project name 120 px wide, saved and failed", async ({
       page,
       context,
     }) => {
@@ -449,7 +524,10 @@ for (const { width, height } of [
       await openPhone(other, { failed: true });
       const failed = await titleWidth(other);
       expect(saved).toBeGreaterThanOrEqual(120);
-      expect(failed).toBe(saved);
+      expect(
+        failed,
+        "a failed save never narrows the name",
+      ).toBeGreaterThanOrEqual(saved);
       for (const view of [page, other]) {
         await expect(view.locator(".sys-header-right")).toHaveCount(0);
         expect(await pageScrolls(view)).toBe(false);
