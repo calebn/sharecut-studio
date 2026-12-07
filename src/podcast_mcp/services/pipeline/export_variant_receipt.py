@@ -223,12 +223,7 @@ def admit_bundle(directory: Path, bundle_id: str) -> AdmittedBundle:
         raise InvalidReceipt("unsafe bundle")
     raw_record = _json(directory / "receipt.json")
     try:
-        json.dumps(
-            raw_record,
-            ensure_ascii=False,
-            allow_nan=False,
-            separators=(",", ":"),
-        ).encode("utf-8")
+        json.dumps(raw_record, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode()
     except UnicodeEncodeError as exc:
         raise InvalidReceipt("receipt is not valid UTF-8 JSON text") from exc
     record = _Receipt.model_validate(raw_record)
@@ -273,11 +268,16 @@ def admit_bundle(directory: Path, bundle_id: str) -> AdmittedBundle:
     if hashlib.sha256(_canonical_json(identity)).hexdigest() != bundle_id:
         raise InvalidReceipt("bundle identity mismatch")
     raw_qc = record.qc
-    measured = {
-        key: float(value) if value is not None else None for key, value in raw_qc.measured.items()
-    }
+    measured = {k: float(v) if v is not None else None for k, v in raw_qc.measured.items()}
     limiter = raw_qc.limiter.model_dump() if raw_qc.limiter else None
-    issues = master_qc_issues(measured, master, limits, limiter)
+    issues = master_qc_issues(
+        measured,
+        master,
+        limits,
+        limiter,
+        normalization_type=raw_qc.normalization_type,
+        plan=raw_qc.plan,
+    )
     if (
         any(measured.get(key) is None for key in ("integrated_lufs", "true_peak_db"))
         or raw_qc.target != record.master_target

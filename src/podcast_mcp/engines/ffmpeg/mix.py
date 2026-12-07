@@ -2,17 +2,21 @@ from __future__ import annotations
 
 import logging
 import re
+import wave
 from contextlib import ExitStack
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from podcast_mcp.engines import render_clock
 from podcast_mcp.engines.ffmpeg import runtime
+from podcast_mcp.engines.mastering import safety_limiter_af
 from podcast_mcp.engines.media_seek import MediaSeek
 from podcast_mcp.engines.mix_spans import quiet_spans
 from podcast_mcp.util.atomic_json import copy_file_atomic, write_text_atomic
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.parallel import run_parallel
+from podcast_mcp.util.process import CalledProcessError, SpawnUnavailableError
+from podcast_mcp.util.wav import open_wav
 
 if TYPE_CHECKING:
     from podcast_mcp.engines.ffmpeg.host import FFmpegSelf
@@ -21,9 +25,14 @@ log = logging.getLogger("podcast_mcp.engines.ffmpeg")
 
 
 def logged_headroom_trim_db(true_peak_db: float | None, ceiling_db: float) -> float:
-    """``headroom_trim_db``, logging when the mix is trimmed."""
+    """``headroom_trim_db``, logging when the mix is trimmed or peak inspection failed."""
     trim = headroom_trim_db(true_peak_db, ceiling_db)
-    if trim < 0:
+    if true_peak_db is None:
+        log.warning(
+            "mix true peak not measured; peak inspection failed, applying safety limiter at %s dBTP to guard against clipping",
+            ceiling_db,
+        )
+    elif trim < 0:
         log.info("mix peaks at %s dBTP; trimmed %s dB to %s dBTP", true_peak_db, trim, ceiling_db)
     return trim
 
@@ -210,14 +219,41 @@ class MixMixin:
             "[out]",
         ]
 
+    def _mix_sample_rate(self: FFmpegSelf, track_wavs: list[tuple[Path, float]]) -> int:
+        """Sample rate of the mix graph (first readable input, else 48 kHz)."""
+        for path, _ in track_wavs:
+            try:
+                with open_wav(path) as audio:
+                    rate = audio.getframerate()
+                    if rate > 0:
+                        return rate
+            except (wave.Error, EOFError):
+                if path.is_file():
+                    try:
+                        rate = self.probe(path).sample_rate
+                        if rate > 0:
+                            return rate
+                    except (CalledProcessError, SpawnUnavailableError, OSError, ValueError):
+                        continue
+            except OSError:
+                continue
+        return 48000
+
     def _sum_tracks(
         self: FFmpegSelf,
         track_wavs: list[tuple[Path, float]],
         output_path: Path,
         *,
         trim_db: float = 0.0,
+        safety_ceiling_db: float | None = None,
     ) -> None:
-        tail = f"volume={trim_db}dB" if trim_db else None
+        tail_parts: list[str] = []
+        if trim_db:
+            tail_parts.append(f"volume={trim_db}dB")
+        if safety_ceiling_db is not None:
+            rate = self._mix_sample_rate(track_wavs)
+            tail_parts.append(safety_limiter_af(float(safety_ceiling_db), rate))
+        tail = ",".join(tail_parts) if tail_parts else None
         with ExitStack() as stack:
             cmd = [self.ffmpeg, "-y", *self._sum_graph(track_wavs, tail, stack), str(output_path)]
             render_clock.spawn_or_too_long(runtime.run, cmd, check=True, capture_output=True)
@@ -277,12 +313,16 @@ class MixMixin:
         *,
         peak_ceiling_db: float | None = None,
         trim_db: float | None = None,
+        safety_ceiling_db: float | None = None,
     ) -> Path:
         """Sum tracks at unity after each one's gain (never 1/N).
 
         With ``peak_ceiling_db``, trim the whole mix by ``peak_trim_db`` so it peaks at or
-        below the ceiling (never up); no intermediate file. With ``trim_db``, sum at that
-        trim instead: a window of a longer mix plays at the trim measured over all of it.
+        below the ceiling (never up); no intermediate file. When the true peak cannot be
+        measured, a 4x-oversampled safety limiter at ``peak_ceiling_db`` guards against
+        clipping. With ``trim_db``, sum at that trim instead: a window of a longer mix plays
+        at the trim measured over all of it. ``safety_ceiling_db`` applies the same safety
+        limiter on the ``trim_db`` path when peak inspection returned None.
         """
         if peak_ceiling_db is not None and trim_db is not None:
             raise CodedValueError(
@@ -294,8 +334,12 @@ class MixMixin:
                 "no tracks to mix. Pass at least one track.", code="missing_argument"
             )
         if peak_ceiling_db is not None:
-            trim_db = self.peak_trim_db(track_wavs, float(peak_ceiling_db))
-        if trim_db is None:
+            ceiling = float(peak_ceiling_db)
+            peak = self.mix_peak_db(track_wavs, ceiling)
+            trim_db = logged_headroom_trim_db(peak, ceiling)
+            if peak is None and safety_ceiling_db is None:
+                safety_ceiling_db = ceiling
+        if trim_db is None and safety_ceiling_db is None:
             if len(track_wavs) == 1:
                 wav, gain_db = track_wavs[0]
                 if float(gain_db) == 0.0:
@@ -304,7 +348,12 @@ class MixMixin:
                 return self.apply_gain(wav, output_path, float(gain_db))
             self._sum_tracks(track_wavs, output_path)
             return output_path
-        self._sum_tracks(track_wavs, output_path, trim_db=trim_db)
+        self._sum_tracks(
+            track_wavs,
+            output_path,
+            trim_db=trim_db or 0.0,
+            safety_ceiling_db=safety_ceiling_db,
+        )
         return output_path
 
     def mix_peak_db(
@@ -318,12 +367,7 @@ class MixMixin:
         """
         spans = quiet_spans(track_wavs, ceiling_db)
         peaks = run_parallel(spans, lambda span: self._sum_true_peak_db(track_wavs, span))
-        peak = None if None in peaks else max(p for p in peaks if p is not None)
-        if peak is None:
-            log.warning(
-                "mix true peak not measured; mixing untrimmed (ceiling %s dBTP)", ceiling_db
-            )
-        return peak
+        return None if None in peaks else max(p for p in peaks if p is not None)
 
     def peak_trim_db(
         self: FFmpegSelf, track_wavs: list[tuple[Path, float]], ceiling_db: float

@@ -602,7 +602,12 @@ def test_cache_refuses_bundle_with_consistent_failed_qc(prepared):
     qc = record["qc"]
     qc["measured"]["integrated_lufs"] = -36.0
     qc["issues"] = master_qc_issues(
-        qc["measured"], MasterTarget(**qc["target"]), MasterQcLimits(**qc["limits"]), qc["limiter"]
+        qc["measured"],
+        MasterTarget(**qc["target"]),
+        MasterQcLimits(**qc["limits"]),
+        qc["limiter"],
+        normalization_type=qc["normalization_type"],
+        plan=qc["plan"],
     )
     assert qc["issues"]
     qc["within_tolerance"] = False

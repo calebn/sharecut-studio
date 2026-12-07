@@ -20,6 +20,7 @@ from podcast_mcp.engines.mastering import (
     LimiterReport,
     LoudnormPlan,
     MasterResult,
+    effective_loudnorm_lra,
     limiter_af,
     plan_master,
 )
@@ -236,11 +237,12 @@ class LoudnessMixin:
 
         Pass 1 is ebur128 (I, TP, LRA, gate threshold), and ``plan_master`` picks
         the plan from it. The loudnorm plan is pass 2: loudnorm in linear mode with
-        those values. loudnorm still falls back to dynamic mode when ``LRA > lra``
-        (or the measured LRA is 0); ``normalization_type`` says which ran. The
-        limiter plan, for a gain that would push peaks over the ceiling, runs
-        ``_limit_to_target``. FFmpeg's loudnorm upsamples to 192 kHz for true-peak
-        work; without an explicit ``-ar``/``-ac`` that rate would leak into
+        those values and effective LRA raised up to ``MAX_LOUDNORM_LRA`` so natural
+        multi-guest range stays linear. loudnorm still falls back to dynamic mode
+        when LRA exceeds that ceiling (or measured LRA is 0); ``normalization_type``
+        says which ran. The limiter plan, for a gain that would push peaks over the
+        ceiling, runs ``_limit_to_target``. FFmpeg's loudnorm upsamples to 192 kHz for
+        true-peak work; without an explicit ``-ar``/``-ac`` that rate would leak into
         mastered/export WAVs.
 
         ``on_measure_progress`` reports pass 1 (ebur128) and ``on_progress`` each
@@ -277,17 +279,26 @@ class LoudnessMixin:
                 render=render,
             )
             return MasterResult(output_path, plan, stats, None, limiter)
-        base = f"loudnorm=I={integrated_lufs}:TP={true_peak_db}:LRA={lra}"
-        if stats is None or (isinstance(plan, LoudnormPlan) and not plan.two_pass):
-            af = f"{base}:print_format=json"
+        two_pass_linear = stats is not None and isinstance(plan, LoudnormPlan) and plan.two_pass
+        if not two_pass_linear or stats is None:
+            target_lra = lra
+            af = f"loudnorm=I={integrated_lufs}:TP={true_peak_db}:LRA={lra}:print_format=json"
         else:
+            target_lra = effective_loudnorm_lra(lra, stats.get("input_lra"))
             af = (
-                f"{base}:measured_I={stats['input_i']}:measured_TP={stats['input_tp']}:"
+                f"loudnorm=I={integrated_lufs}:TP={true_peak_db}:LRA={target_lra}:"
+                f"measured_I={stats['input_i']}:measured_TP={stats['input_tp']}:"
                 f"measured_LRA={stats['input_lra']}:measured_thresh={stats['input_thresh']}:"
                 f"offset={stats['target_offset']}:linear=true:print_format=json"
             )
         report = _loudnorm_json(render(input_path, output_path, af, *delivery)) or {}
         norm = report.get("normalization_type")
+        if two_pass_linear and stats is not None and norm == "dynamic":
+            log.warning(
+                "loudnorm fell back to dynamic mode (input_lra=%s, target_lra=%s)",
+                stats.get("input_lra"),
+                target_lra,
+            )
         return MasterResult(output_path, plan, stats, str(norm) if norm else None, None)
 
     def _limit_to_target(
