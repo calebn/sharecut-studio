@@ -11,7 +11,6 @@ export type HistoryAvailability = {
   canRedo: boolean;
   undoReason?: string;
   redoReason?: string;
-  /** The step Undo would take back, in plain words. */
   undoStep?: string;
 };
 

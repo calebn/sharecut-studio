@@ -27,6 +27,7 @@ import {
   historyStepContext,
   historyStepPlace,
   isRootStep,
+  ROOT_LABEL,
 } from "../utils/historyStepLabel";
 import { relativeTime } from "../utils/relativeTime";
 import { CorrectionReport } from "./CorrectionReport";
@@ -50,10 +51,7 @@ const START_ROW: HistoryRow = {
   group: { kind: "snapshot", label: "initial" },
   index: -1,
   key: "s-start",
-  label: historyStep(
-    { kind: "snapshot", label: "initial" },
-    historyStepContext(null),
-  ).label,
+  label: ROOT_LABEL,
   root: true,
   undone: false,
 };
@@ -152,7 +150,7 @@ export function HistoryPanel() {
   const keys = useMemo(() => rows.map((row) => row.key), [rows]);
   const selectedIndex = selectedKey === null ? -1 : keys.indexOf(selectedKey);
   const selectedGroup = rows[selectedIndex]?.group;
-  const tick = useIntervalTick(TIME_REFRESH_MS, true);
+  useIntervalTick(TIME_REFRESH_MS, true);
   const correctionId =
     !guest &&
     selectedGroup?.operation === "precorrect_transcript" &&
@@ -252,8 +250,7 @@ export function HistoryPanel() {
     const here = hereKey === key;
     const rowClass = `history-row${clickable ? " clickable" : ""}${selected ? " selected" : ""}${row.undone ? " history-row--undone" : ""}`;
     const at = g.created_at ? new Date(g.created_at) : null;
-    const age =
-      tick >= 0 && at ? relativeTime(g.created_at ?? null, new Date()) : "";
+    const age = at ? relativeTime(g.created_at ?? null, new Date()) : "";
     const rowBody = (
       <>
         <span className="history-kind" aria-hidden="true">

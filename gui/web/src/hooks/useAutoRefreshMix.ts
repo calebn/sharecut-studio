@@ -15,9 +15,7 @@ import { useStaleRenderBreakdown } from "./useStaleRenderBreakdown";
 
 /** Quiet time after an edit during a burst before the trailing mix rebuild runs. */
 export const AUTO_MIX_DEBOUNCE_MS = 1500;
-/** Waits before each retry of a rebuild that failed or left the mix behind. */
 export const AUTO_MIX_RETRY_MS: readonly number[] = [1000, 2000, 4000];
-/** Wait before asking again after another run held the slot. */
 const BUSY_RECHECK_MS = 1000;
 const STILL_BEHIND = "The mix is still out of date.";
 
@@ -55,14 +53,12 @@ function failureReason(result: ExecuteResult | undefined): string | null {
  * `render.refreshMix` the manual command runs; playback keeps using the live
  * per-track audio or the last good mix while it runs.
  *
- * A state is the mix's stale key plus the document's edit head, so a mute or
- * level change that lands while an earlier rebuild ran is a new state. No
- * rebuild starts while an edit is still being saved, so it never races the
- * save. A single quiet change starts rebuilding at once (leading edge). Rapid
+ * A single quiet change starts rebuilding immediately (leading edge). Rapid
  * follow-up changes within `AUTO_MIX_DEBOUNCE_MS` cooperatively cancel any
  * in-flight automatic rebuild (never a manual one) and coalesce into one
- * trailing rebuild. A rebuild that fails, or leaves the same state behind, is
- * retried after `AUTO_MIX_RETRY_MS`; then the player says it could not update.
+ * trailing rebuild. No rebuild starts while an edit is still saving. A failed
+ * rebuild retries after each `AUTO_MIX_RETRY_MS` wait, then the player says
+ * the mix could not update.
  */
 export function useAutoRefreshMix(enabled: boolean): void {
   const project = useDawStore((s) => s.project);

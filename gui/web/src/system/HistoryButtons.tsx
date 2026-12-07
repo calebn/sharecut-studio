@@ -8,7 +8,6 @@ export type HistoryButtonsProps = {
   canUndo?: boolean;
   canRedo?: boolean;
   undoReason?: string;
-  /** Names the step Undo takes back, so its tooltip reads "Undo Muted track Host". */
   undoStep?: string;
   redoReason?: string;
   undoHint?: CoachHint;
@@ -35,6 +34,11 @@ export function HistoryButtons({
   narrowRedo?: boolean;
 }) {
   const historyPress = useLongPress(() => onHistory?.());
+  const undoTitle = loading
+    ? undefined
+    : canUndo
+      ? undoStep && `Undo ${undoStep}${hintOf(verbOf("undo"))}`
+      : undoReason;
   return (
     <span
       className={
@@ -62,10 +66,7 @@ export function HistoryButtons({
         <VerbButton
           verb="undo"
           disabled={loading || !canUndo}
-          {...(loading || canUndo ? {} : { title: undoReason })}
-          {...(!loading && canUndo && undoStep
-            ? { title: `Undo ${undoStep}${hintOf(verbOf("undo"))}` }
-            : {})}
+          {...(undoTitle ? { title: undoTitle } : {})}
           onClick={onUndo}
         />
       </CoachTip>

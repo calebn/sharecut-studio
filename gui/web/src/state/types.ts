@@ -38,7 +38,6 @@ export type KnownPerson = {
 
 export type HelpStep = "menu" | "report" | "reports";
 
-/** What the automatic mix rebuild gave up on: the state of the mix and why it failed. */
 export type MixRefreshFailure = {
   epoch: number;
   key: string;
@@ -455,7 +454,6 @@ export interface DawState {
   renderPreviewBusy: boolean;
   renderPreviewManual: boolean;
   renderPreviewOwnJobId: string | null;
-  /** The automatic mix rebuild gave up on this state of the project. Cleared on success, a new state or Retry. */
   mixRefreshFailed: MixRefreshFailure | null;
   /** Audio import / track ingest in flight. */
   ingestBusy: boolean;

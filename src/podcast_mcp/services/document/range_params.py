@@ -16,7 +16,6 @@ EXCERPT_MAX_CHARS = 40
 def range_excerpt(
     project: EpisodeProject, targets: Sequence[ExactRangeTarget], defaults: EffectiveConfig
 ) -> str | None:
-    """The words spoken in the range, shortened to ``EXCERPT_MAX_CHARS`` plus an ellipsis, or None."""
     for target in targets:
         parts = [(span.start, span.end) for span in target.intervals]
         for track_id in target.track_ids:
@@ -43,7 +42,6 @@ def range_edit_params(
     action_id: str,
     defaults: EffectiveConfig,
 ) -> dict[str, Any]:
-    """History params for a range edit, read before the mutation changes the timeline."""
     params: dict[str, Any] = {"action_id": action_id, "action": action}
     spans = [span for target in targets for span in target.intervals]
     if spans:

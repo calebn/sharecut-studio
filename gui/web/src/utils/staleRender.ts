@@ -4,9 +4,7 @@ import { projectHasSourceAudio } from "./projectMedia";
 
 /** Mix-freshness copy shared by the transport pill, status bar and phone chip. */
 export const MIX_STALE_LABEL = "Mix out of date";
-/** The automatic rebuild gave up; the edited stems keep playing meanwhile. */
 export const MIX_FAILED_LABEL = "Couldn't update mix";
-export const MIX_UPDATING_LABEL = "Updating mix";
 export const MIX_FRESH_LABEL = "Mix up to date";
 /** Shown until the project has loaded: freshness is unknown, so never claim it. */
 export const MIX_CHECKING_LABEL = "Checking mix…";

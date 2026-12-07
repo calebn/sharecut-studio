@@ -12,7 +12,6 @@ export type HistoryStepContext = {
 
 export type HistoryStep = { label: string; hidden: boolean };
 
-/** Operations whose server title already reads in plain words. */
 const PLAIN_SERVER_TITLES: ReadonlySet<string> = new Set([
   "record_land",
   "skip_session_suggestion",
@@ -23,7 +22,7 @@ const PLAIN_SERVER_TITLES: ReadonlySet<string> = new Set([
 const MINUS = "−";
 const EN_DASH = "–";
 const FALLBACK_LABEL = "Changed the episode";
-const ROOT_LABEL = "Started the episode";
+export const ROOT_LABEL = "Started the episode";
 
 export function historyStepContext(
   project: Pick<ProjectView, "tracks"> | null | undefined,
@@ -75,7 +74,6 @@ function rangeLabel(verb: string, params: Record<string, unknown>): string {
   return verb;
 }
 
-/** Where the project's head sits against a step: its after-entry for an edit, its own entry for a snapshot. */
 export function historyStepPlace(
   history: ProjectView["history"],
   group: HistoryGroup,
@@ -86,12 +84,10 @@ export function historyStepPlace(
     : entryPlace(history, id as HistoryEntryId);
 }
 
-/** True for the entry every project starts with. */
 export function isRootStep(group: HistoryGroup): boolean {
   return operationOf(group) === "initial";
 }
 
-/** One saved step in plain words, or hidden when it is not an edit the person made. */
 export function historyStep(
   group: HistoryGroup,
   ctx: HistoryStepContext,
@@ -130,15 +126,13 @@ export function historyStep(
         rangeLabel(params.action === "mute" ? "Muted" : "Cut", params),
       );
     default:
-      break;
+      return shown(
+        (PLAIN_SERVER_TITLES.has(operation) ? text(group.title) : null) ??
+          sentence(operation),
+      );
   }
-  return shown(
-    (PLAIN_SERVER_TITLES.has(operation) ? text(group.title) : null) ??
-      sentence(operation),
-  );
 }
 
-/** The row "You are here" marks: the newest visible step the project holds, or null at the very start. */
 export function historyHereIndex(
   history: ProjectView["history"],
   ctx: HistoryStepContext,
@@ -155,7 +149,6 @@ export function historyHereIndex(
   return null;
 }
 
-/** The label of the step Undo would take back, or undefined when there is none. */
 export function undoStepLabel(
   project: ProjectView | null | undefined,
 ): string | undefined {
