@@ -1595,6 +1595,15 @@ describe("AppHeader undo hint", () => {
     expect(onDismiss).toHaveBeenCalledOnce();
   });
 
+  it("dismisses on a press of the note itself, so a tip over the content never traps a tap", async () => {
+    const onUndo = vi.fn();
+    const onDismiss = vi.fn();
+    setup({ onUndo, undoHint: { ...HINT, onDismiss } });
+    await userEvent.click(screen.getByRole("note"));
+    expect(onDismiss).toHaveBeenCalledOnce();
+    expect(onUndo).not.toHaveBeenCalled();
+  });
+
   it("has no accessibility violations while shown", async () => {
     const { container } = setup({ undoHint: HINT });
     await expectNoA11yViolations(container);

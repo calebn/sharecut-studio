@@ -53,6 +53,7 @@ export function HistoryButtons({
         text={undoHint?.text ?? ""}
         shown={undoHint?.shown ?? false}
         onDismiss={undoHint?.onDismiss}
+        onPress={undoHint?.onDismiss}
       >
         <VerbButton
           verb="undo"
