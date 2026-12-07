@@ -569,6 +569,11 @@ export function AppHeader({
       <div
         className="sys-app-header"
         data-player-history={historyInPlayer || undefined}
+        data-project-unavailable={
+          (save?.state === "failed" &&
+            save.failure === "project-unavailable") ||
+          undefined
+        }
       >
         <div className="sys-header-left">
           {guest ? (
@@ -598,7 +603,9 @@ export function AppHeader({
               people={menuPeople}
             />
           )}
-          {loading || !save ? null : <SaveIndicator {...save} />}
+          {loading || !save || (!canEdit && save.state === "saved") ? null : (
+            <SaveIndicator {...save} />
+          )}
           {canEdit && !historyInPlayer ? (
             <HistoryButtons
               loading={loading}

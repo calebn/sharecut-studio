@@ -164,6 +164,44 @@
   block-size: 1rem;
 }
 
+:root:not([data-shell="phone"]) .sys-save {
+  margin-inline: calc(-1 * var(--space-1));
+}
+
+@container sys-app-header (width > 40rem) {
+  .sys-save {
+    margin-inline: calc(-1 * var(--space-1));
+  }
+}
+
+.sys-header-guest ~ .sys-save {
+  margin-inline-start: var(--space-3);
+}
+
+.sys-save--just svg {
+  color: var(--color-text-primary);
+}
+
+.sys-save-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  min-inline-size: 1.5rem;
+  min-block-size: 1.5rem;
+  padding: 0 var(--space-1);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.sys-save-btn:hover {
+  background: var(--color-hover);
+}
+
 .sys-save-short,
 .sys-save-count {
   display: none;
@@ -173,8 +211,6 @@
   font-family: var(--font-family-mono);
 }
 
-/* Compact (the prop, or the App header on a phone): glyph, count and Retry.
-   Download a copy leaves; the text stays for assistive tech. */
 .sys-save--compact .sys-save-text,
 .sys-app-header-host[data-header-trim~="save"] .sys-save-text {
   position: absolute;
@@ -186,10 +222,6 @@
   white-space: nowrap;
 }
 
-.sys-save--compact .sys-save-download {
-  display: none;
-}
-
 .sys-save--compact .sys-save-short,
 .sys-save--compact .sys-save-count,
 .sys-app-header-host[data-header-trim~="save"] .sys-save-short,
@@ -197,10 +229,21 @@
   display: inline;
 }
 
-.sys-save-alert {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
+.sys-save-popover {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.sys-save-popover-note {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+}
+
+.sys-save-popover-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
 }
 
 /* Stage bar */
@@ -518,6 +561,11 @@
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.sys-app-header[data-project-unavailable] .sys-header-title,
+.sys-app-header[data-project-unavailable] .sys-header-project {
+  color: var(--color-text-secondary);
 }
 
 .sys-header-menu {
@@ -839,8 +887,9 @@ button.sys-version-line {
     white-space: nowrap;
   }
 
-  .sys-header-left .sys-save-download {
-    display: none;
+  :root[data-shell="phone"] .sys-header-left .sys-save-btn {
+    min-inline-size: var(--touch-min);
+    min-block-size: var(--touch-min);
   }
 
   .sys-header-left .sys-save-short,
@@ -882,23 +931,6 @@ button.sys-version-line {
   }
 }
 
-/* A failed save puts Retry beside Undo and Redo, which leaves the title nothing
-   at 360. On the phone the right side gives way as it does under 20 rem (the
-   Project menu keeps people, Invite and search). A guest link has no Project
-   menu, so it keeps its search button. */
-@container sys-app-header (max-width: 36rem) {
-  :root[data-shell="phone"]
-    .sys-app-header:has(.sys-save--failed):not(:has(.sys-header-guest))
-    .sys-header-right {
-    display: none;
-  }
-
-  :root[data-shell="phone"]
-    .sys-app-header:has(.sys-save--failed):not(:has(.sys-header-guest)) {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
 /* Large text on a small phone leaves a header under 20 rem: four 44 px
    controls do not fit a row. People, Invite and search give way (the Project
    menu and the palette keep them), and what is left wraps instead of crushing
@@ -919,6 +951,10 @@ button.sys-version-line {
   .sys-header-left > .sys-header-menu,
   .sys-header-left > .sys-header-guest {
     flex: 1 1 6rem;
+  }
+
+  .sys-header-left > .sys-header-guest:has(~ .sys-save) {
+    flex-basis: 4rem;
   }
 
   html[data-frame-short]

@@ -79,6 +79,26 @@ function Header(
   );
 }
 
+export const ProjectUnavailable: Story = {
+  render: () => (
+    <Header
+      save={{
+        state: "failed",
+        failure: "project-unavailable",
+        reason: "The project file is missing.",
+      }}
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    await expect(
+      canvasElement.querySelector(".sys-app-header"),
+    ).toHaveAttribute("data-project-unavailable");
+    await expect(
+      within(canvasElement).getByRole("heading", { level: 1 }),
+    ).toHaveTextContent("Episode 14");
+  },
+};
+
 export const Host: Story = {
   render: () => <Header />,
   play: async ({ canvasElement }) => {
