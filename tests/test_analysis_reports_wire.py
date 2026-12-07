@@ -549,7 +549,10 @@ _ASTATS_KEYS = {
 _HUM_KEYS = {
     "dominant_frequency",
     "energy_ratios",
+    "harmonics_detected",
+    "hum_db",
     "hum_detected",
+    "prominence_db",
     "recommendation",
     "threshold_ratio",
 }
@@ -571,6 +574,11 @@ def _assert_full_hum(hum):
     assert set(hum["energy_ratios"]) == {"50hz_ratio", "60hz_ratio"}
     assert all(_is_number(value) for value in hum["energy_ratios"].values())
     assert _is_number(hum["threshold_ratio"])
+    assert hum["hum_db"] is None or _is_number(hum["hum_db"])
+    assert _is_number(hum["prominence_db"])
+    assert isinstance(hum["harmonics_detected"], int) and not isinstance(
+        hum["harmonics_detected"], bool
+    )
 
 
 def test_analyze_cleanup_health_wire(tmp_path):

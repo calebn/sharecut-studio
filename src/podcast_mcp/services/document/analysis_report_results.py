@@ -41,6 +41,9 @@ class HumAnalyzed(TypedDict):
     dominant_frequency: str
     energy_ratios: HumEnergyRatios
     threshold_ratio: float
+    hum_db: float | None
+    prominence_db: float
+    harmonics_detected: int
     recommendation: str | None
 
 

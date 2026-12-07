@@ -85,6 +85,9 @@ def _shape(td: type) -> tuple[set[str], set[str]]:
                 "dominant_frequency",
                 "energy_ratios",
                 "threshold_ratio",
+                "hum_db",
+                "prominence_db",
+                "harmonics_detected",
                 "recommendation",
             },
             set(),
@@ -242,6 +245,9 @@ def test_diagnostics_pins_validate():
         "dominant_frequency": "none",
         "energy_ratios": {"50hz_ratio": 0.1, "60hz_ratio": 0.2},
         "threshold_ratio": 0.5,
+        "hum_db": None,
+        "prominence_db": 0.0,
+        "harmonics_detected": 0,
         "recommendation": None,
     }
     base = {

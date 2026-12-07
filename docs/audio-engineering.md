@@ -276,10 +276,20 @@ recordings — no amount of post-processing removes that at the source.
 
 ## Mains hum detector (`detect_mains_hum`)
 
-FFT-based narrowband energy ratio at 50Hz/60Hz plus the first few harmonics, versus
-total broadband energy. Returns `hum_detected`, the `dominant_frequency` bucket, and a
-plain-language `recommendation` (add a notch, or raise the highpass cutoff) when the
-ratio crosses `threshold_ratio` (default `0.05`).
+Quiet-frame Welch PSD tonal prominence detector at 50 Hz / 60 Hz plus harmonics
+(`k = 1..4`, default `harmonics = 4`). Uses `LevelProfile` 10 ms frame levels to
+isolate contiguous quiet live pauses (`>= 0.5 s` each, `>= 1.5 s` total, trimming
+30 ms next to speech frames) so dialogue energy does not drown out room hum, falling
+back to live frames on short or continuous-speech clips. Computes a high-resolution
+one-sided Welch PSD (`nfft >= 16384`, `df <= 0.5 Hz` at 8 kHz) and measures each
+harmonic's narrowband peak (`±0.35 Hz`) against adjacent sidebands (`±[2, 5] Hz`,
+widened automatically on sub-1.25 s pauses). Flags hum when the fundamental (`k = 1`)
+is prominent (`>= +12 dB`, preventing false positives on 100/120 Hz baritone voice
+harmonics), either `>= 2` harmonics clear `+12 dB` or a pure fundamental clears
+`+20 dB`, and the integrated excess narrowband hum RMS (`hum_db`) is perceptually
+audible relative to the track's voice level (`hum_db >= voice_db - 45 dB`). Returns
+`hum_detected`, `dominant_frequency`, `energy_ratios`, `threshold_ratio`, `hum_db`,
+`prominence_db`, `harmonics_detected`, and a plain-language `recommendation`.
 
 ## Premix gain staging and headroom
 
