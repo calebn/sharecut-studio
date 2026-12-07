@@ -298,15 +298,19 @@ old build before the layout fix. Eight beta-story coverage-policy tests pass.
     the phone Edit bar has no search or eye.
   Header and Stage menu:
   - design-system 4.1 says Invite is hidden for Viewer and Commenter, but the
-    code hides it for every guest link (`rightGivesWay` in `system/AppHeader.tsx`).
-  - On a phone Editor link with a Player bar, Undo and Redo sit in the Player,
-    not the header (`stage/frame/StageFrame.tsx`); the spec puts them in the
-    header.
+    code hides it for every guest link (`canInvite` in `system/AppHeader.tsx`).
+  - spec-edit.md (INT-UNDO and the SCR-PHONE-TIMELINE header line) and
+    design-system 4.1 still put Undo and Redo in the header on every stage and
+    device; on a phone Editor link with a Player bar they are in the Player
+    (`stage/frame/StageFrame.tsx`), which spec-review-deliver.md now says.
   - spec-review-deliver.md's guest header says 56 px with the guest's own
     avatar; the code uses the 44 px (phone) and 48 px header tokens and has no
     own-avatar control.
   - A short frame also slims the Player's controls (`styles/partials/system.css`);
     the spec states only the one-row claim.
+  - spec-record.md keeps the 30 s "Reconnecting…" tile for a disconnected recorded
+    person, but a disconnected peer goes straight to Left (`roomPeople.ts`) with
+    no lost glyph.
   - inventory.md has no rows for the Stage menu, the Tools button or the Tools
     sheet.
   Home-screen hint: the card reads "For full screen, tap Share, then Add to Home
