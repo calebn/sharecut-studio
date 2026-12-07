@@ -106,17 +106,15 @@ describe("SavePopover words", () => {
     expect(actions(dialog)).not.toContain("Retry");
   });
 
-  it("says what is waiting for a guest, with no Download", () => {
+  it("says what is waiting for a guest", () => {
     const { dialog } = open({
       state: "waiting",
       waiting: 2,
-      onDownload: download,
     });
     expect(dialog).toHaveAccessibleName("Not saved yet");
     expect(dialog).toHaveTextContent(
       "2 changes are waiting to reach the host. They are kept on this device and send on their own.",
     );
-    expect(within(dialog).queryByText("Download a copy")).toBeNull();
   });
 
   it.each([
@@ -127,13 +125,11 @@ describe("SavePopover words", () => {
       state: "away",
       cause,
       waiting: 2,
-      onDownload: download,
     });
     expect(dialog).toHaveAccessibleName("Not saved yet");
     expect(dialog).toHaveTextContent(
       `${lead} 2 changes are kept on this device. This page keeps trying.`,
     );
-    expect(within(dialog).queryByText("Download a copy")).toBeNull();
     expect(within(dialog).queryByText("Retry")).toBeNull();
   });
 
@@ -149,13 +145,11 @@ describe("SavePopover words", () => {
     const { dialog } = open({
       state: "unreachable",
       waiting: 2,
-      onDownload: download,
     });
     expect(dialog).toHaveAccessibleName("Saved copy");
     expect(dialog).toHaveTextContent(
       `${SAVED_COPY} 2 changes are waiting to send.`,
     );
-    expect(within(dialog).queryByText("Download a copy")).toBeNull();
   });
 
   it.each(["blocked", "full"] as const)(
@@ -164,11 +158,9 @@ describe("SavePopover words", () => {
       const { dialog } = open({
         state: "unkept",
         storageCause,
-        onDownload: download,
       });
       expect(dialog).toHaveAccessibleName("Not kept on this device");
       expect(dialog).toHaveTextContent(storageSentence(storageCause));
-      expect(within(dialog).queryByText("Download a copy")).toBeNull();
     },
   );
 
@@ -229,13 +221,11 @@ describe("SavePopover words", () => {
       failure: "project-unavailable",
       reason: "The file is damaged.",
       action: { kind: "attention", run },
-      onDownload: download,
     });
     expect(dialog).toHaveAccessibleName("Project can't be saved");
     expect(dialog).toHaveTextContent(
       "The project file is missing or damaged, so nothing can be saved. The file is damaged.",
     );
-    expect(within(dialog).queryByText("Download a copy")).toBeNull();
     expect(within(dialog).queryByText("Retry")).toBeNull();
     expect(
       within(dialog).getByRole("button", { name: "Open Needs attention" }),
@@ -399,7 +389,7 @@ describe("SavePopover Download a copy", () => {
     expect(within(panel).queryByRole("status")).toBeNull();
   });
 
-  it("offers no Download for a guest", () => {
+  it("offers no Download without onDownload", () => {
     const { dialog } = open({ state: "saved" });
     expect(within(dialog).queryByText("Download a copy")).toBeNull();
     expect(dialog).not.toHaveTextContent(COPY_NOTE);

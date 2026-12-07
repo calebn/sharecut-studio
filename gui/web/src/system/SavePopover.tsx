@@ -107,19 +107,6 @@ function words(props: SaveIndicatorProps): { title: string; body: string } {
   }
 }
 
-function offersCopy(props: SaveIndicatorProps): boolean {
-  switch (props.state) {
-    case "saved":
-    case "saving":
-    case "offline":
-      return true;
-    case "failed":
-      return props.failure !== "project-unavailable";
-    default:
-      return false;
-  }
-}
-
 function copyNotes(props: SaveIndicatorProps, desktop: boolean): string[] {
   const notes = [COPY_NOTE];
   if (props.waiting) {
@@ -151,7 +138,7 @@ export function SavePopover({
   const desktop = isTauri();
   const { title, body } = words(props);
   const { action } = props;
-  const onDownload = offersCopy(props) ? props.onDownload : undefined;
+  const { onDownload } = props;
 
   const actionKind = action?.kind;
   const hasDownload = onDownload !== undefined;
