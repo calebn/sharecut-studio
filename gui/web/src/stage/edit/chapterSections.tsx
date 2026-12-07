@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from "react";
 import { updateChapter } from "../../api";
+import { chapterListSettled } from "../../commands/chapters";
 import { useProjectMutation } from "../../hooks/useProjectMutation";
 import { isShareProjectKey } from "../../shareMode";
 import { useDawStore } from "../../state/dawStore";
@@ -55,7 +56,7 @@ export function useChapterSections(
       (c) => c.title === title && Math.abs(c.at - time) < 1e-6,
     );
     const refusal =
-      index >= 0
+      index >= 0 && chapterListSettled(projectPath)
         ? chapterEditRefusal(chapters, {
             id: String(index),
             at: nextTime,

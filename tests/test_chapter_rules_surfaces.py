@@ -550,3 +550,95 @@ def test_two_writers_for_one_second_serialize_and_the_second_is_refused(tmp_path
         "First already starts at 0:09",
     )
     assert _chapters(path) == [(0.0, "Intro"), (5.4, "The old mill"), (9.0, "First")]
+
+
+def test_ambiguous_titles_with_one_clock_list_exact_times(tmp_path: Path) -> None:
+    path = _project(
+        tmp_path, [ChapterMarker(time=12.1, title="Recap"), ChapterMarker(time=12.6, title="Recap")]
+    )
+    with pytest.raises(CodedValueError) as caught:
+        mcp_timeline.update_chapter_tool(path, "Recap", new_title="X")
+    assert (caught.value.code, str(caught.value)) == (
+        "chapter_ambiguous",
+        "2 chapters are titled Recap, at 12.1 s, 12.6 s. Pass the time of the one to change.",
+    )
+    mcp_timeline.update_chapter_tool(path, "Recap", at_time=12.6, new_title="Later")
+    assert _chapters(path) == [(12.1, "Recap"), (12.6, "Later")]
+
+
+def test_ambiguous_titles_with_distinct_clocks_list_clocks(tmp_path: Path) -> None:
+    path = _project(
+        tmp_path,
+        [
+            ChapterMarker(time=3.0, title="Recap"),
+            ChapterMarker(time=61.4, title="Recap"),
+            ChapterMarker(time=3725.0, title="Recap"),
+        ],
+    )
+    with pytest.raises(CodedValueError) as caught:
+        mcp_timeline.update_chapter_tool(path, "Recap", new_title="X")
+    assert str(caught.value) == (
+        "3 chapters are titled Recap, at 0:03, 1:01, 1:02:05. Pass the time of the one to change."
+    )
+
+
+def test_at_time_picks_the_closest_of_two_sub_millisecond_twins(tmp_path: Path) -> None:
+    path = _project(
+        tmp_path, [ChapterMarker(time=5.0, title="D"), ChapterMarker(time=5.0003, title="D")]
+    )
+    mcp_timeline.update_chapter_tool(path, "D", at_time=5.0003, new_title="Twin")
+    assert _chapters(path) == [(5.0, "D"), (5.0003, "Twin")]
+    renamed = runner.invoke(
+        app,
+        [
+            "edit",
+            "update-chapter",
+            "--project",
+            path,
+            "--title",
+            "D",
+            "--at-time",
+            "5.0",
+            "--new-title",
+            "First",
+        ],
+    )
+    assert renamed.exit_code == 0, renamed.output
+    assert _chapters(path) == [(5.0, "First"), (5.0003, "Twin")]
+
+    path = _project(
+        tmp_path / "cli",
+        [ChapterMarker(time=5.0, title="D"), ChapterMarker(time=5.0003, title="D")],
+    )
+    picked = runner.invoke(
+        app,
+        [
+            "edit",
+            "update-chapter",
+            "--project",
+            path,
+            "--title",
+            "D",
+            "--at-time",
+            "5.0003",
+            "--new-title",
+            "Twin",
+        ],
+    )
+    assert picked.exit_code == 0, picked.output
+    mcp_timeline.update_chapter_tool(path, "D", at_time=5.0, new_title="First")
+    assert _chapters(path) == [(5.0, "First"), (5.0003, "Twin")]
+
+
+def test_update_chapter_tool_refuses_a_huge_new_time_with_invalid_chapter(tmp_path: Path) -> None:
+    path = _seeded(tmp_path)
+    history = _history_len(path)
+    for huge in (1e308, 1e12 + 1):
+        with pytest.raises(CodedValueError) as caught:
+            mcp_timeline.update_chapter_tool(path, "Intro", new_time=huge)
+        assert (caught.value.code, str(caught.value)) == (
+            "invalid_chapter",
+            "chapter time must be at most 1e12 seconds",
+        )
+    assert _history_len(path) == history
+    assert _chapters(path) == [(0.0, "Intro"), (5.4, "The old mill")]

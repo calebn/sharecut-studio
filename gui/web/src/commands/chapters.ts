@@ -18,6 +18,12 @@ import { registerCommand } from "./execute";
 import { hostProjectGate } from "./host";
 import type { ExecuteResult } from "./types";
 
+export function chapterListSettled(projectPath: string): boolean {
+  return (
+    !documentActivityBusy(projectPath) && queuedCommandCount(projectPath) === 0
+  );
+}
+
 /**
  * `edit.addChapter` is single-flight through the store's `chapterAddPending`
  * flag, not a module ref, so a control remounting mid-add still sees it
@@ -69,13 +75,13 @@ export function registerChapterCommands(): void {
             time: holder.at,
           });
       };
-      const settled =
-        !documentActivityBusy(projectPath) &&
-        queuedCommandCount(projectPath) === 0;
-      const held = chapterEditRefusal(settled ? chapters : [], {
-        at: atSec,
-        title,
-      });
+      const held = chapterEditRefusal(
+        chapterListSettled(projectPath) ? chapters : [],
+        {
+          at: atSec,
+          title,
+        },
+      );
       if (held) {
         store.announceStatus(held.message);
         selectHolder(held.holder);

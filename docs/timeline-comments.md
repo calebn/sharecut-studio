@@ -247,6 +247,7 @@ Every ripple that removes time (`ripple_delete`, ripple trims) automatically rem
 - Anchors fully inside the cut are dropped
 - Anchors fully after subtract the cut duration
 - Overlapping spans are clamped to surviving material (zero-length → dropped)
+- When a cut or replace squeezes two or more chapters into one printed second, only the latest stays (a legacy group that already shared the second is left alone; a shift alone never drops one). History Undo and Restore bring the others back.
 
 Agents do not need a separate remap call after tighten/NL ripple cuts.
 

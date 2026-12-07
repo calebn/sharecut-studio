@@ -5,7 +5,7 @@ import math
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import Any, NamedTuple, TypeVar, cast
 
 from pydantic import BaseModel
@@ -56,6 +56,7 @@ from podcast_mcp.edits.decisions import (
 from podcast_mcp.edits.edit_log import RANGE_MUTE_SOURCE_SPANS, archive_decision
 from podcast_mcp.edits.filler_pacing import filler_pad_mode, pause_trim_is_imperceptible
 from podcast_mcp.edits.join_modes import automatic_fade_ms, cap_fade_ms
+from podcast_mcp.edits.padded_cut import settle_padded_cut
 from podcast_mcp.edits.reinsert import PadEdges, edge_fade, pad_record
 from podcast_mcp.edits.ripple import RippleRemoval, TrackExtent, TrimPlan, ripple_track_ids
 from podcast_mcp.edits.session_air import SessionAir
@@ -1077,6 +1078,7 @@ def _write_source_remove(
         params={"use_inaudible_opt": consumed_inaudible_opt},
         defaults=defaults,
         spans_out=spans,
+        pad_follows=(actual.replace_gap_sec or 0) > 0,
     )
     tl_start, tl_end = report["timeline_start"], report["timeline_end"]
     per_track = report["per_track_source"]
@@ -1115,15 +1117,7 @@ def _write_source_remove(
                 splice_fade_ms=edit.crossfade_ms,
             )
             clip.join_in_mode = ClipJoinMode.FADE
-    first = spans[0]
-    cuts = [first, *spans[1:]]
-    if pad is not None and first.inverse is not None:
-        cuts[0] = replace(
-            first,
-            inverse=first.inverse.model_copy(
-                update={"pad": pad.pad, "edges": [*first.inverse.edges, *pad.edges]}
-            ),
-        )
+    cuts = [settle_padded_cut(project, spans[0], pad), *spans[1:]] if pad is not None else spans
     return SourceRemoved(
         tl_start,
         tl_end,

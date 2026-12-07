@@ -152,26 +152,36 @@ export function KitOfferNotice({ guestShare }: { guestShare: boolean }) {
       const report = await applyKit(path, target.kit);
       await refreshDocumentProject(path).catch(() => undefined);
       if (!isCurrent(path, epoch)) return;
-      say(appliedLine(target.kit.entries, target.names, report.undo_steps), {
-        reverse: {
-          run: async () => {
-            if (!isCurrent(path, epoch) || sameScope(busy.current, scope))
-              return false;
-            busy.current = scope;
-            try {
-              return await undoKit(
-                path,
-                report.entries.map((entry) => entry.history_head_id),
-              );
-            } finally {
-              if (busy.current === scope) busy.current = null;
-              reload();
-            }
+      say(
+        appliedLine(
+          target.kit.entries,
+          target.names,
+          report.undo_steps,
+          report.entries.flatMap((e) =>
+            e.chapter_skipped ? [e.chapter_skipped] : [],
+          ),
+        ),
+        {
+          reverse: {
+            run: async () => {
+              if (!isCurrent(path, epoch) || sameScope(busy.current, scope))
+                return false;
+              busy.current = scope;
+              try {
+                return await undoKit(
+                  path,
+                  report.entries.map((entry) => entry.history_head_id),
+                );
+              } finally {
+                if (busy.current === scope) busy.current = null;
+                reload();
+              }
+            },
+            done: UNDONE_LINE,
           },
-          done: UNDONE_LINE,
+          dwellMs: KIT_UNDO_DWELL_MS,
         },
-        dwellMs: KIT_UNDO_DWELL_MS,
-      });
+      );
     } catch (error) {
       await refreshDocumentProject(path).catch(() => undefined);
       if (isCurrent(path, epoch))

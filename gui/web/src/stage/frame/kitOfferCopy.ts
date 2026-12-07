@@ -34,6 +34,7 @@ export function appliedLine(
   entries: readonly KitOfferEntry[],
   names: ReadonlyMap<string, string>,
   steps: number,
+  skipped: readonly string[] = [],
 ): string {
   const added = entries
     .map((entry) => names.get(entry.segment_id) ?? UNKNOWN_SEGMENT)
@@ -42,7 +43,7 @@ export function appliedLine(
     steps > 1
       ? ` Undo takes back ${COUNT_WORDS[steps] ?? `all ${steps}`}.`
       : "";
-  return `Added ${added}.${undo}`;
+  return `Added ${added}.${skipped.map((s) => ` ${s}.`).join("")}${undo}`;
 }
 
 export const UNDONE_LINE = "Took back your intro and outro.";

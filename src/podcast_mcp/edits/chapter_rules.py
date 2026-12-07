@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
+from itertools import pairwise
 from typing import Any
 
 from podcast_mcp.models import ChapterMarker
@@ -13,6 +14,7 @@ TIME_TAKEN = "chapter_time_taken"
 NOT_FOUND = "chapter_not_found"
 AMBIGUOUS = "chapter_ambiguous"
 SAME_TIME_SEC = 0.0005
+_SQUEEZE_TOLERANCE = 1e-6
 _EDGE_SPACE = re.compile(r"^[\s\ufeff]+|[\s\ufeff]+\Z")
 
 
@@ -49,10 +51,35 @@ def chapter_edit_refusal(
     holder = chapter_in_second(chapters, at, except_index=index)
     if holder is None:
         return None
-    return CodedValueError(
-        f"{chapter_name(holder)} already starts at {chapter_clock(holder.time)}",
-        code=TIME_TAKEN,
+    return CodedValueError(time_taken_message(holder), code=TIME_TAKEN)
+
+
+def time_taken_message(holder: ChapterMarker) -> str:
+    return f"{chapter_name(holder)} already starts at {chapter_clock(holder.time)}"
+
+
+def _squeezed(before: Sequence[ChapterMarker], moved: dict[int, float], group: list[int]) -> bool:
+    return any(
+        moved[j] - moved[i] < (before[j].time - before[i].time) - _SQUEEZE_TOLERANCE
+        for i, j in pairwise(group)
     )
+
+
+def collapse_shared_seconds(
+    before: Sequence[ChapterMarker], after: Sequence[float | None]
+) -> set[int]:
+    moved = {index: at for index, at in enumerate(after) if at is not None}
+    groups: dict[int, list[int]] = {}
+    for index, at in moved.items():
+        groups.setdefault(chapter_second(at), []).append(index)
+    drop: set[int] = set()
+    for group in groups.values():
+        if len(group) < 2 or len({chapter_second(before[i].time) for i in group}) == 1:
+            continue
+        if _squeezed(before, moved, group):
+            keep = max(group, key=lambda i: (moved[i], before[i].time, i))
+            drop.update(i for i in group if i != keep)
+    return drop
 
 
 def find_chapter(
@@ -66,11 +93,16 @@ def find_chapter(
     ]
     if not matches:
         raise CodedValueError(f"No chapter is titled {title}", code=NOT_FOUND)
+    if at_time is not None and len(matches) > 1:
+        closest = min(abs(chapters[index].time - at_time) for index in matches)
+        matches = [index for index in matches if abs(chapters[index].time - at_time) == closest]
     first = chapters[matches[0]].time
     if any(chapters[index].time != first for index in matches):
-        clocks = ", ".join(chapter_clock(chapters[index].time) for index in matches)
+        clocks = [chapter_clock(chapters[index].time) for index in matches]
+        if len(set(clocks)) < len(clocks):
+            clocks = [f"{chapters[index].time!r} s" for index in matches]
         raise CodedValueError(
-            f"{len(matches)} chapters are titled {title}, at {clocks}. "
+            f"{len(matches)} chapters are titled {title}, at {', '.join(clocks)}. "
             "Pass the time of the one to change.",
             code=AMBIGUOUS,
         )

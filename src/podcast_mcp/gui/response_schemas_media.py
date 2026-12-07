@@ -104,6 +104,7 @@ class SegmentInsertPreviewResponse(BaseModel):
     clips_from_segment: int
     chapters_moved: list[SegmentInsertChapterMoveResponse]
     chapter_added: str | None
+    chapter_skipped: str | None = None
     comments_moved: list[SegmentInsertCommentMoveResponse]
     pending_edits_moved: int
     tracks_added: list[str]

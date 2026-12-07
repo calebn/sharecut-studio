@@ -165,15 +165,16 @@ def segment_insert_cmd(
         False,
         "--ripple",
         help="The default: later clips, chapters, comments and pending edits move by the "
-        "segment's length, and the segment's chapter is added when it has one",
+        "segment's length, and the segment's chapter is added when it has one, unless another "
+        "chapter starts in that second",
     ),
     own_lane: bool = typer.Option(
         False,
         "--own-lane",
         help="Move nothing: every lane goes on a new track beside what is there, at the level "
         "the segment was saved with, and nothing ducks it unless you run `podcast edit duck`; "
-        "the segment's chapter is added when it has one unless a chapter with the same title "
-        "is already at --at. A dialogue segment is refused (segment_placement_unsupported)",
+        "the segment's chapter is added when it has one unless another chapter already starts "
+        "in that second. A dialogue segment is refused (segment_placement_unsupported)",
     ),
     expected_revision: str | None = typer.Option(
         None,
@@ -213,6 +214,8 @@ def segment_insert_cmd(
             f"{_plural(comments, 'comment', 'comments')} and "
             f"{_plural(pending, 'pending edit', 'pending edits')} move. Nothing was changed."
         )
+        if result.get("chapter_skipped"):
+            typer.echo(result["chapter_skipped"])
         typer.echo(
             f"Timeline revision {result['timeline_revision']}: insert with "
             f"--expected-revision {result['timeline_revision']} to refuse it if the "
@@ -223,6 +226,8 @@ def segment_insert_cmd(
             f"Inserted {result['segment_id']} (v{result['segment_version']}) at "
             f"{result['at']:g} s, {result['duration_sec']:g} s long"
         )
+        if result.get("chapter_skipped"):
+            typer.echo(result["chapter_skipped"])
         if result.get("placement") == "own_lane":
             typer.echo(
                 "It is on its own track and plays at the level the segment was saved with; "

@@ -1406,6 +1406,7 @@ export interface KitApplyEntryResponse {
   clip_count: number;
   timeline_duration_sec?: number | null;
   tracks: Record<string, string>;
+  chapter_skipped?: string | null;
   history_head_id?: string | null;
 }
 
@@ -2586,6 +2587,7 @@ export interface SegmentInsertPreviewResponse {
   clips_from_segment: number;
   chapters_moved: Array<SegmentInsertChapterMoveResponse>;
   chapter_added: string | null;
+  chapter_skipped?: string | null;
   comments_moved: Array<SegmentInsertCommentMoveResponse>;
   pending_edits_moved: number;
   tracks_added: Array<string>;

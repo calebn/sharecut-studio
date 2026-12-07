@@ -93,6 +93,9 @@ def segment_insert_tool(
     ``expected_revision`` on the insert and it is refused with ``segment_timeline_changed`` if
     the timeline changed since, so the insert does what the dry run said (a dry run ignores it).
     ``version`` picks an older version; the one used is journaled.
+    The segment's chapter (its title, edge spaces stripped) is added at ``at`` unless another
+    chapter starts in that printed second once the insert is done; the audio still goes in and
+    the result's ``chapter_skipped`` says why.
     The result carries ``dry_run`` (true or false). Errors: ``segment_version_invalid``, ``segment_unknown``, ``segment_hash_mismatch``, ``segment_position_out_of_range``,
     ``segment_media_invalid``, ``segment_write_failed``, ``segment_placement_invalid``,
     ``segment_placement_unsupported``, ``segment_timeline_changed``.

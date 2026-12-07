@@ -6,8 +6,10 @@ aligned with what guests hear after material is removed or opened.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
+from podcast_mcp.edits.chapter_rules import collapse_shared_seconds
 from podcast_mcp.engines.envelope_fades import shift_fade_point_id
 from podcast_mcp.models import (
     ChapterMarker,
@@ -92,23 +94,43 @@ def remap_comments_for_cut(
     return out
 
 
+def chapter_fates_for_cut(
+    chapters: Sequence[ChapterMarker],
+    cut_start: float,
+    cut_end: float,
+    *,
+    collapse: bool = True,
+) -> list[float | None]:
+    fates: list[float | None] = []
+    for chapter in chapters:
+        remapped = remap_interval_for_cut(chapter.time, None, cut_start, cut_end)
+        fates.append(None if remapped is None else remapped.start)
+    if collapse:
+        for index in collapse_shared_seconds(chapters, fates):
+            fates[index] = None
+    return fates
+
+
 def remap_chapters_for_cut(
     chapters: list[ChapterMarker],
     cut_start: float,
     cut_end: float,
+    *,
+    collapse: bool = True,
 ) -> list[ChapterMarker]:
-    out: list[ChapterMarker] = []
-    for ch in chapters:
-        remapped = remap_interval_for_cut(ch.time, None, cut_start, cut_end)
-        if remapped is None:
-            continue
-        out.append(ch.model_copy(update={"time": remapped.start}))
-    return out
+    fates = chapter_fates_for_cut(chapters, cut_start, cut_end, collapse=collapse)
+    return [
+        chapter.model_copy(update={"time": at})
+        for chapter, at in zip(chapters, fates, strict=True)
+        if at is not None
+    ]
 
 
 def remap_review_anchors_for_cuts(
     project: EpisodeProject,
     cuts: list[tuple[float, float]],
+    *,
+    collapse: bool = True,
 ) -> None:
     """Apply successive cut remaps to comments and chapters (mutates project).
 
@@ -121,7 +143,7 @@ def remap_review_anchors_for_cuts(
     chapters = list(project.editorial.chapters)
     for cut_start, cut_end in sorted(cuts, key=lambda r: r[0], reverse=True):
         comments = remap_comments_for_cut(comments, cut_start, cut_end)
-        chapters = remap_chapters_for_cut(chapters, cut_start, cut_end)
+        chapters = remap_chapters_for_cut(chapters, cut_start, cut_end, collapse=collapse)
     project.review.comments = comments
     project.editorial.chapters = chapters
 
@@ -392,8 +414,9 @@ def remap_review_anchors_for_replace(
 ) -> list[str]:
     """Move comments (with their spans) and chapters for a replaced range (mutates project).
 
-    Every item is kept. Returns the ids of comments that started inside the range and were
-    moved to its start.
+    Every comment is kept; of chapters the replace squeezes into one printed second only the
+    latest stays. Returns the ids of comments that started inside the range and were moved to
+    its start.
     """
     clamped: list[str] = []
     comments: list[TimelineComment] = []
@@ -420,15 +443,16 @@ def remap_review_anchors_for_replace(
             )
         )
     project.review.comments = comments
+    chapters = project.editorial.chapters
+    moved_chapters = [
+        remap_interval_for_replace(chapter.time, None, from_sec, to_sec, new_length).start
+        for chapter in chapters
+    ]
+    drop = collapse_shared_seconds(chapters, moved_chapters)
     project.editorial.chapters = [
-        chapter.model_copy(
-            update={
-                "time": remap_interval_for_replace(
-                    chapter.time, None, from_sec, to_sec, new_length
-                ).start
-            }
-        )
-        for chapter in project.editorial.chapters
+        chapter.model_copy(update={"time": at})
+        for index, (chapter, at) in enumerate(zip(chapters, moved_chapters, strict=True))
+        if index not in drop
     ]
     return clamped
 

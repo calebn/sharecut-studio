@@ -54,6 +54,14 @@ describe("scrubMath", () => {
     expect(parseScrub("1:23", "dB")).toBeNull();
   });
 
+  it("parses the h:mm:ss.t clock a seconds field prints", () => {
+    expect(parseScrub("1:02:05.3", "s")).toBeCloseTo(3725.3, 9);
+    expect(parseScrub("0:12.3", "s")).toBeCloseTo(12.3, 9);
+    expect(parseScrub("62:05", "s")).toBe(3725);
+    expect(parseScrub("1:60:00", "s")).toBeNull();
+    expect(parseScrub("1:02:60", "s")).toBeNull();
+  });
+
   it("parses typed text with a unit, a minus sign or a comma", () => {
     expect(parseScrub("120 ms", "ms")).toBe(120);
     expect(parseScrub("−3,5", "dB")).toBe(-3.5);

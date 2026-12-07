@@ -103,6 +103,7 @@ from podcast_mcp.models import (
     CLIP_GAIN_MAX_DB,
     CLIP_GAIN_MIN_DB,
     BoundPadLane,
+    ChapterMarker,
     Clip,
     ClipBleedRestore,
     ClipJoinMode,
@@ -208,6 +209,7 @@ class RippledSpan:
     end: float
     per_track_source: dict[str, list[float]]
     inverse: ReinsertClips | None
+    chapters_before: tuple[ChapterMarker, ...] = ()
 
 
 def _write_ripple_delete(
@@ -221,6 +223,7 @@ def _write_ripple_delete(
     remap_anchors: bool = True,
     restorable: bool = True,
     spans_out: list[RippledSpan] | None = None,
+    pad_follows: bool = False,
 ) -> dict[str, Any]:
     """Ripple-remove ``removal`` on every :func:`ripple_track_ids` track.
 
@@ -243,8 +246,9 @@ def _write_ripple_delete(
         comments, chapters = project.review.comments, project.editorial.chapters
         clips_before = ripple_remove_clips(project, bounds, tracks, defaults=defaults)
         apply_batch_transcript_removes(project, bounds, clips_before)
+        collapse = not pad_follows or start != removal.spans[0][0]
         if remap_anchors:
-            remap_review_anchors_for_cuts(project, bounds)
+            remap_review_anchors_for_cuts(project, bounds, collapse=collapse)
         per_track_source = seam_source_by_track(clips_before, start, end)
         inverse = None
         if restorable and remap_anchors:
@@ -252,10 +256,10 @@ def _write_ripple_delete(
             inverse = ReinsertClips(
                 duration_sec=end - start,
                 tracks=seams,
-                anchors=capture_anchors(comments, chapters, start, end),
+                anchors=capture_anchors(comments, chapters, start, end, collapse=collapse),
                 edges=edges,
             )
-        done.append(RippledSpan(start, end, per_track_source, inverse))
+        done.append(RippledSpan(start, end, per_track_source, inverse, tuple(chapters)))
         if record_log:
             archive_timeline_op(
                 project,

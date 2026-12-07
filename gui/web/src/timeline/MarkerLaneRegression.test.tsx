@@ -30,6 +30,21 @@ vi.mock("../api", async (importOriginal) => {
   };
 });
 
+const queue = vi.hoisted(() => ({ count: 0, busy: false }));
+vi.mock(
+  "../services/offlineQueue/offlineAttention",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("../services/offlineQueue/offlineAttention")
+    >()),
+    queuedCommandCount: () => queue.count,
+  }),
+);
+vi.mock("../state/documentSendOrder", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../state/documentSendOrder")>()),
+  documentActivityBusy: () => queue.busy,
+}));
+
 const clip: SocialClipView = {
   id: "social",
   track_id: "host",
@@ -711,6 +726,36 @@ describe("marker lane regression contracts", () => {
 
     beforeEach(() => {
       vi.mocked(api.updateChapter).mockReset();
+      queue.count = 0;
+      queue.busy = false;
+    });
+
+    it.each([
+      ["a queued command", { count: 1, busy: false }],
+      ["document activity busy", { count: 0, busy: true }],
+    ])("lets the server decide a move with %s", async (_label, state) => {
+      queue.count = state.count;
+      queue.busy = state.busy;
+      vi.mocked(api.updateChapter).mockRejectedValue(
+        new ApiError("Topic already starts at 0:03", "chapter_time_taken", 400),
+      );
+      const { view } = dragIntro(3.2);
+      await waitFor(() => expect(api.updateChapter).toHaveBeenCalledOnce());
+      expect(api.updateChapter).toHaveBeenCalledWith(
+        "/tmp/marker-a.json",
+        2,
+        "Intro",
+        3,
+        "Intro",
+      );
+      await waitFor(() =>
+        expect(useDawStore.getState().statusAnnouncement).toBe(
+          "Topic already starts at 0:03",
+        ),
+      );
+      queue.count = 0;
+      queue.busy = false;
+      view.unmount();
     });
 
     it("refuses a move into a held second without a request and puts the flag back", async () => {

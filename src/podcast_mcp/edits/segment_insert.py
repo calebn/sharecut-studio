@@ -11,13 +11,14 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, NamedTuple
 
 from podcast_mcp.config.defaults import EffectiveConfig
-from podcast_mcp.edits.chapters import has_chapter_at
+from podcast_mcp.edits.chapter_rules import chapter_in_second, chapter_title, time_taken_message
 from podcast_mcp.edits.comment_remap import (
     shift_pending_decisions_for_insert,
     shift_review_anchors_for_insert,
+    start_after_insert,
 )
 from podcast_mcp.edits.envelopes import shift_envelopes_for_insert
 from podcast_mcp.edits.ripple import ripple_insert_clips, ripple_track_ids
@@ -156,18 +157,29 @@ def map_lanes(
     return mapping
 
 
-def adds_chapter(
-    project: EpisodeProject, segment: SegmentFile, at: float, placement: Placement
-) -> bool:
-    """Whether inserting ``segment`` at ``at`` puts its chapter on the list. Ask before the insert.
+class SegmentChapter(NamedTuple):
+    added: str | None
+    skipped: str | None
 
-    A ripple insert always adds it: it moves a chapter already at ``at`` later, so the new one
-    is not a copy. An own-lane insert moves nothing, so it adds nothing when a chapter with the
-    same title already sits at that point.
-    """
-    if not segment.chapter_title:
-        return False
-    return placement == "ripple" or not has_chapter_at(project, segment.chapter_title, at)
+
+def segment_chapter(
+    project: EpisodeProject, segment: SegmentFile, at: float, placement: Placement
+) -> SegmentChapter:
+    title = chapter_title(segment.chapter_title or "")
+    if not title:
+        return SegmentChapter(None, None)
+    after = (
+        [
+            c.model_copy(update={"time": start_after_insert(c.time, at, segment.duration_sec)})
+            for c in project.chapters
+        ]
+        if placement == "ripple"
+        else list(project.chapters)
+    )
+    holder = chapter_in_second(after, at)
+    if holder is None:
+        return SegmentChapter(title, None)
+    return SegmentChapter(None, f"{segment.name} gets no chapter. {time_taken_message(holder)}")
 
 
 def check_layout(segment: SegmentFile) -> None:
@@ -206,8 +218,10 @@ def insert_segment(
     """Insert ``segment`` at timeline second ``at``, moving later content by its length.
 
     With ``placement="own_lane"`` nothing moves: no ripple, no split clip, no shifted chapter,
-    comment, pending edit or volume envelope, and every lane goes on a new track. The segment's chapter is
-    added unless an own-lane insert finds one with the same title already at ``at``.
+    comment, pending edit or volume envelope, and every lane goes on a new track. The segment's
+    chapter, its title with edge spaces stripped, is added unless another chapter starts in
+    ``at``'s printed second once the insert is done; then the audio still goes in and the
+    result's ``chapter_skipped`` names the holder.
 
     ``audio`` maps each media name of the segment to its copy in the project. Raises
     ``segment_position_out_of_range`` before anything changes.
@@ -215,7 +229,7 @@ def insert_segment(
     check_placement(segment, placement)
     check_position(project, at)
     check_layout(segment)
-    add_chapter_marker = adds_chapter(project, segment, at, placement)
+    chapter = segment_chapter(project, segment, at, placement)
     for clip in segment.clips:
         copy = audio[clip.audio]
         if clip.duration_sec > copy.duration_sec + _DURATION_SLACK_SEC:
@@ -271,11 +285,13 @@ def insert_segment(
         set_track_clips(
             project, track_id, place_clips_at(clips_for_track(project, track_id), placed, at)
         )
-    if add_chapter_marker and segment.chapter_title:
-        project.chapters.append(ChapterMarker(time=at, title=segment.chapter_title))
-        project.chapters.sort(key=lambda chapter: chapter.time)
+    if chapter.added:
+        project.chapters.append(ChapterMarker(time=at, title=chapter.added))
+        project.chapters.sort(key=lambda marker: marker.time)
     update_timeline_duration(project)
-    extra = {} if placement == "ripple" else {"placement": placement}
+    extra: dict[str, Any] = {} if placement == "ripple" else {"placement": placement}
+    if chapter.skipped:
+        extra["chapter_skipped"] = chapter.skipped
     return change_summary(
         project,
         operation="insert_segment",
