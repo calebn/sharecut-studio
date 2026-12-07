@@ -140,19 +140,19 @@ def test_real_optimizer_update_and_saved_consumption_share_settled_edges(tmp_pat
 
     updated = service.update_pending("notched", start=1, end=2, snap=True)
     assert (updated.id, updated.boundary_mode) == ("notched", "vocal_transcript_guided")
-    assert (updated.start, updated.end) == pytest.approx((1.011, 2.011))
+    assert (updated.start, updated.end) == pytest.approx((1.0175, 2.0175))
     assert [(e.id, e.start, e.end) for e in load_project(ws.path).edit_decisions] == [
-        ("notched", pytest.approx(1.011), pytest.approx(2.011))
+        ("notched", pytest.approx(1.0175), pytest.approx(2.0175))
     ]
     assert service.approve(["notched"]) == 1
     saved = load_project(ws.path)
     record = saved.editorial.edit_log[0]
     assert record.decision_ids == ["notched"]
-    assert (record.source_start, record.source_end) == pytest.approx((1.011, 2.011))
+    assert (record.source_start, record.source_end) == pytest.approx((1.0175, 2.0175))
     assert record.params["replace_gap_sec"] is None
     assert primary_spans(saved) == [
-        (0, pytest.approx(1.011), 0),
-        (pytest.approx(2.011), 6, pytest.approx(1.011)),
+        (0, pytest.approx(1.0175), 0),
+        (pytest.approx(2.0175), 6, pytest.approx(1.0175)),
     ]
     _same_audio(_render(saved, tmp_path, "settled"), 4, 4.2, _raw(tmp_path, 5, 5.2))
 
@@ -206,16 +206,16 @@ def test_final_padded_to_splice_runs_enabled_policies_and_preserves_the_full_nex
     saved = load_project(ws.path)
     record = saved.editorial.edit_log[0]
     assert record.decision_ids == ["retained"]
-    assert (record.source_start, record.source_end) == pytest.approx((0.3, 4.45))
+    assert (record.source_start, record.source_end) == pytest.approx((0.31275, 4.45))
     assert record.params["replace_gap_sec"] is None
     assert all(c.source_id is None for c in saved.clips)
     right = next(c for c in saved.clips if c.source_start == pytest.approx(4.45))
-    assert right.timeline_start == pytest.approx(0.3)
+    assert right.timeline_start == pytest.approx(0.31275)
     assert right.join_in_mode == ClipJoinMode.FADE
     assert 0 < right.fade_in_ms <= 150
     played = _render(saved, tmp_path, "final-splice")
-    _same_audio(played, 0.5, 0.84, _raw(tmp_path, 4.65, 4.99))
-    _same_audio(played, 0.85, 1.05, _raw(tmp_path, 5, 5.2))
+    _same_audio(played, 0.51275, 0.85275, _raw(tmp_path, 4.65, 4.99))
+    _same_audio(played, 0.86275, 1.06275, _raw(tmp_path, 5, 5.2))
 
 
 def test_unsafe_final_splice_cannot_reuse_the_stored_padded_approval(tmp_path, monkeypatch):

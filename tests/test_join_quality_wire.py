@@ -80,7 +80,7 @@ DETECTORS = {
     "lsf_mahalanobis": ["score"],
     "mca_join_cost": ["score"],
     "weighted_spectral_join": ["score"],
-    "noise_floor": ["floor_delta_db"],
+    "noise_floor": ["floor_delta_db", "noise_floor_db"],
     "f0_jump": ["f0_left", "f0_right", "voiced"],
     "onset_collision": ["early_db"],
     "bicoherence_proxy": ["score"],

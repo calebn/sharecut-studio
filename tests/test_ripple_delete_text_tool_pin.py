@@ -94,26 +94,26 @@ def test_reply_keys_and_values_for_a_matched_cut(episode):
     assert reply["affected_tracks"] == ["host", "guest"]
     assert reply["clip_count"] == 5
     assert reply["span_count"] == 1
-    assert reply["timeline_start"] == pytest.approx(1.025875)
-    assert reply["timeline_end"] == pytest.approx(1.4046875)
-    assert reply["timeline_duration_sec"] == pytest.approx(19.6211875)
+    assert reply["timeline_start"] == pytest.approx(1.03575)
+    assert reply["timeline_end"] == pytest.approx(1.4)
+    assert reply["timeline_duration_sec"] == pytest.approx(19.63575)
     assert set(reply["per_track_source"]) == {"host", "guest"}
     for bounds in reply["per_track_source"].values():
-        assert bounds == pytest.approx([1.025875, 1.4046875])
+        assert bounds == pytest.approx([1.03575, 1.4])
 
 
 def test_the_matched_word_is_removed_from_every_dialogue_lane(episode):
     mcp_timeline.ripple_delete_text_tool(str(episode), "hello")
     project = load_project(episode)
-    assert project.timeline.duration_sec == pytest.approx(19.6211875)
-    cut_start, cut_end = 1.025875, 1.4046875
+    assert project.timeline.duration_sec == pytest.approx(19.63575)
+    cut_start, cut_end = 1.03575, 1.4
     got = _spans(episode)
     assert [(t, s) for t, s, _a, _b in got] == [
         ("guest", pytest.approx(0.0)),
         ("guest", pytest.approx(cut_start)),
         ("host", pytest.approx(0.0)),
         ("host", pytest.approx(cut_start)),
-        ("host", pytest.approx(7.6211875)),
+        ("host", pytest.approx(7.63575)),
     ]
     by_track = {}
     for track, _start, source_start, source_end in got:
@@ -128,7 +128,7 @@ def test_the_matched_word_is_removed_from_every_dialogue_lane(episode):
 
 def test_a_second_word_cut_closes_up_the_timeline(episode):
     mcp_timeline.ripple_delete_text_tool(str(episode), "world")
-    assert load_project(episode).timeline.duration_sec == pytest.approx(19.460625)
+    assert load_project(episode).timeline.duration_sec == pytest.approx(19.496875)
 
 
 def test_history_records_before_and_after_labels_and_the_operation(episode):
@@ -149,8 +149,8 @@ def test_edit_log_records_one_ripple_delete_with_the_query(episode):
     (record,) = load_project(episode).editorial.edit_log
     assert record.operation == "ripple_delete"
     assert record.track_ids == ["host", "guest"]
-    assert record.timeline_start == pytest.approx(1.025875)
-    assert record.timeline_end == pytest.approx(1.4046875)
+    assert record.timeline_start == pytest.approx(1.03575)
+    assert record.timeline_end == pytest.approx(1.4)
     assert set(record.params) == {"query", "use_inaudible_opt", "per_track_source"}
     assert record.params["query"] == "hello"
     assert record.params["use_inaudible_opt"] is None

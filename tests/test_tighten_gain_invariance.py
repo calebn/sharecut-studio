@@ -651,7 +651,7 @@ DETECTORS = {
         _tighten("mute"),
         _same_rows,
         [
-            ("host", "filler:acoustic", 12.14, 12.565, True),
+            ("host", "filler:acoustic", 12.14, 12.513, True),
             ("host", "filler:uh:voiced_edge", 5.84, 6.295, True),
             ("host", "filler:um", 2.84, 3.47, False),
         ],
@@ -662,8 +662,8 @@ DETECTORS = {
         _tighten("ripple"),
         _same_rows,
         [
-            ("host", "filler:acoustic", 12.14, 12.501, True),
-            ("host", "filler:uh", 8.96, 9.5, False),
+            ("host", "filler:acoustic", 12.18, 12.515, True),
+            ("host", "filler:uh", 8.9925625, 9.5, False),
             *_RIPPLE_FILLERS,
             ("host", "pause:1.30s:solo:air_edges", 4.13, 4.85, False),
             ("host", "pause:2.20s:solo", 6.83, 8.42, False),

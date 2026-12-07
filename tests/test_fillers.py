@@ -271,11 +271,11 @@ def test_analyze_fillers_integration(tmp_path):
     defaults["tighten"]["breath_handling"]["enabled"] = False
     decision, padded = analyze_fillers_and_pauses(project, project.transcripts[0], defaults)[:2]
 
-    assert decision.reason == "filler:um"
-    assert decision.review_required is False
+    assert decision.reason == "filler:um:join_review"
+    assert decision.review_required is True
     assert decision.scope == "session"
-    assert decision.start == pytest.approx(0.460, abs=0.011)
-    assert decision.end == pytest.approx(0.702, abs=0.005)
+    assert decision.start == pytest.approx(0.4915625, abs=0.011)
+    assert decision.end == pytest.approx(0.7085, abs=0.005)
     assert decision.cut_confidence is not None
     # The uh is paced up to "hello" with a pad, so no splice gate scores its edges.
     assert (padded.reason, padded.review_required, padded.replace_gap_sec) == (
@@ -283,7 +283,7 @@ def test_analyze_fillers_integration(tmp_path):
         False,
         1.0,
     )
-    assert (padded.start, padded.end) == pytest.approx((0.705, 1.92), abs=0.005)
+    assert (padded.start, padded.end) == pytest.approx((0.74, 1.92), abs=0.005)
 
 
 @pytest.fixture(autouse=True)

@@ -15,6 +15,16 @@ from podcast_mcp.config.defaults import (
     join_micro_fade_ms,
 )
 from podcast_mcp.edits.audio_cache import TrackAudioCache, track_level_profile
+from podcast_mcp.edits.boundary_snap import (
+    clamp_bounds_to_word_margins,
+    quietest_hop_from_samples,
+    refine_zero_crossing_hires,
+    rms_db_hops,
+    score_all_samples,
+    score_sample_at,
+    snap_boundary_window,
+    zero_crossing_score,
+)
 from podcast_mcp.edits.pause_prosody import adaptive_trailing_silence_retain_sec
 from podcast_mcp.engines.align import load_mono_window
 from podcast_mcp.engines.level_profile import LevelProfile, file_level_profile
@@ -116,6 +126,7 @@ class CutWordIndex:
     original_starts: tuple[float, ...]
     bleed_index: HalfOpenIntervalIndex
     live_spans: tuple[tuple[float, float], ...]
+    live_ends: tuple[float, ...]
     live_index: HalfOpenIntervalIndex
 
     @classmethod
@@ -182,6 +193,7 @@ class CutWordIndex:
             tuple(float(w.start) for w in words),
             HalfOpenIntervalIndex.build(bleed),
             live_spans,
+            tuple(sorted(end for _start, end in live_spans)),
             HalfOpenIntervalIndex.build(live_spans),
         )
 
@@ -216,6 +228,10 @@ class CutWordIndex:
             return None
         i = (self.first_audible if audible else self.first_live)[pos]
         return self.original_starts[i] if i < len(self.original_starts) else None
+
+    def prev_end(self, threshold: float) -> float | None:
+        pos = bisect_right(self.live_ends, threshold) - 1
+        return self.live_ends[pos] if pos >= 0 else None
 
     def kept_word_overlaps(
         self, lo: float, hi: float, *, exclude_start: float, exclude_end: float
@@ -353,80 +369,29 @@ def _enforce_word_margin(
 
 
 def _zero_crossing_score(samples: np.ndarray, idx: int) -> float:
-    if idx <= 0 or idx >= samples.size - 1:
-        return abs(float(samples[idx]))
-    prev_v = float(samples[idx - 1])
-    cur_v = float(samples[idx])
-    nxt_v = float(samples[idx + 1])
-    crossed = (prev_v <= 0 <= cur_v) or (cur_v <= 0 <= nxt_v) or (prev_v * cur_v < 0)
-    if crossed:
-        return 0.0
-    return min(abs(prev_v), abs(cur_v), abs(nxt_v))
+    return zero_crossing_score(samples, idx)
 
 
-def _score_samples(samples: np.ndarray, idx: int, config: InaudibleCutConfig) -> float:
-    left = max(0, idx - 16)
-    right = min(samples.size, idx + 16)
-    local = samples[left:right] if right > left else samples
-    local_rms = float(np.sqrt(np.mean(local**2))) if local.size else 1.0
-    amp = abs(float(samples[idx]))
-    zero_cross = _zero_crossing_score(samples, idx)
-    continuity = abs(float(samples[min(samples.size - 1, idx + 1)] - samples[max(0, idx - 1)]))
-    return (
-        config.weight_energy * (amp + local_rms)
-        + config.weight_zero_cross * zero_cross
-        + config.weight_continuity * continuity
-    )
+def _score_samples(
+    samples: np.ndarray,
+    idx: int,
+    config: InaudibleCutConfig,
+    *,
+    sample_rate: int = 16000,
+    speech_rms: float | None = None,
+) -> float:
+    return score_sample_at(samples, idx, config, sample_rate=sample_rate, speech_rms=speech_rms)
 
 
-_SCORE_HALF_WINDOW = 16
-_EDGE_COUNTS_F64 = np.concatenate((np.arange(16, 32), np.arange(32, 16, -1))).astype(np.float64)
-_EDGE_COUNTS_F32 = _EDGE_COUNTS_F64.astype(np.float32)
-_EDGE_COUNTS_F32.flags.writeable = _EDGE_COUNTS_F64.flags.writeable = False
-
-
-def _score_all_samples(samples: np.ndarray, config: InaudibleCutConfig) -> np.ndarray:
-    """:func:`_score_samples` of every index; vectorized for windows wider than 32 samples."""
-    size = samples.size
-    if size == 0:
-        return np.empty(0, dtype=np.float64)
-    lo, hi = _SCORE_HALF_WINDOW, size - _SCORE_HALF_WINDOW
-    if hi <= lo:
-        return np.array([_score_samples(samples, i, config) for i in range(size)], dtype=np.float64)
-    sq = samples**2
-    mean_dtype = sq.dtype if np.issubdtype(sq.dtype, np.floating) else np.dtype(np.float64)
-    local_rms = np.empty(size, dtype=np.float64)
-    win = np.lib.stride_tricks.sliding_window_view(sq, 2 * lo)[: hi - lo]
-    local_rms[lo:hi] = np.sqrt(win.sum(axis=1) / mean_dtype.type(2 * lo))
-    edge_sums = np.array(
-        [
-            *(sq[:e].sum() for e in range(lo, 2 * lo)),
-            *(sq[s:].sum() for s in range(size - 2 * lo, hi)),
-        ],
-        dtype=mean_dtype,
-    )
-    counts = _EDGE_COUNTS_F32 if mean_dtype == np.float32 else _EDGE_COUNTS_F64
-    edge_rms = np.sqrt(edge_sums / counts).astype(np.float64)
-    local_rms[:lo], local_rms[hi:] = edge_rms[:lo], edge_rms[lo:]
-    prev, nxt = (
-        np.concatenate((samples[:1], samples[:-1])),
-        np.concatenate((samples[1:], samples[-1:])),
-    )
-    crossed = (
-        ((prev <= 0) & (samples >= 0))
-        | ((samples <= 0) & (nxt >= 0))
-        | (prev.astype(np.float64) * samples.astype(np.float64) < 0)
-    )
-    abs_cur = np.abs(samples).astype(np.float64)
-    zero_cross = np.where(
-        crossed, 0.0, np.minimum(np.minimum(np.abs(prev), np.abs(samples)), np.abs(nxt))
-    ).astype(np.float64)
-    zero_cross[0], zero_cross[-1] = abs_cur[0], abs_cur[-1]
-    return (
-        config.weight_energy * (abs_cur + local_rms)
-        + config.weight_zero_cross * zero_cross
-        + config.weight_continuity * np.abs(nxt - prev).astype(np.float64)
-    )
+def _score_all_samples(
+    samples: np.ndarray,
+    config: InaudibleCutConfig,
+    *,
+    sample_rate: int = 16000,
+    speech_rms: float | None = None,
+) -> np.ndarray:
+    """:func:`_score_samples` of every index; gain-invariant 15 ms RMS envelope + zero-cross."""
+    return score_all_samples(samples, config, sample_rate=sample_rate, speech_rms=speech_rms)
 
 
 def _read_audio_window(
@@ -445,29 +410,70 @@ def _snap_boundary_to_waveform(
     sample_rate: int = 16000,
     side_window_sec: float | None = None,
     audio_cache: TrackAudioCache | None = None,
+    speech_rms: float | None = None,
 ) -> float:
     window = side_window_sec if side_window_sec is not None else config.search_window_ms / 1000.0
-    start = max(0.0, center_time - window)
-    duration = max(0.01, window * 2)
-    samples = _read_audio_window(path, start, duration, sample_rate, audio_cache)
-    if samples.size < 8:
-        return center_time
-    scores = _score_all_samples(samples, config)
-    best = int(np.argmin(np.where(np.isnan(scores), np.inf, scores)))
-    return start + (best / sample_rate)
+    effective_rms = speech_rms
+    if effective_rms is None and audio_cache is not None and audio_cache.profile.live:
+        effective_rms = audio_cache.profile.speech_rms
+    return snap_boundary_window(
+        path,
+        center_time,
+        window_sec=window,
+        sample_rate=sample_rate,
+        config=config,
+        speech_rms=effective_rms,
+        read_window=lambda p, s, d, sr: _read_audio_window(p, s, d, sr, audio_cache),
+        score_samples=_score_all_samples,
+        refine_hires=refine_zero_crossing_hires,
+    )
 
 
 def _rms_db_hops(
     samples: np.ndarray, sample_rate: int, *, hop_ms: int
 ) -> list[tuple[float, float]]:
-    """Return (offset_sec_from_window_start, rms_db) hops."""
-    hop = max(1, int(sample_rate * hop_ms / 1000.0))
-    count = samples.size // hop
-    if count == 0:
-        return []
-    frames = samples[: count * hop].reshape(count, hop)
-    rms = np.sqrt(np.square(frames, dtype=np.float64).sum(axis=1) / hop) + 1e-12
-    return [(i * hop / sample_rate, 20.0 * math.log10(r)) for i, r in enumerate(rms.tolist())]
+    return rms_db_hops(samples, sample_rate, hop_ms=hop_ms)
+
+
+def _prev_word_end_at_or_before(
+    project: EpisodeProject, track_id: str, t: float, word_index: CutWordIndex | None = None
+) -> float | None:
+    if word_index is not None:
+        return word_index.prev_end(t + 1e-6)
+    tr = project.transcript_for_track(track_id)
+    ends = [
+        float(w.end)
+        for w in (tr.words if tr else ())
+        if not w.suppressed and w.end > w.start and w.end <= t + 1e-6
+    ]
+    return max(ends) if ends else None
+
+
+def _clamp_to_word_margins(
+    project: EpisodeProject,
+    track_id: str,
+    bounds: tuple[float, float, float, float],
+    *,
+    margin_sec: float,
+    max_shift: float,
+    word_index: CutWordIndex | None,
+) -> tuple[float, float, float | None]:
+    _, _, orig_start, orig_end = bounds
+    kept_bounds = (
+        word_index.retained_view(orig_start, orig_end)
+        if word_index is not None
+        else _retained_word_boundaries(
+            project, track_id, exclude_start=orig_start, exclude_end=orig_end
+        )
+    )
+    return clamp_bounds_to_word_margins(
+        bounds,
+        prev_end=_prev_word_end_at_or_before(project, track_id, orig_start, word_index),
+        next_start=_next_word_start_at_or_after(project, track_id, orig_end, word_index),
+        margin_sec=margin_sec,
+        max_shift=max_shift,
+        enforce_margin=lambda t, orig, m, ms: _enforce_word_margin(t, orig, kept_bounds, m, ms),
+    )
 
 
 def _next_word_start_at_or_after(
@@ -496,10 +502,6 @@ def _quietest_hop_end(
     sample_rate: int,
     audio_cache: TrackAudioCache | None,
 ) -> tuple[float, float, float] | None:
-    """Return (new_end, end_db, quietest_db) for hops in ``[cut_end, search_limit]``.
-
-    Picks the absolute quietest hop; earliest wins only on near-ties (≤0.5 dB).
-    """
     if search_limit <= cut_end + 0.005:
         return None
     look_start = max(0.0, cut_end - 0.02)
@@ -513,23 +515,13 @@ def _quietest_hop_end(
         return None
     if samples.size < 8:
         return None
-
-    hops = _rms_db_hops(samples, sample_rate, hop_ms=config.trailing_energy_hop_ms)
-    if not hops:
-        return None
-
-    end_rel = cut_end - look_start
-    near_end = [db for t, db in hops if abs(t - end_rel) <= 0.015]
-    after = [(t, db) for t, db in hops if t >= end_rel - 1e-9]
-    if not after:
-        return None
-    end_db = max(near_end) if near_end else after[0][1]
-    quietest_db = min(db for _, db in after)
-    # Absolute quietest; earliest only among near-ties so we don't stop on a
-    # shallow trough that sits 1-2 dB above a deeper quiet later in the window.
-    plateau = [(t, db) for t, db in after if db <= quietest_db + 0.5]
-    best_t = min(plateau, key=lambda x: x[0])[0]
-    return look_start + best_t, end_db, quietest_db
+    return quietest_hop_from_samples(
+        samples,
+        look_start=look_start,
+        cut_end=cut_end,
+        hop_ms=config.trailing_energy_hop_ms,
+        sample_rate=sample_rate,
+    )
 
 
 def _extend_end_past_trailing_energy(
@@ -543,11 +535,10 @@ def _extend_end_past_trailing_energy(
     audio_cache: TrackAudioCache | None = None,
     search_until: float | None = None,
 ) -> tuple[float, bool]:
-    """Push cut_end to the quietest place before the next word (within max extend).
+    """Push cut_end to the quietest place before ``search_until`` (within max extend).
 
-    Prefers the quietest RMS hop in ``[cut_end, min(next_word_start, cut_end+max)]``.
-    If that window is still hot (overlapping next-word onset), may chew further
-    within ``trailing_energy_extend_ms`` to clear the blob.
+    Prefers the quietest RMS hop in ``[cut_end, min(search_until, cut_end + max_extend)]``.
+    Never crosses ``search_until`` (enforcing ``min_word_margin_ms`` before the next word).
 
     Returns (new_end, extended).
     """
@@ -557,7 +548,9 @@ def _extend_end_past_trailing_energy(
 
     hard_cap = cut_end + max_extend
     search_limit = hard_cap
-    if search_until is not None and search_until > cut_end:
+    if search_until is not None:
+        if search_until <= cut_end:
+            return cut_end, False
         search_limit = min(hard_cap, search_until)
 
     picked = _quietest_hop_end(
@@ -575,26 +568,12 @@ def _extend_end_past_trailing_energy(
     hot = floor_db + config.trailing_energy_hot_over_floor_db
     quiet = floor_db + config.trailing_energy_quiet_over_floor_db
     improve_db = 3.0
-    # Still hot at the next-word boundary: allow chewing into the next token
-    # within hard_cap so overlapping filler energy is cleared.
-    if quietest_db >= hot and search_limit < hard_cap - 0.01:
-        expanded = _quietest_hop_end(
-            path,
-            cut_end,
-            hard_cap,
-            config=config,
-            sample_rate=sample_rate,
-            audio_cache=audio_cache,
-        )
-        if expanded is not None:
-            new_end, end_db, quietest_db = expanded
-
     needs = end_db >= hot or end_db > quiet or quietest_db < end_db - improve_db
     if not needs or quietest_db >= end_db - 0.5:
         return cut_end, False
     if new_end <= cut_end + 1e-4:
         return cut_end, False
-    return min(new_end, hard_cap), True
+    return min(new_end, search_limit), True
 
 
 def _region_is_quiet(
@@ -607,7 +586,6 @@ def _region_is_quiet(
     sample_rate: int,
     audio_cache: TrackAudioCache | None,
 ) -> bool:
-    """True when every RMS hop in ``[start, end]`` is at or below ``quiet_db``."""
     if end <= start + 0.01:
         return True
     try:
@@ -615,12 +593,8 @@ def _region_is_quiet(
     except Exception as exc:
         log.debug("Could not inspect quiet audio from %.3fs to %.3fs: %s", start, end, exc)
         return False
-    if samples.size < 8:
-        return False
-    hops = _rms_db_hops(samples, sample_rate, hop_ms=hop_ms)
-    if not hops:
-        return False
-    return max(db for _, db in hops) <= quiet_db
+    hops = _rms_db_hops(samples, sample_rate, hop_ms=hop_ms) if samples.size >= 8 else []
+    return bool(hops) and max(db for _, db in hops) <= quiet_db
 
 
 def _absorb_trailing_silence(
@@ -648,7 +622,6 @@ def _absorb_trailing_silence(
     gap = next_start - cut_end
     if gap <= retain + 0.02 or gap > max_gap:
         return cut_end, False
-    target = next_start - retain
     quiet_db = level_profile.voice_floor_db + config.absorb_trailing_silence_quiet_over_floor_db
     if not _region_is_quiet(
         path,
@@ -660,13 +633,76 @@ def _absorb_trailing_silence(
         audio_cache=audio_cache,
     ):
         return cut_end, False
-    return target, True
+    return next_start - retain, True
 
 
 def _effective_cut_optimization_enabled(
     config: InaudibleCutConfig, force_enabled: bool | None
 ) -> bool:
     return config.enabled if force_enabled is None else force_enabled
+
+
+def _clamp_end_to_ceiling(start: float, end: float, ceiling: float | None) -> float:
+    return ceiling if ceiling is not None and end > ceiling and ceiling > start + 1e-4 else end
+
+
+def _apply_trailing_end_passes(
+    project: EpisodeProject,
+    track_id: str,
+    src: Path,
+    bounds: tuple[float, float, float],
+    *,
+    cfg: InaudibleCutConfig,
+    ceiling: float | None,
+    source_id: str | None,
+    audio_cache: TrackAudioCache | None,
+    word_index: CutWordIndex | None,
+) -> tuple[float, bool, bool]:
+    start, end, orig_end = bounds
+    margin_sec = max(0.0, cfg.min_word_margin_ms / 1000.0)
+    trailing_extended = False
+    silence_absorbed = False
+    profile: LevelProfile | None = None
+    try:
+        if ceiling is None:
+            later_word = _next_word_start_at_or_after(project, track_id, end, word_index)
+            ceiling = later_word - margin_sec if later_word is not None else None
+        profile = (
+            file_level_profile(src)
+            if source_id is not None
+            else track_level_profile(project, track_id, audio_cache)
+        )
+        end, trailing_extended = _extend_end_past_trailing_energy(
+            src,
+            start,
+            end,
+            config=cfg,
+            floor_db=profile.voice_floor_db,
+            audio_cache=audio_cache,
+            search_until=ceiling,
+        )
+    except Exception as exc:
+        log.debug("Could not extend trailing energy for %s: %s", track_id, exc)
+    if end <= start + 1e-4:
+        end = max(orig_end, start + 0.01)
+    if profile is not None:
+        try:
+            end, silence_absorbed = _absorb_trailing_silence(
+                project,
+                track_id,
+                src,
+                end,
+                level_profile=profile,
+                config=cfg,
+                audio_cache=audio_cache,
+                word_index=word_index,
+            )
+        except Exception as exc:
+            log.debug("Could not absorb trailing silence for %s: %s", track_id, exc)
+    end = _clamp_end_to_ceiling(start, end, ceiling)
+    if end <= start + 1e-4:
+        end = max(orig_end, start + 0.01)
+    return end, trailing_extended, silence_absorbed
 
 
 def optimize_source_cut_range(
@@ -728,63 +764,29 @@ def optimize_source_cut_range(
     end = clamp(end, max(start + 0.001, orig_end - max_shift), orig_end + max_shift)
     if end <= start + 1e-4:
         end = max(orig_end, start + 0.01)
-    margin_sec = cfg.min_word_margin_ms / 1000.0
-    if enabled and mode == "vocal_transcript_guided" and margin_sec > 0:
-        kept_bounds = (
-            word_index.retained_view(orig_start, orig_end)
-            if word_index is not None
-            else _retained_word_boundaries(
-                project, track_id, exclude_start=orig_start, exclude_end=orig_end
-            )
+    margin_sec = max(0.0, cfg.min_word_margin_ms / 1000.0)
+    next_word_ceiling: float | None = None
+    if enabled and mode == "vocal_transcript_guided":
+        start, end, next_word_ceiling = _clamp_to_word_margins(
+            project,
+            track_id,
+            (start, end, orig_start, orig_end),
+            margin_sec=margin_sec,
+            max_shift=max_shift,
+            word_index=word_index,
         )
-        start = _enforce_word_margin(start, orig_start, kept_bounds, margin_sec, max_shift)
-        end = _enforce_word_margin(end, orig_end, kept_bounds, margin_sec, max_shift)
-        if end <= start + 1e-4:
-            end = max(orig_end, start + 0.01)
-    # After word-margin snap, short dialogue cuts may still end mid-filler energy
-    # (ASR ends "um" early). Prefer the quietest point before the next word
-    # (within trailing_energy_extend_ms); chew into the next token only when
-    # that window is still hot.
     if enabled and mode == "vocal_transcript_guided" and src is not None:
-        profile: LevelProfile | None = None
-        try:
-            search_until = _next_word_start_at_or_after(project, track_id, end, word_index)
-            profile = (
-                file_level_profile(src)
-                if source_id is not None
-                else track_level_profile(project, track_id, selected_audio_cache)
-            )
-            end, trailing_extended = _extend_end_past_trailing_energy(
-                src,
-                start,
-                end,
-                config=cfg,
-                floor_db=profile.voice_floor_db,
-                audio_cache=selected_audio_cache,
-                search_until=search_until,
-            )
-        except Exception as exc:
-            log.debug("Could not extend trailing energy for %s: %s", track_id, exc)
-            trailing_extended = False
-        if end <= start + 1e-4:
-            end = max(orig_end, start + 0.01)
-        if profile is not None:
-            try:
-                end, silence_absorbed = _absorb_trailing_silence(
-                    project,
-                    track_id,
-                    src,
-                    end,
-                    level_profile=profile,
-                    config=cfg,
-                    audio_cache=selected_audio_cache,
-                    word_index=word_index,
-                )
-            except Exception as exc:
-                log.debug("Could not absorb trailing silence for %s: %s", track_id, exc)
-                silence_absorbed = False
-        if end <= start + 1e-4:
-            end = max(orig_end, start + 0.01)
+        end, trailing_extended, silence_absorbed = _apply_trailing_end_passes(
+            project,
+            track_id,
+            src,
+            (start, end, orig_end),
+            cfg=cfg,
+            ceiling=next_word_ceiling,
+            source_id=source_id,
+            audio_cache=selected_audio_cache,
+            word_index=word_index,
+        )
     shifted_start_ms = (start - orig_start) * 1000.0
     shifted_end_ms = (end - orig_end) * 1000.0
     # Confidence: intentional extends should not tank score alone.

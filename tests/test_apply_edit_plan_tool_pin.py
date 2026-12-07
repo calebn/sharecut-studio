@@ -114,8 +114,8 @@ def test_pending_entries_stage_decisions_and_leave_the_clips_alone(episode):
 
 
 def test_default_use_inaudible_opt_snaps_the_staged_bounds(episode):
-    apply_edit_plan_tool(str(episode), [{"track_id": "host", "start": 2, "end": 3}])
-    assert _decisions(episode) == [("host", 2.0, 2.975, 10, "agent:plan", True, False)]
+    apply_edit_plan_tool(str(episode), [{"track_id": "host", "start": 1.35, "end": 3}])
+    assert _decisions(episode) == [("host", 1.4, 3.0, 10, "agent:plan", True, False)]
 
 
 def test_use_inaudible_opt_false_on_the_tool_keeps_the_requested_bounds(episode):

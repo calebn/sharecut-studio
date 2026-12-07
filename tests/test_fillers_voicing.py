@@ -417,7 +417,7 @@ def test_reproposal_keeps_an_ask_thread_on_its_hit(tmp_path: Path) -> None:
     (attached,) = [row for row in view.pending_edits if row["id"] == thread.edit_decision_id]
     assert (attached["reason"], attached["source_start"], attached["source_end"]) == (
         "pause:2.00s:solo",
-        2.0,
+        2.0074375,
         3.45,
     )
     assert [c["edit_decision_id"] for c in view.comments] == [attached["id"]]
@@ -442,7 +442,7 @@ def test_a_pause_hit_keeps_its_id_when_intensity_moves_its_end(tmp_path: Path) -
         for level in ("light", "medium", "aggressive")
     ]
 
-    assert [end for _id, _start, end in pauses] == pytest.approx([3.25, 3.45, 3.66])
+    assert [end for _id, _start, end in pauses] == pytest.approx([3.25, 3.45, 3.7])
     assert len({hit_id for hit_id, _start, _end in pauses}) == 1
 
 
@@ -458,7 +458,7 @@ def test_distinct_hits_never_share_an_id(tmp_path: Path) -> None:
     hits = [(d.track_id, d.start, d.end, d.reason.split(":")[0]) for d in proposal.decisions]
     assert hits == [
         ("host", 0.64, 1.52, "filler"),
-        ("host", 2.0, 3.45, "pause"),
+        ("host", 2.0074375, 3.45, "pause"),
         ("guest", 0.64, 1.52, "filler"),
     ]
     assert proposal.skip_counts["shared_pause"] == 1
@@ -624,7 +624,7 @@ def test_voice_before_a_filler_word_start_moves_the_cut_to_its_onset(tmp_path: P
     assert um.reason == "filler:um"
     assert um.review_required is False
     assert um.start == pytest.approx(0.28, abs=0.005)
-    assert um.end == pytest.approx(0.701, abs=0.005)
+    assert um.end == pytest.approx(0.7074375, abs=0.005)
     assert uh.reason == "filler:uh"
     assert uh.review_required is False
     assert uh.start == pytest.approx(0.740, abs=0.011)

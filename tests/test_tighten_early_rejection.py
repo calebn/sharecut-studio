@@ -23,7 +23,7 @@ from podcast_mcp.edits.tighten import prepare
 
 # Decisions and skip counts of ``_synthetic_filler_project(600, ...)`` as develop produced
 # them before the guard and first scope moved; ids are random per run and left out.
-_DEVELOP_600_DIGEST = "0ec8b08f96f93feb031b5e1ae54ec84abfa5db7de58f699926710186b88d07cf"
+_DEVELOP_600_DIGEST = "07e1120a7a864ef97adc88e3cd1344000ac822b4da6457725d8c1b3c9746134f"
 _DEVELOP_600_SKIPS = {"acoustic:breath": 172, "breath": 2}
 _DEVELOP_600_DECISIONS = 124
 

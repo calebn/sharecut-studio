@@ -65,7 +65,7 @@ def test_pause_cut_records_the_peer_speech_inside_it(tmp_path):
         for t in pause.cut_speech.tracks
     ] == [("guest", [("yeah", 0.5, 1.0)])]
     assert [(s.start, s.end) for s in pause.cut_speech.spans] == [
-        (pytest.approx(0.25), pytest.approx(1.5561875))
+        (pytest.approx(0.25), pytest.approx(1.57))
     ]
 
 

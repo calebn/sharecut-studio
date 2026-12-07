@@ -421,15 +421,30 @@ def estimate_f0(samples: np.ndarray, sr: int) -> float | None:
 
 
 def late_energy_ratio(right: np.ndarray, sr: int) -> float:
-    """RIR proxy: late energy 50-200 ms vs early peak after resume."""
+    """RIR proxy: decaying late tail (50-200 ms) vs early energy (0-50 ms) after resume.
+
+    Does not penalize normal rising consonant-to-vowel onsets (quiet early consonant
+    ramping into a louder vowel body) or sustained voiced speech.
+    """
     early_n = int(0.05 * sr)
     if right.size < early_n:
         return 0.0
     late1 = min(right.size, int(0.20 * sr))
-    early = linear_rms(right[:early_n], epsilon=1e-20) if early_n > 0 else 0.0
-    late = linear_rms(right[early_n:late1], epsilon=1e-20) if late1 > early_n else 0.0
+    if late1 <= early_n:
+        return 0.0
+    early_seg = right[:early_n]
+    late_seg = right[early_n:late1]
+    early = linear_rms(early_seg, epsilon=1e-20)
+    late = linear_rms(late_seg, epsilon=1e-20)
+    late_voiced = estimate_f0(late_seg, sr) is not None
     if early < 1e-6:
-        return _clamp01(late * 50.0)
+        return 0.0 if late_voiced else _clamp01(late * 50.0)
+    if late > early * 1.05:
+        # Rising envelope (e.g. quiet consonant onset -> louder vowel nucleus) is normal
+        # speech articulation, not a reverberant decay tail.
+        return 0.0
+    if late_voiced and estimate_f0(early_seg, sr) is not None:
+        return 0.0
     return _clamp01((late / (early + 1e-20) - 0.15) / 0.85)
 
 

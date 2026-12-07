@@ -59,6 +59,11 @@ from podcast_mcp.edits.cut_speech import CutSpeechConfirmation, SourceExtent
 from podcast_mcp.edits.filler_pacing import pause_trim_is_imperceptible
 from podcast_mcp.edits.inaudible_cuts import CutWordIndex
 from podcast_mcp.edits.join_continuity import JoinContinuityConfig, JoinContinuityReport
+from podcast_mcp.edits.join_splice_dsp import (
+    JoinBlendSpec,
+    resolve_cached_baseline,
+    resolve_proposed_cut_source_bounds,
+)
 from podcast_mcp.edits.pause_floor import retained_pause_floor_sec
 from podcast_mcp.edits.range_target import resolve_range
 from podcast_mcp.edits.ripple import RippleRemoval, TrackExtent
@@ -95,7 +100,6 @@ from podcast_mcp.models import (
 )
 from podcast_mcp.models.episode import ExactRangeTarget
 from podcast_mcp.project import transcript_context
-from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.intervals import merge_intervals, subtract_intervals
 from podcast_mcp.util.media_identity import same_recording
 from podcast_mcp.util.process import SubprocessError
@@ -424,33 +428,25 @@ def assess_proposed_cut(
     config: JoinContinuityConfig | None = None,
     defaults: EffectiveConfig,
     audio_caches: dict[str, TrackAudioCache] | None = None,
+    fade_ms: float | None = None,
+    join_in_mode: str = "cut",
 ) -> JoinContinuityReport:
     cfg = config or JoinContinuityConfig.from_defaults(defaults)
-    if cut_end <= cut_start:
-        raise CodedValueError(
-            "cut_end must be > cut_start. Pick a cut_end later than cut_start.",
-            code="range_end_before_start",
-        )
+    src0, src1 = resolve_proposed_cut_source_bounds(
+        project, track_id, cut_start, cut_end, timebase=timebase
+    )
+    track_cache = (audio_caches or {}).get(track_id)
     samples = join_continuity._resolve_source_samples(
         project, track_id, cfg.sample_rate, audio_caches=audio_caches
     )
-    cfg = cfg.at_levels(
-        join_continuity.track_level_profile(project, track_id, (audio_caches or {}).get(track_id))
-    )
-    st = SessionTimeline(project)
-    if timebase == "timeline":
-        mapped0 = st.timeline_to_source(track_id, TimelineSec(cut_start))
-        mapped1 = st.timeline_to_source(track_id, TimelineSec(cut_end))
-        if mapped0 is None or mapped1 is None:
-            raise CodedValueError(
-                f"timeline cut {cut_start}->{cut_end} falls in a gap on track {track_id!r}. Pick a range inside the track's clips.",
-                code="no_clip_at_time",
-            )
-        src0, src1 = float(mapped0), float(mapped1)
-    else:
-        src0, src1 = float(cut_start), float(cut_end)
+    cfg = cfg.at_levels(join_continuity.track_level_profile(project, track_id, track_cache))
     i0, i1 = join_continuity._splice_indices((src0, src1), cfg.sample_rate)
-    worst = join_continuity._worst_placement(samples, cfg.sample_rate, i0, i1, cfg)
+    worst = join_continuity._worst_placement(
+        samples, cfg.sample_rate, i0, i1, cfg, blend=JoinBlendSpec.from_fade(fade_ms, join_in_mode)
+    )
+    natural_p95, baseline_ready = resolve_cached_baseline(
+        track_cache, samples, cfg, join_continuity._natural_baseline_p95
+    )
     return join_continuity._finalize(
         track_id=track_id,
         mode="proposed_cut",
@@ -465,6 +461,8 @@ def assess_proposed_cut(
             *worst.reasons(cfg, cfg.sample_rate),
         ],
         artifacts_dir=project.artifacts_dir(),
+        natural_p95=natural_p95,
+        baseline_ready=baseline_ready,
     )
 
 
@@ -626,7 +624,7 @@ def complete_effect_acoustics(
             cache = source_caches[recording] = recording_audio_cache(recording)
         return cache
 
-    join_subjects: dict[str, tuple[str, float, Path] | None] = {}
+    join_subjects: dict[str, tuple[str, float, Path, float, float] | None] = {}
     join_scored: set[str] = set()
     if defaults.get("tighten", {}).get("join_continuity_gate", False):
         for edit_id, pause in (pauses or {}).items():
@@ -671,7 +669,7 @@ def complete_effect_acoustics(
                 join_subjects[edit_id] = (
                     None
                     if unresolved_placement or len(placements) != 1
-                    else (*placements[0], recording)
+                    else (*placements[0], recording, edit.start, edit.end)
                 )
             except (KeyError, OSError, ValueError, SubprocessError):
                 join_subjects[edit_id] = None
@@ -757,6 +755,8 @@ def complete_effect_acoustics(
                     continue
                 if effect.before is None or effect.track_id != subject[0]:
                     continue
+                if effect.start >= subject[4] or effect.end <= subject[3]:
+                    continue
                 offset = effect.before.timeline_start - effect.before.source.src_start
                 if abs(offset - subject[1]) > SOURCE_GEOMETRY_TOLERANCE_SEC:
                     continue
@@ -779,7 +779,7 @@ def complete_effect_acoustics(
                     effect.end,
                     timebase="source",
                     defaults=defaults,
-                    config=replace(JoinContinuityConfig.from_defaults(defaults), calibrate=False),
+                    config=JoinContinuityConfig.from_defaults(defaults),
                     audio_caches={effect.track_id: cache},
                 )
                 if report.verdict != "pass":

@@ -264,8 +264,8 @@ def test_trailing_energy_picks_quietest_not_first_trough(tmp_path: Path) -> None
     assert new_end <= 0.70
 
 
-def test_trailing_energy_chews_past_next_word_when_still_hot(tmp_path: Path) -> None:
-    """When next-word onset still sits in the filler blob, chew within max extend."""
+def test_trailing_energy_respects_next_word_ceiling_when_still_hot(tmp_path: Path) -> None:
+    """When next-word ceiling sits mid-burst, trailing extend must never chew past it."""
     import wave
 
     from podcast_mcp.edits.inaudible_cuts import _extend_end_past_trailing_energy
@@ -293,13 +293,12 @@ def test_trailing_energy_chews_past_next_word_when_still_hot(tmp_path: Path) -> 
         trailing_energy_hop_ms=10,
         short_cut_max_sec=1.2,
     )
-    # Next word starts mid-burst; quietest before it is still hot → expand.
+    # Next word starts mid-burst; hard search_until ceiling must never be bypassed.
     new_end, extended = _extend_end_past_trailing_energy(
         wav, 0.30, 0.45, config=cfg, floor_db=-38.0, sample_rate=sr, search_until=0.50
     )
-    assert extended
-    assert new_end > 0.50
-    assert new_end <= 0.65
+    assert not extended
+    assert new_end <= 0.50
 
 
 def test_trailing_energy_skips_when_end_already_quiet(tmp_path: Path) -> None:

@@ -125,10 +125,10 @@ def test_an_entry_without_flags_falls_back_to_the_tool_flags(episode):
 def test_an_explicit_null_use_inaudible_opt_overrides_the_tool_flag(episode):
     apply_edit_plan_tool(
         str(episode),
-        [{"track_id": "host", "start": 2, "end": 3, "use_inaudible_opt": None}],
+        [{"track_id": "host", "start": 1.35, "end": 3, "use_inaudible_opt": None}],
         use_inaudible_opt=False,
     )
-    assert _decisions(episode) == [("host", 2.0, 2.975, 10, "agent:plan", True, False)]
+    assert _decisions(episode) == [("host", 1.4, 3.0, 10, "agent:plan", True, False)]
 
 
 def test_extra_keys_on_an_entry_are_ignored(episode):

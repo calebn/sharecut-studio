@@ -10,6 +10,11 @@ from typing import TYPE_CHECKING, Any
 
 from podcast_mcp.edits import cut_placement, cut_policy, cut_safety
 from podcast_mcp.edits.audio_cache import TrackAudioCache
+from podcast_mcp.edits.boundary_snap import (
+    opt_was_reanchored,
+    resolved_boundary_mode,
+    sync_optimized_cut_range,
+)
 from podcast_mcp.edits.breath_detect import (
     PauseAirSkip,
     detect_adjacent_breath,
@@ -27,7 +32,7 @@ from podcast_mcp.edits.filler_pacing import (
     apply_filler_pacing,
     pause_trim_is_imperceptible,
 )
-from podcast_mcp.edits.inaudible_cuts import CutWordIndex
+from podcast_mcp.edits.inaudible_cuts import CutWordIndex, OptimizedCutRange
 from podcast_mcp.edits.session_air import MeasuredPause, SessionAir
 from podcast_mcp.edits.tighten_reasons import (
     LIKELY_LAUGH_FLAG,
@@ -130,6 +135,51 @@ def _late_peer_checks(
     return resolved
 
 
+def _sync_cut_opt(
+    opt: OptimizedCutRange,
+    candidate: _CutCandidate,
+    span: tuple[float, float],
+    defaults: dict[str, Any],
+    *,
+    pacing: bool = False,
+) -> OptimizedCutRange:
+    return sync_optimized_cut_range(
+        opt,
+        orig_start=candidate.start,
+        orig_end=candidate.end,
+        final_start=span[0],
+        final_end=span[1],
+        defaults=defaults,
+        pacing_reanchored=pacing,
+    )
+
+
+def _compose_review_state(
+    candidate: _CutCandidate,
+    *,
+    mute_mode: bool,
+    flags: tuple[str, ...],
+    gated_guard: Any,
+    guard: Any,
+) -> tuple[str, bool]:
+    reason = (
+        f"{candidate.reason}:{LIKELY_LAUGH_FLAG}" if candidate.likely_laugh else candidate.reason
+    )
+    policy = cut_policy.sound_policy(candidate.reason, "mute" if mute_mode else "ripple")
+    assert policy is not None
+    review_required = candidate.review_only or policy.proposal_review
+    if gated_guard and gated_guard.blocked:
+        review_required = True
+    for flag in flags:
+        review_required = review_required or flag != _AIR_EDGES_FLAG
+        reason = f"{reason}:{flag}"
+    if guard is not None and guard.blocked:
+        peers = ",".join(guard.blocking_track_ids)
+        review_required = True
+        reason = f"{reason}:other_speaking:{peers}"
+    return reason, review_required
+
+
 def _prepare_candidate(
     project: EpisodeProject,
     candidate: _CutCandidate,
@@ -195,6 +245,9 @@ def _prepare_candidate(
         return CutRejected("bounds")
     cut_start, cut_end = extended
     guard_span = (cut_start, cut_end)
+    # Sync pre-pacing bounds (strictly_bounded clamp / breath extension) without tagging
+    # pacing re-anchor, so unpaced cuts (e.g. pause trims) never receive +pacing_reanchor.
+    opt = _sync_cut_opt(opt, candidate, guard_span, defaults, pacing=False)
 
     mute_mode = _edit_mode(tighten) == "mute"
     paced = apply_filler_pacing(
@@ -215,6 +268,8 @@ def _prepare_candidate(
     if paced_span is None:
         return CutRejected("bounds")
     cut_start, cut_end = paced_span
+    if abs(paced_span[0] - guard_span[0]) > 1e-9 or abs(paced_span[1] - guard_span[1]) > 1e-9:
+        opt = _sync_cut_opt(opt, candidate, paced_span, defaults, pacing=True)
     # A ripple is a session cut whoever speaks over it: peer speech is a review flag the
     # person confirms at approval, never a narrower scope. Only a mute stays on its track.
     scope = "track" if mute_mode else "session"
@@ -452,7 +507,12 @@ def _prepare_candidate(
             peer_observation_span = observation_span
     checks = plan.checks
     cut_start, cut_end = plan.start, plan.end
-    if not checks.score_joins or (cut_start, cut_end) != (opt.start, opt.end):
+    opt = _sync_cut_opt(opt, candidate, (cut_start, cut_end), defaults)
+    if (
+        not checks.score_joins
+        or (cut_start, cut_end) != (opt.start, opt.end)
+        or opt_was_reanchored(opt)
+    ):
         # Risk was measured on the optimized span, as a splice; re-assess the cut that ships.
         risk = assess_cut_risk(
             project,
@@ -468,26 +528,9 @@ def _prepare_candidate(
             score_joins=checks.score_joins,
         )
 
-    reason = candidate.reason
-    if candidate.likely_laugh:
-        reason = f"{reason}:{LIKELY_LAUGH_FLAG}"
-    # Repetition/restart detection and acoustic-only gap fillers are
-    # intentionally proposal-only.  Even an exact token repeat can be emphasis
-    # ("very very"), a phrase restart can change meaning if the repair is
-    # mistaken for the reparandum, and voiced energy in an ASR gap may be a
-    # breath, laugh, or missed word rather than a filler.
-    policy = cut_policy.sound_policy(candidate.reason, "mute" if mute_mode else "ripple")
-    assert policy is not None
-    review_required = candidate.review_only or policy.proposal_review
-    if gated.guard and gated.guard.blocked:
-        review_required = True
-    for flag in flags:
-        review_required = review_required or flag != _AIR_EDGES_FLAG
-        reason = f"{reason}:{flag}"
-    if guard is not None and guard.blocked:
-        peers = ",".join(guard.blocking_track_ids)
-        review_required = True
-        reason = f"{reason}:other_speaking:{peers}"
+    reason, review_required = _compose_review_state(
+        candidate, mute_mode=mute_mode, flags=flags, gated_guard=gated.guard, guard=guard
+    )
 
     if risk.too_risky:
         if leave_in:
@@ -535,10 +578,7 @@ def _finish_candidate(
     replace_gap = plan.replace_gap_sec
     if checks.score_joins and bool(tighten.get("join_continuity_gate", False)):
         try:
-            jc_cfg = replace(
-                JoinContinuityConfig.from_defaults(defaults),
-                calibrate=False,
-            )
+            jc_cfg = JoinContinuityConfig.from_defaults(defaults)
             jc = cut_safety.assess_proposed_cut(
                 project,
                 track_id,
@@ -584,7 +624,7 @@ def _finish_candidate(
         review_required=review_required,
         crossfade_ms=fade_ms,
         cut_confidence=opt.confidence,
-        boundary_mode=opt.mode,
+        boundary_mode=resolved_boundary_mode(opt),
         replace_gap_sec=replace_gap,
         next_burst_sec=plan.next_burst,
         scope=prepared.scope,
