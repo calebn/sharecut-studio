@@ -20,6 +20,7 @@ import { registerEditComposer } from "../../commands/editComposerMount";
 import { clearRegisteredCommands } from "../../commands/execute";
 import { executePointerCommand } from "../../commands/pointer";
 import { registerDawCommands } from "../../commands/register";
+import { AUTO_MIX_PREF_KEY } from "../../hooks/autoMixPref";
 import { useDawKeymapListener } from "../../keymap/listener";
 import { reviewHear } from "../../review/reviewHear";
 import { useDawStore } from "../../state/dawStore";
@@ -49,7 +50,10 @@ beforeEach(() => {
   });
 });
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  window.localStorage.removeItem(AUTO_MIX_PREF_KEY);
+});
 
 const audition = () => useDawStore.getState().auditionMode;
 
@@ -595,7 +599,25 @@ describe("PlayerBar", () => {
       expect(screen.queryByText("Audio error")).toBeNull();
     });
 
+    it("says Updating mix, not a stale label, while the automatic rebuild is on its way", () => {
+      useDawStore.getState().setProject(
+        minimalProject({
+          tracks: [sampleTrack({ stem_is_fresh: true })],
+          render_status: {
+            needs_rerender: true,
+            reconciliation: { stale: false },
+            premix: { exists: true },
+          },
+        }),
+      );
+      render(<PlayerBar />);
+      expect(screen.getByText("Updating mix")).toBeVisible();
+      expect(screen.queryByText("Mix out of date")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Refresh" })).toBeNull();
+    });
+
     it("says No mix yet for a project whose mix was never rendered", () => {
+      window.localStorage.setItem(AUTO_MIX_PREF_KEY, "off");
       useDawStore.getState().setProject(
         minimalProject({
           tracks: [sampleTrack()],
@@ -610,7 +632,8 @@ describe("PlayerBar", () => {
       expect(screen.getByText("No mix yet")).toBeVisible();
     });
 
-    it("says Mix out of date for an old mix, and nothing for a fresh one", () => {
+    it("says Mix out of date for an old mix with Refresh when auto mix is paused, and nothing for a fresh one", () => {
+      window.localStorage.setItem(AUTO_MIX_PREF_KEY, "off");
       useDawStore.getState().setProject(
         minimalProject({
           tracks: [sampleTrack({ stem_is_fresh: true })],
@@ -623,6 +646,7 @@ describe("PlayerBar", () => {
       );
       const { unmount } = render(<PlayerBar />);
       expect(screen.getByText("Mix out of date")).toBeVisible();
+      expect(screen.getByRole("button", { name: "Refresh" })).toBeVisible();
       unmount();
       useDawStore.getState().setProject(
         minimalProject({

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearRegisteredCommands } from "../../commands/execute";
 import { registerDawCommands } from "../../commands/register";
 import { rememberFrozenReview } from "../../frozenReview";
+import { AUTO_MIX_PREF_KEY } from "../../hooks/autoMixPref";
 import { useDawStore } from "../../state/dawStore";
 import { minimalProject, sampleTrack } from "../../test/fixtures";
 import { NO_PREVIEW_ERROR } from "../../utils/audioErrorLabel";
@@ -137,11 +138,45 @@ describe("usePlayerProps status for a guest", () => {
     expect(props().playUnavailable).toBe(false);
   });
 
-  it("keeps the mix status for the host", () => {
+  it("keeps the mix status for the host while the automatic rebuild is paused, and offers Refresh", () => {
+    window.localStorage.setItem(AUTO_MIX_PREF_KEY, "off");
+    try {
+      join(null);
+      expect(props().status).toBe("Mix out of date");
+      expect(props().mixAction?.kind).toBe("refresh");
+      useDawStore.setState({ audioError: NO_PREVIEW_ERROR });
+      expect(props().status).toBe("No mix yet");
+      expect(props().mixAction).toBeUndefined();
+    } finally {
+      window.localStorage.removeItem(AUTO_MIX_PREF_KEY);
+    }
+  });
+
+  it("shows Updating mix, not Mix out of date, for a host whose mix is on its way", () => {
     join(null);
-    expect(props().status).toBe("Mix out of date");
-    useDawStore.setState({ audioError: NO_PREVIEW_ERROR });
-    expect(props().status).toBe("No mix yet");
+    const p = props();
+    expect(p.state).toBe("mix-updating");
+    expect(p.status).toBeUndefined();
+    expect(p.mixAction).toBeUndefined();
+  });
+
+  it("shows Couldn't update mix with Retry once the automatic rebuild gave up", () => {
+    join(null);
+    useDawStore.getState().setMixRefreshFailed({
+      epoch: 0,
+      key: "k",
+      editHead: null,
+      reason: "Render preview failed",
+    });
+    const p = props();
+    expect(p.status).toBeUndefined();
+    expect(p.state).toBe("ready");
+    expect(p.mixAction).toMatchObject({
+      kind: "retry",
+      reason: "Render preview failed",
+    });
+    p.mixAction?.onAction();
+    expect(useDawStore.getState().mixRefreshFailed).toBeNull();
   });
 
   it("shows Updating mix instead of Mix out of date for an Editor guest while rebuilding", () => {
@@ -180,12 +215,17 @@ describe("usePlayerProps status for a guest", () => {
   );
 
   it("keeps the host driven by renderPreviewBusy rather than premix.rebuilding", () => {
-    join(null, true, REBUILDING);
-    useDawStore.setState({ renderPreviewBusy: false });
-    expect(props().state).toBe("ready");
-    useDawStore.setState({ renderPreviewBusy: true });
-    expect(props().state).toBe("mix-updating");
-    useDawStore.setState({ renderPreviewBusy: false });
+    window.localStorage.setItem(AUTO_MIX_PREF_KEY, "off");
+    try {
+      join(null, true, REBUILDING);
+      useDawStore.setState({ renderPreviewBusy: false });
+      expect(props().state).toBe("ready");
+      useDawStore.setState({ renderPreviewBusy: true });
+      expect(props().state).toBe("mix-updating");
+      useDawStore.setState({ renderPreviewBusy: false });
+    } finally {
+      window.localStorage.removeItem(AUTO_MIX_PREF_KEY);
+    }
   });
 
   it("re-evaluates an idle Editor guest automatically when rebuilding_until elapses", () => {

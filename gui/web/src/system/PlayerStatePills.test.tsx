@@ -1,0 +1,63 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+import { Player, type PlayerProps } from "./Player";
+
+const base: PlayerProps = {
+  form: "bar",
+  playing: false,
+  time: "12:04",
+  total: "52:10",
+  onPlayPause: () => undefined,
+};
+
+describe("Player mix pills", () => {
+  it("shows Couldn't update mix with a Retry that runs the action", async () => {
+    const onAction = vi.fn();
+    render(
+      <Player
+        {...base}
+        mixAction={{ kind: "retry", reason: "Disk full", onAction }}
+      />,
+    );
+    expect(screen.getByText("Couldn't update mix")).toBeInTheDocument();
+    expect(
+      screen.getByText("Couldn't update mix").closest(".sys-player-pill"),
+    ).toHaveAttribute("title", "Plays edited stems meanwhile. Disk full");
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(onAction).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows a Refresh link beside Mix out of date when the automatic rebuild is paused", async () => {
+    const onAction = vi.fn();
+    render(
+      <Player
+        {...base}
+        status="Mix out of date"
+        mixAction={{ kind: "refresh", onAction }}
+      />,
+    );
+    expect(screen.getByText("Mix out of date")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    expect(onAction).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("Couldn't update mix")).toBeNull();
+  });
+
+  it("offers no button for a stale mix that is on its way", () => {
+    render(<Player {...base} state="mix-updating" />);
+    expect(screen.getByText("Updating mix")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Refresh" })).toBeNull();
+  });
+
+  it("carries the same actions in the dock", () => {
+    render(
+      <Player
+        {...base}
+        form="dock"
+        mixAction={{ kind: "retry", onAction: vi.fn() }}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+  });
+});

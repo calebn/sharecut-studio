@@ -23,8 +23,10 @@ import { runAndAnnounceRefusal } from "./refusal";
 import {
   _resetMixLanesForTests,
   flushPendingMix,
+  hasPendingMixEdit,
   registerTrackMixCommands,
   SAVED_MUTE_READ_ONLY,
+  subscribeMixLanes,
   VOLUME_SAVE_DELAY_MS,
 } from "./trackMix";
 
@@ -109,6 +111,31 @@ describe("track mix commands (#386)", () => {
     for (const result of await Promise.all(steps)) {
       expect(result.status).toBe("ok");
     }
+  });
+
+  it("reports a mix change as pending from the click until it is saved", async () => {
+    const changes = vi.fn();
+    const stop = subscribeMixLanes(changes);
+    expect(hasPendingMixEdit()).toBe(false);
+    const { held, impl } = heldSend();
+    vi.mocked(api.setTrackMuteCommand).mockImplementation(impl);
+    const run = execute("track.muteToggle");
+    expect(hasPendingMixEdit()).toBe(true);
+    await vi.waitFor(() => expect(held).toHaveLength(1));
+    expect(hasPendingMixEdit()).toBe(true);
+    firstItem(held).resolve({});
+    await run;
+    expect(hasPendingMixEdit()).toBe(false);
+    expect(changes).toHaveBeenCalled();
+    stop();
+  });
+
+  it("reports a volume change as pending while it waits to be sent", async () => {
+    const run = execute("track.setVolume", { db: -3.5 });
+    expect(hasPendingMixEdit()).toBe(true);
+    await vi.advanceTimersByTimeAsync(VOLUME_SAVE_DELAY_MS);
+    await run;
+    expect(hasPendingMixEdit()).toBe(false);
   });
 
   it("keeps one mute in flight and sends the newest after it", async () => {

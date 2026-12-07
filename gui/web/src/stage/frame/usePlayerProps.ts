@@ -5,6 +5,7 @@ import { skipListen } from "../../commands/listenSeek";
 import { runPointerCommand } from "../../commands/pointer";
 import { seekTransport } from "../../commands/seek";
 import { useTranscriptDetail } from "../../document/useTranscriptDetail";
+import { autoMixPaused } from "../../hooks/autoMixPref";
 import { useCutTotal } from "../../hooks/useEditorCutTotal";
 import { useStaleRenderBreakdown } from "../../hooks/useStaleRenderBreakdown";
 import { rosterDisplayName } from "../../presence/colors";
@@ -14,6 +15,7 @@ import { useReviewCanHear } from "../../review/reviewHear";
 import { suggestionTimesOf } from "../../review/reviewItems";
 import {
   canComment,
+  canRefreshMix,
   canReviewPendingEdit,
   isShareProjectKey,
 } from "../../shareMode";
@@ -92,6 +94,7 @@ export function usePlayerProps(
     auditionMode,
     editedAudition,
     renderPreviewBusy,
+    mixRefreshFailed,
     guestMode,
     frozenReview,
     followingClientId,
@@ -115,6 +118,7 @@ export function usePlayerProps(
     auditionMode: s.auditionMode,
     editedAudition: s.editedAudition,
     renderPreviewBusy: s.renderPreviewBusy,
+    mixRefreshFailed: s.mixRefreshFailed,
     guestMode: s.guestMode,
     frozenReview: s.frozenReview,
     followingClientId: s.followingClientId,
@@ -220,13 +224,29 @@ export function usePlayerProps(
     }, delayMs);
     return () => window.clearTimeout(timer);
   }, [guestRebuilding, rebuildingUntil]);
+  const mixBehind =
+    project != null &&
+    !guestRebuilding &&
+    (guest ? guestMixBehind(project) : breakdown.stale);
+  const mayRefreshMix = canRefreshMix(
+    projectPath,
+    guestMode,
+    shareCapabilities,
+  );
+  const autoMixPausedNow = autoMixPaused();
+  const mixUpdatePending =
+    mixBehind &&
+    !guest &&
+    mayRefreshMix &&
+    !autoMixPausedNow &&
+    mixRefreshFailed == null;
   const state: PlayerProps["state"] = frameRecovery
     ? "ready"
     : !project
       ? "loading"
       : hasAudioError
         ? "error"
-        : renderPreviewBusy || guestRebuilding
+        : renderPreviewBusy || guestRebuilding || mixUpdatePending
           ? "mix-updating"
           : "ready";
   const soloIds = Object.keys(soloTracks).filter((id) => soloTracks[id]);
@@ -252,16 +272,30 @@ export function usePlayerProps(
     playStartSec,
     stage,
   }).togglePlay;
-  const mixBehind =
-    project != null &&
-    !guestRebuilding &&
-    (guest ? guestMixBehind(project) : breakdown.stale);
   const mixStatus =
     audioError === NO_PREVIEW_ERROR
       ? staleMixLabel({ premixMissing: true })
-      : mixBehind
+      : mixBehind && !mixUpdatePending && mixRefreshFailed == null
         ? staleMixLabel(breakdown)
         : undefined;
+  const mixAction: PlayerProps["mixAction"] =
+    !mixBehind || audioError === NO_PREVIEW_ERROR
+      ? undefined
+      : mixRefreshFailed != null
+        ? {
+            kind: "retry",
+            reason: mixRefreshFailed.reason,
+            onAction: () => {
+              useDawStore.getState().setMixRefreshFailed(null);
+              runPointerCommand("render.refreshMix");
+            },
+          }
+        : autoMixPausedNow && mayRefreshMix && !guest
+          ? {
+              kind: "refresh",
+              onAction: () => runPointerCommand("render.refreshMix"),
+            }
+          : undefined;
   const mayComment = canComment(projectPath, guestMode, shareCapabilities);
   const followingName = leader ? rosterDisplayName(leader) : followingClientId;
   // Subscribe to runtime worklet availability so the speed button updates immediately
@@ -302,6 +336,7 @@ export function usePlayerProps(
     state,
     errorLabel: hasAudioError ? audioErrorLabel(audioError) : undefined,
     status: unavailable ?? mixStatus,
+    mixAction,
     playUnavailable: unavailable !== undefined,
     hearOriginal: auditionSideOf(auditionMode) === "A",
     abKeys: abKeysOf(stage, { reviewCanHear, suggestionSelected }),

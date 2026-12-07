@@ -38,6 +38,14 @@ export type KnownPerson = {
 
 export type HelpStep = "menu" | "report" | "reports";
 
+/** What the automatic mix rebuild gave up on: the state of the mix and why it failed. */
+export type MixRefreshFailure = {
+  epoch: number;
+  key: string;
+  editHead: string | null;
+  reason: string;
+};
+
 export type RangeDraft = TimelineSpan & { trackIds: readonly string[] };
 
 /** Open/closed state of the app's dialogs, sheets and inline panels. */
@@ -447,6 +455,8 @@ export interface DawState {
   renderPreviewBusy: boolean;
   renderPreviewManual: boolean;
   renderPreviewOwnJobId: string | null;
+  /** The automatic mix rebuild gave up on this state of the project. Cleared on success, a new state or Retry. */
+  mixRefreshFailed: MixRefreshFailure | null;
   /** Audio import / track ingest in flight. */
   ingestBusy: boolean;
   /** Files being imported while `ingestBusy`. */
@@ -636,6 +646,7 @@ export interface DawState {
   setHighlightStaleRender: (on: boolean) => void;
   setRenderPreviewBusy: (on: boolean, manual?: boolean) => void;
   setRenderPreviewOwnJobId: (id: string | null) => void;
+  setMixRefreshFailed: (failure: MixRefreshFailure | null) => void;
   setIngestBusy: (on: boolean, fileCount?: number) => void;
   setIngestDropTrackId: (trackId: string | null) => void;
   rememberPerson: (person: KnownPerson) => void;

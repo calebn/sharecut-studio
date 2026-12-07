@@ -1,5 +1,6 @@
 import type { MouseEvent } from "react";
 import { Button, Pill } from "../ui";
+import { MIX_FAILED_LABEL } from "../utils/staleRender";
 import type { PlayerProps } from "./Player";
 import { SystemIcon } from "./SystemIcon";
 
@@ -13,6 +14,7 @@ type StatePillsProps = Pick<
   | "onUnfollow"
   | "onClearSolo"
   | "onRetry"
+  | "mixAction"
 > & { soloId: string };
 
 /** Status pills shared by the collapsed, expanded and dock Players. */
@@ -26,6 +28,7 @@ export function PlayerStatePills({
   onUnfollow,
   onClearSolo,
   onRetry,
+  mixAction,
 }: StatePillsProps) {
   const clearSolo = (event: MouseEvent<HTMLButtonElement>) => {
     const button = event.currentTarget;
@@ -97,6 +100,33 @@ export function PlayerStatePills({
           <SystemIcon name="progress-ring" size={12} progress={0.3} />
           <span className="sys-player-pill-text">Updating mix</span>
         </Pill>
+      ) : null}
+      {mixAction?.kind === "retry" ? (
+        <>
+          <Pill
+            className="sys-player-pill sys-pill--danger"
+            title={`Plays edited stems meanwhile. ${mixAction.reason ?? ""}`.trim()}
+          >
+            <SystemIcon name="octagon-alert" size={12} />
+            <span className="sys-player-pill-text">{MIX_FAILED_LABEL}</span>
+          </Pill>
+          <Button
+            variant="link"
+            className="sys-player-retry"
+            onClick={mixAction.onAction}
+          >
+            Retry
+          </Button>
+        </>
+      ) : null}
+      {mixAction?.kind === "refresh" ? (
+        <Button
+          variant="link"
+          className="sys-player-retry"
+          onClick={mixAction.onAction}
+        >
+          Refresh
+        </Button>
       ) : null}
       {state === "error" ? (
         <>

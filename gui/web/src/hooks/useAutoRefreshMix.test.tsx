@@ -1,18 +1,26 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cancelRenderPreview } from "../api";
-import { runPointerCommand } from "../commands/pointer";
+import { executePointerCommand } from "../commands/pointer";
+import { _resetMixLanesForTests } from "../commands/trackMix";
 import { useDawStore } from "../state/dawStore";
+import { trackEditSave } from "../state/documentSendOrder";
 import {
   minimalProject,
   pipelineJobSnapshot,
   sampleTrack,
 } from "../test/fixtures";
-import type { ProjectView } from "../types/project";
+import type { HistoryEntryId, ProjectView } from "../types/project";
 import { AUTO_MIX_PREF_KEY } from "./autoMixPref";
-import { AUTO_MIX_DEBOUNCE_MS, useAutoRefreshMix } from "./useAutoRefreshMix";
+import {
+  AUTO_MIX_DEBOUNCE_MS,
+  AUTO_MIX_RETRY_MS,
+  useAutoRefreshMix,
+} from "./useAutoRefreshMix";
 
-vi.mock("../commands/pointer", () => ({ runPointerCommand: vi.fn() }));
+vi.mock("../commands/pointer", () => ({
+  executePointerCommand: vi.fn(() => Promise.resolve({ status: "ok" })),
+}));
 vi.mock("../api", () => ({
   cancelRenderPreview: vi.fn(() => Promise.resolve()),
 }));
@@ -46,6 +54,36 @@ const edit = (id: string) =>
     ],
   });
 
+const settled = () =>
+  act(async () => {
+    for (let i = 0; i < 5; i += 1) await Promise.resolve();
+  });
+
+async function runRetries() {
+  for (const delay of AUTO_MIX_RETRY_MS) {
+    await settled();
+    await act(async () => {
+      vi.advanceTimersByTime(delay);
+    });
+  }
+  await settled();
+}
+
+const muted = (head: string) => {
+  const project = projectWith(
+    { premix: { exists: true, stale_vs_mix: true } },
+    false,
+  );
+  return {
+    ...project,
+    history: {
+      ...project.history,
+      head_id: head as HistoryEntryId,
+      edit_head_id: head as HistoryEntryId,
+    },
+  };
+};
+
 function showProject(project: ProjectView) {
   act(() => {
     useDawStore.getState().setProject(project);
@@ -55,7 +93,7 @@ function showProject(project: ProjectView) {
 describe("useAutoRefreshMix", () => {
   beforeEach(() => {
     vi.useFakeTimers();
-    vi.mocked(runPointerCommand).mockClear();
+    vi.mocked(executePointerCommand).mockClear();
     vi.mocked(cancelRenderPreview).mockReset();
     vi.mocked(cancelRenderPreview).mockResolvedValue(undefined);
     useDawStore.getState().hydrate("/tmp/p.json", projectWith({}, false));
@@ -70,14 +108,15 @@ describe("useAutoRefreshMix", () => {
     });
   });
   afterEach(() => {
+    _resetMixLanesForTests();
     vi.useRealTimers();
   });
 
   it("rebuilds a mix that an edit left behind, with no click, right away", () => {
     renderHook(() => useAutoRefreshMix(true));
     showProject(edit("e1"));
-    expect(runPointerCommand).toHaveBeenCalledTimes(1);
-    expect(runPointerCommand).toHaveBeenCalledWith("render.refreshMix", {
+    expect(executePointerCommand).toHaveBeenCalledTimes(1);
+    expect(executePointerCommand).toHaveBeenCalledWith("render.refreshMix", {
       auto: true,
     });
   });
@@ -85,7 +124,7 @@ describe("useAutoRefreshMix", () => {
   it("cancels an in-flight auto rebuild once and coalesces a rapid burst into one trailing rebuild", () => {
     renderHook(() => useAutoRefreshMix(true));
     showProject(edit("e1"));
-    expect(runPointerCommand).toHaveBeenCalledTimes(1);
+    expect(executePointerCommand).toHaveBeenCalledTimes(1);
 
     // Simulate the host render_preview job becoming active (both renderBusy and slotBusy).
     act(() => {
@@ -107,7 +146,7 @@ describe("useAutoRefreshMix", () => {
     showProject(edit("e2"));
     expect(cancelRenderPreview).toHaveBeenCalledTimes(1);
     expect(cancelRenderPreview).toHaveBeenCalledWith("/tmp/p.json", "job-1");
-    expect(runPointerCommand).toHaveBeenCalledTimes(1);
+    expect(executePointerCommand).toHaveBeenCalledTimes(1);
 
     // A third edit before job-1 ends extends the burst window without re-cancelling job-1.
     act(() => {
@@ -132,17 +171,17 @@ describe("useAutoRefreshMix", () => {
     act(() => {
       vi.advanceTimersByTime(AUTO_MIX_DEBOUNCE_MS - 1);
     });
-    expect(runPointerCommand).toHaveBeenCalledTimes(1);
+    expect(executePointerCommand).toHaveBeenCalledTimes(1);
     act(() => {
       vi.advanceTimersByTime(1);
     });
-    expect(runPointerCommand).toHaveBeenCalledTimes(2);
+    expect(executePointerCommand).toHaveBeenCalledTimes(2);
   });
 
   it("cancels an auto rebuild once its job id lands if a newer edit arrived during start", () => {
     renderHook(() => useAutoRefreshMix(true));
     showProject(edit("e1"));
-    expect(runPointerCommand).toHaveBeenCalledTimes(1);
+    expect(executePointerCommand).toHaveBeenCalledTimes(1);
 
     act(() => {
       const store = useDawStore.getState();
@@ -162,7 +201,7 @@ describe("useAutoRefreshMix", () => {
   it("coalesces a burst of edits after a fast leading-edge rebuild into one trailing rebuild", () => {
     renderHook(() => useAutoRefreshMix(true));
     showProject(edit("e1"));
-    expect(runPointerCommand).toHaveBeenCalledTimes(1);
+    expect(executePointerCommand).toHaveBeenCalledTimes(1);
 
     // Fast rebuild finishes and leaves the mix fresh within the cooldown window.
     act(() => {
@@ -175,28 +214,28 @@ describe("useAutoRefreshMix", () => {
       vi.advanceTimersByTime(150);
     });
     showProject(edit("e2"));
-    expect(runPointerCommand).toHaveBeenCalledTimes(1);
+    expect(executePointerCommand).toHaveBeenCalledTimes(1);
 
     act(() => {
       vi.advanceTimersByTime(AUTO_MIX_DEBOUNCE_MS - 200);
     });
     showProject(edit("e3"));
-    expect(runPointerCommand).toHaveBeenCalledTimes(1);
+    expect(executePointerCommand).toHaveBeenCalledTimes(1);
 
     act(() => {
       vi.advanceTimersByTime(AUTO_MIX_DEBOUNCE_MS - 1);
     });
-    expect(runPointerCommand).toHaveBeenCalledTimes(1);
+    expect(executePointerCommand).toHaveBeenCalledTimes(1);
     act(() => {
       vi.advanceTimersByTime(1);
     });
-    expect(runPointerCommand).toHaveBeenCalledTimes(2);
+    expect(executePointerCommand).toHaveBeenCalledTimes(2);
   });
 
   it("fires a quiet edit immediately again once the cooldown has elapsed", () => {
     renderHook(() => useAutoRefreshMix(true));
     showProject(edit("e1"));
-    expect(runPointerCommand).toHaveBeenCalledTimes(1);
+    expect(executePointerCommand).toHaveBeenCalledTimes(1);
 
     showProject(projectWith({}, false));
     act(() => {
@@ -204,7 +243,7 @@ describe("useAutoRefreshMix", () => {
     });
 
     showProject(edit("e2"));
-    expect(runPointerCommand).toHaveBeenCalledTimes(2);
+    expect(executePointerCommand).toHaveBeenCalledTimes(2);
   });
 
   it("opens a project with no mix and builds it immediately", () => {
@@ -212,7 +251,7 @@ describe("useAutoRefreshMix", () => {
       .getState()
       .hydrate("/tmp/p.json", projectWith({ premix: { exists: false } }));
     renderHook(() => useAutoRefreshMix(true));
-    expect(runPointerCommand).toHaveBeenCalledTimes(1);
+    expect(executePointerCommand).toHaveBeenCalledTimes(1);
   });
 
   it("waits for a running manual rebuild without cancelling it, then rebuilds for the newer change", () => {
@@ -224,23 +263,23 @@ describe("useAutoRefreshMix", () => {
     });
     showProject(edit("e2"));
     expect(cancelRenderPreview).not.toHaveBeenCalled();
-    expect(runPointerCommand).not.toHaveBeenCalled();
+    expect(executePointerCommand).not.toHaveBeenCalled();
 
     act(() => {
       vi.advanceTimersByTime(200);
     });
     act(() => useDawStore.getState().setRenderPreviewBusy(false));
-    expect(runPointerCommand).not.toHaveBeenCalled();
+    expect(executePointerCommand).not.toHaveBeenCalled();
 
     // Cooldown counts from when e2 arrived, not a fresh 1.5 s after renderBusy clears.
     act(() => {
       vi.advanceTimersByTime(AUTO_MIX_DEBOUNCE_MS - 201);
     });
-    expect(runPointerCommand).not.toHaveBeenCalled();
+    expect(executePointerCommand).not.toHaveBeenCalled();
     act(() => {
       vi.advanceTimersByTime(1);
     });
-    expect(runPointerCommand).toHaveBeenCalledTimes(1);
+    expect(executePointerCommand).toHaveBeenCalledTimes(1);
     expect(cancelRenderPreview).not.toHaveBeenCalled();
   });
 
@@ -254,7 +293,7 @@ describe("useAutoRefreshMix", () => {
     });
     renderHook(() => useAutoRefreshMix(true));
     showProject(edit("e1"));
-    expect(runPointerCommand).not.toHaveBeenCalled();
+    expect(executePointerCommand).not.toHaveBeenCalled();
 
     act(() => {
       useDawStore.setState({
@@ -265,7 +304,7 @@ describe("useAutoRefreshMix", () => {
         }),
       });
     });
-    expect(runPointerCommand).toHaveBeenCalledTimes(1);
+    expect(executePointerCommand).toHaveBeenCalledTimes(1);
   });
 
   it("swallows cancel network errors without unhandled rejection", async () => {
@@ -284,16 +323,132 @@ describe("useAutoRefreshMix", () => {
     await Promise.resolve();
   });
 
-  it("does not retry a state the rebuild already tried and could not clear", () => {
+  it("rebuilds again when a mute lands with the same key while the first rebuild ran", async () => {
     renderHook(() => useAutoRefreshMix(true));
-    showProject(edit("e1"));
-    expect(runPointerCommand).toHaveBeenCalledTimes(1);
+    showProject(muted("h1"));
+    expect(executePointerCommand).toHaveBeenCalledTimes(1);
     act(() => useDawStore.getState().setRenderPreviewBusy(true));
+    showProject(muted("h2"));
     act(() => useDawStore.getState().setRenderPreviewBusy(false));
-    act(() => {
-      vi.advanceTimersByTime(AUTO_MIX_DEBOUNCE_MS * 4);
+    await act(async () => {
+      vi.advanceTimersByTime(AUTO_MIX_DEBOUNCE_MS);
     });
-    expect(runPointerCommand).toHaveBeenCalledTimes(1);
+    expect(executePointerCommand).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not start a rebuild while a save is on its way", async () => {
+    renderHook(() => useAutoRefreshMix(true));
+    let finish: () => void = () => {};
+    let saving: Promise<void> = Promise.resolve();
+    act(() => {
+      saving = trackEditSave(
+        "/tmp/p.json",
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+      );
+    });
+    showProject(muted("h1"));
+    await act(async () => {
+      vi.advanceTimersByTime(AUTO_MIX_DEBOUNCE_MS * 2);
+    });
+    expect(executePointerCommand).not.toHaveBeenCalled();
+    await act(async () => {
+      finish();
+      await saving;
+    });
+    showProject(muted("h2"));
+    expect(executePointerCommand).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not count a busy refusal as a try", async () => {
+    vi.mocked(executePointerCommand).mockResolvedValueOnce({
+      status: "disabled",
+      reason: "Refresh already running",
+      outcome: "busy",
+    });
+    renderHook(() => useAutoRefreshMix(true));
+    showProject(muted("h1"));
+    expect(executePointerCommand).toHaveBeenCalledTimes(1);
+    await settled();
+    await act(async () => {
+      vi.advanceTimersByTime(AUTO_MIX_DEBOUNCE_MS);
+    });
+    expect(executePointerCommand).toHaveBeenCalledTimes(2);
+    expect(useDawStore.getState().mixRefreshFailed).toBeNull();
+  });
+
+  it("retries a rebuild that left the mix behind after 1, 2 and 4 s, then fails once", async () => {
+    renderHook(() => useAutoRefreshMix(true));
+    showProject(muted("h1"));
+    expect(executePointerCommand).toHaveBeenCalledTimes(1);
+    let calls = 1;
+    for (const delay of AUTO_MIX_RETRY_MS) {
+      await settled();
+      await act(async () => {
+        vi.advanceTimersByTime(delay - 1);
+      });
+      expect(executePointerCommand).toHaveBeenCalledTimes(calls);
+      await act(async () => {
+        vi.advanceTimersByTime(1);
+      });
+      calls += 1;
+      expect(executePointerCommand).toHaveBeenCalledTimes(calls);
+    }
+    await settled();
+    expect(useDawStore.getState().mixRefreshFailed).toMatchObject({
+      editHead: "h1",
+    });
+    expect(useDawStore.getState().statusAnnouncement).toContain(
+      "Couldn't update mix",
+    );
+    await act(async () => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(executePointerCommand).toHaveBeenCalledTimes(calls);
+  });
+
+  it("starts over with fresh tries for a new edit", async () => {
+    renderHook(() => useAutoRefreshMix(true));
+    showProject(muted("h1"));
+    await runRetries();
+    expect(useDawStore.getState().mixRefreshFailed).not.toBeNull();
+    showProject(muted("h2"));
+    expect(useDawStore.getState().mixRefreshFailed).toBeNull();
+    await act(async () => {
+      vi.advanceTimersByTime(AUTO_MIX_DEBOUNCE_MS);
+    });
+    expect(executePointerCommand).toHaveBeenCalledTimes(
+      AUTO_MIX_RETRY_MS.length + 2,
+    );
+  });
+
+  it("counts a failed rebuild and fails after the same three retries", async () => {
+    vi.mocked(executePointerCommand).mockResolvedValue({
+      status: "disabled",
+      reason: "Render preview failed",
+      told: true,
+      outcome: "failed",
+    });
+    renderHook(() => useAutoRefreshMix(true));
+    showProject(muted("h1"));
+    await runRetries();
+    expect(useDawStore.getState().mixRefreshFailed?.reason).toBe(
+      "Render preview failed",
+    );
+    expect(executePointerCommand).toHaveBeenCalledTimes(4);
+  });
+
+  it("tries again with fresh tries once the failure is cleared", async () => {
+    renderHook(() => useAutoRefreshMix(true));
+    showProject(muted("h1"));
+    await runRetries();
+    expect(executePointerCommand).toHaveBeenCalledTimes(4);
+    act(() => useDawStore.getState().setMixRefreshFailed(null));
+    await act(async () => {
+      vi.advanceTimersByTime(AUTO_MIX_DEBOUNCE_MS);
+    });
+    expect(executePointerCommand).toHaveBeenCalledTimes(5);
   });
 
   it("rebuilds again when the same kind of change comes after the mix went fresh", () => {
@@ -301,13 +456,13 @@ describe("useAutoRefreshMix", () => {
     const volumeChange = () =>
       projectWith({ premix: { exists: true, stale_vs_mix: true } }, false);
     showProject(volumeChange());
-    expect(runPointerCommand).toHaveBeenCalledTimes(1);
+    expect(executePointerCommand).toHaveBeenCalledTimes(1);
     showProject(projectWith({}, false));
     showProject(volumeChange());
     act(() => {
       vi.advanceTimersByTime(AUTO_MIX_DEBOUNCE_MS);
     });
-    expect(runPointerCommand).toHaveBeenCalledTimes(2);
+    expect(executePointerCommand).toHaveBeenCalledTimes(2);
   });
 
   it("stays paused while the browser preference is off", () => {
@@ -318,7 +473,7 @@ describe("useAutoRefreshMix", () => {
       act(() => {
         vi.advanceTimersByTime(AUTO_MIX_DEBOUNCE_MS * 2);
       });
-      expect(runPointerCommand).not.toHaveBeenCalled();
+      expect(executePointerCommand).not.toHaveBeenCalled();
     } finally {
       window.localStorage.removeItem(AUTO_MIX_PREF_KEY);
     }
@@ -336,7 +491,7 @@ describe("useAutoRefreshMix", () => {
     act(() => {
       vi.advanceTimersByTime(AUTO_MIX_DEBOUNCE_MS * 2);
     });
-    expect(runPointerCommand).not.toHaveBeenCalled();
+    expect(executePointerCommand).not.toHaveBeenCalled();
   });
 
   it("blocks guest viewer and commenter shares from auto-rebuilding", () => {
@@ -354,7 +509,7 @@ describe("useAutoRefreshMix", () => {
       act(() => {
         vi.advanceTimersByTime(AUTO_MIX_DEBOUNCE_MS * 2);
       });
-      expect(runPointerCommand).not.toHaveBeenCalled();
+      expect(executePointerCommand).not.toHaveBeenCalled();
       unmount();
     }
   });
@@ -370,14 +525,14 @@ describe("useAutoRefreshMix", () => {
       },
     });
     showProject(emptied);
-    expect(runPointerCommand).not.toHaveBeenCalled();
+    expect(executePointerCommand).not.toHaveBeenCalled();
     act(() => {
       vi.advanceTimersByTime(AUTO_MIX_DEBOUNCE_MS - 100);
     });
     showProject(
       projectWith({ premix: { exists: true, stale_vs_mix: true } }, false),
     );
-    expect(runPointerCommand).toHaveBeenCalledTimes(1);
+    expect(executePointerCommand).toHaveBeenCalledTimes(1);
   });
 
   it("never rebuilds a mix that is fresh while only the transcript is out of date", () => {
@@ -394,24 +549,24 @@ describe("useAutoRefreshMix", () => {
     act(() => {
       vi.advanceTimersByTime(AUTO_MIX_DEBOUNCE_MS * 20);
     });
-    expect(runPointerCommand).not.toHaveBeenCalled();
+    expect(executePointerCommand).not.toHaveBeenCalled();
   });
 
   it("resets cooldown, cancel tracking, and pending timers on project switch and unmount", () => {
     const { unmount } = renderHook(() => useAutoRefreshMix(true));
     showProject(edit("e1"));
-    expect(runPointerCommand).toHaveBeenCalledTimes(1);
+    expect(executePointerCommand).toHaveBeenCalledTimes(1);
 
     // Queue a trailing debounce timer during cooldown, then switch projects before it fires.
     showProject(projectWith({}, false));
     showProject(edit("e2"));
-    expect(runPointerCommand).toHaveBeenCalledTimes(1);
+    expect(executePointerCommand).toHaveBeenCalledTimes(1);
 
     // Project B opens stale: epoch switch cancels A's timer and resets cooldown so B builds immediately.
     act(() => {
       useDawStore.getState().hydrate("/tmp/other.json", edit("b1"));
     });
-    expect(runPointerCommand).toHaveBeenCalledTimes(2);
+    expect(executePointerCommand).toHaveBeenCalledTimes(2);
 
     // Queue another trailing debounce timer on B, then unmount before it fires.
     showProject(projectWith({}, false));
@@ -420,13 +575,13 @@ describe("useAutoRefreshMix", () => {
     act(() => {
       vi.advanceTimersByTime(AUTO_MIX_DEBOUNCE_MS * 2);
     });
-    expect(runPointerCommand).toHaveBeenCalledTimes(2);
+    expect(executePointerCommand).toHaveBeenCalledTimes(2);
   });
 
   it("rebuilds if an edit cancels an in-flight auto rebuild and Undo restores the cancelled key", () => {
     renderHook(() => useAutoRefreshMix(true));
     showProject(edit("e1"));
-    expect(runPointerCommand).toHaveBeenCalledTimes(1);
+    expect(executePointerCommand).toHaveBeenCalledTimes(1);
 
     act(() => {
       const store = useDawStore.getState();
@@ -443,11 +598,11 @@ describe("useAutoRefreshMix", () => {
     act(() => {
       useDawStore.getState().setRenderPreviewBusy(false);
     });
-    expect(runPointerCommand).toHaveBeenCalledTimes(1);
+    expect(executePointerCommand).toHaveBeenCalledTimes(1);
 
     act(() => {
       vi.advanceTimersByTime(AUTO_MIX_DEBOUNCE_MS);
     });
-    expect(runPointerCommand).toHaveBeenCalledTimes(2);
+    expect(executePointerCommand).toHaveBeenCalledTimes(2);
   });
 });
