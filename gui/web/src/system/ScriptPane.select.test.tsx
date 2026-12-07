@@ -184,7 +184,7 @@ describe("ScriptPane Esc", () => {
       />,
     );
     word("Suggested cut: we are").focus();
-    await user.keyboard("{Escape}");
+    await user.keyboard("{Escape}{Escape}");
     expect(onClearSelection).toHaveBeenCalledTimes(3);
   });
 

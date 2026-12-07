@@ -4,12 +4,15 @@ import {
   type ReactNode,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
 import { HANDLE_DRAG_MIN_PX } from "../hooks/gestureConstants";
 import { CloseButton, Dialog } from "../ui";
 import { rootFontPx } from "../ui/rootFont";
+import { useResizeObserver } from "../ui/useResizeObserver";
+import { useStableCallback } from "../utils/useStableCallback";
 import type { SystemIconName } from "./icons";
 import { isImeKey } from "./imeKey";
 import {
@@ -111,22 +114,92 @@ const DETENT_TEXT: Record<InspectorDetent, string> = {
 
 const TOUCH_TAP_SLOP_PX = 8;
 
+const LINE_BREAK = /[\r\n\u0085\u2028\u2029]/;
+const LINE_BREAKS = /\s*[\r\n\u0085\u2028\u2029]\s*/g;
+
+const foldLineBreaks = (text: string) => text.replace(LINE_BREAKS, " ");
+
+const sizesItself = () =>
+  typeof CSS !== "undefined" &&
+  typeof CSS.supports === "function" &&
+  CSS.supports("field-sizing", "content");
+
 function Name({ name, onRename }: Pick<InspectorBase, "name" | "onRename">) {
-  const [draft, setDraft] = useState<string | null>(null);
   if (!onRename) return <>{name}</>;
-  const finish = (commit: boolean) => {
+  return <NameField name={name} onRename={onRename} />;
+}
+
+function NameField({
+  name,
+  onRename,
+}: {
+  name: string;
+  onRename: (name: string) => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const field = useRef<HTMLTextAreaElement>(null);
+  const finish = useStableCallback((commit: boolean) => {
     const next = draft?.trim();
     setDraft(null);
     if (commit && next && next !== name) onRename(next);
-  };
+  });
+  const fit = useStableCallback(() => {
+    const el = field.current;
+    if (!el || sizesItself()) return;
+    el.style.blockSize = "auto";
+    if (el.scrollHeight > 0) {
+      el.style.blockSize = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`;
+    }
+  });
+  const value = draft ?? name;
+  useLayoutEffect(() => {
+    fit();
+  }, [fit, value]);
+  useResizeObserver(field, fit, !sizesItself());
+  useEffect(() => {
+    const el = field.current;
+    if (!el) return;
+    const onBeforeInput = (event: InputEvent) => {
+      if (event.isComposing) return;
+      if (
+        event.inputType === "insertLineBreak" ||
+        event.inputType === "insertParagraph"
+      ) {
+        event.preventDefault();
+        finish(true);
+        return;
+      }
+      if (
+        event.inputType !== "insertFromPaste" &&
+        event.inputType !== "insertFromDrop"
+      ) {
+        return;
+      }
+      const text = event.data ?? event.dataTransfer?.getData("text/plain");
+      if (!text || !LINE_BREAK.test(text)) return;
+      event.preventDefault();
+      el.setRangeText(
+        foldLineBreaks(text),
+        el.selectionStart,
+        el.selectionEnd,
+        "end",
+      );
+      setDraft(el.value);
+    };
+    el.addEventListener("beforeinput", onBeforeInput);
+    return () => el.removeEventListener("beforeinput", onBeforeInput);
+  }, [finish]);
   return (
-    <input
+    <textarea
+      ref={field}
       className="sys-inspector-name"
       aria-label="Name"
+      rows={1}
+      enterKeyHint="done"
       autoComplete="off"
       spellCheck={false}
-      value={draft ?? name}
-      onChange={(event) => setDraft(event.target.value)}
+      value={value}
+      onChange={(event) => setDraft(foldLineBreaks(event.target.value))}
       onBlur={() => finish(true)}
       onKeyDown={(event) => {
         if (isImeKey(event)) return;
@@ -327,6 +400,22 @@ function Phone({
   const drag = useRef<Drag | null>(null);
   const [dragging, setDragging] = useState<number | null>(null);
   const atRest = detent === "dock" && dragging === null;
+  const [nameExtra, setNameExtra] = useState(0);
+  const measureName = useStableCallback(() => {
+    const field = sheet.current?.querySelector<HTMLElement>(
+      ".sys-inspector-name",
+    );
+    const one = field
+      ? Number.parseFloat(getComputedStyle(field).minHeight)
+      : 0;
+    setNameExtra(
+      field ? Math.max(0, Math.round(field.offsetHeight - (one || 0))) : 0,
+    );
+  });
+  useResizeObserver(
+    () => sheet.current?.querySelector(".sys-inspector-name"),
+    measureName,
+  );
   // A sheet that drops to the dock reopens at the top of its fields.
   useEffect(() => {
     if (detent !== "dock") return;
@@ -402,10 +491,10 @@ function Phone({
     event.stopPropagation();
     if (next !== detent) onDetentChange(next);
   };
-  const style =
-    dragging === null
-      ? undefined
-      : ({ "--sys-inspector-h": `${dragging}px` } as CSSProperties);
+  const style = {
+    "--sys-inspector-name-extra": `${nameExtra}px`,
+    ...(dragging === null ? {} : { "--sys-inspector-h": `${dragging}px` }),
+  } as CSSProperties;
   return (
     <section
       ref={sheet}

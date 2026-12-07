@@ -398,7 +398,7 @@ describe("TrackColumn stems", () => {
     expect(select("Host")).toHaveAccessibleDescription(
       "Rebuilding. Stem out of date",
     );
-    expect(select("Host")).toHaveAttribute("title", "Stem out of date");
+    expect(select("Host")).not.toHaveAttribute("title");
     expect(select("Guest")).not.toHaveAccessibleDescription();
   });
 
@@ -436,7 +436,7 @@ describe("TrackColumn stems", () => {
     });
     mount({}, initial);
     act(() => useDawStore.setState({ highlightStaleRender: true }));
-    expect(select("Host")).toHaveAttribute("title", "Stem out of date: FX");
+    expect(select("Host")).toHaveAccessibleDescription(/Stem out of date: FX$/);
   });
 });
 

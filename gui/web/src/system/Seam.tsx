@@ -234,7 +234,7 @@ function RollEdges({
 
 export function Seam(props: SeamProps) {
   const { selected = false, onSelect, onKeyDown, tabIndex, roll, hit } = props;
-  const { open, id, anchor, setAnchor, handlers } =
+  const { open, id, anchor, setAnchor, handlers, dismiss } =
     useHoverTip<HTMLButtonElement>();
   const wordsId = useId();
   const diamond = props.form === "diamond";
@@ -270,7 +270,10 @@ export function Seam(props: SeamProps) {
           if (!(diamond && gesture.consumeMoved())) onSelect();
         }}
         {...hit}
-        onPointerDown={rollHandlers?.onPointerDown}
+        onPointerDown={(event) => {
+          dismiss();
+          rollHandlers?.onPointerDown(event);
+        }}
         onPointerMove={rollHandlers?.onPointerMove}
         onPointerUp={rollHandlers?.onPointerUp}
         onPointerCancel={rollHandlers?.onPointerCancel}
@@ -319,8 +322,8 @@ export function Seam(props: SeamProps) {
           {words}
         </span>
       ) : null}
-      {hasTip && open && anchor ? (
-        <HoverTip id={id} anchor={anchor}>
+      {hasTip && open ? (
+        <HoverTip id={id} anchor={anchor} onDismiss={dismiss}>
           {diamond ? (
             <>
               <span className="sys-tip-title">{props.label}</span>

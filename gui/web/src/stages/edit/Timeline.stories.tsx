@@ -57,6 +57,23 @@ export const ThreeTracks: Story = {
   },
 };
 
+export const HeadersFitTheirLanes: Story = {
+  args: { playhead: 12.5 },
+  play: async ({ canvasElement }) => {
+    const slots =
+      canvasElement.querySelectorAll<HTMLElement>(".track-column-row");
+    await expect(slots).toHaveLength(3);
+    if (canvasElement.getBoundingClientRect().width === 0) return;
+    for (const slot of slots) {
+      const header = slot.querySelector<HTMLElement>(".sys-track");
+      await expect(header).not.toBeNull();
+      await expect(header?.scrollHeight ?? 0).toBeLessThanOrEqual(
+        slot.clientHeight,
+      );
+    }
+  },
+};
+
 export const WithEnvelope: Story = {
   args: {
     playhead: 12.5,

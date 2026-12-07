@@ -436,6 +436,10 @@ with axe before the collected results are asserted.
 | a 360px phone keeps the range toggle, Zoom, Undo and Redo whole and in reach, and Zoom runs | `gui/web/e2e-compat/phone-chrome.spec.ts` | CSS / layout | Pass | Pass | Not run |
 | Keep decides one queue item at a thumb-sized target, then one Undo brings it back | `gui/web/e2e-compat/phone-chrome.spec.ts` | CSS / layout | Pass | Pass | Not run |
 | the phone timeline shows Undo and Redo | `gui/web/e2e-compat/phone-chrome.spec.ts` | CSS / layout | Pass | Pass | Not run |
+| iPad header keeps two rows and clamps a long name to two lines | `gui/web/e2e-compat/track-header-names.spec.ts` | CSS / layout | Pass | Pass | Not run |
+| a short touch lane puts Mute and Solo beside the name | `gui/web/e2e-compat/track-header-names.spec.ts` | CSS / layout | Pass | Pass | Not run |
+| the Inspector Name field wraps and grows to fit a long name, and centres a short one | `gui/web/e2e-compat/track-header-names.spec.ts` | CSS / layout | Pass | Pass | Not run |
+| a cut name's tip opens at 400 ms beside the header and Escape closes it | `gui/web/e2e-compat/track-header-names.spec.ts` | Core flow | Pass | Pass | Not run |
 | 932x430: the edited lane stays beside the card and Time and Remove are in reach | `gui/web/e2e-compat/landscape-envelope-sheet.spec.ts` | CSS / layout | Pass | Pass | Not run |
 | 932x430: Time, Level and Remove are visible with the lane, and with the keyboard up | `gui/web/e2e-compat/landscape-envelope-sheet.spec.ts` | CSS / layout | Pass | Pass | Not run |
 | 932x430: Level and Remove run from inside the sheet | `gui/web/e2e-compat/landscape-envelope-sheet.spec.ts` | CSS / layout | Pass | Pass | Not run |

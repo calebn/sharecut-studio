@@ -56,6 +56,7 @@ const KEYDOWN_LISTENER_ALLOWLIST = new Set([
   "stage/edit/useViewAnchor.ts",
   "ui/useDialogModal.ts",
   "ui/useMenuKeyboard.ts",
+  "system/HoverTip.tsx",
   "commands/governance.test.ts",
   "stage/edit/ScriptDivider.test.tsx",
   "stage/edit/script/ScriptHost.keys.test.tsx",

@@ -25,8 +25,14 @@ export interface PlacementOptions {
   gap: number;
   /** Which anchor edge the panel lines up with before it is clamped. */
   align: "start" | "center" | "end";
-  /** The side tried first. It stands while the panel fits there or that side has more room. */
-  prefer?: "below" | "above";
+  /**
+   * The side tried first. Below or above stands while the panel fits there or
+   * that side has more room. `inline-end` puts the panel beside the anchor on
+   * its inline-end side, top to top, flips to inline-start and then to above
+   * only where there is no room.
+   */
+  prefer?: "below" | "above" | "inline-end";
+  rtl?: boolean;
   /** Viewport y of chrome the panel must stay below when it sits above the anchor. */
   clearTop?: number;
 }
@@ -38,7 +44,7 @@ export interface AnchoredPlacement {
   maxHeight: number;
   /** Widest the panel may be; wider content wraps. */
   maxWidth: number;
-  side: "below" | "above";
+  side: "below" | "above" | "inline-end" | "inline-start";
   /** True when the panel would sit under `clearTop` chrome on both sides. */
   covered: boolean;
 }
@@ -54,8 +60,15 @@ export function placeAnchored(
   anchor: AnchorRect,
   panel: PanelSize,
   viewport: PlacementViewport,
-  { margin, gap, align, prefer = "below", clearTop = 0 }: PlacementOptions,
+  options: PlacementOptions,
 ): AnchoredPlacement {
+  if (options.prefer === "inline-end") {
+    return (
+      placeBeside(anchor, panel, viewport, options) ??
+      placeAnchored(anchor, panel, viewport, { ...options, prefer: "above" })
+    );
+  }
+  const { margin, gap, align, prefer = "below", clearTop = 0 } = options;
   const minLeft = viewport.left + margin;
   const maxWidth = Math.max(0, viewport.width - 2 * margin);
   const width = Math.min(panel.width, maxWidth);
@@ -84,6 +97,40 @@ export function placeAnchored(
     side === "below" ? anchor.bottom + gap : anchor.top - gap - height;
   const covered = clearTop > 0 && top < clearTop;
   return { left, top, maxHeight, maxWidth, side, covered };
+}
+
+function placeBeside(
+  anchor: AnchorRect,
+  panel: PanelSize,
+  viewport: PlacementViewport,
+  { margin, gap, clearTop = 0, rtl = false }: PlacementOptions,
+): AnchoredPlacement | null {
+  const minLeft = viewport.left + margin;
+  const maxWidth = Math.max(0, viewport.width - 2 * margin);
+  const width = Math.min(panel.width, maxWidth);
+  const endLeft = rtl ? anchor.left - gap - width : anchor.right + gap;
+  const startLeft = rtl ? anchor.right + gap : anchor.left - gap - width;
+  const fits = (left: number) =>
+    left >= minLeft && left + width <= minLeft + maxWidth;
+  const side = fits(endLeft)
+    ? "inline-end"
+    : fits(startLeft)
+      ? "inline-start"
+      : null;
+  if (side === null) return null;
+  const floor = Math.max(viewport.top, clearTop) + margin;
+  const ceiling = viewport.top + viewport.height - margin;
+  const maxHeight = Math.max(0, ceiling - floor);
+  const height = Math.min(panel.height, maxHeight);
+  const top = Math.max(floor, Math.min(anchor.top, ceiling - height));
+  return {
+    left: side === "inline-end" ? endLeft : startLeft,
+    top,
+    maxHeight,
+    maxWidth,
+    side,
+    covered: clearTop > 0 && top < clearTop,
+  };
 }
 
 export function areaRects(
