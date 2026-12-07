@@ -42,6 +42,7 @@ from podcast_mcp.services.record.landing_math import (
     session_end_origin_s,
     session_take_offsets_s,
 )
+from podcast_mcp.services.record.leave_grace import LeaveGrace, PendingLeaves, guest_key
 from podcast_mcp.services.record.live_comments import (
     RecordLiveCommentError,
     live_comment_store_for,
@@ -53,7 +54,6 @@ from podcast_mcp.services.record.participants import (
 )
 from podcast_mcp.services.record.reducer import (
     RecordStateError,
-    RoomFullError,
     apply_record_command,
     prepare_host_rejoin,
 )
@@ -136,6 +136,8 @@ _CONNECTIONS: dict[str, _Conn] = {}
 _HOST_CONNS: dict[str, dict[str, tuple[float, int]]] = {}
 _WATCHERS: dict[tuple[str, str], set[str]] = {}
 _CONN_LOCK = threading.Lock()
+_LEAVES = PendingLeaves(_CONN_LOCK, _CONNECTIONS)
+flush_pending_leaves = _LEAVES.flush
 
 
 def watcher_count(hub_key: str, session_id: str) -> int:
@@ -168,6 +170,7 @@ def reset_record_runtime_for_tests() -> None:
         _CONNECTIONS.clear()
         _HOST_CONNS.clear()
         _WATCHERS.clear()
+        _LEAVES.drop_locked()
     _SID_CACHE.clear()
     for kind, variant in (
         ("sync", "record_"),
@@ -187,10 +190,6 @@ def next_record_client_seq() -> int:
 
 def record_hub_key(project: EpisodeProject) -> str:
     return f"record:{project.workspace_path()}"
-
-
-def _guest_key(hub_key: str, participant_id: str) -> str:
-    return f"{hub_key}:{participant_id}"
 
 
 def _workspace_cache_key(project: EpisodeProject) -> str:
@@ -308,7 +307,7 @@ def claim_connection(participant_id: str, connection_id: str, *, hub_key: str) -
             _HOST_CONNS.setdefault(hub_key, {})[connection_id] = (now_mono, now_wall)
         return
     now = time.monotonic()
-    key = _guest_key(hub_key, participant_id)
+    key = guest_key(hub_key, participant_id)
     with _CONN_LOCK:
         existing = _CONNECTIONS.get(key)
         if (
@@ -328,7 +327,7 @@ def touch_connection(participant_id: str, connection_id: str, *, hub_key: str) -
             if bucket is not None and connection_id in bucket:
                 bucket[connection_id] = (now_mono, now_wall)
             return
-        existing = _CONNECTIONS.get(_guest_key(hub_key, participant_id))
+        existing = _CONNECTIONS.get(guest_key(hub_key, participant_id))
         if existing is not None and existing.connection_id == connection_id:
             existing.last_beat = now_mono
 
@@ -338,7 +337,7 @@ def connection_holds(hub_key: str, participant_id: str, connection_id: str) -> b
         if participant_id == HOST_PARTICIPANT_ID:
             bucket = _HOST_CONNS.get(hub_key)
             return bucket is not None and connection_id in bucket
-        existing = _CONNECTIONS.get(_guest_key(hub_key, participant_id))
+        existing = _CONNECTIONS.get(guest_key(hub_key, participant_id))
         return existing is not None and existing.connection_id == connection_id
 
 
@@ -362,7 +361,7 @@ def _release_connection(
                 beat = popped[1] if popped is not None else None
                 return True, beat
             return False, None
-        key = _guest_key(hub_key, participant_id)
+        key = guest_key(hub_key, participant_id)
         existing = _CONNECTIONS.get(key)
         if existing is not None and existing.connection_id == connection_id:
             _CONNECTIONS.pop(key, None)
@@ -378,6 +377,7 @@ def clear_connections_for_hub(hub_key: str) -> None:
         _HOST_CONNS.pop(hub_key, None)
         for room in [item for item in _WATCHERS if item[0] == hub_key]:
             _WATCHERS.pop(room, None)
+        _LEAVES.drop_locked(prefix)
 
 
 class ObserverFrame(TypedDict):
@@ -585,7 +585,7 @@ def assert_no_open_take(project: EpisodeProject) -> None:
         raise RecordStateError(TAKE_OPEN_REMINT_MSG)
 
 
-class RecordSessionService:
+class RecordSessionService(LeaveGrace, leaves=_LEAVES):
     def __init__(self, project: EpisodeProject, *, session_id: str) -> None:
         assert_workspace_admitted(project.workspace_path())
         self.project = project
@@ -954,6 +954,7 @@ class RecordSessionService:
             if stopped_watching and watching_connection_id is not None:
                 self._resume_watching(watching_connection_id)
             raise
+        self._cancel_leave(pid)
         echo: dict[str, Any] = {"participant_id": pid}
         if role != "host":
             echo["lease"] = lease_out
@@ -1031,7 +1032,7 @@ class RecordSessionService:
                         if _HOST_CONNS.get(hub):
                             return snap_dict
                     else:
-                        existing = _CONNECTIONS.get(_guest_key(hub, cmd.participant_id or ""))
+                        existing = _CONNECTIONS.get(guest_key(hub, cmd.participant_id or ""))
                         if existing is not None:
                             return snap_dict
             current = RecordSnapshot.model_validate(snap_dict or self._empty())
@@ -1076,6 +1077,7 @@ class RecordSessionService:
         )
         if _row["type"] == "RemoveParticipant":
             self._removed_ids.add((self.session_id, str(_row["payload"]["participant_id"])))
+            self._cancel_leave(str(_row["payload"]["participant_id"]))
             self._participants.revoke(
                 str(_row["payload"]["participant_id"]), session_id=self.session_id
             )
@@ -1138,13 +1140,14 @@ class RecordSessionService:
         except RecordLiveCommentError as exc:
             raise RecordStateError(str(exc)) from exc
 
-    def disconnect(self, participant_id: str, *, connection_id: str | None = None) -> None:
+    def disconnect(
+        self, participant_id: str, *, connection_id: str | None = None, grace: bool = False
+    ) -> None:
+        beat = None
         if connection_id is not None:
             last, beat = _release_connection(participant_id, connection_id, hub_key=self._hub_key)
-            if not last:
+            if not last or (grace and self._deferred(participant_id, connection_id)):
                 return
-        else:
-            beat = None
         current = self._model()
         if participant_id == HOST_PARTICIPANT_ID and beat is not None:
             close_wall_ms = _now_pair()[1]
@@ -1153,24 +1156,7 @@ class RecordSessionService:
             # A stale beat can mean the socket closed long after network loss.
             since = beat if close_wall_ms - beat >= HOST_HEARTBEAT_STALE_MS else close_wall_ms
             _persist_host_offline_since(self._store, since)
-        person = next(
-            (p for p in current.participants if p.participant_id == participant_id and p.connected),
-            None,
-        )
-        if person is None:
-            return
-        cmd = RecordCommand.parse(
-            command_type="Leave",
-            payload={},
-            client_id=f"disconnect:{participant_id}",
-            role=person.role,
-            participant_id=participant_id,
-            client_seq=None,  # DB-generated seq survives restarts past persisted rows.
-        )
-        try:
-            self.submit(cmd, capabilities=["join", "monitor"], connection_id=connection_id)
-        except (RecordStateError, RecordAuthzError, RoomFullError):
-            return
+        self._leave_now(participant_id, connection_id, current)
 
 
 def route_record_ws_message(

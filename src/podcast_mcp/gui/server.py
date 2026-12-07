@@ -303,6 +303,9 @@ async def _gui_lifespan(app: FastAPI) -> AsyncIterator[None]:
                 await stack.enter_async_context(handoff.keeping_announced(app))
             yield
     finally:
+        from podcast_mcp.services.record import flush_pending_leaves
+
+        await asyncio.to_thread(flush_pending_leaves)
         await asyncio.to_thread(handoff.stopped, app)
         cross_process_bridge().stop_all()
 
