@@ -367,7 +367,7 @@ test("914x331 idle: a touch tap on the guest track header opens its details and 
 async function expectIdleMarkerPosition(
   page: Page,
   vp: { width: number; height: number },
-  expected: "sticky" | "relative",
+  expected: "sticky",
   shell: "tablet" | "phone" = "tablet",
 ) {
   await page.setViewportSize(vp);
@@ -382,13 +382,13 @@ async function expectIdleMarkerPosition(
   });
 }
 
-test("667x375 phone shell idle: the marker rows scroll with the lanes", async ({
+test("667x375 phone shell idle: the marker rows stay pinned under the ruler", async ({
   page,
 }) => {
   await expectIdleMarkerPosition(
     page,
     { width: 667, height: 375 },
-    "relative",
+    "sticky",
     "phone",
   );
 });
@@ -404,10 +404,10 @@ test("667x500 phone shell idle: the marker rows stay pinned under the ruler", as
   );
 });
 
-test("914x331 idle: the marker rows scroll with the lanes", async ({
+test("914x331 idle: the marker rows stay pinned under the ruler", async ({
   page,
 }) => {
-  await expectIdleMarkerPosition(page, { width: 914, height: 331 }, "relative");
+  await expectIdleMarkerPosition(page, { width: 914, height: 331 }, "sticky");
 });
 
 test("932x430 idle: the marker rows stay pinned under the ruler", async ({

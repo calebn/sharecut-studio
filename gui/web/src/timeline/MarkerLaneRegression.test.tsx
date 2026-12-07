@@ -47,7 +47,6 @@ const base = {
   zoomPxPerSec: 10,
   width: 400,
   duration: 40,
-  laneRow: true,
   onSelectChapter: vi.fn(),
   onSelectSocial: vi.fn(),
   onSelectComment: vi.fn(),
@@ -661,9 +660,7 @@ describe("marker lane regression contracts", () => {
         ],
       };
       const rows = markerRows(props);
-      const view = render(
-        <MarkerLaneHost {...props} laneRow readOnly={false} />,
-      );
+      const view = render(<MarkerLaneHost {...props} readOnly={false} />);
       expect(
         view.container.querySelectorAll(".sys-markers, .marker-row.clipping"),
       ).toHaveLength(markerLaneHeight(rows) / 24);

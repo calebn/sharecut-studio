@@ -1,4 +1,5 @@
 import {
+  type CSSProperties,
   type DragEvent,
   memo,
   type ReactNode,
@@ -107,6 +108,12 @@ function TrackColumnView({
   addRow,
 }: TrackColumnProps): ReactNode {
   const { markerLaneHeight } = useTimelineMetrics();
+  const cornerHeight = RULER_HEIGHT + markerLaneHeight;
+  const cornerStyle = {
+    height: cornerHeight,
+    borderBottom: "1px solid var(--color-border)",
+    "--corner-cell-height": `${cornerHeight}px`,
+  } as CSSProperties;
   const {
     project,
     tracks,
@@ -231,13 +238,7 @@ function TrackColumnView({
         aria-label="Tracks"
         aria-busy="true"
       >
-        <div
-          className="track-headers-chrome"
-          style={{
-            height: RULER_HEIGHT + markerLaneHeight,
-            borderBottom: "1px solid var(--color-border)",
-          }}
-        >
+        <div className="track-headers-chrome" style={cornerStyle}>
           <TimelineSnapToggle />
         </div>
         {[0, 1, 2].map((i) => (
@@ -258,13 +259,7 @@ function TrackColumnView({
       aria-label="Tracks"
       tabIndex={-1}
     >
-      <div
-        className="track-headers-chrome"
-        style={{
-          height: RULER_HEIGHT + markerLaneHeight,
-          borderBottom: "1px solid var(--color-border)",
-        }}
-      >
+      <div className="track-headers-chrome" style={cornerStyle}>
         {/*
           Pointer-only chrome; keyboard uses the well / Mod+Shift+A.
           Same pattern as .lane-seek: a div (not button) so

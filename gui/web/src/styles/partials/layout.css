@@ -214,10 +214,18 @@ html[data-shell] body {
 }
 
 .ui-control.track-headers-snap {
+  --snap-side: min(
+    var(--control-height),
+    calc(var(--corner-cell-height, 3rem) - 0.25rem)
+  );
   position: relative;
   z-index: var(--z-content);
-  inline-size: var(--control-height);
-  block-size: var(--control-height);
+  flex: none;
+  align-self: center;
+  inline-size: var(--snap-side);
+  block-size: var(--snap-side);
+  min-inline-size: 0;
+  min-block-size: 0;
   padding: 0;
   border: 1px solid transparent;
   border-radius: var(--radius-md);
@@ -235,8 +243,10 @@ html[data-shell] body {
 
 @media (pointer: coarse) {
   .ui-control.track-headers-snap {
-    min-block-size: var(--touch-min);
-    min-inline-size: var(--touch-min);
+    --snap-side: min(
+      var(--touch-min),
+      calc(var(--corner-cell-height, 3rem) - 0.25rem)
+    );
   }
 }
 

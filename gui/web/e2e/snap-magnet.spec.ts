@@ -2,6 +2,7 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 import { e2eProjectPath } from "./env";
 import { withSharedProject } from "./guestLink";
 import { openPhoneTimeline } from "./phoneTimeline";
+import { setRootFontSize } from "./rootFontSize";
 import { openGuestShare } from "./shareNavigation";
 import { openProject, openToolsIfFolded, runPaletteCommand } from "./stageNav";
 
@@ -63,6 +64,82 @@ async function contrast(page: Page, a: string, b: string): Promise<number> {
   );
 }
 
+function inside(inner: Box, outer: Box, slack = 0.5): boolean {
+  return (
+    inner.x >= outer.x - slack &&
+    inner.y >= outer.y - slack &&
+    inner.x + inner.width <= outer.x + outer.width + slack &&
+    inner.y + inner.height <= outer.y + outer.height + slack
+  );
+}
+
+function overlaps(a: Box, b: Box): boolean {
+  return (
+    Math.min(a.x + a.width, b.x + b.width) > Math.max(a.x, b.x) &&
+    Math.min(a.y + a.height, b.y + b.height) > Math.max(a.y, b.y)
+  );
+}
+
+async function expectClearOfTrackOne(page: Page, rootPx: number) {
+  await setRootFontSize(page, rootPx);
+  const snap = magnet(page);
+  await expect(snap).toBeVisible();
+  const cell = page.locator(".track-headers-chrome");
+  const first = page.locator(".track-headers .track-column-row").first();
+  await expect
+    .poll(async () => inside(await box(snap), await box(cell)))
+    .toBe(true);
+  const b = await box(snap);
+  expect(overlaps(b, await box(first))).toBe(false);
+  expect(b.width).toBeGreaterThan(0);
+  expect(Math.abs(b.width - b.height)).toBeLessThanOrEqual(1);
+  expect(await takesTheTapAtItsCentre(page, snap)).toBe(NAME);
+  const corners = await snap.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return [
+      [r.left + r.width * 0.2, r.top + r.height * 0.2],
+      [r.left + r.width * 0.8, r.top + r.height * 0.2],
+      [r.left + r.width * 0.2, r.top + r.height * 0.8],
+      [r.left + r.width * 0.8, r.top + r.height * 0.8],
+    ].map(([x, y]) => el.contains(document.elementFromPoint(x!, y!)));
+  });
+  expect(corners).toEqual([true, true, true, true]);
+}
+
+async function scrollLanes(page: Page): Promise<number> {
+  const scrolled = await page.locator(".timeline-scroll").evaluate((el) => {
+    el.scrollTop = 200;
+    return el.scrollTop;
+  });
+  await page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => done(null))),
+  );
+  return scrolled;
+}
+
+async function headerAndLaneTops(page: Page) {
+  return page.evaluate(() => {
+    const tops = (selector: string) =>
+      [...document.querySelectorAll(selector)].map((el) =>
+        Math.round(el.getBoundingClientRect().top),
+      );
+    return {
+      headers: tops(".track-headers .track-column-row"),
+      lanes: tops(".timeline-scroll .lane-row"),
+      cellBottom: Math.round(
+        document.querySelector(".track-headers-chrome")!.getBoundingClientRect()
+          .bottom,
+      ),
+      pinnedBottom: Math.round(
+        document.querySelector(".marker-lane")!.getBoundingClientRect().bottom,
+      ),
+      markerHeight: Math.round(
+        document.querySelector(".marker-lane")!.getBoundingClientRect().height,
+      ),
+    };
+  });
+}
+
 const TOUCH_SIZES = [
   { width: 320, height: 640 },
   { width: 344, height: 882 },
@@ -100,6 +177,16 @@ for (const { width, height } of TOUCH_SIZES) {
       await snap.tap();
       await expect(snap).not.toHaveAttribute("aria-pressed", was ?? "");
     });
+
+    for (const rootPx of [24, 32]) {
+      test(`stays inside the corner cell and clear of track 1 at ${rootPx / 0.16}% text`, async ({
+        page,
+      }) => {
+        await openProject(page, e2eProjectPath);
+        await openPhoneTimeline(page);
+        await expectClearOfTrackOne(page, rootPx);
+      });
+    }
 
     test("the Edit corner buttons share one row clear of lane 1", async ({
       page,
@@ -140,7 +227,7 @@ for (const size of [
       reducedMotion: "reduce",
     });
 
-    test("stays 44 px and pinned while the lanes scroll, and the Tools sheet has no Snap", async ({
+    test("stays 44 px and pinned while the lanes scroll, headers stay level with their lanes, and the Tools sheet has no Snap", async ({
       page,
     }) => {
       await openProject(page, e2eProjectPath);
@@ -150,13 +237,19 @@ for (const size of [
       const before = await box(snap);
       expect(before.width).toBeGreaterThanOrEqual(TOUCH_MIN);
       expect(before.height).toBeGreaterThanOrEqual(TOUCH_MIN);
-      await page.locator(".timeline-scroll").evaluate((el) => {
-        el.scrollTop = 200;
-      });
-      await page.evaluate(
-        () => new Promise((done) => requestAnimationFrame(() => done(null))),
-      );
+      const idle = await headerAndLaneTops(page);
+      expect(idle.markerHeight).toBe(24);
+      expect(idle.cellBottom).toBe(idle.pinnedBottom);
+      expect(idle.headers).toEqual(idle.lanes);
+      const scrolled = await scrollLanes(page);
+      expect(scrolled).toBeGreaterThan(0);
       expect(await box(snap)).toEqual(before);
+      const after = await headerAndLaneTops(page);
+      expect(after.headers.length).toBeGreaterThan(0);
+      expect(after.headers).toEqual(after.lanes);
+      expect(after.headers[0]).toBeLessThan(idle.headers[0]!);
+      expect(after.cellBottom).toBe(after.pinnedBottom);
+      expect(after.cellBottom).toBe(idle.cellBottom);
       if (await openToolsIfFolded(page)) {
         await expect(
           page.getByRole("dialog", { name: "Tools" }).getByRole("button", {
@@ -212,6 +305,15 @@ test.describe("Snap magnet on desktop", () => {
       Math.abs(narrow.x + narrow.width / 2 - (cell.x + cell.width / 2)),
     ).toBeLessThanOrEqual(1);
   });
+
+  for (const rootPx of [24, 32]) {
+    test(`stays inside the corner cell and clear of track 1 at ${rootPx / 0.16}% text`, async ({
+      page,
+    }) => {
+      await openProject(page, e2eProjectPath);
+      await expectClearOfTrackOne(page, rootPx);
+    });
+  }
 
   test("is the first tab stop of the Tracks group, Space toggles it, the palette follows it and its pressed cue shows", async ({
     page,
