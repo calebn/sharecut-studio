@@ -61,6 +61,50 @@ describe("project unavailable title", () => {
   });
 });
 
+describe("AppHeader save light for a reader", () => {
+  const OTHER_STATES: [string, SaveIndicatorProps][] = [
+    ["saving", { state: "saving" }],
+    ["waiting", { state: "waiting", waiting: 2 }],
+    ["offline", { state: "offline", waiting: 1 }],
+    ["away", { state: "away" }],
+    ["unreachable", { state: "unreachable" }],
+    ["unkept", { state: "unkept" }],
+    ["failed", { state: "failed", failure: "unreadable" }],
+  ];
+  const READ_ONLY = ["viewer", "commenter"] as const;
+
+  it.each(READ_ONLY)("gives a %s no light while saved", (role) => {
+    const { container } = setup({ guest: { version: "v3", role } });
+    expect(container.querySelector(".sys-save-btn")).toBeNull();
+    expect(container.querySelector(".sys-save")).toBeNull();
+  });
+
+  it.each(
+    READ_ONLY.flatMap((role) =>
+      OTHER_STATES.map(([name, save]) => [role, name, save] as const),
+    ),
+  )("gives a %s the light and its popover while %s", (role, _name, save) => {
+    const { container } = setup({ guest: { version: "v3", role }, save });
+    const light = container.querySelector(".sys-save-btn") as HTMLElement;
+    expect(light).not.toBeNull();
+    fireEvent.click(light);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("leaves the light and the popover gone, with focus on the page, when an open popover's state turns saved", () => {
+    const { container, again } = setup({
+      guest: { version: "v3", role: "viewer" },
+      save: { state: "waiting", waiting: 2 },
+    });
+    fireEvent.click(container.querySelector(".sys-save-btn") as HTMLElement);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    again({ guest: { version: "v3", role: "viewer" }, save: SAVE });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(container.querySelector(".sys-save-btn")).toBeNull();
+    expect(document.body).toHaveFocus();
+  });
+});
+
 describe("AppHeader as a guest", () => {
   it.each(ROLES)(
     "$id: Role chip, version and no project menu",
