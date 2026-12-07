@@ -1855,7 +1855,7 @@ enforced-by:
 - gui/web/src/record/takeCoverage.test.ts::reports a seam gap between two spans
 - gui/web/src/record/takeInputs.test.ts::reads a consented person who reported no segments and sent none as not recorded
 - gui/web/src/record/roomAdapters.test.ts::is incomplete once everyone else saved and a person reported no segments
-- gui/web/src/record/takeCoverage.test.ts::is zero for a consent after the take stopped, which belongs to a later take
+- gui/web/src/record/takeCoverage.test.ts::cannot be attributed for a consent after the take stopped, which belongs to a later take
 - gui/web/src/record/takeCoverage.test.ts::flags a flapping mic whose 1 s gaps add up to 3 s
 - gui/web/src/record/takeCoverage.test.ts::clamps what was kept to the take when the device ran past the stop
 - gui/web/src/record/guestTakeOutcome.test.ts::reports the worst take, so an unrecorded earlier take is not hidden by a good later one
@@ -1870,6 +1870,14 @@ enforced-by:
 - gui/web/src/record/useMicStream.test.ts::stops a re-acquired track that comes back muted or already ended instead of leaving the mic on
 - gui/web/src/record/GuestCovers.test.tsx::tells a guest whose take was saved in part how much of it is missing
 - gui/web/src/record/takeCoverage.test.ts::starts at the first held span when audio exists before the consent
+- gui/web/src/record/guestTakeOutcome.test.ts::reads a late joiner's full take as saved after a later consent re-stamps them
+- gui/web/src/record/guestTakeOutcome.test.ts::keeps a take partly saved when the mic died 40 s into it and the guest consented again for the next take
+- gui/web/src/record/guestTakeOutcome.test.ts::keeps a take partly saved when the guest consented before it and the first audio is 20 s late
+- gui/web/src/record/takeCoverage.test.ts::adds the lead-in, seams and tail past 3 s as partial even when each is under 1.5 s
+- gui/web/src/record/GuestCovers.test.tsx::names the lost take on the session-ended cover and offers no Join again
+- gui/web/src/system/RecordDock.test.tsx::speaks a lost take as a status, and leaves a plain save to the save announcer
+- gui/web/src/record/UploadStatus.test.tsx::shows an upload error rather than hiding it behind a not-recorded take
+- gui/web/src/record/keeper/graph.test.ts::keeps feeding the later subscriber when an earlier one throws
 - gui/web/src/record/guestTakeOutcome.test.ts::keeps a take partly saved when the guest tapped Join again after losing the mic in the same take
 - gui/web/src/record/takeInputs.test.ts::keeps a take partly saved when the person tapped Join again after the mic was lost in the same take
 - gui/web/src/record/guestTakeOutcome.test.ts::reads a nonzero report with no acknowledged rows and nothing on the device as lost, not saving
@@ -1927,13 +1935,18 @@ pill "Part missing", the left cover "Part of take {n} is missing from {host}'s p
 lists "Kept {kept} of {take}". Time before a participant's `consented_wall_ms` (the
 server's per-participant consent time, pauses excluded) is not counted against them:
 coverage starts at their consent, and "{take}" is the take's length from then on. The
-server keeps one such time per person and overwrites it on every consent, so it counts
-for a take only when it falls inside that take's start-to-stop window; a later consent
-(after a rejoin, for the next take) subtracts nothing from an earlier take, so that take
-stays partly saved. Audio held from before the consent proves the person was in, so the
-subtracted lead never runs past the start of the first span the device or the host
-holds: a guest whose mic died, who tapped Not now and then Join again in the same take,
-still has the loss before that re-consent counted. A host or guest who consented before
+server keeps one such time per person, overwrites it on every consent and clears it on
+a rejoin, so it speaks for a take only by where it falls. Inside the take's
+start-to-stop window the lead-in is the time from the start to the stamp. Before the
+take began the consent predates it, so a late first span is a mic loss and the lead-in
+is zero. After the take stopped, or with no stamp, the lead-in cannot be attributed and
+is not flagged: coverage starts at the first span held, while seams, tail and totals
+still count. A late joiner's full take therefore stays saved after a later consent or a
+reload. Audio held from before the consent proves the person was in, so the subtracted
+lead never runs past the start of the first span the device or the host holds: a guest
+whose mic died, who tapped Not now and then Join again in the same take, still has the
+loss before that re-consent counted. A mic that died 40 seconds into a take stays
+partly saved after a re-consent for the next take. A host or guest who consented before
 the take began loses nothing.
 
 **The host's view.** A report of 0 segments is a true "nothing owed", not a save. On a
