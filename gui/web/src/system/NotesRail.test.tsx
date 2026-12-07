@@ -285,9 +285,9 @@ describe("NotesRail", () => {
     expect(field()).toHaveAttribute("placeholder", "Add a comment");
   });
 
-  it("keeps the send rule in the record stylesheet and the lock rule in the review one", () => {
+  it("keeps the send rule in the notes stylesheet and the lock rule in the review one", () => {
     const record = readFileSync(
-      join(SRC_ROOT, "styles/partials/system-record.css"),
+      join(SRC_ROOT, "styles/partials/system-notes.css"),
       "utf8",
     );
     const review = readFileSync(
