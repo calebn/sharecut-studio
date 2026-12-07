@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { type BrowserContext, expect, type Page } from "@playwright/test";
-import type { FeedEdit, Served } from "../src/types/feedView";
+import type { FeedEdit, FeedView, Served } from "../src/types/feedView";
 import type { ProjectView } from "../src/types/project";
 import { expectPageAxeClean, expectSurfaceAxeClean } from "./axe";
 import { registerE2eCleanupWorkspace } from "./cleanupManifest";
@@ -2197,3 +2197,107 @@ diagnosticTest(
     process.stdout.write("sharecut-3923-ui-derived-save: case completed\n");
   },
 );
+
+const pendingHosting: FeedView = {
+  ...readyPodcastListing,
+  item: {
+    ...readyPodcastListing.item,
+    "item.enclosure.url": {
+      value: null,
+      source: {
+        kind: "pending",
+        why: "Where will this be hosted?",
+        fix: { kind: "input", key: "item.enclosure.url" },
+      },
+    },
+  },
+  findings: [
+    {
+      key: "item.enclosure.url",
+      severity: "blocker",
+      platform: null,
+      message: "Where will this be hosted?",
+      fix: { kind: "input", key: "item.enclosure.url" },
+    },
+  ],
+};
+const driftedNotes: FeedView = {
+  ...readyPodcastListing,
+  item: {
+    ...readyPodcastListing.item,
+    "item.notes": {
+      value: "Synthetic notes from the earlier draft",
+      source: { kind: "pinned", by: "person", drifted: true },
+    },
+  },
+  findings: [
+    {
+      key: "item.notes",
+      severity: "info",
+      platform: null,
+      message: "The chapter changed.",
+      fix: null,
+    },
+  ],
+  driftDetail: { "item.notes": "A chapter was renamed." },
+};
+test.describe("Podcast listing correction from XML", () => {
+  test.use({ viewport: { width: 1280, height: 900 } });
+  for (const scenario of [
+    {
+      label: "Add address",
+      view: pendingHosting,
+      control: "Edit episode hosting address",
+      role: "textbox",
+    },
+    {
+      label: "Review",
+      view: driftedNotes,
+      control: "Keep mine",
+      role: "button",
+    },
+  ] as const) {
+    test(`${scenario.label} reveals and focuses the Listing correction`, async ({
+      page,
+      isolatedProject,
+      baseURL,
+    }) => {
+      const origin = new URL(baseURL!).origin;
+      const writes: string[] = [];
+      await page.route("**/*", async (route) => {
+        const url = new URL(route.request().url());
+        if (url.origin !== origin) return route.abort();
+        if (url.pathname === "/api/feed" && route.request().method() === "GET")
+          return route.fulfill({
+            json: { view: scenario.view, itemXml: "<item/>" } satisfies Served,
+          });
+        if (
+          url.pathname.startsWith("/api/feed") &&
+          route.request().method() !== "GET"
+        ) {
+          writes.push(url.pathname);
+          return route.abort();
+        }
+        return route.continue();
+      });
+      await openStageProject(page, isolatedProject, { stage: "deliver" });
+      const section = page.getByRole("region", { name: "Podcast listing" });
+      await section.getByRole("button", { name: "XML", exact: true }).click();
+      await expect(
+        section.getByRole("region", { name: "Item XML" }),
+      ).toBeVisible();
+      await section
+        .getByRole("button", { name: scenario.label, exact: true })
+        .click();
+      await expect(
+        section.getByRole("button", { name: "Listing", exact: true }),
+      ).toHaveAttribute("aria-pressed", "true");
+      const target = section.getByRole(scenario.role, {
+        name: scenario.control,
+      });
+      await expect(target).toBeFocused();
+      await expect(target).toBeInViewport();
+      expect(writes).toEqual([]);
+    });
+  }
+});

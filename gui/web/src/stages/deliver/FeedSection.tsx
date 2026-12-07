@@ -102,11 +102,17 @@ export function FeedSection({
   const file = writeLine(view, request);
   const reason = useDisabledReasonNote(file.blockedReason);
   const refocus = useRef<string | null>(null);
+  const reviewFromXml = useRef(false);
   const back = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
     const el = root.current;
     if (!el) return;
     back.current = el.querySelector<HTMLElement>(".fd-notes .fd-value");
+    if (pane === "listing" && reviewFromXml.current) {
+      reviewFromXml.current = false;
+      el.querySelector<HTMLElement>("[data-drift] button")?.focus();
+      return;
+    }
     const want = refocus.current;
     if (want === null) return;
     const target =
@@ -192,6 +198,16 @@ export function FeedSection({
   };
   const focusIn = (selector: string) =>
     root.current?.querySelector<HTMLElement>(selector)?.focus();
+  const reviewNotes = () => {
+    if (pane === "listing") {
+      focusIn("[data-drift] button");
+      return;
+    }
+    refocus.current = null;
+    reviewFromXml.current = true;
+    setEditing(null);
+    setPane("listing");
+  };
   const blockOf = (fix: Fix) =>
     fixBlock(access, fix) ??
     (fix.kind === "command" && fix.command === "export_episode"
@@ -201,8 +217,11 @@ export function FeedSection({
     if (blockOf(fix)) return;
     const key = needsInput(fix);
     if (key !== null) {
-      if (PIN_FIELDS[key]) setEditing(key);
-      else setAsking(key);
+      if (PIN_FIELDS[key]) {
+        refocus.current = null;
+        setPane("listing");
+        setEditing(key);
+      } else setAsking(key);
     } else if (
       fix.kind === "command" &&
       (fix.command === "create_show" || fix.command === "link_show")
@@ -231,7 +250,7 @@ export function FeedSection({
     : ready.kind === "check"
       ? // Only the notes show Keep mine and Use new in place; other values have nowhere to review.
         ready.first.key === KEY.notes
-        ? { label: "Review", onAction: () => focusIn("[data-drift] button") }
+        ? { label: "Review", onAction: reviewNotes }
         : undefined
       : firstFix && !fixBlock(access, firstFix)
         ? {
