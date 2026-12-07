@@ -70,11 +70,16 @@ describe("useMicPermission", () => {
       }),
     });
     const first = makeTrack();
+    const second = makeTrack();
     const gum = vi
       .fn()
       .mockResolvedValueOnce({
         getTracks: () => [first],
         getAudioTracks: () => [first],
+      })
+      .mockResolvedValueOnce({
+        getTracks: () => [second],
+        getAudioTracks: () => [second],
       })
       .mockImplementationOnce(
         () =>
@@ -90,6 +95,9 @@ describe("useMicPermission", () => {
     });
     const { result } = renderHook(() => useMicPermission(true, ""));
     result.current.request();
+    await waitFor(() => expect(result.current.status).toBe("granted"));
+    ended?.();
+    await waitFor(() => expect(gum).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(result.current.status).toBe("granted"));
     ended?.();
     await waitFor(() => expect(result.current.status).toBe("lost"));
