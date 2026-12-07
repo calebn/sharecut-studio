@@ -233,17 +233,29 @@ old build before the layout fix. Eight beta-story coverage-policy tests pass.
 
 - [#2312](https://github.com/calebn/sharecut-studio/issues/2312) found shell prose
   in the [stage inventory](design/stages/inventory.md) that the stage shell
-  replaced. The inventory still names `layout/` files and stories, which no
-  longer exist, outside the phone rows that #5205 rewrote (INS-PEEK,
-  SHEET-INSPECTOR, SCR-PHONE-TIMELINE, SCR-PHONE-TEXT, SHEET-PHONE-MIX,
-  SHEET-PHONE-INSPECTOR, BAN-HOME-SCREEN-HINT and section 8's heading); the
-  retired rows keep their old paths as a record. The `SCR-SHELL-*` rows
-  describe the four-pane `StudioShellView`. The shell is now
-  `stage/frame/StageFrameView.tsx`, with
-  roots `.stage-frame--phone`, `--tablet` and `--desktop`, and its stories are
-  `Stages/Edit/Frame`. The tablet band ends at 1194px, not 1180px, so iPad Pro
-  11″ landscape keeps the tablet shell (`hooks/useViewportClass.ts`). The Counts
-  table and the coverage figures date from the 2026-10-25 snapshot.
+  replaced. With Caleb's approval
+  ([#5061](https://github.com/calebn/sharecut-studio/issues/5061)) the
+  breakpoints, routing and viewports, the `SCR-SHELL-*` rows, CMP-TRANSPORT,
+  CMP-TRANSPORT-PILLS, CMP-TABS, CMP-STATUSBAR, CMP-SAVEDOT, CMP-PIPELINE-CHIP,
+  STAT-LIVE, DLG-PALETTE and INT-PALETTE, with their recipe, coverage and gap
+  lines, now name what ships: the stage frame
+  (`stage/frame/StageFrameView.tsx`, stories `Stages/Edit/Frame`), the Player,
+  the Save indicator, and `stage/dialogs/` for the palette. The phone rows that
+  #5205 rewrote (INS-PEEK, SHEET-INSPECTOR, SCR-PHONE-TIMELINE, SCR-PHONE-TEXT,
+  SHEET-PHONE-MIX, SHEET-PHONE-INSPECTOR and BAN-HOME-SCREEN-HINT) are current,
+  and the retired rows keep their old paths as a record. Still stale: the
+  other section 2 rows (MENU-MAIN, MENU-VIEW, MENU-PEOPLE, CMP-TOOLRAIL and the
+  retired layout rows) and rows in later sections (for example CMP-LEGEND,
+  CMP-REFINE, PNL-HISTORY, SHEET-INSPECTOR, DLG-MODEL-GATE, DLG-SPLIT,
+  BAN-LOADFAIL and CMP-TUNNEL) name `layout/` files; section 8 describes the
+  phone bottom nav (Listen, Timeline, Text, More) and `layout/MobileShell.tsx`;
+  the section 9 guest rows predate the stage shell. In the Playwright recipes,
+  the Host panel tabs ("Editor panels"), R-GUEST's `.daw-shell-guest`, R-MENU
+  and the CMP-TRANSPORT and MENU recipe row are stale, as are the interactions
+  that cite CMP-TRANSPORT, MENU-MAIN or CMP-SPLITTER, and gaps 12 and 18. The
+  Doc drift note on `docs/design-system.md` quotes a `TransportBar` claim that
+  file no longer makes. The Counts table and the coverage figures date from
+  the 2026-10-25 snapshot.
 
 - [#5205](https://github.com/calebn/sharecut-studio/issues/5205) added rows and
   Today lines that describe more phone-shell behaviour than the spec has. Each
