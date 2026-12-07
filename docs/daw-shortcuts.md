@@ -20,7 +20,7 @@ A stage shortcut announces the new stage and moves focus into its content, inclu
 
 | Shortcut | Command | When | Notes |
 |----------|---------|------|-------|
-| `Space` | Play / pause (`transport.togglePlay`) | Timeline or transcript focused | When timeline or transcript is focused, including on a focused word, suggestion, seam, margin time or speaker, clip, pending edit, marker, region or volume point, where Enter does what a click does; Shift+Space is Hear |
+| `Space` | Play / pause (`transport.togglePlay`) | Timeline or transcript focused | Timeline or Script focused, on any item; Shift+Space is Hear |
 | `K` | Pause and return (`transport.stop`) | Always (when not typing in a field or on a focused Scrub field) | K alone pauses and returns; Mod+K splits at the playhead |
 | `J` | Jump back (`transport.shuttleBack`) | Always (when not typing in a field or on a focused Scrub field) | Jumps back 3, 6, 12 s on quick repeats; no reverse audio |
 | `L` | Speed up (your speed, 2×, 4×) (`transport.shuttleForward`) | Always (when not typing in a field or on a focused Scrub field) | Plays at your playback speed, then 2× and 4× on repeats; J, K or Space returns to it |

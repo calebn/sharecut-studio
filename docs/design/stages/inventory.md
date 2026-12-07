@@ -306,7 +306,7 @@ Shortcuts are from `keymap/registry.ts` (Mod = ⌘ on macOS, Ctrl elsewhere); to
 | INT-APPROVE | Approve or reject a pending edit; bulk approve/reject | Inspector buttons; Impact; overlay card | INS-PENDING, PNL-IMPACT, OVL-PENDING, DLG-ASK-CONFIRM | none | partial |
 | INT-PENDING-EDGE | Drag a pending edit's start/end handle; nudge source | Pending overlay handle; inspector nudges | OVL-PENDING, INS-PENDING | arrows | yes static (DragEndHandle) |
 | INT-TIGHTEN | Apply, skip, preview, go to a tighten hit; apply suggested | Tighten panel | PNL-TIGHTEN | Enter, Backspace, P, Mod+Enter | NONE |
-| INT-ENVELOPE | Add, drag, set exact envelope points | Create here > Add envelope point; drag point; Apply | OVL-ENVELOPE, INS-ENVELOPE | Enter on point | yes |
+| INT-ENVELOPE | Add, drag, set exact envelope points | Create here > Add envelope point; drag point; Apply | OVL-ENVELOPE, INS-ENVELOPE | Enter/Space on point | yes |
 | INT-MUTE-SOLO | Mute and solo tracks, clear solo | Header buttons; M / S | CMP-TRACK-HEADERS, CMP-SOLO-CHIP, CMP-TRACK-MIX | M, S | yes (header) |
 | INT-FADER | Set track volume; reset to 0 dB | Fader; double-click reset | CMP-TRACK-FADER | none | yes |
 | INT-REORDER | Reorder tracks by drag or menu | Drag the reorder handle; Menu > Media Move up/down | CMP-TRACK-HEADERS | Shift+↑/↓ | yes static (ReorderTarget) |

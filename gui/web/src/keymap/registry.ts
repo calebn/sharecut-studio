@@ -122,8 +122,7 @@ export const KEYMAP_COMMANDS: readonly KeymapCommand[] = [
     requireShift: false,
     noRepeat: true,
     when: "editorFocused",
-    notes:
-      "When timeline or transcript is focused, including on a focused word, suggestion, seam, margin time or speaker, clip, pending edit, marker, region or volume point, where Enter does what a click does; Shift+Space is Hear",
+    notes: "Timeline or Script focused, on any item; Shift+Space is Hear",
   },
   {
     id: "transport.stop",
@@ -1168,11 +1167,13 @@ export function bareKeyConflict(
   );
 }
 
+type MatchableKeyEvent = Pick<
+  KeyboardEvent,
+  "key" | "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey"
+>;
+
 export function matchKeymapCommands(
-  e: Pick<
-    KeyboardEvent,
-    "key" | "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey"
-  >,
+  e: MatchableKeyEvent,
   apple: boolean = isApplePlatform(),
 ): KeymapCommand[] {
   const candidates = eventKeyCandidates(e);
@@ -1251,12 +1252,7 @@ export function matchKeymapCommands(
  * German). Only when no row matched the event's character, so AZERTY Shift+Period
  * ("/" → "?" help) and Dvorak's Shift+E never reach it.
  */
-function shiftedGlyphFallback(
-  e: Pick<
-    KeyboardEvent,
-    "key" | "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey"
-  >,
-): KeymapCommand[] {
+function shiftedGlyphFallback(e: MatchableKeyEvent): KeymapCommand[] {
   if (!e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return [];
   // A letter or digit means another layout's own key (Dvorak's Shift+E on the physical Period key).
   if (/^[\p{L}\p{N}]$/u.test(e.key)) return [];
@@ -1270,10 +1266,7 @@ function shiftedGlyphFallback(
 
 /** First keymap row that matches the event (ignores when-clauses). */
 export function matchKeymapCommand(
-  e: Pick<
-    KeyboardEvent,
-    "key" | "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey"
-  >,
+  e: MatchableKeyEvent,
   apple: boolean = isApplePlatform(),
 ): KeymapCommand | null {
   return matchKeymapCommands(e, apple)[0] ?? null;
