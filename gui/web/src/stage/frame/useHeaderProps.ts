@@ -5,6 +5,10 @@ import { useReviewPeaks } from "../../hooks/useReviewPeaks";
 import { useReviewVersion } from "../../hooks/useReviewVersion";
 import { type ThemePreference, useTheme } from "../../hooks/useTheme";
 import { isTypingTarget } from "../../keymap/typing";
+import {
+  setShowOthersPointers,
+  useShowOthersPointers,
+} from "../../presence/pointerPreference";
 import { shareTokenFromKey } from "../../shareMode";
 import { useDawStore } from "../../state/dawStore";
 import { useReadsSavedCopy } from "../../state/savedCopy";
@@ -81,6 +85,7 @@ export function useHeaderProps(): Omit<
   const history = useHistoryControls();
   const stages = useStageBarProps();
   const { preference, setPreference } = useTheme();
+  const showPointers = useShowOthersPointers();
   const savedCopy = useReadsSavedCopy();
   const role = stageRoleOf(guestMode);
   const host = isHostRole(role);
@@ -177,6 +182,7 @@ export function useHeaderProps(): Omit<
       value: preference,
       onChange: (value: ThemePreference) => setPreference(value),
     },
+    pointers: { show: showPointers, onChange: setShowOthersPointers },
     onMenuCommand,
   };
 }

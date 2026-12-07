@@ -104,6 +104,64 @@ describe("AppHeader as a guest", () => {
     expect(onChange).toHaveBeenCalledWith("light");
   });
 
+  it.each(ROLES)(
+    "a $id can hide other people's pointers from the same menu",
+    async ({ id }) => {
+      const onChange = vi.fn();
+      setup({
+        guest: { version: "v3", role: id },
+        appearance: { value: "system", onChange: () => undefined },
+        pointers: { show: true, onChange },
+      });
+      await userEvent.click(screen.getByRole("button", { name: "Appearance" }));
+      const row = screen.getByRole("menuitemcheckbox", {
+        name: "Show other people's pointers",
+      });
+      expect(row).toHaveAttribute("aria-checked", "true");
+      await userEvent.click(row);
+      expect(onChange).toHaveBeenCalledWith(false);
+      // A setting of its own: the menu stays open, like the theme radios.
+      expect(
+        screen.getByRole("menuitemcheckbox", {
+          name: "Show other people's pointers",
+        }),
+      ).toBeInTheDocument();
+    },
+  );
+
+  it("keeps the pointers row in the Stage menu when the header is compact", async () => {
+    const onChange = vi.fn();
+    setup({
+      compact: true,
+      guest: { version: "v3", role: "commenter" },
+      appearance: { value: "system", onChange: () => undefined },
+      pointers: { show: false, onChange },
+    });
+    await userEvent.click(screen.getByRole("button", { name: "More" }));
+    const row = screen.getByRole("menuitemcheckbox", {
+      name: "Show other people's pointers",
+    });
+    expect(row).toHaveAttribute("aria-checked", "false");
+    await userEvent.click(row);
+    expect(onChange).toHaveBeenCalledWith(true);
+  });
+
+  it("leaves the pointers row to Settings for a host", async () => {
+    setup({
+      appearance: { value: "system", onChange: () => undefined },
+      pointers: { show: true, onChange: () => undefined },
+    });
+    await userEvent.click(screen.getByRole("button", { name: /Episode 14/ }));
+    expect(
+      screen.getByRole("menuitemradio", { name: "Dark" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("menuitemcheckbox", {
+        name: "Show other people's pointers",
+      }),
+    ).toBeNull();
+  });
+
   it("lists the version with its glyph and offers Listen on a new one", async () => {
     const onListen = vi.fn();
     setup({

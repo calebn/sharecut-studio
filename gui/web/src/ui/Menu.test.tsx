@@ -1251,6 +1251,33 @@ describe("Menu", () => {
     await expectNoA11yViolations(container);
   });
 
+  it("is a checkbox with its state when it is a setting of its own", async () => {
+    const onSelect = vi.fn();
+    const user = userEvent.setup();
+    const { container } = render(
+      <div role="menu" aria-label="View">
+        <MenuItem checkbox checked onSelect={onSelect}>
+          Show pointers
+        </MenuItem>
+        <MenuItem checkbox checked={false}>
+          Show grid
+        </MenuItem>
+      </div>,
+    );
+    expect(
+      screen.getByRole("menuitemcheckbox", { name: "Show pointers" }),
+    ).toBeChecked();
+    expect(
+      screen.getByRole("menuitemcheckbox", { name: "Show grid" }),
+    ).not.toBeChecked();
+    expect(screen.queryByRole("menuitemradio")).toBeNull();
+    await user.click(
+      screen.getByRole("menuitemcheckbox", { name: "Show pointers" }),
+    );
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    await expectNoA11yViolations(container);
+  });
+
   it("is a radio with its state when it says it is checked", async () => {
     const onSelect = vi.fn();
     const user = userEvent.setup();

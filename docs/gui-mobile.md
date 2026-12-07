@@ -628,6 +628,7 @@ pending range proposals; Commenters on a pinned link can select Script words to 
 | Pipeline | Prepare |
 | Command palette (`/` or `?`) | Header search button, or `/` and `?`; opens as a bottom sheet, on Close after a touch (tap Search to type) and with Search focused after a mouse or pen |
 | Theme | Project menu → Appearance (guests: an Appearance button in the header, or in the header's More menu when the header is narrow, or in the Stage menu when the frame is folded) |
+| Show other people's pointers | Settings → Collaboration (host). A guest, who cannot open Settings, has the same checkbox row under Collaboration in the menu that holds their Appearance choice: no new button |
 | Status bar chips | Stage bar badges (Review count, Prepare running or needs you, Record live, Deliver ready); **Mix out of date** is the Player bar mix ring (**No mix yet** when nothing is rendered), and a new empty project stays fresh |
 ### Gestures
 
