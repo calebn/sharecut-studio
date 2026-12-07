@@ -130,7 +130,8 @@ def restore_base(points: Iterable[AutomationPoint | EnvPoint]) -> tuple[list[Env
         if suffix is not None:
             expected_suffix = generated_point_id(time, value)[len(GENERATED_PREFIX) :]
             if suffix == expected_suffix:
-                dropped += 1
+                if pid.startswith(GENERATED_PREFIX):
+                    dropped += 1
                 continue
             renamed.append((len(kept), USER_PREFIX + suffix))
             kept.append(EnvPoint(pid, time, value))

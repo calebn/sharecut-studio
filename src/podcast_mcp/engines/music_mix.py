@@ -276,6 +276,13 @@ def _has_explicit_ducking(points: Sequence[EnvPoint]) -> bool:
     return any(point.id.startswith((GENERATED_PREFIX, BASE_PREFIX)) for point in points)
 
 
+def _has_overlapping_speech(spans: Sequence[tuple[float, float]], dur: float) -> bool:
+    return dur > 0.0 and any(
+        math.isfinite(start) and math.isfinite(end) and min(end, dur) > max(start, 0.0)
+        for start, end in spans
+    )
+
+
 def _restore_mix_duck(points: Sequence[EnvPoint]) -> list[EnvPoint]:
     """Strip pristine ``mix:duck:g:`` points and restore ``mix:duck:b:`` points to base."""
     out: list[EnvPoint] = []
@@ -369,10 +376,14 @@ def stage_music_track_gain(
     mix_cfg: Mapping[str, Any],
     *,
     apply_unducked_headroom: bool,
+    explicit_ducking: bool = False,
 ) -> bool:
     """Measure un-enveloped source media and stage ``track.gain_db`` idempotently.
 
     Preserves ``track.fader_db`` untouched. Returns True when ``track.gain_db`` changed.
+    When ``explicit_ducking`` is True, stages unducked unity to ``dialogue_lufs`` so
+    explicit ``ApplyDucking`` dips (default ``mix.music_under_vo_db`` or custom ``depth_db``)
+    land at ``dialogue_lufs + depth_db`` without double-attenuating.
     """
     if track.media is None:
         return False
@@ -382,14 +393,19 @@ def stage_music_track_gain(
     music_lufs, _ = extract_integrated_lufs(eng.measure_loudness_full(source_path))
     if music_lufs is None:
         return False
-    music_under_vo_db = _finite_float(mix_cfg.get("music_under_vo_db"), DEFAULT_MUSIC_UNDER_VO_DB)
-    duck_db = min(0.0, _finite_float(mix_cfg.get("duck_db"), DEFAULT_DUCK_DEPTH_DB))
-    target_under_vo_lufs = dialogue_lufs + music_under_vo_db
-    target_unducked_lufs = (
-        target_under_vo_lufs - duck_db
-        if apply_unducked_headroom and duck_db < 0.0
-        else target_under_vo_lufs
-    )
+    if explicit_ducking:
+        target_unducked_lufs = dialogue_lufs
+    else:
+        music_under_vo_db = _finite_float(
+            mix_cfg.get("music_under_vo_db"), DEFAULT_MUSIC_UNDER_VO_DB
+        )
+        duck_db = min(0.0, _finite_float(mix_cfg.get("duck_db"), DEFAULT_DUCK_DEPTH_DB))
+        target_under_vo_lufs = dialogue_lufs + music_under_vo_db
+        target_unducked_lufs = (
+            target_under_vo_lufs - duck_db
+            if apply_unducked_headroom and duck_db < 0.0
+            else target_under_vo_lufs
+        )
     desired_gain_db = round(
         max(MIN_STAGE_GAIN_DB, min(MAX_STAGE_GAIN_DB, target_unducked_lufs - music_lufs)),
         2,
@@ -464,8 +480,9 @@ def prepare_music_tracks(
         points = [AutomationPoint(id=pt.id, time=pt.time, value=pt.value) for pt in composed]
         _write_volume_envelope(project, track.id, points)
         if dialogue.lufs is not None:
-            apply_unducked_headroom = (
-                auto_duck or _has_explicit_ducking(current_pts) or not activity.continuous_speech
+            explicit_ducking = _has_explicit_ducking(composed)
+            apply_unducked_headroom = auto_duck or (
+                not _has_overlapping_speech(activity.spans, dur) and not activity.continuous_speech
             )
             stage_music_track_gain(
                 project,
@@ -474,6 +491,7 @@ def prepare_music_tracks(
                 dialogue.lufs,
                 mix_cfg,
                 apply_unducked_headroom=apply_unducked_headroom,
+                explicit_ducking=explicit_ducking,
             )
         fingerprint = stem_fingerprint(project, track.id, defaults=defaults)
         if stem_matches(project, track.id, fingerprint):

@@ -291,9 +291,17 @@ loudness is unmeasurable such as silence or `< 400 ms` clips). With `mix.music_u
 (default `-18.0` dB) and `mix.duck_db` (default `-10.0` dB), speech-overlapped music lands at
 `dialogue_lufs + music_under_vo_db` during dialogue and rises by `|duck_db|` in music-only
 intro/outro sections; setting `mix.duck_db: 0.0` disables automatic ducking and holds music
-steadily at `dialogue_lufs + music_under_vo_db`. Active speech spans come from transcript words
-first and fall back to track-relative `LevelProfile` acoustic detection on dialogue stems when
-no transcript words exist.
+steadily at `dialogue_lufs + music_under_vo_db`. Unducked `-duck_db` headroom is applied only
+when automatic ducking wrote dips or when no speech overlaps the track (and dialogue is not
+continuous uncontrasted speech); if automatic ducking is skipped over active speech (for
+example `ducking_too_many_points` envelope point-cap overflow), the track stages flat at
+`dialogue_lufs + music_under_vo_db`. When a track carries explicit `ApplyDucking` dips
+(`duck:g:` or `duck:b:`), `mix_with_music` stages unducked unity to `dialogue_lufs` regardless
+of `mix.duck_db` or run order so default `-18.0` dB explicit dips land at
+`dialogue_lufs + music_under_vo_db` and custom `depth_db` dips land at
+`dialogue_lufs + depth_db` without double-attenuating. Active speech spans come from transcript
+words first and fall back to track-relative `LevelProfile` acoustic detection on dialogue stems
+when no transcript words exist.
 
 The premix (`mix_with_music`) sums tracks at **unity** (`amix normalize=0`, the same as
 `timeline_render`'s overlaps), not the 1/N of amix's default. With two dialogue tracks
