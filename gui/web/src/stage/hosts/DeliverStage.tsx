@@ -309,11 +309,6 @@ function DeliverStageAdapter({ loadFailure }: DeliverStageProps) {
   }, [exportDone, reloadTranscript]);
   const [focusTranscript, setFocusTranscript] = useState(false);
   const clearTranscriptFocus = useCallback(() => setFocusTranscript(false), []);
-  useEffect(() => {
-    if (!transcriptRequested || state !== "ready") return;
-    setTranscriptRequested(false);
-    setFocusTranscript(true);
-  }, [transcriptRequested, state, setTranscriptRequested]);
   const exportOptions = exportOptionsOf(exportFlow);
   const { loadedGeneration, loading: initialSettingsLoading } = exportFlow;
   const settingsPending = exportVisitPending(
@@ -321,6 +316,23 @@ function DeliverStageAdapter({ loadFailure }: DeliverStageProps) {
     loadedGeneration,
     initialSettingsLoading,
   );
+  useEffect(() => {
+    if (
+      !transcriptRequested ||
+      state !== "ready" ||
+      settingsPending ||
+      files.currentLoad === "loading"
+    )
+      return;
+    setTranscriptRequested(false);
+    setFocusTranscript(true);
+  }, [
+    transcriptRequested,
+    state,
+    settingsPending,
+    files.currentLoad,
+    setTranscriptRequested,
+  ]);
   const formatsBlocker =
     settingsPending || exportFlow.settings === null
       ? undefined

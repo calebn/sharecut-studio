@@ -61,6 +61,7 @@ export function TranscriptSection({
     onFocused,
   } = options;
   const button = useRef<HTMLButtonElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
   const writing = run.phase === "writing";
   const written =
     folder?.files.filter((file) => file.kind === "transcript") ?? [];
@@ -76,18 +77,39 @@ export function TranscriptSection({
   const settled = pageState !== "loading" && preview.kind !== "loading";
   useEffect(() => {
     if (!focusRequested || !settled) return;
-    const section = button.current?.closest("section");
-    const target = button.current?.disabled
-      ? section?.querySelector<HTMLElement>("button:not(:disabled)")
-      : button.current;
-    target?.focus();
-    target?.scrollIntoView?.({ block: "nearest" });
-    onFocused?.();
-  }, [focusRequested, onFocused, settled]);
+    const section = heading.current?.closest("section");
+    const target =
+      preview.kind === "allCut"
+        ? heading.current
+        : button.current && !button.current.disabled
+          ? button.current
+          : (section?.querySelector<HTMLElement>("button:not(:disabled)") ??
+            heading.current);
+    if (!target) return;
+    target.focus({ preventScroll: true });
+    const scrollport = target.closest(".dv-page");
+    if (!scrollport) {
+      target.scrollIntoView?.({ block: "nearest" });
+      onFocused?.();
+      return;
+    }
+    const frame = requestAnimationFrame(() => {
+      if (target.ownerDocument.activeElement === target) {
+        const viewport = scrollport.getBoundingClientRect();
+        const bounds = target.getBoundingClientRect();
+        if (bounds.top < viewport.top || bounds.bottom > viewport.bottom) {
+          scrollport.scrollTop +=
+            (bounds.top + bounds.bottom - viewport.top - viewport.bottom) / 2;
+        }
+      }
+      onFocused?.();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [focusRequested, onFocused, preview.kind, settled]);
 
   if (pageState === "loading" || preview.kind === "loading") {
     return (
-      <DeliverSection title="Transcript">
+      <DeliverSection title="Transcript" headingRef={heading}>
         <Skeleton layout="list" rows={4} onRetry={onRetry} />
       </DeliverSection>
     );
@@ -95,7 +117,7 @@ export function TranscriptSection({
 
   if (preview.kind === "none") {
     return (
-      <DeliverSection title="Transcript">
+      <DeliverSection title="Transcript" headingRef={heading}>
         <StatusRow
           state="needs-you"
           title="Transcribe first"
@@ -108,7 +130,7 @@ export function TranscriptSection({
 
   if (preview.kind === "failed") {
     return (
-      <DeliverSection title="Transcript">
+      <DeliverSection title="Transcript" headingRef={heading}>
         <StatusRow
           state="failed"
           title="Could not load the transcript"
@@ -124,7 +146,7 @@ export function TranscriptSection({
   const label = exportLabel(choices.length, stale && run.phase !== "done");
 
   return (
-    <DeliverSection title="Transcript">
+    <DeliverSection title="Transcript" headingRef={heading}>
       <p className="dv-note">
         Written from the edited episode, next to the audio.
       </p>
