@@ -25,7 +25,6 @@ AuditionLimit = Literal[
     "captions_are_transcript_not_audio",
     "needs_rerender",
     "echo_check_needs_fresh_stems",
-    "echo_check_not_run_on_window_render",
     "whisper_word_times",
     "visuals_are_degradation_not_asr",
 ]

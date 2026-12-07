@@ -317,7 +317,6 @@ def test_the_scalar_literals_follow_the_producer():
         needs_rerender=True,
         echo_skipped=True,
         whisper_word_times=True,
-        window_render=True,
     )
     assert set(get_args(results.AuditionLimit)) == set(every_limit)
     assert get_args(get_type_hints(AuditionContextReport)["schema"]) == (producer.SCHEMA_ID,)
