@@ -116,7 +116,6 @@ export function useAnchoredPanel(
     panel.style.left = `${placed.left}px`;
     panel.style.top = `${placed.top}px`;
     panel.style.visibility = placed.covered ? "hidden" : "";
-    if (prefer === "inline-end") panel.dataset.side = placed.side;
     const caps = inlineSizeCaps(placed, size);
     if (caps) {
       panel.style.maxHeight = `${caps.maxHeight}px`;
@@ -124,6 +123,7 @@ export function useAnchoredPanel(
       panel.style.minWidth = `min(15rem, ${caps.maxWidth}px)`;
       panel.scrollTop = scrollTop;
     }
+    if (prefer === "inline-end") panel.dataset.side = placed.side;
   });
 
   useLayoutEffect(() => {

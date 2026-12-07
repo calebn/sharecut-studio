@@ -206,7 +206,7 @@ test.describe("short touch lane 932x432", () => {
 test.describe("desktop 1280x800", () => {
   test.use({ viewport: { width: 1280, height: 800 } });
 
-  test("a cut name's tip opens at 400 ms beside the header and Escape closes it", async ({
+  test("a cut name's tip opens at 400 ms beside the header, clear of its Mute and Solo, stays open along a one-pixel walk, and Escape closes it", async ({
     page,
   }) => {
     await page.clock.install({ time: new Date("2026-01-01T00:00:00Z") });
@@ -220,13 +220,24 @@ test.describe("desktop 1280x800", () => {
     await page.clock.runFor(1);
     await expect(tooltip(page)).toBeVisible();
     await expect(tooltip(page).locator(".sys-tip-title")).toHaveText(LONG);
+    const main = await box(button);
     const header = await box(trackHeaderOf(button));
     const tip = await box(tooltip(page));
     near(tip.x, right(header) + 8);
-    near(tip.y, header.y);
+    near(tip.y, main.y);
     const headers = await page.locator(".track-headers .sys-track").all();
     for (const other of headers)
       expect(overlaps(tip, await box(other))).toBe(false);
+    for (const control of [muteOf(button), soloOf(button)])
+      expect(overlaps(tip, await box(control))).toBe(false);
+    let x = Math.round(name.x + name.width / 2);
+    const y = Math.round(name.y + name.height / 2);
+    while (x < tip.x + 4) {
+      x += 1;
+      await page.mouse.move(x, y);
+      await expect(tooltip(page)).toHaveCount(1);
+    }
+    await expect(tooltip(page)).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(tooltip(page)).toHaveCount(0);
   });

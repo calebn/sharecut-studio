@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { first } from "../test/at";
@@ -275,6 +275,55 @@ describe("Seam pill rolling", () => {
     fireEvent.pointerDown(right, { pointerId: 2, button: 0, clientX: 100 });
     fireEvent.pointerUp(right, { pointerId: 2 });
     expect(onSelect).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes the cut-words tip on an edge press, and Escape then drops the roll", () => {
+    const onCommit = vi.fn();
+    const { container } = render(
+      <Seam
+        {...pill}
+        words="so, um, you know"
+        roll={{ limits: () => ({ minMs: -500, maxMs: 500 }), onCommit }}
+      />,
+    );
+    const hit = screen.getByRole("button");
+    fireEvent.pointerEnter(hit, { pointerType: "mouse" });
+    expect(screen.getByRole("tooltip")).toBeInTheDocument();
+    const right = edge(container, "right");
+    fireEvent.pointerDown(right, { pointerId: 1, button: 0, clientX: 100 });
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    fireEvent.pointerMove(right, { pointerId: 1, clientX: 130 });
+    fireEvent.keyDown(hit, { key: "Escape" });
+    fireEvent.pointerUp(right, { pointerId: 1 });
+    expect(onCommit).not.toHaveBeenCalled();
+  });
+
+  it("keeps the focus and the closed tip through the mouse press a browser would move focus on", () => {
+    const onCommit = vi.fn();
+    render(
+      <div tabIndex={-1} data-testid="pane">
+        <Seam
+          {...pill}
+          words="so, um, you know"
+          roll={{ limits: () => ({ minMs: -500, maxMs: 500 }), onCommit }}
+        />
+      </div>,
+    );
+    const hit = screen.getByRole("button");
+    fireEvent.pointerEnter(hit, { pointerType: "mouse" });
+    const right = edge(document.body, "right");
+    fireEvent.pointerDown(right, { pointerId: 1, button: 0, clientX: 100 });
+    if (fireEvent.mouseDown(right, { button: 0 }))
+      act(() => screen.getByTestId("pane").focus());
+    expect(hit).toHaveFocus();
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    act(() => screen.getByTestId("pane").focus());
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    act(() => hit.focus());
+    fireEvent.pointerMove(right, { pointerId: 1, clientX: 130 });
+    fireEvent.keyDown(hit, { key: "Escape" });
+    fireEvent.pointerUp(right, { pointerId: 1 });
+    expect(onCommit).not.toHaveBeenCalled();
   });
 
   it("takes no roll when the clips cannot roll", () => {

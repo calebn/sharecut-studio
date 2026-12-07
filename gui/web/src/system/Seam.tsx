@@ -214,8 +214,10 @@ function RollReadout({ ms, stepMs }: { ms: number; stepMs: number }) {
 
 function RollEdges({
   gesture,
+  onPress,
 }: {
   gesture: ReturnType<typeof useRollGesture>;
+  onPress: () => void;
 }) {
   return (
     <>
@@ -226,6 +228,11 @@ function RollEdges({
           data-side={side}
           aria-hidden="true"
           {...gesture.handlers}
+          onPointerDown={(event) => {
+            onPress();
+            gesture.handlers.onPointerDown(event);
+          }}
+          onMouseDown={(event) => event.preventDefault()}
         />
       ))}
     </>
@@ -313,7 +320,9 @@ export function Seam(props: SeamProps) {
           </>
         )}
       </button>
-      {roll && !diamond ? <RollEdges gesture={gesture} /> : null}
+      {roll && !diamond ? (
+        <RollEdges gesture={gesture} onPress={dismiss} />
+      ) : null}
       {gesture.shown !== null ? (
         <RollReadout ms={gesture.shown} stepMs={gesture.stepMs} />
       ) : null}
@@ -323,7 +332,12 @@ export function Seam(props: SeamProps) {
         </span>
       ) : null}
       {hasTip && open ? (
-        <HoverTip id={id} anchor={anchor} onDismiss={dismiss}>
+        <HoverTip
+          id={id}
+          anchor={anchor}
+          onDismiss={dismiss}
+          onGone={handlers.onPointerLeave}
+        >
           {diamond ? (
             <>
               <span className="sys-tip-title">{props.label}</span>

@@ -29,8 +29,7 @@ html[data-shell] body {
 }
 
 /* A lane shorter than the header's two stacked rows (large text shrinks it to
-   3.25rem) puts mute and solo beside the name; a coarse pointer does the same
-   below 6rem. */
+   3.25rem) puts mute and solo beside the name, as a coarse pointer does. */
 @container track-row (max-height: 4rem) {
   .track-column-row > .sys-track:not([data-form="phone"]) {
     flex-direction: row;

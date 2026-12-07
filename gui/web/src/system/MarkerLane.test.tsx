@@ -1112,6 +1112,51 @@ describe("MarkerLane gesture coordinate lifetime", () => {
     expect(onNudge).toHaveBeenCalledOnce();
   });
 
+  it("Escape cancels a held nudge on a focused marker whose tip is showing", async () => {
+    const user = userEvent.setup();
+    const { onNudgeEnd } = setup({ selected: ["ch-interview"] });
+    for (let i = 0; i < 8 && document.activeElement !== chapter(); i++) {
+      await user.tab();
+    }
+    expect(chapter()).toHaveFocus();
+    expect(screen.getByRole("tooltip")).toBeInTheDocument();
+    await user.keyboard("{ArrowRight>}{Escape}{/ArrowRight}");
+    expect(onNudgeEnd).toHaveBeenCalledExactlyOnceWith(
+      "ch-interview",
+      "move",
+      false,
+    );
+  });
+
+  it("keeps a focused marker's tip closed after Escape while the pointer rests on it", async () => {
+    const user = userEvent.setup();
+    setup({ selected: ["ch-interview"] });
+    for (let i = 0; i < 8 && document.activeElement !== chapter(); i++) {
+      await user.tab();
+    }
+    await user.hover(screen.getByRole("tooltip"));
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    expect(chapter()).toHaveFocus();
+  });
+
+  it("Escape cancels a held nudge while the pointer rests on the focused marker's tip", async () => {
+    const user = userEvent.setup();
+    const { onNudgeEnd } = setup({ selected: ["ch-interview"] });
+    for (let i = 0; i < 8 && document.activeElement !== chapter(); i++) {
+      await user.tab();
+    }
+    await user.hover(screen.getByRole("tooltip"));
+    await user.keyboard("{ArrowRight>}");
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    await user.keyboard("{Escape}{/ArrowRight}");
+    expect(onNudgeEnd).toHaveBeenCalledExactlyOnceWith(
+      "ch-interview",
+      "move",
+      false,
+    );
+  });
+
   it("Escape cancels held keys before blur or keyup", () => {
     const { onNudgeEnd } = setup({ selected: ["ch-interview"] });
     fireEvent.keyDown(chapter(), { key: "ArrowRight" });

@@ -330,6 +330,58 @@ test.describe("Seam roll from the sheet", () => {
     await expect.poll(() => historyLength(page)).toBe(before + 1);
   });
 
+  test("Escape drops a roll held from a Script pill edge: the press keeps the focus on the seam and its tip closed", async ({
+    page,
+  }) => {
+    await openEdit(page);
+    await cutTwoRanges(page);
+    await openProject(page, projectPath);
+    await goToStage(page, "edit");
+    await openPanel(page, "transcript");
+    const before = await historyLength(page);
+    const rolls: unknown[] = [];
+    page.on("request", (request) => {
+      if (
+        request.method() === "POST" &&
+        request.url().includes("/api/document/command") &&
+        (request.postDataJSON() as { type?: string }).type === "RollClipJoin"
+      )
+        rolls.push(request.postDataJSON());
+    });
+    const pill = page.locator("[data-seam-id]").first();
+    await pill.scrollIntoViewIfNeeded();
+    const hit = pill.locator(".sys-seam-hit");
+    const tip = page.getByRole("tooltip");
+    await hit.hover();
+    await expect(tip).toBeVisible();
+    const box = await pill
+      .locator('.sys-seam-edge[data-side="right"]')
+      .boundingBox();
+    if (!box) throw new Error("no pill edge");
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await expect(tip).toBeVisible();
+    await page.mouse.down();
+    await expect(hit).toBeFocused();
+    await expect(tip).toHaveCount(0);
+    await page.mouse.move(x + 40, y, { steps: 5 });
+    const readout = pill.locator(".sys-seam-readout");
+    await expect(readout).toHaveText(/^\+\d+ ms$/);
+    await expect(hit).toBeFocused();
+    await expect(tip).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(readout).toHaveCount(0);
+    await page.mouse.move(x + 80, y, { steps: 5 });
+    await expect(readout).toHaveCount(0);
+    await page.mouse.up();
+    await page.evaluate(
+      () => new Promise((done) => requestAnimationFrame(() => done(null))),
+    );
+    expect(rolls).toEqual([]);
+    expect(await historyLength(page)).toBe(before);
+  });
+
   test.describe("on a phone", () => {
     test.use({ hasTouch: true });
 

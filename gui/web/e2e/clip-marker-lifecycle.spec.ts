@@ -149,6 +149,35 @@ for (const kind of ["chapter", "social"] as const)
         ).toEqual([]);
       });
     });
+test("F10 chapter Escape cancels a held nudge while the pointer rests on its tip", async ({
+  page,
+}, info) => {
+  await runAudit(page, info, false, async (p, c) => {
+    const target = page.getByRole("button", {
+      name: /^Chapter Lifecycle chapter,/,
+    });
+    const before = snapshot(p);
+    const origin = await draw(target);
+    await target.click();
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Shift+Tab");
+    await expect(target).toBeFocused();
+    const tip = page.getByRole("tooltip");
+    await expect(tip).toBeVisible();
+    const at = await draw(tip);
+    await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2, {
+      steps: 4,
+    });
+    await page.keyboard.down("ArrowRight");
+    await expect.poll(async () => (await draw(target)).x).not.toBe(origin.x);
+    await expect(tip).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await page.keyboard.up("ArrowRight");
+    await expect.poll(() => draw(target)).toEqual(origin);
+    expect(snapshot(p)).toEqual(before);
+    expect(c.filter((v) => v.type === "UpdateChapter")).toEqual([]);
+  });
+});
 for (const edge of ["start", "end"] as const)
   test(`F10 native social ${edge} edge preserves opposite bound and Undo`, async ({
     page,

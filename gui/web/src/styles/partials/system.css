@@ -6055,14 +6055,8 @@ button.sys-scope:hover {
   inset-inline: 0;
 }
 
-.sys-tip[data-side="inline-end"]::before {
-  inset-block: 0;
-  inset-inline: calc(-1 * var(--space-3)) 0;
-}
-
-.sys-tip[data-side="inline-start"]::before {
-  inset-block: 0;
-  inset-inline: 0 calc(-1 * var(--space-3));
+.sys-tip[data-side^="inline"]::before {
+  content: none;
 }
 
 .sys-tip-title {
@@ -7752,6 +7746,10 @@ input.sys-edit-fix {
   .sys-track-controls .sys-scrub-box {
     min-inline-size: var(--touch-min);
     min-block-size: var(--touch-min);
+  }
+
+  .sys-track[data-form="default"] .sys-scrub-reset {
+    display: none;
   }
 }
 

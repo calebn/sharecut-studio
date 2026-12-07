@@ -146,6 +146,7 @@ export function useTrackHeaderProps(
     selected,
     pressAgain,
     reorder,
+    index: trackIndex,
     anchorProps,
     readOnly: !mayMix,
     onSelect: form === "phone" ? selectTrackOnPhone : selectTrack,
