@@ -83,6 +83,13 @@ describe("useSaveIndicator", () => {
     expect(result.current?.savedAtMs).toBeUndefined();
   });
 
+  it("gives a recording key no download", async () => {
+    useDawStore.getState().hydrate("record:room-5061", minimalProject(), null);
+    const { result } = renderHook(() => useSaveIndicator());
+    await settle();
+    expect(result.current?.onDownload).toBeUndefined();
+  });
+
   it("gives a share guest no download", async () => {
     useDawStore.getState().hydrate("share:tok-5061", minimalProject(), null);
     useDawStore.setState({
