@@ -435,7 +435,9 @@ flowchart TD
    "Part of take 1 is missing. 12:40 of 15:02 is saved to the project. Let {host}
    know.", the own tile and pill "Part missing" and the tab "Part of take missing";
    it never reads Saved or "You can close this page.", and when several takes are
-   affected the dock names the worst one. A screen
+   affected the dock names the worst one. Tapping Not now and then Join again in the
+   same take does not hide a mic loss from before the re-join, and a take whose only
+   segment was cut short on this device reads like one with no audio. A screen
    reader hears each segment start and finish politely, not each chunk; the guest
    room shows no chunk counts. For an incomplete or stalled take the alerts offer
    **Resume saving** and **Save a copy** ("Saving stopped.", which a dropped connection mid-take does not raise while its own alert shows, and never raises for a saved guest, including a saved guest whose device scan cannot be read), or **Finish saving**
