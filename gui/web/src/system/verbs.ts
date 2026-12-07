@@ -9,7 +9,7 @@ import type { SystemIconName } from "./icons";
  * Statuses are checked against the live keymap (`src/keymap/registry.ts`) by
  * `verbs.test.ts`, so they cannot drift.
  * `bound`: the verb's first key already drives `commandId` (extra keys of the
- * same verb may still be new, as `/` is for Palette).
+ * same verb may still be new, as `/` is for Commands and shortcuts).
  * `conflict`: a key of the verb is live for a different command; `replaces` names
  * those ids, which the adoption slice must retire or move.
  * `new`: no key of the verb is live for `commandId`; it is the command the key
@@ -487,7 +487,7 @@ export const VERBS = [
   },
   {
     id: "palette",
-    label: "Palette",
+    label: "Commands and shortcuts",
     icon: "search",
     keys: [k("/"), k("?")],
     touch: "tap",

@@ -405,7 +405,7 @@ function ProjectMenu({
               onPalette();
             }}
           >
-            <Row icon="search">Search commands and people</Row>
+            <Row icon="search">Commands and shortcuts</Row>
           </MenuItem>
         ) : null}
         {people}
@@ -500,7 +500,7 @@ function useNarrowHeader(host: RefObject<HTMLElement | null>): {
 /**
  * The 48 px App header (44 on phone, by container width). Left: Project menu,
  * Save indicator, Undo and Redo. Center: the Stage bar. Right: people, Invite,
- * Palette. Below 40rem (the phone) the Stage bar hides, because the phone has
+ * Commands and shortcuts. Below 40rem (the phone) the Stage bar hides, because the phone has
  * the tab bar, people shrink to one avatar and a count, and the Save indicator
  * shrinks to its glyph.
  */
@@ -561,7 +561,7 @@ export function AppHeader({
       {menuPeople}
       {onPalette ? (
         <OverlayMenuItem onSelect={() => onPalette()}>
-          <Row icon="search">Search commands and people</Row>
+          <Row icon="search">Commands and shortcuts</Row>
         </OverlayMenuItem>
       ) : null}
       {canInvite && onInvite ? (

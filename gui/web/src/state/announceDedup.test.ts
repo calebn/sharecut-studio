@@ -18,7 +18,7 @@ describe("announceStatus repeats", () => {
     const first = toast();
     const seq = useDawStore.getState().statusAnnouncementSeq;
     say(
-      "Reorder failed. Try again, or report a problem from the command palette.",
+      "Reorder failed. Try again, or report a problem from Commands and shortcuts.",
     );
     expect(toast()).toBe(first);
     expect(toast()?.tone).toBe("error");

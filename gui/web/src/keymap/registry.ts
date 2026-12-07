@@ -812,7 +812,8 @@ export const KEYMAP_COMMANDS: readonly KeymapCommand[] = [
     requireMod: true,
     requireShift: false,
     when: "canRefreshMix",
-    notes: "Palette only: rebuild stems/premix when host or Docs Editor",
+    notes:
+      "Commands and shortcuts only: rebuild stems/premix when host or Docs Editor",
   },
   {
     id: "export.bounce",
@@ -824,7 +825,7 @@ export const KEYMAP_COMMANDS: readonly KeymapCommand[] = [
     requireShift: true,
     when: "hostProjectLoaded",
     notes:
-      "Palette only: exports the whole episode's audible tracks in place (export/bounces/)",
+      "Commands and shortcuts only: exports the whole episode's audible tracks in place (export/bounces/)",
   },
   {
     id: "export.deliverables",
@@ -848,7 +849,7 @@ export const KEYMAP_COMMANDS: readonly KeymapCommand[] = [
     requireMod: true,
     requireShift: false,
     when: "canManageProjects",
-    notes: "Palette only",
+    notes: "Commands and shortcuts only",
   },
   {
     id: "project.home",
@@ -859,7 +860,8 @@ export const KEYMAP_COMMANDS: readonly KeymapCommand[] = [
     requireMod: true,
     requireShift: false,
     when: "canManageProjects",
-    notes: "Mod+O: Home. Open project… is in the palette and on Home",
+    notes:
+      "Mod+O: Home. Open project… is in Commands and shortcuts and on Home",
   },
   {
     id: "track.add",
@@ -870,7 +872,7 @@ export const KEYMAP_COMMANDS: readonly KeymapCommand[] = [
     requireMod: true,
     requireShift: true,
     when: "editStageIngest",
-    notes: "Palette only",
+    notes: "Commands and shortcuts only",
   },
   {
     id: "media.import",

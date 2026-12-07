@@ -179,7 +179,12 @@ for (const { name, options } of SIZES) {
               script(guest).getByText("Published copy · you can comment"),
             ).toBeVisible();
           }
-          await guest.getByRole("button", { name: "Palette" }).click();
+          await guest
+            .getByRole("button", {
+              name: "Commands and shortcuts",
+              exact: true,
+            })
+            .click();
           const search = guest.getByRole("combobox", {
             name: "Search commands",
           });

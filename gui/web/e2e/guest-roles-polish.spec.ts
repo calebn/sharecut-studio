@@ -125,14 +125,22 @@ async function dismissHint(page: Page): Promise<void> {
 
 async function openPalette(page: Page): Promise<PaletteRow[]> {
   await expect(
-    page.getByRole("button", { name: /^(Palette|More|Stage menu)/ }).first(),
+    page
+      .getByRole("button", {
+        name: /^(Commands and shortcuts|More|Stage menu)$/,
+      })
+      .first(),
   ).toBeVisible();
-  if (await page.getByRole("button", { name: "Palette" }).count())
-    await press(page, "Palette");
+  if (
+    await page
+      .getByRole("button", { name: "Commands and shortcuts", exact: true })
+      .count()
+  )
+    await press(page, /^Commands and shortcuts$/);
   else {
     await press(page, /^(More|Stage menu)/);
     await page
-      .getByRole("menuitem", { name: "Search commands and people" })
+      .getByRole("menuitem", { name: "Commands and shortcuts", exact: true })
       .tap();
   }
   await expect(

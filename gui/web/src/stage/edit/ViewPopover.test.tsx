@@ -206,14 +206,16 @@ describe("eye popover", () => {
     const user = userEvent.setup();
     render(
       <>
-        <button type="button">Palette</button>
+        <button type="button">Commands and shortcuts</button>
         <EditCorner />
       </>,
     );
     const { eye, dialog } = await openPopover(user);
     const first = within(dialog).getAllByRole("button")[0];
     await waitFor(() => expect(first).toHaveFocus());
-    const palette = screen.getByRole("button", { name: "Palette" });
+    const palette = screen.getByRole("button", {
+      name: "Commands and shortcuts",
+    });
     act(() => palette.focus());
     expect(screen.queryByRole("dialog", { name: "View options" })).toBeNull();
     expect(palette).toHaveFocus();

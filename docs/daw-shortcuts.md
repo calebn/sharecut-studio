@@ -26,7 +26,7 @@ A stage shortcut announces the new stage and moves focus into its content, inclu
 | `L` | Speed up (your speed, 2×, 4×) (`transport.shuttleForward`) | Always (when not typing in a field or on a focused Scrub field) | Plays at your playback speed, then 2× and 4× on repeats; J, K or Space returns to it |
 | `Shift+.` | Playback speed (`transport.cyclePlaybackSpeed`) | Host, or a review link that plays a published version (when not typing in a field or on a focused Scrub field) | Shift+.: cycles 1×, 1.25×, 1.5×, 2× — Bare . opens the Action bar's More menu on the Edit stage |
 | `A` | Hear the original while held (`transport.hearOriginal`) | editStage | A with no suggestion selected: hold to hear the original |
-| Palette only | Refresh mix (`render.refreshMix`) | Refresh mix allowed | Palette only: rebuild stems/premix when host or Docs Editor |
+| No key | Refresh mix (`render.refreshMix`) | Refresh mix allowed | Commands and shortcuts only: rebuild stems/premix when host or Docs Editor |
 
 ## navigation
 
@@ -85,7 +85,7 @@ A stage shortcut announces the new stage and moves focus into its content, inclu
 | `.` | More (`edit.more`) | editStage | .: open the Action bar's More menu; Shift+. is Playback speed |
 | `C` | Add comment (`comment.draftAt`) | Host or a link that can comment | C: comment on the selection, else at the playhead; Mod+C is Copy |
 | `Shift+C` | Add chapter at playhead (`edit.addChapter`) | Loaded host project | Shift+C: add a chapter at the playhead |
-| Palette only | New track (`track.add`) | editStageIngest | Palette only |
+| No key | New track (`track.add`) | editStageIngest | Commands and shortcuts only |
 | `Mod+I` | Import audio… (`media.import`) | Media ingest allowed | Mod+I: Menu or drop on arrange |
 
 ## view
@@ -114,10 +114,10 @@ A stage shortcut announces the new stage and moves focus into its content, inclu
 | `R` | Stop take (`room.stop`) | roomTakeLive | Hold R for 600 ms to stop the take |
 | `P` | Pause or resume take (`room.pause`) | roomTakeLive |  |
 | `/` | Commands and shortcuts (`ui.toggleCommandPalette`) | Always (when not typing in a field or on a focused Scrub field) | Also Shift+/ |
-| Palette only | Export full mix (`export.bounce`) | Loaded host project | Palette only: exports the whole episode's audible tracks in place (export/bounces/) |
+| No key | Export full mix (`export.bounce`) | Loaded host project | Commands and shortcuts only: exports the whole episode's audible tracks in place (export/bounces/) |
 | `Mod+E` | Export deliverables… (`export.deliverables`) | Loaded host project | Mod+E: with one range or words selected, exports that range unmastered in place (export/bounces/) and keeps the stage; otherwise opens Deliver for the mastered export/ via PipelineService. The Edit action bar Export verb also exports the tracks or the whole episode unmastered in place |
-| Palette only | New project… (`project.new`) | Host project management | Palette only |
-| `Mod+O` | All projects (`project.home`) | Host project management | Mod+O: Home. Open project… is in the palette and on Home |
+| No key | New project… (`project.new`) | Host project management | Commands and shortcuts only |
+| `Mod+O` | All projects (`project.home`) | Host project management | Mod+O: Home. Open project… is in Commands and shortcuts and on Home |
 
 ## presence
 
@@ -127,7 +127,7 @@ A stage shortcut announces the new stage and moves focus into its content, inclu
 
 ## Commands without default keys
 
-Available via toolbar / `execute`; some also appear in the in-app palette. Commands that need caller-provided arguments, such as `comment.resolve`, or a timeline/transcript target are omitted from the palette's runnable Actions. Argument-taking commands can run through `execute` with their input; contextual actions run from their owning controls, which may use gesture or API paths. The palette flag changes visibility, not permissions. Agents use session/document APIs — not these ids.
+Available via toolbar / `execute`; some also appear in Commands and shortcuts (`/` or `?`). Commands that need caller-provided arguments, such as `comment.resolve`, or a timeline/transcript target are omitted from its runnable Actions. Argument-taking commands can run through `execute` with their input; contextual actions run from their owning controls, which may use gesture or API paths. The catalog's `palette` flag changes visibility, not permissions. Agents use session/document APIs — not these ids.
 
 | Command | Id | When | Notes |
 |---------|----|------|-------|
@@ -141,8 +141,8 @@ Available via toolbar / `execute`; some also appear in the in-app palette. Comma
 | Play range | `range.play` | Project loaded |  |
 | Cut selected range | `range.cut` | Edit stage, or a link that suggests edits |  |
 | Mute selected range | `range.mute` | Edit stage, or a link that suggests edits |  |
-| Save as segment | `segment.save` | Host in Edit with a saveable selection | Opens the Save as segment card for the selected clips or range. The Action bar's More menu and command palette offer it. Host only; the library is outside the project, so it has no Undo |
-| Insert segment | `segment.insert` | Host in Edit with a project loaded | Opens the Insert segment card: pick a library segment, a position (start, end or playhead) and whether the rest moves later, read the preview, then insert. The Action bar offers it at the playhead and in More for a clip or range; the command palette also offers it. Host only; by default inserting moves later audio, except a music segment, which starts on Play over the episode, and Play over the episode adds it on new tracks without moving anything; either is one Undo step |
+| Save as segment | `segment.save` | Host in Edit with a saveable selection | Opens the Save as segment card for the selected clips or range. The Action bar's More menu and Commands and shortcuts offer it. Host only; the library is outside the project, so it has no Undo |
+| Insert segment | `segment.insert` | Host in Edit with a project loaded | Opens the Insert segment card: pick a library segment, a position (start, end or playhead) and whether the rest moves later, read the preview, then insert. The Action bar offers it at the playhead and in More for a clip or range; Commands and shortcuts also offers it. Host only; by default inserting moves later audio, except a music segment, which starts on Play over the episode, and Play over the episode adds it on new tracks without moving anything; either is one Undo step |
 | Fill range with room tone | `range.fillRoomTone` | editStage |  |
 | Move to speaker | `range.moveSpeakerLane` | Project loaded | Args: { toLaneId }. The Action bar's More menu shows Move to {speaker} on one split lane |
 | Comment on range | `range.comment` | Host or a link that can comment |  |
@@ -173,7 +173,7 @@ Available via toolbar / `execute`; some also appear in the in-app palette. Comma
 | Manage models… | `models.open` | Host project management | Host-only sheet listing every model by what it does, with its state, size and a Get |
 | Segment library | `segment.library` | Host project management | Opens the existing Segment library sheet from Home or a project |
 | Settings… | `settings.open` | Host project management | Host-only sheet from the app menu: Appearance, Saved in, Longest automatic join fade, Show other people's pointers, Models and Keyboard shortcuts; desktop app: Cmd+, (macOS), Ctrl+, (Linux) |
-| Open project… | `project.open` | Host project management | No key (Mod+O is project.home); OS dialog via local engine; Home's Open other… path field when there is none. Args: { path?: string } opens that episode without the picker (the palette's Projects group) |
+| Open project… | `project.open` | Host project management | No key (Mod+O is project.home); OS dialog via local engine; Home's Open other… path field when there is none. Args: { path?: string } opens that episode without the picker (the Projects group in Commands and shortcuts) |
 | Split speakers… | `track.splitSpeakers` | editStageSplitSpeakers | Opens Prepare at the split prompt for the inspector track (args { trackId? }); the split runs as a job and is one undo step |
 | Extract room tone | `track.extractRoomTone` | editStageTrackInspector | Cuts a room-tone bed from the inspector track's own quiet stretch (args { trackId? }); later fills use it. ExtractRoomToneBed, one undo step; a recorded bed is left alone |
 | Remove extracted room tone | `track.clearRoomTone` | editStageTrackInspector | Takes the cut room-tone bed off the inspector track (args { trackId? }); a recorded bed is never removed. ClearExtractedRoomToneBed, one undo step |

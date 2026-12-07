@@ -52,10 +52,10 @@ Effect `project` changes the saved project, review state, transcripts or artifac
 | Split at playhead | project | `edit.bladeCut` | `Mod+K` | `long-press-empty` | `timeline`, `timeline.createMenu` | `split_clip_tool` | `podcast doc submit` | — | — | time · none |
 | Cut selection | project | `edit.delete` | `Backspace` | — | `clipInspector`, `actionBar` | `delete_clips_tool` | `podcast edit delete-clips` | — | — | none · none |
 | Remove track | project | `track.remove` | `Backspace` | — | `trackInspector` | `track_remove_tool` | `podcast doc submit` | — | — | none · none |
-| Split speakers… | project | `track.splitSpeakers` | — (opens Prepare at the track's split prompt, which asks for the speaker count; reached from the track inspector and the command palette) | — | `SourceCard`, `trackInspector` | `speaker_split_tool` | `podcast speaker split` | `podcast-speaker-attribution` | — | none · none |
-| Extract room tone | project | `track.extractRoomTone` | — (Host action in the track inspector; also the command palette, MCP and CLI) | — | `trackInspector` | `extract_room_tone_bed_tool` | `podcast track room-tone extract` | `podcast-audio-cleanup` | — | none · none |
-| Remove extracted room tone | project | `track.clearRoomTone` | — (Host action in the track inspector; also the command palette, MCP and CLI) | — | `trackInspector` | `clear_extracted_room_tone_bed_tool` | `podcast track room-tone clear` | `podcast-audio-cleanup` | — | none · none |
-| Duck music under speech | project | `track.duckUnderSpeech` | — (Host action in the track inspector; also the command palette, MCP and CLI) | — | `trackInspector` | `apply_ducking_tool` | `podcast edit duck` | `podcast-mix-music` | yes | none · none |
+| Split speakers… | project | `track.splitSpeakers` | — (opens Prepare at the track's split prompt, which asks for the speaker count; reached from the track inspector and Commands and shortcuts) | — | `SourceCard`, `trackInspector` | `speaker_split_tool` | `podcast speaker split` | `podcast-speaker-attribution` | — | none · none |
+| Extract room tone | project | `track.extractRoomTone` | — (Host action in the track inspector; also Commands and shortcuts, MCP and CLI) | — | `trackInspector` | `extract_room_tone_bed_tool` | `podcast track room-tone extract` | `podcast-audio-cleanup` | — | none · none |
+| Remove extracted room tone | project | `track.clearRoomTone` | — (Host action in the track inspector; also Commands and shortcuts, MCP and CLI) | — | `trackInspector` | `clear_extracted_room_tone_bed_tool` | `podcast track room-tone clear` | `podcast-audio-cleanup` | — | none · none |
+| Duck music under speech | project | `track.duckUnderSpeech` | — (Host action in the track inspector; also Commands and shortcuts, MCP and CLI) | — | `trackInspector` | `apply_ducking_tool` | `podcast edit duck` | `podcast-mix-music` | yes | none · none |
 | Reorder track | project | `track.reorder` | — (drag headers or move up/down keys) | — | `trackHeader`, `SourceCard` | `track_reorder_tool` | `podcast episode reorder-track` | — | — | anchor · none |
 | Move track up | project | `track.moveUp` | `ArrowUp` | — | `trackInspector` | `track_reorder_tool` | `podcast episode reorder-track` | — | — | none · none |
 | Move track down | project | `track.moveDown` | `ArrowDown` | — | `trackInspector` | `track_reorder_tool` | `podcast episode reorder-track` | — | — | none · none |
@@ -73,35 +73,35 @@ Effect `project` changes the saved project, review state, transcripts or artifac
 | Zoom out | view | `view.zoomOut` | `-` | `pinch` | `editCorner` | — | — | — | — | none · look |
 | Zoom to selection | view | `view.zoomToSelection` | `Z` | — | — | — | — | — | — | none · look |
 | Fit session width | view | `view.fit` | `\` | — | `editCorner` | — | — | — | — | none · look |
-| Back to playhead | view | `view.followPlayhead` | — (pill and palette only) | — | `timeline.followPill` | — | — | — | — | none · look |
-| Show selection | view | `view.revealSelection` | — (Action bar button and palette only) | — | `actionBar.revealSelection` | — | — | — | — | none · none |
+| Back to playhead | view | `view.followPlayhead` | — (the pill and Commands and shortcuts only) | — | `timeline.followPill` | — | — | — | — | none · look |
+| Show selection | view | `view.revealSelection` | — (Action bar button and Commands and shortcuts only) | — | `actionBar.revealSelection` | — | — | — | — | none · none |
 | Go to Record | view | `stage.record` | `Mod+1` | — | `stageBar`, `editPlusMenu` | — | — | — | — | none · look |
 | Go to Prepare | view | `stage.prepare` | `Mod+2` | — | `stageBar` | — | — | — | — | none · look |
 | Go to Edit | view | `stage.edit` | `Mod+3` | — | `stageBar` | — | — | — | — | none · look |
 | Go to Review | view | `stage.review` | `Mod+4` | — | `stageBar` | — | — | — | — | none · look |
 | Go to Deliver | view | `stage.deliver` | `Mod+5` | — | `stageBar` | — | — | — | — | none · look |
 | Take the hand-off | view | `stage.handoff` | `Mod+Enter` | — | `stageHandoff` | — | — | — | — | none · look |
-| Open history | view | `edit.history` | — (Reached from the palette and by right-click or long-press on Undo or Redo) | — | `historyPanel` | — | — | — | — | none · none |
+| Open history | view | `edit.history` | — (Reached from Commands and shortcuts and by right-click or long-press on Undo or Redo) | — | `historyPanel` | — | — | — | — | none · none |
 | Show or hide Script | view | `view.toggleScript` | `T` | — | `editCorner` | — | — | — | — | none · none |
 | Script focus | view | `view.scriptFocus` | `Shift+T` | — | — | — | — | — | — | none · none |
 | Waveform amplitude zoom in | view | `view.waveformZoomIn` | `Shift+ArrowUp` | — | `viewPopover` | — | — | — | — | time · look |
 | Waveform amplitude zoom out | view | `view.waveformZoomOut` | `Shift+ArrowDown` | — | `viewPopover` | — | — | — | — | time · look |
-| Fit tracks to window height | view | `view.fitTracksHeight` | — (toggle; the palette and agents (Alt+= and Alt+- step the height)) | — | — | — | — | — | — | none · none |
+| Fit tracks to window height | view | `view.fitTracksHeight` | — (toggle; Commands and shortcuts and agents (Alt+= and Alt+- step the height)) | — | — | — | — | — | — | none · none |
 | Snap to cut points | view | `view.toggleSnap` | — (The magnet above the track headers on every pointer; Alt inverts it for one drag on a keyboard) | — | `trackHeaders.snap` | — | — | — | — | none · none |
 | Increase track height | view | `view.trackHeightIncrease` | `Alt+=` | — | — | — | — | — | — | none · none |
 | Decrease track height | view | `view.trackHeightDecrease` | `Alt+-` | — | — | — | — | — | — | none · none |
 | Undo | project | `history.undo` | `Mod+Z` | `two-finger-tap` | `historyPanel`, `phoneEditorPlayer.undo`, `transcript.findReplace`, `transcript.wordbar` | `history_undo` | `podcast undo` | `podcast-history` | — | none · none |
 | Redo | project | `history.redo` | `Mod+Shift+Z` | — | `historyPanel`, `phoneEditorPlayer.redo` | `history_redo` | `podcast redo` | `podcast-history` | — | none · none |
 | Commands and shortcuts | view | `ui.toggleCommandPalette` | `/` | — | `home.help` | — | — | — | — | none · none |
-| Refresh mix | project | `render.refreshMix` | — (Mod+B belongs to the browser (bookmarks, bold); Refresh mix is in the palette and the mix ring) | — | `deliverShare` | `render_preview` | `podcast render-preview` | `podcast-play-audition` | — | none · none |
-| Export full mix | project | `export.bounce` | — (Palette only: exports the whole episode's audible tracks in place (export/bounces/); the action bar's Export button does the same for the whole episode with nothing selected, and for the selected tracks or a range) | — | `actionBar` | `bounce_audio_tool` | `podcast pipeline bounce` | `podcast-bounce-export` | yes | none · none |
+| Refresh mix | project | `render.refreshMix` | — (Mod+B belongs to the browser (bookmarks, bold); Refresh mix is in Commands and shortcuts and the mix ring) | — | `deliverShare` | `render_preview` | `podcast render-preview` | `podcast-play-audition` | — | none · none |
+| Export full mix | project | `export.bounce` | — (Commands and shortcuts only: exports the whole episode's audible tracks in place (export/bounces/); the action bar's Export button does the same for the whole episode with nothing selected, and for the selected tracks or a range) | — | `actionBar` | `bounce_audio_tool` | `podcast pipeline bounce` | `podcast-bounce-export` | yes | none · none |
 | Share… | project | `share.manage` | — (Invite, or Menu) | — | `inviteSheet` | — | `podcast review share` | — | yes | none · none |
 | Create record room | project | `record.createRoom` | — (empty-state action on the Record stage) | — | `RecordStage` | `create_record_room_tool` | `podcast review share --kind record` | `podcast-record-session` | yes | none · none |
-| Copy guest link | session | `record.copyGuestLink` | — (Palette command; the Invite sheet also has a Copy guest link button) | — | — | — | — | — | yes | none · none |
+| Copy guest link | session | `record.copyGuestLink` | — (In Commands and shortcuts; the Invite sheet also has a Copy guest link button) | — | — | — | — | — | yes | none · none |
 | Start recording | project | `record.start` | — (chords in a later PR) | — | `RecordStage` | `record_start_tool` | `podcast record start` | `podcast-record-session` | yes | none · none |
 | Capture room tone | project | `record.roomTone` | — (chords in a later PR) | — | `RecordStage` | `record_room_tone_tool` | `podcast record room-tone` | `podcast-record-session` | yes | none · none |
 | Quiet please countdown | project | `record.setPreRoll` | — (chords in a later PR) | — | `RecordStage` | `record_pre_roll_tool` | `podcast record pre-roll` | `podcast-record-session` | yes | none · none |
-| Set session target | project | `record.setTarget` | — (Reached from the command palette and the session target chip in the Record room) | — | — | `record_target_tool` | `podcast record target` | `podcast-record-session` | yes | none · none |
+| Set session target | project | `record.setTarget` | — (Reached from Commands and shortcuts and the session target chip in the Record room) | — | — | `record_target_tool` | `podcast record target` | `podcast-record-session` | yes | none · none |
 | Pause recording | project | `record.pause` | — (chords in a later PR) | — | `RecordStage` | `record_pause_tool` | `podcast record pause` | `podcast-record-session` | yes | none · none |
 | Resume recording | project | `record.resume` | — (chords in a later PR) | — | `RecordStage` | `record_resume_tool` | `podcast record resume` | `podcast-record-session` | yes | none · none |
 | Stop recording | project | `record.stop` | — (chords in a later PR) | — | `RecordStage` | `record_stop_tool` | `podcast record stop` | `podcast-record-session` | yes | none · none |
@@ -113,16 +113,16 @@ Effect `project` changes the saved project, review state, transcripts or artifac
 | Pause or resume take | view | `room.pause` | `P` | — | `RecordStage` | — | — | — | yes | none · none |
 | Connect agent… | view | `mcp.connect` | — (dialog from Menu) | — | `HostMcpDialog` | — | — | — | yes | none · none |
 | Report a problem… | view | `help.diagnosticsBundle` | — (dialog from Home / Menu) | — | `HelpDialog` | — | `podcast doctor --bundle` | — | yes | none · none |
-| Guides | view | `help.guides` | — (palette Help group) | — | — | — | — | — | — | none · none |
-| Manage models… | view | `models.open` | — (sheet from Home / palette) | — | `home.models`, `ModelsSheet`, `SettingsSheet` | `model_download`, `model_download_status` | `podcast setup` | — | yes | none · none |
-| Segment library | view | `segment.library` | — (sheet from Home or project palette and Settings) | — | `SettingsSheet`, `SegmentLibrarySheet` | — | — | — | yes | none · none |
+| Guides | view | `help.guides` | — (the Help group in Commands and shortcuts) | — | — | — | — | — | — | none · none |
+| Manage models… | view | `models.open` | — (sheet from Home or Commands and shortcuts) | — | `home.models`, `ModelsSheet`, `SettingsSheet` | `model_download`, `model_download_status` | `podcast setup` | — | yes | none · none |
+| Segment library | view | `segment.library` | — (sheet from Home, from Commands and shortcuts in a project, and from Settings) | — | `SettingsSheet`, `SegmentLibrarySheet` | — | — | — | yes | none · none |
 | Settings… | view | `settings.open` | — (sheet from the app menu; native Cmd+, (macOS) / Ctrl+, (Linux) in the desktop app menu) | — | `SettingsSheet` | — | — | — | yes | none · none |
 | Export deliverables… | project | `export.deliverables` | `Mod+E` | — | `deliverStage` | `export_audio_tool`, `bounce_audio_tool` | `podcast pipeline export-audio` | `podcast-master-export` | yes | none · none |
-| Export transcript… | project | `export.transcript` | — (Deliver page action, reached from the command palette) | — | `deliverTranscript` | `export_transcript`, `list_exported_transcripts` | `podcast transcript export` | `podcast-transcript-workflow` | yes | none · none |
-| New project… | project | `project.new` | — (Mod+N opens a browser window; New project is in the palette and on Home) | — | — | `episode_create` | `podcast episode init` | — | yes | none · none |
-| Open project… | session | `project.open` | — (Mod+O is All projects (project.home); open from the palette or Home) | — | — | — | — | — | yes | none · none |
+| Export transcript… | project | `export.transcript` | — (Deliver page action, reached from Commands and shortcuts) | — | `deliverTranscript` | `export_transcript`, `list_exported_transcripts` | `podcast transcript export` | `podcast-transcript-workflow` | yes | none · none |
+| New project… | project | `project.new` | — (Mod+N opens a browser window; New project is in Commands and shortcuts and on Home) | — | — | `episode_create` | `podcast episode init` | — | yes | none · none |
+| Open project… | session | `project.open` | — (Mod+O is All projects (project.home); open from Commands and shortcuts or Home) | — | — | — | — | — | yes | none · none |
 | All projects | session | `project.home` | `Mod+O` | — | `projectMenu` | — | — | — | yes | none · none |
-| New track | project | `track.add` | — (Mod+Shift+T reopens a closed browser tab; New track is in the palette and the + menu) | — | `trackLane`, `editPlusMenu` | `track_add_empty_tool`, `track_add` | `podcast doc submit` | — | — | none · none |
+| New track | project | `track.add` | — (Mod+Shift+T reopens a closed browser tab; New track is in Commands and shortcuts and the + menu) | — | `trackLane`, `editPlusMenu` | `track_add_empty_tool`, `track_add` | `podcast doc submit` | — | — | none · none |
 | Import audio… | project | `media.import` | `Mod+I` | — | `drop`, `editPlusMenu`, `SourceCard` | `track_set_media_tool` | — | — | — | none · none |
 | Adjust word timing | project | `transcript.adjustTiming` | — (Start and End Scrub fields and waveform handles in the word inspector) | — | `transcript.wordbar` | `set_word_timing_tool` | `podcast transcript set-word-timing` | — | — | anchor · none |
 | Edit focused transcript word | project | `transcript.editWordInline` | `F2` | `double-tap` | — | `correct_transcript_tool` | `podcast transcript correct` | — | — | anchor · none |
@@ -144,8 +144,8 @@ Effect `project` changes the saved project, review state, transcripts or artifac
 | Play range | session | `range.play` | — (Context action with explicit range selection) | — | `actionBar` | — | — | — | — | none · none |
 | Cut selected range | project | `range.cut` | — (Context action with explicit range selection) | — | `actionBar` | `propose_range_cut_tool` | `podcast edit propose-range-cut` | — | — | none · none |
 | Mute selected range | project | `range.mute` | — (Context action with explicit range selection) | — | `actionBar` | `propose_range_mute_tool` | — | — | — | none · none |
-| Save as segment | project | `segment.save` | — (Context action with explicit clip or range selection; also in the command palette) | — | `actionBar` | `segment_save_tool` | `podcast segment save` | — | yes | none · none |
-| Insert segment | project | `segment.insert` | — (Context action at the playhead or on a selection; also in the command palette) | — | `actionBar` | `segment_insert_tool` | `podcast segment insert` | — | yes | none · none |
+| Save as segment | project | `segment.save` | — (Context action with explicit clip or range selection; also in Commands and shortcuts) | — | `actionBar` | `segment_save_tool` | `podcast segment save` | — | yes | none · none |
+| Insert segment | project | `segment.insert` | — (Context action at the playhead or on a selection; also in Commands and shortcuts) | — | `actionBar` | `segment_insert_tool` | `podcast segment insert` | — | yes | none · none |
 | Fill range with room tone | project | `range.fillRoomTone` | — (Context action with explicit range selection) | — | `actionBar` | `fill_with_room_tone_tool` | `podcast doc submit` | — | — | none · none |
 | Move to speaker | project | `range.moveSpeakerLane` | — (Context action with explicit range selection on one split lane) | — | `actionBar` | `speaker_move_lane_span_tool` | `podcast speaker move-lane-span` | `podcast-speaker-attribution` | — | none · none |
 | Comment on range | project | `range.comment` | — (Context action with explicit range selection) | — | `actionBar` | `add_comment_tool` | `podcast comment add` | — | — | none · none |

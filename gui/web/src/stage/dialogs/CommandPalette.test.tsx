@@ -266,7 +266,7 @@ describe("CommandPalette", () => {
     expect(state.feedbackToast).toMatchObject({
       tone: "error",
       message:
-        "Reorder failed. Try again, or report a problem from the command palette.",
+        "Reorder failed. Try again, or report a problem from Commands and shortcuts.",
     });
   });
 

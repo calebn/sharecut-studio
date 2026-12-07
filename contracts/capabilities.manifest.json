@@ -585,7 +585,7 @@
         "skill": "podcast-speaker-attribution"
       },
       "omit": {
-        "keyboard_reason": "opens Prepare at the track's split prompt, which asks for the speaker count; reached from the track inspector and the command palette"
+        "keyboard_reason": "opens Prepare at the track's split prompt, which asks for the speaker count; reached from the track inspector and Commands and shortcuts"
       },
       "tooltip": "Split this track into one track per speaker",
       "presence": {
@@ -614,7 +614,7 @@
         "skill": "podcast-audio-cleanup"
       },
       "omit": {
-        "keyboard_reason": "Host action in the track inspector; also the command palette, MCP and CLI"
+        "keyboard_reason": "Host action in the track inspector; also Commands and shortcuts, MCP and CLI"
       },
       "tooltip": "Cut a room-tone bed from this track's own quiet stretch",
       "presence": {
@@ -643,7 +643,7 @@
         "skill": "podcast-audio-cleanup"
       },
       "omit": {
-        "keyboard_reason": "Host action in the track inspector; also the command palette, MCP and CLI"
+        "keyboard_reason": "Host action in the track inspector; also Commands and shortcuts, MCP and CLI"
       },
       "tooltip": "Take the cut room-tone bed off this track",
       "presence": {
@@ -672,7 +672,7 @@
         "skill": "podcast-mix-music"
       },
       "omit": {
-        "keyboard_reason": "Host action in the track inspector; also the command palette, MCP and CLI",
+        "keyboard_reason": "Host action in the track inspector; also Commands and shortcuts, MCP and CLI",
         "guest": true
       },
       "tooltip": "Lower every music track while people speak",
@@ -1125,7 +1125,7 @@
         ]
       },
       "omit": {
-        "keyboard_reason": "pill and palette only"
+        "keyboard_reason": "the pill and Commands and shortcuts only"
       },
       "tooltip": "Follow the playhead again during playback",
       "presence": {
@@ -1149,7 +1149,7 @@
         ]
       },
       "omit": {
-        "keyboard_reason": "Action bar button and palette only"
+        "keyboard_reason": "Action bar button and Commands and shortcuts only"
       },
       "tooltip": "Scroll the timeline back to the selection (seeks the playhead on the phone)",
       "presence": {
@@ -1312,7 +1312,7 @@
         ]
       },
       "omit": {
-        "keyboard_reason": "Reached from the palette and by right-click or long-press on Undo or Redo"
+        "keyboard_reason": "Reached from Commands and shortcuts and by right-click or long-press on Undo or Redo"
       },
       "tooltip": "Open history",
       "presence": {
@@ -1425,7 +1425,7 @@
         "command": "view.fitTracksHeight"
       },
       "omit": {
-        "keyboard_reason": "toggle; the palette and agents (Alt+= and Alt+- step the height)"
+        "keyboard_reason": "toggle; Commands and shortcuts and agents (Alt+= and Alt+- step the height)"
       },
       "presence": {
         "cursor": "none",
@@ -1605,7 +1605,7 @@
         "skill": "podcast-play-audition"
       },
       "omit": {
-        "keyboard_reason": "Mod+B belongs to the browser (bookmarks, bold); Refresh mix is in the palette and the mix ring"
+        "keyboard_reason": "Mod+B belongs to the browser (bookmarks, bold); Refresh mix is in Commands and shortcuts and the mix ring"
       },
       "tooltip": "Refresh mix",
       "presence": {
@@ -1635,7 +1635,7 @@
       },
       "omit": {
         "guest": true,
-        "keyboard_reason": "Palette only: exports the whole episode's audible tracks in place (export/bounces/); the action bar's Export button does the same for the whole episode with nothing selected, and for the selected tracks or a range"
+        "keyboard_reason": "Commands and shortcuts only: exports the whole episode's audible tracks in place (export/bounces/); the action bar's Export button does the same for the whole episode with nothing selected, and for the selected tracks or a range"
       },
       "tooltip": "Export full mix",
       "presence": {
@@ -1712,7 +1712,7 @@
         "command": "record.copyGuestLink"
       },
       "omit": {
-        "keyboard_reason": "Palette command; the Invite sheet also has a Copy guest link button",
+        "keyboard_reason": "In Commands and shortcuts; the Invite sheet also has a Copy guest link button",
         "guest": true
       },
       "tooltip": "Copy guest link",
@@ -1829,7 +1829,7 @@
         "skill": "podcast-record-session"
       },
       "omit": {
-        "keyboard_reason": "Reached from the command palette and the session target chip in the Record room",
+        "keyboard_reason": "Reached from Commands and shortcuts and the session target chip in the Record room",
         "guest": true
       },
       "tooltip": "Set where this session lands",
@@ -2413,7 +2413,7 @@
         "gui": []
       },
       "omit": {
-        "keyboard_reason": "palette Help group"
+        "keyboard_reason": "the Help group in Commands and shortcuts"
       },
       "tooltip": "Open the documentation site",
       "presence": {
@@ -2444,7 +2444,7 @@
         ]
       },
       "omit": {
-        "keyboard_reason": "sheet from Home / palette",
+        "keyboard_reason": "sheet from Home or Commands and shortcuts",
         "guest": true
       },
       "tooltip": "See every model and get the ones you want",
@@ -2470,7 +2470,7 @@
         ]
       },
       "omit": {
-        "keyboard_reason": "sheet from Home or project palette and Settings",
+        "keyboard_reason": "sheet from Home, from Commands and shortcuts in a project, and from Settings",
         "guest": true
       },
       "tooltip": "Open your saved segments and kits",
@@ -2577,7 +2577,7 @@
         "skill": "podcast-transcript-workflow"
       },
       "omit": {
-        "keyboard_reason": "Deliver page action, reached from the command palette",
+        "keyboard_reason": "Deliver page action, reached from Commands and shortcuts",
         "guest": true
       },
       "tooltip": "Export transcript\u2026",
@@ -2604,7 +2604,7 @@
       },
       "omit": {
         "guest": true,
-        "keyboard_reason": "Mod+N opens a browser window; New project is in the palette and on Home"
+        "keyboard_reason": "Mod+N opens a browser window; New project is in Commands and shortcuts and on Home"
       },
       "tooltip": "New project\u2026",
       "presence": {
@@ -2626,7 +2626,7 @@
       },
       "omit": {
         "guest": true,
-        "keyboard_reason": "Mod+O is All projects (project.home); open from the palette or Home"
+        "keyboard_reason": "Mod+O is All projects (project.home); open from Commands and shortcuts or Home"
       },
       "tooltip": "Open project\u2026",
       "presence": {
@@ -2681,7 +2681,7 @@
         "cli": "podcast doc submit"
       },
       "omit": {
-        "keyboard_reason": "Mod+Shift+T reopens a closed browser tab; New track is in the palette and the + menu"
+        "keyboard_reason": "Mod+Shift+T reopens a closed browser tab; New track is in Commands and shortcuts and the + menu"
       },
       "tooltip": "New track",
       "presence": {
@@ -3897,7 +3897,7 @@
         "cli": "podcast segment save"
       },
       "omit": {
-        "keyboard_reason": "Context action with explicit clip or range selection; also in the command palette",
+        "keyboard_reason": "Context action with explicit clip or range selection; also in Commands and shortcuts",
         "guest": true
       },
       "tooltip": "Save the selected clips or range to your segment library",
@@ -3926,7 +3926,7 @@
         "cli": "podcast segment insert"
       },
       "omit": {
-        "keyboard_reason": "Context action at the playhead or on a selection; also in the command palette",
+        "keyboard_reason": "Context action at the playhead or on a selection; also in Commands and shortcuts",
         "guest": true
       },
       "tooltip": "Insert a segment from your library at the start, the end or the playhead",

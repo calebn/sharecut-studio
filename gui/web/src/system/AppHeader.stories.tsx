@@ -34,7 +34,7 @@ const meta: Meta<typeof AppHeader> = {
       ...viewportStoryParameters.docs,
       description: {
         component:
-          "Project menu, Save indicator, Undo and Redo on the left; the Stage bar in the center; people, Invite and Palette on the right. On a tablet the Stage bar shows every label when the header can hold all five and a readable project name, and trims the Save text, then labels, then people when it cannot. The Stage bar hides when the header is narrower than 40rem (the phone has the tab bar instead) and people shrink to one avatar and a count. A host can slot its own people control; the Project menu ends with an Appearance row.\n\n**Motion.** None in this slice. Menu opens with `--motion-hover` through `ui/Menu`; the Save check fades with `--motion-state` once the animation pass lands.",
+          "Project menu, Save indicator, Undo and Redo on the left; the Stage bar in the center; people, Invite and Commands and shortcuts on the right. On a tablet the Stage bar shows every label when the header can hold all five and a readable project name, and trims the Save text, then labels, then people when it cannot. The Stage bar hides when the header is narrower than 40rem (the phone has the tab bar instead) and people shrink to one avatar and a count. A host can slot its own people control; the Project menu ends with an Appearance row.\n\n**Motion.** None in this slice. Menu opens with `--motion-hover` through `ui/Menu`; the Save check fades with `--motion-state` once the animation pass lands.",
       },
     },
   },
@@ -457,7 +457,9 @@ export const GuestEditorPhone: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByRole("button", { name: "More" })).toBeVisible();
-    await expect(canvas.queryByRole("button", { name: "Palette" })).toBeNull();
+    await expect(
+      canvas.queryByRole("button", { name: "Commands and shortcuts" }),
+    ).toBeNull();
     await expect(canvas.getByRole("button", { name: "Undo" })).toBeVisible();
     await expect(canvas.getByRole("button", { name: "Redo" })).toBeVisible();
   },

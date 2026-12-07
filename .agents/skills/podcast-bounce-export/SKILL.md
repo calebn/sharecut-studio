@@ -11,7 +11,7 @@ description: >-
 # Bounce export (stems / range)
 
 Lightweight mixdown — **not** the ship-to-host path. Same tooling as **Export** in
-Sharecut Studio's Edit action bar, which runs in place (palette: Export full mix;
+Sharecut Studio's Edit action bar, which runs in place (Commands and shortcuts: Export full mix;
 Mod+E exports a selected range in place, otherwise it opens Deliver). The files are
 listed on Deliver as "Exports of a selection" (label "Unmastered export"). The MCP
 `bounce_audio_tool` and `podcast pipeline bounce` are unchanged.

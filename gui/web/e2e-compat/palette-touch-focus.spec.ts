@@ -45,7 +45,9 @@ test.describe("palette focus by pointer", () => {
     }) => {
       await withShareableProject(async (projectPath) => {
         await openHostShare(page, projectPath);
-        await page.getByRole("button", { name: /^Palette\b/ }).tap();
+        await page
+          .getByRole("button", { name: "Commands and shortcuts", exact: true })
+          .tap();
         await expect(paletteDialog(page)).toBeVisible();
         await expect(searchBox(page)).not.toBeFocused();
         expect(await focusedControl(page)).toEqual({
@@ -102,12 +104,14 @@ test.describe("palette focus by pointer", () => {
       await expect(searchBox(page)).toBeFocused();
     });
 
-    test("a click on the project header Palette focuses Search", async ({
+    test("a click on the project header Commands and shortcuts button focuses Search", async ({
       page,
     }) => {
       await withShareableProject(async (projectPath) => {
         await openHostShare(page, projectPath);
-        await page.getByRole("button", { name: /^Palette\b/ }).click();
+        await page
+          .getByRole("button", { name: "Commands and shortcuts", exact: true })
+          .click();
         await expect(paletteDialog(page)).toBeVisible();
         await expect(searchBox(page)).toBeFocused();
       });

@@ -662,7 +662,7 @@ test.describe("record lobby", () => {
           exact: true,
         });
         const palette = header.getByRole("button", {
-          name: "Palette",
+          name: "Commands and shortcuts",
           exact: true,
         });
         for (const width of [390, 320]) {
@@ -688,7 +688,8 @@ test.describe("record lobby", () => {
             ).toBeInViewport({ ratio: 1 });
             await expect(
               more.getByRole("menuitem", {
-                name: "Search commands and people",
+                name: "Commands and shortcuts",
+                exact: true,
               }),
             ).toBeInViewport({ ratio: 1 });
             await host.keyboard.press("Escape");

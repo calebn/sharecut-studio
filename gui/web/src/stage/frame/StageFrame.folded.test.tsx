@@ -77,11 +77,13 @@ describe("StageFrame in a folded frame", () => {
     async (guestMode) => {
       const user = userEvent.setup();
       mountGuest(guestMode);
-      expect(screen.queryByRole("button", { name: /Palette/ })).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Commands and shortcuts" }),
+      ).toBeNull();
       await user.click(screen.getByRole("button", { name: MENU }));
       await user.click(
         await screen.findByRole("menuitem", {
-          name: "Search commands and people",
+          name: "Commands and shortcuts",
         }),
       );
       await waitFor(() =>
