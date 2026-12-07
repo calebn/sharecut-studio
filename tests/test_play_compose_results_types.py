@@ -125,6 +125,7 @@ _NOT_REQUIRED = {
     AuditionListenWire: {"source", "track_ids", "tier", "pair"},
     AuditionVisualEventWire: {"id", "t_end", "x_end"},
     AuditionVisualMeasuredWire: {"annotate_error", "word_boundaries", "window_render"},
+    ProsodyF0Wire: {"p10_hz"},
 }
 
 

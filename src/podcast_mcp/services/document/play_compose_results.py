@@ -81,6 +81,7 @@ class TimelineSpanWire(TypedDict):
 class ProsodyF0Wire(TypedDict):
     mean_hz: float
     median_hz: float
+    p10_hz: NotRequired[float]
     sd_st: float
     range_st: float
     voiced_fraction: float

@@ -12,10 +12,10 @@ description: >-
 
 From `.agents/defaults/pipeline.yaml`:
 
-- Threshold: -18 dB
+- Threshold: calibrated to each track's `LevelProfile.loud_db` when `compression.threshold_db` is left at the shipped `-18 dB` default (targeting 3–6 dB peak GR regardless of input gain); explicit `compression.threshold_db` overrides are applied verbatim
 - Ratio: 3:1
 - Attack / release: 15 ms / 150 ms
-- Makeup: **0 dB** by default — `balance_tracks` runs after compression and
+- Makeup: **0 dB** by default (0–36 dB, converted to FFmpeg linear gain `10**(makeup_db/20)` in `[1, 64]`, omitted when 0) — `balance_tracks` runs after compression and
   measures the compressed signal, so makeup is compensated by gain staging.
   Non-zero makeup only risks clipping the stem before the mix gain.
 

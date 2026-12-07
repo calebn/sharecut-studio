@@ -33,6 +33,11 @@ from typing import Any, Literal
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.timeline_span import timeline_span_dicts
 from podcast_mcp.edits.transcript_reuse import audio_identity
+from podcast_mcp.engines.dynamics_calibration import (
+    f0_p10_from_prosody_segments,
+    file_f0_p10_hz,
+)
+from podcast_mcp.engines.level_profile import LevelProfile
 from podcast_mcp.engines.media_probe import has_several_audio_streams
 from podcast_mcp.engines.prosody import (
     ProsodyParams,
@@ -450,6 +455,39 @@ def load_track_profile(
             "Transcript changed since the profile was computed; re-run analyze_prosody.",
         )
     return ProfileLookup(profile, "fresh")
+
+
+def track_f0_p10_hz(
+    project: EpisodeProject,
+    track_id: str,
+    *,
+    audio_path: Path | None = None,
+    profile: LevelProfile | None = None,
+) -> float | None:
+    """Return speaker F0 10th percentile (Hz) from cached prosody, else direct audio YIN.
+
+    Reads a fresh cached :class:`ProsodyProfile` first (using segment ``f0.p10_hz`` or,
+    for older cached profiles without it, the 10th percentile across segment
+    ``f0.median_hz``). Falls back to :func:`file_f0_p10_hz` when no fresh prosody
+    profile is cached (for example when ``analyze_prosody`` was skipped or
+    ``praat-parselmouth`` is not installed).
+    """
+    lookup = load_track_profile(project, track_id)
+    if lookup.status == "fresh" and lookup.profile is not None:
+        cached = f0_p10_from_prosody_segments(lookup.profile.segments)
+        if cached is not None:
+            return cached
+    target = audio_path
+    if target is None:
+        from podcast_mcp.util.tracks import track_audio_path
+
+        try:
+            target = track_audio_path(project, track_id)
+        except ValueError:
+            return None
+    if not target.is_file():
+        return None
+    return file_f0_p10_hz(target, profile=profile)
 
 
 def _segment_line(segment: dict[str, Any]) -> str:

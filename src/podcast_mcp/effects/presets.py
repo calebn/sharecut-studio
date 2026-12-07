@@ -18,11 +18,18 @@ from typing import Any
 
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.effects.results import EffectBypassResult
+from podcast_mcp.engines.dynamics_calibration import (
+    calibrated_compressor_params,
+    calibrated_denoise_params,
+    calibrated_gate_params,
+    calibrated_highpass_hz,
+)
 from podcast_mcp.engines.effect_filters import (
     is_supported_effect,
     supported_effect_names,
     validate_effect_params,
 )
+from podcast_mcp.engines.level_profile import LevelProfile
 from podcast_mcp.models import EpisodeProject, ProcessingChain, ProcessingEffect
 
 PresetSpec = list[dict[str, Any]]
@@ -105,14 +112,55 @@ def _chain_for_track(project: EpisodeProject, track_id: str) -> ProcessingChain:
     return chain
 
 
+def calibrate_preset_specs(
+    specs: PresetSpec,
+    *,
+    profile: LevelProfile | None = None,
+    f0_p10_hz: float | None = None,
+) -> PresetSpec:
+    """Return a copy of ``specs`` calibrated to ``profile`` and speaker ``f0_p10_hz``.
+
+    When neither ``profile`` nor ``f0_p10_hz`` is provided, returns a deep copy unchanged.
+    Effects whose calibration returns ``None`` (``afftdn`` on a clean room with SNR > 35 dB,
+    or ``agate`` when contrast is too low to gate without chopping speech) are omitted.
+    """
+    calibrated: PresetSpec = []
+    for raw in specs:
+        spec = copy.deepcopy(raw)
+        effect = spec.get("effect")
+        params = dict(spec.get("params") or {})
+        if effect == "highpass" and f0_p10_hz is not None:
+            default_hz = round(float(params.get("frequency", 80)))
+            params["frequency"] = calibrated_highpass_hz(f0_p10_hz, default_hz=default_hz)
+        elif effect == "acompressor" and profile is not None:
+            params = calibrated_compressor_params(profile, params)
+        elif effect == "agate" and profile is not None:
+            gated = calibrated_gate_params(profile, params)
+            if gated is None:
+                continue
+            params = gated
+        elif effect == "afftdn" and profile is not None:
+            denoised = calibrated_denoise_params(profile, params)
+            if denoised is None:
+                continue
+            params = denoised
+        spec["params"] = params
+        calibrated.append(spec)
+    return calibrated
+
+
 def apply_preset_to_chain(
     project: EpisodeProject,
     track_id: str,
     preset: str,
     *,
     defaults: EffectiveConfig,
+    profile: LevelProfile | None = None,
+    f0_p10_hz: float | None = None,
 ) -> ProcessingChain:
     specs = get_preset(preset, defaults=defaults)
+    if profile is not None or f0_p10_hz is not None:
+        specs = calibrate_preset_specs(specs, profile=profile, f0_p10_hz=f0_p10_hz)
     return apply_specs_to_chain(project, track_id, specs)
 
 

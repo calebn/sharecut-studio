@@ -551,6 +551,7 @@ def _f0_stats(
         return {
             "mean_hz": 0.0,
             "median_hz": 0.0,
+            "p10_hz": 0.0,
             "sd_st": 0.0,
             "range_st": 0.0,
             "voiced_fraction": _finite(voiced_fraction),
@@ -575,6 +576,7 @@ def _f0_stats(
     return {
         "mean_hz": _finite(mean_hz),
         "median_hz": _finite(float(np.median(voiced))),
+        "p10_hz": _finite(float(np.percentile(voiced, 10))),
         "sd_st": _finite(sd_st),
         "range_st": _finite(range_st),
         "voiced_fraction": _finite(voiced_fraction),

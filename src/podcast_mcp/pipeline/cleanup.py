@@ -6,10 +6,19 @@ import logging
 from typing import Any
 
 from podcast_mcp.config.defaults import bundled_defaults
+from podcast_mcp.edits.prosody_profile import track_f0_p10_hz
 from podcast_mcp.engines.cleanup_detection import cleanup_evidence
+from podcast_mcp.engines.dynamics_calibration import (
+    calibrated_compressor_params,
+    calibrated_denoise_params,
+    calibrated_gate_params,
+    calibrated_highpass_hz,
+)
 from podcast_mcp.engines.gate_fill import current_gate_fill_path
+from podcast_mcp.engines.level_profile import LevelProfile, recording_profile
 from podcast_mcp.models import EpisodeProject, ProcessingEffect, Track, TrackRole
 from podcast_mcp.pipeline.helpers import replace_effect, set_or_replace_chain
+from podcast_mcp.util.process import SubprocessError
 from podcast_mcp.util.progress import raise_if_cancel_requested, resolve_progress_task
 from podcast_mcp.util.project_state import current_cancel_check
 from podcast_mcp.util.workspace_paths import resolve_under_workspace
@@ -25,11 +34,67 @@ _COMPRESSOR_DEFAULTS = {
     "release_ms": 150,
     "makeup_db": 0,
 }
+_DEFAULT_GATE_THRESHOLD_DB = -30.0
+_DEFAULT_DENOISE_NF_DB = -25.0
 
 
 def _compression_params(defaults: dict[str, Any]) -> dict[str, Any]:
     comp = defaults.get("compression", {})
     return {key: comp.get(key, value) for key, value in _COMPRESSOR_DEFAULTS.items()}
+
+
+def _has_explicit_compressor_threshold(defaults: dict[str, Any]) -> bool:
+    comp = defaults.get("compression")
+    if not isinstance(comp, dict) or comp.get("threshold_db") is None:
+        return False
+    default_thresh = float(_compression_params(bundled_defaults())["threshold_db"])
+    return float(comp["threshold_db"]) != default_thresh
+
+
+def _track_level_profile(project: EpisodeProject, track: Track) -> LevelProfile | None:
+    if track.media is None:
+        return None
+    try:
+        profile = recording_profile(project, track.id)
+    except (OSError, ValueError, RuntimeError, SubprocessError):
+        log.debug("level profile unavailable for track %s", track.id, exc_info=True)
+        return None
+    return profile if profile.live else None
+
+
+def _calibrate_existing_cleanup_effects(
+    effects: list[ProcessingEffect],
+    profile: LevelProfile | None,
+) -> list[ProcessingEffect]:
+    """Calibrate default-parameter gate/NR effects to ``profile``; keep custom/bypassed ones."""
+    if profile is None:
+        return list(effects)
+    out: list[ProcessingEffect] = []
+    for fx in effects:
+        if fx.bypass:
+            out.append(fx)
+            continue
+        if (
+            fx.effect == "agate"
+            and float(fx.params.get("threshold_db", _DEFAULT_GATE_THRESHOLD_DB))
+            == _DEFAULT_GATE_THRESHOLD_DB
+        ):
+            calibrated = calibrated_gate_params(profile, fx.params)
+            if calibrated is None:
+                continue
+            out.append(fx.model_copy(update={"params": calibrated}))
+            continue
+        if (
+            fx.effect == "afftdn"
+            and float(fx.params.get("nf", _DEFAULT_DENOISE_NF_DB)) == _DEFAULT_DENOISE_NF_DB
+        ):
+            calibrated = calibrated_denoise_params(profile, fx.params)
+            if calibrated is None:
+                continue
+            out.append(fx.model_copy(update={"params": calibrated}))
+            continue
+        out.append(fx)
+    return out
 
 
 def _needs_cleanup(project: EpisodeProject, track: Track, defaults: dict[str, Any]) -> bool:
@@ -88,16 +153,21 @@ def _kept_note(kept: list[str]) -> str:
 
 
 def clean_audio(project: EpisodeProject, defaults: dict[str, Any]) -> str:
-    highpass = ProcessingEffect(effect="highpass", params={"frequency": 80})
     touched = 0
     targets, kept = _cleanup_targets(project, defaults, "clean_audio")
     for track in targets:
+        profile = _track_level_profile(project, track)
+        f0_p10_hz = track_f0_p10_hz(project, track.id, profile=profile) if track.media else None
+        highpass = ProcessingEffect(
+            effect="highpass",
+            params={"frequency": calibrated_highpass_hz(f0_p10_hz)},
+        )
         existing = next(
             (c for c in project.processing_chains if c.track_id == track.id),
             None,
         )
         if existing and existing.effects:
-            effects = list(existing.effects)
+            effects = _calibrate_existing_cleanup_effects(existing.effects, profile)
             if not any(e.effect == "highpass" for e in effects):
                 effects.insert(0, highpass)
             set_or_replace_chain(project, track.id, effects)
@@ -113,19 +183,30 @@ def compress_tracks(project: EpisodeProject, defaults: dict[str, Any]) -> str:
     Any existing acompressor (from an earlier run, a preset such as ``podcast_standard``,
     or ``add_effect``) is overwritten in place, keeping its position and ``bypass``;
     extra acompressors are removed. Overwrites and removals are logged and counted in
-    the summary. Skipping the step (CLI ``--skip compress_tracks``, MCP
-    ``skip_steps``, or the Pipeline pane checkbox) keeps a hand-tuned compressor.
+    the summary. When ``compression.threshold_db`` is left at its shipped default, the
+    threshold is calibrated to each track's :class:`LevelProfile` so speech peaks receive
+    consistent gain reduction regardless of input gain; an explicit override is honored
+    as given. Skipping the step (CLI ``--skip compress_tracks``, MCP ``skip_steps``, or
+    the Pipeline pane checkbox) keeps a hand-tuned compressor.
     """
     touched = overwritten = removed = 0
+    explicit_threshold = _has_explicit_compressor_threshold(defaults)
+    base_params = _compression_params(defaults)
     targets, kept = _cleanup_targets(project, defaults, "compress_tracks")
     for track in targets:
         existing = next(
             (c for c in project.processing_chains if c.track_id == track.id),
             None,
         )
+        profile = None if explicit_threshold else _track_level_profile(project, track)
+        params = (
+            calibrated_compressor_params(profile, base_params)
+            if profile is not None
+            else dict(base_params)
+        )
         compressor = ProcessingEffect(
             effect="acompressor",
-            params=_compression_params(defaults),
+            params=params,
         )
         effects = list(existing.effects) if existing else []
         result = replace_effect(effects, compressor)

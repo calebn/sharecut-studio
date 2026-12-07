@@ -40,7 +40,7 @@ from podcast_mcp.util.coded_error import CodedValueError
         (
             "acompressor",
             {"makeup_db": 2},
-            "acompressor=threshold=-18dB:ratio=3:attack=15:release=150:makeup=2.0",
+            "acompressor=threshold=-18dB:ratio=3:attack=15:release=150:makeup=1.25893",
         ),
         ("loudnorm", {}, "loudnorm=I=-16:TP=-1.5:LRA=11"),
         ("afftdn", {}, "afftdn=nr=12:nf=-25"),
@@ -133,7 +133,7 @@ def test_build_track_filter_highpass_and_compressor():
     )
     filt = eng.build_track_filter(chain, None)
     assert "highpass" in filt
-    assert "acompressor=threshold=-20dB:ratio=2:attack=12:release=180:makeup=2.0" in filt
+    assert "acompressor=threshold=-20dB:ratio=2:attack=12:release=180:makeup=1.25893" in filt
 
 
 def test_build_track_filter_compressor_omits_zero_makeup():
@@ -150,6 +150,23 @@ def test_build_track_filter_compressor_omits_zero_makeup():
     filt = eng.build_track_filter(chain, None)
     assert "acompressor=threshold=-18dB:ratio=3:attack=15:release=150" in filt
     assert "makeup=" not in filt
+
+
+def test_compressor_makeup_db_validation_bounds_and_linear_conversion():
+    from podcast_mcp.engines.effect_filters import format_effect, validate_effect_params
+
+    assert validate_effect_params("acompressor", {"makeup_db": 0})["makeup_db"] == 0
+    assert validate_effect_params("acompressor", {"makeup_db": 36})["makeup_db"] == 36
+    with pytest.raises(CodedValueError) as caught:
+        validate_effect_params("acompressor", {"makeup_db": 37})
+    assert caught.value.code == "invalid_effect_params"
+
+    rendered_half = format_effect("acompressor", {"makeup_db": 0.5})
+    assert rendered_half is not None
+    assert ":makeup=1.05925" in rendered_half
+    rendered_six = format_effect("acompressor", {"makeup_db": 6.0})
+    assert rendered_six is not None
+    assert ":makeup=1.99526" in rendered_six
 
 
 def test_build_track_filter_skips_bypassed():
