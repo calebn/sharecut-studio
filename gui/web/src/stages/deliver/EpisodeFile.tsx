@@ -29,6 +29,7 @@ import {
   LOUDNESS,
   partSeconds,
   plural,
+  staleTitle,
 } from "./deliverLogic";
 import { ExportButton } from "./ExportButton";
 import { ExportedFiles } from "./ExportedFiles";
@@ -472,15 +473,10 @@ export function EpisodeFile({
       {exportState.phase === "stale" ? (
         <StatusRow
           state="needs-you"
-          title={
-            namedFiles ||
-            exportState.staleReason === "other" ||
-            (hostedLoudness &&
-              hostedLoudness.choice !==
-                (exportState.exported.namedTarget ?? null))
-              ? "Export is out of date"
-              : "Edited since export"
-          }
+          title={staleTitle(exportState, {
+            namedFiles: Boolean(namedFiles),
+            loudnessChoice: hostedLoudness?.choice,
+          })}
           detail={exportState.summary ?? `Last export ${exportState.when}`}
           action={{
             label: "Export again",

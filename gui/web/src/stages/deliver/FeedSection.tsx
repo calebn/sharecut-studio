@@ -24,6 +24,7 @@ import { DeliverSection } from "./DeliverSection";
 import type { FileListProps } from "./deliverFiles";
 import { ExportedFiles } from "./ExportedFiles";
 import { FeedAsk } from "./FeedAsk";
+import { FeedBlockers, WRITE_FOCUS_KEY } from "./FeedBlockers";
 import { FeedChecks } from "./FeedChecks";
 import { FeedListing } from "./FeedListing";
 import type { EditControls, OnEdit } from "./FeedValue";
@@ -32,8 +33,10 @@ import {
   checksSummary,
   type FeedAccess,
   FILE_LINE_STATE,
+  feedBlockers,
   fixBlock,
   fixLabel,
+  fixShownInPlace,
   isFeedReadOnly,
   isHostFeed,
   KEY,
@@ -48,6 +51,7 @@ import {
   xmlLines,
 } from "./feedLogic";
 import { ShowHostNote, ShowSetup } from "./ShowSetup";
+import { useNeedsFocus } from "./useNeedsFocus";
 
 type Props = {
   view: FeedView;
@@ -125,6 +129,20 @@ export function FeedSection({
     refocus.current = null;
     target.focus();
   });
+  const onFocusNeed = useNeedsFocus(root);
+  const blockers = feedBlockers(view, access);
+  const needCount = blockers.length;
+  const canWrite = file.action !== null && canEditFeed(access);
+  const hadNeeds = useRef(needCount);
+  useEffect(() => {
+    if (state !== "ready") return;
+    const was = hadNeeds.current;
+    hadNeeds.current = needCount;
+    if (was > 0 && needCount === 0 && canWrite)
+      useDawStore
+        .getState()
+        .announceStatus("Ready to write the feed file.", { toast: false });
+  }, [needCount, state, canWrite]);
   const wasRequest = useRef(request);
   useEffect(() => {
     const was = wasRequest.current;
@@ -222,12 +240,7 @@ export function FeedSection({
         setPane("listing");
         setEditing(key);
       } else setAsking(key);
-    } else if (
-      fix.kind === "command" &&
-      (fix.command === "create_show" || fix.command === "link_show")
-    )
-      focusIn(".fd-setup input, .fd-setup button");
-    else onAction(fix);
+    } else onAction(fix);
   };
   const copy = async (text: string, what: string) => {
     try {
@@ -252,7 +265,9 @@ export function FeedSection({
         ready.first.key === KEY.notes
         ? { label: "Review", onAction: reviewNotes }
         : undefined
-      : firstFix && !fixBlock(access, firstFix)
+      : firstFix &&
+          !fixBlock(access, firstFix) &&
+          !fixShownInPlace(firstFix, view)
         ? {
             label: fixLabel(firstFix),
             onAction: () => runFix(firstFix),
@@ -365,6 +380,7 @@ export function FeedSection({
           onFix={runFix}
           blockOf={blockOf}
           readOnly={isFeedReadOnly(access)}
+          inPlace={(fix) => fixShownInPlace(fix, view)}
         />
         <div className="fd-foot">
           <p className="fd-file-status">
@@ -385,10 +401,11 @@ export function FeedSection({
             >
               Copy feed item
             </Button>
-            {file.action && canEditFeed(access) ? (
+            {canWrite ? (
               <Button
                 disabledReason={file.blockedReason}
                 {...reason.describedBy}
+                data-focus-key={WRITE_FOCUS_KEY}
                 onClick={() =>
                   onAction({ kind: "command", command: "write_feed" })
                 }
@@ -398,6 +415,13 @@ export function FeedSection({
             ) : null}
           </div>
           {reason.note}
+          <FeedBlockers
+            blockers={blockers}
+            onFix={runFix}
+            blockOf={blockOf}
+            readOnly={isFeedReadOnly(access)}
+            onFocusNeed={onFocusNeed}
+          />
         </div>
         {files ? <ExportedFiles {...files} /> : null}
         <Toast

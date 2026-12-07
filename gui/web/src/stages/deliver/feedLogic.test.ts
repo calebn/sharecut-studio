@@ -1,13 +1,25 @@
 import { describe, expect, it } from "vitest";
 import { at, first } from "../../test/at";
 import type { Finding } from "../../types/feedView";
-import { CHECKS, DRIFTED, PENDING, READY } from "./feedFixture";
+import {
+  CHECKS,
+  CHOOSE_SHOW,
+  DRIFTED,
+  FIRST_RUN,
+  PENDING,
+  READY,
+  STALE,
+  UNREADABLE,
+} from "./feedFixture";
 import {
   checksSummary,
   colorIndexOf,
   editBlock,
+  feedBlockers,
+  feedSummary,
   fixBlock,
   fixLabel,
+  fixShownInPlace,
   markOf,
   needsInput,
   previewEdit,
@@ -16,6 +28,7 @@ import {
   readinessTone,
   sortFindings,
   textFact,
+  writeBlockedReason,
   writeLine,
   xmlLines,
 } from "./feedLogic";
@@ -85,8 +98,10 @@ describe("writeLine", () => {
     expect(writeLine(READY, "failed").action).toBe("Try again");
   });
 
-  it("names the blocker as the reason", () => {
-    expect(writeLine(CHECKS).blockedReason).toBe("Fix the blocker first.");
+  it("counts what is needed as the reason", () => {
+    expect(writeLine(CHECKS).blockedReason).toBe(
+      "1 thing needed before you can write the feed file.",
+    );
   });
 });
 
@@ -311,5 +326,279 @@ describe("previewEdit", () => {
     expect(
       previewEdit(view, { op: "set", key: "show", value: "x" }, "person"),
     ).toBe(view);
+  });
+});
+
+const blocker = (
+  message: string,
+  fix: Finding["fix"],
+  key: string | null = null,
+): Finding => ({ key, severity: "blocker", platform: "RSS", message, fix });
+
+describe("feedBlockers", () => {
+  it("leads with the show, then the hosting address with its input", () => {
+    expect(feedBlockers(FIRST_RUN)).toEqual([
+      { id: "show", label: "Your show", hint: "Set it up above", fix: null },
+      {
+        id: "key:item.enclosure.url",
+        label: "Episode hosting address",
+        fix: { kind: "input", key: "item.enclosure.url" },
+      },
+    ]);
+  });
+
+  it("collapses the two export findings into one", () => {
+    const exportFix = { kind: "command", command: "export_episode" } as const;
+    const view = {
+      ...READY,
+      findings: [
+        blocker("The feed needs the file size.", exportFix, "item.length"),
+        blocker("The feed needs the file type.", exportFix, "item.type"),
+      ],
+    };
+    expect(feedBlockers(view)).toEqual([
+      {
+        id: "command:export_episode",
+        label: "An MP3 or M4A export",
+        fix: exportFix,
+      },
+    ]);
+  });
+
+  it("groups the show's findings and says where to choose it", () => {
+    expect(first(feedBlockers(CHOOSE_SHOW)).hint).toBe("Choose it above");
+    const unreadable = feedBlockers(UNREADABLE);
+    expect(unreadable.filter((item) => item.id === "show")).toHaveLength(1);
+    expect(unreadable.map((item) => item.id)).toEqual([
+      "show",
+      "key:item.enclosure.url",
+    ]);
+  });
+
+  it("keeps an unknown blocker's own words and names artwork", () => {
+    const art = { kind: "command", command: "choose_art" } as const;
+    const view = {
+      ...READY,
+      findings: [
+        blocker("The feed is too large for Apple.", null),
+        blocker("Apple needs artwork.", art),
+      ],
+    };
+    expect(feedBlockers(view)).toEqual([
+      {
+        id: "message:The feed is too large for Apple.",
+        label: "The feed is too large for Apple.",
+        fix: null,
+      },
+      { id: "command:choose_art", label: "Show artwork", fix: art },
+    ]);
+  });
+
+  it("tells an Editor and a Viewer that the host sets the show up", () => {
+    for (const access of ["editor", "viewer"] as const)
+      expect(first(feedBlockers(FIRST_RUN, access)).hint).toBe(
+        "The host sets it up",
+      );
+  });
+
+  it("groups a show finding without a show command", () => {
+    const view = {
+      ...FIRST_RUN,
+      findings: [blocker("The show is missing.", null, "show")],
+    };
+    expect(feedBlockers(view)).toEqual([
+      { id: "show", label: "Your show", hint: "Set it up above", fix: null },
+    ]);
+  });
+
+  it("keys a fix that edits a value, and labels show fields", () => {
+    const edit = {
+      kind: "edit",
+      edit: { op: "set", key: "item.title", value: "Episode 1" },
+    } as const;
+    const about = { kind: "input", key: "channel.description" } as const;
+    const view = {
+      ...READY,
+      findings: [
+        blocker("The title is empty.", edit, "item.title"),
+        blocker("Apple needs a show description.", about),
+      ],
+    };
+    expect(feedBlockers(view)).toEqual([
+      { id: "key:item.title", label: "Episode title", fix: edit },
+      { id: "key:channel.description", label: "Show description", fix: about },
+    ]);
+  });
+
+  it("lists blockers after warnings that came first", () => {
+    const art = { kind: "command", command: "choose_art" } as const;
+    const view = {
+      ...READY,
+      findings: [
+        { ...blocker("Worth a look.", null), severity: "warn" as const },
+        blocker("Apple needs artwork.", art),
+      ],
+    };
+    expect(feedBlockers(view).map((item) => item.id)).toEqual([
+      "command:choose_art",
+    ]);
+  });
+
+  it("never names the feed's internals", () => {
+    for (const view of [FIRST_RUN, CHOOSE_SHOW, UNREADABLE, CHECKS, PENDING])
+      for (const item of feedBlockers(view))
+        expect(item.label).not.toMatch(/guid|CDATA|XML|itunes/i);
+  });
+});
+
+describe("writeBlockedReason", () => {
+  it("counts the grouped items and matches the write line", () => {
+    expect(writeBlockedReason([])).toBeUndefined();
+    expect(writeBlockedReason(feedBlockers(CHECKS))).toBe(
+      "1 thing needed before you can write the feed file.",
+    );
+    expect(writeBlockedReason(feedBlockers(FIRST_RUN))).toBe(
+      "2 things needed before you can write the feed file.",
+    );
+    for (const view of [FIRST_RUN, CHECKS, PENDING])
+      expect(writeLine(view).blockedReason).toBe(
+        writeBlockedReason(feedBlockers(view)),
+      );
+  });
+});
+
+describe("fixShownInPlace", () => {
+  const create = { kind: "command", command: "create_show" } as const;
+  const link = { kind: "command", command: "link_show" } as const;
+
+  it("is true only for the show's own commands while its card is up", () => {
+    expect(fixShownInPlace(create, FIRST_RUN)).toBe(true);
+    expect(fixShownInPlace(link, CHOOSE_SHOW)).toBe(true);
+    expect(fixShownInPlace(create, READY)).toBe(false);
+    expect(fixShownInPlace(link, READY)).toBe(false);
+    expect(
+      fixShownInPlace({ kind: "command", command: "choose_art" }, FIRST_RUN),
+    ).toBe(false);
+    expect(
+      fixShownInPlace({ kind: "input", key: "item.enclosure.url" }, FIRST_RUN),
+    ).toBe(false);
+  });
+});
+
+describe("feedSummary", () => {
+  const ready = (view: typeof READY, request?: "writing" | "failed") =>
+    feedSummary({ load: "ready", view, request });
+  const withFindings = (view: typeof READY, findings: Finding[]) => ({
+    ...view,
+    findings: [...view.findings, ...findings],
+  });
+  const warn: Finding = {
+    key: null,
+    severity: "warn",
+    platform: "Apple",
+    message: "The art is small.",
+    fix: null,
+  };
+  const need = blocker("Apple needs a show description.", {
+    kind: "input",
+    key: "channel.description",
+  });
+
+  it("loads, fails, and keeps a served view during a reload", () => {
+    expect(feedSummary({ load: "loading", view: null })).toMatchObject({
+      kind: "loading",
+      state: "queued",
+      status: "Loading the listing",
+    });
+    expect(feedSummary({ load: "error", view: null })).toMatchObject({
+      kind: "error",
+      state: "failed",
+      status: "Could not load the listing",
+    });
+    expect(feedSummary({ load: "loading", view: READY })).toMatchObject({
+      kind: "current",
+      status: "Feed file is up to date",
+    });
+  });
+
+  it("lets a write in flight or a failed one win over the file", () => {
+    expect(ready(FIRST_RUN, "writing")).toMatchObject({
+      kind: "writing",
+      state: "running",
+      status: "Writing the feed file",
+    });
+    expect(ready(STALE, "failed")).toMatchObject({
+      kind: "write-failed",
+      state: "failed",
+      status: "Could not write the feed file",
+    });
+  });
+
+  it("asks for the show before anything else", () => {
+    expect(ready(FIRST_RUN)).toMatchObject({
+      kind: "no-show",
+      state: "queued",
+      status: "Optional · name your show once, then it fills in",
+      needs: 2,
+    });
+    expect(ready(CHOOSE_SHOW)).toMatchObject({
+      kind: "choose-show",
+      status: "Optional · choose which show this episode is in",
+    });
+  });
+
+  it("says what a stale or unwritten file still needs", () => {
+    expect(ready(STALE)).toMatchObject({
+      kind: "stale",
+      state: "needs-you",
+      status: "Feed file is out of date",
+    });
+    expect(ready(withFindings(STALE, [need]))).toMatchObject({
+      status: "Feed file is out of date · 1 thing needed before writing",
+    });
+    expect(ready(PENDING)).toMatchObject({
+      kind: "not-written",
+      state: "queued",
+      status: "Optional · 1 thing needed before writing",
+    });
+    expect(ready(withFindings(PENDING, [need]))).toMatchObject({
+      status: "Optional · 2 things needed before writing",
+    });
+    expect(ready({ ...READY, file: "none" })).toMatchObject({
+      kind: "not-written",
+      status: "Ready to write the feed file",
+    });
+  });
+
+  it("checks a current file that something now blocks or that drifted", () => {
+    expect(ready(withFindings(READY, [need]))).toMatchObject({
+      kind: "check",
+      state: "needs-you",
+      status: "Feed file is up to date · 1 thing needed before writing again",
+    });
+    expect(ready({ ...DRIFTED, file: "current" })).toMatchObject({
+      kind: "check",
+      status: "Check the notes",
+    });
+  });
+
+  it("counts warnings on a current file, never info", () => {
+    expect(ready(withFindings(READY, [warn]))).toMatchObject({
+      kind: "current",
+      state: "done",
+      status: "Feed file is up to date · 1 worth fixing",
+    });
+    expect(ready(READY)).toMatchObject({
+      kind: "current",
+      status: "Feed file is up to date",
+      needs: 0,
+    });
+  });
+
+  it("counts the same items the checklist shows and knows when notes exist", () => {
+    for (const view of [FIRST_RUN, CHECKS, PENDING, UNREADABLE])
+      expect(ready(view).needs).toBe(feedBlockers(view).length);
+    expect(ready(READY).notes).toBe(true);
+    expect(ready({ ...READY, notesHtml: "" }).notes).toBe(false);
   });
 });

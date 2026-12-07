@@ -581,6 +581,32 @@
   gap: var(--space-3);
 }
 
+.fd-needs {
+  display: flex;
+  flex: 1 0 100%;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fd-need {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  font-size: var(--font-size-ui);
+}
+
+.fd-need > svg {
+  color: var(--color-danger);
+}
+
+.fd-need-hint {
+  color: var(--color-text-secondary);
+}
+
 @media (pointer: coarse) {
   .fd-done {
     display: inline-flex;

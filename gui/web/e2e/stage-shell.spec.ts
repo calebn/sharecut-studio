@@ -2306,6 +2306,56 @@ test.describe("Podcast listing correction from XML", () => {
       expect(writes).toEqual([]);
     });
   }
+
+  test("names what the feed file needs under Write feed file", async ({
+    page,
+    isolatedProject,
+    baseURL,
+  }) => {
+    const origin = new URL(baseURL!).origin;
+    const writes: string[] = [];
+    const unwritten: FeedView = { ...pendingHosting, file: "none" };
+    await page.route("**/*", async (route) => {
+      const url = new URL(route.request().url());
+      if (url.origin !== origin) return route.abort();
+      if (url.pathname === "/api/feed" && route.request().method() === "GET")
+        return route.fulfill({
+          json: { view: unwritten, itemXml: "<item/>" } satisfies Served,
+        });
+      if (
+        url.pathname.startsWith("/api/feed") &&
+        route.request().method() !== "GET"
+      ) {
+        writes.push(url.pathname);
+        return route.abort();
+      }
+      return route.continue();
+    });
+    await openStageProject(page, isolatedProject, { stage: "deliver" });
+    const section = page.getByRole("region", { name: "Podcast listing" });
+    const write = section.getByRole("button", { name: "Write feed file" });
+    await expect(write).toBeDisabled();
+    const needs = section.getByRole("list", {
+      name: "Needed for the feed file",
+    });
+    await expect(needs).toBeVisible();
+    await expect(needs.getByRole("listitem")).toHaveText([
+      /Episode hosting address/,
+    ]);
+    const writeBox = await write.boundingBox();
+    const needsBox = await needs.boundingBox();
+    expect(needsBox!.y).toBeGreaterThan(writeBox!.y);
+    await expectSurfaceAxeClean(page, ".fd-foot");
+    await needs
+      .getByRole("button", { name: "Add address: Episode hosting address" })
+      .click();
+    const field = section.getByRole("textbox", {
+      name: "Edit episode hosting address",
+    });
+    await expect(field).toBeFocused();
+    await expect(field).toBeInViewport();
+    expect(writes).toEqual([]);
+  });
 });
 
 type ChapterPress = (target: Locator) => Promise<void>;
