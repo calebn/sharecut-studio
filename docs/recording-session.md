@@ -1855,10 +1855,28 @@ enforced-by:
 - gui/web/src/record/takeCoverage.test.ts::reports a seam gap between two spans
 - gui/web/src/record/takeInputs.test.ts::reads a consented person who reported no segments and sent none as not recorded
 - gui/web/src/record/roomAdapters.test.ts::is incomplete once everyone else saved and a person reported no segments
+- gui/web/src/record/takeCoverage.test.ts::is zero for a consent after the take stopped, which belongs to a later take
+- gui/web/src/record/takeCoverage.test.ts::flags a flapping mic whose 1 s gaps add up to 3 s
+- gui/web/src/record/takeCoverage.test.ts::clamps what was kept to the take when the device ran past the stop
+- gui/web/src/record/guestRoomModel.test.ts::reports the worst take, so an unrecorded earlier take is not hidden by a good later one
+- gui/web/src/record/guestRoomModel.test.ts::keeps an earlier partly saved take partly saved after the guest consents again for a later take
+- gui/web/src/record/guestRoomModel.test.ts::reads a guest removed from the roster by a consent revoke as saved once their audio is acknowledged
+- gui/web/src/record/guestRoomModel.test.ts::does not read a take as not recorded when the host holds acknowledged rows for it and the device holds none
+- gui/web/src/record/guestRoomModel.test.ts::reads a take the host was told held nothing as not recorded when the scan was unreadable
+- gui/web/src/record/guestRoomModel.test.ts::reads a partly kept take as partly saved when the device scan was unreadable but the host acknowledged it
+- gui/web/src/record/roomAdapters.test.ts::is incomplete, a needs-you pill, once everyone's upload settled and a person kept only part
+- gui/web/src/record/upload/useRecordUpload.test.ts::does not read the current take as acknowledged while an earlier take is still unsent
+- gui/web/src/record/upload/useLocalKeeper.test.ts::does not carry a settled read of an earlier take over to the next take while its scan is pending
+- gui/web/src/record/useMicStream.test.ts::stops a re-acquired track that comes back muted or already ended instead of leaving the mic on
+- gui/web/src/record/GuestCovers.test.tsx::tells a guest whose take was saved in part how much of it is missing
 -->
 
 The guest's upload progress is kept per take, and the one outcome every guest
-surface reads (`ownTakeOutcome`) is about the latest take the guest was on. A WAV that
+surface reads (`ownTakeOutcome`) is the worst of the takes the guest was rostered in
+(not recorded, then partly saved, then saved), so a good later take never hides an
+earlier one; a take the guest is not rostered in is ignored, and a guest removed from
+every roster by a consent revoke reads saved once the host holds all the audio the
+device sent. A WAV that
 holds no audio (header only, or a finished segment with zero samples) is lost: it adds
 no segment, so it can neither block a take nor stand for a save. A take reads Saved only
 when the device holds audio for it, the host acknowledged all of it, and every earlier
@@ -1870,31 +1888,43 @@ recorded", the left cover says nothing from the take reached the host's project,
 the Takes tray lists the take as "Not recorded". None of these says Saved or "You can
 close this page.". The old "No full-quality recording was captured" upload error is gone:
 not recorded is an outcome, not a stalled save, so it raises no "Saving stopped." alert.
-A device the page could not read is never read as not recorded; D-record-83 still
-decides the unreadable case.
+Before a take reads not recorded the server is asked too: acknowledged rows for it
+(or a nonzero segment report) mean the host holds something, so the take reads from
+those rows (saved, or partly saved by the same coverage function) or keeps saving, and
+a device wiped or opened in another profile never claims nothing reached the host.
+A device the page could not read is read from the host's rows: D-record-83 still
+reads a fully acknowledged pass as saved, but a hole in those rows reads partly saved,
+and a take the host was told held nothing reads not recorded instead of saving forever.
 
-A take the host holds but whose audio does not span the take is **partly saved**.
-Coverage is the segments' spans on the take's active clock (pauses excluded) against
-the take's length; a hole at the start, between segments or at the end of 1.5 seconds or
-more is missing, shorter seams read as full. The dock says "Saved {kept} of {take} to
-the project. Your mic stopped for {missing} of take {n}.", the tab "Part of take
-missing", the own tile "Part missing", the left cover says part of the take is missing
-and that the page can close, and the Takes tray lists "Kept {kept} of {take}". It is
-saved for Leave and for the close-this-page cover. Time before a participant's
-`consented_wall_ms` (the server's per-participant consent time, pauses excluded) is not
-counted against them: coverage starts at their consent, and "{take}" is the take's
-length from then on. A host or guest who consented before the take began loses nothing.
+A take the host holds but whose audio does not span the take is **partly saved**, and
+never reads Saved or "You can close this page.". Coverage is the segments' spans on the
+take's active clock (pauses excluded) against the take's length, with what was kept
+clamped to the take; a hole of 1.5 seconds or more, or holes of any size that add up to
+3 seconds, is missing, so a flapping mic of 1 second gaps is flagged and a single 0.8
+second seam is not. The dock says "Part of take {n} is missing. {kept} of {take} is saved
+to the project. Let {host} know.", the tab "Part of take missing", the own tile and the
+pill "Part missing", the left cover "Part of take {n} is missing from {host}'s project
+({kept} of {take} is saved). Let {host} know." with **Join again**, and the Takes tray
+lists "Kept {kept} of {take}". Time before a participant's `consented_wall_ms` (the
+server's per-participant consent time, pauses excluded) is not counted against them:
+coverage starts at their consent, and "{take}" is the take's length from then on. The
+server keeps one such time per person and overwrites it on every consent, so it counts
+for a take only when it falls inside that take's start-to-stop window; a later consent
+(after a rejoin, for the next take) subtracts nothing from an earlier take, so that take
+stays partly saved. A host or guest who consented before the take began loses nothing.
 
 **The host's view.** A report of 0 segments is a true "nothing owed", not a save. On a
 stopped take a consented person with no rows and a report of 0 reads "Nothing recorded
 on their device" in the Takes tray and counts as settled but not saved: when everyone
-is settled and anyone recorded nothing, the pill reads "Saved {n} of {total}" in the
-needs-you state instead of Saved, and the Record item's badge asks for attention.
-A person whose acknowledged files leave a hole of 1.5 seconds or more reads "Kept
+is settled and anyone recorded nothing or kept only part, the pill reads "Saved {n} of
+{total}" in the needs-you state (the count leaves out those people) instead of Saved,
+and the Record item's badge asks for attention.
+A person whose acknowledged files leave a hole (by the rule above) reads "Kept
 {kept} of {take} · {missing} missing", computed by the same coverage function from the
 rows' `join_offset_ms` and `byte_length` (the file size less its 44-byte header, at
-96 bytes a millisecond), so the host and the guest agree. The host's More sheet adds
-"Kept {kept} of {take}." after the saved line when the host's own mic left a hole. A
+96 bytes a millisecond), so the host and the guest agree. The host's More sheet says "Part of the take is missing. Kept {kept} of {take}." in
+place of the saved line when the host's own mic left a hole, and reads the host's
+own upload as acknowledged only when every take the pass walked is. A
 person who has not reported yet stays waiting; the server and the report contract are
 unchanged.
 
