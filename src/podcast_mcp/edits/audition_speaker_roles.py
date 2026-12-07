@@ -11,6 +11,8 @@ from podcast_mcp.models import EpisodeProject
 
 # Half of the shortest span scored when a lane has no words in the window.
 _MIN_HALF_SEC = 0.15
+# Less speech than this in a piece is an edge fragment, not a phrase to score.
+_MIN_SPEECH_SEC = 0.3
 # Words closer than this belong to one phrase.
 _PHRASE_GAP_SEC = 0.5
 
@@ -38,35 +40,42 @@ def _window_pieces(
     origin = origin_resolver(project)
     taken = {tr.source_id for tr in project.transcripts if tr.track_id == track_id and tr.source_id}
     pieces: list[_Piece] = []
-    placed = False
     for clip in project.clips:
         if not (origin(clip) == track_id or clip.source_id in taken):
             continue
-        placed = True
         for src_a, src_b, tl_a in clip.virtual_pieces():
             shift = tl_a - src_a
             left = max(src_a, start - shift)
             right = min(src_b, end - shift)
             if right > left + SPAN_EPS_S:
                 pieces.append(_Piece(clip.source_id, left, right))
-    if placed:
-        return pieces
     track = project.track_by_id(track_id)
-    if track is None or track.timeline_empty or track.media is None:
-        return []
+    if (
+        track is None
+        or track.timeline_empty
+        or track.media is None
+        or any(clip.track_id == track_id for clip in project.clips)
+    ):
+        return pieces
     # A lane with no stored clips plays its whole recording from timeline 0.
     duration = track.media.duration_sec
     right = end if duration is None else min(end, duration)
-    return [_Piece(None, start, right)] if right > start + SPAN_EPS_S else []
+    if right > start + SPAN_EPS_S:
+        pieces.append(_Piece(None, start, right))
+    return pieces
 
 
 def _longest_phrase(voiced: list[tuple[float, float]]) -> tuple[float, float, float] | None:
-    """``(spoken seconds, start, end)`` of the run of words with the most speech."""
+    """``(spoken seconds, start, end)`` of the run of words with the most speech.
+
+    Overlapping words count their shared time once.
+    """
     best: tuple[float, float, float] | None = None
     current: tuple[float, float, float] | None = None
     for a, b in sorted(voiced):
         if current is not None and a - current[2] <= _PHRASE_GAP_SEC:
-            current = (current[0] + b - a, current[1], max(current[2], b))
+            spoken = current[0] + max(0.0, b - max(a, current[2]))
+            current = (spoken, current[1], max(current[2], b))
         else:
             current = (b - a, a, b)
         if best is None or current[0] > best[0]:
@@ -80,8 +89,8 @@ def scoring_span(
     """A lane's longest phrase in the window, on the recording that plays there.
 
     Scoring the window's midpoint can land on a pause, or read the primary recording
-    where a later one plays. The phrase with the most word time wins; with no words,
-    the piece holding the most of the window, around its middle.
+    where a later one plays. The phrase with the most word time wins; with no phrase of
+    at least ``_MIN_SPEECH_SEC``, the piece holding the most of the window, around its middle.
     """
     best: tuple[tuple[bool, float], ScoringSpan] | None = None
     for piece in _window_pieces(project, track_id, start, end):
@@ -92,7 +101,7 @@ def scoring_span(
             if not w.ignored and w.end > piece.source_start and w.start < piece.source_end
         ]
         phrase = _longest_phrase(voiced)
-        if phrase is not None:
+        if phrase is not None and phrase[0] >= _MIN_SPEECH_SEC:
             spoken, phrase_start, phrase_end = phrase
             rank = (True, spoken)
             span = ScoringSpan(piece.source_id, phrase_start, phrase_end)

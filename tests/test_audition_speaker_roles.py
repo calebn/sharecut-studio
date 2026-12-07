@@ -137,3 +137,38 @@ def test_roles_pass_the_take_to_the_scorer(tmp_path: Path, monkeypatch: pytest.M
     roles = audition_speaker_roles.speaker_roles_for_window(_project(tmp_path), ["guest"], 1.0, 4.0)
     assert roles is not None and roles["guest"]["role"] == "own"
     assert [(c["start"], c["end"], c["source_id"]) for c in calls] == [(5.5, 6.6, "take2")]
+
+
+def test_a_lane_without_stored_clips_still_plays_its_recording(tmp_path: Path) -> None:
+    project = _project(tmp_path)
+    _wav(tmp_path / "raw" / "other.wav", 10.0)
+    project.tracks.append(
+        Track(
+            id="other",
+            label="Other",
+            role=TrackRole.DIALOGUE,
+            media=MediaAsset(path="raw/other.wav", duration_sec=10.0),
+        )
+    )
+    # Only the guest's take is stored, moved to another lane; the guest lane plays its
+    # whole first recording from timeline 0.
+    project.clips = [
+        project.clips[1].model_copy(update={"track_id": "other", "timeline_start": 5.0})
+    ]
+    project.transcripts[0].words = [_word("own", 1.1, 1.8)]
+    assert scoring_span(project, "guest", 1.0, 2.0) == ScoringSpan(None, 1.1, 1.8)
+
+
+def test_an_edge_fragment_of_a_word_does_not_outrank_a_wider_piece(tmp_path: Path) -> None:
+    project = _project(tmp_path)
+    project.transcripts[0].words = [_word("cut", 1.0, 2.05)]
+    project.transcripts[1].words = []
+    # Window 1.98-6 s: 0.02 s of the word on the first recording, 4 s of the take.
+    assert scoring_span(project, "guest", 1.98, 6.0) == ScoringSpan("take2", 6.0, 8.0)
+
+
+def test_overlapping_words_count_their_shared_time_once() -> None:
+    from podcast_mcp.edits.audition_speaker_roles import _longest_phrase
+
+    phrase = _longest_phrase([(0.5, 1.5), (0.0, 1.0), (0.2, 0.8)])
+    assert phrase == pytest.approx((1.5, 0.0, 1.5))
