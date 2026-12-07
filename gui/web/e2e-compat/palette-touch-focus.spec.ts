@@ -58,11 +58,11 @@ test.describe("palette focus by pointer", () => {
       });
     });
 
-    test("a tap on Home's Shortcuts and gestures row opens on Close, then a tap on Search types", async ({
+    test("a tap on Home's Commands and shortcuts row opens on Close, then a tap on Search types", async ({
       page,
     }) => {
       await openHomePalette(page, () =>
-        page.getByRole("button", { name: /Shortcuts and gestures/ }).tap(),
+        page.getByRole("button", { name: "Commands and shortcuts" }).tap(),
       );
       await expect(paletteDialog(page)).toBeVisible();
       await expect(searchBox(page)).not.toBeFocused();
@@ -94,11 +94,11 @@ test.describe("palette focus by pointer", () => {
   test.describe("desktop mouse", () => {
     test.use({ viewport: { width: 1280, height: 800 } });
 
-    test("a click on Home's Shortcuts and gestures row focuses Search", async ({
+    test("a click on Home's Commands and shortcuts row focuses Search", async ({
       page,
     }) => {
       await openHomePalette(page, () =>
-        page.getByRole("button", { name: /Shortcuts and gestures/ }).click(),
+        page.getByRole("button", { name: "Commands and shortcuts" }).click(),
       );
       await expect(paletteDialog(page)).toBeVisible();
       await expect(searchBox(page)).toBeFocused();

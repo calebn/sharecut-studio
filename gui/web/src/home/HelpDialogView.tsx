@@ -354,7 +354,7 @@ export function HelpDialogView({
     badge?: number;
   }[] = [
     {
-      label: "Shortcuts and gestures",
+      label: "Commands and shortcuts",
       icon: "keyboard",
       onSelect: onOpenShortcuts,
       ref: firstRowRef,

@@ -394,9 +394,9 @@ with axe before the collected results are asserted.
 | a Fix text draft survives tablet-phone-tablet layout changes | `gui/web/e2e-compat/fix-text-draft-layout.spec.ts` | CSS / layout | Pass | Pass | Not run |
 | Fix text Cancel discards the draft even where blur precedes the click | `gui/web/e2e-compat/script-fix-cancel.spec.ts` | Core flow | Pass | Pass | Not run |
 | a tap on the project header opens on Close, then a tap on Search types | `gui/web/e2e-compat/palette-touch-focus.spec.ts` | Core flow | Pass | Pass | Not run |
-| a tap on Home's Shortcuts and gestures row opens on Close, then a tap on Search types | `gui/web/e2e-compat/palette-touch-focus.spec.ts` | Core flow | Pass | Pass | Not run |
+| a tap on Home's Commands and shortcuts row opens on Close, then a tap on Search types | `gui/web/e2e-compat/palette-touch-focus.spec.ts` | Core flow | Pass | Pass | Not run |
 | Space on a focused word and clip plays and does not select | `gui/web/e2e-compat/space-plays-focus.spec.ts` | Core flow | Pass | Pass | Not run |
-| a click on Home's Shortcuts and gestures row focuses Search | `gui/web/e2e-compat/palette-touch-focus.spec.ts` | Core flow | Pass | Pass | Not run |
+| a click on Home's Commands and shortcuts row focuses Search | `gui/web/e2e-compat/palette-touch-focus.spec.ts` | Core flow | Pass | Pass | Not run |
 | a click on the project header Commands and shortcuts button focuses Search | `gui/web/e2e-compat/palette-touch-focus.spec.ts` | Core flow | Pass | Pass | Not run |
 | a mouse click then ? on Home focuses Search | `gui/web/e2e-compat/palette-touch-focus.spec.ts` | Core flow | Pass | Pass | Not run |
 | Project menu keeps focus after a blurred Fix text save and Undo restores the word | `gui/web/e2e-compat/project-menu-after-fix.spec.ts` | Core flow | Pass | Pass | Not run |
