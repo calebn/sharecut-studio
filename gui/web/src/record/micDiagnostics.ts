@@ -48,7 +48,7 @@ let toneStoppedAtMs: number | null = null;
 if (typeof window !== "undefined") {
   Object.defineProperty(window, "__SHARECUT_MIC_LOG", {
     configurable: true,
-    get: () => entries.slice(),
+    get: micLogEntries,
   });
 }
 

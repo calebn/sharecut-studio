@@ -17,7 +17,7 @@ export type TakeCoverage =
   | { kind: "none"; takeMs: number };
 
 /** Shorter holes are segment seams and rounding, not a lost mic. */
-export const GAP_MIN_MS = 1500;
+const GAP_MIN_MS = 1500;
 
 const PCM_BYTES_PER_MS = 96;
 
