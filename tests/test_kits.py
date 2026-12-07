@@ -1764,7 +1764,7 @@ def test_a_kit_entry_onto_a_held_second_skips_and_reports_it(tmp_path: Path, pro
     plain = runner.invoke(app, ["kit", "apply", kit.id, project, "--dry-run"])
     assert plain.exit_code == 0, plain.output
     lines = plain.output.splitlines()
-    assert lines[lines.index(f"  {skip}") - 1].startswith("2. Would insert")
+    assert lines[lines.index(f"  {skip}.") - 1].startswith("2. Would insert")
 
     res = _apply_client().post("/api/kits/apply", json=_apply_body(project, kit))
     assert res.status_code == 200, res.text

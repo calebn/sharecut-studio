@@ -283,9 +283,9 @@ def test_plain_insert_output_prints_the_skipped_chapter_line(project: Path, tmp_
         app, ["segment", "insert", str(project), segment.id, "--at", "2.5", "--dry-run"]
     )
     assert dry.exit_code == 0, dry.output
-    assert dry.stdout.splitlines()[1] == skip
+    assert dry.stdout.splitlines()[1] == f"{skip}."
 
     applied = runner.invoke(app, ["segment", "insert", str(project), segment.id, "--at", "2.5"])
     assert applied.exit_code == 0, applied.output
-    assert applied.stdout.splitlines()[1] == skip
+    assert applied.stdout.splitlines()[1] == f"{skip}."
     assert [(c.time, c.title) for c in load_project(project).chapters] == [(2.2, "Intro")]

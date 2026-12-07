@@ -166,7 +166,7 @@ def kit_apply_cmd(
             f"{entry['at']:g} s, {entry['duration_sec']:g} s long"
         )
         if entry.get("chapter_skipped"):
-            typer.echo(f"  {entry['chapter_skipped']}")
+            typer.echo(f"  {entry['chapter_skipped']}.")
     tail = "Nothing was changed." if dry_run else f"{result['undo_steps']} undo steps."
     typer.echo(
         f"The episode {'would go' if dry_run else 'went'} from "

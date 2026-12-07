@@ -1,3 +1,5 @@
+import { MAX_CHAPTER_SEC } from "../utils/chapterRules";
+
 export type TimeRange = { start: number; end: number };
 
 function cutTenths(sec: number): number {
@@ -28,11 +30,9 @@ export function formatSeconds(seconds: number): string {
   return `${seconds.toFixed(1)} s`;
 }
 
-const MAX_CLOCK_SEC = 1e12;
-
 export function formatClock(seconds: number, whole = false): string {
   const tenths = Number.isFinite(seconds)
-    ? Math.round(Math.min(Math.max(0, seconds), MAX_CLOCK_SEC) * 10)
+    ? Math.round(Math.min(Math.max(0, seconds), MAX_CHAPTER_SEC) * 10)
     : 0;
   const hours = Math.floor(tenths / 36000);
   const minutes = Math.floor((tenths % 36000) / 600);

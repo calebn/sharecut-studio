@@ -14,6 +14,7 @@ export const SEGMENT_TIMELINE_CHANGED_CODE = "segment_timeline_changed";
 export const CLIENT_OUTDATED_CODE = "client_outdated";
 export const CHAPTER_TITLE_REQUIRED_CODE = "chapter_title_required";
 export const CHAPTER_TIME_TAKEN_CODE = "chapter_time_taken";
+export const INVALID_CHAPTER_CODE = "invalid_chapter";
 
 export const TRANSCRIPT_REFINE_PLAIN =
   "The transcript isn't checked yet. Check it, then try again.";
@@ -82,7 +83,8 @@ export function isChapterRefusal(err: unknown): err is ApiError {
   return (
     err instanceof ApiError &&
     (err.code === CHAPTER_TITLE_REQUIRED_CODE ||
-      err.code === CHAPTER_TIME_TAKEN_CODE)
+      err.code === CHAPTER_TIME_TAKEN_CODE ||
+      err.code === INVALID_CHAPTER_CODE)
   );
 }
 

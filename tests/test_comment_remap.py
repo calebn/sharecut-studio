@@ -196,6 +196,8 @@ def test_multi_span_ripple_cut_remaps_right_to_left():
         pytest.param([10.0, 30.0], [10.0, 10.94], {0}, id="10.94-prints-10"),
         pytest.param([5.1, 5.6, 30.2], [5.1, 5.6, 5.9], {0, 1}, id="newcomer-in-legacy"),
         pytest.param([10.0, 30.1, 30.5], [10.0, 10.4, 10.8], {0, 1}, id="three-keep-latest"),
+        pytest.param([30.1, 10.0], [10.7, 10.0], {1}, id="unsorted-squeeze-keeps-later"),
+        pytest.param([30.5, 10.0, 30.1], [10.8, 10.0, 10.4], {1, 2}, id="unsorted-three"),
     ],
 )
 def test_collapse_shared_seconds_table(before, after, dropped):

@@ -131,6 +131,7 @@ def capture_seams(
 
 
 def capture_anchors(
+    project: EpisodeProject,
     comments: Sequence[TimelineComment],
     chapters: Sequence[ChapterMarker],
     start: float,
@@ -158,20 +159,24 @@ def capture_anchors(
             )
         )
     fates = chapter_fates_for_cut(chapters, start, end, collapse=collapse)
-    return [*out, *chapter_anchors(chapters, start, end, fates)]
+    places = chapter_fates_for_cut(chapters, start, end, collapse=False)
+    return [*out, *chapter_anchors(project, chapters, start, end, fates, places)]
 
 
 def chapter_anchors(
+    project: EpisodeProject,
     chapters: Sequence[ChapterMarker],
     start: float,
     end: float,
     fates: Sequence[float | None],
+    places: Sequence[float | None],
 ) -> list[AnchorBefore]:
     out: list[AnchorBefore] = []
-    for index, (chapter, fate) in enumerate(zip(chapters, fates, strict=True)):
+    for index, (chapter, fate, place) in enumerate(zip(chapters, fates, places, strict=True)):
         inside = start - _ANCHOR_EPS <= chapter.time <= end + _ANCHOR_EPS
         if not inside and fate is not None:
             continue
+        held = None if inside or place is None else _audio_at(project, place)
         out.append(
             AnchorBefore(
                 kind="chapter",
@@ -179,9 +184,20 @@ def chapter_anchors(
                 start=chapter.time - start,
                 post_start=None if fate is None else fate - start,
                 chapter=chapter.model_copy(update={"time": chapter.time - start}),
+                track_id=None if held is None else held[0],
+                source=None if held is None else held[1],
             )
         )
     return out
+
+
+def _audio_at(project: EpisodeProject, time: float) -> tuple[str, SourceEdge] | None:
+    for tid in dialogue_track_ids(project):
+        for clip in clips_for_track(project, tid):
+            sec = clip.timeline_to_source(time)
+            if sec is not None:
+                return tid, SourceEdge(source_id=clip.source_id, sec=sec)
+    return None
 
 
 def _rebased(comment: TimelineComment, start: float) -> TimelineComment:
@@ -502,10 +518,12 @@ def _restore_anchors(project: EpisodeProject, inverse: ReinsertClips, at: float)
         if anchor.kind == "chapter":
             chapter = anchor.chapter
             assert chapter is not None
-            editorial.chapters.insert(
-                min(anchor.index, len(editorial.chapters)),
-                chapter.model_copy(update={"time": max(0.0, at + chapter.time)}),
-            )
+            time = _chapter_home(project, inverse, anchor, at + chapter.time)
+            if time is not None:
+                editorial.chapters.insert(
+                    min(anchor.index, len(editorial.chapters)),
+                    chapter.model_copy(update={"time": max(0.0, time)}),
+                )
         elif anchor.comment is not None and anchor.comment.id not in comment_index:
             comment = anchor.comment
             review.comments.insert(
@@ -520,3 +538,39 @@ def _restore_anchors(project: EpisodeProject, inverse: ReinsertClips, at: float)
                 ),
             )
     editorial.chapters.sort(key=lambda c: c.time)
+
+
+def _chapter_home(
+    project: EpisodeProject, inverse: ReinsertClips, anchor: AnchorBefore, guess: float
+) -> float | None:
+    edge, track_id = anchor.source, anchor.track_id
+    if edge is None or track_id is None:
+        return guess
+    times = [
+        t
+        for clip in clips_for_track(project, track_id)
+        if clip.source_id == edge.source_id and (t := clip.source_to_timeline(edge.sec)) is not None
+    ]
+    if times:
+        return min(times, key=lambda t: abs(t - guess))
+    for record in project.editorial.edit_log:
+        other = record.inverse
+        if not isinstance(other, ReinsertClips) or other is inverse:
+            continue
+        for seam in (s for s in other.tracks if s.track_id == track_id):
+            for piece in (p for p in seam.removed if p.source_id == edge.source_id):
+                moved = piece.source_to_timeline(edge.sec)
+                if moved is None:
+                    continue
+                chapter = anchor.chapter
+                assert chapter is not None
+                other.anchors.append(
+                    anchor.model_copy(
+                        update={
+                            "start": moved,
+                            "chapter": chapter.model_copy(update={"time": moved}),
+                        }
+                    )
+                )
+                return None
+    return guess

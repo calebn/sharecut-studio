@@ -71,6 +71,9 @@ describe("formatClock", () => {
     [3725, "1:02:05.0", "1:02:05"],
     [Number.NaN, "0:00.0", "0:00"],
     [Number.POSITIVE_INFINITY, "0:00.0", "0:00"],
+    [1e12, "277777777:46:40.0", "277777777:46:40"],
+    [1e12 + 3600, "277777777:46:40.0", "277777777:46:40"],
+    [1e308, "277777777:46:40.0", "277777777:46:40"],
   ])("shows %f s as %s, or %s whole", (seconds, tenths, whole) => {
     expect(formatClock(seconds)).toBe(tenths);
     expect(formatClock(seconds, true)).toBe(whole);

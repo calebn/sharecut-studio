@@ -74,6 +74,13 @@ def test_delete_is_never_refused_in_a_legacy_pair() -> None:
     assert [c.title for c in project.chapters] == ["A"]
 
 
+def test_a_time_of_exactly_1e12_is_accepted(tmp_path) -> None:
+    project = EpisodeProject.create("limit", str(tmp_path))
+    add_chapter(project, 1e12, "Far")
+    update_chapter(project, 1e12, "Far", time=1e12, title="Farther")
+    assert [(c.time, c.title) for c in project.chapters] == [(1e12, "Farther")]
+
+
 @pytest.mark.parametrize("huge", [1e308, 1e12 + 1])
 def test_add_update_and_propose_refuse_a_time_over_the_limit_with_invalid_chapter(
     tmp_path, huge: float

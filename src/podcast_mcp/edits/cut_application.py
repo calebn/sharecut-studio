@@ -1117,7 +1117,7 @@ def _write_source_remove(
                 splice_fade_ms=edit.crossfade_ms,
             )
             clip.join_in_mode = ClipJoinMode.FADE
-    cuts = [settle_padded_cut(project, spans[0], pad), *spans[1:]] if pad is not None else spans
+    cuts = settle_padded_cut(project, spans, pad) if pad is not None else spans
     return SourceRemoved(
         tl_start,
         tl_end,

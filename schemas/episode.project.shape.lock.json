@@ -1,5 +1,5 @@
 {
-  "project_version": "2.11",
+  "project_version": "2.12",
   "schemas": {
     "serialization": {
       "$defs": {
@@ -82,8 +82,30 @@
               ],
               "default": null
             },
+            "source": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SourceEdge"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
             "start": {
               "type": "number"
+            },
+            "track_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
             }
           },
           "required": [
@@ -1743,7 +1765,7 @@
               "$ref": "#/$defs/TranscriptsSection"
             },
             "version": {
-              "default": "2.11",
+              "default": "2.12",
               "type": "string"
             }
           },
@@ -5073,8 +5095,30 @@
               ],
               "default": null
             },
+            "source": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SourceEdge"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
             "start": {
               "type": "number"
+            },
+            "track_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
             }
           },
           "required": [
@@ -6734,7 +6778,7 @@
               "$ref": "#/$defs/TranscriptsSection"
             },
             "version": {
-              "default": "2.11",
+              "default": "2.12",
               "type": "string"
             }
           },

@@ -3,11 +3,16 @@ import type { HistoryEntryId } from "../types/project";
 import {
   CHAPTER_TIME_TAKEN_CODE,
   CHAPTER_TITLE_REQUIRED_CODE,
+  INVALID_CHAPTER_CODE,
 } from "../utils/apiError";
 import { replyHistoryHead, submitDocumentCommand } from "./documentEdits";
 
 const ANSWERED_INLINE = {
-  refusalInline: [CHAPTER_TITLE_REQUIRED_CODE, CHAPTER_TIME_TAKEN_CODE],
+  refusalInline: [
+    CHAPTER_TITLE_REQUIRED_CODE,
+    CHAPTER_TIME_TAKEN_CODE,
+    INVALID_CHAPTER_CODE,
+  ],
 } as const;
 
 export async function addChapter(

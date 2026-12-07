@@ -256,7 +256,7 @@ def _write_ripple_delete(
             inverse = ReinsertClips(
                 duration_sec=end - start,
                 tracks=seams,
-                anchors=capture_anchors(comments, chapters, start, end, collapse=collapse),
+                anchors=capture_anchors(project, comments, chapters, start, end, collapse=collapse),
                 edges=edges,
             )
         done.append(RippledSpan(start, end, per_track_source, inverse, tuple(chapters)))
