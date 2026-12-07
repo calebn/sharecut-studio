@@ -472,6 +472,8 @@ for (const [name, options] of [
             path: info.outputPath("full-cover.png"),
           });
 
+          const listening = host!.getByRole("list", { name: "Listening" });
+          await expect(listening.getByText("Ari, listening")).toHaveCount(1);
           await first!.context().close();
           await expect
             .poll(async () => {
@@ -481,6 +483,8 @@ for (const [name, options] of [
               )?.connected;
             })
             .toBe(false);
+          await expect(listening.getByText("Bea, listening")).toHaveCount(1);
+          await expect(listening.getByText("Ari, listening")).toHaveCount(0);
           await waiting!
             .getByRole("button", { name: "Try again", exact: true })
             .click();
