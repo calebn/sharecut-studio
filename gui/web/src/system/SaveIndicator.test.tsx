@@ -75,7 +75,7 @@ describe("SaveIndicator light", () => {
     },
   );
 
-  it.each(NAMED.filter(([, props]) => props.state !== "unkept"))(
+  it.each(NAMED)(
     "keeps exactly one status and no alert for %s",
     (_label, props) => {
       render(<SaveIndicator {...props} />);
@@ -87,10 +87,17 @@ describe("SaveIndicator light", () => {
     },
   );
 
-  it("speaks nothing when the device does not keep the saved copy", () => {
-    render(<SaveIndicator state="unkept" storageCause="full" />);
-    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  it("keeps an empty status mounted when the device does not keep the saved copy, and fills the same node when a save fails", () => {
+    const { rerender } = render(
+      <SaveIndicator state="unkept" storageCause="full" />,
+    );
+    const status = screen.getByRole("status");
+    expect(screen.getAllByRole("status")).toHaveLength(1);
+    expect(status).toHaveTextContent("");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    rerender(<SaveIndicator state="failed" failure="unreadable" />);
+    expect(screen.getByRole("status")).toBe(status);
+    expect(status).toHaveTextContent("Save failed");
   });
 
   it("speaks the away sentence in the one status", () => {

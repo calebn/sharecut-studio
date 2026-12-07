@@ -194,11 +194,9 @@ export function SaveIndicator(props: SaveIndicatorProps) {
         <Glyph state={state} />
         <Words props={props} name={name} />
       </button>
-      {spoken === null ? null : (
-        <span className="sr-only" role="status">
-          {spoken}
-        </span>
-      )}
+      <span className="sr-only" role="status">
+        {spoken ?? ""}
+      </span>
       <SavePopover
         {...props}
         open={open}

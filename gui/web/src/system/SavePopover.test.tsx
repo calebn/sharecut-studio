@@ -392,7 +392,11 @@ describe("SavePopover Download a copy", () => {
     expect(screen.getByRole("dialog")).toHaveTextContent(
       "Couldn't copy the project file. Your changes are still kept on this device.",
     );
-    expect(within(screen.getByRole("dialog")).queryByRole("alert")).toBeNull();
+    const panel = screen.getByRole("dialog");
+    expect(within(panel).getByRole("alert")).toHaveTextContent(
+      "Couldn't copy the project file.",
+    );
+    expect(within(panel).queryByRole("status")).toBeNull();
   });
 
   it("offers no Download for a guest", () => {
