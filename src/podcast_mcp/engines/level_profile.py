@@ -237,6 +237,21 @@ class LevelProfile:
         """
         return db_to_amplitude(-self.path_reference_db)
 
+    @property
+    def live_reference_db(self) -> float:
+        """Gain-invariant reference level (dBFS) for any live track, or 0.0 for silence.
+
+        Matches :attr:`path_reference_db` on contrast tracks; on live low-contrast tracks
+        (noisy rooms or dense bleed) keeps :attr:`voice_db` instead of collapsing to 0 dBFS
+        so cross-track comparison stays invariant to per-track recording gain (#5629).
+        """
+        return self.voice_db if self.live else 0.0
+
+    @property
+    def live_gain(self) -> float:
+        """The linear gain that puts :attr:`live_reference_db` at 0 dB."""
+        return db_to_amplitude(-self.live_reference_db)
+
 
 SILENT = LevelProfile(room_db=-math.inf, speech_db=-math.inf, loud_db=-math.inf)
 

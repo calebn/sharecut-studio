@@ -379,6 +379,7 @@
     "analysis.heuristics.bleed_handling",
     "analysis.heuristics.bleed_ratio_warn_threshold",
     "analysis.heuristics.bleed_text_match_enabled",
+    "analysis.heuristics.bleed_text_match_min_dominance_db",
     "analysis.heuristics.bleed_text_match_min_overlap_sec",
     "analysis.heuristics.boundary_jump_db",
     "analysis.heuristics.gate_onset_drop_db",

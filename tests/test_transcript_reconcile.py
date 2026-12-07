@@ -508,7 +508,7 @@ def test_reconcile_transcript_text_match_overlap(tmp_path: Path):
 
     with patch(
         "podcast_mcp.engines.audio_audit._rms_for_track_at_timeline",
-        return_value=-35.0,
+        side_effect=lambda _p, tid, *_a, **_kw: -31.0 if tid == "host" else -35.0,
     ):
         result = reconcile_transcript(
             project, policy=pol, dry_run=False, update_status=True, defaults=load_defaults()
@@ -537,7 +537,7 @@ def test_reconcile_apply_writes_status_for_text_match_loser_with_update_status_f
 
     with patch(
         "podcast_mcp.engines.audio_audit._rms_for_track_at_timeline",
-        return_value=-35.0,
+        side_effect=lambda _p, tid, *_a, **_kw: -31.0 if tid == "host" else -35.0,
     ):
         reconcile_transcript(
             project, policy=pol, dry_run=False, update_status=False, defaults=load_defaults()
@@ -564,7 +564,7 @@ def test_reconcile_flag_mode_tags_text_match_loser_without_suppressing(tmp_path:
 
     with patch(
         "podcast_mcp.engines.audio_audit._rms_for_track_at_timeline",
-        return_value=-35.0,
+        side_effect=lambda _p, tid, *_a, **_kw: -31.0 if tid == "host" else -35.0,
     ):
         run_reconciliation(project, policy=pol, dry_run=None, defaults=load_defaults())
 
@@ -681,12 +681,12 @@ def test_reconcile_second_pass_on_unchanged_project_is_a_no_op(tmp_path: Path):
     pol = AnalysisPolicy(transcript_mode="reconcile", bleed_text_match_enabled=True)
 
     def fake_rms(project, track_id, t_start, t_end, **kwargs):
-        # 0.0-0.5: host dominates -> guest "world" is acoustic bleed.
-        # 1.0-1.5: both mics equal -> both "bleed" words are audible; the text-match rule
-        # picks the host copy on ASR confidence (0.9 > 0.85).
+        # 0.0-0.5: host dominates by 10 dB -> guest "world" is acoustic bleed.
+        # 1.0-1.5: host leads by 4 dB (< 6 dB acoustic dominance, >= 3 dB text-match
+        # dominance) -> both "bleed" words are acoustically audible and text-match picks host.
         if t_start < 1.0:
             return -30.0 if track_id == "host" else -40.0
-        return -35.0
+        return -31.0 if track_id == "host" else -35.0
 
     with patch(
         "podcast_mcp.engines.audio_audit._rms_for_track_at_timeline",
@@ -746,7 +746,7 @@ def test_reconcile_dry_run_preview_matches_apply_with_text_match_overlap(tmp_pat
     def fake_rms(project, track_id, t_start, t_end, **kwargs):
         if t_start < 1.0:
             return -30.0 if track_id == "host" else -40.0
-        return -35.0
+        return -31.0 if track_id == "host" else -35.0
 
     with patch(
         "podcast_mcp.engines.audio_audit._rms_for_track_at_timeline",
@@ -801,11 +801,12 @@ def _sign_off_chain_project(tmp_path: Path) -> EpisodeProject:
 
 
 def _sign_off_chain_rms(project, track_id, t_start, t_end, **kwargs):
-    # Every mic gap stays under bleed_dominance_db, so all three words are acoustically
-    # audible and only the text-match rule decides. Host is quieter than guest during
-    # its first "bye" and louder during its second.
+    # Every mic gap stays under bleed_dominance_db (6 dB) yet clears
+    # bleed_text_match_min_dominance_db (3 dB), so all three words are acoustically
+    # audible and only the text-match rule decides. Host is 4 dB quieter than guest during
+    # its first "bye" and 4 dB louder during its second.
     if track_id == "host":
-        return -36.0 if t_start < 1.5 else -30.0
+        return -39.0 if t_start < 1.5 else -31.0
     return -35.0
 
 
@@ -944,7 +945,7 @@ def test_window_pass_leaves_text_match_losers_outside_the_window_alone(tmp_path:
 
     with patch(
         "podcast_mcp.engines.audio_audit._rms_for_track_at_timeline",
-        return_value=-35.0,
+        side_effect=lambda _p, tid, *_a, **_kw: -31.0 if tid == "guest" else -35.0,
     ):
         windowed = run_reconciliation(
             project, policy=pol, dry_run=False, start_sec=2.0, end_sec=4.0, defaults=load_defaults()

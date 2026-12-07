@@ -195,12 +195,18 @@ and `TrackEnergy` read an 8 kHz profile; tighten's waveform cache and
   puts it (equal samples to 1e-3, same length, at 48 kHz and 44.1 kHz), and a 50-minute track
   costs about 100 MB beyond its 87 MB result. A track whose sources differ in rate or channel
   count, or any other track, keeps the ffmpeg render (#1943).
-  Its levels are compared on a voice scale: each track's levels and floors lose one fixed
-  offset, its own voice level (`LevelProfile.path_reference_db`), so every mic's own speaker
-  sits at 0 dB. Raw levels cannot be compared across mics (a call recording can carry a
-  speaker 12 dB hotter than that speaker's own quiet mic), and a balance gain
-  (`Track.gain_db`) is a listening choice. The offset is a constant of the recording, not a
-  gain on the audio, and it moves with the file's gain.
+  Its levels are compared on a voice scale: each live track's levels and floors lose one fixed
+  offset, its own live reference (`LevelProfile.live_reference_db`, which matches
+  `path_reference_db` on contrast tracks and keeps `voice_db` on low-contrast live tracks
+  instead of collapsing to `0.0` dBFS; genuinely sparse speakers (< 1% own-dominant speech)
+  whose spoken words clear `loud_db + 6 dB` elevate to their 90th-percentile spoken-word
+  level, #5629), so every
+  mic's own speaker sits at 0 dB. Raw levels cannot be compared across mics (a call recording
+  can carry a speaker 12 dB hotter than that speaker's own quiet mic), and a balance gain
+  (`Track.gain_db`) is a listening choice (excluded on both normal and short-word reads).
+  The offset is a constant of the recording, not a gain on the audio, and it moves with the
+  file's gain. `EchoConfig.max_lag_sec` defaults to `0.30` s (±300 ms) with exact
+  overlap-normalized FFT NCC (`engines/bleed_echo.py`).
   Level cannot say who is speaking where two mics hear one sound at a fixed ratio (a call
   recording and the host's room mic on the same pair), so a mic is a bleed source for a
   track's words only on its leak direction: when the reverse path rests on at least

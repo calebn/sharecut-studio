@@ -31,6 +31,9 @@ from podcast_mcp.engines.lane_words import (
 from podcast_mcp.engines.level_profile import file_level_profile
 from podcast_mcp.engines.pcm_cache import RMS_SAMPLE_RATE, TrackRmsCache, TrackRmsCacheSet
 from podcast_mcp.engines.session_timeline import SessionTimeline, TimelineClipSpan
+from podcast_mcp.engines.sparse_voice_offsets import (
+    elevate_sparse_voice_offsets as _elevate_sparse_voice_offsets,
+)
 from podcast_mcp.engines.timemap import timeline_to_source
 from podcast_mcp.engines.ungated_audio import load_mono_full, raw_samples_on_timeline
 from podcast_mcp.models import EpisodeProject, TrackRole
@@ -636,6 +639,7 @@ def timeline_frame_levels_db(
     frame_sec: float,
     hop_sec: float,
     caches: TrackRmsCacheSet | None = None,
+    recorded_gain: bool = True,
     defaults: EffectiveConfig,
 ) -> np.ndarray | None:
     """Recorded level (dB) of each ``frame_sec`` frame every ``hop_sec`` from ``t_start``.
@@ -652,7 +656,7 @@ def timeline_frame_levels_db(
     levels = frame_rms_db(samples, max(1, round(rate * frame_sec)), max(1, round(rate * hop_sec)))
     if levels.size == 0:
         return None
-    return levels + _recorded_gain_db(project, track_id)
+    return levels + (_recorded_gain_db(project, track_id) if recorded_gain else 0.0)
 
 
 def measure_timeline_rms_db(
@@ -729,17 +733,9 @@ def _classify_word_audibility(
 
 
 def _voice_offsets(track_ids: Collection[str], caches: TrackRmsCacheSet) -> dict[str, float]:
-    """Each decoded track's fixed offset (dB) onto the common voice scale, from its own profile.
-
-    Raw levels cannot be compared across mics: a call recording can carry another speaker
-    hotter than that speaker's own quiet mic, so their copy always outranks them. One static
-    offset per track, its own voice level (``LevelProfile.path_reference_db``), puts every
-    mic's own speaker at 0 dB. It is a constant of the recording, not a gain on the audio
-    (no compression, no normalization), and it moves with the file's gain, so a verdict
-    never depends on how loud the file was recorded (#1495).
-    """
+    """Fixed per-track offset (dB) onto the common voice scale (``live_reference_db``, #1495, #5629)."""
     return {
-        tid: cache.profile.path_reference_db
+        tid: cache.profile.live_reference_db
         for tid in track_ids
         if (cache := caches.get(tid)) is not None
     }
@@ -748,7 +744,6 @@ def _voice_offsets(track_ids: Collection[str], caches: TrackRmsCacheSet) -> dict
 def _voice_floors(
     track_ids: Collection[str], caches: TrackRmsCacheSet, offsets: dict[str, float]
 ) -> dict[str, float]:
-    """Each decoded track's audibility floor, on the same voice scale as its word levels."""
     return {
         tid: cache.profile.audibility_floor_db - offsets.get(tid, 0.0)
         for tid in track_ids
@@ -757,9 +752,8 @@ def _voice_floors(
 
 
 def _speech_voice_offsets(track_ids: Collection[str], caches: TrackRmsCacheSet) -> dict[str, float]:
-    """Speech-band path references for the inaudibility floor check (#1377)."""
     return {
-        tid: cache.speech_profile.path_reference_db
+        tid: cache.speech_profile.live_reference_db
         for tid in track_ids
         if (cache := caches.get(tid)) is not None
     }
@@ -768,7 +762,6 @@ def _speech_voice_offsets(track_ids: Collection[str], caches: TrackRmsCacheSet) 
 def _inaudibility_floors(
     track_ids: Collection[str], caches: TrackRmsCacheSet, speech_offsets: dict[str, float]
 ) -> dict[str, float]:
-    """Speech-band audibility floors on the speech voice scale."""
     return {
         tid: cache.speech_profile.audibility_floor_db - speech_offsets.get(tid, 0.0)
         for tid in track_ids
@@ -811,6 +804,7 @@ def _track_levels(
                 frame_sec=_SHORT_WORD_FRAME_SEC,
                 hop_sec=_SHORT_WORD_FRAME_SEC,
                 caches=caches,
+                recorded_gain=False,
                 defaults=defaults,
             )
             if frame_levels is not None and frame_levels.size:
@@ -884,7 +878,14 @@ def _measure_word_audibility(
     out: list[dict[str, Any]] = []
     all_tracks = dialogue_track_ids(project)
     targets = [track_id] if track_id else all_tracks
-    offsets = _voice_offsets(all_tracks, caches)
+    offsets = _elevate_sparse_voice_offsets(
+        project,
+        st,
+        all_tracks,
+        caches,
+        _voice_offsets(all_tracks, caches),
+        pol.max_word_audibility_sec,
+    )
     floors = _voice_floors(all_tracks, caches, offsets)
     speech_offsets = _speech_voice_offsets(all_tracks, caches)
     inaudibility_floors = _inaudibility_floors(all_tracks, caches, speech_offsets)

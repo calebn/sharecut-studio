@@ -474,6 +474,10 @@ analysis:
     word_span_end_slack_sec: 0.3
     bleed_text_match_enabled: true
     bleed_text_match_min_overlap_sec: 0.02
+    # Minimum track-relative RMS dominance (dB) required before identical-text overlap or
+    # two-way echo-twin suppression drops a word, so simultaneous crosstalk ("yeah"/"okay")
+    # is kept instead of decided on ASR confidence or sub-dB RMS noise.
+    bleed_text_match_min_dominance_db: 3.0
     bleed_ratio_warn_threshold: 0.2
     gate_onset_drop_db: 15.0
     boundary_jump_db: 12.0
