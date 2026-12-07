@@ -677,6 +677,15 @@ describe("held keys", () => {
     ).toBe(false);
   });
 
+  it("a held Space toggles Play once", () => {
+    const toggle = keymapCommandById("transport.togglePlay");
+    if (!toggle) {
+      throw new Error("transport.togglePlay");
+    }
+    expect(ignoresKeyRepeat({ repeat: true }, toggle)).toBe(true);
+    expect(ignoresKeyRepeat({ repeat: false }, toggle)).toBe(false);
+  });
+
   it("opens the create menu on Shift+F10 and the Menu key, not on a bare F10 (#1877)", () => {
     expect(
       matchKeymapCommands(keyEvent({ key: "F10", shiftKey: true })).map(

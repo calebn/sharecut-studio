@@ -809,6 +809,26 @@ describe("MarkerLane adding a chapter", () => {
   });
 });
 
+describe("MarkerLane Space-plays marks", () => {
+  it("marks every marker body, and neither the +N chip nor an edge slider", () => {
+    const crowded: readonly LaneMarker[] = [
+      { kind: "comment", id: "p1", start: 10, author: "Maya" },
+      { kind: "comment", id: "p2", start: 10.5, author: "Anneke" },
+      { kind: "clip", id: "sc-joke", start: 30, end: 42, title: "Best joke" },
+    ];
+    setup({ markers: crowded, selected: ["sc-joke"] });
+    expect(joke()).toHaveAttribute("data-space-plays");
+    expect(
+      screen.getByRole("button", { name: /^Comment by Maya/ }),
+    ).toHaveAttribute("data-space-plays");
+    expect(
+      screen.getByRole("button", { name: "1 more marker" }),
+    ).not.toHaveAttribute("data-space-plays");
+    for (const grip of ["Start", "End"] as const)
+      expect(edge(grip)).not.toHaveAttribute("data-space-plays");
+  });
+});
+
 describe("MarkerLane stacks", () => {
   const crowded: readonly LaneMarker[] = [
     { kind: "comment", id: "p1", start: 10, author: "Maya" },

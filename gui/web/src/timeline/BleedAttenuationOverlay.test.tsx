@@ -58,6 +58,18 @@ describe("BleedAttenuationOverlay", () => {
     );
     expect(onClipClick).not.toHaveBeenCalled();
   });
+  it("marks the automatic reduction region as Space-plays", () => {
+    render(
+      <BleedAttenuationOverlay
+        regions={[{ region, leftPx: 0, widthPx: 1 }]}
+        selectedKey={null}
+        onSelect={vi.fn()}
+      />,
+    );
+    expect(
+      screen.getByRole("button", { name: /^Automatic reduction,/ }),
+    ).toHaveAttribute("data-space-plays");
+  });
   it("supports native keyboard selection and leaves controlled selection unchanged", async () => {
     const onSelect = vi.fn();
     render(

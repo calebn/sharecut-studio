@@ -93,6 +93,43 @@ describe("Marker", () => {
     );
   });
 
+  it("marks a chapter, a comment and a clip idea as Space-plays, and a stack not", () => {
+    const { rerender } = render(
+      <Marker
+        kind="chapter"
+        title="Cold open"
+        time="0:00"
+        at={0}
+        onSelect={onSelect}
+      />,
+    );
+    expect(screen.getByRole("button")).toHaveAttribute("data-space-plays");
+    rerender(
+      <Marker
+        kind="comment"
+        author="maya"
+        time="12:04"
+        at={0.2}
+        onSelect={onSelect}
+      />,
+    );
+    expect(screen.getByRole("button")).toHaveAttribute("data-space-plays");
+    rerender(
+      <Marker
+        kind="clip"
+        title="Origin story"
+        time="4:10"
+        at={0.3}
+        to={0.4}
+        proposed
+        onSelect={onSelect}
+      />,
+    );
+    expect(screen.getByRole("button")).toHaveAttribute("data-space-plays");
+    rerender(<Marker kind="stack" count={3} at={0.5} onSelect={onSelect} />);
+    expect(screen.getByRole("button")).not.toHaveAttribute("data-space-plays");
+  });
+
   it("opens the list from a stack", async () => {
     const open = vi.fn();
     render(<Marker kind="stack" count={3} at={0.5} onSelect={open} />);

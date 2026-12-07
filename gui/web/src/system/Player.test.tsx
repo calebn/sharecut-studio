@@ -413,6 +413,14 @@ describe("Player", () => {
     },
   );
 
+  it("announces Space on the Play button", () => {
+    render(<Player {...base} />);
+    expect(screen.getByRole("button", { name: "Play" })).toHaveAttribute(
+      "aria-keyshortcuts",
+      "Space",
+    );
+  });
+
   it("shows a mix status without disabling Play", () => {
     render(<Player {...base} status="Mix out of date" />);
     expect(screen.getByText("Mix out of date")).toBeVisible();

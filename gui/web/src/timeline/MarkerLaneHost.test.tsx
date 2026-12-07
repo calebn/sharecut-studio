@@ -314,6 +314,17 @@ describe("MarkerLaneHost", () => {
     expect(onSelectClipping).toHaveBeenCalledWith(flag);
   });
 
+  it("marks a clipping flag as Space-plays", () => {
+    setup({
+      clippingFlags: [
+        { id: "f1", trackId: "host", label: "Host", start: 5, end: 5.2 },
+      ],
+    });
+    expect(
+      screen.getByRole("button", { name: /Clipping on Host/ }),
+    ).toHaveAttribute("data-space-plays");
+  });
+
   it("saves a pointer-dragged chapter on a 0.1 s grid (#2960)", async () => {
     const { onMoveChapter } = setup({ zoomPxPerSec: 3 });
     const chapter = screen.getByRole("button", { name: /^Chapter Intro,/ });

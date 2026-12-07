@@ -4,6 +4,7 @@ import {
   bleedAttenuationRegionKey,
   bleedAttenuationRegionLabel,
 } from "../edit/bleedAttenuation";
+import { SPACE_PLAYS } from "../keymap/typing";
 import { Button } from "../ui/Button";
 import { hitTargetProps } from "./hitTargets";
 import "./BleedAttenuationOverlay.css";
@@ -50,6 +51,7 @@ export function BleedAttenuationOverlay<TTarget>({
                 },
               )}
               className="bleed-attenuation-pick"
+              {...SPACE_PLAYS}
               aria-label={bleedAttenuationRegionLabel(region)}
               aria-pressed={selectedKey === key}
               title={bleedAttenuationRegionLabel(region)}

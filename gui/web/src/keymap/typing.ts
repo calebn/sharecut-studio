@@ -12,9 +12,22 @@ export function isTypingTarget(el: EventTarget | null): boolean {
   );
 }
 
+export const SPACE_PLAYS = { "data-space-plays": "" } as const;
+
+export function spacePlaysOn(target: EventTarget | null): boolean {
+  return (
+    target instanceof HTMLElement && target.hasAttribute("data-space-plays")
+  );
+}
+
+export function isSpacePlaysKey(e: KeyboardEvent): boolean {
+  return e.key === " " && !hasCommandModifier(e) && spacePlaysOn(e.target);
+}
+
 /**
  * Space or Enter on a focused button or summary is the browser's click, not a
- * shortcut. Shift+Space is a chord (Hear), so it is not an activation: words,
+ * shortcut, except Space on a SPACE_PLAYS object, which the keymap takes when
+ * Space is bound. Shift+Space is a chord (Hear), so it is not an activation: words,
  * clips and the Action bar's own buttons are buttons, and Hear must work there.
  */
 export function isButtonActivation(e: KeyboardEvent): boolean {
@@ -22,7 +35,8 @@ export function isButtonActivation(e: KeyboardEvent): boolean {
     e.target instanceof HTMLElement &&
     e.target.matches("button, summary") &&
     !hasCommandModifier(e) &&
-    ((e.key === " " && !e.shiftKey) || e.key === "Enter")
+    ((e.key === " " && !e.shiftKey && !spacePlaysOn(e.target)) ||
+      e.key === "Enter")
   );
 }
 

@@ -5,12 +5,16 @@ import {
   renderHook,
   screen,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   addEnvelopePointAt,
   envelopeSettling,
   setEnvelopePoint,
 } from "../commands/envelopes";
+import { clearRegisteredCommands } from "../commands/execute";
+import { registerNavigationCommands } from "../commands/navigation";
+import { useDawKeymapListener } from "../keymap/listener";
 import { useDawStore } from "../state/dawStore";
 import { clipRow, minimalProject, sampleTrack } from "../test/fixtures";
 import type { AutomationPoint, ClipRow } from "../types/project";
@@ -468,6 +472,44 @@ describe("LaneEnvelope drags", () => {
     expect(setEnvelope).not.toHaveBeenCalled();
     expect(hold).not.toHaveBeenCalled();
     expect(useDawStore.getState().selection).toMatchObject({ pointId: "b" });
+  });
+});
+
+function Keys() {
+  useDawKeymapListener();
+  return null;
+}
+
+describe("LaneEnvelope Space", () => {
+  const togglePlaying = vi.fn();
+  const original = useDawStore.getState().togglePlaying;
+
+  beforeEach(() => {
+    clearRegisteredCommands();
+    registerNavigationCommands();
+    togglePlaying.mockReset();
+    useDawStore.setState({ stage: "edit", togglePlaying });
+  });
+
+  afterEach(() => {
+    useDawStore.setState({ togglePlaying: original });
+    clearRegisteredCommands();
+  });
+
+  it("plays from a focused point and leaves the selection alone", async () => {
+    const user = userEvent.setup();
+    hold.mockReset().mockReturnValue(release);
+    render(
+      <TimelineGestureProvider value={hold}>
+        <Keys />
+        <Harness />
+      </TimelineGestureProvider>,
+    );
+    point(2).focus();
+    const selection = useDawStore.getState().selection;
+    await user.keyboard(" ");
+    expect(togglePlaying).toHaveBeenCalledTimes(1);
+    expect(useDawStore.getState().selection).toEqual(selection);
   });
 });
 

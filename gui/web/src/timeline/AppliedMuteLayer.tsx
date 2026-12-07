@@ -1,6 +1,7 @@
 import { memo, useMemo } from "react";
 import { runPointerCommand } from "../commands/pointer";
 import { appliedMuteLabel, appliedMutesOnTrack } from "../edit/appliedMute";
+import { SPACE_PLAYS } from "../keymap/typing";
 import { SystemIcon } from "../system/SystemIcon";
 import type { AppliedEditRecord, ClipRow } from "../types/project";
 import { appliedEditTitle } from "../utils/appliedRecords";
@@ -88,6 +89,7 @@ export const AppliedMuteLayer = memo(function AppliedMuteLayer({
             <button
               type="button"
               className="applied-mute-hit"
+              {...SPACE_PLAYS}
               aria-label={label}
               aria-pressed={selected}
               title={label}

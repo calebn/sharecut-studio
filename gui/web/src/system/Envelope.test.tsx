@@ -191,16 +191,41 @@ describe("Envelope focus", () => {
 });
 
 describe("Envelope selecting", () => {
-  it("selects on a click, Enter and Space, by id", async () => {
+  it("selects on a click and Enter, by id", async () => {
     const user = userEvent.setup();
     const { onSelect, onMove, onDragEnd } = setup();
     await user.click(point(2));
     point(3).focus();
     await user.keyboard("{Enter}");
-    await user.keyboard(" ");
-    expect(onSelect.mock.calls).toEqual([["b"], ["c"], ["c"]]);
+    expect(onSelect.mock.calls).toEqual([["b"], ["c"]]);
     expect(onMove).not.toHaveBeenCalled();
     expect(onDragEnd).not.toHaveBeenCalled();
+  });
+
+  it("leaves Space on an idle point to the keymap and does not select", () => {
+    const { onSelect } = setup();
+    const seen: string[] = [];
+    const listen = (event: KeyboardEvent) => seen.push(event.key);
+    window.addEventListener("keydown", listen);
+    point(2).focus();
+    expect(fireEvent.keyDown(point(2), { key: " " })).toBe(true);
+    window.removeEventListener("keydown", listen);
+    expect(seen).toEqual([" "]);
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it("keeps Space from the keymap during a drag", () => {
+    const { onSelect } = setup();
+    const seen: string[] = [];
+    const listen = (event: KeyboardEvent) => seen.push(event.key);
+    window.addEventListener("keydown", listen);
+    fireEvent.pointerDown(point(2), mouse(96, 20));
+    fireEvent.pointerMove(point(2), mouse(120, 30));
+    onSelect.mockClear();
+    fireEvent.keyDown(point(2), { key: " " });
+    window.removeEventListener("keydown", listen);
+    expect(seen).toEqual([]);
+    expect(onSelect).not.toHaveBeenCalled();
   });
 });
 
@@ -722,7 +747,6 @@ describe("Envelope keys", () => {
       { key: "ArrowDown", altKey: true },
       { key: "ArrowLeft", altKey: true },
       { key: "Enter" },
-      { key: " " },
     ]) {
       fireEvent.keyDown(point(2), init);
     }
@@ -768,13 +792,13 @@ describe("Envelope keys", () => {
     prevented = [];
   });
 
-  it("still keeps a guest's Alt walk, Backspace, Delete, Enter and Space from the keymap", () => {
+  it("still keeps a guest's Alt walk, Backspace, Delete and Enter from the keymap", () => {
     setup({ readOnly: true, selected: "b" });
     const seen: string[] = [];
     const listen = (event: KeyboardEvent) => seen.push(event.key);
     document.addEventListener("keydown", listen);
     fireEvent.keyDown(point(2), { key: "ArrowRight", altKey: true });
-    for (const key of ["Backspace", "Delete", "Enter", " "]) {
+    for (const key of ["Backspace", "Delete", "Enter"]) {
       fireEvent.keyDown(point(2), { key });
     }
     document.removeEventListener("keydown", listen);

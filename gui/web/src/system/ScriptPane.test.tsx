@@ -407,10 +407,37 @@ describe("ScriptPane keyboard", () => {
     expect(onSelect).toHaveBeenLastCalledWith(words(7, 5));
   });
 
-  it("leaves Space to Play/Pause on a word, a pill and a run", async () => {
-    const user = userEvent.setup();
-    const handlers = props({ turns: MARKED });
-    render(<ScriptPane {...handlers} />);
+  it("marks every word, cut pill, run and margin control, and no other button, as Space-plays", () => {
+    const { container } = render(
+      <ScriptPane
+        {...props({
+          turns: MARKED,
+          onSeekTurn: vi.fn(),
+          onSpeaker: vi.fn(),
+        })}
+      />,
+    );
+    const owned =
+      ".sys-script-word, .sys-script-run, .sys-seam-hit, [data-margin]";
+    const buttons = [...container.querySelectorAll("button")];
+    for (const kind of [
+      ".sys-script-word",
+      ".sys-script-run",
+      ".sys-seam-hit",
+      '[data-margin="time"]',
+      '[data-margin="speaker"]',
+    ])
+      expect(container.querySelectorAll(kind).length, kind).toBeGreaterThan(0);
+    for (const button of buttons)
+      expect(
+        button.hasAttribute("data-space-plays"),
+        button.getAttribute("aria-label") ?? button.textContent ?? "",
+      ).toBe(button.matches(owned));
+    expect(buttons.filter((b) => !b.matches(owned)).length).toBeGreaterThan(0);
+  });
+
+  it("does not take Space itself", () => {
+    render(<ScriptPane {...props({ turns: MARKED })} />);
     for (const name of [
       "back",
       "Cut, 0.7 s removed",
@@ -419,14 +446,8 @@ describe("ScriptPane keyboard", () => {
       const target = word(name);
       target.focus();
       expect(fireEvent.keyDown(target, { key: " " })).toBe(true);
-      await user.keyboard(" ");
+      expect(fireEvent.keyUp(target, { key: " " })).toBe(true);
     }
-    expect(handlers.onCaret).not.toHaveBeenCalled();
-    expect(handlers.onSelect).not.toHaveBeenCalled();
-    expect(handlers.onSeek).not.toHaveBeenCalled();
-    expect(handlers.onPrimary).not.toHaveBeenCalled();
-    expect(handlers.onSeamSelect).not.toHaveBeenCalled();
-    expect(handlers.onSuggestionSelect).not.toHaveBeenCalled();
   });
 
   it("selects and seeks on Enter for an unselected word, and runs the primary for a selected one", async () => {

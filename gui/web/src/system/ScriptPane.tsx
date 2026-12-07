@@ -21,6 +21,7 @@ import {
   USER_SCROLL_INTENT_MS,
   useUserScrollIntent,
 } from "../hooks/useUserScrollIntent";
+import { SPACE_PLAYS } from "../keymap/typing";
 import { presenceAnchorProps } from "../presence/anchors";
 import { presenceColorVar } from "../presence/colors";
 import {
@@ -1963,16 +1964,6 @@ export const ScriptPane = forwardRef<ScriptPaneHandle, ScriptPaneProps>(
     useEffect(() => {
       const body = bodyRef.current;
       if (!body) return;
-      const onKeyUp = (event: globalThis.KeyboardEvent) => {
-        // Space is Play/Pause everywhere; a button must not also click on it.
-        if (
-          event.key === " " &&
-          event.target instanceof HTMLElement &&
-          event.target.closest("[data-stop], [data-margin]")
-        ) {
-          event.preventDefault();
-        }
-      };
       let active = true;
       let latestFocus: FocusEvent | null = null;
       const onFocusIn = (event: FocusEvent) => {
@@ -2011,12 +2002,10 @@ export const ScriptPane = forwardRef<ScriptPaneHandle, ScriptPaneProps>(
         });
       };
       inside.current = body.contains(document.activeElement);
-      body.addEventListener("keyup", onKeyUp);
       body.addEventListener("focusin", onFocusIn);
       body.addEventListener("focusout", onFocusOut);
       return () => {
         active = false;
-        body.removeEventListener("keyup", onKeyUp);
         body.removeEventListener("focusin", onFocusIn);
         body.removeEventListener("focusout", onFocusOut);
       };
@@ -2728,6 +2717,7 @@ const TurnView = memo(function TurnView({
                 className="sys-script-time"
                 tabIndex={-1}
                 data-margin="time"
+                {...SPACE_PLAYS}
                 aria-label={`Play from ${turn.time}`}
                 ref={(el) => actions.registerMargin(turn.id, "time", el)}
                 onKeyDown={(event) => actions.marginKey(event, turn.id, "time")}
@@ -2799,6 +2789,7 @@ function SpeakerLabel({
       className="sys-script-speaker"
       tabIndex={-1}
       data-margin="speaker"
+      {...SPACE_PLAYS}
       aria-label={`${turn.speaker.name}, change speaker`}
       ref={(el) => actions.registerMargin(turn.id, "speaker", el)}
       onKeyDown={(event) => actions.marginKey(event, turn.id, "speaker")}
@@ -2834,6 +2825,7 @@ const WordView = memo(function WordView({
       type="button"
       ref={(el) => actions.register(index, el)}
       className="sys-script-word"
+      {...SPACE_PLAYS}
       data-stop={index}
       data-word-key={word.key}
       {...(word.anchor ? presenceAnchorProps(word.anchor) : {})}
@@ -2925,6 +2917,7 @@ const RunView = memo(function RunView({
       type="button"
       ref={(el) => actions.register(start, el)}
       className="sys-script-run"
+      {...SPACE_PLAYS}
       data-stop={start}
       data-selected={selected ? "" : undefined}
       data-playing={playing ? "" : undefined}

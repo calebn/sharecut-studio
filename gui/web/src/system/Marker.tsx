@@ -4,6 +4,7 @@ import type {
   MouseEvent,
   ReactNode,
 } from "react";
+import { SPACE_PLAYS } from "../keymap/typing";
 import { HoverTip } from "./HoverTip";
 import { SystemIcon } from "./SystemIcon";
 import { useHoverTip } from "./useHoverTip";
@@ -167,6 +168,7 @@ export function Marker(props: MarkerProps) {
         ref={setAnchor}
         type="button"
         className="sys-marker-hit"
+        {...(props.kind === "stack" ? {} : { ...SPACE_PLAYS })}
         aria-label={nameOf(props)}
         aria-pressed={props.kind === "stack" ? undefined : selected}
         aria-haspopup={props.kind === "stack" ? "true" : undefined}
