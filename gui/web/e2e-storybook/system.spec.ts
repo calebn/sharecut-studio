@@ -4233,7 +4233,7 @@ for (const shell of ["tablet", "desktop"] as const) {
   });
 }
 
-test("System/AppHeader a failed save leaves the right side in place, and a guest link keeps its search button", async ({
+test("System/AppHeader a failed save keeps Invite and search in the Project menu, and a guest link keeps its search button", async ({
   browser,
 }) => {
   const owner = await coarsePage(
@@ -4247,7 +4247,14 @@ test("System/AppHeader a failed save leaves the right side in place, and a guest
   await expect(
     owner.page.getByRole("button", { name: /Episode 14/ }),
   ).toBeVisible();
-  await expect(owner.page.locator(".sys-header-right")).toBeVisible();
+  await expect(owner.page.locator(".sys-header-right")).toBeHidden();
+  await owner.page.getByRole("button", { name: /Episode 14/ }).click();
+  await expect(
+    owner.page.getByRole("menuitem", { name: "Invite" }),
+  ).toBeVisible();
+  await expect(
+    owner.page.getByRole("menuitem", { name: /Search commands/ }),
+  ).toBeVisible();
   await owner.context.close();
   const guest = await coarsePage(browser, "system-appheader--failed-guest");
   await guest.page.evaluate(() => {
