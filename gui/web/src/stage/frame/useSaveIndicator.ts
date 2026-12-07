@@ -13,7 +13,7 @@ import { type SaveAttention, useSaveState } from "./useSaveState";
 const JUST_SAVED_MS = 2000;
 
 type SaveIndicatorOptions = {
-  download?: () => void | Promise<void>;
+  download?: (signal: AbortSignal) => void | Promise<void>;
   savedAtMs?: number;
 };
 
@@ -83,14 +83,17 @@ export function useSaveIndicator(): SaveIndicatorProps | null {
   const { state, attention, retriesInPlace } = useSaveState();
   const projectPath = useDaw((s) => s.projectPath);
   const isHost = !!projectPath && !isShareProjectKey(projectPath);
-  const download = useCallback(async () => {
-    if (isTauri()) {
-      await revealProject(projectPath);
-      return;
-    }
-    const file = await downloadProjectFile(projectPath);
-    await shareOrSave({ ...file, type: "application/json" });
-  }, [projectPath]);
+  const download = useCallback(
+    async (signal: AbortSignal) => {
+      if (isTauri()) {
+        await revealProject(projectPath);
+        return;
+      }
+      const file = await downloadProjectFile(projectPath, signal);
+      await shareOrSave({ ...file, type: "application/json" });
+    },
+    [projectPath],
+  );
   const [savedAtMs, setSavedAtMs] = useState<number | undefined>(undefined);
   const savedAt = useSavedCopyDate();
   const [justSaved, setJustSaved] = useState(false);
