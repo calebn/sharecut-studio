@@ -145,7 +145,7 @@ export function coversLocalTakes(
 
 type ServerTake =
   | { kind: "none" }
-  | { kind: "arriving" }
+  | { kind: "arriving"; fileAcked: number }
   | { kind: "held"; spans: Span[] };
 
 /**
@@ -164,12 +164,13 @@ function serverTake(
       row.participant_id === participantId,
   );
   const reported = take.segment_reports?.[participantId] ?? 0;
+  const fileAcked = rows.filter((row) => row.file_ack).length;
   if (rows.length === 0) {
-    return reported > 0 ? { kind: "arriving" } : { kind: "none" };
+    return reported > 0 ? { kind: "arriving", fileAcked } : { kind: "none" };
   }
   return segmentCoverage(rows, reported).fileAck
     ? { kind: "held", spans: spansFromRows(rows) }
-    : { kind: "arriving" };
+    : { kind: "arriving", fileAcked };
 }
 
 /**
@@ -297,6 +298,7 @@ const OUTCOME_SEVERITY: Partial<Record<OwnTakeOutcome["kind"], number>> = {
   saved: 0,
   "partly-saved": 1,
   "not-recorded": 2,
+  failed: 3,
 };
 
 function coverageOutcome(
@@ -311,6 +313,9 @@ function coverageOutcome(
     state ? takeLengthMs(state, snapshot) : 0,
     state ? consentLeadMs(state, me.consented_wall_ms) : 0,
   );
+  if (coverage.kind === "none" && coverage.takeMs > 0) {
+    return { kind: "not-recorded", take: takeIndex + 1 };
+  }
   if (coverage.kind !== "partial") {
     return { kind: "saved" };
   }
@@ -386,7 +391,11 @@ export function ownTakeOutcome(input: {
       return coverageOutcome(server.spans, state, snapshot, me, takeIndex);
     }
     if (server.kind === "arriving") {
-      return PENDING;
+      // Rows the host never acknowledged and a device with nothing to send:
+      // the copy the report promised cannot arrive.
+      return server.fileAcked === 0 && local.kind === "read" && local.settled
+        ? { kind: "failed" }
+        : PENDING;
     }
     if (local.kind === "unreadable") {
       // The upload pass reads the same device store the scan does, so for a

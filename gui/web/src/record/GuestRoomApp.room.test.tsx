@@ -637,7 +637,16 @@ describe("GuestRoomApp in the room", () => {
         kind: "read",
         found: true,
         settled: true,
-        takes: new Map([[0, { segments: 1, spans: [], unsent: true }]]),
+        takes: new Map([
+          [
+            0,
+            {
+              segments: 1,
+              spans: [{ startMs: 0, durationMs: 60_000 }],
+              unsent: true,
+            },
+          ],
+        ]),
       },
       upload: {
         acked: 3,
