@@ -14,7 +14,6 @@ type SaveIndicatorBase = {
   kept?: boolean;
   savedAt?: number;
   savedAtMs?: number;
-  compact?: boolean;
   action?: { kind: "retry" | "attention"; run: () => void };
   onDownload?: (signal: AbortSignal) => void | Promise<void>;
 };
@@ -163,7 +162,7 @@ function Words({ props, name }: { props: SaveIndicatorProps; name: string }) {
 }
 
 export function SaveIndicator(props: SaveIndicatorProps) {
-  const { state, justSaved, compact } = props;
+  const { state, justSaved } = props;
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelId = useId();
   const [open, setOpen] = useState(false);
@@ -174,7 +173,6 @@ export function SaveIndicator(props: SaveIndicatorProps) {
     "sys-save",
     `sys-save--${modifier}`,
     justSaved && state === "saved" ? "sys-save--just" : "",
-    compact ? "sys-save--compact" : "",
   ]
     .filter(Boolean)
     .join(" ");
