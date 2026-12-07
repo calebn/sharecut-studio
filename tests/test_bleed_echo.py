@@ -298,6 +298,8 @@ def test_audition_context_reports_echo_risk_with_a_listen_at_the_strongest_examp
     assert hyp["severity"] == "warn"
     assert hyp["evidence"]["lag_ms"] == pytest.approx(3.0, abs=0.25)
     assert hyp["evidence"]["level_db"] == pytest.approx(-18.0, abs=1.5)
+    # Measured over the stems' analysis span, not the 3.0-6.0 s window a render covers.
+    assert (hyp["evidence"]["span_start"], hyp["evidence"]["span_end"]) == (0.0, 20.0)
     assert hyp["next"]["fix"] == {"skill": "podcast-mute-bleed", "autonomy": "needs_approval"}
     assert hyp["next"]["tools"] == ["play_compose_tool", "apply_transcript_gate_tool"]
     warning = next(w for w in ctx["warnings"] if w.startswith("echo_risk:"))
