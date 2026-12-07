@@ -1,5 +1,5 @@
 import { isTauri } from "@tauri-apps/api/core";
-import { type RefObject, useRef, useState } from "react";
+import { type RefObject, useLayoutEffect, useRef, useState } from "react";
 import { storageSentence } from "../state/storageHealth";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
@@ -144,6 +144,21 @@ export function SavePopover({
   const { title, body } = words(props);
   const { action } = props;
   const onDownload = offersCopy(props) ? props.onDownload : undefined;
+
+  const actionKind = action?.kind;
+  const hasDownload = onDownload !== undefined;
+  useLayoutEffect(() => {
+    if (!open) return;
+    const active = document.activeElement;
+    if (active && active !== document.body) return;
+    const hasActions = actionKind !== undefined || hasDownload;
+    const target = hasActions
+      ? firstRef.current
+      : document
+          .getElementById(panelId)
+          ?.querySelector<HTMLElement>(".dialog-close");
+    target?.focus({ preventScroll: true });
+  }, [open, actionKind, hasDownload, panelId]);
 
   const runAction = () => {
     if (!action) return;
