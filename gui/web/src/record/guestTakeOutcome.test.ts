@@ -367,6 +367,67 @@ describe("ownTakeOutcome across takes", () => {
     });
   });
 
+  it("reads a late joiner's full take as saved after a later consent re-stamps them", () => {
+    const local = spanLocal([[0, [{ startMs: 300_000, durationMs: 300_000 }]]]);
+    const base = {
+      snapshot: windows([[0, 600_000]]),
+      upload: acked([[0, 1]]),
+      local,
+    };
+    expect(
+      outcomeOf({ ...base, me: { ...me, consented_wall_ms: 710_000 } }),
+    ).toEqual({ kind: "saved" });
+    expect(
+      outcomeOf({ ...base, me: { ...me, consented_wall_ms: null } }),
+    ).toEqual({ kind: "saved" });
+  });
+
+  it("keeps a take partly saved when the mic died 40 s into it and the guest consented again for the next take", () => {
+    expect(
+      outcomeOf({
+        snapshot: windows([
+          [0, 60_000],
+          [100_000, 160_000],
+          [200_000, 260_000],
+        ]),
+        me: { ...me, consented_wall_ms: 205_000 },
+        upload: acked([
+          [0, 1],
+          [1, 1],
+          [2, 1],
+        ]),
+        local: spanLocal([
+          [0, [{ startMs: 0, durationMs: 60_000 }]],
+          [1, [{ startMs: 0, durationMs: 40_000 }]],
+          [2, [{ startMs: 0, durationMs: 60_000 }]],
+        ]),
+      }),
+    ).toEqual({
+      kind: "partly-saved",
+      take: 2,
+      keptSec: 40,
+      takeSec: 60,
+      missingSec: 20,
+    });
+  });
+
+  it("keeps a take partly saved when the guest consented before it and the first audio is 20 s late", () => {
+    expect(
+      outcomeOf({
+        snapshot: windows([[100_000, 160_000]]),
+        me: { ...me, consented_wall_ms: 50_000 },
+        upload: acked([[0, 1]]),
+        local: spanLocal([[0, [{ startMs: 20_000, durationMs: 40_000 }]]]),
+      }),
+    ).toEqual({
+      kind: "partly-saved",
+      take: 1,
+      keptSec: 40,
+      takeSec: 60,
+      missingSec: 20,
+    });
+  });
+
   it("reports the worst take, so an unrecorded earlier take is not hidden by a good later one", () => {
     expect(
       outcomeOf({
