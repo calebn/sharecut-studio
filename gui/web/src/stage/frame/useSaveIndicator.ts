@@ -100,10 +100,15 @@ export function useSaveIndicator(): SaveIndicatorProps | null {
   const previous = useRef<SaveState["kind"] | null>(null);
   const kind = state?.kind ?? null;
   useEffect(() => {
+    setSavedAtMs(undefined);
+    previous.current = null;
+  }, [projectPath]);
+  useEffect(() => {
     const before = previous.current;
     previous.current = kind;
     if (kind !== "saved") {
       setJustSaved(false);
+      setSavedAtMs(undefined);
       return;
     }
     if (before !== "saving") return;
