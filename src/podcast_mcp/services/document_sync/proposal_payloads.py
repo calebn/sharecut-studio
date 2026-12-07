@@ -130,14 +130,6 @@ class ProposeChapterPayload(BaseModel):
     url: str | None = None
     reason: str = ""
 
-    @field_validator("title")
-    @classmethod
-    def _non_empty_title(cls, value: str) -> str:
-        stripped = value.strip()
-        if not stripped:
-            raise ValueError("chapter title must be non-empty")
-        return stripped
-
     @model_validator(mode="after")
     def _end_not_before_time(self) -> ProposeChapterPayload:
         if self.end is not None and self.end < self.time:

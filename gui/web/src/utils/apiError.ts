@@ -12,6 +12,8 @@ export const PROXY_ARTIFACT_DAMAGED_CODE = "proxy_artifact_damaged";
 export const CUT_SCOPE_CHANGED_CODE = "cut_scope_changed";
 export const SEGMENT_TIMELINE_CHANGED_CODE = "segment_timeline_changed";
 export const CLIENT_OUTDATED_CODE = "client_outdated";
+export const CHAPTER_TITLE_REQUIRED_CODE = "chapter_title_required";
+export const CHAPTER_TIME_TAKEN_CODE = "chapter_time_taken";
 
 export const TRANSCRIPT_REFINE_PLAIN =
   "The transcript isn't checked yet. Check it, then try again.";
@@ -73,6 +75,14 @@ export class ApiError extends Error {
 export function isRefineGate(error: unknown): boolean {
   return (
     error instanceof ApiError && error.code === TRANSCRIPT_REFINE_REQUIRED_CODE
+  );
+}
+
+export function isChapterRefusal(err: unknown): err is ApiError {
+  return (
+    err instanceof ApiError &&
+    (err.code === CHAPTER_TITLE_REQUIRED_CODE ||
+      err.code === CHAPTER_TIME_TAKEN_CODE)
   );
 }
 

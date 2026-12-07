@@ -15,6 +15,7 @@ import { deferred } from "../test/deferred";
 import { minimalProject, sampleComment } from "../test/fixtures";
 import type { HistoryEntryId, SocialClipView } from "../types/project";
 import { StatusLiveRegion } from "../ui/StatusLiveRegion";
+import { ApiError } from "../utils/apiError";
 import { movedMarker } from "./laneMarkers";
 import { LiveMarkerLane, MarkerLaneHost } from "./MarkerLaneHost";
 import { markerLaneHeight, markerRows } from "./timelineMetrics";
@@ -353,7 +354,7 @@ describe("marker lane regression contracts", () => {
         message: "Add already in progress",
         tone: "error",
       });
-      expect(useDawStore.getState().statusAnnouncementSeq).toBe(before + 2);
+      expect(useDawStore.getState().statusAnnouncementSeq).toBe(before + 1);
     } finally {
       await act(async () => {
         pending.resolve(null);
@@ -373,13 +374,13 @@ describe("marker lane regression contracts", () => {
     await act(async () => pending.resolve(null));
 
     expect(useDawStore.getState().statusAnnouncement).toBe(
-      "Chapter added at 10.0s",
+      "Added Opening at 0:10",
     );
     expect(screen.getByRole("status")).toHaveTextContent(
-      "Chapter added at 10.0s",
+      "Added Opening at 0:10",
     );
     expect(useDawStore.getState().feedbackToast).toMatchObject({
-      message: "Chapter added at 10.0s",
+      message: "Added Opening at 0:10",
       tone: "status",
     });
     expect(useDawStore.getState().statusAnnouncementSeq).toBe(before + 1);
@@ -403,7 +404,7 @@ describe("marker lane regression contracts", () => {
     expect(screen.getByRole("status")).toHaveTextContent(
       "Add chapter failed: disk full",
     );
-    expect(useDawStore.getState().statusAnnouncementSeq).toBe(before + 2);
+    expect(useDawStore.getState().statusAnnouncementSeq).toBe(before + 1);
   });
 
   it.each(["resolve", "reject"])(
@@ -686,4 +687,97 @@ describe("marker lane regression contracts", () => {
       ).toMatchObject({ start, end });
     },
   );
+
+  describe("a dragged chapter keeps one chapter per second", () => {
+    function dragIntro(holderAt: number) {
+      const chapters = [
+        { time: 2, title: "Intro" },
+        { time: holderAt, title: "Topic" },
+      ];
+      act(() =>
+        useDawStore
+          .getState()
+          .hydrate("/tmp/marker-a.json", { ...minimalProject(), chapters }),
+      );
+      const view = render(
+        <LiveMarkerLane {...base} chapters={chapters} selected={["2-Intro"]} />,
+      );
+      const intro = screen.getByRole("button", { name: /^Chapter Intro,/ });
+      intro.focus();
+      fireEvent.keyDown(intro, { key: "ArrowRight", shiftKey: true });
+      fireEvent.keyUp(intro, { key: "ArrowRight" });
+      return { view };
+    }
+
+    beforeEach(() => {
+      vi.mocked(api.updateChapter).mockReset();
+    });
+
+    it("refuses a move into a held second without a request and puts the flag back", async () => {
+      const { view } = dragIntro(3.2);
+      await waitFor(() =>
+        expect(useDawStore.getState().statusAnnouncement).toBe(
+          "Topic already starts at 0:03",
+        ),
+      );
+      expect(api.updateChapter).not.toHaveBeenCalled();
+      expect(useDawStore.getState().feedbackToast).toMatchObject({
+        tone: "status",
+      });
+      expect(useDawStore.getState().selection).toEqual({
+        kind: "chapter",
+        id: "Intro",
+        time: 2,
+      });
+      await waitFor(() =>
+        expect(
+          screen
+            .getByRole("button", { name: /^Chapter Intro,/ })
+            .getAttribute("aria-label"),
+        ).toBe("Chapter Intro, 0:02.0"),
+      );
+      view.unmount();
+    });
+
+    it("saves a move to a free second once", async () => {
+      vi.mocked(api.updateChapter).mockResolvedValue(undefined);
+      const { view } = dragIntro(4.2);
+      await waitFor(() => expect(api.updateChapter).toHaveBeenCalledOnce());
+      expect(api.updateChapter).toHaveBeenCalledWith(
+        "/tmp/marker-a.json",
+        2,
+        "Intro",
+        3,
+        "Intro",
+      );
+      view.unmount();
+    });
+
+    it("announces a server refusal and leaves no unhandled rejection", async () => {
+      vi.mocked(api.updateChapter).mockRejectedValue(
+        new ApiError("Other already starts at 0:03", "chapter_time_taken", 400),
+      );
+      const { view } = dragIntro(4.2);
+      await waitFor(() =>
+        expect(useDawStore.getState().statusAnnouncement).toBe(
+          "Other already starts at 0:03",
+        ),
+      );
+      expect(useDawStore.getState().feedbackToast).toMatchObject({
+        tone: "status",
+      });
+      view.unmount();
+    });
+
+    it("says another failure as a failed move", async () => {
+      vi.mocked(api.updateChapter).mockRejectedValue(new Error("disk full"));
+      const { view } = dragIntro(4.2);
+      await waitFor(() =>
+        expect(useDawStore.getState().statusAnnouncement).toBe(
+          "Move chapter failed: disk full",
+        ),
+      );
+      view.unmount();
+    });
+  });
 });

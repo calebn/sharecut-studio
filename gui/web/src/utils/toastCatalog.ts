@@ -12,11 +12,8 @@ export const TOAST_COPY = {
     `${action} failed: ${detail}`,
   "api.redidGuestChange": "Redid a guest's change.",
   "api.undidGuestChange": "Undid a guest's change.",
-  "chapters.added": (atSec: number) => `Chapter added at ${atSec.toFixed(1)}s`,
   "chapters.addedAt": (title: string, clock: string) =>
     `Added ${title} at ${clock}`,
-  "chapters.adding": (atSec: number) =>
-    `Adding chapter at ${atSec.toFixed(1)}s…`,
   "chapters.needsTitle": (kept: string) =>
     kept ? `A chapter needs a title. Kept ${kept}` : "A chapter needs a title",
   "chapters.notRestored": (title: string, holder: string, clock: string) =>

@@ -495,8 +495,8 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             handler=markers.update_chapter,
             guest=ReviewRole.EDITOR,
             gui=GUI_SENT,
-            mcp=named(GENERIC_MCP),
-            cli=named(GENERIC_CLI),
+            mcp=named("update_chapter_tool", GENERIC_MCP),
+            cli=named("podcast edit update-chapter", GENERIC_CLI),
         ),
         "DeleteChapter": CommandSpec(
             payload=p.DeleteChapterPayload,

@@ -81,6 +81,7 @@ TOOL_TIMEBASE: dict[str, TimebaseKind] = {
     "ingest_suggest_alignment_tool": "source",
     "ingest_verify_alignment_tool": "timeline",
     "add_chapter_tool": "timeline",
+    "update_chapter_tool": "timeline",
     "feed_read": "na",
     "feed_set": "na",
     "feed_unset": "na",

@@ -1,0 +1,30 @@
+{
+  "about": "Chapter edit refusals: code and exact message, shared by edits/chapter_rules.py and gui/web/src/utils/chapterRules.ts. id null = add; otherwise update of that row. refused null = allowed.",
+  "chapters": [
+    { "id": "a", "at": 0, "title": "Cold open" },
+    { "id": "b", "at": 312.4, "title": "The old mill" },
+    { "id": "c", "at": 600.1, "title": "" },
+    { "id": "d", "at": 900.2, "title": "Legacy A" },
+    { "id": "e", "at": 900.7, "title": "Legacy B" },
+    { "id": "f", "at": 3725.3, "title": "Late" }
+  ],
+  "cases": [
+    { "name": "add into a held second", "id": null, "at": 312.94, "title": "New", "refused": { "code": "chapter_time_taken", "message": "The old mill already starts at 5:12" } },
+    { "name": "add at the next printed second", "id": null, "at": 312.95, "title": "New", "refused": null },
+    { "name": "add a blank title", "id": null, "at": 10, "title": "   ", "refused": { "code": "chapter_title_required", "message": "A chapter needs a title" } },
+    { "name": "title is checked before time", "id": null, "at": 312.4, "title": "", "refused": { "code": "chapter_title_required", "message": "A chapter needs a title" } },
+    { "name": "a blank holder is A chapter", "id": null, "at": 600.4, "title": "X", "refused": { "code": "chapter_time_taken", "message": "A chapter already starts at 10:00" } },
+    { "name": "a legacy pair names the earlier", "id": null, "at": 900.5, "title": "X", "refused": { "code": "chapter_time_taken", "message": "Legacy A already starts at 15:00" } },
+    { "name": "hours in the clock", "id": null, "at": 3725.9, "title": "X", "refused": { "code": "chapter_time_taken", "message": "Late already starts at 1:02:05" } },
+    { "name": "just under a half tenth stays in second 0", "id": null, "at": 0.049, "title": "X", "refused": { "code": "chapter_time_taken", "message": "Cold open already starts at 0:00" } },
+    { "name": "0.95 prints as 0:01", "id": null, "at": 0.95, "title": "X", "refused": null },
+    { "name": "retime inside its own legacy second", "id": "d", "at": 900.9, "title": "Legacy A", "refused": null },
+    { "name": "retime into another second", "id": "a", "at": 312.0, "title": "Cold open", "refused": { "code": "chapter_time_taken", "message": "The old mill already starts at 5:12" } },
+    { "name": "retime a legacy chapter into another held second", "id": "e", "at": 3725.0, "title": "Legacy B", "refused": { "code": "chapter_time_taken", "message": "Late already starts at 1:02:05" } },
+    { "name": "retime within its own second", "id": "a", "at": 0.04, "title": "Cold open", "refused": null },
+    { "name": "retime to a free second", "id": "b", "at": 400, "title": "The old mill", "refused": null },
+    { "name": "clear a title", "id": "b", "at": 312.4, "title": "  ", "refused": { "code": "chapter_title_required", "message": "A chapter needs a title. Kept The old mill" } },
+    { "name": "a legacy blank title may stay blank while it moves", "id": "c", "at": 601.5, "title": "", "refused": null },
+    { "name": "name a legacy blank chapter", "id": "c", "at": 600.1, "title": "Ads", "refused": null }
+  ]
+}

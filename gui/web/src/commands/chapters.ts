@@ -1,7 +1,16 @@
 import { addChapter } from "../api";
 import { useDawStore } from "../state/dawStore";
-import { errorMessage } from "../utils/apiError";
+import { errorMessage, isChapterRefusal } from "../utils/apiError";
+import {
+  chapterClock,
+  chapterEditRefusal,
+  chapterInSecond,
+  nextChapterTitle,
+  type TimedChapter,
+  timedChapters,
+} from "../utils/chapterRules";
 import { toastCopy } from "../utils/toastCatalog";
+import { deliverChapterAdd } from "./deliverChapterAdd";
 import { registerCommand } from "./execute";
 import { hostProjectGate } from "./host";
 import type { ExecuteResult } from "./types";
@@ -20,33 +29,52 @@ export function registerChapterCommands(): void {
       if (blocked) {
         return blocked;
       }
-      if (
-        "title" in args &&
-        (typeof args.title !== "string" || args.title.trim() === "")
-      ) {
-        return { status: "disabled", reason: "Chapter name is required" };
-      }
       const store = useDawStore.getState();
+      const adder = deliverChapterAdd();
+      if (
+        store.stage === "deliver" &&
+        args.atTime == null &&
+        !("title" in args) &&
+        adder
+      ) {
+        adder();
+        return { status: "ok" };
+      }
       if (store.chapterAddPending) {
         return { status: "disabled", reason: "Add already in progress" };
       }
-      store.setChapterAddPending(true);
       const {
         playheadSec: playhead,
         projectEpoch,
         projectPath,
-      } = useDawStore.getState();
+        project,
+      } = store;
       const at = Number(args.atTime);
       const atSec = args.atTime != null && Number.isFinite(at) ? at : playhead;
+      const chapters = timedChapters(project?.chapters ?? []);
       const title =
-        typeof args.title === "string"
-          ? args.title.trim()
-          : `Chapter ${atSec.toFixed(1)}s`;
+        "title" in args
+          ? typeof args.title === "string"
+            ? args.title.trim()
+            : ""
+          : nextChapterTitle(chapters);
+      const selectHolder = (holder: TimedChapter | null | undefined) => {
+        if (holder)
+          useDawStore.getState().setSelection({
+            kind: "chapter",
+            id: holder.title,
+            time: holder.at,
+          });
+      };
+      const held = chapterEditRefusal(chapters, { at: atSec, title });
+      if (held) {
+        store.announceStatus(held.message);
+        selectHolder(held.holder);
+        return { status: "disabled", reason: held.message, told: true };
+      }
+      store.setChapterAddPending(true);
       const sameProject = () =>
         useDawStore.getState().projectEpoch === projectEpoch;
-      useDawStore
-        .getState()
-        .announceStatus(toastCopy("chapters.adding", atSec));
       try {
         const undo = await addChapter(projectPath, atSec, title);
         if (!sameProject()) {
@@ -59,16 +87,29 @@ export function registerChapterCommands(): void {
         });
         useDawStore
           .getState()
-          .announceStatus(toastCopy("chapters.added", atSec), { undo });
+          .announceStatus(
+            toastCopy("chapters.addedAt", title, chapterClock(atSec)),
+            { undo },
+          );
         return { status: "ok" };
       } catch (err) {
         const reason = errorMessage(err);
         if (sameProject()) {
-          useDawStore
-            .getState()
-            .announceStatus(toastCopy("action.failed", "Add chapter", reason), {
-              tone: "error",
-            });
+          const current = useDawStore.getState();
+          if (isChapterRefusal(err)) {
+            current.announceStatus(err.message);
+            selectHolder(
+              chapterInSecond(
+                timedChapters(current.project?.chapters ?? []),
+                atSec,
+              ),
+            );
+          } else {
+            current.announceStatus(
+              toastCopy("action.failed", "Add chapter", reason),
+              { tone: "error" },
+            );
+          }
         }
         return { status: "disabled", reason, told: true };
       } finally {

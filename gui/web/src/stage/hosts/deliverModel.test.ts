@@ -96,6 +96,33 @@ describe("chapterOps", () => {
       ]).map((op) => op.kind),
     ).toEqual(["delete", "add"]);
   });
+
+  it("sends deletes, then updates, then adds", () => {
+    expect(
+      chapterOps(chapters, [
+        { id: "new-0", at: 0.4, title: "Hello" },
+        { id: "ch-1", at: 400, title: "The old mill" },
+      ]).map((op) => op.kind),
+    ).toEqual(["delete", "update", "add"]);
+  });
+
+  it("updates a chapter out of a second before an add takes it", () => {
+    expect(
+      chapterOps(chapters, [
+        { ...coldOpen, at: 30 },
+        { id: "new-0", at: 0, title: "Chapter 3" },
+        oldMill,
+      ]),
+    ).toEqual([
+      {
+        kind: "update",
+        from: { at: coldOpen.at, title: coldOpen.title },
+        at: 30,
+        title: coldOpen.title,
+      },
+      { kind: "add", at: 0, title: "Chapter 3" },
+    ]);
+  });
 });
 
 describe("clipOps", () => {

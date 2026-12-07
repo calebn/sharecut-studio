@@ -81,6 +81,8 @@ def test_guest_message_table_entries_are_safe_actionable_and_path_free() -> None
         "sign_in_required",
         "passkey_registration_challenge_invalid",
         "passkey_authentication_challenge_invalid",
+        "chapter_title_required",
+        "chapter_time_taken",
     ):
         assert required_code in _GUEST_MESSAGES
         assert guest_message_for_code(required_code) != GENERIC_GUEST_MESSAGE

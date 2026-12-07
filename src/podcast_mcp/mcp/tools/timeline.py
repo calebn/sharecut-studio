@@ -6,7 +6,7 @@ from mcp.server import MCPServer
 
 from podcast_mcp.mcp.args import JsonObject, JsonObjectList
 from podcast_mcp.mcp.serialize import to_json
-from podcast_mcp.mcp.tools._pending_ops import add_chapter_tool as add_chapter_tool
+from podcast_mcp.mcp.tools._chapter_tools import add_chapter_tool, update_chapter_tool
 from podcast_mcp.models import Clip, EditMode, FadeCurve
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import (
@@ -1036,6 +1036,7 @@ def register(mcp: MCPServer) -> None:
         extract_room_tone_bed_tool,
         clear_extracted_room_tone_bed_tool,
         add_chapter_tool,
+        update_chapter_tool,
         remove_chapter_tool,
         list_chapters_tool,
         check_loudness_tool,

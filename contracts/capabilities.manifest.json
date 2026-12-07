@@ -2846,6 +2846,7 @@
           "render_status_tool",
           "fill_with_room_tone_tool",
           "add_chapter_tool",
+          "update_chapter_tool",
           "remove_chapter_tool",
           "list_chapters_tool",
           "check_loudness_tool",
