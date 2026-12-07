@@ -1,16 +1,95 @@
-"""Disposable Studio proof of the already-reviewed same-layout segment replacement."""
+"""Disposable Studio proof of the already-reviewed same-layout segment replacement.
+
+It must stay importable without the dev extras, because the e2e job installs only the gui extra.
+"""
 
 from __future__ import annotations
 
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 
-from tests.test_segment_update_entrypoints import _mix_pcm, _real_version
-
+from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.engines.ffmpeg.runtime import resolve_ffmpeg
-from podcast_mcp.models import Clip, EpisodeProject, MediaAsset, Track, load_project, save_project
+from podcast_mcp.engines.play_audit import premix_path
+from podcast_mcp.models import (
+    Clip,
+    EpisodeProject,
+    MediaAsset,
+    Track,
+    TrackRole,
+    load_project,
+    save_project,
+)
+from podcast_mcp.pipeline import steps
+from podcast_mcp.segments.model import (
+    SEGMENT_JSON,
+    MediaEntry,
+    SegmentClip,
+    SegmentFile,
+    segment_id_for,
+    segment_json,
+)
+from podcast_mcp.segments.store import SegmentStore, sha256_file
 from podcast_mcp.services.document_sync import submit_segment_insert
+
+
+def _real_version(root: Path, frequency: int) -> SegmentFile:
+    root.mkdir()
+    audio = root / "clip-01.flac"
+    subprocess.run(
+        [
+            resolve_ffmpeg(),
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            f"sine=frequency={frequency}:duration=2:sample_rate=48000",
+            "-ac",
+            "1",
+            str(audio),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    name = "Season intro"
+    segment = SegmentFile(
+        id=segment_id_for(name),
+        name=name,
+        kind="intro",
+        role=TrackRole.INTRO,
+        clips=[SegmentClip(audio=audio.name, offset_sec=0, duration_sec=2, fade_in_ms=15)],
+        media={audio.name: MediaEntry(sha256=sha256_file(audio), bytes=audio.stat().st_size)},
+    )
+    (root / SEGMENT_JSON).write_text(segment_json(segment), encoding="utf-8")
+    result = SegmentStore().add(root)
+    return SegmentStore().get(result.id, result.version)
+
+
+def _mix_pcm(project: EpisodeProject, proof: Path) -> bytes:
+    defaults = load_defaults()
+    steps.assemble_timeline(project, defaults)
+    steps.mix_with_music(project, defaults)
+    shutil.copyfile(premix_path(project), proof)
+    return subprocess.run(
+        [
+            resolve_ffmpeg(),
+            "-v",
+            "error",
+            "-i",
+            str(proof),
+            "-f",
+            "s16le",
+            "-ac",
+            "1",
+            "-ar",
+            "48000",
+            "pipe:1",
+        ],
+        check=True,
+        capture_output=True,
+    ).stdout
 
 
 def create(root: Path, copies: int) -> Path:

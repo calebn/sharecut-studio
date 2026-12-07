@@ -2,16 +2,15 @@ from __future__ import annotations
 
 import json
 import shutil
-import subprocess
 from pathlib import Path
 
 import pytest
+from tests.segment_update_gui_fixture import _mix_pcm, _real_version
 from typer.testing import CliRunner
 
 from podcast_mcp.cli.main import app
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.engines.ffmpeg.runtime import resolve_ffmpeg
-from podcast_mcp.engines.play_audit import premix_is_stale, premix_path
+from podcast_mcp.engines.play_audit import premix_is_stale
 from podcast_mcp.mcp.tools.history import history_undo
 from podcast_mcp.mcp.tools.segments import segment_update_tool
 from podcast_mcp.models import (
@@ -19,80 +18,13 @@ from podcast_mcp.models import (
     EpisodeProject,
     MediaAsset,
     Track,
-    TrackRole,
     load_project,
     save_project,
 )
-from podcast_mcp.pipeline import steps
-from podcast_mcp.segments.model import (
-    SEGMENT_JSON,
-    MediaEntry,
-    SegmentClip,
-    SegmentFile,
-    segment_id_for,
-    segment_json,
-)
-from podcast_mcp.segments.store import SegmentStore, sha256_file
+from podcast_mcp.segments.store import sha256_file
 from podcast_mcp.services.document_sync import submit_segment_insert
 
 runner = CliRunner()
-
-
-def _real_version(root: Path, frequency: int) -> SegmentFile:
-    root.mkdir()
-    audio = root / "clip-01.flac"
-    subprocess.run(
-        [
-            resolve_ffmpeg(),
-            "-y",
-            "-f",
-            "lavfi",
-            "-i",
-            f"sine=frequency={frequency}:duration=2:sample_rate=48000",
-            "-ac",
-            "1",
-            str(audio),
-        ],
-        check=True,
-        capture_output=True,
-    )
-    name = "Season intro"
-    segment = SegmentFile(
-        id=segment_id_for(name),
-        name=name,
-        kind="intro",
-        role=TrackRole.INTRO,
-        clips=[SegmentClip(audio=audio.name, offset_sec=0, duration_sec=2, fade_in_ms=15)],
-        media={audio.name: MediaEntry(sha256=sha256_file(audio), bytes=audio.stat().st_size)},
-    )
-    (root / SEGMENT_JSON).write_text(segment_json(segment), encoding="utf-8")
-    result = SegmentStore().add(root)
-    return SegmentStore().get(result.id, result.version)
-
-
-def _mix_pcm(project: EpisodeProject, proof: Path) -> bytes:
-    defaults = load_defaults()
-    steps.assemble_timeline(project, defaults)
-    steps.mix_with_music(project, defaults)
-    shutil.copyfile(premix_path(project), proof)
-    return subprocess.run(
-        [
-            resolve_ffmpeg(),
-            "-v",
-            "error",
-            "-i",
-            str(proof),
-            "-f",
-            "s16le",
-            "-ac",
-            "1",
-            "-ar",
-            "48000",
-            "pipe:1",
-        ],
-        check=True,
-        capture_output=True,
-    ).stdout
 
 
 def test_update_preview_cli_mcp_and_one_document_undo(

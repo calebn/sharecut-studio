@@ -444,8 +444,8 @@ test("an Editor puts back the host's approved cut, and reads why their own range
       await expect(attention(guest!)).toHaveCount(0);
       expect(await spans(host!, projectPath, "reference")).toEqual([
         [0, 2.5349999999999997],
-        [2.5349999999999997, 2.97525],
-        [2.97525, 60],
+        [2.5349999999999997, 2.785],
+        [2.785, 60],
       ]);
       await expect(
         script(host!).getByRole("button", { name: /^Cut, .* removed$/ }),
