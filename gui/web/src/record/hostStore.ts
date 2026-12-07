@@ -19,7 +19,7 @@ export type HostPreRoll = {
   armedAtMs: number;
 };
 
-export type RecordHostState = {
+type RecordHostState = {
   /** Kept here, not in a component, so a Stage switch or an unmount never loses the Start. */
   preRoll: HostPreRoll | null;
   setPreRoll: (preRoll: HostPreRoll | null) => void;

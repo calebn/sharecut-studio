@@ -632,10 +632,6 @@ describe("CommandPalette", () => {
 
     it("greys Pause recording with no room, enables it live when a room arrives and greys it again when the room ends", async () => {
       const user = userEvent.setup();
-      const setSnapshot = vi.spyOn(
-        useRecordHostStore.getState(),
-        "setSnapshot",
-      );
       renderPalette();
       await waitForDialogFocus();
       await user.keyboard("pause recording");
@@ -646,7 +642,7 @@ describe("CommandPalette", () => {
       await user.keyboard("{Enter}");
       expect(submitHostRecordTransport).not.toHaveBeenCalled();
       expect(useDawStore.getState().chrome.commandPaletteOpen).toBe(true);
-      expect(setSnapshot).not.toHaveBeenCalled();
+      expect(useRecordHostStore.getState().snapshot).toBeNull();
       expect(useRecordHostStore.getState().micLive).toBe(false);
 
       act(() => useRecordHostStore.getState().setSnapshot(lobby));
@@ -654,6 +650,20 @@ describe("CommandPalette", () => {
 
       act(() => useRecordHostStore.getState().markEnded("room1"));
       expect(row()).toHaveAttribute("aria-disabled", "true");
+    });
+
+    it("runs Pause recording while the host socket is down and never writes the room or opens the mic", async () => {
+      useRecordHostStore.setState({ connected: false });
+      const user = userEvent.setup();
+      renderPalette();
+      await waitForDialogFocus();
+      await user.keyboard("pause recording");
+      const row = screen.getByRole("option", { name: /^Pause recording/ });
+      expect(row).not.toHaveAttribute("aria-disabled");
+      await user.keyboard("{Enter}");
+      expect(submitHostRecordTransport).toHaveBeenCalledTimes(1);
+      expect(useRecordHostStore.getState().snapshot).toBeNull();
+      expect(useRecordHostStore.getState().micLive).toBe(false);
     });
   });
 

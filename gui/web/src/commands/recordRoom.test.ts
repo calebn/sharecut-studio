@@ -241,20 +241,41 @@ describe("record room commands", () => {
     expect(useDawStore.getState().statusAnnouncement).toBe("Guest link copied");
   });
 
-  it.each([true, false])(
-    "refuses to copy a guest link with no room (connected %s)",
-    async (connected) => {
-      useRecordHostStore.setState({ connected });
-      expect(
-        await execute("record.copyGuestLink", {}, { skipWhen: true }),
-      ).toEqual({
+  it("refuses to copy a guest link when the socket is up and there is no room", async () => {
+    useRecordHostStore.setState({ connected: true });
+    expect(
+      await execute("record.copyGuestLink", {}, { skipWhen: true }),
+    ).toEqual({ status: "disabled", reason: "Create a record room first." });
+    expect(api.loadState).not.toHaveBeenCalled();
+    expect(api.listShares).not.toHaveBeenCalled();
+    expect(writeText).not.toHaveBeenCalled();
+  });
+
+  describe("socket state unknown (connected false, no snapshot)", () => {
+    it("reads the server's room, copies its link and leaves the store untouched", async () => {
+      api.loadState.mockResolvedValue(room);
+      api.listShares.mockResolvedValue({
+        public_origin: "https://example.test",
+        shares: [guestRow({})],
+      });
+      expect(await execute("record.copyGuestLink")).toEqual({ status: "ok" });
+      expect(writeText).toHaveBeenCalledWith(
+        "https://example.test/rec/guest-token",
+      );
+      expect(useRecordHostStore.getState().snapshot).toBeNull();
+    });
+
+    it("refuses with the no-room reason, and no error toast, when the server has none", async () => {
+      api.loadState.mockResolvedValue(null);
+      expect(await execute("record.copyGuestLink")).toEqual({
         status: "disabled",
         reason: "Create a record room first.",
       });
       expect(api.listShares).not.toHaveBeenCalled();
       expect(writeText).not.toHaveBeenCalled();
-    },
-  );
+      expect(useRecordHostStore.getState().transportError).toBeNull();
+    });
+  });
 
   it("explains a closed guest invite instead of copying it", async () => {
     useRecordHostStore.getState().setSnapshot(room);
