@@ -218,7 +218,7 @@ Rules. Cut always removes audio and is drawn as struck text plus a hatched wavef
 |---|---|
 | Layers: Pending edits, Comments, Markers | Always on. Suggestions, comments and markers are the product; they are never hidden in Edit |
 | Layers: Volume envelope | Shown on a track when its envelope has points or when "Volume" is chosen from the clip/track ⋯ |
-| Layers: Silence shading, Snap points | Silence shading on by default and drawn lightly; snap points drawn only during a drag (where they matter); whether drags snap is the Snap toggle in the corner cluster |
+| Layers: Silence shading, Snap points | Silence shading on by default and drawn lightly; snap points drawn only during a drag (where they matter); whether drags snap is the Snap magnet in the corner cell above the track headers |
 | Layers: Prosody | Eye popover (below) |
 | Waveform scale, amplitude ±, post-fader | Eye popover; plus Shift+scroll or vertical pinch over a lane changes amplitude directly |
 | Zoom in/out, Fit | Corner zoom cluster |
@@ -229,7 +229,7 @@ Rules. Cut always removes audio and is drawn as struck text plus a hatched wavef
 
 - **Spec (eye popover):** eye icon in the corner zoom cluster opens a 240 px popover: icon toggle chips 44 px each for Prosody, Silence shading, Envelope; a 3-way segmented for waveform scale (icons: linear ramp, log curve, auto "A"); amplitude scrub field (×0.5 to ×8). Popover closes on outside click.
 - **Shared elements used:** NEW: Corner zoom cluster, NEW: Scrub field.
-- **Story to build:** `Edit/CornerControls` stories `Default`, `EyePopoverOpen`, `Phone`.
+- **Story to build:** `Edit/CornerControls` stories `Default`, `EyePopoverOpen`, `Phone`, `Phone320`; `Edit/TrackColumn` `SnapToggle`.
 
 ### MENU-PEOPLE · People menu and avatar stack
 
@@ -269,7 +269,7 @@ Rules. Cut always removes audio and is drawn as struck text plus a hatched wavef
 - **Today:** SCR-SHELL-TABLET--tablet-light.png, SCR-PHONE-TIMELINE--phone-light.png, SCR-SHELL-DESKTOP shots. Hierarchy: tools are split between the transport (desktop) and a second row (tablet/phone). Interaction cost: ten tools (Select, Blade, Comment mode, Range, Undo, Redo, Zoom ±, Add track, Import, Cut at playhead). Consistency: phone shows Select range as a dashed box, tablet as the words "Select range".
 - **Fate:** replace. Tools collapse to a two-state tool toggle; the rest become verbs, header buttons or the corner zoom cluster.
 - **Spec:**
-  - Tool toggle sits in the timeline corner box (above the track headers, 168 × 48 px): two icon buttons, Select (arrow) and Blade (blade), 32 px, segmented. V selects, B toggles Blade; holding B gives a spring-loaded Blade that returns to Select on release.
+  - The corner box above the track headers holds the Snap magnet (32 px, 44 px on touch, centred in the 3.5 rem column); Select/Blade are gone (#2294).
   - Comment mode removed: Comment is a verb on any selection and at the playhead (C).
   - Range tool removed on desktop: drag on empty lane area (or Shift-drag over clips) selects a range. Touch: long-press on a lane then drag selects a range; a range toggle (bracket icon) appears in the corner box on touch devices only.
   - Undo/Redo move to the header. Zoom moves to the corner zoom cluster. Add track and Import move under the track headers ("+"). Cut at playhead is the Split verb at the playhead (S or Mod+K).
@@ -316,7 +316,7 @@ Rules. Cut always removes audio and is drawn as struck text plus a hatched wavef
   - Lane: track color as a 3 px left edge on the header and a 6 % tint behind the lane. Clips draw as rounded 6 px rectangles in the track color with the waveform at 70 % contrast.
   - Playhead: 2 px accent line across ruler and lanes with a 10 px triangle on the ruler; on phone it is fixed at the horizontal center (existing fixed-playhead behavior) and content scrolls under it.
   - Suggestions draw in-lane as hatched regions (shared Suggestion element); applied cuts draw as Seam marks.
-  - Corner zoom cluster: bottom-right of the lanes, floating 8 px inside, a 3-button pill: Fit (arrows-out), Zoom out, Zoom in; plus the eye button and the Snap toggle (magnet; pressed while snapping is on, shown on every pointer because a finger has no Alt). 32 px buttons, 44 px on touch.
+  - Corner zoom cluster: bottom-right of the lanes, 8 px inside: Fit, Zoom out, Zoom in, the eye, Range on touch; 32 px, 44 px on touch; one row at 320 px. Snap is the magnet above the track headers at every width and frame.
   - "+" row under the last lane in the header column: 32 px button opening Import audio / Empty track / Record a take (goes to Record with "add to this project" preselected).
 - **Primary action:** select (click) on content.
 - **Anticipated next action:** after selecting, a verb; the action bar is already beside the object.
@@ -973,7 +973,7 @@ Existing vocabulary used: Stage bar (spec'd here), Transport (as Player bar), Ob
 
 **NEW: Marker lane.** One 24 px lane for chapters (flag), comments (bubble pin), social clips (bracket span). Replaces three unlabeled rows.
 
-**NEW: Corner zoom cluster.** Floating pill at the timeline's bottom-right: Fit, zoom out, zoom in, eye (view popover), Snap toggle.
+**NEW: Corner zoom cluster.** Floating pill at the timeline's bottom-right: Fit, zoom out, zoom in, eye. Snap lives in the track-header corner cell.
 
 **NEW: Readout chip.** 22 px chip above the pointer during any drag: delta and resulting value. Used for trim, fade, move, roll, envelope, level, marker drag.
 
