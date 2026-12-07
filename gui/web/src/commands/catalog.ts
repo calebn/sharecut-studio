@@ -885,7 +885,7 @@ export const COMMANDS: Record<string, CommandDef> = {
     home: true,
     when: "canManageProjects",
     notes:
-      "Host-only sheet from the app menu: Appearance, Saved in, Longest automatic join fade, Show other people's pointers, Models and Commands and shortcuts; desktop app: Cmd+, (macOS), Ctrl+, (Linux)",
+      "Host-only sheet from the app menu: Appearance, Saved in, Longest automatic join fade, Show other people's pointers, Models, and Commands and shortcuts; desktop app: Cmd+, (macOS), Ctrl+, (Linux)",
   },
   "export.deliverables": {
     id: "export.deliverables",

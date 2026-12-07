@@ -197,9 +197,9 @@ hear menu and expanded form.
 | `openProject(page, { stage? })` | Opens a project, waits for the mounted semantic Save status (when the landing stage is picked), then goes to `edit` unless told otherwise |
 | `openPanel(page, panel)` | Opens `transcript` (Edit Script), `history` (Edit sheet), `queue`, `comments` (the Review queue) or `pipeline` (Prepare) |
 | `phone.show*`, `phone.openMix` | The phone's one-at-a-time Edit surfaces (Timeline, Script), Review in place of the old Listen mode, and the Mix sheet. `phone.openMore` opens the Project menu, the nearest thing to the removed More hub |
-| `openProjectMenu`, `openProjectMenuItem`, `openProjectDialog`, `openRecordRoom` | The Project menu and the dialogs specs open (Share, Record, palette), through the menu, header or palette as each lives |
+| `openProjectMenu`, `openProjectMenuItem`, `openProjectDialog`, `openRecordRoom` | The Project menu and the dialogs specs open (Share, Record, Commands and shortcuts), through the menu, header or Commands and shortcuts as each lives |
 | `openViewPopover`, `closeViewPopover`, `setLayer`, `stepTrackHeight` | The Edit corner's eye popover (layer chips: Escape closes it alone, so a popover opened from the Tools sheet also needs `closeTools`) and the Alt+= / Alt+- track height keys |
-| `altClickSplit`, `runPaletteCommand`, `armRange`, `addTrack` | Alt-click on a lane, the command palette, the touch corner's Select range toggle and the "+" menu |
+| `altClickSplit`, `runPaletteCommand`, `armRange`, `addTrack` | Alt-click on a lane, Commands and shortcuts, the touch corner's Select range toggle and the "+" menu |
 | `setAudition(page, mode)` | The Player hear menu: Full mix, Without mix processing, Original |
 | `expandPlayer`, `collapsePlayer` | The phone Player's expanded form with skip buttons |
 

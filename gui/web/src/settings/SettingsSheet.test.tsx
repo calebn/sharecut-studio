@@ -126,7 +126,7 @@ const rowNames = (sheet: HTMLElement) =>
     );
 
 describe("SettingsHost rows", () => {
-  it("in a project lists Appearance, Saved in, the join fade limit, Collaboration, Models and Commands and shortcuts", async () => {
+  it("in a project lists Appearance, Saved in, the join fade limit, Collaboration, Models, and Commands and shortcuts", async () => {
     inProject();
     render(<Harness />);
     const sheet = await openSettings();
@@ -914,7 +914,7 @@ describe("Move…", () => {
   });
 });
 
-describe("Models and Commands and shortcuts rows", () => {
+describe("Models, and Commands and shortcuts rows", () => {
   it("closes Settings, opens Models, and returns focus to the app menu on close", async () => {
     inProject();
     const user = userEvent.setup();

@@ -51,7 +51,7 @@ const meta: Meta<typeof SettingsSheet> = {
       ...isolatedStoryParameters.docs,
       description: {
         component:
-          "Settings from the app menu: Appearance (System, Light, Dark, shared with the Project menu), Saved in with Reveal in folder and Move… (desktop app only), the episode's Longest automatic join fade (0 to 200 ms in 5 ms steps; the reset dot returns to the app default; it limits only the fades ShareCut adds at joins), and the rows that open Models and Commands and shortcuts. A 420 px sheet on the right of a desktop or tablet, a bottom sheet as tall as its rows on a phone. On Home there is no project, so Saved in, the join fade limit and Commands and shortcuts are absent. Rows act as they change; there is no Apply.",
+          "Settings from the app menu: Appearance (System, Light, Dark, shared with the Project menu), Saved in with Reveal in folder and Move… (desktop app only), the episode's Longest automatic join fade (0 to 200 ms in 5 ms steps; the reset dot returns to the app default; it limits only the fades ShareCut adds at joins), and the rows that open Models, and Commands and shortcuts. A 420 px sheet on the right of a desktop or tablet, a bottom sheet as tall as its rows on a phone. On Home there is no project, so Saved in, the join fade limit and Commands and shortcuts are absent. Rows act as they change; there is no Apply.",
       },
     },
   },

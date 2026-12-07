@@ -360,7 +360,7 @@ old build before the layout fix. Eight beta-story coverage-policy tests pass.
   committed range stays selected, because swiping a sheet away is a cancel
   (`stage/edit/useInspectorOpen.ts`).
 
-- #5061: Home Help's row that opens Commands and shortcuts still reads
+- [#5061](https://github.com/calebn/sharecut-studio/issues/5061) (D1): Home Help's row that opens Commands and shortcuts still reads
   "Shortcuts and gestures" (`home/HelpDialogView.tsx`, icon `keyboard`). The
   frozen specs disagree: `spec-review-deliver.md` line 176 names "Shortcuts and
   gestures", `design-system.md` line 156 a "Shortcuts" row, line 157 says the
@@ -368,7 +368,7 @@ old build before the layout fix. Eight beta-story coverage-policy tests pass.
   Commands and shortcuts. Pending Caleb; recommended rename to Commands and
   shortcuts.
 
-- #5061 follow-up: `spec-edit.md` line 720 opens Commands and shortcuts with
+- [#5061](https://github.com/calebn/sharecut-studio/issues/5061) (D3, unbound key and story ids): `spec-edit.md` line 720 opens Commands and shortcuts with
   Mod+Shift+P; the keymap binds only `/` and `?` (Firefox reserves Ctrl+Shift+P).
   The story ids `System/Palette` (`design-system.md` line 158) and
   `Shell/Palette` (`spec-edit.md` line 721) are `Templates/CommandPalette` in

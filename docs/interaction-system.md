@@ -27,7 +27,7 @@ Every interaction travels the same path. A rule applies at each step.
 input  →  target  →  command  →  mutation  →  feedback
 ```
 
-1. **Input** is a key, a pointer press, a touch gesture, a menu item, a palette
+1. **Input** is a key, a pointer press, a touch gesture, a menu item, a Commands and shortcuts
    row or a button. Input never changes the project. It resolves to a target
    or runs a command.
 2. **Target** is what the command acts on. It comes from an explicit argument,
@@ -35,7 +35,7 @@ input  →  target  →  command  →  mutation  →  feedback
    finds none is disabled with a reason. It never guesses and never runs
    silently.
 3. **Command** is the one place an action is defined. Buttons, menu items,
-   palette rows, keys, gestures and status chips all call the same command.
+   Commands and shortcuts rows, keys, gestures and status chips all call the same command.
 4. **Mutation** goes through the document command path and History. One user
    gesture is one undoable step.
 5. **Feedback** says what happened, in one channel, with Undo beside it when
@@ -94,7 +94,7 @@ Each thing is declared once. A second map from the same key is a bug.
    out, the bar stays on screen at the nearest edge (`sys-actions--pinned`)
    with its verbs, and gains **Show edit** (a pending edit) or **Show
    selection** (every other anchored kind) before Clear. The control runs the
-   command `view.revealSelection` (palette, no key; it changes no project, so MCP and CLI
+   command `view.revealSelection` (Commands and shortcuts, no key; it changes no project, so MCP and CLI
    have no twin; on the phone it seeks the playhead): on desktop and tablet it scrolls both axes instantly
    (`commands/timelineReveal.ts` `revealAnchor`) and never moves the playhead,
    the selection or focus; on the phone, where the view scrubs the fixed
@@ -184,7 +184,7 @@ queue still decides it through `rejectEdits`, which keeps the audio).
    the item shows the shortcut from the keymap outside the phone shell. Phone
    menus hide the visible keyboard hint while keeping the shortcut available
    to keyboard users. A disabled item carries its reason the same way a button
-   does. The palette and range command read the same availability for a
+   does. The Commands and shortcuts and range command read the same availability for a
    selected range. On a published copy, **Play range** tells the guest to ask
    the host for a live link and stays unavailable on that copy.
 5. **Menus hold choices, not state.** A menu does not host inputs or
@@ -475,7 +475,7 @@ is the count.
 ## Names
 
 1. **One label per command.** `CommandDef.label` is the visible name on the
-   button, the menu item, the palette row and the manifest. A short form for a
+   button, the menu item, Commands and shortcuts row and the manifest. A short form for a
    narrow control is `shortLabel` on the same `CommandDef`, declared once. A
    name a control takes when its state or target changes (Ignore turns into
    Restore) is a `variants` entry on the same `CommandDef`. `CommandButton` and
@@ -494,7 +494,7 @@ is the count.
 1. **One frame, one command set.** `StageFrame` renders the desktop, tablet and
    phone shells from the same stage hosts and exposes the same commands. A
    shell may hide a command behind a menu or a sheet; it never lacks a route
-   to it. The palette (`?` or `/`) reaches every command.
+   to it. The Commands and shortcuts (`?` or `/`) reaches every command.
 2. **Phone stages** are Record, Prepare, Edit, Review and Deliver, in the
    bottom tab bar. Edit switches between a Timeline and a Script surface; a
    tool or control that exists on one has a route on the other (the eye popover
@@ -596,7 +596,7 @@ not apply is answered "n/a" with the reason in the PR.
       exception.
 - [ ] It has a manifest row with every GUI surface it appears on.
 - [ ] A new noun is in the Terminology table; a new gesture is in
-      `commands/gestures.ts` (the palette's Gestures rows read it).
+      `commands/gestures.ts` (the Commands and shortcuts dialog's Gestures rows read it).
 - [ ] Marker gestures cover pending refusal, source changes before threshold, held-arrow cancellation, identical-source continuity, exact hidden-comment selection and isolated 44 px horizontal targets in the 24 px row.
 - [ ] Tests lock the command, the key, the gesture, the surface row and the
       feedback. For UI under `gui/web/`, Vitest with axe; for shells and
@@ -623,7 +623,7 @@ Locked by a test or a check today:
   (`stages/edit/FindBar.test.tsx`,
   `tracks/TrackPlaybackMeter.test.tsx`, `system/Seam.test.tsx`).
 - One label per command: the written name on every `CommandButton` and
-  `CommandMenuItem`, the palette rows and the manifest equal the catalog entry
+  `CommandMenuItem`, Commands and shortcuts rows and the manifest equal the catalog entry
   (`commands/labelParity.test.ts`).
 - The manifest `gui` column lists every surface that renders a command, and
   each row's `gates` equal the catalog `when`
@@ -671,7 +671,7 @@ consistency epic tracks them.
 | --- | --- |
 | Opening after Settings Move | After a confirmed move, the old page shows the destination and Open episode instead of a busy state. It keeps edits on that page blocked until the episode opens. |
 | Result ownership and coincident feedback | Export, in Deliver and in place, retains original start blockers, bind the returned ID, and keep bound unverified outcomes through abort or follower failure until reset. One shell transaction joins fresh chip copy and ready outcomes. Receipt failure is live-only; verified fragments alone enter the toast. Unclaimed outcomes keep their observed copy. |
-| Menus: one primitive, context menus from one descriptor | `stages/edit/CreateMenu.tsx` (hosted by `timeline/TimelineCreateMenu.tsx`) and `stages/edit/TargetChooser.tsx` (hosted by `timeline/TimelineChooser.tsx`) hand-roll `role="menu"` (in the top layer). The create menu now opens on right click and on the Menu key or Shift+F10 over a focused target (`hitRouting.ts` `openCreate`, #1793); marker buttons are focusable, while a keyboard user without a focused target reaches the create actions through the palette and keys. The touch chooser retains its open state on a lift with no pick and gives the next-action caption through the shared feedback channel (#4947 F10); the menu primitive gap remains. |
-| A selection that scrolls away keeps its bar | A multi-selected clip answers to the first of its clips that is drawn. The floating bar's Show control has no key (the command is `view.revealSelection`, palette only, by the `view.followPlayhead` precedent), and MCP and CLI have no twin because the command only moves the local view and, on the phone, seeks the local playhead. |
+| Menus: one primitive, context menus from one descriptor | `stages/edit/CreateMenu.tsx` (hosted by `timeline/TimelineCreateMenu.tsx`) and `stages/edit/TargetChooser.tsx` (hosted by `timeline/TimelineChooser.tsx`) hand-roll `role="menu"` (in the top layer). The create menu now opens on right click and on the Menu key or Shift+F10 over a focused target (`hitRouting.ts` `openCreate`, #1793); marker buttons are focusable, while a keyboard user without a focused target reaches the create actions through Commands and shortcuts and keys. The touch chooser retains its open state on a lift with no pick and gives the next-action caption through the shared feedback channel (#4947 F10); the menu primitive gap remains. |
+| A selection that scrolls away keeps its bar | A multi-selected clip answers to the first of its clips that is drawn. The floating bar's Show control has no key (the command is `view.revealSelection`, Commands and shortcuts only, by the `view.followPlayhead` precedent), and MCP and CLI have no twin because the command only moves the local view and, on the phone, seeks the local playhead. |
 | Confirms: one primitive | The model download is a Model need row (`stages/prepare/ReadyList.tsx`, the Deliver Episode file section, the Review Queue's job slot, `JobModelBanner`), not an `askConfirm`; hand fixes are asked on the Re-transcribe row. |
 | Confirms: model not downloaded | No modal. `ModelNeedRow` (`models/ModelNeedRow.tsx`) shows in place inside the job that needs the model: "Needs {what} · {size}" with **Get**, a progress bar with **Cancel**, a plain failure with **Try again**, and **Manage** for the Models sheet. It appears in the Review Queue's job slot (Find more), the Deliver Episode file section, and under the header for a job that failed for a model (`JobModelBanner`). `useModelResume` runs the stopped step again once, by itself, when the model lands; a model refused again after it landed fails the step instead of looping. In the Models sheet the same row is the 64 px list row. Focus moves to the row's Get when it appears on Deliver and stays on the row's control as Get gives way to Cancel. |

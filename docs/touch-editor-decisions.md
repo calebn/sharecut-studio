@@ -178,7 +178,7 @@ The checks (#1096) live with the code:
   command. `make generated-check` keeps its vocabulary equal to
   `TOUCH_GESTURES`, and `inputContract.manifest.test.ts` derives each
   command's column from the grammar (the create menu, the kinds' commands
-  and the palette's Gestures rows).
+  and the Commands and shortcuts dialog's Gestures rows).
 
 ### Superseded decision: Transcript word ranges follow the touch grammar
 
@@ -408,7 +408,7 @@ evidence:
 - #951: "familiar gestures paired with visible controls"
 - #958 and #963 (#961) shipped the repair; physical device acceptance stays in #960 and #301
 - docs/gui-audit-decisions.tsv: the 2026-09-30 audit trail for edit-boundary touch drag (reflow, cancel, precision)
-- #2294 (W1a): Alt-click Split is mouse only; touch has no Alt, so its visible Split equivalent is the palette and create menu until the action bar's Split verb (W1b)
+- #2294 (W1a): Alt-click Split is mouse only; touch has no Alt, so its visible Split equivalent is Commands and shortcuts and create menu until the action bar's Split verb (W1b)
 enforced-by:
 - gui/web/src/stage/dialogs/CommandPaletteView.test.tsx::lists two-finger Undo as an optional ShareCut shortcut among the gesture rows
 - gui/web/src/ui/BottomSheet.test.tsx::keeps fixed sheets closable without a resize action or drag cue
