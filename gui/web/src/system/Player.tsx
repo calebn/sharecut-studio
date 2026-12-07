@@ -121,6 +121,16 @@ export type PlayerProps = {
   expandChevron?: boolean;
   onSeekTo?: (sec: number) => void;
   onCollapse?: () => void;
+  /**
+   * What the mix pill offers: "retry" after the automatic rebuild gave up (the
+   * pill reads "Couldn't update mix"), "refresh" when the host paused the
+   * automatic rebuild and the mix is behind.
+   */
+  mixAction?: {
+    kind: "retry" | "refresh";
+    reason?: string;
+    onAction: () => void;
+  };
   /** Audio error: tries again. Shown in the bar and in the expanded form. */
   onRetry?: () => void;
   /** A chapter row was chosen. The host seeks (#2292). */

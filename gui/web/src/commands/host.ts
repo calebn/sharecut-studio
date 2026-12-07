@@ -42,7 +42,7 @@ import { type RoomKeyHandlers, roomKeys } from "../state/roomKeys";
 import { seedStudioJob } from "../state/seedStudioJob";
 import { isRangeSelection } from "../state/selection";
 import { shareUndoOpen, UNDO_STILL_OPEN } from "../state/shareUndoOpen";
-import { errorMessage } from "../utils/apiError";
+import { ApiError, errorMessage } from "../utils/apiError";
 import { projectHasSourceAudio } from "../utils/projectMedia";
 import { toastCopy } from "../utils/toastCatalog";
 import { startBounce } from "./bounceRunnerHandle";
@@ -127,16 +127,35 @@ export function registerHostCommands(): void {
       !canRefreshMix(s.projectPath, s.guestMode, s.shareCapabilities) ||
       !s.project
     ) {
-      return { status: "disabled", reason: "Refresh mix not allowed" };
+      return {
+        status: "disabled",
+        reason: "Refresh mix not allowed",
+        outcome: "failed",
+      };
     }
     if (!projectHasSourceAudio(s.project)) {
       const nothingToMix = toastCopy("host.nothingToMix");
-      if (quiet) return { status: "disabled", reason: nothingToMix };
+      if (quiet) {
+        return {
+          status: "disabled",
+          reason: nothingToMix,
+          outcome: "failed",
+        };
+      }
       s.announceStatus(nothingToMix);
-      return { status: "disabled", reason: nothingToMix, told: true };
+      return {
+        status: "disabled",
+        reason: nothingToMix,
+        told: true,
+        outcome: "failed",
+      };
     }
     if (s.renderPreviewBusy) {
-      return { status: "disabled", reason: "Refresh already running" };
+      return {
+        status: "disabled",
+        reason: "Refresh already running",
+        outcome: "busy",
+      };
     }
     const projectEpoch = s.projectEpoch;
     const isCurrentProject = () =>
@@ -157,6 +176,7 @@ export function registerHostCommands(): void {
           status: "disabled",
           reason: "Project changed during refresh",
           told: true,
+          outcome: "cancelled",
         };
       }
       if (started.mode === "job") {
@@ -171,12 +191,13 @@ export function registerHostCommands(): void {
             status: "disabled",
             reason: "Render preview cancelled",
             told: true,
+            outcome: "cancelled",
           };
         }
         if (done.status === "error") {
           seedStudioJob(done);
           const reason = jobFailure(done, "Render preview failed").message;
-          if (isCurrentProject()) {
+          if (isCurrentProject() && !quiet) {
             useDawStore
               .getState()
               .announceStatus(toastCopy("host.refreshFailed", reason), {
@@ -187,6 +208,7 @@ export function registerHostCommands(): void {
             status: "disabled",
             reason,
             told: true,
+            outcome: "failed",
           };
         }
       } else if (started.cancelled) {
@@ -194,23 +216,25 @@ export function registerHostCommands(): void {
           status: "disabled",
           reason: "Render preview cancelled",
           told: true,
+          outcome: "cancelled",
         };
       } else if (!started.ok) {
         const reason = "Render preview failed";
-        if (isCurrentProject()) {
+        if (isCurrentProject() && !quiet) {
           useDawStore
             .getState()
             .announceStatus(toastCopy("host.refreshFailed", reason), {
               tone: "error",
             });
         }
-        return { status: "disabled", reason, told: true };
+        return { status: "disabled", reason, told: true, outcome: "failed" };
       }
       if (!isCurrentProject()) {
         return {
           status: "disabled",
           reason: "Project changed during refresh",
           told: true,
+          outcome: "cancelled",
         };
       }
       await refreshDocumentProject(s.projectPath);
@@ -219,6 +243,7 @@ export function registerHostCommands(): void {
           status: "disabled",
           reason: "Project changed during refresh",
           told: true,
+          outcome: "cancelled",
         };
       }
       const store = useDawStore.getState();
@@ -233,7 +258,8 @@ export function registerHostCommands(): void {
       return { status: "ok" };
     } catch (err) {
       const reason = errorMessage(err);
-      if (isCurrentProject()) {
+      const busy = err instanceof ApiError && err.code === "pipeline_busy";
+      if (isCurrentProject() && !quiet) {
         useDawStore
           .getState()
           .announceStatus(toastCopy("host.refreshFailed", reason), {
@@ -244,6 +270,7 @@ export function registerHostCommands(): void {
         status: "disabled",
         reason,
         told: true,
+        outcome: busy ? "busy" : isCurrentProject() ? "failed" : "cancelled",
       };
     } finally {
       if (isCurrentProject()) {

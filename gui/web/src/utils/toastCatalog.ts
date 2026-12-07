@@ -116,6 +116,8 @@ export const TOAST_COPY = {
     `Landed ${count} clip(s) on the timeline`,
   "host.marker": "Marker",
   "host.mixRefreshed": "Mix preview refreshed",
+  "host.mixUpdateFailed": (reason: string) =>
+    `Couldn't update mix. It plays edited stems meanwhile. ${reason}`,
   "host.nothingToMix": "Nothing to mix yet. Import audio first.",
   "host.recordRoomCreated": (copied: boolean, notes?: string) =>
     `${copied ? "Record room created and guest link copied" : "Record room created"}${notes ? `. ${notes}` : ""}`,

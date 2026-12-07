@@ -6,6 +6,7 @@ import { useDawStore } from "../state/dawStore";
 import { deferred } from "../test/deferred";
 import { minimalProject, sampleTrack } from "../test/fixtures";
 import type { PipelineJobSnapshot } from "../types/pipeline";
+import { ApiError } from "../utils/apiError";
 import { clearRegisteredCommands, execute } from "./execute";
 import { registerDawCommands } from "./register";
 
@@ -84,6 +85,7 @@ describe("render.refreshMix project ownership", () => {
       status: "disabled",
       reason: "Project changed during refresh",
       told: true,
+      outcome: "cancelled",
     });
     expect(useDawStore.getState().project).toBe(projectB);
     expect(useDawStore.getState().renderPreviewBusy).toBe(false);
@@ -117,6 +119,45 @@ describe("render.refreshMix project ownership", () => {
     autoStart.resolve({ mode: "sync", ok: true });
     await autoRun;
     expect(useDawStore.getState().renderPreviewBusy).toBe(false);
+  });
+
+  it("returns a typed failure and tells nothing when the automatic rebuild fails", async () => {
+    vi.mocked(api.startRenderPreview).mockResolvedValue({
+      mode: "sync",
+      ok: false,
+    });
+    const announce = vi.spyOn(useDawStore.getState(), "announceStatus");
+    expect(
+      await execute("render.refreshMix", { auto: true }, { skipWhen: true }),
+    ).toEqual({
+      status: "disabled",
+      reason: "Render preview failed",
+      told: true,
+      outcome: "failed",
+    });
+    expect(announce).not.toHaveBeenCalled();
+
+    await execute("render.refreshMix", {}, { skipWhen: true });
+    expect(announce).toHaveBeenCalledWith(
+      "Refresh failed: Render preview failed",
+      {
+        tone: "error",
+      },
+    );
+  });
+
+  it("returns busy for a refused start and for a rebuild already running", async () => {
+    vi.mocked(api.startRenderPreview).mockRejectedValue(
+      new ApiError("Another job is running", "pipeline_busy", 409),
+    );
+    expect(
+      await execute("render.refreshMix", { auto: true }, { skipWhen: true }),
+    ).toMatchObject({ status: "disabled", outcome: "busy" });
+    useDawStore.getState().setRenderPreviewBusy(true);
+    expect(
+      await execute("render.refreshMix", { auto: true }, { skipWhen: true }),
+    ).toMatchObject({ status: "disabled", outcome: "busy" });
+    useDawStore.getState().setRenderPreviewBusy(false);
   });
 
   it("announces the transcript, not the mix, when the transcript is what is updated", async () => {
@@ -159,6 +200,7 @@ describe("render.refreshMix project ownership", () => {
       status: "disabled",
       reason: "disk full",
       told: true,
+      outcome: "failed",
     });
     const s = useDawStore.getState();
     expect(s.statusAnnouncement).toContain("Refresh failed: disk full");
@@ -173,6 +215,7 @@ describe("render.refreshMix project ownership", () => {
     expect(res).toEqual({
       status: "disabled",
       reason: "Refresh already running",
+      outcome: "busy",
     });
     useDawStore.getState().setRenderPreviewBusy(false);
   });
@@ -214,6 +257,7 @@ describe("render.refreshMix project ownership", () => {
       status: "disabled",
       reason: "RNNoise is not downloaded.",
       told: true,
+      outcome: "failed",
     });
     expect(document.querySelector("[role=dialog]")).toBeNull();
     expect(useDawStore.getState().activityJob?.error_model).toEqual(
@@ -254,6 +298,7 @@ describe("render.refreshMix project ownership", () => {
       status: "disabled",
       reason: "Render preview cancelled",
       told: true,
+      outcome: "cancelled",
     });
     expect(loadDocumentState).not.toHaveBeenCalled();
     const s = useDawStore.getState();
@@ -282,6 +327,7 @@ describe("render.refreshMix project ownership", () => {
       status: "disabled",
       reason: "Render preview cancelled",
       told: true,
+      outcome: "cancelled",
     });
     expect(loadDocumentState).not.toHaveBeenCalled();
     const s = useDawStore.getState();
@@ -420,6 +466,7 @@ describe("render.refreshMix with nothing to mix", () => {
       status: "disabled",
       reason: "no tracks to mix",
       told: true,
+      outcome: "failed",
     });
   });
 });

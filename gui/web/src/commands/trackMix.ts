@@ -51,6 +51,7 @@ interface MixLane {
 }
 
 const lanes = new Map<string, MixLane>();
+const laneListeners = new Set<() => void>();
 /** Mix sends go one at a time, so two never overlap on the server. */
 let sendChain: Promise<void> = Promise.resolve();
 let pageHooked = false;
@@ -81,6 +82,33 @@ function pendingValue(lane: MixLane): MixValue | undefined {
     return lane.latest;
   }
   return lane.inFlight;
+}
+
+function notifyLanes(): void {
+  for (const listener of [...laneListeners]) listener();
+}
+
+/** Calls `listener` whenever a mix change starts waiting, goes out or is saved. */
+export function subscribeMixLanes(listener: () => void): () => void {
+  laneListeners.add(listener);
+  return () => {
+    laneListeners.delete(listener);
+  };
+}
+
+/** A track mute or level the server has not saved yet: waiting, scheduled or on its way. */
+export function hasPendingMixEdit(): boolean {
+  for (const lane of lanes.values()) {
+    if (
+      lane.latest !== undefined ||
+      lane.inFlight !== undefined ||
+      lane.scheduled ||
+      lane.timer !== undefined
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /** A mix change the server hasn't mixed yet leaves the premix behind. */
@@ -132,6 +160,7 @@ function settle(key: string, lane: MixLane): void {
   }
   lanes.delete(key);
   endPreview(key, lane.owner);
+  notifyLanes();
 }
 
 function schedule(key: string, lane: MixLane): void {
@@ -210,6 +239,7 @@ async function sendLatest(key: string, lane: MixLane): Promise<void> {
       showPending(key, lane);
     }
     settle(key, lane);
+    notifyLanes();
   }
 }
 
@@ -267,6 +297,7 @@ function commitMixField(
   } else {
     schedule(key, current);
   }
+  notifyLanes();
   return done;
 }
 
@@ -299,6 +330,7 @@ export function _resetMixLanesForTests(): void {
   }
   lanes.clear();
   sendChain = Promise.resolve();
+  notifyLanes();
 }
 
 function hookPageHide(): void {

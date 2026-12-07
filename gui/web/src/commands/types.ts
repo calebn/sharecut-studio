@@ -71,6 +71,8 @@ export type ExecuteResult =
       /** The command dealt with this outcome itself (it announced the failure in its own words, or the project changed under it); callers must not announce the reason again. */
       told?: true;
       hint?: true;
+      /** How a mix rebuild ended when it did not finish: another run holds the slot, it was cancelled, or it failed. */
+      outcome?: "busy" | "cancelled" | "failed";
     }
   | { status: "unknown" };
 
