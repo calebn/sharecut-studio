@@ -23,8 +23,10 @@ describe("Player mix pills", () => {
     expect(screen.getByText("Couldn't update mix")).toBeInTheDocument();
     expect(
       screen.getByText("Couldn't update mix").closest(".sys-player-pill"),
-    ).toHaveAttribute("title", "Plays edited stems meanwhile. Disk full");
-    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    ).toHaveAttribute("title", "It plays edited stems meanwhile. Disk full");
+    await userEvent.click(
+      screen.getByRole("button", { name: "Retry mix update" }),
+    );
     expect(onAction).toHaveBeenCalledTimes(1);
   });
 
@@ -58,6 +60,24 @@ describe("Player mix pills", () => {
         mixAction={{ kind: "retry", onAction: vi.fn() }}
       />,
     );
-    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Retry mix update" }),
+    ).toBeInTheDocument();
+  });
+
+  it("makes the reason reachable by keyboard, beyond the title", () => {
+    render(
+      <Player
+        {...base}
+        mixAction={{ kind: "retry", reason: "Disk full", onAction: vi.fn() }}
+      />,
+    );
+    const pill = screen
+      .getByText("Couldn't update mix")
+      .closest(".sys-player-pill") as HTMLElement;
+    expect(pill).toHaveAttribute("tabindex", "0");
+    expect(pill).toHaveAccessibleDescription(
+      "It plays edited stems meanwhile. Disk full",
+    );
   });
 });

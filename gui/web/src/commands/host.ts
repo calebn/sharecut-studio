@@ -186,6 +186,7 @@ export function registerHostCommands(): void {
         if (done.status === "cancelled") {
           if (isCurrentProject()) {
             seedStudioJob(done);
+            useDawStore.getState().setRenderPreviewCancelledJob(done.id);
           }
           return {
             status: "disabled",
@@ -212,6 +213,11 @@ export function registerHostCommands(): void {
           };
         }
       } else if (started.cancelled) {
+        if (isCurrentProject()) {
+          useDawStore
+            .getState()
+            .setRenderPreviewCancelledJob(`cancelled-${Date.now()}`);
+        }
         return {
           status: "disabled",
           reason: "Render preview cancelled",

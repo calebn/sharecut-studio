@@ -29,9 +29,9 @@ import {
 } from "../ui/modalGate";
 import { claimTopLayerFloor } from "../ui/topLayerFloor";
 import { errorMessage, isPermanentRejection } from "../utils/apiError";
+import { entryPlace } from "../utils/entryUndone";
 import { plainError } from "../utils/plainError";
 import { toastCopy } from "../utils/toastCatalog";
-import { entryPlace } from "./entryUndone";
 import {
   FEEDBACK_FOCUS_ATTRIBUTE,
   hasValidFocusedFeedbackAction,

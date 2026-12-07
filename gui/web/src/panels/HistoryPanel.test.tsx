@@ -523,7 +523,7 @@ describe("HistoryPanel virtualization", () => {
     expect(rowAt(container, 999)).toBeNull();
     const list = container.querySelector(".history-list.is-virtualized");
     expect(list?.tagName).toBe("OL");
-    expect(list?.getAttribute("aria-label")).toBe("History, 1000 steps");
+    expect(list?.getAttribute("aria-label")).toBe("History, 1001 items");
     const slot = container.querySelector(".history-row-slot");
     expect(slot?.getAttribute("role")).toBe("listitem");
     expect(slot?.getAttribute("aria-setsize")).toBe("1001");

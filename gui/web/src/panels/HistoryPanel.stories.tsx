@@ -68,7 +68,7 @@ export const DiffOpen: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(
-      await canvas.findByRole("button", { name: /Cut 20.4 to 21.2 s on Mira/ }),
+      await canvas.findByRole("button", { name: /Cut "the false start"/ }),
     );
     await expect(
       await canvas.findByText("Removed 0.8 s from Mira"),
@@ -80,7 +80,7 @@ export const DiffError: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(
-      await canvas.findByRole("button", { name: /Cut 20.4 to 21.2 s on Mira/ }),
+      await canvas.findByRole("button", { name: /Cut "the false start"/ }),
     );
     await expect(await canvas.findByRole("alert")).toBeVisible();
   },

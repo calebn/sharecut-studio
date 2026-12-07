@@ -97,6 +97,7 @@ type UiSlice = Pick<
   | "renderPreviewManual"
   | "renderPreviewOwnJobId"
   | "mixRefreshFailed"
+  | "renderPreviewCancelledJob"
   | "ingestBusy"
   | "ingestFileCount"
   | "ingestDropTrackId"
@@ -116,6 +117,7 @@ type UiSlice = Pick<
   | "setRenderPreviewBusy"
   | "setRenderPreviewOwnJobId"
   | "setMixRefreshFailed"
+  | "setRenderPreviewCancelledJob"
   | "setIngestBusy"
   | "setIngestDropTrackId"
   | "rememberPerson"
@@ -257,6 +259,7 @@ export function uiProjectInitial() {
     renderPreviewManual: false,
     renderPreviewOwnJobId: null,
     mixRefreshFailed: null,
+    renderPreviewCancelledJob: null,
     chapterAddPending: false,
     timelineFollowPlayhead: true,
     joinMutationInFlight: false,
@@ -319,6 +322,8 @@ export const createUiSlice: StateCreator<DawStore, [], [], UiSlice> = (
     setRenderPreviewOwnJobId: (renderPreviewOwnJobId) =>
       set({ renderPreviewOwnJobId }),
     setMixRefreshFailed: (mixRefreshFailed) => set({ mixRefreshFailed }),
+    setRenderPreviewCancelledJob: (renderPreviewCancelledJob) =>
+      set({ renderPreviewCancelledJob }),
     setIngestBusy: (ingestBusy, ingestFileCount = 0) =>
       set({ ingestBusy, ingestFileCount }),
     setIngestDropTrackId: (ingestDropTrackId) => set({ ingestDropTrackId }),

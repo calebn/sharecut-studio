@@ -32,7 +32,7 @@ With timeline follow on, Left, Right, Home and End bring an off-screen playhead 
 
 A polite status message announces the **Back to playhead** pill once when it appears. If the same scroll ends Presence Follow, the app says "Stopped following".
 
-When the mix rebuilds after an edit, a host's screen reader hears at most "Updating the mix" (only when one rebuild has itself been running for about 2 seconds) and then "Mix ready" or "Mix update stopped" after about 3.5 seconds with no rebuild; a quick rebuild is silent, also later in the same burst. A failure started elsewhere is spoken at once as "The mix couldn't update." (plus "is not downloaded" for a missing model, never the server text). This tab's own failure is told by the Refresh command as "Refresh failed: ...". Guests still hear the raw progress lines of their progress jobs.
+When the mix rebuilds after an edit, a host's screen reader hears at most "Updating the mix" (only when one rebuild has itself been running for about 2 seconds) and then "Mix ready" or "Mix update stopped" after about 3.5 seconds with no rebuild; a quick rebuild is silent, also later in the same burst. A failure started elsewhere is spoken at once as "Couldn't update mix." (plus "is not downloaded" for a missing model, never the server text). This tab's own failure is told by the Refresh command as "Refresh failed: ...". Guests still hear the raw progress lines of their progress jobs.
 
 In the desktop transcript, Shift-click extends a range from the original word on the same track. Shift-click on another track selects that word and starts a new range. Mouse dragging ignores other tracks and resumes when the pointer returns to its starting track.
 

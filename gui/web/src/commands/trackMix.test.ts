@@ -9,6 +9,7 @@ import {
   setPreviewDraft,
 } from "../document/pendingDrafts";
 import { useDawStore } from "../state/dawStore";
+import { trackEditSave } from "../state/documentSendOrder";
 import { at, first as firstItem } from "../test/at";
 import { deferred } from "../test/deferred";
 import {
@@ -265,6 +266,8 @@ describe("track mix commands (#386)", () => {
     serverSends({ muted: false });
     expect(hostTrack()?.muted).toBe(true);
     finishDocumentDraft("queued-mute");
+    await trackEditSave("/tmp/ep", Promise.resolve());
+    await vi.advanceTimersByTimeAsync(0);
     serverSends({ muted: false });
     expect(hostTrack()?.muted).toBe(false);
   });
@@ -274,6 +277,24 @@ describe("track mix commands (#386)", () => {
     serverSends({ muted: true });
     serverSends({ muted: false });
     expect(hostTrack()?.muted).toBe(false);
+  });
+
+  it("keeps a host-queued mix change pending until its replay has run", async () => {
+    vi.mocked(api.setTrackMuteCommand).mockResolvedValue({ queued: true });
+    await execute("track.muteToggle");
+    expect(hasPendingMixEdit()).toBe(true);
+    let finish: () => void = () => {};
+    const replay = trackEditSave(
+      "/tmp/ep",
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    expect(hasPendingMixEdit()).toBe(true);
+    finish();
+    await replay;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(hasPendingMixEdit()).toBe(false);
   });
 
   it("sends a change back to the saved value while the first is host-queued", async () => {

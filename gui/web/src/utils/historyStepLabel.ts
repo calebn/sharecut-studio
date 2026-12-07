@@ -1,9 +1,9 @@
-import { type EntryPlace, entryPlace } from "../feedback/entryUndone";
 import type {
   HistoryEntryId,
   HistoryGroup,
   ProjectView,
 } from "../types/project";
+import { type EntryPlace, entryPlace } from "./entryUndone";
 import { formatTimeShort } from "./time";
 
 export type HistoryStepContext = {
@@ -19,6 +19,71 @@ const PLAIN_SERVER_TITLES: ReadonlySet<string> = new Set([
   "accept_session_suggestion",
   "remap_session_track",
 ]);
+const PLAIN_OPERATIONS: Readonly<Record<string, string>> = {
+  apply_auto_edits: "Applied the suggested edits",
+  apply_ducking: "Lowered music under speech",
+  apply_prefix_edits: "Applied the edits",
+  apply_suggested_actions: "Applied the suggested edits",
+  approve_edits: "Approved edits",
+  approve_split: "Approved a split",
+  balance_levels: "Balanced the levels",
+  crossfade_joins: "Smoothed the joins",
+  delete_clips: "Deleted clips",
+  duplicate_segment: "Duplicated a section",
+  extract_room_tone_beds: "Found the room tone",
+  fade_joins: "Smoothed the joins",
+  fill_gate_holes: "Filled the gaps",
+  fill_with_room_tone: "Filled with room tone",
+  import_media_batch: "Imported audio",
+  insert_gap: "Inserted a gap",
+  insert_room_tone_pad: "Added room tone",
+  insert_segment: "Inserted a section",
+  move_by_text: "Moved a passage",
+  move_clips: "Moved clips",
+  move_lane_span: "Moved a section",
+  move_segment: "Moved a section",
+  paste_segment: "Pasted a section",
+  precorrect_transcript: "Corrected the transcript",
+  correct_word: "Corrected a word",
+  add_chapter: "Added a chapter",
+  propose_chapter: "Suggested a chapter",
+  propose_delete_clips: "Suggested deleting clips",
+  propose_ducking: "Suggested lowering music",
+  propose_envelope: "Suggested a volume change",
+  propose_split: "Suggested a split",
+  punch_delete: "Deleted a section",
+  record_discard_take: "Discarded a take",
+  record_land_media_repair: "Repaired a recording",
+  record_land_rollback: "Undid a recording",
+  rename_project: "Renamed the episode",
+  rename_session: "Renamed a session",
+  reorder_track: "Reordered tracks",
+  resolve_triage_item: "Resolved a review item",
+  restore_clip_bleed: "Restored a clip",
+  revert_applied_edit: "Restored a cut",
+  ripple_delete: "Deleted a section",
+  ripple_delete_clips: "Deleted clips",
+  ripple_delete_text: "Deleted a passage",
+  roll_clip_join: "Moved a join",
+  set_clip_fade: "Changed a fade",
+  set_clips_fade: "Changed fades",
+  set_clip_gain: "Changed a clip's level",
+  set_clips_gain: "Changed clip levels",
+  set_clip_join: "Changed a join",
+  set_clip_join_mode: "Changed a join",
+  set_effect_bypass: "Switched an effect",
+  set_join_fade_limit: "Changed a join",
+  set_track_media: "Changed a track's audio",
+  set_track_meta: "Changed a track's details",
+  shorten_word_gaps: "Shortened pauses",
+  split_clip: "Split a clip",
+  split_clips_at: "Split clips",
+  split_speakers: "Split speakers",
+  strip_silence: "Removed silence",
+  trim_clip_edge: "Trimmed a clip",
+  update_pending_edit: "Changed a suggested edit",
+  update_segment: "Changed a section",
+};
 const MINUS = "−";
 const EN_DASH = "–";
 const FALLBACK_LABEL = "Changed the episode";
@@ -62,9 +127,13 @@ function levelText(db: number): string {
 }
 
 function rangeLabel(verb: string, params: Record<string, unknown>): string {
+  const count = seconds(params.interval_count);
+  if (count !== null && count > 1) {
+    return `${verb} ${count} ranges`;
+  }
   const excerpt = text(params.excerpt);
   if (excerpt) {
-    return `${verb} "${excerpt}"`;
+    return `${verb} "${excerpt.replace(/["\u201c\u201d]/g, "'")}"`;
   }
   const start = seconds(params.timeline_start);
   const end = seconds(params.timeline_end);
@@ -94,9 +163,17 @@ export function historyStep(
 ): HistoryStep {
   const operation = operationOf(group).replace(/\s+/g, "_");
   const params = group.params ?? {};
-  const name = (): string => {
+  const name = (): string | undefined => {
     const id = text(params.track_id);
-    return id ? (ctx.trackName(id) ?? id) : "a track";
+    return (
+      (id ? ctx.trackName(id) : undefined) ??
+      text(params.track_label) ??
+      undefined
+    );
+  };
+  const trackRef = (): string => {
+    const known = name();
+    return known ? `track ${known}` : "a track";
   };
   const shown = (label: string): HistoryStep => ({ label, hidden: false });
   switch (operation) {
@@ -106,28 +183,38 @@ export function historyStep(
       return shown(ROOT_LABEL);
     case "set_track_mute":
       return shown(
-        `${params.muted === false ? "Unmuted" : "Muted"} track ${name()}`,
+        `${params.muted === false ? "Unmuted" : "Muted"} ${trackRef()}`,
       );
     case "set_track_volume": {
       const db = seconds(params.fader_db);
       return shown(
         db === null
-          ? `Changed ${name()} level`
-          : `Set ${name()} level to ${levelText(db)} dB`,
+          ? `Changed ${name() ?? "a track"}${name() ? "" : "'s"} level`
+          : `Set ${name() ?? "a track's"} level to ${levelText(db)} dB`,
       );
     }
     case "add_track":
     case "add_empty_track":
-      return shown(`Added track ${name()}`);
+      return shown(`Added ${trackRef()}`);
     case "remove_track":
-      return shown(`Removed track ${name()}`);
+      return shown(`Removed ${trackRef()}`);
     case "edit_selected_range":
       return shown(
-        rangeLabel(params.action === "mute" ? "Muted" : "Cut", params),
+        rangeLabel(
+          params.propose === true
+            ? params.action === "mute"
+              ? "Suggested mute"
+              : "Suggested cut"
+            : params.action === "mute"
+              ? "Muted"
+              : "Cut",
+          params,
+        ),
       );
     default:
       return shown(
         (PLAIN_SERVER_TITLES.has(operation) ? text(group.title) : null) ??
+          PLAIN_OPERATIONS[operation] ??
           sentence(operation),
       );
   }

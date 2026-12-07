@@ -11,8 +11,9 @@ import {
   sampleTrack,
 } from "../test/fixtures";
 import type { HistoryEntryId, ProjectView } from "../types/project";
-import { AUTO_MIX_PREF_KEY } from "./autoMixPref";
+import { AUTO_MIX_PREF_KEY, setAutoMixPaused } from "./autoMixPref";
 import {
+  AUTO_MIX_BUSY_WAIT_MS,
   AUTO_MIX_DEBOUNCE_MS,
   AUTO_MIX_RETRY_MS,
   useAutoRefreshMix,
@@ -93,7 +94,8 @@ function showProject(project: ProjectView) {
 describe("useAutoRefreshMix", () => {
   beforeEach(() => {
     vi.useFakeTimers();
-    vi.mocked(executePointerCommand).mockClear();
+    vi.mocked(executePointerCommand).mockReset();
+    vi.mocked(executePointerCommand).mockResolvedValue({ status: "ok" });
     vi.mocked(cancelRenderPreview).mockReset();
     vi.mocked(cancelRenderPreview).mockResolvedValue(undefined);
     useDawStore.getState().hydrate("/tmp/p.json", projectWith({}, false));
@@ -372,7 +374,7 @@ describe("useAutoRefreshMix", () => {
     expect(executePointerCommand).toHaveBeenCalledTimes(1);
     await settled();
     await act(async () => {
-      vi.advanceTimersByTime(AUTO_MIX_DEBOUNCE_MS);
+      vi.advanceTimersByTime(AUTO_MIX_BUSY_WAIT_MS[0] ?? 0);
     });
     expect(executePointerCommand).toHaveBeenCalledTimes(2);
     expect(useDawStore.getState().mixRefreshFailed).toBeNull();
@@ -463,6 +465,121 @@ describe("useAutoRefreshMix", () => {
       vi.advanceTimersByTime(AUTO_MIX_DEBOUNCE_MS);
     });
     expect(executePointerCommand).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not relaunch a render the user cancelled until a new edit", async () => {
+    vi.mocked(executePointerCommand).mockResolvedValueOnce({
+      status: "disabled",
+      reason: "Render preview cancelled",
+      told: true,
+      outcome: "cancelled",
+    });
+    renderHook(() => useAutoRefreshMix(true));
+    showProject(muted("h1"));
+    expect(executePointerCommand).toHaveBeenCalledTimes(1);
+    await settled();
+    await act(async () => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(executePointerCommand).toHaveBeenCalledTimes(1);
+    expect(useDawStore.getState().mixRefreshFailed).toBeNull();
+    showProject(muted("h2"));
+    await act(async () => {
+      vi.advanceTimersByTime(AUTO_MIX_DEBOUNCE_MS);
+    });
+    expect(executePointerCommand).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not auto-run again after the user cancelled a manual render", async () => {
+    renderHook(() => useAutoRefreshMix(true));
+    act(() => {
+      const store = useDawStore.getState();
+      store.setRenderPreviewBusy(true, true);
+      store.setRenderPreviewOwnJobId("manual-1");
+    });
+    showProject(muted("h1"));
+    act(() => {
+      const store = useDawStore.getState();
+      store.setRenderPreviewCancelledJob("manual-1");
+      store.setRenderPreviewBusy(false);
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(executePointerCommand).not.toHaveBeenCalled();
+    showProject(muted("h2"));
+    await act(async () => {
+      vi.advanceTimersByTime(AUTO_MIX_DEBOUNCE_MS);
+    });
+    expect(executePointerCommand).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits with a growing backoff on a busy server, then says it could not update", async () => {
+    vi.mocked(executePointerCommand).mockResolvedValue({
+      status: "disabled",
+      reason: "Pipeline busy",
+      outcome: "busy",
+    });
+    renderHook(() => useAutoRefreshMix(true));
+    showProject(muted("h1"));
+    for (const wait of AUTO_MIX_BUSY_WAIT_MS) {
+      await settled();
+      await act(async () => {
+        vi.advanceTimersByTime(wait);
+      });
+    }
+    await settled();
+    expect(executePointerCommand).toHaveBeenCalledTimes(
+      AUTO_MIX_BUSY_WAIT_MS.length + 1,
+    );
+    expect(useDawStore.getState().mixRefreshFailed?.reason).toMatch(
+      /busy|using/i,
+    );
+    await act(async () => {
+      vi.advanceTimersByTime(120_000);
+    });
+    expect(executePointerCommand).toHaveBeenCalledTimes(
+      AUTO_MIX_BUSY_WAIT_MS.length + 1,
+    );
+  });
+
+  it("drops a failure from another project when the project changes", async () => {
+    renderHook(() => useAutoRefreshMix(true));
+    showProject(muted("h1"));
+    await runRetries();
+    expect(useDawStore.getState().mixRefreshFailed).not.toBeNull();
+    act(() => {
+      useDawStore.getState().hydrate("/tmp/other.json", projectWith({}, false));
+    });
+    expect(useDawStore.getState().mixRefreshFailed).toBeNull();
+  });
+
+  it("clears a failure when auto-mix is paused and rebuilds when it is turned back on", async () => {
+    renderHook(() => useAutoRefreshMix(true));
+    showProject(muted("h1"));
+    await runRetries();
+    expect(useDawStore.getState().mixRefreshFailed).not.toBeNull();
+    act(() => setAutoMixPaused(true));
+    expect(useDawStore.getState().mixRefreshFailed).toBeNull();
+    const before = vi.mocked(executePointerCommand).mock.calls.length;
+    act(() => setAutoMixPaused(false));
+    await act(async () => {
+      vi.advanceTimersByTime(AUTO_MIX_DEBOUNCE_MS);
+    });
+    expect(executePointerCommand).toHaveBeenCalledTimes(before + 1);
+    window.localStorage.removeItem(AUTO_MIX_PREF_KEY);
+  });
+
+  it("starts exactly one run when the failure is cleared for a retry", async () => {
+    renderHook(() => useAutoRefreshMix(true));
+    showProject(muted("h1"));
+    await runRetries();
+    const before = vi.mocked(executePointerCommand).mock.calls.length;
+    act(() => useDawStore.getState().setMixRefreshFailed(null));
+    await act(async () => {
+      vi.advanceTimersByTime(AUTO_MIX_DEBOUNCE_MS);
+    });
+    expect(executePointerCommand).toHaveBeenCalledTimes(before + 1);
   });
 
   it("stays paused while the browser preference is off", () => {

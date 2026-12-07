@@ -455,6 +455,8 @@ export interface DawState {
   renderPreviewManual: boolean;
   renderPreviewOwnJobId: string | null;
   mixRefreshFailed: MixRefreshFailure | null;
+  /** Id of the newest render that ended cancelled, so the automatic rebuild can tell a cancel it did not send. */
+  renderPreviewCancelledJob: string | null;
   /** Audio import / track ingest in flight. */
   ingestBusy: boolean;
   /** Files being imported while `ingestBusy`. */
@@ -645,6 +647,7 @@ export interface DawState {
   setRenderPreviewBusy: (on: boolean, manual?: boolean) => void;
   setRenderPreviewOwnJobId: (id: string | null) => void;
   setMixRefreshFailed: (failure: MixRefreshFailure | null) => void;
+  setRenderPreviewCancelledJob: (jobId: string | null) => void;
   setIngestBusy: (on: boolean, fileCount?: number) => void;
   setIngestDropTrackId: (trackId: string | null) => void;
   rememberPerson: (person: KnownPerson) => void;
