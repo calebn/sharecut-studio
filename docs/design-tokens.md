@@ -113,8 +113,8 @@ an integer.
 | `51` | `--z-presence-ghost` | Remote presence cursors. |
 | `55` | `--z-sheet-docked` | The compact phone inspector (#1051), docked above the nav or status row beside it; its slot clips its slide so it never draws over them. |
 | `60` | `--z-menu` | Floating edit previews and API-unavailable Menu panels, which portal to the body. Native Menu panels use the browser top layer (see Top layer below). |
-| `70` | `--z-toast` | The app toast, over shell chrome and menus, under dialogs and the command palette. |
-| `80` | `--z-command-palette` | Command palette root. |
+| `70` | `--z-toast` | The app toast, over shell chrome and menus, under dialogs and Commands and shortcuts. |
+| `80` | `--z-command-palette` | Commands and shortcuts root. |
 
 ### Motion
 
@@ -204,7 +204,7 @@ Four roles sit beside the ladder:
 - `--color-placeholder` — placeholder ink. `base.css` applies it, with
   `opacity: 1`, to every input and textarea `::placeholder` at zero
   specificity. Dark `--primitive-neutral-425` (5.5 to 7.5:1 on every ground),
-  light `--primitive-neutral-700` (4.7:1 on the command palette Remap input,
+  light `--primitive-neutral-700` (4.7:1 on the Commands and shortcuts Remap input,
   which paints at 0.85 opacity over its hover row; 5.3 to 6.7:1 elsewhere).
   Both stay at least 2:1 from typed ink. It is not `--color-text-secondary`:
   that is the `.ui-field-hint` ink, and a placeholder in it would read like
@@ -454,8 +454,8 @@ the provisional take band, a `color-mix` of `--color-record` at 28% in light and
 
 ### Top layer
 
-One model orders floating UI. Fixed layers (sheets, dialogs, the command
-palette, the toast) stack by `--z-*`. A native `Menu` panel is a `popover`,
+One model orders floating UI. Fixed layers (sheets, dialogs, Commands and
+shortcuts, the toast) stack by `--z-*`. A native `Menu` panel is a `popover`,
 which the browser draws in the top layer above every z-index, so `--z-menu`
 does not order it. API-unavailable menus portal an ordinary fixed panel to the
 document body and use `--z-menu`. Among top-layer elements the one shown last
@@ -465,7 +465,7 @@ makes the toast region a manual popover while any top-layer panel (a Menu, the
 create menu, the target chooser or an anchored Dialog) is open and
 re-shows it after each panel opens (a toast that appears later is claimed the
 same way). Closed menus leave the toast on plain `--z-toast` stacking, so
-dialogs and the command palette still cover it. A new top-layer surface that
+dialogs and Commands and shortcuts still cover it. A new top-layer surface that
 can open while a toast shows must go through that module rather than raise a
 z-index. Without the Popover API (see [gui-mobile.md](gui-mobile.md#menu-popover-support)),
 the body-level toast stays above the body-level menu because `--z-toast` is
