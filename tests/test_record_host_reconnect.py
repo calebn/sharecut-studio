@@ -902,7 +902,7 @@ def test_ws_host_disconnect_after_restart_notifies_connected_guest(
         with client.websocket_connect(host_url) as host_ws:
             for _ in range(40):
                 msg = host_ws.receive_json()
-                if msg.get("plane") == "record":
+                if msg.get("plane") == "record" and msg.get("snapshot") is not None:
                     break
             else:
                 pytest.fail("host websocket never attached to record plane")
