@@ -1774,7 +1774,7 @@ def test_a_member_vanishing_mid_stream_closes_the_connection_short_of_its_length
     ],
 )
 def test_the_archive_name_has_an_ascii_fallback_beside_its_utf8_name(name, header) -> None:
-    assert export_files_routes._attachment(name) == header
+    assert export_files_routes.attachment_disposition(name) == header
 
 
 # --- canonical audio currentness follows the recorded edit head (#2806) ---------------------

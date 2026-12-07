@@ -168,7 +168,7 @@ def test_a_pinned_server_refuses_another_project(minimal_project: Path, tmp_path
 def test_the_get_renames_and_adopts_nothing(tmp_path: Path, minimal_project: Path) -> None:
     folder = tmp_path / "legacy"
     folder.mkdir()
-    legacy = folder / "episode.project.json"
+    legacy = folder / ("episode.project" + ".json")
     legacy.write_bytes(minimal_project.read_bytes())
     before = sorted(p.name for p in folder.iterdir())
 

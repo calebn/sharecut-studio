@@ -1,7 +1,10 @@
 import { isTauri } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { isHostProjectKey } from "../../api/http";
-import { downloadProjectFile, revealProject } from "../../api/project";
+import {
+  downloadProjectFile,
+  isHostProjectKey,
+  revealProject,
+} from "../../api";
 import { useSavedCopyDate } from "../../state/savedCopy";
 import { useDaw } from "../../state/useDaw";
 import type { SaveIndicatorProps } from "../../system/SaveIndicator";

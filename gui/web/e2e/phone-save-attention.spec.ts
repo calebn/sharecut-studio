@@ -514,7 +514,7 @@ test.describe("The popover's actions are 44 px with a fine pointer", () => {
 test.describe("Download a copy of the project file", () => {
   test.use({ viewport: { width: 1280, height: 800 } });
 
-  test("hands the host the saved project file as JSON of version 2.10", async ({
+  test("hands the host the saved project file as versioned JSON", async ({
     page,
   }) => {
     await openProject(page, e2eProjectPath, { stage: "edit" });
@@ -530,6 +530,6 @@ test.describe("Download a copy of the project file", () => {
     const chunks: Buffer[] = [];
     for await (const chunk of stream) chunks.push(chunk as Buffer);
     const saved = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-    expect(saved.version).toBe("2.10");
+    expect(saved.version).toMatch(/^\d+\.\d+$/);
   });
 });

@@ -262,6 +262,7 @@ export type {
 export {
   closeEpisodeProject,
   createEpisodeProject,
+  downloadProjectFile,
   duplicateRecentProject,
   forgetRecentProject,
   isFrozenReviewKey,
