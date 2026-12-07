@@ -45,8 +45,12 @@ test.describe("palette focus by pointer", () => {
     }) => {
       await withShareableProject(async (projectPath) => {
         await openHostShare(page, projectPath);
+        await page.locator(".sys-header-project").tap();
         await page
-          .getByRole("button", { name: "Commands and shortcuts", exact: true })
+          .getByRole("menuitem", {
+            name: "Commands and shortcuts",
+            exact: true,
+          })
           .tap();
         await expect(paletteDialog(page)).toBeVisible();
         await expect(searchBox(page)).not.toBeFocused();
