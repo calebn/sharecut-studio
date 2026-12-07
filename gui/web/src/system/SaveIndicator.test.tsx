@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { storageSentence } from "../state/storageHealth";
 import { expectNoA11yViolations } from "../test/a11y";
 import { SaveIndicator, type SaveIndicatorProps } from "./SaveIndicator";
@@ -191,5 +191,88 @@ describe("SaveIndicator light", () => {
   it.each(NAMED)("has no axe violations for %s", async (_label, props) => {
     const { container } = render(<SaveIndicator {...props} />);
     await expectNoA11yViolations(container);
+  });
+});
+
+describe("SaveIndicator quiet while saved", () => {
+  const quiet = (props: SaveIndicatorProps, returnFocusTo?: () => void) => (
+    <SaveIndicator {...props} quietWhenSaved returnFocusTo={returnFocusTo} />
+  );
+
+  it("shows no light while saved and closed, and keeps one empty status region", () => {
+    const { container } = render(quiet({ state: "saved" }));
+    expect(container.querySelector(".sys-save-btn")).toBeNull();
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+  });
+
+  it("keeps the same status region when the state leaves saved, then says it", () => {
+    const { rerender } = render(quiet({ state: "saved" }));
+    const region = screen.getByRole("status");
+    rerender(quiet({ state: "waiting", waiting: 2 }));
+    expect(screen.getByRole("status")).toBe(region);
+    expect(region).toHaveTextContent("Not saved yet, 2 waiting to send");
+    expect(screen.getByRole("button")).toBeInTheDocument();
+  });
+
+  it("keeps the light and the open popover when the state turns saved", () => {
+    const { rerender } = render(quiet({ state: "waiting", waiting: 2 }));
+    const light = screen.getByRole("button", { name: /Not saved yet/ });
+    fireEvent.click(light);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    rerender(quiet({ state: "saved" }));
+    expect(screen.getByRole("dialog")).toHaveTextContent(
+      "Your changes are saved in the project file.",
+    );
+    expect(screen.getByRole("button", { name: "Saved" })).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Saved");
+    expect(document.body).not.toHaveFocus();
+  });
+
+  it("removes the light when that popover closes, and hands focus to the target", () => {
+    const target = document.createElement("button");
+    document.body.append(target);
+    const returnFocusTo = vi.fn(() => target.focus());
+    const { rerender, container } = render(
+      quiet({ state: "waiting", waiting: 2 }, returnFocusTo),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Not saved yet/ }));
+    rerender(quiet({ state: "saved" }, returnFocusTo));
+    expect(returnFocusTo).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(container.querySelector(".sys-save-btn")).toBeNull();
+    expect(returnFocusTo).toHaveBeenCalledTimes(1);
+    expect(target).toHaveFocus();
+    expect(screen.getByRole("status")).toBeInTheDocument();
+    target.remove();
+  });
+
+  it("hands focus on when the light is focused and the state turns saved", () => {
+    const target = document.createElement("button");
+    document.body.append(target);
+    const returnFocusTo = vi.fn(() => target.focus());
+    const { rerender } = render(
+      quiet({ state: "waiting", waiting: 2 }, returnFocusTo),
+    );
+    screen.getByRole("button", { name: /Not saved yet/ }).focus();
+    rerender(quiet({ state: "saved" }, returnFocusTo));
+    expect(returnFocusTo).toHaveBeenCalledTimes(1);
+    expect(target).toHaveFocus();
+    target.remove();
+  });
+
+  it("does not take focus when the light was not focused", () => {
+    const returnFocusTo = vi.fn();
+    const { rerender } = render(
+      quiet({ state: "waiting", waiting: 2 }, returnFocusTo),
+    );
+    rerender(quiet({ state: "saved" }, returnFocusTo));
+    expect(returnFocusTo).not.toHaveBeenCalled();
+  });
+
+  it("still shows the saved light to an editor, with its status region", () => {
+    const { container } = render(<SaveIndicator state="saved" />);
+    expect(container.querySelector(".sys-save-btn")).not.toBeNull();
+    expect(screen.getByRole("status")).toHaveTextContent("Saved");
   });
 });

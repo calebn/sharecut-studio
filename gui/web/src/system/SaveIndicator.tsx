@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { HostCause } from "../state/hostReach";
 import { STORAGE_LIGHT, type StorageCause } from "../state/storageHealth";
 import { SavePopover } from "./SavePopover";
@@ -16,6 +16,8 @@ type SaveIndicatorBase = {
   savedAtMs?: number;
   action?: { kind: "retry" | "attention"; run: () => void };
   onDownload?: (signal: AbortSignal) => void | Promise<void>;
+  quietWhenSaved?: boolean;
+  returnFocusTo?: () => void;
 };
 
 export type SaveIndicatorProps = SaveIndicatorBase &
@@ -162,41 +164,77 @@ function Words({ props, name }: { props: SaveIndicatorProps; name: string }) {
 }
 
 export function SaveIndicator(props: SaveIndicatorProps) {
-  const { state, justSaved } = props;
+  const { state, justSaved, quietWhenSaved, returnFocusTo } = props;
+  const rootRef = useRef<HTMLSpanElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelId = useId();
   const [open, setOpen] = useState(false);
+  const quiet = quietWhenSaved === true && state === "saved" && !open;
+  const holdsFocus = useRef(false);
+  const wasQuiet = useRef(quiet);
+  const handBack = useRef(returnFocusTo);
+  handBack.current = returnFocusTo;
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const within = (node: EventTarget | null) =>
+      node instanceof Node &&
+      (root.contains(node) ||
+        document.getElementById(panelId)?.contains(node) === true);
+    const enter = (event: FocusEvent) => {
+      holdsFocus.current = within(event.target);
+    };
+    const leave = () => {
+      holdsFocus.current = false;
+    };
+    document.addEventListener("focusin", enter);
+    document.addEventListener("focusout", leave);
+    return () => {
+      document.removeEventListener("focusin", enter);
+      document.removeEventListener("focusout", leave);
+    };
+  }, [panelId]);
+  useLayoutEffect(() => {
+    if (quiet && !wasQuiet.current && holdsFocus.current) {
+      holdsFocus.current = false;
+      handBack.current?.();
+    }
+    wasQuiet.current = quiet;
+  }, [quiet]);
   const name = nameOf(props);
   const spoken = spokenOf(props, name);
   const modifier = state === "waiting" ? "offline" : state;
   const classes = [
     "sys-save",
     `sys-save--${modifier}`,
+    quiet ? "sys-save--quiet" : "",
     justSaved && state === "saved" ? "sys-save--just" : "",
   ]
     .filter(Boolean)
     .join(" ");
   return (
-    <span className={classes}>
-      <button
-        ref={triggerRef}
-        type="button"
-        className="sys-save-btn"
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-controls={open ? panelId : undefined}
-        aria-label={name}
-        title={name}
-        onClick={() => {
-          if (!open) triggerRef.current?.focus({ preventScroll: true });
-          setOpen(!open);
-        }}
-      >
-        <Glyph state={state} />
-        <Words props={props} name={name} />
-      </button>
+    <span ref={rootRef} className={classes}>
+      {quiet ? null : (
+        <button
+          ref={triggerRef}
+          type="button"
+          className="sys-save-btn"
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          aria-controls={open ? panelId : undefined}
+          aria-label={name}
+          title={name}
+          onClick={() => {
+            if (!open) triggerRef.current?.focus({ preventScroll: true });
+            setOpen(!open);
+          }}
+        >
+          <Glyph state={state} />
+          <Words props={props} name={name} />
+        </button>
+      )}
       <span className="sr-only" role="status">
-        {spoken ?? ""}
+        {quiet ? "" : (spoken ?? "")}
       </span>
       <SavePopover
         {...props}
