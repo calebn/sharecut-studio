@@ -25,7 +25,7 @@ export type SaveIndicatorProps = {
   savedAtMs?: number;
   compact?: boolean;
   action?: { kind: "retry" | "attention"; run: () => void };
-  onDownload?: () => void | Promise<void>;
+  onDownload?: (signal: AbortSignal) => void | Promise<void>;
 };
 
 export const SAVED_COPY_TEXT =

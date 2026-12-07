@@ -1,5 +1,11 @@
 import { isTauri } from "@tauri-apps/api/core";
-import { type RefObject, useLayoutEffect, useRef, useState } from "react";
+import {
+  type RefObject,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { storageSentence } from "../state/storageHealth";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
@@ -165,14 +171,37 @@ export function SavePopover({
     onClose();
     action.run();
   };
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (!open) setError(null);
+  }
+  const [pending, setPending] = useState(false);
+  const pendingRef = useRef(false);
+  const controllerRef = useRef<AbortController | null>(null);
+  useEffect(() => {
+    if (!open) controllerRef.current?.abort();
+  }, [open]);
+  useEffect(() => () => controllerRef.current?.abort(), []);
   const download = async () => {
+    if (pendingRef.current || !onDownload) return;
+    pendingRef.current = true;
+    setPending(true);
     setError(null);
+    const controller = new AbortController();
+    controllerRef.current = controller;
     try {
-      await onDownload?.();
+      await onDownload(controller.signal);
     } catch {
-      setError(
-        `${desktop ? "Couldn't show the project file." : "Couldn't copy the project file."} Your changes are still kept on this device.`,
-      );
+      if (!controller.signal.aborted) {
+        setError(
+          `${desktop ? "Couldn't show the project file." : "Couldn't copy the project file."} Your changes are still kept on this device.`,
+        );
+      }
+    } finally {
+      pendingRef.current = false;
+      if (controllerRef.current === controller) controllerRef.current = null;
+      setPending(false);
     }
   };
 
@@ -209,6 +238,7 @@ export function SavePopover({
           {onDownload ? (
             <Button
               ref={action ? undefined : firstRef}
+              aria-busy={pending || undefined}
               onClick={() => void download()}
             >
               {desktop ? "Show the project file" : "Download a copy"}

@@ -65,6 +65,20 @@ describe("downloadProjectFile", () => {
     );
   });
 
+  it("passes the abort signal to fetch", async () => {
+    const fetched = vi.fn(
+      async (_url: RequestInfo | URL, _init?: RequestInit) =>
+        new Response("{}"),
+    );
+    vi.stubGlobal("fetch", fetched);
+    const controller = new AbortController();
+    await downloadProjectFile("/tmp/ep/episode.sharecut", controller.signal);
+    const sent = fetched.mock.calls[0]?.[1]?.signal;
+    expect(sent).toBeInstanceOf(AbortSignal);
+    controller.abort();
+    expect(sent?.aborted).toBe(true);
+  });
+
   it("falls back to a .sharecut name when the server names no usable file", async () => {
     vi.stubGlobal(
       "fetch",

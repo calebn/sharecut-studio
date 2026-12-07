@@ -20,7 +20,7 @@ const COPY_NOTE =
   "A copy of the project file as last saved: your edits, not the audio.";
 
 const run = vi.fn();
-const download = vi.fn(async () => undefined);
+const download = vi.fn(async (_signal: AbortSignal) => undefined);
 
 beforeEach(() => {
   mocks.tauri = false;
@@ -451,12 +451,97 @@ describe("SavePopover focus", () => {
     );
     fireEvent.click(screen.getAllByRole("button")[0] as HTMLElement);
     const dialog = screen.getByRole("dialog");
-    const copy = within(dialog).getByRole("button", { name: "Download a copy" });
+    const copy = within(dialog).getByRole("button", {
+      name: "Download a copy",
+    });
     act(() => copy.focus());
     view.rerender(<SaveIndicator state="away" cause="device" waiting={2} />);
     expect(copy).not.toBeInTheDocument();
     expect(document.activeElement).toBe(
       within(dialog).getByRole("button", { name: "Close" }),
     );
+  });
+});
+
+describe("SavePopover download lifecycle", () => {
+  it("forgets a failed Download's alert when the popover closes", async () => {
+    download.mockRejectedValue(new Error("no"));
+    const { dialog, light } = open({ state: "saved", onDownload: download });
+    await act(async () => {
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Download a copy" }),
+      );
+    });
+    expect(within(dialog).getByRole("alert")).toBeInTheDocument();
+    fireEvent.keyDown(document.activeElement ?? document.body, {
+      key: "Escape",
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(light);
+    const again = screen.getByRole("dialog");
+    expect(within(again).queryByRole("alert")).toBeNull();
+    expect(again).not.toHaveTextContent("Couldn't");
+  });
+
+  it("starts one Download for two quick presses and marks the button busy", async () => {
+    let finish: () => void = () => undefined;
+    download.mockImplementation(
+      () =>
+        new Promise<undefined>(
+          (resolve) => (finish = () => resolve(undefined)),
+        ),
+    );
+    const { dialog } = open({ state: "saved", onDownload: download });
+    const button = within(dialog).getByRole("button", {
+      name: "Download a copy",
+    });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(download).toHaveBeenCalledOnce();
+    expect(button).toHaveAttribute("aria-busy", "true");
+    await act(async () => finish());
+    expect(button).not.toHaveAttribute("aria-busy");
+    fireEvent.click(button);
+    expect(download).toHaveBeenCalledTimes(2);
+  });
+
+  it("aborts the signal it passed when the popover closes, and shows no error", async () => {
+    let seen: AbortSignal | undefined;
+    download.mockImplementation(
+      (signal: AbortSignal) =>
+        new Promise<undefined>((_resolve, reject) => {
+          seen = signal;
+          signal.addEventListener("abort", () =>
+            reject(new DOMException("aborted", "AbortError")),
+          );
+        }),
+    );
+    const { dialog, light } = open({ state: "saved", onDownload: download });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Download a copy" }),
+    );
+    expect(seen?.aborted).toBe(false);
+    await act(async () => {
+      fireEvent.keyDown(document.activeElement ?? document.body, {
+        key: "Escape",
+      });
+    });
+    expect(seen?.aborted).toBe(true);
+    fireEvent.click(light);
+    expect(within(screen.getByRole("dialog")).queryByRole("alert")).toBeNull();
+  });
+
+  it("aborts when the light unmounts", () => {
+    let seen: AbortSignal | undefined;
+    download.mockImplementation((signal: AbortSignal) => {
+      seen = signal;
+      return new Promise<undefined>(() => undefined);
+    });
+    const { dialog, unmount } = open({ state: "saved", onDownload: download });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Download a copy" }),
+    );
+    unmount();
+    expect(seen?.aborted).toBe(true);
   });
 });
