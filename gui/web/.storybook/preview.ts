@@ -10,19 +10,6 @@ import { writeLocal } from "../src/utils/storage";
 
 const preview: Preview = {
   parameters: {
-    options: {
-      storySort: {
-        order: [
-          "Style guide",
-          "System",
-          "Stages",
-          "Atoms",
-          "Molecules",
-          "Organisms",
-          "Templates",
-        ],
-      },
-    },
     controls: { matchers: { color: /(background|color)$/i, date: /Date$/i } },
     backgrounds: { disable: true },
     docs: { container: StudioDocsContainer },
@@ -35,12 +22,12 @@ const preview: Preview = {
       },
     },
   },
+  initialGlobals: { theme: "system" },
   globalTypes: {
     theme: {
       name: "Theme",
       description:
         "Light / dark / system Studio theme (sets data-theme on <html>; docs pages follow it)",
-      defaultValue: "system",
       toolbar: {
         icon: "paintbrush",
         items: THEME_OPTIONS.map((t) => ({ value: t.id, title: t.label })),

@@ -50,7 +50,9 @@ commands has keyboard focus, initial Close focus, focus return after Close,
 Escape, and scrim dismissal, and keyboard navigation that invalidates Mix.
 The navigation check uses Tab in Chromium and Alt/Option-Tab in WebKit.
 
-Storybook uses the real `src/ui/` components and theme tokens. See
+Storybook renders the real `src/ui/` components with the shared theme tokens.
+It reads component types through the TypeScript 6 compiler API. App builds and
+type checks use the TypeScript 7 CLI from `@typescript/native`. See
 [`docs/design-system.md`](../../docs/design-system.md) for story conventions and
 the GitHub Pages publishing setup. Pull requests build the catalog without
 deploying it. The workflow runs `test:e2e:storybook` against the built catalog,

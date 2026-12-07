@@ -98,10 +98,12 @@ export const Open: Story = {
     await expect(args.onPick).not.toHaveBeenCalled();
     await userEvent.keyboard("{Enter}");
     await expect(args.onPick).toHaveBeenCalledWith("maya");
-    await waitFor(() => expect(popover.queryByRole("dialog")).toBeNull());
-    await expect(
-      popover.getByRole("button", { name: "Anneke de Vries" }),
-    ).toHaveFocus();
+    await waitFor(() => {
+      expect(popover.queryByRole("dialog")).toBeNull();
+      expect(
+        popover.getByRole("button", { name: "Anneke de Vries" }),
+      ).toHaveFocus();
+    });
   },
 };
 
