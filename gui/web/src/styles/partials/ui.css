@@ -583,17 +583,12 @@ html[data-shell="phone"] .ui-menu-shortcut {
 
 /* Checked menu radios / checkboxes: the selected chip plus a check mark, so
    state never rests on fill alone and the inset focus ring stays visible. */
-.ui-menu-panel
-  :is([role="menuitemradio"], [role="menuitemcheckbox"])[aria-checked="true"] {
+.ui-menu-panel [role^="menuitem"][aria-checked="true"] {
   background: var(--color-chip-selected);
   color: var(--color-chip-selected-fg);
 }
 
-.ui-menu-panel
-  :is(
-    [role="menuitemradio"],
-    [role="menuitemcheckbox"]
-  )[aria-checked="true"]::after {
+.ui-menu-panel [role^="menuitem"][aria-checked="true"]::after {
   /* Empty alt text: aria-checked already carries the state. */
   content: "\2713" / "";
   margin-inline-start: auto;
