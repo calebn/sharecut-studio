@@ -147,7 +147,7 @@ held sideways) compact the editor:
   in `timeline/timelineMetrics.ts`), whatever the saved fixed height, so three
   or more fit. The lane does not follow the stage height, so the drawer opening
   or closing never resizes lanes under a finger; **Fit tracks to window
-  height** (palette) still fills the stage. With large text the lane is 3.25rem
+  height** (Commands and shortcuts) still fills the stage. With large text the lane is 3.25rem
   (`shortTouchFloorPx`), so the 2.75rem identity chip and its meter stay whole
   (104px at a 32px root). Track headers switch to the 56px avatar-only form,
   and a sideways pane at least 50rem wide keeps the full 10.5rem header so
@@ -882,7 +882,7 @@ Tap a speaker label to rename or reassign every turn on that track. The editor w
 
 ### Transcript find and replace
 
-The Script's Find button exposes **Find and replace** on every shell. On desktop and tablet, Commands and shortcuts action reveals the Script through the same tab-jump policy. It restores the default layout from timeline or review, retains the transcript layout, and clears timeline key focus when leaving timeline. Revealing a collapsed drawer clears its saved collapsed preference, keeps its previous height, and leaves the panels visible after reload.
+The Script's Find button exposes **Find and replace** on every shell. On desktop and tablet, the Commands and shortcuts action reveals the Script through the same tab-jump policy. It restores the default layout from timeline or review, retains the transcript layout, and clears timeline key focus when leaving timeline. Revealing a collapsed drawer clears its saved collapsed preference, keeps its previous height, and leaves the panels visible after reload.
 
 The native labeled inputs and preview list wrap within the panel and scroll without replacing the transcript list. Hosts review source-keyed changes and apply the complete set as one Undo action. Different word counts show the source-span timing warning before apply. Shared guests retain the existing text-correction restrictions. See [daw-editing.md](daw-editing.md#transcript-find-and-replace).
 

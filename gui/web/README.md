@@ -151,12 +151,12 @@ dialog derives its local URL as before.
 Standalone Canvas stories and isolated autodocs frames open their dialogs
 through Canvas play functions, so each can be inspected independently.
 Play functions share
-`openDialogViaLauncher` from `src/storybook/openDialog.ts`. The palette's Gestures rows are non-interactive, so the stories need no callback for them.
+`openDialogViaLauncher` from `src/storybook/openDialog.ts`. The Commands and shortcuts dialog's Gestures rows are non-interactive, so the stories need no callback for them.
 `Stages/Edit/Corner` and `Templates/CommandPalette` show the production
 `EditCornerView` and `CommandPaletteView`, each driven by a local-state
 preview so toggling the touch range-arm button, or
 searching commands and remap fields behaves like the live surface
-without mounting the DAW store; the palette story uses fixed command rows
+without mounting the DAW store; the Commands and shortcuts story uses fixed command rows
 rather than the live catalog and keymap registry, and `commandPaletteRows.test.ts` checks
 them against the registry and catalog so the copy cannot drift; the live
 `EditCorner` and `CommandPalette` adapters keep reading
@@ -227,7 +227,7 @@ its tooltip and in Play's description). Its Clear solo X runs `track.clearSolo`
 and puts focus on Play. Like the timeline's Clear solo, it
 leaves no undo entry. A Prepare Hear hides it (`soloPreview`) so the four-second
 solo does not flash the bar, and leaving Prepare mid-Hear puts the earlier solo back. The guest dock never shows it.
-`transport.togglePlay` handles the Player button, Space, and the palette. It
+`transport.togglePlay` handles the Player button, Space, and Commands and shortcuts. It
 pauses a playing source preview and plays the episode after the preview ends.
 The composer and audio Retry pass `episodeOnly` because their actions use the
 episode's playback state. Media Session chooses Play or Pause before dispatch
@@ -547,14 +547,14 @@ ShareCut Studio chrome library — see [`docs/ui-library.md`](docs/ui-library.md
 
 Commands and shortcuts lists a catalog command only when `paletteRunnable` is not
 `false`. Mark commands that need arguments or a timeline/transcript target as
-non-runnable there. This flag controls palette visibility, not command
+non-runnable there. This flag controls visibility in Commands and shortcuts, not command
 permissions. Contextual controls perform their actions through their own
 gesture or API paths; argument-taking commands can still run through the
 command bus with the required input. A command's `keywords` are the other
 words people search for it by (file types, synonyms); add them in
-`commands/catalog.ts`, not in the palette.
+`commands/catalog.ts`, not in Commands and shortcuts.
 
-Each palette option's accessible name contains its full visible text in order:
+Each Commands and shortcuts option's accessible name contains its full visible text in order:
 command label, category while searching, shortcut, and collision note or
 unavailable reason. Spaces separate these fragments. The command label stays
 first, and the shortcut and note are not repeated as an accessible description.
