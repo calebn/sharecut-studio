@@ -58,7 +58,9 @@ function scanWithin(
 /**
  * What this participant's device holds per take, read from the sink (so it
  * survives a reload). `unknown` while the check is pending or fails, and for a
- * different session or participant than the last answer. `recheck` changes when the answer may have
+ * different session or participant than the last answer. A new take or a change
+ * of capture settling drops the answer, so a read from before it never speaks
+ * for the take that follows. `recheck` changes when the answer may have
  * changed (a run finished). A failed scan is tried once more after a short
  * delay for each `recheck` value.
  */
@@ -77,6 +79,12 @@ export function useLocalKeeper(args: {
     participantId: string;
     keeper: LocalKeeper;
   } | null>(null);
+
+  const [asked, setAsked] = useState({ takeIndex, settled });
+  if (asked.takeIndex !== takeIndex || asked.settled !== settled) {
+    setAsked({ takeIndex, settled });
+    setAnswer(null);
+  }
 
   const [retry, setRetry] = useState(0);
   const retriedFor = useRef<unknown>(null);

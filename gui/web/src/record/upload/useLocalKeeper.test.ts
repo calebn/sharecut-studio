@@ -315,4 +315,30 @@ describe("useLocalKeeper", () => {
     await settle(2100);
     expect(result.current).toEqual({ kind: "unreadable" });
   });
+
+  it("does not carry a settled read of an earlier take over to the next take while its scan is pending", async () => {
+    const sink = new MemorySink();
+    const { result, rerender } = renderWho(sink, { ...ids });
+    await waitFor(() => expect(result.current).toEqual(read([])));
+    vi.spyOn(recovery, "scanLocalTakes").mockReturnValue(
+      new Promise<never>(() => undefined),
+    );
+    rerender({ recheck: 1, who: { ...ids, takeIndex: 1 } });
+    expect(result.current).toEqual({ kind: "unknown" });
+  });
+
+  it("does not carry a settled read over a capture that unsettled and settled again while the scan is pending", async () => {
+    const sink = new MemorySink();
+    const { result, rerender } = renderHook(
+      ({ settled }) => useLocalKeeper({ sink, ...ids, settled, recheck: 0 }),
+      { initialProps: { settled: true } },
+    );
+    await waitFor(() => expect(result.current).toEqual(read([])));
+    vi.spyOn(recovery, "scanLocalTakes").mockReturnValue(
+      new Promise<never>(() => undefined),
+    );
+    rerender({ settled: false });
+    rerender({ settled: true });
+    expect(result.current).toEqual({ kind: "unknown" });
+  });
 });
