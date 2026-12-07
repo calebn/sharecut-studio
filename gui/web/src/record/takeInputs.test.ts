@@ -167,6 +167,13 @@ describe("takeInputs per-person status", () => {
     });
   });
 
+  it("reads acknowledged legacy rows that hold only the 44-byte header as not recorded", () => {
+    expect(
+      takeInputs(stopped({ p_g: 1 }), [row({ byte_length: 44 })])[0]?.people[0]
+        ?.status,
+    ).toBe("not-recorded");
+  });
+
   it("keeps saving while a segment is still uploading, whatever the coverage", () => {
     const rows = [row({ file_ack: false, byte_length: wav(30_000) })];
     expect(takeInputs(stopped({ p_g: 1 }), rows)[0]?.people[0]?.status).toBe(

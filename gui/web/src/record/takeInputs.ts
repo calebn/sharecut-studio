@@ -2,7 +2,7 @@ import type { TakeClipping } from "./keeper/clipRegions";
 import { HOST_PARTICIPANT_ID } from "./roomPeople";
 import { type SegmentAckRow, segmentCoverage } from "./saveStatus";
 import { clippingFromRows } from "./takeClippingRows";
-import { partialCoverage, takeLengthMs } from "./takeCoverage";
+import { partialCoverage, rowsHoldNoAudio, takeLengthMs } from "./takeCoverage";
 import type { RecordSnapshot } from "./types";
 
 export type TakePersonStatus =
@@ -43,7 +43,8 @@ function statusOf(
   if (rows.length === 0) {
     return stopped && reportedCount === 0 ? "not-recorded" : "waiting";
   }
-  return coverage.fileAck ? "saved" : "saving";
+  if (!coverage.fileAck) return "saving";
+  return rowsHoldNoAudio(rows) ? "not-recorded" : "saved";
 }
 
 export function takeInputs(
