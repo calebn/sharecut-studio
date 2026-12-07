@@ -57,14 +57,6 @@ const CASES: Case[] = [
   { viewport: DESKTOP, touch: false, text: 200 },
 ];
 
-const labelsTrimmed = (c: Case) =>
-  c.touch && c.viewport.width === 768 && c.text === 100;
-
-const nameTrimmed = (c: Case) =>
-  c.touch &&
-  ((c.viewport.width === 768 && c.text === 200) ||
-    (c.viewport.width === 834 && c.text === 100));
-
 const GUARDS: Case[] = [
   { viewport: PHONE_SHELL_EDGE, touch: true, text: 100 },
   { viewport: PHONE_SHELL_EDGE, touch: true, text: 200 },
@@ -414,14 +406,7 @@ test.describe("header stage labels: tablet and desktop widths", () => {
       await withEpisode(browser, contextFor(c), NAME_60, async (page) => {
         await setText(page, c.text);
         const width = c.viewport.width;
-        expect
-          .soft(
-            await measured(page, (s) =>
-              labelsTrimmed(c) ? [] : labelProblems(s),
-            ),
-            "labels",
-          )
-          .toEqual([]);
+        expect.soft(await measured(page, labelProblems), "labels").toEqual([]);
         expect
           .soft(
             await measured(page, (s) => longNameProblems(s, NAME_60)),
@@ -447,16 +432,13 @@ test.describe("header stage labels: tablet and desktop widths", () => {
     }) => {
       await withEpisode(browser, contextFor(c), NAME_14, async (page) => {
         await setText(page, c.text);
-        const roomy =
-          (c.viewport.width >= 820 || c.text !== 100) && !nameTrimmed(c);
-        const labels = (s: Snapshot) =>
-          labelsTrimmed(c) ? [] : labelProblems(s);
+        const roomy = c.viewport.width >= 820 || c.text !== 100;
         expect
           .soft(
             await measured(page, (s) =>
               roomy
-                ? [...labels(s), ...wholeNameProblems(s, NAME_14)]
-                : [...labels(s), ...longNameProblems(s, NAME_14)],
+                ? [...labelProblems(s), ...wholeNameProblems(s, NAME_14)]
+                : [...labelProblems(s), ...longNameProblems(s, NAME_14)],
             ),
             "labels and 14-character name",
           )
@@ -624,7 +606,7 @@ test.describe("header stage labels: busy header states on a tablet", () => {
     label: string,
     options: {
       labelsFrom: number;
-      below?: Readonly<Record<number, readonly string[]>>;
+      below?: readonly string[];
     },
   ): Promise<void> {
     for (const text of [100, 200] as const) {
@@ -636,10 +618,7 @@ test.describe("header stage labels: busy header states on a tablet", () => {
         const problems = await measured(page, (s) => [
           ...(allLabels
             ? labelProblems(s)
-            : degradedProblems(
-                s,
-                options.below?.[viewport.width] ?? ["Prepare"],
-              )),
+            : degradedProblems(s, options.below ?? ["Prepare"])),
           ...layoutProblems(s, viewport.width),
           ...tabProblems(s),
           ...(s.title && s.title.rect.width < FLOOR_PX - 0.5
@@ -685,11 +664,8 @@ test.describe("header stage labels: busy header states on a tablet", () => {
             stageTab(host, "record").locator(".sys-stage-badge--pill"),
           ).toBeVisible();
           await sweep(host, "live take pill", {
-            labelsFrom: TABLET_FROM[3].width,
-            below: {
-              [TABLET_FROM[1].width]: ["Prepare", "Edit", "Review", "Deliver"],
-              [TABLET_FROM[2].width]: ["Prepare", "Edit", "Review", "Deliver"],
-            },
+            labelsFrom: TABLET_FROM[1].width,
+            below: ["Prepare", "Edit", "Review", "Deliver"],
           });
         },
       );
@@ -701,7 +677,7 @@ test.describe("header stage labels: busy header states on a tablet", () => {
       await withBrowserPages(
         browser,
         [
-          { viewport: TABLET_FROM[3], isMobile: true, hasTouch: true },
+          { viewport: TABLET_FROM[1], isMobile: true, hasTouch: true },
           { viewport: DESKTOP },
           { viewport: DESKTOP },
           { viewport: DESKTOP },
@@ -736,7 +712,7 @@ test.describe("header stage labels: busy header states on a tablet", () => {
       await openProject(page, e2eProjectPath, { stage: "prepare" });
       await expect(saveStatus(page)).toContainText("Save failed");
       await sweep(page, "Save failed", {
-        labelsFrom: TABLET_FROM[1].width,
+        labelsFrom: TABLET_FROM[0].width,
       });
     } finally {
       await context.close();
