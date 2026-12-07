@@ -757,6 +757,86 @@ describe("Record stage", () => {
     expect(added).toEqual([]);
   });
 
+  describe("who joins or leaves", () => {
+    const patProducer = () =>
+      recordParticipant({
+        participant_id: "p_p",
+        role: "producer",
+        display_name: "Pat",
+      });
+    const samGuest = () =>
+      recordParticipant({
+        participant_id: "p_s",
+        role: "guest",
+        display_name: "Sam",
+      });
+    const polite = () =>
+      [...document.querySelectorAll("[aria-live='polite'] .sr-only")].map(
+        (el) => el.textContent ?? "",
+      );
+
+    it("tells the host when a producer drops, and never names the host", async () => {
+      setRoom({ participants: [hostPerson(), avaGuest(), patProducer()] });
+      mount();
+      await waitFor(() => expect(record()).toBeEnabled());
+      expect(polite().filter((text) => /joined|left/.test(text))).toEqual([]);
+      act(() =>
+        setRoom({
+          participants: [
+            hostPerson(),
+            avaGuest(),
+            { ...patProducer(), connected: false },
+          ],
+          server_time_ns: 5,
+        }),
+      );
+      expect(polite()).toContain("Pat left");
+      expect(polite().some((text) => text.includes("Host"))).toBe(false);
+    });
+
+    it("tells the host when a guest joins during a take", async () => {
+      setRoom({
+        participants: [hostPerson(), avaGuest()],
+        state: "recording",
+        take_index: 0,
+      });
+      mount();
+      await waitFor(() =>
+        expect(
+          document.querySelector(".stage-host-record-notices"),
+        ).not.toBeNull(),
+      );
+      act(() =>
+        setRoom({
+          participants: [hostPerson(), avaGuest(), samGuest()],
+          state: "recording",
+          take_index: 0,
+          server_time_ns: 5,
+        }),
+      );
+      expect(polite()).toContain("Sam joined");
+    });
+
+    it("gives a looking-in rise and a leave in one snapshot one note each", async () => {
+      setRoom({
+        participants: [hostPerson(), avaGuest(), patProducer()],
+        watchers: 0,
+      });
+      mount();
+      await waitFor(() => expect(record()).toBeEnabled());
+      act(() =>
+        setRoom({
+          participants: [hostPerson(), avaGuest()],
+          watchers: 1,
+          server_time_ns: 5,
+        }),
+      );
+      const line = "Someone with the producer link is looking in";
+      expect(polite().filter((text) => text === line)).toHaveLength(1);
+      expect(polite().filter((text) => text === "Pat left")).toHaveLength(1);
+    });
+  });
+
   it("does not make a host alone in the room wait for a guest", async () => {
     setRoom({ participants: [hostPerson()] });
     const { baseElement } = mount();

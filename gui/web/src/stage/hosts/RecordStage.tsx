@@ -56,6 +56,7 @@ import {
   takeInputs,
   useEndRoom,
   useHostRoomContext,
+  useHostRosterAnnouncer,
   useInputPeakDb,
   useLastEndedSession,
   useLookingInAnnouncer,
@@ -179,6 +180,7 @@ function RecordStageBody({
   const [deviceOpen, setDeviceOpen] = useState(false);
   const { snapshot, state, host, capture: cap } = room;
   const lookingInAnnouncement = useLookingInAnnouncer(snapshot);
+  const rosterAnnouncement = useHostRosterAnnouncer(snapshot);
   const lookup = lookupOf(room);
   const autoRoomChecked = useRef(false);
   useEffect(() => {
@@ -817,11 +819,12 @@ function RecordStageBody({
   if (cap.hearing) {
     srNotes.push({ key: HEARING_COPY, text: HEARING_COPY });
   }
-  if (lookingInAnnouncement.text) {
-    srNotes.push({
-      key: `looking-in-${lookingInAnnouncement.seq}`,
-      text: lookingInAnnouncement.text,
-    });
+  for (const [kind, heard] of [
+    ["looking-in", lookingInAnnouncement],
+    ["roster", rosterAnnouncement],
+  ] as const) {
+    if (heard.text)
+      srNotes.push({ key: `${kind}-${heard.seq}`, text: heard.text });
   }
   const notices: RecordNotice[] = [];
   const note = (text: string) => notices.push({ text });

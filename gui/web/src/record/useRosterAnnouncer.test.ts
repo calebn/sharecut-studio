@@ -11,6 +11,7 @@ import { recordParticipant, recordSnapshot } from "../test/fixtures";
 import { MARKER_BODY } from "./liveCommentQueue";
 import type { RecordSnapshot } from "./types";
 import {
+  useHostRosterAnnouncer,
   useLookingInAnnouncer,
   useRosterAnnouncer,
 } from "./useRosterAnnouncer";
@@ -493,5 +494,115 @@ describe("useLookingInAnnouncer", () => {
     rerender({ snapshot: at(2.5) });
     rerender({ snapshot: at(-3) });
     expect(result.current.text).toBe("");
+  });
+});
+
+describe("useHostRosterAnnouncer", () => {
+  const at = (participants = [host, me], patch: Partial<RecordSnapshot> = {}) =>
+    recordSnapshot({ participants, session_id: "room1", ...patch });
+  const setupHost = (snapshot: RecordSnapshot | null) =>
+    renderHook(({ snapshot }) => useHostRosterAnnouncer(snapshot), {
+      initialProps: { snapshot },
+    });
+
+  it("is silent for the first roster and for a missing snapshot", () => {
+    const { result, rerender } = setupHost(null);
+    expect(result.current.text).toBe("");
+    rerender({ snapshot: at([host, me, sam, pat]) });
+    expect(result.current.text).toBe("");
+    rerender({ snapshot: null });
+    expect(result.current.text).toBe("");
+    rerender({ snapshot: at([host, me, sam, pat]) });
+    expect(result.current.text).toBe("");
+  });
+
+  it("keeps the roster across a missing snapshot", () => {
+    const { result, rerender } = setupHost(at([host, me, sam, pat]));
+    rerender({ snapshot: null });
+    expect(result.current.text).toBe("");
+    rerender({ snapshot: at([host, me, sam]) });
+    expect(result.current).toEqual({ text: "Pat left", seq: 1 });
+  });
+
+  it("announces a producer and a guest joining and leaving", () => {
+    const { result, rerender } = setupHost(at());
+    rerender({ snapshot: at([host, me, pat]) });
+    expect(result.current.text).toBe("Pat joined");
+    rerender({ snapshot: at([host, me]) });
+    expect(result.current.text).toBe("Pat left");
+    rerender({ snapshot: at([host, me, sam]) });
+    expect(result.current.text).toBe("Sam joined");
+    rerender({ snapshot: at([host, sam]) });
+    expect(result.current.text).toBe("Ava left");
+  });
+
+  it("counts a dropped connection and a removal as leaving", () => {
+    const { result, rerender } = setupHost(at([host, me, sam, pat]));
+    rerender({
+      snapshot: at([
+        host,
+        me,
+        { ...sam, connected: false },
+        { ...pat, removed: true },
+      ]),
+    });
+    expect(result.current.text).toBe("Sam left. Pat left");
+  });
+
+  it("never speaks the host's own row", () => {
+    const { result, rerender } = setupHost(at([me]));
+    rerender({ snapshot: at([host, me]) });
+    expect(result.current.text).toBe("");
+    rerender({ snapshot: at([{ ...host, connected: false }, me]) });
+    expect(result.current.text).toBe("");
+    rerender({ snapshot: at([me]) });
+    expect(result.current.text).toBe("");
+    expect(result.current.seq).toBe(0);
+  });
+
+  it("speaks while recording and during the room-tone countdown", () => {
+    const { result, rerender } = setupHost(at([host, me, pat]));
+    rerender({ snapshot: at([host, me], { state: "recording" }) });
+    expect(result.current.text).toBe("Pat left");
+    rerender({ snapshot: counting(at([host, me, sam], { state: "lobby" })) });
+    expect(result.current.text).toBe("Sam joined");
+  });
+
+  it("says nothing about comments or people looking in", () => {
+    const { result, rerender } = setupHost(at([host, me], { watchers: 0 }));
+    rerender({
+      snapshot: at([host, me], {
+        state: "lobby",
+        watchers: 2,
+        comments: [comment("c1", "p_g", "nice")],
+      }),
+    });
+    expect(result.current.text).toBe("");
+    expect(result.current.seq).toBe(0);
+  });
+
+  it("takes a silent first roster for a new room", () => {
+    const { result, rerender } = setupHost(at([host, me, pat]));
+    rerender({ snapshot: at([host, me]) });
+    expect(result.current).toEqual({ text: "Pat left", seq: 1 });
+    rerender({
+      snapshot: at([host, sam], { session_id: "room2" }),
+    });
+    expect(result.current).toEqual({ text: "", seq: 1 });
+    rerender({ snapshot: at([host], { session_id: "room2" }) });
+    expect(result.current.text).toBe("Sam left");
+  });
+
+  it("moves the sequence on every spoken line, even when the words repeat", () => {
+    const { result, rerender } = setupHost(at([host, me, sam]));
+    expect(result.current.seq).toBe(0);
+    rerender({ snapshot: at([host, me]) });
+    expect(result.current).toEqual({ text: "Sam left", seq: 1 });
+    rerender({ snapshot: at([host, me], { watchers: 1 }) });
+    expect(result.current).toEqual({ text: "Sam left", seq: 1 });
+    rerender({ snapshot: at([host, me, sam]) });
+    expect(result.current.seq).toBe(2);
+    rerender({ snapshot: at([host, me]) });
+    expect(result.current).toEqual({ text: "Sam left", seq: 3 });
   });
 });
