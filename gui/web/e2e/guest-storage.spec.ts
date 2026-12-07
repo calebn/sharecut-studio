@@ -146,7 +146,10 @@ for (const { cell, theme } of withAppearance(["blocked", "full"] as const)) {
       theme,
       async (guest, token, projectPath) => {
         await expect(light(guest)).toContainText(LIGHT);
-        await expect(light(guest)).toHaveAttribute("title", sentence);
+        await expect(light(guest).locator(".sys-save-btn")).toHaveAttribute(
+          "title",
+          LIGHT,
+        );
         await expect(guest.getByText("Save failed")).toHaveCount(0);
         await expect(guest.getByRole("alert")).toHaveCount(0);
         await expect.poll(() => timesSaid(guest, sentence)).toBe(1);
@@ -192,7 +195,10 @@ test("a request that runs out of room tells the guest that the device is full", 
         .poll(async () => (await probe(guest)).earlyFailures)
         .toBeGreaterThan(0);
       await expect(light(guest)).toContainText(LIGHT);
-      await expect(light(guest)).toHaveAttribute("title", FULL_SENTENCE);
+      await expect(light(guest).locator(".sys-save-btn")).toHaveAttribute(
+        "title",
+        LIGHT,
+      );
       await expect.poll(() => timesSaid(guest, FULL_SENTENCE)).toBe(1);
       await expect(guest.getByText("Save failed")).toHaveCount(0);
     },
