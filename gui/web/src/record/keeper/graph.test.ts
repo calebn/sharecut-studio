@@ -121,6 +121,21 @@ describe("subscribeMicPcm", () => {
       expect(a).toHaveBeenCalledWith(data, 48000);
       expect(b).toHaveBeenCalledWith(data, 48000);
     });
+    it("keeps feeding the later subscriber when an earlier one throws", async () => {
+      install(0);
+      const later = vi.fn();
+      await subscribeMicPcm(
+        stream,
+        () => {
+          throw new Error("collector failed");
+        },
+        "room-tone",
+      );
+      await subscribeMicPcm(stream, later, "keeper");
+      const data = new Float32Array(4);
+      emit(nodes[0], data);
+      expect(later).toHaveBeenCalledWith(data, 48000);
+    });
     it("keeps the second flowing and closes nothing after the first stops", async () => {
       install(0);
       const a = vi.fn();

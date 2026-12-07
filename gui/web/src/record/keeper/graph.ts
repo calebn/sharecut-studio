@@ -54,7 +54,11 @@ function openShared(stream: MediaStream, listeners: Set<PcmListener>) {
       silent.gain.value = 0;
       node.port.onmessage = (ev: MessageEvent<Float32Array>) => {
         for (const listener of [...listeners]) {
-          listener(ev.data, opened.sampleRate);
+          try {
+            listener(ev.data, opened.sampleRate);
+          } catch {
+            // One subscriber's failure must not starve the keeper's PCM.
+          }
         }
       };
       source.connect(node);
