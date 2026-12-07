@@ -13,9 +13,10 @@ export function findFitLevel(
   start = 0,
   max: number = MAX_FIT_LEVEL,
 ): number {
-  let level = Math.min(Math.max(start, 0), max);
+  if (fits(0)) return 0;
+  let level = Math.min(Math.max(start, 1), max);
   if (level === max || fits(level)) {
-    while (level > 0 && fits(level - 1)) level -= 1;
+    while (level > 1 && fits(level - 1)) level -= 1;
     return level;
   }
   while (level + 1 < max) {

@@ -1540,7 +1540,9 @@ describe("Player Solo pill", () => {
     );
     expect(
       followingX.some((r) =>
-        r.selectors.some((x) => /data-fit-at-least~="7"/.test(x)),
+        r.selectors.some(
+          (x) => /data-fit-at-least~="8"/.test(x) && !/~="7"/.test(x),
+        ),
       ),
     ).toBe(true);
     expect(
@@ -1581,6 +1583,43 @@ describe("Player Solo pill", () => {
       "font-size: var(--font-size-micro)",
     );
     expect(bodyOf(/> \.sys-player$/)).toContain("column-gap: 0");
+  });
+
+  it("removes A and B at level 9 and Comment and Retry at level 10, not a level earlier", () => {
+    const rules = cssRules(systemCss());
+    const hiding = (target: RegExp) =>
+      rules.filter(
+        (r) =>
+          r.body.includes("display: none") &&
+          r.selectors.some((x) => target.test(x)),
+      );
+    const ab = hiding(/data-fit-at-least~="9"\] \.sys-player-ab$/);
+    expect(ab.length).toBe(1);
+    expect(
+      rules.some(
+        (r) =>
+          r.body.includes("display: none") &&
+          r.selectors.some((x) =>
+            /(data-fit-at-least~="[1-8]"|data-fit="[1-9]")\][^,]*\.sys-player-ab$/.test(
+              x,
+            ),
+          ),
+      ),
+    ).toBe(false);
+    const send = hiding(
+      /^\.sys-player-host\[data-fit="10"\] \.sys-player-right > \.sys-player-(comment|retry)$/,
+    );
+    expect(send.flatMap((r) => r.selectors).length).toBe(2);
+    expect(
+      rules.some((r) =>
+        r.selectors.some(
+          (x) =>
+            /data-fit(-at-least~)?="?[1-9]"?\]/.test(x) &&
+            /sys-player-retry/.test(x) &&
+            r.body.includes("display: none"),
+        ),
+      ),
+    ).toBe(false);
   });
 
   it("keeps Clear solo exposed beside the Solo pill's glyph", () => {
