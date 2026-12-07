@@ -524,6 +524,7 @@ export function AppHeader({
   canUndo = true,
   canRedo = true,
   undoReason,
+  undoStep,
   redoReason,
   onUndo,
   undoHint,
@@ -643,6 +644,7 @@ export function AppHeader({
               canUndo={canUndo}
               canRedo={canRedo}
               undoReason={undoReason}
+              undoStep={undoStep}
               redoReason={redoReason}
               undoHint={undoHint}
               onUndo={onUndo}

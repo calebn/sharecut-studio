@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page, type Response, test } from "@playwright/test";
 import { LONG_PRESS_MS } from "../src/hooks/gestureConstants";
 import { editStakesKey } from "../src/utils/editStakes";
 import { expectSurfaceAxeClean } from "./axe";
@@ -18,7 +18,9 @@ import {
   readProbes,
 } from "./guestLoadingProbes";
 import { setRootFontSize } from "./rootFontSize";
+import { withShareableProject } from "./shareableProject";
 import { openGuestShare } from "./shareNavigation";
+import { openProject } from "./stageNav";
 
 const PLAYER = ".sys-player-host";
 const UNDO = "There is nothing of yours to undo.";
@@ -490,5 +492,72 @@ test("on a phone the Editor taps the time to expand the card and types a time th
       },
       { visit: "returning" },
     );
+  });
+});
+
+function isCommand(type: string) {
+  return (response: Response) =>
+    response.request().method() === "POST" &&
+    response.url().includes("/api/document/command") &&
+    response.request().postDataJSON()?.type === type;
+}
+
+test("the History sheet names each step in plain words and marks what Undo took back", async ({
+  page,
+}) => {
+  await withShareableProject(async (projectPath) => {
+    await openProject(page, projectPath);
+    await page
+      .getByRole("region", { name: "Script" })
+      .getByRole("button", { name: "uncle", exact: true })
+      .first()
+      .click();
+    const cut = page.waitForResponse(isCommand("EditSelectedRange"));
+    await page
+      .getByRole("group", { name: /^(Selection|Edit) actions$/ })
+      .getByRole("button", { name: "Cut", exact: true })
+      .click();
+    expect((await cut).status()).toBe(200);
+    const muted = page.waitForResponse(isCommand("SetTrackMute"));
+    await page.locator(".sys-track").first().hover();
+    await page.getByRole("button", { name: "Mute reference" }).click();
+    expect((await muted).status()).toBe(200);
+
+    await page.locator('button[aria-label="Undo"]').first().click({
+      button: "right",
+    });
+    const history = page.getByRole("dialog", { name: "History" });
+    await expect(history).toBeVisible();
+    await expect(history.locator(".history-label")).toHaveText([
+      "Started the episode",
+      'Cut "uncle"',
+      "Muted track reference",
+    ]);
+    await expect(history.getByText("2 steps")).toBeVisible();
+    await expect(history).not.toContainText(/render|pipeline:/i);
+    await expect(history.locator("time").first()).toHaveAttribute(
+      "title",
+      /20\d\d/,
+    );
+    await expect(history.locator('[aria-current="step"]')).toContainText(
+      "Muted track reference",
+    );
+    await expect(history.getByText("Undone")).toHaveCount(0);
+    await expect(
+      page.locator('button[aria-label="Undo"]').first(),
+    ).toHaveAttribute("title", /^Undo Muted track reference/);
+
+    const undone = page.waitForResponse(isCommand("UndoHistory"));
+    await history.getByRole("button", { name: "Undo", exact: true }).click();
+    expect((await undone).status()).toBe(200);
+    const undoneRow = history.locator(".history-row--undone");
+    await expect(undoneRow).toHaveCount(1);
+    await expect(undoneRow).toContainText("Muted track reference");
+    await expect(undoneRow).toContainText("Undone");
+    await expect(history.locator('[aria-current="step"]')).toContainText(
+      'Cut "uncle"',
+    );
+    await expect(history.getByText("You are here")).toHaveCount(1);
+    await expectSurfaceAxeClean(page, '[role="dialog"]');
   });
 });

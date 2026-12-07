@@ -104,6 +104,7 @@ function StageFrameAdapter({
           canUndo: headerProps.canUndo,
           canRedo: headerProps.canRedo,
           undoReason: headerProps.undoReason,
+          undoStep: headerProps.undoStep,
           redoReason: headerProps.redoReason,
           onUndo: headerProps.onUndo,
           onRedo: headerProps.onRedo,
