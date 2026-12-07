@@ -957,7 +957,9 @@
 /* Each take's clock starts again at 0:00, so a room with several takes shows a
    "Take 2" divider above each take's comments (#5637). */
 .sys-notes-list > .sys-notes-take {
+  /* Inset like the rows' content (.sys-queue-main) so the label lines up. */
   padding-block: var(--space-1) 0;
+  padding-inline: var(--space-4);
   color: var(--color-text-secondary);
   font-size: var(--font-size-small);
   font-weight: 600;

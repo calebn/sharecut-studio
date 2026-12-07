@@ -207,7 +207,7 @@ export const AcrossTakes: Story = {
     // The dividers are for the eye; a screen reader hears the take in each row.
     await expect(canvas.getAllByRole("listitem")).toHaveLength(3);
     await expect(
-      canvas.getByRole("button", { name: /Take 2,\s*0:10/ }),
+      canvas.getByRole("button", { name: /Take 2, 0:10$/ }),
     ).toBeVisible();
   },
 };

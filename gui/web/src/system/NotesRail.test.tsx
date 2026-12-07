@@ -322,7 +322,7 @@ describe("NotesRail takes", () => {
     ]);
     expect(dividers[0]?.getAttribute("aria-hidden")).toBe("true");
     expect(screen.getAllByRole("listitem")).toHaveLength(2);
-    expect(screen.getByRole("button", { name: /Take 2,\s*0:10/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Take 2, 0:10$/ })).toBeTruthy();
   });
 
   it("keeps a focused row focused when a second take adds dividers", () => {
@@ -332,7 +332,7 @@ describe("NotesRail takes", () => {
     row.focus();
     rerender(<NotesRail {...props} items={[{ ...one, take: 1 }]} />);
     expect(document.activeElement).toBe(row);
-    expect(screen.getByRole("button", { name: /Take 1,\s*0:42/ })).toBe(row);
+    expect(screen.getByRole("button", { name: /Take 1, 0:42$/ })).toBe(row);
   });
 
   it("guard: shows no divider when no row names a take", () => {
