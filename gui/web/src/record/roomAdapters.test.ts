@@ -260,6 +260,7 @@ describe("hostRoomPhase", () => {
     ];
     expect(takeSaveCounts(snap, segments)).toEqual({
       saved: 1,
+      partial: 0,
       notRecorded: 0,
       total: 2,
     });
@@ -271,6 +272,63 @@ describe("hostRoomPhase", () => {
     expect(
       hostRoomPhase(snap, {
         segments: [row({ participant_id: "p_host" }), row()],
+      }),
+    ).toEqual({ kind: "saved" });
+  });
+});
+
+describe("hostRoomPhase with a person who kept part of a take", () => {
+  const snap = recordSnapshot({
+    state: "stopped",
+    participants: [host, guest],
+    takes: [
+      {
+        take_index: 0,
+        session_start_wall_ms: 0,
+        session_start_iso: "t",
+        stopped_wall_ms: 60_000,
+        pauses: [],
+        consented_participant_ids: ["p_host", "p_g"],
+        segment_reports: { p_host: 1, p_g: 1 },
+      },
+    ],
+  });
+  const whole = row({
+    participant_id: "p_host",
+    byte_length: 44 + 96 * 60_000,
+    join_offset_ms: 0,
+  });
+  const part = row({ byte_length: 44 + 96 * 40_000, join_offset_ms: 0 });
+
+  it("counts a person with a hole as partial, not saved", () => {
+    expect(takeSaveCounts(snap, [whole, part])).toEqual({
+      saved: 1,
+      partial: 1,
+      notRecorded: 0,
+      total: 2,
+    });
+  });
+
+  it("is incomplete, a needs-you pill, once everyone's upload settled and a person kept only part", () => {
+    const phase = hostRoomPhase(snap, { segments: [whole, part] });
+    expect(phase).toEqual({
+      kind: "incomplete",
+      savedPeople: 1,
+      totalPeople: 2,
+    });
+    expect(roomPillRendering(phase)).toEqual({
+      state: "needs-you",
+      text: "Saved 1 of 2",
+    });
+  });
+
+  it("reads saved when every person's rows cover the take", () => {
+    expect(
+      hostRoomPhase(snap, {
+        segments: [
+          whole,
+          row({ byte_length: 44 + 96 * 60_000, join_offset_ms: 0 }),
+        ],
       }),
     ).toEqual({ kind: "saved" });
   });
@@ -299,6 +357,7 @@ describe("hostRoomPhase with a person who recorded nothing", () => {
     const segments = [row({ participant_id: "p_host" })];
     expect(takeSaveCounts(snap, segments)).toEqual({
       saved: 1,
+      partial: 0,
       notRecorded: 1,
       total: 2,
     });

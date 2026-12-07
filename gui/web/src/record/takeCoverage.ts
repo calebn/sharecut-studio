@@ -110,6 +110,26 @@ export function takeCoverage(
   };
 }
 
+/** Set only for a person whose every segment is saved but whose mic left a hole. */
+export function partialCoverage(
+  rows: readonly SegmentAckRow[],
+  take: TakeState,
+  snapshot: RecordSnapshot,
+  consentedWallMs: number | null | undefined,
+): { keptSec: number; takeSec: number } | null {
+  const coverage = takeCoverage(
+    spansFromRows(rows),
+    takeLengthMs(take, snapshot),
+    consentLeadMs(take, consentedWallMs),
+  );
+  return coverage.kind === "partial"
+    ? {
+        keptSec: Math.round(coverage.keptMs / 1000),
+        takeSec: Math.round(coverage.takeMs / 1000),
+      }
+    : null;
+}
+
 export function spansFromMetas(metas: readonly KeeperMeta[]): Span[] {
   return metas.map((meta) => ({
     startMs: meta.joinOffsetMs,
