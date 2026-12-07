@@ -22,6 +22,18 @@ vi.mock("../../services/offlineQueue/drainOfflineQueue", () => ({
   requestHostDrain: vi.fn(),
 }));
 
+const pinned = vi.hoisted(() => ({ on: false }));
+vi.mock("./useSaveState", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./useSaveState")>();
+  return {
+    ...actual,
+    useSaveState: () => {
+      const real = actual.useSaveState();
+      return pinned.on ? { ...real, state: { kind: "saved" as const } } : real;
+    },
+  };
+});
+
 const PATH = "/tmp/save-indicator-5061.sharecut";
 
 async function settle(ms = 0) {
@@ -35,7 +47,10 @@ beforeEach(() => {
   useDawStore.getState().hydrate(PATH, minimalProject(), null);
 });
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  pinned.on = false;
+  vi.useRealTimers();
+});
 
 describe("useSaveIndicator", () => {
   it("gives a host a download and leaves out a time until a save has finished", async () => {
@@ -80,6 +95,27 @@ describe("useSaveIndicator", () => {
     });
     await settle();
     expect(result.current).toMatchObject({ state: "saved" });
+    expect(result.current?.savedAtMs).toBeUndefined();
+  });
+
+  it("forgets the time when the project changes while the state stays saved", async () => {
+    vi.setSystemTime(1_000_000);
+    const { result } = renderHook(() => useSaveIndicator());
+    await settle();
+    const send = beginDocumentSend(PATH, "c1");
+    await settle();
+    send.finish();
+    await settle();
+    expect(result.current?.savedAtMs).toBeDefined();
+    pinned.on = true;
+    act(() => {
+      useDawStore
+        .getState()
+        .hydrate("/tmp/other-5061.sharecut", minimalProject(), null);
+    });
+    expect(result.current).toMatchObject({ state: "saved" });
+    expect(result.current?.savedAtMs).toBeUndefined();
+    await settle();
     expect(result.current?.savedAtMs).toBeUndefined();
   });
 
