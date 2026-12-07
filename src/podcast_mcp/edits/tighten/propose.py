@@ -53,6 +53,7 @@ from podcast_mcp.edits.tighten_reasons import (
     is_pause_reason,
     is_possible_word_reason,
 )
+from podcast_mcp.engines.asr_options import normalize_language
 from podcast_mcp.engines.lane_window import pin_ignored_word_regions
 from podcast_mcp.engines.models.whisper import ENGLISH_ONLY_PROBE_SKIP, WhisperWeightsMissingError
 from podcast_mcp.engines.mute_regions import muted_source_spans
@@ -440,7 +441,10 @@ def _flag_possible_words(
             decisions,
             window,
             whisper_span_transcriber(cfg),
-            {t.track_id: t.language for t in project.transcripts},
+            {
+                t.track_id: normalize_language(t.asr_language) or normalize_language(t.language)
+                for t in project.transcripts
+            },
             skip_counts,
         )
     except (WhisperWeightsMissingError, ModelMissing):

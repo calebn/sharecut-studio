@@ -1359,33 +1359,50 @@ Detection (`edits/acoustic_gap.py`, shared DSP in `util/dsp.py`):
   before the rule, 70 with forced-aligner word times (8 flagged) and 37 with Whisper times
   (5 flagged), and none was eligible for Apply eligible (then); ripple proposals (14 and 4) are
   identical and none is flagged. This is the first slice of the non-speech sound policy tracked in #1434.
-- **A possible missed word is flagged, not dropped** (#1062, `edits/acoustic_word.py`). An
+- **A possible missed word is flagged, not dropped** (#1062, #2648, `edits/acoustic_word.py`). An
   acoustic run is voiced audio the transcript has no word for. Most runs are hesitations, but
   some are real words the ASR dropped ("Then...", "Here"), and cutting one loses speech. After
-  analysis, each surviving acoustic proposal's span, padded with 0.3 s of silence each side, is
-  heard alone by the project's own `transcribe.model` (no VAD, no earlier text, a disfluency
-  prompt so a hesitation is written down as one). A result holding a token that is not a
-  hesitation, laugh, backchannel or breath (`um`, `uh`, `mm-hmm`, `ha ha`) is a **possible
-  missed word**: the reason gains `:possible_word` (`filler:acoustic:possible_word`, after
-  `:likely_laugh` when both apply), the pending edit's inspector subtitle and timeline overlay title read "Possible missed word", and
-  `propose_edits` counts it ("1 acoustic (review, 1 possible missed word)"). Like every
-  review flag it never hides a proposal, is never cut by the pipeline, and its suggested action, applied by Apply suggested actions and by the pipeline's `apply_sound_actions` step, is Leave (#1434). A shape test (voiced length, spectral motion)
-  cannot do this job: on the lab tape a drawn-out "Then" (0.98 s) moves less than several
-  "umm", and backchannels move as much as words. `tighten.acoustic_gap_filler.word_probe:
-  false` turns the listening off. The pipeline's `apply_sound_actions` self-scan (when
-  `analyze_fillers_pauses` did not run) uses that off setting for the scan only (#1608): a
-  possible missed word stays an unclear sound or likely laugh, whose default action leaves
-  the audio in place (Leave, or Lower on overlap), so a real word is still not cut. A Whisper
-  model that is not installed leaves the proposals
-  unlabelled and counts `word_probe:unavailable`. A span whose Whisper decode fails counts
-  `word_probe:failed` and Propose still returns the rest; the human summary names each
-  (`N word probe unavailable`, `N word probe failed`). A track whose language an English-only
-  model refuses (`transcription_language_unsupported`) counts `word_probe:language_unsupported`
-  once, its later spans are not heard, and the summary says `word probe skipped on N track(s): the model reads English only, so it can't listen to another language (use a multilingual model)`. Listening reports a named
-  `word-probe` progress child once per heard span. The decode is deterministic (#2632):
-  temperature 0 with no fallback ladder, a penalised retry for a looping decode, and the
-  probe's CPU model pinned to 4 threads, so a span reads the same on every call and in
-  every process (`transcribe_samples`). Lab (2026-10-13, #1062; oracle: the #1024
+  analysis, each surviving acoustic proposal is heard by the project's own `transcribe.model`
+  (temperature 0 with no earlier-text conditioning, `max_new_tokens=64`, a disfluency prompt so a
+  hesitation is written down as one, and sensitive Silero VAD with `threshold=0.3`,
+  `min_speech_duration_ms=80`, `min_silence_duration_ms=100`) using the transcript's resolved
+  `asr_language` (falling back to `language` and `transcribe.language` / `"en"`). When
+  surrounding track audio exists, the probe runs a **±1.5 s context-window differential decode**:
+  it first decodes the span inside up to 1.5 s of real audio on each side; if that intact pass
+  returns only hesitations, laughs, backchannels, or silence, it returns not-a-word after one
+  decode. Otherwise it mutes the candidate span with 5 ms linear edge ramps, decodes again, and
+  flags `:possible_word` only when muting the span drops the count of at least one non-hesitation
+  token (`content_words`, preserving Unicode letters and digits). When no surrounding audio is
+  supplied (`span_heard_a_word` isolated), it falls back to a single 0.3 s silence-padded decode.
+  A result holding a token that is not a hesitation, laugh, backchannel or breath (`um`, `uh`,
+  `mm-hmm`, `ha ha`) is a **possible missed word**: the reason gains `:possible_word`
+  (`filler:acoustic:possible_word`, after `:likely_laugh` when both apply), the pending edit's
+  inspector subtitle and timeline overlay title read "Possible missed word", and `propose_edits`
+  counts it ("1 acoustic (review, 1 possible missed word)"). Like every review flag it never hides
+  a proposal, is never cut by the pipeline, and its suggested action, applied by Apply suggested
+  actions and by the pipeline's `apply_sound_actions` step, is Leave (#1434). A shape test
+  (voiced length, spectral motion) cannot do this job: on the lab tape a drawn-out "Then"
+  (0.98 s) moves less than several "umm", and backchannels move as much as words.
+  `tighten.acoustic_gap_filler.word_probe: false` turns the listening off. The pipeline's
+  `apply_sound_actions` self-scan (when `analyze_fillers_pauses` did not run) uses that off setting
+  for the scan only (#1608): a possible missed word stays an unclear sound or likely laugh, whose
+  default action leaves the audio in place (Leave, or Lower on overlap), so a real word is still
+  not cut. A Whisper model that is not installed leaves the proposals unlabelled and counts
+  `word_probe:unavailable`. A span whose Whisper decode fails counts `word_probe:failed` and
+  Propose still returns the rest; the human summary names each (`N word probe unavailable`,
+  `N word probe failed`). A track whose language an English-only model refuses
+  (`transcription_language_unsupported`) counts `word_probe:language_unsupported` once, its later
+  spans are not heard, and the summary says `word probe skipped on N track(s): the model reads
+  English only, so it can't listen to another language (use a multilingual model)`. Listening
+  reports a named `word-probe` progress child once per heard span. The decode is deterministic
+  (#2632): temperature 0 with no fallback ladder, a penalised retry for a looping decode, and the
+  probe's CPU model pinned to 4 threads, so a span reads the same on every call and in every
+  process (`transcribe_samples`). Context-window differential bake-off (2026-12-06, #2648, Mac
+  lab on `daniela-v2` with `large-v3-turbo`, CPU 4 threads): eliminated 5/5 synthetic
+  noise/silence controls (`0/5` flagged) and 5/5 operator-confirmed non-words (`2648-1`–`2648-5`,
+  `0/5` flagged), recalled `16/16` audible quiet/short real spoken words and spoken numbers
+  (`"2024"` -> `"24"` / `"2020"`), reduced flagged spans across the 56 `daniela-v2` candidates from
+  39 to 33, and reproduced identically across repeated runs. Lab (2026-10-13, #1062; oracle: the #1024
   classification, Whisper `base.en` on each span with the disfluency prompt, so the probe model
   and the oracle differ): proposal counts are identical before and after in all four variants
   (mute 58 and 91, ripple 27 and 54, Whisper and forced-aligner word times); of 17 oracle

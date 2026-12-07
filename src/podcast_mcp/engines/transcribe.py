@@ -82,7 +82,7 @@ _GPU_ERROR = re.compile(r"cuda|cublas|cudnn|\bgpu\b", re.IGNORECASE)
 # Seed for the fallback-temperature sampler, so decoding the same audio twice gives the same words (#2530).
 DECODE_SEED = 1
 # The probe's loop ratio is faster-whisper's own compression_ratio_threshold.
-_PROBE_MAX_NEW_TOKENS = 32
+_PROBE_MAX_NEW_TOKENS = 64
 _PROBE_LOOP_RATIO = 2.4
 _PROBE_REPETITION_PENALTY = 1.3
 
@@ -885,10 +885,12 @@ class TranscriptionEngine:
         *,
         language: str | None = "en",
         initial_prompt: str | None = None,
+        vad_filter: bool = False,
+        vad_parameters: Mapping[str, Any] | None = None,
     ) -> str:
         """What the model hears in 16 kHz mono ``samples`` taken alone, as one string.
 
-        No VAD and no earlier text to condition on: the model sees only this audio, so a
+        No earlier text to condition on (VAD optional): the model sees only this audio, so a
         sound that is not a word comes back as a filler or nothing. Temperature 0 only: the
         default fallback ladder samples from a shared random generator, so the same span
         could read as a word on one call and not on the next (#2632). Plain temperature 0
@@ -903,11 +905,13 @@ class TranscriptionEngine:
 
         def decode(**extra: object) -> tuple[str, bool]:
             raise_if_cancel_requested(current_cancel_check(), TRANSCRIBE_CANCELLED)
+            if vad_parameters is not None:
+                extra["vad_parameters"] = dict(vad_parameters)
             segments, _ = self._get_model().transcribe(
                 samples.astype(np.float32, copy=False),
                 language=language,
                 initial_prompt=initial_prompt,
-                vad_filter=False,
+                vad_filter=vad_filter,
                 condition_on_previous_text=False,
                 temperature=0.0,
                 max_new_tokens=_PROBE_MAX_NEW_TOKENS,

@@ -24,8 +24,15 @@ from podcast_mcp.edits.acoustic_phrase import (
     word_silence_ceiling,
 )
 from podcast_mcp.edits.acoustic_word import (
+    CONTEXT_PAD_SEC,
+    MUTE_RAMP_SEC,
+    PROBE_VAD_PARAMETERS,
+    SPAN_PAD_SEC,
+    _mute_span,
+    content_words,
     flag_possible_words,
     heard_a_word,
+    span_heard_a_word,
     whisper_span_transcriber,
 )
 from podcast_mcp.edits.audio_cache import TrackAudioCache
@@ -1340,19 +1347,38 @@ def test_a_likely_laugh_is_held_for_review_and_named_in_the_summary(
         ("Mhm. Mhm.", False),
         ("Hahaha.", False),
         ("Ha ha ha ha.", False),
+        ("Ha-ha.", False),
         ("Heh heh heh.", False),
+        ("Uh...", False),
+        ("---", False),
         ("", False),
+        ("café", True),
+        ("über", True),
+        ("你好", True),
+        ("ありがとう", True),
+        ("привет", True),
+        ("2024", True),
+        ("20", True),
     ],
 )
 def test_a_word_is_told_from_a_hesitation_laugh_or_backchannel(heard: str, is_word: bool) -> None:
     assert heard_a_word(heard) is is_word
 
 
+def _has_muted_span(samples: np.ndarray, min_zeros: int = 400) -> bool:
+    if samples.size < min_zeros:
+        return False
+    zeros = (samples == 0.0).astype(np.int32)
+    return bool(
+        np.convolve(zeros, np.ones(min_zeros, dtype=np.int32), mode="valid").max() >= min_zeros
+    )
+
+
 def _planted_probe(monkeypatch: pytest.MonkeyPatch, heard: str, calls: list[tuple[int, str]]):
     def transcriber(defaults: dict) -> object:
         def transcribe(samples: np.ndarray, language: str | None) -> str:
             calls.append((samples.size, str(language)))
-            return heard
+            return "" if _has_muted_span(samples) else heard
 
         return transcribe
 
@@ -1376,9 +1402,14 @@ def test_a_span_the_model_hears_as_a_word_is_flagged_held_and_named_in_the_summa
     assert decision.reason == "filler:acoustic:possible_word"
     assert decision.review_required
     assert "1 acoustic (review, 1 possible missed word)" in proposal.summary()
-    (samples, language) = calls[0]
-    assert language == "en"
-    assert samples == round((decision.end - decision.start + 0.6) * RATE)
+    assert len(calls) == 2
+    expected_len = (
+        round(decision.start * RATE)
+        + round((decision.end - decision.start) * RATE)
+        + round(CONTEXT_PAD_SEC * RATE)
+    )
+    assert calls[0] == (expected_len, "en")
+    assert calls[1] == (expected_len, "en")
 
 
 def test_a_span_the_model_hears_as_a_hesitation_is_proposed_unflagged(
@@ -1548,6 +1579,8 @@ def test_a_decode_error_on_one_span_keeps_earlier_flags_and_counts_the_failure(
 
     def transcriber(defaults: dict) -> object:
         def transcribe(samples: np.ndarray, language: str | None) -> str:
+            if _has_muted_span(samples):
+                return ""
             heard.append(1)
             if len(heard) == 2:
                 raise RuntimeError("cuda OOM")
@@ -1611,7 +1644,7 @@ def test_cancel_stops_the_probe_after_the_span_already_heard() -> None:
 
     def transcribe(samples: np.ndarray, language: str | None) -> str:
         heard.append(1)
-        return "Then..."
+        return "" if _has_muted_span(samples) else "Then..."
 
     decisions = [
         _decision("a", 1.0, 1.5, "filler:acoustic", review=True),
@@ -1626,7 +1659,7 @@ def test_cancel_stops_the_probe_after_the_span_already_heard() -> None:
                 {},
             )
 
-    assert heard == [1]
+    assert heard == [1, 1]
     assert [d.reason for d in decisions] == [
         "filler:acoustic:possible_word",
         "filler:acoustic:risky",
@@ -1638,7 +1671,7 @@ def test_only_acoustic_decisions_are_heard_and_a_flagged_one_is_not_flagged_twic
 
     def transcribe(samples: np.ndarray, language: str | None) -> str:
         heard.append(samples.size / RATE)
-        return "Great."
+        return "" if _has_muted_span(samples) else "Great."
 
     decisions = [
         _decision("a", 1.0, 1.5, "filler:acoustic", review=True),
@@ -1658,7 +1691,7 @@ def test_only_acoustic_decisions_are_heard_and_a_flagged_one_is_not_flagged_twic
         "filler:acoustic:possible_word",
         "filler:acoustic:risky:possible_word",
     ]
-    assert heard == pytest.approx([1.1, 0.8])
+    assert heard == pytest.approx([3.0, 3.0, 3.2, 3.2])
 
 
 def test_the_engine_hands_the_model_only_the_samples_it_was_given() -> None:
@@ -1685,10 +1718,41 @@ def test_the_engine_hands_the_model_only_the_samples_it_was_given() -> None:
         "vad_filter": False,
         "condition_on_previous_text": False,
         "temperature": 0.0,
-        "max_new_tokens": 32,
+        "max_new_tokens": 64,
         "dtype": np.dtype("float32"),
         "size": 1600,
     }
+
+
+def test_transcribe_samples_forwards_vad_options_when_provided() -> None:
+    seen: list[dict[str, object]] = []
+
+    class _Model:
+        def transcribe(self, audio: np.ndarray, **kwargs: object):
+            seen.append(kwargs)
+            if "repetition_penalty" in kwargs:
+                return iter([SimpleNamespace(text=" Okay. ", compression_ratio=0.8)]), None
+            return iter([SimpleNamespace(text=" Uh uh uh. ", compression_ratio=26.0)]), None
+
+    engine = TranscriptionEngine(model_size="base", defaults=load_defaults())
+    engine._model = _Model()
+
+    vad_params = dict(PROBE_VAD_PARAMETERS)
+    text = engine.transcribe_samples(
+        np.zeros(1600),
+        language="en",
+        vad_filter=True,
+        vad_parameters=vad_params,
+    )
+
+    assert text == "Okay."
+    assert len(seen) == 2
+    assert seen[0]["vad_filter"] is True
+    assert seen[0]["vad_parameters"] == PROBE_VAD_PARAMETERS
+    assert seen[0]["max_new_tokens"] == 64
+    assert seen[1]["vad_filter"] is True
+    assert seen[1]["vad_parameters"] == PROBE_VAD_PARAMETERS
+    assert seen[1]["repetition_penalty"] == 1.3
 
 
 def test_a_looping_probe_decode_is_retried_with_a_repetition_penalty_and_that_is_kept() -> None:
@@ -1711,7 +1775,7 @@ def test_a_looping_probe_decode_is_retried_with_a_repetition_penalty_and_that_is
     assert len(calls) == 2
     assert calls[1]["repetition_penalty"] == 1.3
     assert calls[1]["temperature"] == 0.0
-    assert calls[1]["max_new_tokens"] == 32
+    assert calls[1]["max_new_tokens"] == 64
 
 
 def test_a_probe_decode_that_does_not_loop_is_decoded_once() -> None:
@@ -1858,7 +1922,7 @@ def test_a_mixed_language_project_refuses_only_the_non_english_track() -> None:
     def transcribe(samples: np.ndarray, language: str | None) -> str:
         if language == "de":
             raise english_only_refusal("tiny.en", "de")
-        return "Then..."
+        return "" if _has_muted_span(samples) else "Then..."
 
     decisions = [
         _track_decision("a", "host", 1.0),
@@ -1906,3 +1970,166 @@ def test_the_real_engine_refusal_reaches_propose_as_its_own_skip_and_summary(
     assert proposal.skip_counts["word_probe:language_unsupported"] == 1
     assert "word_probe:failed" not in proposal.skip_counts
     assert f"word probe skipped on 1 track(s): {ENGLISH_ONLY_PROBE_SKIP}" in proposal.summary()
+
+
+# --- context-window differential probe & Unicode/asr_language (#2648) ------------
+
+
+def test_mute_span_zeroes_candidate_with_linear_ramps_and_preserves_outer_samples() -> None:
+    samples = np.ones(1000, dtype=np.float32)
+    ramp = round(MUTE_RAMP_SEC * RATE)
+    assert ramp == 80
+
+    muted = _mute_span(samples, 300, 600)
+
+    assert muted.dtype == np.float32
+    assert np.all(samples == 1.0)
+    assert np.all(muted[: 300 - ramp] == 1.0)
+    assert np.all(muted[600 + ramp :] == 1.0)
+    assert np.all(muted[300:600] == 0.0)
+    pre_ramp = muted[300 - ramp : 300]
+    post_ramp = muted[600 : 600 + ramp]
+    assert np.all(np.diff(pre_ramp) < 0)
+    assert np.all(np.diff(post_ramp) > 0)
+    assert pre_ramp[0] == pytest.approx(1.0)
+    assert post_ramp[0] == pytest.approx(0.0)
+
+    # Short outer edges clamp ramp length cleanly without error.
+    short = _mute_span(np.ones(20, dtype=np.float32), 5, 15)
+    assert np.all(short[5:15] == 0.0)
+    assert short[0] == pytest.approx(1.0)
+    assert short[15] == pytest.approx(0.0)
+
+
+@pytest.mark.parametrize(
+    ("intact_text", "muted_text", "expected", "expected_calls"),
+    [
+        ("hello world", "hello world", False, 2),
+        ("hello then world", "hello world", True, 2),
+        ("yeah yeah", "yeah", True, 2),
+        ("2024", "24", True, 2),
+        ("", "", False, 1),
+        ("Um, uh.", "", False, 1),
+    ],
+)
+def test_differential_context_probe_detects_only_words_attributable_to_span(
+    intact_text: str, muted_text: str, expected: bool, expected_calls: int
+) -> None:
+    calls: list[np.ndarray] = []
+
+    def transcribe(audio: np.ndarray, _language: str | None) -> str:
+        calls.append(audio)
+        return intact_text if len(calls) == 1 else muted_text
+
+    before = np.ones(400, dtype=np.float32)
+    span = np.ones(300, dtype=np.float32)
+    after = np.ones(400, dtype=np.float32)
+
+    result = span_heard_a_word(span, transcribe, "en", before=before, after=after)
+
+    assert result is expected
+    assert len(calls) == expected_calls
+    if expected_calls == 2:
+        assert np.all(calls[1][before.size : before.size + span.size] == 0.0)
+
+
+def test_differential_probe_at_track_start_uses_after_context() -> None:
+    calls: list[int] = []
+    decisions = [_decision("a", 0.0, 0.3, "filler:acoustic", review=True)]
+
+    def transcribe(audio: np.ndarray, _language: str | None) -> str:
+        calls.append(audio.size)
+        return "" if _has_muted_span(audio) else "Yes"
+
+    flagged = flag_possible_words(
+        decisions,
+        lambda _track, start, end: np.ones(round((end - start) * RATE), dtype=np.float32),
+        transcribe,
+        {"host": "en"},
+    )
+
+    assert flagged == 1
+    assert decisions[0].reason == "filler:acoustic:possible_word"
+    assert calls == [round((0.3 + CONTEXT_PAD_SEC) * RATE)] * 2
+
+
+def test_isolated_span_without_context_pads_with_silence_and_decodes_once() -> None:
+    calls: list[np.ndarray] = []
+
+    def transcribe(audio: np.ndarray, _language: str | None) -> str:
+        calls.append(audio)
+        return "2024"
+
+    span = np.ones(3200, dtype=np.float32)
+    assert span_heard_a_word(span, transcribe, "en") is True
+    assert len(calls) == 1
+    pad = round(SPAN_PAD_SEC * RATE)
+    assert calls[0].size == span.size + 2 * pad
+    assert np.all(calls[0][:pad] == 0.0)
+    assert np.all(calls[0][-pad:] == 0.0)
+
+
+def test_content_words_keeps_unicode_and_digits_and_drops_hesitations() -> None:
+    assert content_words("Café über 你好 ありがとう привет 2024... um, mm-hmm! ha-ha ---") == [
+        "café",
+        "über",
+        "你好",
+        "ありがとう",
+        "привет",
+        "2024",
+    ]
+
+
+def test_flag_possible_words_prefers_asr_language_over_legacy_language(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen_langs: list[str | None] = []
+
+    def transcriber(_defaults: dict) -> object:
+        def transcribe(samples: np.ndarray, language: str | None) -> str:
+            seen_langs.append(language)
+            return "" if _has_muted_span(samples) else "Oui"
+
+        return transcribe
+
+    monkeypatch.setattr("podcast_mcp.edits.tighten.propose.whisper_span_transcriber", transcriber)
+    project = EpisodeProject.create("lang", str(tmp_path))
+    project.transcripts = [
+        Transcript(track_id="host", language="en", asr_language="fr-FR", words=[]),
+        Transcript(track_id="guest", language="de-DE", asr_language=None, words=[]),
+    ]
+    decisions = [
+        _track_decision("a", "host", 1.0),
+        _track_decision("b", "guest", 1.0),
+    ]
+    caches = {"host": _FlatCache(), "guest": _FlatCache()}
+
+    _flag_possible_words(project, {}, decisions, caches, {})
+
+    assert seen_langs == ["fr", "fr", "de", "de"]
+
+
+def test_whisper_span_transcriber_forwards_vad_and_resolved_default_language(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[dict[str, object]] = []
+
+    class _FakeEngine:
+        def __init__(self, **_kwargs: object) -> None:
+            pass
+
+        def transcribe_samples(self, samples: np.ndarray, **kwargs: object) -> str:
+            calls.append({"size": samples.size, **kwargs})
+            return "okay"
+
+    monkeypatch.setattr("podcast_mcp.engines.transcribe.TranscriptionEngine", _FakeEngine)
+    transcribe = whisper_span_transcriber({"transcribe": {"model": "base", "language": "es-ES"}})
+
+    assert transcribe(np.ones(1600, dtype=np.float32), None) == "okay"
+    assert transcribe(np.ones(1600, dtype=np.float32), "fr-CA") == "okay"
+    assert calls[0]["language"] == "es"
+    assert calls[0]["vad_filter"] is True
+    assert calls[0]["vad_parameters"] == PROBE_VAD_PARAMETERS
+    assert calls[1]["language"] == "fr"
+    assert calls[1]["vad_filter"] is True
+    assert calls[1]["vad_parameters"] == PROBE_VAD_PARAMETERS
