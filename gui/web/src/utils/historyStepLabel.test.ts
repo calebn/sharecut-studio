@@ -1,0 +1,196 @@
+import { describe, expect, it } from "vitest";
+import { minimalProject, sampleTrack } from "../test/fixtures";
+import {
+  HISTORY_ROOT_ID,
+  type HistoryEntryId,
+  type HistoryGroup,
+} from "../types/project";
+import {
+  historyHereIndex,
+  historyStep,
+  historyStepContext,
+  undoStepLabel,
+} from "./historyStepLabel";
+
+const ctx = historyStepContext(
+  minimalProject({
+    tracks: [
+      sampleTrack({ id: "ref", label: "Reference" }),
+      sampleTrack({ id: "host", label: "Host" }),
+    ],
+  }),
+);
+
+const step = (g: Partial<HistoryGroup>) =>
+  historyStep({ kind: "mutation", ...g }, ctx);
+
+describe("historyStep", () => {
+  it.each([
+    [
+      { operation: "set_track_mute", params: { track_id: "ref", muted: true } },
+      "Muted track Reference",
+    ],
+    [
+      {
+        operation: "set_track_mute",
+        params: { track_id: "ref", muted: false },
+      },
+      "Unmuted track Reference",
+    ],
+    [
+      {
+        operation: "set_track_volume",
+        params: { track_id: "host", fader_db: -3.5 },
+      },
+      "Set Host level to −3.5 dB",
+    ],
+    [
+      {
+        operation: "set_track_volume",
+        params: { track_id: "host", fader_db: -3 },
+      },
+      "Set Host level to −3 dB",
+    ],
+    [
+      {
+        operation: "set_track_volume",
+        params: { track_id: "host", fader_db: 2 },
+      },
+      "Set Host level to 2 dB",
+    ],
+    [
+      { operation: "add_track", params: { track_id: "gone" } },
+      "Added track gone",
+    ],
+    [
+      { operation: "add_empty_track", params: { track_id: "host" } },
+      "Added track Host",
+    ],
+    [
+      { operation: "remove_track", params: { track_id: "host" } },
+      "Removed track Host",
+    ],
+    [
+      {
+        operation: "edit_selected_range",
+        params: { action: "cut", excerpt: "uncle said" },
+      },
+      'Cut "uncle said"',
+    ],
+    [
+      {
+        operation: "edit_selected_range",
+        params: { action: "mute", excerpt: "um" },
+      },
+      'Muted "um"',
+    ],
+    [
+      {
+        operation: "edit_selected_range",
+        params: { action: "cut", timeline_start: 62.2, timeline_end: 65 },
+      },
+      "Cut 1:02–1:05",
+    ],
+    [{ operation: "edit_selected_range", params: { action: "cut" } }, "Cut"],
+    [{ kind: "snapshot", label: "initial" }, "Started the episode"],
+    [
+      {
+        operation: "record_land",
+        title: "Added Session 2",
+        params: { session_number: 2 },
+      },
+      "Added Session 2",
+    ],
+  ] satisfies [Partial<HistoryGroup>, string][])(
+    "reads %j as %s",
+    (g, label) => {
+      expect(step(g)).toEqual({ label, hidden: false });
+    },
+  );
+
+  it("hides the render of the mix", () => {
+    expect(step({ operation: "render_preview" }).hidden).toBe(true);
+    expect(step({ label: "after render preview" }).hidden).toBe(true);
+  });
+
+  it("falls back to sentence case and never shows the engine's words", () => {
+    expect(step({ operation: "pipeline:align_tracks" }).label).toBe(
+      "Align tracks",
+    );
+    expect(step({ label: "before shorten_word_gaps" }).label).toBe(
+      "Shorten word gaps",
+    );
+    expect(step({ title: "pipeline: x" }).label).toBe("Changed the episode");
+    for (const label of [
+      step({ operation: "pipeline:denoise_all", title: "pipeline: denoise" }),
+      step({ label: "after pipeline:normalize" }),
+    ]) {
+      expect(label.label).not.toMatch(/pipeline|_|before|after/i);
+    }
+  });
+
+  it("falls back to the id for a track the project no longer has", () => {
+    expect(
+      step({
+        operation: "set_track_mute",
+        params: { track_id: "x", muted: true },
+      }).label,
+    ).toBe("Muted track x");
+  });
+});
+
+describe("where the project is", () => {
+  const groups: HistoryGroup[] = [
+    { kind: "snapshot", label: "initial", id: "e0", index: 0 },
+    {
+      kind: "mutation",
+      operation: "set_track_mute",
+      params: { track_id: "ref", muted: true },
+      before_id: "e0",
+      after_id: "e2",
+      before_index: 0,
+      after_index: 2,
+    },
+    {
+      kind: "mutation",
+      operation: "render_preview",
+      before_id: "e2",
+      after_id: "e3",
+      before_index: 2,
+      after_index: 3,
+    },
+  ];
+  const project = (head: string) =>
+    minimalProject({
+      tracks: [sampleTrack({ id: "ref", label: "Reference" })],
+      history: {
+        cursor: 0,
+        head_id: head as HistoryEntryId,
+        can_undo: true,
+        can_redo: false,
+        groups,
+        entries: [0, 2, 3].map((index) => ({
+          id: `e${index}` as HistoryEntryId,
+          index,
+          label: "",
+          current: false,
+        })),
+      },
+    });
+
+  it("points at the newest step still done, skipping the render", () => {
+    const p = project("e3");
+    expect(historyHereIndex(p.history, historyStepContext(p))).toBe(1);
+    expect(undoStepLabel(p)).toBe("Muted track Reference");
+  });
+
+  it("points at nothing before the first step, and Undo names nothing", () => {
+    const p = project(HISTORY_ROOT_ID);
+    expect(historyHereIndex(p.history, historyStepContext(p))).toBeNull();
+    expect(undoStepLabel(p)).toBeUndefined();
+  });
+
+  it("does not name the first step as something to undo", () => {
+    expect(undoStepLabel(project("e0"))).toBeUndefined();
+  });
+});

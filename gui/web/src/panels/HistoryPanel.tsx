@@ -1,5 +1,4 @@
 import {
-  Fragment,
   type ReactNode,
   useCallback,
   useLayoutEffect,
@@ -10,6 +9,7 @@ import {
 import { loadHistoryDiff } from "../api";
 import { historyAvailability } from "../commands/historyAvailability";
 import { executePointerCommand } from "../commands/pointer";
+import { useIntervalTick } from "../hooks/useIntervalTick";
 import { useLatestRequest } from "../hooks/useLatestRequest";
 import { useProjectMutation } from "../hooks/useProjectMutation";
 import { useVirtualRows } from "../hooks/useVirtualRows";
@@ -21,11 +21,42 @@ import { BUSY_REASON } from "../ui/disabledReason";
 import { errorMessage } from "../utils/apiError";
 import { plural } from "../utils/format";
 import { historyGroupKey } from "../utils/historyGroupKey";
+import {
+  historyHereIndex,
+  historyStep,
+  historyStepContext,
+  historyStepPlace,
+  isRootStep,
+} from "../utils/historyStepLabel";
+import { relativeTime } from "../utils/relativeTime";
 import { CorrectionReport } from "./CorrectionReport";
 
-function groupTitle(g: HistoryGroup): string {
-  return g.title ?? g.label ?? g.operation ?? "snapshot";
-}
+const TIME_TITLE = new Intl.DateTimeFormat(undefined, {
+  dateStyle: "full",
+  timeStyle: "medium",
+});
+const TIME_REFRESH_MS = 60_000;
+
+type HistoryRow = {
+  group: HistoryGroup;
+  index: number;
+  key: string;
+  label: string;
+  root: boolean;
+  undone: boolean;
+};
+
+const START_ROW: HistoryRow = {
+  group: { kind: "snapshot", label: "initial" },
+  index: -1,
+  key: "s-start",
+  label: historyStep(
+    { kind: "snapshot", label: "initial" },
+    historyStepContext(null),
+  ).label,
+  root: true,
+  undone: false,
+};
 
 /** Initial history row height (rem) before measurement. */
 export const HISTORY_ROW_ESTIMATE_REM = 2.25;
@@ -81,12 +112,47 @@ export function HistoryPanel() {
     }
   }, [view.selected, diffRequest]);
 
-  const listRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLOListElement>(null);
   const [focusedKey, setFocusedKey] = useState<string | null>(null);
-  const groups = project?.history.groups ?? EMPTY_GROUPS;
-  const keys = useMemo(() => groups.map(historyGroupKey), [groups]);
+  const history = project?.history;
+  const groups = history?.groups ?? EMPTY_GROUPS;
+  const rows = useMemo<HistoryRow[]>(() => {
+    const ctx = historyStepContext(project);
+    const listed = groups.flatMap((group, index) => {
+      const step = historyStep(group, ctx);
+      if (step.hidden) return [];
+      return [
+        {
+          group,
+          index,
+          key: historyGroupKey(group, index),
+          label: step.label,
+          root: isRootStep(group),
+          undone:
+            !isRootStep(group) &&
+            history != null &&
+            historyStepPlace(history, group) === "undone",
+        },
+      ];
+    });
+    if (listed.length === 0 || listed.some((row) => row.root)) {
+      return listed;
+    }
+    return [START_ROW, ...listed];
+  }, [groups, history, project]);
+  const hereKey = useMemo(() => {
+    if (!history) return null;
+    const here = historyHereIndex(history, historyStepContext(project));
+    if (here !== null) {
+      return rows.find((row) => row.index === here)?.key ?? null;
+    }
+    return rows.find((row) => row.root)?.key ?? null;
+  }, [history, project, rows]);
+  const stepCount = rows.filter((row) => !row.root).length;
+  const keys = useMemo(() => rows.map((row) => row.key), [rows]);
   const selectedIndex = selectedKey === null ? -1 : keys.indexOf(selectedKey);
-  const selectedGroup = groups[selectedIndex];
+  const selectedGroup = rows[selectedIndex]?.group;
+  const tick = useIntervalTick(TIME_REFRESH_MS, true);
   const correctionId =
     !guest &&
     selectedGroup?.operation === "precorrect_transcript" &&
@@ -120,7 +186,7 @@ export function HistoryPanel() {
     totalSize,
     slotProps,
   } = useVirtualRows(listRef, {
-    count: groups.length,
+    count: rows.length,
     getItemKey,
     estimateRem: HISTORY_ROW_ESTIMATE_REM,
     pinned,
@@ -178,23 +244,37 @@ export function HistoryPanel() {
     }
   };
 
-  const renderRow = (g: HistoryGroup, i: number): ReactNode => {
-    const key = keys[i]!;
+  const renderRow = (row: HistoryRow): ReactNode => {
+    const { group: g, key, index: i } = row;
     const clickable =
       g.kind === "mutation" && g.before_index != null && g.after_index != null;
     const selected = selectedKey === key;
-    const rowClass = `history-row${clickable ? " clickable" : ""}${selected ? " selected" : ""}`;
+    const here = hereKey === key;
+    const rowClass = `history-row${clickable ? " clickable" : ""}${selected ? " selected" : ""}${row.undone ? " history-row--undone" : ""}`;
+    const at = g.created_at ? new Date(g.created_at) : null;
+    const age =
+      tick >= 0 && at ? relativeTime(g.created_at ?? null, new Date()) : "";
     const rowBody = (
       <>
-        <span className="history-kind">
+        <span className="history-kind" aria-hidden="true">
           {g.kind === "mutation" ? "⟳" : "•"}
         </span>
-        <span className="history-title">{groupTitle(g)}</span>
-        {g.created_at && (
-          <span className="history-when">
-            {g.created_at.replace("T", " ").slice(0, 19)}
-          </span>
-        )}
+        <span className="history-title">
+          <span className="history-label">{row.label}</span>
+          {row.undone ? <span className="history-tag">Undone</span> : null}
+          {here ? (
+            <span className="history-tag history-here">You are here</span>
+          ) : null}
+        </span>
+        {age && at ? (
+          <time
+            className="history-when"
+            dateTime={at.toISOString()}
+            title={TIME_TITLE.format(at)}
+          >
+            {age}
+          </time>
+        ) : null}
       </>
     );
     if (clickable) {
@@ -205,6 +285,7 @@ export function HistoryPanel() {
           onBlur={() => setFocusedKey(null)}
           type="button"
           className={rowClass}
+          aria-current={here ? "step" : undefined}
           onClick={() => void openDiff(key, g.before_index!, g.after_index!)}
         >
           {rowBody}
@@ -212,7 +293,11 @@ export function HistoryPanel() {
       );
     }
     return (
-      <div className={rowClass} data-history-index={i}>
+      <div
+        className={rowClass}
+        data-history-index={i >= 0 ? i : undefined}
+        aria-current={here ? "step" : undefined}
+      >
         {rowBody}
       </div>
     );
@@ -256,9 +341,9 @@ export function HistoryPanel() {
           </Button>
           {historyHydrated ? (
             <span className="transcript-meta">
-              {groups.length === 0
+              {stepCount === 0
                 ? "No edits yet"
-                : `${groups.length} ${plural(groups.length, "step")}`}
+                : `${stepCount} ${plural(stepCount, "step")}`}
             </span>
           ) : null}
         </div>
@@ -267,37 +352,33 @@ export function HistoryPanel() {
       {!historyHydrated ? (
         <p className="transcript-meta">Loading history…</p>
       ) : null}
-      <div
+      <ol
         ref={listRef}
         className={`history-list${virtualized ? " is-virtualized" : ""}`}
         aria-busy={!historyHydrated || undefined}
-        {...(virtualized
-          ? { role: "list", "aria-label": `History, ${groups.length} steps` }
-          : {})}
+        aria-label={`History, ${stepCount} ${plural(stepCount, "step")}`}
       >
         {virtualized ? (
           <>
-            <div
+            <li
               className="history-virtual-spacer"
               aria-hidden="true"
               style={{ height: totalSize }}
             />
             {virtualItems.map((item) => (
-              <div
+              <li
                 key={item.key}
                 className="history-row-slot"
                 {...slotProps(item)}
               >
-                {renderRow(groups[item.index]!, item.index)}
-              </div>
+                {renderRow(rows[item.index]!)}
+              </li>
             ))}
           </>
         ) : (
-          groups.map((g, i) => (
-            <Fragment key={keys[i]}>{renderRow(g, i)}</Fragment>
-          ))
+          rows.map((row) => <li key={row.key}>{renderRow(row)}</li>)
         )}
-      </div>
+      </ol>
       {(shownDiff || diffLoading) && (
         <div className="history-diff">
           <div className="history-diff-header">

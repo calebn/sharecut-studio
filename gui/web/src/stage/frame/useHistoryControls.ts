@@ -4,12 +4,15 @@ import { executePointerCommand } from "../../commands/pointer";
 import { canApplyPass12 } from "../../shareMode";
 import { useDaw } from "../../state/useDaw";
 import { useDocumentBusy } from "../../state/useDocumentBusy";
+import { undoStepLabel } from "../../utils/historyStepLabel";
 
 export type HistoryAvailability = {
   canUndo: boolean;
   canRedo: boolean;
   undoReason?: string;
   redoReason?: string;
+  /** The step Undo would take back, in plain words. */
+  undoStep?: string;
 };
 
 export function useHistoryControls() {
@@ -35,6 +38,7 @@ export function useHistoryControls() {
         canRedo: shown.redo.ok,
         undoReason: shown.undo.ok ? undefined : shown.undo.reason,
         redoReason: shown.redo.ok ? undefined : shown.redo.reason,
+        undoStep: shown.undo.ok ? undoStepLabel(project) : undefined,
       }
     : null;
 

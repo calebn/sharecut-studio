@@ -89,6 +89,9 @@
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 .history-list.is-virtualized {
@@ -157,6 +160,24 @@ button.history-row {
 
 .history-title {
   min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+}
+
+.history-tag {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-micro);
+}
+
+.history-here {
+  color: var(--color-text-primary);
+  font-weight: 600;
+}
+
+.history-row--undone:not(.selected) {
+  color: var(--color-text-secondary);
 }
 
 .history-when {

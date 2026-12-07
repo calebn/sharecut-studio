@@ -171,6 +171,7 @@ export function useHeaderProps(): Omit<
     canUndo: history.history?.canUndo ?? false,
     canRedo: history.history?.canRedo ?? false,
     undoReason: history.history?.undoReason,
+    undoStep: history.history?.undoStep,
     redoReason: history.history?.redoReason,
     onUndo: history.onUndo,
     onRedo: history.onRedo,

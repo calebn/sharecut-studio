@@ -12,10 +12,12 @@ import { executePointerCommand } from "../commands/pointer";
 import { useDawStore } from "../state/dawStore";
 import { DawProvider } from "../state/store";
 import { expectNoA11yViolations } from "../test/a11y";
-import { minimalProject } from "../test/fixtures";
+import { minimalProject, sampleTrack } from "../test/fixtures";
 import {
   HISTORY_ROOT_ID,
   type HistoryDiff,
+  type HistoryEntryId,
+  type HistoryEntryView,
   type HistoryGroup,
 } from "../types/project";
 import { historyGroupKey } from "../utils/historyGroupKey";
@@ -449,7 +451,9 @@ describe("HistoryPanel list", () => {
         <HistoryPanel />
       </DawProvider>,
     );
-    expect(container.querySelectorAll(".history-row")).toHaveLength(5);
+    expect(container.querySelectorAll(".history-row")).toHaveLength(6);
+    expect(container.querySelectorAll("[data-history-index]")).toHaveLength(5);
+    expect(screen.getByText("5 steps")).toBeInTheDocument();
     expect(container.querySelector(".is-virtualized")).toBeNull();
     expect(container.querySelector(".history-row-slot")).toBeNull();
   });
@@ -518,11 +522,11 @@ describe("HistoryPanel virtualization", () => {
     expect(rowAt(container, 0)).toBeTruthy();
     expect(rowAt(container, 999)).toBeNull();
     const list = container.querySelector(".history-list.is-virtualized");
-    expect(list?.getAttribute("role")).toBe("list");
+    expect(list?.tagName).toBe("OL");
     expect(list?.getAttribute("aria-label")).toBe("History, 1000 steps");
     const slot = container.querySelector(".history-row-slot");
     expect(slot?.getAttribute("role")).toBe("listitem");
-    expect(slot?.getAttribute("aria-setsize")).toBe("1000");
+    expect(slot?.getAttribute("aria-setsize")).toBe("1001");
     expect(slot?.getAttribute("aria-posinset")).toBe("1");
     await expectNoA11yViolations(container);
   });
@@ -554,7 +558,7 @@ describe("HistoryPanel virtualization", () => {
       });
     });
     await waitFor(() => expect(rowAt(container, 1)).toBeTruthy());
-    expect(document.activeElement?.textContent).toContain("edit 0");
+    expect(document.activeElement?.textContent).toContain("Edit 0");
     expect(document.activeElement?.getAttribute("data-history-index")).toBe(
       "1",
     );
@@ -571,5 +575,155 @@ describe("HistoryPanel virtualization", () => {
     });
     await waitFor(() => expect(rowAt(container, 999)).toBeTruthy());
     expect(rowAt(container, 0)).toBeTruthy();
+  });
+});
+
+describe("HistoryPanel in plain words", () => {
+  const T0 = "2026-10-14T10:00:00Z";
+  const groups: HistoryGroup[] = [
+    {
+      kind: "snapshot",
+      label: "initial",
+      id: "e0",
+      index: 0,
+      created_at: T0,
+    },
+    {
+      kind: "mutation",
+      label: "after mute track ref",
+      operation: "set_track_mute",
+      params: { track_id: "ref", muted: true },
+      title: "set track mute on ref",
+      before_id: "e0",
+      after_id: "e2",
+      before_index: 0,
+      after_index: 2,
+      created_at: T0,
+    },
+    {
+      kind: "mutation",
+      label: "after render preview",
+      operation: "render_preview",
+      title: "render preview",
+      before_id: "e2",
+      after_id: "e3",
+      before_index: 2,
+      after_index: 3,
+      created_at: T0,
+    },
+    {
+      kind: "mutation",
+      label: "after selected range",
+      operation: "edit_selected_range",
+      params: { action: "cut", excerpt: "uncle" },
+      title: "edit selected range",
+      before_id: "e3",
+      after_id: "e5",
+      before_index: 3,
+      after_index: 5,
+      created_at: T0,
+    },
+  ];
+
+  function show(head: string, extra: Partial<HistoryGroup>[] = []) {
+    const project = minimalProject({
+      tracks: [sampleTrack({ id: "ref", label: "Reference" })],
+      history: {
+        cursor: 0,
+        head_id: head as HistoryEntryId,
+        can_undo: true,
+        can_redo: false,
+        groups: groups.map((g, i) => ({ ...g, ...extra[i] })),
+        entries: [0, 2, 3, 5].map((index) => ({
+          id: `e${index}` as HistoryEntryId,
+          index,
+        })) as HistoryEntryView[],
+      },
+    });
+    useDawStore.getState().hydrate("/tmp/p.json", project);
+    return render(
+      <DawProvider projectPath="/tmp/p.json" initialProject={project}>
+        <HistoryPanel />
+      </DawProvider>,
+    );
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-10-14T10:05:00Z"));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("names each step in plain words and leaves the render out of the list and the count", () => {
+    const { container } = show("e5");
+    const rows = [...container.querySelectorAll(".history-label")].map(
+      (el) => el.textContent,
+    );
+    expect(rows).toEqual([
+      "Started the episode",
+      "Muted track Reference",
+      'Cut "uncle"',
+    ]);
+    expect(screen.getByText("2 steps")).toBeInTheDocument();
+    expect(container.textContent).not.toMatch(/render|pipeline:/i);
+  });
+
+  it("shows the time ago with the full local time as its title", () => {
+    const { container } = show("e5");
+    const time = container.querySelector("time");
+    expect(time?.textContent).toBe("5 min ago");
+    expect(time?.getAttribute("datetime")).toBe("2026-10-14T10:00:00.000Z");
+    expect(time?.getAttribute("title")).toMatch(/2026/);
+  });
+
+  it("marks the newest step You are here and no row as Undone", () => {
+    const { container } = show("e5");
+    const current = container.querySelectorAll('[aria-current="step"]');
+    expect(current).toHaveLength(1);
+    expect(current[0]?.textContent).toContain("Cut");
+    expect(current[0]?.textContent).toContain("You are here");
+    expect(screen.queryByText("Undone")).toBeNull();
+  });
+
+  it("marks steps after the head as Undone and puts You are here on the last step still done", () => {
+    const { container } = show("e2");
+    const current = container.querySelector('[aria-current="step"]');
+    expect(current?.textContent).toContain("Muted track Reference");
+    expect(current?.textContent).toContain("You are here");
+    const undone = container.querySelector(".history-row--undone");
+    expect(undone?.textContent).toContain('Cut "uncle"');
+    expect(undone?.textContent).toContain("Undone");
+    expect(screen.getAllByText("Undone")).toHaveLength(1);
+  });
+
+  it("shows the start as its own row when the history has none, and marks it at the very start", () => {
+    const project = historyProject(2);
+    useDawStore.getState().hydrate("/tmp/p.json", project);
+    const { container } = render(
+      <DawProvider projectPath="/tmp/p.json" initialProject={project}>
+        <HistoryPanel />
+      </DawProvider>,
+    );
+    const labels = [...container.querySelectorAll(".history-label")].map(
+      (el) => el.textContent,
+    );
+    expect(labels).toEqual(["Started the episode", "Edit 0", "Edit 1"]);
+    expect(
+      container.querySelector('[aria-current="step"]')?.textContent,
+    ).toContain("You are here");
+  });
+
+  it("puts You are here on the first row at the very start", () => {
+    const { container } = show(HISTORY_ROOT_ID);
+    const current = container.querySelector('[aria-current="step"]');
+    expect(current?.textContent).toContain("Started the episode");
+    expect(screen.getAllByText("Undone")).toHaveLength(3 - 1);
+  });
+
+  it("passes axe with the markers on", async () => {
+    const { container } = show("e2");
+    await expectNoA11yViolations(container);
   });
 });
