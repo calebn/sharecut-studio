@@ -192,13 +192,6 @@
   background: var(--color-hover);
 }
 
-@media (pointer: coarse) {
-  :root:not([data-shell="phone"]) .sys-save-btn {
-    min-inline-size: var(--touch-min);
-    min-block-size: var(--touch-min);
-  }
-}
-
 .sys-save-short,
 .sys-save-count {
   display: none;
