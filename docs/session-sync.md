@@ -301,7 +301,7 @@ Every GUI surface is classified once as **Look**, **Hear**, or **Do** (`presence
 |-------|--------------------------|----------|
 | **Look** | Yes | Viewport + zoom, transport/playhead, active tab / phone mode, transcript scroll, inspector selection (`envelopePoint` is `{ kind, track_id, time }` — sorted volume time, not a transcript `word_index`) |
 | **Hear** | Yes if the follower can; otherwise the Player's Following pill says what the leader hears (tooltip, status text and, at regular widths, visible text) | Audition Full mix / Edited stems / Original (`mix` / `fx` / `raw`), listen-only mute, solo (saved mix mute and volume are document state, so followers already hear them). Guests stay in Full mix. Host-only tabs (History, Pipeline) stay on the follower’s last available tab with a pill note like “· in Pipeline (host-only)” |
-| **Do** | Never | Drafts, menus/dialogs/palette, layout, sheet, layer toggles, ingest, theme |
+| **Do** | Never | Drafts, menus/dialogs/Commands and shortcuts, layout, sheet, layer toggles, ingest, theme |
 
 **Cursor** is independent of follow: drawn over any surface with a resolvable `data-presence-anchor` (or a timeline `t_sec` + `lane_pos`, in lane units, so it lands at the same spot in the same lane whatever each viewer's lane height). If the anchor is not in this DOM, draw nothing. Never guess a Y position (unknown `track_id` without `lane_pos` used to snap to lane 0).
 

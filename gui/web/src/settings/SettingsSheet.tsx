@@ -191,7 +191,7 @@ function PointersRow({ show, onChange }: SettingsPointers) {
 /**
  * Settings from the app menu: Appearance, where the project is saved, the
  * episode's Longest automatic join fade, whether other people's pointers show,
- * and the way into Models and Commands and shortcuts. A side sheet on desktop and tablet, a bottom sheet as tall as its
+ * and the way into Models, and Commands and shortcuts. A side sheet on desktop and tablet, a bottom sheet as tall as its
  * rows on the phone. Rows act as they change.
  */
 export function SettingsSheet({

@@ -158,7 +158,7 @@ that story and lets Storybook finish teardown. The following story starts
 without retrying the cleanup.
 Tagged stories need the Storybook runtime and run in
 `e2e-storybook/coverage.spec.ts` instead. These checks do not certify the live
-palette, which also needs browser verification against the current catalog.
+Commands and shortcuts, which also needs browser verification against the current catalog.
 
 Each sweep shard adds a `Stories (shard N/4)` test summary to the workflow run.
 Download `storybook-sweep-shard-N` within seven days for the Vitest JSON report
@@ -665,7 +665,7 @@ hydrates; "transcribe" is the browser rendering only, because live ASR is
 server-side (`make e2e-slow`). The Review queue opens with no suggestions to decide. A
 transcript word is corrected and undone with Mod+Z. A viewer review share
 plays the per-track MP3 proxies through Web Audio (a 200 `audio/mpeg` chunk on
-Play). The palette command Export full mix
+Play). The Commands and shortcuts command Export full mix
 writes one non-silent WAV under `export/bounces/` — its own result copy goes
 through `runAnnouncedJob` with pre-POST reservation, exact-ID binding before
 Activity seeding, and a verified outcome handoff to `finishJobResult`. The frame's

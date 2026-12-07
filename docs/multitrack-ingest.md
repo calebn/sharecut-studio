@@ -460,7 +460,7 @@ more is crosstalk) and a confidence. `edits/speaker_split.py` applies it in one
   another copy of it to the mix. A gated recording has no room tone and stays silent.
 
 **In ShareCut Studio.** In the host's **Prepare** stage, find the recording under
-**Sources**. **Split speakers…** in the track inspector or command palette
+**Sources**. **Split speakers…** in the track inspector or Commands and shortcuts
 (`track.splitSpeakers`) opens **Prepare** at that recording's card. When the card
 offers a split, set **Number of voices** to 2 through 8 and select **Split**.
 The card shows **Finding voices** during the job. **Cancel splitting** requests

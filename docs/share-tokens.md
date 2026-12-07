@@ -424,7 +424,7 @@ them again and ends that new room too).
 
 The server does not hold a mint for people or unsaved recordings, so the GUI
 does: Create record links (from the Invite sheet, and from the command
-palette's Create record room) is held while the current room has a running
+Commands and shortcuts dialog's Create record room) is held while the current room has a running
 take, anyone in it or an unsaved recording, and points to End room in the
 Record header. An earlier live room with people in it is not checked and is
 revoked. A take or guest can arrive between the GUI's check and the request; see
@@ -506,7 +506,7 @@ Pinned Viewer and Commenter links (`freeze: true`) play the published
 version. Commenters can still comment, but document commands such as suggesting
 a cut or mute are refused with `frozen_review_view`, so the page does not offer
 them: no **Suggest a cut** in the selection bar, no Cut or Mute range rows in
-the palette and no retiming of the Commenter's own suggestion. Editor links, the host,
+Commands and shortcuts and no retiming of the Commenter's own suggestion. Editor links, the host,
 play-only links and unpinned links stay live. A pinned link whose published
 version or timeline is unavailable asks the guest to get a new link from the
 host. The host can publish a new mix and send a new pinned link. See

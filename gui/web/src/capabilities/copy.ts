@@ -409,7 +409,7 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
   "daw.settings.open": {
     label: "Settings…",
     tooltip:
-      "Appearance, where this project is saved, models and keyboard shortcuts",
+      "Appearance, where this project is saved, models, and Commands and shortcuts",
   },
   "daw.export.deliverables": {
     label: "Export deliverables…",
