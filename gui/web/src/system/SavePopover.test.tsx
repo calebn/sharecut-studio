@@ -420,3 +420,43 @@ describe("SavePopover Download a copy", () => {
     expect(download).toHaveBeenCalledOnce();
   });
 });
+
+describe("SavePopover focus", () => {
+  it("keeps focus in the dialog when the focused Retry goes away", () => {
+    const view = render(
+      <SaveIndicator
+        state="failed"
+        failure="unknown"
+        kept
+        action={{ kind: "retry", run }}
+        onDownload={download}
+      />,
+    );
+    fireEvent.click(screen.getAllByRole("button")[0] as HTMLElement);
+    const dialog = screen.getByRole("dialog");
+    const retry = within(dialog).getByRole("button", { name: "Retry" });
+    act(() => retry.focus());
+    expect(retry).toHaveFocus();
+    view.rerender(<SaveIndicator state="saved" onDownload={download} />);
+    expect(retry).not.toBeInTheDocument();
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).toBe(
+      within(dialog).getByRole("button", { name: "Download a copy" }),
+    );
+  });
+
+  it("moves focus to Close when the focused Download goes away", () => {
+    const view = render(
+      <SaveIndicator state="offline" waiting={2} onDownload={download} />,
+    );
+    fireEvent.click(screen.getAllByRole("button")[0] as HTMLElement);
+    const dialog = screen.getByRole("dialog");
+    const copy = within(dialog).getByRole("button", { name: "Download a copy" });
+    act(() => copy.focus());
+    view.rerender(<SaveIndicator state="away" cause="device" waiting={2} />);
+    expect(copy).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(
+      within(dialog).getByRole("button", { name: "Close" }),
+    );
+  });
+});
