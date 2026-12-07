@@ -80,6 +80,13 @@
       "date": "2026-09-03"
     },
     {
+      "id": "bleed.diagnose",
+      "kind": "minimal",
+      "reason": "Single-call read-only acoustic bleed diagnostic; start/end wrap only (no phases required)",
+      "approved_by": "issue:5630",
+      "date": "2026-12-07"
+    },
+    {
       "id": "comment.add",
       "kind": "minimal",
       "reason": "Instant read/CRUD/status/gate; start/end wrap only (no phases required)",
@@ -148,6 +155,13 @@
       "reason": "Instant read/CRUD/status/gate; start/end wrap only (no phases required)",
       "approved_by": "plan:progress_tool_logging",
       "date": "2026-09-03"
+    },
+    {
+      "id": "diagnose_bleed_tool",
+      "kind": "minimal",
+      "reason": "Single-call read-only acoustic bleed diagnostic; start/end wrap only (no phases required)",
+      "approved_by": "issue:5630",
+      "date": "2026-12-07"
     },
     {
       "id": "doctor",

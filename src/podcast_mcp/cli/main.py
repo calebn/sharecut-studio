@@ -4,6 +4,7 @@ import typer
 
 from podcast_mcp.cli import (
     align_cmd,
+    bleed,
     clips,
     comment,
     config_cmd,
@@ -91,6 +92,7 @@ app.add_typer(track.track_app, name="track")
 app.add_typer(kit.kit_app, name="kit")
 app.add_typer(ingest.ingest_app, name="ingest")
 app.add_typer(align_cmd.align_app, name="align")
+app.add_typer(bleed.bleed_app, name="bleed")
 app.add_typer(play.play_app, name="play")
 app.add_typer(session_cmd.session_app, name="session")
 app.add_typer(record.record_app, name="record")

@@ -30,6 +30,7 @@ Reconcile can measure bleed from mapped raw media when stems are absent. Automat
 | Tool | Use |
 |------|-----|
 | `apply_transcript_gate_tool` | Dry-run shows per-track `attenuation_count`, `bleed_reduction`, `bleed_bed_db`, `gate_reasons`, and for a muted lane `room_tone_fill` (the fill's source and level) or `room_tone_fill_reason` (why the span stays silent); apply sets `transcript_gate` + rewrites stems (windowed when start/end given) |
+| `diagnose_bleed_tool` | Host-only before-vs-after acoustic bleed verification (no pre-existing stems required): peer-only residual bleed, ±500 ms overlap-normalized NCC (`comb_filter_risk`, `echo_risk`, `clean`), room-floor continuity / pumping / dropout scores, own-speech preservation, worst-first residual windows with 10 root-cause tokens, and opt-in bounded raw-vs-processed A/B `AudioContent` (`include_audio=true`, `boost_db`). CLI: `podcast bleed diagnose <project> [--start ...] [--end ...] [--victim ...] [--peer ...] [--json]` |
 | `align_retained_bleed_tool` | Preview or apply supported local corrections for retained bleed; select the bleed lane and timeline window |
 | `set_retained_bleed_alignment_mode_tool` | Persist manual/declined timing decisions, including preview proposals; auto resets a decision |
 | `overlap_duplicates_tool` | Confirm transcript bleed is already zero before muting audio |

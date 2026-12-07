@@ -66,6 +66,7 @@ TOOL_TIMEBASE: dict[str, TimebaseKind] = {
     "audio_diagnostics_tool": "timeline",
     "reconcile_transcript_tool": "source",
     "bleed_words_tool": "source",
+    "diagnose_bleed_tool": "timeline",
     "apply_bleed_suppression_tool": "source",
     "apply_transcript_gate_tool": "timeline",
     "mute_off_speaker_tool": "timeline",

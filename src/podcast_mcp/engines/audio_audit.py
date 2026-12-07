@@ -175,6 +175,7 @@ def build_track_rms_caches(
     project: EpisodeProject,
     *,
     before_transcript_gate: bool = False,
+    before_bleed_gates: bool | None = None,
     track_ids: Collection[str] | None = None,
     private_copy: bool = False,
     unprocessed: bool = False,
@@ -237,16 +238,11 @@ def build_track_rms_caches(
                 _LOG.warning(
                     "reconcile evidence for track %s keeps its effects chain: %s", tid, exc
                 )
-        if before_transcript_gate and track is not None:
-            proc = _fresh_stem_path(project, tid, defaults=defaults)
-            if not track.transcript_gate and proc is not None:
-                caches[tid] = TrackRmsCache.from_timeline_stem(proc)
-            elif private_copy:
-                caches[tid] = _ungated_cache(
-                    _without_transcript_gate(project, tid), tid, defaults=defaults
-                )
-            else:
-                caches[tid] = _pre_transcript_gate_cache(project, tid, defaults=defaults)
+        if (before_transcript_gate or before_bleed_gates) and track is not None:
+            clear_off = bool(before_bleed_gates)
+            caches[tid] = _pre_gate_track_cache(
+                project, tid, clear_off=clear_off, private_copy=private_copy, defaults=defaults
+            )
             continue
         proc = _fresh_stem_path(project, tid, defaults=defaults)
         if proc is not None:
@@ -362,21 +358,53 @@ def has_active_chain(project: EpisodeProject, track_id: str) -> bool:
     )
 
 
-def _without_transcript_gate(project: EpisodeProject, track_id: str) -> EpisodeProject:
-    """Copy only the project/timeline shell and ``track_id`` with ``transcript_gate=False``."""
-    tracks = []
-    for track in project.timeline.tracks:
-        if track.id == track_id:
-            copied_track = track.model_copy(deep=True)
-            copied_track.transcript_gate = False
-            tracks.append(copied_track)
-        else:
-            tracks.append(track)
+def _without_transcript_gate(
+    project: EpisodeProject, track_id: str, *, clear_off_speaker_mutes: bool = False
+) -> EpisodeProject:
+    """Copy the project/timeline shell with ``transcript_gate=False`` (and optional off-speaker mute strip)."""
+    tracks = [
+        track.model_copy(deep=True, update={"transcript_gate": False})
+        if track.id == track_id
+        else track
+        for track in project.timeline.tracks
+    ]
     timeline = project.timeline.model_copy()
     timeline.__dict__["tracks"] = tracks
+    if clear_off_speaker_mutes:
+        timeline.__dict__["clips"] = [
+            clip.model_copy(deep=True, update={"off_speaker_mute_regions": []})
+            if clip.track_id == track_id and clip.off_speaker_mute_regions
+            else clip
+            for clip in project.timeline.clips
+        ]
     copied = project.model_copy()
     copied.__dict__["timeline"] = timeline
     return copied
+
+
+def _pre_gate_track_cache(
+    project: EpisodeProject,
+    track_id: str,
+    *,
+    clear_off: bool,
+    private_copy: bool,
+    defaults: EffectiveConfig,
+) -> TrackRmsCache:
+    track = project.track_by_id(track_id)
+    proc = _fresh_stem_path(project, track_id, defaults=defaults)
+    has_off = clear_off and any(
+        c.track_id == track_id and c.off_speaker_mute_regions for c in project.clips
+    )
+    if track is not None and not track.transcript_gate and not has_off and proc is not None:
+        return TrackRmsCache.from_timeline_stem(proc)
+    if not private_copy and not clear_off:
+        return _pre_transcript_gate_cache(project, track_id, defaults=defaults)
+    base = project if private_copy else _snapshot(project)
+    if clear_off:
+        stripped = _without_transcript_gate(base, track_id, clear_off_speaker_mutes=True)
+    else:
+        stripped = _without_transcript_gate(base, track_id)
+    return _ungated_cache(stripped, track_id, defaults=defaults)
 
 
 def _pre_transcript_gate_cache(
