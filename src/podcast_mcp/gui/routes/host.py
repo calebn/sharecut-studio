@@ -244,7 +244,9 @@ async def host_ws(
                 await attach_record_locked()
 
         async def send_attach_failed(detail: str) -> None:
-            await send({"type": "Error", "code": "record_attach_failed", "detail": detail}, "record")
+            await send(
+                {"type": "Error", "code": "record_attach_failed", "detail": detail}, "record"
+            )
 
         async def attach_record_locked() -> None:
             nonlocal record, record_queue, attached_sid, failed_sid, fail_until, no_room_sent

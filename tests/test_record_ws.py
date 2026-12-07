@@ -627,9 +627,7 @@ def test_host_ws_joins_again_when_a_room_reset_clears_its_claim(
     with client.websocket_connect(url) as host:
         assert host.receive_json()["type"] == "Snapshot"
         created = ShareService(ws).create_record_room()
-        _drain_until(
-            host, lambda m: m.get("plane") == "record" and m.get("type") == "Echo", n=40
-        )
+        _drain_until(host, lambda m: m.get("plane") == "record" and m.get("type") == "Echo", n=40)
         begin_record_session(ws.project, created["session_id"])
         armed.set()
         hub = record_hub_key(ws.project)
