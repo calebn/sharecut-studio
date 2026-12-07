@@ -129,8 +129,11 @@ describe("placeTrimHint", () => {
   it("fits the over-the-clip spot exactly against the view's top and bottom", () => {
     const clip = box(100, 160, 400, 232);
     expect(
-      placeTrimHint({ ...base, view: box(64, 150, 380, 215), clip }),
+      placeTrimHint({ ...base, view: box(64, 150, 380, 211), clip }),
     ).toBeNull();
+    expect(
+      placeTrimHint({ ...base, view: box(64, 150, 380, 215), clip }),
+    ).toEqual({ left: 112, top: 163 });
     expect(
       placeTrimHint({ ...base, view: box(64, 150, 380, 216), clip }),
     ).toEqual({ left: 112, top: 164 });
@@ -184,6 +187,20 @@ describe("placeTrimHint obstacles", () => {
         obstacles: [box(94, 154, 106, 170)],
       }),
     ).toEqual({ left: 100, top: 170 });
+  });
+
+  it("rides up inside the last lane when the floating bar blocks above and the window ends before below", () => {
+    const last = box(168, 180, 844, 232);
+    const bar = box(342, 127, 670, 172);
+    const at = placeTrimHint({
+      clip: last,
+      view: box(176, 56, 836, 232),
+      tip: { width: 194, height: 52 },
+      handle: 8,
+      gap,
+      obstacles: [bar],
+    });
+    expect(at).toEqual({ left: 180, top: 180 });
   });
 
   it("returns null when all three spots are blocked", () => {
