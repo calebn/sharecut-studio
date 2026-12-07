@@ -13,6 +13,9 @@ describe("worklet asset URLs", () => {
     expect(shouldInlineAsset("src/audio/pitchStretchProcessor.js", tiny)).toBe(
       false,
     );
+    expect(
+      shouldInlineAsset("src/audio/transport/transportProcessor.js", tiny),
+    ).toBe(false);
     expect(shouldInlineAsset("src/record/unrelated.js", tiny)).toBe(true);
   });
 });

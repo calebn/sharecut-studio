@@ -19,6 +19,10 @@ const nodeTestFiles = [
   "src/utils/timelineViewport.test.ts",
   "src/audio/proxyMath.test.ts",
   "src/audio/wavHeader.encode.test.ts",
+  "src/audio/transport/transportCore.test.ts",
+  "src/audio/transport/transportPlan.test.ts",
+  "src/audio/transport/transportClock.test.ts",
+  "src/audio/transport/transportSupply.test.ts",
 ];
 
 export default defineConfig({
