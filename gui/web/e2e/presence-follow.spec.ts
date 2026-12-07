@@ -585,7 +585,7 @@ for (const [width, root] of [
   [820, 24],
   [1_000, 32],
 ] as const) {
-  test(`the enlarged Player Stop following target works next to the frame edge at ${root}px text`, async ({
+  test(`the Player Stop following target stays a fixed 44 px inside the frame at ${root}px text`, async ({
     browser,
   }) => {
     await withShareableProject(async (projectPath) => {
@@ -612,17 +612,24 @@ for (const [width, root] of [
             const frameRight = button
               .closest(".stage-frame")!
               .getBoundingClientRect().right;
-            const x = frameRight - 2;
+            const cx = (box.left + box.right) / 2;
             const y = (box.top + box.bottom) / 2;
+            const reaches = (x: number) =>
+              button.contains(document.elementFromPoint(x, y));
             return {
-              x,
+              x: cx + 21,
               y,
               buttonRight: box.right,
-              reaches: button.contains(document.elementFromPoint(x, y)),
+              frameRight,
+              reachesEdgeOfTarget: reaches(cx + 21) && reaches(cx - 21),
+              reachesBeyond: reaches(cx + 23) || reaches(cx - 23),
+              insideFrame: cx + 22 <= frameRight,
             };
           });
           expect(target.x).toBeGreaterThan(target.buttonRight);
-          expect(target.reaches).toBe(true);
+          expect(target.reachesEdgeOfTarget).toBe(true);
+          expect(target.reachesBeyond).toBe(false);
+          expect(target.insideFrame).toBe(true);
           await follower.touchscreen.tap(target.x, target.y);
           await expect(stop).toHaveCount(0);
           await expect(followPill(follower)).toHaveCount(0);

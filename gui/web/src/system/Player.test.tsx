@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { type CssRule, cssRules } from "../test/cssRules";
 import {
   dragInterrupts,
   pageInterrupts,
@@ -1496,23 +1497,52 @@ describe("Player Solo pill", () => {
   });
 
   it("keeps Clear solo out of every fit, narrow and short-frame rule that drops Stop following", () => {
-    const css = systemCss();
-    const solo = [
-      /\.sys-player-host\[data-fit-at-least~="7"\]\s*:is\([^)]*\.sys-player-solo/,
-      /@container sys-player \(max-width: 22rem\)[\s\S]*?\.sys-player-solo\s*,/,
-      /html\[data-frame-short\]\s*\.sys-player-host\s*>\s*\.sys-player\s*:is\([^)]*\.sys-player-solo\s*,/,
-    ];
-    for (const pattern of solo) expect(css).not.toMatch(pattern);
-    expect(css).toMatch(
-      /\[data-fit-at-least~="7"\]\s*\.sys-player-following\s*\.sys-pill-x/,
+    const rules = cssRules(systemCss());
+    const endsIn = (rule: CssRule, target: RegExp) =>
+      rule.selectors.some((selector) => target.test(selector));
+    const hides = (rule: CssRule) =>
+      /display:\s*none|inline-size:\s*1px/.test(rule.body);
+    const hidden = rules.filter(hides);
+    expect(hidden.filter((r) => endsIn(r, /\.sys-player-solo$/))).toEqual([]);
+    expect(
+      hidden.filter((r) => endsIn(r, /\.sys-player-solo \.sys-pill-x$/)),
+    ).toEqual([]);
+    expect(
+      hidden.filter((r) =>
+        endsIn(r, /(?<!\.sys-player-following) \.sys-pill-x$|^\.sys-pill-x$/),
+      ),
+    ).toEqual([]);
+    const followingX = hidden.filter((r) =>
+      endsIn(r, /\.sys-player-following \.sys-pill-x$/),
     );
-    expect(css).toMatch(
-      /max-width: 22rem\)\s*\{\s*\.sys-player-host\s*>\s*\.sys-player\s*\.sys-player-following\s*\.sys-pill-x/,
+    expect(followingX.map((r) => r.context).sort()).toEqual(
+      ["", "@container sys-player (max-width: 22rem)", ""].sort(),
     );
-    expect(css).toMatch(
-      /html\[data-frame-short\][^{]*:is\([^)]*\.sys-player-following\s*\.sys-pill-x/,
+    expect(
+      followingX.some((r) =>
+        r.selectors.some((x) => /data-fit-at-least~="7"/.test(x)),
+      ),
+    ).toBe(true);
+    expect(
+      followingX.some((r) =>
+        r.selectors.some((x) => x.startsWith("html[data-frame-short]")),
+      ),
+    ).toBe(true);
+    const soloText = hidden.filter((r) =>
+      endsIn(r, /\.sys-player-solo \.sys-player-pill-text$/),
     );
-    expect(css).toMatch(/\.sys-player-solo\s*\.sys-player-pill-text/);
+    expect(soloText.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("sizes the pill x hit area in fixed CSS px so large text cannot push it off the screen", () => {
+    const after = cssRules(systemCss())
+      .filter((r) => r.selectors.some((x) => x.endsWith(".sys-pill-x::after")))
+      .filter((r) => r.body.includes("position: absolute"));
+    expect(after.length).toBeGreaterThanOrEqual(3);
+    for (const rule of after) {
+      expect(rule.body).toContain("var(--touch-fixed)");
+      expect(rule.body).not.toContain("--touch-min");
+    }
   });
 
   it("keeps Clear solo exposed beside the Solo pill's glyph", () => {

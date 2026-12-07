@@ -208,13 +208,18 @@ html[data-shell] body {
 }
 
 @media (pointer: coarse) {
-  .track-headers-chrome .solo-chip {
-    display: block;
+  .track-headers-chrome button.pill.pill--action.solo-chip {
     min-block-size: var(--touch-fixed);
+    min-inline-size: var(--touch-fixed);
     max-block-size: var(--touch-fixed);
     padding-block: 0;
-    line-height: var(--touch-fixed);
     overflow: hidden;
+  }
+
+  .track-headers-chrome
+    button.pill.pill--action.solo-chip.solo-chip--large-text {
+    display: block;
+    line-height: var(--touch-fixed);
     text-overflow: ellipsis;
     white-space: nowrap;
   }

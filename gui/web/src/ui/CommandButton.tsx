@@ -2,6 +2,7 @@ import {
   type ButtonHTMLAttributes,
   type MouseEvent,
   type ReactNode,
+  type Ref,
 } from "react";
 import { Button, type ButtonVariant } from "./Button";
 import {
@@ -24,6 +25,7 @@ type BaseProps = {
   commandId: string;
   args?: Record<string, unknown>;
   children?: ReactNode;
+  ref?: Ref<HTMLButtonElement>;
 } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children" | "disabled"> &
   DisabledReasonProps &
   WhenGate;

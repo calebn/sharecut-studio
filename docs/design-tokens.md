@@ -423,6 +423,16 @@ outline) and `--save-dot-box` (the layout box) size the save-state light. Its
 dot adds no row height. Colours are `--color-success`, `--color-warning`,
 `--color-danger` and `--color-text-secondary`; shape carries the state too.
 
+### Fixed touch target
+
+`--touch-fixed` is `calc(44 * 1px)`, a 44 CSS px target that text size never
+scales. It is the one px token in the touch set and an exception to the rem-only
+rule: `--touch-min` (2.75rem) grows with text size, so it would reach 88 px at
+200% text. Targets that sit in a fixed-height cell use `--touch-fixed` instead:
+the Snap magnet (also capped by the corner cell's px `--corner-snap-max`) and
+the corner Clear solo chip, which stay inside the 48 px corner cell, and the Player pill's x (Stop following, Clear solo), whose hit
+area must stay inside the screen.
+
 ### Stage layout tokens
 
 The stage redesign adds one block to `tokens.css`, headed "Stage layout", from
@@ -438,11 +448,6 @@ freezes the existing values. All values are rem or a percentage.
 | Targets | `--target-dock-button`, `--target-dock-primary`, `--target-primary-phone/desktop/page`, `--handle-visual-width/height` |
 | Type | `--font-size-card-title`, `--font-size-page-title`, `--font-size-reading-phone` |
 | Selection | `--selection-outline-width`, `--selection-row-edge-width`, `--selection-remote-width` |
-
-`--touch-fixed` is a 44 CSS px target that text size never scales; the Snap
-magnet on touch (capped by the corner cell's px `--corner-snap-max`) and the
-corner Clear solo chip use it so the magnet stays 44 px inside its 48 px corner
-cell at 200% text.
 
 The Player bar reuses `--player-height`, touch targets reuse `--touch-min`,
 the desktop icon button reuses `--control-height`, and keyboard focus keeps
