@@ -33,7 +33,7 @@ The shell has exactly four persistent regions. Nothing else is permanent.
 | App header | Top, 48 px | Top, 44 px below the safe area | Project menu (wordmark symbol + title), save indicator, Undo/Redo, presence avatars and invite, search |
 | Stage bar | Centered in the app header | Bottom tab bar, 56 px + safe area; the header's Stage menu on a short frame | Prepare, Record, Edit, Review, Deliver with badges |
 | Stage content | Between header and player bar | Between header and player bar | The stage's own layout |
-| Player bar | Bottom, 56 px, full width | Above the stage tab bar, 56 px | The one transport for the window, edited length, hear-original, solo chip |
+| Player bar | Bottom, 56 px, full width | Above the stage tab bar (or the bottom of a short frame, which has none), 56 px | The one transport for the window, edited length, hear-original, solo chip |
 
 Today's status bar, transport bar, Menu, View menu, bottom dock tabs, layout presets and phone More hub are removed. Section 2 gives each of their items a new home (table under MENU-MAIN).
 
@@ -73,7 +73,7 @@ Making precise changes to the episode: cutting words and ranges, trimming, fadin
 
 Rules. Cut always removes audio and is drawn as struck text plus a hatched waveform. Remove deletes a non-audio object and is never called Cut. Keep undoes a cut or rejects a proposal. Verbs that do not apply are absent, never disabled. When nothing is selected the verbs act at the playhead.
 
-**How you enter and leave Edit.** Click the Edit stage (Mod+3) from anywhere; tap Edit in the phone tab bar; press E ("Adjust in Edit") on a suggestion in Review, which opens Edit with that suggestion selected and zoomed to it; tap a comment's time in Review, which opens Edit at that time. Leave by any stage tab. Nothing in Edit blocks leaving; an in-progress drag is cancelled, an open Fix text field is committed.
+**How you enter and leave Edit.** Click the Edit stage (Mod+3) from anywhere; tap Edit in the phone tab bar (or the header's Stage menu on a short frame); press E ("Adjust in Edit") on a suggestion in Review, which opens Edit with that suggestion selected and zoomed to it; tap a comment's time in Review, which opens Edit at that time. Leave by any stage tab. Nothing in Edit blocks leaving; an in-progress drag is cancelled, an open Fix text field is committed.
 
 ---
 
@@ -764,7 +764,7 @@ Rules. Cut always removes audio and is drawn as struck text plus a hatched wavef
   - Header 44 px: title (truncates), save dot, Undo, Redo, avatars, search.
   - Header 20 rem wide or narrower (a 320 px phone at default text; a 390 px phone at 125 % text or more): people, Invite and Search leave the header and become rows of one menu after the host header's Undo and Redo, Search reading "Search commands and people". The menu is a More (ellipsis) button; where the header already holds the Stage menu, the rows come after the stage entries in that menu instead. The Project menu stays in the header.
   - The same menu takes the right side (people, Search, Invite on a host header, Appearance on a link) in two more cases, whatever the header's width:
-    - A short frame. The frame is short when it cannot hold its header, Player, tab bar, Edit rows and the stage's minimum body together, when the Player takes more than 40 % of its height, or on Edit when the zoom corner would cover a lane. It is measured, so it follows text size, header wrapping and the safe area. On a phone a short frame also folds the tab bar into the Stage menu, a button with the current stage's icon and name and a chevron, whose menu lists the same stages as the tab bar (same order, role gate and badges) and then the right-side rows. Off the phone the Stage bar stays in the header and the menu is the More button with the right-side rows only. The Project menu button's title is hidden visually and kept for assistive tech.
+    - A short frame. The frame is short when it cannot hold its header, Player, tab bar, Edit rows and the stage's minimum body together, when the Player takes more than 40 % of its height, or on Edit when the zoom corner would cover a lane. It is measured, so it follows text size, header wrapping and the safe area. On a phone a short frame also folds the tab bar into the Stage menu, a button with the current stage's icon, name and a chevron (a guest header hides the name visually at 20 rem or narrower, or at 19 rem or narrower when the Player holds Undo and Redo, and keeps it in the accessible name), whose menu lists the same stages as the tab bar (same order, role gate and badges) and then the right-side rows. Off the phone the Stage bar stays in the header and the menu is the More button with the right-side rows only. The Project menu button's title is hidden visually and kept for assistive tech.
     - A phone Editor link (a link with the edit role, on the phone shell). Its header holds the More button, or the Stage menu on a short frame, with people, Search and Appearance. The tab bar stays unless the frame is also short. Guest rows and the Redo rule are in spec-review-deliver.md, guest review.
   - Tools sheet: on a short frame, on Edit when the project has tracks, a Tools button (timeline icon, named "Tools"; on a phone "Tools, Timeline" or "Tools, Script", with ", range armed" while armed) follows the menu in the header and opens the Tools sheet at Full. The sheet holds what the frame has no room for. On a phone: the Edit surface switch, the action dock's verbs (ending with Clear selection, unless the Script header already has one), the zoom corner while the Timeline surface is up, and Mix. Off the phone: the zoom corner with its Script toggle, and Mix. Mix shows only where the mix can be edited. While the frame is short the zoom corner is not drawn on any device, and on a phone neither are the Edit sub-bar and the action dock.
   - Edit sub-bar 44 px: surface switch segmented (waveform icon / text icon, 2 × 56 px) centered; left: scope of zoom "Fit" icon; right: mixer icon (Mix sheet) and eye.
@@ -772,7 +772,7 @@ Rules. Cut always removes audio and is drawn as struck text plus a hatched wavef
   - Lanes fill the remaining height (2 tracks: about 230 px each), header column 56 px.
   - Fixed playhead at center. Swipe pans and scrubs (audio while finger moves slowly, under 1× speed).
   - With nothing selected the action dock shows playhead verbs: Split here, Comment here, Add chapter; this replaces Blade on phone.
-  - Player bar 56 px, stage tabs 56 px + safe area (a short frame folds the tabs, below).
+  - Player bar 56 px, stage tabs 56 px + safe area (a short frame folds the tabs, above).
 - **Touch:** tap clip selects; drag selected clip edges trims; drag fade knobs; long-press then drag on a lane selects a range; pinch zooms; two-finger tap undoes; three-finger swipe left/right undo/redo.
 - **Story to build:** `Edit/PhoneEdit` stories `Wave`, `WaveClipSelected`, `WaveRange`, `WaveDeepZoom`, `WaveNothingSelected`.
 
@@ -939,7 +939,7 @@ Each interaction uses the object selection model above. Every edit is one undo s
 
 - **Today:** CMP-TOOLRAIL, phone inspector header (Undo, Redo inside the sheet).
 - **Fate:** restyle.
-- **Spec:** header Undo/Redo icons on every stage and device; Mod+Z / Mod+Shift+Z; two-finger tap; three-finger swipe. Long-press or right-click Undo opens the History popover (steps with plain names "Cut "you know"", time ago; click restores to that point). Every toast has Undo.
+- **Spec:** header Undo/Redo icons on every stage and device, except that a phone Editor link with a Player bar has them in the Player and a guest header 20 rem wide or narrower has Redo in its menu (SCR-PHONE-TIMELINE; spec-review-deliver.md, guest review); Mod+Z / Mod+Shift+Z; two-finger tap; three-finger swipe. Long-press or right-click Undo opens the History popover (steps with plain names "Cut "you know"", time ago; click restores to that point). Every toast has Undo.
 - **Story to build:** `Shell/History` stories `Popover`, `Phone`.
 
 ### INT-ENVELOPE, INT-PENDING-EDGE, INT-FOLLOW
