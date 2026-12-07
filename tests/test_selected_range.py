@@ -3,6 +3,7 @@ from __future__ import annotations
 import math
 import random
 from copy import deepcopy
+from types import SimpleNamespace
 
 import pytest
 from pydantic import ValidationError
@@ -511,8 +512,7 @@ def test_range_edit_history_shortens_a_long_excerpt_and_omits_an_empty_one(minim
         trusted_context=INTERACTIVE_COMMAND,
     )
     excerpt = _history_params(svc.ws)["excerpt"]
-    assert excerpt.endswith("…")
-    assert len(excerpt) == 41
+    assert excerpt == "extraordinarily extraordinarily…"
 
     svc.ws.project.transcripts = []
     svc.submit(
@@ -1195,3 +1195,104 @@ def test_a_cut_all_record_is_restored_through_history_like_a_hand_cut(tmp_path):
         _, conflicts = plan_restores(project, [record.id], defaults=load_defaults())
         states.append([c.code for c in conflicts])
     assert states == [["local_restore_requires_history"]] * 2
+
+
+def _span_target(*intervals):
+    from podcast_mcp.models.episode import RangeInterval
+
+    return SimpleNamespace(
+        intervals=[RangeInterval(start=a, end=b) for a, b in intervals], track_ids=["a"]
+    )
+
+
+def test_range_history_params_record_times_for_one_interval_and_a_count_for_many():
+    from podcast_mcp.services.document.range_params import range_edit_params
+
+    one = range_edit_params([_span_target((5, 10))], "cut", "x")
+    assert (one["timeline_start"], one["timeline_end"]) == (5, 10)
+    many = range_edit_params([_span_target((5, 10), (580, 590))], "cut", "x")
+    assert many["interval_count"] == 2
+    assert "timeline_start" not in many
+
+
+def test_range_history_excerpt_is_cut_at_a_word_and_never_holds_a_straight_quote():
+    from podcast_mcp.services.document.range_params import shorten_excerpt
+
+    assert shorten_excerpt('say "hi"') == "say ”hi”"
+    long = shorten_excerpt("the quick brown fox jumps over the lazy dog again and again")
+    assert long.endswith("…")
+    assert " " + long.removesuffix("…").rsplit(" ", 1)[-1] in " " + long
+    assert not long.removesuffix("…").endswith("aga")
+    assert len(long) <= 41
+
+
+def test_range_history_excerpt_failure_never_fails_the_edit(monkeypatch):
+    from podcast_mcp.services.document import range_params
+
+    def boom(*_a, **_k):
+        raise RuntimeError("no source")
+
+    monkeypatch.setattr(range_params, "speech_words_in", boom)
+    monkeypatch.setattr(range_params, "guard_min_overlap_sec", lambda _d: 0.0)
+    params = {"action": "cut"}
+    range_params.add_range_excerpt(params, SimpleNamespace(), [_span_target((1, 2))], None)
+    assert "excerpt" not in params
+
+
+def test_range_history_excerpt_is_not_read_for_many_intervals(monkeypatch):
+    from podcast_mcp.services.document import range_params
+
+    def boom(*_a, **_k):
+        raise AssertionError("must not read words")
+
+    monkeypatch.setattr(range_params, "speech_words_in", boom)
+    params = {"interval_count": 2}
+    range_params.add_range_excerpt(params, SimpleNamespace(), [_span_target((1, 2))], None)
+    assert params == {"interval_count": 2}
+
+
+def test_guest_history_never_carries_what_was_said_in_a_cut():
+    from podcast_mcp.services.collaboration.share import _guest_history
+
+    shown = _guest_history(
+        {
+            "head_id": "abc",
+            "groups": [{"operation": "edit_selected_range", "params": {"excerpt": "secret"}}],
+            "entries": [{"params": {"excerpt": "secret"}}],
+        }
+    )
+    assert "secret" not in repr(shown)
+
+
+def test_removed_track_history_keeps_the_track_name(minimal_project):
+    from podcast_mcp.services.document.episode import EpisodeService
+
+    ws = ProjectWorkspace.open(minimal_project)
+    fixture(ws.project)
+    ws.project.track_by_id("b").label = "Guest"
+    EpisodeService(ws).remove_track("b")
+    entry = next(e for e in reversed(ws.project.history.entries) if e.operation == "remove_track")
+    assert entry.params["track_label"] == "Guest"
+
+
+def test_proposed_range_edit_is_marked_and_reads_no_words(minimal_project, monkeypatch):
+    from podcast_mcp.services.document import range_params
+
+    ws = ProjectWorkspace.open(minimal_project)
+    fixture(ws.project)
+    _spoken(ws, ["so", "uncle", "said"])
+    monkeypatch.setattr(
+        range_params,
+        "speech_words_in",
+        lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("read words")),
+    )
+    svc = DocumentSyncService.open(minimal_project)
+    svc.submit(
+        command(target(svc.ws.project, intervals=((11, 13),), tracks=("b",)), "cut"),
+        capabilities=capabilities_for_role("commenter"),
+        range_policy="propose",
+        trusted_context=INTERACTIVE_COMMAND,
+    )
+    params = _history_params(svc.ws)
+    assert params["propose"] is True
+    assert "excerpt" not in params
