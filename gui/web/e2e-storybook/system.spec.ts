@@ -4274,6 +4274,32 @@ test("System/AppHeader a phone host header keeps Invite and search in the Projec
   await guest.context.close();
 });
 
+for (const [shell, width] of [
+  ["phone", 360],
+  ["tablet", 820],
+  ["desktop", 1280],
+] as const) {
+  test(`System/AppHeader a guest's light keeps its start margin of space-3 in the ${shell} shell`, async ({
+    page,
+  }) => {
+    await open(page, "system-appheader--failed-guest", width);
+    await page.evaluate((value) => {
+      document.documentElement.dataset.shell = value;
+    }, shell);
+    const light = page.locator(".sys-header-left > .sys-save");
+    await expect(light).toBeVisible();
+    const margins = await light.evaluate((el) => {
+      const probe = document.createElement("div");
+      probe.style.marginInlineStart = "var(--space-3)";
+      el.parentElement?.append(probe);
+      const expected = getComputedStyle(probe).marginInlineStart;
+      probe.remove();
+      return { start: getComputedStyle(el).marginInlineStart, expected };
+    });
+    expect(margins.start).toBe(margins.expected);
+  });
+}
+
 test("System/AppHeader a failed save at 600 px keeps people, Invite and search in the header", async ({
   page,
 }) => {
