@@ -246,13 +246,13 @@ old build before the layout fix. Eight beta-story coverage-policy tests pass.
   and the retired rows keep their old paths as a record. Still stale: the
   other section 2 rows (MENU-MAIN, MENU-VIEW, MENU-PEOPLE, CMP-TOOLRAIL and the
   retired layout rows) and rows in later sections (for example CMP-LEGEND,
-  CMP-REFINE, PNL-HISTORY, SHEET-INSPECTOR, DLG-MODEL-GATE, DLG-SPLIT,
-  BAN-LOADFAIL and CMP-TUNNEL) name `layout/` files; section 8 describes the
-  phone bottom nav (Listen, Timeline, Text, More) and `layout/MobileShell.tsx`;
+  CMP-REFINE, PNL-HISTORY, DLG-MODEL-GATE, DLG-SPLIT,
+  BAN-LOADFAIL and CMP-TUNNEL) name `layout/` files; the retired phone rows in
+  section 8 keep the old Listen and More text and `layout/MobileShell.tsx`;
   the section 9 guest rows predate the stage shell. In the Playwright recipes,
   the Host panel tabs ("Editor panels"), R-GUEST's `.daw-shell-guest`, R-MENU
   and the CMP-TRANSPORT and MENU recipe row are stale, as are the interactions
-  that cite CMP-TRANSPORT, MENU-MAIN or CMP-SPLITTER, and gaps 12 and 18. The
+  that cite CMP-TRANSPORT, MENU-MAIN or CMP-SPLITTER, and gap 18. The
   Doc drift note on `docs/design-system.md` quotes a `TransportBar` claim that
   file no longer makes. The Counts table and the coverage figures date from
   the 2026-10-25 snapshot.
@@ -329,8 +329,7 @@ old build before the layout fix. Eight beta-story coverage-policy tests pass.
   hint", which is what design-system 4.8a asks for a hint, so only the wording
   differs.
   The docs audit also found stale prose this PR left behind, to fix in a
-  follow-up: the Routing paragraph (inventory.md line 14) still names
-  the removed StudioShell and MobileShell files under `layout/`; the SCR-GUEST-MOBILE row
+  follow-up: the SCR-GUEST-MOBILE row
   (inventory.md line 219) still describes the retired Listen and More shell;
   INT-PLAY and INT-SCRUB (inventory.md lines 282 and 284) still cite the retired
   SCR-PHONE-LISTEN; design-system.md lines 140 and 174 still name
