@@ -858,7 +858,12 @@ def test_the_macho_fixture_is_a_thin_arm64_ios_17_binary() -> None:
         pytest.param(raw_macho([], ncmds=0), id="no commands"),
         pytest.param(raw_macho([VERSION_MIN], ncmds=2), id="ncmds past sizeofcmds"),
         pytest.param(raw_macho([BUILD_VERSION], sizeofcmds=100), id="sizeofcmds past EOF"),
-        pytest.param(raw_macho([struct.pack("<II", 0x25, 4)]), id="cmdsize under 8"),
+        pytest.param(
+            raw_macho(
+                [struct.pack("<II", 0x25, 4) + struct.pack("<II", 12, 4), BUILD_VERSION], ncmds=3
+            ),
+            id="cmdsize under 8",
+        ),
         pytest.param(
             raw_macho([struct.pack("<IIII", 0x32, 16, 2, 17 << 16)]), id="LC_BUILD_VERSION under 24"
         ),
