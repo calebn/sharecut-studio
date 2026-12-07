@@ -12,8 +12,7 @@ import { SOLO_CHIP_ACTION, SOLO_CHIP_STATE } from "./trackMuteCopy";
  * "Solo on · Clear solo": shown while any track is soloed, so a listener who
  * scrolls away or changes screens still sees why other tracks are silent.
  * A narrow track rail stacks state over action and hides the dot visually;
- * the dot stays in the accessible name. On touch from 150% text the two lines
- * no longer fit the 44 px target, so the chip is one ellipsised line. Activating it unmounts it, so focus
+ * the dot stays in the accessible name. Activating it unmounts it, so focus
  * moves to a surviving S button first rather than dropping to the page.
  */
 export function SoloChip() {

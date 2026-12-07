@@ -429,9 +429,10 @@ dot adds no row height. Colours are `--color-success`, `--color-warning`,
 scales. It is the one px token in the touch set and an exception to the rem-only
 rule: `--touch-min` (2.75rem) grows with text size, so it would reach 88 px at
 200% text. Targets that sit in a fixed-height cell use `--touch-fixed` instead:
-the Snap magnet (also capped by the corner cell's px `--corner-snap-max`) and
-the corner Clear solo chip, which stay inside the 48 px corner cell, and the Player pill's x (Stop following, Clear solo), whose hit
-area must stay inside the screen.
+the Snap magnet (on touch only; with a mouse it is `--control-height`, and both
+are capped by the corner cell's px `--corner-snap-max`) and the corner Clear
+solo chip, which stay inside the 48 px corner cell, and the Player pill's x
+(Stop following, Clear solo), whose hit area must stay inside the screen.
 
 ### Stage layout tokens
 
