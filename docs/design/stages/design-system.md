@@ -246,7 +246,7 @@ Storybook. Shared elements live under `System/<Element>`. Stage compositions liv
 - Story: `System/Timeline` (parts), `Stages/Edit/Timeline` (compositions).
 
 **16. Track header**
-- Person 28 px with the level ring, name, then on hover or when set: Mute (`volume-x`), Solo (`headphones`), a level Scrub field. Drag to reorder. The wide form (280 px) is the desktop mixer. The phone form is 56 px, avatar only.
+- Person 28 px with the level ring, name, then on hover or when set: Mute (`volume-x`), Solo (`headphones`), a level Scrub field. Drag to reorder. The wide form (280 px) is the desktop mixer. The phone form is 56 px, avatar only. Under a 30 rem timeline: avatar only, with the phone's mute/solo badge.
 - Used: CMP-TRACK-HEADERS, CMP-TRACK-FADER, CMP-TRACK-MIX, SHEET-PHONE-MIX rows.
 - Story: `System/TrackHeader`.
 

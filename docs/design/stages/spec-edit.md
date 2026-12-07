@@ -269,7 +269,7 @@ Rules. Cut always removes audio and is drawn as struck text plus a hatched wavef
 - **Today:** SCR-SHELL-TABLET--tablet-light.png, SCR-PHONE-TIMELINE--phone-light.png, SCR-SHELL-DESKTOP shots. Hierarchy: tools are split between the transport (desktop) and a second row (tablet/phone). Interaction cost: ten tools (Select, Blade, Comment mode, Range, Undo, Redo, Zoom ±, Add track, Import, Cut at playhead). Consistency: phone shows Select range as a dashed box, tablet as the words "Select range".
 - **Fate:** replace. Tools collapse to a two-state tool toggle; the rest become verbs, header buttons or the corner zoom cluster.
 - **Spec:**
-  - The corner box above the track headers holds the Snap magnet (32 px, 44 px on touch, centred in the 3.5 rem column); Select/Blade are gone (#2294).
+  - The corner box above the track headers holds the Snap magnet: on a mouse 32 px at default text, never over 44 px; on touch exactly 44 CSS px at every text size; centred in the 3.5 rem column; Select/Blade are gone (#2294).
   - Comment mode removed: Comment is a verb on any selection and at the playhead (C).
   - Range tool removed on desktop: drag on empty lane area (or Shift-drag over clips) selects a range. Touch: long-press on a lane then drag selects a range; a range toggle (bracket icon) appears in the corner box on touch devices only.
   - Undo/Redo move to the header. Zoom moves to the corner zoom cluster. Add track and Import move under the track headers ("+"). Cut at playhead is the Split verb at the playhead (S or Mod+K).
@@ -385,7 +385,7 @@ Rules. Cut always removes audio and is drawn as struck text plus a hatched wavef
 
 - **Today:** no shot (phone header only). Feedback: soloed playback is easy to forget and silently changes what you hear.
 - **Fate:** keep; move to the player bar on all devices.
-- **Spec:** when any track is soloed, a 28 px chip appears in the player bar right zone: headphones icon + avatars of soloed tracks + ✕. ✕ clears all solos. Hidden otherwise.
+- **Spec:** when any track is soloed, the player bar's right zone shows the Solo pill (headphones, 'Solo {names}', ✕ with a 44 px touch hit area); ✕ clears all solos. The bar never gives up the glyph or ✕, at any fit level, at 22 rem or in a short frame; only the text hides. A timeline 30 rem and wider also shows 'Solo on · Clear solo' in the corner above the headers. Hidden otherwise.
 - **Shared elements used:** NEW: Player bar.
 - **Story to build:** `Shell/PlayerBar` story `Soloed`.
 
@@ -485,7 +485,7 @@ Rules. Cut always removes audio and is drawn as struck text plus a hatched wavef
 - **Fate:** restyle.
 - **Spec:**
   - Desktop 168 px. Row 1: 28 px avatar (Person tile avatar form: photo or initials in the track color) with a level ring that lights during playback; name 13/600 (click to rename inline); a stale-stem glyph as a hollow ring on the avatar while rebuilding. Row 2 (shown on hover, focus or when set): mute (speaker-slash icon) and solo (headphones icon) 24 px toggles; level as a thin 64 px bar showing gain, drag horizontally to set (readout chip), double-click resets to 0 dB.
-  - Set states stay visible without hover: muted shows a filled speaker-slash and greys the lane; soloed shows a filled headphones icon.
+  - Set states stay visible without hover: muted shows a filled speaker-slash and greys the lane; soloed shows a filled headphones icon. In a timeline under 30 rem, avatar only, the avatar carries the mute or solo badge, as on the phone.
   - Effects count and role leave the header (track inspector).
   - Drag anywhere on the header (not on a control) to reorder.
   - Widen the column by dragging its right edge to 280 px: rows then show the full fader with dB and a meter (desktop mixer view).
