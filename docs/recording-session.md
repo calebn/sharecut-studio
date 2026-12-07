@@ -894,6 +894,10 @@ A participant's keeper within one take is a list of **segments**.
 From `paused`, host-offline writes **no** PCM (clock is frozen); both PAUSED
 and host-offline copy may show. Landing places one **clip per segment** on
 that participant's track at `join_offset_ms`. No trailing pad.
+Server-synthesized disconnect `Leave` commands (`client_id="disconnect:<participant_id>"`)
+omit `client_seq` so `SyncStore` allocates a unique negative sequence inside the
+journal write transaction across Studio restarts, while explicit client commands
+stay positive and deduplicated on `(client_id, client_seq)`.
 
 An involuntary microphone loss is distinct from an intentional track stop: the
 browser `ended` event freezes the current keeper segment and clears the live
