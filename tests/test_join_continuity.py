@@ -702,7 +702,7 @@ def test_proposed_cut_reports_the_highest_tolerated_placement_risk(
 
 
 @pytest.mark.parametrize("tolerance_ms", [0.0, 3.0])
-@pytest.mark.parametrize("edges", [(8, 485), (234, 485), (234, 1_590)])
+@pytest.mark.parametrize("edges", [(4, 485), (8, 485), (234, 485), (234, 1_590)])
 def test_placement_search_reuses_spectral_work_and_matches_every_pair(
     monkeypatch: pytest.MonkeyPatch, tolerance_ms: float, edges: tuple[int, int]
 ) -> None:
@@ -714,11 +714,15 @@ def test_placement_search_reuses_spectral_work_and_matches_every_pair(
     samples = np.random.default_rng(14).standard_normal(1_600).astype(np.float32) / 16
     shifts = jc._edge_shifts(cfg, rate)
     side = max(8, int(cfg.side_sec * rate))
+    base_l, base_r = jc._sides(samples, edges[0], edges[1], side)
+    valid_base = base_l.size >= 8 and base_r.size >= 8
     expected = []
     valid_sides = [set(), set()]
     for dl in shifts:
         for dr in shifts:
             left, right = jc._sides(samples, edges[0] + dl, edges[1] + dr, side)
+            if valid_base and (dl or dr) and (left.size < 8 or right.size < 8):
+                continue
             if left.size >= 8 and right.size >= 8:
                 valid_sides[0].add(dl)
                 valid_sides[1].add(dr)
