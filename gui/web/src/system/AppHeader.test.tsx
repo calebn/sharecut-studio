@@ -1862,9 +1862,6 @@ describe("AppHeader on a phone host folds its right side in every save state", (
       expect(
         screen.queryByRole("button", { name: "Commands and shortcuts" }),
       ).toBeNull();
-      expect(
-        screen.queryByRole("button", { name: "Commands and shortcuts" }),
-      ).toBeNull();
       expect(container.querySelector(".sys-header-right")).toBeNull();
       expect(container.querySelector(".sys-app-header")).toHaveAttribute(
         "data-right-folded",
