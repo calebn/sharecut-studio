@@ -383,7 +383,7 @@ The table covers all registered `podcast edit` commands. `Typed` means the comma
 | `trim-clip` | Typed `TrimClipEdge` | One command row; mints `expected_token` before submit and preserves cut checks and CLI override. |
 | `roll-join` | Typed `RollClipJoin` | One command row; no external notification. |
 | `add-chapter` | Typed `AddChapter` (or `ProposeChapter` with `--propose`) | One command row; no external notification. |
-| `update-chapter` | Typed `UpdateChapter` (finds the chapter by `--title`, and `--at-time` when titles repeat) | One command row; refuses `chapter_not_found` or `chapter_ambiguous` before submitting. |
+| `update-chapter` | Typed `UpdateChapter` (finds the chapter by `--title`, and `--at-time` when titles repeat; exact duplicate rows update the first) | One command row; refuses `chapter_not_found` or `chapter_ambiguous` before submitting. |
 | `remove-chapter` | Typed `DeleteChapter` | Submits one `DeleteChapter` command per matching chapter time; writes/journals nothing when absent. |
 | `list-chapters` | None | Read or analysis only. |
 | `list-clips` | None | Read or analysis only. |

@@ -2,8 +2,11 @@ import { describe, expect, it } from "vitest";
 import { pipelineJobSnapshot } from "../test/fixtures";
 import {
   ApiError,
+  CHAPTER_TIME_TAKEN_CODE,
+  CHAPTER_TITLE_REQUIRED_CODE,
   errorMessage,
   isAbortError,
+  isChapterRefusal,
   isClientOutdated,
   isModelNeeded,
   isPermanentRejection,
@@ -512,5 +515,32 @@ describe("jobErrorText", () => {
     const job = pipelineJobSnapshot({ status: "error", error: "boom" });
     expect(jobErrorText(job)).toBe("boom");
     expect(modelNeededOfJob(job)).toBeNull();
+  });
+});
+
+describe("isChapterRefusal", () => {
+  it("pins the two chapter codes", () => {
+    expect([CHAPTER_TITLE_REQUIRED_CODE, CHAPTER_TIME_TAKEN_CODE]).toEqual([
+      "chapter_title_required",
+      "chapter_time_taken",
+    ]);
+  });
+
+  it.each([
+    [
+      new ApiError("A chapter needs a title", "chapter_title_required", 400),
+      true,
+    ],
+    [
+      new ApiError("Intro already starts at 0:12", "chapter_time_taken", 400),
+      true,
+    ],
+    [new ApiError("No chapter is titled X", "chapter_not_found", 404), false],
+    [new ApiError("boom", null, 400), false],
+    [Object.assign(new Error("x"), { code: "chapter_time_taken" }), false],
+    [{ code: "chapter_time_taken", message: "x" }, false],
+    [null, false],
+  ])("%#: %s is %s", (err, expected) => {
+    expect(isChapterRefusal(err)).toBe(expected);
   });
 });

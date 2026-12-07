@@ -1,12 +1,14 @@
 {
-  "about": "Chapter edit refusals: code and exact message, shared by edits/chapter_rules.py and gui/web/src/utils/chapterRules.ts. id null = add; otherwise update of that row. refused null = allowed.",
+  "about": "Chapter edit refusals: code and exact message, shared by edits/chapter_rules.py and gui/web/src/utils/chapterRules.ts. id null = add; otherwise update of that row. refused null = allowed. A title is blank when nothing is left after trimming Unicode whitespace (Python str.isspace, which includes U+001C-U+001F and U+0085) and U+FEFF from both ends.",
   "chapters": [
     { "id": "a", "at": 0, "title": "Cold open" },
     { "id": "b", "at": 312.4, "title": "The old mill" },
     { "id": "c", "at": 600.1, "title": "" },
+    { "id": "w", "at": 700.2, "title": " \u3000 " },
     { "id": "d", "at": 900.2, "title": "Legacy A" },
     { "id": "e", "at": 900.7, "title": "Legacy B" },
-    { "id": "f", "at": 3725.3, "title": "Late" }
+    { "id": "f", "at": 3725.3, "title": "Late" },
+    { "id": "m", "at": 1200, "title": "\ufeffMarked\u0085" }
   ],
   "cases": [
     { "name": "add into a held second", "id": null, "at": 312.94, "title": "New", "refused": { "code": "chapter_time_taken", "message": "The old mill already starts at 5:12" } },
@@ -25,6 +27,12 @@
     { "name": "retime to a free second", "id": "b", "at": 400, "title": "The old mill", "refused": null },
     { "name": "clear a title", "id": "b", "at": 312.4, "title": "  ", "refused": { "code": "chapter_title_required", "message": "A chapter needs a title. Kept The old mill" } },
     { "name": "a legacy blank title may stay blank while it moves", "id": "c", "at": 601.5, "title": "", "refused": null },
-    { "name": "name a legacy blank chapter", "id": "c", "at": 600.1, "title": "Ads", "refused": null }
+    { "name": "name a legacy blank chapter", "id": "c", "at": 600.1, "title": "Ads", "refused": null },
+    { "name": "a whitespace legacy title may stay blank while it moves", "id": "w", "at": 701.4, "title": "   ", "refused": null },
+    { "name": "clear a whitespace legacy title", "id": "w", "at": 700.2, "title": "", "refused": null },
+    { "name": "a whitespace holder is A chapter", "id": null, "at": 700.6, "title": "X", "refused": { "code": "chapter_time_taken", "message": "A chapter already starts at 11:40" } },
+    { "name": "BOM and control separators are blank", "id": null, "at": 10, "title": "\ufeff\u001c\u001d\u001e\u001f\u0085", "refused": { "code": "chapter_title_required", "message": "A chapter needs a title" } },
+    { "name": "clearing with a BOM keeps the title", "id": "b", "at": 312.4, "title": "\u0085\ufeff", "refused": { "code": "chapter_title_required", "message": "A chapter needs a title. Kept The old mill" } },
+    { "name": "a holder name is trimmed of BOM and NEL", "id": null, "at": 1200.3, "title": "X", "refused": { "code": "chapter_time_taken", "message": "Marked already starts at 20:00" } }
   ]
 }

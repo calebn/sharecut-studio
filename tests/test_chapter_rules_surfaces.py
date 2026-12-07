@@ -286,7 +286,7 @@ def test_update_chapter_tool_refuses_taken_blank_not_found_and_ambiguous(tmp_pat
         (
             {"title": "Recap", "new_title": "X"},
             "chapter_ambiguous",
-            "2 chapters are titled Recap. Pass the time of the one to change.",
+            "2 chapters are titled Recap, at 0:05, 0:09. Pass the time of the one to change.",
         ),
         ({"title": "Intro"}, "invalid_chapter", "Pass new_title, new_time or both"),
     ]
@@ -362,8 +362,111 @@ def test_editor_guest_gets_the_fixed_guest_message_for_both_codes(
         )
         assert response.status_code == 400, response.text
         assert response.headers["X-Sharecut-Error-Code"] == code
-        assert response.json()["detail"] == guest_message_for_code(code)
+        detail = response.json()["detail"]
+        assert detail == GUEST_TEXT[code] == guest_message_for_code(code)
+        assert "Intro" not in detail and "0:0" not in detail
     assert _chapters(path) == [(0.0, "Intro"), (5.4, "The old mill")]
+
+
+GUEST_TEXT = {
+    "chapter_time_taken": "Another chapter already starts in that second. Choose a different time.",
+    "chapter_title_required": "A chapter needs a title. Name it and try again.",
+}
+
+
+def test_update_chapter_tool_moves_to_the_very_start(tmp_path: Path) -> None:
+    path = _project(tmp_path, [ChapterMarker(time=3.0, title="A")])
+    moved = json.loads(mcp_timeline.update_chapter_tool(path, "A", new_time=0.0))
+    assert (moved["time"], moved["title"]) == (0.0, "A")
+    assert _chapters(path) == [(0.0, "A")]
+
+
+def test_an_empty_new_title_is_refused_not_ignored(tmp_path: Path) -> None:
+    path = _seeded(tmp_path)
+    with pytest.raises(CodedValueError) as caught:
+        mcp_timeline.update_chapter_tool(path, "Intro", new_title="")
+    assert (caught.value.code, str(caught.value)) == (
+        "chapter_title_required",
+        "A chapter needs a title. Kept Intro",
+    )
+    cli = runner.invoke(
+        app, ["edit", "update-chapter", "--project", path, "--title", "Intro", "--new-title", ""]
+    )
+    assert cli.exit_code == 1
+    assert cli.output == (
+        "Error: A chapter needs a title. Kept Intro (code chapter_title_required)" + TRACEBACK_HINT
+    )
+    assert _chapters(path) == [(0.0, "Intro"), (5.4, "The old mill")]
+
+
+def test_cli_update_chapter_picks_a_same_titled_chapter_by_time(tmp_path: Path) -> None:
+    path = _project(
+        tmp_path, [ChapterMarker(time=1.0, title="Dup"), ChapterMarker(time=5.0, title="Dup")]
+    )
+    base = ["edit", "update-chapter", "--project", path, "--title", "Dup"]
+    ambiguous = runner.invoke(app, [*base, "--new-title", "Five"])
+    assert ambiguous.exit_code == 1
+    assert ambiguous.output == (
+        "Error: 2 chapters are titled Dup, at 0:01, 0:05. Pass the time of the one to change."
+        " (code chapter_ambiguous)" + TRACEBACK_HINT
+    )
+    nothing = runner.invoke(app, [*base, "--at-time", "5"])
+    assert nothing.exit_code == 1
+    assert nothing.output == (
+        "Error: Pass new_title, new_time or both (code invalid_chapter)" + TRACEBACK_HINT
+    )
+    renamed = runner.invoke(app, [*base, "--at-time", "5", "--new-title", "Five"])
+    assert renamed.exit_code == 0, renamed.output
+    assert _chapters(path) == [(1.0, "Dup"), (5.0, "Five")]
+
+
+def test_update_chapter_tool_finds_a_time_within_half_a_millisecond(tmp_path: Path) -> None:
+    path = _project(
+        tmp_path, [ChapterMarker(time=9.2, title="D"), ChapterMarker(time=9.7, title="D")]
+    )
+    mcp_timeline.update_chapter_tool(path, "D", at_time=9.7, new_title="Late")
+    mcp_timeline.update_chapter_tool(path, "D", at_time=9.2004, new_title="Early")
+    assert _chapters(path) == [(9.2, "Early"), (9.7, "Late")]
+    with pytest.raises(CodedValueError) as caught:
+        mcp_timeline.update_chapter_tool(path, "Early", at_time=9.201, new_title="X")
+    assert caught.value.code == "chapter_not_found"
+
+
+def test_exact_duplicate_legacy_rows_update_the_first(tmp_path: Path) -> None:
+    path = _project(
+        tmp_path,
+        [
+            ChapterMarker(time=10.0, title="Ads"),
+            ChapterMarker(time=10.0, title="Ads"),
+            ChapterMarker(time=20.0, title="Outro"),
+        ],
+    )
+    mcp_timeline.update_chapter_tool(path, "Ads", new_title="Promo")
+    assert _chapters(path) == [(10.0, "Promo"), (10.0, "Ads"), (20.0, "Outro")]
+    moved = runner.invoke(
+        app, ["edit", "update-chapter", "--project", path, "--title", "Ads", "--new-time", "30"]
+    )
+    assert moved.exit_code == 0, moved.output
+    assert _chapters(path) == [(10.0, "Promo"), (20.0, "Outro"), (30.0, "Ads")]
+
+
+def test_a_whitespace_legacy_title_may_stay_blank_while_it_moves(tmp_path: Path) -> None:
+    path = _project(tmp_path, [ChapterMarker(time=1.0, title=" \u3000 ")])
+    mcp_timeline.update_chapter_tool(path, " \u3000 ", new_time=2.0)
+    submit_host_command_result(
+        path,
+        "UpdateChapter",
+        {"old_time": 2.0, "old_title": " \u3000 ", "time": 3.0, "title": "\ufeff"},
+    )
+    assert _chapters(path) == [(3.0, " \u3000 ")]
+
+
+def test_add_chapter_stores_a_title_trimmed_of_bom_and_separators(tmp_path: Path) -> None:
+    path = _seeded(tmp_path)
+    submit_host_command_result(path, "AddChapter", {"time": 9.0, "title": "\ufeffMail\u0085\x1f"})
+    refusal = _refused(path, "AddChapter", {"time": 12.0, "title": "\ufeff\x1c\x85"})
+    assert (refusal.code, str(refusal)) == ("chapter_title_required", "A chapter needs a title")
+    assert _chapters(path)[-1] == (9.0, "Mail")
 
 
 def test_propose_chapter_blank_returns_the_domain_code_not_a_payload_error(

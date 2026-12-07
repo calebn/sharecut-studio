@@ -365,41 +365,102 @@ describe("Deliver host write-back through the command queue", () => {
     ]);
   });
 
-  it("says a chapter refusal from the server and keeps the edit unsaved", async () => {
+  function refuseChapters(type: string, failure: Error) {
     wire.post.mockImplementation(
       async (_path: string, body: { type: string }) =>
-        body.type === "AddChapter"
-          ? {
-              ok: false,
-              status: 400,
-              failure: new ApiError(
-                "Late already starts at 5:00",
-                "chapter_time_taken",
-                400,
-              ),
-            }
+        body.type === type
+          ? { ok: false, status: 400, failure }
           : answer(body as Parameters<typeof answer>[0]),
     );
+  }
+  function listen() {
     const said: string[] = [];
     const stop = useDawStore.subscribe((state, previous) => {
       if (state.statusAnnouncementSeq !== previous.statusAnnouncementSeq)
         said.push(state.statusAnnouncement);
     });
-    try {
-      render(<DeliverStage />);
-      await userEvent.click(
-        screen.getByRole("button", { name: /Add at playhead/ }),
-      );
-      await waitFor(() =>
-        expect(said).toContain("Late already starts at 5:00"),
-      );
-      expect(await screen.findByRole("alert")).toHaveTextContent(
-        "Could not save your changes",
-      );
-    } finally {
-      stop();
-    }
+    return { said, stop };
+  }
+
+  it.each([
+    ["Late already starts at 5:00", "chapter_time_taken"],
+    ["A chapter needs a title", "chapter_title_required"],
+  ])(
+    "says a chapter refusal (%s) and shows the saved chapters again",
+    async (message, code) => {
+      refuseChapters("AddChapter", new ApiError(message, code, 400));
+      const { said, stop } = listen();
+      try {
+        render(<DeliverStage />);
+        await userEvent.click(
+          screen.getByRole("button", { name: /Add at playhead/ }),
+        );
+        await waitFor(() => expect(said).toContain(message));
+        await waitFor(() =>
+          expect(
+            screen.queryByRole("textbox", { name: "Title of Chapter 3" }),
+          ).toBeNull(),
+        );
+        expect(
+          screen.getByRole("textbox", { name: "Title of Middle" }),
+        ).toBeInTheDocument();
+        expect(screen.queryByText("Could not save your changes")).toBeNull();
+      } finally {
+        stop();
+      }
+    },
+  );
+
+  it("shows the server's chapters after a refused chapter edit, so the next edit sends from them", async () => {
+    refuseChapters(
+      "UpdateChapter",
+      new ApiError("Intro already starts at 0:00", "chapter_time_taken", 400),
+    );
+    render(<DeliverStage />);
+    const title = screen.getByRole("textbox", { name: "Title of Middle" });
+    await userEvent.clear(title);
+    await userEvent.type(title, "Centre{Enter}");
+    await waitFor(() =>
+      expect(
+        screen.getByRole("textbox", { name: "Title of Middle" }),
+      ).toHaveValue("Middle"),
+    );
+    wire.post.mockImplementation(async (_path: string, body: unknown) =>
+      answer(body as Parameters<typeof answer>[0]),
+    );
+    const again = screen.getByRole("textbox", { name: "Title of Middle" });
+    await userEvent.clear(again);
+    await userEvent.type(again, "Core{Enter}");
+    await waitFor(() =>
+      expect(sent().at(-1)).toEqual([
+        "UpdateChapter",
+        { old_time: 120, old_title: "Middle", time: 120, title: "Core" },
+      ]),
+    );
   });
+
+  it.each([
+    ["an invalid chapter", new ApiError("boom", "invalid_chapter", 400)],
+    ["a conflict", new ApiError("boom", null, 409)],
+  ])(
+    "leaves %s to the unsaved banner and does not say its text",
+    async (_name, failure) => {
+      refuseChapters("AddChapter", failure);
+      const { said, stop } = listen();
+      try {
+        render(<DeliverStage />);
+        await userEvent.click(
+          screen.getByRole("button", { name: /Add at playhead/ }),
+        );
+        expect(await screen.findByRole("alert")).toHaveTextContent(
+          "Could not save your changes",
+        );
+        expect(said).not.toContain("boom");
+      } finally {
+        stop();
+      }
+    },
+  );
 
   it("retitles a chapter in one command, not one per key", async () => {
     render(<DeliverStage />);

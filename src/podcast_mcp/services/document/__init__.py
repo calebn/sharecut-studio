@@ -288,6 +288,7 @@ if TYPE_CHECKING:
         TrimHeldResult,
         TrimUnchangedResult,
     )
+    from podcast_mcp.services.document.update_chapter import chapter_update_for
     from podcast_mcp.services.document.warm_preview_results import WarmPreviewResult
 
 __all__ = [
@@ -466,6 +467,7 @@ __all__ = [
     "await_room_tone_pools",
     "build_golden_ear",
     "cancel_level_profile",
+    "chapter_update_for",
     "cross_process_bridge",
     "cross_process_lease",
     "describe_fields",
@@ -581,6 +583,7 @@ _MODULE_BY_NAME = {
     "ServedFile": "export_files",
     "DeletedChapter": "chapter_results",
     "RemovedChapter": "chapter_results",
+    "chapter_update_for": "update_chapter",
     "FeedFieldPinResult": "feed_results",
     "FeedService": "feed",
     "FeedViewKind": "feed",

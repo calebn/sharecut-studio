@@ -452,9 +452,9 @@ function DeliverStageAdapter({ loadFailure }: DeliverStageProps) {
       try {
         for (const op of ops) await saveChapterOp(path, op);
       } catch (err) {
-        if (isChapterRefusal(err))
-          useDawStore.getState().announceStatus(err.message);
-        throw err;
+        if (!isChapterRefusal(err)) throw err;
+        useDawStore.getState().announceStatus(err.message);
+        patchDeliverDraft(path, (d) => ({ epoch: d.epoch + 1 }));
       }
     });
   };
