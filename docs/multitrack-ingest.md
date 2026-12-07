@@ -189,7 +189,7 @@ Lab evidence (Whisper word times; the guest lane is a gated call track, the host
 
 #### Acoustic confirmation windows
 
-A waveform window confirms a lag only when its correlation peak clears the raw floor (`align.acoustic_min_peak`, `align.large_move_min_peak`) and also stands at least 10 standard deviations above the window's other lags. Unrelated speech reaches raw peaks of 0.05 to 0.14 by chance, so the raw floor alone moved lanes to chance lags. On the committed lab clips, 10 of 20 unrelated pairs passed the raw floor and none pass both; every clip with audible bleed still confirms.
+A waveform window confirms a lag only when its correlation peak clears the raw floor (`align.acoustic_min_peak`, `align.large_move_min_peak`) and also stands at least 10 standard deviations above the window's other lags. Unrelated speech reaches raw peaks of 0.05 to 0.14 by chance, so the raw floor alone moved lanes to chance lags. At the default 8 s window unrelated speech stays under z 6 while -20 dB bleed scores 14 to 22. The committed lab clips are short (2 to 4 s windows), where the two overlap: across their 96 unrelated track pairs, 44 passed the raw floor and 2 pass both, and every clip with audible bleed still confirms. A small bleed lag that no window confirms is held at 0.
 
 #### Human acceptance
 

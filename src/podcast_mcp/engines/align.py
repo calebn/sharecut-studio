@@ -56,7 +56,10 @@ def lag_peak_z(corr: np.ndarray, peak_idx: int, center_idx: int, *, lobe: int, n
     lo = max(0, center_idx - reach)
     hi = min(len(corr), center_idx + reach + 1)
     background = np.concatenate(
-        (corr[lo : max(lo, peak_idx - lobe)], corr[min(hi, peak_idx + lobe + 1) : hi])
+        (
+            corr[lo : min(hi, max(lo, peak_idx - lobe))],
+            corr[max(lo, min(hi, peak_idx + lobe + 1)) : hi],
+        )
     )
     if background.size < 2:
         return 0.0
