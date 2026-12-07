@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   consentLeadMs,
+  partialCoverage,
   spansFromMetas,
   spansFromRows,
   takeCoverage,
@@ -155,6 +156,44 @@ describe("takeCoverage with a late consent", () => {
     });
   });
 
+  it("starts at the first held span when the lead-in cannot be attributed", () => {
+    expect(
+      takeCoverage(
+        [{ startMs: 300_000, durationMs: 300_000 }],
+        600_000,
+        Number.POSITIVE_INFINITY,
+      ),
+    ).toEqual({ kind: "full", takeMs: 300_000, keptMs: 300_000 });
+  });
+
+  it("still reads an unattributed take with no audio as none", () => {
+    expect(takeCoverage([], 60_000, Number.POSITIVE_INFINITY)).toEqual({
+      kind: "none",
+      takeMs: 60_000,
+    });
+  });
+
+  it("adds the lead-in, seams and tail past 3 s as partial even when each is under 1.5 s", () => {
+    expect(
+      takeCoverage(
+        [
+          { startMs: 1_400, durationMs: 20_000 },
+          { startMs: 22_200, durationMs: 36_900 },
+        ],
+        60_000,
+      ),
+    ).toEqual({
+      kind: "partial",
+      takeMs: 60_000,
+      keptMs: 56_900,
+      gaps: [
+        { startMs: 0, durationMs: 1_400 },
+        { startMs: 21_400, durationMs: 800 },
+        { startMs: 59_100, durationMs: 900 },
+      ],
+    });
+  });
+
   it("reads no spans after the consent as none", () => {
     expect(takeCoverage([], 60_000, 20_000)).toEqual({
       kind: "none",
@@ -175,14 +214,17 @@ describe("consentLeadMs", () => {
     expect(consentLeadMs(take, 31_000)).toBe(20_000);
   });
 
-  it("is zero for a consent before the take or none at all", () => {
+  it("is zero for a consent before the take", () => {
     expect(consentLeadMs(take, 500)).toBe(0);
-    expect(consentLeadMs(take, null)).toBe(0);
-    expect(consentLeadMs(take, undefined)).toBe(0);
   });
 
-  it("is zero for a consent after the take stopped, which belongs to a later take", () => {
-    expect(consentLeadMs(take, 150_000)).toBe(0);
+  it("cannot be attributed for a consent after the take stopped, which belongs to a later take", () => {
+    expect(consentLeadMs(take, 150_000)).toBe(Number.POSITIVE_INFINITY);
+  });
+
+  it("cannot be attributed without a consent stamp", () => {
+    expect(consentLeadMs(take, null)).toBe(Number.POSITIVE_INFINITY);
+    expect(consentLeadMs(take, undefined)).toBe(Number.POSITIVE_INFINITY);
   });
 
   it("stops counting inside a pause that is still open at consent", () => {
@@ -191,6 +233,36 @@ describe("consentLeadMs", () => {
       pauses: [{ seq: 0, pause_wall_ms: 6_000, resume_wall_ms: null }],
     } as unknown as TakeState;
     expect(consentLeadMs(open, 31_000)).toBe(5_000);
+  });
+});
+
+describe("partialCoverage for the host rows", () => {
+  const take = {
+    take_index: 0,
+    session_start_wall_ms: 0,
+    stopped_wall_ms: 600_000,
+    pauses: [],
+  } as unknown as TakeState;
+  const snapshot = { take_index: 0, state: "stopped" } as RecordSnapshot;
+  const rows = [
+    {
+      take_index: 0,
+      segment_index: 0,
+      join_offset_ms: 300_000,
+      byte_length: 44 + 300_000 * 96,
+    },
+  ] as never;
+
+  it("reads a late joiner's complete take as full once a later consent re-stamped them or cleared the stamp", () => {
+    expect(partialCoverage(rows, take, snapshot, 710_000)).toBeNull();
+    expect(partialCoverage(rows, take, snapshot, null)).toBeNull();
+  });
+
+  it("still counts the lead-in as missing when the consent predates the take", () => {
+    expect(partialCoverage(rows, take, snapshot, -5_000)).toEqual({
+      keptSec: 300,
+      takeSec: 600,
+    });
   });
 });
 

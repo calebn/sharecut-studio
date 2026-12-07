@@ -45,20 +45,25 @@ export function takeLengthMs(
 /**
  * Active take time before a participant consented. A guest who joins mid-take
  * is not expected to hold audio for it, so coverage starts here. The server
- * keeps one `consented_wall_ms` on the participant and overwrites it on every
- * consent, so it speaks for this take only when it falls inside the take's
- * window; before the take began, after it stopped, or none, nothing is subtracted.
+ * keeps one `consented_wall_ms` on the participant, overwrites it on every
+ * consent and clears it on a rejoin, so it speaks for this take only when it
+ * falls inside the take's window. Before the take began the consent predates
+ * it and the whole lead-in is the guest's to hold (zero). After the take
+ * stopped, or none, the lead-in cannot be attributed: infinity, which
+ * `takeCoverage` clamps to the first held span.
  */
 export function consentLeadMs(
   take: TakeState,
   consentedWallMs: number | null | undefined,
 ): number {
-  if (
-    consentedWallMs == null ||
-    consentedWallMs < take.session_start_wall_ms ||
-    (take.stopped_wall_ms != null && consentedWallMs > take.stopped_wall_ms)
-  ) {
+  if (consentedWallMs == null) {
+    return Number.POSITIVE_INFINITY;
+  }
+  if (consentedWallMs < take.session_start_wall_ms) {
     return 0;
+  }
+  if (take.stopped_wall_ms != null && consentedWallMs > take.stopped_wall_ms) {
+    return Number.POSITIVE_INFINITY;
   }
   const paused = take.pauses.reduce((sum, pause) => {
     const end = Math.min(
@@ -84,11 +89,14 @@ export function takeCoverage(
   const held = spans
     .filter((span) => span.durationMs > 0)
     .toSorted((a, b) => a.startMs - b.startMs);
-  const lead = Math.min(
-    Math.max(0, leadMs),
-    takeMs,
-    Math.max(0, held[0]?.startMs ?? Number.POSITIVE_INFINITY),
-  );
+  const lead =
+    held.length === 0 && leadMs === Number.POSITIVE_INFINITY
+      ? 0
+      : Math.min(
+          Math.max(0, leadMs),
+          takeMs,
+          Math.max(0, held[0]?.startMs ?? Number.POSITIVE_INFINITY),
+        );
   if (held.length === 0) {
     return { kind: "none", takeMs: takeMs - lead };
   }
