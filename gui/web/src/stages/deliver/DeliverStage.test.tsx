@@ -1,4 +1,11 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { first } from "../../test/at";
@@ -5460,7 +5467,7 @@ describe("Deliver asynchronous section composition", () => {
   );
   it.each(["desktop", "phone"] as const)(
     "%s still honors an explicit Transcript focus request",
-    (layout) => {
+    async (layout) => {
       const onFocused = vi.fn();
       setup({
         layout,
@@ -5470,7 +5477,7 @@ describe("Deliver asynchronous section composition", () => {
       expect(document.activeElement).toBe(
         within(region).getByRole("button", { name: /^Export/ }),
       );
-      expect(onFocused).toHaveBeenCalledOnce();
+      await waitFor(() => expect(onFocused).toHaveBeenCalledOnce());
     },
   );
 });
