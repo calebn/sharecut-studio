@@ -573,7 +573,9 @@ def test_acoustic_clip_offset_source_shift(tmp_path: Path) -> None:
     def estimate(_ref, _src, **_k):
         from podcast_mcp.engines.align import AlignmentResult
 
-        return AlignmentResult(reference=ref, source=src, offset_sec=0.04, correlation_peak=0.9)
+        return AlignmentResult(
+            reference=ref, source=src, offset_sec=0.04, correlation_peak=0.9, peak_z=20.0
+        )
 
     with (
         patch("podcast_mcp.edits.conversation_align.probe_wav_duration_sec", return_value=600.0),
@@ -898,7 +900,9 @@ def test_acoustic_clip_offset_early_stop_and_fail_hard(tmp_path: Path) -> None:
 
     def estimate(_ref, _src, **_k):
         hits["n"] += 1
-        return AlignmentResult(reference=ref, source=src, offset_sec=0.04, correlation_peak=0.9)
+        return AlignmentResult(
+            reference=ref, source=src, offset_sec=0.04, correlation_peak=0.9, peak_z=20.0
+        )
 
     with (
         patch("podcast_mcp.edits.conversation_align.probe_wav_duration_sec", return_value=600.0),
@@ -948,6 +952,19 @@ def test_acoustic_clip_offset_skips_quiet_and_low_peak(tmp_path: Path) -> None:
         patch("podcast_mcp.edits.conversation_align.probe_wav_duration_sec", return_value=80.0),
         patch("podcast_mcp.engines.align.load_mono_window", return_value=loud),
         patch("podcast_mcp.engines.align.estimate_offset_from_arrays", side_effect=estimate),
+    ):
+        assert acoustic_clip_offset(ref, src, starts=[15.0]) is None
+
+    def flat(_ref, _src, **_k):
+        # A high raw peak that stands barely above the other lags is chance.
+        return AlignmentResult(
+            reference=ref, source=src, offset_sec=0.2, correlation_peak=0.9, peak_z=4.0
+        )
+
+    with (
+        patch("podcast_mcp.edits.conversation_align.probe_wav_duration_sec", return_value=80.0),
+        patch("podcast_mcp.engines.align.load_mono_window", return_value=loud),
+        patch("podcast_mcp.engines.align.estimate_offset_from_arrays", side_effect=flat),
     ):
         assert acoustic_clip_offset(ref, src, starts=[15.0]) is None
 
