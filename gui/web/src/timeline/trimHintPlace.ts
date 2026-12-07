@@ -22,7 +22,8 @@ const clamp = (v: number, lo: number, hi: number) =>
  * Where the one-time trim tip goes, as its top-left corner in screen px, or
  * null when no spot shows all of it. Tried in order: above the clip, below it,
  * then over the clip itself past the start handle. It starts at the clip's
- * start, pulled back inside the view, and never lies over the handle.
+ * start, pulled back inside the view, and never lies over the handle. Over the
+ * clip it rides up to the view's bottom edge when its usual inset would cross it.
  */
 export function placeTrimHint(
   input: TrimHintInput,
@@ -81,16 +82,19 @@ export function placeTrimHint(
     view.left,
     view.right - tip.width,
   );
+  const lowest = Math.max(clip.top, input.withinTop ?? clip.top);
   const within = Math.max(clip.top + gap, input.withinTop ?? clip.top);
-  if (
-    inner >= clip.left + handle &&
-    inner < clip.right &&
-    within >= view.top &&
-    within < clip.bottom &&
-    within + tip.height <= view.bottom &&
-    free(inner, within)
-  )
-    return { left: inner, top: within };
+  const snug = view.bottom - tip.height;
+  for (const top of snug >= lowest && snug < within ? [within, snug] : [within])
+    if (
+      inner >= clip.left + handle &&
+      inner < clip.right &&
+      top >= view.top &&
+      top < clip.bottom &&
+      top + tip.height <= view.bottom &&
+      free(inner, top)
+    )
+      return { left: inner, top };
   return null;
 }
 
