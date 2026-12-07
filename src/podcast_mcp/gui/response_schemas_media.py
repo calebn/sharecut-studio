@@ -71,6 +71,23 @@ class SegmentInsertCommentMoveResponse(BaseModel):
     to: float
 
 
+class SegmentUpdatePreviewResponse(BaseModel):
+    """Wire payload for the read-only selected-clip segment update preview."""
+
+    dry_run: Literal[True]
+    clip_id: str
+    track_id: str
+    segment_id: str
+    segment_name: str
+    installed_version: int
+    target_version: int
+    installed_content_sha256: str
+    target_content_sha256: str
+    timeline_start: float
+    duration_sec: float
+    revision: str
+
+
 class SegmentInsertPreviewResponse(BaseModel):
     """Wire payload for ``GET /api/segments/{segment_id}/insert-preview``."""
 

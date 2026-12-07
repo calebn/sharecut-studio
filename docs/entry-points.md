@@ -120,3 +120,5 @@ shortcut and no command-palette entry. Host agents use `inspect_clip_bleed_tool`
 and `restore_clip_bleed_tool` through the same inspection and document service.
 The explicit inspection returns an opaque current-occurrence target; ordinary
 project and session selection payloads do not carry it.
+
+The Studio newer-segment notice is the GUI sender for `UpdateSegment`: a user selects one copied clip, explicitly reviews the exact newer version, then confirms using that read-only preview revision. The named CLI/MCP methods remain unchanged.

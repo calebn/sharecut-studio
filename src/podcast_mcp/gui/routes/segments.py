@@ -15,6 +15,7 @@ from podcast_mcp.gui.response_schemas_media import (
     SegmentInsertPreviewResponse,
     SegmentListRowResponse,
     SegmentRemovedResponse,
+    SegmentUpdatePreviewResponse,
 )
 from podcast_mcp.gui.routes.bundle_files import clip_audio_response, export_response, export_stem
 from podcast_mcp.gui.routes.deps import (
@@ -34,6 +35,7 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import (
     parse_range,
     preview_segment_insert,
+    preview_segment_update,
     report_segment_drift,
     save_segment,
 )
@@ -167,6 +169,24 @@ def insert_preview(
             version=store.resolve_version(segment_id, version),
             store=store,
             placement=parse_placement(placement),
+        )
+    except CodedValueError as exc:
+        refuse(exc)
+    return report.model_dump()
+
+
+@router.get(
+    "/api/segments/updates/preview",
+    dependencies=_HOST_GATE,
+    response_model=SegmentUpdatePreviewResponse,
+)
+def update_preview(path: str, clip_id: str, version: int, request: Request) -> dict[str, Any]:
+    """Review one exact copied clip's compatible newer library version without editing."""
+    project_path = resolve_project(path, request)
+    pin_served_if_allowed(request, project_path)
+    try:
+        report = preview_segment_update(
+            ProjectWorkspace.open(project_path, adopt=False), clip_id, version
         )
     except CodedValueError as exc:
         refuse(exc)

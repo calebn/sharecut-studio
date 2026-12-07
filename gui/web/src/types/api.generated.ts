@@ -2604,6 +2604,22 @@ export interface SegmentRemovedResponse {
   removed: string;
 }
 
+/** Wire payload for the read-only selected-clip segment update preview. */
+export interface SegmentUpdatePreviewResponse {
+  dry_run: true;
+  clip_id: string;
+  track_id: string;
+  segment_id: string;
+  segment_name: string;
+  installed_version: number;
+  target_version: number;
+  installed_content_sha256: string;
+  target_content_sha256: string;
+  timeline_start: number;
+  duration_sec: number;
+  revision: string;
+}
+
 /** A transcript word, in seconds from the start of the segment. */
 export interface SegmentWord {
   text: string;
@@ -3403,6 +3419,7 @@ export interface ApiRouteResponses {
     SegmentDetailResponse | DamagedSegmentRowResponse
   >;
   readonly "GET /api/segments/drift": Array<SegmentDriftRowResponse>;
+  readonly "GET /api/segments/updates/preview": SegmentUpdatePreviewResponse;
   readonly "GET /api/segments/{segment_id}": SegmentDetailResponse;
   readonly "GET /api/segments/{segment_id}/insert-preview": SegmentInsertPreviewResponse;
   readonly "GET /api/session-suggestion/hear": SessionHearPublicResponse;

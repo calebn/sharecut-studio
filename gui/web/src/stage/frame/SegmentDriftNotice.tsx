@@ -7,10 +7,21 @@ import {
   type SegmentListRow,
 } from "../../api";
 import { LIBRARY_CHANGED_EVENT } from "../../segments/libraryChanged";
+import { selectedClipIdsOf } from "../../state/selection";
 import { useDaw } from "../../state/useDaw";
+import { formatTimeShort } from "../../utils/time";
 import { FRAME_ALERT_PRIORITY, useFrameAlert } from "./useFrameAlert";
+import {
+  type SelectedSegmentUpdate,
+  useSelectedSegmentUpdate,
+} from "./useSelectedSegmentUpdate";
 
-type NewerSegment = { id: string; name: string; version: number };
+type NewerSegment = {
+  id: string;
+  name: string;
+  version: number;
+  copies: { clipId: string; installedVersion: number }[];
+};
 type Dismissed = { scope: string; versions: ReadonlySet<string> };
 
 const versionKey = ({ id, version }: NewerSegment) =>
@@ -30,12 +41,25 @@ function newerSegments(
         candidate.version === drift.library_version,
     );
     if (!row || isDamagedSegment(row)) continue;
-    found.set(row.id, { id: row.id, name: row.name, version: row.version });
+    const segment = found.get(row.id) ?? {
+      id: row.id,
+      name: row.name,
+      version: row.version,
+      copies: [],
+    };
+    segment.copies.push(
+      ...drift.clips.map((clipId) => ({
+        clipId,
+        installedVersion: drift.ref.version,
+      })),
+    );
+    found.set(row.id, segment);
   }
   return [...found.values()].sort((a, b) => a.id.localeCompare(b.id));
 }
 
 export function SegmentDriftNotice({ guestShare }: { guestShare: boolean }) {
+  const selectedIds = useDaw((s) => selectedClipIdsOf(s.selection));
   const path = useDaw((s) => s.projectPath);
   const epoch = useDaw((s) => s.projectEpoch);
   const guestMode = useDaw((s) => s.guestMode);
@@ -101,6 +125,59 @@ export function SegmentDriftNotice({ guestShare }: { guestShare: boolean }) {
         )
       : [];
   const first = segments[0];
+  const matches =
+    selectedIds.length === 1
+      ? segments.flatMap((segment) =>
+          segment.copies
+            .filter((copy) => copy.clipId === selectedIds[0])
+            .map((copy) => ({ segment, copy })),
+        )
+      : [];
+  const selected = matches.length === 1 ? matches[0] : undefined;
+  const target: SelectedSegmentUpdate | null =
+    selected && path
+      ? {
+          key: JSON.stringify([
+            key,
+            selected.copy.clipId,
+            selected.copy.installedVersion,
+            selected.segment.version,
+          ]),
+          projectPath: path,
+          projectEpoch: epoch,
+          head,
+          clipId: selected.copy.clipId,
+          segmentId: selected.segment.id,
+          name: selected.segment.name,
+          installedVersion: selected.copy.installedVersion,
+          targetVersion: selected.segment.version,
+        }
+      : null;
+  const flow = useSelectedSegmentUpdate(target);
+  const { state } = flow;
+  const busy = state.kind === "applying" || state.kind === "queued";
+  const keep = {
+    label: "Keep current audio",
+    ...(busy && { disabledReason: "Wait for the update to save." }),
+    onAction: () =>
+      setDismissed({
+        scope,
+        versions: new Set([
+          ...(acknowledged ?? []),
+          ...segments.map(versionKey),
+        ]),
+      }),
+  };
+  const detail =
+    state.kind === "reviewed"
+      ? `Version ${state.preview.installed_version} → ${state.preview.target_version} · ${formatTimeShort(state.preview.duration_sec)} at ${formatTimeShort(state.preview.timeline_start)}. Same place and length.`
+      : state.kind === "failed"
+        ? state.detail
+        : state.kind === "applying" || state.kind === "queued"
+          ? "Wait for the update to save."
+          : target
+            ? "Review the selected copy."
+            : "Select one copied clip to review.";
   useFrameAlert(
     FRAME_ALERT_PRIORITY.offer + 1,
     first
@@ -110,18 +187,32 @@ export function SegmentDriftNotice({ guestShare }: { guestShare: boolean }) {
             segments.length === 1
               ? `${first.name} has a newer version`
               : `${segments.length} segments have newer versions`,
-          detail: "This episode keeps its inserted audio.",
-          action: {
-            label: "Keep current audio",
-            onAction: () =>
-              setDismissed({
-                scope,
-                versions: new Set([
-                  ...(acknowledged ?? []),
-                  ...segments.map(versionKey),
-                ]),
-              }),
-          },
+          detail,
+          action: target
+            ? {
+                label:
+                  state.kind === "reviewed"
+                    ? "Update selected clip"
+                    : state.kind === "reviewing"
+                      ? "Reviewing update…"
+                      : busy
+                        ? "Updating selected clip…"
+                        : "Review update",
+                onAction: () =>
+                  void (state.kind === "reviewed"
+                    ? flow.apply()
+                    : flow.review()),
+                disabledReason:
+                  state.kind === "reviewing"
+                    ? "Reviewing the selected clip."
+                    : busy
+                      ? "Wait for the update to save."
+                      : undefined,
+                focusKey: "segment-update",
+                focusThen: "segment-update",
+              }
+            : keep,
+          ...(target && { secondaryAction: keep }),
         }
       : null,
   );

@@ -15,6 +15,7 @@ import {
   loadSegments,
   previewSegmentImport,
   previewSegmentInsert,
+  previewSegmentUpdate,
   removeSegment,
   SEGMENT_INSERT_APPLIED_KEYS,
   SEGMENT_INSERT_PREVIEW_KEYS,
@@ -26,6 +27,7 @@ import {
   segmentInsertRefusal,
   segmentSaveRefusal,
   stagedClipUrl,
+  updateSegment,
 } from "./segments";
 
 vi.mock("./http", async (importOriginal) => ({
@@ -443,5 +445,73 @@ describe("segment file routes", () => {
   it("falls back to the id when the server names no file", async () => {
     vi.mocked(apiFetch).mockResolvedValue(new Response("zip"));
     expect((await downloadSegmentFile("a-1")).filename).toBe("a-1.sharecutseg");
+  });
+});
+
+describe("selected segment update adapter", () => {
+  const preview = {
+    dry_run: true as const,
+    clip_id: "selected",
+    track_id: "track",
+    segment_id: "intro",
+    segment_name: "Intro",
+    installed_version: 1,
+    target_version: 2,
+    installed_content_sha256: "a".repeat(64),
+    target_content_sha256: "b".repeat(64),
+    timeline_start: 1,
+    duration_sec: 2,
+    revision: "exact-revision",
+  };
+
+  it("previews the exact selected clip and refuses an unexpected returned occurrence", async () => {
+    vi.mocked(apiFetch)
+      .mockResolvedValueOnce(json(preview))
+      .mockResolvedValueOnce(json({ ...preview, clip_id: "other" }));
+    expect(await previewSegmentUpdate("/p", "selected", 2)).toEqual(preview);
+    expect(apiFetch).toHaveBeenCalledWith(
+      HOST_KEY,
+      {
+        host: "/api/segments/updates/preview?path=%2Fp&clip_id=selected&version=2",
+      },
+      { signal: undefined },
+    );
+    expect(submitDocumentCommand).not.toHaveBeenCalled();
+    await expect(previewSegmentUpdate("/p", "selected", 2)).rejects.toThrow(
+      /selected clip/,
+    );
+  });
+
+  it("applies the exact preview revision through one existing document command", async () => {
+    vi.mocked(submitDocumentCommand).mockResolvedValue({
+      command: {
+        payload: {
+          result: {
+            operation: "update_segment",
+            clip_id: "selected",
+            target_version: 2,
+          },
+        },
+      },
+      history_head_id: "h1",
+    });
+    await expect(
+      updateSegment("/p", preview, { command_id: "one" }),
+    ).resolves.toMatchObject({ queued: false });
+    expect(submitDocumentCommand).toHaveBeenCalledWith(
+      "/p",
+      "UpdateSegment",
+      {
+        clip_id: "selected",
+        version: 2,
+        expected_revision: "exact-revision",
+      },
+      { command_id: "one" },
+    );
+    vi.mocked(submitDocumentCommand).mockResolvedValue({ queued: true });
+    await expect(updateSegment("/p", preview)).resolves.toEqual({
+      queued: true,
+      historyHead: null,
+    });
   });
 });

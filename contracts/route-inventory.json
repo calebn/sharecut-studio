@@ -1152,6 +1152,12 @@
     },
     {
       "gate": "host",
+      "handler": "podcast_mcp.gui.routes.segments:update_preview",
+      "method": "GET",
+      "path": "/api/segments/updates/preview"
+    },
+    {
+      "gate": "host",
       "handler": "podcast_mcp.gui.routes.segments:remove_segment",
       "method": "DELETE",
       "path": "/api/segments/{segment_id}"

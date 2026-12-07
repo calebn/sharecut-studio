@@ -253,6 +253,8 @@ export const TOAST_COPY = {
   "script.replacedAll": "Replaced the matching words",
   "script.replacedOne": "Replaced 1",
   "script.textFixed": (text: string) => `Text fixed: ${text}`,
+  "segment.updateQueued": "Update queued. Wait for it to save.",
+  "segment.updated": (name: string) => `Updated the selected ${name} clip.`,
   "speaker.movedRange": (label: string) =>
     `Moved the range to ${label}. Use Undo to restore it.`,
   "timeline.chooseTrack": "Choose at least one track",
