@@ -313,6 +313,18 @@ describe("useBarFit", () => {
     expect(fit(container)).toBe("2");
   });
 
+  it("searches from the settled level, not from level 0, when the bar narrows", () => {
+    lowest = 5;
+    const { container } = render(<Player {...base} />);
+    const host = container.querySelector<HTMLElement>(".sys-player-host");
+    if (!host) throw new Error("no host");
+    const before = passes;
+    lowest = 7;
+    FakeResizeObserver.of(host).fire();
+    expect(fit(container)).toBe("7");
+    expect(passes - before).toBe(4);
+  });
+
   it("observes the bar, its three columns and what is in them", () => {
     const { container } = render(
       <Player {...base} cuts="−4 min 10 s" status="Mix out of date" />,
