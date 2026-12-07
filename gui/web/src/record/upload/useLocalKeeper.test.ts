@@ -2,6 +2,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { keeperMetaBytes, seedPendingKeeper } from "../../test/keepers";
 import { keeperMetaPath, MemorySink } from "../keeper/store";
+import type { LocalTake } from "./recovery";
 import * as recovery from "./recovery";
 import {
   localSegmentTotal,
@@ -19,7 +20,7 @@ function renderKeeper(sink: MemorySink | null, recheck = 0) {
   );
 }
 
-const read = (takes: [number, { segments: number; unsent: boolean }][]) => ({
+const read = (takes: [number, LocalTake][]) => ({
   kind: "read" as const,
   found: takes.some(([, take]) => take.unsent),
   settled: true,
@@ -61,7 +62,16 @@ describe("useLocalKeeper", () => {
     const { result } = renderKeeper(sink);
     await waitFor(() =>
       expect(result.current).toEqual(
-        read([[0, { segments: 1, unsent: true }]]),
+        read([
+          [
+            0,
+            {
+              segments: 1,
+              spans: [{ startMs: 0, durationMs: 0.041666666666666664 }],
+              unsent: true,
+            },
+          ],
+        ]),
       ),
     );
   });
@@ -104,7 +114,16 @@ describe("useLocalKeeper", () => {
     const { result } = renderKeeper(sink);
     await waitFor(() =>
       expect(result.current).toEqual(
-        read([[0, { segments: 1, unsent: false }]]),
+        read([
+          [
+            0,
+            {
+              segments: 1,
+              spans: [{ startMs: 0, durationMs: 0.08333333333333333 }],
+              unsent: false,
+            },
+          ],
+        ]),
       ),
     );
   });
@@ -136,7 +155,9 @@ describe("useLocalKeeper", () => {
     const scan = vi
       .spyOn(recovery, "scanLocalTakes")
       .mockRejectedValueOnce(new Error("io"))
-      .mockResolvedValue(new Map([[0, { segments: 2, unsent: true }]]));
+      .mockResolvedValue(
+        new Map([[0, { segments: 2, spans: [], unsent: true }]]),
+      );
     const { result, rerender } = renderKeeper(new MemorySink());
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
@@ -146,7 +167,9 @@ describe("useLocalKeeper", () => {
       await vi.advanceTimersByTimeAsync(2500);
     });
     expect(scan).toHaveBeenCalledTimes(2);
-    expect(result.current).toEqual(read([[0, { segments: 2, unsent: true }]]));
+    expect(result.current).toEqual(
+      read([[0, { segments: 2, spans: [], unsent: true }]]),
+    );
     scan.mockRejectedValue(new Error("io"));
     rerender({ sink: new MemorySink(), recheck: 1 });
     await act(async () => {
@@ -188,7 +211,8 @@ describe("useLocalKeeper", () => {
       () =>
         new Promise((resolve) =>
           setTimeout(
-            () => resolve(new Map([[0, { segments: 3, unsent: true }]])),
+            () =>
+              resolve(new Map([[0, { segments: 3, spans: [], unsent: true }]])),
             SCAN_TIMEOUT_MS - 100,
           ),
         ),
@@ -197,7 +221,9 @@ describe("useLocalKeeper", () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(SCAN_TIMEOUT_MS);
     });
-    expect(result.current).toEqual(read([[0, { segments: 3, unsent: true }]]));
+    expect(result.current).toEqual(
+      read([[0, { segments: 3, spans: [], unsent: true }]]),
+    );
   });
 
   it("keeps an unreadable device unreadable through the next recheck instead of reading it as unknown again", async () => {
@@ -218,12 +244,16 @@ describe("useLocalKeeper", () => {
     });
     expect(scan.mock.calls.length).toBeGreaterThan(before);
     expect(result.current).toEqual({ kind: "unreadable" });
-    scan.mockResolvedValue(new Map([[0, { segments: 1, unsent: true }]]));
+    scan.mockResolvedValue(
+      new Map([[0, { segments: 1, spans: [], unsent: true }]]),
+    );
     rerender({ sink, recheck: 2 });
     await act(async () => {
       await vi.advanceTimersByTimeAsync(100);
     });
-    expect(result.current).toEqual(read([[0, { segments: 1, unsent: true }]]));
+    expect(result.current).toEqual(
+      read([[0, { segments: 1, spans: [], unsent: true }]]),
+    );
   });
   it("pins the scan timeout to 5 seconds", () => {
     expect(SCAN_TIMEOUT_MS).toBe(5000);
@@ -238,7 +268,9 @@ describe("useLocalKeeper", () => {
     const { result, rerender } = renderKeeper(sink);
     await settle(2100);
     expect(result.current).toEqual({ kind: "unreadable" });
-    scan.mockResolvedValue(new Map([[0, { segments: 1, unsent: true }]]));
+    scan.mockResolvedValue(
+      new Map([[0, { segments: 1, spans: [], unsent: true }]]),
+    );
     rerender({ sink, recheck: 1 });
     await settle(100);
     expect(result.current).toMatchObject({ kind: "read", found: true });

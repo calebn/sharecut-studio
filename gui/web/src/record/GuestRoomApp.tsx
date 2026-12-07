@@ -584,7 +584,7 @@ function GuestRoomSession({
   // A partial take's upload error only explains Finish saving; one action is enough.
   const recoverable = !producer && upload.recoverable && state === "stopped";
   const inTake = !producer && tookPart(snapshot, me);
-  const saved = outcome?.kind === "saved";
+  const saved = outcome?.kind === "saved" || outcome?.kind === "partly-saved";
   const savedUnreadable = saved && room.local.kind === "unreadable";
   const phase = guestRoomPhase(snapshot, {
     elapsedSinceSnapshotMs: elapsed,

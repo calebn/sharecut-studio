@@ -38,6 +38,7 @@ export const ROOM_TILE_TEXT = {
   saved: PERSON_STATES.saved.text,
   failed: "Couldn't save",
   notRecorded: "Not recorded",
+  partlySaved: "Part missing",
   host: "host",
   you: "you",
   notWearingHeadphones: "not wearing headphones",

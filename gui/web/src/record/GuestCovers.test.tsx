@@ -33,7 +33,7 @@ const oneSegment: LocalKeeper = {
   kind: "read",
   found: true,
   settled: true,
-  takes: new Map([[0, { segments: 1, unsent: true }]]),
+  takes: new Map([[0, { segments: 1, spans: [], unsent: true }]]),
 };
 
 function room(over: Partial<Parameters<typeof guestCoverProps>[0]> = {}) {
@@ -230,6 +230,22 @@ describe("GuestCovers", () => {
     expect(screen.queryByText(/saved|close this page/i)).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Join again" }));
     expect(onRetry).toHaveBeenCalledOnce();
+  });
+
+  it("tells a guest whose take was saved in part how much of it is missing", () => {
+    const outcome = {
+      kind: "partly-saved",
+      take: 1,
+      keptSec: 760,
+      takeSec: 902,
+      missingSec: 142,
+    } as const;
+    show({ left: true }, { phase: outcome, outcome });
+    expect(
+      screen.getByText(
+        "Take 1 is saved to Hana's project, but 2:22 of it is missing. You can close this page.",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("does not say the page can close while capture is still finishing", () => {
@@ -781,7 +797,9 @@ describe("after Save my recording handed the whole zip to the browser", () => {
             kind: "read",
             found: true,
             settled: true,
-            takes: new Map([[0, { segments: localSegments, unsent: true }]]),
+            takes: new Map([
+              [0, { segments: localSegments, spans: [], unsent: true }],
+            ]),
           },
           captureSettled,
           keeperActions,
@@ -800,7 +818,7 @@ describe("after Save my recording handed the whole zip to the browser", () => {
       async (_name, accessEnded) => {
         vi.spyOn(recovery, "downloadLocalKeepers").mockResolvedValue(undefined);
         vi.spyOn(recovery, "scanLocalTakes").mockResolvedValue(
-          new Map([[0, { segments: 1, unsent: true }]]),
+          new Map([[0, { segments: 1, spans: [], unsent: true }]]),
         );
         const view = render(
           <Leaving localSegments={1} accessEnded={accessEnded} />,
@@ -836,8 +854,12 @@ describe("after Save my recording handed the whole zip to the browser", () => {
           }),
       );
       vi.spyOn(recovery, "scanLocalTakes")
-        .mockResolvedValueOnce(new Map([[0, { segments: 1, unsent: true }]]))
-        .mockResolvedValue(new Map([[0, { segments: 2, unsent: true }]]));
+        .mockResolvedValueOnce(
+          new Map([[0, { segments: 1, spans: [], unsent: true }]]),
+        )
+        .mockResolvedValue(
+          new Map([[0, { segments: 2, spans: [], unsent: true }]]),
+        );
       const view = render(<Leaving localSegments={1} accessEnded={false} />);
       await userEvent.click(
         screen.getByRole("button", { name: "Save my recording" }),
@@ -1333,7 +1355,9 @@ describe("the left-room cover and the download confirmation", () => {
         kind: "read",
         found: true,
         settled: true,
-        takes: new Map([[0, { segments: localSegments, unsent: true }]]),
+        takes: new Map([
+          [0, { segments: localSegments, spans: [], unsent: true }],
+        ]),
       };
       const outcome = ownTakeOutcome({
         snapshot,

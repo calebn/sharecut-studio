@@ -23,6 +23,14 @@ describe("roomTileLabel for a take that was not recorded", () => {
   });
 });
 
+describe("roomTileLabel for a take that was saved in part", () => {
+  it("says part is missing on the own tile", () => {
+    expect(roomTileLabel(live({ you: true, saving: "partly-saved" }))).toBe(
+      "Ava, you, Part missing",
+    );
+  });
+});
+
 describe("roomTileLabel for the viewer's own tile", () => {
   it("says you right after the name", () => {
     expect(roomTileLabel(live({ you: true }))).toBe("Ava, you");

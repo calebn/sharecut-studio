@@ -53,7 +53,10 @@ const held = (
   found: takes.length > 0,
   settled: options.settled ?? true,
   takes: new Map(
-    takes.map(([take, segments]) => [take, { segments, unsent: true }]),
+    takes.map(([take, segments]) => [
+      take,
+      { segments, spans: [], unsent: true },
+    ]),
   ),
 });
 
@@ -82,6 +85,32 @@ const stopped = (taken: string[] = ["p_g"], takeIndex = 0) =>
       take_index: index,
       consented_participant_ids: taken,
     })) as never,
+    participants: [host, me, other],
+  });
+
+const heldSpans = (
+  spans: { startMs: number; durationMs: number }[],
+): LocalKeeper => ({
+  kind: "read",
+  found: true,
+  settled: true,
+  takes: new Map([[0, { segments: 2, spans, unsent: true }]]),
+});
+
+const timed = (lengthMs: number) =>
+  recordSnapshot({
+    state: "stopped",
+    take_index: 0,
+    takes: [
+      {
+        take_index: 0,
+        session_start_wall_ms: 1_000,
+        session_start_iso: "t",
+        stopped_wall_ms: 1_000 + lengthMs,
+        pauses: [],
+        consented_participant_ids: ["p_g"],
+      },
+    ] as never,
     participants: [host, me, other],
   });
 
@@ -240,6 +269,57 @@ describe("ownTakeOutcome", () => {
     expect(
       outcomeOf({ upload: acked([[0, 1]]), local: held([[0, 2]]) }),
     ).toEqual({ kind: "saving", percent: undefined });
+  });
+
+  it("reads a take whose mic stopped for part of it as partly saved, with whole seconds", () => {
+    expect(
+      outcomeOf({
+        snapshot: timed(902_000),
+        upload: acked([[0, 2]]),
+        local: heldSpans([
+          { startMs: 0, durationMs: 400_000 },
+          { startMs: 542_000, durationMs: 360_000 },
+        ]),
+      }),
+    ).toEqual({
+      kind: "partly-saved",
+      take: 1,
+      keptSec: 760,
+      takeSec: 902,
+      missingSec: 142,
+    });
+  });
+
+  it("reads seams under 1.5 seconds as saved", () => {
+    expect(
+      outcomeOf({
+        snapshot: timed(60_000),
+        upload: acked([[0, 2]]),
+        local: heldSpans([
+          { startMs: 0, durationMs: 30_000 },
+          { startMs: 30_800, durationMs: 29_200 },
+        ]),
+      }),
+    ).toEqual({ kind: "saved" });
+  });
+
+  it("blocks saved while an earlier take on the device is still unsent", () => {
+    const local: LocalKeeper = {
+      kind: "read",
+      found: true,
+      settled: true,
+      takes: new Map([
+        [0, { segments: 1, spans: [], unsent: true }],
+        [1, { segments: 1, spans: [], unsent: true }],
+      ]),
+    };
+    expect(
+      outcomeOf({
+        snapshot: stopped(["p_g"], 1),
+        upload: acked([[1, 1]]),
+        local,
+      }),
+    ).toEqual({ kind: "saving", percent: 100 });
   });
 
   it("reports not recorded for a take with no audio on the device even though an earlier take was acknowledged", () => {
@@ -1484,6 +1564,52 @@ describe("guestTakes", () => {
       kind: "saving",
       done: 0,
       total: 1,
+    });
+  });
+
+  it("lists a take whose spans leave a hole as kept in part", () => {
+    const takes = tray(
+      snapshot(),
+      me,
+      [],
+      {},
+      {
+        kind: "read",
+        found: true,
+        settled: true,
+        takes: new Map([
+          [
+            0,
+            {
+              segments: 1,
+              spans: [{ startMs: 0, durationMs: 30_000 }],
+              unsent: false,
+            },
+          ],
+          [
+            1,
+            {
+              segments: 1,
+              spans: [{ startMs: 0, durationMs: 50_000 }],
+              unsent: false,
+            },
+          ],
+          [
+            2,
+            {
+              segments: 1,
+              spans: [{ startMs: 0, durationMs: 50_000 }],
+              unsent: false,
+            },
+          ],
+        ]),
+      },
+    );
+    expect(takes.map((t) => t.number)).toEqual([1]);
+    expect(takes[0]?.people[0]?.line).toEqual({
+      kind: "partly-saved",
+      keptSec: 30,
+      takeSec: 50,
     });
   });
 

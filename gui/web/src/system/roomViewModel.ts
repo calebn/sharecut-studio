@@ -9,7 +9,7 @@ import type { PersonData } from "./Person";
 import type { RecordFace } from "./RecordButton";
 import type { DockSeat, LeaveExit, RecordDockMode } from "./RecordDock";
 import type { RoomAlertInput } from "./roomAlertModel";
-import { type RoomPhase, savingPercent } from "./roomPhase";
+import { clockText, type RoomPhase, savingPercent } from "./roomPhase";
 import {
   effectiveLive,
   type RoomConnection,
@@ -305,6 +305,13 @@ function roomDock(
   }
   if (phase.kind === "saved") {
     return { kind: "done", text: SAVED_DOCK_LINE, ...exit };
+  }
+  if (phase.kind === "partly-saved") {
+    return {
+      kind: "done",
+      text: `Saved ${clockText(phase.keptSec)} of ${clockText(phase.takeSec)} to the project. Your mic stopped for ${clockText(phase.missingSec)} of take ${phase.take}.`,
+      ...exit,
+    };
   }
   if (phase.kind === "not-recorded") {
     return {

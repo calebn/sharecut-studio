@@ -87,6 +87,19 @@ describe("takeLine", () => {
     });
   });
 
+  it("says how much of a take was kept, as something the guest should know", () => {
+    expect(
+      takeLine({
+        person: JON,
+        line: { kind: "partly-saved", keptSec: 760, takeSec: 902 },
+      }),
+    ).toMatchObject({
+      state: "needs-you",
+      detail: "Kept 12:40 of 15:02",
+      retry: false,
+    });
+  });
+
   it("offers Retry only when the landing failed", () => {
     expect(
       takeLine({ person: JON, line: { kind: "land-failed" } }),

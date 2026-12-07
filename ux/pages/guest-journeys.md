@@ -428,7 +428,9 @@ flowchart TD
    device (for example the microphone ended before it began), the dock reads "Take N
    wasn't recorded on this device. Let {host} know." with **Done**, the own tile reads
    "Not recorded" and the tab "Take not recorded"; an earlier take's Saved never
-   stands for it. A screen
+   stands for it. When the mic stopped for 1.5 seconds or more of a take, the dock reads
+   "Saved 12:40 of 15:02 to the project. Your mic stopped for 2:22 of take 1.", the own
+   tile "Part missing" and the tab "Part of take missing". A screen
    reader hears each segment start and finish politely, not each chunk; the guest
    room shows no chunk counts. For an incomplete or stalled take the alerts offer
    **Resume saving** and **Save a copy** ("Saving stopped.", which a dropped connection mid-take does not raise while its own alert shows, and never raises for a saved guest, including a saved guest whose device scan cannot be read), or **Finish saving**
