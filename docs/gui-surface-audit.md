@@ -246,8 +246,8 @@ old build before the layout fix. Eight beta-story coverage-policy tests pass.
   and the retired rows keep their old paths as a record. Still stale: the
   other section 2 rows (MENU-MAIN, MENU-VIEW, MENU-PEOPLE, CMP-TOOLRAIL and the
   retired layout rows) and rows in later sections (for example CMP-LEGEND,
-  CMP-REFINE, PNL-HISTORY, DLG-MODEL-GATE, DLG-SPLIT,
-  BAN-LOADFAIL and CMP-TUNNEL) name `layout/` files; the retired phone rows in
+  CMP-REFINE, PNL-HISTORY, DLG-MODEL-GATE, DLG-SPLIT, BAN-LOADFAIL and
+  CMP-TUNNEL) name `layout/` files; the retired phone rows in
   section 8 keep the old Listen and More text and `layout/MobileShell.tsx`;
   the section 9 guest rows predate the stage shell. In the Playwright recipes,
   the Host panel tabs ("Editor panels"), R-GUEST's `.daw-shell-guest`, R-MENU
@@ -328,7 +328,7 @@ old build before the layout fix. Eight beta-story coverage-policy tests pass.
   (`CloseButton` in `system/Card.tsx`) named "Dismiss: Add to Home Screen
   hint", which is what design-system 4.8a asks for a hint, so only the wording
   differs.
-  The docs audit also found stale prose this PR left behind, to fix in a
+  The docs audit also found stale prose that #5205 left behind, to fix in a
   follow-up: the SCR-GUEST-MOBILE row
   (inventory.md line 219) still describes the retired Listen and More shell;
   INT-PLAY and INT-SCRUB (inventory.md lines 282 and 284) still cite the retired
