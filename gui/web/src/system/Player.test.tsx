@@ -1545,6 +1545,24 @@ describe("Player Solo pill", () => {
     }
   });
 
+  it("makes room for the Solo pill at the last fit level: a fixed 44 px Hear chevron, a small clock and no gaps", () => {
+    const rules = cssRules(systemCss()).filter((r) =>
+      r.selectors.some((x) => x.includes('[data-fit-at-least~="9"]')),
+    );
+    const bodyOf = (target: RegExp) =>
+      rules
+        .filter((r) => r.selectors.some((x) => target.test(x)))
+        .map((r) => r.body)
+        .join(" ");
+    expect(bodyOf(/\.sys-player-hear-more$/)).toContain(
+      "min-inline-size: var(--touch-fixed)",
+    );
+    expect(bodyOf(/\.sys-player-now$/)).toContain(
+      "font-size: var(--font-size-micro)",
+    );
+    expect(bodyOf(/> \.sys-player$/)).toContain("column-gap: 0");
+  });
+
   it("keeps Clear solo exposed beside the Solo pill's glyph", () => {
     render(<Player {...base} solo={rosa} onClearSolo={vi.fn()} />);
     const clear = screen.getByRole("button", { name: "Clear solo" });

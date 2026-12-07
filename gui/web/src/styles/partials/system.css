@@ -1561,6 +1561,24 @@ html:not([data-frame-short])
   display: none;
 }
 
+.sys-player-host[data-fit-at-least~="9"] .sys-player-hear-more {
+  min-inline-size: var(--touch-fixed);
+}
+
+.sys-player-host[data-fit-at-least~="9"] > .sys-player .sys-player-now {
+  font-size: var(--font-size-micro);
+}
+
+.sys-player-host[data-fit-at-least~="9"][data-fit]:not([data-fit="0"])
+  > .sys-player {
+  column-gap: 0;
+  padding-inline: var(--space-1);
+}
+
+.sys-player-host[data-fit-at-least~="9"] > .sys-player .sys-player-right {
+  gap: 0;
+}
+
 /* Level 8 replaces A/B with the Hear menu. Level 9 leaves the remaining
    transport and expansion target, with Comment and Retry in the expanded Player. */
 .sys-player-host[data-fit-at-least~="8"] .sys-player-ab {
