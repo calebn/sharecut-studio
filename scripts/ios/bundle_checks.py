@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import plistlib
 import re
+import struct
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -45,6 +46,11 @@ WHISPER_EXPORTS = frozenset(
 )
 NmRunner = Callable[[Path, list[str]], str]
 MACHO_MAGICS = (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe", b"\xfe\xed\xfa\xcf", b"\xbe\xba\xfe\xca")
+MH_MAGIC_64 = 0xFEEDFACF
+LC_BUILD_VERSION = 0x32
+CPU_TYPE_ARM64 = 0x0100000C
+PLATFORM_IOS = 2
+MACHO_HEADER_SIZE = 32
 
 
 @dataclass(frozen=True)
@@ -91,6 +97,62 @@ def check_info_plist(plist: Mapping[str, object], expect: PlistExpectation) -> C
 def is_macho(path: Path) -> bool:
     with path.open("rb") as handle:
         return handle.read(4) in MACHO_MAGICS
+
+
+def macho_build(data: bytes) -> tuple[int, int, tuple[int, int, int]] | None:
+    """The cputype, platform and minos of a thin little-endian 64-bit Mach-O header, read from
+    its first LC_BUILD_VERSION; None when the header or that command is not whole.
+
+    scripts/ios/build_payload.py has a platform-only reader that raises on a cut header; this one
+    also reads the cputype and minos and never reads past the bytes it was given."""
+    if len(data) < MACHO_HEADER_SIZE:
+        return None
+    magic, cputype = struct.unpack_from("<II", data, 0)
+    ncmds, sizeofcmds = struct.unpack_from("<II", data, 16)
+    end = MACHO_HEADER_SIZE + sizeofcmds
+    if magic != MH_MAGIC_64 or end > len(data):
+        return None
+    offset = MACHO_HEADER_SIZE
+    for _ in range(ncmds):
+        if offset + 8 > end:
+            return None
+        command, cmdsize = struct.unpack_from("<II", data, offset)
+        if cmdsize < 8 or offset + cmdsize > end:
+            return None
+        if command == LC_BUILD_VERSION:
+            if cmdsize < 24:
+                return None
+            platform, minos = struct.unpack_from("<II", data, offset + 8)
+            return cputype, platform, (minos >> 16, (minos >> 8) & 0xFF, minos & 0xFF)
+        offset += cmdsize
+    return None
+
+
+def macho_header(path: Path) -> bytes:
+    """The Mach-O header and load commands of ``path``, never more than the file holds."""
+    with path.open("rb") as handle:
+        header = handle.read(MACHO_HEADER_SIZE)
+        if len(header) < MACHO_HEADER_SIZE or struct.unpack_from("<I", header)[0] != MH_MAGIC_64:
+            return header
+        (sizeofcmds,) = struct.unpack_from("<I", header, 20)
+        rest = path.stat().st_size - MACHO_HEADER_SIZE
+        return header + handle.read(min(sizeofcmds, rest))
+
+
+def macho_build_problems(product: str, header: bytes) -> list[str]:
+    build = macho_build(header)
+    if build is None:
+        return [f"{product} has no readable LC_BUILD_VERSION"]
+    cputype, platform, minos = build
+    problems = []
+    if cputype != CPU_TYPE_ARM64:
+        problems.append(f"{product} is not a thin arm64 Mach-O (cputype {cputype:#x})")
+    if platform != PLATFORM_IOS:
+        problems.append(f"{product} is built for platform {platform}, not iOS ({PLATFORM_IOS})")
+    wanted = tuple(int(part) for part in MINIMUM_OS.split("."))
+    if minos != wanted + (0,) * (3 - len(wanted)):
+        problems.append(f"{product} has minos {'.'.join(map(str, minos))}, expected {MINIMUM_OS}")
+    return problems
 
 
 def check_layout(app: Path) -> CheckReport:
@@ -252,12 +314,17 @@ def check_native_framework(
                 ),
             )
         return CheckReport(label, facts={"status": "not embedded"})
+    for parent in reversed(binary_path.parents[:-1]):
+        if (app / parent).is_symlink():
+            return CheckReport(label, (f"{parent.as_posix()} is a symlink",))
     binary = app / binary_path
     if binary.is_symlink() or not binary.is_file():
         return CheckReport(label, (f"{binary_path.as_posix()} is missing",))
     problems: list[str] = []
     try:
-        if not is_macho(binary):
+        if is_macho(binary):
+            problems += macho_build_problems(product, macho_header(binary))
+        else:
             problems.append(f"{binary_path.as_posix()} is not a Mach-O file")
         size = binary.stat().st_size
     except OSError as error:
@@ -303,7 +370,32 @@ def framework_privacy_problems(app: Path, relative: Path) -> list[str]:
         loaded = plistlib.loads(manifest.read_bytes())
     except (ValueError, OSError, *PLIST_ERRORS):
         return [f"{name} is not a property list"]
-    return [] if isinstance(loaded, dict) else [f"{name} is not a property list"]
+    if not isinstance(loaded, dict):
+        return [f"{name} is not a property list"]
+    return [f"{name} {problem}" for problem in manifest_shape_problems(loaded)]
+
+
+def manifest_shape_problems(manifest: Mapping[str, object]) -> list[str]:
+    """The structure Apple reads from a privacy manifest; the reason codes are not judged here."""
+    problems = []
+    if not isinstance(manifest.get("NSPrivacyTracking"), bool):
+        problems.append("NSPrivacyTracking is not a boolean")
+    rows = manifest.get("NSPrivacyAccessedAPITypes", [])
+    if not isinstance(rows, list):
+        return [*problems, "NSPrivacyAccessedAPITypes is not a list"]
+    for index, row in enumerate(rows):
+        where = f"NSPrivacyAccessedAPITypes[{index}]"
+        if not isinstance(row, dict):
+            problems.append(f"{where} is not a dictionary")
+            continue
+        if not isinstance(row.get("NSPrivacyAccessedAPIType"), str):
+            problems.append(f"{where} has no NSPrivacyAccessedAPIType string")
+        reasons = row.get("NSPrivacyAccessedAPITypeReasons")
+        if not (isinstance(reasons, list) and reasons and all(isinstance(r, str) for r in reasons)):
+            problems.append(
+                f"{where} NSPrivacyAccessedAPITypeReasons is not a nonempty list of strings"
+            )
+    return problems
 
 
 def used_categories(

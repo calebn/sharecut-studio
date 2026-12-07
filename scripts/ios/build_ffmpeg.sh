@@ -1,6 +1,7 @@
 #!/bin/bash
 # Build FFmpeg.framework (arm64 device or arm64 Simulator) from the pins in contracts/ffmpeg-build.json. usage: build_ffmpeg.sh <device|sim>
 set -euo pipefail
+set -f
 
 PLAT=${1:-}
 case "$PLAT" in
@@ -53,6 +54,13 @@ LAME_CONFIGURE=$(pin lame_configure)
 OPUS_CONFIGURE=$(pin opus_configure)
 FFMPEG_CONFIGURE=$(pin ffmpeg_configure)
 IOS_CONFIGURE=$(pin ios_ffmpeg_configure)
+SHA256_ffmpeg=$(pin sources.ffmpeg.sha256)
+SHA256_lame=$(pin sources.lame.sha256)
+SHA256_opus=$(pin sources.opus.sha256)
+for dep in ffmpeg lame opus; do
+  shavar="SHA256_$dep"
+  [[ ${!shavar} =~ ^[0-9a-f]{64}$ ]] || { echo "FFmpeg build pin sources.$dep.sha256 is not 64 lowercase hex digits" >&2; exit 1; }
+done
 
 # Bash 3.2 read needs a NUL terminator to keep all lines in one array.
 IFS=$'\n' read -r -d '' -a LAME_FLAGS < <(printf '%s\0' "$LAME_CONFIGURE")
@@ -63,7 +71,12 @@ IFS=$'\n' read -r -d '' -a IOS_FLAGS < <(printf '%s\0' "$IOS_CONFIGURE")
 if [ "$PLAT" = device ]; then MIN="-miphoneos-version-min=$MINOS"; else MIN="-mios-simulator-version-min=$MINOS"; fi
 SYSROOT=$(xcrun --sdk "$SDK" --show-sdk-path)
 CLANG=$(xcrun --sdk "$SDK" -f clang)
-CC="$CLANG -arch arm64 -isysroot $SYSROOT $MIN"
+for var in ROOT BASE GLUE SYSROOT CLANG; do
+  case "${!var}" in
+    *[[:space:]]*) echo "$var contains whitespace, which the compiler flags cannot carry: ${!var}" >&2; exit 1 ;;
+  esac
+done
+CC=("$CLANG" -arch arm64 -isysroot "$SYSROOT" "$MIN")
 
 mkdir -p "$SRC" "$BUILD" "$OUT" "$PREFIX"
 
@@ -155,8 +168,8 @@ FORCE_HEADERS=("@$GLUE/sc_fftools_stdio.h" "@$GLUE/sc_exit_map.h")
 build_dep() {
   local name=$1 dir=$2 lib=$3
   shift 3
-  local stamp
-  stamp=$(digest "$name" "$(pin "sources.$name.sha256")" "$TOOLCHAIN" "$CC" "$CFLAGS" "$@" "${FORCE_HEADERS[@]}")
+  local stamp shavar="SHA256_$name"
+  stamp=$(digest "$name" "${!shavar}" "$TOOLCHAIN" "${CC[*]}" "$CFLAGS" "$@" "${FORCE_HEADERS[@]}")
   if [ -f "$PREFIX/lib/$lib" ] && [ "$(cat "$PREFIX/.stamp-$name" 2>/dev/null)" = "$stamp" ]; then
     echo "$name: reusing $PREFIX/lib/$lib (inputs ${stamp:0:12})"
     return 0
@@ -164,7 +177,7 @@ build_dep() {
   echo "$name: building (inputs ${stamp:0:12})"
   rm -f "$PREFIX/.stamp-$name" "$PREFIX/lib/$lib"
   rm -rf "$BUILD/$name"; mkdir -p "$BUILD/$name"; cd "$BUILD/$name"
-  "$SRC/$dir/configure" --host=aarch64-apple-darwin --prefix="$PREFIX" "$@" CC="$CC" CFLAGS="$CFLAGS_CONFIGURE" > "$BUILD/$name-configure.log" 2>&1
+  "$SRC/$dir/configure" --host=aarch64-apple-darwin --prefix="$PREFIX" "$@" CC="${CC[*]}" CFLAGS="$CFLAGS_CONFIGURE" > "$BUILD/$name-configure.log" 2>&1
   # the forced includes go on only after configure: with <stdlib.h> forced in, autoconf's `char strtol(void)` probes fail
   nice -n 10 make -j"$JOBS" CFLAGS="$CFLAGS" > "$BUILD/$name-make.log" 2>&1
   make install > "$BUILD/$name-install.log" 2>&1
@@ -181,12 +194,12 @@ cat > "$BUILD/cfg_stub.c" <<'STUB'
 FILE *sc_err(void) { return stderr; }
 void sc_tool_exit(int code) { _Exit(code); }
 STUB
-$CC -c "$BUILD/cfg_stub.c" -o "$BUILD/cfg_stub.o"
+"${CC[@]}" -c "$BUILD/cfg_stub.c" -o "$BUILD/cfg_stub.o"
 
 rm -rf "$BUILD/ffmpeg"; mkdir -p "$BUILD/ffmpeg"; cd "$BUILD/ffmpeg"
 export PKG_CONFIG_PATH=$PREFIX/lib/pkgconfig PKG_CONFIG_LIBDIR=$PREFIX/lib/pkgconfig
 "$FFSRC/configure" --prefix="$PREFIX" --enable-cross-compile --target-os=darwin --arch=arm64 \
-  --cc="$CC" --as="$CC" --ld="$CC" --pkg-config=pkg-config --enable-pic \
+  --cc="${CC[*]}" --as="${CC[*]}" --ld="${CC[*]}" --pkg-config=pkg-config --enable-pic \
   "${FFMPEG_FLAGS[@]}" "${IOS_FLAGS[@]}" \
   --extra-cflags="-I$PREFIX/include $MIN $MAPS" --extra-ldflags="-L$PREFIX/lib $MIN" --extra-libs="$BUILD/cfg_stub.o" > "$BUILD/ffmpeg-configure.log" 2>&1
 # configure's probes declare `extern int fn();`, which the real prototypes from the forced <stdlib.h> contradict: add the forced includes to the build only
@@ -204,14 +217,14 @@ TOOL_FLAGS=$(printf 'print:\n\t@echo $(CPPFLAGS) $(CFLAGS)\n' | make -s -f ffbui
 PLAIN_FLAGS=${TOOL_FLAGS//-include sc_fftools_stdio.h/}
 PLAIN_FLAGS=${PLAIN_FLAGS//-include sc_exit_map.h/}
 compile_tool() {
-  $CC $TOOL_FLAGS -I. -I"$FFSRC" -Wno-missing-prototypes "${@:2}" -c "$1" -o "$WORK/$(basename "$1" .c).o"
+  "${CC[@]}" $TOOL_FLAGS -I. -I"$FFSRC" -Wno-missing-prototypes "${@:2}" -c "$1" -o "$WORK/$(basename "$1" .c).o"
 }
 compile_plain() {
-  $CC $PLAIN_FLAGS -I. -I"$FFSRC" "${@:2}" -c "$1" -o "$WORK/$(basename "$1" .c).o"
+  "${CC[@]}" $PLAIN_FLAGS -I. -I"$FFSRC" "${@:2}" -c "$1" -o "$WORK/$(basename "$1" .c).o"
 }
 # The build id: the FFmpeg release and the first 16 hex of a digest of what decides the binary: the script, the glue,
 # the pinned archives, patches and configure options, the platform and the toolchain. Anything uncomputable gives "unknown".
-BUILD_INPUTS=("$PLAT" "$MINOS" "$TOOLCHAIN" "$OPT_FLAGS" "$(pin sources.ffmpeg.sha256)" "$(pin sources.lame.sha256)" "$(pin sources.opus.sha256)" "$LAME_DIR" "$OPUS_DIR" "$LAME_CONFIGURE" "$OPUS_CONFIGURE" "$FFMPEG_CONFIGURE" "$IOS_CONFIGURE" "@$ROOT/scripts/ios/build_ffmpeg.sh")
+BUILD_INPUTS=("$PLAT" "$MINOS" "$TOOLCHAIN" "$OPT_FLAGS" "$SHA256_ffmpeg" "$SHA256_lame" "$SHA256_opus" "$LAME_DIR" "$OPUS_DIR" "$LAME_CONFIGURE" "$OPUS_CONFIGURE" "$FFMPEG_CONFIGURE" "$IOS_CONFIGURE" "@$ROOT/scripts/ios/build_ffmpeg.sh")
 for patch in $PATCHES; do BUILD_INPUTS+=("@$ROOT/$patch"); done
 for source in sc_ffmpeg_core.c sc_ffmpeg_core.h sc_ffmpeg_glue.c sc_ffmpeg_tool.c sc_ffprobe_tool.c sc_fftools_stdio.h sc_exit_map.h; do
   BUILD_INPUTS+=("@$GLUE/$source")
@@ -230,7 +243,7 @@ compile_tool "$GLUE/sc_ffprobe_tool.c" -Dmain=sc_ffprobe_main -Dprogram_name=ffp
 printf '_sc_ffmpeg_abi_version\n_sc_ffmpeg_build_id\n_sc_ffmpeg_start\n_sc_ffmpeg_wait\n_sc_ffmpeg_cancel\n' > "$WORK/exports.txt"
 FW=$OUT/FFmpeg.framework
 rm -rf "$FW"; mkdir -p "$FW"
-$CC -dynamiclib -o "$FW/FFmpeg" -install_name @rpath/FFmpeg.framework/FFmpeg -compatibility_version 1 -current_version "$VERSION" \
+"${CC[@]}" -dynamiclib -o "$FW/FFmpeg" -install_name @rpath/FFmpeg.framework/FFmpeg -compatibility_version 1 -current_version "$VERSION" \
   -exported_symbols_list "$WORK/exports.txt" -Wl,-dead_strip -Wl,-x \
   "$WORK/sc_ffmpeg_core.o" "$WORK/sc_ffmpeg_glue.o" "$WORK/sc_ffmpeg_tool.o" "$WORK/sc_ffprobe_tool.o" $TOOL_OBJS $LIB_ARCHIVES \
   "$PREFIX/lib/libmp3lame.a" "$PREFIX/lib/libopus.a" -lz -lm -liconv > "$BUILD/framework-link.log" 2>&1

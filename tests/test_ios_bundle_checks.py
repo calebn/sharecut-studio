@@ -7,14 +7,29 @@ import inspect
 import json
 import plistlib
 import re
+import struct
 from pathlib import Path
 
 import pytest
+from scripts.ios import build_payload
 from scripts.ios import bundle_checks as checks
 
 from script_loader import SCRIPTS
 
-MACHO = b"\xcf\xfa\xed\xfe" + b"\0" * 12
+ARM64 = 0x0100000C
+X86_64 = 0x01000007
+
+
+def macho(
+    platform: int = 2, cputype: int = ARM64, minos: tuple[int, int, int] = (17, 0, 0)
+) -> bytes:
+    packed = minos[0] << 16 | minos[1] << 8 | minos[2]
+    command = struct.pack("<IIIIII", 0x32, 24, platform, packed, 0, 0)
+    header = struct.pack("<IIIIIIII", 0xFEEDFACF, cputype, 0, 6, 1, len(command), 0, 0)
+    return header + command
+
+
+MACHO = macho()
 EXPECT = checks.PlistExpectation("studio.sharecut.app", "ShareCut", "0.1.4", "2026.1114.153045")
 GOOD_PLIST = {
     "CFBundleIdentifier": "studio.sharecut.app",
@@ -540,13 +555,17 @@ def test_a_binary_over_the_size_budget_fails(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(checks, "FFMPEG_EMBEDDED", True)
-    monkeypatch.setattr(checks, "FFMPEG_SIZE_BUDGET", 64)
+    budget = 64
+    assert len(MACHO) < budget
+    monkeypatch.setattr(checks, "FFMPEG_SIZE_BUDGET", budget)
     small = checks.check_ffmpeg_framework(
-        ffmpeg_app(tmp_path / "a", b"\0" * 48), fake_nm(FFMPEG_NM)
+        ffmpeg_app(tmp_path / "a", b"\0" * (budget - len(MACHO))), fake_nm(FFMPEG_NM)
     )
-    big = checks.check_ffmpeg_framework(ffmpeg_app(tmp_path / "b", b"\0" * 49), fake_nm(FFMPEG_NM))
+    big = checks.check_ffmpeg_framework(
+        ffmpeg_app(tmp_path / "b", b"\0" * (budget + 1 - len(MACHO))), fake_nm(FFMPEG_NM)
+    )
     assert small.ok
-    assert any("over the 64 byte budget" in line for line in big.problems)
+    assert any(f"over the {budget} byte budget" in line for line in big.problems)
 
 
 def test_the_size_budget_is_25_mib() -> None:
@@ -722,15 +741,20 @@ def test_the_whisper_size_budget_is_its_own_12_mib(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     assert checks.WHISPER_SIZE_BUDGET == 12 * 1024 * 1024
-    monkeypatch.setattr(checks, "WHISPER_SIZE_BUDGET", 64)
+    budget = 64
+    assert len(MACHO) < budget
+    monkeypatch.setattr(checks, "WHISPER_SIZE_BUDGET", budget)
     small = checks.check_whisper_framework(
-        whisper_app(tmp_path / "a", b"\0" * 48), fake_nm(WHISPER_NM)
+        whisper_app(tmp_path / "a", b"\0" * (budget - len(MACHO))), fake_nm(WHISPER_NM)
     )
     big = checks.check_whisper_framework(
-        whisper_app(tmp_path / "b", b"\0" * 49), fake_nm(WHISPER_NM)
+        whisper_app(tmp_path / "b", b"\0" * (budget + 1 - len(MACHO))), fake_nm(WHISPER_NM)
     )
     assert small.ok
-    assert any("Whisper is 65 bytes, over the 64 byte budget" in line for line in big.problems)
+    assert any(
+        f"Whisper is {budget + 1} bytes, over the {budget} byte budget" in line
+        for line in big.problems
+    )
 
 
 def test_whisper_not_embedded_passes_when_absent_and_fails_when_present(
@@ -782,6 +806,210 @@ def test_the_whisper_framework_is_privacy_checked_through_its_imports(tmp_path: 
     assert (
         "Frameworks/Whisper.framework/Whisper" in used["NSPrivacyAccessedAPICategoryFileTimestamp"]
     )
+
+
+FFMPEG_SOURCE_MANIFEST = SCRIPTS.parent / "gui/desktop/src-tauri/ios/ffmpeg/PrivacyInfo.xcprivacy"
+FRAMEWORKS = [
+    ("FFmpeg", checks.check_ffmpeg_framework, FFMPEG_NM, FFMPEG_PRIVACY),
+    ("Whisper", checks.check_whisper_framework, WHISPER_NM, WHISPER_PRIVACY),
+]
+TRACKING_FREE = plistlib.dumps({"NSPrivacyTracking": False})
+
+
+def framework_files(product: str, binary: bytes, privacy: str) -> dict[str, bytes]:
+    return {f"Frameworks/{product}.framework/{product}": binary, privacy: TRACKING_FREE}
+
+
+def raw_macho(
+    commands: list[bytes],
+    ncmds: int | None = None,
+    sizeofcmds: int | None = None,
+    magic: int = 0xFEEDFACF,
+) -> bytes:
+    body = b"".join(commands)
+    count = len(commands) if ncmds is None else ncmds
+    size = len(body) if sizeofcmds is None else sizeofcmds
+    return struct.pack("<IIIIIIII", magic, ARM64, 0, 6, count, size, 0, 0) + body
+
+
+BUILD_VERSION = struct.pack("<IIIIII", 0x32, 24, 2, 17 << 16, 0, 0)
+VERSION_MIN = struct.pack("<IIII", 0x25, 16, 17 << 16, 0)
+
+
+def test_the_macho_fixture_is_a_thin_arm64_ios_17_binary() -> None:
+    assert len(MACHO) == 56
+    assert checks.macho_build(MACHO) == (ARM64, 2, (17, 0, 0))
+    assert checks.macho_build(macho(7, X86_64, (16, 4, 1))) == (X86_64, 7, (16, 4, 1))
+    assert checks.macho_build(raw_macho([VERSION_MIN, BUILD_VERSION])) == (ARM64, 2, (17, 0, 0))
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        pytest.param(b"", id="empty"),
+        pytest.param(MACHO[:16], id="16-byte header"),
+        pytest.param(MACHO[:31], id="31 bytes"),
+        pytest.param(MACHO[:40], id="cut at 40"),
+        pytest.param(MACHO[:43], id="cut at 43"),
+        pytest.param(MACHO[:55], id="cut at 55"),
+        pytest.param(b"\xca\xfe\xba\xbe" + MACHO[4:], id="fat magic"),
+        pytest.param(b"\xfe\xed\xfa\xcf" + MACHO[4:], id="big-endian magic"),
+        pytest.param(raw_macho([VERSION_MIN]), id="LC_VERSION_MIN_IPHONEOS only"),
+        pytest.param(raw_macho([], ncmds=0), id="no commands"),
+        pytest.param(raw_macho([VERSION_MIN], ncmds=2), id="ncmds past sizeofcmds"),
+        pytest.param(raw_macho([BUILD_VERSION], sizeofcmds=100), id="sizeofcmds past EOF"),
+        pytest.param(raw_macho([struct.pack("<II", 0x25, 4)]), id="cmdsize under 8"),
+        pytest.param(
+            raw_macho([struct.pack("<IIII", 0x32, 16, 2, 17 << 16)]), id="LC_BUILD_VERSION under 24"
+        ),
+        pytest.param(
+            raw_macho([BUILD_VERSION[:4] + struct.pack("<I", 32) + BUILD_VERSION[8:]]),
+            id="cmdsize past sizeofcmds",
+        ),
+    ],
+)
+def test_a_header_without_a_whole_build_version_reads_as_none(data: bytes) -> None:
+    assert checks.macho_build(data) is None
+
+
+@pytest.mark.parametrize(
+    "data",
+    [macho(2), macho(7), raw_macho([VERSION_MIN]), raw_macho([VERSION_MIN, BUILD_VERSION])],
+    ids=["ios", "simulator", "version-min only", "build version second"],
+)
+def test_the_build_reader_agrees_with_the_payload_platform_reader_on_whole_headers(
+    data: bytes,
+) -> None:
+    build = checks.macho_build(data)
+    assert (None if build is None else build[1]) == build_payload.macho_platform(data)
+
+
+@pytest.mark.parametrize(
+    ("binary", "problem"),
+    [
+        (macho(platform=7), "{product} is built for platform 7, not iOS (2)"),
+        (macho(cputype=X86_64), "{product} is not a thin arm64 Mach-O (cputype 0x1000007)"),
+        (macho(minos=(16, 4, 0)), "{product} has minos 16.4.0, expected 17.0"),
+        (macho(minos=(17, 1, 0)), "{product} has minos 17.1.0, expected 17.0"),
+        (b"\xca\xfe\xba\xbe" + MACHO[4:], "{product} has no readable LC_BUILD_VERSION"),
+        (b"\xfe\xed\xfa\xcf" + MACHO[4:], "{product} has no readable LC_BUILD_VERSION"),
+        (raw_macho([VERSION_MIN]), "{product} has no readable LC_BUILD_VERSION"),
+        (MACHO[:16], "{product} has no readable LC_BUILD_VERSION"),
+        (MACHO[:43], "{product} has no readable LC_BUILD_VERSION"),
+        (
+            raw_macho([BUILD_VERSION], sizeofcmds=1 << 31),
+            "{product} has no readable LC_BUILD_VERSION",
+        ),
+    ],
+    ids=[
+        "simulator",
+        "x86_64",
+        "minos 16.4",
+        "minos 17.1",
+        "fat",
+        "big-endian",
+        "version-min only",
+        "16-byte header",
+        "cut at 43",
+        "sizeofcmds 2 GiB",
+    ],
+)
+def test_a_framework_binary_not_built_for_ios_17_on_arm64_is_one_problem(
+    tmp_path: Path, binary: bytes, problem: str
+) -> None:
+    for product, check, nm, privacy in FRAMEWORKS:
+        app = make_app(tmp_path / product, framework_files(product, binary, privacy))
+        assert check(app, fake_nm(nm)).problems == (problem.format(product=product),)
+
+
+def test_a_framework_binary_that_is_not_macho_is_exactly_one_problem(tmp_path: Path) -> None:
+    for product, check, nm, privacy in FRAMEWORKS:
+        app = make_app(tmp_path / product, framework_files(product, b"text", privacy))
+        assert check(app, fake_nm(nm)).problems == (
+            f"Frameworks/{product}.framework/{product} is not a Mach-O file",
+        )
+
+
+@pytest.mark.parametrize("linked", ["Frameworks", "framework"])
+def test_a_symlinked_framework_or_frameworks_folder_is_one_problem(
+    tmp_path: Path, linked: str
+) -> None:
+    for product, check, nm, privacy in FRAMEWORKS:
+        real = make_app(tmp_path / product / "real", framework_files(product, MACHO, privacy))
+        app = make_app(tmp_path / product, {"ShareCut": MACHO})
+        folder = f"Frameworks/{product}.framework"
+        if linked == "Frameworks":
+            (app / "Frameworks").symlink_to(real / "Frameworks")
+            expected = "Frameworks is a symlink"
+        else:
+            (app / "Frameworks").mkdir()
+            (app / folder).symlink_to(real / folder)
+            expected = f"{folder} is a symlink"
+        assert check(app, fake_nm(nm)).problems == (expected,)
+
+
+@pytest.mark.parametrize(
+    ("manifest", "problem"),
+    [
+        ({}, "NSPrivacyTracking is not a boolean"),
+        ({"NSPrivacyTracking": 0}, "NSPrivacyTracking is not a boolean"),
+        (
+            {"NSPrivacyTracking": False, "NSPrivacyAccessedAPITypes": {}},
+            "NSPrivacyAccessedAPITypes is not a list",
+        ),
+        (
+            {"NSPrivacyTracking": False, "NSPrivacyAccessedAPITypes": ["row"]},
+            "NSPrivacyAccessedAPITypes[0] is not a dictionary",
+        ),
+        (
+            {
+                "NSPrivacyTracking": False,
+                "NSPrivacyAccessedAPITypes": [{"NSPrivacyAccessedAPITypeReasons": ["C617.1"]}],
+            },
+            "NSPrivacyAccessedAPITypes[0] has no NSPrivacyAccessedAPIType string",
+        ),
+        (
+            {
+                "NSPrivacyTracking": False,
+                "NSPrivacyAccessedAPITypes": [
+                    {"NSPrivacyAccessedAPIType": "Cat", "NSPrivacyAccessedAPITypeReasons": []}
+                ],
+            },
+            "NSPrivacyAccessedAPITypes[0] NSPrivacyAccessedAPITypeReasons is not a nonempty list of strings",
+        ),
+        (
+            {
+                "NSPrivacyTracking": False,
+                "NSPrivacyAccessedAPITypes": [
+                    {"NSPrivacyAccessedAPIType": "Cat", "NSPrivacyAccessedAPITypeReasons": [1]}
+                ],
+            },
+            "NSPrivacyAccessedAPITypes[0] NSPrivacyAccessedAPITypeReasons is not a nonempty list of strings",
+        ),
+        (
+            {
+                "NSPrivacyTracking": False,
+                "NSPrivacyAccessedAPITypes": [{"NSPrivacyAccessedAPIType": "Cat"}],
+            },
+            "NSPrivacyAccessedAPITypes[0] NSPrivacyAccessedAPITypeReasons is not a nonempty list of strings",
+        ),
+    ],
+)
+def test_a_framework_privacy_manifest_with_the_wrong_shape_is_named(
+    tmp_path: Path, manifest: dict[str, object], problem: str
+) -> None:
+    for product, check, nm, privacy in FRAMEWORKS:
+        app = make_app(tmp_path / product, framework_files(product, MACHO, privacy))
+        (app / privacy).write_bytes(plistlib.dumps(manifest))
+        assert check(app, fake_nm(nm)).problems == (f"{privacy} {problem}",)
+
+
+def test_the_shipped_framework_manifests_pass_the_shape_check(tmp_path: Path) -> None:
+    sources = {"FFmpeg": FFMPEG_SOURCE_MANIFEST, "Whisper": WHISPER_SOURCE_MANIFEST}
+    for product, check, nm, privacy in FRAMEWORKS:
+        app = make_app(tmp_path / product, framework_files(product, MACHO, privacy))
+        (app / privacy).write_bytes(sources[product].read_bytes())
+        assert check(app, fake_nm(nm)).problems == ()
 
 
 def _app_pem(tmp_path: Path, certificates: int) -> Path:

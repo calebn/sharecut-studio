@@ -134,8 +134,7 @@ def test_build_script_parses_and_rejects_bad_arguments() -> None:
         assert done.returncode == 2 and "usage" in done.stderr
 
 
-@pytest.fixture
-def configure_probe(tmp_path: Path):
+def build_probe(tmp_path: Path, clang: str = "/usr/bin/true"):
     script = tmp_path / "scripts" / "ios" / SCRIPT.name
     script.parent.mkdir(parents=True)
     shutil.copy2(SCRIPT, script)
@@ -161,7 +160,7 @@ def configure_probe(tmp_path: Path):
 
     stubs = tmp_path / "tools.sh"
     stubs.write_text(
-        'xcrun() { case "$3" in --show-sdk-path) echo /sdk ;; -f) echo /usr/bin/true ;; esac; }\n'
+        f'xcrun() {{ case "$3" in --show-sdk-path) echo /sdk ;; -f) echo "{clang}" ;; esac; }}\n'
         'nice() { shift 2; "$@"; }\n'
         'make() { if [ "$1" = install ]; then mkdir -p "$PREFIX/lib"; touch "$PREFIX/lib/libmp3lame.a" "$PREFIX/lib/libopus.a"; fi; }\n',
         encoding="utf-8",
@@ -186,6 +185,79 @@ def configure_probe(tmp_path: Path):
 
     run.source = source
     return recipe, run
+
+
+@pytest.fixture
+def configure_probe(tmp_path: Path):
+    return build_probe(tmp_path)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs a POSIX shell")
+@pytest.mark.parametrize(
+    ("folder", "clang", "named"),
+    [
+        ("a b", "/usr/bin/true", "ROOT"),
+        ("plain", "/Applications/Xcode 15.app/clang", "CLANG"),
+    ],
+)
+def test_build_stops_before_configure_on_whitespace_in_a_path(
+    tmp_path: Path, folder: str, clang: str, named: str
+) -> None:
+    _, run = build_probe(tmp_path / folder, clang)
+
+    done, logs = run()
+
+    assert done.returncode != 0
+    assert logs == {}, f"configure ran for {', '.join(logs)}"
+    assert f"{named} contains whitespace" in done.stderr
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs a POSIX shell")
+@pytest.mark.parametrize("name", ["ffmpeg", "lame", "opus"])
+def test_build_stops_before_configure_if_an_archive_sha256_pin_is_missing(
+    configure_probe, name
+) -> None:
+    recipe, run = configure_probe
+    del recipe["sources"][name]["sha256"]
+
+    done, logs = run()
+
+    assert done.returncode != 0
+    assert logs == {}, f"configure ran for {', '.join(logs)}"
+    assert f"Missing FFmpeg build pin: sources.{name}.sha256" in done.stderr
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs a POSIX shell")
+@pytest.mark.parametrize("value", ["", "ZZ" * 32, "AB" * 32, "ab" * 31, "ab" * 33])
+def test_build_stops_before_download_if_an_archive_sha256_pin_is_not_hex(
+    configure_probe, value
+) -> None:
+    recipe, run = configure_probe
+    recipe["sources"]["lame"]["sha256"] = value
+
+    done, logs = run()
+
+    assert done.returncode != 0
+    assert logs == {}, f"configure ran for {', '.join(logs)}"
+    assert "FFmpeg build pin sources.lame.sha256 is not 64 lowercase hex digits" in done.stderr
+    assert (run.source / recipe["sources"]["lame"]["archive"]).is_file()
+
+
+def test_every_pin_call_is_the_value_of_a_plain_assignment() -> None:
+    for line in SCRIPT.read_text(encoding="utf-8").splitlines():
+        if "$(pin" not in line:
+            continue
+        stripped = line.strip()
+        assert re.match(r"[A-Za-z_]\w*=", stripped), line
+        assert "=(" not in stripped, line
+        assert stripped.count("$(") == stripped.count("$(pin"), line
+
+
+def test_the_compiler_is_one_array_and_globbing_is_off() -> None:
+    text = SCRIPT.read_text(encoding="utf-8")
+    assert "set -f" in text.splitlines()
+    assert 'CC=("$CLANG" -arch arm64 -isysroot "$SYSROOT" "$MIN")' in text
+    assert re.findall(r"\$CC\b|\$\{CC\}", text) == []
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="needs a POSIX shell")
