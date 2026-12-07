@@ -4,6 +4,7 @@ import os
 import re
 import time
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -96,6 +97,51 @@ def test_a_link_named_episode_sharecut_that_points_elsewhere_is_refused(tmp_path
 
     assert res.status_code == 400
     assert b"not a project" not in res.content
+
+
+def _fail_opening_the_episode_file(monkeypatch: pytest.MonkeyPatch, error: OSError) -> None:
+    real_open = Path.open
+
+    def failing_open(self: Path, *args: Any, **kwargs: Any) -> Any:
+        if self.name == EPISODE_PROJECT_FILENAME:
+            raise error
+        return real_open(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", failing_open)
+
+
+def test_a_file_that_cannot_be_read_is_a_coded_server_error(
+    minimal_project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = _host()
+    _fail_opening_the_episode_file(monkeypatch, PermissionError("denied"))
+
+    res = client.get(ROUTE, params={"path": str(minimal_project)})
+
+    assert res.status_code == 500
+    assert res.headers["X-Sharecut-Error-Code"] == "project_file_unreadable"
+    assert str(minimal_project) not in res.text
+
+
+def test_a_file_that_vanishes_after_the_check_is_not_found(
+    minimal_project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = _host()
+    _fail_opening_the_episode_file(monkeypatch, FileNotFoundError("gone"))
+
+    res = client.get(ROUTE, params={"path": str(minimal_project)})
+
+    assert res.status_code == 404
+    assert res.headers["X-Sharecut-Error-Code"] == "project_not_found"
+
+
+def test_the_name_carries_the_time_of_the_bytes_that_were_read(minimal_project: Path) -> None:
+    stamp = time.mktime((2026, 3, 9, 14, 5, 0, 0, 0, -1))
+    os.utime(minimal_project, (stamp, stamp))
+
+    res = _host().get(ROUTE, params={"path": str(minimal_project)})
+
+    assert res.headers["content-disposition"].endswith('-2026-03-09-1405.sharecut"')
 
 
 def test_a_missing_file_is_not_found(tmp_path: Path) -> None:

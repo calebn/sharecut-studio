@@ -110,6 +110,7 @@ _GUEST_MESSAGES = {
     "pipeline_skip_steps_unknown": "A step to skip isn't available. Choose from the pipeline's steps.",
     "pipeline_step_not_shared": "That step is not available on a share link.",
     "project_busy": "This project is busy; try again.",
+    "project_file_unreadable": "The project file can't be read right now; ask the host to check it.",
     "project_moved_partial": "The episode moved, but some links could not be updated. Reopen it from its new folder.",
     "project_not_found": "This link isn't available right now; ask the host to check it.",
     "project_unreadable": "This project can't be opened right now; ask the host to check it.",
