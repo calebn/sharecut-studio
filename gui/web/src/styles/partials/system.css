@@ -164,18 +164,8 @@
   block-size: 1rem;
 }
 
-:root:not([data-shell="phone"]) .sys-save {
+.sys-save {
   margin-inline: calc(-1 * var(--space-1));
-}
-
-@container sys-app-header (width > 40rem) {
-  .sys-save {
-    margin-inline: calc(-1 * var(--space-1));
-  }
-}
-
-.sys-header-guest ~ .sys-save {
-  margin-inline-start: var(--space-3);
 }
 
 .sys-save--just svg {
@@ -888,6 +878,10 @@ button.sys-version-line {
     white-space: nowrap;
   }
 
+  :root[data-shell="phone"] .sys-save {
+    margin-inline: 0;
+  }
+
   :root[data-shell="phone"] .sys-header-left .sys-save-btn {
     min-inline-size: var(--touch-min);
     min-block-size: var(--touch-min);
@@ -897,6 +891,10 @@ button.sys-version-line {
   .sys-header-left .sys-save-count {
     display: inline;
   }
+}
+
+.sys-header-left > .sys-header-guest ~ .sys-save {
+  margin-inline-start: var(--space-3);
 }
 
 @container sys-app-header (min-width: 26rem) {
