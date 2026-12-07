@@ -28,6 +28,13 @@ const meta: Meta<typeof Player> = {
   title: "System/Player",
   component: Player,
   tags: ["autodocs"],
+  argTypes: {
+    state: {
+      control: "select",
+      options: ["ready", "loading", "mix-updating", "error"],
+    },
+    status: { control: "text" },
+  },
   args: {
     form: "bar",
     playing: false,
