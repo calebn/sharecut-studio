@@ -31,7 +31,7 @@ The shell has exactly four persistent regions. Nothing else is permanent.
 | Region | Desktop and tablet | Phone | Holds |
 |---|---|---|---|
 | App header | Top, 48 px | Top, 44 px below the safe area | Project menu (wordmark symbol + title), save indicator, Undo/Redo, presence avatars and invite, search |
-| Stage bar | Centered in the app header | Bottom tab bar, 56 px + safe area | Prepare, Record, Edit, Review, Deliver with badges |
+| Stage bar | Centered in the app header | Bottom tab bar, 56 px + safe area; the header's Stage menu on a short frame | Prepare, Record, Edit, Review, Deliver with badges |
 | Stage content | Between header and player bar | Between header and player bar | The stage's own layout |
 | Player bar | Bottom, 56 px, full width | Above the stage tab bar, 56 px | The one transport for the window, edited length, hear-original, solo chip |
 
@@ -250,7 +250,7 @@ Rules. Cut always removes audio and is drawn as struck text plus a hatched wavef
 - **Spec:**
   - Desktop/tablet: segmented control centered in the header, 5 segments of 96 px × 32 px (88 px on tablet), each icon 16 px + label 13/500. Icons: Prepare = wand-and-tray, Record = filled circle, Edit = waveform-with-cursor, Review = check-in-bubble, Deliver = paper-plane. Active segment: raised surface with a 2 px accent underline. From 768 px every segment shows its label when the header can hold all five and a project name of at least 12 characters; otherwise the header trims (segment padding, Save text, the Record word during a take, inactive labels as icon + tooltip with name and key, then all but one avatar, then the "+N" count) until it fits.
   - Badges at the segment's top right: count pill 16 px (Review), red dot + "12:04" elapsed (Record live), progress ring around the icon (Prepare running), amber dot (Prepare needs you), check (Deliver ready).
-  - Phone: bottom tab bar 56 px + safe area, 5 equal tabs, icon 24 px over label 11 px, badges as above. It replaces Listen / Timeline / Text / More:
+  - Phone: bottom tab bar 56 px + safe area, 5 equal tabs, icon 24 px over label 11 px, badges as above; a short frame folds it into the header's Stage menu (SCR-PHONE-TIMELINE). The tab bar replaces Listen / Timeline / Text / More:
 
 | Phone today | Phone tomorrow |
 |---|---|
@@ -622,7 +622,7 @@ Rules. Cut always removes audio and is drawn as struck text plus a hatched wavef
 
 - **Today:** shots of the shell #2292 replaced: INS-PEEK--phone-light.png, SHEET-PHONE-INSPECTOR--phone-light.png. Hierarchy: the peek shows "reference clip" and a time range, but no actions. Interaction cost: undo, redo and expand icons in a peek strip. On develop there is no peek strip: the phone Action dock is the Inspector sheet's dock detent and shows the selection's name and its verbs (a word or range gives up its name when its verbs leave no room; a clip or track keeps it ahead of the third and later verbs), or the playhead verbs when nothing is selected; a grip above the dock, named Inspect, opens the sheet; the sheet has no undo, redo or expand icons.
 - **Fate:** merge into the phone action dock (dock detent of the Inspector sheet).
-- **Spec:** action dock 64 px above the player bar. On the left, the selected object's short name (no icon on the phone; at most 6 rem, clipped with an ellipsis beyond that, the full name in its title and in the Inspector header), then 48 px verb buttons with icon over 10 px label (labels shown on phone because they are small and help first use; icons alone must still read), then More; the primary, Show and Clear (Close in the sheet) sit at the end. Width goes in this order: the first two verbs (a Hear A/Hear B pair counts as one) and More, then the name, then further verbs, which fold into More. A word or range, which carries its scope chip, gives its name only the room all its verbs leave. A name that would get less than 2.5 rem is read to assistive tech but not shown. At 390 px a clip shows its name with Hear, Split and Comment, a track its name with Hear, Export and Remove, a pending edit Hear A, Hear B and Keep, and a word Hear, Split, Comment and Fix text; at 320 px a clip or track shows its name and two verbs, and a word Hear, Split and Comment. Swipe up for inspector content.
+- **Spec:** action dock 64 px above the player bar. On the left, the selected object's short name (no icon on the phone; at most 6 rem, clipped with an ellipsis beyond that, the full name in its title and in the Inspector header), then 48 px verb buttons with icon over 10 px label (labels shown on phone because they are small and help first use; icons alone must still read), then More; the primary, Show and Clear (Close in the sheet) sit at the end. Width goes in this order: the first two verbs (a Hear A/Hear B pair counts as one) and More, then the name, then further verbs, which fold into More. A word or range, which carries its scope chip, gives its name only the room all its verbs leave. A name that would get less than 2.5 rem is read to assistive tech but not shown. At 390 px a clip shows its name with Hear, Split and Comment, a track its name with Hear, Export and Remove, a pending edit Hear A, Hear B and Keep, and a word Hear, Split, Comment and Fix text; at 320 px a clip or track shows its name and two verbs, and a word Hear, Split and Comment. Swipe up for inspector content. On a short frame (SCR-PHONE-TIMELINE) the dock is not drawn and its verbs are in the Tools sheet.
 - **Story to build:** `Edit/ActionBar` stories `PhoneDockClip`, `PhoneDockWords`, `PhoneDockSuggestion`, `PhoneDockPlayhead`.
 
 ### INS-EMPTY · Nothing selected
@@ -763,12 +763,16 @@ Rules. Cut always removes audio and is drawn as struck text plus a hatched wavef
 - **Spec (390 × 844):**
   - Header 44 px: title (truncates), save dot, Undo, Redo, avatars, search.
   - Header 20 rem wide or narrower (a 320 px phone at default text; a 390 px phone at 125 % text or more): people, Invite and Search leave the header and become rows of one menu after the host header's Undo and Redo, Search reading "Search commands and people". The menu is a More (ellipsis) button; where the header already holds the Stage menu, the rows come after the stage entries in that menu instead. The Project menu stays in the header.
+  - The same menu takes the right side (people, Search, Invite on a host header, Appearance on a link) in two more cases, whatever the header's width:
+    - A short frame. The frame is short when it cannot hold its header, Player, tab bar, Edit rows and the stage's minimum body together, when the Player takes more than 40 % of its height, or on Edit when the zoom corner would cover a lane. It is measured, so it follows text size, header wrapping and the safe area; there is no fixed size. On a phone a short frame also folds the tab bar into the Stage menu, a button with the current stage's icon and name and a chevron, whose menu lists the same stages as the tab bar (same order, role gate and badges) and then the right-side rows. Off the phone the Stage bar stays in the header and the menu is the More button with the right-side rows only. The Project menu button's title is hidden visually and kept for assistive tech.
+    - A phone Editor link (a link with the edit role, on the phone shell). Its header holds the More button, or the Stage menu on a short frame, with people, Search and Appearance. The tab bar stays unless the frame is also short. Guest rows are in spec-review-deliver.md, guest review.
+  - Tools sheet. On a short frame, on Edit when the project has tracks, a Tools button (timeline icon, named "Tools"; on a phone "Tools, Timeline" or "Tools, Script", with ", range armed" while armed) follows the menu in the header and opens the Tools sheet at Full. The sheet holds what the frame has no room for. On a phone: the Edit surface switch, the action dock's verbs (ending with Clear selection, unless the Script header already has one), the zoom corner while the Timeline surface is up, and Mix. Off the phone: the zoom corner with its Script toggle, and Mix. Mix shows only where the mix can be edited. While the frame is short the zoom corner is not drawn on any device, and on a phone neither are the Edit sub-bar and the action dock.
   - Edit sub-bar 44 px: surface switch segmented (waveform icon / text icon, 2 × 56 px) centered; left: scope of zoom "Fit" icon; right: mixer icon (Mix sheet) and eye.
   - Overview strip 16 px, ruler 24 px, marker lane 24 px.
   - Lanes fill the remaining height (2 tracks: about 230 px each), header column 56 px.
   - Fixed playhead at center. Swipe pans and scrubs (audio while finger moves slowly, under 1× speed).
   - With nothing selected the action dock shows playhead verbs: Split here, Comment here, Add chapter; this replaces Blade on phone.
-  - Player bar 56 px, stage tabs 56 px + safe area.
+  - Player bar 56 px, stage tabs 56 px + safe area (a short frame folds the tabs, below).
 - **Touch:** tap clip selects; drag selected clip edges trims; drag fade knobs; long-press then drag on a lane selects a range; pinch zooms; two-finger tap undoes; three-finger swipe left/right undo/redo.
 - **Story to build:** `Edit/PhoneEdit` stories `Wave`, `WaveClipSelected`, `WaveRange`, `WaveDeepZoom`, `WaveNothingSelected`.
 
@@ -948,7 +952,7 @@ Each interaction uses the object selection model above. Every edit is one undo s
 
 Existing vocabulary used: Stage bar (spec'd here), Transport (as Player bar), Object selection model and its action bar, Suggestion, Inspector sheet, A/B audition, Person tile, Icon language.
 
-**NEW: App header.** 48 px (44 px phone) top bar on every stage. Left: Project menu button (symbol + title) and Save indicator; Undo/Redo; center (desktop/tablet): Stage bar; right: presence avatars, Invite, Search. No other controls; a header 20 rem wide or narrower moves the right side into one menu (SCR-PHONE-TIMELINE). Reused by every stage.
+**NEW: App header.** 48 px (44 px phone) top bar on every stage. Left: Project menu button (symbol + title) and Save indicator; Undo/Redo; center (desktop/tablet): Stage bar; right: presence avatars, Invite, Search. No other controls; a header 20 rem wide or narrower, a short frame or a phone Editor link moves the right side into one menu (SCR-PHONE-TIMELINE). Reused by every stage.
 
 **NEW: Project menu.** Popover from the title: recent projects, Open, New, Project settings, Connect agent, Appearance, Help and feedback, Shortcuts. At 20 rem wide or narrower the header shows a separate More menu in place of people, Invite and Search (App header); the Project menu stays as above.
 
