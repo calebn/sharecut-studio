@@ -109,6 +109,10 @@ ACOUSTIC_CONFIRM_MIN_WINDOWS = 3
 _ACOUSTIC_METHODS = frozenset({"bleed_acoustic", "bleed_near_identity"})
 BLEED_IDENTITY_SEC = 1.0  # |bleed| below this → acoustic confirm (not blind identity)
 ACOUSTIC_MIN_PEAK = 0.05
+# A window's peak must also stand this many standard deviations above its other lags.
+# On real speech (lab_bleed and asr_gold fixtures), unrelated pairs reached z 8.8 with
+# raw peaks up to 0.14; real bleed scored z 13.5 to 17.7 in 3 to 5 s windows.
+ACOUSTIC_MIN_PEAK_Z = 10.0
 ACOUSTIC_FLOOR_SEC = 0.05  # |lag| below this → treat as synced
 ACOUSTIC_AGREE_SEC = 0.25  # |acoustic - bleed| must agree when both present
 ACOUSTIC_WINDOW_SEC = 8.0
@@ -801,6 +805,7 @@ def acoustic_clip_offset(
     starts: list[float] | None = None,
     source_starts: list[float] | None = None,
     min_peak: float = ACOUSTIC_MIN_PEAK,
+    min_peak_z: float = ACOUSTIC_MIN_PEAK_Z,
     source_shift_sec: float = 0.0,
     sample_rate: int = 8000,
     min_rms: float = 0.01,
@@ -898,6 +903,8 @@ def acoustic_clip_offset(
                 n_decode_error += 1
                 continue
             if result.correlation_peak < min_peak:
+                continue
+            if result.peak_z is None or result.peak_z < min_peak_z:
                 continue
             offsets.append(-float(result.offset_sec))
             peaks.append(float(result.correlation_peak))

@@ -31,12 +31,39 @@ _MAX_WAV_CHANNELS = 8
 _MAX_WAV_WINDOW_BYTES = 16 * 1024 * 1024
 
 
+# Lags within this of the peak are its main lobe, not background, when scoring the peak.
+PEAK_LOBE_SEC = 0.010
+
+
 @dataclass
 class AlignmentResult:
     reference: Path
     source: Path
     offset_sec: float
     correlation_peak: float
+    # How far the peak stands above the other lags, in their standard deviations.
+    # Chance peaks between unrelated speech reach 0.05 to 0.14 raw; this tells them apart.
+    peak_z: float | None = None
+
+
+def lag_peak_z(corr: np.ndarray, peak_idx: int, center_idx: int, *, lobe: int, n: int) -> float:
+    """(peak - mean) / std of the lags off the peak's lobe, within half the window.
+
+    Lags past half the window overlap too little to be comparable background, and lags
+    past the window are zero fill.
+    """
+    reach = max(1, n // 2)
+    lo = max(0, center_idx - reach)
+    hi = min(len(corr), center_idx + reach + 1)
+    background = np.concatenate(
+        (corr[lo : max(lo, peak_idx - lobe)], corr[min(hi, peak_idx + lobe + 1) : hi])
+    )
+    if background.size < 2:
+        return 0.0
+    spread = float(np.std(background))
+    if spread <= 0.0:
+        return 0.0
+    return (float(corr[peak_idx]) - float(np.mean(background))) / spread
 
 
 def _xcorr_lag_window(
@@ -421,12 +448,20 @@ def estimate_offset_from_arrays(
     lag_samples = peak_idx - center_idx
     offset_sec = -lag_samples / sample_rate
     peak = float(corr_window[peak_idx]) / n
+    peak_z = lag_peak_z(
+        corr_window,
+        peak_idx,
+        center_idx,
+        lobe=max(1, round(PEAK_LOBE_SEC * sample_rate)),
+        n=n,
+    )
 
     return AlignmentResult(
         reference=reference,
         source=source,
         offset_sec=offset_sec,
         correlation_peak=peak,
+        peak_z=peak_z,
     )
 
 

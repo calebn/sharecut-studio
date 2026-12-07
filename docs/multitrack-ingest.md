@@ -187,6 +187,10 @@ Lab evidence (Whisper word times; the guest lane is a gated call track, the host
 - **Mix.** With every tighten candidate applied (aggressive, review ones included) and the preview rendered, the whole premix is bit-identical to `origin/main`'s.
 - The remote speaker flags nothing: their pair with the host mic is scattered.
 
+#### Acoustic confirmation windows
+
+A waveform window confirms a lag only when its correlation peak clears the raw floor (`align.acoustic_min_peak`, `align.large_move_min_peak`) and also stands at least 10 standard deviations above the window's other lags. Unrelated speech reaches raw peaks of 0.05 to 0.14 by chance, so the raw floor alone moved lanes to chance lags. On the committed lab clips, 10 of 20 unrelated pairs passed the raw floor and none pass both; every clip with audible bleed still confirms.
+
 #### Human acceptance
 
 Human acceptance covers the current alignment plan as well as clip placement. A new plan, including a held acoustic candidate, needs a fresh review even when clip geometry is unchanged. If every acoustic confirmation window fails to decode, the large move remains an unconfirmed candidate held at identity for review.
