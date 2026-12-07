@@ -489,3 +489,50 @@ describe("areaRects", () => {
     ]);
   });
 });
+
+describe("placeAnchored beside the anchor", () => {
+  const view = { left: 0, top: 0, width: 1280, height: 800 };
+  const header = { left: 0, top: 200, right: 167, bottom: 272 };
+  const tip = { width: 200, height: 68 };
+  const side = { ...options, align: "start", prefer: "inline-end" } as const;
+
+  it("sits past the inline-end edge with its top on the anchor's top", () => {
+    expect(placeAnchored(header, tip, view, side)).toMatchObject({
+      left: header.right + GAP,
+      top: header.top,
+      side: "inline-end",
+    });
+  });
+
+  it("mirrors in a right-to-left document", () => {
+    const rtl = { left: 1113, top: 200, right: 1280, bottom: 272 };
+    expect(placeAnchored(rtl, tip, view, { ...side, rtl: true })).toMatchObject(
+      {
+        left: rtl.left - GAP - tip.width,
+        top: rtl.top,
+        side: "inline-end",
+      },
+    );
+  });
+
+  it("flips to inline-start when the end has no room", () => {
+    const edge = { left: 1000, top: 200, right: 1272, bottom: 272 };
+    expect(placeAnchored(edge, tip, view, side)).toMatchObject({
+      left: edge.left - GAP - tip.width,
+      side: "inline-start",
+    });
+  });
+
+  it("falls back to above, then below, when neither inline side has room", () => {
+    const tight = { left: 0, top: 200, right: 360, bottom: 272 };
+    const narrow = { left: 0, top: 0, width: 400, height: 800 };
+    expect(placeAnchored(tight, tip, narrow, side).side).toBe("above");
+  });
+
+  it("keeps the panel inside the viewport vertically", () => {
+    const low = { left: 0, top: 760, right: 167, bottom: 800 };
+    const placed = placeAnchored(low, tip, view, side);
+    expect(placed.side).toBe("inline-end");
+    expect(placed.top + tip.height).toBeLessThanOrEqual(view.height - EDGE);
+  });
+});

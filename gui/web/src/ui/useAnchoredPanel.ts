@@ -31,8 +31,8 @@ export type DialogAnchor = {
   exclusion?: AnchorExclusion;
   /** A value that moves the anchor without a scroll or resize, such as the seam time. */
   moves?: unknown;
-  /** The side tried first; below unless the subject asks to be covered less from above. */
-  prefer?: "below" | "above";
+  /** The side tried first; below unless the subject asks to be covered less from above, or beside it at its inline end. */
+  prefer?: "below" | "above" | "inline-end";
   /** Which edge of `ref` the panel lines up with; centered when left out. */
   align?: "start" | "center" | "end";
   clearTop?: () => number;
@@ -89,6 +89,9 @@ export function useAnchoredPanel(
       gap: 0.5 * rootPx,
       align,
       prefer,
+      rtl:
+        prefer === "inline-end" &&
+        getComputedStyle(anchorEl).direction === "rtl",
       clearTop: clearTop?.(),
     } as const;
     const excluded = areaRects(exclusion?.elements() ?? []);
@@ -113,6 +116,7 @@ export function useAnchoredPanel(
     panel.style.left = `${placed.left}px`;
     panel.style.top = `${placed.top}px`;
     panel.style.visibility = placed.covered ? "hidden" : "";
+    if (prefer === "inline-end") panel.dataset.side = placed.side;
     const caps = inlineSizeCaps(placed, size);
     if (caps) {
       panel.style.maxHeight = `${caps.maxHeight}px`;

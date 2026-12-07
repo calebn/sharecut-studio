@@ -6033,7 +6033,7 @@ button.sys-scope:hover {
 .sys-tip {
   position: fixed;
   inset-block-start: 0;
-  inset-inline-start: 0;
+  left: 0;
   z-index: var(--z-timeline-popover);
   display: flex;
   flex-direction: column;
@@ -6053,6 +6053,16 @@ button.sys-scope:hover {
   position: absolute;
   inset-block: calc(-1 * var(--space-3));
   inset-inline: 0;
+}
+
+.sys-tip[data-side="inline-end"]::before {
+  inset-block: 0;
+  inset-inline: calc(-1 * var(--space-3)) 0;
+}
+
+.sys-tip[data-side="inline-start"]::before {
+  inset-block: 0;
+  inset-inline: 0 calc(-1 * var(--space-3));
 }
 
 .sys-tip-title {
@@ -7712,23 +7722,21 @@ input.sys-edit-fix {
 
 @media (pointer: coarse) {
   .sys-track:not([data-form="phone"]) {
-    flex-direction: row;
-    align-items: center;
-    gap: var(--space-1);
     padding-inline: var(--space-1);
-  }
-
-  .sys-track:not([data-form="phone"]) .sys-track-main {
-    flex: 1;
-    min-inline-size: var(--touch-min);
-  }
-
-  .sys-track[data-form="default"] .sys-scrub {
-    display: none;
   }
 
   .sys-track-main {
     min-block-size: var(--touch-min);
+  }
+
+  .sys-track:not([data-form="phone"]) .sys-track-name {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+    white-space: normal;
   }
 
   .sys-track-controls {
@@ -7742,6 +7750,7 @@ input.sys-edit-fix {
   }
 
   .sys-track-controls .sys-scrub-box {
+    min-inline-size: var(--touch-min);
     min-block-size: var(--touch-min);
   }
 }
@@ -8598,17 +8607,31 @@ button.sys-presence-hit:focus-visible > .sys-presence-flag {
 }
 
 .sys-inspector-name {
+  --sys-name-h: var(--control-height);
+  --sys-name-pad: max(0rem, calc((var(--sys-name-h) - 1lh - 0.125rem) / 2));
   box-sizing: border-box;
   inline-size: 100%;
-  min-inline-size: 0;
-  min-block-size: var(--control-height);
-  padding: 0 var(--space-1);
+  min-inline-size: 6rem;
+  min-block-size: var(--sys-name-h);
+  max-block-size: calc(3lh + 2 * var(--sys-name-pad) + 0.125rem);
+  padding-block: var(--sys-name-pad);
+  padding-inline: var(--space-1);
   border: 1px solid transparent;
   border-radius: var(--radius-md);
   background: transparent;
   color: inherit;
   font: inherit;
-  text-overflow: ellipsis;
+  display: block;
+  field-sizing: content;
+  overflow-wrap: break-word;
+  overflow-y: auto;
+  resize: none;
+}
+
+@supports not (field-sizing: content) {
+  .sys-inspector-name {
+    overflow-y: hidden;
+  }
 }
 
 .sys-inspector-name:hover {
@@ -8763,7 +8786,10 @@ html[data-shell="phone"] .fade-shape > .ui-segmented > .ui-control {
 }
 
 .sys-inspector--phone[data-detent="half"] {
-  block-size: max(50%, min(18rem, calc(92% - 4rem)));
+  block-size: max(
+    50%,
+    min(calc(18rem + var(--sys-inspector-name-extra, 0rem)), calc(92% - 4rem))
+  );
 }
 
 .sys-inspector--phone[data-detent="half"] .sys-inspector-rows {
@@ -8916,9 +8942,12 @@ html[data-shell="phone"] .fade-shape > .ui-segmented > .ui-control {
   }
 
   .sys-inspector-toggle,
-  .sys-inspector-name,
   .sys-inspector-row {
     min-block-size: var(--touch-min);
+  }
+
+  .sys-inspector-name {
+    --sys-name-h: var(--touch-min);
   }
 }
 

@@ -363,7 +363,7 @@ describe("Tab after a words cut", () => {
     expect(tab().defaultPrevented).toBe(false);
   });
 
-  it("ends the chain on the Escape that dismisses an unselected seam tooltip", async () => {
+  it("closes an unselected seam tooltip on the first Escape and ends the chain on the next", async () => {
     const user = await startCut();
     act(() => {
       cutAway([0, 1], "h1");
@@ -406,6 +406,8 @@ describe("Tab after a words cut", () => {
 
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("tooltip")).toBeNull();
+    expect(state().afterCut).not.toBeNull();
+    await user.keyboard("{Escape}");
     expect(state().afterCut).toBeNull();
     expect(seam).toHaveFocus();
     expect(tab().defaultPrevented).toBe(false);

@@ -33,7 +33,7 @@ const meta: Meta<typeof TrackHeader> = {
       ...viewportStoryParameters.docs,
       description: {
         component:
-          "The left edge of a track (design-system element 16). Row one is the 28 px avatar in the track's colour with a ring that lights to the live level, and the name. Row two, shown on hover, on focus and whenever something is set, holds Mute (`volume-x`), Solo (`headphones`) and the level Scrub field. Muted shows a filled `volume-x` and greys the avatar and name; muted for you alone is dashed; a track silent only because another is soloed (an implied mute) is a dashed, unpressed Mute that says why; soloed shows a filled `headphones`. While the stem rebuilds the avatar's ring is hollow, and a `status` line gives the reason as the select button's tip and in its spoken facts. A track that clipped in playback shows a danger ring and a badge until the host clears the light. The wide form (280 px) is the desktop mixer: the level and a meter are always shown. The phone form is a 56 px column with the avatar alone and a badge for what is set; a tap selects the track and the mix lives in the Mix sheet. Drag anywhere on the header except its controls to reorder, or press Shift with Up or Down on the select button; the column owns the drop line. Every callback takes the track's `id` first. A guest hears the mix but cannot change the level or a mix mute, and can still solo and mute for themselves. Under a coarse pointer the default form is one 44 px row, small enough for the shortest lane: the select button, Mute and Solo are 44 px targets, always shown, and the level lives in the Mix sheet. The 280 px form keeps the level in that row. Mute and Solo are 32 px on a desktop.\n\n**Motion.** None. Controls appear without easing.",
+          "The left edge of a track (design-system element 16). Row one is the 28 px avatar in the track's colour with a ring that lights to the live level, and the name. Row two, shown on hover, on focus and whenever something is set, holds Mute (`volume-x`), Solo (`headphones`) and the level Scrub field. Muted shows a filled `volume-x` and greys the avatar and name; muted for you alone is dashed; a track silent only because another is soloed (an implied mute) is a dashed, unpressed Mute that says why; soloed shows a filled `headphones`. While the stem rebuilds the avatar's ring is hollow, and a `status` line gives the reason in the name's tip and in its spoken facts. A track that clipped in playback shows a danger ring and a badge until the host clears the light. The wide form (280 px) is the desktop mixer: the level and a meter are always shown. The phone form is a 56 px column with the avatar alone and a badge for what is set; a tap selects the track and the mix lives in the Mix sheet. Drag anywhere on the header except its controls to reorder, or press Shift with Up or Down on the select button; the column owns the drop line. Every callback takes the track's `id` first. A guest hears the mix but cannot change the level or a mix mute, and can still solo and mute for themselves. Under a coarse pointer row two is always shown below the name: Mute, Solo and the level, each a 44 px target, with the name on up to two lines; a lane too short for two 44 px rows puts Mute and Solo beside the name and the level in the Mix sheet. A name cut by the column shows in full in a tip on hover and keyboard focus; the tip hangs beside the column over its own track's lane, never over another header, and Escape closes it. Mute and Solo are 32 px on a desktop.\n\n**Motion.** None. Controls appear without easing.",
       },
     },
   },
@@ -64,6 +64,90 @@ export const Default: Story = {
     await expect(
       canvas.getByRole("spinbutton", { name: "Maya Okafor level" }),
     ).toHaveAttribute("aria-valuetext", "0.0 dB");
+    const select = canvas.getByRole("button", { name: "Maya Okafor" });
+    select.blur();
+    await userEvent.tab();
+    await expect(select).toHaveFocus();
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    await expect(within(document.body).queryByRole("tooltip")).toBeNull();
+  },
+};
+
+const LONG_NAME = "Dr. Alexandra Montgomery-Fitzgerald (host, studio mic)";
+
+const narrowColumn = (Story: () => React.JSX.Element) => (
+  <div style={{ inlineSize: "10.5rem", margin: "var(--space-5)" }}>
+    <Story />
+  </div>
+);
+
+export const LongName: Story = {
+  args: { name: LONG_NAME },
+  decorators: [narrowColumn],
+  play: async ({ canvasElement }) => {
+    const select = within(canvasElement).getByRole("button", {
+      name: LONG_NAME,
+    });
+    await expect(select.textContent).toBe(LONG_NAME);
+    if (canvasElement.getBoundingClientRect().width === 0) return;
+    await userEvent.hover(select);
+    await expect(
+      await within(document.body).findByRole("tooltip"),
+    ).toHaveTextContent(LONG_NAME);
+    await userEvent.keyboard("{Escape}");
+    await expect(within(document.body).queryByRole("tooltip")).toBeNull();
+    await userEvent.unhover(select);
+    await userEvent.tab();
+    await userEvent.tab({ shift: true });
+    await userEvent.tab();
+    await expect(
+      await within(document.body).findByRole("tooltip"),
+    ).toHaveTextContent(LONG_NAME);
+    await userEvent.tab();
+  },
+};
+
+export const LongNameWithStatus: Story = {
+  args: {
+    name: LONG_NAME,
+    rebuilding: true,
+    status: "Stem out of date: trim changed",
+  },
+  decorators: [narrowColumn],
+  play: async ({ canvasElement }) => {
+    const select = within(canvasElement).getByRole("button", {
+      name: LONG_NAME,
+    });
+    await userEvent.hover(select);
+    const tip = await within(document.body).findByRole("tooltip");
+    await expect(tip).toHaveTextContent(LONG_NAME);
+    await expect(tip).toHaveTextContent("Stem out of date: trim changed");
+    await userEvent.unhover(select);
+  },
+};
+
+export const RightToLeftName: Story = {
+  args: { name: "الدكتورة ألكسندرا مونتغمري فيتزجيرالد (المضيفة)" },
+  decorators: [
+    (Story) => (
+      <div
+        dir="rtl"
+        style={{ inlineSize: "10.5rem", margin: "var(--space-5)" }}
+      >
+        <Story />
+      </div>
+    ),
+  ],
+  play: async ({ canvasElement, args }) => {
+    const select = within(canvasElement).getByRole("button", {
+      name: args.name,
+    });
+    if (canvasElement.getBoundingClientRect().width === 0) return;
+    await userEvent.hover(select);
+    await expect(
+      await within(document.body).findByRole("tooltip"),
+    ).toHaveTextContent(args.name);
+    await userEvent.unhover(select);
   },
 };
 
@@ -148,10 +232,12 @@ export const StemOutOfDate: Story = {
     await expect(select).toHaveAccessibleDescription(
       "Rebuilding. Stem out of date: trim changed",
     );
-    await expect(select).toHaveAttribute(
-      "title",
-      "Stem out of date: trim changed",
-    );
+    await expect(select).not.toHaveAttribute("title");
+    await userEvent.hover(select);
+    await expect(
+      await within(document.body).findByRole("tooltip"),
+    ).toHaveTextContent("Stem out of date: trim changed");
+    await userEvent.unhover(select);
   },
 };
 

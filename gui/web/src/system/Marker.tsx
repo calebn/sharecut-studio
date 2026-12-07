@@ -142,7 +142,7 @@ export function Marker(props: MarkerProps) {
     children,
   } = props;
   const to = props.kind === "stack" ? undefined : props.to;
-  const { open, id, anchor, setAnchor, handlers } =
+  const { open, id, anchor, setAnchor, handlers, dismiss } =
     useHoverTip<HTMLButtonElement>();
   const lines = tipLines(props);
   const style = {
@@ -179,8 +179,8 @@ export function Marker(props: MarkerProps) {
         <Glyph {...props} />
       </button>
       {children}
-      {lines && open && anchor ? (
-        <HoverTip id={id} anchor={anchor}>
+      {lines && open ? (
+        <HoverTip id={id} anchor={anchor} onDismiss={dismiss}>
           <span className="sys-tip-title">{lines.title}</span>
           <span className="sys-tip-detail">{lines.time}</span>
         </HoverTip>

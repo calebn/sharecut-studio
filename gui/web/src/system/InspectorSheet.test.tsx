@@ -12,6 +12,7 @@ import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { expectNoA11yViolations } from "../test/a11y";
 import { type PageInterrupt, pageInterrupts } from "../test/pageInterrupts";
+import { FakeResizeObserver, stubResizeObserver } from "../test/resizeObserver";
 import {
   type InspectorCardProps,
   type InspectorPhoneProps,
@@ -295,6 +296,75 @@ describe("InspectorSheet card", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  it("asks the keyboard to say Done, not to start a new line", () => {
+    card({ onRename: vi.fn() });
+    expect(screen.getByRole("textbox", { name: "Name" })).toHaveAttribute(
+      "enterkeyhint",
+      "done",
+    );
+  });
+
+  it("folds a pasted line break to a space in the middle of the name and keeps the caret after it", () => {
+    card({ onRename: vi.fn() });
+    const field = screen.getByRole("textbox", {
+      name: "Name",
+    }) as HTMLTextAreaElement;
+    field.focus();
+    field.setSelectionRange(2, 2);
+    const event = new InputEvent("beforeinput", {
+      inputType: "insertFromPaste",
+      data: "A\nB",
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => {
+      field.dispatchEvent(event);
+    });
+    expect(event.defaultPrevented).toBe(true);
+    expect(field).toHaveValue("MaA Bya");
+    expect(field.selectionStart).toBe(5);
+    expect(field.selectionEnd).toBe(5);
+  });
+
+  it("leaves a paste with no line break to the browser", () => {
+    card({ onRename: vi.fn() });
+    const field = screen.getByRole("textbox", { name: "Name" });
+    const event = new InputEvent("beforeinput", {
+      inputType: "insertFromPaste",
+      data: "plain",
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => {
+      field.dispatchEvent(event);
+    });
+    expect(event.defaultPrevented).toBe(false);
+  });
+
+  it("commits on a line-break input, the way Android and input methods send Enter", () => {
+    const onRename = vi.fn();
+    card({ onRename });
+    const field = screen.getByRole("textbox", { name: "Name" });
+    fireEvent.change(field, { target: { value: "Sam" } });
+    const event = new InputEvent("beforeinput", {
+      inputType: "insertLineBreak",
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => {
+      field.dispatchEvent(event);
+    });
+    expect(event.defaultPrevented).toBe(true);
+    expect(onRename.mock.calls).toEqual([["Sam"]]);
+  });
+
+  it("folds U+2028 and NEL to a space, however they arrive", () => {
+    card({ onRename: vi.fn() });
+    const field = screen.getByRole("textbox", { name: "Name" });
+    fireEvent.change(field, { target: { value: "A\u2028B\u0085C" } });
+    expect(field).toHaveValue("A B C");
+  });
+
   it("leaves Enter and Escape to the input method while a composition is open", async () => {
     const onRename = vi.fn();
     const onClose = vi.fn();
@@ -381,6 +451,29 @@ describe("InspectorSheet phone", () => {
     const third = phone({ detent: "full" });
     fireEvent.click(grip(), { detail: 1 });
     expect(third.onDetentChange.mock.calls).toEqual([["half"]]);
+  });
+
+  it("lets the half height grow by what a wrapped name adds to its header", () => {
+    stubResizeObserver();
+    phone({ detent: "half", onRename: vi.fn() });
+    const sheet = screen.getByRole("dialog", { name: "Maya" });
+    const field = screen.getByRole("textbox", { name: "Name" });
+    field.style.minHeight = "44px";
+    let height = 62;
+    Object.defineProperty(field, "offsetHeight", { get: () => height });
+    act(() => {
+      FakeResizeObserver.of(field).fire(field);
+    });
+    expect(sheet.style.getPropertyValue("--sys-inspector-name-extra")).toBe(
+      "18px",
+    );
+    height = 44;
+    act(() => {
+      FakeResizeObserver.of(field).fire(field);
+    });
+    expect(sheet.style.getPropertyValue("--sys-inspector-name-extra")).toBe(
+      "0px",
+    );
   });
 
   it("leaves Enter and Escape in the Name field to the input method while a composition is open", () => {

@@ -11,9 +11,12 @@ import { muteButtonTitle } from "../tracks/trackMuteCopy";
 import type { MuteState } from "../utils/audio";
 import { clamp } from "../utils/math";
 import { useStableCallback } from "../utils/useStableCallback";
+import { useClippedText } from "./clippedText";
+import { HoverTip } from "./HoverTip";
 import { PersonAvatar } from "./Person";
 import { ScrubField } from "./ScrubField";
 import { SystemIcon } from "./SystemIcon";
+import { useHoverTip } from "./useHoverTip";
 
 export type TrackHeaderForm = "default" | "wide" | "phone";
 
@@ -46,7 +49,7 @@ export type TrackHeaderProps = {
   rebuilding?: boolean;
   /** The track clipped in playback and its light is still lit: a danger ring and a badge on the avatar. */
   clipped?: boolean;
-  /** Why the track reads as it does, such as the reasons a stem is out of date: spoken with the other facts and shown as the select button's tip. */
+  /** Why the track reads as it does, such as the reasons a stem is out of date: spoken with the other facts and shown in the name's tip. */
   status?: string;
   selected?: boolean;
   /** On the phone: a press on this header now opens the track's details (it is the only selected track and its sheet is closed). Spoken as a hint. */
@@ -103,6 +106,7 @@ export const TrackHeader = memo(function TrackHeader({
   onDragEnd,
 }: TrackHeaderProps) {
   const statusId = useId();
+  const shownStatus = status === "" ? undefined : status;
   const muted = mute === "saved" || mute === "listen";
   const facts = [
     mute === "saved" ? "Muted in the mix" : null,
@@ -112,11 +116,14 @@ export const TrackHeader = memo(function TrackHeader({
     rebuilding ? "Rebuilding" : null,
     clipped ? "Clipped in playback" : null,
     pressAgain ? "Press again for track details" : null,
-    status ?? null,
+    shownStatus ?? null,
   ].filter((fact) => fact !== null);
   const isSet = mute !== "off" || solo || level !== 0;
   const phone = form === "phone";
   const fromControl = useRef(false);
+  const nameRef = useRef<HTMLSpanElement>(null);
+  const tip = useHoverTip<HTMLDivElement>({ delayMs: 400 });
+  const cut = useClippedText(nameRef, tip.open, name);
   const commitLevel = useStableCallback((db: number) => onLevel(id, db));
 
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
@@ -139,6 +146,7 @@ export const TrackHeader = memo(function TrackHeader({
   return (
     <div
       className="sys-track"
+      ref={tip.setAnchor}
       {...anchorProps?.header}
       draggable={onDragStart ? true : undefined}
       onPointerDown={(event) => {
@@ -167,14 +175,21 @@ export const TrackHeader = memo(function TrackHeader({
         className="sys-track-main"
         aria-pressed={selected}
         aria-describedby={facts.length > 0 ? statusId : undefined}
-        title={status}
-        onClick={(event) =>
-          onSelect(id, event.shiftKey || event.ctrlKey || event.metaKey)
-        }
+        onPointerDown={(event) => {
+          if (event.currentTarget.contains(event.target as Node)) tip.dismiss();
+        }}
+        onPointerEnter={tip.handlers.onPointerEnter}
+        onPointerLeave={tip.handlers.onPointerLeave}
+        onFocus={tip.handlers.onFocus}
+        onBlur={tip.handlers.onBlur}
+        onClick={(event) => {
+          tip.dismiss();
+          onSelect(id, event.shiftKey || event.ctrlKey || event.metaKey);
+        }}
         onKeyDown={onKeyDown}
       >
         <span className="sys-track-avatar">
-          <PersonAvatar person={{ name, colorIndex }} size={28} />
+          <PersonAvatar person={{ name, colorIndex }} size={28} drawn />
           {clipped || (form !== "wide" && (muted || solo)) ? (
             <span
               className={
@@ -192,7 +207,32 @@ export const TrackHeader = memo(function TrackHeader({
             </span>
           ) : null}
         </span>
-        <span className={phone ? "sr-only" : "sys-track-name"}>{name}</span>
+        <span
+          ref={nameRef}
+          dir="auto"
+          data-cut={cut || undefined}
+          className={phone ? "sr-only" : "sys-track-name"}
+        >
+          {name}
+        </span>
+        {tip.open &&
+        reorder === undefined &&
+        (cut || shownStatus !== undefined) ? (
+          <HoverTip
+            id={tip.id}
+            anchor={tip.anchor}
+            onDismiss={tip.dismiss}
+            onShown={tip.onShown}
+            beside
+          >
+            <span className="sys-tip-title" dir="auto">
+              {name}
+            </span>
+            {shownStatus !== undefined ? (
+              <span className="sys-tip-detail">{shownStatus}</span>
+            ) : null}
+          </HoverTip>
+        ) : null}
       </button>
       {facts.length > 0 ? (
         <span id={statusId} className="sr-only">

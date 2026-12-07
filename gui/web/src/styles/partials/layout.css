@@ -29,7 +29,8 @@ html[data-shell] body {
 }
 
 /* A lane shorter than the header's two stacked rows (large text shrinks it to
-   3.25rem) puts mute and solo beside the name, as the coarse pointer does. */
+   3.25rem) puts mute and solo beside the name; a coarse pointer does the same
+   below 6rem. */
 @container track-row (max-height: 4rem) {
   .track-column-row > .sys-track:not([data-form="phone"]) {
     flex-direction: row;
@@ -50,6 +51,30 @@ html[data-shell] body {
   .track-column-row > .sys-track .sys-track-controls {
     opacity: 1;
     pointer-events: auto;
+  }
+}
+
+@media (pointer: coarse) {
+  @container track-row (max-height: 6rem) {
+    .track-column-row > .sys-track:not([data-form="phone"]) {
+      flex-direction: row;
+      align-items: center;
+      gap: var(--space-1);
+    }
+
+    .track-column-row > .sys-track:not([data-form="phone"]) .sys-track-main {
+      flex: 1;
+      min-inline-size: 0;
+    }
+
+    .track-column-row > .sys-track:not([data-form="phone"]) .sys-track-name {
+      display: block;
+      white-space: nowrap;
+    }
+
+    .track-column-row > .sys-track[data-form="default"] .sys-scrub {
+      display: none;
+    }
   }
 }
 

@@ -134,7 +134,8 @@ function Stack({
         {LANES.map((track) => (
           <div
             key={track.id}
-            style={{ display: "flex", blockSize: track.height }}
+            className="track-column-row"
+            style={{ blockSize: track.height }}
           >
             <TrackHeader
               id={track.id}

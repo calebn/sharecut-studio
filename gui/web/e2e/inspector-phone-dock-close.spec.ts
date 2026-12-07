@@ -127,7 +127,9 @@ async function expectHalfDetentGeometry(
     const header = el.querySelector<HTMLElement>(".sys-inspector-header");
     const headerRect = header?.getBoundingClientRect();
     const title = header?.querySelector<HTMLElement>(".sys-sheet-title");
-    const nameInput = title?.querySelector<HTMLInputElement>("input");
+    const nameInput = title?.querySelector<
+      HTMLInputElement | HTMLTextAreaElement
+    >("input, textarea");
     const nameEl = nameInput ?? title ?? null;
     const nameText = nameInput
       ? nameInput.value.trim()
