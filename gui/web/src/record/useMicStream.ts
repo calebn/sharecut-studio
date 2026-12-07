@@ -5,6 +5,7 @@ import {
   keeperAudioConstraints,
   keeperSettingsMatch,
 } from "./keeper/constraints";
+import { logMicEvent } from "./micDiagnostics";
 import { selectedMicMissing } from "./micPermission";
 
 export type MicStreamState = {
@@ -24,6 +25,9 @@ export type MicStreamState = {
   retry: () => void;
   restart: () => void;
 };
+
+const REACQUIRE_DELAY_MS = 500;
+const REACQUIRE_REFILL_MS = 30_000;
 
 function stopTracks(stream: MediaStream | null): void {
   stream?.getTracks().forEach((t) => t.stop());
@@ -59,6 +63,8 @@ export function useMicStream(
   const lostRef = useRef(false);
   const acquiringRef = useRef(false);
   const acquisitionGenerationRef = useRef(0);
+  const reacquireBudgetRef = useRef(1);
+  const reacquiringRef = useRef(false);
   const deviceRefreshGenerationRef = useRef(0);
   // Latched fallback: survives a failed acquisition and a disable; cleared only when an acquisition opens the requested id.
   const fellBackFromRef = useRef<string | null>(null);
@@ -89,6 +95,15 @@ export function useMicStream(
     let cancelled = false;
     let acquired: MediaStream | null = null;
     let onTrackEnded: (() => void) | null = null;
+    let onTrackMute: (() => void) | null = null;
+    let onTrackUnmute: (() => void) | null = null;
+    let reacquireTimer: ReturnType<typeof setTimeout> | undefined;
+    let refillTimer: ReturnType<typeof setTimeout> | undefined;
+    const reacquiring = reacquiringRef.current;
+    reacquiringRef.current = false;
+    if (!reacquiring) {
+      reacquireBudgetRef.current = 1;
+    }
     const mediaDevices = navigator.mediaDevices;
     const acquisitionGeneration = acquisitionGenerationRef.current + 1;
     acquisitionGenerationRef.current = acquisitionGeneration;
@@ -167,21 +182,65 @@ export function useMicStream(
         acquired = next;
         streamRef.current = next;
         const track = next.getAudioTracks()[0];
-        onTrackEnded = () => {
-          if (cancelled || streamRef.current !== next) {
-            return;
-          }
+        const markLost = () => {
           streamRef.current = null;
           setStream(null);
           lostRef.current = true;
           setLost(true);
           setPending(false);
         };
+        onTrackMute = () => logMicEvent({ event: "track-mute", track });
+        onTrackUnmute = () => logMicEvent({ event: "track-unmute", track });
+        onTrackEnded = () => {
+          if (cancelled || streamRef.current !== next) {
+            return;
+          }
+          clearTimeout(refillTimer);
+          logMicEvent({ event: "track-ended", track });
+          if (reacquireBudgetRef.current <= 0) {
+            logMicEvent({ event: "reacquire-exhausted", track });
+            markLost();
+            return;
+          }
+          reacquireBudgetRef.current -= 1;
+          streamRef.current = null;
+          setStream(null);
+          logMicEvent({ event: "reacquire-start" });
+          reacquireTimer = setTimeout(() => {
+            if (
+              cancelled ||
+              acquisitionGenerationRef.current !== acquisitionGeneration ||
+              acquiringRef.current
+            ) {
+              return;
+            }
+            reacquiringRef.current = true;
+            setRetryKey((key) => key + 1);
+          }, REACQUIRE_DELAY_MS);
+        };
+        track?.addEventListener?.("mute", onTrackMute);
+        track?.addEventListener?.("unmute", onTrackUnmute);
         track?.addEventListener?.("ended", onTrackEnded);
-        if (track?.readyState === "ended") {
-          onTrackEnded();
+        if (track?.readyState === "ended" || (reacquiring && track?.muted)) {
+          if (track?.readyState === "ended") {
+            logMicEvent({ event: "track-ended", track });
+          }
+          if (reacquiring) {
+            logMicEvent({
+              event: "reacquire-failed",
+              track,
+              error: track?.readyState === "ended" ? "ended" : "muted",
+            });
+          }
+          markLost();
           return;
         }
+        if (reacquiring) {
+          logMicEvent({ event: "reacquire-ok", track });
+        }
+        refillTimer = setTimeout(() => {
+          reacquireBudgetRef.current = 1;
+        }, REACQUIRE_REFILL_MS);
         const ok = keeperSettingsMatch(track?.getSettings());
         setSettingsWarning(ok ? null : KEEPER_SETTINGS_WARNING);
         setError(null);
@@ -196,6 +255,14 @@ export function useMicStream(
         void refreshDevices();
       } catch (err) {
         if (!cancelled) {
+          if (reacquiring) {
+            logMicEvent({
+              event: "reacquire-failed",
+              error: err instanceof Error ? err.name : "unknown",
+            });
+            lostRef.current = true;
+            setLost(true);
+          }
           setStream(null);
           setSettingsWarning(null);
           setErrorName(err instanceof Error ? err.name : null);
@@ -213,10 +280,17 @@ export function useMicStream(
     return () => {
       cancelled = true;
       mediaDevices?.removeEventListener?.("devicechange", onDeviceChange);
+      clearTimeout(reacquireTimer);
+      clearTimeout(refillTimer);
+      const endedTrack = acquired?.getAudioTracks()[0];
       if (onTrackEnded) {
-        acquired
-          ?.getAudioTracks()[0]
-          ?.removeEventListener?.("ended", onTrackEnded);
+        endedTrack?.removeEventListener?.("ended", onTrackEnded);
+      }
+      if (onTrackMute) {
+        endedTrack?.removeEventListener?.("mute", onTrackMute);
+      }
+      if (onTrackUnmute) {
+        endedTrack?.removeEventListener?.("unmute", onTrackUnmute);
       }
       stopTracks(acquired);
       if (streamRef.current === acquired) {

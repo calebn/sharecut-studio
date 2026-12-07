@@ -117,33 +117,33 @@ describe("useMicStream", () => {
 
   it("marks an active track loss and retries without reacting to stale tracks", async () => {
     let ended: (() => void) | undefined;
-    const firstTrack = {
+    const capture = (type: string, listener: () => void) => {
+      if (type === "ended") ended = listener;
+    };
+    const makeTrack = (addEventListener: typeof capture) => ({
       readyState: "live",
+      muted: false,
       stop: vi.fn(),
-      addEventListener: vi.fn((_type: string, listener: () => void) => {
-        ended = listener;
-      }),
+      addEventListener: vi.fn(addEventListener),
       removeEventListener: vi.fn(),
       getSettings: () => ({
         echoCancellation: false,
         autoGainControl: false,
         noiseSuppression: false,
       }),
-    };
-    const secondTrack = {
-      ...firstTrack,
-      addEventListener: vi.fn(),
-    };
-    const gum = vi
-      .fn()
-      .mockResolvedValueOnce({
-        getTracks: () => [firstTrack],
-        getAudioTracks: () => [firstTrack],
-      })
-      .mockResolvedValueOnce({
-        getTracks: () => [secondTrack],
-        getAudioTracks: () => [secondTrack],
+    });
+    const tracks = [
+      makeTrack(capture),
+      makeTrack(capture),
+      makeTrack(() => undefined),
+    ];
+    const gum = vi.fn();
+    for (const track of tracks) {
+      gum.mockResolvedValueOnce({
+        getTracks: () => [track],
+        getAudioTracks: () => [track],
       });
+    }
     vi.stubGlobal("navigator", {
       mediaDevices: {
         getUserMedia: gum,
@@ -153,10 +153,15 @@ describe("useMicStream", () => {
     const { result } = renderHook(() => useMicStream(true, ""));
     await waitFor(() => expect(result.current.stream).toBeTruthy());
     ended?.();
+    await waitFor(() => expect(gum).toHaveBeenCalledTimes(2), {
+      timeout: 2000,
+    });
+    await waitFor(() => expect(result.current.stream).toBeTruthy());
+    ended?.();
     await waitFor(() => expect(result.current.lost).toBe(true));
     expect(result.current.stream).toBeNull();
     result.current.retry();
-    await waitFor(() => expect(gum).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(gum).toHaveBeenCalledTimes(3));
     await waitFor(() => expect(result.current.lost).toBe(false));
     ended?.();
     expect(result.current.stream).not.toBeNull();
@@ -183,6 +188,7 @@ describe("useMicStream", () => {
         getTracks: () => [track],
         getAudioTracks: () => [track],
       })
+      .mockRejectedValueOnce(new Error("device still unavailable"))
       .mockRejectedValueOnce(new Error("device still unavailable"));
     vi.stubGlobal("navigator", {
       mediaDevices: {
@@ -194,7 +200,9 @@ describe("useMicStream", () => {
     await waitFor(() => expect(result.current.stream).toBeTruthy());
     ended?.();
     await waitFor(() => expect(result.current.lost).toBe(true));
+    expect(gum).toHaveBeenCalledTimes(2);
     result.current.retry();
+    await waitFor(() => expect(gum).toHaveBeenCalledTimes(3));
     await waitFor(() => expect(result.current.error).toMatch(/unavailable/));
     expect(result.current.lost).toBe(true);
     expect(result.current.stream).toBeNull();
@@ -445,8 +453,9 @@ describe("useMicStream", () => {
     const { result } = renderHook(() => useMicStream(true, "usb-mic"));
     await waitFor(() => expect(result.current.stream).toBeTruthy());
     ended?.();
-    await waitFor(() => expect(result.current.lost).toBe(true));
-    result.current.retry();
+    await waitFor(() => expect(gum).toHaveBeenCalledTimes(3), {
+      timeout: 2000,
+    });
     await waitFor(() => expect(result.current.stream).toBeTruthy());
     expect(gum).toHaveBeenNthCalledWith(2, keeperAudioConstraints("usb-mic"));
     expect(gum).toHaveBeenNthCalledWith(3, keeperAudioConstraints());
@@ -497,9 +506,9 @@ describe("useMicStream", () => {
     const { result } = renderHook(() => useMicStream(true, ""));
     await waitFor(() => expect(result.current.stream).toBeTruthy());
     ended?.();
-    await waitFor(() => expect(result.current.lost).toBe(true));
-    result.current.retry();
-    await waitFor(() => expect(gum).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(gum).toHaveBeenCalledTimes(2), {
+      timeout: 2000,
+    });
     result.current.retry();
     result.current.retry();
     expect(gum).toHaveBeenCalledTimes(2);
@@ -1097,5 +1106,210 @@ describe("microphone acquisition ownership", () => {
     await act(async () => hung.resolve(old.stream));
     expect(old.track.stop).toHaveBeenCalledOnce();
     expect(result.current.stream).toBe(fresh.stream);
+  });
+});
+
+describe("bounded re-acquire after the track ends", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  function microphone(overrides: { muted?: boolean } = {}) {
+    const listeners = new Map<string, () => void>();
+    const track = {
+      readyState: "live",
+      muted: overrides.muted ?? false,
+      stop: vi.fn(),
+      addEventListener: vi.fn((type: string, listener: () => void) => {
+        listeners.set(type, listener);
+      }),
+      removeEventListener: vi.fn(),
+      getSettings: () => ({
+        echoCancellation: false,
+        autoGainControl: false,
+        noiseSuppression: false,
+      }),
+    };
+    const stream = {
+      getTracks: () => [track],
+      getAudioTracks: () => [track],
+    } as unknown as MediaStream;
+    return {
+      stream,
+      end: () => {
+        track.readyState = "ended";
+        listeners.get("ended")?.();
+      },
+    };
+  }
+
+  async function mount(gum: ReturnType<typeof vi.fn>, deviceId = "") {
+    vi.useFakeTimers();
+    vi.stubGlobal("navigator", {
+      mediaDevices: {
+        getUserMedia: gum,
+        enumerateDevices: vi.fn(async () => []),
+      },
+    });
+    const hook = renderHook(() => useMicStream(true, deviceId));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    return hook;
+  }
+
+  const advance = (ms: number) =>
+    act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+
+  it("opens one getUserMedia with the same constraints 500 ms after ended", async () => {
+    const first = microphone();
+    const second = microphone();
+    const gum = vi
+      .fn()
+      .mockResolvedValueOnce(first.stream)
+      .mockResolvedValueOnce(second.stream);
+    const { result } = await mount(gum, "usb-mic");
+    act(() => first.end());
+    await advance(499);
+    expect(gum).toHaveBeenCalledTimes(1);
+    expect(result.current.lost).toBe(false);
+    await advance(1);
+    expect(gum).toHaveBeenCalledTimes(2);
+    expect(gum).toHaveBeenNthCalledWith(2, keeperAudioConstraints("usb-mic"));
+    expect(result.current.stream).toBe(second.stream);
+    expect(result.current.lost).toBe(false);
+  });
+
+  it("reads pending while the re-acquire is in flight", async () => {
+    const first = microphone();
+    const hold = deferred<MediaStream>();
+    const gum = vi
+      .fn()
+      .mockResolvedValueOnce(first.stream)
+      .mockReturnValueOnce(hold.promise);
+    const { result } = await mount(gum);
+    act(() => first.end());
+    await advance(500);
+    expect(result.current.pending).toBe(true);
+    expect(result.current.lost).toBe(false);
+  });
+
+  it("reports lost on a second ended inside 30 s and never calls a third time", async () => {
+    const first = microphone();
+    const second = microphone();
+    const gum = vi
+      .fn()
+      .mockResolvedValueOnce(first.stream)
+      .mockResolvedValueOnce(second.stream);
+    const { result } = await mount(gum);
+    act(() => first.end());
+    await advance(500);
+    await advance(29_000);
+    act(() => second.end());
+    expect(result.current.lost).toBe(true);
+    expect(result.current.stream).toBeNull();
+    await advance(5000);
+    expect(gum).toHaveBeenCalledTimes(2);
+  });
+
+  it("refills the budget once the new track stays live for 30 s", async () => {
+    const first = microphone();
+    const second = microphone();
+    const third = microphone();
+    const gum = vi
+      .fn()
+      .mockResolvedValueOnce(first.stream)
+      .mockResolvedValueOnce(second.stream)
+      .mockResolvedValueOnce(third.stream);
+    const { result } = await mount(gum);
+    act(() => first.end());
+    await advance(500);
+    await advance(30_000);
+    act(() => second.end());
+    await advance(500);
+    expect(gum).toHaveBeenCalledTimes(3);
+    expect(result.current.stream).toBe(third.stream);
+    expect(result.current.lost).toBe(false);
+  });
+
+  it("reports lost when the re-acquire is refused with NotAllowedError", async () => {
+    const first = microphone();
+    const denied = new Error("denied");
+    denied.name = "NotAllowedError";
+    const gum = vi
+      .fn()
+      .mockResolvedValueOnce(first.stream)
+      .mockRejectedValueOnce(denied);
+    const { result } = await mount(gum);
+    act(() => first.end());
+    await advance(500);
+    expect(result.current.lost).toBe(true);
+    expect(result.current.errorName).toBe("NotAllowedError");
+    expect(result.current.stream).toBeNull();
+    await advance(5000);
+    expect(gum).toHaveBeenCalledTimes(2);
+  });
+
+  it("reports lost when the new track is already ended or muted", async () => {
+    const first = microphone();
+    const muted = microphone({ muted: true });
+    const gum = vi
+      .fn()
+      .mockResolvedValueOnce(first.stream)
+      .mockResolvedValueOnce(muted.stream);
+    const { result } = await mount(gum);
+    act(() => first.end());
+    await advance(500);
+    expect(result.current.lost).toBe(true);
+    expect(result.current.stream).toBeNull();
+  });
+
+  it("makes no call when the mic is disabled during the 500 ms timer", async () => {
+    const first = microphone();
+    const gum = vi.fn().mockResolvedValueOnce(first.stream);
+    vi.useFakeTimers();
+    vi.stubGlobal("navigator", {
+      mediaDevices: {
+        getUserMedia: gum,
+        enumerateDevices: vi.fn(async () => []),
+      },
+    });
+    const { rerender } = renderHook(
+      ({ enabled }) => useMicStream(enabled, ""),
+      { initialProps: { enabled: true } },
+    );
+    await advance(0);
+    act(() => first.end());
+    rerender({ enabled: false });
+    await advance(2000);
+    expect(gum).toHaveBeenCalledTimes(1);
+  });
+
+  it("refills the budget on a user retry", async () => {
+    const first = microphone();
+    const second = microphone();
+    const third = microphone();
+    const fourth = microphone();
+    const gum = vi
+      .fn()
+      .mockResolvedValueOnce(first.stream)
+      .mockResolvedValueOnce(second.stream)
+      .mockResolvedValueOnce(third.stream)
+      .mockResolvedValueOnce(fourth.stream);
+    const { result } = await mount(gum);
+    act(() => first.end());
+    await advance(500);
+    act(() => second.end());
+    expect(result.current.lost).toBe(true);
+    act(() => result.current.retry());
+    await advance(0);
+    expect(result.current.stream).toBe(third.stream);
+    act(() => third.end());
+    await advance(500);
+    expect(gum).toHaveBeenCalledTimes(4);
+    expect(result.current.stream).toBe(fourth.stream);
   });
 });

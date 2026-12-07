@@ -907,7 +907,12 @@ When a guest's or producer's last socket closes, the server waits
 
 An involuntary microphone loss is distinct from an intentional track stop: the
 browser `ended` event freezes the current keeper segment and clears the live
-stream. The host and guest show the persistent room alert "Your mic stopped." with a
+stream. `useMicStream` first tries one silent re-acquire 500 ms after `ended` with the same
+constraints; a second `ended` inside 30 s, any refusal, or a new track that is muted or
+already ended raises the alert, and a user retry refills the single try. Keeper and room tone
+share one audio context per stream (`subscribeMicPcm`), and `window.__SHARECUT_MIC_LOG`
+holds the last 100 mic events for Safari Web Inspector. The host and guest show the
+persistent room alert "Your mic stopped." with a
 **Reconnect mic** action; a failed retry keeps the alert. The room clock keeps
 following the shared take throughout, and the alert clears only after a live
 microphone stream is restored. After Stop the mic-loss alert
