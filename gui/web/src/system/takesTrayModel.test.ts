@@ -149,6 +149,48 @@ describe("takeRow", () => {
     });
   });
 
+  it("names who has a problem on the collapsed row, before the clips", () => {
+    expect(
+      takeRow(
+        take({
+          lengthSec: 10,
+          people: [
+            { person: MAYA, line: { kind: "not-recorded", theirs: true } },
+            {
+              person: JON,
+              line: {
+                kind: "partly-saved",
+                keptSec: 4,
+                takeSec: 11,
+                theirs: true,
+              },
+              clipTimes: ["00:05"],
+            },
+          ],
+        }),
+      ).detail,
+    ).toBe(
+      "0:10 · 2 people · Maya Okafor: nothing recorded, Jon: part missing · Jon clipped 1 time",
+    );
+  });
+
+  it("keeps a guest's own not-recorded line off the row summary", () => {
+    expect(
+      takeRow(
+        take({
+          people: [{ person: MAYA, line: { kind: "not-recorded" } }],
+        }),
+      ).detail,
+    ).toBe("14:32 · 1 person");
+  });
+
+  it("rounds a stopped take's length to the second the lines use, and floors a live one", () => {
+    expect(takeRow(take({ lengthSec: 10.6 })).detail).toBe("0:11 · 2 people");
+    expect(takeRow(take({ lengthSec: 10.6, live: true })).detail).toBe(
+      "Recording · 0:10 · 2 people",
+    );
+  });
+
   it("names each person who clipped on the row, and says nothing for a clean take", () => {
     expect(
       takeRow(

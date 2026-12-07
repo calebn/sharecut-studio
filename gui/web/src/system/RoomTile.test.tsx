@@ -302,6 +302,11 @@ describe("saving ring", () => {
     expect(
       container.querySelector(".sys-room-saving-mark--warning"),
     ).toHaveTextContent("!");
+    rerender(<RoomTile {...live({ saving: "not-recorded" })} />);
+    expect(container.querySelector(".sys-room-saving--danger")).not.toBeNull();
+    expect(
+      container.querySelector(".sys-room-saving-mark--danger"),
+    ).toHaveTextContent("!");
   });
 });
 

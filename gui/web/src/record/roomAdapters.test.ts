@@ -324,10 +324,12 @@ describe("hostRoomPhase with a person who kept part of a take", () => {
       kind: "incomplete",
       savedPeople: 1,
       totalPeople: 2,
+      problems: "Bo: part missing",
     });
     expect(roomPillRendering(phase)).toEqual({
       state: "needs-you",
       text: "Saved 1 of 2",
+      hint: "Bo: part missing",
     });
   });
 
@@ -374,6 +376,7 @@ describe("hostRoomPhase with a person who recorded nothing", () => {
       kind: "incomplete",
       savedPeople: 1,
       totalPeople: 2,
+      problems: "Bo: nothing recorded",
     });
   });
 
@@ -383,8 +386,13 @@ describe("hostRoomPhase with a person who recorded nothing", () => {
         kind: "incomplete",
         savedPeople: 1,
         totalPeople: 2,
+        problems: "Bo: nothing recorded",
       }),
-    ).toEqual({ state: "needs-you", text: "Saved 1 of 2" });
+    ).toEqual({
+      state: "needs-you",
+      text: "Saved 1 of 2",
+      hint: "Bo: nothing recorded",
+    });
   });
 
   it("keeps saving while another person's upload is still arriving", () => {
@@ -399,7 +407,12 @@ describe("hostRoomPhase with a person who recorded nothing", () => {
   it("is incomplete with nothing saved when nobody recorded", () => {
     expect(
       hostRoomPhase(stoppedWith({ p_host: 0, p_g: 0 }), { segments: [] }),
-    ).toEqual({ kind: "incomplete", savedPeople: 0, totalPeople: 2 });
+    ).toEqual({
+      kind: "incomplete",
+      savedPeople: 0,
+      totalPeople: 2,
+      problems: "Hana: nothing recorded, Bo: nothing recorded",
+    });
   });
 
   it("does not read a person who has not reported yet as not recorded", () => {

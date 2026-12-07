@@ -10,13 +10,14 @@ export function RoomStatusPill({
   /** The Stage bar's badge form: the live clock alone, "Paused" without it. */
   compact?: boolean;
 }) {
-  const { state, text, progress } = roomPillRendering(phase, compact);
+  const { state, text, progress, hint } = roomPillRendering(phase, compact);
   return (
     <StatusPill
       state={state}
       text={text}
       progress={progress}
       compact={compact}
+      hint={hint}
     />
   );
 }

@@ -82,6 +82,19 @@ function clipSummary(people: readonly TakePersonInput[]): string | null {
   return names.length > 0 ? names.join(", ") : null;
 }
 
+function problemSummary(people: readonly TakePersonInput[]): string | null {
+  const names = people.flatMap((entry) => {
+    const { line } = entry;
+    if (line.kind === "not-recorded" && line.theirs) {
+      return [`${entry.person.name}: nothing recorded`];
+    }
+    return line.kind === "partly-saved" && line.theirs
+      ? [`${entry.person.name}: part missing`]
+      : [];
+  });
+  return names.length > 0 ? names.join(", ") : null;
+}
+
 export function takeLine(entry: TakePersonInput): TakeLine {
   const { line } = entry;
   const clips = clipText(entry);
@@ -178,15 +191,16 @@ export function takeRow(take: TakeInput): TakeRow {
   const lines = take.people.map(takeLine);
   const live = take.live === true;
   const { state, progress } = aggregate(lines, live);
-  const length = clockText(take.lengthSec);
+  const length = clockText(live ? take.lengthSec : Math.round(take.lengthSec));
   const people = plural(take.people.length, "person", "people");
   const clips = live ? null : clipSummary(take.people);
+  const problems = live ? null : problemSummary(take.people);
   return {
     id: take.id,
     title: `Take ${take.number}`,
     detail: live
       ? `Recording · ${length} · ${people}`
-      : [length, people, clips].filter(Boolean).join(" · "),
+      : [length, people, problems, clips].filter(Boolean).join(" · "),
     state,
     progress,
     hear: state === "done",

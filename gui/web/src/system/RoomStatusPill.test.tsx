@@ -125,4 +125,21 @@ describe("RoomStatusPill", () => {
     expect(clockText(3723)).toBe("1:02:03");
     expect(clockText(-5)).toBe("0:00");
   });
+
+  it("carries the reason for an incomplete save in the pill's title and accessible name", () => {
+    render(
+      <RoomStatusPill
+        phase={{
+          kind: "incomplete",
+          savedPeople: 1,
+          totalPeople: 2,
+          problems: "Ava: nothing recorded",
+        }}
+      />,
+    );
+    expect(
+      screen.getByText("Saved 1 of 2").closest(".sys-pill"),
+    ).toHaveAttribute("title", "Ava: nothing recorded");
+    expect(screen.getByText(", Ava: nothing recorded")).toHaveClass("sr-only");
+  });
 });

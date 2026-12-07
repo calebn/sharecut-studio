@@ -9,6 +9,8 @@ export type StatusPillProps = {
   progress?: number;
   /** Tighter padding, for a badge inside another control. */
   compact?: boolean;
+  /** Why the text reads as it does: the title, and read out after the text. */
+  hint?: string;
 };
 
 /** A short persistent state: glyph and text. The glyph shape differs per state. */
@@ -17,14 +19,17 @@ export function StatusPill({
   text,
   progress,
   compact,
+  hint,
 }: StatusPillProps) {
   return (
     <span
       className={`sys-pill${compact ? " sys-pill--compact" : ""}`}
       data-state={state}
+      title={hint}
     >
       <StatusGlyph state={state} progress={progress} size={14} />
       <span className="sys-pill-text">{text}</span>
+      {hint ? <span className="sr-only">{`, ${hint}`}</span> : null}
     </span>
   );
 }
