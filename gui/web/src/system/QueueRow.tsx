@@ -147,10 +147,15 @@ export function QueueRow({
           </>
         ) : null}
         <span className="sys-queue-meta">
-          {timeContext ? (
-            <span className="sr-only">{`${timeContext},`}</span>
-          ) : null}
-          {time !== undefined ? (
+          {time !== undefined && timeContext ? (
+            <>
+              {/* One text node, so the name reads "Take 2, 0:10" in every engine. */}
+              <span className="sr-only">{`${timeContext}, ${time}`}</span>
+              <span className="sys-mono sys-queue-time" aria-hidden="true">
+                {time}
+              </span>
+            </>
+          ) : time !== undefined ? (
             <span className="sys-mono sys-queue-time">{time}</span>
           ) : (
             <span className="sr-only">session comment</span>
