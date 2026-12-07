@@ -3452,7 +3452,7 @@ dependencies = [
  "tauri-plugin-updater",
  "url",
  "webview2-com",
- "windows",
+ "windows-core",
 ]
 
 [[package]]

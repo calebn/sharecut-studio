@@ -59,7 +59,7 @@ fn install_windows(webview: tauri::webview::PlatformWebview, engine_port: Arc<Mu
 fn decide_windows(
     args: webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2PermissionRequestedEventArgs,
     engine_port: &Arc<Mutex<Option<u16>>>,
-) -> windows::core::Result<()> {
+) -> windows_core::Result<()> {
     use webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_PERMISSION_STATE_DENY;
 
     match decide_windows_inner(&args, engine_port) {
@@ -77,7 +77,7 @@ fn decide_windows(
 fn decide_windows_inner(
     args: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2PermissionRequestedEventArgs,
     engine_port: &Arc<Mutex<Option<u16>>>,
-) -> windows::core::Result<()> {
+) -> windows_core::Result<()> {
     use sharecut::{decide_webview_media, WebviewMediaDecision, WebviewMediaKind};
     use webview2_com::{
         take_pwstr,
@@ -86,7 +86,7 @@ fn decide_windows_inner(
             COREWEBVIEW2_PERMISSION_STATE_ALLOW, COREWEBVIEW2_PERMISSION_STATE_DENY,
         },
     };
-    use windows::core::PWSTR;
+    use windows_core::PWSTR;
 
     let mut kind = COREWEBVIEW2_PERMISSION_KIND::default();
     let mut uri = PWSTR::null();
