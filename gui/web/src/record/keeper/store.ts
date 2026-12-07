@@ -55,12 +55,7 @@ export type ByteSink = {
   modifiedAt?(path: string): Promise<number | null>;
   /** Lazy direct children only; maintenance never loads a full inventory. */
   entries?(path: string): AsyncIterable<KeeperDirectoryEntry>;
-  /**
-   * Replace the leading bytes of an existing file in place and truncate it to
-   * `byteLength` without copying the rest. The worker truncates first, so a
-   * crash leaves the file untouched, truncated, or rewritten, and never longer
-   * than `byteLength`. The `createWritable` fallback is atomic.
-   */
+  /** Replace the leading bytes of an existing file and truncate it to `byteLength`. */
   rewriteHeader?(
     path: string,
     header: Uint8Array,
