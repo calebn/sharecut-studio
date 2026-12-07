@@ -183,7 +183,7 @@ const AXIS_LOOPS: Record<string, { loops: number; reason: string }> = {
   "snap-magnet.spec.ts": {
     loops: 2,
     reason:
-      "the magnet's pressed cue contrast differs per theme, and its fit inside the 48 px corner cell is measured at 150% and 200% text, so both axes are the subject (#4947)",
+      "both loops are text-size loops, one on the touch phones and one on desktop, that measure the magnet's fit inside the corner cell and its clearance from track 1 at the 24 and 32 px roots (150% and 200% text), where the root size is the subject (#4947)",
   },
   "stage-shell.spec.ts": {
     loops: 1,
