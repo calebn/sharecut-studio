@@ -685,7 +685,7 @@ test(`at ${at(PHONE)} axe finds nothing in the landed header of the three roles,
 const DEVELOP: Record<string, Record<string, Rect>> = {
   "host phone": {
     bar: { x: 0, y: 0, w: 390, h: 45 },
-    project: { x: 8, y: 0, w: 150, h: 44 },
+    project: { x: 8, y: 0, w: 122, h: 44 },
     undo: { x: 182, y: 0, w: 44, h: 44 },
     redo: { x: 226, y: 0, w: 44, h: 44 },
   },

@@ -264,9 +264,9 @@ test("tablet unreadable save indicator names the failure and the Review queue Re
     const page = await context.newPage();
     await page.addInitScript(failedSaveInit);
     await openProject(page, e2eProjectPath);
-    const status = page.getByRole("group", { name: "Save status" });
+    const status = saveStatus(page);
     await expect(status).toBeVisible();
-    await expect(status.getByRole("alert")).toContainText("Save failed");
+    await expect(status).toContainText("Save failed");
     const { scrollHeight, clientHeight } = await headerScroll(
       page.locator(".stage-frame-header"),
     );
@@ -326,11 +326,7 @@ for (const state of ["saved", "failed"] as const) {
       await page.addInitScript(failedSaveInit);
     }
     await openProject(page, e2eProjectPath);
-    await expect(
-      state === "failed"
-        ? page.getByRole("group", { name: "Save status" })
-        : saveStatus(page),
-    ).toBeVisible();
+    await expect(saveStatus(page)).toBeVisible();
     const { scrollHeight, clientHeight } = await headerScroll(
       page.locator(".stage-frame-header"),
     );

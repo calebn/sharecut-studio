@@ -9,6 +9,16 @@ const failedSaveInit = () => {
   };
 };
 
+const saveLight = (page: Page) =>
+  page.locator(".sys-app-header-host .sys-save-btn").first();
+
+async function openPopover(page: Page) {
+  await saveLight(page).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
 async function openPhone(
   page: Page,
   {
@@ -36,25 +46,30 @@ test.describe("phone save attention", () => {
     hasTouch: true,
   });
 
-  test("a Failed save keeps Retry in the header and the stage reachable", async ({
+  test("a Failed save is a 44 px button whose popover offers Retry, and the stage is reachable", async ({
     page,
   }) => {
     await openPhone(page, { failed: true });
-    const status = page.getByRole("group", { name: "Save status" });
-    await expect(status).toBeVisible();
-    const retry = status.getByRole("button", { name: /^Retry/ });
+    const light = saveLight(page);
+    await expect(light).toBeVisible();
+    await expect(light).toHaveAccessibleName("Save failed");
+    const lightBox = (await light.boundingBox())!;
+    expect(lightBox.width).toBeGreaterThanOrEqual(44);
+    expect(lightBox.height).toBeGreaterThanOrEqual(44);
+    await expect(
+      page.locator(".sys-app-header-host").getByRole("button", {
+        name: /^Retry/,
+      }),
+    ).toHaveCount(0);
+    const dialog = await openPopover(page);
+    await expect(light).toHaveAttribute("aria-expanded", "true");
+    const retry = dialog.getByRole("button", { name: "Retry", exact: true });
     await expect(retry).toBeVisible();
     const box = (await retry.boundingBox())!;
-    const hit = await retry.evaluate((element) => {
-      const rect = element.getBoundingClientRect();
-      const at = document.elementFromPoint(
-        rect.x + rect.width / 2,
-        rect.y + rect.height / 2,
-      );
-      return at === element || (at !== null && element.contains(at));
-    });
-    expect(hit, "Retry takes a tap").toBe(true);
     expect(box.y + box.height).toBeLessThanOrEqual(667);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(light).toBeFocused();
     await goToStage(page, "review");
     await expect(page.getByRole("main", { name: "Review" })).toBeVisible();
   });
@@ -200,11 +215,14 @@ async function retryKeepsTheStage(
   const before = sent;
   failing = false;
   const resent = page.waitForRequest(COMMAND, { timeout: 10000 });
-  await status.getByRole("button", { name: /^Retry/ }).click();
+  const dialog = await openPopover(page);
+  await dialog.getByRole("button", { name: "Retry", exact: true }).click();
   await resent;
+  await expect(dialog).toBeHidden();
   await expect(activeStage(page)).toContainText("Edit");
   expect(sent, "Retry sends the kept change again").toBeGreaterThan(before);
   await expect(status).toContainText("Saved", { timeout: 15000 });
+  await expect(saveLight(page)).toBeFocused();
   await expect(activeStage(page)).toContainText("Edit");
   await expect(page.getByRole("main", { name: "Edit" })).toBeVisible();
   const restored = page.waitForResponse(COMMAND, { timeout: 15000 });
@@ -312,9 +330,90 @@ test.describe("A failed save never overflows the header", () => {
       const roomy = width / root >= 26;
       if (roomy && width < 700) expect(fit.wordsWidth).toBeGreaterThan(20);
       if (width / root < 26) expect(fit.wordsWidth).toBeLessThan(5);
-      await expect(
-        status.getByRole("button", { name: /^Retry/ }),
-      ).toBeVisible();
+      await expect(saveLight(page)).toBeVisible();
+      const dialog = await openPopover(page);
+      const retry = dialog.getByRole("button", { name: "Retry", exact: true });
+      await expect(retry).toBeInViewport();
     });
   }
+});
+
+const TOUCH_SIZES = [
+  { width: 390, height: 844, root: 16 },
+  { width: 390, height: 844, root: 32 },
+  { width: 320, height: 568, root: 32 },
+];
+
+test.describe("The save light is a 44 px button on a phone", () => {
+  test.use({ isMobile: true, hasTouch: true });
+
+  for (const { width, height, root } of TOUCH_SIZES) {
+    test(`${width}x${height} at ${root}px text, failed and saved`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height });
+      await openPhone(page, { failed: true, rootPx: root });
+      for (const name of ["Save failed"]) {
+        const light = saveLight(page);
+        await expect(light).toHaveAccessibleName(name);
+        const box = (await light.boundingBox())!;
+        expect(box.width).toBeGreaterThanOrEqual(44);
+        expect(box.height).toBeGreaterThanOrEqual(44);
+      }
+      const dialog = await openPopover(page);
+      const overflow = await page.evaluate(() => ({
+        header:
+          document.querySelector(".sys-app-header-host")!.scrollWidth >
+          document.querySelector(".sys-app-header-host")!.clientWidth,
+        page:
+          document.documentElement.scrollWidth >
+          document.documentElement.clientWidth,
+      }));
+      expect(overflow).toEqual({ header: false, page: false });
+      const panel = (await dialog.boundingBox())!;
+      expect(panel.x).toBeGreaterThanOrEqual(0);
+      expect(panel.x + panel.width).toBeLessThanOrEqual(width + 0.5);
+      await page.keyboard.press("Escape");
+      await expect(saveLight(page)).toBeFocused();
+    });
+
+    test(`${width}x${height} at ${root}px text, saved`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await openPhone(page, { failed: false, rootPx: root });
+      const light = saveLight(page);
+      await expect(light).toHaveAccessibleName("Saved");
+      const box = (await light.boundingBox())!;
+      expect(box.width).toBeGreaterThanOrEqual(44);
+      expect(box.height).toBeGreaterThanOrEqual(44);
+      const pageScrolls = await page.evaluate(
+        () =>
+          document.documentElement.scrollWidth >
+          document.documentElement.clientWidth,
+      );
+      expect(pageScrolls).toBe(false);
+    });
+  }
+});
+
+test.describe("Download a copy of the project file", () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  test("hands the host the saved project file as JSON of version 2.10", async ({
+    page,
+  }) => {
+    await openProject(page, e2eProjectPath, { stage: "edit" });
+    await expect(saveLight(page)).toHaveAccessibleName("Saved");
+    const dialog = await openPopover(page);
+    const downloading = page.waitForEvent("download");
+    await dialog.getByRole("button", { name: "Download a copy" }).click();
+    const download = await downloading;
+    expect(download.suggestedFilename()).toMatch(
+      /^[A-Za-z0-9._-]+-\d{4}-\d{2}-\d{2}-\d{4}\.sharecut$/,
+    );
+    const stream = await download.createReadStream();
+    const chunks: Buffer[] = [];
+    for await (const chunk of stream) chunks.push(chunk as Buffer);
+    const saved = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    expect(saved.version).toBe("2.10");
+  });
 });

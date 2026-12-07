@@ -606,7 +606,6 @@ test.describe("header stage labels: busy header states on a tablet", () => {
     label: string,
     options: {
       labelsFrom: number;
-      download?: boolean;
       below?: readonly string[];
     },
   ): Promise<void> {
@@ -631,19 +630,6 @@ test.describe("header stage labels: busy header states on a tablet", () => {
         const when = `${label} at ${viewport.width} and ${text}% text`;
         expect.soft(problems, when).toEqual([]);
         await namesIntact(page, when);
-        if (options.download && text === 100) {
-          const kept = await page.evaluate(() => {
-            const group = document.querySelector(".sys-save--failed");
-            const probe = document.createElement("button");
-            probe.className = "sys-text-btn sys-save-download";
-            probe.textContent = "Download a copy";
-            group?.append(probe);
-            const shown = getComputedStyle(probe).display !== "none";
-            probe.remove();
-            return shown;
-          });
-          expect.soft(kept, `${when}: Download a copy stays`).toBe(true);
-        }
       }
     }
   }
@@ -724,12 +710,9 @@ test.describe("header stage labels: busy header states on a tablet", () => {
         };
       });
       await openProject(page, e2eProjectPath, { stage: "prepare" });
-      await expect(
-        page.getByRole("group", { name: "Save status" }).getByRole("alert"),
-      ).toContainText("Save failed");
+      await expect(saveStatus(page)).toContainText("Save failed");
       await sweep(page, "Save failed", {
-        labelsFrom: TABLET_FROM[1].width,
-        download: true,
+        labelsFrom: TABLET_FROM[0].width,
       });
     } finally {
       await context.close();
@@ -750,9 +733,7 @@ test.describe("header stage labels: busy header states on a tablet", () => {
         };
       });
       await openProject(page, e2eProjectPath, { stage: "prepare" });
-      await expect(
-        page.getByRole("group", { name: "Save status" }).getByRole("alert"),
-      ).toContainText("Save failed");
+      await expect(saveStatus(page)).toContainText("Save failed");
       const problems = await measured(page, (s) => [
         ...labelProblems(s),
         ...layoutProblems(s, TABLET_FROM[4].width),
