@@ -29,6 +29,7 @@ import {
   reasonChipLabel,
   wholeTrackReasonsForTrack,
 } from "../../utils/staleRender";
+import { TimelineSnapToggle } from "./TimelineSnapToggle";
 import {
   type TrackHeaderShared,
   useTrackHeaderProps,
@@ -236,7 +237,9 @@ function TrackColumnView({
             height: RULER_HEIGHT + markerLaneHeight,
             borderBottom: "1px solid var(--color-border)",
           }}
-        />
+        >
+          <TimelineSnapToggle />
+        </div>
         {[0, 1, 2].map((i) => (
           <div
             key={i}
@@ -274,6 +277,7 @@ function TrackColumnView({
           onClick={deselectAllTracks}
         />
         {showSoloChip ? <SoloChip /> : null}
+        <TimelineSnapToggle />
       </div>
       {tracks.map((track, index) => {
         const state = staleByTrack.get(track.id) ?? FRESH;

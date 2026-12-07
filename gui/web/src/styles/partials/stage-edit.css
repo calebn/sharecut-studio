@@ -153,7 +153,7 @@
   }
 }
 
-/* Zoom, the eye, Snap and the Script toggle sit over the lanes, bottom right. */
+/* Zoom, the eye and the Script toggle sit over the lanes, bottom right. */
 .edit-corner {
   position: absolute;
   inset-block-end: var(--space-3);
@@ -212,7 +212,7 @@
   }
 }
 
-@container app (max-width: 20rem) {
+@container app not (min-width: 20rem) {
   .stage-frame > * {
     --phone-edit-corner-height: calc(
       2 *

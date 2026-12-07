@@ -198,26 +198,6 @@ export function markerRows(input: {
   };
 }
 
-/**
- * Whether the system marker lane (chapters, social clips and comments) takes
- * its row: always, except on a short touch screen (#1077) with nothing marked,
- * where an empty lane gives its row to the tracks.
- */
-export function markerLaneRow(
-  rows: MarkerRows,
-  fit: LaneFit = { kind: "pointer" },
-): boolean {
-  return (
-    fit.kind !== "touchShort" || rows.chapters || rows.social || rows.comments
-  );
-}
-
-export function markerLaneHeight(
-  rows: MarkerRows,
-  fit: LaneFit = { kind: "pointer" },
-): number {
-  return (
-    (Number(markerLaneRow(rows, fit)) + Number(rows.clipping)) *
-    MARKER_ROW_HEIGHT
-  );
+export function markerLaneHeight(rows: MarkerRows): number {
+  return (1 + Number(rows.clipping)) * MARKER_ROW_HEIGHT;
 }

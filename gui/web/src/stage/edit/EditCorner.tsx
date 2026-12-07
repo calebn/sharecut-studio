@@ -21,16 +21,14 @@ export function EditCorner({
 }) {
   const { zoom, onZoomIn, onZoomOut } = useZoomControls();
   const [viewOpen, setViewOpen] = useState(false);
-  const { scriptCollapsed, touch, rangeArmed, hasProject, snapEnabled } =
-    useDawStore(
-      useShallow((s) => ({
-        scriptCollapsed: s.scriptCollapsed,
-        touch: s.pointerKind === "coarse",
-        rangeArmed: s.rangeArmed,
-        hasProject: s.project != null,
-        snapEnabled: s.snapEnabled,
-      })),
-    );
+  const { scriptCollapsed, touch, rangeArmed, hasProject } = useDawStore(
+    useShallow((s) => ({
+      scriptCollapsed: s.scriptCollapsed,
+      touch: s.pointerKind === "coarse",
+      rangeArmed: s.rangeArmed,
+      hasProject: s.project != null,
+    })),
+  );
   const tip = useCoachTip("rangeToggle");
   // On a phone arming opens the docked Range sheet over the corner, so the tip would never be seen.
   const shell = useViewportClass();
@@ -46,11 +44,6 @@ export function EditCorner({
       onToggleView={() => setViewOpen((open) => !open)}
       onCloseView={() => setViewOpen(false)}
       viewPopover={ViewPopover}
-      snap={{
-        on: snapEnabled,
-        reason: hasProject ? undefined : "Open a project to change snapping",
-        onToggle: () => runPointerCommand("view.toggleSnap"),
-      }}
       range={
         touch || shell === "tablet"
           ? {

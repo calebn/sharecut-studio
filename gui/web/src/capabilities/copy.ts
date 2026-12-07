@@ -708,6 +708,7 @@ export const GUI_SURFACE_TO_CAPABILITY: Record<string, string> = {
   stageHandoff: "daw.stage.handoff",
   historyPanel: "daw.history.redo",
   viewPopover: "daw.view.waveformZoomOut",
+  "trackHeaders.snap": "daw.view.toggleSnap",
   "phoneEditorPlayer.undo": "daw.history.undo",
   "transcript.findReplace": "daw.transcript.findReplace",
   "transcript.wordbar": "daw.transcript.adjustTiming",

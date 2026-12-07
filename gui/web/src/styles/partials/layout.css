@@ -213,6 +213,33 @@ html[data-shell] body {
   }
 }
 
+.ui-control.track-headers-snap {
+  position: relative;
+  z-index: var(--z-content);
+  inline-size: var(--control-height);
+  block-size: var(--control-height);
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+}
+
+.ui-control.track-headers-snap[aria-pressed="true"],
+.ui-control.track-headers-snap[aria-pressed="true"]:hover:not(
+  :disabled,
+  [aria-disabled="true"]
+) {
+  background: var(--color-chip-selected);
+  border-color: var(--color-text-secondary);
+  color: var(--color-chip-selected-fg);
+}
+
+@media (pointer: coarse) {
+  .ui-control.track-headers-snap {
+    min-block-size: var(--touch-min);
+    min-inline-size: var(--touch-min);
+  }
+}
+
 .track-headers-chrome .track-headers-well {
   flex: 1 1 auto;
   min-block-size: 0.5rem;
@@ -467,6 +494,12 @@ html[data-shell] body {
 
   .track-headers-chrome {
     padding: 0;
+    justify-content: center;
+    align-items: center;
+  }
+
+  .track-headers-chrome .solo-chip {
+    display: none;
   }
 
   .track-column-row > .sys-track[data-form="default"] {

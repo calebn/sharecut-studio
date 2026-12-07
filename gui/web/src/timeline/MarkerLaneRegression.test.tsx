@@ -17,7 +17,7 @@ import type { HistoryEntryId, SocialClipView } from "../types/project";
 import { StatusLiveRegion } from "../ui/StatusLiveRegion";
 import { movedMarker } from "./laneMarkers";
 import { LiveMarkerLane, MarkerLaneHost } from "./MarkerLaneHost";
-import { markerLaneHeight, markerLaneRow, markerRows } from "./timelineMetrics";
+import { markerLaneHeight, markerRows } from "./timelineMetrics";
 
 vi.mock("../api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../api")>();
@@ -651,7 +651,7 @@ describe("marker lane regression contracts", () => {
       comments: [],
     },
   ])(
-    "draws exactly the rows reserved by short-screen metrics with $socialClips.length clips and $comments.length comments",
+    "draws exactly the rows reserved by the metrics with $socialClips.length clips and $comments.length comments",
     (input) => {
       const props = {
         ...base,
@@ -661,17 +661,12 @@ describe("marker lane regression contracts", () => {
         ],
       };
       const rows = markerRows(props);
-      const fit = { kind: "touchShort", floorPx: 48 } as const;
       const view = render(
-        <MarkerLaneHost
-          {...props}
-          laneRow={markerLaneRow(rows, fit)}
-          readOnly={false}
-        />,
+        <MarkerLaneHost {...props} laneRow readOnly={false} />,
       );
       expect(
         view.container.querySelectorAll(".sys-markers, .marker-row.clipping"),
-      ).toHaveLength(markerLaneHeight(rows, fit) / 24);
+      ).toHaveLength(markerLaneHeight(rows) / 24);
     },
   );
 

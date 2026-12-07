@@ -625,7 +625,7 @@ export const COMMANDS: Record<string, CommandDef> = {
     keywords: ["magnet", "align", "cut points", "drag"],
     when: "timelineSurface",
     notes:
-      "The Snap toggle in the Edit corner: moves, trims and the suggestion Start/End pull to nearby cut points. Alt inverts it for one gesture",
+      "The Snap magnet above the track headers: moves, trims and the suggestion Start/End pull to nearby cut points. Alt inverts it for one gesture",
   },
   "view.trackHeightIncrease": {
     id: "view.trackHeightIncrease",

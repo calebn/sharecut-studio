@@ -183,6 +183,18 @@ export const Soloed: Story = {
   },
 };
 
+export const SnapToggle: Story = {
+  play: async ({ canvasElement }) => {
+    const tracks = within(canvasElement).getByRole("group", { name: "Tracks" });
+    const snap = within(tracks).getByRole("button", {
+      name: "Snap to cut points",
+    });
+    await expect(snap).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(snap);
+    await expect(snap).toHaveAttribute("aria-pressed", "false");
+  },
+};
+
 export const Rebuilding: Story = {
   parameters: {
     episode: { project: withTracks({ [TOMAS]: { stem_is_fresh: false } }) },

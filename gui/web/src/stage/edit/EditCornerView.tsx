@@ -28,8 +28,6 @@ export interface EditCornerViewProps {
   onCloseView: () => void;
   /** The eye popover, mounted while `viewOpen`; it hangs off the eye and closes through `onCloseView`. */
   viewPopover?: ComponentType<ViewPopoverSlotProps>;
-  /** The Snap toggle, on every pointer: Alt inverts it for one gesture, and a finger has no Alt. */
-  snap?: { on: boolean; reason?: string; onToggle: () => void };
   /** Phone has no side-by-side Script pane, so no toggle. */
   script?: { shown: boolean; onToggle: () => void };
   /**
@@ -49,7 +47,7 @@ export interface EditCornerViewProps {
 
 const ZOOM_REASON = { in: "Fully zoomed in", out: "Fully zoomed out" } as const;
 
-/** Snap, fit, zoom, the eye (View popover), the Script toggle and, on touch, the range toggle, bottom-right of the lanes. Snap leads so the eye keeps its place at the right edge. */
+/** Fit, zoom, the eye (View popover), the Script toggle and, on touch, the range toggle, bottom-right of the lanes. */
 export function EditCornerView({
   viewAnchor = AVAILABLE_VIEW_ANCHOR,
   zoom,
@@ -60,7 +58,6 @@ export function EditCornerView({
   onToggleView,
   onCloseView,
   viewPopover: ViewPopoverSlot,
-  snap,
   script,
   range,
 }: EditCornerViewProps) {
@@ -69,19 +66,6 @@ export function EditCornerView({
   useViewAnchor(viewOpen, viewAnchor, panelRef, onCloseView);
   return (
     <div className="edit-corner" role="group" aria-label="Timeline view">
-      {snap ? (
-        <ToggleButton
-          quiet
-          pressed={snap.on}
-          className="edit-corner-btn edit-corner-snap"
-          disabledReason={snap.reason}
-          title={commandLabel("view.toggleSnap")}
-          aria-label={commandLabel("view.toggleSnap")}
-          onClick={snap.onToggle}
-        >
-          <Icon name="snap" />
-        </ToggleButton>
-      ) : null}
       <Button
         className="edit-corner-btn"
         title={commandLabel("view.fit")}
