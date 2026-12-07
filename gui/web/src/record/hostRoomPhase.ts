@@ -6,6 +6,7 @@ import {
   preRollNumeral,
 } from "./preRollClock";
 import { type SegmentAckRow, segmentCoverage } from "./saveStatus";
+import { partialCoverage } from "./takeCoverage";
 import type { RecordSnapshot } from "./types";
 
 type PhaseOptions = {
@@ -17,7 +18,7 @@ type PhaseOptions = {
 export function takeSaveCounts(
   snapshot: RecordSnapshot,
   segments: readonly SegmentAckRow[],
-): { saved: number; notRecorded: number; total: number } {
+): { saved: number; partial: number; notRecorded: number; total: number } {
   const take = snapshot.takes?.find(
     (take) => take.take_index === snapshot.take_index,
   );
@@ -37,11 +38,27 @@ export function takeSaveCounts(
         ).fileAck,
     ),
   );
+  const partial = new Set(
+    take
+      ? [...done].filter(
+          (id) =>
+            partialCoverage(
+              rows.filter((row) => row.participant_id === id),
+              take,
+              snapshot,
+              snapshot.participants.find(
+                (person) => person.participant_id === id,
+              )?.consented_wall_ms,
+            ) !== null,
+        )
+      : [],
+  );
   const empty = [...roster].filter(
     (id) => !people.has(id) && take?.segment_reports?.[id] === 0,
   );
   return {
-    saved: done.size,
+    saved: done.size - partial.size,
+    partial: partial.size,
     notRecorded: empty.length,
     total: Math.max(roster.size, people.size),
   };
@@ -88,14 +105,14 @@ export function hostRoomPhase(
       if (snapshot.take_index < 0 || !snapshot.takes?.length) {
         return { kind: "waiting" };
       }
-      const { saved, notRecorded, total } = takeSaveCounts(
+      const { saved, partial, notRecorded, total } = takeSaveCounts(
         snapshot,
         options.segments ?? [],
       );
-      if (total === 0 || saved + notRecorded < total) {
+      if (total === 0 || saved + partial + notRecorded < total) {
         return { kind: "saving", savedPeople: saved, totalPeople: total };
       }
-      return notRecorded > 0
+      return notRecorded + partial > 0
         ? { kind: "incomplete", savedPeople: saved, totalPeople: total }
         : { kind: "saved" };
     }

@@ -2,13 +2,8 @@ import type { TakeClipping } from "./keeper/clipRegions";
 import { HOST_PARTICIPANT_ID } from "./roomPeople";
 import { type SegmentAckRow, segmentCoverage } from "./saveStatus";
 import { clippingFromRows } from "./takeClippingRows";
-import {
-  consentLeadMs,
-  spansFromRows,
-  takeCoverage,
-  takeLengthMs,
-} from "./takeCoverage";
-import type { RecordSnapshot, TakeState } from "./types";
+import { partialCoverage, takeLengthMs } from "./takeCoverage";
+import type { RecordSnapshot } from "./types";
 
 export type TakePersonStatus =
   | "waiting"
@@ -49,26 +44,6 @@ function statusOf(
     return stopped && reportedCount === 0 ? "not-recorded" : "waiting";
   }
   return coverage.fileAck ? "saved" : "saving";
-}
-
-/** Set only for a person whose every segment is saved but whose mic left a hole. */
-function partialCoverage(
-  rows: readonly SegmentAckRow[],
-  take: TakeState,
-  snapshot: RecordSnapshot,
-  consentedWallMs: number | null | undefined,
-): { keptSec: number; takeSec: number } | null {
-  const coverage = takeCoverage(
-    spansFromRows(rows),
-    takeLengthMs(take, snapshot),
-    consentLeadMs(take, consentedWallMs),
-  );
-  return coverage.kind === "partial"
-    ? {
-        keptSec: Math.round(coverage.keptMs / 1000),
-        takeSec: Math.round(coverage.takeMs / 1000),
-      }
-    : null;
 }
 
 export function takeInputs(
