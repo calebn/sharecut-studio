@@ -28,19 +28,29 @@
 }
 
 @container ui-toast-region (max-width: 14rem) {
+  .ui-toast {
+    --ui-toast-compact: 1;
+  }
+
   .ui-toast:not(:has(.ui-toast-message--progress)) {
     max-block-size: 25svh;
     overflow-y: auto;
-    padding-block: var(--space-1);
+    padding: 0 var(--space-1);
+    gap: 0 var(--space-1);
   }
 
   .ui-toast-message:not(.ui-toast-message--progress) {
-    flex: 1 1 0;
+    flex: 1 0 100%;
     min-inline-size: min(3rem, 100%);
-    max-block-size: min(3lh, max(1lh, calc(25svh - 2 * var(--space-1))));
+    max-block-size: min(
+      3lh,
+      max(1lh, calc(25svh - 2 * var(--space-1) - var(--touch-min)))
+    );
   }
 
   .ui-toast > [data-toast-dismiss] {
-    display: none;
+    flex: 0 0 auto;
+    min-block-size: var(--touch-min);
+    min-inline-size: var(--touch-min);
   }
 }

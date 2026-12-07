@@ -189,7 +189,7 @@ export const LargeTextPhone: Story = {
     await expect(canvas.getByRole("button", { name: "Undo" })).toBeVisible();
     const card = canvasElement.querySelector(".ui-toast");
     if (!card || card.getBoundingClientRect().width === 0) return;
-    await expect(canvas.queryByRole("button", { name: "Dismiss" })).toBeNull();
+    await expect(canvas.getByRole("button", { name: "Dismiss" })).toBeVisible();
     await expect(card.getBoundingClientRect().height).toBeLessThanOrEqual(
       window.innerHeight / 4,
     );

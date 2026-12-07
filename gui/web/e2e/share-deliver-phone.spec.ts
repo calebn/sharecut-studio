@@ -807,9 +807,11 @@ function measureDeliver(page: Page) {
           const x =
             Math.max(0, r.left) +
             (Math.min(innerWidth, r.right) - Math.max(0, r.left)) / 2;
-          const y =
-            Math.max(0, r.top) +
-            (Math.min(innerHeight, r.bottom) - Math.max(0, r.top)) / 2;
+          const box = scroller.getBoundingClientRect();
+          const top = Math.max(0, r.top, box.top);
+          const bottom = Math.min(innerHeight, r.bottom, box.bottom);
+          const y = top + (bottom - top) / 2;
+          if (bottom <= top) return false;
           if (r.width === 0 || r.height === 0 || x < 0 || y < 0) return false;
           const hit = document.elementFromPoint(x, y);
           return hit !== null && toast.contains(hit);
