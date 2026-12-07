@@ -4,6 +4,7 @@ import { useDaw } from "../state/useDaw";
 import type { PipelineJobSnapshot } from "../types/pipeline";
 import { modelNeededOfJob, notDownloadedLine } from "../utils/apiError";
 import { isTerminalJobStatus } from "../utils/pipeline";
+import { MIX_FAILED_LABEL } from "../utils/staleRender";
 import { AUTO_MIX_DEBOUNCE_MS } from "./useAutoRefreshMix";
 
 export const MIX_START_SETTLE_MS = 2000;
@@ -12,7 +13,7 @@ export const MIX_STALE_FAILURE_S = 30;
 export const MIX_UPDATING_COPY = "Updating the mix";
 export const MIX_READY_COPY = "Mix ready";
 export const MIX_STOPPED_COPY = "Mix update stopped";
-export const MIX_FAILED_COPY = "The mix couldn't update.";
+export const MIX_FAILED_COPY = `${MIX_FAILED_LABEL}.`;
 
 type Session = {
   startTimer: ReturnType<typeof setTimeout> | null;

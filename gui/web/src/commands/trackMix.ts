@@ -7,6 +7,10 @@ import { endPreview, showPreview } from "../document/applyDocumentUpdate";
 import { documentAuthority } from "../document/authorityState";
 import { patchTrackMix } from "../document/projectPatch";
 import { useDawStore } from "../state/dawStore";
+import {
+  documentActivityBusy,
+  subscribeDocumentActivity,
+} from "../state/documentSendOrder";
 import type { ProjectView, TrackView } from "../types/project";
 import { errorMessage } from "../utils/apiError";
 import { clampFaderDb, trackFaderDb } from "../utils/audio";
@@ -81,7 +85,7 @@ function pendingValue(lane: MixLane): MixValue | undefined {
   if (lane.latest !== undefined) {
     return lane.latest;
   }
-  return lane.inFlight;
+  return lane.inFlight ?? lane.queued;
 }
 
 function laneIsIdle(lane: MixLane): boolean {
@@ -159,6 +163,34 @@ function settle(key: string, lane: MixLane): void {
   notifyLanes();
 }
 
+/** A queued value stays pending until the replay that saves it has run. */
+function releaseQueuedWhenSaved(key: string, lane: MixLane): void {
+  let sawActivity = documentActivityBusy(lane.projectPath);
+  const stop = subscribeDocumentActivity(() => {
+    if (lane.queued === undefined || lanes.get(key) !== lane) {
+      stop();
+      return;
+    }
+    if (documentActivityBusy(lane.projectPath)) {
+      sawActivity = true;
+      return;
+    }
+    const landed =
+      readField(documentAuthority.project, lane.trackId, lane.field) ===
+      lane.queued;
+    if (!sawActivity && !landed) {
+      return;
+    }
+    stop();
+    lane.queued = undefined;
+    if (laneIsIdle(lane)) {
+      settle(key, lane);
+    } else {
+      notifyLanes();
+    }
+  });
+}
+
 function schedule(key: string, lane: MixLane): void {
   if (lane.scheduled || lane.inFlight !== undefined) {
     return;
@@ -189,6 +221,7 @@ async function sendLatest(key: string, lane: MixLane): Promise<void> {
       } | null;
       if (reply?.queued === true) {
         lane.queued = value;
+        releaseQueuedWhenSaved(key, lane);
       } else {
         lane.confirmed = value;
         lane.queued = undefined;

@@ -353,7 +353,8 @@ export function HistoryPanel() {
         ref={listRef}
         className={`history-list${virtualized ? " is-virtualized" : ""}`}
         aria-busy={!historyHydrated || undefined}
-        aria-label={`History, ${stepCount} ${plural(stepCount, "step")}`}
+        role="list"
+        aria-label={`History, ${rows.length} ${plural(rows.length, "item")}`}
       >
         {virtualized ? (
           <>

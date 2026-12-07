@@ -139,7 +139,9 @@ test("when the rebuild keeps failing the player says so, and Retry brings the mi
     expect(refusals).toBeGreaterThanOrEqual(3);
     await expect(player(page).getByText("Mix out of date")).toHaveCount(0);
     await expect(failed).toHaveCount(1);
-    const retry = player(page).getByRole("button", { name: "Retry" });
+    const retry = player(page).getByRole("button", {
+      name: "Retry mix update",
+    });
     await expectPageAxeClean(page, '[role="group"][aria-label="Player"]');
     const box = await retry.boundingBox();
     expect(box?.height ?? 0).toBeGreaterThanOrEqual(24);
@@ -162,5 +164,34 @@ test("with the automatic rebuild paused the stale mix offers Refresh", async ({
     await expect(
       player(page).getByRole("button", { name: "Refresh" }),
     ).toHaveCount(0);
+  });
+});
+
+test("a render slot that stays busy ends in Couldn't update mix instead of waiting for ever", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await withShareableProject(async (projectPath) => {
+    await openWithAutoMix(page, projectPath);
+    let refusals = 0;
+    await page.route("**/api/pipeline/render-preview", async (route) => {
+      refusals += 1;
+      await route.fulfill({
+        status: 409,
+        contentType: "application/json",
+        body: JSON.stringify({
+          detail: "A pipeline job is already running",
+          code: "pipeline_busy",
+        }),
+      });
+    });
+    await (await muteButton(page)).click();
+    await expect(player(page).getByText("Couldn't update mix")).toBeVisible({
+      timeout: 60_000,
+    });
+    const seen = refusals;
+    expect(seen).toBeGreaterThanOrEqual(2);
+    await expect(player(page).getByText("Couldn't update mix")).toHaveCount(1);
+    expect(refusals).toBe(seen);
   });
 });

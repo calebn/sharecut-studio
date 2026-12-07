@@ -172,7 +172,7 @@ describe("useMixUpdateAnnouncement", () => {
 
   it("speaks a foreign failure at once in plain words, without the server text", () => {
     setJob(mixJob({ id: "rp9", status: "error", message: SERVER_FAILURE }));
-    expect(spoken).toEqual(["The mix couldn't update."]);
+    expect(spoken).toEqual(["Couldn't update mix."]);
     expect(store().feedbackToast).toBeNull();
     advance(MIX_START_SETTLE_MS + MIX_END_SETTLE_MS);
     expect(spoken).toHaveLength(1);
@@ -197,7 +197,7 @@ describe("useMixUpdateAnnouncement", () => {
       }),
     );
     expect(spoken).toEqual([
-      "The mix couldn't update. Noise reduction (RNNoise) is not downloaded.",
+      "Couldn't update mix. Noise reduction (RNNoise) is not downloaded.",
     ]);
   });
 
@@ -206,7 +206,7 @@ describe("useMixUpdateAnnouncement", () => {
     advance(5000);
     setJob(mixJob({ id: "rp9", status: "error", message: "again" }));
     advance(5000);
-    expect(spoken).toEqual(["The mix couldn't update."]);
+    expect(spoken).toEqual(["Couldn't update mix."]);
   });
 
   it("stays silent for this tab's own failed rebuild, which the refresh command tells", () => {
@@ -230,7 +230,7 @@ describe("useMixUpdateAnnouncement", () => {
       store().setRenderPreviewOwnJobId("own1");
     });
     setJob(mixJob({ id: "other", status: "error", message: SERVER_FAILURE }));
-    expect(spoken).toEqual(["The mix couldn't update."]);
+    expect(spoken).toEqual(["Couldn't update mix."]);
   });
 
   it("speaks a fresh foreign failure already on the chip at mount", () => {
@@ -247,7 +247,7 @@ describe("useMixUpdateAnnouncement", () => {
     act(() => {
       view = mount();
     });
-    expect(spoken).toEqual(["The mix couldn't update."]);
+    expect(spoken).toEqual(["Couldn't update mix."]);
   });
 
   it("stays silent for a stale finished failure that arrives with the first status", () => {

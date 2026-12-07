@@ -207,7 +207,7 @@ Snapshots are recorded automatically before/after:
 Each `HistoryEntry` may include:
 
 - `operation` — stable tool name (e.g. `ripple_delete`, `approve_edits`, `render_preview`)
-- `params` — echoed invocation args (`timeline_start`, `fade_ms`, `track_id`, …). A selected-range Cut or Mute (`edit_selected_range`) records `action`, `timeline_start` and `timeline_end` from its target intervals, and `excerpt`: the words spoken in the range, read before the edit, at most 40 characters plus "…" and left out when there are none. The History sheet builds its plain step names from `operation` and `params` ([gui-viewer.md](gui-viewer.md)).
+- `params` — echoed invocation args (`timeline_start`, `fade_ms`, `track_id`, …). A selected-range Cut or Mute (`edit_selected_range`) records `action`, and for one interval `timeline_start`, `timeline_end` and `excerpt` (the words spoken in it, read inside the same locked edit before it is applied, at most 40 characters cut at a word with "…", left out when there are none, for a proposal or if reading them fails); an edit over several intervals records `interval_count` instead, and a proposal records `propose: true`, so the History sheet reads it as a suggestion. `remove_track` also records `track_label`, so the step can name a track that is gone. Guest share links never receive history groups. The History sheet builds its plain step names from `operation` and `params` ([gui-viewer.md](gui-viewer.md)).
 
 `apply_ducking` (`ApplyDucking`, [envelopes.md § Ducking](envelopes.md#ducking)) is one mutation for all the tracks it writes, so it is one history entry and one undo restores every track's envelope exactly. A dry run, and a rerun that changes nothing, make no entry.
 

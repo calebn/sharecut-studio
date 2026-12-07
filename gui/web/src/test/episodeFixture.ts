@@ -212,7 +212,8 @@ function entryId(value: string): HistoryEntryId {
 const HISTORY_GROUPS: HistoryGroup[] = [
   {
     kind: "mutation",
-    operation: "remove",
+    operation: "edit_selected_range",
+    params: { action: "cut", excerpt: "the false start" },
     title: "Cut 20.4 to 21.2 s on Mira",
     created_at: "2026-01-01T09:00:00Z",
     before_id: "h0",

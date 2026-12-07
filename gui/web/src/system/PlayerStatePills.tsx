@@ -1,6 +1,6 @@
-import type { MouseEvent } from "react";
+import { type MouseEvent, useId } from "react";
 import { Button, Pill } from "../ui";
-import { MIX_FAILED_LABEL } from "../utils/staleRender";
+import { MIX_FAILED_HINT, MIX_FAILED_LABEL } from "../utils/staleRender";
 import type { PlayerProps } from "./Player";
 import { SystemIcon } from "./SystemIcon";
 
@@ -38,6 +38,7 @@ export function PlayerStatePills({
       ?.querySelector<HTMLElement>(".sys-play-btn")
       ?.focus({ preventScroll: true });
   };
+  const failureId = useId();
   const followingLabel = following ? `Following ${following.name}` : "";
   return (
     <>
@@ -103,9 +104,13 @@ export function PlayerStatePills({
       ) : null}
       {mixAction?.kind === "retry" ? (
         <>
+          <span id={failureId} hidden>
+            {`${MIX_FAILED_HINT} ${mixAction.reason ?? ""}`.trim()}
+          </span>
           <Pill
             className="sys-player-pill sys-pill--danger"
-            title={`Plays edited stems meanwhile. ${mixAction.reason ?? ""}`.trim()}
+            title={`${MIX_FAILED_HINT} ${mixAction.reason ?? ""}`.trim()}
+            describedBy={failureId}
           >
             <SystemIcon name="octagon-alert" size={12} />
             <span className="sys-player-pill-text">{MIX_FAILED_LABEL}</span>
@@ -113,6 +118,7 @@ export function PlayerStatePills({
           <Button
             variant="link"
             className="sys-player-retry"
+            aria-label="Retry mix update"
             onClick={mixAction.onAction}
           >
             Retry

@@ -58,10 +58,7 @@ describe("historyStep", () => {
       },
       "Set Host level to 2 dB",
     ],
-    [
-      { operation: "add_track", params: { track_id: "gone" } },
-      "Added track gone",
-    ],
+    [{ operation: "add_track", params: { track_id: "gone" } }, "Added a track"],
     [
       { operation: "add_empty_track", params: { track_id: "host" } },
       "Added track Host",
@@ -118,7 +115,7 @@ describe("historyStep", () => {
       "Align tracks",
     );
     expect(step({ label: "before shorten_word_gaps" }).label).toBe(
-      "Shorten word gaps",
+      "Shortened pauses",
     );
     expect(step({ title: "pipeline: x" }).label).toBe("Changed the episode");
     for (const label of [
@@ -129,13 +126,72 @@ describe("historyStep", () => {
     }
   });
 
-  it("falls back to the id for a track the project no longer has", () => {
+  it("says a track, never its id, for a track the project no longer has", () => {
     expect(
       step({
         operation: "set_track_mute",
-        params: { track_id: "x", muted: true },
+        params: { track_id: "trk_3f9a", muted: true },
       }).label,
-    ).toBe("Muted track x");
+    ).toBe("Muted a track");
+    expect(
+      step({ operation: "remove_track", params: { track_id: "trk_3f9a" } })
+        .label,
+    ).not.toContain("trk_3f9a");
+  });
+
+  it("names a removed track by the name the server stored", () => {
+    expect(
+      step({
+        operation: "remove_track",
+        params: { track_id: "trk_3f9a", track_label: "Guest" },
+      }).label,
+    ).toBe("Removed track Guest");
+  });
+
+  it("reads a proposed range edit as a suggestion", () => {
+    expect(
+      step({
+        operation: "edit_selected_range",
+        params: {
+          action: "cut",
+          propose: true,
+          timeline_start: 5,
+          timeline_end: 10,
+        },
+      }).label,
+    ).toMatch(/^Suggested cut /);
+  });
+
+  it("says how many ranges a multi-interval cut had", () => {
+    expect(
+      step({
+        operation: "edit_selected_range",
+        params: { action: "cut", interval_count: 3 },
+      }).label,
+    ).toBe("Cut 3 ranges");
+  });
+
+  it("keeps quotes in an excerpt from nesting", () => {
+    expect(
+      step({
+        operation: "edit_selected_range",
+        params: { action: "cut", excerpt: 'say "hi"' },
+      }).label,
+    ).toBe(`Cut "say 'hi'"`);
+  });
+
+  it("uses plain words for the operations the app itself makes", () => {
+    for (const operation of [
+      "roll_clip_join",
+      "set_track_meta",
+      "ripple_delete_text",
+      "precorrect_transcript",
+      "strip_silence",
+      "set_clip_join_mode",
+    ]) {
+      const label = step({ operation }).label;
+      expect(label).not.toMatch(/_|join mode|meta|precorrect|ripple/i);
+    }
   });
 });
 

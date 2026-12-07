@@ -5,7 +5,8 @@ import { skipListen } from "../../commands/listenSeek";
 import { runPointerCommand } from "../../commands/pointer";
 import { seekTransport } from "../../commands/seek";
 import { useTranscriptDetail } from "../../document/useTranscriptDetail";
-import { autoMixPaused } from "../../hooks/autoMixPref";
+import { useAutoMixPaused } from "../../hooks/autoMixPref";
+import { editHeadOf } from "../../hooks/useAutoRefreshMix";
 import { useCutTotal } from "../../hooks/useEditorCutTotal";
 import { useStaleRenderBreakdown } from "../../hooks/useStaleRenderBreakdown";
 import { rosterDisplayName } from "../../presence/colors";
@@ -40,10 +41,13 @@ import {
   RECONNECT_FOR_SAVED_AUDIO,
   SHARED_AUDIO_UNAVAILABLE,
 } from "../../utils/audioErrorLabel";
+import { isPipelineSlotBusy } from "../../utils/pipeline";
 import { nextPlaybackSpeed } from "../../utils/playbackSpeedPref";
+import { projectHasSourceAudio } from "../../utils/projectMedia";
 import {
   guestMixBehind,
   guestMixRebuilding,
+  mixRebuildKey,
   staleMixLabel,
 } from "../../utils/staleRender";
 import {
@@ -95,6 +99,8 @@ export function usePlayerProps(
     editedAudition,
     renderPreviewBusy,
     mixRefreshFailed,
+    projectEpoch,
+    pipelineSlotBusy,
     guestMode,
     frozenReview,
     followingClientId,
@@ -119,6 +125,9 @@ export function usePlayerProps(
     editedAudition: s.editedAudition,
     renderPreviewBusy: s.renderPreviewBusy,
     mixRefreshFailed: s.mixRefreshFailed,
+    projectEpoch: s.projectEpoch,
+    pipelineSlotBusy:
+      isPipelineSlotBusy(s.pipelineJob) || isPipelineSlotBusy(s.activityJob),
     guestMode: s.guestMode,
     frozenReview: s.frozenReview,
     followingClientId: s.followingClientId,
@@ -233,13 +242,20 @@ export function usePlayerProps(
     guestMode,
     shareCapabilities,
   );
-  const autoMixPausedNow = autoMixPaused();
+  const autoMixPausedNow = useAutoMixPaused();
+  const hasSource = project != null && projectHasSourceAudio(project);
+  const autoMixRuns = !guest && mayRefreshMix && hasSource && !autoMixPausedNow;
+  const mixFailure =
+    autoMixRuns &&
+    project != null &&
+    mixRefreshFailed != null &&
+    mixRefreshFailed.epoch === projectEpoch &&
+    mixRefreshFailed.key === mixRebuildKey(breakdown) &&
+    mixRefreshFailed.editHead === editHeadOf(project)
+      ? mixRefreshFailed
+      : null;
   const mixUpdatePending =
-    mixBehind &&
-    !guest &&
-    mayRefreshMix &&
-    !autoMixPausedNow &&
-    mixRefreshFailed == null;
+    mixBehind && autoMixRuns && !pipelineSlotBusy && mixFailure == null;
   const state: PlayerProps["state"] = frameRecovery
     ? "ready"
     : !project
@@ -275,22 +291,19 @@ export function usePlayerProps(
   const mixStatus =
     audioError === NO_PREVIEW_ERROR
       ? staleMixLabel({ premixMissing: true })
-      : mixBehind && !mixUpdatePending && mixRefreshFailed == null
+      : mixBehind && !mixUpdatePending && mixFailure == null
         ? staleMixLabel(breakdown)
         : undefined;
   const mixAction: PlayerProps["mixAction"] =
     !mixBehind || audioError === NO_PREVIEW_ERROR
       ? undefined
-      : mixRefreshFailed != null
+      : mixFailure != null
         ? {
             kind: "retry",
-            reason: mixRefreshFailed.reason,
-            onAction: () => {
-              useDawStore.getState().setMixRefreshFailed(null);
-              runPointerCommand("render.refreshMix");
-            },
+            reason: mixFailure.reason,
+            onAction: () => useDawStore.getState().setMixRefreshFailed(null),
           }
-        : autoMixPausedNow && mayRefreshMix && !guest
+        : !autoMixRuns && mayRefreshMix && hasSource
           ? {
               kind: "refresh",
               onAction: () => runPointerCommand("render.refreshMix"),

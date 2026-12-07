@@ -4,9 +4,15 @@ import { clearRegisteredCommands } from "../../commands/execute";
 import { registerDawCommands } from "../../commands/register";
 import { rememberFrozenReview } from "../../frozenReview";
 import { AUTO_MIX_PREF_KEY } from "../../hooks/autoMixPref";
+import { editHeadOf } from "../../hooks/useAutoRefreshMix";
 import { useDawStore } from "../../state/dawStore";
-import { minimalProject, sampleTrack } from "../../test/fixtures";
+import {
+  minimalProject,
+  pipelineJobSnapshot,
+  sampleTrack,
+} from "../../test/fixtures";
 import { NO_PREVIEW_ERROR } from "../../utils/audioErrorLabel";
+import { mixRebuildKey, staleRenderBreakdown } from "../../utils/staleRender";
 import { usePlayerProps } from "./usePlayerProps";
 
 const STALE = {
@@ -160,12 +166,50 @@ describe("usePlayerProps status for a guest", () => {
     expect(p.mixAction).toBeUndefined();
   });
 
-  it("shows Couldn't update mix with Retry once the automatic rebuild gave up", () => {
+  it("does not show another project's failure", () => {
     join(null);
     useDawStore.getState().setMixRefreshFailed({
-      epoch: 0,
+      epoch: useDawStore.getState().projectEpoch + 1,
       key: "k",
       editHead: null,
+      reason: "Render preview failed",
+    });
+    expect(props().mixAction).toBeUndefined();
+    expect(props().state).toBe("mix-updating");
+  });
+
+  it("does not say Updating mix while a pipeline job holds the renderer", () => {
+    join(null);
+    useDawStore.setState({
+      pipelineJob: pipelineJobSnapshot({
+        id: "p1",
+        kind: "pipeline",
+        status: "running",
+      }),
+    });
+    const p = props();
+    expect(p.state).toBe("ready");
+    expect(p.status).toBe("Mix out of date");
+    useDawStore.setState({ pipelineJob: null });
+  });
+
+  it("offers Refresh to a share Editor, whose mix the app cannot rebuild by itself", () => {
+    join("edit", true, BEHIND);
+    useDawStore.setState({
+      shareCapabilities: ["play", "comment", "suggest", "edit"],
+    });
+    const p = props();
+    expect(p.status).toBe("Mix out of date");
+    expect(p.state).toBe("ready");
+  });
+
+  it("shows Couldn't update mix with Retry once the automatic rebuild gave up", () => {
+    join(null);
+    const shown = useDawStore.getState().project;
+    useDawStore.getState().setMixRefreshFailed({
+      epoch: useDawStore.getState().projectEpoch,
+      key: mixRebuildKey(staleRenderBreakdown(shown)) ?? "",
+      editHead: shown ? editHeadOf(shown) : null,
       reason: "Render preview failed",
     });
     const p = props();

@@ -10,26 +10,30 @@ import { isPipelineSlotBusy } from "../utils/pipeline";
 import { projectHasSourceAudio } from "../utils/projectMedia";
 import { mixRebuildKey, staleRenderBreakdown } from "../utils/staleRender";
 import { toastCopy } from "../utils/toastCatalog";
-import { autoMixPaused } from "./autoMixPref";
+import { useAutoMixPaused } from "./autoMixPref";
 import { useStaleRenderBreakdown } from "./useStaleRenderBreakdown";
 
 /** Quiet time after an edit during a burst before the trailing mix rebuild runs. */
 export const AUTO_MIX_DEBOUNCE_MS = 1500;
 export const AUTO_MIX_RETRY_MS: readonly number[] = [1000, 2000, 4000];
-const BUSY_RECHECK_MS = 1000;
+export const AUTO_MIX_BUSY_WAIT_MS: readonly number[] = [
+  2000, 4000, 8000, 15000,
+];
 const STILL_BEHIND = "The mix is still out of date.";
+const BUSY_REASON = "Another job is still using the mix renderer.";
 
 type Attempt = {
   epoch: number;
   key: string;
   editHead: string | null;
   failures: number;
+  busyWaits: number;
   launched: boolean;
   retryAt: number | null;
   exhausted: boolean;
 };
 
-function editHeadOf(project: {
+export function editHeadOf(project: {
   history: { head_id: string; edit_head_id?: string };
 }): string {
   return project.history.edit_head_id ?? project.history.head_id;
@@ -77,6 +81,8 @@ export function useAutoRefreshMix(enabled: boolean): void {
   const documentBusy = useDocumentBusy(projectPath);
   const mixEditPending = useMixEditPending();
   const gated = documentBusy || mixEditPending;
+  const cancelledJob = useDawStore((s) => s.renderPreviewCancelledJob);
+  const paused = useAutoMixPaused();
   const [recheck, setRecheck] = useState(0);
   const breakdown = useStaleRenderBreakdown(project);
   const key =
@@ -87,28 +93,57 @@ export function useAutoRefreshMix(enabled: boolean): void {
   const attempt = useRef<Attempt | null>(null);
   const cooldownUntil = useRef<number | null>(null);
   const cancelSentForJob = useRef<string | null>(null);
+  const handledCancel = useRef<string | null>(cancelledJob);
+  const parked = useRef<{
+    epoch: number;
+    key: string;
+    editHead: string | null;
+  } | null>(null);
+  const timers = useRef(new Set<number>());
   const allowed =
     enabled && canRefreshMix(projectPath, guestMode, shareCapabilities);
+
+  useEffect(() => {
+    const pending = timers.current;
+    return () => {
+      for (const id of pending) window.clearTimeout(id);
+      pending.clear();
+    };
+  }, []);
 
   useEffect(() => {
     if (epochRef.current !== projectEpoch) {
       epochRef.current = projectEpoch;
       lastKey.current = null;
       attempt.current = null;
+      parked.current = null;
+      handledCancel.current = cancelledJob;
       cooldownUntil.current = null;
       cancelSentForJob.current = null;
+      if (useDawStore.getState().mixRefreshFailed) {
+        useDawStore.getState().setMixRefreshFailed(null);
+      }
     }
     if (key == null) {
       // A fresh mix forgets the tried state; keep cooldownUntil so a quick
       // follow-up edit after a fast leading-edge rebuild still debounces.
       lastKey.current = null;
       attempt.current = null;
+      parked.current = null;
+      handledCancel.current = cancelledJob;
       if (useDawStore.getState().mixRefreshFailed) {
         useDawStore.getState().setMixRefreshFailed(null);
       }
       return;
     }
-    if (!allowed || autoMixPaused()) {
+    if (paused) {
+      if (useDawStore.getState().mixRefreshFailed) {
+        useDawStore.getState().setMixRefreshFailed(null);
+      }
+      attempt.current = null;
+      return;
+    }
+    if (!allowed) {
       return;
     }
     let current = attempt.current;
@@ -123,11 +158,13 @@ export function useAutoRefreshMix(enabled: boolean): void {
         key,
         editHead,
         failures: 0,
+        busyWaits: 0,
         launched: false,
         retryAt: null,
         exhausted: false,
       };
       attempt.current = current;
+      parked.current = null;
       if (useDawStore.getState().mixRefreshFailed) {
         useDawStore.getState().setMixRefreshFailed(null);
       }
@@ -137,8 +174,25 @@ export function useAutoRefreshMix(enabled: boolean): void {
       }
       current.exhausted = false;
       current.failures = 0;
+      current.busyWaits = 0;
       current.launched = false;
       current.retryAt = null;
+      parked.current = null;
+    }
+    if (cancelledJob != null && cancelledJob !== handledCancel.current) {
+      handledCancel.current = cancelledJob;
+      if (cancelledJob !== cancelSentForJob.current) {
+        parked.current = { epoch: projectEpoch, key, editHead };
+      }
+    }
+    const park = parked.current;
+    if (
+      park &&
+      park.epoch === projectEpoch &&
+      park.key === key &&
+      park.editHead === editHead
+    ) {
+      return;
     }
     const now = Date.now();
     const keyChanged = key !== lastKey.current;
@@ -169,16 +223,50 @@ export function useAutoRefreshMix(enabled: boolean): void {
       return;
     }
 
+    const wake = (ms: number) => {
+      const id = window.setTimeout(() => {
+        timers.current.delete(id);
+        setRecheck((n) => n + 1);
+      }, ms);
+      timers.current.add(id);
+    };
+    const giveUp = (reason: string) => {
+      current.exhausted = true;
+      const store = useDawStore.getState();
+      store.setMixRefreshFailed({
+        epoch: current.epoch,
+        key: current.key,
+        editHead: current.editHead,
+        reason,
+      });
+      store.announceStatus(toastCopy("host.mixUpdateFailed", reason), {
+        tone: "error",
+      });
+    };
     const settle = (result: ExecuteResult | undefined) => {
       if (attempt.current !== current || current.exhausted) {
         return;
       }
       const outcome =
         result?.status === "disabled" ? (result.outcome ?? "failed") : "ok";
-      if (outcome === "busy" || outcome === "cancelled") {
+      if (outcome === "cancelled") {
+        parked.current = {
+          epoch: current.epoch,
+          key: current.key,
+          editHead: current.editHead,
+        };
+        return;
+      }
+      if (outcome === "busy") {
         current.launched = false;
         current.retryAt = null;
-        window.setTimeout(() => setRecheck((n) => n + 1), BUSY_RECHECK_MS);
+        const wait = AUTO_MIX_BUSY_WAIT_MS[current.busyWaits];
+        current.busyWaits += 1;
+        if (wait === undefined) {
+          giveUp(BUSY_REASON);
+          return;
+        }
+        wake(wait);
         return;
       }
       if (outcome === "ok") {
@@ -196,21 +284,11 @@ export function useAutoRefreshMix(enabled: boolean): void {
       current.failures += 1;
       const delay = AUTO_MIX_RETRY_MS[current.failures - 1];
       if (delay === undefined) {
-        current.exhausted = true;
-        const store = useDawStore.getState();
-        store.setMixRefreshFailed({
-          epoch: current.epoch,
-          key: current.key,
-          editHead: current.editHead,
-          reason,
-        });
-        store.announceStatus(toastCopy("host.mixUpdateFailed", reason), {
-          tone: "error",
-        });
+        giveUp(reason);
         return;
       }
       current.retryAt = Date.now() + delay;
-      window.setTimeout(() => setRecheck((n) => n + 1), delay);
+      wake(delay);
     };
     const launch = () => {
       current.launched = true;
@@ -228,10 +306,13 @@ export function useAutoRefreshMix(enabled: boolean): void {
     };
 
     if (retrying) {
-      if (now >= (current.retryAt ?? 0)) {
+      const left = (current.retryAt ?? 0) - now;
+      if (left <= 0) {
         launch();
+        return;
       }
-      return;
+      const timer = window.setTimeout(launch, left);
+      return () => window.clearTimeout(timer);
     }
     if (cooldownUntil.current == null || now >= cooldownUntil.current) {
       launch();
@@ -249,6 +330,8 @@ export function useAutoRefreshMix(enabled: boolean): void {
     editHead,
     projectPath,
     projectEpoch,
+    paused,
+    cancelledJob,
     renderBusy,
     renderPreviewManual,
     renderPreviewOwnJobId,
