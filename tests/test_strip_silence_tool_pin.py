@@ -258,14 +258,16 @@ def test_a_non_finite_or_null_number_is_a_coded_invalid_payload_and_changes_noth
     assert _journal(path) == []
 
 
-@pytest.mark.parametrize("flag", [None, True, False])
-def test_use_inaudible_opt_is_ignored(tmp_path, flag):
-    path = _path(tmp_path / str(flag))
-    reply = _run(path, track_id="host", use_inaudible_opt=flag)
+def test_new_history_contains_only_operative_params(tmp_path):
+    path = _path(tmp_path)
+    reply = _run(path, track_id="host")
     assert reply["clips_created"] == 3
     assert _spans(path) == [pytest.approx(row) for row in _ISLANDS]
-    after = _entries(path)[1]
-    assert after["params"]["use_inaudible_opt"] is flag
+    assert _entries(path)[1]["params"] == {
+        "track_id": "host",
+        "over_voice_floor_db": 0.0,
+        "min_duration_sec": 0.5,
+    }
 
 
 def test_one_call_adds_a_before_and_after_history_step_and_undo_restores_the_project(tmp_path):
@@ -290,7 +292,6 @@ def test_history_records_the_resolved_track_and_arguments(tmp_path):
         "track_id": "host",
         "over_voice_floor_db": 3.0,
         "min_duration_sec": 0.4,
-        "use_inaudible_opt": None,
     }
     assert load_project(Path(path)).editorial.edit_log == []
 

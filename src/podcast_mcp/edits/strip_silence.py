@@ -65,7 +65,6 @@ def strip_silence(
     over_voice_floor_db: float = DEFAULT_STRIP_OVER_VOICE_FLOOR_DB,
     min_duration_sec: float = DEFAULT_STRIP_MIN_DURATION_SEC,
     keep_padding_sec: float = 0.05,
-    use_inaudible_opt: bool | None = None,
     defaults: EffectiveConfig,
 ) -> dict[str, Any]:
     """Rebuild a track from speech islands between detected silences.
@@ -76,11 +75,9 @@ def strip_silence(
     recording with no live audio is silence end to end, and one whose voice does not
     stand out of its room (no contrast) has no silence to strip.
 
-    ``use_inaudible_opt`` is accepted for API compatibility but ignored: strip
-    keeps speech islands as-is (no ``optimize_source_cut_range``). Micro-fades
+    Strip keeps speech islands as-is (no ``optimize_source_cut_range``). Micro-fades
     still apply at rebuilt joins via ``recommend_micro_fades``.
     """
-    del use_inaudible_opt
     track = project.track_by_id(track_id)
     if not track or not track.media:
         raise CodedValueError(

@@ -12,7 +12,12 @@ from pause_policy_public_helpers import project, workspace
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.mcp.tools import timeline as mcp_timeline
 from podcast_mcp.models import Track, TrackRole, load_project, save_project
+from podcast_mcp.models.episode import SavedDocumentCommand
+from podcast_mcp.project.store import WriteGrantKind, write_grant
+from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.document import AnalysisService
 from podcast_mcp.services.document_sync import DocumentCommand, DocumentSyncService
+from podcast_mcp.services.document_sync.errors import DocumentSequenceConflictError
 from podcast_mcp.services.document_sync.payloads import validate_payload
 from podcast_mcp.util import project_state
 from podcast_mcp.util.coded_error import CodedError, CodedValueError
@@ -54,7 +59,7 @@ def test_an_applying_call_journals_one_row_with_the_payload_and_the_reply(tmp_pa
     assert stored["speaker"] == "Host"
     assert stored["over_voice_floor_db"] == 0.0
     assert stored["min_duration_sec"] == 0.5
-    assert stored["use_inaudible_opt"] is None
+    assert "use_inaudible_opt" not in stored
     assert set(stored["result"]) == _REPLY_KEYS
     assert stored["result"] == reply
     saved = _last_command(path)
@@ -133,7 +138,6 @@ def test_the_payload_defaults():
         "speaker": None,
         "over_voice_floor_db": 0.0,
         "min_duration_sec": 0.5,
-        "use_inaudible_opt": None,
     }
 
 
@@ -281,3 +285,74 @@ def test_the_command_route_reports_project_busy_when_the_project_lock_is_held(
     assert response.headers["x-sharecut-error-code"] == "project_busy"
     assert _journal(path) == []
     assert len(_spans(path)) == 1
+
+
+@pytest.mark.parametrize("flag", [True, False, None])
+@pytest.mark.parametrize("recover", [False, True])
+def test_archived_strip_silence_preserves_payload_and_retry(tmp_path, flag, recover):
+    path = Path(_path(tmp_path))
+    svc = DocumentSyncService.open(path)
+    store = svc.store
+    ws = ProjectWorkspace.open(path)
+    old_payload = {"track_id": "host", "use_inaudible_opt": flag}
+    with write_grant(WriteGrantKind.DISPATCHER):
+        result = AnalysisService(ws).strip_silence(track_id="host").model_dump()
+        params = ws.project.history.entries[-1].params
+        assert params is not None
+        ws.project.history.entries[-1].params = {**params, "use_inaudible_opt": flag}
+        ws.project.document_sync.last_command = SavedDocumentCommand(
+            command_id="old-strip",
+            client_id="old-host",
+            client_seq=1,
+            role="viewer",
+            type="StripSilence",
+            payload=old_payload,
+            base_server_seq=0,
+        )
+        ws.save()
+    if not recover:
+        store.append_and_apply(
+            command_id="old-strip",
+            client_id="old-host",
+            client_seq=1,
+            role="viewer",
+            type="StripSilence",
+            payload={**old_payload, "result": result},
+            causation_id=None,
+            apply_fn=lambda _snapshot, row: {"server_seq": row["server_seq"]},
+            empty_snap_fn=lambda: {"server_seq": 0},
+        )
+
+    canonical = path.read_bytes()
+    history = {f: f.read_bytes() for f in (path.parent / "history").rglob("*.json")}
+    reopened = DocumentSyncService.open(path)
+    reopened.document_snapshot()
+    (row,) = reopened.store.commands_after(0)
+    assert row["payload"] == {**old_payload, "result": None if recover else result}
+    saved = load_project(path)
+    assert saved.document_sync.last_command.payload == old_payload
+    assert saved.history.entries[-1].params == {**params, "use_inaudible_opt": flag}
+    assert _entries(str(path))[-1]["params"]["use_inaudible_opt"] is flag
+
+    retry = DocumentCommand(
+        type="StripSilence",
+        payload={"track_id": "host"},
+        client_id="old-host",
+        role="viewer",
+        client_seq=1,
+        command_id="retry-strip",
+    )
+    assert reopened.submit(retry)["idempotent"] is True
+    changed = DocumentCommand(
+        type="StripSilence",
+        payload={"track_id": "host", "min_duration_sec": 2.0},
+        client_id="old-host",
+        role="viewer",
+        client_seq=1,
+        command_id="different-strip",
+    )
+    with pytest.raises(DocumentSequenceConflictError):
+        reopened.submit(changed)
+    assert reopened.store.commands_after(0) == [row]
+    assert path.read_bytes() == canonical
+    assert {f: f.read_bytes() for f in history} == history

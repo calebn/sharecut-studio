@@ -407,24 +407,21 @@ def test_ripple_delete_override_forwards_flag(tmp_path):
     assert opt.call_args.kwargs.get("force_enabled") is False
 
 
-def test_strip_silence_ignores_inaudible_opt_flag(tmp_path):
-    """Strip keeps speech islands as-is; use_inaudible_opt is API-compat only."""
+def test_strip_silence_does_not_call_optimizer(tmp_path):
     p = _project(tmp_path)
     with (
         patch("podcast_mcp.edits.strip_silence.quiet_intervals", return_value=[]),
         patch("podcast_mcp.edits.strip_silence.load_mono_full", return_value=np.zeros(1600)),
         patch("podcast_mcp.edits.strip_silence.file_level_profile", return_value=SILENT),
         patch("podcast_mcp.engines.ffmpeg.FFmpegEngine") as eng_cls,
+        patch("podcast_mcp.edits.inaudible_cuts.optimize_source_cut_range") as optimize,
     ):
         eng_cls.return_value.probe.return_value = AudioProbe(
             2.0, 16000, 1, audio_start_sec=0.0, rebases_audio_reads=False
         )
         out_default = strip_silence(p, "host", defaults=load_defaults())
-        out_false = strip_silence(p, "host", use_inaudible_opt=False, defaults=load_defaults())
-        out_true = strip_silence(p, "host", use_inaudible_opt=True, defaults=load_defaults())
     assert out_default["clips_created"] == 1
-    assert out_false["clips_created"] == out_default["clips_created"]
-    assert out_true["clips_created"] == out_default["clips_created"]
+    optimize.assert_not_called()
 
 
 def test_word_only_boundaries_within_tolerance(tmp_path):

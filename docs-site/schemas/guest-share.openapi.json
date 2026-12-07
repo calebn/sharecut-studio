@@ -19287,18 +19287,6 @@
               }
             ],
             "title": "Track Id"
-          },
-          "use_inaudible_opt": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Accepted and ignored (API compatibility).",
-            "title": "Use Inaudible Opt"
           }
         },
         "title": "StripSilencePayload",

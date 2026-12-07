@@ -15,7 +15,7 @@ Cuts are optimized by default. Read **`docs/inaudible-cuts.md`** for behavior, c
 
 ## When to use
 
-- Any cut, tighten, ripple delete, or shorten-gaps workflow (not `strip_silence` — islands stay as-is; its `use_inaudible_opt` flag is ignored)
+- Any cut, tighten, ripple delete, or shorten-gaps workflow (not `strip_silence` — islands stay as-is and do not use the optimizer)
 - User hears clicks or harsh joins after edits, or a word that starts or ends chopped (`speech_crosses_cut` from `play context` / a `speech` row from `join-sweep`)
 - Need exact boundaries for debugging (opt out per call)
 - Clean up a transition / leave a beat / punchline→pivot — use Narrative handoffs below (not default absorb alone)

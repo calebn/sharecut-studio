@@ -330,7 +330,6 @@ def test_mcp_timeline_heavy_edit_tools_mocked(tmp_path, sample_wav):
             "speaker": None,
             "over_voice_floor_db": 3.0,
             "min_duration_sec": 0.4,
-            "use_inaudible_opt": None,
         },
     )
     submit.assert_called_once_with(
@@ -464,7 +463,6 @@ def test_mcp_timeline_optional_params_mocked(tmp_path, sample_wav):
                 mcp_timeline.strip_silence_tool(
                     path,
                     speaker="Host",
-                    use_inaudible_opt=True,
                 )
             )
         json.loads(mcp_timeline.check_loudness_tool(path, audio_path="/tmp/mix.wav"))
@@ -529,7 +527,6 @@ def test_mcp_timeline_optional_params_mocked(tmp_path, sample_wav):
             "speaker": "Host",
             "over_voice_floor_db": 0.0,
             "min_duration_sec": 0.5,
-            "use_inaudible_opt": True,
         },
     )
     svc.check_loudness.assert_called_once_with("/tmp/mix.wav")
