@@ -549,7 +549,7 @@ export function useRecordUpload(args: UploadArgs): RecordUploadProgress {
             setProgress((prev) =>
               prev.fileAck
                 ? { ...prev, uploading: false, pending: false }
-                : EMPTY,
+                : { ...EMPTY, takes: prev.takes, remote: prev.remote },
             );
             break;
           case "active":

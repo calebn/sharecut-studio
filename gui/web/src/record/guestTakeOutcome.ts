@@ -128,7 +128,8 @@ function coverageOutcome(
  * when the host holds every segment with audio that this device holds, and
  * every earlier take on this device is covered too. A take this device holds
  * no audio for, once capture has settled, recorded nothing, unless the host
- * holds rows or a report for it.
+ * holds rows or a report for it. Once access has ended nothing more can be
+ * sent, so a take the host does not fully hold is failed, never saving.
  */
 export function ownTakeOutcome(input: {
   snapshot: RecordSnapshot | null;
@@ -136,8 +137,9 @@ export function ownTakeOutcome(input: {
   upload: RecordUploadProgress | null | undefined;
   local: LocalKeeper;
   captureSettled: boolean;
+  accessEnded: boolean;
 }): OwnTakeOutcome | null {
-  const { snapshot, me, upload, local, captureSettled } = input;
+  const { snapshot, me, upload, local, captureSettled, accessEnded } = input;
   if (!snapshot || snapshot.state !== "stopped" || !me || !upload) {
     return null;
   }
@@ -171,9 +173,13 @@ export function ownTakeOutcome(input: {
     const state = takes.find((entry) => entry.take_index === takeIndex);
     const held = local.kind === "read" ? local.takes.get(takeIndex) : undefined;
     if (held) {
-      return allCovered && takeCovered(upload, takeIndex, held.segments)
-        ? coverageOutcome(held.spans, state, snapshot, me, takeIndex)
-        : PENDING;
+      if (
+        takeCovered(upload, takeIndex, held.segments) &&
+        (allCovered || accessEnded)
+      ) {
+        return coverageOutcome(held.spans, state, snapshot, me, takeIndex);
+      }
+      return accessEnded ? { kind: "failed" } : PENDING;
     }
     const server = state
       ? serverTake(upload.remote, state, me.participant_id)

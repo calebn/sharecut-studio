@@ -524,6 +524,24 @@ describe("GuestCovers", () => {
     expect(screen.queryAllByRole("button")).toHaveLength(0);
   });
 
+  it("falls back to 'the host' in a lost-take note when the host kept the default name", () => {
+    show(
+      {
+        accessEnded: true,
+        snapshot: recordSnapshot({
+          participants: [{ ...host, display_name: "Host" }],
+          take_index: 0,
+        }),
+      },
+      { outcome: { kind: "not-recorded", take: 1 } },
+    );
+    expect(
+      screen.getByText(
+        "Take 1 wasn't recorded on this device, so nothing from it reached the host's project. Let the host know.",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("offers no recording actions before the first take", () => {
     show({
       accessEnded: true,
@@ -1424,6 +1442,7 @@ describe("the left-room cover and the download confirmation", () => {
         upload: progress,
         local,
         captureSettled: true,
+        accessEnded: false,
       });
       const phase = guestRoomPhase(snapshot, { upload: progress, outcome });
       show({ ...unsent(), snapshot, local }, { phase, outcome });

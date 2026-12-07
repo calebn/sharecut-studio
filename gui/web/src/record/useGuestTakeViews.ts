@@ -15,16 +15,32 @@ export function useGuestTakeViews(input: {
   upload: RecordUploadProgress;
   local: LocalKeeper;
   captureSettled: boolean;
+  accessEnded: boolean;
   clippings: Readonly<Record<number, TakeClipping>>;
 }): { outcome: OwnTakeOutcome | null; clippedTakes: TakeInput[] } {
-  const { producer, snapshot, me, upload, local, captureSettled, clippings } =
-    input;
+  const {
+    producer,
+    snapshot,
+    me,
+    upload,
+    local,
+    captureSettled,
+    accessEnded,
+    clippings,
+  } = input;
   const outcome = useMemo(
     () =>
       producer
         ? null
-        : ownTakeOutcome({ snapshot, me, upload, local, captureSettled }),
-    [producer, snapshot, me, upload, local, captureSettled],
+        : ownTakeOutcome({
+            snapshot,
+            me,
+            upload,
+            local,
+            captureSettled,
+            accessEnded,
+          }),
+    [producer, snapshot, me, upload, local, captureSettled, accessEnded],
   );
   const { segments, remote } = upload;
   const clippedTakes = useMemo(

@@ -73,6 +73,7 @@ const outcomeOf = (
     upload: upload(),
     local: held([]),
     captureSettled: true,
+    accessEnded: false,
     ...over,
   });
 
@@ -590,6 +591,44 @@ describe("ownTakeOutcome with the server's word", () => {
         local: { kind: "unreadable" },
       }),
     ).toEqual({ kind: "not-recorded", take: 1 });
+  });
+});
+
+describe("ownTakeOutcome once access has ended", () => {
+  it("judges each take on its own acknowledgement instead of waiting on an unsent earlier one", () => {
+    expect(
+      outcomeOf({
+        snapshot: stopped(["p_g"], 1),
+        upload: acked([[1, 1]]),
+        local: held([
+          [0, 1],
+          [1, 1],
+        ]),
+        accessEnded: true,
+      }),
+    ).toEqual({ kind: "failed" });
+  });
+
+  it("reads acknowledged takes as saved and unsent ones as saving before access ends", () => {
+    const input = {
+      snapshot: stopped(["p_g"], 1),
+      upload: acked([[1, 1]]),
+      local: held([
+        [0, 1],
+        [1, 1],
+      ]),
+    };
+    expect(outcomeOf(input)).toEqual({ kind: "saving", percent: 100 });
+    expect(
+      outcomeOf({
+        ...input,
+        upload: acked([
+          [0, 1],
+          [1, 1],
+        ]),
+        accessEnded: true,
+      }),
+    ).toEqual({ kind: "saved" });
   });
 });
 
