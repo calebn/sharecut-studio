@@ -234,13 +234,29 @@ old build before the layout fix. Eight beta-story coverage-policy tests pass.
 - [#2312](https://github.com/calebn/sharecut-studio/issues/2312) found shell prose
   in the [stage inventory](design/stages/inventory.md) that the stage shell
   replaced. The inventory still names `layout/` files and stories, which no
-  longer exist. Section 8 describes the phone bottom nav (Listen, Timeline,
-  Text, More), and the `SCR-SHELL-*` rows describe the four-pane
-  `StudioShellView`. The shell is now `stage/frame/StageFrameView.tsx`, with
+  longer exist, outside the phone rows that #5205 rewrote (INS-PEEK,
+  SHEET-INSPECTOR, SCR-PHONE-TIMELINE, SCR-PHONE-TEXT, SHEET-PHONE-MIX,
+  SHEET-PHONE-INSPECTOR, BAN-HOME-SCREEN-HINT and section 8's heading); the
+  retired rows keep their old paths as a record. The `SCR-SHELL-*` rows
+  describe the four-pane `StudioShellView`. The shell is now
+  `stage/frame/StageFrameView.tsx`, with
   roots `.stage-frame--phone`, `--tablet` and `--desktop`, and its stories are
   `Stages/Edit/Frame`. The tablet band ends at 1194px, not 1180px, so iPad Pro
   11″ landscape keeps the tablet shell (`hooks/useViewportClass.ts`). The Counts
   table and the coverage figures date from the 2026-10-25 snapshot.
+
+- [#5205](https://github.com/calebn/sharecut-studio/issues/5205) F4 and F6
+  shipped (#5553, #5562) without their spec lines. The
+  [Edit stage spec](design/stages/spec-edit.md) SHEET-INSPECTOR bullet still
+  says the phone sheet's half detent is 50 %; the code keeps 50 % but never
+  less than 18 rem, capped at the full detent less the dock (`detentHeight` in
+  `system/inspectorSheetMath.ts`). The SCR-PHONE-TIMELINE header line has no
+  rule for a header 20 rem wide or less, where people, Invite and Search fold
+  into the header's More menu, or the Stage menu on a folded frame
+  (`useNarrowHeader` in `system/AppHeader.tsx`). The More-hub table puts the
+  Home-screen hint in the Project menu; the code and
+  [spec-review-deliver](design/stages/spec-review-deliver.md) show it as a card
+  on Home. Each needs a spec line with a `Stage-Spec-Approved` trailer.
 
 - [#3543](https://github.com/calebn/sharecut-studio/issues/3543) tracks a Fix text
   shortcut mismatch in the [Edit stage spec](design/stages/spec-edit.md).
