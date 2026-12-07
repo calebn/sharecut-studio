@@ -4258,7 +4258,7 @@ test("System/AppHeader a phone host header keeps Invite and search in the Projec
       owner.page.getByRole("menuitem", { name: "Invite" }),
     ).toBeVisible();
     await expect(
-      owner.page.getByRole("menuitem", { name: /Search commands/ }),
+      owner.page.getByRole("menuitem", { name: "Commands and shortcuts" }),
     ).toBeVisible();
     await owner.context.close();
   }

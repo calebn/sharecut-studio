@@ -80,14 +80,12 @@ test.describe("phone save attention", () => {
     await expect(page.getByRole("main", { name: "Review" })).toBeVisible();
   });
 
-  test("the Palette stays tappable from the Project menu while Saved", async ({
+  test("Commands and shortcuts stays tappable from the Project menu while Saved", async ({
     page,
   }) => {
     await openPhone(page, { failed: false });
     await page.locator(".sys-header-project").tap();
-    await page
-      .getByRole("menuitem", { name: "Search commands and people" })
-      .tap();
+    await page.getByRole("menuitem", { name: "Commands and shortcuts" }).tap();
     await expect(
       page.getByRole("dialog", { name: "Commands and shortcuts" }),
     ).toBeVisible();

@@ -1764,7 +1764,7 @@ test.describe("Stage shell on a phone", () => {
           header.getByRole("button", { name: "Invite" }),
         ).toHaveCount(0);
         await expect(
-          header.getByRole("button", { name: "Palette" }),
+          header.getByRole("button", { name: "Commands and shortcuts" }),
         ).toHaveCount(0);
         await header.locator(".sys-header-project").click();
         await expect(
@@ -1791,7 +1791,7 @@ test.describe("Stage shell on a phone", () => {
           header.getByRole("button", { name: "Invite" }),
         ).toHaveCount(0);
         await expect(
-          header.getByRole("button", { name: "Palette" }),
+          header.getByRole("button", { name: "Commands and shortcuts" }),
         ).toHaveCount(0);
         await header.locator(".sys-header-project").click();
         await expect(

@@ -1860,9 +1860,11 @@ describe("AppHeader on a phone host folds its right side in every save state", (
       );
       expect(screen.queryByRole("button", { name: "Invite" })).toBeNull();
       expect(
-        screen.queryByRole("button", { name: "Search commands and people" }),
+        screen.queryByRole("button", { name: "Commands and shortcuts" }),
       ).toBeNull();
-      expect(screen.queryByRole("button", { name: "Palette" })).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Commands and shortcuts" }),
+      ).toBeNull();
       expect(container.querySelector(".sys-header-right")).toBeNull();
       expect(container.querySelector(".sys-app-header")).toHaveAttribute(
         "data-right-folded",
@@ -1870,7 +1872,7 @@ describe("AppHeader on a phone host folds its right side in every save state", (
       await user.click(screen.getByRole("button", { name: /Episode 14/ }));
       expect(screen.getByRole("menuitem", { name: "Invite" })).toBeVisible();
       expect(
-        screen.getByRole("menuitem", { name: "Search commands and people" }),
+        screen.getByRole("menuitem", { name: "Commands and shortcuts" }),
       ).toBeVisible();
     },
   );
@@ -1884,7 +1886,9 @@ describe("AppHeader on a phone host folds its right side in every save state", (
         onPalette={vi.fn()}
       />,
     );
-    expect(screen.getByRole("button", { name: "Palette" })).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Commands and shortcuts" }),
+    ).toBeVisible();
   });
 
   it("keeps the right side with no phone shell at the same width", () => {
@@ -1898,7 +1902,9 @@ describe("AppHeader on a phone host folds its right side in every save state", (
       />,
     );
     expect(screen.getByRole("button", { name: "Invite" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "Palette" })).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Commands and shortcuts" }),
+    ).toBeVisible();
   });
 });
 
