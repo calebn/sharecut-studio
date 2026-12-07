@@ -1,4 +1,6 @@
 import "@testing-library/jest-dom/vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { cleanup } from "@testing-library/react";
 import { afterEach, vi } from "vitest";
 import { resetServerClock } from "../presence/clock";
@@ -8,6 +10,15 @@ import { resetPublishKeyForTests } from "../state/publishKey";
 import { resetFeedbackRepeatForTests } from "../state/uiSlice";
 import { resetWaveformQualityTierForTests } from "../waveform/qualityTier";
 import { resetQuestions } from "./ask";
+
+if (typeof document !== "undefined") {
+  const playerAb = document.createElement("style");
+  playerAb.textContent = readFileSync(
+    join(import.meta.dirname, "../styles/partials/system-player-ab.css"),
+    "utf8",
+  );
+  document.head.append(playerAb);
+}
 
 // axe color-contrast probes canvas; jsdom has no implementation.
 HTMLCanvasElement.prototype.getContext = vi.fn().mockReturnValue(null);

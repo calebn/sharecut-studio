@@ -36,6 +36,7 @@ import {
   ReviewQueue,
 } from "./ReviewQueue";
 import { reviewCompletenessOf } from "./reviewCompleteness";
+import { hearsSide, reviewHear } from "./reviewHear";
 import { CHECK_ID } from "./reviewItems";
 import { inMenu, stageActionFor } from "./reviewKeys";
 import {
@@ -371,13 +372,27 @@ export function ReviewStage({
   const wave = base && { ...base, ...(selected && ranges[selected.id]) };
   const card = body?.card ?? EMPTY_CARD;
 
+  const canHear = hearsSide(selected, {
+    waveform: Boolean(wave),
+    change: Boolean(card.change),
+  });
   const hear = (next: AuditionSide) => {
     if (selected?.kind === "unsure-word") onHear?.(selected.id, "A");
-    else if (selected && (wave || card.change)) {
+    else if (selected && canHear) {
       setSide(next);
       onHear?.(selected.id, next);
     }
   };
+
+  const hearRef = useRef(hear);
+  useLayoutEffect(() => {
+    hearRef.current = hear;
+  });
+  useLayoutEffect(() => {
+    if (guest) return;
+    reviewHear.publish({ canHear, hear: (side) => hearRef.current(side) });
+    return () => reviewHear.clear();
+  }, [canHear, guest]);
 
   const handleKey = useEffectEvent((event: KeyboardEvent) => {
     if (sheetOpen || overlayOpen()) return;

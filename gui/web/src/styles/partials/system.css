@@ -1029,7 +1029,7 @@ html[data-frame-short] .sys-player-expand {
   color: var(--color-danger);
 }
 
-.sys-player-host[data-fit="9"] .sys-player-error-mark {
+.sys-player-host[data-fit="10"] .sys-player-error-mark {
   display: block;
   position: absolute;
   inset-block-start: var(--space-0);
@@ -1344,15 +1344,17 @@ html[data-frame-short] .sys-player-expand {
 
 /* useBarFit steps `data-fit` up from 0 until the bar fits, and each level gives
    up one more thing: 1 the 40 rem layout (the "/ total" goes), 2 the Following
-   detail, 3 the Status pills' text, 4 the skip buttons, 5 the cuts. From there
-   the order depends on whether the bar draws a speed button. With one (a
-   tablet's or a desktop's): 6 the speed button and its reason, 7 the hear
-   chevron (outside a short frame, where A and B open the same menu) with
-   the Following and Updating mix pills and the status, 8 A/B (the Hear chevron returns), 9 Comment (a phone Editor guest's,
-   which has the history pair, keeps it), Retry and the Audio error pill.
-   Without one (a phone's): 6 the hear chevron, 7 the Following and Updating
-   mix pills and the status, 8 and 9 as above. The Solo pill keeps its glyph and
-   Clear solo at every level and only its text goes, from level 3. Pills and the speed reason are hidden visually and keep
+   detail, 3 the Status pills' text, 4 the skip buttons, 5 the cuts, 6 A/B's
+   words become the letters A and B. From there the order depends on whether
+   the bar draws a speed button. With one (a tablet's or a desktop's): 7 the
+   speed button and its reason, 8 the hear chevron (outside a short frame,
+   where A and B open the same menu) with the Following and Updating mix
+   pills and the status. Without one (a phone's): 7 the hear chevron, 8 the
+   Following and Updating mix pills and the status. Then 9 A/B (the Hear
+   chevron returns), 10 Comment (a phone Editor guest's, which has the history
+   pair, keeps it), Retry and the Audio error pill. The Solo pill keeps its
+   glyph and Clear solo at every level and only its text goes, from level 3.
+   Pills and the speed reason are hidden visually and keep
    their names; the skip buttons, the speed button, Stop following, Comment and
    Retry are `display: none`, so they take no focus. The hear chevron is the
    exception: where it goes it is a 1 px clipped box, not `display: none`, so
@@ -1479,9 +1481,9 @@ html[data-frame-short] .sys-player-expand {
 
 .sys-player-host[data-fit-at-least~="3"] .sys-player-pill-text,
 .sys-player-host[data-fit-at-least~="5"] .sys-player-cuts,
-.sys-player-host[data-fit-at-least~="7"]
+.sys-player-host[data-fit-at-least~="8"]
   :is(.sys-player-following, .sys-player-mix, .sys-player-status),
-.sys-player-host[data-fit-at-least~="6"] .sys-player-speed-reason {
+.sys-player-host[data-fit-at-least~="7"] .sys-player-speed-reason {
   position: absolute;
   inline-size: 1px;
   block-size: 1px;
@@ -1499,23 +1501,23 @@ html[data-frame-short] .sys-player-expand {
   display: none;
 }
 
-/* Level 7, and level 6 in a bar without speed: A and B stay and the
-   chevron is clipped (removed under touch). At level 8 and in a short frame
+/* Level 8, and level 7 in a bar without speed: A and B stay and the
+   chevron is clipped (removed under touch). At level 9 and in a short frame
    A and B are gone, so the chevron is the only Hear menu and stays. */
 html:not([data-frame-short])
   .sys-player-host:is(
-    [data-fit-at-least~="7"],
-    [data-fit="6"]:not(:has(.sys-player-speed))
-  ):not([data-fit-at-least~="8"])
+    [data-fit-at-least~="8"],
+    [data-fit="7"]:not(:has(.sys-player-speed))
+  ):not([data-fit-at-least~="9"])
   .sys-player-hear {
   position: relative;
 }
 
 html:not([data-frame-short])
   .sys-player-host:is(
-    [data-fit-at-least~="7"],
-    [data-fit="6"]:not(:has(.sys-player-speed))
-  ):not([data-fit-at-least~="8"])
+    [data-fit-at-least~="8"],
+    [data-fit="7"]:not(:has(.sys-player-speed))
+  ):not([data-fit-at-least~="9"])
   .sys-player-hear-more {
   position: absolute;
   inline-size: 1px;
@@ -1532,9 +1534,9 @@ html:not([data-frame-short])
 /* Reveal keyboard focus without increasing the bar's measured width. */
 html:not([data-frame-short])
   .sys-player-host:is(
-    [data-fit-at-least~="7"],
-    [data-fit="6"]:not(:has(.sys-player-speed))
-  ):not([data-fit-at-least~="8"])
+    [data-fit-at-least~="8"],
+    [data-fit="7"]:not(:has(.sys-player-speed))
+  ):not([data-fit-at-least~="9"])
   .sys-player-hear-more:focus-visible {
   inset: 0;
   inline-size: auto;
@@ -1548,50 +1550,50 @@ html:not([data-frame-short])
 @media (pointer: coarse) {
   html:not([data-frame-short])
     .sys-player-host:is(
-      [data-fit-at-least~="7"],
-      [data-fit="6"]:not(:has(.sys-player-speed))
-    ):not([data-fit-at-least~="8"])
+      [data-fit-at-least~="8"],
+      [data-fit="7"]:not(:has(.sys-player-speed))
+    ):not([data-fit-at-least~="9"])
     .sys-player-hear-more {
     display: none;
   }
 }
 
-.sys-player-host[data-fit-at-least~="7"] .sys-player-following .sys-pill-x,
-.sys-player-host[data-fit-at-least~="6"] .sys-player-speed {
+.sys-player-host[data-fit-at-least~="8"] .sys-player-following .sys-pill-x,
+.sys-player-host[data-fit-at-least~="7"] .sys-player-speed {
   display: none;
 }
 
-.sys-player-host[data-fit-at-least~="9"] .sys-player-hear-more {
+.sys-player-host[data-fit-at-least~="10"] .sys-player-hear-more {
   min-inline-size: var(--touch-fixed);
 }
 
-.sys-player-host[data-fit-at-least~="9"] > .sys-player .sys-player-now {
+.sys-player-host[data-fit-at-least~="10"] > .sys-player .sys-player-now {
   font-size: var(--font-size-micro);
 }
 
-.sys-player-host[data-fit-at-least~="9"][data-fit]:not([data-fit="0"])
+.sys-player-host[data-fit-at-least~="10"][data-fit]:not([data-fit="0"])
   > .sys-player {
   column-gap: 0;
   padding-inline: var(--space-1);
 }
 
-.sys-player-host[data-fit-at-least~="9"] > .sys-player .sys-player-right {
+.sys-player-host[data-fit-at-least~="10"] > .sys-player .sys-player-right {
   gap: 0;
 }
 
-/* Level 8 replaces A/B with the Hear menu. Level 9 leaves the remaining
+/* Level 9 replaces A/B with the Hear menu. Level 10 leaves the remaining
    transport and expansion target, with Comment and Retry in the expanded Player. */
-.sys-player-host[data-fit-at-least~="8"] .sys-player-ab {
+.sys-player-host[data-fit-at-least~="9"] .sys-player-ab {
   display: none;
 }
 
-.sys-player-host[data-fit="9"]
+.sys-player-host[data-fit="10"]
   .sys-player-right
   > :is(.sys-player-comment, .sys-player-retry) {
   display: none;
 }
 
-.sys-player-host[data-fit="9"] .sys-player-right > .sys-pill--danger {
+.sys-player-host[data-fit="10"] .sys-player-right > .sys-pill--danger {
   position: absolute;
   inline-size: 1px;
   block-size: 1px;
@@ -1699,7 +1701,7 @@ html:not([data-frame-short])
    Comment. The skip buttons, A and B, Stop following and Comment for a host or
    off the phone are removed; the pills, the cuts, the rate and the status are
    hidden visually and keep their names. The Audio error pill and Retry stay
-   until level 9. */
+   until level 10. */
 html[data-frame-short] .sys-player {
   min-block-size: var(--touch-min);
 }
@@ -1800,7 +1802,7 @@ html[data-frame-short][data-shell="phone"] .sys-player-comment--guest {
   block-size: calc(var(--player-history-target) + var(--space-1));
 }
 
-.sys-player-host[data-history][data-fit="9"]
+.sys-player-host[data-history][data-fit="10"]
   > .sys-player
   .sys-player-comment--guest {
   display: inline-flex;

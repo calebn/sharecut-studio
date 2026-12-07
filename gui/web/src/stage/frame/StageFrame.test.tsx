@@ -318,7 +318,7 @@ describe("StageFrame roles", () => {
   it("drops A/B for a guest, who hears the mix only", () => {
     useDawStore.setState({ guestMode: "comment", stage: "review" });
     mount();
-    expect(screen.queryByRole("button", { name: "A" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Original" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Hear options" })).toBeNull();
   });
 

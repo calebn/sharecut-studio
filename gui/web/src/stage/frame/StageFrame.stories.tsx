@@ -223,7 +223,7 @@ export const GuestEditor: Story = {
     await expect(
       within(stageTabs(canvasElement)).getAllByRole("tab"),
     ).toHaveLength(3);
-    await expect(canvas.queryByRole("button", { name: "A" })).toBeNull();
+    await expect(canvas.queryByRole("button", { name: "Original" })).toBeNull();
   },
 };
 

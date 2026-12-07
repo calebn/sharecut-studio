@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { dispatchComposer } from "../../commands/composer";
+import { isSuggestionSelected } from "../../commands/context";
 import { skipListen } from "../../commands/listenSeek";
 import { runPointerCommand } from "../../commands/pointer";
 import { seekTransport } from "../../commands/seek";
@@ -9,6 +10,7 @@ import { useStaleRenderBreakdown } from "../../hooks/useStaleRenderBreakdown";
 import { rosterDisplayName } from "../../presence/colors";
 import { followDetail } from "../../presence/followSync";
 import { rosterEntry } from "../../presence/roster";
+import { useReviewCanHear } from "../../review/reviewHear";
 import { suggestionTimesOf } from "../../review/reviewItems";
 import {
   canComment,
@@ -47,6 +49,7 @@ import {
   formatTimeShort,
   transportTimecode,
 } from "../../utils/time";
+import { abKeysOf } from "./abKeys";
 import { chooseAuditionSide } from "./auditionSide";
 import {
   auditionOf,
@@ -127,6 +130,10 @@ export function usePlayerProps(
   }));
   const removedSeconds = useCutTotal(project?.edit_impact.total_removed_sec);
   const stage = useDawStore((s) => s.stage);
+  const suggestionSelected = useDawStore((s) =>
+    isSuggestionSelected(s.selection),
+  );
+  const reviewCanHear = useReviewCanHear();
   const playheadSec = useDawStore((s) => s.playheadSec);
   const setAudition = useCallback((mode: AuditionMode) => {
     runPointerCommand("transport.audition", { mode });
@@ -297,6 +304,7 @@ export function usePlayerProps(
     status: unavailable ?? mixStatus,
     playUnavailable: unavailable !== undefined,
     hearOriginal: auditionSideOf(auditionMode) === "A",
+    abKeys: abKeysOf(stage, { reviewCanHear, suggestionSelected }),
     solo: soloCopy,
     onClearSolo: soloCopy
       ? () => runPointerCommand("track.clearSolo")

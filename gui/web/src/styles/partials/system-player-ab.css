@@ -1,0 +1,18 @@
+.sys-player-ab-letter {
+  display: none;
+}
+
+.sys-player-host[data-fit-at-least~="6"] .sys-player-ab-letter {
+  display: inline;
+}
+
+.sys-player-host[data-fit-at-least~="6"] .sys-player-ab-word {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

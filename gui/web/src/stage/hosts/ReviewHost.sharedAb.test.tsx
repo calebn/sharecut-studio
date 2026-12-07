@@ -117,7 +117,13 @@ const pressedIn = (group: HTMLElement) =>
   within(group)
     .getAllByRole("button")
     .filter((b) => b.getAttribute("aria-pressed") === "true")
-    .map((b) => b.textContent);
+    .map((b) =>
+      group.classList.contains("sys-player-ab")
+        ? (b.textContent ?? "").includes("Original")
+          ? "A"
+          : "B"
+        : b.textContent,
+    );
 const expectSide = (side: "A" | "B") => {
   expect(pressedIn(cardAb())).toEqual([side]);
   expect(pressedIn(barAb())).toEqual([side]);
@@ -125,7 +131,9 @@ const expectSide = (side: "A" | "B") => {
 const cardButton = (name: "A" | "B") =>
   within(cardAb()).getByRole("button", { name });
 const barButton = (name: "A" | "B") =>
-  within(barAb()).getByRole("button", { name });
+  within(barAb()).getByRole("button", {
+    name: name === "A" ? "Original" : "Edited",
+  });
 const stage = () => document.querySelector(".rv-stage") as HTMLElement;
 const pickSource = async (name: string) => {
   fireEvent.contextMenu(barAb());
@@ -231,6 +239,22 @@ describe("Review card and player bar share one A/B state", () => {
     await waitFor(() => expect(heard.calls).toHaveLength(1));
     expect(heard.calls[0]).toEqual({ mode: "current", audition: "raw" });
     fireEvent.keyDown(stage(), { key: "b" });
+    expectSide("B");
+    expect(audition()).toBe("mix");
+    await waitFor(() => expect(heard.calls).toHaveLength(2));
+    expect(heard.calls[1]).toEqual({ mode: "suggested", audition: "mix" });
+  });
+
+  it("moves both controls with a and b pressed on the bar's own buttons", async () => {
+    render(<Shell />);
+    await screen.findByRole("article");
+    const original = barButton("A");
+    original.focus();
+    fireEvent.keyDown(original, { key: "a" });
+    expectSide("A");
+    await waitFor(() => expect(heard.calls).toHaveLength(1));
+    expect(heard.calls[0]).toEqual({ mode: "current", audition: "raw" });
+    fireEvent.keyDown(barButton("B"), { key: "b" });
     expectSide("B");
     expect(audition()).toBe("mix");
     await waitFor(() => expect(heard.calls).toHaveLength(2));

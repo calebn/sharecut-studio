@@ -259,7 +259,7 @@ describe("useBarFit", () => {
     );
   });
 
-  it.each(["A", "B", "Comment", "Retry"])(
+  it.each(["Original", "Edited", "Comment", "Retry"])(
     "moves focus to the phone expander when fit removes %s",
     (name) => {
       vi.spyOn(document, "hasFocus").mockReturnValue(true);

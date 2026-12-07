@@ -1,7 +1,18 @@
-import { useState } from "react";
+import { type KeyboardEvent, useState } from "react";
+import { reviewHear } from "../../review/reviewHear";
+import { stageActionFor } from "../../review/reviewKeys";
 import type { HistoryButtonsProps } from "../../system/HistoryButtons";
 import { Player } from "../../system/Player";
 import { usePlayerProps } from "./usePlayerProps";
+
+function hearFromPlayer(event: KeyboardEvent<HTMLElement>) {
+  const { canHear, hear } = reviewHear.get();
+  if (!canHear) return;
+  const action = stageActionFor(event.nativeEvent);
+  if (action !== "hearBefore" && action !== "hearAfter") return;
+  event.preventDefault();
+  hear(action === "hearBefore" ? "A" : "B");
+}
 
 /**
  * The Player on every stage but Record. The bar form expands into a
@@ -23,5 +34,5 @@ export function PlayerBar({
     (next) => setExpanded(next === "expanded"),
     { frameReconnect: true },
   );
-  return <Player {...props} history={history} />;
+  return <Player {...props} history={history} onKeyDown={hearFromPlayer} />;
 }

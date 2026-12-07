@@ -5,14 +5,25 @@ import { useResizeObserver } from "../ui/useResizeObserver";
  * How many things the bar can give up, in order. system.css applies the
  * matching rules at each threshold.
  */
-export const MAX_FIT_LEVEL = 9;
+export const MAX_FIT_LEVEL = 10;
 
-/** The lowest level at which `fits` is true; the last level when none is. */
+/**
+ * The lowest level at which `fits` is true; the last level when none is.
+ * `fits` is monotone (a higher level never draws more), so the search starts
+ * from `start`, the level the bar last settled at, and walks to the boundary.
+ */
 export function findFitLevel(
   fits: (level: number) => boolean,
+  start = 0,
   max: number = MAX_FIT_LEVEL,
 ): number {
-  for (let level = 0; level < max; level += 1) {
+  let level = Math.min(Math.max(start, 0), max);
+  if (level === max || fits(level)) {
+    while (level > 0 && fits(level - 1)) level -= 1;
+    return level;
+  }
+  while (level + 1 < max) {
+    level += 1;
     if (fits(level)) return level;
   }
   return max;
@@ -108,10 +119,13 @@ function setFitLevel(host: HTMLElement, level: number): void {
 function fitBar(host: HTMLElement): void {
   setFitLevel(
     host,
-    findFitLevel((level) => {
-      setFitLevel(host, level);
-      return barFits(host);
-    }),
+    findFitLevel(
+      (level) => {
+        setFitLevel(host, level);
+        return barFits(host);
+      },
+      Number(host.dataset.fit ?? 0),
+    ),
   );
 }
 

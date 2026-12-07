@@ -6,7 +6,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { reviewContent } from "../storybook/reviewContent";
 import {
   EXTRA_KIND_ITEMS,
@@ -22,6 +22,7 @@ import { first } from "../test/at";
 import { UNAVAILABLE_REASON } from "../utils/disabledReason";
 import type { ReviewContent } from "./ReviewQueue";
 import { ReviewStage } from "./ReviewStage";
+import { reviewHear } from "./reviewHear";
 import { CHECK_ID, type ReviewEntry } from "./reviewItems";
 import {
   OPEN_REVIEW_ATTENTION_EVENT,
@@ -2142,5 +2143,34 @@ describe("gated Find more Check the transcript under filters", () => {
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Approve" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Reject" })).toBeInTheDocument();
+  });
+});
+
+describe("ReviewStage publishes what its A and B keys can do", () => {
+  beforeEach(() => reviewHear.clear());
+
+  it("publishes canHear for a filler and clears it on unmount", () => {
+    const { unmount } = setup();
+    expect(reviewHear.get().canHear).toBe(true);
+    unmount();
+    expect(reviewHear.get().canHear).toBe(false);
+  });
+
+  it("publishes canHear false for an unsure word", () => {
+    const item = { ...first(QUEUE_ITEMS), kind: "unsure-word" as const };
+    setup({ initialItems: [item], initialSelectedId: item.id });
+    expect(reviewHear.get().canHear).toBe(false);
+  });
+
+  it("publishes nothing for a guest", () => {
+    setup({ guest: true });
+    expect(reviewHear.get().canHear).toBe(false);
+  });
+
+  it("hears a side from the published function, as the stage's own key does", () => {
+    const onHear = vi.fn();
+    setup({ onHear });
+    act(() => reviewHear.get().hear("B"));
+    expect(onHear).toHaveBeenCalledWith("f1", "B");
   });
 });

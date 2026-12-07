@@ -97,7 +97,7 @@ export const Running: Story = {
   },
   play: async ({ canvasElement }) => {
     const handoff = await within(canvasElement).findByRole("button", {
-      name: /Review|Edit/,
+      name: /^(Review|Edit)\b/,
     });
     await expect(handoff).toHaveAttribute("aria-disabled", "true");
   },
