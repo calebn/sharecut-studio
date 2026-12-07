@@ -1940,7 +1940,11 @@ stopped take a consented person with no rows and a report of 0 reads "Nothing re
 on their device" in the Takes tray and counts as settled but not saved: when everyone
 is settled and anyone recorded nothing or kept only part, the pill reads "Saved {n} of
 {total}" in the needs-you state (the count leaves out those people) instead of Saved,
-and the Record item's badge asks for attention.
+and the Record item's badge asks for attention. The pill's title and accessible name
+add who and what ("Ava: nothing recorded, Ben: part missing"), and the collapsed
+Takes row says the same before its clips. A not-recorded tile ring is red, the
+colour of the pill's failed state, while part missing stays amber. A stopped take's
+row shows its length to the nearest second, as the "Kept {kept} of {take}" line does.
 A person whose acknowledged files leave a hole (by the rule above) reads "Kept
 {kept} of {take} · {missing} missing", computed by the same coverage function from the
 rows' `join_offset_ms` and `byte_length` (the file size less its 44-byte header, at

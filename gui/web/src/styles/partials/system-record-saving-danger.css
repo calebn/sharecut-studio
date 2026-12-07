@@ -1,0 +1,7 @@
+.sys-room-saving--danger .sys-room-saving-fill {
+  stroke: var(--color-danger);
+}
+
+.sys-room-saving-mark--danger {
+  color: var(--color-danger);
+}

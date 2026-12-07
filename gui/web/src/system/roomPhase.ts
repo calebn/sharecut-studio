@@ -20,7 +20,13 @@ export type RoomPhase =
     }
   | { kind: "saved" }
   /** Every upload settled, but a person's take holds no audio. The host's view of the room only. */
-  | { kind: "incomplete"; savedPeople: number; totalPeople: number }
+  | {
+      kind: "incomplete";
+      savedPeople: number;
+      totalPeople: number;
+      /** Who and what, "Ava: nothing recorded, Ben: part missing". */
+      problems: string;
+    }
   /** The host holds part of the take; the mic was off for the rest. Times are whole seconds. */
   | {
       kind: "partly-saved";
@@ -39,7 +45,13 @@ export type RoomPhase =
 
 export const RECORDING_ENDED_LABEL = "Recording ended.";
 
-export type Rendering = { state: StatusState; text: string; progress?: number };
+export type Rendering = {
+  state: StatusState;
+  text: string;
+  progress?: number;
+  /** The reason behind the text, for the pill's title and accessible name. */
+  hint?: string;
+};
 
 /** 754 s is "12:34", an hour or more "1:02:03". */
 export function clockText(totalSec: number): string {
@@ -128,6 +140,7 @@ export function roomPillRendering(
       return {
         state: "needs-you",
         text: `Saved ${phase.savedPeople} of ${phase.totalPeople}`,
+        hint: phase.problems,
       };
     case "partly-saved":
       return { state: "needs-you", text: "Part missing" };

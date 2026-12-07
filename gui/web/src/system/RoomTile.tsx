@@ -26,11 +26,18 @@ const SIGNAL: Record<RoomConnection, { icon: SystemIconName; title: string }> =
 
 function SavingRing({ saving }: { saving: Exclude<RoomSaving, "saving"> }) {
   const done = saving === "saved";
-  const failed = saving === "failed" || saving === "not-recorded";
+  const lost = saving === "not-recorded";
+  const failed = saving === "failed" || lost;
   const partial = saving === "partly-saved";
   const fraction =
     typeof saving === "object" ? savingFraction(saving.done, saving.total) : 1;
-  const tone = failed || partial ? "warning" : done ? "success" : "progress";
+  const tone = lost
+    ? "danger"
+    : failed || partial
+      ? "warning"
+      : done
+        ? "success"
+        : "progress";
   return (
     <>
       <svg
@@ -59,7 +66,7 @@ function SavingRing({ saving }: { saving: Exclude<RoomSaving, "saving"> }) {
         </span>
       ) : null}
       {failed || partial ? (
-        <span className="sys-room-saving-mark sys-room-saving-mark--warning">
+        <span className={`sys-room-saving-mark sys-room-saving-mark--${tone}`}>
           !
         </span>
       ) : null}

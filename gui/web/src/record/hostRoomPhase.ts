@@ -15,10 +15,10 @@ type PhaseOptions = {
   segments?: readonly SegmentAckRow[];
 };
 
-export function takeSaveCounts(
+function takeSaveFold(
   snapshot: RecordSnapshot,
   segments: readonly SegmentAckRow[],
-): { saved: number; partial: number; notRecorded: number; total: number } {
+) {
   const take = snapshot.takes?.find(
     (take) => take.take_index === snapshot.take_index,
   );
@@ -56,10 +56,36 @@ export function takeSaveCounts(
   );
   return {
     saved: done.size - partial.size,
-    partial: partial.size,
-    notRecorded: empty.length + silent.length,
+    partialIds: [...partial],
+    notRecordedIds: [...empty, ...silent],
     total: Math.max(roster.size, people.size),
   };
+}
+
+export function takeSaveCounts(
+  snapshot: RecordSnapshot,
+  segments: readonly SegmentAckRow[],
+): { saved: number; partial: number; notRecorded: number; total: number } {
+  const fold = takeSaveFold(snapshot, segments);
+  return {
+    saved: fold.saved,
+    partial: fold.partialIds.length,
+    notRecorded: fold.notRecordedIds.length,
+    total: fold.total,
+  };
+}
+
+function problemsText(
+  snapshot: RecordSnapshot,
+  fold: ReturnType<typeof takeSaveFold>,
+): string {
+  const nameOf = (id: string) =>
+    snapshot.participants.find((person) => person.participant_id === id)
+      ?.display_name ?? id;
+  return [
+    ...fold.notRecordedIds.map((id) => `${nameOf(id)}: nothing recorded`),
+    ...fold.partialIds.map((id) => `${nameOf(id)}: part missing`),
+  ].join(", ");
 }
 
 export function hostRoomPhase(
@@ -103,15 +129,19 @@ export function hostRoomPhase(
       if (snapshot.take_index < 0 || !snapshot.takes?.length) {
         return { kind: "waiting" };
       }
-      const { saved, partial, notRecorded, total } = takeSaveCounts(
-        snapshot,
-        options.segments ?? [],
-      );
-      if (total === 0 || saved + partial + notRecorded < total) {
+      const fold = takeSaveFold(snapshot, options.segments ?? []);
+      const { saved, total } = fold;
+      const problems = fold.partialIds.length + fold.notRecordedIds.length;
+      if (total === 0 || saved + problems < total) {
         return { kind: "saving", savedPeople: saved, totalPeople: total };
       }
-      return notRecorded + partial > 0
-        ? { kind: "incomplete", savedPeople: saved, totalPeople: total }
+      return problems > 0
+        ? {
+            kind: "incomplete",
+            savedPeople: saved,
+            totalPeople: total,
+            problems: problemsText(snapshot, fold),
+          }
         : { kind: "saved" };
     }
   }
