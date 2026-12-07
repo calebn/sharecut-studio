@@ -1010,29 +1010,29 @@ def test_master_loudness_limits_a_peaky_premix_onto_the_target(
     assert summary == "mastered to -16.0 LUFS (gain + limiter, within tolerance)"
     assert qc["issues"] == []
     assert qc["within_tolerance"] is True
-    # The real premix stats, not a processed intermediate: +8.3 dB would put
-    # its -1.0 dBTP peaks at +7.3 dBTP.
+    # The real premix stats, not a processed intermediate: +7.6 dB would put
+    # its -1.0 dBTP peaks at +6.6 dBTP (music bed is staged under dialogue).
     # ffmpeg builds round ebur128 readings differently by a tenth or two, so
     # measured values get that slack; the plan and the outcome stay exact.
     measured = pytest.approx
     assert qc["premix_input"] == {
-        "input_i": measured(-24.3, abs=0.2),
+        "input_i": measured(-23.6, abs=0.2),
         "input_tp": measured(-1.0, abs=0.2),
-        "input_lra": measured(1.3, abs=0.2),
-        "input_thresh": measured(-34.3, abs=0.2),
+        "input_lra": measured(0.8, abs=0.2),
+        "input_thresh": measured(-33.6, abs=0.2),
         "target_offset": 0.0,
     }
     assert qc["plan"] == "limit"
     assert qc["normalization_type"] is None
     assert qc["limiter"] == {
-        "gain_db": measured(8.3, abs=0.2),
-        "drive_db": measured(10.0, abs=0.3),
+        "gain_db": measured(7.6, abs=0.2),
+        "drive_db": measured(9.3, abs=0.3),
         "limit_db": -2.0,
         "renders": 2,
         "converged": True,
-        "trim_db": measured(0.2, abs=0.2),
-        "peak_reduction_db": measured(11.0, abs=0.3),
-        "loudness_reduction_lu": measured(1.9, abs=0.3),
+        "trim_db": measured(0.1, abs=0.2),
+        "peak_reduction_db": measured(10.3, abs=0.3),
+        "loudness_reduction_lu": measured(1.8, abs=0.3),
     }
     assert qc["measured"]["integrated_lufs"] == measured(-16.0, abs=0.1)
     assert qc["measured"]["true_peak_db"] <= -1.5

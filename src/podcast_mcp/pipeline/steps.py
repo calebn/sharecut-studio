@@ -15,8 +15,6 @@ from podcast_mcp.edits import apply_tighten_decisions, propose_tighten_edits
 from podcast_mcp.edits.cut_application import apply_suggested_to_project
 from podcast_mcp.edits.pad_binder import bind_pending_pad_picks
 from podcast_mcp.engines import TranscriptionEngine
-from podcast_mcp.engines.ducking import EnvPoint
-from podcast_mcp.engines.envelope_fades import merge_fades
 from podcast_mcp.engines.ffmpeg import logged_headroom_trim_db
 from podcast_mcp.engines.mastering import (
     MasterQcLimits,
@@ -28,8 +26,6 @@ from podcast_mcp.engines.models.whisper import DEFAULT_WHISPER_MODEL
 from podcast_mcp.engines.room_tone import ensure_room_tone_pools
 from podcast_mcp.engines.waveform_media import ensure_project_waveforms, schedule_stem_waveforms
 from podcast_mcp.models import (
-    AutomationEnvelope,
-    AutomationPoint,
     EpisodeProject,
     Track,
     TrackRole,
@@ -998,17 +994,14 @@ def _reusable_premix_summary(
 
 @with_render_lock
 def mix_with_music(project: EpisodeProject, defaults: dict[str, Any]) -> StepSummary:
+    from podcast_mcp.engines.music_mix import prepare_music_tracks
     from podcast_mcp.engines.play_audit import (
         clear_premix_hash,
         mix_gains,
         premix_path,
-        stem_fingerprint,
-        stem_matches,
         write_premix_hash,
     )
-    from podcast_mcp.util.tracks import stem_path
 
-    mix_cfg = defaults.get("mix", {})
     meta_path = artifact(project, "track_outputs.json")
     if not meta_path.is_file():
         # No reconciliation stale mark: see ensure_current_premix (#621).
@@ -1036,47 +1029,18 @@ def mix_with_music(project: EpisodeProject, defaults: dict[str, Any]) -> StepSum
     ) as prog:
         lane_refreshed = _refresh_segment_lane_stems(project, defaults, rendered, eng, prog=prog)
         prog.set_phase("envelopes", "Building music envelopes…")
-        music_envelopes = 0
-        duck_stale = 0
-        legacy_replaced = 0
-        stems_rendered = 0
-        for track in _music_tracks(project, rendered):
-            fade_in = float(mix_cfg.get("fade_in_sec", 2.0))
-            fade_out = float(mix_cfg.get("fade_out_sec", 3.0))
-            path = Path(rendered[track.id])
-            probe = eng.probe(path)
-            dur = probe.duration_sec
-            current = project.volume_envelope_for(track.id)
-            merged = merge_fades(
-                [EnvPoint(pt.id, pt.time, pt.value) for pt in current.points] if current else [],
-                dur,
-                fade_in,
-                fade_out,
-            )
-            duck_stale += merged.replaced_under_duck
-            legacy_replaced += merged.replaced_legacy
-            points = [AutomationPoint(id=m.id, time=m.time, value=m.value) for m in merged.points]
-            if current is None:
-                if points:
-                    project.automation_envelopes.append(
-                        AutomationEnvelope(track_id=track.id, points=points)
-                    )
-            elif points != current.points:
-                index = next(i for i, e in enumerate(project.automation_envelopes) if e is current)
-                project.automation_envelopes[index] = AutomationEnvelope(
-                    track_id=track.id, parameter=current.parameter, points=points
-                )
-            fingerprint = stem_fingerprint(project, track.id, defaults=defaults)
-            if stem_matches(project, track.id, fingerprint):
-                out = stem_path(project, track.id)
-            else:
-                raise_if_cancel_requested(current_cancel_check())
-                out = publish_and_clear_stem(project, track, eng, defaults=defaults)
-                stems_rendered += 1
-            rendered[track.id] = str(out)
-            music_envelopes += 1
+        report = prepare_music_tracks(
+            project,
+            defaults,
+            rendered,
+            eng,
+            music_tracks=_music_tracks(project, rendered),
+            render_stem=lambda track: publish_and_clear_stem(
+                project, track, eng, defaults=defaults
+            ),
+        )
 
-        if not stems_rendered and not lane_refreshed:
+        if not report.stems_rendered and not lane_refreshed:
             reused = _reusable_premix_summary(project, defaults, rendered, fades_merged=True)
             if reused is not None:
                 return reused
@@ -1111,14 +1075,14 @@ def mix_with_music(project: EpisodeProject, defaults: dict[str, Any]) -> StepSum
             defaults=defaults,
         )
         prog.message(f"{len(mixed)} tracks mixed")
-    summary = f"{len(mixed)} tracks mixed, {music_envelopes} music envelopes"
+    summary = f"{len(mixed)} tracks mixed, {report.music_envelopes} music envelopes"
     if lane_refreshed:
         noun = "stem" if lane_refreshed == 1 else "stems"
         summary += f", {lane_refreshed} segment lane {noun} refreshed"
-    if duck_stale:
-        summary += f", {duck_stale} fade points moved under ducking, re-run ducking"
-    if legacy_replaced:
-        summary += f", replaced {legacy_replaced} older fade points"
+    if report.duck_stale:
+        summary += f", {report.duck_stale} fade points moved under ducking, re-run ducking"
+    if report.legacy_replaced:
+        summary += f", replaced {report.legacy_replaced} older fade points"
     return summary
 
 

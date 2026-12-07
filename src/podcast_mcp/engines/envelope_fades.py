@@ -18,6 +18,8 @@ from typing import NamedTuple
 from podcast_mcp.engines.ducking import (
     BASE_PREFIX,
     GENERATED_PREFIX,
+    MIX_DUCK_BASE_PREFIX,
+    MIX_DUCK_GENERATED_PREFIX,
     USER_PREFIX,
     EnvPoint,
     parse_lowered,
@@ -27,7 +29,14 @@ FADE_PREFIX = "mix:fade:"
 SLOTS = ("in0", "in1", "out0", "out1")
 _ID_HASH_CHARS = 12
 _FLAT_EPS = 1e-9
-_DUCK_PREFIXES = (GENERATED_PREFIX, BASE_PREFIX, USER_PREFIX)
+_DUCK_PREFIXES = (
+    GENERATED_PREFIX,
+    BASE_PREFIX,
+    USER_PREFIX,
+    MIX_DUCK_GENERATED_PREFIX,
+    MIX_DUCK_BASE_PREFIX,
+)
+_LOWERED_PREFIXES = (BASE_PREFIX, MIX_DUCK_BASE_PREFIX)
 _MANAGED_PREFIXES = (FADE_PREFIX, *_DUCK_PREFIXES)
 
 
@@ -46,11 +55,17 @@ def fade_targets(dur: float, fade_in: float, fade_out: float) -> list[tuple[str,
     """The four fade vertices in slot order; none for a stem with no usable duration."""
     if not math.isfinite(dur + fade_in + fade_out) or dur <= 0:
         return []
-    fi = min(fade_in, dur)
+    fi = max(0.0, fade_in)
+    fo = max(0.0, fade_out)
+    total = fi + fo
+    if total > dur:
+        scale = dur / total
+        fi = min(dur, fi * scale)
+        fo = min(dur, fo * scale)
     return [
         ("in0", 0.0, 0.0),
         ("in1", fi, 1.0),
-        ("out0", max(fi, dur - fade_out), 1.0),
+        ("out0", max(fi, dur - fo), 1.0),
         ("out1", dur, 0.0),
     ]
 
@@ -166,22 +181,24 @@ def shift_fade_point_id(point_id: str, old_time: float, new_time: float, value: 
             if point_id == fade_point_id(slot, old_time, value)
             else point_id
         )
-    if point_id.startswith(BASE_PREFIX):
-        rest, sep_low, raw_low = point_id[len(BASE_PREFIX) :].rpartition(":")
-        orig_id, sep_orig, raw_orig = rest.rpartition(":")
-        if sep_low and sep_orig and orig_id:
-            try:
-                orig_val, low_val = float(raw_orig), float(raw_low)
-            except ValueError:
-                return point_id
-            if (
-                math.isfinite(orig_val + low_val)
-                and abs(value - low_val) <= _FLAT_EPS
-                and (lowered_slot := _fade_slot(orig_id)) is not None
-                and orig_id == fade_point_id(lowered_slot, old_time, orig_val)
-            ):
-                new_orig_id = fade_point_id(lowered_slot, new_time, orig_val)
-                return f"{BASE_PREFIX}{new_orig_id}:{raw_orig}:{raw_low}"
+    for prefix in _LOWERED_PREFIXES:
+        if point_id.startswith(prefix):
+            rest, sep_low, raw_low = point_id[len(prefix) :].rpartition(":")
+            orig_id, sep_orig, raw_orig = rest.rpartition(":")
+            if sep_low and sep_orig and orig_id:
+                try:
+                    orig_val, low_val = float(raw_orig), float(raw_low)
+                except ValueError:
+                    return point_id
+                if (
+                    math.isfinite(orig_val + low_val)
+                    and abs(value - low_val) <= _FLAT_EPS
+                    and (lowered_slot := _fade_slot(orig_id)) is not None
+                    and orig_id == fade_point_id(lowered_slot, old_time, orig_val)
+                ):
+                    new_orig_id = fade_point_id(lowered_slot, new_time, orig_val)
+                    return f"{prefix}{new_orig_id}:{raw_orig}:{raw_low}"
+            return point_id
     return point_id
 
 

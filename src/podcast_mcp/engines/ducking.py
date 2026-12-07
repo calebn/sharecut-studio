@@ -17,6 +17,8 @@ from podcast_mcp.util.tracks import mixed_dialogue_track_ids
 GENERATED_PREFIX = "duck:g:"
 BASE_PREFIX = "duck:b:"
 USER_PREFIX = "duck:u:"
+MIX_DUCK_GENERATED_PREFIX = "mix:duck:g:"
+MIX_DUCK_BASE_PREFIX = "mix:duck:b:"
 
 DEFAULT_ATTACK_SEC = 0.25
 DEFAULT_HOLD_SEC = 0.35
@@ -93,9 +95,13 @@ def _lowered_id(original_id: str, original_value: float, lowered_value: float) -
 
 
 def parse_lowered(point_id: str) -> tuple[str, float, float] | None:
-    if not point_id.startswith(BASE_PREFIX):
+    if point_id.startswith(BASE_PREFIX):
+        body = point_id[len(BASE_PREFIX) :]
+    elif point_id.startswith(MIX_DUCK_BASE_PREFIX):
+        body = point_id[len(MIX_DUCK_BASE_PREFIX) :]
+    else:
         return None
-    rest, sep_low, raw_low = point_id[len(BASE_PREFIX) :].rpartition(":")
+    rest, sep_low, raw_low = body.rpartition(":")
     original_id, sep_orig, raw_orig = rest.rpartition(":")
     if not sep_low or not sep_orig or not original_id:
         return None
@@ -106,17 +112,27 @@ def parse_lowered(point_id: str) -> tuple[str, float, float] | None:
     return (original_id, original, lowered) if math.isfinite(original + lowered) else None
 
 
+def _generated_suffix(point_id: str) -> str | None:
+    if point_id.startswith(GENERATED_PREFIX):
+        return point_id[len(GENERATED_PREFIX) :]
+    if point_id.startswith(MIX_DUCK_GENERATED_PREFIX):
+        return point_id[len(MIX_DUCK_GENERATED_PREFIX) :]
+    return None
+
+
 def restore_base(points: Iterable[AutomationPoint | EnvPoint]) -> tuple[list[EnvPoint], int]:
     kept: list[EnvPoint] = []
     renamed: list[tuple[int, str]] = []
     dropped = 0
     for point in points:
         pid, time, value = point.id, point.time, point.value
-        if pid.startswith(GENERATED_PREFIX):
-            if pid == generated_point_id(time, value):
+        suffix = _generated_suffix(pid)
+        if suffix is not None:
+            expected_suffix = generated_point_id(time, value)[len(GENERATED_PREFIX) :]
+            if suffix == expected_suffix:
                 dropped += 1
                 continue
-            renamed.append((len(kept), USER_PREFIX + pid[len(GENERATED_PREFIX) :]))
+            renamed.append((len(kept), USER_PREFIX + suffix))
             kept.append(EnvPoint(pid, time, value))
             continue
         lowered = parse_lowered(pid)

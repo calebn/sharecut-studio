@@ -64,7 +64,7 @@ EXTRAS = {
         (dur, fade_in, fade_out)
         for dur in (1.0, 2.0, 3.5, 10.0, 90.25)
         for fade_in, fade_out in ((2.0, 3.0), (0.5, 0.5), (4.0, 4.0))
-        if fade_in <= dur
+        if fade_in + fade_out <= dur
     ],
 )
 def test_an_empty_envelope_gets_the_legacy_shape_and_hash(dur, fade_in, fade_out) -> None:
@@ -132,12 +132,39 @@ def test_replacing_a_fade_point_next_to_a_dip_is_reported() -> None:
     assert merge_fades(merged(EXTRAS["duck_b_fade"]), 20.0, 2.0, 3.0).replaced_under_duck == 0
 
 
-def test_a_stem_shorter_than_fade_in_fades_in_over_its_length() -> None:
+def test_a_stem_shorter_than_fade_in_scales_fades_proportionally() -> None:
     result = merged([], dur=1.0, fade_in=2.0, fade_out=3.0)
-    assert tv(result) == [(0.0, 0.0), (1.0, 1.0), (1.0, 1.0), (1.0, 0.0)]
+    assert tv(result) == [(0.0, 0.0), (0.4, 1.0), (0.4, 1.0), (1.0, 0.0)]
     assert [p.time for p in result] == sorted(p.time for p in result)
     short = merged([], dur=3.0, fade_in=2.0, fade_out=3.0)
-    assert tv(short) == legacy(3.0, 2.0, 3.0)
+    assert [t for t, _ in tv(short)] == pytest.approx([0.0, 1.2, 1.2, 3.0])
+    assert [v for _, v in tv(short)] == [0.0, 1.0, 1.0, 0.0]
+    sym = merged([], dur=1.0, fade_in=2.0, fade_out=2.0)
+    assert tv(sym) == [(0.0, 0.0), (0.5, 1.0), (0.5, 1.0), (1.0, 0.0)]
+    assert tv(merged([], dur=1.0, fade_in=2.0, fade_out=0.0)) == [
+        (0.0, 0.0),
+        (1.0, 1.0),
+        (1.0, 1.0),
+        (1.0, 0.0),
+    ]
+    assert tv(merged([], dur=1.0, fade_in=0.0, fade_out=2.0)) == [
+        (0.0, 0.0),
+        (0.0, 1.0),
+        (0.0, 1.0),
+        (1.0, 0.0),
+    ]
+    assert tv(merged([], dur=10.0, fade_in=0.0, fade_out=0.0)) == [
+        (0.0, 0.0),
+        (0.0, 1.0),
+        (10.0, 1.0),
+        (10.0, 0.0),
+    ]
+    assert tv(merged([], dur=10.0, fade_in=-1.0, fade_out=-2.0)) == [
+        (0.0, 0.0),
+        (0.0, 1.0),
+        (10.0, 1.0),
+        (10.0, 0.0),
+    ]
 
 
 @pytest.mark.parametrize("dur", [0.0, -1.0, math.nan, math.inf])
@@ -375,13 +402,9 @@ def test_a_legacy_fade_for_a_stem_shorter_than_fade_in_is_adopted(dur, fade_in, 
     assert result.replaced_legacy == 4
     assert not any(p in result.points for p in old)
     assert len(result.points) == 4
-    fi = min(fade_in, dur)
-    assert tv(result.points) == [
-        (0.0, 0.0),
-        (fi, 1.0),
-        (max(fi, dur - fade_out), 1.0),
-        (dur, 0.0),
-    ]
+    expected = [(t, v) for _, t, v in fade_targets(dur, fade_in, fade_out)]
+    assert tv(result.points) == expected
+    assert [p.time for p in result.points] == sorted(p.time for p in result.points)
     assert merge_fades(result.points, dur, fade_in, fade_out).points == result.points
 
 
