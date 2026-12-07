@@ -372,6 +372,10 @@ for Safari; it is not Apple's Safari. No compat project runs Firefox, so no
 Firefox result is claimed.
 For newly added checks, Pass declares required engine coverage; it does not
 attest a result before that source head has run in CI.
+`record-safari-storage.spec.ts` stands in for Safari and iOS before 26 by
+deleting `FileSystemFileHandle.prototype.createWritable` and
+`FileSystemWritableFileStream` from the guest context, so both engines exercise
+the sync-access-handle writer as the only route.
 
 "Pass" means the required `frontend-e2e` gate on `main` includes the check on
 that engine with at most one retry and no skip, so a promoted `main` is a measured
@@ -401,6 +405,10 @@ with axe before the collected results are asserted.
 | a mouse click then ? on Home focuses Search | `gui/web/e2e-compat/palette-touch-focus.spec.ts` | Core flow | Pass | Pass | Not run |
 | Project menu keeps focus after a blurred Fix text save and Undo restores the word | `gui/web/e2e-compat/project-menu-after-fix.spec.ts` | Core flow | Pass | Pass | Not run |
 | record: keeper capture, upload and landing | `gui/web/e2e-compat/core-flow.spec.ts` | getUserMedia | Pass | Pass | Not run |
+| records, pauses, resumes and stops through the sync writer | `gui/web/e2e-compat/record-safari-storage.spec.ts` | getUserMedia | Pass | Pass | Not run |
+| a tab killed mid-take recovers through Finish saving | `gui/web/e2e-compat/record-safari-storage.spec.ts` | getUserMedia | Pass | Pass | Not run |
+| a browser with neither writer API shows the unsupported-storage copy and blocks Join | `gui/web/e2e-compat/record-safari-storage.spec.ts` | Core flow | Pass | Pass | Not run |
+| control: an unmodified browser joins with no storage failure | `gui/web/e2e-compat/record-safari-storage.spec.ts` | Core flow | Pass | Pass | Not run |
 | transcribe: the episode transcript hydrates | `gui/web/e2e-compat/core-flow.spec.ts` | Core flow | Pass | Pass | Not run |
 | review: the queue opens with no suggestions to decide | `gui/web/e2e-compat/core-flow.spec.ts` | Core flow | Pass | Pass | Not run |
 | edit: correct a transcript word, then undo it | `gui/web/e2e-compat/core-flow.spec.ts` | Core flow | Pass | Pass | Not run |

@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { roomPeople } from "../record/roomPeople";
+import { recordParticipant, recordSnapshot } from "../test/fixtures";
 import type { NoteItem } from "./notesRailModel";
 import type { RoomPhase } from "./roomPhase";
 import type { RoomPerson, RoomViewInput } from "./roomViewModel";
@@ -632,6 +634,56 @@ describe("roomViewModel host", () => {
     expect(
       roomViewModel(base({ role: "host", people, phase: LIVE })).record,
     ).toEqual({ face: "live" });
+  });
+
+  it("lets the host record past a guest whose device can't record, and says so", () => {
+    const people = roomPeople(
+      recordSnapshot({
+        state: "lobby",
+        start_blockers: [],
+        participants: [
+          recordParticipant({
+            participant_id: "p_host",
+            role: "host",
+            display_name: "Maya",
+          }),
+          recordParticipant({
+            participant_id: "p_ava",
+            display_name: "Ava",
+            consented: null,
+            storage_blocked: true,
+          }),
+        ],
+      }),
+      { youId: "p_host" },
+    );
+    const model = roomViewModel(base({ role: "host", people, phase: WAITING }));
+    expect(model.record?.disabledReason).toBeUndefined();
+    expect(model.record).toEqual({ face: "idle" });
+    expect(model.alerts).toContainEqual(
+      expect.objectContaining({ kind: "guest-cant-record", name: "Ava" }),
+    );
+    expect(names(model.tiles)).toContain("Ava");
+    expect(
+      roomViewModel(base({ role: "host", people, phase: LIVE })).alerts,
+    ).toEqual([]);
+    expect(
+      roomViewModel(base({ role: "guest", people, phase: WAITING })).alerts,
+    ).toEqual([]);
+  });
+
+  it("raises one can't-record alert per blocked guest", () => {
+    const people = [
+      host({ you: true }),
+      guest(JON, { id: "p_jon", presence: "cantRecord" }),
+      guest(JOSS, { id: "p_joss", presence: "cantRecord" }),
+    ];
+    expect(
+      roomViewModel(base({ role: "host", people, phase: WAITING })).alerts,
+    ).toEqual([
+      { kind: "guest-cant-record", name: "Jon", subject: "p_jon" },
+      { kind: "guest-cant-record", name: "Joss", subject: "p_joss" },
+    ]);
   });
 
   it("lets a host with no guests record a solo take", () => {

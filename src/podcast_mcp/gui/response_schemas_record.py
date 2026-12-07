@@ -58,6 +58,7 @@ class RecordParticipantStateResponse(BaseModel):
     consented_wall_ms: int | None = None
     muted: bool = False
     headphones_ack: bool = False
+    storage_blocked: bool = False
     joined_wall_ms: int
     connected_wall_ms: int | None = None
     removed: bool = False

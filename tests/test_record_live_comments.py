@@ -845,6 +845,7 @@ def test_every_record_command_type_journals_inside_one_write_transaction(
     caps = ["join", "monitor", "comment"]
     svc.submit(_cmd("SetMuted", payload={"muted": True}), now_wall_ms=0)
     svc.submit(_cmd("HeadphonesAck", payload={"ok": True}), now_wall_ms=0)
+    svc.submit(_cmd("StorageBlocked", payload={"blocked": False}), now_wall_ms=0)
     svc.submit(_cmd("Heartbeat"), now_wall_ms=0)
     svc.submit(_cmd("UpdateName", payload={"display_name": "Host 2"}), now_wall_ms=0)
     svc.submit(_cmd("SetPreRoll", payload={"enabled": True}), now_wall_ms=0)

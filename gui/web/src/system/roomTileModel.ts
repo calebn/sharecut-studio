@@ -12,7 +12,7 @@ export type RoomSaving =
   | "saving";
 
 type Away = {
-  presence: "joining" | "declined" | "left";
+  presence: "joining" | "declined" | "left" | "cantRecord";
   person: PersonData;
   /** The room's host: a Record glyph on the tile and "host" in its name. */
   host?: boolean;
@@ -117,6 +117,8 @@ export function roomTileStatus(props: RoomTileProps): string | null {
       return ROOM_TILE_TEXT.left;
     case "declined":
       return ROOM_TILE_TEXT.declined;
+    case "cantRecord":
+      return ROOM_TILE_TEXT.cantRecord;
     case "live":
       // A failed save is the one thing a lost connection must not hide.
       if (props.saving === "failed" || props.saving === "not-recorded") {

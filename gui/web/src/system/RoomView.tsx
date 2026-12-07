@@ -8,6 +8,7 @@ import {
   useState,
 } from "react";
 import { useShortLayoutViewport } from "../hooks/useShortLayoutViewport";
+import { useFrameAlertList } from "../stage/frame/useFrameAlert";
 import { BrandLockup, BrandSymbol, Button } from "../ui";
 import type { DrawerDetent } from "../ui/BottomSheet";
 import { isUnavailable } from "../ui/disabledReason";
@@ -25,6 +26,7 @@ import {
   RoomTileSkeleton,
 } from "./RoomTile";
 import { RoomTileMenu } from "./RoomTileMenu";
+import { roomAlertItems } from "./roomAlertItems";
 import type { RoomAlertInput } from "./roomAlertModel";
 import { clockText, type RoomPhase } from "./roomPhase";
 import {
@@ -297,6 +299,7 @@ export function RoomView({
     selfName,
     device,
   });
+  useFrameAlertList(alertsInFrame ? roomAlertItems(model.alerts) : []);
   const lookingInText = loading ? null : lookingInLine(lookingIn);
   // Under Declined the body is inert and dimmed, so the line is drawn by the
   // Declined layer on top of its bar instead.

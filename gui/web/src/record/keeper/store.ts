@@ -1,20 +1,11 @@
-import { randomUuid } from "../../utils/randomUuid";
 import { type KeeperClipRegion, parseClipRegions } from "./clipRegions";
 import { openGuardedKeeperStream } from "./deletionGuard";
 import {
   assertSafePart,
   KEEPER_OPFS_ROOT,
   keeperSegmentIndex,
-  opfsDirHandle,
-  opfsFileHandle,
-  splitOpfsPath,
 } from "./opfsPath";
 import { KEEPER_SAMPLE_RATE } from "./pcm";
-import {
-  type SyncWriterClient,
-  sharedKeeperSyncWriter,
-} from "./syncWriterClient";
-import { SyncWriterUnavailableError } from "./syncWriterProtocol";
 
 type KeeperFields = {
   sessionId: string;
@@ -65,8 +56,10 @@ export type ByteSink = {
   /** Lazy direct children only; maintenance never loads a full inventory. */
   entries?(path: string): AsyncIterable<KeeperDirectoryEntry>;
   /**
-   * Atomically replace the leading bytes of an existing file and truncate it
-   * to `byteLength`, keeping the remaining bytes without copying them.
+   * Replace the leading bytes of an existing file in place and truncate it to
+   * `byteLength` without copying the rest. The worker truncates first, so a
+   * crash leaves the file untouched, truncated, or rewritten, and never longer
+   * than `byteLength`. The `createWritable` fallback is atomic.
    */
   rewriteHeader?(
     path: string,
@@ -99,11 +92,13 @@ export type KeeperDirectoryEntry = {
 };
 
 export { pruneExpiredKeeperWavs } from "./maintenance";
+export { createOpfsSink } from "./opfsSink";
 
 export class OpfsUnavailableError extends Error {
-  constructor() {
+  constructor(options?: ErrorOptions) {
     super(
       "This device can't store your full-quality recording because this browser or app does not support private file storage.",
+      options,
     );
     this.name = "OpfsUnavailableError";
   }
@@ -422,7 +417,7 @@ export function roomToneWavPath(
   ].join("/");
 }
 
-function maxWavIndex(names: string[]): number {
+export function maxWavIndex(names: string[]): number {
   let max = -1;
   for (const name of names) {
     // Metadata (pending or complete) can outlive its WAV, e.g. after a landed
@@ -528,205 +523,5 @@ export class MemorySink implements ByteSink {
       }
     }
     return maxWavIndex(names);
-  }
-}
-
-export async function createOpfsSink(
-  options: {
-    syncWriter?: SyncWriterClient | null;
-    verifyWritable?: boolean;
-  } = {},
-): Promise<ByteSink> {
-  const syncWriter =
-    options.syncWriter === undefined
-      ? sharedKeeperSyncWriter()
-      : options.syncWriter;
-  const storage = navigator.storage;
-  if (!storage?.getDirectory) {
-    throw new OpfsUnavailableError();
-  }
-  const root = await storage.getDirectory();
-  if (options.verifyWritable !== false) {
-    await assertOpfsWritable(root);
-  }
-  const sink: ByteSink = {
-    deletionLockName: "sharecut-keeper-deletion",
-    async *entries(path) {
-      let dir: FileSystemDirectoryHandle;
-      try {
-        dir = await opfsDirHandle(root, path.split("/"), false);
-      } catch (error) {
-        if (error instanceof DOMException && error.name === "NotFoundError")
-          return;
-        throw error;
-      }
-      for await (const [name, handle] of dir.entries()) {
-        yield { name, kind: handle.kind };
-      }
-    },
-    async write(path: string, bytes: Uint8Array) {
-      const file = await opfsFileHandle(root, path, true);
-      const writable = await file.createWritable();
-      try {
-        await writable.write(copyBuffer(bytes));
-      } catch (error) {
-        // Abort discards the swap file so a failed write never commits a
-        // truncated file over the previous contents.
-        await writable.abort().catch(() => undefined);
-        throw error;
-      }
-      await writable.close();
-    },
-    async rewriteHeader(path: string, header: Uint8Array, byteLength: number) {
-      const file = await opfsFileHandle(root, path, false);
-      const writable = await file.createWritable({ keepExistingData: true });
-      try {
-        await writable.truncate(byteLength);
-        await writable.seek(0);
-        await writable.write(copyBuffer(header));
-      } catch (error) {
-        await writable.abort().catch(() => undefined);
-        throw error;
-      }
-      await writable.close();
-    },
-    async read(path: string) {
-      try {
-        const file = await opfsFileHandle(root, path, false);
-        const blob = await file.getFile();
-        return new Uint8Array(await blob.arrayBuffer());
-      } catch (error) {
-        if (error instanceof DOMException && error.name === "NotFoundError") {
-          return null;
-        }
-        throw error;
-      }
-    },
-    async readBlob(path: string) {
-      try {
-        const file = await opfsFileHandle(root, path, false);
-        return await file.getFile();
-      } catch (error) {
-        if (error instanceof DOMException && error.name === "NotFoundError") {
-          return null;
-        }
-        throw error;
-      }
-    },
-    async modifiedAt(path: string) {
-      try {
-        const file = await opfsFileHandle(root, path, false);
-        return (await file.getFile()).lastModified;
-      } catch (error) {
-        if (error instanceof DOMException && error.name === "NotFoundError") {
-          return null;
-        }
-        throw error;
-      }
-    },
-    async remove(path: string) {
-      const { dirParts, fileName } = splitOpfsPath(path);
-      try {
-        const dir = await opfsDirHandle(root, dirParts, false);
-        await dir.removeEntry(fileName);
-      } catch (error) {
-        if (error instanceof DOMException && error.name === "NotFoundError") {
-          return;
-        }
-        throw error;
-      }
-    },
-    async open(path: string) {
-      return openGuardedKeeperStream(sink, async () => {
-        if (syncWriter) {
-          try {
-            return await syncWriter.open(path);
-          } catch (error) {
-            if (!(error instanceof SyncWriterUnavailableError)) throw error;
-          }
-        }
-        // Fallback: createWritable() stages writes in a swap file committed only
-        // on close, so a hard kill loses the open segment (#242).
-        const file = await opfsFileHandle(root, path, true);
-        const writable = await file.createWritable();
-        return {
-          async write(bytes: Uint8Array, offset?: number) {
-            if (offset !== undefined) {
-              await writable.seek(offset);
-            }
-            await writable.write(copyBuffer(bytes));
-          },
-          async close() {
-            await writable.close();
-          },
-          async abort() {
-            await writable.abort();
-          },
-        };
-      });
-    },
-    async nextSegmentIndex(
-      sessionId: string,
-      takeIndex: number,
-      participantId: string,
-    ) {
-      let dir: FileSystemDirectoryHandle;
-      try {
-        dir = await opfsDirHandle(
-          root,
-          keeperDirPrefix(sessionId, takeIndex, participantId).split("/"),
-          false,
-        );
-      } catch (error) {
-        if (error instanceof DOMException && error.name === "NotFoundError") {
-          return 0;
-        }
-        throw error;
-      }
-      const names: string[] = [];
-      for await (const [name, handle] of dir.entries()) {
-        if (handle.kind === "file") {
-          names.push(name);
-        }
-      }
-      return maxWavIndex(names);
-    },
-  };
-  return sink;
-}
-
-function probeFileName(): string {
-  return `.sharecut-opfs-probe-${randomUuid()}`;
-}
-
-async function assertOpfsWritable(
-  root: FileSystemDirectoryHandle,
-): Promise<void> {
-  const name = probeFileName();
-  const keeperRoot = await root.getDirectoryHandle(KEEPER_OPFS_ROOT, {
-    create: true,
-  });
-  let writable: FileSystemWritableFileStream | undefined;
-  try {
-    const file = await keeperRoot.getFileHandle(name, { create: true });
-    writable = await file.createWritable();
-    await writable.write(new Uint8Array([0]));
-    await writable.close();
-    writable = undefined;
-  } catch (error) {
-    if (writable) {
-      try {
-        await writable.close();
-      } catch {
-        // Preserve the original OPFS readiness failure.
-      }
-    }
-    throw error;
-  } finally {
-    try {
-      await keeperRoot.removeEntry(name);
-    } catch {
-      // A cleanup failure must not hide a readiness failure.
-    }
   }
 }

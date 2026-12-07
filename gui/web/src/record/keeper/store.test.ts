@@ -1,7 +1,18 @@
-import { describe, expect, it, vi } from "vitest";
+import { Blob as NodeBlob } from "node:buffer";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  createFakeSyncOpfs,
+  FAKE_KEEPER_DIR,
+  type FakeSyncOpfs,
+  loopbackSyncWriter,
+  patternBytes,
+  testJournal,
+} from "../../test/fakeSyncOpfs";
 import { keeperMetaBytes } from "../../test/keepers";
+import { sha256Hex } from "./fingerprint";
 import { holdKeeperReclaim } from "./reclaim";
 import {
+  type ByteSink,
   createOpfsSink,
   type KeeperMeta,
   keeperMetaComplete,
@@ -22,6 +33,7 @@ import {
   roomToneWavPath,
   writeKeeperMeta,
 } from "./store";
+import type { SyncWriterClient } from "./syncWriterClient";
 import { SyncWriterUnavailableError } from "./syncWriterProtocol";
 
 type FakeWritable = {
@@ -72,7 +84,10 @@ describe("createOpfsSink open", () => {
   it("prefers the in-place sync writer", async () => {
     const writable = fakeWritable();
     try {
-      const syncWriter = { open: vi.fn(async () => stream) };
+      const syncWriter = {
+        open: vi.fn(async () => stream),
+        probe: vi.fn(async () => undefined),
+      } as unknown as SyncWriterClient;
       const { sink, createWritable } = await opfsSinkWith(writable, {
         syncWriter,
       });
@@ -94,9 +109,10 @@ describe("createOpfsSink open", () => {
     try {
       const syncWriter = {
         open: vi.fn(async () => {
-          throw new SyncWriterUnavailableError();
+          throw new SyncWriterUnavailableError("failed");
         }),
-      };
+        probe: vi.fn(async () => undefined),
+      } as unknown as SyncWriterClient;
       const { sink, createWritable } = await opfsSinkWith(writable, {
         syncWriter,
       });
@@ -114,7 +130,8 @@ describe("createOpfsSink open", () => {
         open: vi.fn(async () => {
           throw new Error("locked");
         }),
-      };
+        probe: vi.fn(async () => undefined),
+      } as unknown as SyncWriterClient;
       const { sink, createWritable } = await opfsSinkWith(writable, {
         syncWriter,
       });
@@ -154,7 +171,7 @@ describe("createOpfsSink", () => {
 
   it("probes a writable OPFS file and removes it before returning a sink", async () => {
     const writable = {
-      write: vi.fn(async () => undefined),
+      write: vi.fn(async (_data: unknown) => undefined),
       close: vi.fn(async () => undefined),
     };
     const root = {
@@ -168,7 +185,7 @@ describe("createOpfsSink", () => {
       storage: { getDirectory: async () => root },
     });
     try {
-      await expect(createOpfsSink()).resolves.toBeDefined();
+      const sink = await createOpfsSink();
       expect(root.getDirectoryHandle).toHaveBeenCalledWith(
         "Sharecut Recordings",
         { create: true },
@@ -182,6 +199,16 @@ describe("createOpfsSink", () => {
       expect(root.removeEntry).toHaveBeenCalledWith(
         expect.stringMatching(/^\.sharecut-opfs-probe-/),
       );
+      await sink.write(
+        "Sharecut Recordings/a/0/p/0.json",
+        new Uint8Array([7, 8]),
+      );
+      expect(
+        Array.from(
+          new Uint8Array(writable.write.mock.lastCall?.[0] as ArrayBuffer),
+        ),
+      ).toEqual([7, 8]);
+      expect(writable.close).toHaveBeenCalledTimes(2);
     } finally {
       vi.unstubAllGlobals();
     }
@@ -702,17 +729,22 @@ describe("OPFS cleanup", () => {
     }
   });
 
-  it("returns null only for missing reads and propagates transient read errors", async () => {
+  it("returns null only for missing reads and rejects a read that stays locked", async () => {
     const getFile = vi.fn<() => Promise<Blob>>();
     const root = {
       getDirectoryHandle: async () => root,
-      getFileHandle: async () => ({
-        createWritable: async () => ({
-          write: async () => undefined,
-          close: async () => undefined,
-        }),
-        getFile,
-      }),
+      getFileHandle: async (name: string) => {
+        if (name.endsWith(".sharecut-next")) {
+          throw new DOMException("missing", "NotFoundError");
+        }
+        return {
+          createWritable: async () => ({
+            write: async () => undefined,
+            close: async () => undefined,
+          }),
+          getFile,
+        };
+      },
       removeEntry: async () => undefined,
     };
     vi.stubGlobal("navigator", {
@@ -720,18 +752,18 @@ describe("OPFS cleanup", () => {
     });
     try {
       const sink = await createOpfsSink();
-      getFile.mockRejectedValueOnce(
-        new DOMException("busy", "InvalidStateError"),
-      );
-      await expect(sink.readBlob?.("a.wav")).rejects.toThrow("busy");
+      getFile.mockRejectedValue(new DOMException("busy", "InvalidStateError"));
+      await expect(sink.readBlob?.("a.wav")).rejects.toMatchObject({
+        name: "NoModificationAllowedError",
+      });
       getFile.mockRejectedValueOnce(
         new DOMException("missing", "NotFoundError"),
       );
       await expect(sink.readBlob?.("a.wav")).resolves.toBeNull();
-      getFile.mockRejectedValueOnce(
-        new DOMException("busy", "InvalidStateError"),
-      );
-      await expect(sink.read("a.wav")).rejects.toThrow("busy");
+      getFile.mockRejectedValue(new DOMException("busy", "InvalidStateError"));
+      await expect(sink.read("a.wav")).rejects.toMatchObject({
+        name: "NoModificationAllowedError",
+      });
       getFile.mockResolvedValueOnce(new Blob([new Uint8Array([1])]));
       await expect(sink.read("a.wav")).resolves.toEqual(new Uint8Array([1]));
     } finally {
@@ -817,5 +849,507 @@ describe("keeper completion markers", () => {
     expect(await removeBestEffort(sink, "a.wav")).toBe(true);
     vi.spyOn(sink, "remove").mockRejectedValueOnce(new Error("locked"));
     expect(await removeBestEffort(sink, "a.wav")).toBe(false);
+  });
+});
+
+function unavailable(reason: "unsupported" | "failed") {
+  return new SyncWriterUnavailableError(reason);
+}
+
+function scriptedWriter(overrides: Record<string, unknown> = {}) {
+  const writer = {
+    open: vi.fn(async () => ({ write: vi.fn(), close: vi.fn() })),
+    probe: vi.fn(async () => undefined),
+    writeFile: vi.fn(async () => undefined),
+    rewriteHeader: vi.fn(async () => undefined),
+    ...overrides,
+  };
+  return writer as typeof writer & SyncWriterClient;
+}
+
+const KEEPER_WAV = `${FAKE_KEEPER_DIR}/0.wav`;
+const KEEPER_JSON = `${FAKE_KEEPER_DIR}/0.json`;
+
+function guardedWritableProxy(fs: FakeSyncOpfs): FileSystemDirectoryHandle {
+  const wrap = <T extends object>(target: T): T =>
+    new Proxy(target, {
+      get(object, key, receiver) {
+        const value = Reflect.get(object, key, receiver);
+        if (key === "createWritable") {
+          return () => {
+            throw new Error("createWritable was called");
+          };
+        }
+        if (
+          typeof value === "function" &&
+          (key === "getFileHandle" || key === "getDirectoryHandle")
+        ) {
+          return async (...args: unknown[]) =>
+            wrap(
+              await (value as (...a: unknown[]) => Promise<object>).apply(
+                object,
+                args,
+              ),
+            );
+        }
+        return typeof value === "function" ? value.bind(object) : value;
+      },
+    });
+  return wrap(fs.root);
+}
+
+describe("createOpfsSink on handles without createWritable", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("probes through the sync writer when handles lack createWritable", async () => {
+    const fs = createFakeSyncOpfs();
+    fs.install();
+    const loop = loopbackSyncWriter(fs);
+    const syncWriter = scriptedWriter({
+      probe: vi.fn((path: string) => loop.probe(path)),
+      writeFile: vi.fn((path: string, bytes: Uint8Array) =>
+        loop.writeFile(path, bytes),
+      ),
+    });
+    const sink = await createOpfsSink({ syncWriter });
+    await sink.write(KEEPER_JSON, new Uint8Array([3, 1, 4]));
+    expect(Array.from((await sink.read(KEEPER_JSON)) ?? [])).toEqual([3, 1, 4]);
+    expect(syncWriter.probe).toHaveBeenCalledTimes(1);
+    expect(syncWriter.probe).toHaveBeenCalledWith(
+      expect.stringMatching(/\.sharecut-opfs-probe-/),
+    );
+  });
+
+  it("write routes to syncWriter.writeFile and never touches createWritable", async () => {
+    const fs = createFakeSyncOpfs({ writable: true });
+    vi.stubGlobal("navigator", {
+      storage: { getDirectory: async () => guardedWritableProxy(fs) },
+    });
+    const syncWriter = scriptedWriter();
+    const sink = await createOpfsSink({ syncWriter, verifyWritable: false });
+    const bytes = new Uint8Array([1, 2, 3]);
+    await sink.write(KEEPER_JSON, bytes);
+    expect(syncWriter.writeFile).toHaveBeenCalledWith(KEEPER_JSON, bytes);
+  });
+
+  it("rewriteHeader routes to syncWriter.rewriteHeader", async () => {
+    const fs = createFakeSyncOpfs({ writable: true });
+    fs.seed(KEEPER_WAV, patternBytes(100, 1));
+    vi.stubGlobal("navigator", {
+      storage: { getDirectory: async () => guardedWritableProxy(fs) },
+    });
+    const syncWriter = scriptedWriter();
+    const sink = await createOpfsSink({ syncWriter, verifyWritable: false });
+    const header = new Uint8Array(44);
+    await sink.rewriteHeader?.(KEEPER_WAV, header, 60);
+    expect(syncWriter.rewriteHeader).toHaveBeenCalledWith(
+      KEEPER_WAV,
+      header,
+      60,
+    );
+  });
+
+  it("open with an unsupported writer and no createWritable throws OpfsUnavailableError", async () => {
+    const fs = createFakeSyncOpfs();
+    fs.install();
+    const syncWriter = scriptedWriter({
+      open: vi.fn(async () => {
+        throw unavailable("unsupported");
+      }),
+    });
+    const sink = await createOpfsSink({ syncWriter, verifyWritable: false });
+    await expect(sink.open(KEEPER_WAV)).rejects.toBeInstanceOf(
+      OpfsUnavailableError,
+    );
+  });
+
+  it("createOpfsSink with neither API throws OpfsUnavailableError (instanceof)", async () => {
+    const fs = createFakeSyncOpfs();
+    fs.install();
+    await expect(createOpfsSink({ syncWriter: null })).rejects.toBeInstanceOf(
+      OpfsUnavailableError,
+    );
+    const unsupported = scriptedWriter({
+      probe: vi.fn(async () => {
+        throw unavailable("unsupported");
+      }),
+    });
+    await expect(
+      createOpfsSink({ syncWriter: unsupported }),
+    ).rejects.toBeInstanceOf(OpfsUnavailableError);
+  });
+
+  it("a transient writer failure and no createWritable throws a retryable non-Opfs error and does not latch; the next call succeeds", async () => {
+    const fs = createFakeSyncOpfs();
+    fs.install();
+    const probe = vi
+      .fn<(path: string) => Promise<void>>()
+      .mockRejectedValueOnce(unavailable("failed"))
+      .mockResolvedValue(undefined);
+    const loop = loopbackSyncWriter(fs);
+    const syncWriter = scriptedWriter({
+      probe,
+      writeFile: vi.fn((path: string, bytes: Uint8Array) =>
+        loop.writeFile(path, bytes),
+      ),
+    });
+    const failure = await createOpfsSink({ syncWriter }).catch(
+      (error: unknown) => error,
+    );
+    expect(failure).toBeInstanceOf(Error);
+    expect(failure).not.toBeInstanceOf(OpfsUnavailableError);
+    expect(failure).not.toBeInstanceOf(SyncWriterUnavailableError);
+    const sink = await createOpfsSink({ syncWriter });
+    await sink.write(KEEPER_JSON, new Uint8Array([2, 7]));
+    expect(Array.from((await sink.read(KEEPER_JSON)) ?? [])).toEqual([2, 7]);
+    expect(probe).toHaveBeenCalledTimes(2);
+  });
+
+  it("a transient open failure and no createWritable is retryable and the next open succeeds", async () => {
+    const fs = createFakeSyncOpfs();
+    fs.install();
+    const stream = { write: vi.fn(), close: vi.fn() };
+    const open = vi
+      .fn<(path: string) => Promise<typeof stream>>()
+      .mockRejectedValueOnce(unavailable("failed"))
+      .mockResolvedValue(stream);
+    const sink = await createOpfsSink({
+      syncWriter: scriptedWriter({ open }),
+      verifyWritable: false,
+    });
+    const failure = await sink
+      .open(KEEPER_WAV)
+      .catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(Error);
+    expect(failure).not.toBeInstanceOf(OpfsUnavailableError);
+    const opened = await sink.open(KEEPER_WAV);
+    const bytes = new Uint8Array([9, 9]);
+    await opened.write(bytes, 44);
+    await opened.close();
+    expect(stream.write).toHaveBeenCalledWith(bytes, 44);
+    expect(stream.close).toHaveBeenCalledOnce();
+  });
+
+  it("a transient writeFile failure and no createWritable is retryable and the next write succeeds", async () => {
+    const fs = createFakeSyncOpfs();
+    fs.install();
+    const writeFile = vi
+      .fn<(path: string, bytes: Uint8Array) => Promise<void>>()
+      .mockRejectedValueOnce(unavailable("failed"))
+      .mockResolvedValue(undefined);
+    const sink = await createOpfsSink({
+      syncWriter: scriptedWriter({ writeFile }),
+      verifyWritable: false,
+    });
+    const failure = await sink
+      .write(KEEPER_JSON, new Uint8Array([1]))
+      .catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(Error);
+    expect(failure).not.toBeInstanceOf(OpfsUnavailableError);
+    await expect(
+      sink.write(KEEPER_JSON, new Uint8Array([2])),
+    ).resolves.toBeUndefined();
+  });
+
+  it("an unsupported writer on a write with no createWritable throws OpfsUnavailableError", async () => {
+    const fs = createFakeSyncOpfs();
+    fs.install();
+    const sink = await createOpfsSink({
+      syncWriter: scriptedWriter({
+        writeFile: vi.fn(async () => {
+          throw unavailable("unsupported");
+        }),
+      }),
+      verifyWritable: false,
+    });
+    await expect(
+      sink.write(KEEPER_JSON, new Uint8Array([1])),
+    ).rejects.toBeInstanceOf(OpfsUnavailableError);
+  });
+});
+
+describe("createOpfsSink routing with createWritable present", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("falls back to createWritable for write and rewriteHeader when the writer is unavailable", async () => {
+    const fs = createFakeSyncOpfs({ writable: true });
+    fs.seed(KEEPER_WAV, patternBytes(100, 1));
+    fs.install();
+    const syncWriter = scriptedWriter({
+      writeFile: vi.fn(async () => {
+        throw unavailable("failed");
+      }),
+      rewriteHeader: vi.fn(async () => {
+        throw unavailable("failed");
+      }),
+    });
+    const sink = await createOpfsSink({ syncWriter, verifyWritable: false });
+    await sink.write(KEEPER_JSON, new Uint8Array([7, 8]));
+    await sink.rewriteHeader?.(KEEPER_WAV, patternBytes(44, 5), 60);
+    expect(syncWriter.writeFile).toHaveBeenCalledTimes(1);
+    expect(syncWriter.rewriteHeader).toHaveBeenCalledTimes(1);
+    expect(Array.from(fs.bytes(KEEPER_JSON) ?? [])).toEqual([7, 8]);
+    expect(fs.bytes(KEEPER_WAV)?.byteLength).toBe(60);
+  });
+
+  it("does not fall back on a real writer error such as QuotaExceeded", async () => {
+    const fs = createFakeSyncOpfs({ writable: true });
+    fs.install();
+    const syncWriter = scriptedWriter({
+      writeFile: vi.fn(async () => {
+        throw new DOMException("full", "QuotaExceededError");
+      }),
+    });
+    const sink = await createOpfsSink({ syncWriter, verifyWritable: false });
+    await expect(
+      sink.write(KEEPER_JSON, new Uint8Array([1])),
+    ).rejects.toMatchObject({ name: "QuotaExceededError" });
+    expect(fs.log.some((entry) => entry.startsWith("writable."))).toBe(false);
+    expect(fs.exists(KEEPER_JSON)).toBe(false);
+  });
+
+  it("probes with createWritable only when the writer is unavailable", async () => {
+    const fs = createFakeSyncOpfs({ writable: true });
+    fs.install();
+    const syncWriter = scriptedWriter({
+      probe: vi.fn(async () => {
+        throw unavailable("failed");
+      }),
+      writeFile: vi.fn(async () => {
+        throw unavailable("failed");
+      }),
+    });
+    const sink = await createOpfsSink({ syncWriter });
+    expect(fs.log.some((entry) => entry.startsWith("writable.write"))).toBe(
+      true,
+    );
+    await sink.write(KEEPER_JSON, new Uint8Array([4, 2]));
+    expect(Array.from((await sink.read(KEEPER_JSON)) ?? [])).toEqual([4, 2]);
+  });
+});
+
+describe("keeper bytes are identical across the worker and createWritable routes", () => {
+  const CHECKPOINT_PATH = "Sharecut Recordings/.keeper-cleanup.json";
+  const PRUNED_MARKER = new TextEncoder().encode(
+    '{"pruned":true,"segmentIndex":1}',
+  );
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  async function exercise(sink: ByteSink) {
+    const ids = { sessionId: "a", takeIndex: 0, participantId: "p" };
+    const wav = keeperWavPath({ ...ids, segmentIndex: 0 });
+    const header = patternBytes(44, 9);
+    const pcm = patternBytes(400, 21);
+    const stream = await sink.open(wav);
+    await stream.write(new Uint8Array(44), 0);
+    await stream.write(pcm, 44);
+    await stream.close();
+    const meta: KeeperMeta = {
+      ...ids,
+      segmentIndex: 0,
+      sampleRate: 48_000,
+      joinOffsetMs: 0,
+      samplesWritten: 0,
+      complete: false,
+    };
+    await writeKeeperMeta(sink, wav, meta);
+    await sink.rewriteHeader?.(wav, header, 44 + 300);
+    const finalized = await sink.read(wav);
+    await writeKeeperMeta(sink, wav, {
+      ...meta,
+      samplesWritten: 150,
+      complete: true,
+      fileSha256: finalized ? await sha256Hex(finalized) : undefined,
+      byteLength: finalized?.byteLength,
+    });
+    await sink.write(
+      CHECKPOINT_PATH,
+      new TextEncoder().encode('{"checkpoint":1}'),
+    );
+    await sink.write(
+      keeperMetaPath(keeperWavPath({ ...ids, segmentIndex: 1 })),
+      PRUNED_MARKER,
+    );
+    await sink.write(roomToneWavPath("a", "p"), patternBytes(2_000, 33));
+  }
+
+  async function digestOf(fs: FakeSyncOpfs) {
+    const out: Record<string, string> = {};
+    for (const [path, bytes] of [...fs.files()].sort(([a], [b]) =>
+      a.localeCompare(b),
+    )) {
+      out[path] = await sha256Hex(bytes);
+    }
+    return out;
+  }
+
+  it("writes the same WAV, meta, checkpoint, marker and room tone through both routes", async () => {
+    const worker = createFakeSyncOpfs();
+    worker.install();
+    const viaWorker = await createOpfsSink({
+      syncWriter: loopbackSyncWriter(worker) as unknown as SyncWriterClient,
+      verifyWritable: false,
+    });
+    await exercise(viaWorker);
+    const workerDigest = await digestOf(worker);
+
+    const fallback = createFakeSyncOpfs({ writable: true });
+    fallback.install();
+    const viaWritable = await createOpfsSink({
+      syncWriter: null,
+      verifyWritable: false,
+    });
+    await exercise(viaWritable);
+    const fallbackDigest = await digestOf(fallback);
+
+    expect(Object.keys(workerDigest).length).toBeGreaterThanOrEqual(5);
+    expect(workerDigest).toEqual(fallbackDigest);
+  });
+});
+
+describe("keeper reads return whole bytes or a lock error", () => {
+  const OLD = patternBytes(40, 3);
+  const NEW = patternBytes(10, 91);
+  const JOURNAL = `${KEEPER_JSON}.sharecut-next`;
+
+  beforeEach(() => vi.stubGlobal("Blob", NodeBlob));
+  afterEach(() => vi.unstubAllGlobals());
+
+  async function sinkOn(fs: FakeSyncOpfs) {
+    fs.install();
+    return createOpfsSink({
+      syncWriter: loopbackSyncWriter(fs) as unknown as SyncWriterClient,
+      verifyWritable: false,
+    });
+  }
+
+  it("retries a read whose snapshot a journaled write replaced", async () => {
+    const fs = createFakeSyncOpfs({ staleRead: "throws" });
+    fs.seed(KEEPER_JSON, OLD);
+    fs.inject({
+      path: "0.json",
+      op: "file.read",
+      run: () => {
+        fs.seed(JOURNAL, testJournal(NEW));
+        fs.seed(KEEPER_JSON, NEW);
+      },
+    });
+    const sink = await sinkOn(fs);
+    expect(Array.from((await sink.read(KEEPER_JSON)) ?? [])).toEqual(
+      Array.from(NEW),
+    );
+  });
+
+  it("fails with a lock error rather than return bytes it could not verify", async () => {
+    const fs = createFakeSyncOpfs();
+    fs.seed(KEEPER_JSON, OLD);
+    fs.seed(JOURNAL, patternBytes(20, 1));
+    for (let nth = 1; nth <= 16; nth += 1) {
+      fs.inject({
+        path: ".sharecut-next",
+        op: "getFile",
+        nth,
+        run: () => fs.seed(JOURNAL, patternBytes(20, nth)),
+      });
+    }
+    const sink = await sinkOn(fs);
+    await expect(sink.read(KEEPER_JSON)).rejects.toMatchObject({
+      name: "NoModificationAllowedError",
+    });
+  });
+
+  it("hands out a blob of the journal's payload that outlives the journal", async () => {
+    const fs = createFakeSyncOpfs({ staleRead: "throws" });
+    fs.seed(KEEPER_JSON, NEW.slice(0, 3));
+    fs.seed(JOURNAL, testJournal(NEW));
+    const sink = await sinkOn(fs);
+    const blob = await sink.readBlob?.(KEEPER_JSON);
+    await fs.engine().removeEntry(JOURNAL);
+    expect(
+      Array.from(new Uint8Array((await blob?.arrayBuffer()) ?? [])),
+    ).toEqual(Array.from(NEW));
+  });
+});
+
+describe("a failed createWritable fallback leaves storage as it was", () => {
+  const A = patternBytes(16, 7);
+  const JOURNAL = `${KEEPER_JSON}.sharecut-next`;
+
+  beforeEach(() => vi.stubGlobal("Blob", NodeBlob));
+  afterEach(() => vi.unstubAllGlobals());
+
+  const failing = () =>
+    scriptedWriter({
+      open: vi.fn(async () => {
+        throw unavailable("failed");
+      }),
+      writeFile: vi.fn(async () => {
+        throw unavailable("failed");
+      }),
+    });
+
+  it("does not leave an empty metadata file behind", async () => {
+    const fs = createFakeSyncOpfs();
+    fs.install();
+    const sink = await createOpfsSink({
+      syncWriter: failing(),
+      verifyWritable: false,
+    });
+    await expect(
+      sink.write(KEEPER_JSON, new Uint8Array([1, 2])),
+    ).rejects.toBeInstanceOf(Error);
+    expect(await sink.read(KEEPER_JSON)).toBeNull();
+  });
+
+  it("keeps a file that was already there", async () => {
+    const fs = createFakeSyncOpfs();
+    fs.seed(KEEPER_JSON, A);
+    fs.install();
+    const sink = await createOpfsSink({
+      syncWriter: failing(),
+      verifyWritable: false,
+    });
+    await expect(
+      sink.write(KEEPER_JSON, new Uint8Array([1, 2])),
+    ).rejects.toBeInstanceOf(Error);
+    expect(Array.from((await sink.read(KEEPER_JSON)) ?? [])).toEqual(
+      Array.from(A),
+    );
+  });
+
+  it("does not leave an empty segment that shifts the next index", async () => {
+    const fs = createFakeSyncOpfs();
+    fs.install();
+    const sink = await createOpfsSink({
+      syncWriter: failing(),
+      verifyWritable: false,
+    });
+    await expect(sink.open(KEEPER_WAV)).rejects.toBeInstanceOf(Error);
+    await expect(sink.nextSegmentIndex("a", 0, "p")).resolves.toBe(0);
+  });
+
+  it("keeps the journal until the swap commits", async () => {
+    const fs = createFakeSyncOpfs({ writable: true });
+    fs.seed(KEEPER_JSON, A.slice(0, 5));
+    fs.seed(JOURNAL, testJournal(A));
+    fs.inject({
+      path: "0.json",
+      op: "writable.write",
+      run: () => {
+        throw new DOMException("full", "QuotaExceededError");
+      },
+    });
+    fs.install();
+    const sink = await createOpfsSink({
+      syncWriter: failing(),
+      verifyWritable: false,
+    });
+    await expect(
+      sink.write(KEEPER_JSON, patternBytes(16, 9)),
+    ).rejects.toMatchObject({ name: "QuotaExceededError" });
+    expect(Array.from((await sink.read(KEEPER_JSON)) ?? [])).toEqual(
+      Array.from(A),
+    );
   });
 });

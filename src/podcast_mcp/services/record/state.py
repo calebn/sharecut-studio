@@ -174,6 +174,7 @@ class ParticipantState(BaseModel):
     consented_wall_ms: int | None = None
     muted: bool = False
     headphones_ack: bool = False
+    storage_blocked: bool = False
     joined_wall_ms: int
     connected_wall_ms: int | None = None
     removed: bool = False
@@ -362,7 +363,7 @@ def start_blockers(snap: RecordSnapshot) -> list[StartBlocker]:
             "display_name": p.display_name,
         }
         for p in recorded
-        if p.consented is None
+        if p.consented is None and not p.storage_blocked
     ]
 
 

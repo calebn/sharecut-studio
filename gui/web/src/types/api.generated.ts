@@ -2131,6 +2131,7 @@ export interface RecordParticipantStateResponse {
   consented_wall_ms?: number | null;
   muted?: boolean;
   headphones_ack?: boolean;
+  storage_blocked?: boolean;
   joined_wall_ms: number;
   connected_wall_ms?: number | null;
   removed?: boolean;

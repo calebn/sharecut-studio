@@ -182,6 +182,7 @@ def _join(snap: RecordSnapshot, cmd: RecordCommand, *, now_wall_ms: int) -> Reco
         # consent to the next take, even when its prior consent was persisted.
         existing.consented = None
         existing.consented_wall_ms = None
+        existing.storage_blocked = False
     return snap
 
 
@@ -233,6 +234,13 @@ def _apply_host_return(snap: RecordSnapshot, *, now_wall_ms: int) -> RecordSnaps
     return snap
 
 
+_SELF_FLAGS: dict[str, tuple[str, str]] = {
+    "SetMuted": ("muted", "muted"),
+    "HeadphonesAck": ("headphones_ack", "ok"),
+    "StorageBlocked": ("storage_blocked", "blocked"),
+}
+
+
 def apply_record_command(
     snap: RecordSnapshot,
     cmd: RecordCommand,
@@ -260,13 +268,9 @@ def apply_record_command(
         person.consented_wall_ms = now_wall_ms
         _note_take_consent_if_live(out, person, accepted=accepted, now_wall_ms=now_wall_ms)
         return out
-    if ctype == "SetMuted":
-        person = _require_self(out, cmd)
-        person.muted = bool(cmd.payload.get("muted"))
-        return out
-    if ctype == "HeadphonesAck":
-        person = _require_self(out, cmd)
-        person.headphones_ack = bool(cmd.payload.get("ok"))
+    if ctype in _SELF_FLAGS:
+        field, key = _SELF_FLAGS[ctype]
+        setattr(_require_self(out, cmd), field, bool(cmd.payload.get(key)))
         return out
     if ctype == "UpdateName":
         person = _require_self(out, cmd)
