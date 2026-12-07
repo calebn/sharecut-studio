@@ -41,6 +41,7 @@ describe("record transport command failures", () => {
     useRecordHostStore.getState().setTransportError(null);
     useRecordHostStore.setState({
       connected: true,
+      recordSettled: true,
       snapshot: recordSnapshot({
         state: "lobby",
         take_index: 0,
@@ -55,6 +56,7 @@ describe("record transport command failures", () => {
       connected: false,
       snapshot: null,
       recordAttachFailed: false,
+      recordSettled: false,
     });
   });
 

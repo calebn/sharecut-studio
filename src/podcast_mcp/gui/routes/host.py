@@ -177,6 +177,8 @@ async def host_ws(
         attached_sid: str | None = None
         failed_sid: str | None = None
         fail_until = 0.0
+        no_room_sent = False
+        watch_failure_sent = False
         attach_lock = asyncio.Lock()
         seq = 1
         presence_generation: int | None = None
@@ -241,8 +243,11 @@ async def host_ws(
             async with attach_lock:
                 await attach_record_locked()
 
+        async def send_attach_failed(detail: str) -> None:
+            await send({"type": "Error", "code": "record_attach_failed", "detail": detail}, "record")
+
         async def attach_record_locked() -> None:
-            nonlocal record, record_queue, attached_sid, failed_sid, fail_until
+            nonlocal record, record_queue, attached_sid, failed_sid, fail_until, no_room_sent
             if participant.is_draining or not participant.is_admitting():
                 return
             try:
@@ -260,9 +265,13 @@ async def host_ws(
                 return
             if record is not None:
                 await detach_record()
+            if not session_id:
+                if not no_room_sent:
+                    no_room_sent = True
+                    await send({"type": "Snapshot", "snapshot": None}, "record")
+                return
             if (
-                not session_id
-                or time.monotonic() < fail_until
+                time.monotonic() < fail_until
                 or participant.is_draining
                 or not participant.is_admitting()
             ):
@@ -309,12 +318,10 @@ async def host_ws(
                 await detach_record()
                 failed_sid = session_id
                 fail_until = time.monotonic() + 1.0
-                await send(
-                    {"type": "Error", "code": "record_attach_failed", "detail": str(exc)}, "record"
-                )
+                await send_attach_failed(str(exc))
 
         async def watch_record_session() -> None:
-            nonlocal failed_sid
+            nonlocal failed_sid, watch_failure_sent
             assert guard is not None
             # A room minted after this socket opened is joined without waiting for
             # the next client frame, so guests see the host in the roster at once.
@@ -328,16 +335,20 @@ async def host_ws(
                     )
                     if (sid != attached_sid or claim_lost()) and (not sid or sid != failed_sid):
                         await attach_record()
+                    watch_failure_sent = False
                 except asyncio.CancelledError:
                     raise
                 except WorkspaceQuiescingError:
                     return
-                except Exception:
+                except Exception as exc:
                     log.exception("record session watch failed client_id=%s", client_id)
                     if sid:
                         failed_sid = sid
                         async with attach_lock:
                             await detach_record()
+                    if not watch_failure_sent:
+                        watch_failure_sent = True
+                        await send_attach_failed(str(exc))
 
         def join_session() -> SessionApiSnapshot:
             nonlocal presence_generation

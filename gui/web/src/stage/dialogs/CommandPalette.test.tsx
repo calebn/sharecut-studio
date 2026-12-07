@@ -615,6 +615,7 @@ describe("CommandPalette", () => {
     beforeEach(() => {
       useRecordHostStore.setState({
         connected: true,
+        recordSettled: true,
         snapshot: null,
         recordAttachFailed: false,
         micLive: false,

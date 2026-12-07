@@ -375,6 +375,7 @@ export function useHostRoom(
     const { hydrate, projectPath, setSnapshot } = request;
     if (!hydrate || !projectPath) return;
     let cancelled = false;
+    const startedAtMs = performance.now();
     const superseded = () =>
       cancelled ||
       activeLookup.current !== request ||
@@ -393,7 +394,10 @@ export function useHostRoom(
             : current,
         );
         if (!snap) {
-          setSnapshot(null);
+          const { receivedAtMs } = useRecordHostStore.getState();
+          if (receivedAtMs === null || receivedAtMs < startedAtMs) {
+            setSnapshot(null);
+          }
           return;
         }
         const current = useRecordHostStore.getState().snapshot;

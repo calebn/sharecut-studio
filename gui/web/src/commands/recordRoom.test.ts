@@ -75,6 +75,7 @@ describe("record room commands", () => {
       connected: false,
       snapshot: null,
       recordAttachFailed: false,
+      recordSettled: false,
     });
   });
 
@@ -242,7 +243,7 @@ describe("record room commands", () => {
   });
 
   it("refuses to copy a guest link when the socket is up and there is no room", async () => {
-    useRecordHostStore.setState({ connected: true });
+    useRecordHostStore.setState({ connected: true, recordSettled: true });
     expect(
       await execute("record.copyGuestLink", {}, { skipWhen: true }),
     ).toEqual({ status: "disabled", reason: "Create a record room first." });
@@ -275,6 +276,18 @@ describe("record room commands", () => {
       expect(writeText).not.toHaveBeenCalled();
       expect(useRecordHostStore.getState().transportError).toBeNull();
     });
+  });
+
+  it("reports a rejected state read as a transport error and copies nothing", async () => {
+    api.loadState.mockRejectedValue(new Error("State read failed"));
+    const result = await execute("record.copyGuestLink");
+    expect(result.status).toBe("disabled");
+    expect(api.listShares).not.toHaveBeenCalled();
+    expect(writeText).not.toHaveBeenCalled();
+    expect(useRecordHostStore.getState().transportError).toBe(
+      "State read failed",
+    );
+    expect(useRecordHostStore.getState().snapshot).toBeNull();
   });
 
   it("explains a closed guest invite instead of copying it", async () => {

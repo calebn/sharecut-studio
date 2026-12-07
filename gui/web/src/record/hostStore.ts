@@ -28,6 +28,9 @@ type RecordHostState = {
   connected: boolean;
   /** The server could not attach this host to the room, so no snapshot does not mean no room. */
   recordAttachFailed: boolean;
+  /** The server has said something on the record plane for this socket, so an empty snapshot is a real "no room". */
+  recordSettled: boolean;
+  settleRecord: () => void;
   setRecordAttachFailed: (failed: boolean) => void;
   /** The record socket was open and has since closed (a drop, not the first connect). */
   dropped: boolean;
@@ -78,12 +81,17 @@ export const NO_RECORD_ROOM_REASON = "Create a record room first.";
 
 export type RecordRoomStatus = "open" | "none" | "unknown";
 
-/** The host socket pushes the room on every stage, so no snapshot means no room once it is up and attached. */
+/** "none" is a positive signal: the server answered the attach pass on this socket with a room, a no-room frame or a failure. Silence is "unknown". */
 export function recordRoomStatus(
-  s: Pick<RecordHostState, "snapshot" | "connected" | "recordAttachFailed">,
+  s: Pick<
+    RecordHostState,
+    "snapshot" | "connected" | "recordAttachFailed" | "recordSettled"
+  >,
 ): RecordRoomStatus {
   if (s.snapshot) return "open";
-  return s.connected && !s.recordAttachFailed ? "none" : "unknown";
+  return s.connected && s.recordSettled && !s.recordAttachFailed
+    ? "none"
+    : "unknown";
 }
 
 export function isHostRecordBusy(state: RecordHostState): boolean {
@@ -112,6 +120,8 @@ export const useRecordHostStore = create<RecordHostState>((set) => ({
   receivedAtMs: null,
   connected: false,
   recordAttachFailed: false,
+  recordSettled: false,
+  settleRecord: () => set({ recordSettled: true }),
   setRecordAttachFailed: (recordAttachFailed) => set({ recordAttachFailed }),
   dropped: false,
   startPending: false,
@@ -152,6 +162,7 @@ export const useRecordHostStore = create<RecordHostState>((set) => ({
       state.endedSessionId === sessionId
         ? {
             endedSessionId: null,
+            recordSettled: false,
             recoveryRefreshTick: state.recoveryRefreshTick + 1,
           }
         : state,
@@ -191,7 +202,9 @@ export const useRecordHostStore = create<RecordHostState>((set) => ({
         snapshot.session_id === state.preRoll.sessionId;
       return {
         ...cleared,
-        ...(snapshot ? { recordAttachFailed: false } : null),
+        ...(snapshot
+          ? { recordAttachFailed: false, recordSettled: true }
+          : null),
         snapshot,
         receivedAtMs: snapshot ? performance.now() : null,
         preRoll: keepPreRoll ? state.preRoll : null,
@@ -200,11 +213,17 @@ export const useRecordHostStore = create<RecordHostState>((set) => ({
   setConnected: (connected) =>
     set((state) => ({
       connected,
+      recordSettled: false,
       ...(connected ? { recordAttachFailed: false } : null),
       dropped: connected ? false : state.connected || state.dropped,
     })),
   resetConnection: () =>
-    set({ connected: false, dropped: false, recordAttachFailed: false }),
+    set({
+      connected: false,
+      dropped: false,
+      recordAttachFailed: false,
+      recordSettled: false,
+    }),
   beginStart: () => set({ startPending: true }),
   finishStartRisk: (verified) =>
     set((state) => ({
