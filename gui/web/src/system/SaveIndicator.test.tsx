@@ -228,24 +228,54 @@ describe("SaveIndicator quiet while saved", () => {
     expect(document.body).not.toHaveFocus();
   });
 
-  it("removes the light when that popover closes, and hands focus to the target", () => {
-    const target = document.createElement("button");
-    document.body.append(target);
-    const returnFocusTo = vi.fn(() => target.focus());
-    const { rerender, container } = render(
-      quiet({ state: "waiting", waiting: 2 }, returnFocusTo),
-    );
-    fireEvent.click(screen.getByRole("button", { name: /Not saved yet/ }));
-    rerender(quiet({ state: "saved" }, returnFocusTo));
-    expect(returnFocusTo).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(container.querySelector(".sys-save-btn")).toBeNull();
-    expect(returnFocusTo).toHaveBeenCalledTimes(1);
-    expect(target).toHaveFocus();
-    expect(screen.getByRole("status")).toBeInTheDocument();
-    target.remove();
-  });
+  const blurOnRemoval = () => {
+    const remove = Node.prototype.removeChild;
+    return vi.spyOn(Node.prototype, "removeChild").mockImplementation(function <
+      T extends Node,
+    >(this: Node, child: T): T {
+      const active = document.activeElement;
+      if (active && child.contains(active)) {
+        active.dispatchEvent(
+          new FocusEvent("focusout", { bubbles: true, relatedTarget: null }),
+        );
+      }
+      return remove.call(this, child) as T;
+    });
+  };
+
+  it.each([
+    [
+      "the Close button",
+      () => fireEvent.click(screen.getByRole("button", { name: "Close" })),
+    ],
+    [
+      "Escape",
+      () => fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" }),
+    ],
+  ])(
+    "removes the light when that popover closes by %s, and hands focus to the target",
+    (_name, close) => {
+      const target = document.createElement("button");
+      document.body.append(target);
+      const returnFocusTo = vi.fn(() => target.focus());
+      const { rerender, container } = render(
+        quiet({ state: "waiting", waiting: 2 }, returnFocusTo),
+      );
+      fireEvent.click(screen.getByRole("button", { name: /Not saved yet/ }));
+      screen.getByRole("button", { name: "Close" }).focus();
+      rerender(quiet({ state: "saved" }, returnFocusTo));
+      expect(returnFocusTo).not.toHaveBeenCalled();
+      const removal = blurOnRemoval();
+      close();
+      removal.mockRestore();
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(container.querySelector(".sys-save-btn")).toBeNull();
+      expect(returnFocusTo).toHaveBeenCalledTimes(1);
+      expect(target).toHaveFocus();
+      expect(screen.getByRole("status")).toBeInTheDocument();
+      target.remove();
+    },
+  );
 
   it("hands focus on when the light is focused and the state turns saved", () => {
     const target = document.createElement("button");

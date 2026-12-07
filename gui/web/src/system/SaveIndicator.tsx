@@ -171,6 +171,7 @@ export function SaveIndicator(props: SaveIndicatorProps) {
   const [open, setOpen] = useState(false);
   const quiet = quietWhenSaved === true && state === "saved" && !open;
   const holdsFocus = useRef(false);
+  const focusedAtClose = useRef(false);
   const wasQuiet = useRef(quiet);
   const handBack = useRef(returnFocusTo);
   handBack.current = returnFocusTo;
@@ -184,8 +185,14 @@ export function SaveIndicator(props: SaveIndicatorProps) {
     const enter = (event: FocusEvent) => {
       holdsFocus.current = within(event.target);
     };
-    const leave = () => {
-      holdsFocus.current = false;
+    const leave = (event: FocusEvent) => {
+      if (event.relatedTarget === null) {
+        queueMicrotask(() => {
+          holdsFocus.current = within(document.activeElement);
+        });
+        return;
+      }
+      holdsFocus.current = within(event.relatedTarget);
     };
     document.addEventListener("focusin", enter);
     document.addEventListener("focusout", leave);
@@ -195,12 +202,25 @@ export function SaveIndicator(props: SaveIndicatorProps) {
     };
   }, [panelId]);
   useLayoutEffect(() => {
-    if (quiet && !wasQuiet.current && holdsFocus.current) {
+    if (
+      quiet &&
+      !wasQuiet.current &&
+      (holdsFocus.current || focusedAtClose.current)
+    ) {
       holdsFocus.current = false;
       handBack.current?.();
     }
+    focusedAtClose.current = false;
     wasQuiet.current = quiet;
   }, [quiet]);
+  const close = () => {
+    const active = document.activeElement;
+    focusedAtClose.current =
+      active instanceof Node &&
+      (rootRef.current?.contains(active) === true ||
+        document.getElementById(panelId)?.contains(active) === true);
+    setOpen(false);
+  };
   const name = nameOf(props);
   const spoken = spokenOf(props, name);
   const modifier = state === "waiting" ? "offline" : state;
@@ -225,8 +245,13 @@ export function SaveIndicator(props: SaveIndicatorProps) {
           aria-label={name}
           title={name}
           onClick={() => {
-            if (!open) triggerRef.current?.focus({ preventScroll: true });
-            setOpen(!open);
+            if (open) {
+              close();
+              return;
+            }
+            focusedAtClose.current = false;
+            triggerRef.current?.focus({ preventScroll: true });
+            setOpen(true);
           }}
         >
           <Glyph state={state} />
@@ -239,7 +264,7 @@ export function SaveIndicator(props: SaveIndicatorProps) {
       <SavePopover
         {...props}
         open={open}
-        onClose={() => setOpen(false)}
+        onClose={close}
         triggerRef={triggerRef}
         panelId={panelId}
       />
