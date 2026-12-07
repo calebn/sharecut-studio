@@ -1115,10 +1115,10 @@ describe("bounded re-acquire after the track ends", () => {
     vi.unstubAllGlobals();
   });
 
-  function microphone(overrides: { muted?: boolean } = {}) {
+  function microphone(overrides: { muted?: boolean; ended?: boolean } = {}) {
     const listeners = new Map<string, () => void>();
     const track = {
-      readyState: "live",
+      readyState: overrides.ended ? "ended" : "live",
       muted: overrides.muted ?? false,
       stop: vi.fn(),
       addEventListener: vi.fn((type: string, listener: () => void) => {
@@ -1137,6 +1137,7 @@ describe("bounded re-acquire after the track ends", () => {
     } as unknown as MediaStream;
     return {
       stream,
+      track,
       end: () => {
         track.readyState = "ended";
         listeners.get("ended")?.();
@@ -1265,6 +1266,60 @@ describe("bounded re-acquire after the track ends", () => {
     await advance(500);
     expect(result.current.lost).toBe(true);
     expect(result.current.stream).toBeNull();
+  });
+
+  it("stops a re-acquired track that comes back muted or already ended instead of leaving the mic on", async () => {
+    const first = microphone();
+    const muted = microphone({ muted: true });
+    const gum = vi
+      .fn()
+      .mockResolvedValueOnce(first.stream)
+      .mockResolvedValueOnce(muted.stream);
+    const { result } = await mount(gum);
+    act(() => first.end());
+    await advance(500);
+    expect(result.current.lost).toBe(true);
+    expect(muted.track.stop).toHaveBeenCalledOnce();
+  });
+
+  it("stops a new track that is already ended when it opens", async () => {
+    const dead = microphone({ ended: true });
+    const gum = vi.fn().mockResolvedValueOnce(dead.stream);
+    const { result } = await mount(gum);
+    expect(result.current.lost).toBe(true);
+    expect(dead.track.stop).toHaveBeenCalledOnce();
+  });
+
+  it("treats the next enable as an ordinary one when the mic was disabled as the re-acquire timer fired", async () => {
+    const first = microphone();
+    const muted = microphone({ muted: true });
+    const gum = vi
+      .fn()
+      .mockResolvedValueOnce(first.stream)
+      .mockResolvedValueOnce(muted.stream);
+    vi.useFakeTimers();
+    vi.stubGlobal("navigator", {
+      mediaDevices: {
+        getUserMedia: gum,
+        enumerateDevices: vi.fn(async () => []),
+      },
+    });
+    const { result, rerender } = renderHook(
+      ({ enabled }) => useMicStream(enabled, ""),
+      { initialProps: { enabled: true } },
+    );
+    await advance(0);
+    act(() => first.end());
+    await act(async () => {
+      vi.advanceTimersByTime(500);
+      rerender({ enabled: false });
+    });
+    expect(gum).toHaveBeenCalledTimes(1);
+    rerender({ enabled: true });
+    await advance(0);
+    expect(gum).toHaveBeenCalledTimes(2);
+    expect(result.current.lost).toBe(false);
+    expect(result.current.stream).toBe(muted.stream);
   });
 
   it("makes no call when the mic is disabled during the 500 ms timer", async () => {
