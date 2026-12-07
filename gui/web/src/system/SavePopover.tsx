@@ -25,6 +25,9 @@ const JUST_NOW_MS = 60_000;
 const COPY_NOTE =
   "A copy of the project file as last saved: your edits, not the audio.";
 
+const REVEAL_NOTE =
+  "Shows episode.sharecut in its folder: the project file as last saved, your edits, not the audio.";
+
 function changes(count: number): string {
   return count === 1 ? "1 change" : `${count} changes`;
 }
@@ -108,14 +111,18 @@ function words(props: SaveIndicatorProps): { title: string; body: string } {
 }
 
 function copyNotes(props: SaveIndicatorProps, desktop: boolean): string[] {
-  const notes = [COPY_NOTE];
+  const notes = [desktop ? REVEAL_NOTE : COPY_NOTE];
   if (props.waiting) {
     notes.push(
-      `${changes(props.waiting)} waiting to send ${props.waiting === 1 ? "is" : "are"} not in this copy.`,
+      `${changes(props.waiting)} waiting to send ${props.waiting === 1 ? "is" : "are"} not in ${desktop ? "the file yet" : "this copy"}.`,
     );
   }
   if (props.state === "failed" && props.failure === "unknown") {
-    notes.push("Your last change may not be in this copy.");
+    notes.push(
+      desktop
+        ? "Your last change may not be in the file yet."
+        : "Your last change may not be in this copy.",
+    );
   }
   notes.push(
     desktop

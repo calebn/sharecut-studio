@@ -384,7 +384,7 @@ describe("SavePopover Download a copy", () => {
     );
     const panel = screen.getByRole("dialog");
     expect(within(panel).getByRole("alert")).toHaveTextContent(
-      "Couldn't copy the project file.",
+      "Couldn't copy the project file. Your changes are still kept on this device.",
     );
     expect(within(panel).queryByRole("status")).toBeNull();
   });
@@ -393,6 +393,37 @@ describe("SavePopover Download a copy", () => {
     const { dialog } = open({ state: "saved" });
     expect(within(dialog).queryByText("Download a copy")).toBeNull();
     expect(dialog).not.toHaveTextContent(COPY_NOTE);
+  });
+
+  it("says nothing about a copy in the desktop app, and what is not in the file yet", () => {
+    mocks.tauri = true;
+    const { dialog } = open({
+      state: "offline",
+      waiting: 2,
+      onDownload: download,
+    });
+    expect(dialog).toHaveTextContent(
+      "Shows episode.sharecut in its folder: the project file as last saved, your edits, not the audio.",
+    );
+    expect(dialog).toHaveTextContent(
+      "2 changes waiting to send are not in the file yet.",
+    );
+    expect(dialog).not.toHaveTextContent("this copy");
+  });
+
+  it("says an unknown last change may not be in the file yet in the desktop app", () => {
+    mocks.tauri = true;
+    const { dialog } = open({
+      state: "failed",
+      failure: "unknown",
+      kept: true,
+      action: { kind: "retry", run },
+      onDownload: download,
+    });
+    expect(dialog).toHaveTextContent(
+      "Your last change may not be in the file yet.",
+    );
+    expect(dialog).not.toHaveTextContent("this copy");
   });
 
   it("shows the project file in the desktop app instead", async () => {
