@@ -7,11 +7,7 @@ import { useResizeObserver } from "../ui/useResizeObserver";
  */
 export const MAX_FIT_LEVEL = 10;
 
-/**
- * The lowest level at which `fits` is true; the last level when none is.
- * `fits` is monotone (a higher level never draws more), so the search starts
- * from `start`, the level the bar last settled at, and walks to the boundary.
- */
+/** The lowest level at which `fits` is true; the last level when none is. */
 export function findFitLevel(
   fits: (level: number) => boolean,
   start = 0,

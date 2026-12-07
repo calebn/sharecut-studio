@@ -1805,7 +1805,6 @@ async function wideBar(page: PlayerPage, args: BarArgs) {
   return host;
 }
 
-/** The bar's A and B as a person meets them: what is drawn, and the name the browser gives each button. */
 function readAb(el: Element) {
   const nameOf = (node: Node): string => {
     if (node.nodeType === 3) return node.textContent ?? "";
