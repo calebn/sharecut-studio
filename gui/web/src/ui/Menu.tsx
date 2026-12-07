@@ -357,6 +357,11 @@ type MenuItemProps = DisabledReasonProps & {
    * it is the chosen one. Leave it out for a plain action.
    */
   checked?: boolean;
+  /**
+   * With `checked`: an on/off setting of its own (`menuitemcheckbox`) rather
+   * than one choice of several.
+   */
+  checkbox?: boolean;
   /** Marks the item a sliding finger is over (lift to pick it). */
   over?: boolean;
   onPointerDown?: (event: ReactPointerEvent<HTMLButtonElement>) => void;
@@ -385,6 +390,7 @@ export function MenuItem({
   ariaDescription,
   detail,
   checked,
+  checkbox = false,
   over,
   onPointerDown,
   dataAttrs,
@@ -418,7 +424,13 @@ export function MenuItem({
     <>
       <button
         type="button"
-        role={checked === undefined ? "menuitem" : "menuitemradio"}
+        role={
+          checked === undefined
+            ? "menuitem"
+            : checkbox
+              ? "menuitemcheckbox"
+              : "menuitemradio"
+        }
         aria-checked={checked}
         tabIndex={-1}
         className={classes}

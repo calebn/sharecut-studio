@@ -89,10 +89,18 @@ export type AppHeaderProps = HistoryButtonsProps & {
       escapeYields?: (event: KeyboardEvent) => boolean;
     };
   };
-  /** Theme row at the bottom of the Project menu. */
+  /** Theme row at the bottom of the Project menu (a guest's own menu). */
   appearance?: {
     value: ThemePreference;
     onChange: (value: ThemePreference) => void;
+  };
+  /**
+   * A guest's own Show other people's pointers row, beside Appearance (hosts
+   * have it in Settings, which a link cannot open).
+   */
+  pointers?: {
+    show: boolean;
+    onChange: (show: boolean) => void;
   };
   /** The phone Editor has the history pair in the Player. */
   historyInPlayer?: boolean;
@@ -248,10 +256,34 @@ function AppearanceSection({
   );
 }
 
-/** A link has no Project menu, so its theme choice lives in a menu of its own. */
-function GuestAppearanceMenu(
-  appearance: NonNullable<AppHeaderProps["appearance"]>,
-) {
+/**
+ * Settings › Show other people's pointers for a link, which cannot open
+ * Settings. A checkbox row that keeps the menu open, like the theme radios.
+ */
+function PointersSection({
+  show,
+  onChange,
+}: NonNullable<AppHeaderProps["pointers"]>) {
+  return (
+    <MenuSection label="Collaboration">
+      <MenuItem checkbox checked={show} onSelect={() => onChange(!show)}>
+        Show other people's pointers
+      </MenuItem>
+    </MenuSection>
+  );
+}
+
+/**
+ * A link has no Project menu, so its theme choice, and whether it sees other
+ * people's pointers, live in a menu of their own.
+ */
+function GuestAppearanceMenu({
+  appearance,
+  pointers,
+}: {
+  appearance: NonNullable<AppHeaderProps["appearance"]>;
+  pointers?: AppHeaderProps["pointers"];
+}) {
   const [open, setOpen] = useState(false);
   return (
     <Menu
@@ -272,6 +304,7 @@ function GuestAppearanceMenu(
       )}
     >
       <AppearanceSection {...appearance} />
+      {pointers ? <PointersSection {...pointers} /> : null}
     </Menu>
   );
 }
@@ -472,6 +505,7 @@ export function AppHeader({
   stagesInMenu = true,
   guest,
   appearance,
+  pointers,
   loading = false,
   historyInPlayer = false,
   canUndo = true,
@@ -522,6 +556,7 @@ export function AppHeader({
           <Row icon="redo-2">Redo</Row>
         </MenuItem>
       ) : null}
+      {guest && pointers ? <PointersSection {...pointers} /> : null}
     </>
   ) : undefined;
   return (
@@ -627,7 +662,10 @@ export function AppHeader({
                 <VerbButton verb="invite" onClick={onInvite} />
               ) : null}
               {guest && appearance ? (
-                <GuestAppearanceMenu {...appearance} />
+                <GuestAppearanceMenu
+                  appearance={appearance}
+                  pointers={pointers}
+                />
               ) : null}
               <VerbButton verb="palette" onClick={onPalette} />
             </>
