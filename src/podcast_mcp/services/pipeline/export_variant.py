@@ -585,30 +585,30 @@ def _qc_from_measurement(
             "The mastered audio could not be measured; no export was published.",
             code="export_variant_unmeasured",
         )
-    required = ("integrated_lufs", "true_peak_db")
     values: dict[str, float | None] = {}
     for key, raw in measured.items():
         try:
             values[key] = float(_finite(raw))
         except InvalidReceipt:
             values[key] = None
-    if any(values.get(key) is None for key in required):
+    if values.get("integrated_lufs") is None or values.get("true_peak_db") is None:
         raise CodedValueError(
             "The mastered audio has no finite loudness and true-peak measurements; no export was published.",
             code="export_variant_unmeasured",
         )
     if isinstance(result, MasterResult):
-        plan = result.plan.kind
-        normalization = result.normalization_type
+        plan, normalization = result.plan.kind, result.normalization_type
         limiter = asdict(result.limiter) if result.limiter else None
         input_stats = result.input_stats
     else:
-        plan = str(result.get("plan") or "unknown")
-        normalization = result.get("normalization_type")
-        limiter = result.get("limiter")
-        input_stats = result.get("input_stats")
-    issues = tuple(master_qc_issues(values, target, limits, limiter))
-    return VariantQc(target, limits, values, input_stats, plan, normalization, limiter, issues)
+        plan, normalization = str(result.get("plan") or "unknown"), result.get("normalization_type")
+        limiter, input_stats = result.get("limiter"), result.get("input_stats")
+    issues = master_qc_issues(
+        values, target, limits, limiter, normalization_type=normalization, plan=plan
+    )
+    return VariantQc(
+        target, limits, values, input_stats, plan, normalization, limiter, tuple(issues)
+    )
 
 
 def variant_identity(

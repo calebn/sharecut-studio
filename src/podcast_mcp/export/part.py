@@ -196,7 +196,14 @@ def master_part(
     measured = eng.measure_loudness_full(out)
     limiter: dict[str, Any] | None = asdict(result.limiter) if result.limiter else None
     issues = (
-        master_qc_issues(measured, target, MasterQcLimits.from_defaults(defaults), limiter)
+        master_qc_issues(
+            measured,
+            target,
+            MasterQcLimits.from_defaults(defaults),
+            limiter,
+            normalization_type=result.normalization_type,
+            plan=result.plan.kind,
+        )
         if measured
         else []
     )

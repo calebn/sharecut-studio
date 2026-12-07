@@ -19,12 +19,13 @@ description: >-
 - Mastering measures the premix with one `ebur128` pass (I, TP, LRA, gate threshold) and
   picks a plan from it:
   - **`loudnorm`** when the gain to the target keeps the true peak under the ceiling:
-    FFmpeg's `loudnorm` in linear mode fed those values, accurate to a few tenths of a LU
-    without the 1-2+ LU drift and pumping of single-pass `loudnorm`.
+    FFmpeg's `loudnorm` in linear mode fed those values (raising effective `LRA` up to
+    20 LU on two-pass runs so natural multi-guest range stays linear), accurate to a few
+    tenths of a LU without the 1-2+ LU drift and pumping of single-pass `loudnorm`.
   - **`limit`** when that gain would push peaks over the ceiling (a peaky premix): the
-    same static gain into a 4x-oversampled `alimiter` 0.5 dB under the ceiling, then a
-    trim onto the target. It re-drives the limiter when it took more loudness than the
-    trim can restore.
+    same static gain into a 4x-oversampled `alimiter` (5 ms attack, 150 ms release) 0.5 dB
+    under the ceiling, then a trim onto the target. It re-drives the limiter when it took
+    more loudness than the trim can restore.
   Details: [docs/audio-engineering.md § Mastering plan](../../../docs/audio-engineering.md#mastering-plan--mastering-qc).
 - Mastered WAV keeps the premix sample rate/channels (neither loudnorm's internal 192 kHz
   path nor the limiter's oversampling is left in deliverables).
@@ -53,8 +54,10 @@ tell the user the premix was too peaky for a static gain and report the limiter'
 (its average reduction); several dB of loudness reduction is worth a listen. `converged: false` (QC issue
 "Limiter did not converge after 3 renders") means the limiter could not reach the target
 under the ceiling; the master is quieter than requested, so report it. If the plan
-is `"loudnorm"` and `normalization_type` is `"dynamic"`, the premix LRA exceeded
-`master.lra` and loudnorm compressed it dynamically.
+is `"loudnorm"` and `normalization_type` is `"dynamic"`, the premix LRA exceeded the
+effective linear ceiling (up to 20 LU) and loudnorm compressed it dynamically — `master_qc.json`
+records `"Loudnorm fell back to dynamic mode instead of linear gain"` in `issues` and sets
+`within_tolerance: false`.
 
 If `within_tolerance` is `false`, read `issues` and flag it to the user before export —
 don't proceed silently. Tolerances: `master.qc_lufs_tolerance_lu` (default `0.5` LU),

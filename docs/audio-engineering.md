@@ -322,7 +322,11 @@ into the limiter.
 `FFmpegEngine.mix_tracks(..., peak_ceiling_db=...)` measures the unity sum's true peak on
 the float amix graph (`ebur128=peak=true` into a null output, no temp file), then renders
 once with the whole mix trimmed down (never up) so it peaks at or below
-`mix.premix_peak_ceiling_db` (default -1.0 dBTP). `bounce` shares the ceiling.
+`mix.premix_peak_ceiling_db` (default -1.0 dBTP). `bounce` shares the ceiling. When true-peak
+inspection fails (`mix_peak_db` returns `None`), `logged_headroom_trim_db` logs a warning and
+`mix_tracks` / `mix_with_music` apply a 4x-oversampled safety `alimiter` (`safety_limiter_af`)
+at the peak ceiling right before encoding `pcm_s16le` so unmeasured hot sums cannot hard-clip
+at 0 dBFS; `premix.hash` still records `trim_db=None` so an unmeasured premix is not reused.
 The trim uses the last emitted true-peak summary, which describes the completed graph.
 FFmpeg can emit an initial empty summary before it processes the audio.
 A mix longer than two minutes is measured in up to eight spans in parallel
@@ -449,18 +453,25 @@ measurement, and renders the plan:
    a gain of tens of dB.
 3. **Loudnorm plan.** `loudnorm` with `linear=true` and the pass-1 values fed back in
    (`measured_I`, `measured_TP`, `measured_LRA`, `measured_thresh`, `offset`) and
-   `print_format=json`. This is the same command as before the limiter plan existed, so
-   such a premix masters byte for byte as it did. loudnorm still falls back to
-   **dynamic** mode when the LRA exceeds `master.lra` (or the measured LRA is 0); the
-   printed `normalization_type` (`linear` / `dynamic`) says which ran. This produces a
-   static (non-pumping) gain instead of single-pass `loudnorm`'s frame-by-frame
-   correction, and lands within a few tenths of a LU of the target.
+   `print_format=json`. To prevent silent dynamic-mode pumping on natural multi-guest
+   conversations whose loudness range sits between 11 and 20 LU, two-pass linear loudnorm
+   raises its `LRA` target via `effective_loudnorm_lra(configured_lra, input_lra)` up to
+   `max(configured_lra, MAX_LOUDNORM_LRA)` (`MAX_LOUDNORM_LRA = 20.0` LU, matching
+   `master.lra`'s upper bound; single-pass fallback keeps raw `master.lra`). loudnorm still
+   falls back to **dynamic** mode when the premix LRA exceeds that ceiling (or the measured
+   LRA is 0); when two-pass linear falls back to `"dynamic"`, `master_loudness` logs a
+   warning and `master_qc_issues` flags `"Loudnorm fell back to dynamic mode instead of linear gain"`.
+   Otherwise linear mode produces a static (non-pumping) gain instead of single-pass
+   `loudnorm`'s frame-by-frame correction, and lands within a few tenths of a LU of the target.
 4. **Limit plan.** The planned gain, then `alimiter` at `true_peak_db - 0.5` dB
    (`LIMITER_MARGIN_DB`), then a gain trim onto the target:
    - `alimiter` limits sample peaks, so it runs on 4x-oversampled audio (`aresample` up,
      limit, back down), where sample peaks track `ebur128`'s true peak. `level=disabled`
      stops it normalizing back up to 0 dBFS; `latency=1` removes its lookahead delay so
-     the master stays sample-aligned with the premix. Attack is 5 ms, release 50 ms.
+     the master stays sample-aligned with the premix. Attack is 5 ms, release 150 ms
+     (`LIMITER_RELEASE_MS = 150.0`, broadcast-standard speech release minimizing low-frequency
+     vocal intermodulation while holding true peaks at or under the ceiling). `SCREEN_PEAK_SLACK_DB`
+     is `0.05` dB so near-ceiling limiter iterations verify with exact oversampled true peak.
    - Limiting lowers the integrated loudness. `ebur128` measures the limited render. The
      trim can make up the shortfall only within the true-peak headroom left under the
      ceiling (at most the 0.5 dB margin). A larger shortfall is added to the gain into
@@ -487,9 +498,11 @@ re-drive or trim render holds the bar full. Both use the one input probe for the
 length. The post-master QC measure reports on a `master_qc_measure` child.
 
 Loosen `master.true_peak_db` (e.g. `-1.0`) only when you intentionally accept hotter
-peaks. If the premix LRA (`premix_input.input_lra`) exceeds `master.lra` (default `11`)
-and the plan is loudnorm, loudnorm masters dynamically; raise `master.lra` toward the
-measured range or compress first.
+peaks. Two-pass linear loudnorm automatically raises `LRA` up to `20.0` LU (`MAX_LOUDNORM_LRA`)
+to cover natural multi-guest range without dynamic fallback. If `premix_input.input_lra`
+still exceeds that ceiling and loudnorm reports `normalization_type: "dynamic"`, QC flags
+`"Loudnorm fell back to dynamic mode instead of linear gain"`; compress or level-stage the
+tracks before re-mastering.
 
 After mastering, the `master_loudness` pipeline step re-measures the output
 (`measure_loudness_full`, via `ebur128`+`astats`) and writes `artifacts/master_qc.json`:
@@ -521,8 +534,9 @@ After mastering, the `master_loudness` pipeline step re-measures the output
   them and loudnorm ran single-pass).
 - `plan` is `loudnorm` or `limit`.
 - `normalization_type` is loudnorm's own report for the loudnorm plan: `"dynamic"` means
-  loudnorm could not apply one static gain within the LRA limit, so it compressed
-  dynamically. It is `null` for the limit plan.
+  loudnorm could not apply one static gain within the effective LRA ceiling (up to 20 LU),
+  so it compressed dynamically; `master_qc_issues` surfaces this explicitly as a QC issue
+  (`within_tolerance: false`). It is `null` for the limit plan.
 - `limiter` is `null` for the loudnorm plan. For the limit plan: `gain_db` is the planned
   gain, `drive_db` the gain into the limiter after re-drives, `limit_db` the limiter
   ceiling, `renders` the limiter renders run, `converged` whether the trim reached the

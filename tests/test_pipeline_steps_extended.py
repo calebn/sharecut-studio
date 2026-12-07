@@ -1026,13 +1026,13 @@ def test_master_loudness_limits_a_peaky_premix_onto_the_target(
     assert qc["normalization_type"] is None
     assert qc["limiter"] == {
         "gain_db": measured(7.6, abs=0.2),
-        "drive_db": measured(9.3, abs=0.3),
+        "drive_db": measured(9.7, abs=0.3),
         "limit_db": -2.0,
         "renders": 2,
         "converged": True,
-        "trim_db": measured(0.1, abs=0.2),
-        "peak_reduction_db": measured(10.3, abs=0.3),
-        "loudness_reduction_lu": measured(1.8, abs=0.3),
+        "trim_db": measured(0.2, abs=0.2),
+        "peak_reduction_db": measured(10.7, abs=0.3),
+        "loudness_reduction_lu": measured(2.3, abs=0.3),
     }
     assert qc["measured"]["integrated_lufs"] == measured(-16.0, abs=0.1)
     assert qc["measured"]["true_peak_db"] <= -1.5

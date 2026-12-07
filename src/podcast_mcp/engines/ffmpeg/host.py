@@ -92,8 +92,15 @@ class FFmpegSelf(Protocol):
 
     def apply_gain(self, input_path: Path, output_path: Path, gain_db: float) -> Path: ...
 
+    def _mix_sample_rate(self, track_wavs: list[tuple[Path, float]]) -> int: ...
+
     def _sum_tracks(
-        self, track_wavs: list[tuple[Path, float]], output_path: Path, *, trim_db: float = 0.0
+        self,
+        track_wavs: list[tuple[Path, float]],
+        output_path: Path,
+        *,
+        trim_db: float = 0.0,
+        safety_ceiling_db: float | None = None,
     ) -> None: ...
 
     def _sum_true_peak_db(

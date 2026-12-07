@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -17,11 +18,13 @@ LIMITER_MAX_RENDERS = 3
 # alimiter limits sample peaks; at 4x the rate they track ebur128's true peak.
 LIMITER_OVERSAMPLE = 4
 LIMITER_ATTACK_MS = 5.0
-LIMITER_RELEASE_MS = 50.0
+LIMITER_RELEASE_MS = 150.0
 # ebur128 prints the true peak to one decimal, so the printed value can sit up to
 # half that under the real peak. The trim keeps this much extra headroom.
 TRUE_PEAK_PRINT_ROUNDING_DB = 0.05
-SCREEN_PEAK_SLACK_DB = 0.2
+SCREEN_PEAK_SLACK_DB = 0.05
+# Upper LRA ceiling for two-pass linear loudnorm (matches pipeline/meta.py master.lra).
+MAX_LOUDNORM_LRA = 20.0
 # ebur128's absolute gate floor and its 400 ms momentary block: a premix at or
 # under the floor, or shorter than a block, has no integrated loudness to plan from.
 LOUDNESS_GATE_FLOOR_LUFS = -70.0
@@ -30,8 +33,9 @@ LOUDNESS_GATE_SEC = 0.4
 
 @dataclass(frozen=True)
 class LoudnormPlan:
-    """Two-pass loudnorm. Linear when the gain fits under the ceiling; loudnorm
-    still falls back to dynamic when the premix LRA exceeds ``master.lra``."""
+    """Two-pass loudnorm. Linear when the gain fits under the ceiling; two-pass raises
+    effective ``LRA`` up to ``MAX_LOUDNORM_LRA`` so natural multi-guest range stays linear,
+    and loudnorm still falls back to dynamic when the premix LRA exceeds that ceiling."""
 
     # False: the premix has no usable pass-1 stats, so loudnorm measures it itself.
     two_pass: bool
@@ -78,20 +82,37 @@ def plan_master(
     return LimiterPlan(gain_db)
 
 
-def limiter_af(drive_db: float, limit_db: float, sample_rate: int) -> str:
-    """Gain, then alimiter at ``limit_db`` on 4x-oversampled audio, back to ``sample_rate``.
+def effective_loudnorm_lra(configured_lra: float, input_lra: float | None) -> float:
+    """Effective LRA target for two-pass linear loudnorm.
+
+    Raises ``LRA`` up to ``max(configured_lra, MAX_LOUDNORM_LRA)`` so natural multi-guest
+    dynamics (11-20 LU) stay in linear mode instead of silently falling back to dynamic
+    compression, while capping pathological >20 LU inputs.
+    """
+    if input_lra is None or not math.isfinite(input_lra) or input_lra <= 0.0:
+        return configured_lra
+    cap = max(configured_lra, MAX_LOUDNORM_LRA)
+    return min(cap, max(configured_lra, float(math.ceil(input_lra))))
+
+
+def safety_limiter_af(limit_db: float, sample_rate: int) -> str:
+    """alimiter at ``limit_db`` on 4x-oversampled audio, back to ``sample_rate``.
 
     ``level=disabled`` keeps alimiter from normalizing its output back up to 0 dBFS;
-    ``latency=1`` removes its lookahead delay so the master stays sample-aligned.
+    ``latency=1`` removes its lookahead delay so the output stays sample-aligned.
     """
     limit = 10 ** (limit_db / 20)
     return (
-        f"volume={drive_db}dB,"
         f"aresample={sample_rate * LIMITER_OVERSAMPLE},"
         f"alimiter=limit={limit:.6f}:attack={LIMITER_ATTACK_MS}:release={LIMITER_RELEASE_MS}"
         ":level=disabled:latency=1,"
         f"aresample={sample_rate}"
     )
+
+
+def limiter_af(drive_db: float, limit_db: float, sample_rate: int) -> str:
+    """Gain, then alimiter at ``limit_db`` on 4x-oversampled audio, back to ``sample_rate``."""
+    return f"volume={drive_db}dB,{safety_limiter_af(limit_db, sample_rate)}"
 
 
 @dataclass(frozen=True)
@@ -177,8 +198,11 @@ def master_qc_issues(
     target: MasterTarget,
     limits: MasterQcLimits,
     limiter: Mapping[str, Any] | None,
+    *,
+    normalization_type: str | None = None,
+    plan: str | None = None,
 ) -> list[str]:
-    """What is wrong with a measured master: loudness off target, or peak over the ceiling.
+    """What is wrong with a measured master: loudness off target, peak over ceiling, or dynamic fallback.
 
     ``limiter`` is the ``LimiterReport`` as ``master_qc.json`` stores it (a dict), so the
     verdict can be re-derived from a stored report when only the limits changed.
@@ -205,4 +229,6 @@ def master_qc_issues(
             f"True peak {true_peak} dBTP exceeds target {target.true_peak_db} "
             f"by more than {limits.true_peak_tolerance_db} dB"
         )
+    if normalization_type == "dynamic" and plan in (None, LoudnormPlan.kind):
+        issues.append("Loudnorm fell back to dynamic mode instead of linear gain")
     return issues

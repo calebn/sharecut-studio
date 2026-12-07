@@ -90,7 +90,8 @@ def automatic_gain_expression(
 # 4: premixes cached with trim 0.0 from an unmeasured peak must re-mix (#2890).
 MIX_SEMANTICS_REV = 4
 
-MASTER_SEMANTICS_REV = 1
+# 2: linear loudnorm LRA ceiling up to 20 LU and 150 ms limiter release (#5586).
+MASTER_SEMANTICS_REV = 2
 
 
 def _sample_frame_expression(offset: int, source_rate: int) -> str:

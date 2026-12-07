@@ -85,10 +85,10 @@ def test_peaky_premix_is_limited_onto_the_target_under_the_ceiling(
         limiter.loudness_reduction_lu,
     ) == (
         measured_value(6.0, abs=0.2),
-        measured_value(7.7, abs=0.3),
-        measured_value(0.2, abs=0.2),
-        measured_value(9.2, abs=0.3),
-        measured_value(1.9, abs=0.3),
+        measured_value(8.1, abs=0.3),
+        measured_value(0.3, abs=0.2),
+        measured_value(9.6, abs=0.3),
+        measured_value(2.4, abs=0.3),
     )
     measured = eng.measure_loudness_full(out)
     assert measured is not None

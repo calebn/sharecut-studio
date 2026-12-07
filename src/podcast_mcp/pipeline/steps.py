@@ -1060,13 +1060,16 @@ def mix_with_music(project: EpisodeProject, defaults: dict[str, Any]) -> StepSum
         ceiling = mix_peak_ceiling_db(defaults)
         peak = eng.mix_peak_db(inputs, ceiling)
         trim = logged_headroom_trim_db(peak, ceiling)
+        mix_kwargs: dict[str, Any] = {"trim_db": trim}
+        if peak is None:
+            mix_kwargs["safety_ceiling_db"] = ceiling
         render_atomic(
             premix_path(project),
-            lambda tmp: eng.mix_tracks(inputs, tmp, trim_db=trim),
+            lambda tmp: eng.mix_tracks(inputs, tmp, **mix_kwargs),
             before_replace=functools.partial(clear_premix_hash, project),
             reap_partials=True,
         )
-        # An unmeasured peak mixed untrimmed: record no trim, so the premix is not reused.
+        # An unmeasured peak used a safety limiter: record no trim, so the premix is not reused.
         write_premix_hash(
             project,
             mixed,
@@ -1176,6 +1179,8 @@ def _rejudge_master_qc(project: EpisodeProject, defaults: dict[str, Any]) -> Non
         MasterTarget.from_defaults(defaults),
         MasterQcLimits.from_defaults(defaults),
         qc.get("limiter"),
+        normalization_type=qc.get("normalization_type"),
+        plan=qc.get("plan"),
     )
     if qc.get("issues") != issues:
         qc.update(issues=issues, within_tolerance=not issues)
@@ -1265,7 +1270,14 @@ def master_loudness(project: EpisodeProject, defaults: dict[str, Any]) -> StepSu
             "issues": [],
         }
         if measured:
-            qc["issues"] = master_qc_issues(measured, target, limits, limiter)
+            qc["issues"] = master_qc_issues(
+                measured,
+                target,
+                limits,
+                limiter,
+                normalization_type=result.normalization_type,
+                plan=result.plan.kind,
+            )
             qc["within_tolerance"] = not qc["issues"]
         qc["premix_input"] = result.input_stats
         qc["plan"] = result.plan.kind
