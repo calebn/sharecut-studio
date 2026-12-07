@@ -42,7 +42,6 @@ export function rule(css: string, selector: string): string {
   throw new Error(`No ${selector} rule`);
 }
 
-/** Every rule, including those nested in @media and @container, with `:is()` lists expanded. */
 export type CssRule = { context: string; selectors: string[]; body: string };
 
 function splitTop(list: string): string[] {
