@@ -59,7 +59,7 @@ from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.level_profile import SILENT, profile_from_levels
 from podcast_mcp.util.dsp import bool_runs, clamp01, frame_rms_db, frame_rms_db_stream
 from podcast_mcp.util.intervals import merge_intervals
-from podcast_mcp.util.pcm_stream import SequentialWindowReader
+from podcast_mcp.util.pcm_stream import SequentialWindowReader, sum_pcm_streams
 from podcast_mcp.util.progress import raise_if_cancel_requested
 
 try:  # pragma: no cover - exercised via ProsodyUnavailable / importorskip paths
@@ -736,6 +736,7 @@ def analyze_prosody_file(
     *,
     cancel_check: Callable[[], bool] | None = None,
     engine: FFmpegEngine | None = None,
+    fill_path: Path | None = None,
 ) -> dict[str, Any]:
     """Compute the prosody profile for *path* over a streamed decode.
 
@@ -745,6 +746,8 @@ def analyze_prosody_file(
     in its own Praat ``Sound`` over the segment padded by :data:`_WINDOW_PAD_SEC`
     on each side, served by ``util.pcm_stream.SequentialWindowReader``. Resident
     audio is about one window plus one decode chunk, whatever the track length.
+    When ``fill_path`` is set (a source-clock gate-fill FLAC), its stream is summed
+    sample-for-sample with ``path`` in lockstep so Prosody sees the filled room air.
     With no words, a first streamed pass finds segments from a frame-RMS energy
     envelope, so the file decodes twice. ``cancel_check`` is polled before each
     decode chunk of that pass and before each segment. Raises
@@ -754,7 +757,10 @@ def analyze_prosody_file(
     eng = engine or FFmpegEngine()
 
     def open_stream() -> Any:
-        return eng.stream_mono_f32(path, sample_rate=SAMPLE_RATE)
+        raw = eng.stream_mono_f32(path, sample_rate=SAMPLE_RATE)
+        if fill_path is None:
+            return raw
+        return sum_pcm_streams(raw, eng.stream_mono_f32(fill_path, sample_rate=SAMPLE_RATE))
 
     if words:
         bounds = segment_bounds(words, total_dur=0.0, params=params)

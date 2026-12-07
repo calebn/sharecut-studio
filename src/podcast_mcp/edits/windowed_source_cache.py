@@ -12,6 +12,8 @@ from podcast_mcp.edits.audio_cache import (
     JUMP_SAMPLE_RATE,
     WAVEFORM_SAMPLE_RATE,
     TrackAudioCache,
+    gate_fill_path_for_recording,
+    source_gate_fill_path,
 )
 from podcast_mcp.edits.audio_cache import (
     track_level_profile as _default_track_level_profile,
@@ -58,13 +60,20 @@ def windowed_recording_audio_cache(
     *,
     min_duration_sec: float = MIN_WINDOWED_RECORDING_SEC,
     max_window_fraction: float = MAX_WINDOWED_RECORDING_FRACTION,
+    fill_path: Path | None = None,
 ) -> TrackAudioCache | None:
     """Return a bounded 16 kHz :class:`TrackAudioCache` for ``recording`` over ``[start_sec, end_sec]``.
 
-    Returns ``None`` when the full recording is already held in the current batch, when
+    Returns ``None`` when ``recording`` has an active gate fill (callers fall back to the
+    composited cache), when the full recording is already held in the current batch, when
     ``recording`` is shorter than ``min_duration_sec`` or the window covers at least
     ``max_window_fraction`` of it, or when ``recording`` is not a locally readable PCM WAV.
     """
+    resolved_fill = (
+        fill_path if fill_path is not None else gate_fill_path_for_recording(project, recording)
+    )
+    if resolved_fill is not None:
+        return None
     if scoped_by_file_if_held("track_audio_cache", recording, None) is not None:
         return None
     if held_mono_full(recording, sample_rate=WAVEFORM_SAMPLE_RATE) is not None:
@@ -126,6 +135,22 @@ def effect_window_bounds(
         hi = max(end for _, end in items)
         eligible[recording] = (lo, hi) if hi - lo <= MAX_MERGED_EFFECT_SPAN_SEC else None
     return eligible
+
+
+def cached_recording(
+    project: EpisodeProject,
+    recording: Path,
+    source_caches: dict[Path, TrackAudioCache],
+    loader: Callable[..., TrackAudioCache],
+) -> TrackAudioCache:
+    """Look up or load ``recording`` into ``source_caches``, compositing active gate fill."""
+    cache = source_caches.get(recording)
+    if cache is None:
+        fill_path = gate_fill_path_for_recording(project, recording)
+        cache = source_caches[recording] = (
+            loader(recording) if fill_path is None else loader(recording, fill_path=fill_path)
+        )
+    return cache
 
 
 def effect_source_cache(
@@ -233,7 +258,10 @@ def peer_level_profile(
     cache = caches.get(track_id) if caches else None
     if cache is not None:
         return cache.profile
-    if fallback is not _default_track_level_profile:
+    if (
+        fallback is not _default_track_level_profile
+        or source_gate_fill_path(project, track_id) is not None
+    ):
         return fallback(project, track_id, sample_rate=RMS_SAMPLE_RATE)
     return file_level_profile(
         track_audio_path(project, track_id),
@@ -259,6 +287,8 @@ def prefetch_peer_profiles(
     for tid in dict.fromkeys(track_ids):
         track = project.track_by_id(tid)
         if track is None or track.media is None:
+            continue
+        if source_gate_fill_path(project, tid) is not None:
             continue
         try:
             path = track_audio_path(project, tid)

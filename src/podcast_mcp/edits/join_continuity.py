@@ -30,6 +30,9 @@ from podcast_mcp.edits.audio_cache import (
     WAVEFORM_SAMPLE_RATE,
     TrackAudioCache,
     build_track_audio_caches,
+    composite_rms_cache,
+    load_hires_splice_pair,
+    source_gate_fill_path,
     track_level_profile,
 )
 from podcast_mcp.edits.join_cost_spectral import (
@@ -48,7 +51,6 @@ from podcast_mcp.edits.join_splice_dsp import (
     measure_click_spike,
     resolve_noise_floor_hit,
     score_hires_pair,
-    splice_window_hires,
 )
 from podcast_mcp.engines.align import read_open_wav_mono_window
 from podcast_mcp.engines.clips_ops import clips_for_track, splice_joins
@@ -555,9 +557,9 @@ def _resolve_source_samples(
     if cache is not None and cache.waveform.sample_rate == sr:
         return cache.waveform.samples
     path = track_audio_path(project, track_id)
-    from podcast_mcp.engines.pcm_cache import TrackRmsCache
-
-    return TrackRmsCache.from_recording(path, sample_rate=sr).samples
+    return composite_rms_cache(
+        path, source_gate_fill_path(project, track_id, None), sample_rate=sr
+    ).samples
 
 
 def _splice_indices(points: SplicePoints, sr: int) -> tuple[int, int]:
@@ -602,22 +604,15 @@ def _click_check_hires(
     blend: JoinBlendSpec | None = None,
 ) -> float | None:
     return _score_single_highrate_window(
-        track_audio_path(project, track_id), points, side_sec=side_sec, blend=blend
+        track_audio_path(project, track_id),
+        points,
+        side_sec=side_sec,
+        blend=blend,
+        fill_path=source_gate_fill_path(project, track_id, None),
     )
 
 
 _CLICK_RATE = 48000
-
-
-def _splice_window(
-    left: np.ndarray,
-    right: np.ndarray,
-    *,
-    side_sec: float,
-    blend: JoinBlendSpec | None = None,
-) -> np.ndarray:
-    """The audio a render abuts: ``side_sec`` before the left edge, then after the right."""
-    return splice_window_hires(left, right, side_sec=side_sec, sample_rate=_CLICK_RATE, blend=blend)
 
 
 def _score_single_highrate_window(
@@ -626,31 +621,16 @@ def _score_single_highrate_window(
     *,
     side_sec: float,
     blend: JoinBlendSpec | None = None,
+    fill_path: Path | None = None,
 ) -> float | None:
-    from podcast_mcp.engines.align import load_mono_window
-
     try:
-        left = load_mono_window(
-            path,
-            start_sec=max(0.0, points[0] - side_sec),
-            duration_sec=side_sec,
-            sample_rate=_CLICK_RATE,
-        )
-        right = load_mono_window(
-            path, start_sec=max(0.0, points[1]), duration_sec=side_sec, sample_rate=_CLICK_RATE
+        left, right = load_hires_splice_pair(
+            path, points, side_sec=side_sec, sample_rate=_CLICK_RATE, fill_path=fill_path
         )
     except Exception:  # pragma: no cover - decode failures
         _LOG.debug("High-rate click window decode failed for %s", path, exc_info=True)
         return None
     return score_hires_pair(left, right, side_sec=side_sec, sample_rate=_CLICK_RATE, blend=blend)
-
-
-def _click_spike_from_window(win: np.ndarray) -> float | None:
-    if win.size < 64:  # pragma: no cover
-        return None
-    d2 = np.diff(np.diff(win.astype(np.float64)))
-    local = float(np.sqrt(np.mean(win.astype(np.float64) ** 2)) + 1e-8)
-    return float(np.max(np.abs(d2))) / local
 
 
 @contextmanager
@@ -661,9 +641,19 @@ def _highrate_click_scorer(
     side_sec: float = 0.02,
     blends: dict[SplicePoints, JoinBlendSpec] | None = None,
     join_blends: Sequence[JoinBlendSpec] | None = None,
+    fill_path: Path | None = None,
 ) -> Iterator[Callable[..., float | None]]:
     """Keep one bounded WAV reader or batch seeked windows for a join sweep."""
     blend_map = blends or {}
+    if fill_path is not None:
+        yield lambda pts, b=None: _score_single_highrate_window(
+            path,
+            pts,
+            side_sec=side_sec,
+            blend=b if b is not None else blend_map.get(pts),
+            fill_path=fill_path,
+        )
+        return
     with ExitStack() as stack:
         try:
             reader = stack.enter_context(open_wav(path))
@@ -726,8 +716,9 @@ def _highrate_click_scorer(
         if points in scores:
             return scores[points]
         resolved = blend if blend is not None else blend_map.get(points)
-        kw = {"blend": resolved} if resolved is not None and resolved.active else {}
-        return _score_single_highrate_window(path, points, side_sec=side_sec, **kw)
+        if resolved is not None and resolved.active:
+            return _score_single_highrate_window(path, points, side_sec=side_sec, blend=resolved)
+        return _score_single_highrate_window(path, points, side_sec=side_sec)
 
     yield score_seeked
 
@@ -783,9 +774,10 @@ def _score_highrate_batch_items(
         except Exception as exc:
             _LOG.debug("high-rate click batch failed for %s at offset %d: %s", path, offset, exc)
             for join, blend in batch:
-                kw = {"blend": blend} if blend is not None and blend.active else {}
-                scores[(join, blend)] = _score_single_highrate_window(
-                    path, join, side_sec=side_sec, **kw
+                scores[(join, blend)] = (
+                    _score_single_highrate_window(path, join, side_sec=side_sec, blend=blend)
+                    if blend is not None and blend.active
+                    else _score_single_highrate_window(path, join, side_sec=side_sec)
                 )
     return scores
 
@@ -986,7 +978,10 @@ def assess_project_joins(
             voice_floor_db=track_cfg.voice_floor_db,
         )
         with _highrate_click_scorer(
-            track_audio_path(project, tid), source_joins=source_joins, join_blends=join_blends
+            track_audio_path(project, tid),
+            source_joins=source_joins,
+            join_blends=join_blends,
+            fill_path=source_gate_fill_path(project, tid, None),
         ) as click_score:
             for (_prev, cur), points in zip(joins, source_joins, strict=True):
                 join_t = float(cur.timeline_start)

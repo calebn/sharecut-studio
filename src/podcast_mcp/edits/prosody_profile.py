@@ -36,6 +36,7 @@ from podcast_mcp.engines.dynamics_calibration import (
     f0_p10_from_prosody_segments,
     file_f0_p10_hz,
 )
+from podcast_mcp.engines.gate_fill import current_gate_fill_path
 from podcast_mcp.engines.level_profile import LevelProfile
 from podcast_mcp.engines.media_probe import has_several_audio_streams
 from podcast_mcp.engines.prosody import (
@@ -125,16 +126,30 @@ def track_words_fingerprint(project: EpisodeProject, track_id: str) -> str:
     return tr.memoize_words(_WORDS_FP_MEMO_KEY, lambda: words_fingerprint(_transcript_spans(tr)))
 
 
-def inputs_key(params: ProsodyParams, words_fp: str) -> str:
-    payload = json.dumps(
-        {
-            "algo_version": ALGORITHM_VERSION,
-            "params": params.key(),
-            "parselmouth": parselmouth_version(),
-            "words": words_fp,
-        },
-        sort_keys=True,
-    )
+def _track_gate_fill(project: EpisodeProject, track_id: str) -> tuple[Path | None, str | None]:
+    track = project.track_by_id(track_id)
+    if track is None:
+        return None, None
+    fill_path = current_gate_fill_path(project, track)
+    if fill_path is None:
+        return None, None
+    try:
+        stamp = file_stamp(fill_path)
+    except OSError:
+        return None, None
+    return fill_path, f"{fill_path.name}:{stamp.size}:{stamp.mtime_ns}"
+
+
+def inputs_key(params: ProsodyParams, words_fp: str, *, gate_fill_key: str | None = None) -> str:
+    data: dict[str, Any] = {
+        "algo_version": ALGORITHM_VERSION,
+        "params": params.key(),
+        "parselmouth": parselmouth_version(),
+        "words": words_fp,
+    }
+    if gate_fill_key is not None:
+        data["gate_fill"] = gate_fill_key
+    payload = json.dumps(data, sort_keys=True)
     return short_digest(payload)
 
 
@@ -164,6 +179,7 @@ class ProsodyProfile:
     segments: list[dict[str, Any]] = field(default_factory=list)
     computed_at: float = 0.0
     audio_stream: int | None = None
+    gate_fill_key: str | None = None
 
     def to_json(self) -> dict[str, Any]:
         data: dict[str, Any] = {
@@ -181,6 +197,8 @@ class ProsodyProfile:
         }
         if self.audio_stream is not None:
             data["audio_stream"] = self.audio_stream
+        if self.gate_fill_key is not None:
+            data["gate_fill_key"] = self.gate_fill_key
         return data
 
     @classmethod
@@ -198,6 +216,7 @@ class ProsodyProfile:
             segments=list(data.get("segments") or []),
             computed_at=float(data.get("computed_at") or 0.0),
             audio_stream=data.get("audio_stream"),
+            gate_fill_key=data.get("gate_fill_key"),
         )
 
 
@@ -288,13 +307,21 @@ def _analyze_track(
         sha, (size, mtime_ns) = audio_identity(job, existing)
         words = profile_words(project, track_id)
         words_fp = words_fingerprint(words)
-        path = profile_path(project, track_id, sha[:16], inputs_key(params, words_fp))
+        fill_path, gate_fill_key = _track_gate_fill(project, track_id)
+        fill_stamp = file_stamp(fill_path).content if fill_path is not None else None
+        path = profile_path(
+            project,
+            track_id,
+            sha[:16],
+            inputs_key(params, words_fp, gate_fill_key=gate_fill_key),
+        )
         outcome: Literal["computed", "reused"]
         if (
             existing is not None
             and existing.audio_sha256 == sha
             and existing.words_fingerprint == words_fp
             and existing.params == params.key()
+            and existing.gate_fill_key == gate_fill_key
             and _engine_matches(existing)
             and _stream_matches(existing, job.audio)
         ):
@@ -303,8 +330,12 @@ def _analyze_track(
             write_json_atomic(path, existing.to_json())
             outcome = "reused"
         else:
-            analysis = analyze_prosody_file(job.audio, words, params, cancel_check=cancel_check)
-            if file_stamp(job.audio).content != (size, mtime_ns):
+            analysis = analyze_prosody_file(
+                job.audio, words, params, cancel_check=cancel_check, fill_path=fill_path
+            )
+            if file_stamp(job.audio).content != (size, mtime_ns) or (
+                fill_path is not None and file_stamp(fill_path).content != fill_stamp
+            ):
                 # Rewritten after hashing (e.g. between the two no-transcript decodes):
                 # the profile no longer matches the audio identity it would be cached under.
                 raise RuntimeError(
@@ -322,6 +353,7 @@ def _analyze_track(
                 segments=analysis["segments"],
                 computed_at=time.time(),
                 audio_stream=0 if has_several_audio_streams(job.audio) else None,
+                gate_fill_key=gate_fill_key,
             )
             write_json_atomic(path, profile.to_json())
             outcome = "computed"
@@ -446,6 +478,13 @@ def load_track_profile(
             profile,
             "stale",
             "Track audio changed since the profile was computed; re-run analyze_prosody.",
+        )
+    _, current_gate_fill_key = _track_gate_fill(project, track_id)
+    if profile.gate_fill_key != current_gate_fill_key:
+        return ProfileLookup(
+            profile,
+            "stale",
+            "Track gate fill changed since the profile was computed; re-run analyze_prosody.",
         )
     if profile.words_fingerprint != track_words_fingerprint(project, track_id):
         return ProfileLookup(

@@ -33,6 +33,7 @@ export const ROW_STEPS: Readonly<Record<ReadyRowId, readonly string[]>> = {
 
 export const RUN_WINDOW_ROW: Readonly<Record<string, ReadyRowId>> = {
   extract_room_tone_beds: "align",
+  fill_gate_holes: "align",
 };
 
 export function ownerRow(step: string): ReadyRowId | undefined {
