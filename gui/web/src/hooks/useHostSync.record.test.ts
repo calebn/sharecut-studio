@@ -258,13 +258,13 @@ it("marks a record attach failure without touching the room, and a snapshot clea
   expect(useRecordHostStore.getState().recordAttachFailed).toBe(false);
 });
 
-it("settles the record plane on a no-room Snapshot without writing the room", async () => {
-  mount(null);
+it("settles the record plane on a no-room Snapshot without clearing a live snapshot", async () => {
+  mount(room("live"));
   await act(async () => {
     await Promise.resolve();
   });
   useRecordHostStore.setState({ recordSettled: false });
   await deliver({ plane: "record", type: "Snapshot", snapshot: null });
   expect(useRecordHostStore.getState().recordSettled).toBe(true);
-  expect(useRecordHostStore.getState().snapshot).toBeNull();
+  expect(useRecordHostStore.getState().snapshot?.session_id).toBe("live");
 });
