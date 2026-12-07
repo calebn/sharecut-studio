@@ -145,12 +145,16 @@ describe("SaveIndicator light", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("draws a 12 px check for an editor when saved, and a stronger one just after a save", () => {
+  it("draws a 12 px check for an editor when saved, and marks the light just after a save", () => {
     const { container, rerender } = render(<SaveIndicator state="saved" />);
     const check = container.querySelector(".sys-save-btn svg");
     expect(check).not.toBeNull();
     expect(check).toHaveAttribute("width", "12");
+    expect(container.querySelector(".sys-save")).not.toHaveClass(
+      "sys-save--just",
+    );
     rerender(<SaveIndicator state="saved" justSaved />);
+    expect(container.querySelector(".sys-save")).toHaveClass("sys-save--just");
     expect(container.querySelector(".sys-save-btn svg")).toHaveAttribute(
       "width",
       "12",
