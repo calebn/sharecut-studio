@@ -540,8 +540,11 @@ export const Failed: Story = {
   render: () => <Header save={{ state: "failed" }} />,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getByRole("alert")).toHaveTextContent("Save failed");
-    await expect(canvas.getByRole("button", { name: /Retry/ })).toBeVisible();
+    await expect(canvas.getByRole("status")).toHaveTextContent("Save failed");
+    await expect(
+      canvas.getByRole("button", { name: "Save failed" }),
+    ).toBeVisible();
+    await expect(canvas.queryByRole("button", { name: /Retry/ })).toBeNull();
   },
 };
 
@@ -634,7 +637,7 @@ export const TabletSaveFailed: Story = {
   ),
   play: async ({ canvasElement }) => {
     await expect(
-      within(canvasElement).getByRole("button", { name: /Retry/ }),
+      within(canvasElement).getByRole("button", { name: "Save failed" }),
     ).toBeVisible();
   },
 };
