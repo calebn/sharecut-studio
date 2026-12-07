@@ -540,6 +540,16 @@ export function AppHeader({
   const canInvite = !guest;
   const host = useRef<HTMLElement>(null);
   const { narrow, phoneFold } = useNarrowHeader(host);
+  const returnFocusToHeader = () => {
+    const root = host.current;
+    if (!root) return;
+    const target =
+      root.querySelector<HTMLElement>(".sys-header-project") ??
+      Array.from(
+        root.querySelectorAll<HTMLElement>("button:not(:disabled), a[href]"),
+      ).find((node) => !node.closest(".sys-save"));
+    target?.focus({ preventScroll: true });
+  };
   useStageLabelFit(host);
   const editorOnPhone = guestCanEdit && guest.compact === true;
   const rightGivesWay = narrow || compact || editorOnPhone;
@@ -616,8 +626,12 @@ export function AppHeader({
               people={menuPeople}
             />
           )}
-          {loading || !save || (!canEdit && save.state === "saved") ? null : (
-            <SaveIndicator {...save} />
+          {loading || !save ? null : (
+            <SaveIndicator
+              {...save}
+              quietWhenSaved={!canEdit}
+              returnFocusTo={returnFocusToHeader}
+            />
           )}
           {canEdit && !historyInPlayer ? (
             <HistoryButtons

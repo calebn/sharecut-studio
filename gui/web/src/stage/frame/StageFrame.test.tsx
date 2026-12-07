@@ -210,7 +210,7 @@ describe("StageFrame header", () => {
       await waitFor(() =>
         expect(within(header).getAllByRole("button").length).toBeGreaterThan(0),
       );
-      expect(saveDot(header)).toBeNull();
+      expect(header.querySelector(".sys-save-btn")).toBeNull();
     },
   );
 

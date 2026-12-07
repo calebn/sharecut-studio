@@ -17,6 +17,7 @@ import { systemCss } from "../test/systemCss";
 import { Dialog } from "../ui";
 import { AppHeader, type AppHeaderProps } from "./AppHeader";
 import { ROLES } from "./linkRoles";
+import type { SaveIndicatorProps } from "./SaveIndicator";
 import { ScrubField } from "./ScrubField";
 
 const SAVE = { state: "saved" } as const;
@@ -76,7 +77,6 @@ describe("AppHeader save light for a reader", () => {
   it.each(READ_ONLY)("gives a %s no light while saved", (role) => {
     const { container } = setup({ guest: { version: "v3", role } });
     expect(container.querySelector(".sys-save-btn")).toBeNull();
-    expect(container.querySelector(".sys-save")).toBeNull();
   });
 
   it.each(
@@ -91,17 +91,37 @@ describe("AppHeader save light for a reader", () => {
     expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 
-  it("leaves the light and the popover gone, with focus on the page, when an open popover's state turns saved", () => {
+  it("keeps the popover and light of an open popover when the state turns saved, then removes the light on close", () => {
     const { container, again } = setup({
       guest: { version: "v3", role: "viewer" },
       save: { state: "waiting", waiting: 2 },
     });
     fireEvent.click(container.querySelector(".sys-save-btn") as HTMLElement);
-    expect(screen.getByRole("dialog")).toBeInTheDocument();
     again({ guest: { version: "v3", role: "viewer" }, save: SAVE });
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(container.querySelector(".sys-save-btn")).not.toBeNull();
+    expect(document.body).not.toHaveFocus();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(container.querySelector(".sys-save-btn")).toBeNull();
-    expect(document.body).toHaveFocus();
+    expect(container.querySelector(".sys-save [role=status]")).not.toBeNull();
+    expect(document.body).not.toHaveFocus();
+    expect(container.querySelector(".sys-app-header-host")).toContainElement(
+      document.activeElement as HTMLElement,
+    );
+  });
+
+  it("keeps the status region mounted for a reader while saved", () => {
+    const { container, again } = setup({
+      guest: { version: "v3", role: "viewer" },
+    });
+    const region = container.querySelector(".sys-save [role=status]");
+    expect(region).not.toBeNull();
+    again({
+      guest: { version: "v3", role: "viewer" },
+      save: { state: "waiting", waiting: 1 },
+    });
+    expect(container.querySelector(".sys-save [role=status]")).toBe(region);
   });
 });
 

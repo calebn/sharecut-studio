@@ -150,6 +150,10 @@
   font-size: var(--font-size-small);
 }
 
+.sys-save--quiet {
+  display: contents;
+}
+
 /* Stage bar */
 
 .sys-stage-bar {
