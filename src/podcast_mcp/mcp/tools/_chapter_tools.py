@@ -48,4 +48,4 @@ def update_chapter_tool(
     chapter starts in that printed second; moving inside its own second is allowed),
     chapter_not_found, chapter_ambiguous. One history step; undo with history_undo."""
     payload = chapter_update_for(project_path, title, at_time, new_title, new_time)
-    return to_json(submit_host_command_result(project_path, "UpdateChapter", payload))
+    return to_json(submit_host_command_result(project_path, "UpdateChapter", payload.model_dump()))
