@@ -125,6 +125,23 @@ describe("takeInputs per-person status", () => {
     });
   });
 
+  it("keeps a take partly saved after the person consents again for a later take", () => {
+    const rows = [
+      row({ byte_length: wav(30_000) }),
+      row({
+        segment_index: 1,
+        byte_length: wav(11_000),
+        join_offset_ms: 49_000,
+      }),
+    ];
+    expect(
+      takeInputs(stopped({ p_g: 2 }, 200_000), rows)[0]?.people[0],
+    ).toMatchObject({
+      status: "partly-saved",
+      coverage: { keptSec: 41, takeSec: 60 },
+    });
+  });
+
   it("keeps saving while a segment is still uploading, whatever the coverage", () => {
     const rows = [row({ file_ack: false, byte_length: wav(30_000) })];
     expect(takeInputs(stopped({ p_g: 1 }), rows)[0]?.people[0]?.status).toBe(

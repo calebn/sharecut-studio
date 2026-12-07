@@ -66,6 +66,57 @@ describe("takeCoverage", () => {
     ).toEqual({ kind: "full", takeMs: 60_000, keptMs: 57_500 });
   });
 
+  it("clamps what was kept to the take when the device ran past the stop", () => {
+    expect(takeCoverage([{ startMs: 0, durationMs: 61_000 }], 60_000)).toEqual({
+      kind: "full",
+      takeMs: 60_000,
+      keptMs: 60_000,
+    });
+    expect(
+      takeCoverage(
+        [
+          { startMs: 0, durationMs: 30_000 },
+          { startMs: 33_000, durationMs: 30_000 },
+        ],
+        60_000,
+      ),
+    ).toEqual({
+      kind: "partial",
+      takeMs: 60_000,
+      keptMs: 57_000,
+      gaps: [{ startMs: 30_000, durationMs: 3_000 }],
+    });
+  });
+
+  it("flags a flapping mic whose 1 s gaps add up to 3 s", () => {
+    const spans = [0, 1, 2].map((n) => ({
+      startMs: n * 20_000,
+      durationMs: 19_000,
+    }));
+    expect(takeCoverage(spans, 60_000)).toEqual({
+      kind: "partial",
+      takeMs: 60_000,
+      keptMs: 57_000,
+      gaps: [
+        { startMs: 19_000, durationMs: 1_000 },
+        { startMs: 39_000, durationMs: 1_000 },
+        { startMs: 59_000, durationMs: 1_000 },
+      ],
+    });
+  });
+
+  it("reads 1 s gaps that add up to under 3 s as full", () => {
+    const spans = [0, 1].map((n) => ({
+      startMs: n * 20_000,
+      durationMs: 19_000,
+    }));
+    expect(takeCoverage(spans, 40_000)).toEqual({
+      kind: "full",
+      takeMs: 40_000,
+      keptMs: 38_000,
+    });
+  });
+
   it("reads no spans, or only empty ones, as none", () => {
     expect(takeCoverage([], 60_000)).toEqual({ kind: "none", takeMs: 60_000 });
     expect(takeCoverage([{ startMs: 0, durationMs: 0 }], 60_000)).toEqual({
@@ -117,6 +168,10 @@ describe("consentLeadMs", () => {
     expect(consentLeadMs(take, 500)).toBe(0);
     expect(consentLeadMs(take, null)).toBe(0);
     expect(consentLeadMs(take, undefined)).toBe(0);
+  });
+
+  it("is zero for a consent after the take stopped, which belongs to a later take", () => {
+    expect(consentLeadMs(take, 150_000)).toBe(0);
   });
 
   it("stops counting inside a pause that is still open at consent", () => {
