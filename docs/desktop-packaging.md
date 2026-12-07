@@ -1451,7 +1451,7 @@ Notes on the table:
   bundles share one feed directory. The DMG step copies, never rebuilds, the
   notarized app, so the tarball holds the same app as the DMG.
 - `--app-version` binds the version into the signature's trusted comment. The
-  locked CLI (`@tauri-apps/cli` 2.12.1) supports the flag.
+  [locked Tauri CLI](../gui/desktop/package-lock.json) supports the flag.
 - A build without the trusted `sign=true` path (forks, feature branches, unsigned
   dogfood) skips the signing step, uploads no updater artifacts, and says so in
   the job summary: it is not updatable from the feed.
@@ -1642,12 +1642,11 @@ accepts `bundle.macOS.infoPlist` /
 
 The WebView permission **handler** allows microphone only for the discovered
 engine origin `http://127.0.0.1:{port}` (`sharecut::decide_webview_media`,
-unit-tested, no Tauri imports). The lockfile resolves Tauri and
-`tauri-runtime-wry` **2.12.1**, `wry` **0.57.0**, `webview2-com` **0.39.1**,
-`windows` **0.62.2**, `windows-core` **0.62.2**, and `windows-result` **0.4.1**.
-The Windows adapter uses `windows-core` directly for WebView2 COM results and
-strings. Update it alongside `webview2-com` so both use the same COM types.
-Stable Tauri 2.12.1 provides
+unit-tested, no Tauri imports). The
+[desktop lockfile](../gui/desktop/src-tauri/Cargo.lock) records the resolved
+Tauri, wry, and WebView2 bindings. The Windows adapter uses `windows-core`
+directly for WebView2 COM results and strings. Update it alongside
+`webview2-com` so both use the same COM types. Tauri provides
 [`Builder::on_permission_request`](https://github.com/tauri-apps/tauri/blob/tauri-v2.12.1/crates/tauri/src/app.rs#L1890)
 and `WebviewBuilder::on_permission_request`. Both callbacks receive a
 `Webview` and `PermissionKind`, but no request origin. The adapters retain
