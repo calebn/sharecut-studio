@@ -201,7 +201,9 @@ export function SavePopover({
     } catch {
       if (!controller.signal.aborted) {
         setError(
-          `${desktop ? "Couldn't show the project file." : "Couldn't copy the project file."} Your changes are still kept on this device.`,
+          desktop
+            ? "Couldn't show the project file. Try again."
+            : "Couldn't download a copy. Try again.",
         );
       }
     } finally {
