@@ -97,7 +97,7 @@ DETECTOR_ROWS = [
         "name": "f0_jump",
         "score": 0.0,
         "weight": 0.3632,
-        "detail": {"f0_left": 219.2, "f0_right": 219.2, "ratio": 1.0},
+        "detail": {"f0_left": 440.1, "f0_right": 440.1, "ratio": 1.0},
     },
     {
         "name": "onset_collision",

@@ -17,7 +17,13 @@ from podcast_mcp.edits.acoustic_laugh import has_laugh_bursts
 from podcast_mcp.edits.audio_cache import TrackAudioCache
 from podcast_mcp.edits.breath_detect import classify_breath_samples
 from podcast_mcp.edits.room_model import BREATH_BELOW_SPEECH_DB
-from podcast_mcp.util.dsp import autocorr_peak, bool_runs, bridge_short_dips, frame_rms_db
+from podcast_mcp.util.dsp import bool_runs, bridge_short_dips, frame_rms_db
+from podcast_mcp.util.voicing import (
+    DEFAULT_PROBE_SEC,
+    F0_MAX_HZ,
+    F0_MIN_HZ,
+    yin_frame,
+)
 
 # Hard limits on YAML overrides.  ``min_gap_sec`` may only be raised (shorter
 # gaps are inter-word articulation, not a hidden filler); ``max_run_sec`` and
@@ -32,7 +38,7 @@ MIN_FRAMES_FLOOR = 20
 
 _FRAME_SEC = 0.025
 _HOP_SEC = 0.010
-_VOICING_SEC = 0.040
+_VOICING_SEC = DEFAULT_PROBE_SEC
 _BRIDGE_SEC = 0.06
 # A run this close to the seam between two scan windows may be cut short by it.
 _SEAM_SEC = _FRAME_SEC
@@ -48,10 +54,10 @@ _ACTIVE_MARGIN_DB = 8.0
 # floor to clear.
 # A run filling most of the gap is a level plateau, not a hidden filler.
 _MAX_GAP_COVERAGE = 0.8
-# Speech F0 search range and normalized autocorrelation threshold.
-_F0_MIN_HZ = 70.0
-_F0_MAX_HZ = 350.0
-_VOICED_PEAK = 0.28
+# Speech F0 search range and permissive YIN dip threshold (before breath rejection).
+_F0_MIN_HZ = F0_MIN_HZ
+_F0_MAX_HZ = F0_MAX_HZ
+_VOICED_YIN_THRESHOLD = 0.55
 
 
 @dataclass(frozen=True)
@@ -105,24 +111,41 @@ class AcousticGapRun:
 
 
 def _voiced(frame: np.ndarray, sample_rate: int) -> bool:
-    """Conservative periodicity check over the speech F0 range."""
+    """Hum-guarded YIN periodicity check over the speech F0 range."""
     if frame.size < sample_rate // 100:
         return False
-    peak = autocorr_peak(frame, sample_rate, fmin=_F0_MIN_HZ, fmax=_F0_MAX_HZ)
-    return peak is not None and peak[1] >= _VOICED_PEAK
+    return yin_frame(
+        frame,
+        sample_rate,
+        fmin=_F0_MIN_HZ,
+        fmax=_F0_MAX_HZ,
+        threshold=_VOICED_YIN_THRESHOLD,
+        reject_hum=True,
+    ).voiced
 
 
 def _run_is_voiced(samples: np.ndarray, sample_rate: int, i: int, j: int, hop: int) -> bool:
-    """Voicing at the run midpoint plus most of a few evenly spaced probes."""
+    """True when at least half of the run's acoustic energy carries hum-guarded YIN voicing."""
+    start = max(0, i * hop)
+    end = min(samples.size, max(start, j * hop))
+    run_samples = samples[start:end]
+    if run_samples.size < sample_rate // 100:
+        return False
     window = max(1, round(sample_rate * _VOICING_SEC))
-
-    def at(frame_index: int) -> np.ndarray:
-        begin = max(0, frame_index * hop - window // 2)
-        return samples[begin : begin + window]
-
-    stride = max(1, round(0.12 * sample_rate / hop))
-    probes = [_voiced(at(k), sample_rate) for k in range(i, min(j, i + stride * 3), stride)]
-    return _voiced(at((i + j) // 2), sample_rate) and sum(probes) >= max(1, len(probes) - 1)
+    if run_samples.size <= window:
+        mid = (i + j) // 2
+        begin = max(0, mid * hop - window // 2)
+        return _voiced(samples[begin : begin + window], sample_rate)
+    step = max(1, round(sample_rate * 0.02))
+    total_energy = 0.0
+    voiced_energy = 0.0
+    for offset in range(0, run_samples.size - window + 1, step):
+        frame = run_samples[offset : offset + window]
+        energy = float(np.dot(frame, frame))
+        total_energy += energy
+        if energy > 0.0 and _voiced(frame, sample_rate):
+            voiced_energy += energy
+    return total_energy > 0.0 and voiced_energy * 2.0 >= total_energy
 
 
 def find_voiced_gap_runs(

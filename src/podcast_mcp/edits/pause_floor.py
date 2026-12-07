@@ -11,10 +11,39 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
+from podcast_mcp.edits.pause_prosody import (
+    PAUSE_FLOOR_MAX_SEC,
+    PAUSE_FLOOR_MIN_SEC,
+    REFERENCE_ARTICULATION_RATE,
+    TRAILING_RETAIN_MAX_SEC,
+    TRAILING_RETAIN_MIN_SEC,
+    ProsodyPauseContext,
+    adaptive_pause_floor_sec,
+    adaptive_trailing_silence_retain_sec,
+    load_pause_prosody_context,
+    trailing_punctuation_before,
+)
 from podcast_mcp.edits.session_air import SessionAir
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.util.timebase import SourceSec
+
+__all__ = [
+    "PAUSE_FLOOR_MAX_SEC",
+    "PAUSE_FLOOR_MIN_SEC",
+    "REFERENCE_ARTICULATION_RATE",
+    "TRAILING_RETAIN_MAX_SEC",
+    "TRAILING_RETAIN_MIN_SEC",
+    "PeerSpeechIndex",
+    "PeerTrackSpeechIndex",
+    "ProsodyPauseContext",
+    "adaptive_pause_floor_sec",
+    "adaptive_trailing_silence_retain_sec",
+    "load_pause_prosody_context",
+    "peer_speaking_in_gap",
+    "peer_speech_indexes",
+    "retained_pause_floor_sec",
+]
 
 
 @dataclass(frozen=True)
@@ -167,15 +196,29 @@ def retained_pause_floor_sec(
 ) -> tuple[float, bool]:
     """How much pause air to keep; solo thinking pauses keep more than turn gaps.
 
-    Returns (floor_sec, is_solo). Peer speech in the gap → turn/dead-air floor
-    (``min_retained_pause_sec``). Quiet peers → same-speaker thinking floor
-    (``min_retained_solo_pause_sec``, default 0.55s).
+    Returns (floor_sec, is_solo). Peer speech in the gap -> turn/dead-air floor
+    (``min_retained_pause_sec``). Quiet peers -> same-speaker thinking floor
+    (``min_retained_solo_pause_sec``, default 0.55s). When a fresh cached
+    :class:`~podcast_mcp.edits.prosody_profile.ProsodyProfile` exists for ``track_id``,
+    scales the floor monotonically by articulation rate and boundary strength.
     """
     tighten = defaults.get("tighten", {})
     turn_floor = float(tighten.get("min_retained_pause_sec", 0.18))
     solo_floor = float(tighten.get("min_retained_solo_pause_sec", 0.55))
     if solo_floor < turn_floor:
         solo_floor = turn_floor
-    if peer_speaking_in_gap(project, track_id, gap_start, gap_end, peer_indexes, timeline=timeline):
-        return turn_floor, False
-    return solo_floor, True
+    is_peer = peer_speaking_in_gap(
+        project, track_id, gap_start, gap_end, peer_indexes, timeline=timeline
+    )
+    base_floor = turn_floor if is_peer else solo_floor
+    articulation_rate, boundary_strength = load_pause_prosody_context(project, track_id, gap_start)
+    if articulation_rate is None and boundary_strength is None:
+        return base_floor, not is_peer
+    punct = trailing_punctuation_before(project, track_id, gap_start)
+    scaled = adaptive_pause_floor_sec(
+        base_floor,
+        articulation_rate=articulation_rate,
+        boundary_strength=boundary_strength,
+        trailing_punctuation=punct,
+    )
+    return scaled, not is_peer

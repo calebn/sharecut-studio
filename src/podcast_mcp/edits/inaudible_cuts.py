@@ -15,6 +15,7 @@ from podcast_mcp.config.defaults import (
     join_micro_fade_ms,
 )
 from podcast_mcp.edits.audio_cache import TrackAudioCache, track_level_profile
+from podcast_mcp.edits.pause_prosody import adaptive_trailing_silence_retain_sec
 from podcast_mcp.engines.align import load_mono_window
 from podcast_mcp.engines.level_profile import LevelProfile, file_level_profile
 from podcast_mcp.engines.session_timeline import SessionTimeline
@@ -634,15 +635,12 @@ def _absorb_trailing_silence(
     audio_cache: TrackAudioCache | None = None,
     word_index: CutWordIndex | None = None,
 ) -> tuple[float, bool]:
-    """Extend ``cut_end`` through quiet air before the next word, keeping a breath.
-
-    Only absorbs when the next transcript word is within
-    ``absorb_trailing_silence_max_sec`` so long silences / peer tracks with a
-    distant next word are left alone (safe for multitrack ripple medians).
-    """
+    """Extend ``cut_end`` through quiet air before the next word, keeping an adaptive beat."""
     if not config.absorb_trailing_silence:
         return cut_end, False
-    retain = max(0.05, float(config.absorb_trailing_silence_retain_sec))
+    retain = adaptive_trailing_silence_retain_sec(
+        project, track_id, cut_end, config.absorb_trailing_silence_retain_sec
+    )
     max_gap = max(retain + 0.05, float(config.absorb_trailing_silence_max_sec))
     next_start = _next_word_start_at_or_after(project, track_id, cut_end, word_index)
     if next_start is None:

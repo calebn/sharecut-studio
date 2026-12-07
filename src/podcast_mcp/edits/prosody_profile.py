@@ -31,7 +31,6 @@ from pathlib import Path
 from typing import Any, Literal
 
 from podcast_mcp.config.defaults import EffectiveConfig
-from podcast_mcp.edits.timeline_span import timeline_span_dicts
 from podcast_mcp.edits.transcript_reuse import audio_identity
 from podcast_mcp.engines.dynamics_calibration import (
     f0_p10_from_prosody_segments,
@@ -55,7 +54,7 @@ from podcast_mcp.util.hashing import short_digest
 from podcast_mcp.util.intervals import HalfOpenIntervalIndex
 from podcast_mcp.util.progress import raise_if_cancel_requested, resolve_progress_task
 from podcast_mcp.util.project_state import prosody_lock_path
-from podcast_mcp.util.timebase import SourceSec, TimelineSec
+from podcast_mcp.util.timebase import SourceSec, TimelineSec, timeline_span_dicts
 from podcast_mcp.util.tracks import dialogue_track_ids
 from podcast_mcp.util.wer import normalize_token
 from podcast_mcp.util.workspace_paths import resolve_cache_file

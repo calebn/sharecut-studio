@@ -26,6 +26,7 @@ from podcast_mcp.util.bounded_cache import BoundedCache
 from podcast_mcp.util.dsp import DIGITAL_SILENCE_DB, frame_rms_db
 from podcast_mcp.util.process import SubprocessError
 from podcast_mcp.util.project_state import FileRevision, file_revision
+from podcast_mcp.util.voicing import yin_frame
 
 log = logging.getLogger(__name__)
 
@@ -165,52 +166,16 @@ def f0_p10_from_prosody_segments(segments: Sequence[Mapping[str, Any]]) -> float
     return None
 
 
-def _yin_frame_f0(
-    frame: np.ndarray,
-    sample_rate: int,
-    window: int,
-    tau_min: int,
-    tau_max: int,
-    nfft: int,
-) -> float | None:
-    x = frame.astype(np.float64, copy=False) - float(np.mean(frame))
-    x0 = x[:window]
-    power_x0 = float(np.dot(x0, x0))
-    if power_x0 <= 1e-18:
-        return None
-    cs = np.empty(x.size + 1, dtype=np.float64)
-    cs[0] = 0.0
-    np.cumsum(x * x, out=cs[1:])
-    power_shifted = cs[window : window + tau_max + 1] - cs[: tau_max + 1]
-    corr = np.fft.irfft(
-        np.fft.rfft(x, n=nfft) * np.conj(np.fft.rfft(x0, n=nfft)),
-        n=nfft,
-    )[: tau_max + 1]
-    diff = np.maximum(0.0, power_x0 + power_shifted - 2.0 * corr)
-    running = np.cumsum(diff[1:])
-    lags = np.arange(1, tau_max + 1, dtype=np.float64)
-    cmndf = np.ones(tau_max + 1, dtype=np.float64)
-    valid = running > 1e-18
-    cmndf[1:] = np.where(valid, diff[1:] * lags / np.where(valid, running, 1.0), 1.0)
-    tau = tau_min
-    found: int | None = None
-    while tau <= tau_max:
-        if cmndf[tau] < _F0_YIN_DIP_RATIO:
-            while tau + 1 <= tau_max and cmndf[tau + 1] < cmndf[tau]:
-                tau += 1
-            found = tau
-            break
-        tau += 1
-    if found is None:
-        return None
-    refined = float(found)
-    if tau_min < found < tau_max:
-        denom = cmndf[found - 1] - 2.0 * cmndf[found] + cmndf[found + 1]
-        if abs(denom) > 1e-12:
-            delta = 0.5 * (cmndf[found - 1] - cmndf[found + 1]) / denom
-            refined = found + _clamp(float(delta), -0.5, 0.5)
-    f0 = float(sample_rate) / refined
-    return f0 if _F0_MIN_HZ <= f0 <= _F0_MAX_HZ else None
+def _yin_frame_f0(frame: np.ndarray, sample_rate: int) -> float | None:
+    res = yin_frame(
+        frame,
+        sample_rate,
+        fmin=_F0_MIN_HZ,
+        fmax=_F0_MAX_HZ,
+        threshold=_F0_YIN_DIP_RATIO,
+        reject_hum=True,
+    )
+    return res.f0_hz if res.voiced else None
 
 
 def _collect_voiced_f0_frames(
@@ -227,7 +192,6 @@ def _collect_voiced_f0_frames(
     hop = max(1, round(sample_rate * _F0_HOP_SEC))
     if samples.size < frame_len or tau_max <= tau_min or max_frames <= 0:
         return []
-    nfft = 1 << (frame_len + window - 1).bit_length()
     levels = frame_rms_db(samples, frame_len, hop, floor_db=DIGITAL_SILENCE_DB)
     active = np.flatnonzero((levels > DIGITAL_SILENCE_DB) & (levels >= floor_db))
     if active.size == 0:
@@ -238,14 +202,7 @@ def _collect_voiced_f0_frames(
     voiced: list[float] = []
     for frame_idx in active:
         start = int(frame_idx) * hop
-        f0 = _yin_frame_f0(
-            samples[start : start + frame_len],
-            sample_rate,
-            window,
-            tau_min,
-            tau_max,
-            nfft,
-        )
+        f0 = _yin_frame_f0(samples[start : start + frame_len], sample_rate)
         if f0 is not None:
             voiced.append(f0)
     return voiced

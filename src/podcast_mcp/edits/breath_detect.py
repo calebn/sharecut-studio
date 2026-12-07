@@ -13,6 +13,7 @@ from podcast_mcp.edits.audio_cache import TrackAudioCache
 from podcast_mcp.edits.inaudible_cuts import CutWordIndex
 from podcast_mcp.edits.room_model import BREATH_BELOW_SPEECH_DB
 from podcast_mcp.edits.session_air import PauseAirSkip, SessionAir, SessionSound
+from podcast_mcp.edits.sibilant import is_sibilant_audio, use_sibilant_profile
 from podcast_mcp.engines.align import load_mono_window
 from podcast_mcp.engines.level_profile import LEVEL_FRAME_SEC, LevelProfile, level_profile
 from podcast_mcp.engines.session_timeline import SessionTimeline
@@ -21,12 +22,12 @@ from podcast_mcp.util.dsp import (
     bool_runs,
     db_to_amplitude,
     frame_rms_db,
-    high_band_energy_fraction,
-    voicing_probes,
 )
 from podcast_mcp.util.process import CalledProcessError
 from podcast_mcp.util.timebase import SourceSec, TimelineSec
 from podcast_mcp.util.tracks import track_audio_path
+from podcast_mcp.util.voicing import DEFAULT_PROBE_SEC, F0_MAX_HZ, F0_MIN_HZ
+from podcast_mcp.util.voicing import yin_voicing_probes_array as voicing_probes
 
 if TYPE_CHECKING:
     from podcast_mcp.engines.vad_silero import SileroVAD
@@ -34,24 +35,13 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
-# A breath is unvoiced noise. Any 40 ms probe at or above this normalized
-# speech-pitch autocorrelation peak marks a run as speech, never breath. The
-# level band alone cannot tell them apart: in a loud window it selects the
-# quieter frames of ordinary speech (#798). On the lab tape, kept words it
-# labelled "breath" peak at 0.60-0.94 while real breaths stay at or below 0.45.
-# Only frames at or above the band floor are probed: room tone 40 dB under the
-# speech level scores 0.6-0.8 on this tape too, and it is not speech to protect.
+# A breath is unvoiced noise. Any YIN voicing probe at or above this confidence marks
+# a run as speech, never breath. Only frames at or above the band floor are probed.
 _CLEAR_PITCH_PEAK = 0.55
-_PITCH_FRAME_SEC = 0.04
+_PITCH_FRAME_SEC = DEFAULT_PROBE_SEC
 _PITCH_HOP_SEC = 0.01
-_PITCH_FMIN_HZ = 70.0
-_PITCH_FMAX_HZ = 350.0
-# Sibilants are unvoiced too, but their energy sits above 4 kHz where a breath's
-# does not: on the lab tape the `s` of a kept "let's" or "just" next to a cut
-# carries 54-100% of its 100 Hz-8 kHz energy above the split, real breaths 1-24%.
-_SIBILANT_SPLIT_HZ = 4000.0
-_SIBILANT_HIGH_BAND_FRACTION = 0.5
-_BREATH_BAND_HZ = (100.0, 8000.0)
+_PITCH_FMIN_HZ = F0_MIN_HZ
+_PITCH_FMAX_HZ = F0_MAX_HZ
 # A breath's level is only meaningful against the track's own room tone and speech.
 # Both are read from the kept audio flanking a cut, this much on each side
 # (``level_profile``). On the lab tape breaths sit 6-39 dB below that speech level
@@ -145,20 +135,15 @@ def _is_unvoiced(samples: np.ndarray, sample_rate: int, *, min_rms: float = 0.0)
         frame = min(samples.size, max(1, round(sample_rate * _PITCH_FRAME_SEC)))
         hop = max(1, round(sample_rate * _PITCH_HOP_SEC))
         levels = frame_rms_db(samples, frame, hop, floor_db=DIGITAL_SILENCE_DB)
-        probes = probes[levels >= 20.0 * math.log10(min_rms)]
+        if levels.size != probes.size:
+            fit = min(samples.size, max(1, samples.size - (probes.size - 1) * hop))
+            levels = frame_rms_db(samples, fit, hop, floor_db=DIGITAL_SILENCE_DB)
+        probes = probes[levels[: probes.size] >= 20.0 * math.log10(min_rms)]
     return probes.size == 0 or float(probes.max()) < _CLEAR_PITCH_PEAK
 
 
 def _is_sibilant(samples: np.ndarray, sample_rate: int) -> bool:
-    lo_hz, hi_hz = _BREATH_BAND_HZ
-    fraction = high_band_energy_fraction(
-        samples,
-        sample_rate,
-        split_hz=_SIBILANT_SPLIT_HZ,
-        lo_hz=lo_hz,
-        hi_hz=min(hi_hz, sample_rate / 2),
-    )
-    return fraction >= _SIBILANT_HIGH_BAND_FRACTION
+    return is_sibilant_audio(samples, sample_rate)
 
 
 def _blocked_frames(
@@ -663,18 +648,20 @@ def detect_adjacent_breath(
     spans: list[BreathSpan] = []
     before_sec = cfg["search_before_ms"] / 1000.0
     after_sec = cfg["search_after_ms"] / 1000.0
+    sibilant_profile = audio_cache.sibilant_profile if audio_cache is not None else None
 
-    if before_sec > min_dur:
-        search = (max(context_start, cut_start - before_sec), cut_start)
-        hit = _find(before_context, context_start, "end", profile, keep_out, search)
-        if hit:
-            spans.append(BreathSpan(start=hit.start, end=hit.end, side="before"))
+    with use_sibilant_profile(sibilant_profile):
+        if before_sec > min_dur:
+            search = (max(context_start, cut_start - before_sec), cut_start)
+            hit = _find(before_context, context_start, "end", profile, keep_out, search)
+            if hit:
+                spans.append(BreathSpan(start=hit.start, end=hit.end, side="before"))
 
-    if after_sec > min_dur:
-        search = (cut_end, cut_end + after_sec)
-        hit = _find(after_context, cut_end, "start", profile, keep_out, search)
-        if hit:
-            spans.append(BreathSpan(start=hit.start, end=hit.end, side="after"))
+        if after_sec > min_dur:
+            search = (cut_end, cut_end + after_sec)
+            hit = _find(after_context, cut_end, "start", profile, keep_out, search)
+            if hit:
+                spans.append(BreathSpan(start=hit.start, end=hit.end, side="after"))
 
     return spans
 

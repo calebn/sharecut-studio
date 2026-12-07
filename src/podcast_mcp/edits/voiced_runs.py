@@ -26,8 +26,13 @@ from podcast_mcp.util.dsp import (
     bridge_short_dips,
     frame_rms_db,
     valley_basins,
-    voicing_pitch_probes,
-    voicing_probes,
+)
+from podcast_mcp.util.voicing import (
+    DEFAULT_PROBE_SEC,
+    F0_MAX_HZ,
+    F0_MIN_HZ,
+    yin_pitch_probes,
+    yin_voicing_probes,
 )
 
 VoicedRun = tuple[float, float]
@@ -35,13 +40,14 @@ VoicedRun = tuple[float, float]
 
 FRAME_SEC = 0.02
 HOP_SEC = 0.01
-PROBE_SEC = 0.04
+PROBE_SEC = DEFAULT_PROBE_SEC
 _BRIDGE_SEC = 0.03
-_F0_MIN_HZ = 70.0
-_F0_MAX_HZ = 350.0
-# ``breath_detect._CLEAR_PITCH_PEAK``: the normalized autocorrelation a breath stays under.
+_F0_MIN_HZ = F0_MIN_HZ
+_F0_MAX_HZ = F0_MAX_HZ
+# YIN voicing confidence (``1 - cmndf_min``); voiced frames exceed ``1 - 0.20 = 0.80``.
 VOICED_PEAK = 0.55
-_QUIET_VOICED_PEAK = 0.28
+_QUIET_VOICED_PEAK = 0.20
+_QUIET_YIN_THRESHOLD = 0.80
 _QUIET_F0_IQR_REL = 0.1
 _QUIET_F0_IQR_MIN_HZ = 20.0
 _MIN_VOICED_FRAMES = 3
@@ -94,23 +100,29 @@ def carries_quiet_speech_pitch(
 ) -> bool | None:
     """Whether ``samples`` carry speech pitch too quiet for :func:`carries_speech_pitch`.
 
-    Room hum can flicker weak autocorrelation peaks with scattered f0; voiced remarks keep a
+    Room hum can flicker weak periodicity with scattered f0; voiced remarks keep a
     tight f0 band. ``None`` when the span is too short to score three probes.
     """
-    f0_all, probes = voicing_pitch_probes(
+    pairs = yin_pitch_probes(
         samples,
         sample_rate,
         probe_sec=PROBE_SEC,
         hop_sec=HOP_SEC,
         fmin=_F0_MIN_HZ,
         fmax=_F0_MAX_HZ,
+        threshold=_QUIET_YIN_THRESHOLD,
         interior=interior,
     )
-    f0_hz = f0_all[probes >= _QUIET_VOICED_PEAK]
+    f0_hz = [f0 for conf, f0 in pairs if conf >= _QUIET_VOICED_PEAK and f0 > 0.0]
     if len(f0_hz) < _MIN_VOICED_FRAMES:
-        return False if probes.size >= _MIN_VOICED_FRAMES else None
+        return False if len(pairs) >= _MIN_VOICED_FRAMES else None
     median = float(np.median(f0_hz))
-    iqr = float(np.percentile(f0_hz, 75) - np.percentile(f0_hz, 25))
+    folded = [
+        f0 * 2.0 if f0 * 2.0 <= _F0_MAX_HZ and abs(f0 * 2.0 - median) < abs(f0 - median) else f0
+        for f0 in f0_hz
+    ]
+    median = float(np.median(folded))
+    iqr = float(np.percentile(folded, 75) - np.percentile(folded, 25))
     cap = max(_QUIET_F0_IQR_MIN_HZ, median * _QUIET_F0_IQR_REL)
     return iqr <= cap
 
@@ -118,14 +130,14 @@ def carries_quiet_speech_pitch(
 def carries_speech_pitch(
     samples: np.ndarray, sample_rate: int, *, interior: bool = False
 ) -> bool | None:
-    """Whether ``samples`` carry speech pitch: a clear peak in at least three probes.
+    """Whether ``samples`` carry speech pitch: clear YIN voicing in at least three probes.
 
     ``None`` when they are too short for three probes, so nothing can be said either way.
-    Level-free, so it reads the same at any recording gain. ``interior`` counts only a true
-    autocorrelation peak (see :func:`~podcast_mcp.util.dsp.autocorr_peak`), so low-frequency
+    Level-free, so it reads the same at any recording gain. ``interior`` requires a strict
+    interior CMNDF minimum (see :func:`~podcast_mcp.util.voicing.yin_frame`), so low-frequency
     room noise is not taken for a voice.
     """
-    probes = voicing_probes(
+    probes = yin_voicing_probes(
         samples,
         sample_rate,
         probe_sec=PROBE_SEC,
@@ -134,9 +146,9 @@ def carries_speech_pitch(
         fmax=_F0_MAX_HZ,
         interior=interior,
     )
-    if int(np.count_nonzero(probes >= VOICED_PEAK)) >= _MIN_VOICED_FRAMES:
+    if sum(1 for conf in probes if conf >= VOICED_PEAK) >= _MIN_VOICED_FRAMES:
         return True
-    return False if probes.size >= _MIN_VOICED_FRAMES else None
+    return False if len(probes) >= _MIN_VOICED_FRAMES else None
 
 
 def voiced_runs(

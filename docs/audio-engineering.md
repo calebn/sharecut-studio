@@ -1252,17 +1252,21 @@ The level classifier compares a run with short, audible windows inside both
 flanking transcript words; it abstains and leaves the run for review when
 either speech reference is missing or below the active audibility floor, and
 with no room-tone measurement its band is bounded by that speech level alone.
-For an acoustic candidate in the heuristic breath band, 40 ms speech-pitch
-probes every 10 ms also keep clearly periodic speech-like runs reviewable;
-weakly periodic broadband breath-like runs may be rejected.
+For an acoustic candidate in the heuristic breath band, 60 ms hum-guarded YIN
+voicing probes (`util/voicing.py`, 50–500 Hz) every 10 ms also keep clearly
+periodic speech-like runs reviewable; weakly periodic broadband breath-like runs
+may be rejected.
 Silero does not require that level reference. Model lookup happens once per
 classification, and model or inference failures fall back to the level heuristic.
 
-With either backend, a run only counts as a breath when the same pitch sweep
-finds no probe at or above a normalized autocorrelation peak of 0.55 over the
+With either backend, a run only counts as a breath when the same YIN voicing sweep
+finds no probe at or above 0.55 confidence (`1 - cmndf_min`) over the
 run and, for adjacent-cut co-removal, over everything between the run and the
-cut edge, and when less than half of the 100 Hz–8 kHz energy of the run, and
-separately of that gap, lies above 4 kHz (a sibilant, not a breath). The
+cut edge, and when the track-calibrated sibilant classifier (`edits/sibilant.py`,
+measuring the `[2.5–8 kHz] / [0.1–2.5 kHz]` band ratio, spectral centroid, and
+spectral perplexity calibrated from aligned sibilant words on `TrackAudioCache`
+with an uncalibrated fallback) does not classify the run, or separately that gap,
+as a sibilant (`/ʃ/`, `/s/`, `/z/`, `/tʃ/`). The
 heuristic always probes only frames that reach the band floor, and so does
 Silero for adjacent-cut co-removal (#828): on the lab tape room tone 40 dB
 under the speech level scores 0.6–0.8 on the same sweep, and it is not speech
@@ -1277,12 +1281,12 @@ may not touch one, because the search windows lie inside the neighbouring word
 whenever a cut edge abuts it (a word the cut removes at least half of is not
 kept). A run that continues a kept word on its far side without the level first
 falling to the band floor is that word's decay or onset and is rejected too, so
-a fricative onset under the 4 kHz split or a voiced tail whose probes stay under
+a low fricative onset or a voiced tail whose probes stay under
 0.55 cannot be co-removed; both backends scan the whole 5 s of flanking audio
 for that walk through the shared `_breath_run_predicate` (#828, previously
 heuristic-only). And no frame between the run and the cut may
 exceed the band ceiling (speech level −7 dB): vocal fry has pulses at speech
-level but scores 0.1–0.4 on the 70–350 Hz probe, so level, not pitch, is what
+level below the 50–500 Hz YIN band, so level, not pitch, is what
 separates it from a breath. This ceiling and the kept-word walk apply only to
 adjacent-cut co-removal, where a cut edge gives the gap and the far side their
 meaning; the acoustic-gap-filler candidate path above has neither, and Silero
@@ -1313,8 +1317,8 @@ Three checks make the context an agent's ears at edit boundaries (#775):
   the raw source around each clip edge (1.0 s of removed audio, 0.4 s kept) at 16 kHz,
   frames it (20 ms / 10 ms hop), calls a frame speech when it sits within 25 dB of the
   window's loud frames (95th percentile) and above -50 dBFS, bridges 30 ms dips, and
-  requires the run through the edge to be periodic (`util.dsp.autocorr_peak` over
-  70–350 Hz, like the acoustic-gap detector) so a cut breath is not flagged. A clip
+  requires the run through the edge to be periodic (`util.voicing.yin_frame` over
+  50–500 Hz with mains-hum rejection, like the acoustic-gap detector) so a cut breath is not flagged. A clip
   that starts inside such a run for at least 100 ms is a **clipped onset**; a clip
   that ends inside one is a **clipped tail**; runs shorter than 40 ms on the removed
   side are ignored, and a run that dies within 100 ms inside the clip is a remnant,
@@ -1402,10 +1406,11 @@ Three checks make the context an agent's ears at edit boundaries (#775):
   `skewed`, with `skew_sec`, a `clip_skew.warnings[]` line and a `clip_skew`
   hypothesis (`history_undo`, or a `trim_clip_edge_tool` ripple trim of the join).
 
-`util.dsp.autocorr_peak(..., interior=True)` counts only a lag where the correlation is a
-true local maximum. Low-frequency room noise has a correlation that only falls, so its
-strongest value sits on the shortest lag and reads as a high voice; a periodic signal has
-a real peak. The peer speech guard uses it (`voiced_runs.carries_speech_pitch`) to tell a
+`util.voicing.yin_frame(..., interior=True)` requires the YIN CMNDF dip to be a
+strict interior local minimum (replacing raw `util.dsp.autocorr_peak(..., interior=True)`).
+Low-frequency room noise lacks an interior dip and mains hum (50/60 + 100/120 Hz) lacks
+speech-band harmonics above 250 Hz, so neither reads as a voice; a periodic vocal signal
+has a real dip. The peer speech guard uses it (`voiced_runs.carries_speech_pitch`) to tell a
 peer's quiet room from a remark when the owner's bleed fills its reference
 ([filler-cut-quality.md § Peer speech guard](filler-cut-quality.md#peer-speech-guard));
 the default stays unchanged for the voiced runs tighten reads.
