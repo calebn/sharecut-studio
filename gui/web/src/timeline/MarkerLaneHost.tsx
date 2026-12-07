@@ -58,7 +58,6 @@ export interface MarkerLaneHostProps {
   zoomPxPerSec: number;
   width: number;
   duration: number;
-  laneRow: boolean;
   readOnly: boolean;
   onMoveChapter?: (
     chapter: ChapterMarker,
@@ -85,7 +84,6 @@ export function MarkerLaneHost({
   zoomPxPerSec,
   width,
   duration,
-  laneRow,
   readOnly,
   onMoveChapter,
   onMoveSocial,
@@ -277,30 +275,28 @@ export function MarkerLaneHost({
       className={quiet ? "marker-lane empty" : "marker-lane"}
       style={{ width }}
     >
-      {laneRow && (
-        <MarkerLane
-          markers={markers}
-          authoritativeMarkers={authoritativeMarkers}
-          start={0}
-          pxPerSecond={zoomPxPerSec}
-          width={width}
-          duration={duration}
-          selected={selected}
-          readOnly={readOnly}
-          anchorProps={LANE_ANCHOR}
-          hitProps={hitProps}
-          onSelect={onSelect}
-          onDragStart={onDragStart}
-          onDrag={onDrag}
-          onDragEnd={finish}
-          onNudge={onNudge}
-          onNudgeEnd={finish}
-          adding={addable ? adding : null}
-          onAdd={addable ? onAdd : undefined}
-          onAddCommit={addable ? onAddCommit : undefined}
-          onAddCancel={addable ? onAddCancel : undefined}
-        />
-      )}
+      <MarkerLane
+        markers={markers}
+        authoritativeMarkers={authoritativeMarkers}
+        start={0}
+        pxPerSecond={zoomPxPerSec}
+        width={width}
+        duration={duration}
+        selected={selected}
+        readOnly={readOnly}
+        anchorProps={LANE_ANCHOR}
+        hitProps={hitProps}
+        onSelect={onSelect}
+        onDragStart={onDragStart}
+        onDrag={onDrag}
+        onDragEnd={finish}
+        onNudge={onNudge}
+        onNudgeEnd={finish}
+        adding={addable ? adding : null}
+        onAdd={addable ? onAdd : undefined}
+        onAddCommit={addable ? onAddCommit : undefined}
+        onAddCancel={addable ? onAddCancel : undefined}
+      />
       {clippingFlags.length > 0 && (
         <div className="marker-row clipping" {...CLIPPING_ANCHOR}>
           {clippingFlags.map((flag) => {

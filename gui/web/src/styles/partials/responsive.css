@@ -56,18 +56,6 @@
   inline-size: var(--timeline-lead-end, 0);
 }
 
-/* A phone held sideways at its shortest (914x331) cannot spare 72px of lane
-   for pinned marker rows even when idle: they scroll with the lanes, one scroll
-   up, while the ruler and the track-header corner stay pinned (#1448, #1694). */
-/* stylelint-disable-next-line media-feature-name-disallowed-list -- user-approved: tablet short viewport for portaled sheets */
-@media (max-height: 24rem) {
-  html:is([data-shell="tablet"], [data-shell="phone"]) .marker-lane {
-    position: relative;
-    inset-block-start: auto;
-    z-index: var(--z-content);
-  }
-}
-
 .clip-block.fade-dragging {
   outline: 1px solid var(--color-accent-strong);
 }

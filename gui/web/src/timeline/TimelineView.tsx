@@ -943,7 +943,6 @@ export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
                       chapters={chapters}
                       socialClips={socialClips}
                       comments={comments}
-                      laneRow
                       selected={selectedMarkerIds}
                       zoomPxPerSec={zoomPxPerSec}
                       width={width}

@@ -4,6 +4,7 @@ import {
   LANE_HEIGHT,
   MARKER_ROW_HEIGHT,
   MAX_FIT_LANE_HEIGHT,
+  RULER_HEIGHT,
 } from "../utils/layout";
 import {
   fitLaneHeight,
@@ -176,6 +177,13 @@ describe("marker rows", () => {
       clipping: false,
     });
     expect(markerLaneHeight(rows)).toBe(MARKER_ROW_HEIGHT);
+  });
+
+  it("keeps the quiet marker row on a short touch screen, so the corner cell stays 48 px", () => {
+    const rows = markerRows(base);
+    expect(markerLaneHeight(rows)).toBe(24);
+    expect(RULER_HEIGHT + markerLaneHeight(rows)).toBe(48);
+    expect(markerLaneHeight({ ...rows, clipping: true })).toBe(48);
   });
 
   it("draws chapters and comments on one lane", () => {

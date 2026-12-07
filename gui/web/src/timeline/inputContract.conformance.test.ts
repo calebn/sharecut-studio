@@ -281,7 +281,6 @@ describe.each(HIT_KIND_NAMES)("%s", (kind) => {
             zoomPxPerSec: 10,
             width: 400,
             duration: 40,
-            laneRow: true,
             readOnly: false,
             onMoveChapter,
             onMoveSocial,

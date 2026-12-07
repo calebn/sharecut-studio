@@ -51,7 +51,6 @@ function setup(over: Record<string, unknown> = {}) {
       zoomPxPerSec={10}
       width={400}
       duration={40}
-      laneRow
       readOnly={false}
       {...handlers}
       {...over}
@@ -143,11 +142,6 @@ describe("MarkerLaneHost", () => {
     const { container } = setup();
     expect(container.querySelectorAll(".sys-markers")).toHaveLength(1);
     expect(container.querySelector(".marker-row.clipping")).toBeNull();
-  });
-
-  it("leaves the system lane out when the metrics give its row away", () => {
-    const { container } = setup({ laneRow: false });
-    expect(container.querySelector(".sys-markers")).toBeNull();
   });
 
   it("collapses to the quiet lane when nothing shows", () => {

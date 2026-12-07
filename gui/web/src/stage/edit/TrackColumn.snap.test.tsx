@@ -7,7 +7,8 @@ import { useDawStore } from "../../state/dawStore";
 import { DawProvider } from "../../state/store";
 import { expectNoA11yViolations } from "../../test/a11y";
 import { minimalProject, sampleTrack } from "../../test/fixtures";
-import { EditCornerView } from "./EditCornerView";
+import { EditCorner } from "./EditCorner";
+import { ToolsSheet } from "./ToolsSheet";
 import { TrackColumn } from "./TrackColumn";
 
 const PATH = "/tmp/p.json";
@@ -39,21 +40,17 @@ describe("TrackColumn Snap magnet", () => {
     clearRegisteredCommands();
   });
 
-  it.each(["fine", "coarse"] as const)(
-    "turns snapping off and on from a %s pointer",
-    async (pointerKind) => {
-      const user = userEvent.setup();
-      mount();
-      useDawStore.setState({ pointerKind });
-      const snap = screen.getByRole("button", NAME);
-      expect(snap).toHaveAttribute("aria-pressed", "true");
-      await user.click(snap);
-      expect(useDawStore.getState().snapEnabled).toBe(false);
-      expect(snap).toHaveAttribute("aria-pressed", "false");
-      await user.click(snap);
-      expect(useDawStore.getState().snapEnabled).toBe(true);
-    },
-  );
+  it("turns snapping off and on", async () => {
+    const user = userEvent.setup();
+    mount();
+    const snap = screen.getByRole("button", NAME);
+    expect(snap).toHaveAttribute("aria-pressed", "true");
+    await user.click(snap);
+    expect(useDawStore.getState().snapEnabled).toBe(false);
+    expect(snap).toHaveAttribute("aria-pressed", "false");
+    await user.click(snap);
+    expect(useDawStore.getState().snapEnabled).toBe(true);
+  });
 
   it("sits in the corner cell and is the first tab stop of the Tracks group", async () => {
     const user = userEvent.setup();
@@ -69,6 +66,39 @@ describe("TrackColumn Snap magnet", () => {
     expect(useDawStore.getState().snapEnabled).toBe(false);
   });
 
+  it("follows the Clear solo chip and leads the first track in the tab order", async () => {
+    const user = userEvent.setup();
+    const initial = minimalProject({
+      tracks: [
+        sampleTrack({ id: "host", label: "Host" }),
+        sampleTrack({ id: "guest", label: "Guest" }),
+      ],
+    });
+    useDawStore.getState().hydrate(PATH, initial);
+    useDawStore.setState({ soloTracks: { host: true } });
+    render(
+      <DawProvider projectPath={PATH} initialProject={initial}>
+        <TrackColumn showSoloChip />
+      </DawProvider>,
+    );
+    const snap = screen.getByRole("button", NAME);
+    const chip = screen.getByRole("button", { name: "Solo on · Clear solo" });
+    const firstHeader = screen
+      .getByRole("group", { name: "Tracks" })
+      .querySelector(".track-column-row button") as HTMLElement;
+    await user.tab();
+    expect(chip).toHaveFocus();
+    await user.tab();
+    expect(snap).toHaveFocus();
+    await user.tab();
+    expect(snap).not.toHaveFocus();
+    expect(firstHeader).toBeTruthy();
+    expect(
+      snap.compareDocumentPosition(firstHeader) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
   it("follows the command run from the palette", async () => {
     mount();
     const snap = screen.getByRole("button", NAME);
@@ -78,14 +108,18 @@ describe("TrackColumn Snap magnet", () => {
     expect(snap).toHaveAttribute("aria-pressed", "false");
   });
 
-  it("is unavailable without a project, in the loading column too", () => {
+  it("is unavailable without a project, in the loading column too, and takes no tab stop", async () => {
+    const user = userEvent.setup();
     useDawStore.setState({ project: null });
     render(<TrackColumn />);
     expect(screen.getByRole("group", { name: "Tracks" })).toHaveAttribute(
       "aria-busy",
       "true",
     );
-    expect(screen.getByRole("button", NAME)).toBeDisabled();
+    const snap = screen.getByRole("button", NAME);
+    expect(snap).toBeDisabled();
+    await user.tab();
+    expect(snap).not.toHaveFocus();
   });
 
   it("has no accessibility violations", async () => {
@@ -93,18 +127,19 @@ describe("TrackColumn Snap magnet", () => {
     await expectNoA11yViolations(container);
   });
 
-  it("is gone from the Edit corner", () => {
-    render(
-      <EditCornerView
-        zoom={{ canZoomIn: true, canZoomOut: true }}
-        onZoomIn={() => {}}
-        onZoomOut={() => {}}
-        onFit={() => {}}
-        viewOpen={false}
-        onToggleView={() => {}}
-        onCloseView={() => {}}
-      />,
-    );
+  it("is gone from the Edit corner, its View popover and the Tools sheet", async () => {
+    const user = userEvent.setup();
+    const corner = render(<EditCorner />);
+    expect(screen.queryByRole("button", NAME)).toBeNull();
+    await user.click(screen.getByRole("button", { name: "View options" }));
+    expect(
+      screen.getByRole("dialog", { name: "View options" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", NAME)).toBeNull();
+    expect(screen.queryByRole("menuitemcheckbox", NAME)).toBeNull();
+    corner.unmount();
+    useDawStore.setState({ openSheet: "tools" });
+    render(<ToolsSheet />);
     expect(screen.queryByRole("button", NAME)).toBeNull();
   });
 });

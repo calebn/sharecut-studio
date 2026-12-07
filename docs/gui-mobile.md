@@ -152,9 +152,9 @@ held sideways) compact the editor:
   (104px at a 32px root). Track headers switch to the 56px avatar-only form,
   and a sideways pane at least 50rem wide keeps the full 10.5rem header so
   the name still reads beside M and S.
-- An empty marker lane gives its quiet row to the tracks; a lane with
-  chapters, clips or comments still shows, and so does the clipping row when
-  there are clip flags.
+- The marker lane keeps its 24px row when nothing is marked, so the corner
+  cell above the track headers (the Snap magnet) stays 48px; the clipping row
+  is added when there are clip flags.
 - The tablet timeline row takes all spare height and the tool rail keeps its
   own (`grid-template-rows: minmax(0, 1fr) auto`), with 2px of block padding
   (`@container app (max-height: 40rem)`).
@@ -193,13 +193,13 @@ held sideways) compact the editor:
   shrink the timeline, and the phone sheet. On the phone the sheet does not
   shrink to leave a lane band; the timeline scrolls the selected point clear
   above it (`useKeepTargetClear`). At most 24rem tall (914×331, and a
-  667×375 phone, 23.4rem) the marker rows (chapters, comments, social clips)
-  scroll with the lanes in the idle layout, on the tablet and the phone shell
-  (`@media (max-height: 24rem)`), so the pinned rows never eat the lanes and a
-  touch-only user can tap a lane's name (on the phone, its avatar twice) to open its details; 932×430,
-  1024×768 and 1194×834 keep them pinned. The **Solo on · Clear solo** chip
-  lives in the header column's chrome, so wherever the rows scroll it scrolls
-  with them (one scroll up). The point's **Time** and **Level** are two Scrub
+  667×375 phone, 23.4rem) the ruler, the marker rows (chapters, comments,
+  social clips) and the header column's corner cell stay pinned together at
+  every height, so a header always sits level with its lane and the corner
+  cell (ruler plus marker lane) pins exactly what the lanes pin; a touch-only
+  user scrolls a lane's name clear of them to tap it (on the phone, its avatar
+  twice) and open its details. The **Solo on · Clear solo** chip lives in the
+  corner cell, so it stays pinned too. The point's **Time** and **Level** are two Scrub
   rows with the help text visible, and **Remove** sits below them; Playwright
   asserts both on a short landscape phone and on a tall iPad slot (1194×834,
   1024×768). Each change saves at once as one undo step (`setEnvelopePoint`,
@@ -798,7 +798,7 @@ test any more.
 | Stage bar | Header (desktop, tablet) or the bottom tab bar (phone, 56px plus safe area) | Record, Prepare, Edit, Review, Deliver with badges, on Mod+1 to Mod+5 |
 | Player bar | Above the tab bar, 56px, every stage but Record (a phone Viewer or Commenter link has the Listen dock instead, with no tab bar) | Play and Pause, time, edited length, the Player's status, comment-at-playhead (not on a Viewer link), and for the host only **Hear original** and the Solo chip |
 | Snap magnet | Track-header corner cell (`TimelineSnapToggle`) | `view.toggleSnap`, pressed while on, 44 px on touch, same place on every frame, sticky in short landscape |
-| Edit corner | Timeline corner (`EditCorner`) | Range arm (touch only, 44 px; the Select/Blade tools, Comment mode and Cut at playhead buttons are gone, #2294), Fit, Zoom out and Zoom in, the Script toggle, and the eye (View options), which opens the View popover (a 240 px non-modal panel anchored to the eye on every shell, in the top layer, flipping above or below by room: chips for host-only Prosody, Silence shading, Volume envelope and Waveforms post-fader at 44 px on touch, the Waveform scale segments Auto, Linear and Log, and the Waveform amplitude scrub field, ×1 to ×16). Escape and an outside press close it; Escape inside the Tools sheet closes the popover alone |
+| Edit corner | Timeline corner (`EditCorner`) | Range arm (touch only, 44 px; the Select/Blade tools, Comment mode and Cut at playhead buttons are gone, #2294), Fit, Zoom out and Zoom in, the Script toggle (tablet and desktop only: the phone has no side-by-side Script pane, so its corner is five buttons in one row at 320 px), and the eye (View options), which opens the View popover (a 240 px non-modal panel anchored to the eye on every shell, in the top layer, flipping above or below by room: chips for host-only Prosody, Silence shading, Volume envelope and Waveforms post-fader at 44 px on touch, the Waveform scale segments Auto, Linear and Log, and the Waveform amplitude scrub field, ×1 to ×16). Escape and an outside press close it; Escape inside the Tools sheet closes the popover alone |
 
 - **Hear menu.** Long-press (touch) or right-click the Hear original button for Full mix (default), Without mix processing and Original. Guests get the mix only. `render.refreshMix` is in the palette and Deliver.
 - **Zoom (#1028).** Zoom out and Zoom in (in the corner) run `view.zoomOut` and `view.zoomIn` on the command bus, the same steps as `-` and `=`. At a limit the button is `aria-disabled` with its reason, not `disabled`, so a finger can still tap it and focus stays. Zoom shows for everyone who can open the timeline.
