@@ -240,6 +240,26 @@ class TrackAudioCache:
             self.sibilant_words,
         )
 
+    @cached_property
+    def _join_baseline_store(
+        self,
+    ) -> tuple[threading.Lock, dict[object, float | None]]:
+        return threading.Lock(), {}
+
+    def cached_join_baseline(
+        self,
+        key: object,
+        compute: Callable[[], float | None],
+    ) -> float | None:
+        """Compute and cache a track-local join continuity baseline once per config key."""
+        lock, store = self._join_baseline_store
+        if key in store:
+            return store[key]
+        with lock:
+            if key not in store:
+                store[key] = compute()
+            return store[key]
+
 
 def track_level_profile(
     project: EpisodeProject,

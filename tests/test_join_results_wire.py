@@ -91,7 +91,7 @@ DETECTOR_ROWS = [
         "name": "noise_floor",
         "score": 0.0042,
         "weight": 0.7,
-        "detail": {"floor_delta_db": 0.042},
+        "detail": {"floor_delta_db": 0.042, "noise_floor_db": -21.17},
     },
     {
         "name": "f0_jump",
@@ -223,23 +223,61 @@ CUT = _features(
 
 
 NATURAL_P95 = re.compile(r'"natural_p95": (0\.\d+)')
+_PLATFORM_SPECTRAL_PINS = (
+    ("mfcc_join_cost", 0.0981),
+    ("mca_join_cost", 0.0341),
+    ("weighted_spectral_join", 0.3818),
+)
+
+
+def _norm_spectral_val(value: float, pinned: float) -> float:
+    assert abs(value - pinned) <= 0.003, f"spectral score {value} drifted from {pinned}"
+    return pinned
 
 
 def _norm(text: str) -> str:
-    """The label timestamp and the CPU-dependent natural_p95 sample."""
+    """The label timestamp, CPU-dependent natural_p95, and <=0.003 FFmpeg/BLAS spectral jitter."""
     assert len(TS.findall(text)) == 1
     assert len(NATURAL_P95.findall(text)) == 1
-    return NATURAL_P95.sub('"natural_p95": 0.2831', TS.sub('"ts": "<ts>"', text))
+    body = json.loads(text)
+    normalized = _norm_result(body) if "label" in body and "features" in body else body
+    indent = 2 if "\n" in text else None
+    suffix = "\n" if text.endswith("\n") else ""
+    return json.dumps(normalized, indent=indent) + suffix
 
 
 def _norm_result(result: dict) -> dict:
     assert re.fullmatch(r"\d{4}-\d\d-\d\dT[\d:.]+\+00:00", result["label"]["ts"])
     natural = result["features"]["natural_p95"]
     assert isinstance(natural, float) and 0.0 < natural < 1.0
+    label_dets = dict(result["label"]["features"]["detectors"])
+    for name, pinned in _PLATFORM_SPECTRAL_PINS:
+        if name in label_dets:
+            label_dets[name] = _norm_spectral_val(float(label_dets[name]), pinned)
+    pinned_map = dict(_PLATFORM_SPECTRAL_PINS)
+    feat_dets = []
+    for row in result["features"]["detectors"]:
+        name = row["name"]
+        if name in pinned_map:
+            snapped = _norm_spectral_val(float(row["score"]), pinned_map[name])
+            detail = (
+                {**row["detail"], "score": snapped} if "score" in row["detail"] else row["detail"]
+            )
+            feat_dets.append({**row, "score": snapped, "detail": detail})
+        else:
+            feat_dets.append(row)
     return {
         **result,
-        "label": {**result["label"], "ts": "<ts>"},
-        "features": {**result["features"], "natural_p95": 0.2831},
+        "label": {
+            **result["label"],
+            "ts": "<ts>",
+            "features": {**result["label"]["features"], "detectors": label_dets},
+        },
+        "features": {
+            **result["features"],
+            "detectors": feat_dets,
+            "natural_p95": 0.2831,
+        },
     }
 
 

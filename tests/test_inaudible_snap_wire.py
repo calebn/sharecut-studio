@@ -382,12 +382,12 @@ PREVIEW_PINS: dict[str, str] = {
     "source_vocal_absorb_silence": """{
   "track_id": "host",
   "timeline_mode": false,
-  "start": 1.41,
+  "start": 1.4425625,
   "end": 3.6,
   "mode": "vocal_transcript_guided",
-  "shifted_start_ms": -20.000000000000018,
+  "shifted_start_ms": 12.562500000000032,
   "shifted_end_ms": 1570.0000000000002,
-  "confidence": 0.264,
+  "confidence": 0.267,
   "details": {
     "strategy": "word+waveform+absorb_silence",
     "search_window_ms": 40.0,
@@ -399,12 +399,12 @@ PREVIEW_PINS: dict[str, str] = {
     "source_vocal_absorb_silence_late_word": """{
   "track_id": "host",
   "timeline_mode": false,
-  "start": 4.52,
+  "start": 4.5075,
   "end": 5.6,
   "mode": "vocal_transcript_guided",
-  "shifted_start_ms": 0.0,
+  "shifted_start_ms": -12.49999999999929,
   "shifted_end_ms": 599.9999999999997,
-  "confidence": 0.722,
+  "confidence": 0.716,
   "details": {
     "strategy": "word+waveform+absorb_silence",
     "search_window_ms": 40.0,
@@ -416,12 +416,12 @@ PREVIEW_PINS: dict[str, str] = {
     "source_vocal_trailing_energy": """{
   "track_id": "host",
   "timeline_mode": false,
-  "start": 7.46,
+  "start": 7.5,
   "end": 8.6,
   "mode": "vocal_transcript_guided",
-  "shifted_start_ms": -40.000000000000036,
+  "shifted_start_ms": 0.0,
   "shifted_end_ms": 400.00000000000034,
-  "confidence": 0.825,
+  "confidence": 0.841,
   "details": {
     "strategy": "word+waveform+trailing_energy+absorb_silence",
     "search_window_ms": 40.0,
@@ -433,12 +433,12 @@ PREVIEW_PINS: dict[str, str] = {
     "source_vocal_plain": """{
   "track_id": "host",
   "timeline_mode": false,
-  "start": 6.86,
+  "start": 6.9,
   "end": 7.6,
   "mode": "vocal_transcript_guided",
-  "shifted_start_ms": -40.000000000000036,
+  "shifted_start_ms": 0.0,
   "shifted_end_ms": 500.0,
-  "confidence": 0.75,
+  "confidence": 0.769,
   "details": {
     "strategy": "word+waveform+absorb_silence",
     "search_window_ms": 40.0,
@@ -450,12 +450,12 @@ PREVIEW_PINS: dict[str, str] = {
     "source_waveform_only": """{
   "track_id": "bed",
   "timeline_mode": false,
-  "start": 2.001,
-  "end": 2.98,
+  "start": 2.0075,
+  "end": 2.9925625,
   "mode": "waveform_only",
-  "shifted_start_ms": 30.999999999999915,
-  "shifted_end_ms": -40.000000000000036,
-  "confidence": 0.556,
+  "shifted_start_ms": 37.499999999999865,
+  "shifted_end_ms": -27.437500000000004,
+  "confidence": 0.594,
   "details": {
     "strategy": "waveform",
     "search_window_ms": 40.0,
@@ -467,12 +467,12 @@ PREVIEW_PINS: dict[str, str] = {
     "source_by_speaker": """{
   "track_id": "bed",
   "timeline_mode": false,
-  "start": 2.001,
-  "end": 2.98,
+  "start": 2.0075,
+  "end": 2.9925625,
   "mode": "waveform_only",
-  "shifted_start_ms": 30.999999999999915,
-  "shifted_end_ms": -40.000000000000036,
-  "confidence": 0.556,
+  "shifted_start_ms": 37.499999999999865,
+  "shifted_end_ms": -27.437500000000004,
+  "confidence": 0.594,
   "details": {
     "strategy": "waveform",
     "search_window_ms": 40.0,
@@ -484,12 +484,12 @@ PREVIEW_PINS: dict[str, str] = {
     "timeline_vocal": """{
   "track_id": "host",
   "timeline_mode": true,
-  "start": 1.41,
+  "start": 1.4425625,
   "end": 3.6,
   "mode": "vocal_transcript_guided",
-  "shifted_start_ms": -20.000000000000018,
+  "shifted_start_ms": 12.562500000000032,
   "shifted_end_ms": 1570.0000000000002,
-  "confidence": 0.264,
+  "confidence": 0.267,
   "details": {
     "strategy": "word+waveform+absorb_silence",
     "search_window_ms": 40.0,
@@ -501,12 +501,12 @@ PREVIEW_PINS: dict[str, str] = {
     "timeline_offset_waveform_only": """{
   "track_id": "late",
   "timeline_mode": true,
-  "start": 7.0009999999999994,
-  "end": 7.9799999999999995,
+  "start": 7.0075,
+  "end": 7.9925625,
   "mode": "waveform_only",
-  "shifted_start_ms": 31.00000000000014,
-  "shifted_end_ms": -40.000000000000036,
-  "confidence": 0.556,
+  "shifted_start_ms": 37.500000000000085,
+  "shifted_end_ms": -27.437500000000004,
+  "confidence": 0.594,
   "details": {
     "strategy": "waveform",
     "search_window_ms": 40.0,
@@ -539,12 +539,12 @@ SNAP_PINS: dict[str, str] = {
   "preview": {
     "track_id": "late",
     "timeline_mode": true,
-    "start": 6.939375,
-    "end": 8.139375,
+    "start": 6.9,
+    "end": 8.1,
     "mode": "waveform_only",
-    "shifted_start_ms": 39.374999999999936,
-    "shifted_end_ms": 39.375000000000156,
-    "confidence": 0.508,
+    "shifted_start_ms": 0.0,
+    "shifted_end_ms": 0.0,
+    "confidence": 1.0,
     "details": {
       "strategy": "waveform",
       "search_window_ms": 40.0,
@@ -562,9 +562,9 @@ SNAP_PINS: dict[str, str] = {
     }
   ],
   "ticks": [
-    6.939375,
+    6.9,
     7.49,
-    8.139375
+    8.1
   ]
 }""",
     "timeline_vocal_no_islands": """{
@@ -575,12 +575,12 @@ SNAP_PINS: dict[str, str] = {
   "preview": {
     "track_id": "host",
     "timeline_mode": true,
-    "start": 1.41,
+    "start": 1.4425625,
     "end": 3.6,
     "mode": "vocal_transcript_guided",
-    "shifted_start_ms": -20.000000000000018,
+    "shifted_start_ms": 12.562500000000032,
     "shifted_end_ms": 1570.0000000000002,
-    "confidence": 0.264,
+    "confidence": 0.267,
     "details": {
       "strategy": "word+waveform+absorb_silence",
       "search_window_ms": 40.0,
@@ -591,7 +591,7 @@ SNAP_PINS: dict[str, str] = {
   },
   "islands": [],
   "ticks": [
-    1.41,
+    1.442562,
     3.6
   ]
 }""",
@@ -603,12 +603,12 @@ SNAP_PINS: dict[str, str] = {
   "preview": {
     "track_id": "bed",
     "timeline_mode": false,
-    "start": 1.9393749999999998,
-    "end": 3.1393750000000002,
+    "start": 1.9,
+    "end": 3.1,
     "mode": "waveform_only",
-    "shifted_start_ms": 39.374999999999936,
-    "shifted_end_ms": 39.375000000000156,
-    "confidence": 0.508,
+    "shifted_start_ms": 0.0,
+    "shifted_end_ms": 0.0,
+    "confidence": 1.0,
     "details": {
       "strategy": "waveform",
       "search_window_ms": 40.0,
@@ -619,8 +619,8 @@ SNAP_PINS: dict[str, str] = {
   },
   "islands": [],
   "ticks": [
-    1.939375,
-    3.139375
+    1.9,
+    3.1
   ]
 }""",
     "span_over_2s_focus": """{
@@ -631,12 +631,12 @@ SNAP_PINS: dict[str, str] = {
   "preview": {
     "track_id": "host",
     "timeline_mode": false,
-    "start": 6.96,
-    "end": 8.96,
+    "start": 7.0,
+    "end": 8.9925625,
     "mode": "vocal_transcript_guided",
-    "shifted_start_ms": -40.000000000000036,
-    "shifted_end_ms": -39.99999999999915,
-    "confidence": 0.5,
+    "shifted_start_ms": 0.0,
+    "shifted_end_ms": -7.437499999999986,
+    "confidence": 0.954,
     "details": {
       "strategy": "word+waveform",
       "search_window_ms": 40.0,
@@ -647,8 +647,8 @@ SNAP_PINS: dict[str, str] = {
   },
   "islands": [],
   "ticks": [
-    6.96,
-    8.96
+    7.0,
+    8.992563
   ]
 }""",
     "span_over_2s_no_focus": """{
@@ -659,12 +659,12 @@ SNAP_PINS: dict[str, str] = {
   "preview": {
     "track_id": "host",
     "timeline_mode": false,
-    "start": 3.96,
-    "end": 5.96,
+    "start": 3.9925625,
+    "end": 5.9925625,
     "mode": "vocal_transcript_guided",
-    "shifted_start_ms": -40.000000000000036,
-    "shifted_end_ms": -40.000000000000036,
-    "confidence": 0.5,
+    "shifted_start_ms": -7.437499999999986,
+    "shifted_end_ms": -7.437499999999986,
+    "confidence": 0.907,
     "details": {
       "strategy": "word+waveform",
       "search_window_ms": 40.0,
@@ -675,8 +675,8 @@ SNAP_PINS: dict[str, str] = {
   },
   "islands": [],
   "ticks": [
-    3.96,
-    5.96
+    3.992563,
+    5.992563
   ]
 }""",
     "span_over_2s_timeline_focus": """{
@@ -687,12 +687,12 @@ SNAP_PINS: dict[str, str] = {
   "preview": {
     "track_id": "late",
     "timeline_mode": true,
-    "start": 6.539375,
-    "end": 8.539375,
+    "start": 6.5,
+    "end": 8.5,
     "mode": "waveform_only",
-    "shifted_start_ms": 39.374999999999936,
-    "shifted_end_ms": 39.375000000000156,
-    "confidence": 0.508,
+    "shifted_start_ms": 0.0,
+    "shifted_end_ms": 0.0,
+    "confidence": 1.0,
     "details": {
       "strategy": "waveform",
       "search_window_ms": 40.0,
@@ -710,9 +710,9 @@ SNAP_PINS: dict[str, str] = {
     }
   ],
   "ticks": [
-    6.539375,
+    6.5,
     7.49,
-    8.539375
+    8.5
   ]
 }""",
     "swapped_start_end": """{
@@ -723,12 +723,12 @@ SNAP_PINS: dict[str, str] = {
   "preview": {
     "track_id": "host",
     "timeline_mode": false,
-    "start": 2.0,
+    "start": 2.0075,
     "end": 3.6,
     "mode": "vocal_transcript_guided",
-    "shifted_start_ms": 0.0,
+    "shifted_start_ms": 7.49999999999984,
     "shifted_end_ms": 600.0000000000001,
-    "confidence": 0.722,
+    "confidence": 0.719,
     "details": {
       "strategy": "word+waveform+absorb_silence",
       "search_window_ms": 40.0,
@@ -739,7 +739,7 @@ SNAP_PINS: dict[str, str] = {
   },
   "islands": [],
   "ticks": [
-    2.0,
+    2.0075,
     3.6
   ]
 }""",
@@ -751,12 +751,12 @@ SNAP_PINS: dict[str, str] = {
   "preview": {
     "track_id": "host",
     "timeline_mode": false,
-    "start": 0.96,
-    "end": 0.9700000000000001,
+    "start": 0.9925625,
+    "end": 0.9935625,
     "mode": "vocal_transcript_guided",
-    "shifted_start_ms": -40.000000000000036,
-    "shifted_end_ms": -79.99999999999996,
-    "confidence": 0.25,
+    "shifted_start_ms": -7.437499999999986,
+    "shifted_end_ms": -56.43750000000003,
+    "confidence": 0.601,
     "details": {
       "strategy": "word+waveform",
       "search_window_ms": 40.0,
@@ -767,8 +767,8 @@ SNAP_PINS: dict[str, str] = {
   },
   "islands": [],
   "ticks": [
-    0.96,
-    0.97
+    0.992563,
+    0.993563
   ]
 }""",
     "span_exactly_zero": """{
@@ -779,12 +779,12 @@ SNAP_PINS: dict[str, str] = {
   "preview": {
     "track_id": "host",
     "timeline_mode": false,
-    "start": 4.175,
+    "start": 4.2,
     "end": 5.6,
     "mode": "vocal_transcript_guided",
-    "shifted_start_ms": -25.000000000000355,
+    "shifted_start_ms": 0.0,
     "shifted_end_ms": 1349.9999999999995,
-    "confidence": 0.452,
+    "confidence": 0.462,
     "details": {
       "strategy": "word+waveform+trailing_energy+absorb_silence",
       "search_window_ms": 40.0,
@@ -795,7 +795,7 @@ SNAP_PINS: dict[str, str] = {
   },
   "islands": [],
   "ticks": [
-    4.175,
+    4.2,
     5.6
   ]
 }""",
@@ -902,7 +902,7 @@ SNAP_PREVIEW_NONE_ISLANDS = """{
   ]
 }"""
 
-GUI_ISLANDS_TEXT = '{"track_id":"late","start":6.9,"end":8.1,"timeline_mode":true,"preview":{"track_id":"late","timeline_mode":true,"start":6.939375,"end":8.139375,"mode":"waveform_only","shifted_start_ms":39.374999999999936,"shifted_end_ms":39.375000000000156,"confidence":0.508,"details":{"strategy":"waveform","search_window_ms":40.0,"max_shift_ms":80.0,"trailing_energy_extended":false,"absorb_trailing_silence":false}},"islands":[{"start":7.0,"end":7.98,"duration":0.98,"midpoint":7.49}],"ticks":[6.939375,7.49,8.139375]}'
+GUI_ISLANDS_TEXT = '{"track_id":"late","start":6.9,"end":8.1,"timeline_mode":true,"preview":{"track_id":"late","timeline_mode":true,"start":6.9,"end":8.1,"mode":"waveform_only","shifted_start_ms":0.0,"shifted_end_ms":0.0,"confidence":1.0,"details":{"strategy":"waveform","search_window_ms":40.0,"max_shift_ms":80.0,"trailing_energy_extended":false,"absorb_trailing_silence":false}},"islands":[{"start":7.0,"end":7.98,"duration":0.98,"midpoint":7.49}],"ticks":[6.9,7.49,8.1]}'
 
 GUI_UNKNOWN_TRACK_CODE = "track_not_found"
 GUI_UNKNOWN_TRACK_TEXT = '{"detail":"unknown track_id: \'nope\'"}'

@@ -28,11 +28,11 @@ def force_placement(monkeypatch, index: int) -> dict:
             state["recorded"].append(result)
         return result
 
-    def worst_placement(samples, sr, left_i, right_i, cfg, *, inaudible=True):
+    def worst_placement(samples, sr, left_i, right_i, cfg, *, inaudible=True, blend=None):
         # the join's own call uses the default inaudible=True; calibration passes False
         state["join"], state["recorded"] = bool(inaudible), []
         try:
-            found = original_wp(samples, sr, left_i, right_i, cfg, inaudible=inaudible)
+            found = original_wp(samples, sr, left_i, right_i, cfg, inaudible=inaudible, blend=blend)
         finally:
             recorded, state["join"] = state["recorded"], False
         if not inaudible or found.inaudible:

@@ -6,7 +6,7 @@ build on these types and checks."""
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from itertools import pairwise
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple
@@ -58,9 +58,14 @@ class DuplicateSourceOccurrence(ValueError):
 
 
 def pending_pad_source_spans(
-    project: EpisodeProject, besides: EditDecision
+    project: EpisodeProject,
+    besides: EditDecision,
+    *,
+    timeline: SessionTimeline | None = None,
+    removed_timeline_spans: Sequence[tuple[float, float]] = (),
+    rippled_tracks: Collection[str] = (),
 ) -> dict[str, list[tuple[float, float]]]:
-    timeline = SessionTimeline(project)
+    st: SessionTimeline | None = timeline
     spans: dict[str, list[tuple[float, float]]] = {}
     for other in project.edit_decisions:
         if (
@@ -70,8 +75,19 @@ def pending_pad_source_spans(
             or other.track_id is None
             or other.type not in (EditDecisionType.REMOVE, EditDecisionType.MUTE)
             or None not in project.equivalent_source_ids(other.track_id, other.source_id)
-            or not timeline.map_source_span(
-                other.track_id, SourceSec(other.start), SourceSec(other.end)
+        ):
+            continue
+        if st is None:
+            st = SessionTimeline(project)
+        mapped = st.map_source_span(other.track_id, SourceSec(other.start), SourceSec(other.end))
+        if not mapped:
+            continue
+        if (
+            timeline is not None
+            and removed_timeline_spans
+            and other.track_id in rippled_tracks
+            and not subtract_intervals(
+                [(float(s), float(e)) for s, e in mapped], removed_timeline_spans
             )
         ):
             continue

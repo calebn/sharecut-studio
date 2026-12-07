@@ -59,10 +59,10 @@ RISK_TOLERANCE = 0.03
 
 # case -> {join_sec: (verdict, risk)}
 GOLDEN: dict[str, dict[float, tuple[str, float]]] = {
-    "clean": {1.5: ("fail", 0.5311), 3.0: ("fail", 0.5364)},
-    "click": {1.5: ("fail", 0.5681), 3.0: ("fail", 0.5364)},
-    "level_drop": {1.5: ("fail", 0.5311), 3.0: ("review", 0.4546)},
-    "pitch_level_jump": {1.5: ("fail", 0.5342), 3.0: ("review", 0.4373)},
+    "clean": {1.5: ("review", 0.4733), 3.0: ("fail", 0.5364)},
+    "click": {1.5: ("fail", 0.5103), 3.0: ("fail", 0.5364)},
+    "level_drop": {1.5: ("review", 0.4733), 3.0: ("review", 0.4275)},
+    "pitch_level_jump": {1.5: ("review", 0.4764), 3.0: ("review", 0.4578)},
 }
 
 

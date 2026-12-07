@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import copy
 import math
-from collections.abc import Callable, Iterable, Mapping, Sequence
-from contextlib import ExitStack
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from contextlib import ExitStack, contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from typing import Any, NamedTuple, TypeVar, cast
 
@@ -410,15 +411,33 @@ def pad_start_for(
     return _nearest_ripple_join_time(project, tl_start)
 
 
+_ACTIVE_SESSION_TIMELINE: ContextVar[SessionTimeline | None] = ContextVar(
+    "_ACTIVE_SESSION_TIMELINE", default=None
+)
+
+
+@contextmanager
+def _scoped_session_timeline(st: SessionTimeline | None) -> Iterator[None]:
+    if st is None:
+        yield
+        return
+    token = _ACTIVE_SESSION_TIMELINE.set(st)
+    try:
+        yield
+    finally:
+        _ACTIVE_SESSION_TIMELINE.reset(token)
+
+
 def source_cut_placement(
     project: EpisodeProject, edit: EditDecision
 ) -> tuple[CutScopeHold | None, tuple[TimelineSec, TimelineSec]]:
     """The placement hold (if any) and the timeline span of a source remove; cheap."""
-    placement = cut_placement.inspect_source_remove_placement(project, edit)
+    st = _ACTIVE_SESSION_TIMELINE.get()
+    placement = cut_placement.inspect_source_remove_placement(project, edit, timeline=st)
     if not isinstance(placement, CutScopeHold):
         return None, placement
     witness = edit.source_timeline_span
-    spans = SessionTimeline(project).map_source_span(
+    spans = (st or SessionTimeline(project)).map_source_span(
         _pending_ops.require_track_id(edit), SourceSec(edit.start), SourceSec(edit.end)
     )
     span = (
@@ -483,6 +502,7 @@ def _apply_replace_gap_pad(
     source_audio_caches: Mapping[str, TrackAudioCache] | None = None,
     effects: list[cut_effects.PadEffect],
     defaults: EffectiveConfig,
+    removed_ripple: tuple[float, float, Sequence[str]] | None = None,
 ) -> _PadWrite:
     gap = edit.replace_gap_sec
     if gap is None or gap <= 0:
@@ -492,11 +512,18 @@ def _apply_replace_gap_pad(
     pad_start_sec = pad_start_for(project, edit, tl_start, exact_seam=exact_seam)
     before_ids = {clip.id for clip in project.clips}
     if filler_pad_mode(defaults=defaults) == "room_tone":
+        removed_spans = ((removed_ripple[0], removed_ripple[1]),) if removed_ripple else ()
         plan = room_tone_pad(
             project,
             pad_start_sec,
             gap,
-            avoid=pending_pad_source_spans(project, edit),
+            avoid=pending_pad_source_spans(
+                project,
+                edit,
+                timeline=_ACTIVE_SESSION_TIMELINE.get(),
+                removed_timeline_spans=removed_spans,
+                rippled_tracks=removed_ripple[2] if removed_ripple else (),
+            ),
             bound=pad_binding.usable_lanes(edit),
             defaults=defaults,
         )
@@ -1062,6 +1089,7 @@ def _write_source_remove(
         source_audio_caches=source_audio_caches,
         effects=pads,
         defaults=defaults,
+        removed_ripple=(tl_start, tl_end, tracks),
     )
     effects = prepared_pause.effects if prepared_pause is not None else ()
     matches = [
@@ -2077,7 +2105,11 @@ def apply_ranges(
 
 @batch_scope()
 def assess_offer(
-    project: EpisodeProject, edit: EditDecision, *, defaults: dict[str, Any]
+    project: EpisodeProject,
+    edit: EditDecision,
+    *,
+    defaults: dict[str, Any],
+    session_timeline: SessionTimeline | None = None,
 ) -> list[CutScopeHold]:
     if edit.exact_range is not None:
         try:
@@ -2085,11 +2117,12 @@ def assess_offer(
         except ScopeChangedAtApproval as exc:
             return list(exc.held)
         return []
-    result = (
-        _apply_mute_edit(project, edit, defaults=defaults)
-        if edit.type is EditDecisionType.MUTE
-        else _apply_source_remove(project, edit, defaults=defaults, batch=())
-    )
+    with _scoped_session_timeline(session_timeline):
+        result = (
+            _apply_mute_edit(project, edit, defaults=defaults)
+            if edit.type is EditDecisionType.MUTE
+            else _apply_source_remove(project, edit, defaults=defaults, batch=())
+        )
     if isinstance(result, CutScopeHold):
         return [result]
     if isinstance(result, CutSpeechConfirmation):
@@ -2098,11 +2131,15 @@ def assess_offer(
 
 
 def assess_source_offer(
-    project: EpisodeProject, edit: EditDecision, *, defaults: dict[str, Any]
+    project: EpisodeProject,
+    edit: EditDecision,
+    *,
+    defaults: dict[str, Any],
+    session_timeline: SessionTimeline | None = None,
 ) -> None:
     if edit.boundary_intent is CutIntent.HUMAN_BOUNDARIES or _pending_ops.is_non_source(edit):
         return
-    holds = assess_offer(project, edit, defaults=defaults)
+    holds = assess_offer(project, edit, defaults=defaults, session_timeline=session_timeline)
     reason = (edit.reason or "").partition(":acoustic_review:")[0]
     edit.reason = reason
     mode: cut_policy.CutMode = "mute" if edit.type is EditDecisionType.MUTE else "ripple"

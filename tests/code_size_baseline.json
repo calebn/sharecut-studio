@@ -113,7 +113,6 @@
     "edits/cut_safety.py::complete_effect_acoustics": 256,
     "edits/cut_safety.py::complete_effect_placement": 145,
     "edits/focus.py::propose_focus_cuts": 124,
-    "edits/inaudible_cuts.py::optimize_source_cut_range": 145,
     "edits/join_continuity.py::score_splice_samples": 168,
     "edits/off_speaker_mute.py::plan_from_evidence": 138,
     "edits/retained_bleed_alignment.py::plan_retained_bleed_alignment": 390,

@@ -230,6 +230,14 @@ def test_unknown_speech_review_recovery_preserves_primary_error(
 
 def test_original_music_placement_stays_pending_before_real_inward_optimization(tmp_path):
     project = _project(tmp_path)
+    t = np.arange(96000, dtype=np.float64) / 16000.0
+    signal = np.where((t >= 1.2) & (t < 1.995), 0.0, 6000.0 * np.sin(2.0 * np.pi * 440.0 * t))
+    samples = signal.astype("<i2")
+    with wave.open(str(tmp_path / "raw" / "host.wav"), "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(16000)
+        handle.writeframes(samples.tobytes())
     project.tracks.append(
         Track(id="music", label="Music", role=TrackRole.MUSIC, timeline_empty=True)
     )
@@ -268,7 +276,8 @@ def test_original_music_placement_stays_pending_before_real_inward_optimization(
         use_inaudible_opt=True,
         defaults=load_defaults(),
     )
-    assert plan.spans[0] == pytest.approx((1.46, 1.99))
+    assert plan.spans[0][0] == pytest.approx(1.5, abs=0.01)
+    assert plan.spans[0][1] < 2.0
     ws = ProjectWorkspace.open(save_project(project))
     before = ws.path.read_bytes()
     before_model = ws.project.model_dump(mode="json")

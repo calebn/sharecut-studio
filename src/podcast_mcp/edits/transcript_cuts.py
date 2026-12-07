@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from podcast_mcp.config.defaults import EffectiveConfig
-from podcast_mcp.edits import filler_pacing, pending_ops
+from podcast_mcp.edits import boundary_snap, filler_pacing, pending_ops
 from podcast_mcp.edits.cut_application import (
     assess_source_offer,
     inspect_source_remove,
@@ -46,9 +46,7 @@ from podcast_mcp.util.timebase import SourceSec
 
 
 def time_range_from_words(
-    transcript: Transcript,
-    start_word_index: int,
-    end_word_index: int,
+    transcript: Transcript, start_word_index: int, end_word_index: int
 ) -> tuple[float, float]:
     words = transcript.words
     if not words:
@@ -61,8 +59,7 @@ def time_range_from_words(
 
 
 def time_range_from_utterance(
-    combined: CombinedTranscript,
-    utterance_index: int,
+    combined: CombinedTranscript, utterance_index: int
 ) -> tuple[str, str | None, float, float, str]:
     if utterance_index < 0 or utterance_index >= len(combined.utterances):
         raise CodedValueError(
@@ -402,7 +399,8 @@ def _same_merge_identity(
                 and right.source_id is None
             )
         )
-        and left.boundary_mode == right.boundary_mode
+        and boundary_snap.base_boundary_mode(left.boundary_mode)
+        == boundary_snap.base_boundary_mode(right.boundary_mode)
         and left.cut_speech == right.cut_speech
         and left.exact_range is None
         and right.exact_range is None
@@ -532,12 +530,7 @@ def coalesce_edits(
                 ):
                     require_source_remove(project, row)
         group = [row.model_copy(deep=True) for row in rows]
-        survivor = group[0]
-        for row in group[1:]:
-            if row.end > survivor.end:
-                survivor.next_burst_sec = row.next_burst_sec
-            survivor.end = max(survivor.end, row.end)
-            survivor.review_required = survivor.review_required or row.review_required
+        survivor = boundary_snap.fold_coalesced_group(group)
         merged_count += len(group) - 1
         if len(group) > 1:
             survivor.boundary_intent = CutIntent.PROGRAMMATIC
@@ -556,14 +549,15 @@ def coalesce_edits(
                     )
                 else:
                     merged_spans = []
-                if (
-                    len(merged_spans) != 1
-                    or abs(
+                span_ok = (
+                    len(merged_spans) == 1
+                    and abs(
                         float(merged_spans[0][1] - merged_spans[0][0])
                         - (survivor.end - survivor.start)
                     )
-                    > 1e-6
-                ):
+                    <= 1e-6
+                )
+                if not span_ok:
                     if skip_counts is None:
                         raise ScopeChangedAtApproval(
                             [CutScopeHold(survivor.id, (), "source_geometry")], {}
@@ -589,7 +583,7 @@ def coalesce_edits(
                     skip_counts[assessment.reason] = skip_counts.get(assessment.reason, 0) + 1
                     continue
         if len(group) > 1:
-            assess_source_offer(project, survivor, defaults=defaults)
+            assess_source_offer(project, survivor, defaults=defaults, session_timeline=timeline)
         result.append(survivor)
     project.edit_decisions = result
     return merged_count

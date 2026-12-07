@@ -207,8 +207,8 @@ def _check_join_quality(join: dict) -> None:
     assert join["timebase"] == "timeline"
     assert join["join_sec"] == pytest.approx(START)
     assert join["verdict"] == "fail"
-    assert join["risk"] == pytest.approx(0.5434)
-    assert join["invisibility"] == pytest.approx(0.4566)
+    assert join["risk"] == pytest.approx(0.54)
+    assert join["invisibility"] == pytest.approx(0.46)
     assert all(list(d) == ["name", "score", "weight", "detail"] for d in join["detectors"])
 
 
@@ -305,9 +305,9 @@ def test_ripple_echoes_use_inaudible_opt_as_given(tmp_path, flag):
 
 def test_ripple_optimised_bounds_replace_the_given_range(tmp_path):
     result = _cut(_applied(tmp_path), use_inaudible_opt=True)
-    assert result["timeline_start"] == pytest.approx(0.2088125)
-    assert result["timeline_end"] == pytest.approx(0.6708125)
-    assert result["timeline_duration_sec"] == pytest.approx(5.538)
+    assert result["timeline_start"] == pytest.approx(0.233125)
+    assert result["timeline_end"] == pytest.approx(0.667875)
+    assert result["timeline_duration_sec"] == pytest.approx(5.56525)
 
 
 def test_ripple_int_range_is_echoed_as_the_int_given(tmp_path):
@@ -536,8 +536,7 @@ def test_cli_range_default_stdout_is_the_one_line_summary(tmp_path):
     result = _cli(_applied(tmp_path), *RANGE_ARGS)
     assert result.exit_code == 0
     assert (
-        result.stdout
-        == "Ripple-deleted: timeline now 5.55s, 2 track(s), join fail (risk 0.5434).\n"
+        result.stdout == "Ripple-deleted: timeline now 5.55s, 2 track(s), join fail (risk 0.54).\n"
     )
     assert result.stderr == ""
 
