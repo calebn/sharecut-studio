@@ -69,6 +69,7 @@ from podcast_mcp.services.document.edit_wire_results import (
     RevertResult,
     SuggestedEdit,
 )
+from podcast_mcp.services.document.range_params import range_edit_params
 from podcast_mcp.services.document.service_base import CutMutatingService
 from podcast_mcp.services.document.suggested_actions import revise_suggested_actions
 from podcast_mcp.util.batch_scope import batch_scope
@@ -305,7 +306,9 @@ class EditService(PendingOpsServiceMixin, CutMutatingService):
                 defaults=self.ws.effective_config(),
             ),
             operation="edit_selected_range",
-            params={"action_id": action_id, "action": action},
+            params=range_edit_params(
+                self.ws.project, targets, action, action_id, self.ws.effective_config()
+            ),
         )
 
     def selected_range_target(

@@ -460,6 +460,72 @@ def test_edit_guest_range_applies_with_one_undo(minimal_project, caps, action):
     assert svc.ws.project.clips == before
 
 
+def _history_params(ws):
+    entry = next(
+        e for e in reversed(ws.project.history.entries) if e.operation == "edit_selected_range"
+    )
+    return entry.params
+
+
+def _spoken(ws, text_words):
+    from podcast_mcp.models import Transcript, TranscriptWord
+
+    ws.project.transcripts = [
+        Transcript(
+            track_id="b",
+            words=[
+                TranscriptWord(text=w, start=30 + i, end=30.9 + i) for i, w in enumerate(text_words)
+            ],
+        )
+    ]
+    save_project(ws.project)
+
+
+@pytest.mark.parametrize("action", ["cut", "mute"])
+def test_range_edit_history_records_where_and_what_was_said(minimal_project, action):
+    ws = ProjectWorkspace.open(minimal_project)
+    fixture(ws.project)
+    _spoken(ws, ["so", "uncle", "said", "no"])
+    svc = DocumentSyncService.open(minimal_project)
+    svc.submit(
+        command(target(svc.ws.project, intervals=((11, 13),), tracks=("b",)), action),
+        capabilities=capabilities_for_role("editor"),
+        range_policy="apply",
+        trusted_context=INTERACTIVE_COMMAND,
+    )
+    params = _history_params(svc.ws)
+    assert params["action"] == action
+    assert (params["timeline_start"], params["timeline_end"]) == (11, 13)
+    assert params["excerpt"] == "uncle said"
+
+
+def test_range_edit_history_shortens_a_long_excerpt_and_omits_an_empty_one(minimal_project):
+    ws = ProjectWorkspace.open(minimal_project)
+    fixture(ws.project)
+    _spoken(ws, ["extraordinarily"] * 6)
+    svc = DocumentSyncService.open(minimal_project)
+    svc.submit(
+        command(target(svc.ws.project, intervals=((10, 16),), tracks=("b",)), "cut"),
+        capabilities=capabilities_for_role("editor"),
+        range_policy="apply",
+        trusted_context=INTERACTIVE_COMMAND,
+    )
+    excerpt = _history_params(svc.ws)["excerpt"]
+    assert excerpt.endswith("…")
+    assert len(excerpt) == 41
+
+    svc.ws.project.transcripts = []
+    svc.submit(
+        command(target(svc.ws.project, intervals=((1, 2),), tracks=("a",)), "mute"),
+        capabilities=capabilities_for_role("editor"),
+        range_policy="apply",
+        trusted_context=INTERACTIVE_COMMAND,
+    )
+    params = _history_params(svc.ws)
+    assert "excerpt" not in params
+    assert (params["timeline_start"], params["timeline_end"]) == (1, 2)
+
+
 @pytest.mark.parametrize(
     ("command_type", "payload"),
     [
