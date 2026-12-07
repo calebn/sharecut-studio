@@ -1658,9 +1658,10 @@ def test_speaker_roles_skips_track_without_source_map(
     from unittest.mock import patch
 
     from podcast_mcp.engines.speaker_id import WindowScore
-    from podcast_mcp.util.timebase import TimelineSec
 
     proj = _two_track_project(minimal_project, sample_wav, tmp_workspace, skew_sec=0.0)
+    # The host lane plays nothing in the window: its clip starts after it.
+    proj.clips[0] = proj.clips[0].model_copy(update={"timeline_start": 20.0})
     score = WindowScore(
         track_id="guest",
         start_sec=12.0,
@@ -1671,17 +1672,10 @@ def test_speaker_roles_skips_track_without_source_map(
         margin=0.5,
     )
 
-    def fake_map(tid, tl):
-        return None if tid == "host" else TimelineSec(12.0)
-
     with (
         patch(
             "podcast_mcp.engines.speaker_id.load_all_profiles",
             return_value={"guest": object()},
-        ),
-        patch(
-            "podcast_mcp.engines.session_timeline.SessionTimeline.timeline_to_source",
-            side_effect=fake_map,
         ),
         patch(
             "podcast_mcp.engines.speaker_id.score_window",
