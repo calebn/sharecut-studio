@@ -768,6 +768,31 @@ describe("useRecordUpload", () => {
     unmount();
   });
 
+  it("does not claim an acknowledgement for a stopped take that has no segment, because an earlier take was acked", async () => {
+    const sink = {
+      ...sinkForTakes(),
+      nextSegmentIndex: async (_sessionId: string, takeIndex: number) =>
+        takeIndex === 0 ? 1 : 0,
+    };
+    const transport = memoryUploadTransport();
+    const { result, unmount } = renderHook(() =>
+      useRecordUpload({
+        enabled: true,
+        roomState: "stopped",
+        captureSettled: true,
+        sessionId: "room1",
+        takeIndex: 1,
+        participantId: "p_a",
+        transport,
+        sink,
+      }),
+    );
+    await waitFor(() => expect(transport.puts).toBe(1));
+    await waitFor(() => expect(result.current.uploading).toBe(false));
+    expect(result.current.fileAck).toBe(false);
+    unmount();
+  });
+
   it("reclaims a finalized WAV only after authoritative landing", async () => {
     const sink = new MemorySink();
     const wavPath = keeperWavPath({
