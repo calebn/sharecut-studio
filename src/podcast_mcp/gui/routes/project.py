@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import re
 from datetime import datetime
 from pathlib import Path
@@ -34,6 +35,7 @@ from podcast_mcp.gui.response_schemas_ops import HealthResponse
 from podcast_mcp.gui.response_schemas_review import ProjectProjectionPatchResponse, ProjectView
 from podcast_mcp.gui.routes.deps import (
     NO_STORE,
+    PROJECT_NOT_FOUND_CODE,
     attachment_disposition,
     bad_request_error,
     coded_exception_error,
@@ -463,14 +465,21 @@ def get_project_file(
     project_path = resolve_project(path, request)
     if project_path.name != EPISODE_PROJECT_FILENAME:
         raise coded_http_error(
-            400, f"not a {EPISODE_PROJECT_FILENAME} file", code="project_path_invalid"
+            400, f"not an {EPISODE_PROJECT_FILENAME} file", code="project_path_invalid"
         )
     try:
-        saved_at = project_path.stat().st_mtime
-        data = project_path.read_bytes()
+        with project_path.open("rb") as handle:
+            data = handle.read()
+            saved_at = os.fstat(handle.fileno()).st_mtime
+    except FileNotFoundError as exc:
+        raise coded_http_error(
+            404, f"Project not found: {project_path}", code=PROJECT_NOT_FOUND_CODE
+        ) from exc
     except OSError as exc:
         raise coded_http_error(
-            404, f"Project not found: {project_path}", code="project_not_found"
+            500,
+            f"The project file could not be read: {exc.strerror or 'unreadable'}",
+            code="project_file_unreadable",
         ) from exc
     return Response(
         data,
