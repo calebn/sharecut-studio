@@ -2,7 +2,8 @@ import type { TakeClipping } from "./keeper/clipRegions";
 import { HOST_PARTICIPANT_ID } from "./roomPeople";
 import { type SegmentAckRow, segmentCoverage } from "./saveStatus";
 import { clippingFromRows } from "./takeClippingRows";
-import type { RecordSnapshot, TakeState } from "./types";
+import { takeLengthMs } from "./takeCoverage";
+import type { RecordSnapshot } from "./types";
 
 export type TakePersonStatus =
   | "waiting"
@@ -24,21 +25,6 @@ export type TakeInput = {
   }[];
   landed: boolean;
 };
-
-function lengthOf(take: TakeState, snapshot: RecordSnapshot): number {
-  if (take.take_index === snapshot.take_index && snapshot.state !== "stopped") {
-    return Math.max(0, (snapshot.recording_ms ?? 0) / 1000);
-  }
-  const end = take.stopped_wall_ms ?? null;
-  if (end === null) {
-    return 0;
-  }
-  const paused = take.pauses.reduce((sum, pause) => {
-    const resumed = pause.resume_wall_ms ?? end;
-    return sum + Math.max(0, resumed - pause.pause_wall_ms);
-  }, 0);
-  return Math.max(0, (end - take.session_start_wall_ms - paused) / 1000);
-}
 
 function statusOf(
   rows: readonly SegmentAckRow[],
@@ -95,7 +81,7 @@ export function takeInputs(
     return {
       take: take.take_index + 1,
       takeIndex: take.take_index,
-      lengthSec: lengthOf(take, snapshot),
+      lengthSec: takeLengthMs(take, snapshot) / 1000,
       open,
       people,
       landed:

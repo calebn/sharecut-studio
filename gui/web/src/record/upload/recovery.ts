@@ -34,6 +34,7 @@ import {
   roomToneWavPath,
   writeKeeperMeta,
 } from "../keeper/store";
+import { type Span, spansFromMetas } from "../takeCoverage";
 import { KEEPER_ALL_RECLAIMED_COPY } from "../types";
 import { makeKeeperArchive } from "./archive";
 
@@ -637,7 +638,11 @@ export async function downloadOriginKeepers(
  * audio: a header-only WAV, or a finished segment with no samples, is lost and
  * adds nothing. `unsent` is true while any of those still has its WAV.
  */
-export type LocalTake = { segments: number; unsent: boolean };
+export type LocalTake = {
+  segments: number;
+  spans: readonly Span[];
+  unsent: boolean;
+};
 
 /** Per take with audio on this device, from each segment's metadata read once. */
 export async function scanLocalTakes(
@@ -659,9 +664,23 @@ export async function scanLocalTakes(
       ? meta.samplesWritten > 0
       : blob !== null && blob.size > PCM_WAV_HEADER_BYTES;
     if (!holdsAudio) continue;
-    const take = takes.get(takeIndex) ?? { segments: 0, unsent: false };
+    const take = takes.get(takeIndex) ?? {
+      segments: 0,
+      spans: [],
+      unsent: false,
+    };
+    const span: Span[] =
+      meta?.complete === true
+        ? spansFromMetas([meta])
+        : [
+            {
+              startMs: meta?.joinOffsetMs ?? 0,
+              durationMs: ((blob?.size ?? 0) - PCM_WAV_HEADER_BYTES) / 96,
+            },
+          ];
     takes.set(takeIndex, {
       segments: take.segments + 1,
+      spans: [...take.spans, ...span],
       unsent: take.unsent || blob !== null,
     });
   }

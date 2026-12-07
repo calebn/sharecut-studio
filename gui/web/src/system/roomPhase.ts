@@ -19,6 +19,14 @@ export type RoomPhase =
       failed?: boolean;
     }
   | { kind: "saved" }
+  /** Saved, but the mic was off for part of the take. Times are whole seconds. */
+  | {
+      kind: "partly-saved";
+      take: number;
+      keptSec: number;
+      takeSec: number;
+      missingSec: number;
+    }
   /** Nothing of this guest's take reached the project. `take` is one-based. */
   | { kind: "not-recorded"; take: number }
   | { kind: "recording-ended" }
@@ -114,6 +122,8 @@ export function roomPillRendering(
     }
     case "saved":
       return { state: "done", text: "Saved" };
+    case "partly-saved":
+      return { state: "done", text: "Saved · part missing" };
     case "not-recorded":
       return { state: "failed", text: "Not recorded" };
     case "recording-ended":

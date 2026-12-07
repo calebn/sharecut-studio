@@ -1846,6 +1846,8 @@ enforced-by:
 - gui/web/src/record/upload/useRecordUpload.test.ts::reports a take whose only segment is a header-only WAV as not recorded
 - gui/web/src/record/guestRoomModel.test.ts::reports not recorded for a take with no audio on the device even though an earlier take was acknowledged
 - gui/web/src/record/GuestRoomApp.room.test.tsx::tells a guest whose second take recorded nothing so, instead of Saved from the first take's acknowledgement
+- gui/web/src/record/guestRoomModel.test.ts::reads a take whose mic stopped for part of it as partly saved, with whole seconds
+- gui/web/src/record/takeCoverage.test.ts::reports a seam gap between two spans
 -->
 
 The guest's upload progress is kept per take, and the one outcome every guest
@@ -1863,6 +1865,16 @@ close this page.". The old "No full-quality recording was captured" upload error
 not recorded is an outcome, not a stalled save, so it raises no "Saving stopped." alert.
 A device the page could not read is never read as not recorded; D-record-83 still
 decides the unreadable case.
+
+A take the host holds but whose audio does not span the take is **partly saved**.
+Coverage is the segments' spans on the take's active clock (pauses excluded) against
+the take's length; a hole at the start, between segments or at the end of 1.5 seconds or
+more is missing, shorter seams read as full. The dock says "Saved {kept} of {take} to
+the project. Your mic stopped for {missing} of take {n}.", the tab "Part of take
+missing", the own tile "Part missing", the left cover says part of the take is missing
+and that the page can close, and the Takes tray lists "Kept {kept} of {take}". It is
+saved for Leave and for the close-this-page cover. A guest who consents mid-take reads
+a lead-in gap until the host side owns that case.
 
 ### Decision: Join again is offered only on the guest-left unsent cover
 

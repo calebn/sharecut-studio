@@ -946,6 +946,27 @@ describe("roomViewModel dock", () => {
     });
   });
 
+  it("tells a guest whose mic stopped how much was kept, and that the rest is missing", () => {
+    expect(
+      roomViewModel(
+        base({
+          role: "guest",
+          people: [host(), guest(JON, { you: true })],
+          phase: {
+            kind: "partly-saved",
+            take: 1,
+            keptSec: 760,
+            takeSec: 902,
+            missingSec: 142,
+          },
+        }),
+      ).dock,
+    ).toEqual({
+      kind: "done",
+      text: "Saved 12:40 of 15:02 to the project. Your mic stopped for 2:22 of take 1.",
+    });
+  });
+
   it("names the host as the host when the room has none to name", () => {
     expect(
       roomViewModel(

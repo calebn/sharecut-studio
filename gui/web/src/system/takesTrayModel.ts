@@ -13,6 +13,7 @@ export type TakeLineInput =
   | { kind: "saving-indeterminate" }
   | { kind: "offline" }
   | { kind: "land-failed" }
+  | { kind: "partly-saved"; keptSec: number; takeSec: number }
   | { kind: "not-recorded" };
 
 export type TakePersonInput = {
@@ -113,6 +114,18 @@ export function takeLine(entry: TakePersonInput): TakeLine {
         detail: "Couldn't add to the timeline",
         retry: true,
       };
+    case "partly-saved":
+      return {
+        ...base,
+        state: "needs-you",
+        detail: [
+          `Kept ${clockText(line.keptSec)} of ${clockText(line.takeSec)}`,
+          clips,
+        ]
+          .filter(Boolean)
+          .join(" · "),
+        retry: false,
+      };
     case "not-recorded":
       return {
         ...base,
@@ -129,6 +142,9 @@ function aggregate(
 ): Pick<TakeRow, "state" | "progress"> {
   if (live) return { state: "running" };
   if (lines.some((line) => line.state === "failed")) return { state: "failed" };
+  if (lines.some((line) => line.state === "needs-you")) {
+    return { state: "needs-you" };
+  }
   const running = lines.filter((line) => line.state === "running");
   if (running.length > 0) {
     if (running.some((line) => line.progress === undefined)) {

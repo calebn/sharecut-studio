@@ -93,7 +93,12 @@ function localKeeperOf(over: Overrides): LocalKeeper {
     settled: true,
     takes: new Map(
       segments > 0
-        ? [[take, { segments, unsent: over.localRecording ?? false }]]
+        ? [
+            [
+              take,
+              { segments, spans: [], unsent: over.localRecording ?? false },
+            ],
+          ]
         : [],
     ),
   };
@@ -631,7 +636,7 @@ describe("GuestRoomApp in the room", () => {
         kind: "read",
         found: true,
         settled: true,
-        takes: new Map([[0, { segments: 1, unsent: true }]]),
+        takes: new Map([[0, { segments: 1, spans: [], unsent: true }]]),
       },
       upload: {
         acked: 3,

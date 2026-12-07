@@ -1,0 +1,124 @@
+import { describe, expect, it } from "vitest";
+import {
+  spansFromMetas,
+  spansFromRows,
+  takeCoverage,
+  takeLengthMs,
+} from "./takeCoverage";
+import type { RecordSnapshot, TakeState } from "./types";
+
+describe("takeCoverage", () => {
+  it("reads one span from the start to the end as full", () => {
+    expect(takeCoverage([{ startMs: 0, durationMs: 60_000 }], 60_000)).toEqual({
+      kind: "full",
+      takeMs: 60_000,
+      keptMs: 60_000,
+    });
+  });
+
+  it("reports a lead-in gap when the first span starts late", () => {
+    expect(
+      takeCoverage([{ startMs: 20_000, durationMs: 40_000 }], 60_000),
+    ).toEqual({
+      kind: "partial",
+      takeMs: 60_000,
+      keptMs: 40_000,
+      gaps: [{ startMs: 0, durationMs: 20_000 }],
+    });
+  });
+
+  it("reports a seam gap between two spans", () => {
+    expect(
+      takeCoverage(
+        [
+          { startMs: 0, durationMs: 30_000 },
+          { startMs: 49_000, durationMs: 11_000 },
+        ],
+        60_000,
+      ),
+    ).toEqual({
+      kind: "partial",
+      takeMs: 60_000,
+      keptMs: 41_000,
+      gaps: [{ startMs: 30_000, durationMs: 19_000 }],
+    });
+  });
+
+  it("reports a tail gap when the last span ends early", () => {
+    expect(takeCoverage([{ startMs: 0, durationMs: 45_000 }], 60_000)).toEqual({
+      kind: "partial",
+      takeMs: 60_000,
+      keptMs: 45_000,
+      gaps: [{ startMs: 45_000, durationMs: 15_000 }],
+    });
+  });
+
+  it("reads seams and edges under 1500 ms as full", () => {
+    expect(
+      takeCoverage(
+        [
+          { startMs: 1_000, durationMs: 29_000 },
+          { startMs: 30_800, durationMs: 28_500 },
+        ],
+        60_000,
+      ),
+    ).toEqual({ kind: "full", takeMs: 60_000, keptMs: 57_500 });
+  });
+
+  it("reads no spans, or only empty ones, as none", () => {
+    expect(takeCoverage([], 60_000)).toEqual({ kind: "none", takeMs: 60_000 });
+    expect(takeCoverage([{ startMs: 0, durationMs: 0 }], 60_000)).toEqual({
+      kind: "none",
+      takeMs: 60_000,
+    });
+  });
+});
+
+describe("spansFromMetas", () => {
+  it("turns samples at 48 kHz into milliseconds from the join offset", () => {
+    expect(
+      spansFromMetas([
+        {
+          sessionId: "s",
+          takeIndex: 0,
+          participantId: "p",
+          segmentIndex: 0,
+          sampleRate: 48_000,
+          joinOffsetMs: 2_000,
+          samplesWritten: 96_000,
+          complete: true,
+        },
+      ]),
+    ).toEqual([{ startMs: 2_000, durationMs: 2_000 }]);
+  });
+});
+
+describe("spansFromRows", () => {
+  it("turns the file size after the 44-byte header into milliseconds", () => {
+    expect(
+      spansFromRows([
+        {
+          participant_id: "p",
+          take_index: 0,
+          segment_index: 0,
+          acked_parts: [],
+          byte_length: 44 + 96 * 3_000,
+          join_offset_ms: 5_000,
+        },
+      ]),
+    ).toEqual([{ startMs: 5_000, durationMs: 3_000 }]);
+  });
+});
+
+describe("takeLengthMs", () => {
+  it("excludes paused time from a stopped take", () => {
+    const take = {
+      take_index: 0,
+      session_start_wall_ms: 1_000,
+      stopped_wall_ms: 101_000,
+      pauses: [{ seq: 0, pause_wall_ms: 31_000, resume_wall_ms: 51_000 }],
+    } as unknown as TakeState;
+    const snapshot = { take_index: 1, state: "stopped" } as RecordSnapshot;
+    expect(takeLengthMs(take, snapshot)).toBe(80_000);
+  });
+});

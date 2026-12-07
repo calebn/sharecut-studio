@@ -17,6 +17,7 @@ import {
   roomAlerts,
 } from "./roomAlerts";
 import { ownTakeSaveLine, type SegmentSave } from "./saveStatus";
+import { takeCoverage, takeLengthMs } from "./takeCoverage";
 import type { RecordParticipant, RecordSnapshot } from "./types";
 import type { KeeperRecoveryActions } from "./upload/useKeeperRecoveryActions";
 import type { LocalKeeper } from "./upload/useLocalKeeper";
@@ -162,9 +163,18 @@ export function guestTakes(
       local.kind === "read" &&
       local.settled &&
       !local.takes.has(take.take_index);
+    const heldTake =
+      local.kind === "read" && local.settled
+        ? local.takes.get(take.take_index)
+        : undefined;
+    const coverage = takeCoverage(
+      heldTake?.spans ?? [],
+      takeLengthMs(take, snapshot),
+    );
+    const partial = heldTake !== undefined && coverage.kind === "partial";
     if (
       open ||
-      !(clipped || notRecorded) ||
+      !(clipped || notRecorded || partial) ||
       !take.consented_participant_ids.includes(me.participant_id)
     ) {
       continue;
@@ -187,10 +197,16 @@ export function guestTakes(
           person: { name: me.display_name, colorIndex },
           line: notRecorded
             ? ({ kind: "not-recorded" } as const)
-            : ownTakeSaveLine(
-                saves.filter((save) => save.take === take.take_index),
-                take.segment_reports?.[me.participant_id],
-              ),
+            : coverage.kind === "partial"
+              ? ({
+                  kind: "partly-saved",
+                  keptSec: Math.round(coverage.keptMs / 1000),
+                  takeSec: Math.round(coverage.takeMs / 1000),
+                } as const)
+              : ownTakeSaveLine(
+                  saves.filter((save) => save.take === take.take_index),
+                  take.segment_reports?.[me.participant_id],
+                ),
           ...(clipped
             ? {
                 clipTimes: clipping.regions.map((region) =>
@@ -211,6 +227,13 @@ export type OwnTakeOutcome =
   | { kind: "saving"; percent?: number }
   | { kind: "failed" }
   | { kind: "saved" }
+  | {
+      kind: "partly-saved";
+      take: number;
+      keptSec: number;
+      takeSec: number;
+      missingSec: number;
+    }
   | { kind: "not-recorded"; take: number };
 
 function uploadStuck(upload: RecordUploadProgress): boolean {
@@ -264,6 +287,22 @@ export function ownTakeOutcome(input: {
     takeCovered(upload, takeIndex, held.segments) &&
     coversLocalTakes(upload, local)
   ) {
+    const state = takes.find((entry) => entry.take_index === takeIndex);
+    const coverage = takeCoverage(
+      held.spans,
+      state ? takeLengthMs(state, snapshot) : 0,
+    );
+    if (coverage.kind === "partial") {
+      const keptSec = Math.round(coverage.keptMs / 1000);
+      const takeSec = Math.round(coverage.takeMs / 1000);
+      return {
+        kind: "partly-saved",
+        take: takeIndex + 1,
+        keptSec,
+        takeSec,
+        missingSec: takeSec - keptSec,
+      };
+    }
     return { kind: "saved" };
   }
   // The upload pass reads the same device store the scan does, so for a device
@@ -336,6 +375,8 @@ export function guestRoomPhase(
     switch (outcome.kind) {
       case "saved":
         return { kind: "saved" };
+      case "partly-saved":
+        return { ...outcome };
       case "not-recorded":
         return { kind: "not-recorded", take: outcome.take };
       case "failed":
@@ -508,7 +549,7 @@ function guestStake(
   if (!device.captureSettled) {
     return "finishing";
   }
-  if (phase.kind === "saved") {
+  if (phase.kind === "saved" || phase.kind === "partly-saved") {
     return "saved";
   }
   return device.keeperActions.download || device.keeperActions.recover
@@ -706,11 +747,13 @@ export function guestCovers(source: CoverSource): CoverProps | null {
       title: "You left the room",
       children: finishing
         ? "Finishing your full-quality recording… Keep this page open."
-        : source.stake === "saved"
-          ? `Your recording is saved to ${host}'s project. You can close this page.`
-          : source.outcome?.kind === "not-recorded"
-            ? `Take ${source.outcome.take} wasn't recorded on this device, so nothing from it reached ${host}'s project. Let ${host} know.`
-            : "You can close this page.",
+        : source.outcome?.kind === "partly-saved"
+          ? `Take ${source.outcome.take} is saved to ${host}'s project, but ${clockText(source.outcome.missingSec)} of it is missing. You can close this page.`
+          : source.stake === "saved"
+            ? `Your recording is saved to ${host}'s project. You can close this page.`
+            : source.outcome?.kind === "not-recorded"
+              ? `Take ${source.outcome.take} wasn't recorded on this device, so nothing from it reached ${host}'s project. Let ${host} know.`
+              : "You can close this page.",
       primary:
         source.onRetry && !finishing
           ? { label: "Join again", onClick: source.onRetry }
@@ -762,6 +805,8 @@ export function ownSaving(outcome: OwnTakeOutcome | null): RoomSaving | null {
       return null;
     case "saved":
       return "saved";
+    case "partly-saved":
+      return "partly-saved";
     case "failed":
       return "failed";
     case "not-recorded":
@@ -810,7 +855,8 @@ export function guestCoverProps(
   // holds (a copy kept for the reclaim grace after a download) is a duplicate.
   const hasLocalCopy =
     (room.snapshot?.take_index ?? room.keeperIdentity?.takeIndex ?? -1) >= 0 &&
-    !(options.outcome?.kind === "saved") &&
+    options.outcome?.kind !== "saved" &&
+    options.outcome?.kind !== "partly-saved" &&
     (room.localRecording || (room.local.kind !== "read" && room.recordedHere));
   const keeperActions = hasLocalCopy
     ? room.keeperActions
