@@ -395,6 +395,8 @@ function ProjectMenu({
 /** The header width (rem) at and under which its right side gives way (system.css). */
 const RIGHT_SIDE_MIN_REM = 20;
 
+const PHONE_RIGHT_FOLD_REM = 36;
+
 /**
  * Whether the header is too narrow for its right side. The side is not
  * rendered then, so a control the layout hides is not left in the tree.
@@ -402,8 +404,12 @@ const RIGHT_SIDE_MIN_REM = 20;
  * dynamic style/class updates, or font load) so `rightGivesWay` never goes
  * stale when the header's pixel width stays fixed.
  */
-function useNarrowHeader(host: RefObject<HTMLElement | null>): boolean {
+function useNarrowHeader(host: RefObject<HTMLElement | null>): {
+  narrow: boolean;
+  phoneFold: boolean;
+} {
   const [narrow, setNarrow] = useState(false);
+  const [phoneFold, setPhoneFold] = useState(false);
   const observedWidthRef = useRef(0);
   const rem = useRem(host);
 
@@ -416,6 +422,11 @@ function useNarrowHeader(host: RefObject<HTMLElement | null>): boolean {
       const width = domWidth > 0 ? domWidth : observedWidthRef.current;
       const next = width > 0 && width <= RIGHT_SIDE_MIN_REM * rootFontPx();
       setNarrow((prev) => (prev === next ? prev : next));
+      const fold =
+        width > 0 &&
+        document.documentElement.dataset.shell === "phone" &&
+        width <= PHONE_RIGHT_FOLD_REM * rootFontPx();
+      setPhoneFold((prev) => (prev === fold ? prev : fold));
     },
     [host],
   );
@@ -450,7 +461,7 @@ function useNarrowHeader(host: RefObject<HTMLElement | null>): boolean {
     };
   }, [measure]);
 
-  return narrow;
+  return { narrow, phoneFold };
 }
 
 /**
@@ -494,10 +505,11 @@ export function AppHeader({
   // Inviting is the host's: a link of any role cannot share the project.
   const canInvite = !guest;
   const host = useRef<HTMLElement>(null);
-  const narrow = useNarrowHeader(host);
+  const { narrow, phoneFold } = useNarrowHeader(host);
   useStageLabelFit(host);
   const editorOnPhone = guestCanEdit && guest.compact === true;
   const rightGivesWay = narrow || compact || editorOnPhone;
+  const rightFolded = rightGivesWay || (phoneFold && !guest);
   // What the right side holds moves into the Stage menu while it gives way, so
   // a link with no Project menu (a Viewer or Commenter) keeps Follow and search.
   const extras = rightGivesWay ? (
@@ -534,6 +546,7 @@ export function AppHeader({
       <div
         className="sys-app-header"
         data-player-history={historyInPlayer || undefined}
+        data-right-folded={rightFolded || undefined}
         data-project-unavailable={
           (save?.state === "failed" &&
             save.failure === "project-unavailable") ||
@@ -600,8 +613,8 @@ export function AppHeader({
             <StageBar {...stages} />
           </div>
         ) : null}
-        <div className="sys-header-right">
-          {rightGivesWay ? null : (
+        {rightFolded ? null : (
+          <div className="sys-header-right">
             <>
               {peopleSlot ? (
                 <div className="sys-header-people-slot">{peopleSlot}</div>
@@ -638,8 +651,8 @@ export function AppHeader({
               ) : null}
               <VerbButton verb="palette" onClick={onPalette} />
             </>
-          )}
-        </div>
+          </div>
+        )}
       </div>
     </header>
   );

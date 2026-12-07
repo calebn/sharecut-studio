@@ -1670,6 +1670,106 @@ describe("AppHeader at 20 rem and under", () => {
   });
 });
 
+describe("AppHeader on a phone host folds its right side in every save state", () => {
+  function mockWidth(width: number) {
+    const box = (w: number) =>
+      ({
+        x: 0,
+        y: 0,
+        left: 0,
+        top: 0,
+        right: w,
+        bottom: 44,
+        width: w,
+        height: 44,
+        toJSON: () => ({}),
+      }) as DOMRect;
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
+      function rect(this: Element) {
+        return this.classList.contains("sys-app-header-host")
+          ? box(width)
+          : box(0);
+      },
+    );
+  }
+
+  const FAILED = { state: "failed", failure: "unreadable" } as const;
+
+  beforeEach(() => {
+    stubResizeObserver();
+    mockWidth(360);
+    document.documentElement.style.fontSize = "16px";
+    document.documentElement.dataset.shell = "phone";
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    document.documentElement.style.fontSize = "";
+    delete document.documentElement.dataset.shell;
+  });
+
+  it.each([
+    ["saved", SAVE],
+    ["failed", FAILED],
+  ])(
+    "renders no Invite or search button for a host while %s, and the Project menu has both",
+    async (_name, save) => {
+      const user = userEvent.setup();
+      const { container } = render(
+        <AppHeader
+          title="Episode 14"
+          save={save}
+          onInvite={vi.fn()}
+          onPalette={vi.fn()}
+          onRename={vi.fn()}
+          onMenuCommand={vi.fn()}
+        />,
+      );
+      expect(screen.queryByRole("button", { name: "Invite" })).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Search commands and people" }),
+      ).toBeNull();
+      expect(screen.queryByRole("button", { name: "Palette" })).toBeNull();
+      expect(container.querySelector(".sys-header-right")).toBeNull();
+      expect(container.querySelector(".sys-app-header")).toHaveAttribute(
+        "data-right-folded",
+      );
+      await user.click(screen.getByRole("button", { name: /Episode 14/ }));
+      expect(screen.getByRole("menuitem", { name: "Invite" })).toBeVisible();
+      expect(
+        screen.getByRole("menuitem", { name: "Search commands and people" }),
+      ).toBeVisible();
+    },
+  );
+
+  it("keeps a guest link's search button at the same width", () => {
+    render(
+      <AppHeader
+        title="Episode 14"
+        save={SAVE}
+        guest={{ version: "v3", role: "viewer" }}
+        onPalette={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Palette" })).toBeVisible();
+  });
+
+  it("keeps the right side with no phone shell at the same width", () => {
+    delete document.documentElement.dataset.shell;
+    render(
+      <AppHeader
+        title="Episode 14"
+        save={SAVE}
+        onInvite={vi.fn()}
+        onPalette={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Invite" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Palette" })).toBeVisible();
+  });
+});
+
 describe("AppHeader at 150% and 200% root text size", () => {
   afterEach(() => {
     vi.restoreAllMocks();

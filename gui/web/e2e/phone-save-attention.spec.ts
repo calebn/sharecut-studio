@@ -80,9 +80,14 @@ test.describe("phone save attention", () => {
     await expect(page.getByRole("main", { name: "Review" })).toBeVisible();
   });
 
-  test("the Palette stays tappable while Saved", async ({ page }) => {
+  test("the Palette stays tappable from the Project menu while Saved", async ({
+    page,
+  }) => {
     await openPhone(page, { failed: false });
-    await page.getByRole("button", { name: /^Palette\b/ }).tap();
+    await page.locator(".sys-header-project").tap();
+    await page
+      .getByRole("menuitem", { name: "Search commands and people" })
+      .tap();
     await expect(
       page.getByRole("dialog", { name: "Commands and shortcuts" }),
     ).toBeVisible();
@@ -405,6 +410,82 @@ test.describe("The save light is a 44 px button on a phone", () => {
       );
     });
   }
+});
+
+const titleWidth = (page: Page) =>
+  page.locator(".sys-header-project .sys-header-title").evaluate((el) => {
+    el.textContent = "A project name long enough to fill every pixel it gets";
+    return el.clientWidth;
+  });
+
+const pageScrolls = (page: Page) =>
+  page.evaluate(
+    () =>
+      document.documentElement.scrollWidth >
+      document.documentElement.clientWidth,
+  );
+
+const menuWidth = (page: Page) =>
+  page
+    .locator(".sys-header-menu")
+    .evaluate((el) => el.getBoundingClientRect().width);
+
+for (const { width, height } of [
+  { width: 360, height: 800 },
+  { width: 390, height: 844 },
+]) {
+  test.describe(`A phone host header at ${width}x${height}`, () => {
+    test.use({
+      viewport: { width, height },
+      isMobile: true,
+      hasTouch: true,
+    });
+
+    test("keeps the project name 120 px wide, the same saved and failed", async ({
+      page,
+      context,
+    }) => {
+      await openPhone(page, { failed: false });
+      const saved = await titleWidth(page);
+      const other = await context.newPage();
+      await openPhone(other, { failed: true });
+      const failed = await titleWidth(other);
+      expect(saved).toBeGreaterThanOrEqual(120);
+      expect(failed).toBe(saved);
+      for (const view of [page, other]) {
+        await expect(view.locator(".sys-header-right")).toHaveCount(0);
+        expect(await pageScrolls(view)).toBe(false);
+      }
+    });
+  });
+}
+
+test.describe("A phone host header at 320x568 and 32 px text", () => {
+  test.use({
+    viewport: { width: 320, height: 568 },
+    isMobile: true,
+    hasTouch: true,
+  });
+
+  test("does not scroll and keeps the 6rem layout, saved and failed", async ({
+    page,
+    context,
+  }) => {
+    await openPhone(page, { failed: false, rootPx: 32 });
+    const saved = await titleWidth(page);
+    const other = await context.newPage();
+    await openPhone(other, { failed: true, rootPx: 32 });
+    const failed = await titleWidth(other);
+    expect(failed).toBe(saved);
+    for (const view of [page, other]) {
+      expect(await menuWidth(view)).toBeGreaterThanOrEqual(6 * 32);
+      expect(await pageScrolls(view)).toBe(false);
+      const header = await view
+        .locator(".sys-app-header-host")
+        .evaluate((el) => el.scrollWidth > el.clientWidth);
+      expect(header).toBe(false);
+    }
+  });
 });
 
 test.describe("The popover's actions are 44 px with a fine pointer", () => {
