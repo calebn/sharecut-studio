@@ -1,0 +1,33 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from podcast_mcp.edits.chapter_rules import chapter_edit_refusal, chapter_name
+from podcast_mcp.models import ChapterMarker
+
+GOLDEN: dict[str, Any] = json.loads(
+    (Path(__file__).parent / "fixtures" / "feed" / "chapter_rules.json").read_text(encoding="utf-8")
+)
+CHAPTERS = [ChapterMarker(time=row["at"], title=row["title"]) for row in GOLDEN["chapters"]]
+INDEX = {row["id"]: index for index, row in enumerate(GOLDEN["chapters"])}
+
+
+@pytest.mark.parametrize("case", GOLDEN["cases"], ids=lambda case: case["name"])
+def test_chapter_rules_golden(case: dict[str, Any]) -> None:
+    index = None if case["id"] is None else INDEX[case["id"]]
+    refusal = chapter_edit_refusal(CHAPTERS, float(case["at"]), case["title"], index=index)
+    if case["refused"] is None:
+        assert refusal is None
+    else:
+        assert refusal is not None
+        assert refusal.code == case["refused"]["code"]
+        assert str(refusal) == case["refused"]["message"]
+
+
+def test_chapter_name_of_a_blank_title_is_a_chapter() -> None:
+    assert chapter_name(ChapterMarker(time=1.0, title="  ")) == "A chapter"
+    assert chapter_name(ChapterMarker(time=1.0, title=" Intro ")) == "Intro"

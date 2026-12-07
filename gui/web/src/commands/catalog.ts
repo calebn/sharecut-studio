@@ -1139,7 +1139,7 @@ export const COMMANDS: Record<string, CommandDef> = {
     keywords: ["marker", "chapters", "section"],
     when: "hostProjectLoaded",
     notes:
-      "Args: { atTime?: number, title?: string } → chapter at that time, else the playhead. An explicit title is trimmed and must be nonempty; absent titles are generated from the time. Inline naming and menus share one pending add and project lifetime. Host only.",
+      "Args: { atTime?: number, title?: string } → chapter at that time, else the playhead; absent titles are Chapter N. Refuses a blank title or a second another chapter starts in (selects that chapter). In Deliver, with no args, runs the stage's Add. Host only.",
   },
   "envelope.addPoint": {
     id: "envelope.addPoint",

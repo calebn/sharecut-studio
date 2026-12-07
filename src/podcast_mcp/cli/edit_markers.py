@@ -9,6 +9,7 @@ from typing import Any
 import typer
 
 import podcast_mcp.services.document_sync as document_sync
+from podcast_mcp.edits.chapter_rules import chapter_update_payload
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import EditService, TimelineService
 from podcast_mcp.util.coded_error import CodedValueError
@@ -106,6 +107,25 @@ def edit_add_chapter_cmd(
     typer.echo(json.dumps(result, indent=2))
 
 
+def edit_update_chapter_cmd(
+    project: Path = typer.Option(..., "--project"),
+    title: str = typer.Option(..., "--title", help="Title of the chapter to change."),
+    at_time: float | None = typer.Option(
+        None, "--at-time", help="Its start in timeline seconds, when two chapters share the title."
+    ),
+    new_title: str | None = typer.Option(None, "--new-title"),
+    new_time: float | None = typer.Option(
+        None, "--new-time", help="New start in timeline seconds."
+    ),
+) -> None:
+    chapters = ProjectWorkspace.open(project).project.chapters
+    payload = chapter_update_payload(chapters, title, at_time, new_title, new_time)
+    result = document_sync.submit_host_command_result(
+        project, "UpdateChapter", payload, client_id="cli"
+    )
+    typer.echo(json.dumps(result, indent=2))
+
+
 def edit_remove_chapter_cmd(
     project: Path = typer.Option(..., "--project"),
     title: str = typer.Option(..., "--title"),
@@ -131,5 +151,9 @@ def register_marker_commands(edit_app: typer.Typer) -> None:
     edit_app.command("list-envelope")(edit_list_envelope_cmd)
     edit_app.command("duck")(edit_duck_cmd)
     edit_app.command("add-chapter")(edit_add_chapter_cmd)
+    edit_app.command(
+        "update-chapter",
+        help="Rename or retime one chapter. Refuses a blank title or a second another chapter starts in.",
+    )(edit_update_chapter_cmd)
     edit_app.command("remove-chapter")(edit_remove_chapter_cmd)
     edit_app.command("list-chapters")(edit_list_chapters_cmd)

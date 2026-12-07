@@ -365,6 +365,42 @@ describe("Deliver host write-back through the command queue", () => {
     ]);
   });
 
+  it("says a chapter refusal from the server and keeps the edit unsaved", async () => {
+    wire.post.mockImplementation(
+      async (_path: string, body: { type: string }) =>
+        body.type === "AddChapter"
+          ? {
+              ok: false,
+              status: 400,
+              failure: new ApiError(
+                "Late already starts at 5:00",
+                "chapter_time_taken",
+                400,
+              ),
+            }
+          : answer(body as Parameters<typeof answer>[0]),
+    );
+    const said: string[] = [];
+    const stop = useDawStore.subscribe((state, previous) => {
+      if (state.statusAnnouncementSeq !== previous.statusAnnouncementSeq)
+        said.push(state.statusAnnouncement);
+    });
+    try {
+      render(<DeliverStage />);
+      await userEvent.click(
+        screen.getByRole("button", { name: /Add at playhead/ }),
+      );
+      await waitFor(() =>
+        expect(said).toContain("Late already starts at 5:00"),
+      );
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "Could not save your changes",
+      );
+    } finally {
+      stop();
+    }
+  });
+
   it("retitles a chapter in one command, not one per key", async () => {
     render(<DeliverStage />);
     const title = screen.getByRole("textbox", { name: "Title of Middle" });

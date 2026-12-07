@@ -6,16 +6,20 @@ import { useDaw } from "../../state/useDaw";
 import { InlineEdit } from "../../system/InlineEdit";
 import type { InspectorSection } from "../../system/InspectorSheet";
 import { ScrubField } from "../../system/ScrubField";
+import { formatClock } from "../../system/seconds";
 import type { Selection } from "../../types/project";
+import { chapterEditRefusal, timedChapters } from "../../utils/chapterRules";
+import { toastCopy } from "../../utils/toastCatalog";
 import { note } from "./sheetNote";
 
 export function useChapterSections(
   selection: Selection,
 ): readonly InspectorSection[] | null {
-  const { projectPath, duration, followChapter } = useDaw((s) => ({
+  const { projectPath, duration, followChapter, markers } = useDaw((s) => ({
     projectPath: s.projectPath,
     duration: s.project?.timeline_duration_sec ?? 0,
     followChapter: s.followChapter,
+    markers: s.project?.chapters,
   }));
   const chapter = selection?.kind === "chapter" ? selection : null;
   const savingId = useId();
@@ -33,6 +37,22 @@ export function useChapterSections(
 
   const save = async (nextTime: number, nextTitle: string) => {
     if (nextTime === time && nextTitle === title) return;
+    const chapters = timedChapters(markers ?? []);
+    const index = chapters.findIndex(
+      (c) => c.title === title && Math.abs(c.at - time) < 1e-6,
+    );
+    const refusal =
+      index >= 0
+        ? chapterEditRefusal(chapters, {
+            id: String(index),
+            at: nextTime,
+            title: nextTitle,
+          })
+        : undefined;
+    if (refusal) {
+      setError(refusal.message);
+      return;
+    }
     await run(async () => {
       await updateChapter(projectPath, time, title, nextTime, nextTitle);
       followChapter(chapter, {
@@ -47,7 +67,7 @@ export function useChapterSections(
     const next = text.trim();
     if (next === title) return;
     if (!next) {
-      setError("Title cannot be empty");
+      setError(toastCopy("chapters.needsTitle", title.trim()));
       return false;
     }
     void save(time, next);
@@ -81,9 +101,10 @@ export function useChapterSections(
             <ScrubField
               label="Time"
               value={time}
+              format={formatClock}
               unit="s"
-              step={0.01}
-              decimals={2}
+              step={0.1}
+              decimals={3}
               min={0}
               max={duration > 0 ? duration : undefined}
               skipUnchanged

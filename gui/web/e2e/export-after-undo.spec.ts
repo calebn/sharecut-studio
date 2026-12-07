@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { AUTO_MIX_PREF_KEY } from "../src/hooks/autoMixPref";
+import { liveLog, recordLiveLog } from "./liveLog";
 import { withShareableProject } from "./shareableProject";
 import { deliverPage, startExport } from "./stageNav";
 
@@ -9,34 +10,7 @@ test("Export started right after Undo waits for the mix rebuild and finishes", a
   await page.addInitScript((key) => {
     window.localStorage.setItem(key, "on");
   }, AUTO_MIX_PREF_KEY);
-  await page.addInitScript(() => {
-    const spoken: string[] = [];
-    (window as unknown as { __liveLog: string[] }).__liveLog = spoken;
-    let bound: Element | null = null;
-    let observer: MutationObserver | null = null;
-    const bind = () => {
-      const region = document.querySelector(
-        '.stage-frame > [role="status"][aria-live="polite"][aria-atomic="true"]',
-      );
-      if (!region || region === bound) return;
-      observer?.disconnect();
-      bound = region;
-      observer = new MutationObserver(() => {
-        const text = region.textContent?.trim();
-        if (text) spoken.push(text);
-      });
-      observer.observe(region, {
-        childList: true,
-        characterData: true,
-        subtree: true,
-      });
-    };
-    new MutationObserver(bind).observe(document, {
-      childList: true,
-      subtree: true,
-    });
-    bind();
-  });
+  await recordLiveLog(page);
   await withShareableProject(async (projectPath) => {
     const pathParam = encodeURIComponent(projectPath);
     await page.goto(`/?project=${pathParam}`);
@@ -87,10 +61,7 @@ test("Export started right after Undo waits for the mix rebuild and finishes", a
     await expect(deliver).not.toContainText(/Export failed|pipeline-slot/);
     expect(exportStatuses).toEqual([200]);
 
-    const heard = () =>
-      page.evaluate(
-        () => (window as unknown as { __liveLog: string[] }).__liveLog,
-      );
+    const heard = () => liveLog(page);
     await expect
       .poll(async () => (await heard()).some((line) => /Exported/.test(line)))
       .toBe(true);

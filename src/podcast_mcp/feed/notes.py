@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import html
-import math
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -17,6 +16,7 @@ from podcast_mcp.feed.model import (
     Transcript,
 )
 from podcast_mcp.feed.urls import hosted_url, stem_of
+from podcast_mcp.util.chapter_clock import chapter_clock
 
 INTRO_KEY = "item.intro"
 NOTES_KEY = "item.notes"
@@ -25,10 +25,7 @@ MEDIA_URL_KEY = "channel.mediaUrl"
 
 def clock(seconds: float) -> str:
     """``M:SS``, or ``H:MM:SS`` from an hour on, for a chapter start."""
-    total = math.floor(max(0.0, seconds) * 10 + 0.5) // 10
-    hours, rest = divmod(total, 3600)
-    minutes, secs = divmod(rest, 60)
-    return f"{hours}:{minutes:02}:{secs:02}" if hours else f"{minutes}:{secs:02}"
+    return chapter_clock(seconds)
 
 
 _ILLEGAL = re.compile("[^\t\n\r -\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")

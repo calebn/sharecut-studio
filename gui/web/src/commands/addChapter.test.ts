@@ -3,7 +3,9 @@ import * as api from "../api";
 import { useDawStore } from "../state/dawStore";
 import { deferred } from "../test/deferred";
 import { minimalProject } from "../test/fixtures";
-import type { HistoryEntryId } from "../types/project";
+import type { ChapterMarker, HistoryEntryId } from "../types/project";
+import { ApiError } from "../utils/apiError";
+import { mountDeliverChapterAdd } from "./deliverChapterAdd";
 import { clearRegisteredCommands, execute } from "./execute";
 import { registerDawCommands } from "./register";
 
@@ -11,6 +13,13 @@ vi.mock("../api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../api")>();
   return { ...actual, addChapter: vi.fn() };
 });
+
+function withChapters(chapters: ChapterMarker[]): void {
+  useDawStore.getState().hydrate("/tmp/p.json", {
+    ...minimalProject(),
+    chapters,
+  });
+}
 
 describe("edit.addChapter", () => {
   beforeEach(() => {
@@ -27,24 +36,109 @@ describe("edit.addChapter", () => {
     expect(api.addChapter).not.toHaveBeenCalled();
   });
 
-  it("adds a chapter titled from the playhead and selects it", async () => {
-    vi.mocked(api.addChapter).mockResolvedValue(null);
+  it("adds Chapter N at the playhead, selects it and offers Undo", async () => {
+    vi.mocked(api.addChapter).mockResolvedValue("h1" as HistoryEntryId);
     useDawStore.getState().setPlayheadSec(12.34);
     const result = await execute("edit.addChapter", {}, { skipWhen: true });
     expect(result).toEqual({ status: "ok" });
     expect(api.addChapter).toHaveBeenCalledWith(
       "/tmp/p.json",
       12.34,
-      "Chapter 12.3s",
+      "Chapter 1",
     );
     expect(useDawStore.getState().selection).toEqual({
       kind: "chapter",
-      id: "Chapter 12.3s",
+      id: "Chapter 1",
       time: 12.34,
     });
     expect(useDawStore.getState().statusAnnouncement).toBe(
-      "Chapter added at 12.3s",
+      "Added Chapter 1 at 0:12",
     );
+    expect(useDawStore.getState().feedbackToast).toMatchObject({
+      message: "Added Chapter 1 at 0:12",
+      tone: "status",
+    });
+    expect(useDawStore.getState().feedbackToast?.undo).toBeTruthy();
+  });
+
+  it("numbers past a title another chapter already has", async () => {
+    vi.mocked(api.addChapter).mockResolvedValue(null);
+    withChapters([
+      { time: 1, title: "Intro" },
+      { time: 30, title: "Chapter 3" },
+    ]);
+    useDawStore.getState().setPlayheadSec(60);
+    await execute("edit.addChapter", {}, { skipWhen: true });
+    expect(api.addChapter).toHaveBeenCalledWith("/tmp/p.json", 60, "Chapter 4");
+  });
+
+  it("refuses a second another chapter starts in and selects that chapter", async () => {
+    withChapters([{ time: 12.1, title: "Cold open" }]);
+    useDawStore.getState().setPlayheadSec(12.6);
+    const result = await execute("edit.addChapter", {}, { skipWhen: true });
+    expect(result).toEqual({
+      status: "disabled",
+      reason: "Cold open already starts at 0:12",
+      told: true,
+    });
+    expect(api.addChapter).not.toHaveBeenCalled();
+    expect(useDawStore.getState().statusAnnouncement).toBe(
+      "Cold open already starts at 0:12",
+    );
+    expect(useDawStore.getState().feedbackToast).toMatchObject({
+      tone: "status",
+    });
+    expect(useDawStore.getState().selection).toEqual({
+      kind: "chapter",
+      id: "Cold open",
+      time: 12.1,
+    });
+    expect(useDawStore.getState().chapterAddPending).toBe(false);
+  });
+
+  it.each(["", "   ", null, 7, undefined])(
+    "refuses explicit invalid title %s before any request",
+    async (title) => {
+      const result = await execute(
+        "edit.addChapter",
+        { title },
+        { skipWhen: true },
+      );
+      expect(result).toEqual({
+        status: "disabled",
+        reason: "A chapter needs a title",
+        told: true,
+      });
+      expect(api.addChapter).not.toHaveBeenCalled();
+      expect(useDawStore.getState().chapterAddPending).toBe(false);
+      expect(useDawStore.getState().statusAnnouncement).toBe(
+        "A chapter needs a title",
+      );
+    },
+  );
+
+  it("says the server's chapter refusal as is, with no failed prefix or error tone", async () => {
+    vi.mocked(api.addChapter).mockRejectedValue(
+      new ApiError(
+        "Cold open already starts at 0:12",
+        "chapter_time_taken",
+        400,
+      ),
+    );
+    useDawStore.getState().setPlayheadSec(12.5);
+    const result = await execute("edit.addChapter", {}, { skipWhen: true });
+    expect(result).toEqual({
+      status: "disabled",
+      reason: "Cold open already starts at 0:12",
+      told: true,
+    });
+    expect(useDawStore.getState().statusAnnouncement).toBe(
+      "Cold open already starts at 0:12",
+    );
+    expect(useDawStore.getState().feedbackToast).toMatchObject({
+      tone: "status",
+    });
+    expect(useDawStore.getState().chapterAddPending).toBe(false);
   });
 
   it("is single-flight: a second call while one is in flight is disabled", async () => {
@@ -63,7 +157,7 @@ describe("edit.addChapter", () => {
     expect(useDawStore.getState().chapterAddPending).toBe(false);
   });
 
-  it("announces and reports the failure, clearing chapterAddPending", async () => {
+  it("announces and reports another failure, clearing chapterAddPending", async () => {
     vi.mocked(api.addChapter).mockRejectedValue(new Error("locked"));
     const result = await execute("edit.addChapter", {}, { skipWhen: true });
     expect(result).toEqual({
@@ -91,10 +185,7 @@ describe("edit.addChapter", () => {
 
     expect(useDawStore.getState().projectPath).toBe("/tmp/other.json");
     expect(useDawStore.getState().selection).toBeNull();
-    expect(useDawStore.getState().statusAnnouncement).not.toContain(
-      "Chapter added",
-    );
-    // The new project's own pending flag is left alone by the stale settle.
+    expect(useDawStore.getState().statusAnnouncement).not.toContain("Added");
     expect(useDawStore.getState().chapterAddPending).toBe(true);
   });
 
@@ -120,16 +211,6 @@ describe("edit.addChapter", () => {
     expect(useDawStore.getState().chapterAddPending).toBe(true);
   });
 
-  it("builds the title from the current playhead time", async () => {
-    vi.mocked(api.addChapter).mockResolvedValue(null);
-    useDawStore.getState().setPlayheadSec(0);
-    await execute("edit.addChapter", {}, { skipWhen: true });
-    expect(api.addChapter).toHaveBeenLastCalledWith(
-      "/tmp/p.json",
-      0,
-      "Chapter 0.0s",
-    );
-  });
   it("uses a trimmed explicit title at the requested time", async () => {
     vi.mocked(api.addChapter).mockResolvedValue(null);
     await execute(
@@ -147,18 +228,56 @@ describe("edit.addChapter", () => {
       id: "Opening",
       time: 7,
     });
+    expect(useDawStore.getState().statusAnnouncement).toBe(
+      "Added Opening at 0:07",
+    );
   });
 
-  it.each(["", "   ", null, 7, undefined])(
-    "rejects explicit invalid title %s before side effects",
-    async (title) => {
-      const before = useDawStore.getState().statusAnnouncement;
-      expect(
-        await execute("edit.addChapter", { title }, { skipWhen: true }),
-      ).toEqual({ status: "disabled", reason: "Chapter name is required" });
-      expect(api.addChapter).not.toHaveBeenCalled();
-      expect(useDawStore.getState().chapterAddPending).toBe(false);
-      expect(useDawStore.getState().statusAnnouncement).toBe(before);
-    },
-  );
+  describe("in Deliver", () => {
+    beforeEach(() => {
+      useDawStore.setState({ stage: "deliver" });
+    });
+
+    it("runs the stage's own Add when it is mounted and no args are given", async () => {
+      const adder = vi.fn();
+      const unmount = mountDeliverChapterAdd(adder);
+      try {
+        expect(
+          await execute("edit.addChapter", {}, { skipWhen: true }),
+        ).toEqual({ status: "ok" });
+        expect(adder).toHaveBeenCalledOnce();
+        expect(api.addChapter).not.toHaveBeenCalled();
+      } finally {
+        unmount();
+      }
+    });
+
+    it("takes the command path for an explicit time", async () => {
+      vi.mocked(api.addChapter).mockResolvedValue(null);
+      const adder = vi.fn();
+      const unmount = mountDeliverChapterAdd(adder);
+      try {
+        await execute("edit.addChapter", { atTime: 40 }, { skipWhen: true });
+        expect(adder).not.toHaveBeenCalled();
+        expect(api.addChapter).toHaveBeenCalledWith(
+          "/tmp/p.json",
+          40,
+          "Chapter 1",
+        );
+      } finally {
+        unmount();
+      }
+    });
+
+    it("takes the command path when no stage Add is mounted", async () => {
+      vi.mocked(api.addChapter).mockResolvedValue(null);
+      useDawStore.getState().setPlayheadSec(3);
+      await execute("edit.addChapter", {}, { skipWhen: true });
+      expect(api.addChapter).toHaveBeenCalledWith(
+        "/tmp/p.json",
+        3,
+        "Chapter 1",
+      );
+    });
+  });
 });

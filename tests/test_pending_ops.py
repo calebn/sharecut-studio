@@ -428,7 +428,7 @@ def test_validation_refuses_invalid_inputs_without_mutating_project(tmp_path: Pa
     project = ws.project
 
     # Chapter validation
-    with pytest.raises(CodedValueError, match="non-empty"):
+    with pytest.raises(CodedValueError, match="A chapter needs a title"):
         propose_chapter(project, time=1.0, title="   ")
     with pytest.raises(CodedValueError, match=">= 0"):
         propose_chapter(project, time=-1.0, title="Bad")

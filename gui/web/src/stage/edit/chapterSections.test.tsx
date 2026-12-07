@@ -6,6 +6,8 @@ import { shareProjectKey } from "../../shareMode";
 import { useDawStore } from "../../state/dawStore";
 import { expectNoA11yViolations } from "../../test/a11y";
 import { minimalProject } from "../../test/fixtures";
+import type { ChapterMarker } from "../../types/project";
+import { ApiError } from "../../utils/apiError";
 import { SectionsBody } from "./SectionsBody";
 
 vi.mock("../../api", async (importOriginal) => ({
@@ -13,14 +15,19 @@ vi.mock("../../api", async (importOriginal) => ({
   updateChapter: vi.fn(async () => undefined),
 }));
 
-function open(hydrateAs: "host" | "share" = "host") {
+function open(
+  hydrateAs: "host" | "share" = "host",
+  chapters: ChapterMarker[] = [{ time: 5, title: "Opening" }],
+  selected: { id: string; time: number } = { id: "Opening", time: 5 },
+) {
+  const project = { ...minimalProject(), chapters };
   if (hydrateAs === "share")
     useDawStore
       .getState()
-      .hydrate(shareProjectKey("tok"), minimalProject(), "edit", ["edit"]);
-  else useDawStore.getState().hydrate("/tmp/p.json", minimalProject());
+      .hydrate(shareProjectKey("tok"), project, "edit", ["edit"]);
+  else useDawStore.getState().hydrate("/tmp/p.json", project);
   useDawStore.setState({
-    selection: { kind: "chapter", id: "Opening", time: 5 },
+    selection: { kind: "chapter", ...selected },
   });
   return render(<SectionsBody withRange={false} />);
 }
@@ -107,7 +114,7 @@ describe("chapter content", () => {
     await user.clear(title);
     await user.tab();
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Title cannot be empty",
+      "A chapter needs a title. Kept Opening",
     );
     expect(updateChapter).not.toHaveBeenCalled();
     expect(title).toHaveValue("Opening");
@@ -339,9 +346,9 @@ describe("chapter content", () => {
     expect(updateChapter).toHaveBeenCalledTimes(2);
     expect(updateChapter).toHaveBeenLastCalledWith(
       "/tmp/p.json",
-      5.01,
+      5.1,
       "Opening",
-      5.01,
+      5.1,
       "Interview",
     );
   });
@@ -390,5 +397,60 @@ describe("chapter content", () => {
     );
     await act(async () => fail(new Error("Save failed")));
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("refuses a retime into a second another chapter starts in", async () => {
+    open("host", [
+      { time: 5, title: "Opening" },
+      { time: 12.2, title: "Interview" },
+    ]);
+    await typeScrub("Time", "12.7");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Interview already starts at 0:12",
+    );
+    expect(updateChapter).not.toHaveBeenCalled();
+    expect(screen.getByRole("spinbutton", { name: "Time" })).toHaveAttribute(
+      "aria-valuetext",
+      "0:05.0",
+    );
+  });
+
+  it("moves a chapter inside its own second", async () => {
+    open("host", [
+      { time: 5, title: "Opening" },
+      { time: 12.2, title: "Interview" },
+    ]);
+    await typeScrub("Time", "5.4");
+    expect(updateChapter).toHaveBeenCalledExactlyOnceWith(
+      "/tmp/p.json",
+      5,
+      "Opening",
+      5.4,
+      "Opening",
+    );
+  });
+
+  it("shows the server's chapter refusal as is", async () => {
+    vi.mocked(updateChapter).mockRejectedValueOnce(
+      new ApiError(
+        "Interview already starts at 0:12",
+        "chapter_time_taken",
+        400,
+      ),
+    );
+    open();
+    await typeScrub("Time", "12.5");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Interview already starts at 0:12",
+    );
+  });
+
+  it("shows the time as a clock", () => {
+    open("host", [{ time: 12.3, title: "Opening" }], {
+      id: "Opening",
+      time: 12.3,
+    });
+    const time = screen.getByRole("spinbutton", { name: "Time" });
+    expect(time).toHaveAttribute("aria-valuetext", "0:12.3");
   });
 });

@@ -4,6 +4,7 @@ import { formatCutsSaved } from "../../system/seconds";
 import type { LoudnessId } from "../../types/pipeline";
 import type { StageId } from "../../types/stage";
 import type { ModelNeeded } from "../../utils/apiError";
+import { nextChapterTitle } from "../../utils/chapterRules";
 import { type ClipWord, normaliseWords } from "./clipTrim";
 
 export type FormatId = string;
@@ -550,10 +551,9 @@ export function addChapterAt(
   at: number,
   id: string,
 ): Chapter[] {
-  const taken = new Set(chapters.map((c) => c.title));
-  let number = chapters.length + 1;
-  while (taken.has(`Chapter ${number}`)) number += 1;
-  return [...chapters, { id, at, title: `Chapter ${number}` }].sort(byTime);
+  return [...chapters, { id, at, title: nextChapterTitle(chapters) }].sort(
+    byTime,
+  );
 }
 
 /** Puts a removed chapter back into whatever the list holds now. */

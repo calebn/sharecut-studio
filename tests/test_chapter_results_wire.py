@@ -78,7 +78,7 @@ def test_service_update_chapter_with_image_url(tmp_path):
     _pin(
         result.model_dump(),
         ["time", "title", "image_url"],
-        '{"time": 4.0, "title": "Pic2", "image_url": null}',
+        '{"time": 4.0, "title": "Pic2", "image_url": "https://cdn.example/a.jpg"}',
     )
 
 
@@ -169,7 +169,7 @@ def test_handler_update_chapter_with_image_url(tmp_path):
     _pin(
         result,
         ["time", "title", "image_url"],
-        '{"time": 6.0, "title": "Pic", "image_url": null}',
+        '{"time": 6.0, "title": "Pic", "image_url": "https://cdn.example/a.jpg"}',
     )
 
 

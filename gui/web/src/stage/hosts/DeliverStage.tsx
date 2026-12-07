@@ -42,6 +42,7 @@ import { lowConfidenceStops } from "../../transcript/lowConfidence";
 import type { LoudnessId } from "../../types/pipeline";
 import type { HistoryEntryId } from "../../types/project";
 import { useCommand } from "../../ui/useCommand";
+import { isChapterRefusal } from "../../utils/apiError";
 import { shownTitle } from "../../utils/clipTitle";
 import { toastCopy } from "../../utils/toastCatalog";
 import { mediaSignature } from "../../waveform/mediaRef";
@@ -448,7 +449,13 @@ function DeliverStageAdapter({ loadFailure }: DeliverStageProps) {
     const ops = chapterOps(page.chapters, next);
     commit({ chapters: [...next] });
     sendDeliverEdit(projectPath, async (path) => {
-      for (const op of ops) await saveChapterOp(path, op);
+      try {
+        for (const op of ops) await saveChapterOp(path, op);
+      } catch (err) {
+        if (isChapterRefusal(err))
+          useDawStore.getState().announceStatus(err.message);
+        throw err;
+      }
     });
   };
   const onClips = (next: readonly Clip[]) => {

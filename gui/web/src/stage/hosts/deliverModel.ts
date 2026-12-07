@@ -71,9 +71,10 @@ export function chapterOps(
   for (const c of base) {
     if (!kept.has(c.id)) ops.push({ kind: "delete", at: c.at, title: c.title });
   }
+  const adds: ChapterOp[] = [];
   for (const c of next) {
     const old = was.get(c.id);
-    if (!old) ops.push({ kind: "add", at: c.at, title: c.title });
+    if (!old) adds.push({ kind: "add", at: c.at, title: c.title });
     else if (old.at !== c.at || old.title !== c.title) {
       ops.push({
         kind: "update",
@@ -83,7 +84,7 @@ export function chapterOps(
       });
     }
   }
-  return ops;
+  return [...ops, ...adds];
 }
 
 export type ClipOp =

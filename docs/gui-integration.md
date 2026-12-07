@@ -16,7 +16,7 @@ Guide for building a desktop or web editor on top of Podcast MCP services and MC
 | Clock | Use for | Tools |
 |-------|---------|-------|
 | **Source** | Cut decisions, transcript words | `cut_*`, `search_transcript` `start`/`end` |
-| **Timeline** | Play, chapters, ripple by time | `play_audio_tool`, `play_compose_tool`, `ripple_delete_tool`, `list_applied_edits_tool` |
+| **Timeline** | Play, chapters, ripple by time | `play_audio_tool`, `play_compose_tool`, `ripple_delete_tool`, `list_applied_edits_tool`, `update_chapter_tool` (rename or retime a chapter by title) |
 
 `search_transcript_tool` returns both clocks on each match.
 

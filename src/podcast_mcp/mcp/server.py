@@ -231,6 +231,7 @@ from podcast_mcp.mcp.tools.timeline import (  # noqa: E402, F401
     split_clip_tool,
     strip_silence_tool,
     trim_clip_edge_tool,
+    update_chapter_tool,
 )
 from podcast_mcp.mcp.tools.transcript import (  # noqa: E402, F401
     apply_low_audibility_suppression_tool,

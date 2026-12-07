@@ -3,8 +3,18 @@ from __future__ import annotations
 import math
 import unicodedata
 
+from podcast_mcp.edits.chapter_rules import TITLE_REQUIRED, chapter_edit_refusal
 from podcast_mcp.models import ChapterMarker, EpisodeProject
 from podcast_mcp.util.coded_error import CodedValueError
+
+
+def _valid_time(at_time: float) -> float:
+    if isinstance(at_time, bool) or not isinstance(at_time, int | float):
+        raise CodedValueError("chapter time must be a number", code="invalid_chapter")
+    t = float(at_time)
+    if not math.isfinite(t) or t < 0.0:
+        raise CodedValueError("chapter time must be finite and >= 0", code="invalid_chapter")
+    return t
 
 
 def validate_chapter_inputs(
@@ -14,14 +24,10 @@ def validate_chapter_inputs(
     end: float | None = None,
 ) -> tuple[float, str]:
     """Validate chapter time, optional end, and non-empty stripped title."""
-    if isinstance(at_time, bool) or not isinstance(at_time, int | float):
-        raise CodedValueError("chapter time must be a number", code="invalid_chapter")
-    t = float(at_time)
-    if not math.isfinite(t) or t < 0.0:
-        raise CodedValueError("chapter time must be finite and >= 0", code="invalid_chapter")
+    t = _valid_time(at_time)
     stripped = str(title).strip()
     if not stripped:
-        raise CodedValueError("chapter title must be non-empty", code="invalid_chapter")
+        raise CodedValueError("A chapter needs a title", code=TITLE_REQUIRED)
     if end is not None:
         if isinstance(end, bool) or not isinstance(end, int | float):
             raise CodedValueError("chapter end must be a number", code="invalid_chapter")
@@ -42,6 +48,8 @@ def add_chapter(
     clock): chapters ship beside the mastered audio, so callers using a
     transcript search result must pass ``TranscriptMatch.timeline_start``."""
     t, valid_title = validate_chapter_inputs(at_time, title)
+    if refusal := chapter_edit_refusal(project.chapters, t, valid_title):
+        raise refusal
     ch = ChapterMarker(time=t, title=valid_title, image_url=image_url)
     project.chapters.append(ch)
     project.chapters.sort(key=lambda c: c.time)
@@ -92,7 +100,13 @@ def update_chapter(
 ) -> ChapterMarker:
     """Update a chapter matched by ``(old_time, old_title)``."""
     idx = _find_chapter_index(project, old_time, old_title)
-    updated = ChapterMarker(time=float(time), title=str(title))
+    t = _valid_time(time)
+    title = str(title)
+    if refusal := chapter_edit_refusal(project.chapters, t, title, index=idx):
+        raise refusal
+    old = project.chapters[idx]
+    new_title = old.title if title == old.title else title.strip() or old.title
+    updated = old.model_copy(update={"time": t, "title": new_title})
     project.chapters[idx] = updated
     project.chapters.sort(key=lambda c: c.time)
     return updated

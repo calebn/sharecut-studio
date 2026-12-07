@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from podcast_mcp.edits.chapters import (
     add_chapter,
     delete_chapter,
@@ -8,7 +10,8 @@ from podcast_mcp.edits.chapters import (
     remove_chapter,
     update_chapter,
 )
-from podcast_mcp.models import EpisodeProject
+from podcast_mcp.models import ChapterMarker, EpisodeProject
+from podcast_mcp.util.coded_error import CodedValueError
 
 
 def test_chapter_add_list_remove():
@@ -51,3 +54,36 @@ def test_a_title_key_folds_case_the_full_way() -> None:
     project = EpisodeProject.create("fold", "/tmp/ws3")
     add_chapter(project, 2.0, "Stra\u00dfe")
     assert has_chapter_at(project, "STRASSE", 2.0)
+
+
+def test_add_refuses_blank_title_with_chapter_title_required() -> None:
+    project = EpisodeProject.create("blank", "/tmp/ws4")
+    with pytest.raises(CodedValueError) as caught:
+        add_chapter(project, 5.0, "   ")
+    assert caught.value.code == "chapter_title_required"
+    assert str(caught.value) == "A chapter needs a title"
+    assert project.chapters == []
+
+
+def test_add_refuses_taken_second() -> None:
+    project = EpisodeProject.create("taken", "/tmp/ws5")
+    add_chapter(project, 12.3, "Intro")
+    with pytest.raises(CodedValueError) as caught:
+        add_chapter(project, 12.9, "Second")
+    assert caught.value.code == "chapter_time_taken"
+    assert str(caught.value) == "Intro already starts at 0:12"
+    assert [c.title for c in project.chapters] == ["Intro"]
+
+
+def test_add_allows_the_next_printed_second() -> None:
+    project = EpisodeProject.create("next", "/tmp/ws6")
+    add_chapter(project, 12.3, "Intro")
+    add_chapter(project, 12.95, "Next")
+    assert [c.title for c in project.chapters] == ["Intro", "Next"]
+
+
+def test_delete_is_never_refused_in_a_legacy_pair() -> None:
+    project = EpisodeProject.create("legacy", "/tmp/ws7")
+    project.chapters = [ChapterMarker(time=900.2, title="A"), ChapterMarker(time=900.7, title="B")]
+    assert delete_chapter(project, 900.7, "B") is True
+    assert [c.title for c in project.chapters] == ["A"]

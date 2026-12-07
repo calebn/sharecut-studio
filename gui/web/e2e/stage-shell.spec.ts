@@ -18,6 +18,7 @@ import { assertDisposableE2eProject, e2eProjectPath } from "./env";
 import { fontsReady } from "./fontsReady";
 import { createEpisodeFromHome, openHome } from "./home";
 import { test } from "./isolatedProject";
+import { liveLog, recordLiveLog } from "./liveLog";
 import {
   createRelocatedE2eProject,
   removeRelocatedE2eProject,
@@ -2373,9 +2374,6 @@ test.describe("Podcast listing correction from XML", () => {
 
 type ChapterPress = (target: Locator) => Promise<void>;
 
-const liveStatus = (page: Page) =>
-  page.locator('[role="status"][aria-live="polite"][aria-atomic="true"]');
-
 const chapterToast = (page: Page, text: string) =>
   page.locator(".ui-toast").filter({
     has: page.locator(".ui-toast-message", { hasText: text }),
@@ -2438,7 +2436,9 @@ async function chapterGuardScenario(
   page: Page,
   projectPath: string,
   press: ChapterPress,
+  withShiftC: boolean,
 ): Promise<void> {
+  await recordLiveLog(page);
   await openStageProject(page, projectPath, { stage: "deliver" });
   const region = chaptersRegion(page);
   const addButton = region.getByRole("button", { name: "Add at playhead" });
@@ -2450,7 +2450,11 @@ async function chapterGuardScenario(
   await expect(firstTitle).toBeFocused();
   expect(await inputSelection(firstTitle)).toEqual([0, 9]);
   await expect.poll(() => insideViewport(page, firstTitle)).toBe(true);
-  await expect(liveStatus(page)).toContainText("Added Chapter 1 at 0:00");
+  await expect
+    .poll(async () =>
+      (await liveLog(page)).some((t) => t.includes("Added Chapter 1 at 0:00")),
+    )
+    .toBe(true);
   const firstTime = region.getByRole("spinbutton", {
     name: "Time of Chapter 1",
   });
@@ -2494,7 +2498,9 @@ async function chapterGuardScenario(
   const taken = chapterToast(page, "Intro already starts at 0:00");
   await expect(taken).toBeVisible();
   await expectFitsViewport(page, taken);
-  await expect(liveStatus(page)).toHaveText("Intro already starts at 0:00");
+  await expect
+    .poll(() => liveLog(page))
+    .toContain("Intro already starts at 0:00");
 
   await introTitle.fill("");
   await introTitle.press("Enter");
@@ -2502,9 +2508,23 @@ async function chapterGuardScenario(
   await expect(
     chapterToast(page, "A chapter needs a title. Kept Intro"),
   ).toBeVisible();
-  await expect(liveStatus(page)).toHaveText(
-    "A chapter needs a title. Kept Intro",
-  );
+  await expect
+    .poll(() => liveLog(page))
+    .toContain("A chapter needs a title. Kept Intro");
+
+  if (withShiftC) {
+    const before = (await liveLog(page)).length;
+    await addButton.focus();
+    await page.keyboard.press("Shift+C");
+    await expect
+      .poll(async () => (await liveLog(page)).slice(before))
+      .toContain("Intro already starts at 0:00");
+    await expect(introTime).toBeFocused();
+    await expect(region.locator(".dv-chapter")).toHaveCount(1);
+    await expect(
+      chapterToast(page, "Intro already starts at 0:00"),
+    ).toBeVisible();
+  }
 
   await press(region.getByRole("button", { name: "Remove Intro" }));
   await expect(region.locator(".dv-chapter")).toHaveCount(0);
@@ -2512,7 +2532,14 @@ async function chapterGuardScenario(
     chapterToast(page, "Removed Intro").getByRole("button", { name: "Undo" }),
   );
   await expect(introTime).toBeFocused();
-  await expect(liveStatus(page)).toHaveText("Restored Intro");
+  await expect
+    .poll(async () => {
+      const log = await liveLog(page);
+      return (
+        log.lastIndexOf("Restored Intro") > log.lastIndexOf("Removed Intro")
+      );
+    })
+    .toBe(true);
   expect(await focusedOutsideDeliverStage(page)).toBe(true);
 
   await expect
@@ -2530,8 +2557,11 @@ test.describe("Deliver chapter guards on desktop", () => {
     page,
     isolatedProject,
   }) => {
-    await chapterGuardScenario(page, isolatedProject, (target) =>
-      target.click(),
+    await chapterGuardScenario(
+      page,
+      isolatedProject,
+      (target) => target.click(),
+      true,
     );
   });
 });
@@ -2547,7 +2577,12 @@ test.describe("Deliver chapter guards on a phone", () => {
     page,
     isolatedProject,
   }) => {
-    await chapterGuardScenario(page, isolatedProject, (target) => target.tap());
+    await chapterGuardScenario(
+      page,
+      isolatedProject,
+      (target) => target.tap(),
+      false,
+    );
   });
 });
 
@@ -2597,6 +2632,7 @@ test.describe("Deliver chapter toasts on a 320x568 phone", () => {
       isolatedProject,
     }) => {
       const large = fontSize === 32;
+      await recordLiveLog(page);
       await startAtRootFont(page, fontSize);
       await openStageProject(page, isolatedProject, { stage: "deliver" });
       const region = chaptersRegion(page);
@@ -2658,7 +2694,15 @@ test.describe("Deliver chapter toasts on a 320x568 phone", () => {
         removed.getByRole("button", { name: "Dismiss" }),
       ).toHaveCount(large ? 0 : 1);
       await undo.tap();
-      await expect(liveStatus(page)).toHaveText("Restored Closing thoughts");
+      await expect
+        .poll(async () => {
+          const log = await liveLog(page);
+          return (
+            log.lastIndexOf("Restored Closing thoughts") >
+            log.lastIndexOf("Removed Closing thoughts")
+          );
+        })
+        .toBe(true);
       await expect(region.locator(".dv-chapter")).toHaveCount(1);
     });
   }

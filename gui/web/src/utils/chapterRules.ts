@@ -1,3 +1,5 @@
+import { toastCopy } from "./toastCatalog";
+
 export type TimedChapter = { id: string; at: number; title: string };
 
 export function finiteAt(at: number): number {
@@ -29,6 +31,76 @@ export function retimeBlocker<T extends TimedChapter>(
   return chapterInSecond(chapters, at, id);
 }
 
+export function chapterClock(at: number): string {
+  const total = chapterSecond(at);
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const secs = String(total % 60).padStart(2, "0");
+  return hours > 0
+    ? `${hours}:${String(minutes).padStart(2, "0")}:${secs}`
+    : `${minutes}:${secs}`;
+}
+
 export function chapterName(chapter: { title: string }): string {
   return chapter.title.trim() || "A chapter";
+}
+
+export type ChapterRefusalCode =
+  | "chapter_title_required"
+  | "chapter_time_taken";
+
+export type ChapterRefusal<T> = {
+  code: ChapterRefusalCode;
+  message: string;
+  holder: T | null;
+};
+
+export function chapterEditRefusal<T extends TimedChapter>(
+  chapters: readonly T[],
+  edit: { id?: string; at: number; title: string },
+): ChapterRefusal<T> | undefined {
+  const old =
+    edit.id === undefined ? undefined : chapters.find((c) => c.id === edit.id);
+  if (!edit.title.trim()) {
+    const kept = old ? old.title.trim() : "";
+    if (!old || kept) {
+      return {
+        code: "chapter_title_required",
+        message: toastCopy("chapters.needsTitle", kept),
+        holder: null,
+      };
+    }
+  }
+  const holder = old
+    ? retimeBlocker(chapters, old.id, edit.at)
+    : chapterInSecond(chapters, edit.at);
+  if (!holder) return undefined;
+  return {
+    code: "chapter_time_taken",
+    message: toastCopy(
+      "chapters.timeTaken",
+      chapterName(holder),
+      chapterClock(holder.at),
+    ),
+    holder,
+  };
+}
+
+export function timedChapters(
+  markers: readonly { time: number; title: string }[],
+): TimedChapter[] {
+  return markers.map((m, index) => ({
+    id: String(index),
+    at: m.time,
+    title: m.title,
+  }));
+}
+
+export function nextChapterTitle(
+  chapters: readonly { title: string }[],
+): string {
+  const taken = new Set(chapters.map((c) => c.title));
+  let number = chapters.length + 1;
+  while (taken.has(`Chapter ${number}`)) number += 1;
+  return `Chapter ${number}`;
 }
