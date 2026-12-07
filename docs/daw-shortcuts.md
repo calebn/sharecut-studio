@@ -26,7 +26,7 @@ A stage shortcut announces the new stage and moves focus into its content, inclu
 | `L` | Speed up (your speed, 2×, 4×) (`transport.shuttleForward`) | Always (when not typing in a field or on a focused Scrub field) | Plays at your playback speed, then 2× and 4× on repeats; J, K or Space returns to it |
 | `Shift+.` | Playback speed (`transport.cyclePlaybackSpeed`) | Host, or a review link that plays a published version (when not typing in a field or on a focused Scrub field) | Shift+.: cycles 1×, 1.25×, 1.5×, 2× — Bare . opens the Action bar's More menu on the Edit stage |
 | `A` | Hear the original while held (`transport.hearOriginal`) | editStage | A with no suggestion selected: hold to hear the original |
-| No key | Refresh mix (`render.refreshMix`) | Refresh mix allowed | Commands and shortcuts only: rebuild stems/premix when host or Docs Editor |
+| No key | Refresh mix (`render.refreshMix`) | Refresh mix allowed | Commands and shortcuts only: rebuild stems/premix |
 
 ## navigation
 
@@ -117,7 +117,7 @@ A stage shortcut announces the new stage and moves focus into its content, inclu
 | No key | Export full mix (`export.bounce`) | Loaded host project | Commands and shortcuts only: exports the whole episode's audible tracks in place (export/bounces/) |
 | `Mod+E` | Export deliverables… (`export.deliverables`) | Loaded host project | Mod+E: with one range or words selected, exports that range unmastered in place (export/bounces/) and keeps the stage; otherwise opens Deliver for the mastered export/ via PipelineService. The Edit action bar Export verb also exports the tracks or the whole episode unmastered in place |
 | No key | New project… (`project.new`) | Host project management | Commands and shortcuts only |
-| `Mod+O` | All projects (`project.home`) | Host project management | Mod+O: Home. Open project… is in Commands and shortcuts and on Home |
+| `Mod+O` | All projects (`project.home`) | Host project management | Mod+O: Home. Open project… is in Commands and shortcuts |
 
 ## presence
 
