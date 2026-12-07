@@ -121,12 +121,12 @@ const rowNames = (sheet: HTMLElement) =>
           (t) =>
             t === "Models" ||
             t === "Segment library" ||
-            t === "Keyboard shortcuts",
+            t === "Commands and shortcuts",
         ),
     );
 
 describe("SettingsHost rows", () => {
-  it("in a project lists Appearance, Saved in, the join fade limit, Collaboration, Models and Keyboard shortcuts", async () => {
+  it("in a project lists Appearance, Saved in, the join fade limit, Collaboration, Models and Commands and shortcuts", async () => {
     inProject();
     render(<Harness />);
     const sheet = await openSettings();
@@ -137,7 +137,7 @@ describe("SettingsHost rows", () => {
       "Collaboration",
       "Models",
       "Segment library",
-      "Keyboard shortcuts",
+      "Commands and shortcuts",
     ]);
     expect(
       within(sheet).getByText("/Users/ada/Episodes/ep-12"),
@@ -914,7 +914,7 @@ describe("Move…", () => {
   });
 });
 
-describe("Models and Keyboard shortcuts rows", () => {
+describe("Models and Commands and shortcuts rows", () => {
   it("closes Settings, opens Models, and returns focus to the app menu on close", async () => {
     inProject();
     const user = userEvent.setup();
@@ -961,7 +961,7 @@ describe("Models and Keyboard shortcuts rows", () => {
     render(<Harness />);
     const sheet = await openSettings();
     await user.click(
-      within(sheet).getByRole("button", { name: "Keyboard shortcuts" }),
+      within(sheet).getByRole("button", { name: "Commands and shortcuts" }),
     );
     expect(useDawStore.getState().chrome.settingsSheetOpen).toBe(false);
     expect(useDawStore.getState().chrome.commandPaletteOpen).toBe(true);

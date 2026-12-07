@@ -359,3 +359,17 @@ old build before the layout fix. Eight beta-story coverage-policy tests pass.
   selection. A clip or other selection still goes with the sheet, but a
   committed range stays selected, because swiping a sheet away is a cancel
   (`stage/edit/useInspectorOpen.ts`).
+
+- #5061: Home Help's row that opens Commands and shortcuts still reads
+  "Shortcuts and gestures" (`home/HelpDialogView.tsx`, icon `keyboard`). The
+  frozen specs disagree: `spec-review-deliver.md` line 176 names "Shortcuts and
+  gestures", `design-system.md` line 156 a "Shortcuts" row, line 157 says the
+  dialog replaces that row, and `inventory.md` line 180 says Menu > Help >
+  Commands and shortcuts. Pending Caleb; recommended rename to Commands and
+  shortcuts.
+
+- #5061 follow-up: `spec-edit.md` line 720 opens Commands and shortcuts with
+  Mod+Shift+P; the keymap binds only `/` and `?` (Firefox reserves Ctrl+Shift+P).
+  The story ids `System/Palette` (`design-system.md` line 158) and
+  `Shell/Palette` (`spec-edit.md` line 721) are `Templates/CommandPalette` in
+  code.

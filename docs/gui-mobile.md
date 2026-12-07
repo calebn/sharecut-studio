@@ -623,10 +623,10 @@ pending range proposals; Commenters on a pinned link can select Script words to 
 | Inspector | Selection sheet |
 | Transcript tab | Edit → Script surface |
 | Comments | Review queue (comments are queue items), and the comment field (above the card for a host, docked at the foot for an Editor on a phone (inline in the card when the layout is 30rem tall or less; the keyboard does not count), opened from the dock's Comment button or the selection bar's, above the dock, for a phone Commenter) |
-| History | Edit → History sheet (right-click or long-press Undo, or open it from the palette) |
+| History | Edit → History sheet (right-click or long-press Undo, or open it from Commands and shortcuts) |
 | Queue / Tighten | Review queue |
 | Pipeline | Prepare |
-| Commands and shortcuts (`/` or `?`) | The header's Commands and shortcuts button (magnifier), or the Project menu, More or Stage menu row of that name when the header folds; `/` and `?`; opens as a bottom sheet, on Close after a touch (tap Search to type) and with Search focused after a mouse or pen |
+| Commands and shortcuts (`/` or `?`) | The header's Commands and shortcuts button (magnifier); the host's Project menu row of that name at any width; the More or Stage menu row of that name when the header folds; the Settings row of that name in a project; `/` and `?`; opens as a bottom sheet, on Close after a touch (tap Search to type) and with Search focused after a mouse or pen |
 | Theme | Project menu → Appearance (guests: an Appearance button in the header, or in the header's More menu when the header is narrow, or in the Stage menu when the frame is folded) |
 | Show other people's pointers | Settings → Collaboration (host). A guest, who cannot open Settings, has the same checkbox row under Collaboration in the menu that holds their Appearance choice: no new button |
 | Status bar chips | Stage bar badges (Review count, Prepare running or needs you, Record live, Deliver ready); **Mix out of date** is the Player bar mix ring (**No mix yet** when nothing is rendered), and a new empty project stays fresh |

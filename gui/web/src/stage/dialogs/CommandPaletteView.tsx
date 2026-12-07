@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { COMMANDS_AND_SHORTCUTS } from "../../commands/catalog";
 import { SystemIcon } from "../../system/SystemIcon";
 import { Button, Dialog } from "../../ui";
 import { isUnavailable, unavailableReason } from "../../ui/disabledReason";
@@ -299,7 +300,7 @@ export function CommandPaletteView({
     <Dialog
       open={open}
       onClose={onClose}
-      title="Commands and shortcuts"
+      title={COMMANDS_AND_SHORTCUTS}
       panelClassName="command-palette-dialog"
       initialFocusRef={searchFirst ? searchRef : undefined}
     >

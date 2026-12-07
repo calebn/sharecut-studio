@@ -422,10 +422,14 @@ export const GuestEditor: Story = {
       guest={{ version: "v3", role: "editor" }}
       people={people.slice(0, 2)}
       stageIds={["edit", "review"]}
+      onPalette={fn()}
     />
   ),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
+    await expect(
+      canvas.getByRole("button", { name: "Commands and shortcuts" }),
+    ).toBeVisible();
     // Only the host shares the project, whatever the link's role.
     await expect(canvas.queryByRole("button", { name: "Invite" })).toBeNull();
     await expect(canvas.getByRole("button", { name: "Undo" })).toBeVisible();

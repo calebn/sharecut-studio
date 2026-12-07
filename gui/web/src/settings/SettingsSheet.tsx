@@ -1,4 +1,5 @@
 import { type RefObject, useEffect, useId, useRef } from "react";
+import { COMMANDS_AND_SHORTCUTS } from "../commands/catalog";
 import type { ThemePreference } from "../hooks/useTheme";
 import { AppearanceControl } from "../system/AppearanceControl";
 import type { SystemIconName } from "../system/icons";
@@ -190,7 +191,7 @@ function PointersRow({ show, onChange }: SettingsPointers) {
 /**
  * Settings from the app menu: Appearance, where the project is saved, the
  * episode's Longest automatic join fade, whether other people's pointers show,
- * and the way into Models and Keyboard shortcuts. A side sheet on desktop and tablet, a bottom sheet as tall as its
+ * and the way into Models and Commands and shortcuts. A side sheet on desktop and tablet, a bottom sheet as tall as its
  * rows on the phone. Rows act as they change.
  */
 export function SettingsSheet({
@@ -300,8 +301,8 @@ export function SettingsSheet({
           />
           {onOpenShortcuts ? (
             <NavRow
-              icon="keyboard"
-              label="Keyboard shortcuts"
+              icon="search"
+              label={COMMANDS_AND_SHORTCUTS}
               onSelect={onOpenShortcuts}
             />
           ) : null}

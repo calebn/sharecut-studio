@@ -10,9 +10,11 @@ import { stubMatchMedia } from "../../test/matchMedia";
 import { StageFrame } from "./StageFrame";
 
 // jsdom lays nothing out, so the fold is set by hand: the measurement has its own tests.
-vi.mock("./useShortFrame", () => ({ useShortFrame: () => true }));
+const frame = vi.hoisted(() => ({ short: true }));
+vi.mock("./useShortFrame", () => ({ useShortFrame: () => frame.short }));
 
 beforeEach(() => {
+  frame.short = true;
   stubMatchMedia(true);
   setChrome({ commandPaletteOpen: false });
   clearRegisteredCommands();
@@ -71,6 +73,14 @@ describe("StageFrame in a folded frame", () => {
       );
     },
   );
+
+  it("shows the Commands and shortcuts button when the frame is not folded", () => {
+    frame.short = false;
+    mountGuest("view");
+    expect(
+      screen.getByRole("button", { name: "Commands and shortcuts" }),
+    ).toBeInTheDocument();
+  });
 
   it.each(["view", "comment"] as const)(
     "keeps search for a %s link",
