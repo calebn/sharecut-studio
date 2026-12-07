@@ -265,6 +265,43 @@ describe("FeedSection", () => {
     expect(screen.getByText("1 thing left")).toBeInTheDocument();
   });
 
+  it("returns from XML to the inline address correction without saving", async () => {
+    const { user, onAction } = setup(PENDING);
+    await user.click(screen.getByRole("button", { name: "XML" }));
+    await user.click(screen.getByRole("button", { name: /^Add address$/ }));
+    expect(screen.getByRole("button", { name: "Listing" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(
+      screen.getByRole("textbox", { name: "Edit episode hosting address" }),
+    ).toHaveFocus();
+    expect(onAction).not.toHaveBeenCalled();
+  });
+
+  it("returns from XML to a correction opened from Checks", async () => {
+    const { user, onAction } = setup(PENDING);
+    await user.click(screen.getByRole("button", { name: "XML" }));
+    await user.click(screen.getByText("Checks", { exact: true }));
+    await user.click(screen.getByRole("button", { name: /^Add address:/ }));
+    expect(
+      screen.getByRole("textbox", { name: "Edit episode hosting address" }),
+    ).toHaveFocus();
+    expect(onAction).not.toHaveBeenCalled();
+  });
+
+  it("returns from XML to the existing notes review without saving", async () => {
+    const { user, onAction } = setup(DRIFTED);
+    await user.click(screen.getByRole("button", { name: "XML" }));
+    await user.click(screen.getByRole("button", { name: /^Review$/ }));
+    expect(screen.getByRole("button", { name: "Listing" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByRole("button", { name: "Keep mine" })).toHaveFocus();
+    expect(onAction).not.toHaveBeenCalled();
+  });
+
   it("the pending sentence is itself a way in to the value", async () => {
     const { user } = setup(PENDING);
     await user.click(
