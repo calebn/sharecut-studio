@@ -253,7 +253,9 @@ test.describe("Solo state in a squeezed Player", () => {
     });
   }
 
-  test("reaches the last fit level and still shows Clear solo", async ({ page }) => {
+  test("reaches the last fit level and still shows Clear solo", async ({
+    page,
+  }) => {
     await openProject(page, e2eProjectPath);
     await goToStage(page, "edit");
     await soloFirstTrack(page);
