@@ -2566,7 +2566,7 @@ describe("HomeScreen", () => {
         await screen.findByRole("list", { name: "Recent episodes" });
         await chooseAppMenuRow(user, "Help");
         await user.click(
-          await screen.findByRole("button", { name: /Shortcuts and gestures/ }),
+          await screen.findByRole("button", { name: "Commands and shortcuts" }),
         );
         const palette = await screen.findByRole("dialog", {
           name: "Commands and shortcuts",
@@ -2679,7 +2679,7 @@ describe("HomeScreen", () => {
           .getAllByRole("button")
           .map((button) => button.textContent),
       ).toEqual([
-        "Shortcuts and gestures",
+        "Commands and shortcuts",
         "Report a problem",
         "Reports",
         "Guides",
@@ -2733,7 +2733,7 @@ describe("HomeScreen", () => {
       await screen.findByRole("dialog", { name: "Help" });
       await waitFor(() =>
         expect(
-          screen.getByRole("button", { name: /Shortcuts and gestures/ }),
+          screen.getByRole("button", { name: "Commands and shortcuts" }),
         ).toHaveFocus(),
       );
     });
@@ -2775,14 +2775,14 @@ describe("HomeScreen", () => {
       }
     });
 
-    it("opens the palette from the Shortcuts and gestures row and returns focus to the app menu", async () => {
+    it("opens the palette from the Commands and shortcuts row and returns focus to the app menu", async () => {
       const user = userEvent.setup();
       render(<HomeScreen />);
       await screen.findByRole("list", { name: "Recent episodes" });
       const trigger = screen.getByRole("button", { name: "ShareCut app menu" });
       await chooseAppMenuRow(user, "Help");
       await user.click(
-        await screen.findByRole("button", { name: /Shortcuts and gestures/ }),
+        await screen.findByRole("button", { name: "Commands and shortcuts" }),
       );
       const palette = await screen.findByRole("dialog", {
         name: "Commands and shortcuts",

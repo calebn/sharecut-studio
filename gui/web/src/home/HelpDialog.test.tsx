@@ -581,14 +581,14 @@ describe("HelpDialog fallback", () => {
       .getAllByRole("button")
       .map((button) => button.textContent);
     expect(rows).toEqual([
-      "Shortcuts and gestures",
+      "Commands and shortcuts",
       "Report a problem",
       "Reports",
       "Guides",
     ]);
     expect(screen.queryByRole("button", { name: CREATE_LABEL })).toBeNull();
     await user.click(
-      screen.getByRole("button", { name: /Shortcuts and gestures/ }),
+      screen.getByRole("button", { name: "Commands and shortcuts" }),
     );
     expect(onShortcuts).toHaveBeenCalledOnce();
     await user.click(screen.getByRole("button", { name: /Guides/ }));
@@ -898,7 +898,7 @@ describe("HelpDialog fallback", () => {
     render(<HelpDialog open initialStep="menu" onClose={() => undefined} />);
     await waitFor(() =>
       expect(
-        screen.getByRole("button", { name: /Shortcuts and gestures/ }),
+        screen.getByRole("button", { name: "Commands and shortcuts" }),
       ).toHaveFocus(),
     );
   });

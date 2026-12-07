@@ -252,7 +252,7 @@ export const Phone: Story = {
     if (viewMode === "docs") return;
     const dialog = await openDialog(canvasElement, "Help");
     await expect(
-      within(dialog).getByRole("button", { name: /Shortcuts and gestures/ }),
+      within(dialog).getByRole("button", { name: "Commands and shortcuts" }),
     ).toBeVisible();
   },
 };
