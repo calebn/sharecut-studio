@@ -1886,6 +1886,9 @@ enforced-by:
 - gui/web/src/record/roomAdapters.test.ts::counts a person whose acknowledged rows hold only the header as not recorded
 - gui/web/src/record/upload/recovery.test.ts::reads a finalized segment whose WAV is shorter than its metadata says as lost
 - gui/web/src/record/upload/useRecordUpload.test.ts::reports a take whose only segment is a truncated WAV as not recorded and sends nothing
+- gui/web/src/record/guestEndedOutcome.test.tsx::names the take with no audio when an earlier take kept only part
+- gui/web/src/record/guestEndedOutcome.test.tsx::never leaves a take that was never sent as saving once it cannot be sent
+- gui/web/src/record/GuestCovers.test.tsx::falls back to 'the host' in a lost-take note when the host kept the default name
 - gui/web/e2e/record-guest-leave.spec.ts::laptop: take 2 with no audio reads not recorded, not Saved to project
 - gui/web/e2e/record-guest-leave.spec.ts::laptop: a mic that returns after a gap reads part of the take missing, not Saved to project
 -->
@@ -1922,6 +1925,14 @@ the host acknowledged that hold only the 44-byte header (a legacy file) are no a
 the guest and the host read the take as not recorded. A finalized WAV cut short of the
 length its metadata finalized with is a lost segment for the device scan and the upload
 pass alike, so the two never disagree about whether a take holds audio.
+
+Once access has ended the upload stops, so the guest's last known acknowledgements are
+kept and read like any others: a take the host holds in full reads from its coverage
+(saved or partly saved), a take the device holds no audio for reads not recorded, and a
+take the device holds audio for that the host does not fully hold reads failed ("Your
+recording didn't all reach {host}'s project. Let {host} know." when the cover has no
+save to offer), never saving on the session-ended cover. A host who kept the default name
+"Host" reads "the host" in these notes.
 
 A take the host holds but whose audio does not span the take is **partly saved**, and
 never reads Saved or "You can close this page.". Coverage is the segments' spans on the

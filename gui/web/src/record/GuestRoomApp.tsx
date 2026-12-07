@@ -462,6 +462,7 @@ function GuestRoomSession({
     upload,
     local: room.local,
     captureSettled: room.captureSettled,
+    accessEnded: room.accessEnded,
     clippings: takeClippings,
   });
 

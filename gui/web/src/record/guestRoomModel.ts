@@ -38,6 +38,8 @@ const LOST_STATUSES: readonly MicPermissionStatus[] = [
   "error",
 ];
 
+const DEFAULT_HOST_NAME = "Host";
+
 export function guestHostName(snapshot: RecordSnapshot | null): string {
   return (
     snapshot?.participants.find(
@@ -536,7 +538,8 @@ function runningLabel(
 }
 
 export function guestCovers(source: CoverSource): CoverProps | null {
-  const host = source.host?.trim() || "the host";
+  const named = source.host?.trim();
+  const host = named && named !== DEFAULT_HOST_NAME ? named : "the host";
   if (source.bootError) {
     const { retry, ...copy } = BOOT_COVERS[source.bootError];
     return {
@@ -668,6 +671,9 @@ function lostTakeNote(
 ): string | undefined {
   if (outcome?.kind === "partly-saved") {
     return `Part of take ${outcome.take} is missing from ${host}'s project (${clockText(outcome.keptSec)} of ${clockText(outcome.takeSec)} is saved). Let ${host} know.`;
+  }
+  if (outcome?.kind === "failed") {
+    return `Your recording didn't all reach ${host}'s project. Let ${host} know.`;
   }
   if (outcome?.kind === "not-recorded") {
     return `Take ${outcome.take} wasn't recorded on this device, so nothing from it reached ${host}'s project. Let ${host} know.`;

@@ -437,7 +437,10 @@ flowchart TD
    it never reads Saved or "You can close this page.", and when several takes are
    affected the dock names the worst one. Tapping Not now and then Join again in the
    same take does not hide a mic loss from before the re-join, and a take whose only
-   segment was cut short on this device reads like one with no audio. A screen
+   segment was cut short on this device reads like one with no audio. After the host ends
+   the room, the session-ended cover reads the same outcome from the last
+   acknowledgements: it names a take with no audio or a missing part, and only a guest
+   whose takes the host holds in full reads "Thanks for recording." A screen
    reader hears each segment start and finish politely, not each chunk; the guest
    room shows no chunk counts. For an incomplete or stalled take the alerts offer
    **Resume saving** and **Save a copy** ("Saving stopped.", which a dropped connection mid-take does not raise while its own alert shows, and never raises for a saved guest, including a saved guest whose device scan cannot be read), or **Finish saving**
