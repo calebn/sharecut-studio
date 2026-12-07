@@ -6,7 +6,7 @@
 > - Script header notices became inline **Status rows**. The Empty state pattern became **Cover**. The corner zoom cluster and marker lane are parts of **Timeline**. The Edit surface switch is a Segmented control (`chart-gantt` / `text`).
 > - Comment popover and suggestion inspector became a compact **Decision card**.
 > - The Blade tool and the Select/Blade toggle are removed. Split is S or Mod+K, or Alt-click at the pointer. B now means Hear after.
-> - Keys: hold O became hold A. Shift+M chapter became Shift+C. Mod+Shift+E became Mod+E. Mod+B is palette only. Mod+N is dropped. Tab is "next of the same kind" and F6 moves between regions.
+> - Keys: hold O became hold A. Shift+M chapter became Shift+C. Mod+Shift+E became Mod+E. Mod+B is in Commands and shortcuts only. Mod+N is dropped. Tab is "next of the same kind" and F6 moves between regions.
 > - Icons: Keep is `shield-check` (not the U-turn arrow). Hear is `ear`. Follow is `locate-fixed`. The listen role is `ear`. Review stage is `inbox`. Prepare stage is `wand-sparkles`. Deliver stage is `send`. Failed is `octagon-alert`.
 > - Commenter guests get Review only (their Cut makes a Suggestion). Editor guests get Edit and Review, not Prepare.
 > - The Script 68-character measure applies in Script focus only (about 44 characters at 400 px).
@@ -93,7 +93,7 @@ Rules. Cut always removes audio and is drawn as struck text plus a hatched wavef
   - 1920 × 1080: Script pane grows to 480 px default; lanes widen.
 - **Primary action:** none in chrome; play is the most prominent control (player bar).
 - **Anticipated next action:** after opening, play or select. Space plays from anywhere; clicking a word or clip selects it.
-- **Keyboard:** Mod+1..5 stages; Mod+Z / Mod+Shift+Z; / or ? palette; T toggles Script; Shift+T script focus.
+- **Keyboard:** Mod+1..5 stages; Mod+Z / Mod+Shift+Z; / or ? Commands and shortcuts; T toggles Script; Shift+T script focus.
 - **States:** loading (SCR-SHELL-LOADING), empty (SCR-SHELL-INGEST), offline (save indicator shows the cloud-off state; editing continues), guest (stages filtered, invite hidden for Viewer/Commenter).
 - **Shared elements used:** Stage bar, Transport (as NEW: Player bar), NEW: App header, NEW: Project menu, NEW: Script pane.
 - **Story to build:** `Shell/EditStage` stories `Desktop1280`, `Desktop1920`, `DesktopDark`, `GuestCommenter`, `Offline`.
@@ -205,7 +205,7 @@ Rules. Cut always removes audio and is drawn as struck text plus a hatched wavef
 | Export diagnostics… | Project menu "Help and feedback" | Rare |
 | Commands and shortcuts | Header search button; / or ? | Discoverable |
 
-- **Spec (Project menu):** popover 280 px from the title. Rows 36 px (44 px touch): Recent projects (5, each with relative time), Open…, New project, separator, Project settings (vocabulary, loudness target: owned by spec-prepare), Connect agent, Appearance (System / Light / Dark segmented), Help and feedback, Keyboard shortcuts. No disabled rows.
+- **Spec (Project menu):** popover 280 px from the title. Rows 36 px (44 px touch): Recent projects (5, each with relative time), Open…, New project, separator, Project settings (vocabulary, loudness target: owned by spec-prepare), Connect agent, Appearance (System / Light / Dark segmented), Help and feedback, Commands and shortcuts. No disabled rows.
 - **Shared elements used:** NEW: Project menu, Stage bar, NEW: Player bar.
 - **Story to build:** `Shell/ProjectMenu` stories `Open`, `Phone`, `NoRecents`.
 
@@ -711,7 +711,7 @@ Rules. Cut always removes audio and is drawn as struck text plus a hatched wavef
 - **Fate:** keep content, restyle into an Inspector sheet section opened from the clip's Auto reduction row; region verbs Hear A/B and Keep.
 - **Story to build:** `Edit/InspectorSheet` story `AutoReduction` (reuse the existing state set: Loading, Empty, FailedLoad, Saving, Guest).
 
-### Palette, gestures, feedback
+### Commands and shortcuts, gestures, feedback
 
 ### DLG-PALETTE · Commands and shortcuts
 
@@ -931,7 +931,7 @@ Each interaction uses the object selection model above. Every edit is one undo s
 - **Fate:** Create per MENU-CREATE. Chooser per POP-CHOOSER. Long-press on an object selects it (same as tap) and, if ambiguous, opens the chooser; long-press no longer opens the inspector directly (Inspect is a verb).
 - **Story to build:** covered above.
 
-### INT-PALETTE · Palette
+### INT-PALETTE · Commands and shortcuts
 
 - **Fate:** per DLG-PALETTE.
 
@@ -994,7 +994,7 @@ Existing vocabulary used: Stage bar (spec'd here), Transport (as Player bar), Ob
 
 **Icon language proposals (coordinate with all specs):** Cut = scissors; Split = blade (vertical blade glyph), so the Blade tool and Split verb share it; Keep = restore arrow; Hear = speaker-wave; Comment = speech bubble; Fix text = text cursor; Remove = trash; Mute = speaker-slash; Solo = headphones; Inspect = sliders; Hear original = A/B.
 
-**Keyboard map changes** (from ux/pages/shortcuts.md): Mod+1..5 now switch stages (were layouts). Blade tool moves from C to B (hold for spring-loaded). C becomes Comment. / opens the palette (? kept). Shift+Space hears the selection. X is Keep. Enter applies a selected suggestion. Tab after a cut selects the next occurrence. I opens Inspect. T toggles the Script pane; Shift+T Script focus. Z zooms to selection. J/L shuttle. O holds hear-original. Shift+M adds a chapter at the playhead. Mod+K stays Split at playhead; K stays pause.
+**Keyboard map changes** (from ux/pages/shortcuts.md): Mod+1..5 now switch stages (were layouts). Blade tool moves from C to B (hold for spring-loaded). C becomes Comment. / opens Commands and shortcuts (? kept). Shift+Space hears the selection. X is Keep. Enter applies a selected suggestion. Tab after a cut selects the next occurrence. I opens Inspect. T toggles the Script pane; Shift+T Script focus. Z zooms to selection. J/L shuttle. O holds hear-original. Shift+M adds a chapter at the playhead. Mod+K stays Split at playhead; K stays pause.
 
 ---
 

@@ -148,7 +148,7 @@ Storybook. Shared elements live under `System/<Element>`. Stage compositions liv
 - Replaces: Overview strip (edit), Review context strip, Project card waveform strip, Player card scrubber (rdp).
 - Story: `System/OverviewStrip`: Edit16, Review32, CardStatic48, Player64.
 
-**6. Palette**
+**6. Commands and shortcuts**
 - A 560 px centered card at 20 % from the top. Phone: full-height sheet.
 - Search first. Recent when empty. Rows show the verb icon, name, context and key caps.
 - Groups: commands, stages, projects, people, chapters, gestures (touch), and Help (Report a problem, Guides).
@@ -481,7 +481,7 @@ Storybook. Shared elements live under `System/<Element>`. Stage compositions liv
 - The record-only Room alert, Room cover, Room status pill, Join sheet, Device sheet, Invite tile, Takes tray, Session summary card and Session marker. They are merged as listed above.
 - The rdp Job row, Check row, Model need row, Readiness list, Player card, mini player, Review context strip, Status cover, History sheet and Home Help and more buttons. They are merged as listed above.
 - The spec-edit Player sheet, Invite popover, eye popover, corner zoom cluster as an element, Empty state pattern and Coach tip duplicates. They are merged as listed above.
-- The ? = Help key. ? opens the Palette.
+- The ? = Help key. ? opens Commands and shortcuts.
 
 ---
 
@@ -518,14 +518,14 @@ Decision (owner): `SystemIcon` stroke 2.1. Lucide draws on a 24 grid, so the 1.7
 | Record | filled circle | R: in Record, start or resume, and hold R 600 ms to stop. In Edit, opens Record with a Replace target (selection) or Insert target (playhead) | Tap; hold the Record button to stop | Stage bar, Start tile, Record button, Action bar (Edit, host only), "+" menu |
 | Pause take | `pause` | P | Tap | Record dock (host) |
 | Stop take | `square` | none (hold R stops a live take) | Tap | Record dock (host, paused take) |
-| Invite | `user-plus` | none (palette) | Tap | App header (every stage), empty Person tile, Deliver |
+| Invite | `user-plus` | none (Commands and shortcuts) | Tap | App header (every stage), empty Person tile, Deliver |
 | Copy link | `copy` (phone: share sheet) | none | Tap | Link row |
 | Export | `download` | Mod+E (with one range selected: opens Deliver with Bounce focused and the range filled in) | Tap | Deliver primary, Action bar on a range |
 | Import | `file-plus` | Mod+I; drop files anywhere | Tap Start tile | Start tiles, Prepare, Edit "+" |
 | Undo / Redo | `undo-2` / `redo-2` | Mod+Z / Mod+Shift+Z | Two-finger tap / three-finger swipe; long-press Undo = History | App header, every toast |
 | Add chapter | `flag` | Shift+C | Double-tap the marker lane | Playhead menu, phone dock, Deliver Chapters |
 | Find in transcript | `text-search` | Mod+F | Tap | Script header |
-| Palette | `search` | / or ? | Tap | App header |
+| Commands and shortcuts | `search` | / or ? | Tap | App header |
 | Propose (find suggestions, clips) | `wand-sparkles` | none | Tap | Review queue header, Deliver Clips, Prepare |
 | Go to stage / hand-off | stage icon + `arrow-right` | Mod+1..5; Mod+Enter (hand-off); E (open in Edit) | Tab bar (the header's Stage menu on a short frame); tap | Stage bar, hand-off, Readiness fixes, Decision card |
 | Follow | `locate-fixed` | Esc stops | Tap in the Person sheet | Person sheet, Player ring |
@@ -582,7 +582,7 @@ A 4 px grid. Use 4, 8, 12, 16, 24, 32, 48 only.
 - The 88 % detent (record Join sheet) is dropped. The Join sheet opens at Full.
 - The grip is 36 × 5 with a 44 px hit area. Tapping the grip toggles Peek and Half. Dragging below Peek dismisses (and clears the selection for the Inspector).
 
-Desktop widths: Menu 280, anchored card 320, side panel 400, centered card 400, Palette 560.
+Desktop widths: Menu 280, anchored card 320, side panel 400, centered card 400, Commands and shortcuts 560.
 
 ### 4.4 Targets
 
@@ -685,12 +685,12 @@ Every place the specs disagreed or collided with each other or with themselves. 
 | K7 | M: E has Mute track, R has Marker, R has Mod+D mute self | M is Mute everywhere (track in Edit, your mic in Record). Mod+D is dropped | One key per verb. Mod+D is the browser's bookmark key |
 | K8 | Shift+M add chapter (E) clashes with the M = Mute meaning | Shift+C | The C family pins things to the marker lane |
 | K9 | R: D has reply, R has record start, D has Home ⌘R | R is Record everywhere. Reply is C | Recording is the higher-consequence verb and owns its letter |
-| K10 | ⌘⇧C copy listen link (D) | Dropped (palette only) | Shift+C is Add chapter. The action is rare |
+| K10 | ⌘⇧C copy listen link (D) | Dropped (Commands and shortcuts only) | Shift+C is Add chapter. The action is rare |
 | K11 | ⌘N new, ⌘O open (E); ⌘N import, ⌘R record, ⌘O open other, ⌘⇧O Home (D) | Mod+O goes to Home from anywhere (and on Home it opens Open other…). Mod+I imports. R records on Home. Enter opens the focused card. No Mod+N | Browsers reserve Mod+N and Mod+R. Mod+I is already Import in D's Prepare |
 | K12 | Mod+Shift+E (E) versus ⌘E (D) for export | Mod+E | One key. With one range selected it opens Deliver with Bounce focused and that range filled in (a selection that is not exactly one range is refused with a reason); with nothing selected it exports the deliverables |
-| K13 | ? as Help on Home (D) versus the palette (E) | ? opens the Palette, which holds a Help group | One discovery surface |
+| K13 | ? as Help on Home (D) versus the palette (E) | ? opens Commands and shortcuts, which holds a Help group | One discovery surface |
 | K14 | G R chords (R) | Dropped | No other spec uses chords |
-| K15 | Mod+B force mix refresh (E) | Palette only | The mix refreshes on its own |
+| K15 | Mod+B force mix refresh (E) | Commands and shortcuts only | The mix refreshes on its own |
 | K16 | Tab: E uses it for clip focus, next occurrence, and next unsure word | Tab is "next of the same kind" inside a content surface. F6 moves between regions | Keeps one meaning for Tab and gives keyboard users a way out |
 | K17 | Skip 5 s (E desktop) versus 15 s (E phone sheet, D Player card) | 15 s everywhere. Fine moves use ←/→ (1 s, Shift 5 s) | Podcast-app convention, for one Player |
 
