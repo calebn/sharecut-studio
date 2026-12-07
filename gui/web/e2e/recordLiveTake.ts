@@ -52,6 +52,7 @@ export async function withLiveTake(
   browser: Browser,
   guestOptions: BrowserContextOptions,
   run: (take: LiveTake) => Promise<void>,
+  hooks: { prepareGuest?: (guest: Page) => Promise<void> } = {},
 ): Promise<void> {
   await withShareableProject(async (projectPath) => {
     await withBrowserPages(browser, [LAPTOP, guestOptions], async (pages) => {
@@ -66,6 +67,7 @@ export async function withLiveTake(
       const roomDlg = await openHostRecordRoom(host);
 
       await markSharecutE2e(guest);
+      await hooks.prepareGuest?.(guest);
       const guestNet = await installNetworkOutage(guest, {
         webSocket: /\/api\/rec\/[^/]+\/ws/,
         http: (url) => url.pathname.startsWith("/api/rec/"),
