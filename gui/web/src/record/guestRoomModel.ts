@@ -16,9 +16,20 @@ import {
   type RoomAlertSource,
   roomAlerts,
 } from "./roomAlerts";
-import { ownTakeSaveLine, type SegmentSave } from "./saveStatus";
-import { consentLeadMs, takeCoverage, takeLengthMs } from "./takeCoverage";
-import type { RecordParticipant, RecordSnapshot } from "./types";
+import {
+  ownTakeSaveLine,
+  type SegmentAckRow,
+  type SegmentSave,
+  segmentCoverage,
+} from "./saveStatus";
+import {
+  consentLeadMs,
+  type Span,
+  spansFromRows,
+  takeCoverage,
+  takeLengthMs,
+} from "./takeCoverage";
+import type { RecordParticipant, RecordSnapshot, TakeState } from "./types";
 import type { KeeperRecoveryActions } from "./upload/useKeeperRecoveryActions";
 import type { LocalKeeper } from "./upload/useLocalKeeper";
 import type { RecordUploadProgress } from "./upload/useRecordUpload";
@@ -132,6 +143,35 @@ export function coversLocalTakes(
   );
 }
 
+type ServerTake =
+  | { kind: "none" }
+  | { kind: "arriving" }
+  | { kind: "held"; spans: Span[] };
+
+/**
+ * What the host holds for this guest's take, whatever this device holds: its
+ * saved rows once every reported segment is acknowledged, or that more is still
+ * on its way when rows or a nonzero report say so.
+ */
+function serverTake(
+  remote: readonly SegmentAckRow[],
+  take: TakeState,
+  participantId: string,
+): ServerTake {
+  const rows = remote.filter(
+    (row) =>
+      row.take_index === take.take_index &&
+      row.participant_id === participantId,
+  );
+  const reported = take.segment_reports?.[participantId] ?? 0;
+  if (rows.length === 0) {
+    return reported > 0 ? { kind: "arriving" } : { kind: "none" };
+  }
+  return segmentCoverage(rows, reported).fileAck
+    ? { kind: "held", spans: spansFromRows(rows) }
+    : { kind: "arriving" };
+}
+
 /**
  * The guest's Takes tray: the finished takes in which their own mic clipped or
  * recorded nothing, each with only their own line. A clean take is not listed,
@@ -143,6 +183,7 @@ export function guestTakes(
   saves: readonly SegmentSave[],
   clippings: Readonly<Record<number, TakeClipping>>,
   local: LocalKeeper,
+  remote: readonly SegmentAckRow[],
 ): TakeInput[] {
   if (!snapshot || me?.consented !== true) {
     return [];
@@ -159,20 +200,24 @@ export function guestTakes(
     const open =
       take.take_index === snapshot.take_index && snapshot.state !== "stopped";
     const clipped = clipping !== undefined && clipping.regions.length > 0;
+    const server = serverTake(remote, take, me.participant_id);
     const notRecorded =
       local.kind === "read" &&
       local.settled &&
-      !local.takes.has(take.take_index);
+      !local.takes.has(take.take_index) &&
+      server.kind === "none";
     const heldTake =
       local.kind === "read" && local.settled
         ? local.takes.get(take.take_index)
         : undefined;
+    const spans =
+      heldTake?.spans ?? (server.kind === "held" ? server.spans : null);
     const coverage = takeCoverage(
-      heldTake?.spans ?? [],
+      spans ?? [],
       takeLengthMs(take, snapshot),
       consentLeadMs(take, me.consented_wall_ms),
     );
-    const partial = heldTake !== undefined && coverage.kind === "partial";
+    const partial = spans !== null && coverage.kind === "partial";
     if (
       open ||
       !(clipped || notRecorded || partial) ||
@@ -244,12 +289,50 @@ function uploadStuck(upload: RecordUploadProgress): boolean {
   );
 }
 
+const PENDING = Symbol("pending");
+
+type TakeResult = OwnTakeOutcome | typeof PENDING;
+
+const OUTCOME_SEVERITY: Partial<Record<OwnTakeOutcome["kind"], number>> = {
+  saved: 0,
+  "partly-saved": 1,
+  "not-recorded": 2,
+};
+
+function coverageOutcome(
+  spans: readonly Span[],
+  state: TakeState | undefined,
+  snapshot: RecordSnapshot,
+  me: RecordParticipant,
+  takeIndex: number,
+): OwnTakeOutcome {
+  const coverage = takeCoverage(
+    spans,
+    state ? takeLengthMs(state, snapshot) : 0,
+    state ? consentLeadMs(state, me.consented_wall_ms) : 0,
+  );
+  if (coverage.kind !== "partial") {
+    return { kind: "saved" };
+  }
+  const keptSec = Math.round(coverage.keptMs / 1000);
+  const takeSec = Math.round(coverage.takeMs / 1000);
+  return {
+    kind: "partly-saved",
+    take: takeIndex + 1,
+    keptSec,
+    takeSec,
+    missingSec: takeSec - keptSec,
+  };
+}
+
 /**
- * What became of the guest's latest take, the one answer every guest surface
- * reads. Saved needs the device to hold audio for that take and the host to
- * have acknowledged all of it, and every earlier take on this device to be
- * covered too. A device that holds no audio for a take that has stopped and
- * settled recorded nothing, however many earlier takes were acknowledged.
+ * What became of the guest's takes, the one answer every guest surface reads:
+ * the worst of the takes they were rostered in, so a good later take never
+ * hides an earlier one that recorded nothing or kept part. A take is saved
+ * when the host holds every segment with audio that this device holds, and
+ * every earlier take on this device is covered too. A take this device holds
+ * no audio for, once capture has settled, recorded nothing, unless the host
+ * holds rows or a report for it.
  */
 export function ownTakeOutcome(input: {
   snapshot: RecordSnapshot | null;
@@ -269,64 +352,85 @@ export function ownTakeOutcome(input: {
         entry.take_index <= snapshot.take_index &&
         entry.consented_participant_ids.includes(me.participant_id),
     )
-    .at(-1)?.take_index;
+    .map((entry) => entry.take_index);
   // A snapshot that lists no roster at all puts everyone on the current take.
   const unlisted = takes.every(
     (entry) => entry.consented_participant_ids.length === 0,
   );
-  const takeIndex = rostered ?? (unlisted ? snapshot.take_index : -1);
-  if (takeIndex < 0) {
-    return null;
+  const indices =
+    rostered.length > 0 ? rostered : unlisted ? [snapshot.take_index] : [];
+  const allAcked = [...upload.takes.values()].every((ack) => ack.acked);
+  if (indices.length === 0) {
+    return upload.takes.size > 0 &&
+      allAcked &&
+      (local.kind !== "read" || coversLocalTakes(upload, local))
+      ? { kind: "saved" }
+      : null;
   }
   if (!captureSettled) {
     return { kind: "finishing" };
   }
-  const held = local.kind === "read" ? local.takes.get(takeIndex) : undefined;
-  if (
-    local.kind === "read" &&
-    held &&
-    takeCovered(upload, takeIndex, held.segments) &&
-    coversLocalTakes(upload, local)
-  ) {
+  const allCovered = local.kind === "read" && coversLocalTakes(upload, local);
+  const resultOf = (takeIndex: number): TakeResult => {
     const state = takes.find((entry) => entry.take_index === takeIndex);
-    const coverage = takeCoverage(
-      held.spans,
-      state ? takeLengthMs(state, snapshot) : 0,
-      state ? consentLeadMs(state, me.consented_wall_ms) : 0,
-    );
-    if (coverage.kind === "partial") {
-      const keptSec = Math.round(coverage.keptMs / 1000);
-      const takeSec = Math.round(coverage.takeMs / 1000);
-      return {
-        kind: "partly-saved",
-        take: takeIndex + 1,
-        keptSec,
-        takeSec,
-        missingSec: takeSec - keptSec,
-      };
+    const held = local.kind === "read" ? local.takes.get(takeIndex) : undefined;
+    if (held) {
+      return allCovered && takeCovered(upload, takeIndex, held.segments)
+        ? coverageOutcome(held.spans, state, snapshot, me, takeIndex)
+        : PENDING;
     }
-    return { kind: "saved" };
-  }
-  // The upload pass reads the same device store the scan does, so for a device
-  // the scan could not read, the host holding every segment the pass saw counts.
+    const server = state
+      ? serverTake(upload.remote, state, me.participant_id)
+      : ({ kind: "none" } as const);
+    if (server.kind === "held") {
+      return coverageOutcome(server.spans, state, snapshot, me, takeIndex);
+    }
+    if (server.kind === "arriving") {
+      return PENDING;
+    }
+    if (local.kind === "unreadable") {
+      // The upload pass reads the same device store the scan does, so for a
+      // device the scan could not read, the host holding every segment the
+      // pass saw counts.
+      if (upload.takes.get(takeIndex)?.acked && allAcked) {
+        return { kind: "saved" };
+      }
+      return state?.segment_reports?.[me.participant_id] === 0 &&
+        !upload.takes.has(takeIndex)
+        ? { kind: "not-recorded", take: takeIndex + 1 }
+        : PENDING;
+    }
+    return local.kind === "read" && local.settled
+      ? { kind: "not-recorded", take: takeIndex + 1 }
+      : PENDING;
+  };
+  const results = indices.map(resultOf);
+  const settled = results.filter((result) => result !== PENDING);
+  const worst = settled.reduce<OwnTakeOutcome | null>(
+    (acc, result) =>
+      acc === null ||
+      (OUTCOME_SEVERITY[result.kind] ?? 0) > (OUTCOME_SEVERITY[acc.kind] ?? 0)
+        ? result
+        : acc,
+    null,
+  );
   if (
-    local.kind === "unreadable" &&
-    upload.takes.get(takeIndex)?.acked &&
-    [...upload.takes.values()].every((ack) => ack.acked)
+    settled.length === results.length &&
+    worst !== null &&
+    worst.kind !== "not-recorded"
   ) {
-    return { kind: "saved" };
+    return worst;
   }
   if (uploadStuck(upload)) {
     return { kind: "failed" };
   }
-  if (local.kind !== "read" || !local.settled) {
-    return { kind: "saving" };
+  if (settled.length === results.length) {
+    return worst;
   }
-  if (!held) {
-    return { kind: "not-recorded", take: takeIndex + 1 };
-  }
-  const ack = upload.takes.get(takeIndex);
-  return ack && ack.segments >= held.segments && upload.total > 0
+  const latest = indices.at(-1) ?? snapshot.take_index;
+  const held = local.kind === "read" ? local.takes.get(latest) : undefined;
+  const ack = upload.takes.get(latest);
+  return held && ack && ack.segments >= held.segments && upload.total > 0
     ? {
         kind: "saving",
         percent: Math.min(100, Math.floor((upload.acked / upload.total) * 100)),
@@ -753,7 +857,7 @@ export function guestCovers(source: CoverSource): CoverProps | null {
       children: finishing
         ? "Finishing your full-quality recording… Keep this page open."
         : source.outcome?.kind === "partly-saved"
-          ? `Take ${source.outcome.take} is saved to ${host}'s project, but ${clockText(source.outcome.missingSec)} of it is missing. You can close this page.`
+          ? `Part of take ${source.outcome.take} is missing from ${host}'s project (${clockText(source.outcome.keptSec)} of ${clockText(source.outcome.takeSec)} is saved). Let ${host} know.`
           : source.stake === "saved"
             ? `Your recording is saved to ${host}'s project. You can close this page.`
             : source.outcome?.kind === "not-recorded"

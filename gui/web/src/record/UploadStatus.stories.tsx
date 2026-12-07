@@ -12,6 +12,7 @@ function progress(
     total: 5,
     fileAck: false,
     takes: new Map(),
+    remote: [],
     notRecorded: null,
     landed: false,
     landFailed: false,

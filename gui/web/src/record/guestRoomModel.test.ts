@@ -18,6 +18,7 @@ import {
   tookPart,
 } from "./guestRoomModel";
 import { roomPeople } from "./roomPeople";
+import type { SegmentAckRow } from "./saveStatus";
 import type { LocalKeeper } from "./upload/useLocalKeeper";
 import type { RecordUploadProgress } from "./upload/useRecordUpload";
 
@@ -42,6 +43,7 @@ const upload = (over: Partial<RecordUploadProgress> = {}) =>
     uploading: false,
     pending: false,
     error: null,
+    remote: [],
     ...over,
   }) as RecordUploadProgress;
 
@@ -111,6 +113,41 @@ const timed = (lengthMs: number) =>
         consented_participant_ids: ["p_g"],
       },
     ] as never,
+    participants: [host, me, other],
+  });
+
+const ROW_PCM_MS = (ms: number) => 44 + 96 * ms;
+
+const remoteRow = (
+  take: number,
+  over: Partial<SegmentAckRow> = {},
+): SegmentAckRow => ({
+  participant_id: "p_g",
+  acked_parts: [],
+  take_index: take,
+  segment_index: 0,
+  file_ack: true,
+  byte_length: ROW_PCM_MS(60_000),
+  join_offset_ms: 0,
+  ...over,
+});
+
+const windows = (
+  spans: [number, number][],
+  reports: Record<number, Record<string, number>> = {},
+) =>
+  recordSnapshot({
+    state: "stopped",
+    take_index: spans.length - 1,
+    takes: spans.map(([start, stop], index) => ({
+      take_index: index,
+      session_start_wall_ms: start,
+      session_start_iso: "t",
+      stopped_wall_ms: stop,
+      pauses: [],
+      consented_participant_ids: ["p_g"],
+      ...(reports[index] ? { segment_reports: reports[index] } : {}),
+    })) as never,
     participants: [host, me, other],
   });
 
@@ -485,6 +522,188 @@ describe("ownTakeOutcome", () => {
       kind: "saving",
       percent: undefined,
     });
+  });
+});
+
+describe("ownTakeOutcome across takes", () => {
+  const spanLocal = (
+    perTake: [number, { startMs: number; durationMs: number }[]][],
+  ): LocalKeeper => ({
+    kind: "read",
+    found: true,
+    settled: true,
+    takes: new Map(
+      perTake.map(([take, spans]) => [
+        take,
+        { segments: 1, spans, unsent: true },
+      ]),
+    ),
+  });
+
+  it("keeps an earlier partly saved take partly saved after the guest consents again for a later take", () => {
+    expect(
+      outcomeOf({
+        snapshot: windows([
+          [0, 60_000],
+          [100_000, 160_000],
+          [200_000, 260_000],
+        ]),
+        me: { ...me, consented_wall_ms: 205_000 },
+        upload: acked([
+          [0, 1],
+          [1, 1],
+          [2, 1],
+        ]),
+        local: spanLocal([
+          [0, [{ startMs: 0, durationMs: 60_000 }]],
+          [1, [{ startMs: 0, durationMs: 20_000 }]],
+          [2, [{ startMs: 5_000, durationMs: 55_000 }]],
+        ]),
+      }),
+    ).toEqual({
+      kind: "partly-saved",
+      take: 2,
+      keptSec: 20,
+      takeSec: 60,
+      missingSec: 40,
+    });
+  });
+
+  it("reports the worst take, so an unrecorded earlier take is not hidden by a good later one", () => {
+    expect(
+      outcomeOf({
+        snapshot: windows([
+          [0, 60_000],
+          [100_000, 160_000],
+        ]),
+        upload: acked([[1, 1]]),
+        local: spanLocal([[1, [{ startMs: 0, durationMs: 60_000 }]]]),
+      }),
+    ).toEqual({ kind: "not-recorded", take: 1 });
+  });
+
+  it("reports a partly saved earlier take over a good later one, and not recorded over partly saved", () => {
+    const partlyFirst = outcomeOf({
+      snapshot: windows([
+        [0, 60_000],
+        [100_000, 160_000],
+      ]),
+      upload: acked([
+        [0, 1],
+        [1, 1],
+      ]),
+      local: spanLocal([
+        [0, [{ startMs: 0, durationMs: 30_000 }]],
+        [1, [{ startMs: 0, durationMs: 60_000 }]],
+      ]),
+    });
+    expect(partlyFirst).toEqual({
+      kind: "partly-saved",
+      take: 1,
+      keptSec: 30,
+      takeSec: 60,
+      missingSec: 30,
+    });
+    expect(
+      outcomeOf({
+        snapshot: windows([
+          [0, 60_000],
+          [100_000, 160_000],
+        ]),
+        upload: acked([[0, 1]]),
+        local: spanLocal([[0, [{ startMs: 0, durationMs: 30_000 }]]]),
+      }),
+    ).toEqual({ kind: "not-recorded", take: 2 });
+  });
+
+  it("reads a guest removed from the roster by a consent revoke as saved once their audio is acknowledged", () => {
+    expect(
+      outcomeOf({
+        snapshot: stopped(["p_o"]),
+        upload: acked([[0, 1]]),
+        local: held([[0, 1]]),
+      }),
+    ).toEqual({ kind: "saved" });
+  });
+
+  it("leaves a guest removed from the roster with no outcome while their audio is still unsent", () => {
+    expect(
+      outcomeOf({
+        snapshot: stopped(["p_o"]),
+        upload: upload({
+          takes: new Map([[0, { segments: 1, acked: false, landed: false }]]),
+        }),
+        local: held([[0, 1]]),
+      }),
+    ).toBeNull();
+  });
+});
+
+describe("ownTakeOutcome with the server's word", () => {
+  it("does not read a take as not recorded when the host holds acknowledged rows for it and the device holds none", () => {
+    expect(
+      outcomeOf({
+        snapshot: windows([[0, 60_000]], { 0: { p_g: 1 } }),
+        upload: upload({ remote: [remoteRow(0)] }),
+        local: held([]),
+      }),
+    ).toEqual({ kind: "saved" });
+  });
+
+  it("reads the host's rows for coverage when the device holds none", () => {
+    expect(
+      outcomeOf({
+        snapshot: windows([[0, 60_000]], { 0: { p_g: 1 } }),
+        upload: upload({
+          remote: [remoteRow(0, { byte_length: ROW_PCM_MS(30_000) })],
+        }),
+        local: held([]),
+      }),
+    ).toEqual({
+      kind: "partly-saved",
+      take: 1,
+      keptSec: 30,
+      takeSec: 60,
+      missingSec: 30,
+    });
+  });
+
+  it("keeps saving, not not-recorded, while the host reports segments for the take that have not all landed", () => {
+    expect(
+      outcomeOf({
+        snapshot: windows([[0, 60_000]], { 0: { p_g: 2 } }),
+        upload: upload({ remote: [remoteRow(0)] }),
+        local: held([]),
+      }),
+    ).toEqual({ kind: "saving" });
+  });
+
+  it("reads a partly kept take as partly saved when the device scan was unreadable but the host acknowledged it", () => {
+    expect(
+      outcomeOf({
+        snapshot: windows([[0, 60_000]], { 0: { p_g: 1 } }),
+        upload: acked([[0, 1]], {
+          remote: [remoteRow(0, { byte_length: ROW_PCM_MS(45_000) })],
+        }),
+        local: { kind: "unreadable" },
+      }),
+    ).toEqual({
+      kind: "partly-saved",
+      take: 1,
+      keptSec: 45,
+      takeSec: 60,
+      missingSec: 15,
+    });
+  });
+
+  it("reads a take the host was told held nothing as not recorded when the scan was unreadable", () => {
+    expect(
+      outcomeOf({
+        snapshot: windows([[0, 60_000]], { 0: { p_g: 0 } }),
+        upload: upload(),
+        local: { kind: "unreadable" },
+      }),
+    ).toEqual({ kind: "not-recorded", take: 1 });
   });
 });
 
@@ -1526,7 +1745,8 @@ describe("guestTakes", () => {
     saves: Parameters<typeof guestTakes>[2],
     clippings: Parameters<typeof guestTakes>[3],
     local: LocalKeeper = recorded,
-  ) => guestTakes(snapshot, who, saves, clippings, local);
+    remote: SegmentAckRow[] = [],
+  ) => guestTakes(snapshot, who, saves, clippings, local, remote);
   const take = (index: number, ids: string[]) => ({
     take_index: index,
     session_start_wall_ms: index * 100_000,
@@ -1684,6 +1904,33 @@ describe("guestTakes", () => {
       person: { name: "Bo", colorIndex: 1 },
       line: { kind: "not-recorded" },
     });
+  });
+
+  it("does not list a take as not recorded when the host holds its rows, and lists it as kept in part when they leave a hole", () => {
+    const device = held([
+      [0, 1],
+      [2, 1],
+    ]);
+    expect(
+      tray(snapshot(), me, [], {}, device, [
+        remoteRow(1, { byte_length: ROW_PCM_MS(50_000) }),
+      ]),
+    ).toEqual([]);
+    expect(
+      tray(snapshot(), me, [], {}, device, [
+        remoteRow(1, { byte_length: ROW_PCM_MS(20_000) }),
+      ])[0]?.people[0]?.line,
+    ).toEqual({ kind: "partly-saved", keptSec: 20, takeSec: 50 });
+  });
+
+  it("does not list a take as not recorded while the host reports segments for it", () => {
+    const reported = recordSnapshot({
+      state: "stopped",
+      take_index: 0,
+      participants: [host, me],
+      takes: [{ ...take(0, ["p_host", "p_g"]), segment_reports: { p_g: 1 } }],
+    });
+    expect(tray(reported, me, [], {}, held([]))).toEqual([]);
   });
 
   it("does not list a take as not recorded until the device read began once capture settled", () => {

@@ -309,7 +309,7 @@ function roomDock(
   if (phase.kind === "partly-saved") {
     return {
       kind: "done",
-      text: `Saved ${clockText(phase.keptSec)} of ${clockText(phase.takeSec)} to the project. Your mic stopped for ${clockText(phase.missingSec)} of take ${phase.take}.`,
+      text: `Part of take ${phase.take} is missing. ${clockText(phase.keptSec)} of ${clockText(phase.takeSec)} is saved to the project. Let ${host} know.`,
       ...exit,
     };
   }

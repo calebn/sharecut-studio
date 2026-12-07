@@ -45,6 +45,7 @@ const idleUpload: RecordUploadProgress = {
   acked: 0,
   total: 0,
   takes: new Map(),
+  remote: [],
   fileAck: false,
   notRecorded: null,
   landed: false,

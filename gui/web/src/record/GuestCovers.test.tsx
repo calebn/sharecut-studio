@@ -243,7 +243,7 @@ describe("GuestCovers", () => {
     show({ left: true }, { phase: outcome, outcome });
     expect(
       screen.getByText(
-        "Take 1 is saved to Hana's project, but 2:22 of it is missing. You can close this page.",
+        "Part of take 1 is missing from Hana's project (12:40 of 15:02 is saved). Let Hana know.",
       ),
     ).toBeInTheDocument();
   });

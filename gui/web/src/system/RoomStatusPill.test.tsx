@@ -16,6 +16,16 @@ describe("RoomStatusPill", () => {
     ],
     [{ kind: "saved" } as const, "Saved"],
     [
+      {
+        kind: "partly-saved",
+        take: 1,
+        keptSec: 760,
+        takeSec: 902,
+        missingSec: 142,
+      } as const,
+      "Part missing",
+    ],
+    [
       { kind: "reconnecting", paused: false, clockSec: 43 } as const,
       "0:43 · Reconnecting…",
     ],

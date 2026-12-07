@@ -484,6 +484,54 @@ describe("useRecordUpload", () => {
     unmount();
   });
 
+  it("does not read the current take as acknowledged while an earlier take is still unsent", async () => {
+    const sink = new MemorySink();
+    const early = { sessionId: "room1", takeIndex: 0, participantId: "p_a" };
+    const late = { ...early, takeIndex: 1 };
+    const stuck = keeperWavPath({ ...early, segmentIndex: 0 });
+    await sink.write(stuck, wavWithPcm(8));
+    await sink.write(keeperMetaPath(stuck), pendingMeta(early, 0));
+    const done = keeperWavPath({ ...late, segmentIndex: 0 });
+    await sink.write(done, wavWithPcm(8));
+    await sink.write(
+      keeperMetaPath(done),
+      new TextEncoder().encode(
+        JSON.stringify({
+          ...late,
+          segmentIndex: 0,
+          sampleRate: 48_000,
+          joinOffsetMs: 0,
+          samplesWritten: 4,
+          complete: true,
+        }),
+      ),
+    );
+    const transport = memoryUploadTransport();
+    const { result, unmount } = renderHook(() =>
+      useRecordUpload({
+        enabled: true,
+        roomState: "stopped",
+        captureSettled: true,
+        sessionId: "room1",
+        takeIndex: 1,
+        participantId: "p_a",
+        transport,
+        sink,
+      }),
+    );
+    await waitFor(() => expect(transport.puts).toBe(1));
+    await waitFor(() => expect(result.current.takes.size).toBe(2));
+    expect(
+      [...result.current.takes].map(([take, ack]) => [take, ack.acked]),
+    ).toEqual([
+      [0, false],
+      [1, true],
+    ]);
+    expect(result.current.fileAck).toBe(false);
+    expect(result.current.landed).toBe(false);
+    unmount();
+  });
+
   it("skips a finalized zero-sample segment instead of blocking later segments", async () => {
     const sink = new MemorySink();
     const ids = { sessionId: "room1", takeIndex: 0, participantId: "p_a" };
@@ -1221,6 +1269,32 @@ describe("useRecordUpload", () => {
       uploading: false,
       error: null,
     });
+    unmount();
+  });
+
+  it("publishes the host's rows for this participant as read from status", async () => {
+    vi.useFakeTimers();
+    const sink = new MemorySink();
+    await landedKeeper(sink);
+    const { result, unmount } = stoppedHook(
+      sink,
+      landedTransport({ dropRow: false }),
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(result.current.remote).toEqual([
+      {
+        take_index: 0,
+        segment_index: 0,
+        participant_id: "p_a",
+        acked_parts: [0],
+        file_ack: true,
+        landed: true,
+        file_sha256: landedHash,
+        byte_length: LANDED_WAV_LENGTH,
+      },
+    ]);
     unmount();
   });
 
