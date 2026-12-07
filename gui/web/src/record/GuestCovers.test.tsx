@@ -227,6 +227,43 @@ describe("GuestCovers", () => {
     expect(onRetry).toHaveBeenCalledOnce();
   });
 
+  it("names the lost take on the session-ended cover and offers no Join again", () => {
+    const { unmount } = show(
+      { accessEnded: true },
+      {
+        phase: { kind: "not-recorded", take: 2 },
+        outcome: { kind: "not-recorded", take: 2 },
+      },
+    );
+    expect(
+      screen.getByText(
+        "Take 2 wasn't recorded on this device, so nothing from it reached Hana's project. Let Hana know.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Thanks for recording.")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Join again" })).toBeNull();
+    unmount();
+    show(
+      { accessEnded: true },
+      {
+        phase: { kind: "saved" },
+        outcome: {
+          kind: "partly-saved",
+          take: 1,
+          keptSec: 760,
+          takeSec: 902,
+          missingSec: 142,
+        },
+      },
+    );
+    expect(
+      screen.getByText(
+        "Part of take 1 is missing from Hana's project (12:40 of 15:02 is saved). Let Hana know.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Thanks for recording.")).toBeNull();
+  });
+
   it("tells a guest whose take was saved in part how much of it is missing", () => {
     const outcome = {
       kind: "partly-saved",
