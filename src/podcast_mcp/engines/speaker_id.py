@@ -5,8 +5,6 @@ import json
 import logging
 import re
 import threading
-import wave
-from contextlib import ExitStack
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -17,14 +15,19 @@ import numpy as np
 log = logging.getLogger(__name__)
 
 from podcast_mcp import settings
-from podcast_mcp.engines.align import (
-    _MAX_WAV_CHANNELS,
-    _MAX_WAV_RATE,
-    load_mono_window,
-    read_open_wav_mono_window,
-)
+from podcast_mcp.engines.align import load_mono_window
 from podcast_mcp.engines.analysis_policy import AnalysisPolicy
 from podcast_mcp.engines.media_probe import has_several_audio_streams
+from podcast_mcp.engines.speaker_id_audio import (
+    ENROLL_CHUNK_MIN_SEC,
+    MIN_EMBED_SEC,
+    _WavWindowReader,
+    collect_enrollment_chunks,
+    decode_window_bounds,
+    plan_enrollment_chunks,
+    resolve_source_audio,
+    select_enrollment_windows,
+)
 from podcast_mcp.models import EpisodeProject, TrackRole
 from podcast_mcp.models.words_revision import set_word
 from podcast_mcp.project.transcript_context import SpeakerIdConfig, TranscriptContext
@@ -38,8 +41,7 @@ from podcast_mcp.util.progress import (
 )
 from podcast_mcp.util.project_state import file_revision_key
 from podcast_mcp.util.timebase import TimelineSec
-from podcast_mcp.util.tracks import dialogue_track_ids, existing_stem_path
-from podcast_mcp.util.wav import open_wav
+from podcast_mcp.util.tracks import dialogue_track_ids
 
 
 @dataclass
@@ -55,6 +57,7 @@ class SpeakerProfile:
     source_end: float | None = None
     audio_source: str | None = None
     stem_content: str | None = None
+    source_id: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {
@@ -72,6 +75,8 @@ class SpeakerProfile:
             out["audio_source"] = self.audio_source
         if self.stem_content is not None:
             out["stem_content"] = self.stem_content
+        if self.source_id is not None:
+            out["source_id"] = self.source_id
         return out
 
     @classmethod
@@ -97,6 +102,7 @@ class SpeakerProfile:
             stem_content=(
                 str(data["stem_content"]) if data.get("stem_content") is not None else None
             ),
+            source_id=(str(data["source_id"]) if data.get("source_id") is not None else None),
         )
 
 
@@ -225,7 +231,7 @@ class OnnxEcapaBackend:
         self._model._load()
 
 
-class RoleMemo(dict[tuple[str, float, float], dict[str, Any] | None]):
+class RoleMemo(dict[tuple[str, str | None, float, float], dict[str, Any] | None]):
     """Scored windows for one analysis pass, plus the one backend that scored them.
 
     A bare ``resolve_speaker_backend()`` builds a fresh ONNX session on every call, so each
@@ -245,7 +251,7 @@ class RoleMemo(dict[tuple[str, float, float], dict[str, Any] | None]):
 
 
 # Shortest span worth embedding: below it the pinned networks cannot pad the input.
-_MIN_EMBED_SEC = 0.05
+_MIN_EMBED_SEC = MIN_EMBED_SEC
 
 
 def resolve_speaker_backend(
@@ -289,23 +295,20 @@ def resolve_speaker_backend(
     raise _override_unusable(problem)
 
 
-def _stem_path_and_source(project: EpisodeProject, track_id: str) -> tuple[Path | None, str | None]:
-    processed = existing_stem_path(project, track_id)
-    if processed is not None:
-        return processed, "processed"
-    track = project.track_by_id(track_id)
-    if not track or not track.media:
-        return None, None
-    path = Path(track.media.path)
-    if not path.is_absolute():
-        path = project.workspace_path() / path
-    if path.is_file():
-        return path, "raw"
-    return None, None
+def _stem_path_and_source(
+    project: EpisodeProject,
+    track_id: str,
+    source_id: str | None = None,
+) -> tuple[Path | None, str | None]:
+    return resolve_source_audio(project, track_id, source_id)
 
 
-def _stem_path(project: EpisodeProject, track_id: str) -> Path | None:
-    path, _ = _stem_path_and_source(project, track_id)
+def _stem_path(
+    project: EpisodeProject,
+    track_id: str,
+    source_id: str | None = None,
+) -> Path | None:
+    path, _ = _stem_path_and_source(project, track_id, source_id)
     return path
 
 
@@ -329,7 +332,9 @@ def _profile_content_key(path: Path) -> str:
 
 
 def _profile_stem_status(project: EpisodeProject, profile: SpeakerProfile) -> str:
-    path, _ = _stem_path_and_source(project, profile.track_id)
+    if profile.audio_source is not None and profile.audio_source != "raw":
+        return "stem_changed"
+    path, _ = _stem_path_and_source(project, profile.track_id, profile.source_id)
     if path is None:
         return "stem_missing"
     if profile.stem_hash == _profile_media_key(path):
@@ -504,42 +509,45 @@ def enroll_track(
     backend: SpeakerBackend,
     *,
     progress: ProgressReporter | None = None,
+    source_id: str | None = None,
 ) -> SpeakerProfile | None:
-    path, audio_source = _stem_path_and_source(project, track_id)
-    if path is None:
-        return None
-    tr = project.transcript_for_track(track_id)
+    tr = (
+        project.transcript_for_source(track_id, source_id)
+        if source_id is not None
+        else project.transcript_for_track(track_id)
+    )
     if not tr:
         return None
+    effective_source_id = source_id if source_id is not None else tr.source_id
+    path, audio_source = _stem_path_and_source(project, track_id, effective_source_id)
+    if path is None:
+        return None
 
-    windows: list[tuple[float, float]] = []
-    for w in tr.words:
-        if w.suppressed:
-            continue
-        if w.audibility_status not in (None, "audible"):
-            continue
-        conf = w.confidence if w.confidence is not None else 1.0
-        if conf < cfg.min_enrollment_confidence:
-            continue
-        dur = w.end - w.start
-        if dur < _MIN_EMBED_SEC:
-            continue
-        windows.append((w.start, w.end))
-
-    if not windows:
+    windows = select_enrollment_windows(
+        tr.words,
+        min_confidence=cfg.min_enrollment_confidence,
+        min_word_sec=_MIN_EMBED_SEC,
+    )
+    chunks = plan_enrollment_chunks(
+        windows,
+        cfg.min_enrollment_sec,
+        min_chunk_sec=ENROLL_CHUNK_MIN_SEC,
+        min_span_sec=_MIN_EMBED_SEC,
+    )
+    if not chunks:
         return None
 
     total = 0.0
     embeddings: list[np.ndarray] = []
     reader = _WavWindowReader.open(path)
     try:
-        for start, end in windows:
-            if cfg.min_enrollment_sec - total < _MIN_EMBED_SEC:
-                break
-            dur = min(end - start, cfg.min_enrollment_sec - total)
-            samples = _read_window(path, start, dur, cfg.sample_rate, reader)
-            embeddings.append(backend.embed(samples, cfg.sample_rate))
-            total += dur
+        for chunk_samples, chunk_dur in collect_enrollment_chunks(
+            chunks,
+            sample_rate=cfg.sample_rate,
+            read_span=lambda start, dur: _read_window(path, start, dur, cfg.sample_rate, reader),
+        ):
+            embeddings.append(backend.embed(chunk_samples, cfg.sample_rate))
+            total += chunk_dur
     finally:
         if reader is not None:
             reader.close()
@@ -559,6 +567,7 @@ def enroll_track(
         home_track_id=track_id,
         audio_source=audio_source,
         stem_content=_profile_content_key(path),
+        source_id=effective_source_id,
     )
     _save_profile(project, profile, stem)
     text = f"Enrolled {track_id} ({total:.1f}s)"
@@ -583,8 +592,9 @@ def enroll_segment(
     *,
     home_track_id: str | None = None,
     progress: ProgressReporter | None = None,
+    source_id: str | None = None,
 ) -> SpeakerProfile | None:
-    path, audio_source = _stem_path_and_source(project, track_id)
+    path, audio_source = _stem_path_and_source(project, track_id, source_id)
     if path is None or end_sec <= start_sec:
         return None
     dur = end_sec - start_sec
@@ -611,6 +621,7 @@ def enroll_segment(
         source_end=end_sec,
         audio_source=audio_source,
         stem_content=_profile_content_key(path),
+        source_id=source_id,
     )
     _save_profile(project, profile, stem)
     text = f"Enrolled {speaker_id} from {track_id} [{start_sec:.2f}-{end_sec:.2f}]"
@@ -644,48 +655,6 @@ def _rank_scores(
     return scores, best_id, best_score - second, best_home
 
 
-class _WavWindowReader:
-    """One bounded PCM reader per serial track operation."""
-
-    def __init__(self, stack: ExitStack, wf: wave.Wave_read) -> None:
-        self._stack = stack
-        self._wf = wf
-
-    @classmethod
-    def open(cls, path: Path) -> _WavWindowReader | None:
-        stack = ExitStack()
-        try:
-            fh = stack.enter_context(path.open("rb"))
-            wf = stack.enter_context(open_wav(fh))
-            if (
-                wf.getframerate() <= 0
-                or wf.getnframes() <= 0
-                or wf.getframerate() > _MAX_WAV_RATE
-                or wf.getnchannels() > _MAX_WAV_CHANNELS
-                or wf.getsampwidth() not in (1, 2, 4)
-                or wf.getcomptype() != "NONE"
-            ):
-                stack.close()
-                return None
-            return cls(stack, wf)
-        except (OSError, wave.Error):
-            stack.close()
-            return None
-
-    def close(self) -> None:
-        self._stack.close()
-
-    def window(self, start_sec: float, duration_sec: float, out_rate: int) -> np.ndarray:
-        samples, _bytes_read = read_open_wav_mono_window(
-            self._wf,
-            start_sec=start_sec,
-            duration_sec=duration_sec,
-            out_rate=out_rate,
-            antialias=True,
-        )
-        return np.asarray(samples, dtype=np.float32)
-
-
 def _read_window(
     path: Path, start: float, duration: float, rate: int, reader: _WavWindowReader | None
 ) -> np.ndarray:
@@ -705,15 +674,7 @@ def _decode_window_samples(
     cfg: SpeakerIdConfig,
     snapshot: _WavWindowReader | None = None,
 ) -> np.ndarray:
-    span = max(0.0, end_sec - start_sec)
-    target_dur = max(cfg.min_window_sec, span)
-    if span >= cfg.min_window_sec:
-        decode_start = start_sec
-        decode_dur = span
-    else:
-        center = (start_sec + end_sec) / 2.0
-        decode_start = max(0.0, center - target_dur / 2.0)
-        decode_dur = target_dur
+    decode_start, decode_dur = decode_window_bounds(start_sec, end_sec, cfg.min_window_sec)
     return _read_window(path, decode_start, decode_dur, cfg.sample_rate, snapshot)
 
 
@@ -727,8 +688,9 @@ def score_window(
     profiles: dict[str, SpeakerProfile] | None = None,
     *,
     snapshot: _WavWindowReader | None = None,
+    source_id: str | None = None,
 ) -> WindowScore | None:
-    path = _stem_path(project, track_id)
+    path = _stem_path(project, track_id, source_id)
     if path is None:
         return None
     samples = _decode_window_samples(path, start_sec, end_sec, cfg, snapshot)
@@ -782,6 +744,7 @@ def compare_window(
     backend: SpeakerBackend,
     *,
     track_ids: list[str] | None = None,
+    source_id: str | None = None,
 ) -> dict[str, Any]:
     expected, count_source = resolve_expected_speaker_count(project, cfg)
     profiles = load_all_profiles(project)
@@ -799,6 +762,7 @@ def compare_window(
             cfg,
             backend,
             profiles=profiles or None,
+            source_id=source_id,
         )
         role, match_id = _classify_role(ws, tid, cfg)
         entry: dict[str, Any] = {
@@ -836,15 +800,29 @@ def label_window(
     backend: SpeakerBackend,
     *,
     dry_run: bool = True,
+    source_id: str | None = None,
 ) -> dict[str, Any]:
-    ws = score_window(project, track_id, start_sec, end_sec, cfg, backend)
+    tr = (
+        project.transcript_for_source(track_id, source_id)
+        if source_id is not None
+        else project.transcript_for_track(track_id)
+    )
+    effective_source_id = source_id if source_id is not None else (tr.source_id if tr else None)
+    ws = score_window(
+        project,
+        track_id,
+        start_sec,
+        end_sec,
+        cfg,
+        backend,
+        source_id=effective_source_id,
+    )
     if ws is None:
         return {"labeled": 0, "error": "could not score window"}
     role, _ = _classify_role(ws, track_id, cfg)
     if role == "uncertain":
         return {"labeled": 0, "role": role, "score": ws.to_dict()}
 
-    tr = project.transcript_for_track(track_id)
     if not tr:
         return {"labeled": 0, "error": "no transcript"}
 
@@ -904,6 +882,7 @@ def assess_speaker_cut_role(
     *,
     profiles: dict[str, SpeakerProfile] | None = None,
     role_memo: RoleMemo | None = None,
+    source_id: str | None = None,
 ) -> dict[str, Any] | None:
     """Classify a cut window as own, bleed or uncertain.
 
@@ -912,7 +891,7 @@ def assess_speaker_cut_role(
     cut-scope checks) is embedded once. Threads may race to fill a key, which only costs a
     duplicate embedding. Never share it across passes or with a different config or backend.
     """
-    memo_key = (cut_track_id, src_start, src_end)
+    memo_key = (cut_track_id, source_id, src_start, src_end)
     if role_memo is not None and memo_key in role_memo:
         return role_memo[memo_key]
     if profiles is None:
@@ -920,7 +899,16 @@ def assess_speaker_cut_role(
     if not profiles:
         return None
     eng = backend or (role_memo.backend() if role_memo is not None else resolve_speaker_backend())
-    ws = score_window(project, cut_track_id, src_start, src_end, cfg, eng, profiles=profiles)
+    ws = score_window(
+        project,
+        cut_track_id,
+        src_start,
+        src_end,
+        cfg,
+        eng,
+        profiles=profiles,
+        source_id=source_id,
+    )
     if ws is None:
         if role_memo is not None:
             role_memo[memo_key] = None
@@ -988,15 +976,15 @@ def extend_intervals_with_speaker_gaps(
 
 def _bleed_windows(
     project: EpisodeProject, cfg: SpeakerIdConfig
-) -> list[tuple[str, int, float, float]]:
-    windows: list[tuple[str, int, float, float]] = []
+) -> list[tuple[str, int, float, float, str | None]]:
+    windows: list[tuple[str, int, float, float, str | None]] = []
     for tr in project.transcripts:
         for i, w in enumerate(tr.words):
             if w.audibility_status != "bleed":
                 continue
             if w.end - w.start < cfg.min_window_sec:
                 continue
-            windows.append((tr.track_id, i, w.start, w.end))
+            windows.append((tr.track_id, i, w.start, w.end, tr.source_id))
     return windows
 
 
@@ -1066,9 +1054,6 @@ def label_track_home_speaker(
 
     expected, count_source = resolve_expected_speaker_count(project, cfg)
     targets = track_ids or dialogue_track_ids(project)
-    gate_win = cfg.gate_window_sec
-    gate_hop = cfg.gate_hop_sec
-
     would_suppress = 0
     suppressed = 0
     tracks_out: list[dict[str, Any]] = []
@@ -1087,7 +1072,7 @@ def label_track_home_speaker(
                 task.advance(1, total=len(targets))
                 continue
 
-            stem = _stem_path(project, tid)
+            stem = _stem_path(project, tid, tr.source_id)
             snapshot = _WavWindowReader.open(stem) if stem is not None else None
 
             try:
@@ -1095,7 +1080,7 @@ def label_track_home_speaker(
                 for region_start, region_end in _speech_regions(project, tid):
                     cursor = region_start
                     while cursor < region_end:
-                        win_end = min(cursor + gate_win, region_end)
+                        win_end = min(cursor + cfg.gate_window_sec, region_end)
                         if win_end - cursor < cfg.min_window_sec * 0.5:
                             break
                         ws = score_window(
@@ -1107,13 +1092,14 @@ def label_track_home_speaker(
                             backend,
                             profiles=profiles,
                             snapshot=snapshot,
+                            source_id=tr.source_id,
                         )
                         role, _ = _classify_role(ws, tid, cfg)
                         if ws and role == "own" and ws.best_identity:
                             winning_identities.add(ws.best_identity)
                         if ws and role == "bleed":
                             bleed_hits.append((cursor, win_end, ws))
-                        cursor += gate_hop
+                        cursor += cfg.gate_hop_sec
 
             finally:
                 if snapshot is not None:
@@ -1191,7 +1177,12 @@ def run_speaker_attribution(
     eng = backend or resolve_speaker_backend()
     expected, count_source = resolve_expected_speaker_count(project, cfg)
 
-    dialogue_ids = [t.id for t in project.tracks if t.role == TrackRole.DIALOGUE and t.media]
+    dialogue_ids = [
+        t.id
+        for t in project.tracks
+        if t.role == TrackRole.DIALOGUE
+        and (t.media or any(tr.track_id == t.id and tr.source_id for tr in project.transcripts))
+    ]
     profiles: dict[str, SpeakerProfile] = load_all_profiles(project)
     windows = _bleed_windows(project, cfg)
     would_change = 0
@@ -1222,7 +1213,7 @@ def run_speaker_attribution(
         prefer_parent=False,
         progress=progress,
     ) as task:
-        for idx, (track_id, word_idx, start, end) in enumerate(windows):
+        for idx, (track_id, word_idx, start, end, source_id) in enumerate(windows):
             ws = score_window(
                 project,
                 track_id,
@@ -1231,6 +1222,7 @@ def run_speaker_attribution(
                 cfg,
                 eng,
                 profiles=profiles,
+                source_id=source_id,
             )
             if ws is None:
                 continue
@@ -1238,7 +1230,11 @@ def run_speaker_attribution(
             role, _ = _classify_role(ws, track_id, cfg)
             if role != "bleed":
                 continue
-            tr = project.transcript_for_track(track_id)
+            tr = (
+                project.transcript_by_key((track_id, source_id))
+                if source_id is not None
+                else project.transcript_for_track(track_id)
+            )
             if not tr or word_idx >= len(tr.words):
                 continue
             w = tr.words[word_idx]

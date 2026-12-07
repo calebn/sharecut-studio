@@ -7,7 +7,7 @@ Offline transcript cleanup runs **after** `reconcile_transcript` and **before** 
 ```
 render_dialogue_stems
 reconcile_transcript      # pass 1
-precorrect_transcript     # glossary → speaker (gated) → cross-track → report
+precorrect_transcript     # glossary → cross-track → speaker (gated) → report
 require_transcript_refine # agent refine-done / waive (or --unattended)
 analyze_focus_cuts
 ...
@@ -72,7 +72,7 @@ create named correction-report references.
 
 ## Cross-track sync
 
-Runs after glossary and optional speaker pass. Uses `overlap_duplicate_report` pairs where text **does not** already match, **on mic pairs with a measured bleed path** only (`TrackRmsCacheSet.echo_pairs`, the `echo_risk` pairs reconcile uses): two mics carry one utterance only across such a path, so a text mismatch on any other pair is two people talking and is neither rewritten nor deferred (#774). On the lab tape that removed the 20 deferrals on pairs with the remote participant (17 `duration_mismatch`, 3 `ambiguous_audibility`).
+Runs after glossary and **before** the optional speaker pass so `low_similarity` deferrals can automatically trigger speaker attribution when `analysis.speaker_id.mode` is `auto`. Builds unprocessed, pre-transcript-gate RMS caches (`build_reconciliation_caches`, matching `reconcile_transcript`) so FX chains and `transcript_gate` mutes never distort audibility comparisons. Uses `overlap_duplicate_report` pairs where text **does not** already match, **on mic pairs with a measured bleed path** only (`TrackRmsCacheSet.echo_pairs`, the `echo_risk` pairs reconcile uses): two mics carry one utterance only across such a path, so a text mismatch on any other pair is two people talking and is neither rewritten nor deferred (#774). On the lab tape that removed the 20 deferrals on pairs with the remote participant (17 `duration_mismatch`, 3 `ambiguous_audibility`).
 
 | Setting (`transcript_context.yaml` → `cross_track`) | Default | Effect |
 |-----------------------------------------------------|---------|--------|

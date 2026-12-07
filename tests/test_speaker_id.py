@@ -185,7 +185,7 @@ def test_compare_window_roles(tmp_path, sample_wav) -> None:
     backend = MockSpeakerBackend()
     profiles = _profiles()
 
-    def fake_score(project, track_id, start, end, cfg, backend, profiles=None):
+    def fake_score(project, track_id, start, end, cfg, backend, profiles=None, source_id=None):
         if track_id == "host":
             return WindowScore(
                 track_id="host",
@@ -563,7 +563,7 @@ def test_compare_window_bleed_match_home_track(tmp_path, sample_wav) -> None:
     proj = _two_track_project(tmp_path, sample_wav)
     cfg = SpeakerIdConfig(min_margin=0.1)
 
-    def fake_score(project, track_id, start, end, cfg, backend, profiles=None):
+    def fake_score(project, track_id, start, end, cfg, backend, profiles=None, source_id=None):
         if track_id == "host":
             return WindowScore(
                 track_id="host",
@@ -971,7 +971,7 @@ def test_set_expected_speaker_count_persists(minimal_project) -> None:
 def test_compare_window_handles_missing_score(tmp_path, sample_wav) -> None:
     proj = _two_track_project(tmp_path, sample_wav)
 
-    def fake_score(project, track_id, start, end, cfg, backend, profiles=None):
+    def fake_score(project, track_id, start, end, cfg, backend, profiles=None, source_id=None):
         if track_id == "host":
             return None
         return WindowScore(
@@ -1169,7 +1169,7 @@ def test_label_window_own_apply(tmp_path, sample_wav) -> None:
 def test_compare_window_picks_highest_own_margin(tmp_path, sample_wav) -> None:
     proj = _two_track_project(tmp_path, sample_wav)
 
-    def fake_score(project, track_id, start, end, cfg, backend, profiles=None):
+    def fake_score(project, track_id, start, end, cfg, backend, profiles=None, source_id=None):
         if track_id == "host":
             return WindowScore(
                 track_id="host",

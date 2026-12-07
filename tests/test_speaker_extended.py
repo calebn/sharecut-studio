@@ -504,7 +504,7 @@ def test_run_speaker_attribution_missing_transcript_word(tmp_path, sample_wav):
     )
 
     def fake_bleed_windows(_project, _cfg):
-        return [("host", 99, 0.2, 0.8)]
+        return [("host", 99, 0.2, 0.8, None)]
 
     with (
         patch(

@@ -160,7 +160,7 @@ def test_role_memo_resolves_one_backend_for_every_window_scored_from_threads() -
 
     used: list[object] = []
 
-    def score(project, track, start, end, cfg, backend, profiles=None):
+    def score(project, track, start, end, cfg, backend, profiles=None, source_id=None):
         used.append(backend)
         return None
 
@@ -191,7 +191,7 @@ def test_role_memo_hit_returns_cached_role_without_scoring_again() -> None:
 
     scored: list[tuple[float, float]] = []
 
-    def score(project, track, start, end, cfg, backend, profiles=None):
+    def score(project, track, start, end, cfg, backend, profiles=None, source_id=None):
         scored.append((start, end))
         if start == 2.0:
             return None
@@ -236,15 +236,15 @@ def test_decode_window_samples_center_pads_short_span(tmp_path, sample_wav) -> N
     assert samples.size == int(0.3 * cfg.sample_rate)
 
 
-def test_stem_path_prefers_processed_stem(tmp_path, sample_wav) -> None:
+def test_stem_path_uses_raw_even_when_processed_stem_exists(tmp_path, sample_wav) -> None:
     proj = _project(tmp_path, sample_wav)
     processed = proj.artifacts_dir() / "tracks"
     processed.mkdir(parents=True)
     stem = processed / "host.wav"
     stem.write_bytes(sample_wav.read_bytes())
     path, source = _stem_path_and_source(proj, "host")
-    assert path == stem
-    assert source == "processed"
+    assert path == (proj.workspace_path() / "raw" / "host.wav").resolve()
+    assert source == "raw"
 
 
 def test_load_all_profiles_skips_stale_hash(tmp_path, sample_wav) -> None:
@@ -428,8 +428,10 @@ def test_load_profile_by_home_track_id(tmp_path, sample_wav) -> None:
     assert loaded.speaker_id == "alice"
 
 
-def test_enroll_track_sets_audio_source_processed(tmp_path, sample_wav) -> None:
-    from podcast_mcp.engines.speaker_id import enroll_track
+def test_enroll_track_sets_audio_source_raw_and_invalidates_legacy_processed(
+    tmp_path, sample_wav
+) -> None:
+    from podcast_mcp.engines.speaker_id import _profile_stem_status, enroll_track
 
     proj = _project(tmp_path, sample_wav)
     processed = proj.artifacts_dir() / "tracks"
@@ -438,7 +440,20 @@ def test_enroll_track_sets_audio_source_processed(tmp_path, sample_wav) -> None:
     cfg = SpeakerIdConfig(min_enrollment_sec=0.1, min_enrollment_confidence=0.0)
     prof = enroll_track(proj, "host", cfg, MockSpeakerBackend())
     assert prof is not None
-    assert prof.audio_source == "processed"
+    assert prof.audio_source == "raw"
+
+    legacy_processed = SpeakerProfile(
+        speaker_id="host",
+        track_id="host",
+        embedding=prof.embedding,
+        enrollment_sec=prof.enrollment_sec,
+        stem_hash=prof.stem_hash,
+        home_track_id="host",
+        audio_source="processed",
+        stem_content=prof.stem_content,
+    )
+    assert _profile_stem_status(proj, legacy_processed) == "stem_changed"
+    assert _profile_stem_valid(proj, legacy_processed) is False
 
 
 def test_bleed_mute_does_not_depend_on_speaker_extension(tmp_path, sample_wav) -> None:
