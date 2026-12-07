@@ -22,6 +22,7 @@ from typing import Protocol
 import numpy as np
 
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.dsp import DIGITAL_SILENCE_DB, rms_db
 from podcast_mcp.util.pcm_stream import SequentialWindowReader
 
 FRAME_SEC_WAV2VEC2 = 0.02  # wav2vec2 conv stride: 320 samples @ 16 kHz
@@ -31,6 +32,9 @@ MIN_WINDOW_SAMPLES = 400
 DEFAULT_MAX_GAP_SEC = 1.0
 DEFAULT_MAX_WINDOW_SEC = 20.0
 DEFAULT_PAD_SEC = 0.5
+# Skip CTC forced alignment on windows at or below DIGITAL_SILENCE_DB + 130 dB (-70 dBFS):
+# catches digital silence and -80 dBFS dither before normalize_waveform amplifies dead noise.
+SILENCE_MARGIN_ABOVE_DIGITAL_DB = 130.0
 # Bump when the per-word score definition changes: part of WordAligner.cache_identity and
 # stored as Transcript.alignment_score_method, so stored transcripts count as not re-timed.
 ALIGNMENT_SCORE_METHOD = "mean_emitting_posterior_v1"
@@ -334,6 +338,8 @@ def place_spans_stream(
     words: Sequence[tuple[str, float, float]],
     backend: LogProbBackend,
     vocab: CtcVocab,
+    *,
+    window_rms_out: list[float | None] | None = None,
 ) -> tuple[list[PlacedWord | None], RetimeStats]:
     """``retime_spans_stream``, but returning each placed word's evidence score too.
 
@@ -341,12 +347,16 @@ def place_spans_stream(
     each window's samples at EOF, so the result is identical to a whole-file
     decode (#730). Resident audio is one planned window plus one reader
     chunk; windows are at most ``max_window_sec`` plus padding except around
-    a single overlong word span (see :func:`plan_windows`).
+    a single overlong word span (see :func:`plan_windows`). Windows whose RMS
+    sits within ``SILENCE_MARGIN_ABOVE_DIGITAL_DB`` of ``DIGITAL_SILENCE_DB``
+    (digital silence or low-level dither) count as failed without calling the
+    backend, so dead noise is never unit-normalized into CTC emissions.
     """
     sample_rate = reader.sample_rate
     order = sorted(range(len(words)), key=lambda i: words[i][1])
     windows = plan_windows([(words[i][1], words[i][2]) for i in order])
     placed: list[PlacedWord | None] = [None] * len(words)
+    min_rms_db = DIGITAL_SILENCE_DB + SILENCE_MARGIN_ABOVE_DIGITAL_DB
     failed = 0
     for win in windows:
         indices = [order[j] for j in win.word_indices]
@@ -354,6 +364,13 @@ def place_spans_stream(
             round(win.start_sec * sample_rate), round(win.end_sec * sample_rate)
         )
         if chunk.size < MIN_WINDOW_SAMPLES:
+            failed += 1
+            continue
+        win_rms = rms_db(chunk, floor_db=DIGITAL_SILENCE_DB)
+        if window_rms_out is not None:
+            for index in indices:
+                window_rms_out[index] = win_rms
+        if win_rms <= min_rms_db:
             failed += 1
             continue
         lp = backend.log_probs(chunk)

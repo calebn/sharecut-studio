@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import math
 import threading
 import time
 from collections.abc import Sequence
@@ -27,6 +28,7 @@ from podcast_mcp.engines.ctc_forced_align import (
     DEFAULT_MAX_WINDOW_SEC,
     DEFAULT_PAD_SEC,
     SAMPLE_RATE_WAV2VEC2,
+    SILENCE_MARGIN_ABOVE_DIGITAL_DB,
     CtcVocab,
     LogProbBackend,
     RetimeStats,
@@ -49,7 +51,7 @@ from podcast_mcp.engines.models.word_aligner import (
 from podcast_mcp.engines.onnx_session import OnnxModel
 from podcast_mcp.models.episode import TranscriptWord
 from podcast_mcp.util.coded_error import CodedValueError
-from podcast_mcp.util.dsp import clamp
+from podcast_mcp.util.dsp import DIGITAL_SILENCE_DB, clamp
 from podcast_mcp.util.fingerprint import file_stamp
 from podcast_mcp.util.hardware import cpu_budget
 from podcast_mcp.util.pcm_stream import NoAudioDecodedError, SequentialWindowReader
@@ -58,6 +60,9 @@ from podcast_mcp.util.pcm_stream import NoAudioDecodedError, SequentialWindowRea
 DEFAULT_ALIGNER_THREADS = 4
 # Off until the Mac lab shows the accelerator is faster, within tolerance and affordable (#2249).
 ACCELERATE_ALIGNER = False
+# Reject CTC placement when mean emitting-frame posterior falls below this floor, keeping
+# Whisper's timestamps and any `deferred` status intact instead of committing drifted spans.
+DEFAULT_MIN_ALIGNMENT_SCORE = 0.05
 
 
 class OnnxRuntimeMissingError(RuntimeError):
@@ -88,6 +93,8 @@ class WordAlignResult:
     runtime_sec: float
     # One per word, None when not placed; empty = no scores (test stubs).
     scores: tuple[float | None, ...] = ()
+    # Measured window RMS (dBFS) per word; empty when unavailable (cache hits / stubs).
+    window_rms_db: tuple[float | None, ...] = ()
 
 
 class WordAligner:
@@ -164,6 +171,7 @@ class WordAligner:
             "max_window_sec": DEFAULT_MAX_WINDOW_SEC,
             "pad_sec": DEFAULT_PAD_SEC,
             "score": ALIGNMENT_SCORE_METHOD,
+            "min_window_rms_db": DIGITAL_SILENCE_DB + SILENCE_MARGIN_ABOVE_DIGITAL_DB,
         }
         if self._local_source is not None:
             identity["local_source"] = self._local_source
@@ -183,9 +191,14 @@ class WordAligner:
                     self._default_engine = FFmpegEngine()
                 engine = self._default_engine
         chunks = engine.stream_mono_f32(audio_path, sample_rate=SAMPLE_RATE_WAV2VEC2)
+        window_rms_out: list[float | None] = [None] * len(words)
         with contextlib.closing(SequentialWindowReader(chunks, SAMPLE_RATE_WAV2VEC2)) as reader:
             placed, stats = place_spans_stream(
-                reader, [(w.text, w.start, w.end) for w in words], self._backend, self._vocab
+                reader,
+                [(w.text, w.start, w.end) for w in words],
+                self._backend,
+                self._vocab,
+                window_rms_out=window_rms_out,
             )
             # Only a decode with no samples at all, and only once a window read drained
             # the stream (end_sec stays None if every padded window ended at sample <= 0,
@@ -196,29 +209,52 @@ class WordAligner:
                 raise NoAudioDecodedError(audio_path)
         spans = [None if p is None else (p.start, p.end) for p in placed]
         scores = tuple(None if p is None else p.score for p in placed)
-        return WordAlignResult(spans, stats, time.perf_counter() - start, scores)
+        return WordAlignResult(
+            spans, stats, time.perf_counter() - start, scores, tuple(window_rms_out)
+        )
+
+
+def span_is_accepted(
+    span: tuple[float, float] | None,
+    score: float | None = None,
+    window_rms_db: float | None = None,
+    *,
+    min_score: float = DEFAULT_MIN_ALIGNMENT_SCORE,
+) -> bool:
+    """True when ``apply_word_spans`` accepts ``span`` rather than keeping Whisper's times."""
+    if span is None:
+        return False
+    if score is not None and (not math.isfinite(score) or score < min_score):
+        return False
+    min_rms_db = DIGITAL_SILENCE_DB + SILENCE_MARGIN_ABOVE_DIGITAL_DB
+    return not (window_rms_db is not None and window_rms_db <= min_rms_db)
 
 
 def apply_word_spans(
     words: list[TranscriptWord],
     spans: Sequence[tuple[float, float] | None],
     scores: Sequence[float | None] = (),
+    *,
+    window_rms_db: Sequence[float | None] = (),
+    min_score: float = DEFAULT_MIN_ALIGNMENT_SCORE,
 ) -> int:
-    """Re-time non-None spans onto ``words`` in place; return the count re-timed.
+    """Re-time accepted spans onto ``words`` in place; return the count re-timed.
 
-    A retimed word loses the ``deferred`` status that Whisper's stretched span
+    A candidate span is rejected (treated as unaligned, preserving Whisper's
+    timestamps and any ``deferred`` status) when ``span is None``, when its
+    posterior ``scores[i]`` is non-finite or below ``min_score``, or when its
+    measured ``window_rms_db[i]`` sits at or below
+    ``DIGITAL_SILENCE_DB + SILENCE_MARGIN_ABOVE_DIGITAL_DB``.
+
+    An accepted word loses the ``deferred`` status that Whisper's stretched span
     gave it, since an ASR result only carries the status that
     ``flag_anomalous_asr_durations`` set on Whisper's span, and the backstop
     re-judges the aligned span afterwards.
 
-    A word the aligner could not place (``None``, e.g. ``1990`` has no wav2vec2
-    encoding) keeps Whisper's times clamped between its nearest re-timed
-    neighbours, so ``words`` stays in time order for consumers that read gaps
-    pairwise. A kept word the clamp collapses to zero length is flagged
-    ``deferred`` for refine / audition.
-
-    A placed word takes its evidence score from ``scores`` (empty = no scores,
-    e.g. test stubs); every unplaced word's ``alignment_score`` is cleared.
+    An unaligned or rejected word keeps Whisper's times clamped between its
+    nearest re-timed neighbours, so ``words`` stays in time order for consumers
+    that read gaps pairwise. A kept word the clamp collapses to zero length is
+    flagged ``deferred`` for refine / audition.
     """
     if len(words) != len(spans):
         raise CodedValueError(
@@ -228,17 +264,26 @@ def apply_word_spans(
         raise CodedValueError(
             f"words/scores length mismatch: {len(words)} != {len(scores)}", code="invalid_arguments"
         )
+    if window_rms_db and len(window_rms_db) != len(words):
+        raise CodedValueError(
+            f"words/window_rms_db length mismatch: {len(words)} != {len(window_rms_db)}",
+            code="invalid_arguments",
+        )
+    effective_spans: list[tuple[float, float] | None] = [None] * len(words)
     retimed = 0
     for i, (word, span) in enumerate(zip(words, spans, strict=True)):
-        if span is None:
+        score = scores[i] if scores else None
+        win_rms = window_rms_db[i] if window_rms_db else None
+        if not span_is_accepted(span, score, win_rms, min_score=min_score) or span is None:
             word.alignment_score = None
             continue
         word.retime(*span)
-        word.alignment_score = scores[i] if scores else None
+        word.alignment_score = score
         if word.audibility_status == "deferred":
             word.audibility_status = None
+        effective_spans[i] = span
         retimed += 1
-    _clamp_unaligned_runs(words, spans)
+    _clamp_unaligned_runs(words, effective_spans)
     return retimed
 
 

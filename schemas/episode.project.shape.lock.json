@@ -1,5 +1,5 @@
 {
-  "project_version": "2.9",
+  "project_version": "2.10",
   "schemas": {
     "serialization": {
       "$defs": {
@@ -1691,7 +1691,7 @@
               "$ref": "#/$defs/TranscriptsSection"
             },
             "version": {
-              "default": "2.9",
+              "default": "2.10",
               "type": "string"
             }
           },
@@ -4729,6 +4729,39 @@
             "overlong": {
               "default": false,
               "type": "boolean"
+            },
+            "segment_avg_logprob": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "segment_compression_ratio": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "segment_no_speech_prob": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
             },
             "snapped_from": {
               "anyOf": [
@@ -6597,7 +6630,7 @@
               "$ref": "#/$defs/TranscriptsSection"
             },
             "version": {
-              "default": "2.9",
+              "default": "2.10",
               "type": "string"
             }
           },
@@ -9635,6 +9668,39 @@
             "overlong": {
               "default": false,
               "type": "boolean"
+            },
+            "segment_avg_logprob": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "segment_compression_ratio": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "segment_no_speech_prob": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
             },
             "snapped_from": {
               "anyOf": [

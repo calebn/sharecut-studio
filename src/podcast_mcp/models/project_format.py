@@ -13,9 +13,9 @@ from podcast_mcp.util.atomic_file import atomic_write
 from podcast_mcp.util.coded_error import CodedValueError
 
 if TYPE_CHECKING:
-    from podcast_mcp.models.episode import TimelineSection, Track
+    from podcast_mcp.models.episode import TimelineSection, Track, TranscriptWord
 
-SUPPORTED_PROJECT_VERSION = "2.9"
+SUPPORTED_PROJECT_VERSION = "2.10"
 
 Step = Callable[[dict[str, Any]], None]
 
@@ -69,6 +69,10 @@ def _add_room_tone_extract_intent(data: dict[str, Any]) -> None:
     """2.8 to 2.9: absent Track.room_tone_auto_extract_disabled means automatic extraction."""
 
 
+def _add_transcript_word_segment_confidence(data: dict[str, Any]) -> None:
+    """2.9 to 2.10: segment_avg_logprob/no_speech_prob/compression_ratio are optional on words."""
+
+
 # One entry per released format: the version it moves to, and the edit that moves a document
 # there. Shared by `podcast episode upgrade` and the in-memory migration in `load_project`.
 STEPS: dict[str, tuple[str, Step]] = {
@@ -81,6 +85,7 @@ STEPS: dict[str, tuple[str, Step]] = {
     "2.6": ("2.7", _add_split_rejoin_inverses),
     "2.7": ("2.8", _add_pending_op_proposals),
     "2.8": ("2.9", _add_room_tone_extract_intent),
+    "2.9": ("2.10", _add_transcript_word_segment_confidence),
 }
 
 
@@ -362,6 +367,19 @@ def clip_json_dict(clip: Any) -> dict[str, Any]:
     segment_ref = clip.segment_ref
     if segment_ref is not None:
         data["segment_ref"] = segment_ref.model_dump(mode="json")
+    return data
+
+
+def serialize_transcript_word(
+    word: TranscriptWord, handler: SerializerFunctionWrapHandler
+) -> dict[str, Any]:
+    data: dict[str, Any] = handler(word)
+    if word.segment_avg_logprob is None:
+        data.pop("segment_avg_logprob", None)
+    if word.segment_no_speech_prob is None:
+        data.pop("segment_no_speech_prob", None)
+    if word.segment_compression_ratio is None:
+        data.pop("segment_compression_ratio", None)
     return data
 
 

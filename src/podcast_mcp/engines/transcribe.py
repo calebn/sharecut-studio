@@ -7,7 +7,7 @@ import math
 import re
 import tempfile
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from pathlib import Path
@@ -20,6 +20,11 @@ from filelock import FileLock, Timeout
 from podcast_mcp.config.defaults import EffectiveConfig, whisper_cache_dir
 from podcast_mcp.engines.asr_loops import LoopReport, guard_transcript
 from podcast_mcp.engines.asr_options import AsrOptions, normalize_language
+from podcast_mcp.engines.asr_segments import (
+    extract_segment_words,
+    record_low_posterior_evidence,
+    resolve_transcript_languages,
+)
 from podcast_mcp.engines.asr_silence import (
     SpeechLevels,
     below_evidence_floor,
@@ -846,6 +851,7 @@ class TranscriptionEngine:
         cached = _read_align_cache(path, len(transcript.words)) if use_cache else None
         status = "cached"
         align_sec: float | None = None
+        window_rms_db: Sequence[float | None] = ()
         if cached is None:
             status = "aligned"
             raise_if_cancel_requested(current_cancel_check(), TRANSCRIBE_CANCELLED)
@@ -860,11 +866,13 @@ class TranscriptionEngine:
                 return entry
             spans = result.spans
             scores: list[float | None] = list(result.scores) or [None] * len(spans)
+            window_rms_db = result.window_rms_db
             align_sec = round(result.runtime_sec, 3)
             _write_align_cache(project, path, asr_cache, aligner, result)
         else:
             spans, scores = cached
-        retimed = apply_word_spans(transcript.words, spans, scores)
+        retimed = apply_word_spans(transcript.words, spans, scores, window_rms_db=window_rms_db)
+        record_low_posterior_evidence(transcript.words, spans, scores, window_rms_db=window_rms_db)
         if not retimed:
             keep_whisper("failed", "no words aligned")
             return entry
@@ -909,7 +917,7 @@ class TranscriptionEngine:
                 extra["vad_parameters"] = dict(vad_parameters)
             segments, _ = self._get_model().transcribe(
                 samples.astype(np.float32, copy=False),
-                language=language,
+                language=normalize_language(language),
                 initial_prompt=initial_prompt,
                 vad_filter=vad_filter,
                 condition_on_previous_text=False,
@@ -1040,7 +1048,7 @@ class TranscriptionEngine:
             )
         model = self._get_model()
         kwargs: dict[str, Any] = {
-            "language": language,
+            "language": normalize_language(language),
             "word_timestamps": True,
             **self.options.transcribe_kwargs(initial_prompt),
         }
@@ -1053,38 +1061,17 @@ class TranscriptionEngine:
         with resolve_progress_task(progress_task_id, f"Transcribing {label}", total=total) as task:
             for segment in segments:
                 raise_if_cancel_requested(current_cancel_check(), TRANSCRIBE_CANCELLED)
-                before = len(words)
-                if segment.words:
-                    for w in segment.words:
-                        words.append(
-                            TranscriptWord(
-                                text=(w.word or "").strip(),
-                                start=float(w.start),
-                                end=float(w.end),
-                                confidence=getattr(w, "probability", None),
-                            )
-                        )
-                else:
-                    text = (segment.text or "").strip()
-                    if text:
-                        words.append(
-                            TranscriptWord(
-                                text=text,
-                                start=float(segment.start),
-                                end=float(segment.end),
-                            )
-                        )
-                window_ratios += [getattr(segment, "compression_ratio", None)] * (
-                    len(words) - before
-                )
+                seg_words, seg_ratios = extract_segment_words(segment)
+                words.extend(seg_words)
+                window_ratios.extend(seg_ratios)
                 if total is not None and duration:
                     done = int(min(float(segment.end), duration))
                     task.advance_to(done, message=f"{label}: {done}s of {total}s", total=total)
+        resolved_lang, asr_lang = resolve_transcript_languages(language, info)
         transcript = Transcript(
             track_id="",
-            language=language or "en",
-            asr_language=normalize_language(language)
-            or normalize_language(getattr(info, "language", None)),
+            language=resolved_lang,
+            asr_language=asr_lang,
             words=words,
         )
         self._loop_drop = guard_transcript(transcript, window_ratios)
@@ -1168,7 +1155,14 @@ class TranscriptionEngine:
             track_id=job.track_id,
         )
         min_score = self.options.forced_alignment_min_word_score
-        if align_entry is not None and forced_alignment_succeeded(align_entry) and min_score > 0:
+        if (
+            align_entry is not None
+            and min_score > 0
+            and (
+                forced_alignment_succeeded(align_entry)
+                or any(w.alignment_score is not None for w in transcript.words)
+            )
+        ):
             align_entry["no_evidence_words"] = sum(
                 1
                 for w in transcript.words

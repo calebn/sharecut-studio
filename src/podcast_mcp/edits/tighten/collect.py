@@ -9,6 +9,7 @@ from podcast_mcp.edits.tighten_reasons import (
     FILLER_REASON_PREFIX,
     PAUSE_REASON_PREFIX,
 )
+from podcast_mcp.engines.asr_options import normalize_language
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import (
     EpisodeProject,
@@ -34,13 +35,13 @@ from podcast_mcp.edits.tighten.lexicon import (
     _DISCOURSE_PAUSE_SEC_MAX,
     DEFAULT_DISCOURSE_CONFIDENCE_MAX,
     DEFAULT_DISCOURSE_PAUSE_SEC,
+    _active_filler_set,
     _adjacent_repeat,
     _adjacent_true_disfluency,
     _backchannel_set,
     _cluster_lexicon_hits,
     _content_use,
     _discourse_marker_set,
-    _lexicon,
     _lexicon_phrase_hits,
     _LexiconHit,
     _low_discourse_confidence_span,
@@ -126,6 +127,7 @@ def _collect_filler_candidates(
     track_id: str,
     tighten: dict[str, Any],
     *,
+    language: str = "en",
     skip_counts: dict[str, int] | None = None,
 ) -> list[_CutCandidate]:
     """Lexicon filler hits that pass cluster + discourse-safe gates (read-only).
@@ -134,14 +136,20 @@ def _collect_filler_candidates(
     candidate on its own unless ``isolated_filler_candidates`` is off; then it
     needs ``min_filler_cluster`` like a discourse marker always does. Backchannel
     phrases are matched in the same pass, win over a filler entry with the same
-    text, and are only counted as ``backchannel:{phrase}`` skips.
+    text, and are only counted as ``backchannel:{phrase}`` skips. Shipped English
+    lexicons are gated off on non-English tracks (counted as
+    ``filler:language_unsupported``).
     """
-    fillers = _lexicon(tighten.get("filler_words", []))
-    backchannels = _backchannel_set(tighten)
+    fillers, gated = _active_filler_set(tighten, language=language)
+    backchannels = _backchannel_set(tighten, language=language)
+    if gated and words:
+        _count_skip(skip_counts, "filler:language_unsupported")
+    if not fillers and not backchannels:
+        return []
     min_cluster = int(tighten.get("min_filler_cluster", 2))
     isolated_hard = bool(tighten.get("isolated_filler_candidates", True))
     cluster_gap_sec = bounded_float(tighten.get("filler_cluster_gap_sec", 2.0), 2.0, 0.0, 60.0)
-    discourse = _discourse_marker_set(tighten)
+    discourse = _discourse_marker_set(tighten, language=language)
     pause_sec = bounded_float(
         tighten.get("discourse_pause_sec", DEFAULT_DISCOURSE_PAUSE_SEC),
         DEFAULT_DISCOURSE_PAUSE_SEC,
@@ -179,7 +187,7 @@ def _collect_filler_candidates(
         for gi, (start_i, end_i, token) in enumerate(group):
             if token not in discourse:
                 keep = clustered or isolated_hard
-            elif _content_use(words, end_i, token):
+            elif _content_use(words, start_i, end_i, token):
                 keep = False
             else:
                 keep = clustered and (
@@ -197,6 +205,7 @@ def _collect_filler_candidates(
                         reason=f"{FILLER_REASON_PREFIX}{token}",
                         cut_kind="filler",
                         filler_confidence=_span_confidence(words, start_i, end_i),
+                        review_only=language != "en",
                     )
                 )
             elif token in discourse:
@@ -226,9 +235,16 @@ def _collect_candidates(
     skip_pauses = _edit_mode(tighten) == "mute"
 
     words = transcript.words
-    candidates = _collect_filler_candidates(words, track_id, tighten, skip_counts=skip_counts)
+    lang = (
+        normalize_language(transcript.asr_language)
+        or normalize_language(transcript.language)
+        or "en"
+    )
+    candidates = _collect_filler_candidates(
+        words, track_id, tighten, language=lang, skip_counts=skip_counts
+    )
     if bool(tighten.get("repetition_candidates", True)):
-        rep_candidates = _collect_repetition_candidates(words, track_id, tighten)
+        rep_candidates = _collect_repetition_candidates(words, track_id, tighten, language=lang)
         candidates.extend(rep_candidates)
         if bool(tighten.get("retake_candidates", True)):
             retake_peers = (
@@ -241,6 +257,7 @@ def _collect_candidates(
                     words,
                     track_id,
                     tighten,
+                    language=lang,
                     project=project,
                     peer_indexes=retake_peers,
                     existing_candidates=rep_candidates,

@@ -37,7 +37,12 @@ from podcast_mcp.engines.ctc_forced_align import (
 )
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.models.word_aligner import DEFAULT_WORD_ALIGNER
-from podcast_mcp.engines.word_align import DEFAULT_ALIGNER_THREADS, OnnxCtcBackend, apply_word_spans
+from podcast_mcp.engines.word_align import (
+    DEFAULT_ALIGNER_THREADS,
+    OnnxCtcBackend,
+    apply_word_spans,
+    span_is_accepted,
+)
 from podcast_mcp.engines.word_boundary_metrics import (
     matched_word_pairs,
     measure_word_boundaries,
@@ -738,16 +743,20 @@ def pipeline_prediction(
     """
     words = [TranscriptWord(text=w["text"], start=w["start"], end=w["end"]) for w in native_words]
     result = aligner.align(audio_path, words)
-    apply_word_spans(words, result.spans, result.scores)
+    apply_word_spans(words, result.spans, result.scores, window_rms_db=result.window_rms_db)
     output = [
         {
             "text": w.text,
             "start": w.start,
             "end": w.end,
-            "aligned": span is not None,
+            "aligned": span_is_accepted(
+                span,
+                result.scores[i] if result.scores else None,
+                result.window_rms_db[i] if result.window_rms_db else None,
+            ),
             "alignment_score": w.alignment_score,
         }
-        for w, span in zip(words, result.spans, strict=True)
+        for i, (w, span) in enumerate(zip(words, result.spans, strict=True))
     ]
     output, dropped = _drop_zero_duration(output)
     stats = {**result.stats.as_dict(), "dropped_zero_duration": dropped}

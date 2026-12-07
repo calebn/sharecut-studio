@@ -493,7 +493,9 @@ def test_concurrent_alignments_keep_their_own_progress_row(engine, monkeypatch, 
 
         def align(self, audio_path, words):
             barrier.wait()
-            return SimpleNamespace(spans=[(0.0, 1.0)], scores=[0.9], runtime_sec=0.0)
+            return SimpleNamespace(
+                spans=[(0.0, 1.0)], scores=[0.9], window_rms_db=(), runtime_sec=0.0
+            )
 
     engine.options = AsrOptions(forced_alignment=ForcedAlignment(requested=True, installed=True))
     engine._word_aligner = Aligner()

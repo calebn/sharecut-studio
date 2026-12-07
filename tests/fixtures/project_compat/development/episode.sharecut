@@ -1,5 +1,5 @@
 {
-  "version": "2.9",
+  "version": "2.10",
   "meta": {
     "name": "DEVELOPMENT compatibility example, never shipped",
     "workspace_dir": ".",

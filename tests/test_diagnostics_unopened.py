@@ -225,7 +225,7 @@ def test_a_healthy_bundle_has_exactly_its_fifteen_keys_and_no_statement(
     members = _members(response.json()["path"])
     report = json.loads(members["report.json"])
     assert sorted(report) == BASE_KEYS
-    assert report["project"]["schema_version"] == "2.9"
+    assert report["project"]["schema_version"] == "2.10"
     assert STATEMENT not in members["README.txt"]
 
 

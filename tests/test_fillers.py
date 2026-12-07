@@ -1801,6 +1801,74 @@ def test_discourse_low_confidence_like_cut():
     assert skips == {}
 
 
+@pytest.mark.parametrize(
+    "tokens",
+    [
+        ["it", "feels", "like", "a", "bug"],
+        ["that", "looks", "like", "the", "plan"],
+        ["do", "something", "like", "that"],
+    ],
+)
+@pytest.mark.parametrize("trigger", ["pause", "um"])
+def test_english_like_content_use_protected_next_to_pause_or_um(tokens: list[str], trigger: str):
+    # Even next to a 0.4 s pause or an adjacent "um", content "like" phrases must not be cut.
+    words: list[TranscriptWord] = []
+    t = 0.0
+    for tok in tokens:
+        if trigger == "pause" and tok == "like":
+            t += 0.4
+        if trigger == "um" and tok == "like":
+            words.append(TranscriptWord(text="um", start=t, end=t + 0.15, confidence=0.95))
+            t += 0.17
+        words.append(TranscriptWord(text=tok, start=t, end=t + 0.18, confidence=0.4))
+        t += 0.2
+    cands, skips = _collect_with_skips(words, _discourse_defaults(min_filler_cluster=1))
+    assert not any(c.reason == "filler:like" for c in cands)
+    assert skips.get("discourse:like") == 1
+
+
+@pytest.mark.parametrize("trigger", ["pause", "um", "low_conf"])
+def test_parenthetical_comma_bracketed_like_filler_still_proposed(trigger: str):
+    like_start = 0.65 if trigger == "pause" else 0.25
+    like_conf = 0.4 if trigger == "low_conf" else 0.95
+    words = [
+        TranscriptWord(text="and,", start=0.0, end=0.2, confidence=0.95),
+        TranscriptWord(text="like,", start=like_start, end=like_start + 0.18, confidence=like_conf),
+    ]
+    nxt = like_start + 0.2
+    if trigger == "um":
+        words.append(TranscriptWord(text="um", start=nxt, end=nxt + 0.15, confidence=0.95))
+        nxt += 0.17
+    words.extend(
+        [
+            TranscriptWord(text="we", start=nxt, end=nxt + 0.15, confidence=0.95),
+            TranscriptWord(text="went", start=nxt + 0.18, end=nxt + 0.4, confidence=0.95),
+        ]
+    )
+    cands, _skips = _collect_with_skips(words, _discourse_defaults(min_filler_cluster=1))
+    assert any(c.reason == "filler:like" for c in cands)
+
+
+def test_non_english_track_gates_shipped_english_fillers():
+    from podcast_mcp.edits.tighten.collect import _collect_candidates
+
+    words = [
+        TranscriptWord(text="wir", start=0.0, end=0.2, confidence=0.95),
+        TranscriptWord(text="gehen", start=0.22, end=0.45, confidence=0.95),
+        TranscriptWord(text="um", start=0.47, end=0.62, confidence=0.95),
+        TranscriptWord(text="acht", start=0.64, end=0.9, confidence=0.95),
+    ]
+    project = _project_with_transcript(words)
+    project.transcripts[0].language = "de"
+    project.transcripts[0].asr_language = "de"
+    skips: dict[str, int] = {}
+    cands = _collect_candidates(
+        project.transcripts[0], _discourse_defaults(), project=project, skip_counts=skips
+    )
+    assert cands == []
+    assert skips == {"filler:language_unsupported": 1}
+
+
 def test_discourse_skip_counts_surfaced_in_summary():
     from podcast_mcp.edits.tighten import TightenProposal, format_tighten_propose_summary
     from podcast_mcp.models import EditDecision, EditDecisionType

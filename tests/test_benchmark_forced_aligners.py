@@ -305,6 +305,11 @@ def test_main_verify_candidates_prints_notes_before_problems_and_fails(monkeypat
     ]
 
 
+def _voiced_samples(duration_sec: float) -> np.ndarray:
+    t = np.arange(round(duration_sec * bfa.SAMPLE_RATE), dtype=np.float32) / bfa.SAMPLE_RATE
+    return (0.2 * np.sin(2 * np.pi * 440.0 * t)).astype(np.float32)
+
+
 def test_align_prediction_accepts_words_out_of_start_order() -> None:
     vocab = CtcVocab.from_token_map({"<pad>": 0, "|": 1, "H": 2, "I": 3, "B": 4, "Y": 5, "E": 6})
     words = [
@@ -313,7 +318,7 @@ def test_align_prediction_accepts_words_out_of_start_order() -> None:
     ]
     hot = {0: 2, 1: 3, 3: 1, 4: 4, 5: 5, 6: 6}
     backend = FakeBackend(vocab, hot, frames=7, vocab_size=7)
-    samples = np.zeros(round(1.2 * bfa.SAMPLE_RATE), dtype=np.float32)
+    samples = _voiced_samples(1.2)
 
     output, stats, _ = bfa.align_prediction(samples, words, backend, vocab)
 
@@ -334,7 +339,7 @@ def test_align_prediction_retimes_words_and_keeps_native_for_unalignable() -> No
     ]
     hot = {0: 2, 1: 3, 3: 1, 4: 4, 5: 5, 6: 6}
     backend = FakeBackend(vocab, hot, frames=7, vocab_size=7)
-    samples = np.zeros(round(1.2 * bfa.SAMPLE_RATE), dtype=np.float32)
+    samples = _voiced_samples(1.2)
 
     output, stats, runtime_sec = bfa.align_prediction(samples, words, backend, vocab)
 
@@ -726,7 +731,7 @@ def test_pipeline_prediction_retimes_words_and_drops_zero_duration() -> None:
         spans=[(0.1, 0.3), (0.5, 0.5), (0.6, 0.9)],
         stats=_retime_stats(aligned_words=3),
         runtime_sec=0.02,
-        scores=(0.9, 0.5, 0.004),
+        scores=(0.9, 0.5, 0.12),
     )
 
     output, stats, runtime_sec = bfa.pipeline_prediction(Path("clip.wav"), words, aligner)
@@ -737,11 +742,33 @@ def test_pipeline_prediction_retimes_words_and_drops_zero_duration() -> None:
     assert output[0]["aligned"] is True
     assert output[1]["start"] == pytest.approx(0.6)
     assert output[1]["end"] == pytest.approx(0.9)
-    assert [w["alignment_score"] for w in output] == [0.9, 0.004]
+    assert output[1]["aligned"] is True
+    assert [w["alignment_score"] for w in output] == [0.9, 0.12]
     assert stats["aligned_words"] == 3
     assert stats["dropped_zero_duration"] == 1
     assert runtime_sec == pytest.approx(0.02)
     assert aligner.calls == 1
+
+
+def test_pipeline_prediction_rejects_low_posterior_span() -> None:
+    words = [
+        {"text": "hi", "start": 0.0, "end": 0.5},
+        {"text": "bye", "start": 0.5, "end": 1.0},
+    ]
+    aligner = _FakeAligner(
+        spans=[(0.1, 0.3), (0.6, 0.9)],
+        stats=_retime_stats(aligned_words=2),
+        runtime_sec=0.02,
+        scores=(0.9, 0.004),
+    )
+
+    output, _stats, _runtime_sec = bfa.pipeline_prediction(Path("clip.wav"), words, aligner)
+
+    assert output[0]["aligned"] is True
+    assert output[0]["alignment_score"] == pytest.approx(0.9)
+    assert output[1]["aligned"] is False
+    assert output[1]["alignment_score"] is None
+    assert (output[1]["start"], output[1]["end"]) == pytest.approx((0.5, 1.0))
 
 
 def test_pipeline_prediction_clamps_unaligned_word_between_aligned_neighbours() -> None:
