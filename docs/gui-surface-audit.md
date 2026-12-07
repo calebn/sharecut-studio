@@ -296,10 +296,11 @@ old build before the layout fix. Eight beta-story coverage-policy tests pass.
     playhead as icon buttons in the Script header, above the text
     (`system/ScriptPane.tsx`, passed `onFind` by `stage/edit/script/ScriptHost.tsx`);
     the phone Edit bar has no search or eye.
+
   Header and Stage menu:
   - design-system 4.1 says Invite is hidden for Viewer and Commenter, but the
     code hides it for every guest link (`canInvite` in `system/AppHeader.tsx`).
-  - spec-edit.md (INT-UNDO and the SCR-PHONE-TIMELINE header line) and
+  - spec-edit.md (the SCR-PHONE-TIMELINE header line) and
     design-system 4.1 still put Undo and Redo in the header on every stage and
     device; on a phone Editor link with a Player bar they are in the Player
     (`stage/frame/StageFrame.tsx`), which spec-review-deliver.md now says.
@@ -313,6 +314,12 @@ old build before the layout fix. Eight beta-story coverage-policy tests pass.
     no lost glyph.
   - inventory.md has no rows for the Stage menu, the Tools button or the Tools
     sheet.
+  - [gui-mobile.md](gui-mobile.md) (line 341) states the short-frame trigger
+    with a Prepare floor (`--prepare-list-min`, 22 rem, portrait only) and no
+    rule for a Player over 40 % of the frame; the spec and `frameFolds` in
+    `stage/frame/useShortFrame.ts` have the 40 % rule, and the spec's "stage's
+    minimum body" includes the Prepare floor.
+
   Home-screen hint: the card reads "For full screen, tap Share, then Add to Home
   Screen." (`stages/home/HomeView.tsx`), where spec-review-deliver.md line 152
   says "Add to Home Screen for full screen." Its close control is an X icon
