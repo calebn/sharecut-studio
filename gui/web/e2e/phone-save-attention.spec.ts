@@ -1,9 +1,8 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { e2eProjectPath } from "./env";
 import { goToStage, openProject, saveStatus } from "./stageNav";
 
 const failedSaveInit = () => {
-  // An unreadable offline queue is the Failed save state, with the Retry on the dot.
   indexedDB.open = () => {
     throw new Error("queue unreadable");
   };
@@ -17,6 +16,13 @@ async function openPopover(page: Page) {
   const dialog = page.getByRole("dialog");
   await expect(dialog).toBeVisible();
   return dialog;
+}
+
+async function expectTouchSized(button: Locator) {
+  await expect(button).toBeVisible();
+  const box = (await button.boundingBox())!;
+  expect(box.width).toBeGreaterThanOrEqual(44);
+  expect(box.height).toBeGreaterThanOrEqual(44);
 }
 
 async function openPhone(
@@ -348,19 +354,21 @@ test.describe("The save light is a 44 px button on a phone", () => {
   test.use({ isMobile: true, hasTouch: true });
 
   for (const { width, height, root } of TOUCH_SIZES) {
-    test(`${width}x${height} at ${root}px text, failed and saved`, async ({
-      page,
-    }) => {
+    test(`${width}x${height} at ${root}px text, failed`, async ({ page }) => {
       await page.setViewportSize({ width, height });
       await openPhone(page, { failed: true, rootPx: root });
-      for (const name of ["Save failed"]) {
-        const light = saveLight(page);
-        await expect(light).toHaveAccessibleName(name);
-        const box = (await light.boundingBox())!;
-        expect(box.width).toBeGreaterThanOrEqual(44);
-        expect(box.height).toBeGreaterThanOrEqual(44);
-      }
+      const light = saveLight(page);
+      await expect(light).toHaveAccessibleName("Save failed");
+      const box = (await light.boundingBox())!;
+      expect(box.width).toBeGreaterThanOrEqual(44);
+      expect(box.height).toBeGreaterThanOrEqual(44);
       const dialog = await openPopover(page);
+      await expectTouchSized(
+        dialog.getByRole("button", { name: "Retry", exact: true }),
+      );
+      await expectTouchSized(
+        dialog.getByRole("button", { name: "Download a copy" }),
+      );
       const overflow = await page.evaluate(() => ({
         header:
           document.querySelector(".sys-app-header-host")!.scrollWidth >
@@ -391,8 +399,35 @@ test.describe("The save light is a 44 px button on a phone", () => {
           document.documentElement.clientWidth,
       );
       expect(pageScrolls).toBe(false);
+      const dialog = await openPopover(page);
+      await expectTouchSized(
+        dialog.getByRole("button", { name: "Download a copy" }),
+      );
     });
   }
+});
+
+test.describe("The popover's actions are 44 px with a fine pointer", () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  test("Retry and Download a copy, failed", async ({ page }) => {
+    await openPhone(page, { failed: true });
+    const dialog = await openPopover(page);
+    await expectTouchSized(
+      dialog.getByRole("button", { name: "Retry", exact: true }),
+    );
+    await expectTouchSized(
+      dialog.getByRole("button", { name: "Download a copy" }),
+    );
+  });
+
+  test("Download a copy, saved", async ({ page }) => {
+    await openPhone(page, { failed: false });
+    const dialog = await openPopover(page);
+    await expectTouchSized(
+      dialog.getByRole("button", { name: "Download a copy" }),
+    );
+  });
 });
 
 test.describe("Download a copy of the project file", () => {
