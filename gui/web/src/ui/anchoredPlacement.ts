@@ -25,12 +25,7 @@ export interface PlacementOptions {
   gap: number;
   /** Which anchor edge the panel lines up with before it is clamped. */
   align: "start" | "center" | "end";
-  /**
-   * The side tried first. Below or above stands while the panel fits there or
-   * that side has more room. `inline-end` puts the panel beside the anchor on
-   * its inline-end side, top to top, flips to inline-start and then to above
-   * only where there is no room.
-   */
+  /** The side tried first. It stands while the panel fits there or that side has more room; inline-end sits beside the anchor. */
   prefer?: "below" | "above" | "inline-end";
   rtl?: boolean;
   /** Viewport y of chrome the panel must stay below when it sits above the anchor. */
@@ -130,6 +125,16 @@ function placeBeside(
     maxWidth,
     side,
     covered: clearTop > 0 && top < clearTop,
+  };
+}
+
+export function besideReach(anchor: AnchorRect, panel: AnchorRect): AnchorRect {
+  const end = panel.left >= anchor.right;
+  return {
+    left: end ? anchor.right : panel.left,
+    right: end ? panel.right : anchor.left,
+    top: Math.min(anchor.top, panel.top),
+    bottom: Math.max(anchor.bottom, panel.bottom),
   };
 }
 

@@ -665,17 +665,165 @@ describe("TrackHeader name tip", () => {
     expect(onMove).toHaveBeenCalledWith("track-1", -1);
   });
 
-  it("hangs beside the header, on the side the column ends", () => {
+  it("hangs level with the name button, beside the header's inline end", () => {
     stubClipped(true);
     timers();
     const panel = vi.mocked(anchoredPanel.useAnchoredPanel);
     panel.mockClear();
     setup({ name: LONG });
+    const rect = (left: number, top: number, width: number, height: number) =>
+      DOMRect.fromRect({ x: left, y: top, width, height });
+    vi.spyOn(long(), "getBoundingClientRect").mockReturnValue(
+      rect(4, 20, 100, 30),
+    );
+    const header = long().closest(".sys-track") as HTMLElement;
+    vi.spyOn(header, "getBoundingClientRect").mockReturnValue(
+      rect(0, 10, 168, 72),
+    );
     hover();
     wait(400);
     const options = panel.mock.calls.at(-1)?.[1];
     expect(options?.prefer).toBe("inline-end");
-    expect(options?.ref.current).toBe(document.querySelector(".sys-track"));
+    expect(options?.ref.current).toBe(select(LONG));
+    expect(options?.rect?.()).toEqual({
+      left: 0,
+      right: 168,
+      top: 20,
+      bottom: 50,
+    });
+  });
+
+  it("follows its track when the track moves while it is open", async () => {
+    stubClipped(true);
+    focusVisible();
+    const user = userEvent.setup();
+    const props = { ...base, name: LONG, onMove: vi.fn() };
+    const view = render(<TrackHeader {...props} index={0} />);
+    const at = (top: number) =>
+      DOMRect.fromRect({ x: 4, y: top, width: 100, height: 30 });
+    const button = vi
+      .spyOn(long(), "getBoundingClientRect")
+      .mockReturnValue(at(20));
+    vi.spyOn(
+      long().closest(".sys-track") as HTMLElement,
+      "getBoundingClientRect",
+    ).mockReturnValue(
+      DOMRect.fromRect({ x: 0, y: 10, width: 168, height: 72 }),
+    );
+    await user.tab();
+    const tip = screen.getByRole("tooltip");
+    expect(tip.style.top).toBe("20px");
+    await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+    expect(props.onMove).toHaveBeenCalledWith("track-1", 1);
+    button.mockReturnValue(at(250));
+    view.rerender(<TrackHeader {...props} index={1} />);
+    expect(screen.getByRole("tooltip")).toBe(tip);
+    expect(tip.style.top).toBe("250px");
+  });
+
+  it("stays open while the pointer crosses its own header to the tip, and not after", () => {
+    stubClipped(true);
+    timers();
+    setup({ name: LONG });
+    hover();
+    wait(400);
+    fireEvent.pointerOut(long(), {
+      pointerType: "mouse",
+      relatedTarget: muteOf(LONG),
+    });
+    expect(screen.getByRole("tooltip")).toBeInTheDocument();
+    fireEvent.pointerLeave(long().closest(".sys-track") as HTMLElement);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+  });
+
+  it("stays open while the pointer crosses the gap to the tip, and closes off that path or on a press there", () => {
+    stubClipped(true);
+    timers();
+    setup({ name: LONG });
+    const rect = (left: number, top: number, width: number, height: number) =>
+      DOMRect.fromRect({ x: left, y: top, width, height });
+    vi.spyOn(long(), "getBoundingClientRect").mockReturnValue(
+      rect(4, 20, 100, 30),
+    );
+    const header = long().closest(".sys-track") as HTMLElement;
+    vi.spyOn(header, "getBoundingClientRect").mockReturnValue(
+      rect(0, 10, 168, 72),
+    );
+    const open = () => {
+      hover();
+      wait(400);
+      vi.spyOn(
+        screen.getByRole("tooltip"),
+        "getBoundingClientRect",
+      ).mockReturnValue(rect(176, 24, 300, 20));
+    };
+    const away = { pointerType: "mouse", clientX: 172 };
+    open();
+    fireEvent.pointerLeave(header, { ...away, clientY: 21 });
+    fireEvent.pointerMove(document.body, { ...away, clientY: 48 });
+    expect(screen.getByRole("tooltip")).toBeInTheDocument();
+    fireEvent.pointerMove(document.body, { ...away, clientY: 60 });
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    open();
+    fireEvent.pointerLeave(header, { ...away, clientY: 30 });
+    fireEvent.pointerDown(document.body, { ...away, clientY: 30 });
+    expect(screen.queryByRole("tooltip")).toBeNull();
+  });
+
+  it("never opens from a name the pointer left for Mute before the delay", () => {
+    stubClipped(true);
+    timers();
+    setup({ name: LONG });
+    hover();
+    wait(200);
+    fireEvent.pointerOut(long(), {
+      pointerType: "mouse",
+      relatedTarget: muteOf(LONG),
+    });
+    wait(1000);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+  });
+
+  it("a press keeps it closed while the pointer rests on the name, through the blur the press causes", () => {
+    stubClipped(true);
+    timers();
+    setup({
+      name: LONG,
+      onSelect: () => muteOf(LONG).focus(),
+    });
+    hover();
+    wait(400);
+    fireEvent.pointerDown(long());
+    act(() => long().focus());
+    fireEvent.click(long(), { detail: 1 });
+    expect(muteOf(LONG)).toHaveFocus();
+    wait(1500);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    fireEvent.pointerLeave(long());
+    hover();
+    wait(400);
+    expect(screen.getByRole("tooltip")).toBeInTheDocument();
+  });
+
+  it("leaves no stale state after a press on the tip: the next hover and the next keyboard focus show it", async () => {
+    stubClipped(true);
+    timers();
+    const { onSelect } = setup({ name: LONG });
+    hover();
+    wait(400);
+    const tip = screen.getByRole("tooltip");
+    fireEvent.pointerEnter(tip, { pointerType: "mouse" });
+    fireEvent.click(tip, { detail: 1 });
+    expect(onSelect).toHaveBeenCalledWith("track-1", false);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    hover();
+    wait(400);
+    expect(screen.getByRole("tooltip")).toBeInTheDocument();
+    fireEvent.pointerLeave(long().closest(".sys-track") as HTMLElement);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    focusVisible();
+    act(() => long().focus());
+    expect(screen.getByRole("tooltip")).toBeInTheDocument();
   });
 
   it("shows the name over a phone header's avatar on keyboard focus", async () => {
@@ -739,6 +887,121 @@ describe("TrackHeader name tip and Escape", () => {
     expect(seen).not.toHaveBeenCalled();
     fireEvent.keyDown(muted, { key: "Escape" });
     expect(seen).toHaveBeenCalledWith("Escape");
+  });
+
+  it("stays closed when the focus a press moved away is put back, even after the pointer left", async () => {
+    focusVisible();
+    stubClipped(true);
+    const user = userEvent.setup();
+    setup({
+      name: LONG,
+      onSelect: () =>
+        screen.getByRole("button", { name: `Mute ${LONG}` }).focus(),
+    });
+    const muted = screen.getByRole("button", { name: `Mute ${LONG}` });
+    fireEvent.pointerEnter(select(LONG), { pointerType: "mouse" });
+    fireEvent.pointerDown(select(LONG), { pointerType: "mouse" });
+    act(() => select(LONG).focus());
+    fireEvent.pointerUp(select(LONG), { pointerType: "mouse" });
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    fireEvent.click(select(LONG), { detail: 1 });
+    expect(muted).toHaveFocus();
+    fireEvent.pointerLeave(select(LONG).closest(".sys-track") as HTMLElement);
+    fireEvent.keyDown(muted, { key: "Escape" });
+    act(() => select(LONG).focus());
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    await user.tab();
+    await user.tab({ shift: true });
+    expect(screen.getByRole("tooltip")).toBeInTheDocument();
+  });
+
+  it("opens when Tab brings back the focus a press moved away", async () => {
+    focusVisible();
+    stubClipped(true);
+    const user = userEvent.setup();
+    setup({
+      name: LONG,
+      onSelect: () =>
+        screen.getByRole("button", { name: `Mute ${LONG}` }).focus(),
+    });
+    await user.tab();
+    expect(screen.getByRole("tooltip")).toBeInTheDocument();
+    await user.keyboard("{Enter}");
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    fireEvent.keyDown(document.activeElement as Element, { key: "Escape" });
+    act(() => select(LONG).focus());
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    await user.keyboard("{Enter}");
+    expect(select(LONG)).not.toHaveFocus();
+    await user.tab({ shift: true });
+    expect(select(LONG)).toHaveFocus();
+    expect(screen.getByRole("tooltip")).toBeInTheDocument();
+  });
+
+  it("opens on keyboard focus after a press that left the focus where it was", async () => {
+    focusVisible();
+    stubClipped(true);
+    const user = userEvent.setup();
+    setup({ name: LONG });
+    await user.tab();
+    await user.keyboard("{Enter}");
+    expect(select(LONG)).toHaveFocus();
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    await user.tab();
+    await user.tab({ shift: true });
+    expect(screen.getByRole("tooltip")).toBeInTheDocument();
+  });
+
+  it("keeps a focused name's tip closed after Escape while the pointer rests on the tip", async () => {
+    focusVisible();
+    stubClipped(true);
+    const user = userEvent.setup();
+    setup({ name: LONG });
+    await user.tab();
+    fireEvent.pointerEnter(screen.getByRole("tooltip"), {
+      pointerType: "mouse",
+    });
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    expect(select(LONG)).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("tooltip")).toBeNull();
+  });
+
+  it("keeps a focused name's tip closed after Escape while the pointer crosses the header", async () => {
+    focusVisible();
+    stubClipped(true);
+    timers();
+    setup({ name: LONG });
+    act(() => select(LONG).focus());
+    expect(screen.getByRole("tooltip")).toBeInTheDocument();
+    fireEvent.keyDown(select(LONG), { key: "Escape" });
+    fireEvent.pointerEnter(select(LONG), { pointerType: "mouse" });
+    act(() => {
+      vi.advanceTimersByTime(400);
+    });
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    fireEvent.pointerLeave(select(LONG).closest(".sys-track") as HTMLElement);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    act(() => select(LONG).blur());
+    act(() => select(LONG).focus());
+    expect(screen.getByRole("tooltip")).toBeInTheDocument();
+  });
+
+  it("shows the tip on the next keyboard focus after a tap moved the focus away", () => {
+    focusVisible();
+    stubClipped(true);
+    setup({
+      name: LONG,
+      onSelect: () =>
+        screen.getByRole("button", { name: `Mute ${LONG}` }).focus(),
+    });
+    fireEvent.pointerDown(select(LONG), { pointerType: "touch" });
+    act(() => select(LONG).focus());
+    fireEvent.click(select(LONG), { detail: 1 });
+    expect(select(LONG)).not.toHaveFocus();
+    act(() => select(LONG).focus());
+    expect(screen.getByRole("tooltip")).toBeInTheDocument();
   });
 
   it("does not swallow Escape while the header is being reordered", async () => {

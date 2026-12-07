@@ -3,6 +3,7 @@ import {
   type DragEvent,
   type KeyboardEvent,
   memo,
+  useCallback,
   useId,
   useRef,
 } from "react";
@@ -55,6 +56,7 @@ export type TrackHeaderProps = {
   /** On the phone: a press on this header now opens the track's details (it is the only selected track and its sheet is closed). Spoken as a hint. */
   pressAgain?: boolean;
   reorder?: TrackReorder;
+  index?: number;
   /** Attributes for the header, and for its Mute and Solo buttons, such as presence anchors. */
   anchorProps?: {
     header?: TrackHeaderAttrs;
@@ -95,6 +97,7 @@ export const TrackHeader = memo(function TrackHeader({
   selected = false,
   pressAgain = false,
   reorder,
+  index,
   anchorProps,
   readOnly = false,
   onSelect,
@@ -121,12 +124,29 @@ export const TrackHeader = memo(function TrackHeader({
   const isSet = mute !== "off" || solo || level !== 0;
   const phone = form === "phone";
   const fromControl = useRef(false);
+  const touched = useRef(false);
   const nameRef = useRef<HTMLSpanElement>(null);
-  const tip = useHoverTip<HTMLDivElement>({ delayMs: 400 });
+  const headerRef = useRef<HTMLDivElement>(null);
+  const tip = useHoverTip<HTMLButtonElement>({ delayMs: 400 });
+  const { anchor } = tip;
+  const besideHeader = useCallback(() => {
+    const button = anchor.current;
+    const header = headerRef.current;
+    if (!button || !header) return null;
+    const name = button.getBoundingClientRect();
+    const column = header.getBoundingClientRect();
+    return {
+      left: column.left,
+      right: column.right,
+      top: name.top,
+      bottom: name.bottom,
+    };
+  }, [anchor]);
   const cut = useClippedText(nameRef, tip.open, name);
   const commitLevel = useStableCallback((db: number) => onLevel(id, db));
 
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+    tip.keyDown();
     if (!event.shiftKey || !onMove) return;
     const direction =
       event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0;
@@ -145,14 +165,15 @@ export const TrackHeader = memo(function TrackHeader({
 
   return (
     <div
+      ref={headerRef}
       className="sys-track"
-      ref={tip.setAnchor}
       {...anchorProps?.header}
       draggable={onDragStart ? true : undefined}
       onPointerDown={(event) => {
         fromControl.current =
           (event.target as Element).closest(".sys-track-controls") !== null;
       }}
+      onPointerLeave={tip.handlers.onPointerLeave}
       onDragStart={onDragStart ? dragStart : undefined}
       onDragEnd={onDragEnd ? (event) => onDragEnd(id, event) : undefined}
       data-form={form}
@@ -173,17 +194,20 @@ export const TrackHeader = memo(function TrackHeader({
       <button
         type="button"
         className="sys-track-main"
+        ref={tip.setAnchor}
         aria-pressed={selected}
         aria-describedby={facts.length > 0 ? statusId : undefined}
         onPointerDown={(event) => {
+          touched.current = event.pointerType === "touch";
           if (event.currentTarget.contains(event.target as Node)) tip.dismiss();
         }}
         onPointerEnter={tip.handlers.onPointerEnter}
-        onPointerLeave={tip.handlers.onPointerLeave}
+        onPointerLeave={tip.leaveTrigger}
         onFocus={tip.handlers.onFocus}
         onBlur={tip.handlers.onBlur}
         onClick={(event) => {
-          tip.dismiss();
+          const inside = event.currentTarget.contains(event.target as Node);
+          tip.dismiss(inside && !(touched.current && event.detail > 0));
           onSelect(id, event.shiftKey || event.ctrlKey || event.metaKey);
         }}
         onKeyDown={onKeyDown}
@@ -223,6 +247,9 @@ export const TrackHeader = memo(function TrackHeader({
             anchor={tip.anchor}
             onDismiss={tip.dismiss}
             onShown={tip.onShown}
+            onGone={tip.handlers.onPointerLeave}
+            rect={besideHeader}
+            moves={index}
             beside
           >
             <span className="sys-tip-title" dir="auto">

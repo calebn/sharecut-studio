@@ -13,10 +13,12 @@ function Probe({
   delayMs,
   label,
   drawn = true,
+  onEscape,
 }: {
   delayMs?: number;
   label: string;
   drawn?: boolean;
+  onEscape?: () => void;
 }) {
   const tip = useHoverTip<HTMLButtonElement>(
     delayMs === undefined ? undefined : { delayMs },
@@ -27,7 +29,7 @@ function Probe({
         type="button"
         ref={tip.setAnchor}
         {...tip.handlers}
-        onPointerDown={tip.dismiss}
+        onPointerDown={() => tip.dismiss()}
       >
         {label}
         {tip.open && drawn ? (
@@ -44,6 +46,17 @@ function Probe({
       <output aria-label={`${label} state`}>
         {tip.open ? "open" : "closed"}
       </output>
+      {onEscape ? (
+        <input
+          aria-label={`${label} field`}
+          onKeyDown={(event) => {
+            if (event.key !== "Escape") return;
+            event.preventDefault();
+            event.stopPropagation();
+            onEscape();
+          }}
+        />
+      ) : null}
     </div>
   );
 }
@@ -270,5 +283,83 @@ describe("useHoverTip delay", () => {
     fireEvent.pointerEnter(screen.getByText("a"), { pointerType: "touch" });
     wait(1000);
     expect(state("a")).toHaveTextContent("closed");
+  });
+});
+
+describe("HoverTip Escape and one tip at a time", () => {
+  const field = (label: string) => screen.getByLabelText(`${label} field`);
+
+  it("leaves Escape to a focused control that takes it, then closes on the next", () => {
+    const onEscape = vi.fn();
+    render(<Probe label="a" onEscape={onEscape} />);
+    enter("a");
+    act(() => field("a").focus());
+    fireEvent.keyDown(field("a"), { key: "Escape" });
+    expect(onEscape).toHaveBeenCalledOnce();
+    expect(state("a")).toHaveTextContent("open");
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(state("a")).toHaveTextContent("closed");
+  });
+
+  it("leaves Escape to a gesture the pointer is holding, even with focus on the trigger", () => {
+    const onEscape = vi.fn();
+    render(<Probe label="a" />);
+    const trigger = screen.getByText("a", { selector: "button" });
+    enter("a");
+    act(() => trigger.focus());
+    const gesture = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      onEscape();
+    };
+    trigger.onkeydown = gesture;
+    fireEvent.pointerDown(document.body);
+    fireEvent.keyDown(trigger, { key: "Escape" });
+    expect(onEscape).toHaveBeenCalledOnce();
+    expect(state("a")).toHaveTextContent("open");
+    fireEvent.pointerUp(document.body);
+    trigger.onkeydown = null;
+    fireEvent.keyDown(trigger, { key: "Escape" });
+    expect(onEscape).toHaveBeenCalledOnce();
+    expect(state("a")).toHaveTextContent("closed");
+  });
+
+  it("draws one tip at a time: a hover closes a focused tip, which stays closed while it keeps the focus", () => {
+    render(
+      <>
+        <Probe label="a" />
+        <Probe label="b" />
+      </>,
+    );
+    const a = screen.getByText("a", { selector: "button" });
+    vi.spyOn(a, "matches").mockReturnValue(true);
+    fireEvent.focus(a);
+    expect(screen.getByRole("tooltip")).toHaveTextContent("tip of a");
+    enter("b");
+    expect(screen.getAllByRole("tooltip")).toHaveLength(1);
+    expect(screen.getByRole("tooltip")).toHaveTextContent("tip of b");
+    leave("b");
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    expect(state("a")).toHaveTextContent("closed");
+  });
+
+  it("reopens a tip another tip closed on the next keyboard focus, with the pointer still on it", () => {
+    render(
+      <>
+        <Probe label="a" />
+        <Probe label="b" />
+      </>,
+    );
+    const a = screen.getByText("a", { selector: "button" });
+    const b = screen.getByText("b", { selector: "button" });
+    vi.spyOn(a, "matches").mockReturnValue(true);
+    vi.spyOn(b, "matches").mockReturnValue(true);
+    fireEvent.pointerEnter(a, { pointerType: "mouse" });
+    fireEvent.focus(b);
+    expect(screen.getByRole("tooltip")).toHaveTextContent("tip of b");
+    fireEvent.blur(b);
+    fireEvent.focus(a);
+    expect(screen.getByRole("tooltip")).toHaveTextContent("tip of a");
   });
 });

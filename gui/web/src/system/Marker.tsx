@@ -174,13 +174,24 @@ export function Marker(props: MarkerProps) {
         aria-haspopup={props.kind === "stack" ? "true" : undefined}
         aria-describedby={lines && open ? id : undefined}
         {...buttonProps}
+        onKeyDown={(event) => {
+          buttonProps?.onKeyDown?.(event);
+          if (event.defaultPrevented && event.key.startsWith("Arrow")) {
+            dismiss();
+          }
+        }}
         onClick={onSelect}
       >
         <Glyph {...props} />
       </button>
       {children}
       {lines && open ? (
-        <HoverTip id={id} anchor={anchor} onDismiss={dismiss}>
+        <HoverTip
+          id={id}
+          anchor={anchor}
+          onDismiss={dismiss}
+          onGone={handlers.onPointerLeave}
+        >
           <span className="sys-tip-title">{lines.title}</span>
           <span className="sys-tip-detail">{lines.time}</span>
         </HoverTip>

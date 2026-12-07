@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   areaRects,
+  besideReach,
   inlineSizeCaps,
   placeAnchored,
   placeAnchoredExcluding,
@@ -534,5 +535,30 @@ describe("placeAnchored beside the anchor", () => {
     const placed = placeAnchored(low, tip, view, side);
     expect(placed.side).toBe("inline-end");
     expect(placed.top + tip.height).toBeLessThanOrEqual(view.height - EDGE);
+  });
+});
+
+describe("besideReach", () => {
+  const header = { left: 0, top: 160, right: 167, bottom: 206 };
+
+  it("reaches from the anchor's edge across the panel, over the rows of both", () => {
+    const tip = { left: 175, top: 162, right: 495, bottom: 202 };
+    expect(besideReach(header, tip)).toEqual({
+      left: 167,
+      right: 495,
+      top: 160,
+      bottom: 206,
+    });
+  });
+
+  it("reaches leftward to a panel at the anchor's inline start", () => {
+    const tip = { left: 0, top: 150, right: 159, bottom: 260 };
+    const mirrored = { left: 167, top: 160, right: 334, bottom: 206 };
+    expect(besideReach(mirrored, tip)).toEqual({
+      left: 0,
+      right: 167,
+      top: 150,
+      bottom: 260,
+    });
   });
 });

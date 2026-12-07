@@ -162,7 +162,12 @@ test.describe("ShareCut Studio mobile smoke", () => {
         return {
           name:
             row.querySelector(".sys-track-main .sr-only")?.textContent ?? "",
-          chip: chip?.textContent ?? "",
+          chip:
+            chip
+              ?.querySelector("[data-initials]")
+              ?.getAttribute("data-initials") ??
+            chip?.textContent ??
+            "",
           size: box ? [Math.round(box.width), Math.round(box.height)] : [0, 0],
           edge: row.style.getPropertyValue("--sys-track-color"),
         };
