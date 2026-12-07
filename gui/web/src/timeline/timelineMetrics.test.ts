@@ -8,7 +8,6 @@ import {
 import {
   fitLaneHeight,
   markerLaneHeight,
-  markerLaneRow,
   markerRows,
   resolveLaneHeight,
   shortTouchFloorPx,
@@ -179,15 +178,6 @@ describe("marker rows", () => {
     expect(markerLaneHeight(rows)).toBe(MARKER_ROW_HEIGHT);
   });
 
-  it("gives the quiet row to the tracks on a short touch screen", () => {
-    const short = { kind: "touchShort", floorPx: 72 } as const;
-    expect(markerLaneHeight(markerRows(base), short)).toBe(0);
-    const chapters = [{ time: 1, title: "Intro" }] as never[];
-    expect(markerLaneHeight(markerRows({ ...base, chapters }), short)).toBe(
-      MARKER_ROW_HEIGHT,
-    );
-  });
-
   it("draws chapters and comments on one lane", () => {
     const chapters = [{ time: 1, title: "Intro" }] as never[];
     const comments = [{ id: "c1" }] as never[];
@@ -233,19 +223,6 @@ describe("marker rows", () => {
       comments: false,
       clipping: true,
     };
-    expect(markerLaneRow(rows)).toBe(true);
     expect(markerLaneHeight(rows)).toBe(2 * MARKER_ROW_HEIGHT);
-  });
-
-  it("drops the empty marker lane on a short touch screen but keeps the clipping row", () => {
-    const short = { kind: "touchShort", floorPx: 72 } as const;
-    const rows = {
-      chapters: false,
-      social: false,
-      comments: false,
-      clipping: true,
-    };
-    expect(markerLaneRow(rows, short)).toBe(false);
-    expect(markerLaneHeight(rows, short)).toBe(MARKER_ROW_HEIGHT);
   });
 });

@@ -43,6 +43,7 @@ const FILE_SURFACES: Record<string, string[]> = {
   "stage/edit/trackSections.tsx": ["trackInspector"],
   "stage/edit/duckingRows.tsx": ["trackInspector"],
   "stage/edit/EditCornerView.tsx": ["editCorner"],
+  "stage/edit/TimelineSnapToggle.tsx": ["trackHeaders.snap"],
   "stage/edit/EditActionBar.tsx": [
     "actionBar.clearSelection",
     "actionBar.revealSelection",

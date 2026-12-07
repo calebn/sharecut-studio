@@ -99,7 +99,6 @@ import { TrackLane } from "./TrackLane";
 import {
   type LaneFit,
   markerLaneHeight,
-  markerLaneRow,
   markerRows,
   resolveLaneHeight,
   shortTouchFloorPx,
@@ -490,7 +489,7 @@ export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
         : { kind: touchLanes ? "touch" : "pointer" },
     [shortFloorPx, touchLanes],
   );
-  const liveMarkerLaneHeightPx = markerLaneHeight(liveRows, laneFit);
+  const liveMarkerLaneHeightPx = markerLaneHeight(liveRows);
   const trackCount = project?.tracks.length ?? 0;
   const [fittedLaneHeight, setFittedLaneHeight] = useState(LANE_HEIGHT);
   const fittedLaneHeightRef = useRef(LANE_HEIGHT);
@@ -550,12 +549,11 @@ export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
     () => ({
       laneHeight: fittedLaneHeight,
       markerLaneHeightPx: liveMarkerLaneHeightPx,
-      rows: liveRows,
     }),
-    [fittedLaneHeight, liveMarkerLaneHeightPx, liveRows],
+    [fittedLaneHeight, liveMarkerLaneHeightPx],
   );
   const { value: layout, hold: holdLayout } = useGestureStable(liveLayout);
-  const { laneHeight, markerLaneHeightPx, rows } = layout;
+  const { laneHeight, markerLaneHeightPx } = layout;
   const moving = movePlacements != null;
   useEffect(() => (moving ? holdLayout() : undefined), [moving, holdLayout]);
 
@@ -945,7 +943,7 @@ export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
                       chapters={chapters}
                       socialClips={socialClips}
                       comments={comments}
-                      laneRow={markerLaneRow(rows, laneFit)}
+                      laneRow
                       selected={selectedMarkerIds}
                       zoomPxPerSec={zoomPxPerSec}
                       width={width}

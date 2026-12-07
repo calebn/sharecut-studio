@@ -7,7 +7,7 @@ import { type Point, shot } from "./touchTimeline";
 
 /*
  * On a phone the Edit corner floats over the bottom lane. Its blank panel (the padding, the gaps between
- * buttons and the empty end of a wrapped row) lets a tap through to the clip below, while the six
+ * buttons and the empty end of a wrapped row) lets a tap through to the clip below, while the five
  * buttons keep their 44 px targets. Desktop, tablet and the Tools sheet keep a panel that takes the
  * tap. Part of #4947.
  */
@@ -73,12 +73,12 @@ const cornerBtn = (page: Page, name: string) =>
   page.locator(".edit-corner").getByRole("button", { name, exact: true });
 
 const SIZES = [
-  { width: 320, height: 640, ends: true },
-  { width: 375, height: 667, ends: false },
-  { width: 390, height: 844, ends: false },
+  { width: 320, height: 640 },
+  { width: 375, height: 667 },
+  { width: 390, height: 844 },
 ] as const;
 
-for (const { width, height, ends } of SIZES) {
+for (const { width, height } of SIZES) {
   test.describe(`phone corner ${width}x${height} r16`, () => {
     test.use({
       viewport: { width, height },
@@ -103,10 +103,10 @@ for (const { width, height, ends } of SIZES) {
           });
           return page.locator(".edit-corner .edit-corner-btn").count();
         })
-        .toBe(6);
+        .toBe(5);
     }
 
-    const kinds: Kind[] = ends ? ["padding", "gap", "end"] : ["padding", "gap"];
+    const kinds: Kind[] = ["padding", "gap"];
     for (const kind of kinds) {
       test(`blank corner panel passes the ${kind} tap to the clip`, async ({
         page,
@@ -115,15 +115,6 @@ for (const { width, height, ends } of SIZES) {
       }, info) => {
         await open(page);
         await shot(info, page, `corner-${width}x${height}`);
-        if (kind === "end") {
-          await expect
-            .poll(() =>
-              page
-                .locator(".edit-corner")
-                .evaluate((el) => el.getBoundingClientRect().height),
-            )
-            .toBeGreaterThan(60);
-        }
         const probe = (await blankProbes(page)).find((p) => p.kind === kind);
         if (!probe) throw new Error(`no ${kind} point over a clip`);
         await expect
@@ -153,7 +144,7 @@ for (const { width, height, ends } of SIZES) {
     test("corner buttons still take taps at 44 px", async ({ page }) => {
       await open(page);
       const buttons = page.locator(".edit-corner .edit-corner-btn");
-      expect(await buttons.count()).toBe(6);
+      expect(await buttons.count()).toBe(5);
       for (const box of await buttons.evaluateAll((all) =>
         all.map((el) => {
           const r = el.getBoundingClientRect();
@@ -173,10 +164,6 @@ for (const { width, height, ends } of SIZES) {
       await expect(eye).toHaveAttribute("aria-expanded", "true");
       await eye.tap();
       await expect(eye).toHaveAttribute("aria-expanded", "false");
-      const snap = page.locator(".edit-corner-snap");
-      const was = await snap.getAttribute("aria-pressed");
-      await snap.tap();
-      await expect(snap).not.toHaveAttribute("aria-pressed", was ?? "");
     });
   });
 }

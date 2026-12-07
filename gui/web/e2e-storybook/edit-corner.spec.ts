@@ -46,13 +46,3 @@ test("Stages/Edit/Corner range toggle is a 44px target on a phone", async ({
   );
   await expectTouchTarget(page, "Select range");
 });
-
-test("Stages/Edit/Corner Snap toggle is a 44px target on a phone", async ({
-  page,
-}) => {
-  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
-  await page.goto(
-    storyUrl("stages-edit-corner--touch-with-range", { theme: "light" }),
-  );
-  await expectTouchTarget(page, "Snap to cut points");
-});
