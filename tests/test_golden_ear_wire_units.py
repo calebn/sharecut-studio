@@ -803,6 +803,9 @@ def test_pair_audio_diagnostics_real_ffmpeg_shape_wire(wavs):
             "dominant_frequency": "str",
             "energy_ratios": "dict",
             "threshold_ratio": "float",
+            "hum_db": "NoneType",
+            "prominence_db": "float",
+            "harmonics_detected": "int",
             "recommendation": "NoneType",
         },
     }

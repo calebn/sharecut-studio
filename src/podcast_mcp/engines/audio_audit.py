@@ -105,11 +105,11 @@ def detect_mains_hum(
     *,
     sample_rate: int = 8000,
     hum_freqs: tuple[float, ...] = (50.0, 60.0),
-    harmonics: int = 3,
+    harmonics: int = 4,
     bandwidth_hz: float = 2.0,
     threshold_ratio: float = 0.05,
 ) -> dict[str, Any]:
-    """Flag mains hum (50/60Hz + harmonics) via narrowband FFT energy ratio."""
+    """Flag mains hum (50/60Hz + harmonics) via quiet-frame Welch PSD tonal prominence."""
     samples = load_mono_full(path, sample_rate=sample_rate)
     return mains_hum_samples(
         samples,
