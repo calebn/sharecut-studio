@@ -87,7 +87,7 @@ Effect `project` changes the saved project, review state, transcripts or artifac
 | Waveform amplitude zoom in | view | `view.waveformZoomIn` | `Shift+ArrowUp` | — | `viewPopover` | — | — | — | — | time · look |
 | Waveform amplitude zoom out | view | `view.waveformZoomOut` | `Shift+ArrowDown` | — | `viewPopover` | — | — | — | — | time · look |
 | Fit tracks to window height | view | `view.fitTracksHeight` | — (toggle; the palette and agents (Alt+= and Alt+- step the height)) | — | — | — | — | — | — | none · none |
-| Snap to cut points | view | `view.toggleSnap` | — (The magnet above the track headers for touch; Alt inverts it for one drag on a keyboard) | — | `trackHeaders.snap` | — | — | — | — | none · none |
+| Snap to cut points | view | `view.toggleSnap` | — (The magnet above the track headers on every pointer; Alt inverts it for one drag on a keyboard) | — | `trackHeaders.snap` | — | — | — | — | none · none |
 | Increase track height | view | `view.trackHeightIncrease` | `Alt+=` | — | — | — | — | — | — | none · none |
 | Decrease track height | view | `view.trackHeightDecrease` | `Alt+-` | — | — | — | — | — | — | none · none |
 | Undo | project | `history.undo` | `Mod+Z` | `two-finger-tap` | `historyPanel`, `phoneEditorPlayer.undo`, `transcript.findReplace`, `transcript.wordbar` | `history_undo` | `podcast undo` | `podcast-history` | — | none · none |

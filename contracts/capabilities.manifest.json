@@ -1451,7 +1451,7 @@
         ]
       },
       "omit": {
-        "keyboard_reason": "The magnet above the track headers for touch; Alt inverts it for one drag on a keyboard"
+        "keyboard_reason": "The magnet above the track headers on every pointer; Alt inverts it for one drag on a keyboard"
       },
       "presence": {
         "cursor": "none",
