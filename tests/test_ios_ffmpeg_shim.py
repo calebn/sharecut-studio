@@ -215,7 +215,7 @@ class Shim:
             return code, read_until(pipes.out_r), read_until(pipes.err_r)
 
     def hold(self, tag: str, pipes: Pipes) -> int:
-        session = self.launch(["ffmpeg", "started", f"tag:{tag}", "hold"], pipes)
+        session = self.launch(["ffmpeg", f"tag:{tag}", "started", "hold"], pipes)
         assert session >= 1
         read_until(pipes.err_r, b"started\n")
         return session
