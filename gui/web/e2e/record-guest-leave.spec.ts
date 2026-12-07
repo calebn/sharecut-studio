@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { type Browser, expect, type Page, test } from "@playwright/test";
 import {
+  type KeeperRef,
   keeperSegmentIndexes,
   keeperSegmentWavBytes,
   ONE_SECOND_KEEPER_WAV_BYTES,
@@ -18,6 +19,7 @@ import {
 import {
   ensureHostRecordCommand,
   expectRoomAlert,
+  HOST_PARTICIPANT_ID,
   hostRecordConnected,
   hostRecordSnapshot,
   recordParticipantId,
@@ -512,5 +514,174 @@ test.describe("a guest who left the take can Join again from the unsent cover", 
       expect(sideways.y).toBeGreaterThanOrEqual(0);
       expect(sideways.y + sideways.height).toBeLessThanOrEqual(375);
     });
+  });
+});
+
+type MicProbe = { tracks: MediaStreamTrack[]; deny: boolean };
+type ProbedWindow = Window & {
+  __micProbe: MicProbe;
+  __SHARECUT_MIC_LOG?: readonly { event: string }[];
+};
+
+async function probeMic(page: Page) {
+  await page.addInitScript(() => {
+    const probe: MicProbe = { tracks: [], deny: false };
+    (window as unknown as ProbedWindow).__micProbe = probe;
+    const media = navigator.mediaDevices;
+    const original = media.getUserMedia.bind(media);
+    media.getUserMedia = async (constraints) => {
+      if (probe.deny) {
+        throw new DOMException("denied", "NotAllowedError");
+      }
+      const stream = await original(constraints);
+      probe.tracks.push(...stream.getAudioTracks());
+      return stream;
+    };
+  });
+}
+
+async function endMic(page: Page) {
+  await page.evaluate(() => {
+    const probe = (window as unknown as ProbedWindow).__micProbe;
+    probe.deny = true;
+    for (const track of probe.tracks) {
+      track.dispatchEvent(new Event("ended"));
+    }
+  });
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        (window as unknown as ProbedWindow).__SHARECUT_MIC_LOG?.some(
+          (entry) => entry.event === "reacquire-failed",
+        ),
+      ),
+    )
+    .toBe(true);
+}
+
+async function allowMic(page: Page) {
+  await page.evaluate(() => {
+    (window as unknown as ProbedWindow).__micProbe.deny = false;
+  });
+}
+
+async function keeperTotalBytes(page: Page, keeper: KeeperRef) {
+  let total = 0;
+  for (const index of await keeperSegmentIndexes(page, keeper)) {
+    total += await keeperSegmentWavBytes(page, keeper, index);
+  }
+  return total;
+}
+
+async function pillSeconds(guest: Page) {
+  const match = /^(\d+):(\d{2})/.exec(
+    (await roomPill(guest).textContent()) ?? "",
+  );
+  return match ? Number(match[1]) * 60 + Number(match[2]) : 0;
+}
+
+async function hostName({ host, projectPath }: LiveTake) {
+  const snapshot = await hostRecordSnapshot(host, projectPath);
+  const found = snapshot.participants.find(
+    (person) => person.participant_id === HOST_PARTICIPANT_ID,
+  );
+  expect(found?.display_name).toBeTruthy();
+  return found?.display_name as string;
+}
+
+async function expectNeverSaved(guest: Page) {
+  const dock = guest.locator(".sys-dock");
+  await expect(dock).not.toContainText("Saved to project");
+  await expect(dock).not.toContainText("You can close this page");
+  await expect(guest).not.toHaveTitle(/Saved to project/);
+}
+
+test.describe("a guest whose mic ended is never told a lost take was saved", () => {
+  test("laptop: take 2 with no audio reads not recorded, not Saved to project", async ({
+    browser,
+  }: {
+    browser: Browser;
+  }) => {
+    test.setTimeout(240_000);
+    await withLiveTake(
+      browser,
+      LAPTOP,
+      async (take) => {
+        const { guest, guestId, host, projectPath } = take;
+        const name = await hostName(take);
+        await ensureHostRecordCommand(host, projectPath, "Stop", "stopped");
+        await waitForSegmentsAcked(host, projectPath, [guestId], {
+          takeIndex: 0,
+          timeout: 90_000,
+        });
+        await expect(guest.getByText(/Saved to project/).first()).toBeVisible({
+          timeout: 60_000,
+        });
+
+        await endMic(guest);
+        await ensureHostRecordCommand(host, projectPath, "Start", "recording");
+        await expect
+          .poll(
+            async () =>
+              (await hostRecordSnapshot(host, projectPath)).take_index,
+          )
+          .toBe(1);
+        await expect(roomPill(guest)).toHaveText(/^\d+:\d{2} · Take 2$/);
+        await expect
+          .poll(() => pillSeconds(guest), { timeout: 15_000 })
+          .toBeGreaterThanOrEqual(3);
+        await ensureHostRecordCommand(host, projectPath, "Stop", "stopped");
+
+        await expect(
+          guest.getByText(
+            `Take 2 wasn't recorded on this device. Let ${name} know.`,
+          ),
+        ).toBeVisible({ timeout: 60_000 });
+        await expectNeverSaved(guest);
+      },
+      { prepareGuest: probeMic },
+    );
+  });
+
+  test("laptop: a mic that returns after a gap reads part of the take missing, not Saved to project", async ({
+    browser,
+  }: {
+    browser: Browser;
+  }) => {
+    test.setTimeout(240_000);
+    await withLiveTake(
+      browser,
+      LAPTOP,
+      async (take) => {
+        const { guest, guestId, guestKeeper, host, projectPath } = take;
+        const name = await hostName(take);
+        const reconnect = guest.getByRole("button", { name: "Reconnect mic" });
+
+        const beforeGap = await keeperTotalBytes(guest, guestKeeper);
+        await endMic(guest);
+        const endedAt = Date.now();
+        await expect(reconnect).toBeVisible({ timeout: 30_000 });
+        await guest.waitForTimeout(Math.max(0, 6_000 - (Date.now() - endedAt)));
+        await allowMic(guest);
+        await reconnect.click();
+        await expect
+          .poll(() => keeperTotalBytes(guest, guestKeeper), { timeout: 30_000 })
+          .toBeGreaterThan(beforeGap + ONE_SECOND_KEEPER_WAV_BYTES);
+        await ensureHostRecordCommand(host, projectPath, "Stop", "stopped");
+        await waitForSegmentsAcked(host, projectPath, [guestId], {
+          timeout: 90_000,
+        });
+
+        await expect(
+          guest.getByText(
+            new RegExp(
+              `^Part of take 1 is missing\\. .+ is saved to the project\\. Let ${name} know\\.$`,
+            ),
+          ),
+        ).toBeVisible({ timeout: 60_000 });
+        await expectNeverSaved(guest);
+      },
+      { prepareGuest: probeMic },
+    );
   });
 });
