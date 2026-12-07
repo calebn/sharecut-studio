@@ -182,11 +182,21 @@ describe("TrackHeader controls", () => {
     expect(document.querySelector(".sys-track-badge")).not.toBeNull();
   });
 
-  it("badges a clipped track in the default form, where a mute or solo gets no badge", () => {
-    const { rerender } = render(<TrackHeader {...base} mute="saved" solo />);
-    expect(document.querySelector(".sys-track-badge")).toBeNull();
+  it("gives the default form a mix badge for a mute or solo and a plain badge for a clip", () => {
+    const { rerender } = render(<TrackHeader {...base} mute="saved" />);
+    expect(document.querySelector(".sys-track-badge--mix")).not.toBeNull();
+    rerender(<TrackHeader {...base} solo />);
+    expect(document.querySelector(".sys-track-badge--mix")).not.toBeNull();
     rerender(<TrackHeader {...base} mute="saved" solo clipped />);
     expect(document.querySelector(".sys-track-badge")).not.toBeNull();
+    expect(document.querySelector(".sys-track-badge--mix")).toBeNull();
+    rerender(<TrackHeader {...base} />);
+    expect(document.querySelector(".sys-track-badge")).toBeNull();
+  });
+
+  it("has no mix badge in the wide form", () => {
+    render(<TrackHeader {...base} form="wide" mute="saved" solo />);
+    expect(document.querySelector(".sys-track-badge")).toBeNull();
   });
 
   it("commits a level typed in the field", async () => {

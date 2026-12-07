@@ -1495,6 +1495,33 @@ describe("Player Solo pill", () => {
     expect(screen.queryByRole("button", { name: "Clear solo" })).toBeNull();
   });
 
+  it("keeps Clear solo out of every fit, narrow and short-frame rule that drops Stop following", () => {
+    const css = systemCss();
+    const solo = [
+      /\.sys-player-host\[data-fit-at-least~="7"\]\s*:is\([^)]*\.sys-player-solo/,
+      /@container sys-player \(max-width: 22rem\)[\s\S]*?\.sys-player-solo\s*,/,
+      /html\[data-frame-short\]\s*\.sys-player-host\s*>\s*\.sys-player\s*:is\([^)]*\.sys-player-solo\s*,/,
+    ];
+    for (const pattern of solo) expect(css).not.toMatch(pattern);
+    expect(css).toMatch(
+      /\[data-fit-at-least~="7"\]\s*\.sys-player-following\s*\.sys-pill-x/,
+    );
+    expect(css).toMatch(
+      /max-width: 22rem\)\s*\{\s*\.sys-player-host\s*>\s*\.sys-player\s*\.sys-player-following\s*\.sys-pill-x/,
+    );
+    expect(css).toMatch(
+      /html\[data-frame-short\][^{]*:is\([^)]*\.sys-player-following\s*\.sys-pill-x/,
+    );
+    expect(css).toMatch(/\.sys-player-solo\s*\.sys-player-pill-text/);
+  });
+
+  it("keeps Clear solo exposed beside the Solo pill's glyph", () => {
+    render(<Player {...base} solo={rosa} onClearSolo={vi.fn()} />);
+    const clear = screen.getByRole("button", { name: "Clear solo" });
+    expect(clear.closest(".sys-player-solo")).not.toBeNull();
+    expect(clear).not.toHaveAttribute("hidden");
+  });
+
   it("describes Play with the solo detail", () => {
     render(<Player {...base} solo={rosa} onClearSolo={vi.fn()} />);
     expect(

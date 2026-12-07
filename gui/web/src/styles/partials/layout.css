@@ -154,7 +154,7 @@ html[data-shell] body {
   display: flex;
   align-items: flex-end;
   justify-content: flex-end;
-  padding: var(--space-1) var(--space-3);
+  padding: 0 var(--space-3);
   box-sizing: border-box;
   position: sticky;
   top: 0;
@@ -209,12 +209,22 @@ html[data-shell] body {
 
 @media (pointer: coarse) {
   .track-headers-chrome .solo-chip {
-    min-block-size: var(--touch-min);
+    display: block;
+    min-block-size: var(--touch-fixed);
+    max-block-size: var(--touch-fixed);
+    padding-block: 0;
+    line-height: var(--touch-fixed);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 }
 
 .ui-control.track-headers-snap {
-  --snap-side: min(var(--control-height), var(--corner-snap-max, 2.75rem));
+  --snap-side: min(
+    var(--control-height),
+    var(--corner-snap-max, var(--touch-fixed))
+  );
   position: relative;
   z-index: var(--z-content);
   flex: none;
@@ -240,7 +250,10 @@ html[data-shell] body {
 
 @media (pointer: coarse) {
   .ui-control.track-headers-snap {
-    --snap-side: min(var(--touch-min), var(--corner-snap-max, 2.75rem));
+    --snap-side: min(
+      var(--touch-fixed),
+      var(--corner-snap-max, var(--touch-fixed))
+    );
   }
 }
 
@@ -518,6 +531,10 @@ html[data-shell] body {
 
   .track-column-row > .sys-track[data-form="default"] .sys-track-controls {
     display: none;
+  }
+
+  .track-column-row > .sys-track[data-form="default"] .sys-track-badge--mix {
+    display: flex;
   }
 
   /* The name stays the select button's accessible name, as in the phone form. */

@@ -439,6 +439,11 @@ freezes the existing values. All values are rem or a percentage.
 | Type | `--font-size-card-title`, `--font-size-page-title`, `--font-size-reading-phone` |
 | Selection | `--selection-outline-width`, `--selection-row-edge-width`, `--selection-remote-width` |
 
+`--touch-fixed` is a 44 CSS px target that text size never scales; the Snap
+magnet on touch (capped by the corner cell's px `--corner-snap-max`) and the
+corner Clear solo chip use it so the magnet stays 44 px inside its 48 px corner
+cell at 200% text.
+
 The Player bar reuses `--player-height`, touch targets reuse `--touch-min`,
 the desktop icon button reuses `--control-height`, and keyboard focus keeps
 `--focus-ring-width` and `--focus-ring-offset`. The phone Stage tab bar uses

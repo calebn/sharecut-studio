@@ -75,7 +75,7 @@ function overlaps(a: Box, b: Box): boolean {
   );
 }
 
-async function expectClearOfTrackOne(page: Page, rootPx: number) {
+async function expectClearOfTrackOne(page: Page, rootPx: number, side: number) {
   await setRootFontSize(page, rootPx);
   const snap = magnet(page);
   await expect(snap).toBeVisible();
@@ -86,8 +86,8 @@ async function expectClearOfTrackOne(page: Page, rootPx: number) {
     .toBe(true);
   const b = await box(snap);
   expect(overlaps(b, await box(first))).toBe(false);
-  expect(b.width).toBeGreaterThan(0);
-  expect(Math.abs(b.width - b.height)).toBeLessThanOrEqual(1);
+  expect(Math.round(b.width)).toBe(side);
+  expect(Math.round(b.height)).toBe(side);
   expect(await takesTheTapAtItsCentre(page, snap)).toBe(NAME);
   const corners = await snap.evaluate((el) => {
     const r = el.getBoundingClientRect();
@@ -173,17 +173,13 @@ for (const { width, height } of TOUCH_SIZES) {
       await expect(snap).not.toHaveAttribute("aria-pressed", was ?? "");
     });
 
-    for (const rootPx of [24, 32]) {
-      test(`stays inside the corner cell and clear of track 1 at ${rootPx / 0.16}% text`, async ({
+    for (const rootPx of [16, 24, 32]) {
+      test(`is exactly 44 px, inside the corner cell and clear of track 1 at ${rootPx / 0.16}% text`, async ({
         page,
       }) => {
         await openProject(page, e2eProjectPath);
         await openPhoneTimeline(page);
-        await expectClearOfTrackOne(page, rootPx);
-        // Large text must not shrink the touch target under the floor (#5658).
-        const b = await box(magnet(page));
-        expect(b.width).toBeGreaterThanOrEqual(TOUCH_MIN);
-        expect(b.height).toBeGreaterThanOrEqual(TOUCH_MIN);
+        await expectClearOfTrackOne(page, rootPx, TOUCH_MIN);
       });
     }
 
@@ -225,6 +221,16 @@ for (const size of [
       isMobile: true,
       reducedMotion: "reduce",
     });
+
+    for (const rootPx of [16, 24, 32]) {
+      test(`is exactly 44 px, inside the corner cell and clear of track 1 at ${rootPx / 0.16}% text`, async ({
+        page,
+      }) => {
+        await openProject(page, e2eProjectPath);
+        await openPhoneTimeline(page);
+        await expectClearOfTrackOne(page, rootPx, TOUCH_MIN);
+      });
+    }
 
     test("stays 44 px and pinned while the lanes scroll, headers stay level with their lanes, and the Tools sheet has no Snap", async ({
       page,
@@ -305,12 +311,37 @@ test.describe("Snap magnet on desktop", () => {
     ).toBeLessThanOrEqual(1);
   });
 
-  for (const rootPx of [24, 32]) {
-    test(`stays inside the corner cell and clear of track 1 at ${rootPx / 0.16}% text`, async ({
+  for (const [rootPx, side] of [
+    [16, 32],
+    [24, 44],
+    [32, 44],
+  ] as const) {
+    test(`is ${side} px, inside the corner cell and clear of track 1 at ${rootPx / 0.16}% text`, async ({
       page,
     }) => {
       await openProject(page, e2eProjectPath);
-      await expectClearOfTrackOne(page, rootPx);
+      await expectClearOfTrackOne(page, rootPx, side);
+    });
+
+    if (rootPx === 24) continue;
+
+    test(`stays ${side} px, centred and clear of track 1 in a narrow timeline at ${rootPx / 0.16}% text`, async ({
+      page,
+    }) => {
+      await openProject(page, e2eProjectPath);
+      await page
+        .locator(".timeline-area")
+        .first()
+        .evaluate((el) => {
+          el.style.inlineSize = "28rem";
+          el.style.flex = "none";
+        });
+      await expectClearOfTrackOne(page, rootPx, side);
+      const b = await box(magnet(page));
+      const cell = await box(page.locator(".track-headers-chrome"));
+      expect(
+        Math.abs(b.x + b.width / 2 - (cell.x + cell.width / 2)),
+      ).toBeLessThanOrEqual(1);
     });
   }
 

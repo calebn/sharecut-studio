@@ -175,8 +175,14 @@ export const TrackHeader = memo(function TrackHeader({
       >
         <span className="sys-track-avatar">
           <PersonAvatar person={{ name, colorIndex }} size={28} />
-          {clipped || (phone && (muted || solo)) ? (
-            <span className="sys-track-badge">
+          {clipped || (form !== "wide" && (muted || solo)) ? (
+            <span
+              className={
+                clipped || phone
+                  ? "sys-track-badge"
+                  : "sys-track-badge sys-track-badge--mix"
+              }
+            >
               <SystemIcon
                 name={
                   clipped ? "triangle-alert" : muted ? "volume-x" : "headphones"
