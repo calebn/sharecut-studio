@@ -239,7 +239,7 @@ Rules. Cut always removes audio and is drawn as struck text plus a hatched wavef
   - Header right: up to 3 avatars, 24 px, each with a 2 px ring in that person's presence color; an avatar for someone in a different stage shows that stage's 10 px icon at its corner. "+N" overflow chip.
   - Click an avatar: popover 260 px with name, role, where they are ("Review · 23:14"), buttons Follow (eye icon) and Go to (arrow icon, jumps your playhead and stage to theirs once, no follow). Following shows the BAN-FOLLOW bar (spec owned elsewhere) and a ring of their color around the play button.
   - Invite button (person-plus): popover 320 px: role segmented (Can listen / Can comment / Can edit, icons ear, bubble, pencil), "Copy link" primary button, list of people with this link. Same component as Deliver's share card.
-  - Phone: one avatar max in the header plus the count; tap opens the same content as a sheet.
+  - Phone: one avatar max in the header plus the count; tap opens the same content as a sheet. A header 20 rem wide or narrower shows no avatar; the people are rows in its menu (SCR-PHONE-TIMELINE).
 - **Shared elements used:** Person tile (24 px avatar form), NEW: Invite popover (shared with Deliver).
 - **Story to build:** `Shell/People` stories `Solo`, `TwoPeople`, `Overflow`, `PersonPopover`, `InvitePopover`, `Phone`.
 
@@ -762,6 +762,7 @@ Rules. Cut always removes audio and is drawn as struck text plus a hatched wavef
 - **Fate:** replace with Edit stage, waveform surface.
 - **Spec (390 × 844):**
   - Header 44 px: title (truncates), save dot, Undo, Redo, avatars, search.
+  - Header 20 rem wide or narrower (a 320 px phone at default text; a 390 px phone at 150 % or 200 % text): people, Invite and Search leave the header and become rows of one menu at the end of the left side, Search reading "Search commands and people". The menu is a More (ellipsis) button; where the header already holds the Stage menu, the rows follow the stages there instead. The Project menu stays in the header.
   - Edit sub-bar 44 px: surface switch segmented (waveform icon / text icon, 2 × 56 px) centered; left: scope of zoom "Fit" icon; right: mixer icon (Mix sheet) and eye.
   - Overview strip 16 px, ruler 24 px, marker lane 24 px.
   - Lanes fill the remaining height (2 tracks: about 230 px each), header column 56 px.
@@ -947,9 +948,9 @@ Each interaction uses the object selection model above. Every edit is one undo s
 
 Existing vocabulary used: Stage bar (spec'd here), Transport (as Player bar), Object selection model and its action bar, Suggestion, Inspector sheet, A/B audition, Person tile, Icon language.
 
-**NEW: App header.** 48 px (44 px phone) top bar on every stage. Left: Project menu button (symbol + title) and Save indicator; Undo/Redo; center (desktop/tablet): Stage bar; right: presence avatars, Invite, Search. No other controls. Reused by every stage.
+**NEW: App header.** 48 px (44 px phone) top bar on every stage. Left: Project menu button (symbol + title) and Save indicator; Undo/Redo; center (desktop/tablet): Stage bar; right: presence avatars, Invite, Search. No other controls; a header 20 rem wide or narrower moves the right side into one menu (SCR-PHONE-TIMELINE). Reused by every stage.
 
-**NEW: Project menu.** Popover from the title: recent projects, Open, New, Project settings, Connect agent, Appearance, Help and feedback, Shortcuts. The only menu in the shell.
+**NEW: Project menu.** Popover from the title: recent projects, Open, New, Project settings, Connect agent, Appearance, Help and feedback, Shortcuts. The only menu in the shell, apart from the one a header 20 rem wide or narrower folds its right side into (App header).
 
 **NEW: Player bar.** The single transport, 56 px at the bottom of every stage on every device: time and edited length with cut delta, back / Play (only filled control) / forward, Hear original (hold), solo chip, mix ring. Swipe up on phone opens the Player sheet. Reused by Edit, Review, Deliver and Prepare; Record replaces it with its own record control while live (spec-record decides).
 
