@@ -1348,10 +1348,11 @@ html[data-frame-short] .sys-player-expand {
    the order depends on whether the bar draws a speed button. With one (a
    tablet's or a desktop's): 6 the speed button and its reason, 7 the hear
    chevron (outside a short frame, where A and B open the same menu) with
-   the other pills and the status, 8 A/B (the Hear chevron returns), 9 Comment (a phone Editor guest's,
+   the Following and Updating mix pills and the status, 8 A/B (the Hear chevron returns), 9 Comment (a phone Editor guest's,
    which has the history pair, keeps it), Retry and the Audio error pill.
-   Without one (a phone's): 6 the hear chevron, 7 the other pills and the
-   status, 8 and 9 as above. Pills and the speed reason are hidden visually and keep
+   Without one (a phone's): 6 the hear chevron, 7 the Following and Updating
+   mix pills and the status, 8 and 9 as above. The Solo pill keeps its glyph and
+   Clear solo at every level and only its text goes, from level 3. Pills and the speed reason are hidden visually and keep
    their names; the skip buttons, the speed button, Stop following, Comment and
    Retry are `display: none`, so they take no focus. The hear chevron is the
    exception: where it goes it is a 1 px clipped box, not `display: none`, so
@@ -1479,12 +1480,7 @@ html[data-frame-short] .sys-player-expand {
 .sys-player-host[data-fit-at-least~="3"] .sys-player-pill-text,
 .sys-player-host[data-fit-at-least~="5"] .sys-player-cuts,
 .sys-player-host[data-fit-at-least~="7"]
-  :is(
-    .sys-player-following,
-    .sys-player-solo,
-    .sys-player-mix,
-    .sys-player-status
-  ),
+  :is(.sys-player-following, .sys-player-mix, .sys-player-status),
 .sys-player-host[data-fit-at-least~="6"] .sys-player-speed-reason {
   position: absolute;
   inline-size: 1px;
@@ -1560,7 +1556,7 @@ html:not([data-frame-short])
   }
 }
 
-.sys-player-host[data-fit-at-least~="7"] .sys-pill-x,
+.sys-player-host[data-fit-at-least~="7"] .sys-player-following .sys-pill-x,
 .sys-player-host[data-fit-at-least~="6"] .sys-player-speed {
   display: none;
 }
@@ -1609,7 +1605,7 @@ html:not([data-frame-short])
 
 /* At 22 rem and under the pills, cuts and rate stay in the compact layout. */
 @container sys-player (max-width: 22rem) {
-  .sys-player-host > .sys-player .sys-pill-x,
+  .sys-player-host > .sys-player .sys-player-following .sys-pill-x,
   .sys-player-host > .sys-player .sys-player-speed {
     display: none;
   }
@@ -1618,7 +1614,7 @@ html:not([data-frame-short])
     > .sys-player
     :is(
       .sys-player-following,
-      .sys-player-solo,
+      .sys-player-solo .sys-player-pill-text,
       .sys-player-mix,
       .sys-player-status,
       .sys-player-cuts,
@@ -1696,7 +1692,7 @@ html[data-frame-short]
   :is(
     .sys-player-skip,
     .sys-player-ab,
-    .sys-pill-x,
+    .sys-player-following .sys-pill-x,
     .sys-player-speed,
     .sys-player-comment:not(.sys-player-comment--guest)
   ) {
@@ -1708,7 +1704,7 @@ html[data-frame-short]
   > .sys-player
   :is(
     .sys-player-following,
-    .sys-player-solo,
+    .sys-player-solo .sys-player-pill-text,
     .sys-player-mix,
     .sys-player-status,
     .sys-player-cuts,
@@ -7608,6 +7604,10 @@ input.sys-edit-fix {
   border-radius: 50%;
   background: var(--color-bg-raised);
   color: var(--color-text-primary);
+}
+
+.sys-track[data-form="default"] .sys-track-badge--mix {
+  display: none;
 }
 
 .sys-track-controls {

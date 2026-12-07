@@ -101,6 +101,23 @@ describe("timeline styles", () => {
     expect(chrome).toMatch(/background:\s*var\(--color-bg-base\)/);
   });
 
+  it("sizes the Snap magnet in CSS px, 44 on touch at every text size", () => {
+    const layout = partial("layout.css");
+    expect(rule(layout, ".ui-control.track-headers-snap")).toMatch(
+      /--snap-side:\s*min\(\s*var\(--control-height\),\s*var\(--corner-snap-max,\s*var\(--touch-fixed\)\)\s*\)/,
+    );
+    expect(layout).toMatch(
+      /@media \(pointer: coarse\)\s*\{\s*\.ui-control\.track-headers-snap\s*\{\s*--snap-side:\s*min\(\s*var\(--touch-fixed\),\s*var\(--corner-snap-max,\s*var\(--touch-fixed\)\)\s*\);/,
+    );
+    expect(layout).not.toMatch(/corner-cell-height/);
+    expect(
+      readFileSync(join(here, "../styles/theme/tokens.css"), "utf8"),
+    ).toMatch(/--touch-fixed:\s*calc\(44 \* 1px\);/);
+    expect(rule(layout, ".track-headers-chrome")).toMatch(
+      /padding:\s*0 var\(--space-3\)/,
+    );
+  });
+
   it("paints the remote presence layer one step above the sticky ruler and marker lane", () => {
     const layer = rule(partial("presence.css"), ".timeline-presence-window");
     expect(layer).toMatch(

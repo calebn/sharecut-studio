@@ -124,6 +124,8 @@ const PHONE_EDIT_TOKENS = [
   "--phone-edit-corner-height",
 ];
 
+const TOUCH_FIXED_TOKENS = ["--touch-fixed"];
+
 describe("theme tokens.css", () => {
   const current = declarations("tokens.css");
 
@@ -153,6 +155,10 @@ describe("theme tokens.css", () => {
     }
   });
 
+  it("keeps the fixed touch target in CSS px, which text size never scales", () => {
+    expect(current.get("--touch-fixed")).toEqual(["calc(44 * 1px)"]);
+  });
+
   it("only adds the declared stage layout and paint tokens", () => {
     const known = new Set([
       ...FROZEN.map(([name]) => name),
@@ -162,6 +168,7 @@ describe("theme tokens.css", () => {
       ...STACKED_EDIT_TOKENS,
       ...RECORD_ROOM_TOKENS,
       ...PHONE_EDIT_TOKENS,
+      ...TOUCH_FIXED_TOKENS,
       ...PREPARE_TOKENS,
     ]);
     expect([...current.keys()].filter((name) => !known.has(name))).toEqual([]);

@@ -181,9 +181,9 @@ const AXIS_LOOPS: Record<string, { loops: number; reason: string }> = {
       "the busy Making link label's contrast differs per theme and per text size, and the Deliver page must wrap at 200, 250 and 300% text, so both are the subject; the huge-text loops run the Invite sheet at 200%, 250% and 300% on two phones, where the root size and the viewport are the subject; the link target sweep runs the Invite sheet at the 16 and 32 px roots because the record note link wraps to a taller line at 200% text (#3787)",
   },
   "snap-magnet.spec.ts": {
-    loops: 2,
+    loops: 3,
     reason:
-      "both loops are text-size loops, one on the touch phones and one on desktop, that measure the magnet's fit inside the corner cell and its clearance from track 1 at the 24 and 32 px roots (150% and 200% text), where the root size is the subject (#4947)",
+      "all three loops are text-size loops, on the touch phones, on the folded landscape phones and on desktop, that measure the magnet's side (44 px on touch at every size, 32 px on a mouse at 100% and 44 px at 150% and 200%), its fit inside the corner cell and its clearance from track 1 at the 16, 24 and 32 px roots, where the root size is the subject (#4947)",
   },
   "stage-shell.spec.ts": {
     loops: 1,
