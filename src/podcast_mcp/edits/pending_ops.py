@@ -10,6 +10,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from podcast_mcp.config.defaults import EffectiveConfig
+from podcast_mcp.edits.chapter_rules import chapter_edit_refusal
 from podcast_mcp.edits.chapters import add_chapter, validate_chapter_inputs
 from podcast_mcp.edits.cut_labels import cut_label
 from podcast_mcp.edits.ducking import DuckingPlans, plan_ducking
@@ -122,6 +123,8 @@ def propose_chapter(
 ) -> EditDecision:
     """Append a pending ``ADD_CHAPTER`` decision without mutating ``project.chapters``."""
     valid_time, valid_title = validate_chapter_inputs(time, title, end=end)
+    if refusal := chapter_edit_refusal(project.chapters, valid_time, valid_title):
+        raise refusal
     valid_end = float(end) if end is not None else None
     try:
         proposal = ChapterProposal(time=valid_time, title=valid_title, end=valid_end, url=url)

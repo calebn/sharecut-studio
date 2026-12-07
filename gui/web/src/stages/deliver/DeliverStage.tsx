@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { mountDeliverChapterAdd } from "../../commands/deliverChapterAdd";
 import { useDawStore } from "../../state/dawStore";
 import { Cover } from "../../system/Cover";
 import { Player } from "../../system/Player";
@@ -282,6 +283,13 @@ export function DeliverStage({
       }
     : undefined;
   useFocusRecovery(rootEl);
+  const addRef = useRef<(() => void) | null>(null);
+  addRef.current = null;
+  const canAdd = !guest && state !== "error";
+  useEffect(() => {
+    if (!canAdd) return;
+    return mountDeliverChapterAdd(() => addRef.current?.());
+  }, [canAdd]);
 
   if (guest) {
     return (
@@ -399,6 +407,7 @@ export function DeliverStage({
       report(toastCopy("chapters.addedAt", added.title, noteClock(added.at)));
     focusChapter(id, "title", true);
   };
+  addRef.current = addChapter;
   const retitle = (id: string, title: string): undefined | false => {
     if (!title) {
       const kept =

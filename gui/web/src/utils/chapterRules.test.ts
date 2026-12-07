@@ -2,10 +2,14 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { formatClock } from "../system/seconds";
 import {
+  chapterClock,
+  chapterEditRefusal,
   chapterInSecond,
   chapterName,
   chapterSecond,
+  nextChapterTitle,
   retimeBlocker,
+  timedChapters,
 } from "./chapterRules";
 
 type Case = { at: number | string; second: number; clock: string };
@@ -25,6 +29,7 @@ describe("chapterSecond", () => {
   it.each(VECTORS.cases)("puts $at at second $second, $clock", (c) => {
     expect(chapterSecond(Number(c.at))).toBe(c.second);
     expect(formatClock(Number(c.at), true)).toBe(c.clock);
+    expect(chapterClock(Number(c.at))).toBe(c.clock);
   });
 });
 
@@ -89,5 +94,77 @@ describe("chapterName", () => {
 
   it("calls a blank title A chapter", () => {
     expect(chapterName({ title: "  " })).toBe("A chapter");
+  });
+});
+
+type RuleCase = {
+  name: string;
+  id: string | null;
+  at: number;
+  title: string;
+  refused: { code: string; message: string } | null;
+};
+
+const RULES = JSON.parse(
+  readFileSync(
+    `${process.cwd()}/../../tests/fixtures/feed/chapter_rules.json`,
+    "utf8",
+  ),
+) as {
+  chapters: { id: string; at: number; title: string }[];
+  cases: RuleCase[];
+};
+
+describe("chapterEditRefusal", () => {
+  it("has cases to check", () => {
+    expect(RULES.cases.length).toBeGreaterThanOrEqual(17);
+  });
+
+  it.each(RULES.cases)("$name", (c) => {
+    const refusal = chapterEditRefusal(RULES.chapters, {
+      ...(c.id === null ? {} : { id: c.id }),
+      at: c.at,
+      title: c.title,
+    });
+    expect(
+      refusal ? { code: refusal.code, message: refusal.message } : null,
+    ).toEqual(c.refused);
+  });
+
+  it("names the chapter that holds the second", () => {
+    expect(
+      chapterEditRefusal(RULES.chapters, { at: 312.5, title: "New" })?.holder
+        ?.id,
+    ).toBe("b");
+    expect(
+      chapterEditRefusal(RULES.chapters, { at: 10, title: "" })?.holder,
+    ).toBeNull();
+  });
+});
+
+describe("timedChapters", () => {
+  it("keys a project's markers by list index", () => {
+    expect(
+      timedChapters([
+        { time: 1, title: "Intro" },
+        { time: 9.5, title: "" },
+      ]),
+    ).toEqual([
+      { id: "0", at: 1, title: "Intro" },
+      { id: "1", at: 9.5, title: "" },
+    ]);
+  });
+});
+
+describe("nextChapterTitle", () => {
+  it("counts from the number of chapters plus one", () => {
+    expect(nextChapterTitle([])).toBe("Chapter 1");
+    expect(nextChapterTitle([{ title: "Intro" }])).toBe("Chapter 2");
+  });
+
+  it("skips a Chapter N another chapter already has", () => {
+    expect(nextChapterTitle([{ title: "Intro" }, { title: "Chapter 2" }])).toBe(
+      "Chapter 3",
+    );
   });
 });

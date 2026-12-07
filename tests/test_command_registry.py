@@ -562,7 +562,11 @@ def test_a_type_that_names_the_generic_surface_is_one_the_generic_tool_accepts()
         ("SetTranscriptWordsIgnored", ("set_words_ignored_tool",), (GENERIC_CLI,)),
         ("RenameProject", (GENERIC_MCP,), (GENERIC_CLI,)),
         ("SetRecordSessionName", (GENERIC_MCP,), (GENERIC_CLI,)),
-        ("UpdateChapter", (GENERIC_MCP,), (GENERIC_CLI,)),
+        (
+            "UpdateChapter",
+            ("update_chapter_tool", GENERIC_MCP),
+            ("podcast edit update-chapter", GENERIC_CLI),
+        ),
         ("AddSocialClip", (GENERIC_MCP,), (GENERIC_CLI,)),
         ("UpdateSocialClip", (GENERIC_MCP,), ("podcast clips list", GENERIC_CLI)),
         ("SuggestPendingEdit", (GENERIC_MCP,), (GENERIC_CLI,)),

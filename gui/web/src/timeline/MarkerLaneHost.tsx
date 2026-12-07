@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import { updateChapter, updateSocialClip } from "../api";
 import { executePointerCommand } from "../commands/pointer";
-import { runAndAnnounceRefusal } from "../commands/refusal";
+import { announceFailure, runAndAnnounceRefusal } from "../commands/refusal";
 import { presenceAnchor, presenceAnchorProps } from "../presence/anchors";
 import { isShareProjectKey } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
@@ -13,6 +13,8 @@ import type {
   SocialClipView,
   TimelineComment,
 } from "../types/project";
+import { isChapterRefusal } from "../utils/apiError";
+import { chapterEditRefusal, timedChapters } from "../utils/chapterRules";
 import { MARKER_ROW_HEIGHT } from "../utils/layout";
 import { formatTimeShort } from "../utils/time";
 import { useStableCallback } from "../utils/useStableCallback";
@@ -344,13 +346,44 @@ export function LiveMarkerLane(props: LiveProps) {
   );
   const onMoveChapter = useCallback(
     async (chapter: ChapterMarker, nextTime: number) => {
-      await updateChapter(
-        projectPath,
-        chapter.time,
-        chapter.title,
-        nextTime,
-        chapter.title,
+      const store = useDawStore.getState();
+      const chapters = timedChapters(store.project?.chapters ?? []);
+      const index = chapters.findIndex(
+        (c) =>
+          c.title === chapter.title && Math.abs(c.at - chapter.time) < 1e-6,
       );
+      const blocked =
+        index >= 0
+          ? chapterEditRefusal(chapters, {
+              id: String(index),
+              at: nextTime,
+              title: chapter.title,
+            })
+          : undefined;
+      if (blocked) {
+        store.announceStatus(blocked.message);
+        setSelection({
+          kind: "chapter",
+          id: chapter.title,
+          time: chapter.time,
+        });
+        return;
+      }
+      try {
+        await updateChapter(
+          projectPath,
+          chapter.time,
+          chapter.title,
+          nextTime,
+          chapter.title,
+        );
+      } catch (err) {
+        if (useDawStore.getState().projectEpoch !== projectEpoch) return;
+        if (isChapterRefusal(err))
+          useDawStore.getState().announceStatus(err.message);
+        else announceFailure("Move chapter", err);
+        return;
+      }
       if (useDawStore.getState().projectEpoch === projectEpoch) {
         setSelection({ kind: "chapter", id: chapter.title, time: nextTime });
       }

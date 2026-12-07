@@ -8,8 +8,12 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { deliverChapterAdd } from "../../commands/deliverChapterAdd";
+import { clearRegisteredCommands, execute } from "../../commands/execute";
+import { registerDawCommands } from "../../commands/register";
 import { useDawStore } from "../../state/dawStore";
 import { first } from "../../test/at";
+import { minimalProject } from "../../test/fixtures";
 import {
   defaultModelsWrapper,
   modelStatus,
@@ -5967,5 +5971,47 @@ describe("chapter guards", () => {
     );
     expect(lastSpoken()).toBe("Removed The boat was still there");
     expect(quiet()).toBe(true);
+  });
+
+  describe("Add chapter from the command", () => {
+    beforeEach(() => {
+      clearRegisteredCommands();
+      registerDawCommands();
+      useDawStore.getState().hydrate("/tmp/deliver-add.json", minimalProject());
+      useDawStore.setState({ stage: "deliver", announceStatus: announce });
+    });
+
+    it("runs the stage's Add and focuses the new title", async () => {
+      const onChapters = vi.fn();
+      setup({ onChapters });
+      await act(async () => {
+        expect(
+          await execute("edit.addChapter", {}, { skipWhen: true }),
+        ).toEqual({ status: "ok" });
+      });
+      expect(title("Chapter 5")).toHaveFocus();
+      expect(lastSpoken()).toBe("Added Chapter 5 at 12:04");
+      expect(onChapters).toHaveBeenCalledOnce();
+    });
+
+    it("refuses a held second the way Add at playhead does", async () => {
+      const onChapters = vi.fn();
+      setup({ onChapters, getPlayheadSec: () => 312.9 });
+      await act(async () => {
+        await execute("edit.addChapter", {}, { skipWhen: true });
+      });
+      expect(rows()).toHaveLength(4);
+      expect(onChapters).not.toHaveBeenCalled();
+      expect(time("The old mill")).toHaveFocus();
+      expect(toastText()).toBe("The old mill already starts at 5:12");
+      expect(lastSpoken()).toBe("The old mill already starts at 5:12");
+    });
+
+    it("lets go of the stage's Add when the stage unmounts", () => {
+      const { unmount } = setup();
+      expect(deliverChapterAdd()).not.toBeNull();
+      unmount();
+      expect(deliverChapterAdd()).toBeNull();
+    });
   });
 });

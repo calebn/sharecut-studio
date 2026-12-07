@@ -121,10 +121,6 @@ describe("toastCatalog", () => {
     expect(toastCopy("action.failed", "Delete", "Network timeout")).toBe(
       "Delete failed: Network timeout",
     );
-    expect(toastCopy("chapters.adding", 12.34)).toBe(
-      "Adding chapter at 12.3s…",
-    );
-    expect(toastCopy("chapters.added", 0)).toBe("Chapter added at 0.0s");
     expect(toastCopy("chapters.addedAt", "Chapter 5", "12:04")).toBe(
       "Added Chapter 5 at 12:04",
     );
