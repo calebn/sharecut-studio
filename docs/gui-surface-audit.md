@@ -296,6 +296,19 @@ old build before the layout fix. Eight beta-story coverage-policy tests pass.
     playhead as icon buttons in the Script header, above the text
     (`system/ScriptPane.tsx`, passed `onFind` by `stage/edit/script/ScriptHost.tsx`);
     the phone Edit bar has no search or eye.
+  Header and Stage menu (found while writing the fold-trigger spec):
+  - design-system 4.1 says Invite is hidden for Viewer and Commenter, but the
+    code hides it for every guest link (`rightGivesWay` in `system/AppHeader.tsx`).
+  - On a phone Editor link with a Player bar, Undo and Redo sit in the Player,
+    not the header (`stage/frame/StageFrame.tsx`); the spec puts them in the
+    header.
+  - spec-review-deliver.md's guest header says 56 px with the guest's own
+    avatar; the code uses the 44 px (phone) and 48 px header tokens and has no
+    own-avatar control.
+  - A short frame also slims the Player's controls (`styles/partials/system.css`);
+    the spec states only the one-row claim.
+  - inventory.md has no rows for the Stage menu, the Tools button or the Tools
+    sheet.
   Home-screen hint: the card reads "For full screen, tap Share, then Add to Home
   Screen." (`stages/home/HomeView.tsx`), where spec-review-deliver.md line 152
   says "Add to Home Screen for full screen." Its close control is an X icon

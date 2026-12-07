@@ -192,7 +192,7 @@ Modal primitives: `ui/Dialog.tsx` (`ui/Dialog.stories.tsx` Default, Danger), `ui
 
 ## 8. Phone shell (`stage/frame/StageFrameView.tsx`, `stage/edit/PhoneEditSurfaceView.tsx`)
 
-The phone is the stage frame: app header, stage body, Player and the bottom tab bar (`navigation "Stages"`: Record, Prepare, Edit, Review, Deliver). The Listen / Timeline / Text / More nav is gone (#2292). Timeline and Text are the Edit stage's two surfaces, picked by the Edit surface switch (`group "Edit surface"`: Timeline, Script; `editSurface` in the store).
+The phone is the stage frame: app header, stage body, Player and the bottom tab bar (`navigation "Stages"`: Record, Prepare, Edit, Review, Deliver). The Listen / Timeline / Text / More nav is gone (#2292). Timeline and Text are the Edit stage's two surfaces, picked by the Edit surface switch (`group "Edit surface"`: Timeline, Script; `editSurface` in the store). On a short frame the tab bar is the header's Stage menu and the Edit rows are in the Tools sheet (spec-edit.md, SCR-PHONE-TIMELINE).
 
 | ID | Surface | Reach | Files | Story | View split | Purpose |
 |---|---|---|---|---|---|---|
