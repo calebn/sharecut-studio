@@ -2,12 +2,12 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { expectSurfaceAxeClean } from "./axe";
 import { registerE2eCleanupWorkspace } from "./cleanupManifest";
-import { repoRoot } from "./env";
+import { e2eProjectPath, repoRoot } from "./env";
 import { withShareableProject } from "./shareableProject";
-import { goToStage, openProject } from "./stageNav";
+import { goToStage, openProject, openProjectDialog } from "./stageNav";
 
 const python = process.env.CI
   ? "python"
@@ -115,5 +115,59 @@ for (const viewport of [
       undefined,
       syntheticEpisode,
     );
+  });
+}
+
+async function openTranscriptFromPalette(page: Page) {
+  await openProjectDialog(page, "palette");
+  const search = page.getByRole("combobox", { name: "Search commands" });
+  await search.fill("Export transcript");
+  await search.press("Enter");
+  await expect(
+    page.getByRole("dialog", { name: "Commands and shortcuts" }),
+  ).toBeHidden();
+  return page.getByRole("region", { name: "Transcript", exact: true });
+}
+
+for (const cell of [
+  { width: 1280, height: 900, touch: false },
+  { width: 390, height: 844, touch: true },
+]) {
+  test.describe(`Export transcript ${cell.width}px`, () => {
+    test.use({
+      viewport: { width: cell.width, height: cell.height },
+      hasTouch: cell.touch,
+      isMobile: cell.touch,
+    });
+    test("leads to Prepare when the episode has no transcript", async ({
+      page,
+    }) => {
+      await withShareableProject(
+        async (projectPath) => {
+          await openProject(page, projectPath);
+          const section = await openTranscriptFromPalette(page);
+          const prepare = section.getByRole("button", {
+            name: "Go to Prepare",
+          });
+          await expect(prepare).toBeVisible();
+          await expect(prepare).toBeFocused();
+          await expect(prepare).toBeInViewport({ ratio: 1 });
+        },
+        undefined,
+        syntheticEpisode,
+      );
+    });
+    test("focuses the existing Export action when the transcript is ready", async ({
+      page,
+    }) => {
+      await openProject(page, e2eProjectPath);
+      const section = await openTranscriptFromPalette(page);
+      const exportButton = section.getByRole("button", {
+        name: /^Export \d+ files?$/,
+      });
+      await expect(exportButton).toBeEnabled();
+      await expect(exportButton).toBeFocused();
+      await expect(exportButton).toBeInViewport({ ratio: 1 });
+    });
   });
 }

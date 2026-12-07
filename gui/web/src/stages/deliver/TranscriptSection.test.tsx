@@ -366,17 +366,58 @@ describe("TranscriptSection", () => {
     expect(onFocused).toHaveBeenCalledOnce();
   });
 
-  it("drops the focus request when there is no Export button to focus", () => {
+  it("focuses Prepare when there is no transcript", () => {
     const onFocused = vi.fn();
+    const onPrepare = vi.fn();
     render(
       <TranscriptSection
         options={transcriptOptions({
           preview: { kind: "none" },
           focusRequested: true,
           onFocused,
+          onPrepare,
         })}
       />,
     );
+    expect(button("Go to Prepare")).toHaveFocus();
+    expect(onPrepare).not.toHaveBeenCalled();
+    expect(onFocused).toHaveBeenCalledOnce();
+  });
+
+  it("focuses Retry when loading failed", () => {
+    const onFocused = vi.fn();
+    const onRetry = vi.fn();
+    render(
+      <TranscriptSection
+        options={transcriptOptions({
+          preview: { kind: "failed", cause: "Backend offline" },
+          focusRequested: true,
+          onFocused,
+          onRetry,
+        })}
+      />,
+    );
+    expect(button("Try again")).toHaveFocus();
+    expect(onRetry).not.toHaveBeenCalled();
+    expect(onFocused).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    { kind: "allCut" } as const,
+    { kind: "failed", cause: "Backend offline" } as const,
+  ])("focuses the heading when there is no next action ($kind)", (preview) => {
+    const onFocused = vi.fn();
+    render(
+      <TranscriptSection
+        options={transcriptOptions({
+          preview,
+          focusRequested: true,
+          onFocused,
+          onRetry: undefined,
+        })}
+      />,
+    );
+    expect(screen.getByRole("heading", { name: "Transcript" })).toHaveFocus();
     expect(onFocused).toHaveBeenCalledOnce();
   });
 
