@@ -22,6 +22,22 @@ vi.mock("../../services/offlineQueue/drainOfflineQueue", () => ({
   requestHostDrain: vi.fn(),
 }));
 
+const sharing = vi.hoisted(() => ({
+  shareOrSave: vi.fn(async () => ({ kind: "shared" as const })),
+}));
+vi.mock("../../utils/shareOrSave", () => sharing);
+
+const fetched = vi.hoisted(() => ({
+  downloadProjectFile: vi.fn(async () => ({
+    blob: new Blob(["{}"]),
+    filename: "episode.sharecut",
+  })),
+}));
+vi.mock("../../api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../api")>()),
+  ...fetched,
+}));
+
 const pinned = vi.hoisted(() => ({ on: false }));
 vi.mock("./useSaveState", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./useSaveState")>();
@@ -59,6 +75,23 @@ describe("useSaveIndicator", () => {
     expect(result.current).toMatchObject({ state: "saved" });
     expect(result.current?.onDownload).toBeTypeOf("function");
     expect(result.current?.savedAtMs).toBeUndefined();
+  });
+
+  it("hands the download's abort signal to the share or save", async () => {
+    const { result } = renderHook(() => useSaveIndicator());
+    await settle();
+    const controller = new AbortController();
+    await act(async () => {
+      await result.current?.onDownload?.(controller.signal);
+    });
+    expect(fetched.downloadProjectFile).toHaveBeenCalledWith(
+      PATH,
+      controller.signal,
+    );
+    expect(sharing.shareOrSave).toHaveBeenCalledWith(
+      expect.objectContaining({ filename: "episode.sharecut" }),
+      controller.signal,
+    );
   });
 
   it("stamps the time a save finished, for Saved just now", async () => {

@@ -93,7 +93,7 @@ export function useSaveIndicator(): SaveIndicatorProps | null {
         return;
       }
       const file = await downloadProjectFile(projectPath, signal);
-      await shareOrSave({ ...file, type: "application/json" });
+      await shareOrSave({ ...file, type: "application/json" }, signal);
     },
     [projectPath],
   );
