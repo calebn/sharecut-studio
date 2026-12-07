@@ -13,7 +13,7 @@ SHARED_FIELDS: dict[str, str] = {
         "params reason source_end source_start timeline_end timeline_start track_ids "
         "triage_rationale triage_source"
     ),
-    "AnchorBefore": ("chapter comment end id index kind post_end post_start start"),
+    "AnchorBefore": ("chapter comment end id index kind post_end post_start source start track_id"),
     "BalanceBasis": ("digest measured_lufs speech_gated"),
     "ClearExtractedBed": ("kind tracks"),
     "EdgeFade": ("fade_ms join_in_mode side source_id source_sec track_id"),
