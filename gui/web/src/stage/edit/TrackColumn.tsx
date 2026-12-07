@@ -96,6 +96,9 @@ const TrackRow = memo(function TrackRow({
   );
 });
 
+/** Space the Snap magnet leaves in the corner cell, top and bottom together. */
+const SNAP_CELL_INSET_PX = 4;
+
 /**
  * The Edit stage's track headers: the corner above them (the deselect surface
  * and the Solo on chip), one `system/TrackHeader` per track in a lane-high
@@ -112,7 +115,10 @@ function TrackColumnView({
   const cornerStyle = {
     height: cornerHeight,
     borderBottom: "1px solid var(--color-border)",
-    "--corner-cell-height": `${cornerHeight}px`,
+    // The magnet's cap leaves the cell a fixed inset. The cell is sized in px, so a
+    // rem inset grew with the text and took the magnet under the 44 px touch
+    // floor at 200% text (#5658).
+    "--corner-snap-max": `${cornerHeight - SNAP_CELL_INSET_PX}px`,
   } as CSSProperties;
   const {
     project,

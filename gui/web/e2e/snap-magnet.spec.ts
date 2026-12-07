@@ -180,6 +180,10 @@ for (const { width, height } of TOUCH_SIZES) {
         await openProject(page, e2eProjectPath);
         await openPhoneTimeline(page);
         await expectClearOfTrackOne(page, rootPx);
+        // Large text must not shrink the touch target under the floor (#5658).
+        const b = await box(magnet(page));
+        expect(b.width).toBeGreaterThanOrEqual(TOUCH_MIN);
+        expect(b.height).toBeGreaterThanOrEqual(TOUCH_MIN);
       });
     }
 

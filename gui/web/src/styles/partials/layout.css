@@ -214,10 +214,7 @@ html[data-shell] body {
 }
 
 .ui-control.track-headers-snap {
-  --snap-side: min(
-    var(--control-height),
-    calc(var(--corner-cell-height, 3rem) - 0.25rem)
-  );
+  --snap-side: min(var(--control-height), var(--corner-snap-max, 2.75rem));
   position: relative;
   z-index: var(--z-content);
   flex: none;
@@ -243,10 +240,7 @@ html[data-shell] body {
 
 @media (pointer: coarse) {
   .ui-control.track-headers-snap {
-    --snap-side: min(
-      var(--touch-min),
-      calc(var(--corner-cell-height, 3rem) - 0.25rem)
-    );
+    --snap-side: min(var(--touch-min), var(--corner-snap-max, 2.75rem));
   }
 }
 
