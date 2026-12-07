@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { encodeRoomToneWav } from "./encodeRoomTone";
-import { openKeeperTap } from "./keeper/graph";
+import { subscribeMicPcm } from "./keeper/graph";
 import { KEEPER_SAMPLE_RATE } from "./keeper/pcm";
 
 vi.mock("./keeper/graph", () => ({
-  openKeeperTap: vi.fn(
+  subscribeMicPcm: vi.fn(
     async (_stream, onPcm: (pcm: Float32Array, rate: number) => void) => {
       onPcm(
         new Float32Array(KEEPER_SAMPLE_RATE).fill(0.01),
@@ -37,7 +37,7 @@ describe("encodeRoomToneWav", () => {
     });
     expect(encoded.wav.byteLength).toBeGreaterThan(44);
     expect(encoded.samples.length).toBe(KEEPER_SAMPLE_RATE);
-    expect(openKeeperTap).toHaveBeenCalledOnce();
+    expect(subscribeMicPcm).toHaveBeenCalledOnce();
   });
 
   it("uses deterministic PCM only for the room-tone E2E harness", async () => {
@@ -49,12 +49,12 @@ describe("encodeRoomToneWav", () => {
 
     expect(encoded.wav.byteLength).toBe(5_760_044);
     expect(encoded.samples).toHaveLength(2_880_000);
-    expect(openKeeperTap).not.toHaveBeenCalled();
+    expect(subscribeMicPcm).not.toHaveBeenCalled();
   });
 
   it("stops the tap even when samples arrive during attach", async () => {
     const stop = vi.fn();
-    vi.mocked(openKeeperTap).mockImplementationOnce(
+    vi.mocked(subscribeMicPcm).mockImplementationOnce(
       async (_stream, onPcm: (pcm: Float32Array, rate: number) => void) => {
         onPcm(
           new Float32Array(KEEPER_SAMPLE_RATE).fill(0.01),
@@ -70,7 +70,7 @@ describe("encodeRoomToneWav", () => {
   it("keeps what was captured when it is ended early", async () => {
     const stop = vi.fn();
     const ender = new AbortController();
-    vi.mocked(openKeeperTap).mockImplementationOnce(
+    vi.mocked(subscribeMicPcm).mockImplementationOnce(
       async (_stream, onPcm: (pcm: Float32Array, rate: number) => void) => {
         onPcm(
           new Float32Array(KEEPER_SAMPLE_RATE * 12).fill(0.01),
@@ -90,7 +90,7 @@ describe("encodeRoomToneWav", () => {
   });
 
   it("defaults to one minute", async () => {
-    vi.mocked(openKeeperTap).mockImplementationOnce(
+    vi.mocked(subscribeMicPcm).mockImplementationOnce(
       async (_stream, onPcm: (pcm: Float32Array, rate: number) => void) => {
         onPcm(
           new Float32Array(KEEPER_SAMPLE_RATE * 75).fill(0.01),
@@ -110,7 +110,7 @@ describe("encodeRoomToneWav", () => {
   it("rejects when aborted before samples arrive", async () => {
     const stop = vi.fn();
     const controller = new AbortController();
-    vi.mocked(openKeeperTap).mockImplementationOnce(async () => {
+    vi.mocked(subscribeMicPcm).mockImplementationOnce(async () => {
       controller.abort();
       return { stop, resume: async () => "running" as AudioContextState };
     });
@@ -126,7 +126,7 @@ describe("encodeRoomToneWav", () => {
   it("times out if samples never arrive", async () => {
     vi.useFakeTimers();
     const stop = vi.fn();
-    vi.mocked(openKeeperTap).mockImplementationOnce(async () => ({
+    vi.mocked(subscribeMicPcm).mockImplementationOnce(async () => ({
       stop,
       resume: async () => "running" as AudioContextState,
     }));

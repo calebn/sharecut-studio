@@ -1,6 +1,7 @@
 import { encodePcmWav } from "../audio/wavHeader";
-import { openKeeperTap } from "./keeper/graph";
+import { subscribeMicPcm } from "./keeper/graph";
 import { KEEPER_SAMPLE_RATE, toKeeperPcm } from "./keeper/pcm";
+import { markRoomToneStopped } from "./micDiagnostics";
 import { e2eRoomTonePcm } from "./monitor/e2eHook";
 import { ROOM_TONE_DURATION_SEC } from "./types";
 
@@ -78,7 +79,7 @@ export async function encodeRoomToneWav(
     if (testPcm) {
       collectPcm(testPcm, KEEPER_SAMPLE_RATE);
     } else {
-      stopTap = (await openKeeperTap(stream, collectPcm)).stop;
+      stopTap = (await subscribeMicPcm(stream, collectPcm, "room-tone")).stop;
     }
     if (stopSignal?.aborted) {
       onStop();
@@ -94,6 +95,7 @@ export async function encodeRoomToneWav(
     signal?.removeEventListener("abort", onAbort);
     stopSignal?.removeEventListener("abort", onStop);
     stopTap?.();
+    markRoomToneStopped();
   }
   if (signal?.aborted) {
     throw new DOMException("Aborted", "AbortError");

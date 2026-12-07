@@ -14,7 +14,7 @@ import {
   type RecordSnapshot,
 } from "../types";
 import { type TakeClipping, takeRelativeMs } from "./clipRegions";
-import { type KeeperTap, openKeeperTap } from "./graph";
+import { type KeeperTap, subscribeMicPcm } from "./graph";
 import { type KeeperClipEvent, KeeperSession } from "./session";
 import { SILENT_PCM_TICK_MS, SilentPcmWatchdog } from "./silenceWatchdog";
 import { type ByteSink, createOpfsSink } from "./store";
@@ -405,17 +405,21 @@ export function useKeeperCapture({
     let cancelled = false;
     const start = async () => {
       try {
-        const tap = await openKeeperTap(stream, (pcm, rate) => {
-          const activeSession = sessionRef.current;
-          activeSession?.push(pcm, rate);
-          if (activeSession?.isWriting && !tapFailedRef.current) {
-            onActivity?.();
-          }
-          if (watchdogRef.current.observe(pcm, performance.now())) {
-            setNoAudio(false);
-            setMicCheckFailed(false);
-          }
-        });
+        const tap = await subscribeMicPcm(
+          stream,
+          (pcm, rate) => {
+            const activeSession = sessionRef.current;
+            activeSession?.push(pcm, rate);
+            if (activeSession?.isWriting && !tapFailedRef.current) {
+              onActivity?.();
+            }
+            if (watchdogRef.current.observe(pcm, performance.now())) {
+              setNoAudio(false);
+              setMicCheckFailed(false);
+            }
+          },
+          "keeper",
+        );
         if (cancelled) {
           tap.stop();
           return;
