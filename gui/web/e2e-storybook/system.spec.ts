@@ -4269,7 +4269,10 @@ test("System/AppHeader a phone host header keeps Invite and search in the Projec
   await guest.page.setViewportSize({ width: 360, height: 800 });
   await expect(guest.page.locator(".sys-header-right")).toBeVisible();
   await expect(
-    guest.page.getByRole("button", { name: /^Commands and shortcuts$/ }),
+    guest.page.getByRole("button", {
+      name: "Commands and shortcuts",
+      exact: true,
+    }),
   ).toBeVisible();
   await guest.context.close();
 });

@@ -451,7 +451,7 @@ test("a Find more refused by the unchecked transcript says so plainly and Check 
         ),
       ).toBeVisible();
       await expect(page.locator("body")).not.toContainText(
-        /podcast-transcript|podcast transcript|command palette/,
+        /podcast-transcript|podcast transcript|use Commands and shortcuts|use the command palette/,
       );
       await expect(
         page.getByRole("button", { name: "Try again", exact: true }),

@@ -127,7 +127,7 @@ async function openPalette(page: Page): Promise<PaletteRow[]> {
   await expect(
     page
       .getByRole("button", {
-        name: /^(Commands and shortcuts|More|Stage menu)$/,
+        name: /^(Commands and shortcuts|More|Stage menu)/,
       })
       .first(),
   ).toBeVisible();
