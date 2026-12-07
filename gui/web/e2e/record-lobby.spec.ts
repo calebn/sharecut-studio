@@ -552,6 +552,10 @@ test.describe("record lobby", () => {
           const original = devices.getUserMedia.bind(devices);
           devices.getUserMedia = async (constraints) => {
             const stream = await original(constraints);
+            if ((window as unknown as { __denyMic?: boolean }).__denyMic) {
+              for (const track of stream.getAudioTracks()) track.stop();
+              return stream;
+            }
             (
               window as unknown as { __testMicTrack?: MediaStreamTrack }
             ).__testMicTrack = stream.getAudioTracks()[0];
@@ -568,6 +572,7 @@ test.describe("record lobby", () => {
         await expect(join).toBeEnabled();
 
         await guest.evaluate(() => {
+          (window as unknown as { __denyMic?: boolean }).__denyMic = true;
           const track = (
             window as unknown as { __testMicTrack?: MediaStreamTrack }
           ).__testMicTrack;
@@ -585,6 +590,9 @@ test.describe("record lobby", () => {
           guest.getByText("Microphone disconnected.", { exact: true }),
         ).toBeVisible();
         await expect(join).toBeDisabled();
+        await guest.evaluate(() => {
+          (window as unknown as { __denyMic?: boolean }).__denyMic = false;
+        });
         await guest.getByRole("button", { name: "Retry microphone" }).click();
         await expect(join).toBeEnabled();
       } finally {
@@ -1544,6 +1552,7 @@ async function reachJoinState(
     case "lost":
       await allow.click();
       await expect(page.locator(".sys-join-meter")).toBeAttached();
+      await setMicMode(page, "deny");
       await page.evaluate(() => {
         for (const track of (window as unknown as MicWindow).__mic.tracks) {
           track.stop();
