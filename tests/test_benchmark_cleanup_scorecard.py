@@ -324,9 +324,10 @@ def test_production_public_speech_render(tmp_path, proven_clean):
         )
         assert not clean_report["null"]["pre_staging"]["exact_zero"]
     key = _owner_key(out)
+    # 5338-24640-0003.wav is LibriSpeech dev-clean (~38 dB SNR > 35 dB), so the clean-room
+    # NR guard (#5580) intentionally skips default afftdn while keeping calibrated HPF, gate, and comp.
     assert [effect["effect"] for effect in key["pairs"][0]["effects"]] == [
         "highpass",
-        "afftdn",
         "agate",
         "acompressor",
     ]
