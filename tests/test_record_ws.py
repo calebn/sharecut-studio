@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 
 import pytest
@@ -1699,15 +1700,24 @@ def test_host_ws_sends_a_no_room_record_frame_once(
     _isolate()
     ws = _seed_premix(minimal_project, sample_wav)
     client = TestClient(create_app())
+    monkeypatch.setattr("podcast_mcp.gui.routes.host.HOST_RECORD_ATTACH_POLL_S", 0.05)
     with client.websocket_connect(_host_url(ws, "host-none")) as host:
         none = _drain_until(
             host, lambda m: m.get("plane") == "record" and m.get("type") == "Snapshot"
         )
         assert none["snapshot"] is None
+        extra = []
         for _ in range(3):
             host.send_json({"type": "ViewerState", "snapshot": {"playhead_sec": 0}})
-            msg = _drain_until(host, lambda m: m.get("type") == "Echo")
-            assert msg["plane"] == "session"
+            while True:
+                msg = host.receive_json()
+                if msg.get("type") == "Echo":
+                    assert msg["plane"] == "session"
+                    break
+                extra.append(msg)
+            time.sleep(0.1)
+        # Several watch polls have passed: no second record-plane frame of any kind.
+        assert [m for m in extra if m.get("plane") == "record"] == []
 
 
 def test_host_ws_watch_reports_an_unexpected_attach_error(
