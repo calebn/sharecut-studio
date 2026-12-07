@@ -1869,6 +1869,17 @@ enforced-by:
 - gui/web/src/record/upload/useLocalKeeper.test.ts::does not carry a settled read of an earlier take over to the next take while its scan is pending
 - gui/web/src/record/useMicStream.test.ts::stops a re-acquired track that comes back muted or already ended instead of leaving the mic on
 - gui/web/src/record/GuestCovers.test.tsx::tells a guest whose take was saved in part how much of it is missing
+- gui/web/src/record/takeCoverage.test.ts::starts at the first held span when audio exists before the consent
+- gui/web/src/record/guestRoomModel.test.ts::keeps a take partly saved when the guest tapped Join again after losing the mic in the same take
+- gui/web/src/record/takeInputs.test.ts::keeps a take partly saved when the person tapped Join again after the mic was lost in the same take
+- gui/web/src/record/guestRoomModel.test.ts::reads a nonzero report with no acknowledged rows and nothing on the device as lost, not saving
+- gui/web/src/record/guestRoomModel.test.ts::does not read acknowledged host rows that hold only the header as saved
+- gui/web/src/record/takeInputs.test.ts::reads acknowledged legacy rows that hold only the 44-byte header as not recorded
+- gui/web/src/record/roomAdapters.test.ts::counts a person whose acknowledged rows hold only the header as not recorded
+- gui/web/src/record/upload/recovery.test.ts::reads a finalized segment whose WAV is shorter than its metadata says as lost
+- gui/web/src/record/upload/useRecordUpload.test.ts::reports a take whose only segment is a truncated WAV as not recorded and sends nothing
+- gui/web/e2e/record-guest-lost-take.spec.ts::laptop: take 2 with no audio reads not recorded, not Saved to project
+- gui/web/e2e/record-guest-lost-take.spec.ts::laptop: a mic that returns after a gap reads part of the take missing, not Saved to project
 -->
 
 The guest's upload progress is kept per take, and the one outcome every guest
@@ -1895,6 +1906,13 @@ a device wiped or opened in another profile never claims nothing reached the hos
 A device the page could not read is read from the host's rows: D-record-83 still
 reads a fully acknowledged pass as saved, but a hole in those rows reads partly saved,
 and a take the host was told held nothing reads not recorded instead of saving forever.
+A nonzero segment report that the host holds no acknowledged row for, on a device that
+holds no audio for the take, reads as lost (the save failed), never saving forever, saved
+or "wasn't recorded"; only acknowledged rows move a take to saved or partly saved. Rows
+the host acknowledged that hold only the 44-byte header (a legacy file) are no audio:
+the guest and the host read the take as not recorded. A finalized WAV cut short of the
+length its metadata finalized with is a lost segment for the device scan and the upload
+pass alike, so the two never disagree about whether a take holds audio.
 
 A take the host holds but whose audio does not span the take is **partly saved**, and
 never reads Saved or "You can close this page.". Coverage is the segments' spans on the
@@ -1911,7 +1929,11 @@ coverage starts at their consent, and "{take}" is the take's length from then on
 server keeps one such time per person and overwrites it on every consent, so it counts
 for a take only when it falls inside that take's start-to-stop window; a later consent
 (after a rejoin, for the next take) subtracts nothing from an earlier take, so that take
-stays partly saved. A host or guest who consented before the take began loses nothing.
+stays partly saved. Audio held from before the consent proves the person was in, so the
+subtracted lead never runs past the start of the first span the device or the host
+holds: a guest whose mic died, who tapped Not now and then Join again in the same take,
+still has the loss before that re-consent counted. A host or guest who consented before
+the take began loses nothing.
 
 **The host's view.** A report of 0 segments is a true "nothing owed", not a save. On a
 stopped take a consented person with no rows and a report of 0 reads "Nothing recorded
