@@ -153,8 +153,8 @@ Storybook. Shared elements live under `System/<Element>`. Stage compositions liv
 - Search first. Recent when empty. Rows show the verb icon, name, context and key caps.
 - Groups: commands, stages, projects, people, chapters, gestures (touch), and Help (Report a problem, Guides).
 - Opened with / or ? or the header `search`.
-- Used: DLG-PALETTE, DLG-GESTURES, the DLG-HELP "Shortcuts" row.
-- Replaces: palette (edit), the rdp Help "Shortcuts and gestures" row and the ? = Help key.
+- Used: DLG-PALETTE, DLG-GESTURES, the DLG-HELP "Commands and shortcuts" row.
+- Replaces: palette (edit), the rdp Help shortcuts row (now "Commands and shortcuts") and the ? = Help key.
 - Story: `System/Palette`.
 
 ### Selection and action
