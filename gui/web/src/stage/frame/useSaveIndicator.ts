@@ -1,7 +1,7 @@
 import { isTauri } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { isHostProjectKey } from "../../api/http";
 import { downloadProjectFile, revealProject } from "../../api/project";
-import { isShareProjectKey } from "../../shareMode";
 import { useSavedCopyDate } from "../../state/savedCopy";
 import { useDaw } from "../../state/useDaw";
 import type { SaveIndicatorProps } from "../../system/SaveIndicator";
@@ -82,7 +82,7 @@ export function saveIndicatorOf(
 export function useSaveIndicator(): SaveIndicatorProps | null {
   const { state, attention, retriesInPlace } = useSaveState();
   const projectPath = useDaw((s) => s.projectPath);
-  const isHost = !!projectPath && !isShareProjectKey(projectPath);
+  const isHost = !!projectPath && isHostProjectKey(projectPath);
   const download = useCallback(
     async (signal: AbortSignal) => {
       if (isTauri()) {
