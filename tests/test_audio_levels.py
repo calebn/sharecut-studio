@@ -66,7 +66,8 @@ def test_speech_level_needs_half_a_second_of_live_frames_unless_told_otherwise()
 
 
 def test_a_whole_track_profile_reads_the_room_over_every_frame_digital_silence_included() -> None:
-    # 3 s of room tone at 0.001 and 1 s of voice at 0.1, then 6 s a gate holds at zero.
+    # 3 s of live room tone at 0.001 (-60 dBFS) and 1 s of voice at 0.1 (-20 dBFS), then 6 s
+    # a gate holds at zero: whole_track excludes closed-gate silence and estimates live air (#5587).
     samples = np.concatenate(
         [
             np.full(3 * RATE, 0.001, dtype=np.float32),
@@ -79,7 +80,15 @@ def test_a_whole_track_profile_reads_the_room_over_every_frame_digital_silence_i
     whole = level_profile(samples, RATE, whole_track=True)
     assert local is not None and whole is not None
     assert (local.room_db, local.speech_db, local.loud_db) == pytest.approx((-60.0, -20.0, -20.0))
-    assert (whole.room_db, whole.speech_db, whole.loud_db) == pytest.approx(
+    assert (whole.room_db, whole.speech_db, whole.loud_db) == pytest.approx((-60.0, -20.0, -20.0))
+
+    # With no live room air at all (pure voice + digital silence), whole_track falls back to silence.
+    voice_only = np.concatenate(
+        [np.full(RATE, 0.1, dtype=np.float32), np.zeros(6 * RATE, dtype=np.float32)]
+    )
+    gated_only = level_profile(voice_only, RATE, whole_track=True)
+    assert gated_only is not None
+    assert (gated_only.room_db, gated_only.speech_db, gated_only.loud_db) == pytest.approx(
         (DIGITAL_SILENCE_DB, -20.0, -20.0)
     )
 
@@ -363,7 +372,16 @@ def test_profile_private_live_partition_preserves_scalar_percentiles(
             loud_db=float(np.percentile(levels[live], 99.0)),
         )
     )
-    assert profile_from_levels(levels, whole_track=whole_track) == expected
+    got = profile_from_levels(levels, whole_track=whole_track)
+    if expected is None:
+        assert got is None
+    else:
+        assert got is not None
+        assert (got.room_db, got.speech_db, got.loud_db) == (
+            expected.room_db,
+            expected.speech_db,
+            expected.loud_db,
+        )
     assert np.array_equal(levels, before)
 
 

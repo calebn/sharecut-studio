@@ -26,6 +26,10 @@ import numpy as np
 
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.media_probe import has_several_audio_streams
+from podcast_mcp.engines.snr_adaptive import (
+    estimate_room_and_dynamic_range,
+    voice_floor_depth_db,
+)
 from podcast_mcp.engines.ungated_audio import (
     load_mono_full,
     resampler_grid,
@@ -143,6 +147,7 @@ class LevelProfile:
     room_db: float
     speech_db: float
     loud_db: float
+    dynamic_range_db: float | None = None
 
     @property
     def live(self) -> bool:
@@ -163,18 +168,22 @@ class LevelProfile:
         return self.live and self.loud_db > self.room_db + VOICE_FLOOR_OVER_ROOM_DB
 
     @property
-    def voice_floor_db(self) -> float:
-        """The level under which a frame of this track holds no voice: ``max(S - 27, R + 6)``.
+    def _floor_depth_db(self) -> float:
+        return voice_floor_depth_db(self.dynamic_range_db)
 
-        Every rule that asks whether a frame is quiet or audible reads this one floor,
-        never a fixed dBFS level. ``inf`` on a track with no live audio: every frame is
-        digital silence, so every frame is quiet.
+    @property
+    def voice_floor_db(self) -> float:
+        """The level under which a frame of this track holds no voice.
+
+        Defaults to ``max(S - 27, R + 6)`` when ``dynamic_range_db`` is absent, and scales
+        smoothly with speaker dynamic range (LRA) when measured (#5587). Every rule that
+        asks whether a frame is quiet or audible reads this one floor, never a fixed dBFS
+        level. ``inf`` on a track with no live audio: every frame is digital silence, so
+        every frame is quiet.
         """
         if not self.live:
             return math.inf
-        return max(
-            self.speech_db - VOICE_FLOOR_UNDER_SPEECH_DB, self.room_db + VOICE_FLOOR_OVER_ROOM_DB
-        )
+        return max(self.speech_db - self._floor_depth_db, self.room_db + VOICE_FLOOR_OVER_ROOM_DB)
 
     @property
     def audibility_floor_db(self) -> float:
@@ -195,14 +204,14 @@ class LevelProfile:
     def voice_reach_db(self) -> float:
         """The level the mean of a stretch of this track must reach to hold its voice.
 
-        The :attr:`audibility_floor_db`, raised to no lower than 27 dB under the track's
-        loudest frames: a speaker who talks under a tenth of the time has room tone for a
-        speech level, and a floor under that would call the room a voice.
+        The :attr:`audibility_floor_db`, raised to no lower than the track's floor depth
+        under its loudest frames: a speaker who talks under a tenth of the time has room
+        tone for a speech level, and a floor under that would call the room a voice.
         """
         floor = self.audibility_floor_db
         if not math.isfinite(floor):
             return floor
-        return max(floor, self.loud_db - VOICE_FLOOR_UNDER_SPEECH_DB)
+        return max(floor, self.loud_db - self._floor_depth_db)
 
     @property
     def voice_db(self) -> float:
@@ -246,15 +255,15 @@ def profile_from_levels(levels: np.ndarray, *, whole_track: bool = False) -> Lev
         return None
     # Boolean selection owns its storage. Partition that copy, never the caller's levels.
     speech_db = float(np.percentile(live, _SPEECH_PERCENTILE, overwrite_input=True))
-    room_db = (
-        room_floor_db(levels)
-        if whole_track
-        else float(np.percentile(live, _ROOM_PERCENTILE, overwrite_input=True))
+    loud_db = float(np.percentile(live, _LOUD_PERCENTILE, overwrite_input=True))
+    room_db, dynamic_range_db = estimate_room_and_dynamic_range(
+        levels, whole_track=whole_track, frame_sec=LEVEL_FRAME_SEC
     )
     return LevelProfile(
         room_db=room_db,
         speech_db=speech_db,
-        loud_db=float(np.percentile(live, _LOUD_PERCENTILE, overwrite_input=True)),
+        loud_db=loud_db,
+        dynamic_range_db=dynamic_range_db,
     )
 
 
@@ -488,28 +497,36 @@ def _record_path(resolved: Path, key: tuple[str, FileRevision, int], record_dir:
 
 
 # Bump when ``profile_from_levels`` or its whole-track framing changes what it returns.
-_RECORD_REV = 2
+_RECORD_REV = 3
 # A record is a few bytes, but every edit to a recording leaves one behind. Eviction goes by
 # write time, so the cap sits well over tracks x sample rates: a long-lived record stays.
 _RECORDS_KEPT = 256
+
+
+def _record_values_finite(profile: LevelProfile) -> bool:
+    return profile.live and all(v is None or math.isfinite(v) for v in vars(profile).values())
 
 
 def _read_record(path: Path) -> LevelProfile | None:
     """A recorded measurement survives a restart: it costs a pass over the whole file."""
     try:
         values = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(values, dict):
+            return None
+        dr = values.get("dynamic_range_db")
         profile = LevelProfile(
-            *(float(values[name]) for name in ("room_db", "speech_db", "loud_db"))
+            room_db=float(values["room_db"]),
+            speech_db=float(values["speech_db"]),
+            loud_db=float(values["loud_db"]),
+            dynamic_range_db=None if dr is None else float(dr),
         )
     except (OSError, ValueError, KeyError, TypeError, OverflowError, RecursionError):
         return None
-    return (
-        profile if profile.live and all(math.isfinite(v) for v in vars(profile).values()) else None
-    )
+    return profile if _record_values_finite(profile) else None
 
 
 def _write_record(path: Path, profile: LevelProfile) -> None:
-    if not profile.live or not all(math.isfinite(v) for v in vars(profile).values()):
+    if not _record_values_finite(profile):
         return
     try:
         path.parent.mkdir(parents=True, exist_ok=True)

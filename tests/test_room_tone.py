@@ -748,9 +748,9 @@ def test_no_room_tone_without_audio_or_length(tmp_path: Path) -> None:
 
 
 def test_floor_too_close_to_speech_is_not_room_tone(tmp_path: Path) -> None:
-    # A -40 dBFS floor under -20 dBFS speech: 20 dB of contrast, too little to tell
-    # room noise from soft voice, so the mute stays silent.
-    project = _project(tmp_path, host=_host_audio(floor_db=-40.0))
+    # A -32 dBFS floor under -20 dBFS speech: 12 dB of contrast (< 15 dB SNR floor), too
+    # little to tell room noise from soft voice, so the mute stays silent.
+    project = _project(tmp_path, host=_host_audio(floor_db=-32.0))
 
     assert mute_room_tone_fill(project, _host_clip(project), 4.0, 4.5) is None
 

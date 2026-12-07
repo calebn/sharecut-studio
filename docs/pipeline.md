@@ -48,7 +48,7 @@ off, it decodes nothing and changes nothing. Turning the switch on later does no
 fill an earlier run already baked; it shapes the fills chosen after it runs. `--from` a later
 step skips it, as for any step. Turning the switch off does not remove beds already
 extracted; one History undo of `after extract_room_tone_beds` does, per run, not per bed.
-Music, intro and outro tracks are never given a bed. A gated stem (digital-silence frames outnumber its quiet live frames) is refused and keeps gate fill's comfort noise.
+Music, intro and outro tracks are never given a bed. A gated stem (closed-gate frames — digital silence or detected lossy/dithered gate plateaus — outnumber its quiet live frames) is refused and keeps gate fill's comfort noise.
 
 The switch is on by default, so a run on a project whose dialogue tracks have no recorded bed cuts one for each eligible track (once per track; later runs keep the bed and report it as kept). Projects that already ran before the default changed get the beds the next time they run the pipeline. A guest-started run cuts beds into the host project too, under the same "before pipeline run" checkpoint, so the host can undo. A staged step list that leaves the step unchecked keeps it off even with the switch on; reset the list or toggle the switch. A partly gated track can still get a bed, and gate fill then prefers it over comfort noise. Turn the switch off in Prepare's Advanced list or with `--set room_tone.extract_bed=false` to run without it.
 
@@ -94,7 +94,7 @@ such media until the step runs again. On single-stream media nothing is recorded
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `gate_fill.mode` | `auto` | `auto` fills every dialogue track that has source-gate holes: its recorded room-tone bed first, else comfort noise matched to its own noise under its speech. A track whose noise is not a floor (within 30 dB of its speech) or cannot be measured stays silent. A bleed-gate mute also takes the lane's own room tone ([Bleed mute fill](audio-engineering.md#bleed-mute-fill)). `off` clears every fill, bleed-mute fills included. |
+| `gate_fill.mode` | `auto` | `auto` fills every dialogue track that has source-gate holes (digital-zero runs or lossy/dithered near-floor plateaus, #5587): its recorded room-tone bed first, else comfort noise matched to its own noise under its speech. A track whose noise is not a floor (within 15 dB of its speech) or cannot be measured stays silent. A bleed-gate mute also takes the lane's own room tone ([Bleed mute fill](audio-engineering.md#bleed-mute-fill)). `off` clears every fill, bleed-mute fills included. |
 | `gate_fill.fade_ms` | `10` | Raised-cosine fade in and out inside each hole (half the hole when it is shorter), so the gate's edges keep every sample. |
 
 The step is idempotent: the same media and settings write the same file, which is reused.

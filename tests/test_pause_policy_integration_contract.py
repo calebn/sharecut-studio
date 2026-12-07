@@ -593,7 +593,7 @@ def test_public_selection_preserves_mixed_real_rejection_and_window_decode_evide
     configure(monkeypatch, defaults())
     result = project(tmp_path)
     path = tmp_path / "raw/host.wav"
-    audio = room(seconds=2.4, seed=1262, db=-40)
+    audio = room(seconds=2.4, seed=1262, db=-30)
     voice(audio, 0.7, 1, db=-20)
     write_wav(path, audio)
     result.track_by_id("host").media.duration_sec = 2.4
@@ -631,7 +631,7 @@ def test_real_seventeen_run_inventory_exposes_candidate_limit_and_clean_distant_
 ):
     configure(monkeypatch, defaults())
     result = project(tmp_path)
-    audio = room(seconds=17, seed=1263, db=-40)
+    audio = room(seconds=17, seed=1263, db=-30)
     audio[16 * RATE :] = room(seconds=1, seed=1264)
     for index in range(17):
         voice(audio, index + 0.8, index + 1, db=-20)
