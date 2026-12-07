@@ -762,7 +762,7 @@ Rules. Cut always removes audio and is drawn as struck text plus a hatched wavef
 - **Fate:** replace with Edit stage, waveform surface.
 - **Spec (390 × 844):**
   - Header 44 px: title (truncates), save dot, Undo, Redo, avatars, search.
-  - Header 20 rem wide or narrower (a 320 px phone at default text; a 390 px phone at 125 % text or more): people, Invite and Search leave the header and become rows of one menu after the host header's Undo and Redo (a guest's Redo folds into the menu), Search reading "Search commands and people". The menu is a More (ellipsis) button; where the header already holds the Stage menu, the rows come after the stage entries in that menu instead. The Project menu stays in the header.
+  - Header 20 rem wide or narrower (a 320 px phone at default text; a 390 px phone at 125 % text or more): people, Invite and Search leave the header and become rows of one menu after the host header's Undo and Redo, Search reading "Search commands and people". The menu is a More (ellipsis) button; where the header already holds the Stage menu, the rows come after the stage entries in that menu instead. The Project menu stays in the header.
   - Edit sub-bar 44 px: surface switch segmented (waveform icon / text icon, 2 × 56 px) centered; left: scope of zoom "Fit" icon; right: mixer icon (Mix sheet) and eye.
   - Overview strip 16 px, ruler 24 px, marker lane 24 px.
   - Lanes fill the remaining height (2 tracks: about 230 px each), header column 56 px.
@@ -950,7 +950,7 @@ Existing vocabulary used: Stage bar (spec'd here), Transport (as Player bar), Ob
 
 **NEW: App header.** 48 px (44 px phone) top bar on every stage. Left: Project menu button (symbol + title) and Save indicator; Undo/Redo; center (desktop/tablet): Stage bar; right: presence avatars, Invite, Search. No other controls; a header 20 rem wide or narrower moves the right side into one menu (SCR-PHONE-TIMELINE). Reused by every stage.
 
-**NEW: Project menu.** Popover from the title: recent projects, Open, New, Project settings, Connect agent, Appearance, Help and feedback, Shortcuts. A header 20 rem wide or narrower also folds its right side into a menu (App header).
+**NEW: Project menu.** Popover from the title: recent projects, Open, New, Project settings, Connect agent, Appearance, Help and feedback, Shortcuts. At 20 rem wide or narrower the header shows a separate More menu in place of people, Invite and Search (App header); the Project menu stays as above.
 
 **NEW: Player bar.** The single transport, 56 px at the bottom of every stage on every device: time and edited length with cut delta, back / Play (only filled control) / forward, Hear original (hold), solo chip, mix ring. Swipe up on phone opens the Player sheet. Reused by Edit, Review, Deliver and Prepare; Record replaces it with its own record control while live (spec-record decides).
 

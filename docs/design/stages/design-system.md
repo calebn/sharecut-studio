@@ -98,7 +98,7 @@ Storybook. Shared elements live under `System/<Element>`. Stage compositions liv
   - Left: the Project menu button (wordmark symbol 20 px and the title, truncated last), the Save indicator, then Undo and Redo.
   - Center (desktop and tablet): the Stage bar.
   - Right: presence avatars (Person, 24 px, up to 3 then "+N"), Invite (`user-plus`) and the palette (`search`).
-  - No other buttons. A header 20 rem wide or narrower moves people, Invite and the palette into one menu after the host header's Undo and Redo (a guest's Redo folds into the menu), the More (`ellipsis`) button or the Stage menu where the header holds one (spec-edit.md, SCR-PHONE-TIMELINE).
+  - No other buttons. A header 20 rem wide or narrower moves people, Invite and the palette into one menu after the host header's Undo and Redo, the More (`ellipsis`) button or the Stage menu where the header holds one (spec-edit.md, SCR-PHONE-TIMELINE).
 - States: host, guest (the title gets a second line with the version and a Role chip; Invite is hidden for Viewer and Commenter), offline, loading (renders at once with the known title).
 - Used: SCR-SHELL-DESKTOP, SCR-SHELL-TABLET, SCR-PHONE-*, SCR-GUEST-*, SCR-REC-ROOM-* (guest form with no Stage bar).
 - Replaces: App header (edit), the rdp Stage-bar header with its "more" button, the rdp 56 px guest header, the Record room header.
