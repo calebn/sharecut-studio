@@ -13,6 +13,46 @@ from podcast_mcp.models import CutIntent, EditDecision, EditDecisionType, Episod
 from podcast_mcp.util.coded_error import CodedKeyError, CodedValueError
 
 
+def _clear_triage_if_moved(
+    edit: EditDecision,
+    original: EditDecision,
+    req_start: float,
+    req_end: float,
+    req_track_ids: list[str] | None,
+) -> None:
+    if (
+        req_start != original.start
+        or req_end != original.end
+        or edit.start != original.start
+        or edit.end != original.end
+        or (req_track_ids is not None and list(req_track_ids) != original.track_ids)
+    ):
+        edit.triage_source = None
+        edit.triage_rationale = None
+
+
+def _update_split_edit(
+    edit: EditDecision,
+    at_time: float,
+    track_ids: list[str] | None,
+    boundary_intent: CutIntent,
+) -> EditDecision:
+    bounds_changed = at_time != edit.start or at_time != edit.end
+    tracks_changed = track_ids is not None and list(track_ids) != edit.track_ids
+    edit.start = at_time
+    edit.end = at_time
+    edit.timebase = "timeline"
+    edit.boundary_intent = boundary_intent
+    if track_ids is not None:
+        edit.track_ids = list(track_ids)
+        if track_ids:
+            edit.track_id = track_ids[0]
+    if bounds_changed or tracks_changed:
+        edit.triage_source = None
+        edit.triage_rationale = None
+    return edit
+
+
 def update_pending_edit(
     project: EpisodeProject,
     edit_id: str,
@@ -43,16 +83,7 @@ def update_pending_edit(
         )
 
     if edit.type == EditDecisionType.SPLIT:
-        at_time = float(start)
-        edit.start = at_time
-        edit.end = at_time
-        edit.timebase = "timeline"
-        edit.boundary_intent = boundary_intent
-        if track_ids is not None:
-            edit.track_ids = list(track_ids)
-            if track_ids:
-                edit.track_id = track_ids[0]
-        return edit
+        return _update_split_edit(edit, float(start), track_ids, boundary_intent)
 
     if is_pending_op(edit):
         raise CodedValueError(
@@ -117,6 +148,7 @@ def update_pending_edit(
             edit.cut_confidence = None
         edit.start = start
         edit.end = end
+    _clear_triage_if_moved(edit, original, start, end, track_ids)
     edit.boundary_intent = boundary_intent
     cut_application.assess_source_offer(project, edit, defaults=defaults)
     cut_application.require_source_remove(project, edit)

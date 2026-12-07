@@ -773,6 +773,13 @@
       "date": "2026-09-03"
     },
     {
+      "id": "resolve_triage_item_tool",
+      "kind": "minimal",
+      "reason": "Single-item auditable triage mutation; start/end wrap only (no phases required)",
+      "approved_by": "issue:5590",
+      "date": "2026-12-07"
+    },
+    {
       "id": "review.list-shares",
       "kind": "minimal",
       "reason": "Instant read/CRUD/status/gate; start/end wrap only (no phases required)",
@@ -946,6 +953,13 @@
       "reason": "Instant read/CRUD/status/gate; start/end wrap only (no phases required)",
       "approved_by": "plan:progress_tool_logging",
       "date": "2026-09-03"
+    },
+    {
+      "id": "triage_review_queue_tool",
+      "kind": "minimal",
+      "reason": "Single-call read/triage bundle over cached evidence; start/end wrap only (no phases required)",
+      "approved_by": "issue:5590",
+      "date": "2026-12-07"
     },
     {
       "id": "update_comment_tool",

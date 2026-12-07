@@ -4,6 +4,7 @@ import logging
 from typing import Any
 
 from mcp.server import MCPServer
+from mcp.types import AudioContent, TextContent
 
 from podcast_mcp.edits.cut_speech import APPLY_ANYWAY
 from podcast_mcp.edits.edit_reasons import NL_RANGE_REASON
@@ -13,7 +14,9 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import (
     AnalysisService,
     EditService,
+    ReviewTriageService,
     TimelineService,
+    to_mcp_audio_content,
     with_audio_check,
 )
 from podcast_mcp.services.document_sync import (
@@ -587,6 +590,74 @@ def apply_edits(project_path: str) -> str:
     return to_json({"operation": r["operation"], "applied_count": r["applied_count"]})
 
 
+def triage_review_queue_tool(
+    project_path: str,
+    limit: int = 50,
+    buckets: list[str] | None = None,
+    include_audio: bool = False,
+    boost_db: float = 0.0,
+    audio_item_ids: list[str] | None = None,
+    max_audio_clips: int = 3,
+) -> str | list[TextContent | AudioContent]:
+    """Return a single-call ranked review triage bundle across edits, deferred words, and low-confidence ASR.
+
+    Aggregates pending reviewable edits (possible_word, unsure_word holds, filler:acoustic,
+    repetitions, restarts, review_required), precorrect deferred_queue items, and low-confidence
+    or suspect transcript words. Each item includes surrounding cross-track captions (audible
+    and suppressed bleed text), LevelProfile floor margin, multi-track RMS, Whisper segment
+    uncertainty, speaker attribution, cached prosody, and optional join QA, ranked
+    ``human_recommended`` -> ``agent_triage`` -> ``auto_clearable``. Set ``include_audio=true``
+    (host-only) to attach up to ``max_audio_clips`` (<= 5) bounded 16 kHz mono WAV MCP
+    ``AudioContent`` clips (<= 6.0 s each, optional peak-safe ``boost_db`` in ``[-24, +24]`` dB).
+    """
+    ws = ProjectWorkspace.open(project_path)
+    bundle, clips = ReviewTriageService(ws).triage(
+        limit=limit,
+        buckets=buckets,
+        include_audio=include_audio,
+        boost_db=boost_db,
+        audio_item_ids=audio_item_ids,
+        max_audio_clips=max_audio_clips,
+    )
+    if not include_audio:
+        return to_json(bundle)
+    return [
+        TextContent(type="text", text=to_json(bundle)),
+        *(to_mcp_audio_content(clip) for clip in clips),
+    ]
+
+
+def resolve_triage_item_tool(
+    project_path: str,
+    item_id: str,
+    action: str,
+    rationale: str,
+    replacement_text: str | None = None,
+    source: str = "agent",
+) -> str:
+    """Record an auditable pre-resolution for a review triage item via History-safe mutation.
+
+    For pending edit items (``edit:<id>``): ``clear_unsure`` / ``corroborate`` stamps
+    ``triage_rationale`` and ``triage_source`` while keeping ``review_required`` unchanged
+    (clearing the bulk ``unsure_word`` hold so ``approve_edits_tool(all_pending=True)`` can
+    apply it, while never bypassing ``speech_crosses_cut`` safety gates); ``dismiss`` /
+    ``reject`` removes a false-positive pending edit with rationale in History.
+    For transcript word items (``word:<track_id>:<word_index>``): ``keep_word``,
+    ``suppress_word``, or ``correct_word`` (with ``replacement_text``).
+    """
+    if source not in ("agent", "human"):
+        raise CodedValueError(f"Unsupported triage source {source!r}", code="invalid_arguments")
+    ws = ProjectWorkspace.open(project_path)
+    result = ReviewTriageService(ws).resolve_item(
+        item_id,
+        action,
+        rationale,
+        replacement_text=replacement_text,
+        source="human" if source == "human" else "agent",
+    )
+    return to_json(result)
+
+
 def register(mcp: MCPServer) -> None:
     """Register edit tools on the MCP server."""
     for fn in (
@@ -613,5 +684,7 @@ def register(mcp: MCPServer) -> None:
         edit_impact_report_tool,
         propose_edits,
         apply_edits,
+        triage_review_queue_tool,
+        resolve_triage_item_tool,
     ):
         mcp.tool()(fn)

@@ -47,6 +47,7 @@ Never call `correct_word` / `correct_phrase` outside `ProjectWorkspace.mutate`.
 | Tool | Use |
 |------|-----|
 | `transcript_refine_brief_tool` | Start here — glossary, deferred/garble counts, low-confidence and `suspect_hallucination` counts (with a sample to review / suppress), combined path |
+| `triage_review_queue_tool` / `resolve_triage_item_tool` | Single-call ranked bundle combining `deferred_queue`, `low_confidence` / suspect words, and pending edit holds with surrounding cross-track audible + suppressed bleed captions, acoustic `floor_margin_db`, and optional bounded `AudioContent` clips; record auditable word/edit pre-resolutions via `resolve_triage_item_tool` |
 | `low_confidence_words_tool` | Work queue (`threshold` is any float; the default is the one unsure line, config `analysis.unsure_word_confidence`, 0.7 as shipped, which is also the brief's count; suppressed words are not listed) |
 | `search_transcript_tool` | Find garbled patterns before fixing |
 | `apply_transcript_cleanup_tool` | Batch words + phrases (one undo step) |

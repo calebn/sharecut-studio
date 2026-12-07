@@ -44,6 +44,7 @@ from podcast_mcp.models.project_format import (
     SUPPORTED_PROJECT_VERSION,
     portable_project_json_chunks,
     require_v2_document,
+    serialize_edit_triage,
     serialize_timeline_join_fade,
     serialize_track_intent,
     serialize_transcript_word,
@@ -821,45 +822,31 @@ class EditDecision(BaseModel):
     end: float
     crossfade_ms: int = 10
     reason: str | None = None
-    # The share guest whose document command created this decision: ``share:``
-    # plus the share's opaque registry id (``share_author``). None: the host or an agent.
-    author: str | None = None
+    author: str | None = None  # share:<id> for guest edits; None for host/agent.
     review_required: bool = False
     applied: bool = True
     cut_confidence: float | None = None
     boundary_mode: str | None = None
-    # When set, apply inserts this many seconds of paced pad at the join after
-    # ripple (room_tone by default; silence when tighten.filler_pad_mode says so).
-    # See tighten.filler_room_tone_replace / filler_pad_mode.
-    replace_gap_sec: float | None = None
-    # Source time a plosive burst begins right after a padded filler cut, read from
-    # the audio when it was proposed (``edits/word_onset.py``). The post-pad fade-in
-    # finishes before it (``recommend_post_pad_fade_in_ms``), so the ramp never
-    # attenuates the burst. None: no burst; a gradual onset (fricative, glide,
-    # vowel) is not recorded because a fade-in may cover it.
-    next_burst_sec: float | None = None
-    # session = cross-track ripple (default). track = punch silence hole on
-    # track_id only when peers are speaking (speech_energy_guard).
-    scope: str = "session"
-    # A suggested session ripple that cuts other speakers' speech, recorded when it
-    # was suggested. Approval re-checks the speech either way; a trusted human approval of
-    # a decision with this set ripples as suggested instead of a track-local punch.
-    cut_speech: CutSpeech | None = None
-    # Multi-track ops (split); when None, use [track_id].
-    track_ids: list[str] | None = None
-    # Clock for start/end. remove/mute are source; blade split and pending ops are timeline.
+    replace_gap_sec: float | None = None  # paced pad inserted at ripple join (room_tone/silence)
+    next_burst_sec: float | None = None  # source time of post-pad plosive burst onset
+    scope: str = "session"  # "session" ripple vs "track" punch silence hole
+    cut_speech: CutSpeech | None = None  # peer speech removed by suggested session ripple
+    track_ids: list[str] | None = None  # multi-track ops (split); None uses [track_id]
     timebase: str = EditTimebase.SOURCE
     source_id: str | None = None
     source_timeline_span: RangeInterval | None = None
     exact_range: ExactRangeTarget | None = None
     proposal_origin: ProposalOrigin = ProposalOrigin.PROGRAMMATIC
     boundary_intent: CutIntent = CutIntent.PROGRAMMATIC
-    # The room tone this pending cut's pad plays, bound when it was proposed so a preview and
-    # every later approve play one fill (#3600). None: not bound yet; apply picks fresh.
-    bound_pad: BoundPad | None = None
+    bound_pad: BoundPad | None = None  # bound room-tone fill for pending padded cut (#3600)
     chapter_proposal: ChapterProposal | None = None
     ducking_proposal: DuckingProposal | None = None
     envelope_proposal: EnvelopeProposal | None = None
+    triage_rationale: str | None = None
+    triage_source: Literal["agent", "human"] | None = None
+    _serialize_triage = model_serializer(mode="wrap")(
+        lambda self, handler: serialize_edit_triage(self, handler)
+    )
 
 
 class CommentActionItem(BaseModel):
@@ -1022,6 +1009,11 @@ class AppliedEditRecord(BaseModel):
     cut_confidence: float | None = None
     params: dict[str, Any] = Field(default_factory=dict)
     inverse: AppliedEditInverse | None = None
+    triage_rationale: str | None = None
+    triage_source: Literal["agent", "human"] | None = None
+    _serialize_triage = model_serializer(mode="wrap")(
+        lambda self, handler: serialize_edit_triage(self, handler)
+    )
 
 
 class SocialClipCandidate(BaseModel):
