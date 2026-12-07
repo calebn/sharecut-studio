@@ -31,7 +31,7 @@ describe("findFitLevel", () => {
   });
 
   it.each(levels)(
-    "finds boundary %i from every start, in at most |start - boundary| + 2 probes",
+    "finds boundary %i from every start, in at most |start - boundary| + 3 probes",
     (boundary) => {
       for (const start of levels) {
         const probed: number[] = [];
@@ -41,7 +41,7 @@ describe("findFitLevel", () => {
         }, start);
         expect(found, `from ${start}`).toBe(boundary);
         expect(probed.length, `from ${start}`).toBeLessThanOrEqual(
-          Math.abs(start - boundary) + 2,
+          Math.abs(start - boundary) + 3,
         );
       }
     },
@@ -54,7 +54,34 @@ describe("findFitLevel", () => {
       return false;
     }, 7);
     expect(found).toBe(MAX_FIT_LEVEL);
-    expect(probed).toEqual([7, 8, 9]);
+    expect(probed).toEqual([0, 7, 8, 9]);
+  });
+
+  it.each(levels)(
+    "finds the lowest level of the non-monotone fit vector 10000011111 from start %i",
+    (start) => {
+      const vector = [1, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1];
+      expect(findFitLevel((level) => vector[level] === 1, start)).toBe(0);
+    },
+  );
+
+  it.each(levels)(
+    "finds the lowest level of the non-monotone vector 00100011111 from start %i, at a level that fits",
+    (start) => {
+      const vector = [0, 0, 1, 0, 0, 0, 1, 1, 1, 1, 1];
+      const found = findFitLevel((level) => vector[level] === 1, start);
+      expect(vector[found]).toBe(1);
+      expect(found).toBeLessThanOrEqual(Math.max(start, 6));
+    },
+  );
+
+  it("probes one level, level 0, when the bar fits as it is", () => {
+    const probed: number[] = [];
+    findFitLevel((level) => {
+      probed.push(level);
+      return true;
+    }, 9);
+    expect(probed).toEqual([0]);
   });
 
   it("probes one level when the settled level still fits and the one below does not", () => {
@@ -63,7 +90,7 @@ describe("findFitLevel", () => {
       probed.push(level);
       return level >= 4;
     }, 4);
-    expect(probed).toEqual([4, 3]);
+    expect(probed).toEqual([0, 4, 3]);
   });
 });
 

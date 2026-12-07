@@ -677,7 +677,7 @@ export function Player(props: PlayerProps) {
       </>
     );
     return (
-      // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Review's A and B keys act from anywhere in the Player region
+      // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
       <div
         role="group"
         aria-label="Player"
@@ -763,7 +763,7 @@ export function Player(props: PlayerProps) {
     );
   }
   return (
-    // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Review's A and B keys act from anywhere in the Player region
+    // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
     <section
       aria-labelledby={headingId}
       className="sys-player sys-player--expanded"
