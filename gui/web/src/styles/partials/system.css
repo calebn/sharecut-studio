@@ -246,6 +246,10 @@
   gap: var(--space-3);
 }
 
+.sys-save-popover-actions .ui-control {
+  min-block-size: var(--touch-min);
+}
+
 /* Stage bar */
 
 .sys-stage-bar {
