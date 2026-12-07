@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
+from podcast_mcp.gui.middleware_security_headers import SecurityHeadersMiddleware
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models.episode import EPISODE_PROJECT_FILENAME
 from podcast_mcp.util.coded_error import guest_message_for_code
@@ -23,6 +24,20 @@ DISPOSITION = re.compile(
 
 def _host() -> TestClient:
     return TestClient(create_app(), client=LOOPBACK)
+
+
+def test_the_route_sets_nosniff_itself_not_only_through_the_global_middleware(
+    minimal_project: Path,
+) -> None:
+    app = create_app()
+    app.user_middleware = [m for m in app.user_middleware if m.cls is not SecurityHeadersMiddleware]
+    app.middleware_stack = None
+
+    res = TestClient(app, client=LOOPBACK).get(ROUTE, params={"path": str(minimal_project)})
+
+    assert res.status_code == 200
+    assert res.headers["cache-control"] == "no-store"
+    assert res.headers["x-content-type-options"] == "nosniff"
 
 
 def test_the_host_gets_the_exact_saved_bytes_as_a_named_attachment(minimal_project: Path) -> None:
