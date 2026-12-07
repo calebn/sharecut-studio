@@ -846,3 +846,141 @@ def test_transcribe_job_without_a_drop_reports_nothing(minimal_project, tmp_path
     with patcher:
         engine.transcribe_job(proj, job, language="en")
     assert engine.asr_loop_drops == []
+
+
+@pytest.mark.parametrize("configured_language", [None, "auto"])
+def test_auto_detected_non_english_sets_language_skips_aligner_and_gates_fillers(
+    minimal_project, sample_wav, configured_language
+):
+    from unittest.mock import MagicMock, patch
+
+    from podcast_mcp.edits.tighten import propose_tighten_edits
+    from podcast_mcp.engines.asr_options import AsrOptions, ForcedAlignment
+    from podcast_mcp.engines.models.word_aligner import word_aligner_model
+    from podcast_mcp.engines.transcribe import TranscribeJob
+
+    proj = load_project(minimal_project)
+    defaults = load_defaults()
+    segment = MagicMock(
+        words=[
+            MagicMock(word=" Wir ", start=0.0, end=0.25, probability=0.95),
+            MagicMock(word=" gehen ", start=0.26, end=0.55, probability=0.95),
+            MagicMock(word=" um ", start=0.56, end=0.75, probability=0.95),
+            MagicMock(word=" acht.", start=0.76, end=1.1, probability=0.95),
+        ],
+        avg_logprob=-0.22,
+        no_speech_prob=0.04,
+        compression_ratio=1.15,
+        end=1.1,
+    )
+    mock_model = MagicMock()
+    mock_model.transcribe.return_value = ([segment], MagicMock(language="de", duration=1.1))
+
+    class _FailIfCalledAligner:
+        def __init__(self) -> None:
+            self.model = word_aligner_model()
+            self.calls = 0
+
+        def supports_language(self, lang: str | None) -> bool:
+            return self.model.supports_language(lang)
+
+        def align(self, *_a, **_k):
+            self.calls += 1
+            raise AssertionError("English word aligner must not run on detected German track")
+
+    aligner = _FailIfCalledAligner()
+    engine = TranscriptionEngine(
+        options=AsrOptions(
+            forced_alignment=ForcedAlignment(requested=True, installed=True),
+            silence_filter_enabled=False,
+        ),
+        defaults=defaults,
+    )
+    engine._word_aligner = aligner
+    job = TranscribeJob(track_id="host", source_id=None, audio=sample_wav)
+    with patch.object(engine, "_get_model", return_value=mock_model):
+        transcript = engine.transcribe_job(proj, job, language=configured_language, use_cache=False)
+
+    assert mock_model.transcribe.call_args.kwargs["language"] is None
+    assert transcript.language == "de"
+    assert transcript.asr_language == "de"
+    assert aligner.calls == 0
+    assert engine.forced_alignment_jobs[0]["status"] == "skipped"
+
+    proj.transcripts = [transcript]
+    proposal = propose_tighten_edits(proj, defaults=defaults)
+    assert not any(d.reason.startswith("filler:") for d in proposal.decisions)
+    assert proposal.skip_counts.get("filler:language_unsupported", 0) >= 1
+
+
+def test_segment_uncertainty_persists_and_empty_words_fallback_is_conservative(
+    sample_wav, tmp_path
+):
+    import math
+    from unittest.mock import MagicMock, patch
+
+    from podcast_mcp.models import EpisodeProject, save_project
+
+    seg_with_words = MagicMock(
+        words=[
+            MagicMock(word=" Hello ", start=0.0, end=0.3, probability=0.91),
+            MagicMock(word=" there ", start=0.31, end=0.6, probability=None),
+        ],
+        avg_logprob=-0.75,
+        no_speech_prob=0.18,
+        compression_ratio=1.35,
+        end=0.6,
+    )
+    seg_no_words = MagicMock(
+        text=" fallback segment ",
+        start=1.0,
+        end=1.8,
+        words=[],
+        avg_logprob=-0.75,
+        no_speech_prob=0.42,
+        compression_ratio=1.6,
+    )
+    seg_no_metrics = MagicMock(
+        text=" plain segment ",
+        start=2.0,
+        end=2.5,
+        words=None,
+        avg_logprob=None,
+        no_speech_prob=None,
+        compression_ratio=None,
+    )
+    engine = TranscriptionEngine(defaults=load_defaults())
+    mock_model = MagicMock()
+    mock_model.transcribe.return_value = (
+        [seg_with_words, seg_no_words, seg_no_metrics],
+        MagicMock(language="en", duration=2.5),
+    )
+    with patch.object(engine, "_get_model", return_value=mock_model):
+        transcript = engine.transcribe_file(sample_wav, language="en")
+
+    expected_fallback = round(math.exp(-0.75), 4)
+    assert len(transcript.words) == 4
+    assert transcript.words[0].confidence == pytest.approx(0.91)
+    assert transcript.words[1].confidence == pytest.approx(expected_fallback)
+    assert transcript.words[2].confidence == pytest.approx(expected_fallback)
+    assert transcript.words[2].confidence < 0.6
+    assert transcript.words[3].confidence == pytest.approx(0.5)
+    assert transcript.words[3].confidence < 0.6
+    assert transcript.words[0].segment_avg_logprob == pytest.approx(-0.75)
+    assert transcript.words[0].segment_no_speech_prob == pytest.approx(0.18)
+    assert transcript.words[0].segment_compression_ratio == pytest.approx(1.35)
+    assert transcript.words[2].segment_no_speech_prob == pytest.approx(0.42)
+    assert transcript.words[3].segment_avg_logprob is None
+
+    proj = EpisodeProject.create("seg-confidence", str(tmp_path))
+    transcript.track_id = "host"
+    proj.transcripts = [transcript]
+    saved = save_project(proj)
+    reloaded = load_project(saved)
+    reloaded_words = reloaded.transcripts[0].words
+    assert reloaded_words[0].segment_avg_logprob == pytest.approx(-0.75)
+    assert reloaded_words[0].segment_no_speech_prob == pytest.approx(0.18)
+    assert reloaded_words[0].segment_compression_ratio == pytest.approx(1.35)
+    assert reloaded_words[2].confidence == pytest.approx(expected_fallback)
+    assert reloaded_words[2].segment_no_speech_prob == pytest.approx(0.42)
+    assert reloaded_words[3].segment_avg_logprob is None

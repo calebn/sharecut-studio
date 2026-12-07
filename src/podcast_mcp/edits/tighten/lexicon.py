@@ -20,6 +20,16 @@ if TYPE_CHECKING:
 # Missing `discourse_markers` uses these defaults; explicit `[]` disables demotion.
 DEFAULT_DISCOURSE_MARKERS = ("like", "you know", "sort of", "kind of")
 
+# Shipped English default lexicons (matching `.agents/defaults/pipeline.yaml`).
+# On non-English tracks these are gated off so words like German "um" are never auto-cut.
+ENGLISH_DEFAULT_FILLER_WORDS: frozenset[str] = frozenset(
+    {"um", "uh", "erm", "ah", "like", "you know", "sort of", "kind of"}
+)
+ENGLISH_DEFAULT_BACKCHANNELS: frozenset[str] = frozenset(
+    {"uh huh", "uh-huh", "mm hmm", "mm-hmm", "mm hm", "mm-hm", "mhm", "uh-uh"}
+)
+ENGLISH_DEFAULT_DISCOURSE_MARKERS: frozenset[str] = frozenset(DEFAULT_DISCOURSE_MARKERS)
+
 
 DEFAULT_DISCOURSE_PAUSE_SEC = 0.35
 
@@ -56,10 +66,87 @@ _SUBJECT_PRONOUNS = frozenset(
 )
 
 
-# A marker followed by one of these words is content, never filler: "like I'm
-# doing" compares, "I was like, I'm done" quotes. Owner-confirmed on the lab
-# recording (Audra 821.78, 2026-10-05), where ASR confidence alone said cut.
-_CONTENT_USE_FOLLOWERS: dict[str, frozenset[str]] = {"like": _SUBJECT_PRONOUNS}
+_LIKE_CONTENT_PREDECESSORS = frozenset(
+    {
+        "feel",
+        "feels",
+        "felt",
+        "feeling",
+        "look",
+        "looks",
+        "looked",
+        "looking",
+        "sound",
+        "sounds",
+        "sounded",
+        "sounding",
+        "seem",
+        "seems",
+        "seemed",
+        "seeming",
+        "act",
+        "acts",
+        "acted",
+        "acting",
+        "work",
+        "works",
+        "worked",
+        "working",
+        "taste",
+        "tastes",
+        "tasted",
+        "smell",
+        "smells",
+        "smelled",
+        "something",
+        "anything",
+        "nothing",
+        "everything",
+        "someone",
+        "anyone",
+        "everyone",
+        "more",
+        "much",
+        "most",
+        "was",
+        "were",
+        "is",
+        "am",
+        "are",
+        "be",
+        "been",
+        "being",
+        "don't",
+        "didn't",
+        "doesn't",
+        "would",
+        "wouldn't",
+    }
+)
+
+_LIKE_CONTENT_FOLLOWERS = _SUBJECT_PRONOUNS | frozenset(
+    {
+        "a",
+        "an",
+        "the",
+        "this",
+        "that",
+        "these",
+        "those",
+        "my",
+        "your",
+        "his",
+        "her",
+        "its",
+        "our",
+        "their",
+    }
+)
+
+# A marker preceded or followed by these words is content, never filler: "feels like a bug",
+# "looks like the plan", "something like that", "like I'm doing" (Audra 821.78, 2026-10-05).
+_CONTENT_USE_PREDECESSORS: dict[str, frozenset[str]] = {"like": _LIKE_CONTENT_PREDECESSORS}
+_CONTENT_USE_FOLLOWERS: dict[str, frozenset[str]] = {"like": _LIKE_CONTENT_FOLLOWERS}
 
 
 _LexiconHit = tuple[int, int, str]
@@ -132,17 +219,28 @@ def _cluster_lexicon_hits(
     return clusters
 
 
-def _backchannel_set(tighten: dict[str, Any]) -> set[str]:
+def _backchannel_set(tighten: dict[str, Any], *, language: str = "en") -> set[str]:
     """Acknowledgments (``uh huh``, ``mm-hmm``) that are speech, never filler cuts."""
-    return _lexicon(tighten.get("backchannels") or [])
+    backchannels = _lexicon(tighten.get("backchannels") or [])
+    return backchannels if language == "en" else backchannels - ENGLISH_DEFAULT_BACKCHANNELS
 
 
-def _discourse_marker_set(tighten: dict[str, Any]) -> set[str]:
+def _discourse_marker_set(tighten: dict[str, Any], *, language: str = "en") -> set[str]:
     if "discourse_markers" not in tighten:
         raw: list[Any] = list(DEFAULT_DISCOURSE_MARKERS)
     else:
         raw = list(tighten.get("discourse_markers") or [])
-    return _lexicon(raw)
+    discourse = _lexicon(raw)
+    return discourse if language == "en" else discourse - ENGLISH_DEFAULT_DISCOURSE_MARKERS
+
+
+def _active_filler_set(tighten: dict[str, Any], *, language: str = "en") -> tuple[set[str], bool]:
+    """Active filler entries for ``language`` and whether English defaults were gated off."""
+    fillers = _lexicon(tighten.get("filler_words", []))
+    if language == "en":
+        return fillers, False
+    gated = fillers & ENGLISH_DEFAULT_FILLER_WORDS
+    return fillers - ENGLISH_DEFAULT_FILLER_WORDS, bool(gated)
 
 
 def lexicon_tokens(tighten: dict[str, Any]) -> frozenset[str]:
@@ -178,8 +276,30 @@ def _hits_are_adjacent(words: list[TranscriptWord], left: _LexiconHit, right: _L
     return _next_nonsuppressed(words, left[1]) == right[0]
 
 
-def _content_use(words: list[TranscriptWord], end_i: int, token: str) -> bool:
+def _content_use(words: list[TranscriptWord], start_i: int, end_i: int, token: str) -> bool:
+    predecessors = _CONTENT_USE_PREDECESSORS.get(token)
     followers = _CONTENT_USE_FOLLOWERS.get(token)
+    if predecessors is None and followers is None:
+        return False
+    prev = _prev_nonsuppressed(words, start_i)
+    prev_text = words[prev].text.rstrip() if prev is not None else ""
+    prev_form = lexicon_form(prev_text) if prev is not None else ""
+    if (
+        predecessors is not None
+        and prev is not None
+        and not prev_text.endswith((".", "?", "!", ","))
+        and prev_form in predecessors
+    ):
+        return True
+    # Parenthetical comma-bracketed filler ("and, like, we went") is discourse, not content.
+    if (
+        token == "like"
+        and prev is not None
+        and prev_text.endswith(",")
+        and words[end_i].text.rstrip().endswith(",")
+        and (predecessors is None or prev_form not in predecessors)
+    ):
+        return False
     nxt = _next_nonsuppressed(words, end_i)
     return followers is not None and nxt is not None and lexicon_form(words[nxt].text) in followers
 

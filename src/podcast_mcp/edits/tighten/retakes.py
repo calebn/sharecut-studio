@@ -10,9 +10,9 @@ from typing import TYPE_CHECKING, Any
 from podcast_mcp.config.defaults import bounded_float
 from podcast_mcp.edits.tighten.candidate import _CutCandidate
 from podcast_mcp.edits.tighten.lexicon import (
+    _active_filler_set,
     _backchannel_set,
     _discourse_marker_set,
-    _lexicon,
     _lexicon_phrase_hits,
     _prev_nonsuppressed,
     _span_confidence,
@@ -125,13 +125,13 @@ def _segment_units(words: list[TranscriptWord]) -> list[_Unit]:
     return units
 
 
-def _cue_vocab(tighten: dict[str, Any]) -> tuple[tuple[tuple[str, ...], ...], frozenset[str]]:
-    phrases: set[tuple[str, ...]] = set(_BASE_CUE_PHRASES)
-    single_words = set(_BASE_CUE_WORDS)
-    for entry in tighten.get("filler_words", []) or []:
-        form = lexicon_form(str(entry))
-        if not form:
-            continue
+def _cue_vocab(
+    tighten: dict[str, Any], *, language: str = "en"
+) -> tuple[tuple[tuple[str, ...], ...], frozenset[str]]:
+    phrases: set[tuple[str, ...]] = set(_BASE_CUE_PHRASES) if language == "en" else set()
+    single_words = set(_BASE_CUE_WORDS) if language == "en" else set()
+    fillers, _ = _active_filler_set(tighten, language=language)
+    for form in fillers:
         parts = tuple(form.split())
         if len(parts) == 1:
             single_words.add(parts[0])
@@ -551,6 +551,7 @@ def _collect_retake_candidates(
     track_id: str,
     tighten: dict[str, Any],
     *,
+    language: str = "en",
     project: EpisodeProject | None = None,
     peer_indexes: dict[str, PeerTrackSpeechIndex] | None = None,
     existing_spans: Sequence[tuple[float, float]] = (),
@@ -567,9 +568,10 @@ def _collect_retake_candidates(
     units = _segment_units(words)
     if len(units) < 2:
         return []
-    cue_phrases, cue_words = _cue_vocab(tighten)
-    backchannels = _backchannel_set(tighten)
-    filler_lexicon = _lexicon(tighten.get("filler_words", [])) | _discourse_marker_set(tighten)
+    cue_phrases, cue_words = _cue_vocab(tighten, language=language)
+    backchannels = _backchannel_set(tighten, language=language)
+    active_fillers, _ = _active_filler_set(tighten, language=language)
+    filler_lexicon = active_fillers | _discourse_marker_set(tighten, language=language)
     excluded_word_indexes = frozenset(
         word_index
         for start_i, end_i, _token in (

@@ -20,6 +20,7 @@ from podcast_mcp.engines.audio_audit import load_mono_full
 from podcast_mcp.engines.ctc_forced_align import (
     ALIGNMENT_SCORE_METHOD,
     SAMPLE_RATE_WAV2VEC2,
+    SILENCE_MARGIN_ABOVE_DIGITAL_DB,
     CtcVocab,
     retime_spans,
 )
@@ -35,6 +36,7 @@ from podcast_mcp.engines.word_align import (
     apply_word_spans,
 )
 from podcast_mcp.models.episode import TranscriptWord
+from podcast_mcp.util.dsp import DIGITAL_SILENCE_DB
 from podcast_mcp.util.pcm_stream import NoAudioDecodedError
 
 
@@ -112,6 +114,9 @@ def test_word_aligner_load_uses_env_dir_and_vocab(tmp_path, monkeypatch) -> None
     assert aligner.cache_identity()["revision"] == aligner.model.revision
     assert aligner.cache_identity()["local_source"]["dir"] == str(model_dir.resolve())
     assert aligner.cache_identity()["score"] == ALIGNMENT_SCORE_METHOD
+    assert aligner.cache_identity()["min_window_rms_db"] == pytest.approx(
+        DIGITAL_SILENCE_DB + SILENCE_MARGIN_ABOVE_DIGITAL_DB
+    )
 
 
 def test_word_aligner_load_without_model_raises_missing(tmp_path, monkeypatch) -> None:
@@ -123,13 +128,23 @@ def test_word_aligner_load_without_model_raises_missing(tmp_path, monkeypatch) -
         WordAligner.load()
 
 
-def test_word_aligner_align_decodes_audio_and_retimes(tmp_path) -> None:
-    wav_path = tmp_path / "clip.wav"
-    with wave.open(str(wav_path), "wb") as handle:
+def _voiced_samples(duration_sec: float, sr: int = SAMPLE_RATE_WAV2VEC2) -> np.ndarray:
+    t = np.arange(round(duration_sec * sr), dtype=np.float32) / sr
+    return (0.2 * np.sin(2 * np.pi * 440.0 * t)).astype(np.float32)
+
+
+def _write_voiced_wav(path: Path, duration_sec: float = 1.2, sr: int = 16000) -> None:
+    pcm = np.round(_voiced_samples(duration_sec, sr=sr) * 32767).astype("<i2")
+    with wave.open(str(path), "wb") as handle:
         handle.setnchannels(1)
         handle.setsampwidth(2)
-        handle.setframerate(16000)
-        handle.writeframes(b"\x00\x00" * round(1.2 * 16000))
+        handle.setframerate(sr)
+        handle.writeframes(pcm.tobytes())
+
+
+def test_word_aligner_align_decodes_audio_and_retimes(tmp_path) -> None:
+    wav_path = tmp_path / "clip.wav"
+    _write_voiced_wav(wav_path, 1.2)
 
     vocab = CtcVocab.from_token_map(HI_BYE_TOKENS)
     backend = FakeBackend(vocab, HI_BYE_HOT, frames=7, vocab_size=7)
@@ -151,11 +166,7 @@ def test_word_aligner_align_decodes_audio_and_retimes(tmp_path) -> None:
 
 def test_word_aligner_align_returns_one_score_per_placed_word(tmp_path) -> None:
     wav_path = tmp_path / "clip.wav"
-    with wave.open(str(wav_path), "wb") as handle:
-        handle.setnchannels(1)
-        handle.setsampwidth(2)
-        handle.setframerate(16000)
-        handle.writeframes(b"\x00\x00" * round(1.2 * 16000))
+    _write_voiced_wav(wav_path, 1.2)
 
     vocab = CtcVocab.from_token_map(HI_BYE_TOKENS)
     backend = FakeBackend(vocab, HI_BYE_HOT, frames=7, vocab_size=7)
@@ -187,7 +198,7 @@ def test_word_aligner_align_streams_the_decode_once(monkeypatch, tmp_path) -> No
         TranscriptWord(text="42", start=0.5, end=0.7),
         TranscriptWord(text="bye", start=0.7, end=1.2),
     ]
-    samples = np.zeros(round(1.2 * SAMPLE_RATE_WAV2VEC2), dtype=np.float32)
+    samples = _voiced_samples(1.2)
     fake = FakeStreamEngine(samples, SAMPLE_RATE_WAV2VEC2)
 
     result = aligner.align(tmp_path / "clip.wav", words, engine=fake)
@@ -254,7 +265,7 @@ def test_word_aligner_align_closes_the_stream_when_the_backend_raises(tmp_path) 
 
     aligner = WordAligner(word_aligner_model(), ExplodingBackend(), vocab)
     words = [TranscriptWord(text="hi", start=0.0, end=0.5)]
-    samples = np.zeros(round(1.0 * SAMPLE_RATE_WAV2VEC2), dtype=np.float32)
+    samples = _voiced_samples(1.0)
     fake = FakeStreamEngine(samples, SAMPLE_RATE_WAV2VEC2)
 
     with pytest.raises(RuntimeError, match="boom"):
@@ -264,7 +275,7 @@ def test_word_aligner_align_closes_the_stream_when_the_backend_raises(tmp_path) 
 
 
 def test_word_aligner_reuses_one_default_ffmpeg_engine(monkeypatch, tmp_path) -> None:
-    samples = np.zeros(round(1.2 * SAMPLE_RATE_WAV2VEC2), dtype=np.float32)
+    samples = _voiced_samples(1.2)
     fake = FakeStreamEngine(samples, SAMPLE_RATE_WAV2VEC2)
     built: list[FakeStreamEngine] = []
 
@@ -481,11 +492,7 @@ def test_apply_word_spans_overlapping_aligned_neighbours_collapse_kept_word() ->
 
 def test_apply_word_spans_real_decode_keeps_unencodable_word_monotonic(tmp_path) -> None:
     wav_path = tmp_path / "clip.wav"
-    with wave.open(str(wav_path), "wb") as handle:
-        handle.setnchannels(1)
-        handle.setsampwidth(2)
-        handle.setframerate(16000)
-        handle.writeframes(b"\x00\x00" * round(1.2 * 16000))
+    _write_voiced_wav(wav_path, 1.2)
 
     vocab = CtcVocab.from_token_map(HI_BYE_TOKENS)
     backend = FakeBackend(vocab, HI_BYE_HOT, frames=7, vocab_size=7)
@@ -503,6 +510,58 @@ def test_apply_word_spans_real_decode_keeps_unencodable_word_monotonic(tmp_path)
     assert words[1].start == pytest.approx(0.08)
     assert words[1].end == pytest.approx(0.08)
     assert words[1].audibility_status == "deferred"
+
+
+def test_apply_word_spans_guards_silence_dither_and_low_posterior_drift(tmp_path) -> None:
+    # Silence/dither window (-80 dBFS) and low-posterior drifted alignment (score=0.01)
+    # must leave Whisper timestamps and `deferred` untouched, while voiced high-posterior
+    # speech (-20 dBFS, score=0.8) aligns accurately and clears `deferred`.
+    words = [
+        TranscriptWord(text="ghost", start=0.0, end=3.0, audibility_status="deferred"),
+        TranscriptWord(text="drift", start=3.2, end=6.0, audibility_status="deferred"),
+        TranscriptWord(text="clean", start=6.5, end=9.0, audibility_status="deferred"),
+    ]
+    spans: list[tuple[float, float] | None] = [(0.1, 0.3), (3.4, 3.8), (6.6, 7.1)]
+    scores: list[float | None] = [0.9, 0.01, 0.8]
+    window_rms_db: list[float | None] = [-80.0, -25.0, -20.0]
+
+    retimed = apply_word_spans(words, spans, scores, window_rms_db=window_rms_db)
+
+    assert retimed == 1
+    assert (words[0].start, words[0].end) == pytest.approx((0.0, 3.0))
+    assert words[0].audibility_status == "deferred"
+    assert words[0].alignment_score is None
+    assert (words[1].start, words[1].end) == pytest.approx((3.2, 6.0))
+    assert words[1].audibility_status == "deferred"
+    assert words[1].alignment_score is None
+    assert (words[2].start, words[2].end) == pytest.approx((6.6, 7.1))
+    assert words[2].audibility_status is None
+    assert words[2].alignment_score == pytest.approx(0.8)
+
+    with pytest.raises(ValueError, match="words/window_rms_db"):
+        apply_word_spans(words, spans, scores, window_rms_db=[-20.0])
+
+    # End-to-end WordAligner.align on digital silence / -80 dBFS dither preserves Whisper times.
+    vocab = CtcVocab.from_token_map(HI_BYE_TOKENS)
+    dither = (
+        np.random.default_rng(7).standard_normal(round(1.5 * SAMPLE_RATE_WAV2VEC2))
+        * (10.0 ** (-80.0 / 20.0))
+    ).astype(np.float32)
+    backend = RecordingBackend(FakeBackend(vocab, HI_BYE_HOT, frames=7, vocab_size=7))
+    aligner = WordAligner(word_aligner_model(), backend, vocab)
+    silent_words = [TranscriptWord(text="hi", start=0.2, end=0.9, audibility_status="deferred")]
+    res = aligner.align(
+        tmp_path / "dither.wav",
+        silent_words,
+        engine=FakeStreamEngine(dither, SAMPLE_RATE_WAV2VEC2),
+    )
+    assert backend.calls == []
+    assert res.spans == [None]
+    assert (
+        apply_word_spans(silent_words, res.spans, res.scores, window_rms_db=res.window_rms_db) == 0
+    )
+    assert (silent_words[0].start, silent_words[0].end) == pytest.approx((0.2, 0.9))
+    assert silent_words[0].audibility_status == "deferred"
 
 
 def test_override_snapshot_changes_cache_identity_and_key(

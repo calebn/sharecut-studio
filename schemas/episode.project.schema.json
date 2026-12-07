@@ -5,7 +5,7 @@
   "type": "object",
   "required": ["version", "meta", "timeline", "editorial", "transcripts", "mix", "render"],
   "properties": {
-    "version": { "const": "2.9" },
+    "version": { "const": "2.10" },
     "meta": { "$ref": "#/$defs/ProjectMeta" },
     "sources": { "type": "array", "items": { "$ref": "#/$defs/SourceRecording" } },
     "timeline": { "$ref": "#/$defs/TimelineSection" },
@@ -1115,6 +1115,18 @@
         "start": { "type": "number" },
         "end": { "type": "number" },
         "confidence": { "type": ["number", "null"] },
+        "segment_avg_logprob": {
+          "type": ["number", "null"],
+          "description": "Whisper segment average log-probability for this word's ASR segment; omitted when absent."
+        },
+        "segment_no_speech_prob": {
+          "type": ["number", "null"],
+          "description": "Whisper segment no-speech probability for this word's ASR segment; omitted when absent."
+        },
+        "segment_compression_ratio": {
+          "type": ["number", "null"],
+          "description": "Whisper segment compression ratio for this word's ASR segment; omitted when absent."
+        },
         "suppressed": { "type": "boolean", "default": false },
         "suspect_hallucination": { "type": "boolean", "default": false },
         "alignment_score": {

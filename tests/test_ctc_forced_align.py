@@ -180,11 +180,16 @@ def test_plan_windows_overlapping_words_keep_unpadded_bounds() -> None:
     assert windows[1].start_sec == pytest.approx(1.0)
 
 
+def _voiced_samples(duration_sec: float, sr: int = 16000) -> np.ndarray:
+    t = np.arange(round(duration_sec * sr), dtype=np.float32) / sr
+    return (0.2 * np.sin(2 * np.pi * 440.0 * t)).astype(np.float32)
+
+
 def test_retime_spans_places_words_in_start_order_and_counts_unaligned() -> None:
     vocab = CtcVocab.from_token_map(HI_BYE_TOKENS)
     backend = FakeBackend(vocab, HI_BYE_HOT, frames=7, vocab_size=7)
     words = [("hi", 0.0, 0.5), ("42", 0.5, 0.7), ("bye", 0.7, 1.2)]
-    samples = np.zeros(round(1.2 * 16000), dtype=np.float32)
+    samples = _voiced_samples(1.2)
 
     spans, stats = retime_spans(samples, words, backend, vocab)
 
@@ -197,7 +202,7 @@ def test_retime_spans_places_words_in_start_order_and_counts_unaligned() -> None
 def test_place_spans_stream_matches_retime_spans_stream_spans() -> None:
     vocab = CtcVocab.from_token_map(HI_BYE_TOKENS)
     words = [("hi", 0.0, 0.5), ("42", 0.5, 0.7), ("bye", 0.7, 1.2)]
-    samples = np.zeros(round(1.2 * 16000), dtype=np.float32)
+    samples = _voiced_samples(1.2)
 
     backend = FakeBackend(vocab, HI_BYE_HOT, frames=7, vocab_size=7)
     with contextlib.closing(SequentialWindowReader([samples], 16000)) as reader:
@@ -232,11 +237,35 @@ def test_retime_spans_skips_windows_too_short_for_the_model() -> None:
 def test_retime_spans_counts_a_window_with_no_placed_word_as_failed() -> None:
     vocab = CtcVocab.from_token_map(HI_BYE_TOKENS)
     backend = FakeBackend(vocab, hot={}, frames=1, vocab_size=7)
-    samples = np.zeros(round(0.5 * 16000), dtype=np.float32)
+    samples = _voiced_samples(0.5)
 
     _spans, stats = retime_spans(samples, [("bye", 0.0, 0.5)], backend, vocab)
 
     assert stats.failed_windows == 1
+
+
+@pytest.mark.parametrize("dither_db", [None, -80.0])
+def test_place_spans_stream_skips_digital_silence_and_dither(dither_db: float | None) -> None:
+    vocab = CtcVocab.from_token_map(HI_BYE_TOKENS)
+
+    class ExplodingBackend:
+        def log_probs(self, samples: np.ndarray) -> np.ndarray:
+            raise AssertionError("CTC backend must not run on silent/dither windows")
+
+    n = round(1.2 * 16000)
+    if dither_db is None:
+        samples = np.zeros(n, dtype=np.float32)
+    else:
+        rng = np.random.default_rng(5583)
+        samples = (rng.standard_normal(n) * (10.0 ** (dither_db / 20.0))).astype(np.float32)
+    rms_out: list[float | None] = [None]
+    with contextlib.closing(SequentialWindowReader([samples], 16000)) as reader:
+        placed, stats = place_spans_stream(
+            reader, [("hi", 0.2, 0.8)], ExplodingBackend(), vocab, window_rms_out=rms_out
+        )
+    assert placed == [None]
+    assert stats == RetimeStats(windows=1, failed_windows=1, aligned_words=0, unaligned_words=1)
+    assert rms_out[0] is not None and rms_out[0] <= -70.0
 
 
 def test_normalize_waveform_is_zero_mean_unit_variance() -> None:
@@ -381,7 +410,7 @@ def test_retime_spans_stream_keeps_resident_audio_to_one_window() -> None:
 
 def test_retime_spans_stream_handles_inverted_spans_without_raising() -> None:
     sr = 16000
-    samples = np.zeros(round(20.0 * sr), dtype=np.float32)
+    samples = _voiced_samples(20.0, sr=sr)
     words = [("hi", 0.0, 5.0), ("bye", 6.5, 0.0), ("hi", 7.0, 7.1)]
     vocab = CtcVocab.from_token_map(HI_BYE_TOKENS)
     backend = FakeBackend(vocab, HI_BYE_HOT, frames=7, vocab_size=7)

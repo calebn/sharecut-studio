@@ -46,6 +46,7 @@ from podcast_mcp.models.project_format import (
     require_v2_document,
     serialize_timeline_join_fade,
     serialize_track_intent,
+    serialize_transcript_word,
     write_json_chunks_atomic,
 )
 from podcast_mcp.models.words_revision import (
@@ -481,6 +482,9 @@ class TranscriptWord(BaseModel):
     start: float
     end: float
     confidence: float | None = None
+    segment_avg_logprob: float | None = None
+    segment_no_speech_prob: float | None = None
+    segment_compression_ratio: float | None = None
     suppressed: bool = False
     audibility_status: str | None = None
     dominant_track: str | None = None
@@ -488,30 +492,24 @@ class TranscriptWord(BaseModel):
     speaker_match_score: float | None = None
     # Own-track audio under this word is digital silence (Whisper hallucination, #521).
     suspect_hallucination: bool = False
-    # Mean CTC posterior (0..1) of the frames the forced aligner used for this word;
-    # None = not force-aligned (Whisper's times). Near 0 = no acoustic evidence (#195).
+    # Mean CTC posterior (0..1) of forced-aligner frames; None = Whisper times (#195).
     alignment_score: float | None = None
-    # The ASR/aligner span before the word-span plausibility trim shortened it (#979).
+    # ASR/aligner span before word-span plausibility trim shortened it (#979).
     trimmed_from: tuple[float, float] | None = None
-    # The start before align_tracks moved it onto where the speaker's own track opens,
-    # because the word's start reached only another mic (#1059). Each align_tracks run
-    # puts it back and judges again, so it holds only while the start is still missing.
+    # Start before align_tracks snapped it onto own-mic onset (#1059).
     snapped_from: float | None = None
-    # A person set this word's start and end (Adjust word timing). align_tracks never moves
-    # or flags the start of a word a person timed; a pass that re-times the word clears it.
+    # Person-set timing; align_tracks leaves it alone until re-timed.
     timing_edited: bool = False
-    # Over its class cap but holding more of its speaker's voice than the cap: words
-    # missing from the transcript, not one stretched token. Times kept, queued for refine.
+    # Over its class cap with more voice than cap; times kept, queued for refine.
     overlong: bool = False
-    # Text-and-audio hide: struck through in the transcript and muted at render time
-    # without a cut, pending edit, or EditDecision (#633). Distinct from `suppressed`
-    # (a bleed/wrong-mic word dropped from the combined transcript text).
+    # Text-and-audio hide without a cut or EditDecision (#633); distinct from bleed `suppressed`.
     ignored: bool = False
-    # A person or agent set `suppressed` on this word directly (set_word_suppressed,
-    # suppress-bleed), not through an automated pass. Reconcile treats the word like
-    # `ignored`: it leaves audibility_status, dominant_track and suppressed alone so a
-    # later reconcile pass can't undo the decision (#768).
+    # Explicit `suppressed` decision; reconcile leaves it alone (#768).
     audibility_locked: bool = False
+
+    _serialize_segment_metrics = model_serializer(mode="wrap")(
+        lambda self, handler: serialize_transcript_word(self, handler)
+    )
 
     def retime(self, start: float, end: float, *, by_person: bool = False) -> None:
         """Set this word's source span, the one place a word's timing changes in place.

@@ -18,8 +18,8 @@ from podcast_mcp.edits.tighten.candidate import (
     _CutCandidate,
 )
 from podcast_mcp.edits.tighten.lexicon import (
+    _active_filler_set,
     _backchannel_set,
-    _lexicon,
     _lexicon_phrase_hits,
     _prev_nonsuppressed,
     _span_confidence,
@@ -95,10 +95,26 @@ def _cut_covers_reparandum(candidate: _CutCandidate, start: float, end: float) -
     return overlap >= _MIN_REPARANDUM_OVERLAP_FRACTION * span
 
 
+def _repetition_lexicon(
+    words: list[TranscriptWord], tighten: dict[str, Any], *, language: str
+) -> tuple[set[str], set[int]]:
+    fillers, _ = _active_filler_set(tighten, language=language)
+    lexicon = fillers | _backchannel_set(tighten, language=language)
+    # Multi-word phrases (``you know``, ``uh huh``) stay owned by filler/backchannel selection.
+    indexes = {
+        word_index
+        for start_i, end_i, _token in _lexicon_phrase_hits(words, lexicon)
+        for word_index in range(start_i, end_i + 1)
+    }
+    return lexicon, indexes
+
+
 def _collect_repetition_candidates(
     words: list[TranscriptWord],
     track_id: str,
     tighten: dict[str, Any],
+    *,
+    language: str = "en",
 ) -> list[_CutCandidate]:
     """Find local reparanda (repeated words/prefixes) without guessing semantics.
 
@@ -111,17 +127,8 @@ def _collect_repetition_candidates(
     max_gap = bounded_float(
         tighten.get("repeat_max_gap_sec", _REPEAT_GAP_SEC), _REPEAT_GAP_SEC, 0.0, 2.0
     )
-    lexicon = _lexicon(tighten.get("filler_words", [])) | _backchannel_set(tighten)
+    lexicon, lexicon_word_indexes = _repetition_lexicon(words, tighten, language=language)
     usable = [i for i, word in enumerate(words) if not word.suppressed and word.end > word.start]
-    # A phrase such as ``you know`` or ``uh huh`` is one lexicon entry even though
-    # ASR represents it as two words.  Do not reinterpret either occurrence as a
-    # lexical restart (``you know you know``) after filler selection has made
-    # that classification.
-    lexicon_word_indexes = {
-        word_index
-        for start_i, end_i, _token in _lexicon_phrase_hits(words, lexicon)
-        for word_index in range(start_i, end_i + 1)
-    }
     candidates: list[_CutCandidate] = []
     seen: set[tuple[int, int]] = set()
     consumed_positions: set[int] = set()
