@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { clockText } from "../system/roomPhase";
 import { Button } from "../ui";
 import { PoliteAnnouncer, SaveAnnouncer } from "./SaveAnnouncer";
 import { ownSaveLines } from "./saveStatus";
@@ -78,6 +79,7 @@ export function UploadStatus({
   onResume,
   actions,
   segmentList = true,
+  kept,
 }: {
   progress: RecordUploadProgress;
   stopped: boolean;
@@ -87,6 +89,8 @@ export function UploadStatus({
   actions?: KeeperRecoveryActions;
   /** The host panel lists every participant's segments itself, host included. */
   segmentList?: boolean;
+  /** Whole seconds kept of the take, when the mic left a hole in it. */
+  kept?: { keptSec: number; takeSec: number } | null;
 }) {
   const canRecover = stopped && progress.recoverable;
   // One segment reads as the status line below; a list only earns its place
@@ -128,7 +132,9 @@ export function UploadStatus({
       </p>
     ) : progress.reclaimMismatch ? null : (
       <p id={UPLOAD_STATUS_ID} role="status">
-        {UPLOAD_DONE_COPY}
+        {kept
+          ? `${UPLOAD_DONE_COPY} Kept ${clockText(kept.keptSec)} of ${clockText(kept.takeSec)}.`
+          : UPLOAD_DONE_COPY}
       </p>
     );
   } else if (stopped && progress.fileAck && !progress.landed) {

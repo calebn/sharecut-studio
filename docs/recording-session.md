@@ -1853,6 +1853,8 @@ enforced-by:
 - gui/web/src/record/GuestRoomApp.room.test.tsx::tells a guest whose second take recorded nothing so, instead of Saved from the first take's acknowledgement
 - gui/web/src/record/guestRoomModel.test.ts::reads a take whose mic stopped for part of it as partly saved, with whole seconds
 - gui/web/src/record/takeCoverage.test.ts::reports a seam gap between two spans
+- gui/web/src/record/takeInputs.test.ts::reads a consented person who reported no segments and sent none as not recorded
+- gui/web/src/record/roomAdapters.test.ts::is incomplete once everyone else saved and a person reported no segments
 -->
 
 The guest's upload progress is kept per take, and the one outcome every guest
@@ -1878,8 +1880,23 @@ more is missing, shorter seams read as full. The dock says "Saved {kept} of {tak
 the project. Your mic stopped for {missing} of take {n}.", the tab "Part of take
 missing", the own tile "Part missing", the left cover says part of the take is missing
 and that the page can close, and the Takes tray lists "Kept {kept} of {take}". It is
-saved for Leave and for the close-this-page cover. A guest who consents mid-take reads
-a lead-in gap until the host side owns that case.
+saved for Leave and for the close-this-page cover. Time before a participant's
+`consented_wall_ms` (the server's per-participant consent time, pauses excluded) is not
+counted against them: coverage starts at their consent, and "{take}" is the take's
+length from then on. A host or guest who consented before the take began loses nothing.
+
+**The host's view.** A report of 0 segments is a true "nothing owed", not a save. On a
+stopped take a consented person with no rows and a report of 0 reads "Nothing recorded
+on their device" in the Takes tray and counts as settled but not saved: when everyone
+is settled and anyone recorded nothing, the pill reads "Saved {n} of {total}" in the
+needs-you state instead of Saved, and the Record item's badge asks for attention.
+A person whose acknowledged files leave a hole of 1.5 seconds or more reads "Kept
+{kept} of {take} · {missing} missing", computed by the same coverage function from the
+rows' `join_offset_ms` and `byte_length` (the file size less its 44-byte header, at
+96 bytes a millisecond), so the host and the guest agree. The host's More sheet adds
+"Kept {kept} of {take}." after the saved line when the host's own mic left a hole. A
+person who has not reported yet stays waiting; the server and the report contract are
+unchanged.
 
 ### Decision: Join again is offered only on the guest-left unsent cover
 

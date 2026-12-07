@@ -19,6 +19,8 @@ export type RoomPhase =
       failed?: boolean;
     }
   | { kind: "saved" }
+  /** Every upload settled, but a person's take holds no audio. The host's view of the room only. */
+  | { kind: "incomplete"; savedPeople: number; totalPeople: number }
   /** Saved, but the mic was off for part of the take. Times are whole seconds. */
   | {
       kind: "partly-saved";
@@ -122,6 +124,11 @@ export function roomPillRendering(
     }
     case "saved":
       return { state: "done", text: "Saved" };
+    case "incomplete":
+      return {
+        state: "needs-you",
+        text: `Saved ${phase.savedPeople} of ${phase.totalPeople}`,
+      };
     case "partly-saved":
       return { state: "done", text: "Saved · part missing" };
     case "not-recorded":

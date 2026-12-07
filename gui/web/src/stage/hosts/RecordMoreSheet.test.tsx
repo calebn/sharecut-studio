@@ -137,3 +137,29 @@ describe("RecordMoreSheet while a setting is saving", () => {
     ).not.toBeInTheDocument();
   });
 });
+
+describe("RecordMoreSheet upload status", () => {
+  it("says how much of the host's take was kept once it is saved", () => {
+    sheet({
+      stopped: true,
+      kept: { keptSec: 41, takeSec: 60 },
+      upload: {
+        acked: 1,
+        total: 1,
+        fileAck: true,
+        landed: true,
+        landFailed: false,
+        takes: new Map(),
+        notRecorded: null,
+        reclaimFailed: false,
+        reclaimMismatch: false,
+        uploading: false,
+        pending: false,
+        recoverable: false,
+        error: null,
+        segments: [],
+      },
+    });
+    expect(screen.getByText(/Kept 0:41 of 1:00\.$/)).toBeInTheDocument();
+  });
+});

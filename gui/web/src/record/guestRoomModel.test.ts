@@ -290,6 +290,34 @@ describe("ownTakeOutcome", () => {
     });
   });
 
+  it("does not count time before a mid-take consent as missing", () => {
+    expect(
+      outcomeOf({
+        snapshot: timed(60_000),
+        me: { ...me, consented_wall_ms: 21_000 },
+        upload: acked([[0, 2]]),
+        local: heldSpans([{ startMs: 20_000, durationMs: 40_000 }]),
+      }),
+    ).toEqual({ kind: "saved" });
+  });
+
+  it("measures a mid-take consent's partly saved take from the consent", () => {
+    expect(
+      outcomeOf({
+        snapshot: timed(60_000),
+        me: { ...me, consented_wall_ms: 21_000 },
+        upload: acked([[0, 2]]),
+        local: heldSpans([{ startMs: 30_000, durationMs: 30_000 }]),
+      }),
+    ).toEqual({
+      kind: "partly-saved",
+      take: 1,
+      keptSec: 30,
+      takeSec: 40,
+      missingSec: 10,
+    });
+  });
+
   it("reads seams under 1.5 seconds as saved", () => {
     expect(
       outcomeOf({
@@ -1611,6 +1639,33 @@ describe("guestTakes", () => {
       keptSec: 30,
       takeSec: 50,
     });
+  });
+
+  it("does not list a take whose only hole is the time before a mid-take consent", () => {
+    const local: LocalKeeper = {
+      kind: "read",
+      found: true,
+      settled: true,
+      takes: new Map([
+        [
+          0,
+          {
+            segments: 1,
+            spans: [{ startMs: 20_000, durationMs: 30_000 }],
+            unsent: false,
+          },
+        ],
+      ]),
+    };
+    expect(
+      tray(
+        snapshot(),
+        { ...me, consented_wall_ms: 30_000 },
+        [saved(0)],
+        {},
+        local,
+      ).map((t) => t.number),
+    ).not.toContain(1);
   });
 
   it("lists a take with no audio on the device, as not recorded, with no clipping times", () => {

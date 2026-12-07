@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { roomPillRendering } from "../system/roomPhase";
 import { at } from "../test/at";
 import { recordParticipant, recordSnapshot } from "../test/fixtures";
 import { hostRoomPhase, takeSaveCounts } from "./hostRoomPhase";
@@ -257,7 +258,11 @@ describe("hostRoomPhase", () => {
       row({ participant_id: "p_host" }),
       row({ file_ack: false }),
     ];
-    expect(takeSaveCounts(snap, segments)).toEqual({ saved: 1, total: 2 });
+    expect(takeSaveCounts(snap, segments)).toEqual({
+      saved: 1,
+      notRecorded: 0,
+      total: 2,
+    });
     expect(hostRoomPhase(snap, { segments })).toEqual({
       kind: "saving",
       savedPeople: 1,
@@ -268,6 +273,73 @@ describe("hostRoomPhase", () => {
         segments: [row({ participant_id: "p_host" }), row()],
       }),
     ).toEqual({ kind: "saved" });
+  });
+});
+
+describe("hostRoomPhase with a person who recorded nothing", () => {
+  const stoppedWith = (reports: Record<string, number>) =>
+    recordSnapshot({
+      state: "stopped",
+      participants: [host, guest],
+      takes: [
+        {
+          take_index: 0,
+          session_start_wall_ms: 0,
+          session_start_iso: "t",
+          stopped_wall_ms: 60_000,
+          pauses: [],
+          consented_participant_ids: ["p_host", "p_g"],
+          segment_reports: reports,
+        },
+      ],
+    });
+
+  it("is incomplete once everyone else saved and a person reported no segments", () => {
+    const snap = stoppedWith({ p_host: 1, p_g: 0 });
+    const segments = [row({ participant_id: "p_host" })];
+    expect(takeSaveCounts(snap, segments)).toEqual({
+      saved: 1,
+      notRecorded: 1,
+      total: 2,
+    });
+    expect(hostRoomPhase(snap, { segments })).toEqual({
+      kind: "incomplete",
+      savedPeople: 1,
+      totalPeople: 2,
+    });
+  });
+
+  it("reads the incomplete phase as a warning pill, not a saving or saved one", () => {
+    expect(
+      roomPillRendering({
+        kind: "incomplete",
+        savedPeople: 1,
+        totalPeople: 2,
+      }),
+    ).toEqual({ state: "needs-you", text: "Saved 1 of 2" });
+  });
+
+  it("keeps saving while another person's upload is still arriving", () => {
+    const snap = stoppedWith({ p_g: 0 });
+    expect(
+      hostRoomPhase(snap, {
+        segments: [row({ participant_id: "p_host", file_ack: false })],
+      }),
+    ).toEqual({ kind: "saving", savedPeople: 0, totalPeople: 2 });
+  });
+
+  it("is incomplete with nothing saved when nobody recorded", () => {
+    expect(
+      hostRoomPhase(stoppedWith({ p_host: 0, p_g: 0 }), { segments: [] }),
+    ).toEqual({ kind: "incomplete", savedPeople: 0, totalPeople: 2 });
+  });
+
+  it("does not read a person who has not reported yet as not recorded", () => {
+    expect(
+      hostRoomPhase(stoppedWith({}), {
+        segments: [row({ participant_id: "p_host" })],
+      }),
+    ).toEqual({ kind: "saving", savedPeople: 1, totalPeople: 2 });
   });
 });
 

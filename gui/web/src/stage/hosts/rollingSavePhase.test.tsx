@@ -148,16 +148,19 @@ it("retains Retry for a landing failure even while another segment is missing", 
   ).not.toBeInTheDocument();
 });
 
-it.each([undefined, { p_host: 0 }])(
-  "keeps the legacy rowless waiting state and acknowledges a lone segment with report %j",
-  (segment_reports) => {
+it.each([
+  [undefined, "waiting"],
+  [{ p_host: 0 }, "not-recorded"],
+] as const)(
+  "reads a rowless take as %j then acknowledges a lone segment",
+  (segment_reports, rowless) => {
     const stopped = stoppedTake();
     stopped.takes = stopped.takes?.map((take) => ({
       ...take,
       segment_reports,
     }));
     expect(takeInputs(stopped)[0]).toMatchObject({
-      people: [{ status: "waiting" }],
+      people: [{ status: rowless }],
       landed: false,
     });
     expect(hostRoomPhase(stopped, { segments: [prefix] }).kind).toBe("saved");

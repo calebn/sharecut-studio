@@ -102,6 +102,7 @@ import {
 } from "./recordRemapModel";
 import {
   firstClipped,
+  hostKept,
   startDisabledReason,
   takeIndexOf,
   trayTakes,
@@ -872,6 +873,7 @@ function RecordStageBody({
       busy={room.transportBusy}
       upload={room.upload}
       keeperActions={room.keeperActions}
+      kept={hostKept(inputs)}
       stopped={state === "stopped"}
       onResumeUpload={room.resumeUpload}
       removedInvite={room.hasRemovedParticipant}

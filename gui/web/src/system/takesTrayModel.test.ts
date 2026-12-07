@@ -100,6 +100,34 @@ describe("takeLine", () => {
     });
   });
 
+  it("tells the host nothing was recorded on that person's device", () => {
+    expect(
+      takeLine({ person: JON, line: { kind: "not-recorded", theirs: true } }),
+    ).toMatchObject({
+      state: "failed",
+      detail: "Nothing recorded on their device",
+      retry: false,
+    });
+  });
+
+  it("tells the host how much of a person's take was kept and how much is missing", () => {
+    expect(
+      takeLine({
+        person: JON,
+        line: {
+          kind: "partly-saved",
+          keptSec: 41,
+          takeSec: 60,
+          theirs: true,
+        },
+      }),
+    ).toMatchObject({
+      state: "needs-you",
+      detail: "Kept 0:41 of 1:00 · 0:19 missing",
+      retry: false,
+    });
+  });
+
   it("offers Retry only when the landing failed", () => {
     expect(
       takeLine({ person: JON, line: { kind: "land-failed" } }),
