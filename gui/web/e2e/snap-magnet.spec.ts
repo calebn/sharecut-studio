@@ -4,6 +4,10 @@ import { withSharedProject } from "./guestLink";
 import { openPhoneTimeline } from "./phoneTimeline";
 import { setRootFontSize } from "./rootFontSize";
 import { openGuestShare } from "./shareNavigation";
+import {
+  expectSoloVisibleAndClear,
+  soloFirstTrackFromKeyboard,
+} from "./soloState";
 import { openProject, openToolsIfFolded, runPaletteCommand } from "./stageNav";
 
 const NAME = "Snap to cut points";
@@ -232,6 +236,22 @@ for (const size of [
       });
     }
 
+    test("shows the Player glyph and Clear solo as the visible signal with a track soloed at 200% text, and keeps the magnet 44 px", async ({
+      page,
+    }) => {
+      await openProject(page, e2eProjectPath);
+      await setRootFontSize(page, 32);
+      await openPhoneTimeline(page);
+      await soloFirstTrackFromKeyboard(page);
+      await expectSoloVisibleAndClear(page);
+      const b = await box(magnet(page));
+      expect(Math.round(b.width)).toBe(TOUCH_MIN);
+      expect(Math.round(b.height)).toBe(TOUCH_MIN);
+      expect(inside(b, await box(page.locator(".track-headers-chrome")))).toBe(
+        true,
+      );
+    });
+
     test("stays 44 px and pinned while the lanes scroll, headers stay level with their lanes, and the Tools sheet has no Snap", async ({
       page,
     }) => {
@@ -322,8 +342,6 @@ test.describe("Snap magnet on desktop", () => {
       await openProject(page, e2eProjectPath);
       await expectClearOfTrackOne(page, rootPx, side);
     });
-
-    if (rootPx === 24) continue;
 
     test(`stays ${side} px, centred and clear of track 1 in a narrow timeline at ${rootPx / 0.16}% text`, async ({
       page,

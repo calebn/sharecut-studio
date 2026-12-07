@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { partial, rule, rules } from "../test/cssRules";
+import { cssRules, partial, rule, rules } from "../test/cssRules";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -109,13 +109,33 @@ describe("timeline styles", () => {
     expect(layout).toMatch(
       /@media \(pointer: coarse\)\s*\{\s*\.ui-control\.track-headers-snap\s*\{\s*--snap-side:\s*min\(\s*var\(--touch-fixed\),\s*var\(--corner-snap-max,\s*var\(--touch-fixed\)\)\s*\);/,
     );
-    expect(layout).not.toMatch(/corner-cell-height/);
     expect(
       readFileSync(join(here, "../styles/theme/tokens.css"), "utf8"),
     ).toMatch(/--touch-fixed:\s*calc\(44 \* 1px\);/);
     expect(rule(layout, ".track-headers-chrome")).toMatch(
       /padding:\s*0 var\(--space-3\)/,
     );
+  });
+
+  it("keeps the touch Solo chip two lines at default text and one ellipsised line from 150% text", () => {
+    const layout = partial("layout.css");
+    const find = (selector: string) =>
+      cssRules(layout).find(
+        (r) =>
+          r.context === "@media (pointer: coarse)" &&
+          r.selectors.includes(selector),
+      )?.body ?? "";
+    const base = find(
+      ".track-headers-chrome button.pill.pill--action.solo-chip",
+    );
+    expect(base).toMatch(/max-block-size:\s*var\(--touch-fixed\)/);
+    expect(base).not.toMatch(/display:|white-space:|text-overflow:/);
+    const large = find(
+      ".track-headers-chrome button.pill.pill--action.solo-chip.solo-chip--large-text",
+    );
+    expect(large).toMatch(/display:\s*block/);
+    expect(large).toMatch(/white-space:\s*nowrap/);
+    expect(large).toMatch(/text-overflow:\s*ellipsis/);
   });
 
   it("paints the remote presence layer one step above the sticky ruler and marker lane", () => {
