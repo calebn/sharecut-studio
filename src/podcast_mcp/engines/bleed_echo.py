@@ -49,7 +49,7 @@ from podcast_mcp.engines.level_profile import file_level_profile
 from podcast_mcp.engines.play_audit import stem_is_fresh
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import EpisodeProject
-from podcast_mcp.util.dsp import frame_rms_db
+from podcast_mcp.util.dsp import DIGITAL_SILENCE_RMS, frame_rms_db
 from podcast_mcp.util.project_state import FileRevision, file_revision
 from podcast_mcp.util.tracks import dialogue_track_ids, existing_stem_path
 
@@ -651,3 +651,118 @@ def echo_profiles(
     if span_end <= span_start:
         return [], skipped
     return list(_cached_profiles(tuple(fresh), span_start, span_end, cfg)), skipped
+
+
+LOCAL_BLEED_MAX_LAG_SEC = 0.50
+_LOCAL_PEAK_EXCLUSION_SEC = 0.010
+_LOCAL_MIN_OVERLAP_SEC = 0.10
+
+
+@dataclass(frozen=True)
+class LocalBleedEchoResult:
+    """Overlap-normalized local-window cross-correlation over ``[-max_lag_sec, +max_lag_sec]``."""
+
+    lag_ms: float | None
+    peak_ncc: float
+    background_mean: float
+    background_std: float
+    z_score: float
+    measured_samples: int
+
+
+def overlap_normalized_ncc(
+    victim_samples: np.ndarray,
+    peer_samples: np.ndarray,
+    sample_rate: int,
+    *,
+    max_lag_sec: float = LOCAL_BLEED_MAX_LAG_SEC,
+    mask: np.ndarray | None = None,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Compute zero-mean overlap-normalized ``|NCC|`` across ``[-max_lag_sec, +max_lag_sec]``."""
+    n = min(victim_samples.size, peer_samples.size)
+    if sample_rate <= 0 or max_lag_sec <= 0.0 or n < 16:
+        return np.empty(0, dtype=np.int64), np.empty(0, dtype=np.float64)
+    max_lag = min(max(1, round(max_lag_sec * sample_rate)), n // 2)
+    lags = np.arange(-max_lag, max_lag + 1, dtype=np.int64)
+    v = np.asarray(victim_samples[:n], dtype=np.float64)
+    p = np.asarray(peer_samples[:n], dtype=np.float64)
+    m = np.ones(n, dtype=np.float64) if mask is None else np.asarray(mask[:n], dtype=np.float64)
+    vm = v * m
+    fft_n = 1 << (2 * n - 1).bit_length()
+    spec_p = np.fft.rfft(p, fft_n)
+    spec_m = np.fft.rfft(m, fft_n)
+    idx = np.where(lags >= 0, lags, fft_n + lags)
+    raw_dot = np.fft.irfft(np.fft.rfft(vm, fft_n) * np.conj(spec_p), fft_n)[idx]
+    sp = np.fft.irfft(spec_m * np.conj(spec_p), fft_n)[idx]
+    sqp = np.fft.irfft(spec_m * np.conj(np.fft.rfft(p * p, fft_n)), fft_n)[idx]
+    v_lo, v_hi = np.maximum(0, lags), np.minimum(n, n + lags)
+    m_cs = np.cumsum(np.r_[0.0, m])
+    vm_cs = np.cumsum(np.r_[0.0, vm])
+    vm2_cs = np.cumsum(np.r_[0.0, vm * vm])
+    cnt = m_cs[v_hi] - m_cs[v_lo]
+    sv = vm_cs[v_hi] - vm_cs[v_lo]
+    sqv = vm2_cs[v_hi] - vm2_cs[v_lo]
+    min_overlap = max(16.0, min(float(n) * 0.25, _LOCAL_MIN_OVERLAP_SEC * sample_rate))
+    safe_cnt = np.maximum(cnt, 1.0)
+    var_v = np.maximum(0.0, sqv - (sv * sv) / safe_cnt)
+    var_p = np.maximum(0.0, sqp - (sp * sp) / safe_cnt)
+    cov = raw_dot - (sv * sp) / safe_cnt
+    min_energy = safe_cnt * (DIGITAL_SILENCE_RMS**2)
+    usable = (cnt >= min_overlap) & (var_v >= min_energy) & (var_p >= min_energy)
+    scores = np.zeros(lags.size, dtype=np.float64)
+    if np.any(usable):
+        scores[usable] = np.clip(
+            np.abs(cov[usable]) / np.sqrt(var_v[usable] * var_p[usable]), 0.0, 1.0
+        )
+    return lags, scores
+
+
+def measure_local_bleed_echo(
+    victim_samples: np.ndarray,
+    peer_samples: np.ndarray,
+    sample_rate: int,
+    *,
+    max_lag_sec: float = LOCAL_BLEED_MAX_LAG_SEC,
+    mask: np.ndarray | None = None,
+) -> LocalBleedEchoResult:
+    """Measure peak overlap-normalized local NCC and lag z-score over ``±max_lag_sec``."""
+    n = min(victim_samples.size, peer_samples.size)
+    measured = int(np.count_nonzero(mask[:n])) if mask is not None else n
+    lags, scores = overlap_normalized_ncc(
+        victim_samples, peer_samples, sample_rate, max_lag_sec=max_lag_sec, mask=mask
+    )
+    if scores.size == 0 or not np.any(scores > 0.0):
+        return LocalBleedEchoResult(None, 0.0, 0.0, 0.0, 0.0, measured)
+    peak_idx = int(np.argmax(scores))
+    peak_ncc = float(scores[peak_idx])
+    lag_ms = float(lags[peak_idx]) / sample_rate * 1000.0
+    excl = max(1, round(_LOCAL_PEAK_EXCLUSION_SEC * sample_rate))
+    bg_mask = np.ones(scores.size, dtype=bool)
+    bg_mask[max(0, peak_idx - excl) : min(scores.size, peak_idx + excl + 1)] = False
+    bg = scores[bg_mask]
+    bg_mean = float(np.mean(bg)) if bg.size else 0.0
+    bg_std = float(np.std(bg)) if bg.size else 0.0
+    z_score = (peak_ncc - bg_mean) / max(bg_std, 1e-6) if bg.size else 0.0
+    return LocalBleedEchoResult(lag_ms, peak_ncc, bg_mean, bg_std, float(z_score), measured)
+
+
+def ncc_at_lag(
+    victim_samples: np.ndarray,
+    peer_samples: np.ndarray,
+    sample_rate: int,
+    lag_ms: float,
+    *,
+    tolerance_ms: float = 2.0,
+    mask: np.ndarray | None = None,
+) -> float:
+    """Evaluate overlap-normalized ``|NCC|`` around a known ``lag_ms`` (±``tolerance_ms``)."""
+    max_lag_sec = max(abs(lag_ms) + tolerance_ms, 5.0) / 1000.0
+    lags, scores = overlap_normalized_ncc(
+        victim_samples, peer_samples, sample_rate, max_lag_sec=max_lag_sec, mask=mask
+    )
+    if scores.size == 0:
+        return 0.0
+    center = round(lag_ms / 1000.0 * sample_rate)
+    tol = max(1, round(tolerance_ms / 1000.0 * sample_rate))
+    in_band = (lags >= center - tol) & (lags <= center + tol)
+    return float(np.max(scores[in_band])) if np.any(in_band) else 0.0

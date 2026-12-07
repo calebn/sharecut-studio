@@ -280,6 +280,74 @@ def _encode_mp3(samples: np.ndarray, sample_rate: int) -> bytes:
         return mp3_path.read_bytes()
 
 
+def encode_bounded_audio_clip(
+    samples: np.ndarray,
+    start_sec: float,
+    end_sec: float,
+    *,
+    source_label: str,
+    sample_rate: int = DEFAULT_AUDIO_CLIP_SR,
+    boost_db: float = 0.0,
+    fmt: Literal["wav", "mp3"] = "wav",
+    clamped: bool = False,
+) -> BoundedAudioClip:
+    """Encode an in-memory mono sample array into a bounded WAV/MP3 ``BoundedAudioClip``."""
+    if (
+        not math.isfinite(float(boost_db))
+        or float(boost_db) < MIN_BOOST_DB
+        or float(boost_db) > MAX_BOOST_DB
+    ):
+        raise CodedValueError(
+            f"Audio clip boost_db must be in [{MIN_BOOST_DB:.1f}, {MAX_BOOST_DB:.1f}]",
+            code="invalid_arguments",
+        )
+    if fmt not in ("wav", "mp3"):
+        raise CodedValueError(f"Unsupported audio clip format {fmt!r}", code="invalid_arguments")
+    if sample_rate <= 0:
+        raise CodedValueError("Audio clip sample_rate must be > 0", code="invalid_arguments")
+    start = float(start_sec)
+    end = float(end_sec)
+    if start < 0.0 or end <= start:
+        raise CodedValueError(
+            "Audio clip requires 0 <= start_sec < end_sec", code="invalid_arguments"
+        )
+    if end - start > MAX_AUDIO_CLIP_SEC + _DURATION_EPS_SEC:
+        raise CodedValueError(
+            f"Audio clip duration {end - start:.2f}s exceeds {MAX_AUDIO_CLIP_SEC:.1f}s limit",
+            code="invalid_arguments",
+        )
+    arr = np.asarray(samples, dtype=np.float32).reshape(-1)
+    expected_samples = max(1, round((end - start) * sample_rate))
+    if arr.size > expected_samples:
+        arr = arr[:expected_samples]
+    processed, applied_gain_db, peak_limited = _apply_boost_and_ceiling(arr, float(boost_db))
+    if fmt == "mp3":
+        data = _encode_mp3(processed, sample_rate)
+        mime_type = "audio/mpeg"
+    else:
+        data = _encode_pcm16_wav(processed, sample_rate)
+        mime_type = "audio/wav"
+    if len(data) > MAX_AUDIO_CLIP_BYTES:
+        raise CodedValueError(
+            f"Encoded audio clip ({len(data)} bytes) exceeds {MAX_AUDIO_CLIP_BYTES} byte limit",
+            code="audio_clip_too_large",
+        )
+    actual_dur = processed.size / sample_rate if processed.size else (end - start)
+    return BoundedAudioClip(
+        data=data,
+        mime_type=mime_type,
+        sample_rate=sample_rate,
+        duration_sec=actual_dur,
+        start_sec=start,
+        end_sec=end,
+        boost_db=float(boost_db),
+        applied_gain_db=applied_gain_db,
+        clamped=clamped,
+        peak_limited=peak_limited,
+        source_label=source_label,
+    )
+
+
 def extract_bounded_audio_clip(
     ws: ProjectWorkspace,
     start_sec: float,
@@ -303,32 +371,13 @@ def extract_bounded_audio_clip(
         clamp_duration=clamp_duration,
     )
     samples, source_label = _load_clip_samples(ws, start, end, track_id=track_id, timebase=timebase)
-    expected_samples = max(1, round((end - start) * DEFAULT_AUDIO_CLIP_SR))
-    if samples.size > expected_samples:
-        samples = samples[:expected_samples]
-    processed, applied_gain_db, peak_limited = _apply_boost_and_ceiling(samples, float(boost_db))
-    if fmt == "mp3":
-        data = _encode_mp3(processed, DEFAULT_AUDIO_CLIP_SR)
-        mime_type = "audio/mpeg"
-    else:
-        data = _encode_pcm16_wav(processed, DEFAULT_AUDIO_CLIP_SR)
-        mime_type = "audio/wav"
-    if len(data) > MAX_AUDIO_CLIP_BYTES:
-        raise CodedValueError(
-            f"Encoded audio clip ({len(data)} bytes) exceeds {MAX_AUDIO_CLIP_BYTES} byte limit",
-            code="audio_clip_too_large",
-        )
-    actual_dur = processed.size / DEFAULT_AUDIO_CLIP_SR if processed.size else (end - start)
-    return BoundedAudioClip(
-        data=data,
-        mime_type=mime_type,
-        sample_rate=DEFAULT_AUDIO_CLIP_SR,
-        duration_sec=actual_dur,
-        start_sec=start,
-        end_sec=end,
-        boost_db=float(boost_db),
-        applied_gain_db=applied_gain_db,
-        clamped=clamped,
-        peak_limited=peak_limited,
+    return encode_bounded_audio_clip(
+        samples,
+        start,
+        end,
         source_label=source_label,
+        sample_rate=DEFAULT_AUDIO_CLIP_SR,
+        boost_db=boost_db,
+        fmt=fmt,
+        clamped=clamped,
     )

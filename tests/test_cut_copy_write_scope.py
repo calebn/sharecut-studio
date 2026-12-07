@@ -1165,6 +1165,28 @@ def test_audio_audit_gate_helpers_preserve_input_and_match_deep_copy(
     assert noise_copy.model_dump() == deep_noise.model_dump()
     assert noise_copy.model_dump(exclude_unset=True) == deep_noise.model_dump(exclude_unset=True)
 
+    full_bleed_copy = _without_transcript_gate(project, "host", clear_off_speaker_mutes=True)
+    assert digest(project) == before
+    assert project.track_by_id("host").transcript_gate is True
+    assert any(c.off_speaker_mute_regions for c in project.clips if c.track_id == "host")
+    assert full_bleed_copy.track_by_id("host").transcript_gate is False
+    assert all(
+        not c.off_speaker_mute_regions for c in full_bleed_copy.clips if c.track_id == "host"
+    )
+    assert full_bleed_copy.track_by_id("guest") is project.track_by_id("guest")
+    assert full_bleed_copy.clips[0] is project.clips[0]
+    assert [c for c in full_bleed_copy.clips if c.track_id == "guest"] == [
+        c for c in project.clips if c.track_id == "guest"
+    ]
+    deep_bleed = deep_noise.model_copy(deep=True)
+    for clip in deep_bleed.clips:
+        if clip.track_id == "host" and clip.off_speaker_mute_regions:
+            clip.off_speaker_mute_regions = []
+    assert full_bleed_copy.model_dump() == deep_bleed.model_dump()
+    assert full_bleed_copy.model_dump(exclude_unset=True) == deep_bleed.model_dump(
+        exclude_unset=True
+    )
+
     # Parity and immutability on build_track_rms_caches(..., before_transcript_gate=True, private_copy=True).
     ungated_src = tmp_path / "raw" / "host.wav"
 

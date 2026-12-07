@@ -4,6 +4,7 @@ from mcp.server import MCPServer
 
 from podcast_mcp.mcp.tools import (
     align,
+    bleed,
     clips,
     comments,
     document,
@@ -31,6 +32,7 @@ def register_all(mcp: MCPServer) -> None:
     episode.register(mcp)
     transcript.register(mcp)
     align.register(mcp)
+    bleed.register(mcp)
     edits.register(mcp)
     timeline.register(mcp)
     clips.register(mcp)

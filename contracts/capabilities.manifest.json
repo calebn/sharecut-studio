@@ -2880,9 +2880,13 @@
           "align_retained_bleed_tool",
           "set_retained_bleed_alignment_mode_tool",
           "inspect_clip_bleed_tool",
-          "restore_clip_bleed_tool"
+          "restore_clip_bleed_tool",
+          "diagnose_bleed_tool"
         ],
-        "cli": "podcast edit",
+        "cli": [
+          "podcast edit",
+          "podcast bleed diagnose"
+        ],
         "skill": "podcast-audio-cleanup"
       },
       "omit": {
