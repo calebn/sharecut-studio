@@ -316,7 +316,7 @@ Rules. Cut always removes audio and is drawn as struck text plus a hatched wavef
   - Lane: track color as a 3 px left edge on the header and a 6 % tint behind the lane. Clips draw as rounded 6 px rectangles in the track color with the waveform at 70 % contrast.
   - Playhead: 2 px accent line across ruler and lanes with a 10 px triangle on the ruler; on phone it is fixed at the horizontal center (existing fixed-playhead behavior) and content scrolls under it.
   - Suggestions draw in-lane as hatched regions (shared Suggestion element); applied cuts draw as Seam marks.
-  - Corner zoom cluster: bottom-right of the lanes, 8 px inside: Fit, Zoom out, Zoom in, the eye, Range on touch; 32 px, 44 px on touch; one row at 320 px. Snap is the magnet above the track headers at every width and frame.
+  - Corner zoom cluster: bottom-right of the lanes, 8 px inside: Fit, Zoom out, Zoom in, the eye, Range on touch, and the Script toggle where there is a Script pane (not on the phone); 32 px, 44 px on touch; the phone's five buttons are one row at 320 px. Snap is the magnet above the track headers at every width and frame.
   - "+" row under the last lane in the header column: 32 px button opening Import audio / Empty track / Record a take (goes to Record with "add to this project" preselected).
 - **Primary action:** select (click) on content.
 - **Anticipated next action:** after selecting, a verb; the action bar is already beside the object.
