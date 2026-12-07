@@ -229,7 +229,7 @@ Rules. Cut always removes audio and is drawn as struck text plus a hatched wavef
 
 - **Spec (eye popover):** eye icon in the corner zoom cluster opens a 240 px popover: icon toggle chips 44 px each for Prosody, Silence shading, Envelope; a 3-way segmented for waveform scale (icons: linear ramp, log curve, auto "A"); amplitude scrub field (×0.5 to ×8). Popover closes on outside click.
 - **Shared elements used:** NEW: Corner zoom cluster, NEW: Scrub field.
-- **Story to build:** `Edit/CornerControls` stories `Default`, `EyePopoverOpen`, `Phone`, `Phone320`; `Edit/TrackColumn` `SnapToggle`.
+- **Story to build:** `Stages/Edit/Corner` stories `Default`, `EyePopoverOpen`, `Phone`, `Phone320`; `Edit/TrackColumn` `SnapToggle`.
 
 ### MENU-PEOPLE · People menu and avatar stack
 
