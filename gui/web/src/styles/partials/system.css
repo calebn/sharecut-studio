@@ -833,19 +833,6 @@ button.sys-version-line {
   margin-inline-start: var(--space-3);
 }
 
-@container sys-app-header (min-width: 26rem) {
-  .sys-app-header-host:not([data-header-trim~="save"])
-    .sys-save--failed
-    .sys-save-text {
-    position: static;
-    inline-size: auto;
-    block-size: auto;
-    margin: 0;
-    overflow: visible;
-    clip-path: none;
-  }
-}
-
 /* What waits for data keeps its place from the first frame on a touch screen: the Listen strip is a touch target once it can seek, and the guest's own avatar joins the header's right side when presence answers. */
 @media (pointer: coarse) {
   .sys-listen-dock-strip .sys-overview {

@@ -648,7 +648,7 @@ export function AppHeader({
               onUndo={onUndo}
               onRedo={onRedo}
               onHistory={onHistory}
-              narrowRedo={Boolean(guest)}
+              narrowRedo
             />
           ) : null}
           {rightGivesWay ? (

@@ -1,0 +1,59 @@
+@container sys-app-header (min-width: 26rem) {
+  .sys-app-header-host:not([data-header-trim~="save"])
+    .sys-save--failed
+    .sys-save-text {
+    position: static;
+    inline-size: auto;
+    block-size: auto;
+    margin: 0;
+    overflow: visible;
+    clip-path: none;
+  }
+}
+
+@container sys-app-header (20rem < width < 26rem) {
+  :root[data-shell="phone"]
+    .sys-app-header-host:not([data-header-trim~="save"])
+    .sys-app-header:not([data-project-unavailable]):has(.sys-save--failed):not(
+      :has(.sys-header-guest, .sys-header-short)
+    )
+    .sys-header-left {
+    gap: 0;
+  }
+
+  :root[data-shell="phone"]
+    .sys-app-header-host:not([data-header-trim~="save"])
+    .sys-app-header:not([data-project-unavailable]):has(.sys-save--failed):not(
+      :has(.sys-header-guest, .sys-header-short)
+    )
+    .sys-header-redo {
+    display: none;
+  }
+
+  :root[data-shell="phone"]
+    .sys-app-header-host:not([data-header-trim~="save"])
+    .sys-app-header:not(
+      [data-project-unavailable],
+      :has(.sys-header-guest, .sys-header-short)
+    )
+    .sys-save--failed
+    .sys-save-text {
+    position: static;
+    inline-size: auto;
+    block-size: auto;
+    margin: 0;
+    overflow: visible;
+    clip-path: none;
+  }
+}
+
+@container sys-app-header (20rem < width < 22.25rem) {
+  :root[data-shell="phone"]
+    .sys-app-header-host:not([data-header-trim~="save"])
+    .sys-app-header:not([data-project-unavailable]):has(.sys-save--failed):not(
+      :has(.sys-header-guest, .sys-header-short)
+    )
+    .sys-header-history {
+    display: none;
+  }
+}
