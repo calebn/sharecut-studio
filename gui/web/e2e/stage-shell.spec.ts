@@ -1759,10 +1759,15 @@ test.describe("Stage shell on a phone", () => {
       if (viewport.width === 390) {
         await expect(
           header.getByRole("button", { name: "Invite" }),
-        ).toBeVisible();
+        ).toHaveCount(0);
         await expect(
           header.getByRole("button", { name: "Palette" }),
+        ).toHaveCount(0);
+        await header.locator(".sys-header-project").click();
+        await expect(
+          page.getByRole("menuitem", { name: "Invite", exact: true }),
         ).toBeVisible();
+        await page.keyboard.press("Escape");
         await expect(header.getByRole("button", { name: "More" })).toHaveCount(
           0,
         );
@@ -1781,10 +1786,15 @@ test.describe("Stage shell on a phone", () => {
         await goToStage(page, "review");
         await expect(
           header.getByRole("button", { name: "Invite" }),
-        ).toBeVisible();
+        ).toHaveCount(0);
         await expect(
           header.getByRole("button", { name: "Palette" }),
+        ).toHaveCount(0);
+        await header.locator(".sys-header-project").click();
+        await expect(
+          page.getByRole("menuitem", { name: "Invite", exact: true }),
         ).toBeVisible();
+        await page.keyboard.press("Escape");
         await expect(header.getByRole("button", { name: "More" })).toHaveCount(
           0,
         );

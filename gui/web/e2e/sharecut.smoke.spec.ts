@@ -52,7 +52,7 @@ test.describe("ShareCut Studio smoke", () => {
     await goToStage(page, "record");
     await page.keyboard.press("l");
     await expect(
-      page.locator('.stage-frame .sr-only[role="status"]'),
+      page.locator('.stage-frame > .sr-only[role="status"]'),
     ).toHaveText("Record has no player.");
     await goToStage(page, "edit");
 

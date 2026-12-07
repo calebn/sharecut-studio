@@ -1,0 +1,99 @@
+.sys-save svg {
+  inline-size: 0.75rem;
+  block-size: 0.75rem;
+}
+
+.sys-save--offline svg,
+.sys-save--unreachable svg,
+.sys-save--unkept svg,
+.sys-save--away svg,
+.sys-save--failed svg {
+  inline-size: 1rem;
+  block-size: 1rem;
+}
+
+.sys-save {
+  margin-inline: calc(-1 * var(--space-1));
+}
+
+.sys-save--just svg {
+  color: var(--color-text-primary);
+}
+
+.sys-save-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  min-inline-size: 1.5rem;
+  min-block-size: 1.5rem;
+  padding: 0 var(--space-1);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.sys-save-btn:hover {
+  background: var(--color-hover);
+}
+
+@media (pointer: coarse) {
+  :root:not([data-shell="phone"]) .sys-save-btn {
+    position: relative;
+  }
+
+  :root:not([data-shell="phone"]) .sys-save-btn::after {
+    content: "";
+    position: absolute;
+    inset-block: min(0rem, calc((var(--touch-min) - 100%) / -2));
+    inset-inline: min(0rem, calc((var(--touch-min) - 100%) / -2));
+  }
+}
+
+.sys-save-short,
+.sys-save-count {
+  display: none;
+}
+
+.sys-save-count {
+  font-family: var(--font-family-mono);
+}
+
+.sys-app-header-host[data-header-trim~="save"] .sys-save-text {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.sys-app-header-host[data-header-trim~="save"] .sys-save-short,
+.sys-app-header-host[data-header-trim~="save"] .sys-save-count {
+  display: inline;
+}
+
+.sys-save-popover {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.sys-save-popover-note {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+}
+
+.sys-save-popover-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.sys-save-popover-actions .ui-control {
+  min-block-size: var(--touch-min);
+}

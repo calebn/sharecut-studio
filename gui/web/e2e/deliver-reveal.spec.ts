@@ -46,7 +46,9 @@ test("desktop Deliver shows recovery when a listed file disappears before Reveal
     await expect(errorToast).toHaveText(
       /That export file is gone\. Export it again to show it in its folder\./,
     );
-    await expect(page.locator('.sr-only[role="status"]')).toHaveText(
+    await expect(
+      page.locator('.stage-frame > .sr-only[role="status"]'),
+    ).toHaveText(
       "That export file is gone. Export it again to show it in its folder.",
     );
   });
