@@ -23,9 +23,8 @@ import {
   type SegmentSave,
 } from "../saveStatus";
 import { UPLOAD_STALLED_COPY } from "../types";
-import { RECORD_UPLOAD_WAV_HEADER } from "./chunker";
 import { uploadKeeperWav } from "./pump";
-import { inspectKeeperRecovery } from "./recovery";
+import { finalizedSegmentHoldsAudio, inspectKeeperRecovery } from "./recovery";
 import type { RecordUploadStatus, RecordUploadTransport } from "./transport";
 
 /** What the last pass saw of one take: its segments with audio, and whether the host holds all of them. */
@@ -332,9 +331,12 @@ class UploadPoller {
             entry.segments += 1;
             continue;
           }
-          // A finalized segment with no audio holds nothing to save: it counts
-          // for no take, so it can neither block the take nor pass for a save.
-          if (wav.byteLength <= RECORD_UPLOAD_WAV_HEADER) {
+          // A finalized segment with no audio, or a WAV cut short of what it
+          // finalized with, holds nothing to save: it counts for no take, so it
+          // can neither block the take nor pass for a save.
+          if (
+            !finalizedSegmentHoldsAudio(recovery.samplesWritten, wav.byteLength)
+          ) {
             if (entry.segments === 0) tallies.delete(take);
             continue;
           }

@@ -54,6 +54,7 @@ export type KeeperRecoveryPlan = {
 export type KeeperRecoveryStatus =
   | {
       kind: "complete";
+      samplesWritten: number;
       joinOffsetMs: number;
       clippingRegions?: KeeperClipRegion[];
       clippingTruncated?: boolean;
@@ -139,6 +140,7 @@ export async function inspectKeeperRecovery(
   if (meta.complete === true) {
     return {
       kind: "complete",
+      samplesWritten: meta.samplesWritten,
       joinOffsetMs: meta.joinOffsetMs,
       clippingRegions: meta.clippingRegions,
       clippingTruncated: meta.clippingTruncated,
@@ -634,6 +636,23 @@ export async function downloadOriginKeepers(
 }
 
 /**
+ * Whether a finalized segment still holds the audio its metadata promises.
+ * `wavBytes` is null once the WAV was reclaimed after landing. A WAV cut short
+ * of its finalized length is a lost segment, for the scan and the upload pass
+ * alike, so the two can never disagree about whether a take has audio.
+ */
+export function finalizedSegmentHoldsAudio(
+  samplesWritten: number,
+  wavBytes: number | null,
+): boolean {
+  if (samplesWritten <= 0) return false;
+  return (
+    wavBytes === null ||
+    wavBytes >= PCM_WAV_HEADER_BYTES + samplesWritten * KEEPER_FRAME_BYTES
+  );
+}
+
+/**
  * What one take left on the device. `segments` counts only segments that hold
  * audio: a header-only WAV, or a finished segment with no samples, is lost and
  * adds nothing. `unsent` is true while any of those still has its WAV.
@@ -661,7 +680,7 @@ export async function scanLocalTakes(
     const meta = parseKeeperMeta(await sink.read(keeperMetaPath(wavPath)));
     const blob = await keeperBlob(sink, wavPath);
     const holdsAudio = meta?.complete
-      ? meta.samplesWritten > 0
+      ? finalizedSegmentHoldsAudio(meta.samplesWritten, blob?.size ?? null)
       : blob !== null && blob.size > PCM_WAV_HEADER_BYTES;
     if (!holdsAudio) continue;
     const take = takes.get(takeIndex) ?? {
