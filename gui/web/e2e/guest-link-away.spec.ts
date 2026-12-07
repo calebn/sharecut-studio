@@ -86,7 +86,10 @@ for (const size of SIZES) {
           timeout: LIGHT_WITHIN_MS,
         });
         expect(Date.now() - away.refused.first).toBeLessThan(LIGHT_WITHIN_MS);
-        await expect(light(guest)).toHaveAttribute("title", HOST_SENTENCE);
+        await expect(light(guest).locator(".sys-save-btn")).toHaveAttribute(
+          "title",
+          HOST_AWAY,
+        );
         await expect(
           guest.getByRole("status").filter({ hasText: HOST_AWAY }),
         ).toHaveCount(1);
@@ -127,7 +130,10 @@ for (const size of SIZES) {
         await expect(light(guest)).toContainText(DEVICE_SENTENCE, {
           timeout: LIGHT_WITHIN_MS,
         });
-        await expect(light(guest)).toHaveAttribute("title", DEVICE_SENTENCE);
+        await expect(light(guest).locator(".sys-save-btn")).toHaveAttribute(
+          "title",
+          DEVICE_AWAY,
+        );
         expect(DEVICE_AWAY).toBe("You're offline");
 
         await guest.context().setOffline(false);

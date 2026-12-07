@@ -199,10 +199,18 @@ describe("SaveIndicator quiet while saved", () => {
     <SaveIndicator {...props} quietWhenSaved returnFocusTo={returnFocusTo} />
   );
 
-  it("shows no light while saved and closed, and keeps one empty status region", () => {
+  it("shows no light while saved and closed, and keeps one status region that says Saved", () => {
     const { container } = render(quiet({ state: "saved" }));
     expect(container.querySelector(".sys-save-btn")).toBeNull();
-    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    expect(screen.getByRole("status")).toHaveTextContent("Saved");
+  });
+
+  it("says Saved in the same status region when a reader's state turns from away to saved", () => {
+    const { rerender } = render(quiet({ state: "away", cause: "host" }));
+    const region = screen.getByRole("status");
+    rerender(quiet({ state: "saved" }));
+    expect(screen.getByRole("status")).toBe(region);
+    expect(region).toHaveTextContent(/^Saved$/);
   });
 
   it("keeps the same status region when the state leaves saved, then says it", () => {

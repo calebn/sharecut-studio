@@ -259,7 +259,7 @@ export function SaveIndicator(props: SaveIndicatorProps) {
         </button>
       )}
       <span className="sr-only" role="status">
-        {quiet ? "" : (spoken ?? "")}
+        {spoken ?? ""}
       </span>
       <SavePopover
         {...props}
