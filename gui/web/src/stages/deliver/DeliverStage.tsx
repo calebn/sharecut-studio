@@ -18,6 +18,7 @@ import { Toast, type ToastState } from "../../ui";
 import {
   chapterInSecond,
   chapterName,
+  chapterTitle,
   finiteAt,
   retimeBlocker,
 } from "../../utils/chapterRules";
@@ -409,13 +410,15 @@ export function DeliverStage({
   };
   addRef.current = addChapter;
   const retitle = (id: string, title: string): undefined | false => {
-    if (!title) {
-      const kept =
-        liveChapters.current.find((c) => c.id === id)?.title.trim() ?? "";
+    const clean = chapterTitle(title);
+    if (!clean) {
+      const kept = chapterTitle(
+        liveChapters.current.find((c) => c.id === id)?.title ?? "",
+      );
       refuse(toastCopy("chapters.needsTitle", kept));
       return false;
     }
-    setLiveChapters(retitleChapter(liveChapters.current, id, title));
+    setLiveChapters(retitleChapter(liveChapters.current, id, clean));
     return undefined;
   };
   const retime = (id: string, raw: number) => {

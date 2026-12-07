@@ -10,7 +10,7 @@ description: >-
 ## Tools
 
 - `add_chapter_tool(project_path, at_time, title, end=None, url=None, review_required=True)` — `at_time` is **timeline seconds** (position on the mastered export), not source-media time. By default (`review_required=True`), submits `ProposeChapter` to queue a pending proposal for `approve_edits_tool` or Studio Review; pass `review_required=False` to apply `AddChapter` directly (CLI `podcast edit add-chapter` applies directly by default, or queues with `--propose`).
-- `update_chapter_tool(project_path, title, at_time=None, new_title=None, new_time=None)` — rename or retime one chapter (timeline seconds), found by title and by `at_time` when titles repeat; one history step, undo with `history_undo`. CLI: `podcast edit update-chapter --title T [--at-time S] [--new-title N] [--new-time S]`. Refuses `chapter_not_found` and `chapter_ambiguous` (two chapters share the title and no `at_time` was given).
+- `update_chapter_tool(project_path, title, at_time=None, new_title=None, new_time=None)` — rename or retime one chapter (timeline seconds), found by title and by `at_time` when titles repeat; one history step, undo with `history_undo`. CLI: `podcast edit update-chapter --title T [--at-time S] [--new-title N] [--new-time S]`. Refuses `chapter_not_found` and `chapter_ambiguous` (two chapters share the title at different times and no `at_time` was given; the message lists their times). Exact duplicate rows (same title and time) update the first.
 - `remove_chapter_tool(project_path, title)` — remove by title (all markers with that title)
 - `list_chapters_tool`
 - Sharecut Studio / guest document command `DeleteChapter` matches `(time, title)` when two chapters share a title

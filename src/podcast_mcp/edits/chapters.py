@@ -3,7 +3,7 @@ from __future__ import annotations
 import math
 import unicodedata
 
-from podcast_mcp.edits.chapter_rules import TITLE_REQUIRED, chapter_edit_refusal
+from podcast_mcp.edits.chapter_rules import TITLE_REQUIRED, chapter_edit_refusal, chapter_title
 from podcast_mcp.models import ChapterMarker, EpisodeProject
 from podcast_mcp.util.coded_error import CodedValueError
 
@@ -25,7 +25,7 @@ def validate_chapter_inputs(
 ) -> tuple[float, str]:
     """Validate chapter time, optional end, and non-empty stripped title."""
     t = _valid_time(at_time)
-    stripped = str(title).strip()
+    stripped = chapter_title(str(title))
     if not stripped:
         raise CodedValueError("A chapter needs a title", code=TITLE_REQUIRED)
     if end is not None:
@@ -105,7 +105,7 @@ def update_chapter(
     if refusal := chapter_edit_refusal(project.chapters, t, title, index=idx):
         raise refusal
     old = project.chapters[idx]
-    new_title = old.title if title == old.title else title.strip() or old.title
+    new_title = old.title if title == old.title else chapter_title(title) or old.title
     updated = old.model_copy(update={"time": t, "title": new_title})
     project.chapters[idx] = updated
     project.chapters.sort(key=lambda c: c.time)

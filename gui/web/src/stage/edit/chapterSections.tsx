@@ -1,14 +1,20 @@
-import { useEffect, useId } from "react";
+import { useEffect, useId, useState } from "react";
 import { updateChapter } from "../../api";
 import { useProjectMutation } from "../../hooks/useProjectMutation";
 import { isShareProjectKey } from "../../shareMode";
+import { useDawStore } from "../../state/dawStore";
 import { useDaw } from "../../state/useDaw";
 import { InlineEdit } from "../../system/InlineEdit";
 import type { InspectorSection } from "../../system/InspectorSheet";
 import { ScrubField } from "../../system/ScrubField";
 import { formatClock } from "../../system/seconds";
 import type { Selection } from "../../types/project";
-import { chapterEditRefusal, timedChapters } from "../../utils/chapterRules";
+import { isChapterRefusal } from "../../utils/apiError";
+import {
+  chapterEditRefusal,
+  chapterTitle,
+  timedChapters,
+} from "../../utils/chapterRules";
 import { toastCopy } from "../../utils/toastCatalog";
 import { note } from "./sheetNote";
 
@@ -26,14 +32,21 @@ export function useChapterSections(
   const { busy, error, setError, run } = useProjectMutation(
     chapter ? `${chapter.time}:${chapter.id}` : undefined,
   );
+  const [refused, setRefused] = useState<string | null>(null);
   useEffect(() => {
     setError(null);
+    setRefused(null);
   }, [chapter?.id, chapter?.time, setError]);
   if (!chapter) return null;
 
   const { id: title, time } = chapter;
   const editable = !isShareProjectKey(projectPath);
   const savingDescription = editable && busy ? savingId : undefined;
+
+  const refuse = (message: string) => {
+    setRefused(message);
+    useDawStore.getState().announceStatus(message, { toast: false });
+  };
 
   const save = async (nextTime: number, nextTitle: string) => {
     if (nextTime === time && nextTitle === title) return;
@@ -50,11 +63,18 @@ export function useChapterSections(
           })
         : undefined;
     if (refusal) {
-      setError(refusal.message);
+      refuse(refusal.message);
       return;
     }
+    setRefused(null);
     await run(async () => {
-      await updateChapter(projectPath, time, title, nextTime, nextTitle);
+      try {
+        await updateChapter(projectPath, time, title, nextTime, nextTitle);
+      } catch (err) {
+        if (!isChapterRefusal(err)) throw err;
+        refuse(err.message);
+        return;
+      }
       followChapter(chapter, {
         kind: "chapter",
         id: nextTitle,
@@ -64,10 +84,10 @@ export function useChapterSections(
   };
 
   const commitTitle = (text: string): void | false => {
-    const next = text.trim();
+    const next = chapterTitle(text);
     if (next === title) return;
     if (!next) {
-      setError(toastCopy("chapters.needsTitle", title.trim()));
+      refuse(toastCopy("chapters.needsTitle", chapterTitle(title)));
       return false;
     }
     void save(time, next);
@@ -127,14 +147,11 @@ export function useChapterSections(
               },
             ]
           : []),
-        ...(error
-          ? [
-              {
-                id: "error",
-                control: note(error, "alert"),
-              },
-            ]
-          : []),
+        ...(refused
+          ? [{ id: "refused", control: note(refused) }]
+          : error
+            ? [{ id: "error", control: note(error, "alert") }]
+            : []),
       ],
     },
   ];

@@ -2,9 +2,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from podcast_mcp.edits.chapter_rules import chapter_update_payload
 from podcast_mcp.mcp.serialize import to_json
-from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.document import chapter_update_for
 from podcast_mcp.services.document_sync import submit_host_command_result
 
 
@@ -48,6 +47,5 @@ def update_chapter_tool(
     titles repeat. Refuses chapter_title_required (blank new title), chapter_time_taken (another
     chapter starts in that printed second; moving inside its own second is allowed),
     chapter_not_found, chapter_ambiguous. One history step; undo with history_undo."""
-    chapters = ProjectWorkspace.open(project_path).project.chapters
-    payload = chapter_update_payload(chapters, title, at_time, new_title, new_time)
+    payload = chapter_update_for(project_path, title, at_time, new_title, new_time)
     return to_json(submit_host_command_result(project_path, "UpdateChapter", payload))
