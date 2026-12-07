@@ -1,7 +1,10 @@
 import { lastClipEndSec } from "../../edit/pickupTarget";
 import {
   HOST_PARTICIPANT_ID,
+  moreRoomToneReason,
+  preRollLeftMs,
   type RecordSnapshot,
+  roomToneRoundLeftMs,
   type SegmentAckRow,
   type SessionTarget,
   type StartBlockerItem,
@@ -10,6 +13,7 @@ import {
 import { clockText } from "../../system/roomPhase";
 import type { SessionTargetView } from "../../system/sessionTargetText";
 import type { TakeInput, TakeLineInput } from "../../system/takesTrayModel";
+import { BUSY_REASON } from "../../ui/disabledReason";
 
 export function startDisabledReason(
   blocked: boolean,
@@ -186,4 +190,30 @@ export function hostKept(
   }
   const own = latest.people.find((person) => person.id === HOST_PARTICIPANT_ID);
   return own?.status === "partly-saved" ? (own.coverage ?? null) : null;
+}
+
+/** Why the More sheet's Room tone cannot run now, the busy transport included. */
+export function moreSheetRoomToneReason(
+  snapshot: RecordSnapshot,
+  elapsedSinceSnapshotMs: number,
+  hostCapturing: boolean,
+  transportBusy: boolean,
+): string | undefined {
+  return (
+    moreRoomToneReason({
+      state: snapshot.state,
+      noRecorder: (snapshot.start_blockers ?? []).some(
+        (blocker) => blocker.code === "no_recorder",
+      ),
+      noAcceptedGuest: !snapshot.participants.some(
+        (p) => p.role === "guest" && p.consented === true && !p.removed,
+      ),
+      roundLeftMs: roomToneRoundLeftMs(snapshot, elapsedSinceSnapshotMs),
+      hostCapturing,
+      preRollLeftMs: Math.max(
+        0,
+        preRollLeftMs(snapshot, elapsedSinceSnapshotMs) ?? 0,
+      ),
+    }) ?? (transportBusy ? BUSY_REASON : undefined)
+  );
 }

@@ -6,14 +6,9 @@ import type { RoomPhase } from "../system/roomPhase";
 import { expectNoA11yViolations } from "../test/a11y";
 import { recordParticipant, recordSnapshot } from "../test/fixtures";
 import { GuestCovers } from "./GuestCovers";
-import {
-  guestCoverProps,
-  guestRoomPhase,
-  type OwnTakeOutcome,
-  ownTakeOutcome,
-  tookAnyTake,
-} from "./guestRoomModel";
+import { guestCoverProps, guestRoomPhase, tookAnyTake } from "./guestRoomModel";
 import { guestTabTitle } from "./guestTabTitle";
+import { type OwnTakeOutcome, ownTakeOutcome } from "./guestTakeOutcome";
 import { MemorySink } from "./keeper/store";
 import * as recovery from "./upload/recovery";
 import {
