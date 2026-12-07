@@ -566,3 +566,12 @@ describe("SavePopover just now", () => {
     expect(dialog).toHaveAccessibleName("All changes saved");
   });
 });
+
+describe("SavePopover description", () => {
+  it("describes the dialog with its body", () => {
+    const { dialog } = open({ state: "saving" });
+    expect(dialog).toHaveAccessibleDescription(
+      "Your latest change is on its way to the project file.",
+    );
+  });
+});

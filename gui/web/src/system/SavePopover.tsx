@@ -2,6 +2,7 @@ import { isTauri } from "@tauri-apps/api/core";
 import {
   type RefObject,
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -145,6 +146,7 @@ export function SavePopover({
   ...props
 }: SavePopoverProps) {
   const firstRef = useRef<HTMLButtonElement>(null);
+  const bodyId = useId();
   const [error, setError] = useState<string | null>(null);
   const desktop = isTauri();
   const { title, body } = words(props);
@@ -222,6 +224,7 @@ export function SavePopover({
       onClose={onClose}
       title={title}
       panelId={panelId}
+      descriptionId={bodyId}
       initialFocusRef={firstRef}
       panelClassName="sys-save-popover"
       anchor={{
@@ -229,7 +232,7 @@ export function SavePopover({
         ref: triggerRef,
       }}
     >
-      <p>{body}</p>
+      <p id={bodyId}>{body}</p>
       {onDownload
         ? copyNotes(props, desktop).map((note) => (
             <p key={note} className="sys-save-popover-note">
