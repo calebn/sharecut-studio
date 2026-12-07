@@ -642,3 +642,357 @@ def test_guest_leave_skipped_while_connection_held(
     still = svc.submit(_cmd("Leave", pid=guest), connection_id="c1")
     person = next(p for p in still["participants"] if p["participant_id"] == guest)
     assert person["connected"] is True
+
+
+def test_disconnect_after_restart_lands_past_persisted_seq_one(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch
+):
+    """Persisted disconnect:<id> seq 1 from a prior process must not swallow Leave after restart."""
+    import asyncio
+    import itertools
+
+    from podcast_mcp.services.record import service as record_service
+    from podcast_mcp.services.session_sync import get_hub
+
+    _isolate()
+    ws = _seed(minimal_project, sample_wav)
+    room = ShareService(ws).create_record_room()
+    svc, _guest = _consent_room(ws, room)
+    svc.join(
+        role="host",
+        display_name="Host",
+        client_id="host-before-restart",
+        connection_id="h-before",
+        capabilities=["join", "monitor"],
+    )
+    # Seed the exact persisted pre-restart row that an earlier process counter wrote.
+    svc.submit(
+        RecordCommand.parse(
+            command_type="Leave",
+            payload={},
+            client_id=f"disconnect:{HOST_PARTICIPANT_ID}",
+            role="host",
+            participant_id=HOST_PARTICIPANT_ID,
+            client_seq=1,
+        )
+    )
+    svc.join(
+        role="host",
+        display_name="Host",
+        client_id="host-rejoin-before-restart",
+        connection_id="h-before-2",
+        capabilities=["join", "monitor"],
+    )
+    svc.submit(_cmd("Start"), now_wall_ms=1_000)
+
+    # Simulate a Studio restart: drop process-local runtime caches and reset the module counter.
+    reset_record_runtime_for_tests()
+    monkeypatch.setattr(record_service, "_SEQ", itertools.count(1))
+
+    fresh = RecordSessionService(ws.project, session_id=room["session_id"])
+    fresh.join(
+        role="host",
+        display_name="Host",
+        client_id="host-after-restart",
+        connection_id="h-after-1",
+        capabilities=["join", "monitor"],
+    )
+    hub_key = record_hub_key(ws.project)
+    loop = asyncio.new_event_loop()
+    events = get_hub().subscribe(hub_key, loop)
+    try:
+        fresh.disconnect(HOST_PARTICIPANT_ID, connection_id="h-after-1")
+        applied = loop.run_until_complete(asyncio.wait_for(events.get(), timeout=1.0))
+    finally:
+        get_hub().unsubscribe(hub_key, events)
+        loop.close()
+
+    snap = fresh.snapshot()
+    host = next(p for p in snap["participants"] if p["participant_id"] == HOST_PARTICIPANT_ID)
+    assert host["connected"] is False
+    assert snap["host_offline_since_wall_ms"] is not None
+    assert applied["type"] == "Applied"
+    assert applied["command"] == {"type": "Leave", "participant_id": HOST_PARTICIPANT_ID}
+    applied_host = next(
+        p for p in applied["snapshot"]["participants"] if p["participant_id"] == HOST_PARTICIPANT_ID
+    )
+    assert applied_host["connected"] is False
+
+    disconnect_rows = [
+        row
+        for row in fresh._store.commands_after(0)
+        if row["client_id"] == f"disconnect:{HOST_PARTICIPANT_ID}"
+    ]
+    assert [row["client_seq"] for row in disconnect_rows] == [1, -1]
+    assert disconnect_rows[1]["server_seq"] > disconnect_rows[0]["server_seq"]
+
+    # A second restart and disconnect allocates the next negative sequence cleanly.
+    reset_record_runtime_for_tests()
+    monkeypatch.setattr(record_service, "_SEQ", itertools.count(1))
+    restarted_again = RecordSessionService(ws.project, session_id=room["session_id"])
+    restarted_again.join(
+        role="host",
+        display_name="Host",
+        client_id="host-after-restart-2",
+        connection_id="h-after-2",
+        capabilities=["join", "monitor"],
+    )
+    restarted_again.disconnect(HOST_PARTICIPANT_ID, connection_id="h-after-2")
+    host_again = next(
+        p
+        for p in restarted_again.snapshot()["participants"]
+        if p["participant_id"] == HOST_PARTICIPANT_ID
+    )
+    assert host_again["connected"] is False
+    disconnect_rows_after = [
+        row
+        for row in restarted_again._store.commands_after(0)
+        if row["client_id"] == f"disconnect:{HOST_PARTICIPANT_ID}"
+    ]
+    assert [row["client_seq"] for row in disconnect_rows_after] == [1, -1, -2]
+
+
+def test_guest_disconnect_after_restart_flips_connected(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch
+):
+    import itertools
+
+    from podcast_mcp.services.record import service as record_service
+
+    _isolate()
+    ws = _seed(minimal_project, sample_wav)
+    room = ShareService(ws).create_record_room()
+    svc = RecordSessionService(ws.project, session_id=room["session_id"])
+    echo, _snap = svc.join(
+        share_id=room["guest"]["id"],
+        role="guest",
+        display_name="Ava",
+        client_id="rec-guest",
+        connection_id="g-before",
+        capabilities=["join", "monitor"],
+        client_seq=1,
+    )
+    guest_id = echo["participant_id"]
+    lease = echo["lease"]
+    svc.submit(
+        RecordCommand.parse(
+            command_type="Leave",
+            payload={},
+            client_id=f"disconnect:{guest_id}",
+            role="guest",
+            participant_id=guest_id,
+            client_seq=1,
+        ),
+        capabilities=["join", "monitor"],
+    )
+
+    reset_record_runtime_for_tests()
+    monkeypatch.setattr(record_service, "_SEQ", itertools.count(1))
+    fresh = RecordSessionService(ws.project, session_id=room["session_id"])
+    fresh.join(
+        share_id=room["guest"]["id"],
+        role="guest",
+        display_name="Ava",
+        client_id="rec-guest",
+        connection_id="g-after",
+        participant_id=guest_id,
+        lease=lease,
+        capabilities=["join", "monitor"],
+        client_seq=1,
+    )
+    fresh.disconnect(guest_id, connection_id="g-after")
+    guest = next(p for p in fresh.snapshot()["participants"] if p["participant_id"] == guest_id)
+    assert guest["connected"] is False
+    rows = [
+        row
+        for row in fresh._store.commands_after(0)
+        if row["client_id"] == f"disconnect:{guest_id}"
+    ]
+    assert [row["client_seq"] for row in rows] == [1, -1]
+
+
+def test_ws_host_disconnect_after_restart_notifies_connected_guest(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch
+):
+    import itertools
+    from urllib.parse import quote
+
+    from podcast_mcp.services.record import service as record_service
+
+    _isolate()
+    ws = _seed(minimal_project, sample_wav)
+    room = ShareService(ws).create_record_room()
+    svc = RecordSessionService(ws.project, session_id=room["session_id"])
+    echo, _snap = svc.join(
+        share_id=room["guest"]["id"],
+        role="guest",
+        display_name="Ava",
+        client_id="rec-guest",
+        connection_id="g-initial",
+        capabilities=["join", "monitor"],
+        client_seq=1,
+    )
+    guest_id = echo["participant_id"]
+    lease = echo["lease"]
+    apply_record_ws_message(
+        svc,
+        {
+            "type": "Record",
+            "command_type": "Consent",
+            "payload": {"accepted": True},
+            "client_seq": 2,
+        },
+        client_id="rec-guest",
+        role="guest",
+        participant_id=guest_id,
+        seq=2,
+        capabilities=["join", "monitor"],
+    )
+    svc.join(
+        role="host",
+        display_name="Host",
+        client_id="host-initial",
+        connection_id="h-initial",
+        capabilities=["join", "monitor"],
+    )
+    svc.submit(
+        RecordCommand.parse(
+            command_type="Leave",
+            payload={},
+            client_id=f"disconnect:{HOST_PARTICIPANT_ID}",
+            role="host",
+            participant_id=HOST_PARTICIPANT_ID,
+            client_seq=1,
+        )
+    )
+    svc.join(
+        role="host",
+        display_name="Host",
+        client_id="host-initial-2",
+        connection_id="h-initial-2",
+        capabilities=["join", "monitor"],
+    )
+    svc.submit(_cmd("Start"), now_wall_ms=1_000)
+
+    # Simulate Studio restart and fresh FastAPI app.
+    reset_record_runtime_for_tests()
+    monkeypatch.setattr(record_service, "_SEQ", itertools.count(1))
+    client = TestClient(create_app())
+    host_url = (
+        f"/api/host/ws?document_client_id=doc-test&path={quote(str(ws.path))}"
+        "&client_id=host-restart&role=viewer&label=Host"
+    )
+    guest_url = f"/api/rec/{room['guest']['token']}/ws?client_id=guest-restart"
+
+    with client.websocket_connect(guest_url) as guest_ws:
+        guest_ws.send_json(
+            {
+                "type": "Record",
+                "command_type": "Join",
+                "payload": {
+                    "display_name": "Ava",
+                    "participant_id": guest_id,
+                    "lease": lease,
+                },
+                "client_seq": 1,
+            }
+        )
+        assert guest_ws.receive_json()["type"] == "Echo"
+
+        with client.websocket_connect(host_url) as host_ws:
+            for _ in range(40):
+                msg = host_ws.receive_json()
+                if msg.get("plane") == "record":
+                    break
+            else:
+                pytest.fail("host websocket never attached to record plane")
+        # Closing host_ws triggers detach_record -> disconnect(p_host) after restart.
+        leave_event = None
+        for _ in range(40):
+            msg = guest_ws.receive_json()
+            if (
+                msg.get("plane") == "record"
+                and msg.get("type") == "Applied"
+                and (msg.get("command") or {}).get("type") == "Leave"
+                and (msg.get("command") or {}).get("participant_id") == HOST_PARTICIPANT_ID
+            ):
+                leave_event = msg
+                break
+        assert leave_event is not None
+        host_row = next(
+            p
+            for p in leave_event["snapshot"]["participants"]
+            if p["participant_id"] == HOST_PARTICIPANT_ID
+        )
+        assert host_row["connected"] is False
+
+
+def test_explicit_client_retry_still_deduplicates_and_rejects_non_positive_seq(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch
+):
+    import asyncio
+
+    from podcast_mcp.services.session_sync import get_hub
+    from podcast_mcp.util.coded_error import CodedValueError
+
+    _isolate()
+    ws = _seed(minimal_project, sample_wav)
+    room = ShareService(ws).create_record_room()
+    svc, guest = _consent_room(ws, room)
+
+    hub_key = record_hub_key(ws.project)
+    loop = asyncio.new_event_loop()
+    events = get_hub().subscribe(hub_key, loop)
+    try:
+        first_cmd = RecordCommand.parse(
+            command_type="SetMuted",
+            payload={"muted": True},
+            client_id="rec-guest",
+            role="guest",
+            participant_id=guest,
+            client_seq=7,
+        )
+        retry_cmd = RecordCommand.parse(
+            command_type="SetMuted",
+            payload={"muted": True},
+            client_id="rec-guest",
+            role="guest",
+            participant_id=guest,
+            client_seq=7,
+        )
+        first_snap = svc.submit(first_cmd, capabilities=["join", "monitor"])
+        after_first = len(svc._store.commands_after(0))
+        retry_snap = svc.submit(retry_cmd, capabilities=["join", "monitor"])
+        after_retry = len(svc._store.commands_after(0))
+        applied = loop.run_until_complete(asyncio.wait_for(events.get(), timeout=1.0))
+        flushed = loop.create_future()
+        loop.call_soon(flushed.set_result, None)
+        loop.run_until_complete(flushed)
+        assert events.empty()
+    finally:
+        get_hub().unsubscribe(hub_key, events)
+        loop.close()
+
+    assert applied["command"] == {"type": "SetMuted", "participant_id": guest}
+    assert after_retry == after_first
+    assert first_snap["participants"] == retry_snap["participants"]
+    matching = [
+        row
+        for row in svc._store.commands_after(0)
+        if row["client_id"] == "rec-guest" and row["client_seq"] == 7
+    ]
+    assert len(matching) == 1
+
+    for bad_seq in (0, -1):
+        with pytest.raises(CodedValueError, match="positive"):
+            svc.submit(
+                RecordCommand.parse(
+                    command_type="SetMuted",
+                    payload={"muted": False},
+                    client_id="rec-guest",
+                    role="guest",
+                    participant_id=guest,
+                    client_seq=bad_seq,
+                ),
+                capabilities=["join", "monitor"],
+            )

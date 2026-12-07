@@ -997,11 +997,11 @@ class RecordSessionService:
         caps = list(capabilities or [])
         if cmd.role == "host" and not caps:
             caps = ["join", "monitor"]
-        authorize_record_command(
-            role=cmd.role,
-            capabilities=caps,
-            command_type=cmd.type,
-        )
+        if cmd.client_seq is not None and cmd.client_seq <= 0:
+            raise CodedValueError(
+                "explicit client_seq must be positive", code="invalid_record_request"
+            )
+        authorize_record_command(role=cmd.role, capabilities=caps, command_type=cmd.type)
         if (
             cmd.role != "host"
             and cmd.type != "Join"
@@ -1164,14 +1164,10 @@ class RecordSessionService:
             client_id=f"disconnect:{participant_id}",
             role=person.role,
             participant_id=participant_id,
-            client_seq=next_record_client_seq(),
+            client_seq=None,  # DB-generated seq survives restarts past persisted rows.
         )
         try:
-            self.submit(
-                cmd,
-                capabilities=["join", "monitor"],
-                connection_id=connection_id,
-            )
+            self.submit(cmd, capabilities=["join", "monitor"], connection_id=connection_id)
         except (RecordStateError, RecordAuthzError, RoomFullError):
             return
 
