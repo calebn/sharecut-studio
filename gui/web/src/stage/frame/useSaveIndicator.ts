@@ -1,28 +1,49 @@
-import { useEffect, useRef, useState } from "react";
+import { isTauri } from "@tauri-apps/api/core";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { downloadProjectFile, revealProject } from "../../api/project";
+import { isShareProjectKey } from "../../shareMode";
 import { useSavedCopyDate } from "../../state/savedCopy";
+import { useDaw } from "../../state/useDaw";
 import type { SaveIndicatorProps } from "../../system/SaveIndicator";
+import { shareOrSave } from "../../utils/shareOrSave";
 import type { SaveState } from "./saveState";
 import { type SaveAttention, useSaveState } from "./useSaveState";
 
 /** How long the check stays after a save finishes. */
 const JUST_SAVED_MS = 2000;
 
-/** The header's Save indicator for a save state; Retry goes to the Needs attention group. */
+type SaveIndicatorOptions = {
+  download?: () => void | Promise<void>;
+  savedAtMs?: number;
+};
+
 export function saveIndicatorOf(
   state: SaveState,
   attention: SaveAttention,
   justSaved = false,
   retriesInPlace = false,
+  options: SaveIndicatorOptions = {},
 ): SaveIndicatorProps {
+  const { download, savedAtMs } = options;
+  const run = attention.kind === "button" ? attention.activate : undefined;
+  const actionOf = (kind: "retry" | "attention") =>
+    run ? { action: { kind, run } } : {};
+  const downloadOf = () => (download ? { onDownload: download } : {});
   switch (state.kind) {
     case "saving":
-      return { state: "saving" };
+      return { state: "saving", ...downloadOf() };
     case "saved":
-      return { state: "saved", justSaved };
+      return {
+        state: "saved",
+        justSaved,
+        ...(savedAtMs !== undefined ? { savedAtMs } : {}),
+        ...downloadOf(),
+      };
     case "waiting":
       return {
         state: state.guest ? "waiting" : "offline",
         waiting: state.count,
+        ...(state.guest ? {} : downloadOf()),
       };
     case "unreachable":
       return { state: "unreachable", waiting: state.count };
@@ -30,19 +51,47 @@ export function saveIndicatorOf(
       return { state: "unkept", storageCause: state.cause };
     case "away":
       return { state: "away", cause: state.cause, waiting: state.count };
-    case "unknown":
-    case "failed":
+    case "unknown": {
+      const retries = retriesInPlace && state.recovery === "retry-same-command";
       return {
-        ...(state.kind === "unknown" && retriesInPlace ? { kept: true } : {}),
         state: "failed",
-        onRetry: attention.kind === "button" ? attention.activate : undefined,
+        failure: "unknown",
+        ...(retries ? { kept: true } : {}),
+        ...actionOf(retries ? "retry" : "attention"),
+        ...downloadOf(),
       };
+    }
+    case "failed":
+      return state.cause === "unreadable"
+        ? {
+            state: "failed",
+            failure: "unreadable",
+            ...actionOf("retry"),
+            ...downloadOf(),
+          }
+        : {
+            state: "failed",
+            failure: "project-unavailable",
+            reason: state.reason,
+            ...actionOf("attention"),
+          };
   }
 }
 
 /** Null when there is nothing to say: a queue not read yet. */
 export function useSaveIndicator(): SaveIndicatorProps | null {
   const { state, attention, retriesInPlace } = useSaveState();
+  const projectPath = useDaw((s) => s.projectPath);
+  const isHost = !!projectPath && !isShareProjectKey(projectPath);
+  const download = useCallback(async () => {
+    if (isTauri()) {
+      await revealProject(projectPath);
+      return;
+    }
+    const file = await downloadProjectFile(projectPath);
+    await shareOrSave({ ...file, type: "application/json" });
+  }, [projectPath]);
+  const [savedAtMs, setSavedAtMs] = useState<number | undefined>(undefined);
   const savedAt = useSavedCopyDate();
   const [justSaved, setJustSaved] = useState(false);
   const previous = useRef<SaveState["kind"] | null>(null);
@@ -55,6 +104,7 @@ export function useSaveIndicator(): SaveIndicatorProps | null {
       return;
     }
     if (before !== "saving") return;
+    setSavedAtMs(Date.now());
     setJustSaved(true);
     const timer = window.setTimeout(() => setJustSaved(false), JUST_SAVED_MS);
     return () => window.clearTimeout(timer);
@@ -65,6 +115,7 @@ export function useSaveIndicator(): SaveIndicatorProps | null {
     attention,
     justSaved,
     retriesInPlace,
+    { download: isHost ? download : undefined, savedAtMs },
   );
   return state.kind === "unreachable" && savedAt !== null
     ? { ...indicator, savedAt }

@@ -1,9 +1,7 @@
+import { useId, useRef, useState } from "react";
 import type { HostCause } from "../state/hostReach";
-import {
-  STORAGE_LIGHT,
-  type StorageCause,
-  storageSentence,
-} from "../state/storageHealth";
+import { STORAGE_LIGHT, type StorageCause } from "../state/storageHealth";
+import { SavePopover } from "./SavePopover";
 import { SystemIcon } from "./SystemIcon";
 
 export type SaveIndicatorProps = {
@@ -18,172 +16,196 @@ export type SaveIndicatorProps = {
     | "failed";
   cause?: HostCause;
   storageCause?: StorageCause;
-  /** Saved: show the check for the 2 s after a save. */
+  failure?: "unreadable" | "project-unavailable" | "unknown";
+  reason?: string;
   justSaved?: boolean;
-  /** Offline, unreachable or away: edits waiting to send. */
   waiting?: number;
   kept?: boolean;
   savedAt?: number;
-  /**
-   * Narrow chrome: glyph, a count and Retry only. The App header gets the same
-   * form from its container width, so it does not pass this.
-   */
+  savedAtMs?: number;
   compact?: boolean;
-  onRetry?: () => void;
-  onDownload?: () => void;
+  action?: { kind: "retry" | "attention"; run: () => void };
+  onDownload?: () => void | Promise<void>;
 };
+
+export const SAVED_COPY_TEXT =
+  "Showing a saved copy because the host can't be reached. It is read-only.";
 
 const KEPT_SENTENCE = "Your change is kept. Retry sends it again.";
 
-const SAVED_COPY_TEXT =
-  "Showing a saved copy because the host can't be reached. It is read-only.";
+function savedCopyName(savedAt: number | undefined): string {
+  const date = new Date(savedAt ?? NaN);
+  return savedAt !== undefined && savedAt > 0 && Number.isFinite(date.getTime())
+    ? `Saved copy from ${new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(date)}`
+    : "Saved copy";
+}
 
-/** The save state after the title (design system 2, Frame 3). Props only. */
-export function SaveIndicator({
-  state,
-  justSaved,
-  waiting,
-  kept,
-  savedAt,
-  cause = "host",
-  storageCause = "blocked",
-  compact,
-  onRetry,
-  onDownload,
-}: SaveIndicatorProps) {
-  const size = compact ? " sys-save--compact" : "";
-  if (state === "failed") {
-    // A group, not a live region: Retry and Download are controls. Only the
-    // failure text is announced.
-    return (
-      <span
-        className={`sys-save sys-save--failed${size}`}
-        role="group"
-        aria-label="Save status"
-      >
-        <span className="sys-save-alert" role="alert">
-          <SystemIcon
-            name="octagon-alert"
-            size={16}
-            className="sys-tone-danger"
-          />
-          <span className="sys-save-text">
-            Save failed
-            {kept ? <span className="sr-only">. {KEPT_SENTENCE}</span> : null}
-          </span>
-        </span>
-        <button type="button" className="sys-text-btn" onClick={onRetry}>
-          Retry<span className="sr-only"> saving</span>
-        </button>
-        {onDownload ? (
-          <button
-            type="button"
-            className="sys-text-btn sys-save-download"
-            onClick={onDownload}
-          >
-            Download a copy
-          </button>
-        ) : null}
-      </span>
-    );
+function awayLabel(cause: HostCause): string {
+  return cause === "device" ? "You're offline" : "Can't reach the host";
+}
+
+function withWaiting(label: string, waiting: number | undefined): string {
+  return waiting ? `${label}, ${waiting} waiting to send` : label;
+}
+
+function nameOf(props: SaveIndicatorProps): string {
+  switch (props.state) {
+    case "saved":
+      return "Saved";
+    case "saving":
+      return "Saving";
+    case "offline":
+    case "waiting":
+      return withWaiting("Not saved yet", props.waiting);
+    case "away":
+      return withWaiting(awayLabel(props.cause ?? "host"), props.waiting);
+    case "unreachable":
+      return withWaiting(savedCopyName(props.savedAt), props.waiting);
+    case "unkept":
+      return STORAGE_LIGHT;
+    case "failed":
+      return props.failure === "project-unavailable"
+        ? "Project can't be saved"
+        : "Save failed";
   }
+}
+
+function spokenOf(props: SaveIndicatorProps, name: string): string | null {
+  switch (props.state) {
+    case "unkept":
+      return null;
+    case "away":
+      return `${name}. This page keeps trying.`;
+    case "unreachable":
+      return `${name}. ${SAVED_COPY_TEXT}`;
+    case "failed":
+      return props.kept ? `${name}. ${KEPT_SENTENCE}` : name;
+    default:
+      return name;
+  }
+}
+
+function Glyph({ state }: { state: SaveIndicatorProps["state"] }) {
+  switch (state) {
+    case "saved":
+      return <SystemIcon name="check" size={12} />;
+    case "saving":
+      return <SystemIcon name="progress-ring" size={12} progress={0.3} />;
+    case "unreachable":
+      return <SystemIcon name="cloud" size={16} className="sys-tone-warning" />;
+    case "failed":
+      return (
+        <SystemIcon
+          name="octagon-alert"
+          size={16}
+          className="sys-tone-danger"
+        />
+      );
+    default:
+      return (
+        <SystemIcon name="cloud-off" size={16} className="sys-tone-warning" />
+      );
+  }
+}
+
+function Words({ props, name }: { props: SaveIndicatorProps; name: string }) {
+  const { state, waiting } = props;
+  const count = waiting ? (
+    <span aria-hidden="true" className="sys-save-count">
+      {waiting}
+    </span>
+  ) : null;
   if (state === "offline" || state === "waiting") {
     const text = waiting
       ? `${waiting} waiting${state === "waiting" ? " to send" : ""}`
       : "Offline";
     return (
-      <span className={`sys-save sys-save--offline${size}`} role="status">
-        <SystemIcon name="cloud-off" size={16} className="sys-tone-warning" />
+      <>
         <span className="sys-save-text">{text}</span>
-        {waiting ? (
-          <span aria-hidden="true" className="sys-save-count">
-            {waiting}
-          </span>
-        ) : null}
-      </span>
+        {count}
+      </>
     );
   }
-  if (state === "away") {
+  if (state === "away" || state === "unreachable") {
     const label =
-      cause === "device" ? "You're offline" : "Can't reach the host";
-    const sentence = `${label}${waiting ? `, ${waiting} waiting to send` : ""}. This page keeps trying.`;
+      state === "away"
+        ? awayLabel(props.cause ?? "host")
+        : savedCopyName(props.savedAt);
     return (
-      <span
-        className={`sys-save sys-save--away${size}`}
-        role="status"
-        title={sentence}
-      >
-        <SystemIcon name="cloud-off" size={16} className="sys-tone-warning" />
-        <span className="sys-save-text">
-          <span aria-hidden="true">
-            {waiting ? `${label} · ${waiting} waiting to send` : label}
-          </span>
-          <span className="sr-only">{sentence}</span>
-        </span>
-        {waiting ? (
-          <span aria-hidden="true" className="sys-save-count">
-            {waiting}
+      <>
+        {state === "unreachable" ? (
+          <span className="sys-save-short" aria-hidden="true">
+            Saved copy
           </span>
         ) : null}
-      </span>
+        <span className="sys-save-text">
+          {waiting ? `${label} · ${waiting} waiting to send` : label}
+        </span>
+        {count}
+      </>
     );
   }
   if (state === "unkept") {
-    // Not a live region: the frame's status region speaks it, so it is not announced twice.
-    const sentence = storageSentence(storageCause);
     return (
-      <span className={`sys-save sys-save--unkept${size}`} title={sentence}>
-        <SystemIcon name="cloud-off" size={16} className="sys-tone-warning" />
+      <>
         <span className="sys-save-short" aria-hidden="true">
           Not kept
         </span>
-        <span className="sys-save-text">
-          {STORAGE_LIGHT}
-          <span className="sr-only">. {sentence}</span>
-        </span>
-      </span>
+        <span className="sys-save-text">{name}</span>
+      </>
     );
   }
-  if (state === "unreachable") {
-    const date = new Date(savedAt ?? NaN);
-    const label =
-      savedAt !== undefined && savedAt > 0 && Number.isFinite(date.getTime())
-        ? `Saved copy from ${new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(date)}`
-        : "Saved copy";
-    return (
-      <span
-        className={`sys-save sys-save--unreachable${size}`}
-        role="status"
-        title={`${label}. ${SAVED_COPY_TEXT}`}
-      >
-        <SystemIcon name="cloud" size={16} className="sys-tone-warning" />
-        <span className="sys-save-short" aria-hidden="true">
-          Saved copy
-        </span>
-        <span className="sys-save-text">
-          {waiting ? `${label} · ${waiting} waiting to send` : label}
-          <span className="sr-only">. {SAVED_COPY_TEXT}</span>
-        </span>
-        {waiting ? (
-          <span aria-hidden="true" className="sys-save-count">
-            {waiting}
-          </span>
-        ) : null}
-      </span>
-    );
-  }
-  if (state === "saving") {
-    return (
-      <span className="sys-save" role="status">
-        <SystemIcon name="progress-ring" size={12} progress={0.3} />
-        <span className="sr-only">Saving</span>
-      </span>
-    );
-  }
+  if (state === "failed") return <span className="sys-save-text">{name}</span>;
+  return null;
+}
+
+export function SaveIndicator(props: SaveIndicatorProps) {
+  const { state, justSaved, compact } = props;
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const panelId = useId();
+  const [open, setOpen] = useState(false);
+  const name = nameOf(props);
+  const spoken = spokenOf(props, name);
+  const modifier = state === "waiting" ? "offline" : state;
+  const classes = [
+    "sys-save",
+    `sys-save--${modifier}`,
+    justSaved && state === "saved" ? "sys-save--just" : "",
+    compact ? "sys-save--compact" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
   return (
-    <span className="sys-save" role="status">
-      {justSaved ? <SystemIcon name="check" size={12} /> : null}
-      <span className="sr-only">Saved</span>
+    <span className={classes}>
+      <button
+        ref={triggerRef}
+        type="button"
+        className="sys-save-btn"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-controls={open ? panelId : undefined}
+        aria-label={name}
+        title={name}
+        onClick={() => {
+          if (!open) triggerRef.current?.focus({ preventScroll: true });
+          setOpen(!open);
+        }}
+      >
+        <Glyph state={state} />
+        <Words props={props} name={name} />
+      </button>
+      {spoken === null ? null : (
+        <span className="sr-only" role="status">
+          {spoken}
+        </span>
+      )}
+      <SavePopover
+        {...props}
+        open={open}
+        onClose={() => setOpen(false)}
+        triggerRef={triggerRef}
+        panelId={panelId}
+      />
     </span>
   );
 }

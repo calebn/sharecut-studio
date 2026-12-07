@@ -94,18 +94,121 @@ describe("saveIndicatorOf", () => {
     });
   });
 
-  it("sends Retry to the Needs attention group, and offers none when it is passive", () => {
-    const failed = saveIndicatorOf(
-      { kind: "failed", cause: "unreadable" },
-      button,
-    );
-    expect(failed).toMatchObject({ state: "failed", onRetry: button.activate });
+  it("builds a retry action for an unreadable queue and an attention action for a blocked save", () => {
+    expect(
+      saveIndicatorOf({ kind: "failed", cause: "unreadable" }, button),
+    ).toMatchObject({
+      state: "failed",
+      failure: "unreadable",
+      action: { kind: "retry", run: button.activate },
+    });
+    expect(
+      saveIndicatorOf(
+        { kind: "failed", cause: "project-unavailable", reason: "Missing." },
+        button,
+      ),
+    ).toMatchObject({
+      state: "failed",
+      failure: "project-unavailable",
+      reason: "Missing.",
+      action: { kind: "attention", run: button.activate },
+    });
+  });
+
+  it("retries an unknown last change in place, and otherwise points at Needs attention", () => {
+    const unknown = (recovery: "retry-same-command" | "inspect-history") =>
+      ({ kind: "unknown", reason: "r", recovery }) as const;
+    expect(
+      saveIndicatorOf(unknown("retry-same-command"), button, false, true),
+    ).toMatchObject({
+      state: "failed",
+      failure: "unknown",
+      kept: true,
+      action: { kind: "retry", run: button.activate },
+    });
+    expect(
+      saveIndicatorOf(unknown("inspect-history"), button, false, false),
+    ).toMatchObject({
+      state: "failed",
+      failure: "unknown",
+      action: { kind: "attention", run: button.activate },
+    });
+  });
+
+  it("offers no action when attention is passive, and none for states that need none", () => {
     expect(
       saveIndicatorOf(
         { kind: "failed", cause: "unreadable" },
         { kind: "passive" },
-      ),
-    ).toMatchObject({ state: "failed", onRetry: undefined });
+      ).action,
+    ).toBeUndefined();
+    for (const state of [
+      { kind: "saving" },
+      { kind: "saved" },
+      { kind: "waiting", count: 1 },
+      { kind: "away", cause: "host", count: 0 },
+    ] as const) {
+      expect(saveIndicatorOf(state, button).action).toBeUndefined();
+    }
+  });
+
+  describe("onDownload", () => {
+    const download = () => undefined;
+    const states = {
+      offered: [
+        { kind: "saved" },
+        { kind: "saving" },
+        { kind: "waiting", count: 1 },
+        { kind: "unknown", reason: "r", recovery: "retry-same-command" },
+        { kind: "unknown", reason: "r", recovery: "inspect-history" },
+        { kind: "failed", cause: "unreadable" },
+      ],
+      withheld: [
+        { kind: "away", cause: "host", count: 1 },
+        { kind: "unreachable", count: 1 },
+        { kind: "unkept", cause: "blocked" },
+        { kind: "failed", cause: "project-unavailable", reason: "r" },
+      ],
+    } as const;
+
+    it.each(states.offered)("is passed on for a host in $kind", (state) => {
+      const indicator = saveIndicatorOf(state, button, false, false, {
+        download,
+      });
+      expect(indicator.onDownload).toBe(download);
+    });
+
+    it("is withheld from a guest's waiting edits", () => {
+      expect(
+        saveIndicatorOf(
+          { kind: "waiting", count: 1, guest: true },
+          button,
+          false,
+          false,
+          { download },
+        ).onDownload,
+      ).toBeUndefined();
+    });
+
+    it.each(states.withheld)("is withheld in $kind", (state) => {
+      expect(
+        saveIndicatorOf(state, button, false, false, { download }).onDownload,
+      ).toBeUndefined();
+    });
+
+    it("is absent when the caller has no download, as for a guest", () => {
+      expect(
+        saveIndicatorOf({ kind: "saved" }, button).onDownload,
+      ).toBeUndefined();
+    });
+  });
+
+  it("carries the time of the save for the popover's just now", () => {
+    expect(
+      saveIndicatorOf({ kind: "saved" }, button, true, false, {
+        savedAtMs: 1234,
+      }),
+    ).toMatchObject({ state: "saved", justSaved: true, savedAtMs: 1234 });
   });
 });
 

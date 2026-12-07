@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import {
   afterEach,
   beforeEach,
@@ -25,7 +25,6 @@ import {
 import { useDaw } from "../../state/useDaw";
 import { reviewContent } from "../../storybook/reviewContent";
 import { SaveIndicator } from "../../system/SaveIndicator";
-import { first } from "../../test/at";
 import { minimalProject, offlineConflict } from "../../test/fixtures";
 import { useReviewAttention } from "../hosts/useReviewAttention";
 import { saveIndicatorOf } from "./useSaveIndicator";
@@ -97,6 +96,15 @@ function Rows() {
     />
   );
 }
+
+function pressInPopover(name: string | RegExp) {
+  fireEvent.click(document.querySelector<HTMLElement>(".sys-save-btn")!);
+  fireEvent.click(
+    within(screen.getByRole("dialog")).getByRole("button", { name }),
+  );
+}
+
+const failedLight = () => screen.getByRole("button", { name: "Save failed" });
 
 async function settle(ms = 0) {
   await act(async () => {
@@ -240,7 +248,7 @@ describe("useSaveState", () => {
       "data-kind",
       "button",
     );
-    fireEvent.click(screen.getByRole("button", { name: /Retry/ }));
+    pressInPopover("Open Needs attention");
     await settle();
     expect(useDawStore.getState().stage).toBe("review");
     expect(target).toHaveFocus();
@@ -266,24 +274,23 @@ describe("useSaveState", () => {
       render(<SaveDot />);
       await settle();
       expect(useDawStore.getState().stage).toBe("edit");
-      fireEvent.click(screen.getByRole("button", { name: /Retry/ }));
+      pressInPopover("Retry");
       await settle();
       expect(drain.requestHostDrain).toHaveBeenCalledWith(PATH);
       expect(useDawStore.getState().stage).toBe("edit");
       expect(target).not.toHaveFocus();
     });
 
-    it("alerts with one plain kept sentence for screen readers only", async () => {
+    it("says the kept sentence in the popover, not in an alert", async () => {
       offlineStore.loadHostCommandCount.mockResolvedValue(1);
       offlineStore.loadHostConflicts.mockResolvedValue([unknownRetry]);
       render(<SaveDot />);
       await settle();
-      const alert = screen.getByRole("alert");
-      expect(alert).toHaveTextContent("Save failed");
-      expect(document.querySelector(".sys-save")).not.toHaveAttribute("title");
-      expect(
-        document.querySelector(".sys-save-alert .sr-only"),
-      ).toHaveTextContent("Your change is kept. Retry sends it again.");
+      expect(screen.queryByRole("alert")).toBeNull();
+      fireEvent.click(failedLight());
+      expect(screen.getByRole("dialog")).toHaveTextContent(
+        "We can't tell if your last change was saved. It is kept on this device. Retry sends it again.",
+      );
     });
 
     it("holds Saving for a moment after Retry, ignores more clicks, then shows the real state", async () => {
@@ -291,15 +298,15 @@ describe("useSaveState", () => {
       offlineStore.loadHostConflicts.mockResolvedValue([unknownRetry]);
       render(<SaveDot />);
       await settle();
-      fireEvent.click(screen.getByRole("button", { name: /Retry/ }));
+      pressInPopover("Retry");
       await settle();
       expect(drain.requestHostDrain).toHaveBeenCalledTimes(1);
       expect(screen.getByRole("status")).toHaveTextContent("Saving");
-      expect(screen.queryByRole("alert")).toBeNull();
+      expect(screen.getByRole("button", { name: "Saving" })).toHaveFocus();
       await settle(RETRY_HOLD_MS - 100);
       expect(screen.getByRole("status")).toHaveTextContent("Saving");
       await settle(150);
-      expect(screen.getByRole("alert")).toHaveTextContent("Save failed");
+      expect(failedLight()).toBeInTheDocument();
       expect(drain.requestHostDrain).toHaveBeenCalledTimes(1);
     });
 
@@ -308,7 +315,7 @@ describe("useSaveState", () => {
       offlineStore.loadHostConflicts.mockResolvedValue([unknownRetry]);
       render(<SaveDot />);
       await settle();
-      fireEvent.click(screen.getByRole("button", { name: /Retry/ }));
+      pressInPopover("Retry");
       offlineStore.loadHostCommandCount.mockResolvedValue(0);
       offlineStore.loadHostConflicts.mockResolvedValue([]);
       await settle(RETRY_HOLD_MS - 100);
@@ -329,11 +336,15 @@ describe("useSaveState", () => {
       ]);
       render(<SaveDot />);
       await settle();
-      expect(screen.getByRole("alert")).toHaveTextContent("Save failed");
-      expect(document.querySelector(".sys-save-alert .sr-only")).toBeNull();
+      expect(failedLight()).toBeInTheDocument();
+      fireEvent.click(failedLight());
+      expect(screen.getByRole("dialog")).not.toHaveTextContent(
+        "Retry sends it again",
+      );
+      expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
     });
 
-    it("keeps an alert for a blocked save", async () => {
+    it("keeps the Project can't be saved light for a blocked save", async () => {
       offlineStore.loadHostConflicts.mockResolvedValue([
         {
           ...offlineConflict({ reason: "The project file is missing." }),
@@ -342,8 +353,13 @@ describe("useSaveState", () => {
       ]);
       render(<SaveDot />);
       await settle();
-      expect(screen.getByRole("alert")).toHaveTextContent("Save failed");
-      expect(document.querySelector(".sys-save-alert .sr-only")).toBeNull();
+      expect(screen.queryByRole("alert")).toBeNull();
+      fireEvent.click(
+        screen.getByRole("button", { name: "Project can't be saved" }),
+      );
+      expect(screen.getByRole("dialog")).toHaveTextContent(
+        "The project file is missing.",
+      );
     });
   });
 
@@ -357,7 +373,7 @@ describe("useSaveState", () => {
     window.addEventListener(OPEN_REVIEW_ATTENTION_EVENT, asked);
     render(<SaveDot />);
     await settle();
-    fireEvent.click(screen.getByRole("button", { name: /Retry/ }));
+    pressInPopover("Open Needs attention");
     await settle(100);
     expect(asked).toHaveBeenCalled();
     const target = mountAttentionTarget();
@@ -379,14 +395,14 @@ describe("useSaveState", () => {
       </>,
     );
     await settle();
-    expect(screen.getByRole("alert")).toHaveTextContent("Save failed");
+    expect(failedLight()).toBeInTheDocument();
     expect(screen.getByTestId("attention")).toHaveAttribute(
       "data-kind",
       "button",
     );
     offlineStore.loadHostCommandCount.mockClear();
     offlineStore.loadHostCommandCount.mockResolvedValue(0);
-    fireEvent.click(first(screen.getAllByRole("button", { name: /^Retry/ })));
+    pressInPopover("Retry");
     await settle();
     expect(offlineStore.loadHostCommandCount).toHaveBeenCalledWith(PATH);
     expect(target).not.toHaveFocus();
@@ -435,11 +451,7 @@ describe("useSaveState", () => {
     expect(
       screen.getByRole("group", { name: /Needs attention/ }),
     ).toHaveAccessibleName(/1 pending/);
-    fireEvent.click(
-      screen.getByRole("button", {
-        name: /^Retry/,
-      }),
-    );
+    pressInPopover("Open Needs attention");
 
     const rows = screen.getByRole("group", { name: /Needs attention/ });
     await settle();
@@ -474,7 +486,7 @@ describe("useSaveState", () => {
       screen.queryByRole("group", { name: /Needs attention/ }),
     ).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /^Retry/ }));
+    pressInPopover("Open Needs attention");
     await settle();
 
     const rows = screen.getByRole("group", { name: /Needs attention/ });
@@ -516,10 +528,10 @@ describe("useSaveState", () => {
       offlineStore.loadCommandQueue.mockRejectedValue(new Error("idb"));
       render(<SaveDot />);
       await settle();
-      expect(screen.getByRole("alert")).toHaveTextContent("Save failed");
+      expect(failedLight()).toBeInTheDocument();
       offlineStore.loadCommandQueue.mockClear();
       offlineStore.loadCommandQueue.mockResolvedValue([]);
-      fireEvent.click(screen.getByRole("button", { name: /^Retry/ }));
+      pressInPopover("Retry");
       await settle();
       expect(offlineStore.loadCommandQueue).toHaveBeenCalledWith("tok-1448");
       expect(screen.getByRole("status")).toHaveTextContent("Saved");
@@ -539,7 +551,7 @@ describe("useSaveState", () => {
         "data-kind",
         "button",
       );
-      fireEvent.click(screen.getByRole("button", { name: /Retry/ }));
+      pressInPopover("Open Needs attention");
       await settle();
       expect(useDawStore.getState().stage).toBe("review");
       expect(target).toHaveFocus();
@@ -552,9 +564,11 @@ describe("useSaveState", () => {
       offlineStore.loadCommandQueue.mockResolvedValue(queued(1));
       render(<SaveDot />);
       await settle();
-      const status = screen.getByRole("status");
-      expect(status).toHaveTextContent("Saved copy · 1 waiting");
-      expect(status).toHaveTextContent(
+      expect(
+        screen.getByRole("button", { name: /^Saved copy/ }),
+      ).toHaveTextContent("Saved copy · 1 waiting");
+      fireEvent.click(screen.getByRole("button", { name: /^Saved copy/ }));
+      expect(screen.getByRole("dialog")).toHaveTextContent(
         "Showing a saved copy because the host can't be reached. It is read-only.",
       );
     });
@@ -572,9 +586,10 @@ describe("useSaveState", () => {
         render(<SaveDot />);
         await settle();
         goAway();
-        const status = screen.getByRole("status");
-        expect(status).toHaveTextContent("Can't reach the host · 2 waiting");
-        expect(status).toHaveTextContent(
+        expect(
+          screen.getByRole("button", { name: /^Can't reach the host/ }),
+        ).toHaveTextContent("Can't reach the host · 2 waiting");
+        expect(screen.getByRole("status")).toHaveTextContent(
           "Can't reach the host, 2 waiting to send. This page keeps trying.",
         );
         const end = beginDocumentSend("share:tok-1448", "c1");

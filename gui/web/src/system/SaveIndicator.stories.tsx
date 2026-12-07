@@ -7,7 +7,7 @@ const meta: Meta<typeof SaveIndicator> = {
   title: "System/SaveIndicator",
   component: SaveIndicator,
   tags: ["autodocs"],
-  args: { state: "saved", onRetry: fn(), onDownload: fn() },
+  args: { state: "saved", onDownload: fn() },
   decorators: [
     (Story) => (
       <div style={{ padding: "var(--space-5)" }}>
@@ -21,7 +21,7 @@ const meta: Meta<typeof SaveIndicator> = {
       ...viewportStoryParameters.docs,
       description: {
         component:
-          'A small glyph after the title. Saved shows nothing, or a check for 2 s after a save. Saving is a hollow ring, Offline an amber slashed cloud with a count, Away the same cloud with "Can\'t reach the host" or "You\'re offline" (an open page whose host or device stopped answering; one status sentence, "This page keeps trying."), Unreachable a hollow amber cloud with "Saved copy" (a guest reading the cached copy because the host cannot be reached), Unkept the same cloud with "Not kept on this device" (a guest browser that blocks or has no room for the saved copy; one sentence in the title and for assistive tech, no alert), Failed a red octagon with Retry and Download a copy. Every state also has a text name for assistive tech.\n\n**Motion.** The check fades out after 2 s with `--motion-state` in the animation pass; the 2 s hold is the caller\'s.',
+          'A small light after the title that opens a popover saying the state in words. Saved is a quiet check for anyone who can edit (a Viewer or Commenter sees nothing while saved). Saving is a hollow ring, Waiting an amber slashed cloud with a count, Away the same cloud with "Can\'t reach the host" or "You\'re offline" (an open page whose host or device stopped answering; "This page keeps trying."), Unreachable a hollow amber cloud with "Saved copy" (a guest reading the cached copy because the host cannot be reached), Unkept the same cloud with "Not kept on this device" (a guest browser that blocks or has no room for the saved copy), Failed a red octagon. The popover holds Retry only where it retries, otherwise Open Needs attention, and Download a copy of the project file for the host. One visually hidden status speaks the state; the popover has no live text.\n\n**Motion.** The check fades out after 2 s with `--motion-state` in the animation pass; the 2 s hold is the caller\'s.',
       },
     },
   },
@@ -30,45 +30,43 @@ const meta: Meta<typeof SaveIndicator> = {
 export default meta;
 type Story = StoryObj<typeof SaveIndicator>;
 
+const light = (canvasElement: HTMLElement) =>
+  within(canvasElement).getAllByRole("button")[0] as HTMLElement;
+
 export const Saved: Story = {
   play: async ({ canvasElement }) => {
-    const status = within(canvasElement).getByRole("status");
-    await expect(status).toHaveTextContent("Saved");
-    await expect(status.querySelector("svg")).toBeNull();
+    await expect(light(canvasElement)).toHaveAccessibleName("Saved");
+    await expect(light(canvasElement).querySelector("svg")).not.toBeNull();
+    await expect(within(canvasElement).getByRole("status")).toHaveTextContent(
+      "Saved",
+    );
   },
 };
 export const JustSaved: Story = {
   args: { justSaved: true },
   play: async ({ canvasElement }) => {
-    const status = within(canvasElement).getByRole("status");
-    await expect(status).toHaveTextContent("Saved");
-    await expect(status.querySelector("svg")).not.toBeNull();
+    await expect(canvasElement.querySelector(".sys-save--just")).not.toBeNull();
   },
 };
 export const Saving: Story = {
   args: { state: "saving" },
   play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getByRole("status")).toHaveTextContent(
-      "Saving",
-    );
+    await expect(light(canvasElement)).toHaveAccessibleName("Saving");
   },
 };
-export const Offline: Story = {
+export const WaitingToSend: Story = {
   args: { state: "offline", waiting: 2 },
   play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getByRole("status")).toHaveTextContent(
-      "2 waiting",
+    await expect(light(canvasElement)).toHaveAccessibleName(
+      "Not saved yet, 2 waiting to send",
     );
   },
 };
 export const UnkeptBlocked: Story = {
   args: { state: "unkept", storageCause: "blocked" },
   play: async ({ canvasElement }) => {
-    const light = canvasElement.querySelector(".sys-save");
-    await expect(light).toHaveTextContent("Not kept on this device");
-    await expect(light).toHaveAttribute(
-      "title",
-      "Your browser isn't letting this page keep a saved copy. The page still works while the host answers. If the host stops, what you write here is lost when you close the page.",
+    await expect(light(canvasElement)).toHaveTextContent(
+      "Not kept on this device",
     );
     await expect(within(canvasElement).queryByRole("alert")).toBeNull();
   },
@@ -76,11 +74,8 @@ export const UnkeptBlocked: Story = {
 export const UnkeptFull: Story = {
   args: { state: "unkept", storageCause: "full" },
   play: async ({ canvasElement }) => {
-    const light = canvasElement.querySelector(".sys-save");
-    await expect(light).toHaveTextContent("Not kept on this device");
-    await expect(light).toHaveAttribute(
-      "title",
-      "This device has no room to keep a saved copy. The page still works while the host answers. If the host stops, what you write here is lost when you close the page.",
+    await expect(light(canvasElement)).toHaveTextContent(
+      "Not kept on this device",
     );
     await expect(within(canvasElement).queryByRole("alert")).toBeNull();
   },
@@ -88,10 +83,10 @@ export const UnkeptFull: Story = {
 export const AwayHost: Story = {
   args: { state: "away", cause: "host" },
   play: async ({ canvasElement }) => {
-    const status = within(canvasElement).getByRole("status");
-    await expect(status).toHaveTextContent("Can't reach the host");
-    await expect(status).toHaveAttribute(
-      "title",
+    await expect(light(canvasElement)).toHaveTextContent(
+      "Can't reach the host",
+    );
+    await expect(within(canvasElement).getByRole("status")).toHaveTextContent(
       "Can't reach the host. This page keeps trying.",
     );
   },
@@ -99,15 +94,13 @@ export const AwayHost: Story = {
 export const AwayDevice: Story = {
   args: { state: "away", cause: "device" },
   play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getByRole("status")).toHaveTextContent(
-      "You're offline",
-    );
+    await expect(light(canvasElement)).toHaveTextContent("You're offline");
   },
 };
 export const AwayWithEditsWaiting: Story = {
   args: { state: "away", cause: "host", waiting: 2 },
   play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getByRole("status")).toHaveTextContent(
+    await expect(light(canvasElement)).toHaveTextContent(
       "Can't reach the host · 2 waiting",
     );
   },
@@ -115,7 +108,7 @@ export const AwayWithEditsWaiting: Story = {
 export const AwayCompact: Story = {
   args: { state: "away", cause: "device", compact: true, waiting: 2 },
   play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getByRole("status")).toHaveClass(
+    await expect(canvasElement.querySelector(".sys-save")).toHaveClass(
       "sys-save--compact",
     );
   },
@@ -123,60 +116,95 @@ export const AwayCompact: Story = {
 export const Unreachable: Story = {
   args: { state: "unreachable", waiting: 2 },
   play: async ({ canvasElement }) => {
-    const status = within(canvasElement).getByRole("status");
-    await expect(status).toHaveTextContent("Saved copy · 2 waiting");
-    await expect(status).toHaveTextContent("It is read-only.");
+    await expect(light(canvasElement)).toHaveTextContent(
+      "Saved copy · 2 waiting",
+    );
+    await expect(within(canvasElement).getByRole("status")).toHaveTextContent(
+      "It is read-only.",
+    );
   },
 };
 export const UnreachableNothingWaiting: Story = {
   args: { state: "unreachable" },
   play: async ({ canvasElement }) => {
-    const status = within(canvasElement).getByRole("status");
-    await expect(status).toHaveTextContent("Saved copy");
-    await expect(status).not.toHaveTextContent("waiting");
+    await expect(light(canvasElement)).toHaveTextContent("Saved copy");
+    await expect(light(canvasElement)).not.toHaveTextContent("waiting");
   },
 };
 export const UnreachableCompact: Story = {
   args: { state: "unreachable", compact: true, waiting: 2 },
   play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getByRole("status")).toHaveClass(
+    await expect(canvasElement.querySelector(".sys-save")).toHaveClass(
       "sys-save--compact",
     );
   },
 };
 export const Failed: Story = {
-  args: { state: "failed" },
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    // The text is announced; the controls are not inside a live region.
-    const alert = canvas.getByRole("alert");
-    await expect(alert).toHaveTextContent("Save failed");
-    await expect(alert.querySelector("button")).toBeNull();
-    await userEvent.click(canvas.getByRole("button", { name: /Retry/ }));
-    await expect(args.onRetry).toHaveBeenCalledOnce();
-    await userEvent.click(
-      canvas.getByRole("button", { name: "Download a copy" }),
-    );
-    await expect(args.onDownload).toHaveBeenCalledOnce();
+  args: {
+    state: "failed",
+    failure: "unreadable",
+    action: { kind: "retry", run: fn() },
+  },
+  play: async ({ canvasElement }) => {
+    await expect(light(canvasElement)).toHaveAccessibleName("Save failed");
+    await expect(within(canvasElement).queryByRole("alert")).toBeNull();
+    await expect(
+      within(canvasElement).queryByRole("button", { name: /Retry|Download/ }),
+    ).toBeNull();
   },
 };
 export const FailedKept: Story = {
-  args: { state: "failed", kept: true },
+  args: {
+    state: "failed",
+    failure: "unknown",
+    kept: true,
+    action: { kind: "retry", run: fn() },
+  },
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByRole("alert")).toHaveTextContent(
+    await expect(within(canvasElement).getByRole("status")).toHaveTextContent(
       "Your change is kept. Retry sends it again.",
     );
   },
 };
 export const FailedCompact: Story = {
-  args: { state: "failed", compact: true },
+  args: { state: "failed", failure: "unreadable", compact: true },
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByRole("button", { name: /Retry/ })).toBeVisible();
-    // CSS takes Download a copy out of the compact form; the class is the contract.
-    await expect(
-      canvas.getByRole("group", { name: "Save status" }),
-    ).toHaveClass("sys-save--compact");
+    await expect(canvasElement.querySelector(".sys-save")).toHaveClass(
+      "sys-save--compact",
+    );
+  },
+};
+export const Unavailable: Story = {
+  args: {
+    state: "failed",
+    failure: "project-unavailable",
+    reason: "The project file is damaged.",
+    action: { kind: "attention", run: fn() },
+  },
+  play: async ({ canvasElement }) => {
+    await expect(light(canvasElement)).toHaveAccessibleName(
+      "Project can't be saved",
+    );
+  },
+};
+export const PopoverOpen: Story = {
+  args: {
+    state: "failed",
+    failure: "unreadable",
+    action: { kind: "retry", run: fn() },
+    onDownload: fn(),
+  },
+  play: async ({ args, canvasElement }) => {
+    await userEvent.click(light(canvasElement));
+    const dialog = within(document.body).getByRole("dialog");
+    await expect(dialog).toHaveAccessibleName("Save failed");
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Download a copy" }),
+    );
+    await expect(args.onDownload).toHaveBeenCalledOnce();
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Retry" }),
+    );
+    await expect(args.action?.run).toHaveBeenCalledOnce();
   },
 };

@@ -34,6 +34,33 @@ const GUEST_EDIT_CONTROLS = ["Undo", "Redo"];
 const EDITORS = ROLES.filter((role) => role.id === "editor");
 const READERS = ROLES.filter((role) => role.id !== "editor");
 
+describe("project unavailable title", () => {
+  it("marks the header when the project cannot be saved, and only then", () => {
+    const { container, again } = setup({
+      save: {
+        state: "failed",
+        failure: "project-unavailable",
+        reason: "Missing.",
+      },
+    });
+    const bar = () => container.querySelector(".sys-app-header");
+    expect(bar()).toHaveAttribute("data-project-unavailable");
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+      "Episode 14",
+    );
+    again({ save: { state: "failed", failure: "unreadable" } });
+    expect(bar()).not.toHaveAttribute("data-project-unavailable");
+  });
+
+  it("dims the title with a text token, not opacity", () => {
+    const css = systemCss();
+    const rule =
+      /\.sys-app-header\[data-project-unavailable\][^{]*\{([^}]*)\}/.exec(css);
+    expect(rule?.[1]).toContain("var(--color-text-secondary)");
+    expect(rule?.[1]).not.toContain("opacity");
+  });
+});
+
 describe("AppHeader as a guest", () => {
   it.each(ROLES)(
     "$id: Role chip, version and no project menu",

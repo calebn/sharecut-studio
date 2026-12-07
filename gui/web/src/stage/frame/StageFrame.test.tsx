@@ -53,9 +53,7 @@ function mount() {
 }
 
 function saveDot(header: HTMLElement) {
-  return within(header)
-    .getAllByRole("status")
-    .find((el) => el.classList.contains("sys-save")) as HTMLElement;
+  return header.querySelector(".sys-save") as HTMLElement;
 }
 
 function bar() {
@@ -176,8 +174,6 @@ describe("StageFrame header", () => {
   });
 
   it.each([
-    ["view", "a live link", ["view"], /^Saved$/],
-    ["comment", "a live link", ["comment"], /^Saved$/],
     ["edit", "a live link", ["edit"], /^Saved$/],
     ["view", "a saved copy", null, /Saved copy.*read-only/],
     ["comment", "a saved copy", null, /Saved copy.*read-only/],
@@ -197,13 +193,34 @@ describe("StageFrame header", () => {
     },
   );
 
-  it("keeps the Save dot in the phone header for a guest", async () => {
+  it.each([
+    ["view", ["view"]],
+    ["comment", ["comment"]],
+  ] as const)(
+    "leaves the Save dot out for a %s guest while saved",
+    async (guestMode, caps) => {
+      useDawStore.getState().hydrate("share:tok-s5", minimalProject(), null);
+      useDawStore.setState({
+        guestMode,
+        stage: "review",
+        shareCapabilities: [...caps],
+      });
+      mount();
+      const header = first(screen.getAllByRole("banner"));
+      await waitFor(() =>
+        expect(within(header).getAllByRole("button").length).toBeGreaterThan(0),
+      );
+      expect(saveDot(header)).toBeNull();
+    },
+  );
+
+  it("keeps the Save dot in the phone header for an editing guest", async () => {
     stubMatchMedia(true);
     useDawStore.getState().hydrate("share:tok-s5", minimalProject(), null);
     useDawStore.setState({
-      guestMode: "comment",
+      guestMode: "edit",
       stage: "review",
-      shareCapabilities: ["comment"],
+      shareCapabilities: ["edit"],
     });
     mount();
     expect(document.querySelector(".stage-frame--phone")).not.toBeNull();

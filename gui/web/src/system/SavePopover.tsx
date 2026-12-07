@@ -1,0 +1,206 @@
+import { isTauri } from "@tauri-apps/api/core";
+import { type RefObject, useRef, useState } from "react";
+import { storageSentence } from "../state/storageHealth";
+import { Button } from "../ui/Button";
+import { Dialog } from "../ui/Dialog";
+import { InlineError } from "../ui/InlineError";
+import { SAVED_COPY_TEXT, type SaveIndicatorProps } from "./SaveIndicator";
+
+export type SavePopoverProps = SaveIndicatorProps & {
+  open: boolean;
+  onClose: () => void;
+  triggerRef: RefObject<HTMLElement | null>;
+  panelId: string;
+};
+
+const JUST_NOW_MS = 60_000;
+
+const COPY_NOTE =
+  "A copy of the project file as last saved: your edits, not the audio.";
+
+function changes(count: number): string {
+  return count === 1 ? "1 change" : `${count} changes`;
+}
+
+function words(props: SaveIndicatorProps): { title: string; body: string } {
+  const count = props.waiting ?? 0;
+  switch (props.state) {
+    case "saved": {
+      const recent =
+        props.savedAtMs !== undefined &&
+        Date.now() - props.savedAtMs <= JUST_NOW_MS;
+      return {
+        title: recent ? "Saved just now" : "All changes saved",
+        body: "Your changes are saved in the project file.",
+      };
+    }
+    case "saving":
+      return {
+        title: "Saving",
+        body: "Your latest change is on its way to the project file.",
+      };
+    case "offline":
+    case "waiting": {
+      const to = props.state === "waiting" ? "reach the host" : "send";
+      return {
+        title: "Not saved yet",
+        body: count
+          ? count === 1
+            ? `1 change is waiting to ${to}. It is kept on this device and sends on its own.`
+            : `${count} changes are waiting to ${to}. They are kept on this device and send on their own.`
+          : "Your changes are kept on this device and send on their own.",
+      };
+    }
+    case "away": {
+      const lead =
+        props.cause === "device"
+          ? "You're offline."
+          : "The host can't be reached.";
+      const kept = count
+        ? ` ${changes(count)} ${count === 1 ? "is" : "are"} kept on this device.`
+        : "";
+      return {
+        title: "Not saved yet",
+        body: `${lead}${kept} This page keeps trying.`,
+      };
+    }
+    case "unreachable":
+      return {
+        title: "Saved copy",
+        body: count
+          ? `${SAVED_COPY_TEXT} ${changes(count)} ${count === 1 ? "is" : "are"} waiting to send.`
+          : SAVED_COPY_TEXT,
+      };
+    case "unkept":
+      return {
+        title: "Not kept on this device",
+        body: storageSentence(props.storageCause ?? "blocked"),
+      };
+    case "failed":
+      if (props.failure === "project-unavailable") {
+        return {
+          title: "Project can't be saved",
+          body: `The project file is missing or damaged, so nothing can be saved.${props.reason ? ` ${props.reason}` : ""}`,
+        };
+      }
+      if (props.failure === "unreadable") {
+        return {
+          title: "Save failed",
+          body: "The changes kept on this device can't be read. Retry reads them again.",
+        };
+      }
+      return {
+        title: "Not saved yet",
+        body: `We can't tell if your last change was saved.${
+          props.kept
+            ? " It is kept on this device. Retry sends it again."
+            : " Needs attention shows what to check."
+        }`,
+      };
+  }
+}
+
+function offersCopy(props: SaveIndicatorProps): boolean {
+  switch (props.state) {
+    case "saved":
+    case "saving":
+    case "offline":
+      return true;
+    case "failed":
+      return props.failure !== "project-unavailable";
+    default:
+      return false;
+  }
+}
+
+function copyNotes(props: SaveIndicatorProps, desktop: boolean): string[] {
+  const notes = [COPY_NOTE];
+  if (props.waiting) {
+    notes.push(
+      `${changes(props.waiting)} waiting to send ${props.waiting === 1 ? "is" : "are"} not in this copy.`,
+    );
+  }
+  if (props.state === "failed" && props.failure === "unknown") {
+    notes.push("Your last change may not be in this copy.");
+  }
+  notes.push(
+    desktop
+      ? "Copy it somewhere safe to keep this version."
+      : "To use it, put it in the episode folder as episode.sharecut.",
+  );
+  return notes;
+}
+
+export function SavePopover({
+  open,
+  onClose,
+  triggerRef,
+  panelId,
+  ...props
+}: SavePopoverProps) {
+  const firstRef = useRef<HTMLButtonElement>(null);
+  const [error, setError] = useState<string | null>(null);
+  const desktop = isTauri();
+  const { title, body } = words(props);
+  const { action } = props;
+  const onDownload = offersCopy(props) ? props.onDownload : undefined;
+
+  const runAction = () => {
+    if (!action) return;
+    onClose();
+    action.run();
+  };
+  const download = async () => {
+    setError(null);
+    try {
+      await onDownload?.();
+    } catch {
+      setError(
+        `${desktop ? "Couldn't show the project file." : "Couldn't copy the project file."} Your changes are still kept on this device.`,
+      );
+    }
+  };
+
+  return (
+    <Dialog
+      outsideDismissal="preserve-focus"
+      open={open}
+      onClose={onClose}
+      title={title}
+      panelId={panelId}
+      initialFocusRef={firstRef}
+      panelClassName="sys-save-popover"
+      anchor={{
+        reason: "The save details stay beside the light they explain.",
+        ref: triggerRef,
+      }}
+    >
+      <p>{body}</p>
+      {onDownload
+        ? copyNotes(props, desktop).map((note) => (
+            <p key={note} className="sys-save-popover-note">
+              {note}
+            </p>
+          ))
+        : null}
+      <InlineError message={error} origin="state" />
+      {action || onDownload ? (
+        <div className="sys-save-popover-actions">
+          {action ? (
+            <Button ref={firstRef} onClick={runAction}>
+              {action.kind === "retry" ? "Retry" : "Open Needs attention"}
+            </Button>
+          ) : null}
+          {onDownload ? (
+            <Button
+              ref={action ? undefined : firstRef}
+              onClick={() => void download()}
+            >
+              {desktop ? "Show the project file" : "Download a copy"}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+    </Dialog>
+  );
+}
