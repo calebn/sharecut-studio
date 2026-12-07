@@ -296,7 +296,7 @@ old build before the layout fix. Eight beta-story coverage-policy tests pass.
     playhead as icon buttons in the Script header, above the text
     (`system/ScriptPane.tsx`, passed `onFind` by `stage/edit/script/ScriptHost.tsx`);
     the phone Edit bar has no search or eye.
-  Header and Stage menu (found while writing the fold-trigger spec):
+  Header and Stage menu:
   - design-system 4.1 says Invite is hidden for Viewer and Commenter, but the
     code hides it for every guest link (`rightGivesWay` in `system/AppHeader.tsx`).
   - On a phone Editor link with a Player bar, Undo and Redo sit in the Player,

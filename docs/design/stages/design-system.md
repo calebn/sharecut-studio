@@ -38,7 +38,7 @@ The rules behind every decision below:
 ### 1.3 Switching
 
 - **Desktop and tablet:** the Stage bar is a segmented control centered in the App header (it sits to the right of centre only when the header is too tight to keep the project name readable). Click a stage or press Mod+1 to Mod+5. Clicking the active stage scrolls it to the playhead.
-- **Phone:** the Stage bar is the bottom tab bar (56 px plus the safe area). The phone does not swap it for a toolbar: free switching (Caleb 22:25Z) beats the Photos-style toolbar swap. The one case where it is not drawn is a short frame (spec-edit.md, SCR-PHONE-TIMELINE), where the header's Stage menu replaces it. The menu lists the same stages in the same order, with the same role gate and badges, so every stage stays one menu choice away.
+- **Phone:** the Stage bar is the bottom tab bar (56 px plus the safe area). The phone does not swap it for a toolbar: free switching (Caleb 22:25Z) beats the Photos-style toolbar swap. The one case where it is not drawn is a short frame (spec-edit.md, SCR-PHONE-TIMELINE), where the header's Stage menu replaces it. The menu lists the same stages in the same order, with the same role gate and badges.
 - **Deep links between stages** (each lands with the object selected):
   - E or the Edit-stage icon on a Decision card opens Edit, zoomed to that item.
   - Each fix button on a Readiness row opens that item in its stage.
@@ -98,7 +98,7 @@ Storybook. Shared elements live under `System/<Element>`. Stage compositions liv
   - Left: the Project menu button (wordmark symbol 20 px and the title, truncated last), the Save indicator, then Undo and Redo.
   - Center (desktop and tablet): the Stage bar.
   - Right: presence avatars (Person, 24 px, up to 3 then "+N"), Invite (`user-plus`) and the palette (`search`).
-  - No other buttons, except Appearance (`sun-moon`) on a guest header, which has no Project menu. People, Invite and the palette (and a guest's Appearance) move into one menu after the host header's Undo and Redo when the header is 20 rem wide or narrower, when the frame is short, or when the link is an Editor on a phone. The menu is the More (`ellipsis`) button, or the Stage menu on a phone's short frame (spec-edit.md, SCR-PHONE-TIMELINE; spec-review-deliver.md, guest review).
+  - No other buttons, except Appearance (`sun-moon`) on a guest header, which has no Project menu. People, Invite and Search (and a guest's Appearance) move into one menu after the host header's Undo and Redo when the header is 20 rem wide or narrower, when the frame is short, or when the link is an Editor on a phone. The menu is the More (`ellipsis`) button, or the Stage menu on a phone's short frame (spec-edit.md, SCR-PHONE-TIMELINE; spec-review-deliver.md, guest review).
 - States: host, guest (the title gets a second line with the version and a Role chip; Invite is hidden for Viewer and Commenter), offline, loading (renders at once with the known title).
 - Used: SCR-SHELL-DESKTOP, SCR-SHELL-TABLET, SCR-PHONE-*, SCR-GUEST-*, SCR-REC-ROOM-* (guest form with no Stage bar).
 - Replaces: App header (edit), the rdp Stage-bar header with its "more" button, the rdp 56 px guest header, the Record room header.
