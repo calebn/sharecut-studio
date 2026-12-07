@@ -289,6 +289,15 @@ def _pick_winner(
     return pair["track_a"] if total_a > total_b else pair["track_b"]
 
 
+def _populate_pair_metadata(project: EpisodeProject, pair: dict[str, Any]) -> None:
+    for side in ("a", "b"):
+        w = pair_word(project, pair_word_key(pair, side))
+        if w is not None:
+            pair[f"confidence_{side}"] = _word_confidence(w)
+            pair.setdefault(f"end_{side}", w.end)
+            pair.setdefault(f"start_{side}", w.start)
+
+
 def run_cross_track_sync(
     project: EpisodeProject,
     ctx: TranscriptContext,
@@ -309,7 +318,13 @@ def run_cross_track_sync(
     rows = compute_word_audibility_map(
         project, policy=pol, progress=progress, caches=caches, defaults=defaults
     )
-    report = overlap_duplicate_report(project, policy=pol, audibility=rows, defaults=defaults)
+    report = overlap_duplicate_report(
+        project,
+        policy=pol,
+        audibility=rows,
+        include_suppressed_bleed=True,
+        defaults=defaults,
+    )
     bleed_pairs = {frozenset((p.source_track_id, p.bleed_track_id)) for p in caches.echo_pairs()}
     cfg = ctx.cross_track
 
@@ -332,14 +347,7 @@ def run_cross_track_sync(
         progress=progress,
     ) as task:
         for idx, pair in enumerate(candidates):
-            if (wa := pair_word(project, pair_word_key(pair, "a"))) is not None:
-                pair["confidence_a"] = _word_confidence(wa)
-                pair.setdefault("end_a", wa.end)
-                pair.setdefault("start_a", wa.start)
-            if (wb := pair_word(project, pair_word_key(pair, "b"))) is not None:
-                pair["confidence_b"] = _word_confidence(wb)
-                pair.setdefault("end_b", wb.end)
-                pair.setdefault("start_b", wb.start)
+            _populate_pair_metadata(project, pair)
 
             sim = _text_similarity(
                 pair["text_a"],
@@ -424,11 +432,15 @@ def _bleed_stats(project: EpisodeProject) -> tuple[int, float]:
     total = 0
     for tr in project.transcripts:
         for w in tr.words:
+            if w.ignored:
+                continue
+            if w.audibility_status == "bleed":
+                bleed += 1
+                total += 1
+                continue
             if w.suppressed:
                 continue
             total += 1
-            if w.audibility_status == "bleed":
-                bleed += 1
     ratio = bleed / total if total else 0.0
     return bleed, ratio
 
@@ -489,7 +501,7 @@ def run_precorrect_transcript(
     context: TranscriptContext | None = None,
     defaults: EffectiveConfig,
 ) -> PrecorrectResult:
-    ctx = context or load_transcript_context(project.workspace_path())
+    ctx = context or load_transcript_context(project.workspace_path(), defaults=defaults)
     result = PrecorrectResult()
 
     with resolve_progress_task(

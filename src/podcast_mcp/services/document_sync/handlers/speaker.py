@@ -35,7 +35,7 @@ def label_speaker_window(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str
     track_id = str(p["track_id"])
     start_sec = float(p["start_sec"])
     end_sec = float(p["end_sec"])
-    ctx = load_transcript_context(ws.project.workspace_path())
+    ctx = load_transcript_context(ws.project.workspace_path(), defaults=ws.effective_config())
     backend = resolve_speaker_backend()
 
     def mutate(project: EpisodeProject) -> SpeakerLabelResult:

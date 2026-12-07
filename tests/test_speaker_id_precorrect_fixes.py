@@ -561,3 +561,147 @@ def test_precorrect_reuse_bumps_algo_version_and_stamps_auto_mode_speaker_inputs
     summary2 = steps.precorrect_transcript(proj, defaults)
     assert calls == [1]
     assert not summary2.startswith(precorrect_reuse.REUSE_PREFIX)
+
+
+def test_reconcile_to_precorrect_auto_speaker_id_unsuppresses_false_positive_bleed(
+    tmp_path: Path,
+) -> None:
+    """End-to-end #5629: reconcile -> precorrect honors defaults speaker_id and restores own speech."""
+    from podcast_mcp.edits.transcript_reconcile import run_reconciliation
+    from podcast_mcp.engines.bleed_echo import EchoPairProfile
+
+    sr = 16000
+    raw = tmp_path / "raw"
+    # Host raw: 0..4s own (125Hz), 4..6s guest bleed (280Hz quiet), 6..8s own (125Hz).
+    host_raw = np.concatenate(
+        [
+            _harmonic_voice(4.0, 125.0, sample_rate=sr, amp=0.35),
+            _harmonic_voice(2.0, 280.0, sample_rate=sr, amp=0.04),
+            _harmonic_voice(2.0, 125.0, sample_rate=sr, amp=0.35),
+        ]
+    )
+    # Guest raw: 0..4s silent, 4..8s guest voice (280Hz) so stems induce bleed on 4..8s.
+    guest_raw = np.concatenate(
+        [
+            np.zeros(int(4.0 * sr), dtype=np.float32),
+            _harmonic_voice(4.0, 280.0, sample_rate=sr, amp=0.35),
+        ]
+    )
+    _write_pcm16_wav(raw / "host.wav", host_raw, sr)
+    _write_pcm16_wav(raw / "guest.wav", guest_raw, sr)
+
+    proj = EpisodeProject.create("e2e_5629", str(tmp_path))
+    proj.ensure_dirs()
+    proj.tracks = [
+        Track(
+            id="host",
+            label="Host",
+            role=TrackRole.DIALOGUE,
+            media=MediaAsset(path="raw/host.wav", duration_sec=8.0),
+        ),
+        Track(
+            id="guest",
+            label="Guest",
+            role=TrackRole.DIALOGUE,
+            media=MediaAsset(path="raw/guest.wav", duration_sec=8.0),
+        ),
+    ]
+    proj.clips = [
+        Clip(id="ch", track_id="host", source_start=0.0, source_end=8.0, timeline_start=0.0),
+        Clip(id="cg", track_id="guest", source_start=0.0, source_end=8.0, timeline_start=0.0),
+    ]
+    # Rendered host stem is quiet over 4..8s so reconcile flags both true_bleed (4.2..5.5) and
+    # false_positive_own (6.2..7.5) as bleed, while speaker_id reads raw/host.wav.
+    host_stem = np.concatenate(
+        [
+            _harmonic_voice(4.0, 125.0, sample_rate=sr, amp=0.35),
+            _harmonic_voice(4.0, 280.0, sample_rate=sr, amp=0.02),
+        ]
+    )
+    _write_pcm16_wav(proj.artifacts_dir() / "tracks" / "host.wav", host_stem, sr)
+    _write_pcm16_wav(proj.artifacts_dir() / "tracks" / "guest.wav", guest_raw, sr)
+
+    defaults = load_defaults()
+    defaults["analysis"]["speaker_id"] = {
+        "mode": "auto",
+        "bleed_word_threshold": 2,
+        "bleed_ratio_threshold": 0.99,
+        "min_enrollment_sec": 2.0,
+        "min_margin": 0.1,
+        "sample_rate": sr,
+    }
+    for tid in ("host", "guest"):
+        write_stem_hash(proj, tid, defaults=defaults)
+
+    proj.transcripts = [
+        Transcript(
+            track_id="host",
+            words=[
+                TranscriptWord(text="intro_one", start=0.2, end=1.8, confidence=0.95),
+                TranscriptWord(text="intro_two", start=2.0, end=3.6, confidence=0.95),
+                TranscriptWord(text="true_bleed", start=4.2, end=5.5, confidence=0.90),
+                TranscriptWord(text="false_pos", start=6.2, end=7.5, confidence=0.90),
+            ],
+        ),
+        Transcript(
+            track_id="guest",
+            words=[
+                TranscriptWord(text="guest_talk", start=4.2, end=5.8, confidence=0.95),
+                TranscriptWord(text="guest_late", start=6.0, end=7.8, confidence=0.95),
+            ],
+        ),
+    ]
+    save_project(proj, tmp_path / "episode.sharecut")
+    proj = load_project(tmp_path / "episode.sharecut")
+
+    with patch(
+        "podcast_mcp.engines.pcm_cache.TrackRmsCacheSet.echo_pairs",
+        new=lambda _self: [
+            EchoPairProfile(
+                source_track_id="guest",
+                bleed_track_id="host",
+                span_start=0.0,
+                span_end=8.0,
+                dominated_frames=100,
+                copy_frames=50,
+                consistent_frames=40,
+                lag_ms=0.0,
+                level_db=-18.0,
+                examples=(4.5,),
+                null_runs=8,
+                null_copy_rate=0.05,
+                null_consistent_rate=0.02,
+            )
+        ],
+    ):
+        reconcile_out = run_reconciliation(proj, dry_run=False, defaults=defaults)
+        assert reconcile_out["suppress_count"] == 2
+        host_words = proj.transcript_for_track("host").words
+        assert host_words[2].suppressed is True
+        assert host_words[2].audibility_status == "bleed"
+        assert host_words[3].suppressed is True
+        assert host_words[3].audibility_status == "bleed"
+
+        with patch(
+            "podcast_mcp.engines.speaker_id.resolve_speaker_backend",
+            return_value=_RecordingSpectralBackend(),
+        ):
+            pre_res = transcript_precorrect.run_precorrect_transcript(
+                proj,
+                dry_run=False,
+                policy=AnalysisPolicy.from_defaults(defaults),
+                defaults=defaults,
+            )
+
+    assert pre_res.speaker_ran is True
+    assert pre_res.report["speaker_attribution"]["attributions_changed"] == 2
+    host_words = proj.transcript_for_track("host").words
+    # True bleed stays suppressed and is attributed to guest.
+    assert host_words[2].suppressed is True
+    assert host_words[2].audibility_status == "bleed"
+    assert host_words[2].speaker_match_track == "guest"
+    # False-positive bleed confirmed as host's own voice is restored.
+    assert host_words[3].suppressed is False
+    assert host_words[3].audibility_status == "audible"
+    assert host_words[3].dominant_track is None
+    assert host_words[3].speaker_match_track == "host"

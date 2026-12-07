@@ -15,9 +15,10 @@ Reconcile tags bleed by **which mic is louder** (RMS dominance). Same-room recor
 
 ## When precorrect runs speaker pass
 
-- `analysis.speaker_id.mode: auto` (default) when bleed count/ratio exceeds thresholds **or** cross-track sync produces `low_similarity` deferrals
+- `analysis.speaker_id.mode: auto` (default) when reconciled bleed count/ratio (`audibility_status == "bleed"`, whether `suppressed` is true or false) exceeds thresholds **or** cross-track sync produces `low_similarity` deferrals
 - `mode: always` forces the pass
 - `mode: never` — skip entirely; precorrect emits a skip message
+- Effective `pipeline.yaml` `analysis.speaker_id` settings are honored unless overridden by `show_glossary.yaml` / `transcript_context.yaml`; when embeddings confirm high-confidence `role == "own"` on a reconciled `"bleed"` word (not `ignored` or `audibility_locked`), attribution unsuppresses it and sets `audibility_status: "audible"` and `dominant_track: null`
 
 ## Ask for speaker count (interactive)
 

@@ -22,6 +22,7 @@ from podcast_mcp.engines.speaker_id_audio import (
     ENROLL_CHUNK_MIN_SEC,
     MIN_EMBED_SEC,
     _WavWindowReader,
+    attribution_word_update,
     collect_enrollment_chunks,
     decode_window_bounds,
     plan_enrollment_chunks,
@@ -1228,8 +1229,6 @@ def run_speaker_attribution(
                 continue
             scored.append(ws.to_dict())
             role, _ = _classify_role(ws, track_id, cfg)
-            if role != "bleed":
-                continue
             tr = (
                 project.transcript_by_key((track_id, source_id))
                 if source_id is not None
@@ -1238,23 +1237,22 @@ def run_speaker_attribution(
             if not tr or word_idx >= len(tr.words):
                 continue
             w = tr.words[word_idx]
+            score_key = (
+                (ws.best_identity or track_id) if role == "own" else (ws.best_identity or "")
+            )
+            update = attribution_word_update(
+                w,
+                track_id=track_id,
+                best_track_id=ws.best_track_id,
+                match_score=ws.scores.get(score_key, 0.0),
+                role=role,
+                auto_suppress=cfg.auto_suppress,
+            )
+            if update is None:
+                continue
             would_change += 1
             if not dry_run:
-                set_word(
-                    tr,
-                    word_idx,
-                    w.model_copy(
-                        update={
-                            "speaker_match_track": ws.best_track_id,
-                            "speaker_match_score": round(
-                                ws.scores.get(ws.best_identity or "", 0), 4
-                            ),
-                            "suppressed": w.resolve_auto_suppression(
-                                cfg.auto_suppress or w.suppressed
-                            ),
-                        }
-                    ),
-                )
+                set_word(tr, word_idx, w.model_copy(update=update))
                 changed += 1
 
             if (idx + 1) % 50 == 0:

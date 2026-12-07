@@ -31,6 +31,30 @@ class _ClockWord:
     end: float
 
 
+def _word_excluded(
+    w: TranscriptWord,
+    key: WordKey,
+    is_suppressed: Callable[[WordKey], bool] | None,
+    include_suppressed_bleed: bool,
+) -> bool:
+    """Whether ``w`` should be left out of overlap pairs.
+
+    An explicit ``is_suppressed`` callback (e.g. reconcile's acoustic verdict) decides on
+    its own. Otherwise ``ignored`` words are always excluded, and stored ``suppressed``
+    words are excluded unless ``include_suppressed_bleed`` asks to keep unlocked
+    reconciled ``bleed`` words visible (e.g. for cross-track precorrect).
+    """
+    if is_suppressed is not None:
+        return is_suppressed(key)
+    if w.ignored:
+        return True
+    if not w.suppressed:
+        return False
+    return not (
+        include_suppressed_bleed and w.audibility_status == "bleed" and not w.audibility_locked
+    )
+
+
 def overlap_duplicate_report(
     project: EpisodeProject,
     *,
@@ -40,19 +64,20 @@ def overlap_duplicate_report(
     progress: ProgressReporter | None = None,
     audibility: list[dict[str, Any]] | None = None,
     is_suppressed: Callable[[WordKey], bool] | None = None,
+    include_suppressed_bleed: bool = False,
     defaults: EffectiveConfig,
 ) -> dict[str, Any]:
     """Read-only: time-overlapping word pairs across tracks with text match hints.
 
     ``audibility`` is this project's ``compute_word_audibility_map`` when the caller already
     has it. ``is_suppressed(word_key)`` says which words to leave out of the pairs; the
-    default reads each word's stored ``suppressed`` flag, and reconcile passes its own
+    default reads each word's stored ``suppressed`` flag (keeping unlocked reconciled
+    ``bleed`` words when ``include_suppressed_bleed=True``), and reconcile passes its own
     acoustic verdict so the pairs reflect the state it is about to write.
 
     Every recording placed on a lane takes part, each word named by its ``WordKey``
     (``source_a``/``source_b`` with ``word_index_a``/``word_index_b``) and compared on
-    the session clock (``session_start_a``/``session_start_b``), since two takes on
-    one lane each have their own source clock (#1470).
+    the session clock (``session_start_a``/``session_start_b``).
     """
     pol = policy or AnalysisPolicy.from_defaults(defaults=defaults)
     rows = (
@@ -67,8 +92,7 @@ def overlap_duplicate_report(
         words = by_track.setdefault(tr.track_id, [])
         for i, w in enumerate(tr.words):
             key = transcript_word_key(tr, i)
-            suppressed = w.suppressed if is_suppressed is None else is_suppressed(key)
-            if suppressed:
+            if _word_excluded(w, key, is_suppressed, include_suppressed_bleed):
                 continue
             span = lane.session_span(w.start, w.end)
             if span is None:

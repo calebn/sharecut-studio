@@ -11,7 +11,7 @@ import yaml
 from filelock import FileLock
 from typing_extensions import TypedDict
 
-from podcast_mcp.config.defaults import defaults_dir
+from podcast_mcp.config.defaults import defaults_dir, load_defaults
 from podcast_mcp.engines.asr_timing import DEFAULT_MAX_WORD_DURATION_SEC
 from podcast_mcp.util.atomic_json import write_text_atomic
 from podcast_mcp.util.dicts import deep_merge
@@ -289,7 +289,13 @@ def _parse_speaker_id(raw: dict[str, Any] | None) -> SpeakerIdConfig:
 
 def context_from_dict(data: dict[str, Any]) -> TranscriptContext:
     analysis = data.get("analysis") or {}
-    speaker_raw = analysis.get("speaker_id") or data.get("speaker_id") or {}
+    nested_speaker = analysis.get("speaker_id")
+    top_speaker = data.get("speaker_id")
+    speaker_raw: dict[str, Any] = (
+        dict(nested_speaker) if isinstance(nested_speaker, Mapping) else {}
+    )
+    if isinstance(top_speaker, Mapping):
+        speaker_raw = deep_merge(speaker_raw, dict(top_speaker), skip_private=False)
     return TranscriptContext(
         show_title=data.get("show_title"),
         languages=list(data.get("languages") or ["en"]),
@@ -423,8 +429,23 @@ def context_to_dict(ctx: TranscriptContext) -> TranscriptContextView:
     }
 
 
-def load_transcript_context(workspace: Path) -> TranscriptContext:
+def load_transcript_context(
+    workspace: Path,
+    *,
+    defaults: Mapping[str, Any] | None = None,
+) -> TranscriptContext:
+    """Load layered transcript context: glossary defaults, pipeline speaker_id, show, episode."""
     merged: dict[str, Any] = _load_yaml(_GLOBAL_DEFAULTS_PATH)
+    effective = load_defaults() if defaults is None else defaults
+    analysis_cfg = effective.get("analysis")
+    if isinstance(analysis_cfg, Mapping):
+        speaker_cfg = analysis_cfg.get("speaker_id")
+        if isinstance(speaker_cfg, Mapping):
+            merged = deep_merge(
+                merged,
+                {"analysis": {"speaker_id": dict(speaker_cfg)}},
+                skip_private=False,
+            )
     show_path = workspace / "show_glossary.yaml"
     # Context YAML keeps `_`-prefixed keys (e.g. free-form `transcribe` extras).
     merged = deep_merge(merged, _load_yaml(show_path), skip_private=False)
