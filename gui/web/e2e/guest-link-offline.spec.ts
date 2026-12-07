@@ -161,7 +161,10 @@ for (const size of SIZES) {
         await expect(guest.locator(".stage-frame--guest")).toBeVisible();
         const savedCopy = guest.locator(".sys-save--unreachable");
         await expect(savedCopy).toBeVisible();
-        await expect(savedCopy).toHaveAttribute("title", /^Saved copy/);
+        await expect(savedCopy.locator(".sys-save-btn")).toHaveAttribute(
+          "title",
+          /^Saved copy/,
+        );
         await expect(guest.locator("main h1")).toHaveCount(0);
         // The studio's own first read fails too, with no connection: its
         // region says so in the page cover's words, over the saved copy.
