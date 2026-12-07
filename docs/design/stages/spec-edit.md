@@ -762,7 +762,7 @@ Rules. Cut always removes audio and is drawn as struck text plus a hatched wavef
 - **Fate:** replace with Edit stage, waveform surface.
 - **Spec (390 × 844):**
   - Header 44 px: title (truncates), save dot, Undo, Redo, avatars, search.
-  - Header 20 rem wide or narrower (a 320 px phone at default text; a 390 px phone at 150 % or 200 % text): people, Invite and Search leave the header and become rows of one menu after Undo and Redo, Search reading "Search commands and people". The menu is a More (ellipsis) button; where the header already holds the Stage menu, the rows come after the stage entries in that menu instead. The Project menu stays in the header.
+  - Header 20 rem wide or narrower (a 320 px phone at default text; a 390 px phone at 125 % text or more): people, Invite and Search leave the header and become rows of one menu after the host header's Undo and Redo (a guest's Redo folds into the menu), Search reading "Search commands and people". The menu is a More (ellipsis) button; where the header already holds the Stage menu, the rows come after the stage entries in that menu instead. The Project menu stays in the header.
   - Edit sub-bar 44 px: surface switch segmented (waveform icon / text icon, 2 × 56 px) centered; left: scope of zoom "Fit" icon; right: mixer icon (Mix sheet) and eye.
   - Overview strip 16 px, ruler 24 px, marker lane 24 px.
   - Lanes fill the remaining height (2 tracks: about 230 px each), header column 56 px.
