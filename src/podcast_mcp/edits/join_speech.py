@@ -16,7 +16,11 @@ from typing import Any, Literal
 
 import numpy as np
 
-from podcast_mcp.edits.audio_cache import track_level_profile
+from podcast_mcp.edits.audio_cache import (
+    load_composited_window,
+    source_gate_fill_path,
+    track_level_profile,
+)
 from podcast_mcp.engines.align import AudioWindowUnavailableError, load_mono_window
 from podcast_mcp.engines.clips_ops import clips_for_track, splice_joins
 from podcast_mcp.models import Clip, EpisodeProject, TranscriptWord
@@ -235,6 +239,7 @@ class _SourceReader:
         self.sample_rate = sample_rate
         self._samples = samples
         self._path = None if samples is not None else track_audio_path(project, track_id)
+        self._fill_path = None if samples is not None else source_gate_fill_path(project, track_id)
 
     def window(self, start_sec: float, end_sec: float) -> tuple[np.ndarray, float]:
         """``(samples, t0)`` for ``[start_sec, end_sec)`` of source audio."""
@@ -244,6 +249,19 @@ class _SourceReader:
             i1 = int(end_sec * self.sample_rate)
             return self._samples[i0:i1], start_sec
         assert self._path is not None
+        if self._fill_path is not None:
+            return (
+                load_composited_window(
+                    self._path,
+                    self._fill_path,
+                    start_sec=start_sec,
+                    duration_sec=end_sec - start_sec,
+                    sample_rate=self.sample_rate,
+                    antialias=True,
+                    read=load_mono_window,
+                ),
+                start_sec,
+            )
         return (
             load_mono_window(
                 self._path,

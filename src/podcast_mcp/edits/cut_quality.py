@@ -5,7 +5,13 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from podcast_mcp.config.defaults import EffectiveConfig, join_micro_fade_ms
-from podcast_mcp.edits.audio_cache import JUMP_SAMPLE_RATE, TrackAudioCache, track_level_profile
+from podcast_mcp.edits.audio_cache import (
+    JUMP_SAMPLE_RATE,
+    TrackAudioCache,
+    composited_window_rms_db,
+    source_gate_fill_path,
+    track_level_profile,
+)
 from podcast_mcp.edits.inaudible_cuts import (
     CutWordIndex,
     InaudibleCutConfig,
@@ -85,8 +91,13 @@ def measure_join_jump_db(
         path = track_audio_path(project, track_id)
     except ValueError:
         return None
-    pre = measure_window_rms_db(path, max(0.0, join_time - 0.05), join_time)
-    post = measure_window_rms_db(path, join_time, join_time + 0.05)
+    fill_path = source_gate_fill_path(project, track_id)
+    if fill_path is not None:
+        pre = composited_window_rms_db(path, fill_path, max(0.0, join_time - 0.05), join_time)
+        post = composited_window_rms_db(path, fill_path, join_time, join_time + 0.05)
+    else:
+        pre = measure_window_rms_db(path, max(0.0, join_time - 0.05), join_time)
+        post = measure_window_rms_db(path, join_time, join_time + 0.05)
     if pre is None or post is None:
         return None
     return abs(post - pre)
@@ -167,6 +178,9 @@ def _resume_edge_rms_db(
         path = track_audio_path(project, track_id)
     except ValueError:
         return None
+    fill_path = source_gate_fill_path(project, track_id)
+    if fill_path is not None:
+        return composited_window_rms_db(path, fill_path, t0, t1, floor_db=DIGITAL_SILENCE_DB)
     return measure_window_rms_db(path, t0, t1, floor_db=DIGITAL_SILENCE_DB)
 
 

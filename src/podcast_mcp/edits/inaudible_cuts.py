@@ -14,6 +14,7 @@ from podcast_mcp.config.defaults import (
     EffectiveConfig,
     join_micro_fade_ms,
 )
+from podcast_mcp.edits import audio_cache as _ac
 from podcast_mcp.edits.audio_cache import TrackAudioCache, track_level_profile
 from podcast_mcp.edits.boundary_snap import (
     clamp_bounds_to_word_margins,
@@ -660,17 +661,17 @@ def _apply_trailing_end_passes(
 ) -> tuple[float, bool, bool]:
     start, end, orig_end = bounds
     margin_sec = max(0.0, cfg.min_word_margin_ms / 1000.0)
-    trailing_extended = False
-    silence_absorbed = False
+    trailing_extended = silence_absorbed = False
     profile: LevelProfile | None = None
     try:
         if ceiling is None:
             later_word = _next_word_start_at_or_after(project, track_id, end, word_index)
             ceiling = later_word - margin_sec if later_word is not None else None
+        is_primary = _ac.is_primary_source(project, track_id, source_id)
         profile = (
-            file_level_profile(src)
-            if source_id is not None
-            else track_level_profile(project, track_id, audio_cache)
+            track_level_profile(project, track_id, audio_cache)
+            if is_primary
+            else file_level_profile(src)
         )
         end, trailing_extended = _extend_end_past_trailing_energy(
             src,
@@ -683,8 +684,7 @@ def _apply_trailing_end_passes(
         )
     except Exception as exc:
         log.debug("Could not extend trailing energy for %s: %s", track_id, exc)
-    if end <= start + 1e-4:
-        end = max(orig_end, start + 0.01)
+    end = max(orig_end, start + 0.01) if end <= start + 1e-4 else end
     if profile is not None:
         try:
             end, silence_absorbed = _absorb_trailing_silence(
@@ -700,8 +700,7 @@ def _apply_trailing_end_passes(
         except Exception as exc:
             log.debug("Could not absorb trailing silence for %s: %s", track_id, exc)
     end = _clamp_end_to_ceiling(start, end, ceiling)
-    if end <= start + 1e-4:
-        end = max(orig_end, start + 0.01)
+    end = max(orig_end, start + 0.01) if end <= start + 1e-4 else end
     return end, trailing_extended, silence_absorbed
 
 
@@ -739,10 +738,9 @@ def optimize_source_cut_range(
         )
     max_shift = cfg.max_shift_ms / 1000.0
     orig_start, orig_end = start, end
-    trailing_extended = False
-    silence_absorbed = False
+    trailing_extended = silence_absorbed = False
     src: Path | None = None
-    selected_audio_cache = audio_cache if source_id is None else None
+    selected_audio_cache: TrackAudioCache | None = None
     if enabled and mode == "vocal_transcript_guided":
         start = _nearest_word_boundary(project, track_id, start, max_shift, word_index)
         end = _nearest_word_boundary(project, track_id, end, max_shift, word_index)
@@ -753,6 +751,9 @@ def optimize_source_cut_range(
                 if source_id is not None
                 else track_audio_path(project, track_id)
             )
+            selected_audio_cache = _ac.select_source_audio_cache(
+                project, track_id, source_id, src, audio_cache
+            )
             start = _snap_boundary_to_waveform(
                 src, start, config=cfg, audio_cache=selected_audio_cache
             )
@@ -762,8 +763,7 @@ def optimize_source_cut_range(
             src = None
     start = clamp(start, max(0.0, orig_start - max_shift), orig_start + max_shift)
     end = clamp(end, max(start + 0.001, orig_end - max_shift), orig_end + max_shift)
-    if end <= start + 1e-4:
-        end = max(orig_end, start + 0.01)
+    end = max(orig_end, start + 0.01) if end <= start + 1e-4 else end
     margin_sec = max(0.0, cfg.min_word_margin_ms / 1000.0)
     next_word_ceiling: float | None = None
     if enabled and mode == "vocal_transcript_guided":

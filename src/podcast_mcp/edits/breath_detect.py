@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any, Literal
 import numpy as np
 
 from podcast_mcp.config.defaults import EffectiveConfig
-from podcast_mcp.edits.audio_cache import TrackAudioCache
+from podcast_mcp.edits.audio_cache import TrackAudioCache, track_window_reader
 from podcast_mcp.edits.inaudible_cuts import CutWordIndex
 from podcast_mcp.edits.room_model import BREATH_BELOW_SPEECH_DB
 from podcast_mcp.edits.session_air import PauseAirSkip, SessionAir, SessionSound
@@ -25,7 +25,6 @@ from podcast_mcp.util.dsp import (
 )
 from podcast_mcp.util.process import CalledProcessError
 from podcast_mcp.util.timebase import SourceSec, TimelineSec
-from podcast_mcp.util.tracks import track_audio_path
 from podcast_mcp.util.voicing import DEFAULT_PROBE_SEC, F0_MAX_HZ, F0_MIN_HZ
 from podcast_mcp.util.voicing import yin_voicing_probes_array as voicing_probes
 
@@ -672,15 +671,7 @@ def _audio_reader(
     sample_rate: int,
     audio_cache: TrackAudioCache | None,
 ) -> Callable[[float, float], np.ndarray] | None:
-    if audio_cache is not None and audio_cache.waveform.sample_rate == sample_rate:
-        return lambda start, duration: audio_cache.window(start, start + duration)
-    try:
-        path = track_audio_path(project, track_id)
-    except ValueError:
-        return None
-    return lambda start, duration: load_mono_window(
-        path, start_sec=start, duration_sec=duration, sample_rate=sample_rate
-    )
+    return track_window_reader(project, track_id, sample_rate, audio_cache, read=load_mono_window)
 
 
 def _read_evidence(

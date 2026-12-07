@@ -30,7 +30,7 @@ export const TIGHTEN_INTENSITY_PATH = "tighten.intensity";
 const MASTER_LUFS_PATH = "master.integrated_lufs";
 
 function reportsInRow(row: ReadyRowId, step: string): boolean {
-  return ROW_STEPS[row].includes(step) && !(step in RUN_WINDOW_ROW);
+  return ROW_STEPS[row].includes(step) && step !== "extract_room_tone_beds";
 }
 
 function windowRow(

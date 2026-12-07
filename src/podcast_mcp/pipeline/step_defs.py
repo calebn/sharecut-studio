@@ -72,6 +72,18 @@ STEP_DEFS: dict[str, StepMeta] = {
         enabled_by_default=True,
         noop_unless="room_tone.extract_bed",
     ),
+    "fill_gate_holes": StepMeta(
+        id="fill_gate_holes",
+        group="mix",
+        title="Fill gate holes",
+        summary=(
+            "Room tone under the digital silence a recorder's noise gate left between words: "
+            "the track's recorded bed, else comfort noise matched to its own noise."
+        ),
+        depends_on=("ingest_tracks",),
+        requires_components=("ffmpeg",),
+        param_sections=("gate_fill",),
+    ),
     "merge_transcript": StepMeta(
         id="merge_transcript",
         group="transcript",
@@ -183,18 +195,6 @@ STEP_DEFS: dict[str, StepMeta] = {
         param_sections=("tighten", "inaudible_cuts", "render"),
         enabled_by_default=True,
         noop_unless="tighten.apply_non_speech",
-    ),
-    "fill_gate_holes": StepMeta(
-        id="fill_gate_holes",
-        group="mix",
-        title="Fill gate holes",
-        summary=(
-            "Room tone under the digital silence a recorder's noise gate left between words: "
-            "the track's recorded bed, else comfort noise matched to its own noise."
-        ),
-        depends_on=("ingest_tracks",),
-        requires_components=("ffmpeg",),
-        param_sections=("gate_fill",),
     ),
     "clean_audio": StepMeta(
         id="clean_audio",

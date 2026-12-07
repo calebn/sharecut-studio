@@ -28,7 +28,7 @@ from typing import NamedTuple
 
 import numpy as np
 
-from podcast_mcp.edits.audio_cache import BandLevels, TrackAudioCache
+from podcast_mcp.edits.audio_cache import BandLevels, TrackAudioCache, composited_window_reader
 from podcast_mcp.edits.inaudible_cuts import CutWordIndex
 from podcast_mcp.edits.room_model import (
     BREATH_BELOW_SPEECH_DB,
@@ -44,6 +44,7 @@ from podcast_mcp.edits.room_model import (
 )
 from podcast_mcp.edits.word_onset import voice_end, voice_onset
 from podcast_mcp.engines.align import load_mono_window
+from podcast_mcp.engines.gate_fill import current_gate_fill_path
 from podcast_mcp.engines.lane_window import (
     CLOCK_EPS_SEC,
     Placement,
@@ -585,7 +586,10 @@ class SessionAir:
             return cache.low_band_levels if band is LOW_BAND else cache.band_levels
         if media is None:
             return None
-        return BandLevels(_file_reader(media, self.sample_rate), self.sample_rate, band)
+        origin = self._origin_track(media)
+        track = self._project.track_by_id(origin) if origin is not None else None
+        fill = current_gate_fill_path(self._project, track) if track is not None else None
+        return BandLevels(_file_reader(media, self.sample_rate, fill), self.sample_rate, band)
 
     def _speaking_union(self, pad: float = WORD_PAD_SEC) -> _Speaking:
         with self._lock:
@@ -788,7 +792,7 @@ def _overlaps(placement: Placement, lo: float, hi: float) -> bool:
     return placement.tl_start < hi and placement.tl_end > lo
 
 
-def _file_reader(media: Path, sample_rate: int) -> Callable[[float, float], np.ndarray]:
-    return lambda start, duration: load_mono_window(
-        media, start_sec=start, duration_sec=duration, sample_rate=sample_rate, antialias=True
-    )
+def _file_reader(
+    media: Path, sample_rate: int, fill_path: Path | None = None
+) -> Callable[[float, float], np.ndarray]:
+    return composited_window_reader(media, sample_rate, fill_path, read=load_mono_window)

@@ -579,7 +579,7 @@ describe("rowOutcome", () => {
     expect(rowOutcome(job, "clean")?.state).toBe("queued");
   });
 
-  it("moves from Line up tracks to Clean once, when gate fill starts", () => {
+  it("keeps Line up tracks running while gate fill runs before merge", () => {
     const job = pipelineJobSnapshot({
       status: "running",
       steps: [
@@ -588,8 +588,25 @@ describe("rowOutcome", () => {
         step("align_tracks", "ok"),
         step("require_align_accept", "ok"),
         step("extract_room_tone_beds", "ok"),
-        step("merge_transcript", "ok"),
         step("fill_gate_holes", "running"),
+      ],
+    });
+    expect(rowOutcome(job, "align")?.state).toBe("running");
+    expect(rowOutcome(job, "clean")?.state).toBe("queued");
+  });
+
+  it("moves from Line up tracks to Clean once, when clean audio starts", () => {
+    const job = pipelineJobSnapshot({
+      status: "running",
+      steps: [
+        step("ingest_tracks", "ok"),
+        step("transcribe_tracks", "ok"),
+        step("align_tracks", "ok"),
+        step("require_align_accept", "ok"),
+        step("extract_room_tone_beds", "ok"),
+        step("fill_gate_holes", "ok"),
+        step("merge_transcript", "ok"),
+        step("clean_audio", "running"),
       ],
     });
     expect(rowOutcome(job, "align")?.state).toBe("done");

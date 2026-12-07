@@ -10,11 +10,13 @@ from pathlib import Path
 import numpy as np
 
 from podcast_mcp.edits.sibilant import SibilantProfile, calibrate_sibilant_profile
+from podcast_mcp.engines.gate_fill import current_gate_fill_path
 from podcast_mcp.engines.level_profile import (
     LEVEL_FRAME_SEC,
     PROFILE_SAMPLE_RATE,
     LevelProfile,
     file_level_profile,
+    track_profile,
 )
 from podcast_mcp.engines.pcm_cache import TrackRmsCache
 from podcast_mcp.models import EpisodeProject
@@ -25,9 +27,12 @@ from podcast_mcp.util.dsp import (
     SPEECH_BAND,
     BandShape,
     frame_bands_filtered_db,
+    rms_db,
 )
+from podcast_mcp.util.fingerprint import file_stamp
+from podcast_mcp.util.media_identity import same_recording
 from podcast_mcp.util.parallel import run_parallel
-from podcast_mcp.util.process import CalledProcessError
+from podcast_mcp.util.process import CalledProcessError, SpawnUnavailableError
 from podcast_mcp.util.tracks import dialogue_track_ids, track_audio_path
 
 log = logging.getLogger(__name__)
@@ -261,6 +266,257 @@ class TrackAudioCache:
             return store[key]
 
 
+def _track_gate_fill_path(project: EpisodeProject, track_id: str) -> Path | None:
+    track = project.track_by_id(track_id)
+    if track is None:
+        return None
+    return current_gate_fill_path(project, track)
+
+
+def source_gate_fill_path(
+    project: EpisodeProject, track_id: str, source_id: str | None = None
+) -> Path | None:
+    """Active gate-fill path when ``source_id`` selects ``track_id``'s primary recording."""
+    if source_id is not None and source_id not in project.equivalent_source_ids(track_id, None):
+        return None
+    return _track_gate_fill_path(project, track_id)
+
+
+def gate_fill_path_for_recording(
+    project: EpisodeProject,
+    recording: Path,
+    track_id: str | None = None,
+) -> Path | None:
+    """Active gate-fill path for ``recording`` when it is a track's primary recording."""
+    if track_id is not None:
+        track = project.track_by_id(track_id)
+        if track is None or track.media is None or track.gate_fill is None:
+            return None
+        try:
+            if same_recording(recording, track_audio_path(project, track.id)):
+                return current_gate_fill_path(project, track)
+        except (OSError, ValueError):
+            return None
+        return None
+    for track in project.tracks:
+        if track.media is None or track.gate_fill is None:
+            continue
+        try:
+            if same_recording(recording, track_audio_path(project, track.id)):
+                fill = current_gate_fill_path(project, track)
+                if fill is not None:
+                    return fill
+        except (OSError, ValueError):
+            continue
+    return None
+
+
+def primary_gate_fill_cache(
+    project: EpisodeProject, track_id: str, path: Path
+) -> TrackAudioCache | None:
+    """Composited :class:`TrackAudioCache` when ``track_id`` has an active gate fill."""
+    fill_path = _track_gate_fill_path(project, track_id)
+    return None if fill_path is None else recording_audio_cache(path, fill_path=fill_path)
+
+
+def is_primary_source(project: EpisodeProject, track_id: str, source_id: str | None) -> bool:
+    """True when ``source_id`` refers to ``track_id``'s primary recording (or an alias)."""
+    return source_id is None or source_id in project.equivalent_source_ids(track_id, None)
+
+
+def select_source_audio_cache(
+    project: EpisodeProject,
+    track_id: str,
+    source_id: str | None,
+    src: Path,
+    audio_cache: TrackAudioCache | None = None,
+) -> TrackAudioCache | None:
+    """Audio cache for ``source_id``, compositing active primary gate fill when uncached."""
+    if not is_primary_source(project, track_id, source_id):
+        return None
+    return (
+        audio_cache if audio_cache is not None else primary_gate_fill_cache(project, track_id, src)
+    )
+
+
+def load_hires_splice_pair(
+    path: Path,
+    points: tuple[float, float],
+    *,
+    side_sec: float,
+    sample_rate: int,
+    fill_path: Path | None = None,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Load the left and right high-rate splice windows around ``points``, compositing ``fill_path``."""
+    left = load_composited_window(
+        path,
+        fill_path,
+        start_sec=max(0.0, points[0] - side_sec),
+        duration_sec=side_sec,
+        sample_rate=sample_rate,
+    )
+    right = load_composited_window(
+        path,
+        fill_path,
+        start_sec=max(0.0, points[1]),
+        duration_sec=side_sec,
+        sample_rate=sample_rate,
+    )
+    return left, right
+
+
+def composited_window_rms_db(
+    path: Path,
+    fill_path: Path,
+    start_sec: float,
+    end_sec: float,
+    *,
+    sample_rate: int = JUMP_SAMPLE_RATE,
+    floor_db: float = DIGITAL_SILENCE_DB,
+) -> float | None:
+    """Window RMS in dBFS over ``path`` summed with ``fill_path`` on the source clock."""
+    dur = end_sec - start_sec
+    if dur <= 0.005:
+        return None
+    try:
+        window = load_composited_window(
+            path,
+            fill_path,
+            start_sec=start_sec,
+            duration_sec=dur,
+            sample_rate=sample_rate,
+            antialias=True,
+        )
+    except (ValueError, CalledProcessError, SpawnUnavailableError):
+        return None
+    if window.size == 0:
+        return None
+    return rms_db(window, floor_db=floor_db)
+
+
+def track_window_reader(
+    project: EpisodeProject,
+    track_id: str,
+    sample_rate: int,
+    audio_cache: TrackAudioCache | None,
+    *,
+    antialias: bool = False,
+    read: Callable[..., np.ndarray] | None = None,
+) -> Callable[[float, float], np.ndarray] | None:
+    """Return a ``(start, duration)`` reader for ``track_id``, compositing active gate fill."""
+    if audio_cache is not None and audio_cache.waveform.sample_rate == sample_rate:
+        return lambda start, duration: audio_cache.window(start, start + duration)
+    try:
+        path = track_audio_path(project, track_id)
+    except ValueError:
+        return None
+    fill_path = _track_gate_fill_path(project, track_id)
+    return composited_window_reader(
+        path,
+        sample_rate,
+        fill_path,
+        antialias=antialias or (fill_path is not None),
+        read=read,
+    )
+
+
+def _gate_fill_cache_key(fill_path: Path | None) -> tuple[str, str, tuple[int, int]] | None:
+    if fill_path is None:
+        return None
+    return ("gate_fill", str(fill_path), file_stamp(fill_path).content)
+
+
+def composite_rms_cache(
+    path: Path,
+    fill_path: Path | None,
+    *,
+    sample_rate: int,
+    cancel_check: Callable[[], bool] | None = None,
+) -> TrackRmsCache:
+    """Decode ``path`` at ``sample_rate``, summing ``fill_path`` on the source clock when set."""
+    raw = (
+        TrackRmsCache.from_recording(path, sample_rate=sample_rate)
+        if cancel_check is None
+        else TrackRmsCache.from_recording(path, sample_rate=sample_rate, cancel_check=cancel_check)
+    )
+    if fill_path is None:
+        return raw
+    fill = (
+        TrackRmsCache.from_recording(fill_path, sample_rate=sample_rate)
+        if cancel_check is None
+        else TrackRmsCache.from_recording(
+            fill_path, sample_rate=sample_rate, cancel_check=cancel_check
+        )
+    )
+    composited = np.array(raw.samples, copy=True)
+    n = min(composited.size, fill.samples.size)
+    if n:
+        composited[:n] += fill.samples[:n]
+    composited.flags.writeable = False
+    profile = track_profile(composited, sample_rate)
+    return TrackRmsCache(samples=composited, sample_rate=sample_rate, recording_profile=profile)
+
+
+def load_composited_window(
+    path: Path,
+    fill_path: Path | None,
+    *,
+    start_sec: float,
+    duration_sec: float,
+    sample_rate: int,
+    antialias: bool = False,
+    read: Callable[..., np.ndarray] | None = None,
+) -> np.ndarray:
+    """Read a mono window from ``path`` and sum the aligned ``fill_path`` window when present."""
+    if read is None:
+        from podcast_mcp.engines.align import load_mono_window
+
+        read = load_mono_window
+
+    raw = read(
+        path,
+        start_sec=start_sec,
+        duration_sec=duration_sec,
+        sample_rate=sample_rate,
+        antialias=antialias,
+    )
+    if fill_path is None or not raw.size:
+        return raw
+    fill = read(
+        fill_path,
+        start_sec=start_sec,
+        duration_sec=duration_sec,
+        sample_rate=sample_rate,
+        antialias=antialias,
+    )
+    if not fill.size:
+        return raw
+    out = np.array(raw, copy=True)
+    n = min(out.size, fill.size)
+    out[:n] += fill[:n]
+    return out
+
+
+def composited_window_reader(
+    path: Path,
+    sample_rate: int,
+    fill_path: Path | None = None,
+    *,
+    antialias: bool = True,
+    read: Callable[..., np.ndarray] | None = None,
+) -> Callable[[float, float], np.ndarray]:
+    """Return a ``(start, duration)`` mono reader that composites ``fill_path`` when set."""
+    return lambda start, duration: load_composited_window(
+        path,
+        fill_path,
+        start_sec=start,
+        duration_sec=duration,
+        sample_rate=sample_rate,
+        antialias=antialias,
+        read=read,
+    )
+
+
 def track_level_profile(
     project: EpisodeProject,
     track_id: str,
@@ -282,6 +538,18 @@ def track_level_profile(
     if audio_cache is not None:
         return audio_cache.jump.profile if sample_rate == JUMP_SAMPLE_RATE else audio_cache.profile
     path = track_audio_path(project, track_id)
+    fill_path = _track_gate_fill_path(project, track_id)
+    if fill_path is not None:
+        return scoped_by_file(
+            "track_level_profile",
+            path,
+            (sample_rate, _gate_fill_cache_key(fill_path)),
+            lambda: (
+                composite_rms_cache(
+                    path, fill_path, sample_rate=sample_rate, cancel_check=cancel_check
+                ).profile
+            ),
+        )
     return file_level_profile(
         path,
         sample_rate=sample_rate,
@@ -313,11 +581,16 @@ def record_track_level_profiles(project: EpisodeProject) -> None:
                 log.debug("level profile not recorded for %s", track_id, exc_info=True)
 
 
-def decode_track(path: Path, *, max_workers: int | None = None) -> TrackAudioCache:
-    """Both rates of a raw recording, each decoded once per process while the file is unchanged."""
+def decode_track(
+    path: Path,
+    *,
+    max_workers: int | None = None,
+    fill_path: Path | None = None,
+) -> TrackAudioCache:
+    """Both rates of a recording (composited with ``fill_path`` when set), decoded once per process."""
     jump, waveform = run_parallel(
         [JUMP_SAMPLE_RATE, WAVEFORM_SAMPLE_RATE],
-        lambda rate: TrackRmsCache.from_recording(path, sample_rate=rate),
+        lambda rate: composite_rms_cache(path, fill_path, sample_rate=rate),
         max_workers=max_workers,
     )
     return TrackAudioCache(jump=jump, waveform=waveform)
@@ -328,11 +601,23 @@ def source_audio_cache(
 ) -> TrackAudioCache:
     from podcast_mcp.util.tracks import recording_audio_path
 
-    return recording_audio_cache(recording_audio_path(project, track_id, source_id))
+    path = recording_audio_path(project, track_id, source_id)
+    fill_path = source_gate_fill_path(project, track_id, source_id)
+    return recording_audio_cache(path, fill_path=fill_path)
 
 
-def recording_audio_cache(path: Path) -> TrackAudioCache:
-    return scoped_by_file("track_audio_cache", path, None, partial(decode_track, path))
+def recording_audio_cache(path: Path, *, fill_path: Path | None = None) -> TrackAudioCache:
+    loader = (
+        partial(decode_track, path)
+        if fill_path is None
+        else partial(decode_track, path, fill_path=fill_path)
+    )
+    return scoped_by_file(
+        "track_audio_cache",
+        path,
+        _gate_fill_cache_key(fill_path),
+        loader,
+    )
 
 
 def build_track_audio_caches(
@@ -355,8 +640,8 @@ def build_track_audio_caches(
     so a fixture/test with a nonexistent media path degrades gracefully instead
     of raising during cache construction.
     """
-    resolved: list[tuple[str, Path]] = []
-    unique_paths: dict[Path, None] = {}
+    resolved: list[tuple[str, tuple[Path, Path | None]]] = []
+    unique_pairs: dict[tuple[Path, Path | None], None] = {}
     for tid in dict.fromkeys(track_ids):
         try:
             path = track_audio_path(project, tid)
@@ -367,31 +652,38 @@ def build_track_audio_caches(
         if not is_file:
             log.debug("audio cache skipped for track %s: %s not found", tid, path)
             continue
-        resolved.append((tid, path))
-        unique_paths.setdefault(path, None)
+        key = (path, _track_gate_fill_path(project, tid))
+        resolved.append((tid, key))
+        unique_pairs.setdefault(key, None)
 
-    if not unique_paths:
+    if not unique_pairs:
         return {}
 
-    def _decode_or_none(path: Path) -> TrackAudioCache | None:
+    def _decode_or_none(pair: tuple[Path, Path | None]) -> TrackAudioCache | None:
+        path, fill_path = pair
         try:
+            loader = (
+                partial(decode_track, path, max_workers=max_workers)
+                if fill_path is None
+                else partial(decode_track, path, max_workers=max_workers, fill_path=fill_path)
+            )
             return scoped_by_file(
                 "track_audio_cache",
                 path,
-                None,
-                partial(decode_track, path, max_workers=max_workers),
+                _gate_fill_cache_key(fill_path),
+                loader,
             )
         except Exception:
             log.debug("audio cache decode failed for %s", path, exc_info=True)
             return None
 
-    paths = list(unique_paths)
+    pairs = list(unique_pairs)
     decoded = dict(
-        zip(paths, run_parallel(paths, _decode_or_none, max_workers=max_workers), strict=True)
+        zip(pairs, run_parallel(pairs, _decode_or_none, max_workers=max_workers), strict=True)
     )
     caches: dict[str, TrackAudioCache] = {}
-    for tid, path in resolved:
-        cache = decoded[path]
+    for tid, key in resolved:
+        cache = decoded[key]
         if cache is not None:
             tr = project.transcript_for_track(tid)
             words = (

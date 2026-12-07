@@ -619,10 +619,9 @@ def complete_effect_acoustics(
     source_caches: dict[Path, TrackAudioCache] = {}
 
     def recording_cache(recording: Path) -> TrackAudioCache:
-        cache = source_caches.get(recording)
-        if cache is None:
-            cache = source_caches[recording] = recording_audio_cache(recording)
-        return cache
+        return windowed_source_cache.cached_recording(
+            project, recording, source_caches, recording_audio_cache
+        )
 
     join_subjects: dict[str, tuple[str, float, Path, float, float] | None] = {}
     join_scored: set[str] = set()

@@ -22,9 +22,12 @@ describe("prepareRows", () => {
     expect(stepActivity("mix_music")).toBeUndefined();
   });
 
-  it("uses the run window row for a step that runs ahead of its owner", () => {
+  it("uses the run window row for steps that run ahead of their owner", () => {
     expect(ownerRow("extract_room_tone_beds")).toBe("clean");
     expect(RUN_WINDOW_ROW.extract_room_tone_beds).toBe("align");
     expect(stepActivity("extract_room_tone_beds")).toBe("Lining up tracks");
+    expect(ownerRow("fill_gate_holes")).toBe("clean");
+    expect(RUN_WINDOW_ROW.fill_gate_holes).toBe("align");
+    expect(stepActivity("fill_gate_holes")).toBe("Lining up tracks");
   });
 });

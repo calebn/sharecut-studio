@@ -110,3 +110,46 @@ class SequentialWindowReader:
         close = getattr(self._chunks, "close", None)
         if callable(close):
             close()
+
+
+def _close_stream(stream: object) -> None:
+    close = getattr(stream, "close", None)
+    if callable(close):
+        close()
+
+
+def sum_pcm_streams(
+    primary: Iterable[np.ndarray], secondary: Iterable[np.ndarray]
+) -> Iterator[np.ndarray]:
+    """Yield float32 chunks of ``primary`` summed sample-for-sample with ``secondary``.
+
+    Handles differing chunk boundaries with a bounded leftover buffer and pads with zeros if
+    ``secondary`` ends before ``primary``. Closes both streams on exit or early stop.
+    """
+    sec_iter = iter(secondary)
+    sec_buf = np.zeros(0, dtype=np.float32)
+    sec_done = False
+    try:
+        for chunk in primary:
+            raw = np.asarray(chunk, dtype=np.float32).reshape(-1)
+            if not raw.size:
+                continue
+            while not sec_done and sec_buf.size < raw.size:
+                try:
+                    part = np.asarray(next(sec_iter), dtype=np.float32).reshape(-1)
+                except StopIteration:
+                    sec_done = True
+                    break
+                if part.size:
+                    sec_buf = np.concatenate([sec_buf, part]) if sec_buf.size else part
+            n = min(raw.size, sec_buf.size)
+            if not n:
+                yield raw
+                continue
+            out = np.array(raw, copy=True)
+            out[:n] += sec_buf[:n]
+            sec_buf = sec_buf[n:]
+            yield out
+    finally:
+        _close_stream(primary)
+        _close_stream(secondary)

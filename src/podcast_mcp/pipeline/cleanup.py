@@ -6,6 +6,7 @@ import logging
 from typing import Any
 
 from podcast_mcp.config.defaults import bundled_defaults
+from podcast_mcp.edits.audio_cache import track_level_profile
 from podcast_mcp.edits.prosody_profile import track_f0_p10_hz
 from podcast_mcp.engines.cleanup_detection import cleanup_evidence
 from podcast_mcp.engines.dynamics_calibration import (
@@ -55,7 +56,11 @@ def _track_level_profile(project: EpisodeProject, track: Track) -> LevelProfile 
     if track.media is None:
         return None
     try:
-        profile = recording_profile(project, track.id)
+        profile = (
+            track_level_profile(project, track.id)
+            if current_gate_fill_path(project, track) is not None
+            else recording_profile(project, track.id)
+        )
     except (OSError, ValueError, RuntimeError, SubprocessError):
         log.debug("level profile unavailable for track %s", track.id, exc_info=True)
         return None
