@@ -1,20 +1,36 @@
 import { useRef, useState } from "react";
 import { useTriggerEffect } from "../../hooks/useTriggerEffect";
 import type { ByteSink } from "../keeper/store";
-import { scanLocalKeeper } from "./recovery";
+import { type LocalTake, scanLocalTakes } from "./recovery";
 
 /**
- * `segments` is null while the device has not been read or the read failed;
- * `failed` is true once the read and its retry both threw.
+ * `unknown` while the device has not been read, `unreadable` once the read and
+ * its retry both threw. `read` lists each take that holds audio; a take with
+ * none is absent, and `found` is true while any WAV is still on the device.
+ * A take with no audio is absent only for a read that began once capture had
+ * settled: the keeper may not have written it before.
  */
-export type LocalKeeper = {
-  found: boolean;
-  segments: number | null;
-  failed: boolean;
-};
+export type LocalKeeper =
+  | { kind: "unknown" }
+  | { kind: "unreadable" }
+  | {
+      kind: "read";
+      found: boolean;
+      /** Capture had settled when this read began, so a take absent here recorded nothing. */
+      settled: boolean;
+      takes: ReadonlyMap<number, LocalTake>;
+    };
 
-const UNKNOWN: LocalKeeper = { found: false, segments: null, failed: false };
-const UNREADABLE: LocalKeeper = { found: false, segments: null, failed: true };
+const UNKNOWN: LocalKeeper = { kind: "unknown" };
+const UNREADABLE: LocalKeeper = { kind: "unreadable" };
+
+/** Segments with audio across every take, or null until the device has been read. */
+export function localSegmentTotal(local: LocalKeeper): number | null {
+  if (local.kind !== "read") return null;
+  let total = 0;
+  for (const take of local.takes.values()) total += take.segments;
+  return total;
+}
 
 const RETRY_AFTER_MS = 2000;
 
@@ -27,24 +43,22 @@ function scanWithin(
   takeIndex: number,
 ) {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const result = new Promise<Awaited<
-    ReturnType<typeof scanLocalKeeper>
-  > | null>((resolve) => {
-    timer = setTimeout(() => resolve(null), SCAN_TIMEOUT_MS);
-    scanLocalKeeper(sink, sessionId, participantId, takeIndex).then(
-      resolve,
-      () => resolve(null),
-    );
-  });
+  const result = new Promise<ReadonlyMap<number, LocalTake> | null>(
+    (resolve) => {
+      timer = setTimeout(() => resolve(null), SCAN_TIMEOUT_MS);
+      scanLocalTakes(sink, sessionId, participantId, takeIndex).then(
+        resolve,
+        () => resolve(null),
+      );
+    },
+  );
   return { result, cancel: () => clearTimeout(timer) };
 }
 
 /**
- * Whether a keeper WAV for this participant is still on the device, read from
- * the sink (so it survives a reload). False while the check is pending or
- * fails, and for a different session or participant than the last answer.
- * `segments` counts the segment slots the device holds, for comparing with
- * what the last upload pass saw. `recheck` changes when the answer may have
+ * What this participant's device holds per take, read from the sink (so it
+ * survives a reload). `unknown` while the check is pending or fails, and for a
+ * different session or participant than the last answer. `recheck` changes when the answer may have
  * changed (a run finished). A failed scan is tried once more after a short
  * delay for each `recheck` value.
  */
@@ -53,9 +67,10 @@ export function useLocalKeeper(args: {
   sessionId: string | null;
   participantId: string | null;
   takeIndex: number | null;
+  settled: boolean;
   recheck: unknown;
 }): LocalKeeper {
-  const { sink, sessionId, participantId, takeIndex, recheck } = args;
+  const { sink, sessionId, participantId, takeIndex, settled, recheck } = args;
   const [answer, setAnswer] = useState<{
     sink: ByteSink;
     sessionId: string;
@@ -79,7 +94,7 @@ export function useLocalKeeper(args: {
     let live = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const scan = scanWithin(sink, sessionId, participantId, takeIndex);
-    void scan.result.then((keeper) => {
+    void scan.result.then((takes) => {
       scan.cancel();
       if (!live) return;
       const retried = retriedFor.current === recheck;
@@ -88,7 +103,7 @@ export function useLocalKeeper(args: {
         unreadableFor.current.sessionId === sessionId &&
         unreadableFor.current.participantId === participantId &&
         unreadableFor.current.takeIndex === takeIndex;
-      const unreadable = keeper === null && (retried || stillUnreadable);
+      const unreadable = takes === null && (retried || stillUnreadable);
       unreadableFor.current = unreadable
         ? { sink, sessionId, participantId, takeIndex }
         : null;
@@ -96,13 +111,18 @@ export function useLocalKeeper(args: {
         sink,
         sessionId,
         participantId,
-        keeper: keeper
-          ? { ...keeper, failed: false }
+        keeper: takes
+          ? {
+              kind: "read",
+              settled,
+              found: [...takes.values()].some((take) => take.unsent),
+              takes,
+            }
           : unreadable
             ? UNREADABLE
             : UNKNOWN,
       });
-      if (keeper === null && !retried) {
+      if (takes === null && !retried) {
         retriedFor.current = recheck;
         timer = setTimeout(
           () => setRetry((count) => count + 1),
@@ -115,7 +135,7 @@ export function useLocalKeeper(args: {
       clearTimeout(timer);
       scan.cancel();
     };
-  }, [sink, sessionId, participantId, takeIndex, recheck, retry]);
+  }, [sink, sessionId, participantId, takeIndex, settled, recheck, retry]);
 
   return answer !== null &&
     answer.sink === sink &&

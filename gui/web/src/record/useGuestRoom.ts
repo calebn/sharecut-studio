@@ -22,7 +22,11 @@ import {
 import { OPFS_UNAVAILABLE_COPY, UPLOAD_SINK_ERROR_COPY } from "./types";
 import { guestRecordUploadTransport } from "./upload/http";
 import { useKeeperRecoveryActions } from "./upload/useKeeperRecoveryActions";
-import { useLocalKeeper } from "./upload/useLocalKeeper";
+import {
+  type LocalKeeper,
+  localSegmentTotal,
+  useLocalKeeper,
+} from "./upload/useLocalKeeper";
 import {
   keeperCaptureSettled,
   useRecordUpload,
@@ -438,8 +442,11 @@ export function useGuestRoom(
     sessionId: keeperSessionId,
     participantId: keeperParticipantId,
     takeIndex: keeperTakeIndex,
-    recheck: `${accessEnded}:${captureSettled}:${keeperRuns}:${uploadRetryNonce}:${upload.seenSegments}:${upload.fileAck}`,
+    settled: captureSettled,
+    recheck: `${accessEnded}:${captureSettled}:${keeperRuns}:${uploadRetryNonce}:${[...upload.takes].map(([take, ack]) => `${take}.${ack.segments}.${ack.acked}`).join(",")}`,
   });
+  const local: LocalKeeper =
+    sink === null && sinkError !== null ? { kind: "unreadable" } : localKeeper;
   const keeperActions = useKeeperRecoveryActions({
     sink,
     sessionId: keeperSessionId,
@@ -448,7 +455,7 @@ export function useGuestRoom(
     uploadAvailable: uploadTransport !== null,
     recoverAllowed:
       (snapshot?.state === "stopped" || accessEnded) && captureSettled,
-    localSegments: localKeeper.segments,
+    localSegments: localSegmentTotal(localKeeper),
     captureSettled,
     onRecovered: () => setUploadRetryNonce((value) => value + 1),
     onRunEnd: () => setKeeperRuns((value) => value + 1),
@@ -571,11 +578,10 @@ export function useGuestRoom(
     takeClipping,
     takeClippings,
     keeperActions,
-    localRecording: localKeeper.found,
-    localSegments: localKeeper.segments,
+    local,
+    localRecording: local.kind === "read" && local.found,
     recordedHere: recordedThisPage || tookAnyTake(snapshot, me),
-    localUnreadable:
-      localKeeper.failed || (sink === null && sinkError !== null),
+    localUnreadable: local.kind === "unreadable",
     roomTone,
     liveComments,
     captureSettled,

@@ -633,27 +633,39 @@ export async function downloadOriginKeepers(
 }
 
 /**
- * What this participant still has on the device: whether any segment WAV is
- * left, and how many segment slots exist, reclaimed ones included.
+ * What one take left on the device. `segments` counts only segments that hold
+ * audio: a header-only WAV, or a finished segment with no samples, is lost and
+ * adds nothing. `unsent` is true while any of those still has its WAV.
  */
-export async function scanLocalKeeper(
+export type LocalTake = { segments: number; unsent: boolean };
+
+/** Per take with audio on this device, from each segment's metadata read once. */
+export async function scanLocalTakes(
   sink: ByteSink,
   sessionId: string,
   participantId: string,
   lastTakeIndex: number,
-): Promise<{ found: boolean; segments: number }> {
-  let found = false;
-  let segments = 0;
-  for await (const { wavPath } of keeperSegmentPaths(
+): Promise<ReadonlyMap<number, LocalTake>> {
+  const takes = new Map<number, LocalTake>();
+  for await (const { takeIndex, wavPath } of keeperSegmentPaths(
     sink,
     sessionId,
     participantId,
     lastTakeIndex,
   )) {
-    segments += 1;
-    if (!found && (await keeperBlob(sink, wavPath))) found = true;
+    const meta = parseKeeperMeta(await sink.read(keeperMetaPath(wavPath)));
+    const blob = await keeperBlob(sink, wavPath);
+    const holdsAudio = meta?.complete
+      ? meta.samplesWritten > 0
+      : blob !== null && blob.size > PCM_WAV_HEADER_BYTES;
+    if (!holdsAudio) continue;
+    const take = takes.get(takeIndex) ?? { segments: 0, unsent: false };
+    takes.set(takeIndex, {
+      segments: take.segments + 1,
+      unsent: take.unsent || blob !== null,
+    });
   }
-  return { found, segments };
+  return takes;
 }
 
 export async function downloadLocalKeepers(

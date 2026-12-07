@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { recordParticipant, recordSnapshot } from "../test/fixtures";
 import {
+  deviceWork,
   guestCovers,
   guestRoomAlerts,
   guestRoomPhase,
@@ -9,14 +10,15 @@ import {
   hostGoneMidTake,
   joinHere,
   joinMic,
+  type OwnTakeOutcome,
   onTakeRoster,
   ownSaving,
+  ownTakeOutcome,
   tookAnyTake,
   tookPart,
-  uploadAcknowledged,
-  uploadInFlight,
 } from "./guestRoomModel";
 import { roomPeople } from "./roomPeople";
+import type { LocalKeeper } from "./upload/useLocalKeeper";
 import type { RecordUploadProgress } from "./upload/useRecordUpload";
 
 const host = recordParticipant({
@@ -36,16 +38,64 @@ const upload = (over: Partial<RecordUploadProgress> = {}) =>
     acked: 0,
     total: 0,
     fileAck: false,
-    denominatorSlots: 0,
-    seenSegments: 0,
+    takes: new Map(),
     uploading: false,
     pending: false,
     error: null,
     ...over,
   }) as RecordUploadProgress;
 
-const device = { localUnreadable: false, captureSettled: true };
-const readable = { unreadable: false, stopped: true, captureSettled: true };
+const held = (
+  takes: [number, number][],
+  options: { settled?: boolean } = {},
+): LocalKeeper => ({
+  kind: "read",
+  found: takes.length > 0,
+  settled: options.settled ?? true,
+  takes: new Map(
+    takes.map(([take, segments]) => [take, { segments, unsent: true }]),
+  ),
+});
+
+const acked = (
+  takes: [number, number][],
+  over: Partial<RecordUploadProgress> = {},
+) =>
+  upload({
+    fileAck: true,
+    total: 1,
+    acked: 1,
+    takes: new Map(
+      takes.map(([take, segments]) => [
+        take,
+        { segments, acked: true, landed: false },
+      ]),
+    ),
+    ...over,
+  });
+
+const stopped = (taken: string[] = ["p_g"], takeIndex = 0) =>
+  recordSnapshot({
+    state: "stopped",
+    take_index: takeIndex,
+    takes: Array.from({ length: takeIndex + 1 }, (_, index) => ({
+      take_index: index,
+      consented_participant_ids: taken,
+    })) as never,
+    participants: [host, me, other],
+  });
+
+const outcomeOf = (
+  over: Partial<Parameters<typeof ownTakeOutcome>[0]> = {},
+): OwnTakeOutcome | null =>
+  ownTakeOutcome({
+    snapshot: stopped(),
+    me,
+    upload: upload(),
+    local: held([]),
+    captureSettled: true,
+    ...over,
+  });
 
 const actions = {
   busy: false,
@@ -95,10 +145,10 @@ describe("guestRoomPhase", () => {
     expect(
       guestRoomPhase(
         recordSnapshot({ state: "lobby", participants: [host, me] }),
-        { localSegments: 0, ...device },
+        { outcome: null },
       ),
     ).toEqual({ kind: "waiting", host: "Hana" });
-    expect(guestRoomPhase(null, { localSegments: 0, ...device })).toEqual({
+    expect(guestRoomPhase(null, { outcome: null })).toEqual({
       kind: "waiting",
     });
   });
@@ -110,327 +160,255 @@ describe("guestRoomPhase", () => {
       recording_ms: 4000,
       participants: [host, me],
     });
-    expect(
-      guestRoomPhase(snapshot, { localSegments: 0, ...device }),
-    ).toMatchObject({
+    expect(guestRoomPhase(snapshot, { outcome: null })).toMatchObject({
       kind: "live",
       take: 2,
     });
   });
 
-  it("reads the stopped take from the guest's own upload", () => {
-    const snapshot = recordSnapshot({
-      state: "stopped",
-      take_index: 0,
-      takes: [
-        {
-          take_index: 0,
-          consented_participant_ids: ["p_g", "p_o"],
-        },
-      ] as never,
-      participants: [host, me, other],
+  it("maps each own take outcome to the room phase", () => {
+    const snapshot = stopped();
+    const phase = (outcome: OwnTakeOutcome | null) =>
+      guestRoomPhase(snapshot, { outcome, upload: upload() });
+    expect(phase({ kind: "saved" })).toEqual({ kind: "saved" });
+    expect(phase({ kind: "not-recorded", take: 2 })).toEqual({
+      kind: "not-recorded",
+      take: 2,
     });
-    expect(
-      guestRoomPhase(snapshot, {
-        localSegments: 0,
-        ...device,
-        upload: upload({ acked: 1, total: 3 }),
-      }),
-    ).toEqual({
+    expect(phase({ kind: "failed" })).toEqual({
+      kind: "saving",
+      savedPeople: 0,
+      totalPeople: 1,
+      failed: true,
+    });
+    expect(phase({ kind: "saving", percent: 33 })).toEqual({
       kind: "saving",
       savedPeople: 0,
       totalPeople: 1,
       percent: 33,
     });
-    expect(
-      guestRoomPhase(snapshot, {
-        localSegments: 0,
-        ...device,
-        upload: upload({ total: 3, fileAck: true }),
-      }),
-    ).toEqual({ kind: "saved" });
-    expect(guestRoomPhase(snapshot, { localSegments: 0, ...device })).toEqual({
-      kind: "saved",
-    });
-  });
-
-  it("does not read a stale acknowledgement as saved when the device holds more", () => {
-    const snapshot = recordSnapshot({
-      state: "stopped",
-      take_index: 0,
-      participants: [host, me],
-    });
-    const acknowledged = upload({ total: 1, fileAck: true, seenSegments: 1 });
-    expect(
-      guestRoomPhase(snapshot, {
-        upload: acknowledged,
-        localSegments: 1,
-        ...device,
-      }),
-    ).toEqual({ kind: "saved" });
-    expect(
-      guestRoomPhase(snapshot, {
-        upload: acknowledged,
-        localSegments: 2,
-        ...device,
-      }),
-    ).toMatchObject({ kind: "saving" });
-  });
-
-  it("uses a percentage only when every known slot contributes to the current denominator", () => {
-    const snapshot = recordSnapshot({
-      state: "stopped",
-      participants: [host, me],
-    });
-    const prefix = upload({
-      acked: 1,
-      total: 1,
-      denominatorSlots: 1,
-      seenSegments: 2,
-      fileAck: false,
-      uploading: true,
-    });
-    const phase = (
-      progress: RecordUploadProgress,
-      localSegments: number | null,
-    ) =>
-      guestRoomPhase(snapshot, { ...device, upload: progress, localSegments });
-    expect(phase(prefix, 2)).toMatchObject({
-      kind: "saving",
-      percent: undefined,
-    });
-    expect(ownSaving(prefix, 2, readable)).toBe("saving");
-    expect(phase(prefix, null)).toMatchObject({ kind: "saving", percent: 100 });
-    expect(ownSaving(prefix, null, readable)).toEqual({ done: 1, total: 1 });
-    const all = upload({
-      ...prefix,
-      acked: 2,
-      total: 2,
-      denominatorSlots: 2,
-      seenSegments: 1,
-    });
-    expect(phase(all, 2)).toMatchObject({ kind: "saving", percent: 100 });
-    expect(ownSaving(all, 2, readable)).toEqual({ done: 2, total: 2 });
-    const saved = upload({ ...all, fileAck: true, seenSegments: 2 });
-    expect(phase(saved, 2)).toEqual({ kind: "saved" });
-    expect(ownSaving(saved, 2, readable)).toBe("saved");
-    const failed = upload({ ...prefix, error: "Offline" });
-    expect(phase(failed, 2)).toMatchObject({ kind: "saving", failed: true });
-    expect(ownSaving(failed, 2, readable)).toBe("failed");
-  });
-
-  it("never reads an unknown device count as saved", () => {
-    const snapshot = recordSnapshot({
-      state: "stopped",
-      take_index: 0,
-      participants: [host, me],
-    });
-    const acknowledged = upload({ total: 1, fileAck: true, seenSegments: 1 });
-    expect(
-      guestRoomPhase(snapshot, {
-        upload: acknowledged,
-        localSegments: null,
-        ...device,
-      }),
-    ).toMatchObject({ kind: "saving" });
-  });
-
-  it("neither says saved nor holds Leave for an acknowledged upload whose device count is unknown", () => {
-    expect(
-      uploadInFlight(
-        upload({ total: 1, fileAck: true, seenSegments: 1 }),
-        null,
-        readable,
-      ),
-    ).toBe(false);
-    expect(
-      uploadInFlight(upload({ total: 1, pending: true }), null, readable),
-    ).toBe(true);
-  });
-
-  describe("an unreadable device scan", () => {
-    const snapshot = recordSnapshot({
-      state: "stopped",
-      take_index: 0,
-      participants: [host, me],
-    });
-    const saw = upload({ total: 2, acked: 2, fileAck: true, seenSegments: 2 });
-    const settled = { unreadable: true, stopped: true, captureSettled: true };
-    const phaseOf = (
-      over: Partial<RecordUploadProgress>,
-      options: { captureSettled?: boolean } = {},
-    ) =>
-      guestRoomPhase(snapshot, {
-        upload: upload({ ...saw, ...over }),
-        localSegments: null,
-        localUnreadable: true,
-        captureSettled: options.captureSettled ?? true,
-      });
-    const unsaved = [
-      ["the server has not acknowledged the file", { fileAck: false }],
-      ["the pass saw no segment", { seenSegments: 0 }],
-    ] as const;
-
-    it("reads an acknowledged, stopped, settled take as saved", () => {
-      expect(uploadAcknowledged(saw, null, settled)).toBe(true);
-      expect(phaseOf({})).toEqual({ kind: "saved" });
-      expect(ownSaving(saw, null, settled)).toBe("saved");
-    });
-
-    it.each(unsaved)("does not read a take as saved when %s", (_name, over) => {
-      const pass = upload({ ...saw, ...over });
-      expect(uploadAcknowledged(pass, null, settled)).toBe(false);
-      expect(phaseOf(over)).not.toEqual({ kind: "saved" });
-      expect(phaseOf(over)).not.toHaveProperty("failed");
-    });
-
-    it("reads a take whose capture is still finishing as saving, never saved or failed", () => {
-      const finishing = { ...settled, captureSettled: false };
-      expect(uploadAcknowledged(saw, null, finishing)).toBe(false);
-      expect(phaseOf({}, { captureSettled: false })).toEqual({
-        kind: "saving",
-        savedPeople: 0,
-        totalPeople: 1,
-      });
-      expect(ownSaving(saw, null, finishing)).toEqual({ done: 2, total: 2 });
-    });
-
-    it("reads a single-segment take as saved", () => {
-      const single = upload({
-        total: 1,
-        acked: 1,
-        fileAck: true,
-        seenSegments: 1,
-      });
-      expect(uploadAcknowledged(single, null, settled)).toBe(true);
-    });
-
-    it("does not read a take that is not stopped as saved", () => {
-      expect(
-        uploadAcknowledged(saw, null, { ...settled, stopped: false }),
-      ).toBe(false);
-    });
-
-    it("keeps the live copy of an unsaved guest, with no failure word", () => {
-      const pass = upload({ total: 1, fileAck: true, seenSegments: 0 });
-      expect(ownSaving(pass, null, settled)).toEqual({ done: 0, total: 1 });
-      expect(ownSaving(upload({ total: 1 }), null, settled)).toEqual({
-        done: 0,
-        total: 1,
-      });
-    });
-
-    it("forgets another take's acknowledgement", () => {
-      const fresh = upload({ total: 1, fileAck: false, seenSegments: 0 });
-      expect(uploadAcknowledged(fresh, null, settled)).toBe(false);
-      expect(ownSaving(fresh, null, settled)).toEqual({ done: 0, total: 1 });
-    });
-
-    it("still reads an upload error as a failed save", () => {
-      expect(
-        ownSaving(upload({ total: 2, error: "offline" }), null, settled),
-      ).toBe("failed");
-    });
-  });
-
-  it("reports a failed upload as a failed save, not as progress", () => {
-    const snapshot = recordSnapshot({
-      state: "stopped",
-      take_index: 0,
-      participants: [host, me],
-    });
-    const failed = {
+    expect(phase({ kind: "finishing" })).toEqual({
       kind: "saving",
       savedPeople: 0,
       totalPeople: 1,
-      failed: true,
-    };
+    });
+  });
+
+  it("does not call a stopped take saved when no outcome is known", () => {
     expect(
-      guestRoomPhase(snapshot, {
-        localSegments: 0,
-        ...device,
-        upload: upload({ acked: 1, total: 3, error: "offline" }),
-      }),
-    ).toEqual(failed);
-    expect(
-      guestRoomPhase(snapshot, {
-        localSegments: 0,
-        ...device,
-        upload: upload({ recoverable: true }),
-      }),
-    ).toEqual(failed);
-    expect(
-      guestRoomPhase(snapshot, {
-        localSegments: 0,
-        ...device,
-        upload: upload({ total: 3, recoverable: true, uploading: true }),
-      }),
-    ).toMatchObject({ kind: "saving", percent: 0 });
+      guestRoomPhase(stopped(), { outcome: null, upload: upload() }),
+    ).toEqual({ kind: "saving", savedPeople: 0, totalPeople: 1 });
   });
 
   it("does not call a stopped take saving for a guest who never uploaded", () => {
-    const snapshot = recordSnapshot({
-      state: "stopped",
-      take_index: 0,
-      takes: [{ take_index: 0, consented_participant_ids: ["p_o"] }] as never,
-      participants: [host, me, other],
-    });
+    const snapshot = stopped(["p_o"]);
     expect(
       guestRoomPhase(snapshot, {
-        localSegments: 0,
-        ...device,
+        outcome: null,
         upload: upload(),
         tookPart: false,
       }),
     ).toEqual({ kind: "waiting", host: "Hana" });
     expect(
-      guestRoomPhase(snapshot, {
-        localSegments: 0,
-        ...device,
-        tookPart: false,
-      }),
-    ).toEqual({
-      kind: "waiting",
-      host: "Hana",
-    });
+      guestRoomPhase(snapshot, { outcome: null, tookPart: false }),
+    ).toEqual({ kind: "waiting", host: "Hana" });
     expect(
       guestRoomPhase(snapshot, {
-        localSegments: 0,
-        ...device,
+        outcome: null,
         upload: upload(),
         tookPart: true,
       }),
     ).toMatchObject({ kind: "saving" });
     expect(
       guestRoomPhase(snapshot, {
-        localSegments: 0,
-        ...device,
+        outcome: null,
         upload: upload({ pending: true }),
         tookPart: false,
       }),
     ).toMatchObject({ kind: "saving" });
   });
+});
 
-  it("shows a reloaded take that is still uploading as saving", () => {
-    const snapshot = recordSnapshot({
-      state: "stopped",
-      take_index: 0,
-      participants: [host, me],
+describe("ownTakeOutcome", () => {
+  it("is saved once the host holds every segment with audio the device holds", () => {
+    expect(
+      outcomeOf({ upload: acked([[0, 2]]), local: held([[0, 2]]) }),
+    ).toEqual({ kind: "saved" });
+  });
+
+  it("does not read a stale acknowledgement as saved when the device holds more", () => {
+    expect(
+      outcomeOf({ upload: acked([[0, 1]]), local: held([[0, 2]]) }),
+    ).toEqual({ kind: "saving", percent: undefined });
+  });
+
+  it("reports not recorded for a take with no audio on the device even though an earlier take was acknowledged", () => {
+    expect(
+      outcomeOf({
+        snapshot: stopped(["p_g"], 1),
+        upload: acked([[0, 1]]),
+        local: held([[0, 1]]),
+      }),
+    ).toEqual({ kind: "not-recorded", take: 2 });
+  });
+
+  it("reports not recorded for the only take with no audio, and says so again after a reload", () => {
+    expect(outcomeOf({ local: held([]) })).toEqual({
+      kind: "not-recorded",
+      take: 1,
+    });
+  });
+
+  it("never reads a take as not recorded before capture settled or before a settled read", () => {
+    expect(outcomeOf({ captureSettled: false })).toEqual({ kind: "finishing" });
+    expect(outcomeOf({ local: held([], { settled: false }) })).toEqual({
+      kind: "saving",
+    });
+  });
+
+  it("never reads a device that has not been read yet as saved or not recorded", () => {
+    expect(
+      outcomeOf({ upload: acked([[0, 1]]), local: { kind: "unknown" } }),
+    ).toEqual({ kind: "saving" });
+  });
+
+  it("reads a device the scan could not read as saved only when the host acknowledged every segment the pass saw", () => {
+    const unreadable: LocalKeeper = { kind: "unreadable" };
+    expect(outcomeOf({ upload: acked([[0, 1]]), local: unreadable })).toEqual({
+      kind: "saved",
+    });
+    expect(outcomeOf({ upload: upload(), local: unreadable })).toEqual({
+      kind: "saving",
     });
     expect(
-      guestRoomPhase(snapshot, {
-        localSegments: 0,
-        ...device,
-        upload: upload({ pending: true }),
+      outcomeOf({
+        upload: upload({
+          takes: new Map([[0, { segments: 1, acked: false, landed: false }]]),
+        }),
+        local: unreadable,
       }),
-    ).toMatchObject({ kind: "saving" });
+    ).toEqual({ kind: "saving" });
     expect(
-      guestRoomPhase(snapshot, {
-        localSegments: 0,
-        ...device,
-        upload: upload({ total: 2, fileAck: true }),
+      outcomeOf({
+        snapshot: stopped(["p_g"], 1),
+        upload: upload({
+          takes: new Map([
+            [0, { segments: 1, acked: false, landed: false }],
+            [1, { segments: 1, acked: true, landed: false }],
+          ]),
+        }),
+        local: unreadable,
+      }),
+    ).toEqual({ kind: "saving" });
+  });
+
+  it("holds saved back while an earlier take on the device is still unsent", () => {
+    expect(
+      outcomeOf({
+        snapshot: stopped(["p_g"], 1),
+        upload: acked([[1, 1]]),
+        local: held([
+          [0, 1],
+          [1, 1],
+        ]),
+      }),
+    ).toEqual({ kind: "saving", percent: 100 });
+  });
+
+  it("uses the latest take the guest was on, and nothing for a guest who was on none", () => {
+    const earlier = recordSnapshot({
+      state: "stopped",
+      take_index: 1,
+      takes: [
+        { take_index: 0, consented_participant_ids: ["p_g"] },
+        { take_index: 1, consented_participant_ids: ["p_o"] },
+      ] as never,
+      participants: [host, me, other],
+    });
+    expect(
+      outcomeOf({
+        snapshot: earlier,
+        upload: acked([[0, 1]]),
+        local: held([[0, 1]]),
       }),
     ).toEqual({ kind: "saved" });
+    expect(outcomeOf({ snapshot: stopped(["p_o"]) })).toBeNull();
+  });
+
+  it("is null before the take stops, without an upload, and for no guest", () => {
+    expect(
+      outcomeOf({ snapshot: recordSnapshot({ state: "recording" }) }),
+    ).toBeNull();
+    expect(outcomeOf({ upload: null })).toBeNull();
+    expect(outcomeOf({ me: null })).toBeNull();
+  });
+
+  it("reads an upload error or a stranded partial as failed, never as progress", () => {
+    const local = held([[0, 1]]);
+    expect(
+      outcomeOf({
+        local,
+        upload: upload({ acked: 1, total: 3, error: "offline" }),
+      }),
+    ).toEqual({ kind: "failed" });
+    expect(outcomeOf({ local, upload: upload({ recoverable: true }) })).toEqual(
+      { kind: "failed" },
+    );
+    expect(
+      outcomeOf({
+        local,
+        upload: upload({ total: 3, recoverable: true, uploading: true }),
+      }),
+    ).toEqual({ kind: "saving", percent: undefined });
+  });
+
+  it("carries the upload percentage only once the pass has seen every segment the device holds", () => {
+    const sending = upload({
+      acked: 1,
+      total: 3,
+      uploading: true,
+      takes: new Map([[0, { segments: 2, acked: false, landed: false }]]),
+    });
+    expect(outcomeOf({ upload: sending, local: held([[0, 2]]) })).toEqual({
+      kind: "saving",
+      percent: 33,
+    });
+    expect(outcomeOf({ upload: sending, local: held([[0, 3]]) })).toEqual({
+      kind: "saving",
+      percent: undefined,
+    });
+  });
+});
+
+describe("deviceWork", () => {
+  const sending = upload({ total: 1, pending: true });
+
+  it("holds Leave while an upload is in flight", () => {
+    expect(deviceWork({ kind: "saving" }, sending, held([[0, 1]]))).toEqual({
+      uploading: true,
+      verifying: false,
+    });
+  });
+
+  it("neither holds nor claims an upload for an acknowledged take whose device is still unread", () => {
+    expect(
+      deviceWork({ kind: "saving" }, upload({ total: 1, fileAck: true }), {
+        kind: "unknown",
+      }),
+    ).toEqual({ uploading: false, verifying: true });
+  });
+
+  it("holds nothing once the take is saved, not recorded or failed", () => {
+    for (const outcome of [
+      { kind: "saved" },
+      { kind: "not-recorded", take: 1 },
+      { kind: "failed" },
+    ] as const) {
+      expect(deviceWork(outcome, sending, held([]))).toEqual({
+        uploading: false,
+        verifying: false,
+      });
+    }
   });
 });
 
@@ -444,8 +422,7 @@ describe("guestRoomPhase when this page's socket drops", () => {
     });
     expect(
       guestRoomPhase(snapshot, {
-        localSegments: 0,
-        ...device,
+        outcome: null,
         connected: false,
         elapsedSinceSnapshotMs: 1000,
       }),
@@ -456,7 +433,7 @@ describe("guestRoomPhase when this page's socket drops", () => {
     expect(
       guestRoomPhase(
         recordSnapshot({ state: "lobby", participants: [host, me] }),
-        { connected: false, localSegments: 0, ...device },
+        { connected: false, outcome: null },
       ),
     ).toEqual({ kind: "waiting", host: "Hana" });
   });
@@ -772,33 +749,17 @@ describe("tookAnyTake", () => {
 });
 
 describe("ownSaving", () => {
-  it("follows the guest's own upload", () => {
-    expect(ownSaving(null, 0, readable)).toBeNull();
-    expect(ownSaving(upload(), 0, readable)).toBeNull();
-    expect(ownSaving(upload({ acked: 1, total: 4 }), 0, readable)).toEqual({
-      done: 1,
-      total: 4,
+  it("follows the guest's own take outcome", () => {
+    expect(ownSaving(null)).toBeNull();
+    expect(ownSaving({ kind: "finishing" })).toBe("saving");
+    expect(ownSaving({ kind: "saving" })).toBe("saving");
+    expect(ownSaving({ kind: "saving", percent: 25 })).toEqual({
+      done: 25,
+      total: 100,
     });
-    expect(ownSaving(upload({ total: 4, fileAck: true }), 0, readable)).toBe(
-      "saved",
-    );
-    expect(ownSaving(upload({ total: 4, error: "x" }), 0, readable)).toBe(
-      "failed",
-    );
-  });
-
-  it("does not call an acknowledged take saved while the device count is unknown", () => {
-    const acknowledged = upload({ total: 2, fileAck: true, seenSegments: 1 });
-    expect(ownSaving(acknowledged, null, readable)).toEqual({
-      done: 0,
-      total: 2,
-    });
-  });
-
-  it("trusts an acknowledgement only for the segments its pass saw", () => {
-    const acknowledged = upload({ total: 2, fileAck: true, seenSegments: 1 });
-    expect(ownSaving(acknowledged, 1, readable)).toBe("saved");
-    expect(ownSaving(acknowledged, 2, readable)).toBe("saving");
+    expect(ownSaving({ kind: "saved" })).toBe("saved");
+    expect(ownSaving({ kind: "failed" })).toBe("failed");
+    expect(ownSaving({ kind: "not-recorded", take: 2 })).toBe("not-recorded");
   });
 });
 
@@ -1181,6 +1142,24 @@ describe("guestCovers after leaving", () => {
     );
   });
 
+  it("a guest who left after a take that was not recorded is told nothing reached the host, with Join again and no close-this-page line", () => {
+    const onRetry = vi.fn();
+    const cover = guestCovers({
+      ...coverSource,
+      left: true,
+      host: "Hana",
+      outcome: { kind: "not-recorded", take: 2 },
+      onRetry,
+    });
+    expect(cover).toMatchObject({
+      title: "You left the room",
+      children:
+        "Take 2 wasn't recorded on this device, so nothing from it reached Hana's project. Let Hana know.",
+      primary: { label: "Join again" },
+    });
+    expect(cover?.children).not.toMatch(/saved|close this page/i);
+  });
+
   it("a guest who left while saving had stopped is offered Save my recording", () => {
     const download = vi.fn();
     const recover = vi.fn();
@@ -1381,10 +1360,8 @@ describe("holdsJoinSheet", () => {
     consented: null,
     snapshot: rostered,
     me,
-    upload: { fileAck: false, seenSegments: 0 },
-    localRecording: false,
-    localSegments: null,
-    localUnreadable: false,
+    upload: { takes: new Map() },
+    local: { kind: "unknown" } as LocalKeeper,
     ...over,
   });
 
@@ -1399,34 +1376,25 @@ describe("holdsJoinSheet", () => {
   });
 
   it("holds while the device holds a segment the server has not acknowledged", () => {
-    expect(
-      holdsJoinSheet(input({ localSegments: 1, localRecording: true })),
-    ).toBe(true);
+    expect(holdsJoinSheet(input({ local: held([[0, 1]]) }))).toBe(true);
   });
 
   it("lets go once the scan finds nothing, or every segment is acknowledged", () => {
-    expect(holdsJoinSheet(input({ localSegments: 0 }))).toBe(false);
+    expect(holdsJoinSheet(input({ local: held([]) }))).toBe(false);
     expect(
       holdsJoinSheet(
         input({
-          localSegments: 1,
-          localRecording: true,
-          upload: { fileAck: true, seenSegments: 1 },
+          local: held([[0, 1]]),
+          upload: acked([[0, 1]]),
         }),
       ),
     ).toBe(false);
   });
 
   it("lets go when the device cannot be read", () => {
-    expect(holdsJoinSheet(input({ localUnreadable: true }))).toBe(false);
-    expect(
-      holdsJoinSheet(
-        input({
-          localUnreadable: true,
-          upload: { fileAck: true, seenSegments: 2 },
-        }),
-      ),
-    ).toBe(false);
+    expect(holdsJoinSheet(input({ local: { kind: "unreadable" } }))).toBe(
+      false,
+    );
   });
 
   it("does not hold for a guest who was not on the take, a live room or a consented guest", () => {
@@ -1439,6 +1407,18 @@ describe("holdsJoinSheet", () => {
 });
 
 describe("guestTakes", () => {
+  const recorded = held([
+    [0, 1],
+    [1, 1],
+    [2, 1],
+  ]);
+  const tray = (
+    snapshot: Parameters<typeof guestTakes>[0],
+    who: Parameters<typeof guestTakes>[1],
+    saves: Parameters<typeof guestTakes>[2],
+    clippings: Parameters<typeof guestTakes>[3],
+    local: LocalKeeper = recorded,
+  ) => guestTakes(snapshot, who, saves, clippings, local);
   const take = (index: number, ids: string[]) => ({
     take_index: index,
     session_start_wall_ms: index * 100_000,
@@ -1483,7 +1463,7 @@ describe("guestTakes", () => {
   });
 
   it("lists only the takes where this guest clipped, with only their own line", () => {
-    const takes = guestTakes(snapshot(), me, [saved(0), saved(1)], {
+    const takes = tray(snapshot(), me, [saved(0), saved(1)], {
       0: clip(0, 134_000, 340_000),
       1: clip(1),
       2: clip(2, 5000),
@@ -1507,20 +1487,43 @@ describe("guestTakes", () => {
     });
   });
 
+  it("lists a take with no audio on the device, as not recorded, with no clipping times", () => {
+    const takes = tray(
+      snapshot(),
+      me,
+      [],
+      {},
+      held([
+        [0, 1],
+        [2, 1],
+      ]),
+    );
+    expect(takes.map((t) => t.number)).toEqual([2]);
+    expect(takes[0]?.people[0]).toEqual({
+      person: { name: "Bo", colorIndex: 1 },
+      line: { kind: "not-recorded" },
+    });
+  });
+
+  it("does not list a take as not recorded until the device read began once capture settled", () => {
+    expect(tray(snapshot(), me, [], {}, held([], { settled: false }))).toEqual(
+      [],
+    );
+    expect(tray(snapshot(), me, [], {}, { kind: "unknown" })).toEqual([]);
+  });
+
   it("is empty for a clean room, a producer, a guest who sat the take out or an open take", () => {
-    expect(guestTakes(snapshot(), me, [], { 0: clip(0) })).toEqual([]);
+    expect(tray(snapshot(), me, [], { 0: clip(0) })).toEqual([]);
     expect(
-      guestTakes(snapshot(), { ...me, consented: null }, [], { 0: clip(0, 1) }),
+      tray(snapshot(), { ...me, consented: null }, [], { 0: clip(0, 1) }),
     ).toEqual([]);
     expect(
-      guestTakes(snapshot(), { ...me, participant_id: "p_o" }, [], {
+      tray(snapshot(), { ...me, participant_id: "p_o" }, [], {
         0: clip(0, 1),
       }),
     ).toEqual([]);
-    expect(
-      guestTakes(snapshot("recording"), me, [], { 2: clip(2, 1) }),
-    ).toEqual([]);
-    expect(guestTakes(null, me, [], { 0: clip(0, 1) })).toEqual([]);
+    expect(tray(snapshot("recording"), me, [], { 2: clip(2, 1) })).toEqual([]);
+    expect(tray(null, me, [], { 0: clip(0, 1) })).toEqual([]);
   });
 
   const reportedSnapshot = () =>
@@ -1539,8 +1542,8 @@ describe("guestTakes", () => {
       [saved(0), { ...saved(0), segment: 2 }],
     ]) {
       expect(
-        guestTakes(reportedSnapshot(), me, saves, { 0: clip(0, 1000) })[0]
-          ?.people[0]?.line,
+        tray(reportedSnapshot(), me, saves, { 0: clip(0, 1000) })[0]?.people[0]
+          ?.line,
       ).toEqual({
         kind: "saving-indeterminate",
       });
@@ -1548,7 +1551,7 @@ describe("guestTakes", () => {
   });
 
   it("keeps saving indeterminate for a gap in observed segments without a report", () => {
-    const [row] = guestTakes(
+    const [row] = tray(
       snapshot(),
       me,
       [saved(0), { ...saved(0), segment: 2 }],
@@ -1561,7 +1564,7 @@ describe("guestTakes", () => {
     const tail = { ...saved(0), segment: 1 };
     const clippings = { 0: clip(0, 1000) };
     expect(
-      guestTakes(
+      tray(
         reportedSnapshot(),
         me,
         [
@@ -1572,22 +1575,19 @@ describe("guestTakes", () => {
       )[0]?.people[0]?.line,
     ).toEqual({ kind: "saving", done: 1, total: 3 });
     expect(
-      guestTakes(reportedSnapshot(), me, [saved(0), tail], clippings)[0]
-        ?.people[0],
+      tray(reportedSnapshot(), me, [saved(0), tail], clippings)[0]?.people[0],
     ).toMatchObject({ line: { kind: "saved" }, clipTimes: ["0:01"] });
   });
 
   it("keeps the legacy empty and single saved segment feedback without a report", () => {
     const clippings = { 0: clip(0, 1000) };
-    expect(
-      guestTakes(snapshot(), me, [], clippings)[0]?.people[0]?.line,
-    ).toEqual({
+    expect(tray(snapshot(), me, [], clippings)[0]?.people[0]?.line).toEqual({
       kind: "saving",
       done: 0,
       total: 1,
     });
     expect(
-      guestTakes(snapshot(), me, [saved(0)], clippings)[0]?.people[0]?.line,
+      tray(snapshot(), me, [saved(0)], clippings)[0]?.people[0]?.line,
     ).toEqual({
       kind: "saved",
     });
@@ -1595,17 +1595,14 @@ describe("guestTakes", () => {
 
   it("omits the current rolling take while recording", () => {
     expect(
-      guestTakes(
-        { ...reportedSnapshot(), state: "recording" },
-        me,
-        [saved(0)],
-        { 0: clip(0, 1000) },
-      ),
+      tray({ ...reportedSnapshot(), state: "recording" }, me, [saved(0)], {
+        0: clip(0, 1000),
+      }),
     ).toEqual([]);
   });
 
   it("shows saving progress from the chunks until every segment is saved", () => {
-    const [row] = guestTakes(
+    const [row] = tray(
       snapshot(),
       me,
       [

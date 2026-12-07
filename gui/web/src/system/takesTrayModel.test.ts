@@ -77,6 +77,16 @@ describe("takeLine", () => {
     });
   });
 
+  it("says a take was not recorded, with nothing to retry", () => {
+    expect(
+      takeLine({ person: JON, line: { kind: "not-recorded" } }),
+    ).toMatchObject({
+      state: "failed",
+      detail: "Not recorded",
+      retry: false,
+    });
+  });
+
   it("offers Retry only when the landing failed", () => {
     expect(
       takeLine({ person: JON, line: { kind: "land-failed" } }),

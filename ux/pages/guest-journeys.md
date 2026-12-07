@@ -424,7 +424,11 @@ flowchart TD
    after the host has been gone for 60 seconds, with a warning that leaving stops
    recording on this device and asks the guest to keep the page open so it can reach the host. Once the host holds
    the file the dock reads "Saved to project. You can close this page." with
-   **Done**, which leaves the room. A screen
+   **Done**, which leaves the room. When a take stopped with no audio held on this
+   device (for example the microphone ended before it began), the dock reads "Take N
+   wasn't recorded on this device. Let {host} know." with **Done**, the own tile reads
+   "Not recorded" and the tab "Take not recorded"; an earlier take's Saved never
+   stands for it. A screen
    reader hears each segment start and finish politely, not each chunk; the guest
    room shows no chunk counts. For an incomplete or stalled take the alerts offer
    **Resume saving** and **Save a copy** ("Saving stopped.", which a dropped connection mid-take does not raise while its own alert shows, and never raises for a saved guest, including a saved guest whose device scan cannot be read), or **Finish saving**

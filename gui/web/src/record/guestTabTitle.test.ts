@@ -130,6 +130,11 @@ describe("guestTabTitle", () => {
       "Saved to project | Shot of Truth",
     ],
     [
+      "not recorded",
+      { phase: { kind: "not-recorded", take: 2 } as RoomPhase },
+      "Take not recorded | Shot of Truth",
+    ],
+    [
       "reconnecting",
       { phase: { kind: "reconnecting" } as RoomPhase },
       "Reconnecting… | Shot of Truth",

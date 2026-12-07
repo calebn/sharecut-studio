@@ -26,7 +26,7 @@ const SIGNAL: Record<RoomConnection, { icon: SystemIconName; title: string }> =
 
 function SavingRing({ saving }: { saving: Exclude<RoomSaving, "saving"> }) {
   const done = saving === "saved";
-  const failed = saving === "failed";
+  const failed = saving === "failed" || saving === "not-recorded";
   const fraction =
     done || failed ? 1 : savingFraction(saving.done, saving.total);
   const tone = failed ? "warning" : done ? "success" : "progress";

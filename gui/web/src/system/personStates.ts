@@ -37,6 +37,7 @@ export const ROOM_TILE_TEXT = {
   weak: PERSON_STATES.weak.text,
   saved: PERSON_STATES.saved.text,
   failed: "Couldn't save",
+  notRecorded: "Not recorded",
   host: "host",
   you: "you",
   notWearingHeadphones: "not wearing headphones",

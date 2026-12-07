@@ -462,7 +462,7 @@ describe("useKeeperRecoveryActions", () => {
     it("does not count a download whose device scan threw", async () => {
       const sink = new MemorySink();
       await seedPendingKeeper(sink, ids);
-      vi.spyOn(recovery, "scanLocalKeeper").mockRejectedValue(new Error("io"));
+      vi.spyOn(recovery, "scanLocalTakes").mockRejectedValue(new Error("io"));
       vi.spyOn(recovery, "downloadLocalKeepers").mockResolvedValue(undefined);
       const { result } = renderActions(sink);
       act(() => result.current.download?.());

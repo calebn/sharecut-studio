@@ -25,6 +25,7 @@ import {
   recoverKeeperSegment,
   recoverLocalKeepers,
   scanAllOriginKeepers,
+  scanLocalTakes,
 } from "./recovery";
 
 beforeEach(() => vi.stubGlobal("Blob", NodeBlob));
@@ -918,5 +919,62 @@ describe("scanAllOriginKeepers and playableWavBlob", () => {
     // Original OPFS file was NOT modified.
     const rawAfter = await sink.read(wavPath);
     expect(new DataView(rawAfter!.buffer).getUint32(40, true)).toBe(0);
+  });
+});
+
+describe("scanLocalTakes", () => {
+  const ids = { sessionId: "room1", participantId: "p_guest" };
+  const wav = (pcm: number) => {
+    const bytes = new Uint8Array(44 + pcm);
+    bytes.set(pcmWavHeader(pcm));
+    return bytes;
+  };
+  const meta = (takeIndex: number, samplesWritten: number, complete = true) =>
+    new TextEncoder().encode(
+      JSON.stringify({
+        ...ids,
+        takeIndex,
+        segmentIndex: 0,
+        sampleRate: KEEPER_SAMPLE_RATE,
+        joinOffsetMs: 0,
+        samplesWritten,
+        complete,
+      }),
+    );
+
+  it("lists only takes that hold audio and counts their segments", async () => {
+    const sink = new MemorySink();
+    const withAudio = keeperWavPath({ ...ids, takeIndex: 0, segmentIndex: 0 });
+    const headerOnly = keeperWavPath({ ...ids, takeIndex: 1, segmentIndex: 0 });
+    await sink.write(withAudio, wav(8));
+    await sink.write(keeperMetaPath(withAudio), meta(0, 4));
+    await sink.write(headerOnly, wav(0));
+    await sink.write(keeperMetaPath(headerOnly), meta(1, 0));
+    const takes = await scanLocalTakes(
+      sink,
+      ids.sessionId,
+      ids.participantId,
+      1,
+    );
+    expect([...takes]).toEqual([[0, { segments: 1, unsent: true }]]);
+  });
+
+  it("counts an unfinished segment that holds PCM, and a reclaimed one as sent", async () => {
+    const sink = new MemorySink();
+    const pending = keeperWavPath({ ...ids, takeIndex: 0, segmentIndex: 0 });
+    const reclaimed = keeperWavPath({ ...ids, takeIndex: 1, segmentIndex: 0 });
+    await sink.write(pending, wav(8));
+    await sink.write(keeperMetaPath(pending), meta(0, 0, false));
+    await sink.write(keeperMetaPath(reclaimed), meta(1, 4));
+    const takes = await scanLocalTakes(
+      sink,
+      ids.sessionId,
+      ids.participantId,
+      1,
+    );
+    expect([...takes]).toEqual([
+      [0, { segments: 1, unsent: true }],
+      [1, { segments: 1, unsent: false }],
+    ]);
   });
 });
