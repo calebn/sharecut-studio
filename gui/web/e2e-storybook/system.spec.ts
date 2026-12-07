@@ -686,7 +686,7 @@ const measureBar = () => {
       const touch = (44 * rootSize) / 16;
       const last =
         document.querySelector<HTMLElement>(".sys-player-host")?.dataset.fit ===
-        String(MAX_FIT_LEVEL);
+        String(10);
       if (r.width < (last ? 44 : touch) - 0.5 || r.height < touch - 0.5)
         problems.push(
           `hear options is ${r.width.toFixed(1)} x ${r.height.toFixed(1)}`,
