@@ -133,4 +133,7 @@ export {
   usePreRollAnnouncement,
   useRoomToneAnnouncement,
 } from "./useRoomToneAnnouncement";
-export { useLookingInAnnouncer } from "./useRosterAnnouncer";
+export {
+  useHostRosterAnnouncer,
+  useLookingInAnnouncer,
+} from "./useRosterAnnouncer";

@@ -483,6 +483,11 @@ for (const [name, options] of [
               )?.connected;
             })
             .toBe(false);
+          await expect(
+            host!.locator(".stage-host-record-notices .sr-only", {
+              hasText: "Ari left",
+            }),
+          ).toHaveCount(1);
           await expect(listening.getByText("Bea, listening")).toHaveCount(1);
           await expect(listening.getByText("Ari, listening")).toHaveCount(0);
           await waiting!

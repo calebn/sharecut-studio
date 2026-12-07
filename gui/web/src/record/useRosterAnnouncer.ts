@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { lookingInCount, lookingInLine } from "../system/roomViewModel";
 import { MARKER_BODY } from "./liveCommentQueue";
 import { preRollOpen } from "./preRollClock";
+import { HOST_PARTICIPANT_ID } from "./roomPeople";
 import type { RecordParticipant, RecordSnapshot } from "./types";
 
 function liveIds(participants: readonly RecordParticipant[], meId: string) {
@@ -85,6 +86,22 @@ function sameOrder(before: ReadonlySet<string>, now: ReadonlySet<string>) {
   return true;
 }
 
+function rosterLines(
+  beforePeople: ReadonlySet<string> | null,
+  people: ReadonlySet<string>,
+  nameOf: (id: string) => string,
+): string[] {
+  const lines: string[] = [];
+  if (!beforePeople) return lines;
+  for (const id of people) {
+    if (!beforePeople.has(id)) lines.push(`${nameOf(id)} joined`);
+  }
+  for (const id of beforePeople) {
+    if (!people.has(id)) lines.push(`${nameOf(id)} left`);
+  }
+  return lines;
+}
+
 function observeRoster(
   before: RosterObservation,
   snapshot: RecordSnapshot | null,
@@ -97,15 +114,7 @@ function observeRoster(
   }
   const nameOf = (id: string) => names.get(id) || "Someone";
   const people = liveIds(snapshot.participants, meId);
-  const lines: string[] = [];
-  if (before.people) {
-    for (const id of people) {
-      if (!before.people.has(id)) lines.push(`${nameOf(id)} joined`);
-    }
-    for (const id of before.people) {
-      if (!people.has(id)) lines.push(`${nameOf(id)} left`);
-    }
-  }
+  const lines = rosterLines(before.people, people, nameOf);
   const looking = watchLookingIn(before.lookingIn, snapshot);
   if (looking.line) lines.push(looking.line);
   const rows = snapshot.comments ?? [];
@@ -169,8 +178,8 @@ export function useRosterAnnouncer(
 }
 
 /**
- * The host page's one polite line, for people looking in only: the host sees
- * the people and the comments, so nothing else is read out.
+ * The host page's polite line for people looking in. Who joined or left comes
+ * from `useHostRosterAnnouncer`, and comments are never read out.
  */
 export function useLookingInAnnouncer(snapshot: RecordSnapshot | null): {
   text: string;
@@ -192,6 +201,60 @@ export function useLookingInAnnouncer(snapshot: RecordSnapshot | null): {
         watch: looking.watch,
         announcement: looking.line ?? (stays ? seen.announcement : ""),
         seq: looking.line ? seen.seq + 1 : seen.seq,
+      });
+    }
+  }
+  return { text: seen.announcement, seq: seen.seq };
+}
+
+type HostRosterWatch = {
+  people: ReadonlySet<string> | null;
+  names: ReadonlyMap<string, string>;
+  room: string | null;
+  announcement: string;
+  seq: number;
+};
+
+export function useHostRosterAnnouncer(snapshot: RecordSnapshot | null): {
+  text: string;
+  seq: number;
+} {
+  const [seen, setSeen] = useState<HostRosterWatch>({
+    people: null,
+    names: new Map(),
+    room: null,
+    announcement: "",
+    seq: 0,
+  });
+  if (snapshot) {
+    const people = liveIds(snapshot.participants, HOST_PARTICIPANT_ID);
+    const room = snapshot.session_id;
+    if (room !== seen.room) {
+      setSeen({
+        people,
+        names: new Map(
+          snapshot.participants.map((p) => [p.participant_id, p.display_name]),
+        ),
+        room,
+        announcement: "",
+        seq: seen.seq,
+      });
+    } else if (!seen.people || !sameOrder(seen.people, people)) {
+      const names = new Map(seen.names);
+      for (const person of snapshot.participants) {
+        names.set(person.participant_id, person.display_name);
+      }
+      const lines = rosterLines(
+        seen.people,
+        people,
+        (id) => names.get(id) || "Someone",
+      );
+      setSeen({
+        people,
+        names,
+        room,
+        announcement: lines.length ? lines.join(". ") : seen.announcement,
+        seq: lines.length ? seen.seq + 1 : seen.seq,
       });
     }
   }

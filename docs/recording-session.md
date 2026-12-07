@@ -496,7 +496,7 @@ stopped. The guest page does the same, and so does a producer page once it has j
 spoken again even when its words match an earlier one. An arrival during a take is never
 spoken. One during the room-tone countdown is spoken at the next room update
 after it, only if the room is then waiting or stopped and the person is still looking in.
-The host page drops its spoken note when nobody is looking in. The count is the
+The host page drops its looking-in note when nobody is looking in. The count is the
 snapshot's runtime `watchers` field. A client shows the line only for a whole
 number from 1 to 99 and reads anything else, or a missing field, as nobody. The
 GUI server puts it in every snapshot it sends (its sockets, `GET /api/record/state`
@@ -508,6 +508,8 @@ lone producer looking in sees no line, while the host and the guests do. A guest
 **Details** names the producers who have joined ("Rosa is listening and won't
 be recorded") and, while the snapshot's `watchers` count says someone else is looking in, the looking-in line; a producer joining
 mid-take triggers the same join notification as a guest.
+
+The host page also announces, politely and in every phase, who joined or left: guests and producers, never the host itself. A dropped connection and a host removing someone both read as "left", so the host hears "Sam left" after removing Sam. It stays silent for the roster it opens on and for a new room's first roster, and it does not read comments aloud. Its last roster note stays until the next roster change or a new room, whether or not anyone is looking in.
 
 When the host or a recorded guest is running or finalizing a local keeper in
 the Tauri desktop shell, native window close and the macOS app menu/Cmd+Q
