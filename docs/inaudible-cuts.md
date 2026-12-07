@@ -226,10 +226,24 @@ adapters implement `JoinDetector.detect()` and return weighted `DetectorHit`
 values to the fusion step. This keeps detector policy in one place while the
 published report format stays stable.
 An existing join is scored on the audio the render abuts: a timeline join that
-sits on a clip splice (`clips_ops.splice_joins`: the right clip does not resume
-where the left clip's source stopped) reads the source before the left clip's
-`source_end` and after the right clip's `source_start` (`SplicePoints`); any
-other instant reads both sides of that one point. Before #775 the sweep mapped
+sits on an abutting clip splice (`clips_ops.splice_joins` filtered by `clips_abut`,
+so intentional non-abutting timeline silence gaps are excluded) reads each side
+from its own clip recording (`recording_audio_path(..., clip.source_id, from_project=True)`),
+caching decoded waveforms and open WAV readers per source path across the sweep
+(and batching multi-source non-WAV seeks in FFmpeg). On cross-source joins
+(`prev.source_id != cur.source_id`), `source_gap_sec` is `null` rather than
+subtracting timestamps from two different source files. When a join involves a
+room-tone pad clip (`room-tone-<track_id>`, `synth-room-tone-*`, or a logged
+`OwnQuietSample` pad tile) with active fades (`#978`), scoring evaluates the
+faded pad transition (post-fade `click`, 48 kHz `click_hires`, post-fade seam
+`level_jump`, and seam/bed `noise_floor` continuity) without dialogue-to-dialogue
+pitch/spectral/onset continuity detectors, while `find_speech_crossings` still
+checks the dialogue clip edge (skipping room-tone pad clip edges) so voiced
+speech sliced at a padded cut boundary never passes. Edge-tolerance placement
+search (`±edge_tolerance_ms`) never lets an out-of-bounds jitter shift drop a
+valid short clip (`>= 8` samples at the base edges) into `insufficient_audio`.
+Any timeline point not on a clip splice reads both sides of that one point from
+its covering recording. Before #775 the sweep mapped
 the join to the resume point alone and scored raw source continuity there, which
 passed a cut that resumed inside a phrase. A splice whose two sides are both below
 `join_continuity.inaudible_under_voice_floor_db` (18 dB) under the track's voice floor

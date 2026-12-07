@@ -12,21 +12,25 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
+from pathlib import Path
 from typing import Any, Literal
 
 import numpy as np
 
 from podcast_mcp.edits.audio_cache import (
+    is_primary_source,
     load_composited_window,
     source_gate_fill_path,
     track_level_profile,
 )
+from podcast_mcp.edits.join_splice_dsp import is_room_tone_pad_clip, logged_pad_spans
 from podcast_mcp.engines.align import AudioWindowUnavailableError, load_mono_window
 from podcast_mcp.engines.clips_ops import clips_for_track, splice_joins
 from podcast_mcp.models import Clip, EpisodeProject, TranscriptWord
+from podcast_mcp.util.coded_error import CodedError
 from podcast_mcp.util.dsp import bool_runs, bridge_short_dips, frame_rms_db
 from podcast_mcp.util.process import CalledProcessError
-from podcast_mcp.util.tracks import track_audio_path
+from podcast_mcp.util.tracks import recording_audio_path, track_audio_path
 from podcast_mcp.util.voicing import (
     DEFAULT_PROBE_SEC,
     F0_MAX_HZ,
@@ -208,8 +212,10 @@ def speech_crossing_at_edge(
     return int(voice_edge), kept_db, removed_db
 
 
-def _words_for_track(project: EpisodeProject, track_id: str) -> list[TranscriptWord]:
-    tr = project.transcript_for_track(track_id)
+def _words_for_source(
+    project: EpisodeProject, track_id: str, source_id: str | None
+) -> list[TranscriptWord]:
+    tr = project.transcript_for_source(track_id, source_id)
     return [w for w in tr.words if not w.suppressed] if tr and tr.words else []
 
 
@@ -226,7 +232,7 @@ def _asr_neighbours(
 
 
 class _SourceReader:
-    """Source windows for one track: slices of a whole-track decode, or seeked reads."""
+    """Source windows for one track: primary decoded samples, or per-source seeked reads."""
 
     def __init__(
         self,
@@ -236,24 +242,40 @@ class _SourceReader:
         sample_rate: int,
         samples: np.ndarray | None,
     ) -> None:
+        self._project = project
+        self._track_id = track_id
         self.sample_rate = sample_rate
         self._samples = samples
-        self._path = None if samples is not None else track_audio_path(project, track_id)
-        self._fill_path = None if samples is not None else source_gate_fill_path(project, track_id)
+        self._paths: dict[str | None, Path] = {}
+        self._fill_paths: dict[str | None, Path | None] = {}
+        if samples is None:
+            self._paths[None] = track_audio_path(project, track_id)
+            self._fill_paths[None] = source_gate_fill_path(project, track_id, None)
 
-    def window(self, start_sec: float, end_sec: float) -> tuple[np.ndarray, float]:
-        """``(samples, t0)`` for ``[start_sec, end_sec)`` of source audio."""
+    def window(
+        self, start_sec: float, end_sec: float, *, source_id: str | None = None
+    ) -> tuple[np.ndarray, float]:
+        """``(samples, t0)`` for ``[start_sec, end_sec)`` of ``source_id`` audio."""
         start_sec = max(0.0, start_sec)
-        if self._samples is not None:
+        if self._samples is not None and is_primary_source(
+            self._project, self._track_id, source_id
+        ):
             i0 = int(start_sec * self.sample_rate)
             i1 = int(end_sec * self.sample_rate)
             return self._samples[i0:i1], start_sec
-        assert self._path is not None
-        if self._fill_path is not None:
+        if source_id not in self._paths:
+            self._paths[source_id] = recording_audio_path(
+                self._project, self._track_id, source_id, from_project=True
+            )
+            self._fill_paths[source_id] = source_gate_fill_path(
+                self._project, self._track_id, source_id
+            )
+        fill_path = self._fill_paths.get(source_id)
+        if fill_path is not None:
             return (
                 load_composited_window(
-                    self._path,
-                    self._fill_path,
+                    self._paths[source_id],
+                    fill_path,
                     start_sec=start_sec,
                     duration_sec=end_sec - start_sec,
                     sample_rate=self.sample_rate,
@@ -264,7 +286,7 @@ class _SourceReader:
             )
         return (
             load_mono_window(
-                self._path,
+                self._paths[source_id],
                 start_sec=start_sec,
                 duration_sec=end_sec - start_sec,
                 sample_rate=self.sample_rate,
@@ -288,8 +310,8 @@ def _crossing(
     before = cfg.removed_window_sec if side == "onset" else cfg.kept_window_sec
     after = cfg.kept_window_sec if side == "onset" else cfg.removed_window_sec
     try:
-        samples, t0 = reader.window(cut_sec - before, cut_sec + after)
-    except (AudioWindowUnavailableError, CalledProcessError, ValueError, OSError):
+        samples, t0 = reader.window(cut_sec - before, cut_sec + after, source_id=clip.source_id)
+    except (AudioWindowUnavailableError, CalledProcessError, CodedError, ValueError, OSError):
         return None
     edge_index = round((cut_sec - t0) * reader.sample_rate)
     hit = speech_crossing_at_edge(
@@ -355,7 +377,8 @@ def find_speech_crossings(
         reader = _SourceReader(project, track_id, sample_rate=rate, samples=samples)
     except ValueError:
         return []
-    words = _words_for_track(project, track_id)
+    words_by_source: dict[str | None, list[TranscriptWord]] = {}
+    pad_spans = logged_pad_spans(project, track_id)
     floor = (
         voice_floor_db
         if voice_floor_db is not None
@@ -369,6 +392,11 @@ def find_speech_crossings(
             (cur, float(cur.source_start), "onset"),
         ]
         for clip, cut_sec, side in edges:
+            if is_room_tone_pad_clip(clip, track_id, pad_spans=pad_spans):
+                continue
+            sid = clip.source_id
+            if sid not in words_by_source:
+                words_by_source[sid] = _words_for_source(project, track_id, sid)
             hit = _crossing(
                 reader,
                 track_id=track_id,
@@ -376,7 +404,7 @@ def find_speech_crossings(
                 join_t=join_t,
                 cut_sec=cut_sec,
                 side=side,
-                words=words,
+                words=words_by_source[sid],
                 cfg=cfg,
                 voice_floor_db=floor,
             )

@@ -31,7 +31,6 @@ from podcast_mcp.edits.audio_cache import (
     TrackAudioCache,
     build_track_audio_caches,
     composite_rms_cache,
-    load_hires_splice_pair,
     source_gate_fill_path,
     track_level_profile,
 )
@@ -45,29 +44,35 @@ from podcast_mcp.edits.join_detectors import DetectorHit
 from podcast_mcp.edits.join_speech import find_speech_crossings
 from podcast_mcp.edits.join_splice_dsp import (
     JoinBlendSpec,
+    ResolvedJoin,
+    abutting_splice_joins,
     apply_baseline_calibration,
+    build_track_resolved_joins,
     compute_natural_baseline_p95,
-    join_blend_for_clips,
+    hires_pair_kwargs,
+    load_hires_pair_for_paths,
     measure_click_spike,
+    resolve_join_at,
+    resolve_join_buffers,
     resolve_noise_floor_hit,
     score_hires_pair,
+    score_open_wav_pair,
+    score_pad_transition,
 )
 from podcast_mcp.engines.align import read_open_wav_mono_window
-from podcast_mcp.engines.clips_ops import clips_for_track, splice_joins
+from podcast_mcp.engines.clips_ops import clips_for_track
 from podcast_mcp.engines.level_profile import LevelProfile
 from podcast_mcp.engines.media_probe import audio_start_sec
 from podcast_mcp.engines.media_seek import MediaSeek
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.util.binaries import resolve_ffmpeg
-from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.dsp import (
     clamp01,
     linear_rms,
     rms_db,
 )
 from podcast_mcp.util.process import DEVNULL, run
-from podcast_mcp.util.timebase import TimelineSec
 from podcast_mcp.util.tracks import dialogue_track_ids, track_audio_path
 from podcast_mcp.util.wav import open_wav
 
@@ -274,6 +279,12 @@ def score_splice_samples(
         )
         return 1.0, [hit]
 
+    blend = _blend if _blend is not None else JoinBlendSpec.from_fade(fade_ms, join_in_mode)
+    if blend.is_pad_transition:
+        return score_pad_transition(
+            left, right, sample_rate=sample_rate, config=config, blend=blend
+        )
+
     left_f, right_f = (
         _splice_sides
         if _splice_sides is not None
@@ -283,7 +294,6 @@ def score_splice_samples(
         )
     )
     hits: list[DetectorHit] = []
-    blend = _blend if _blend is not None else JoinBlendSpec.from_fade(fade_ms, join_in_mode)
 
     click = _click_hit(left, right, config, sample_rate=sample_rate, blend=blend)
     if click is not None:
@@ -406,20 +416,17 @@ def _inaudible_splice(
     left: np.ndarray, right: np.ndarray, cfg: JoinContinuityConfig
 ) -> DetectorHit | None:
     """The one hit for a splice whose two sides are both below ``inaudible_floor_db``."""
-    left_db = rms_db(left)
-    right_db = rms_db(right)
+    if left.size < 8 or right.size < 8:
+        return None
+    left_db, right_db = rms_db(left), rms_db(right)
     if left_db >= cfg.inaudible_floor_db or right_db >= cfg.inaudible_floor_db:
         return None
-    return DetectorHit(
-        "inaudible_splice",
-        0.0,
-        1.0,
-        {
-            "left_db": round(left_db, 1),
-            "right_db": round(right_db, 1),
-            "floor_db": cfg.inaudible_floor_db,
-        },
-    )
+    detail = {
+        "left_db": round(left_db, 1),
+        "right_db": round(right_db, 1),
+        "floor_db": cfg.inaudible_floor_db,
+    }
+    return DetectorHit("inaudible_splice", 0.0, 1.0, detail)
 
 
 def _verdict(
@@ -495,10 +502,16 @@ def _edge_shifts(cfg: JoinContinuityConfig, sr: int) -> tuple[int, ...]:
 
 
 def _sides(
-    samples: np.ndarray, left_i: int, right_i: int, side: int
+    samples: np.ndarray,
+    left_i: int,
+    right_i: int,
+    side: int,
+    *,
+    right_samples: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
+    rs = samples if right_samples is None else right_samples
     left_i, right_i = max(0, left_i), max(0, right_i)
-    return samples[max(0, left_i - side) : left_i], samples[right_i : right_i + side]
+    return samples[max(0, left_i - side) : left_i], rs[right_i : right_i + side]
 
 
 def _worst_placement(
@@ -510,21 +523,27 @@ def _worst_placement(
     *,
     inaudible: bool = True,
     blend: JoinBlendSpec | None = None,
+    right_samples: np.ndarray | None = None,
 ) -> _Placement:
+    rs = samples if right_samples is None else right_samples
     side = max(8, int(cfg.side_sec * sr))
-    left, right = _sides(samples, left_i, right_i, side)
-    quiet = _inaudible_splice(left, right, cfg) if inaudible else None
+    left0, right0 = _sides(samples, left_i, right_i, side, right_samples=rs)
+    quiet = _inaudible_splice(left0, right0, cfg) if inaudible else None
     if quiet is not None:
         return _Placement(0.0, [quiet], True, 0, 0)
+    valid_base = left0.size >= 8 and right0.size >= 8
     shifts = _edge_shifts(cfg, sr)
     worst: _Placement | None = None
     left_sides: dict[int, SpliceSideFeatures] = {}
     right_sides: dict[int, SpliceSideFeatures] = {}
+    is_pad = blend is not None and blend.is_pad_transition
     for dl in shifts:
         for dr in shifts:
-            left, right = _sides(samples, left_i + dl, right_i + dr, side)
+            left, right = _sides(samples, left_i + dl, right_i + dr, side, right_samples=rs)
+            if valid_base and (dl or dr) and (left.size < 8 or right.size < 8):
+                continue
             side_pair = None
-            if len(shifts) > 1 and left.size >= 8 and right.size >= 8:
+            if not is_pad and len(shifts) > 1 and left.size >= 8 and right.size >= 8:
                 if dl not in left_sides:
                     left_sides[dl] = measure_splice_side_features(
                         left, sample_rate=sr, from_end=True
@@ -566,33 +585,7 @@ def _splice_indices(points: SplicePoints, sr: int) -> tuple[int, int]:
     return int(max(0.0, points[0]) * sr), int(max(0.0, points[1]) * sr)
 
 
-def _splice_points(
-    project: EpisodeProject,
-    track_id: str,
-    join_sec: float,
-    *,
-    timebase: Literal["source", "timeline"],
-    timeline: SessionTimeline | None = None,
-) -> SplicePoints:
-    """Source audio on each side of ``join_sec``.
-
-    A timeline join that sits on a clip splice scores the two clip edges the render
-    abuts (left clip ``source_end``, right clip ``source_start``); any other point
-    scores the source on both sides of one instant.
-    """
-    if timebase == "source":
-        return float(join_sec), float(join_sec)
-    for prev, cur in splice_joins(clips_for_track(project, track_id)):
-        if abs(float(cur.timeline_start) - float(join_sec)) <= 1e-3:
-            return float(prev.source_end), float(cur.source_start)
-    st = timeline or SessionTimeline(project)
-    mapped = st.timeline_to_source(track_id, TimelineSec(join_sec))
-    if mapped is None:
-        raise CodedValueError(
-            f"timeline join {join_sec} falls in a gap on track {track_id!r}. Pick a join point on a clip.",
-            code="no_clip_at_time",
-        )
-    return float(mapped), float(mapped)
+_HighrateItem = tuple[SplicePoints, JoinBlendSpec | None, tuple[Path, Path]]
 
 
 def _click_check_hires(
@@ -602,14 +595,14 @@ def _click_check_hires(
     *,
     side_sec: float = 0.02,
     blend: JoinBlendSpec | None = None,
+    paths: tuple[Path, Path] | None = None,
 ) -> float | None:
-    return _score_single_highrate_window(
-        track_audio_path(project, track_id),
-        points,
-        side_sec=side_sec,
-        blend=blend,
-        fill_path=source_gate_fill_path(project, track_id, None),
+    primary = track_audio_path(project, track_id)
+    left_path, right_path = paths if paths is not None else (primary, primary)
+    kw = hires_pair_kwargs(
+        primary, source_gate_fill_path(project, track_id, None), left_path, right_path
     )
+    return _score_single_highrate_window(left_path, points, side_sec=side_sec, blend=blend, **kw)
 
 
 _CLICK_RATE = 48000
@@ -621,11 +614,16 @@ def _score_single_highrate_window(
     *,
     side_sec: float,
     blend: JoinBlendSpec | None = None,
+    right_path: Path | None = None,
     fill_path: Path | None = None,
+    right_fill_path: Any = ...,
 ) -> float | None:
+    kw: dict[str, Any] = {"right_path": right_path, "fill_path": fill_path}
+    if right_fill_path is not ...:
+        kw["right_fill_path"] = right_fill_path
     try:
-        left, right = load_hires_splice_pair(
-            path, points, side_sec=side_sec, sample_rate=_CLICK_RATE, fill_path=fill_path
+        left, right = load_hires_pair_for_paths(
+            path, points, side_sec=side_sec, sample_rate=_CLICK_RATE, **kw
         )
     except Exception:  # pragma: no cover - decode failures
         _LOG.debug("High-rate click window decode failed for %s", path, exc_info=True)
@@ -642,95 +640,106 @@ def _highrate_click_scorer(
     blends: dict[SplicePoints, JoinBlendSpec] | None = None,
     join_blends: Sequence[JoinBlendSpec] | None = None,
     fill_path: Path | None = None,
+    join_paths: Sequence[tuple[Path, Path] | None] | None = None,
 ) -> Iterator[Callable[..., float | None]]:
-    """Keep one bounded WAV reader or batch seeked windows for a join sweep."""
+    """Keep bounded WAV readers per source path and batch seeked windows for non-WAV joins."""
     blend_map = blends or {}
     if fill_path is not None:
-        yield lambda pts, b=None: _score_single_highrate_window(
-            path,
-            pts,
-            side_sec=side_sec,
-            blend=b if b is not None else blend_map.get(pts),
-            fill_path=fill_path,
-        )
-        return
-    with ExitStack() as stack:
-        try:
-            reader = stack.enter_context(open_wav(path))
-        except (OSError, wave.Error):
-            reader = None
-        if reader is not None:
-            probe, _ = read_open_wav_mono_window(
-                reader, start_sec=0.0, duration_sec=0.001, out_rate=48000
+
+        def score_filled(
+            points: SplicePoints,
+            blend: JoinBlendSpec | None = None,
+            paths: tuple[Path, Path] | None = None,
+        ) -> float | None:
+            if paths is None and join_paths is not None:
+                return None
+            lpath, rpath = paths if paths is not None else (path, path)
+            kw = hires_pair_kwargs(path, fill_path, lpath, rpath)
+            return _score_single_highrate_window(
+                lpath,
+                points,
+                side_sec=side_sec,
+                blend=blend if blend is not None else blend_map.get(points),
+                **kw,
             )
-            if probe.size:
 
-                def score_wav(
-                    points: SplicePoints, blend: JoinBlendSpec | None = None
-                ) -> float | None:
-                    try:
-                        left, _ = read_open_wav_mono_window(
-                            reader,
-                            start_sec=max(0.0, points[0] - side_sec),
-                            duration_sec=side_sec,
-                            out_rate=_CLICK_RATE,
-                        )
-                        right, _ = read_open_wav_mono_window(
-                            reader,
-                            start_sec=max(0.0, points[1]),
-                            duration_sec=side_sec,
-                            out_rate=_CLICK_RATE,
-                        )
-                    except (OSError, ValueError, wave.Error):
-                        return None
-                    resolved_blend = blend if blend is not None else blend_map.get(points)
-                    return score_hires_pair(
-                        left,
-                        right,
-                        side_sec=side_sec,
-                        sample_rate=_CLICK_RATE,
-                        blend=resolved_blend,
-                    )
+        yield score_filled
+        return
+    path_pairs: list[tuple[Path, Path] | None] = (
+        list(join_paths) if join_paths is not None else [(path, path)] * len(source_joins)
+    )
+    unique_paths = list(
+        dict.fromkeys([p for pair in path_pairs if pair is not None for p in pair] or [path])
+    )
+    with ExitStack() as stack:
+        wav_readers: dict[Path, Any] = {}
+        for p in unique_paths:
+            try:
+                reader = stack.enter_context(open_wav(p))
+                probe, _ = read_open_wav_mono_window(
+                    reader, start_sec=0.0, duration_sec=0.001, out_rate=_CLICK_RATE
+                )
+                if probe.size:
+                    wav_readers[p] = reader
+            except (OSError, wave.Error):
+                continue
 
-                yield score_wav
-                return
-
-    # Unsupported containers use one seek per join side. Keep only a small batch
-    # of short outputs at a time, never a decoded copy of the full recording.
-    pair_scores = (
-        _score_highrate_batch_items(
-            path, list(zip(source_joins, join_blends, strict=True)), side_sec=side_sec
+        resolved_blends = (
+            list(join_blends)
+            if join_blends is not None
+            else [blend_map.get(p) for p in source_joins]
         )
-        if join_blends is not None
-        else {}
-    )
-    scores = (
-        {}
-        if join_blends is not None
-        else _score_highrate_batches(path, source_joins, side_sec=side_sec, blends=blend_map)
-    )
+        pending: list[_HighrateItem] = [
+            (pts, bld, pair)
+            for pts, bld, pair in zip(source_joins, resolved_blends, path_pairs, strict=True)
+            if pair is not None and (pair[0] not in wav_readers or pair[1] not in wav_readers)
+        ]
+        batch_scores = _score_highrate_batch_items(pending, side_sec=side_sec) if pending else {}
+        legacy_scores = (
+            {pts: val for (pts, _, _), val in batch_scores.items()} if join_blends is None else {}
+        )
 
-    def score_seeked(points: SplicePoints, blend: JoinBlendSpec | None = None) -> float | None:
-        if blend is not None and (points, blend) in pair_scores:
-            return pair_scores[(points, blend)]
-        if points in scores:
-            return scores[points]
-        resolved = blend if blend is not None else blend_map.get(points)
-        if resolved is not None and resolved.active:
-            return _score_single_highrate_window(path, points, side_sec=side_sec, blend=resolved)
-        return _score_single_highrate_window(path, points, side_sec=side_sec)
+        def score_join(
+            points: SplicePoints,
+            blend: JoinBlendSpec | None = None,
+            paths: tuple[Path, Path] | None = None,
+        ) -> float | None:
+            if paths is None and join_paths is not None:
+                return None
+            lpath, rpath = paths if paths is not None else (path, path)
+            resolved = blend if blend is not None else blend_map.get(points)
+            if lpath in wav_readers and rpath in wav_readers:
+                return score_open_wav_pair(
+                    wav_readers[lpath],
+                    wav_readers[rpath],
+                    points,
+                    side_sec=side_sec,
+                    sample_rate=_CLICK_RATE,
+                    blend=resolved,
+                )
+            key = (points, resolved, (lpath, rpath))
+            if key in batch_scores:
+                return batch_scores[key]
+            if paths is None and points in legacy_scores:
+                return legacy_scores[points]
+            kw: dict[str, Any] = {}
+            if resolved is not None and resolved.active:
+                kw["blend"] = resolved
+            if rpath != lpath:
+                kw["right_path"] = rpath
+            return _score_single_highrate_window(lpath, points, side_sec=side_sec, **kw)
 
-    yield score_seeked
+        yield score_join
 
 
 def _score_highrate_batch_items(
-    path: Path,
-    items: Sequence[tuple[SplicePoints, JoinBlendSpec | None]],
+    items: Sequence[_HighrateItem],
     *,
     side_sec: float,
-) -> dict[tuple[SplicePoints, JoinBlendSpec | None], float | None]:
-    """One ffmpeg run per batch of ``(points, blend)`` joins, two seeked side windows per join."""
-    scores: dict[tuple[SplicePoints, JoinBlendSpec | None], float | None] = {}
+) -> dict[_HighrateItem, float | None]:
+    """One ffmpeg run per batch of ``(points, blend, (left_path, right_path))`` joins."""
+    scores: dict[_HighrateItem, float | None] = {}
+    lead_cache: dict[Path, float] = {}
     for offset in range(0, len(items), _CLICK_BATCH_SIZE):
         batch = items[offset : offset + _CLICK_BATCH_SIZE]
         try:
@@ -740,14 +749,14 @@ def _score_highrate_batch_items(
                     for i in range(len(batch))
                 ]
                 command = [resolve_ffmpeg(), "-v", "error", "-y"]
-                lead_sec = audio_start_sec(path)
-                seeks = [
-                    MediaSeek.at(max(0.0, start), lead_sec=lead_sec)
-                    for (left_end, right_start), _ in batch
-                    for start in (left_end - side_sec, right_start)
-                ]
-                for seek in seeks:
-                    command.extend([*seek.input_args(), "-i", str(path)])
+                seeks: list[MediaSeek] = []
+                for (left_end, right_start), _, (lpath, rpath) in batch:
+                    for p, start in ((lpath, left_end - side_sec), (rpath, right_start)):
+                        if p not in lead_cache:
+                            lead_cache[p] = audio_start_sec(p)
+                        seek = MediaSeek.at(max(0.0, start), lead_sec=lead_cache[p])
+                        seeks.append(seek)
+                        command.extend([*seek.input_args(), "-i", str(p)])
                 for i, (left_out, right_out) in enumerate(outputs):
                     for k, output in ((2 * i, left_out), (2 * i + 1, right_out)):
                         command.extend(
@@ -772,13 +781,15 @@ def _score_highrate_batch_items(
                         left, right, side_sec=side_sec, sample_rate=_CLICK_RATE, blend=key[1]
                     )
         except Exception as exc:
-            _LOG.debug("high-rate click batch failed for %s at offset %d: %s", path, offset, exc)
-            for join, blend in batch:
-                scores[(join, blend)] = (
-                    _score_single_highrate_window(path, join, side_sec=side_sec, blend=blend)
-                    if blend is not None and blend.active
-                    else _score_single_highrate_window(path, join, side_sec=side_sec)
-                )
+            _LOG.debug("high-rate click batch failed at offset %d: %s", offset, exc)
+            for key in batch:
+                join, blend, (lpath, rpath) = key
+                kw: dict[str, Any] = {}
+                if blend is not None and blend.active:
+                    kw["blend"] = blend
+                if rpath != lpath:
+                    kw["right_path"] = rpath
+                scores[key] = _score_single_highrate_window(lpath, join, side_sec=side_sec, **kw)
     return scores
 
 
@@ -791,10 +802,10 @@ def _score_highrate_batches(
 ) -> dict[SplicePoints, float | None]:
     """One ffmpeg run per batch of joins, two seeked side windows per join."""
     blend_map = blends or {}
-    items = [(pts, blend_map.get(pts)) for pts in source_joins]
+    items: list[_HighrateItem] = [(pts, blend_map.get(pts), (path, path)) for pts in source_joins]
     return {
         pts: val
-        for (pts, _), val in _score_highrate_batch_items(path, items, side_sec=side_sec).items()
+        for (pts, _, _), val in _score_highrate_batch_items(items, side_sec=side_sec).items()
     }
 
 
@@ -883,51 +894,48 @@ def _assess_existing_join(
     natural_p95: float | None = None,
     baseline_ready: bool = False,
     timeline: SessionTimeline | None = None,
-    points: SplicePoints | None = None,
+    resolved: ResolvedJoin | None = None,
     click_score: Callable[..., float | None] | None = None,
 ) -> JoinContinuityReport:
     cfg = config or JoinContinuityConfig.from_defaults(defaults)
     if samples is None:
         samples = _resolve_source_samples(project, track_id, cfg.sample_rate)
         cfg = cfg.at_levels(track_level_profile(project, track_id))
-    if points is None:
-        points = _splice_points(project, track_id, join_sec, timebase=timebase, timeline=timeline)
-    blend = join_blend_for_clips(project, track_id, join_sec, timebase=timebase)
+    info = resolved or resolve_join_at(
+        project, track_id, join_sec, timebase=timebase, timeline=timeline
+    )
+    points, blend = info.points, info.blend
+    left_samples, right_samples, paths = resolve_join_buffers(
+        project, track_id, info, samples, cfg.sample_rate
+    )
     left_i, right_i = _splice_indices(points, cfg.sample_rate)
-    worst = _worst_placement(samples, cfg.sample_rate, left_i, right_i, cfg, blend=blend)
+    wp_kw: dict[str, Any] = {"blend": blend}
+    if right_samples is not left_samples:
+        wp_kw["right_samples"] = right_samples
+    worst = _worst_placement(left_samples, cfg.sample_rate, left_i, right_i, cfg, **wp_kw)
     reasons = worst.reasons(cfg, cfg.sample_rate)
     risk, hits = worst.risk, worst.hits
-    if worst.inaudible:
-        return _finalize(
-            track_id=track_id,
-            mode="existing_join",
-            join_sec=float(join_sec),
-            timebase=timebase,
-            risk=risk,
-            hits=hits,
-            samples=samples,
-            cfg=cfg,
-            extra_reasons=reasons,
-            artifacts_dir=project.artifacts_dir(),
-            natural_p95=natural_p95,
-            baseline_ready=baseline_ready,
+    eval_cfg = replace(cfg, calibrate=False) if blend.is_pad_transition else cfg
+    missing_source = paths is None and (info.left_source_id or info.right_source_id) is not None
+    if not worst.inaudible and not missing_source:
+        spike = (
+            click_score(points, blend, paths)
+            if click_score is not None
+            else _click_check_hires(project, track_id, points, blend=blend, paths=paths)
+            if paths is not None
+            else _click_check_hires(project, track_id, points, blend=blend)
         )
-    spike = (
-        click_score(points, blend)
-        if click_score is not None
-        else _click_check_hires(project, track_id, points, blend=blend)
-    )
-    if spike is not None and spike > 12.0:  # pragma: no branch
-        hits.append(
-            DetectorHit(
-                "click_hires",
-                _clamp01(spike / 24.0),
-                cfg.weight_click,
-                {"spike_over_rms": round(spike, 4)},
+        if spike is not None and spike > 12.0:  # pragma: no branch
+            hits.append(
+                DetectorHit(
+                    "click_hires",
+                    _clamp01(spike / 24.0),
+                    cfg.weight_click,
+                    {"spike_over_rms": round(spike, 4)},
+                )
             )
-        )
-        wsum = sum(h.weight for h in hits) or 1.0
-        risk = sum(h.score * h.weight for h in hits) / wsum
+            wsum = sum(h.weight for h in hits) or 1.0
+            risk = sum(h.score * h.weight for h in hits) / wsum
     return _finalize(
         track_id=track_id,
         mode="existing_join",
@@ -936,7 +944,7 @@ def _assess_existing_join(
         risk=risk,
         hits=hits,
         samples=samples,
-        cfg=cfg,
+        cfg=eval_cfg,
         extra_reasons=reasons,
         artifacts_dir=project.artifacts_dir(),
         natural_p95=natural_p95,
@@ -957,7 +965,7 @@ def assess_project_joins(
     worst: dict[str, Any] | None = None
     timeline = SessionTimeline(project)
     for tid in tids:
-        joins = splice_joins(clips_for_track(project, tid))
+        joins = abutting_splice_joins(clips_for_track(project, tid))
         if not joins:
             continue
         samples = _resolve_source_samples(project, tid, cfg.sample_rate)
@@ -965,10 +973,7 @@ def assess_project_joins(
         natural_p95 = (
             _natural_baseline_p95(samples, cfg.sample_rate, track_cfg) if cfg.calibrate else None
         )
-        source_joins: list[SplicePoints] = [
-            (float(prev.source_end), float(cur.source_start)) for prev, cur in joins
-        ]
-        join_blends = [JoinBlendSpec.from_clips(prev, cur) for prev, cur in joins]
+        resolved_joins = build_track_resolved_joins(project, tid, joins, samples, cfg.sample_rate)
         crossings = find_speech_crossings(
             project,
             tid,
@@ -979,11 +984,12 @@ def assess_project_joins(
         )
         with _highrate_click_scorer(
             track_audio_path(project, tid),
-            source_joins=source_joins,
-            join_blends=join_blends,
+            source_joins=[r.points for r in resolved_joins],
+            join_blends=[r.blend for r in resolved_joins],
+            join_paths=[r.paths for r in resolved_joins],
             fill_path=source_gate_fill_path(project, tid, None),
         ) as click_score:
-            for (_prev, cur), points in zip(joins, source_joins, strict=True):
+            for (prev, cur), info in zip(joins, resolved_joins, strict=True):
                 join_t = float(cur.timeline_start)
                 rep = _assess_existing_join(
                     project,
@@ -996,11 +1002,15 @@ def assess_project_joins(
                     natural_p95=natural_p95,
                     baseline_ready=True,
                     timeline=timeline,
-                    points=points,
+                    resolved=info,
                     click_score=click_score,
                 )
                 d = rep.to_dict()
-                d["source_gap_sec"] = round(abs(points[1] - points[0]), 4)
+                d["source_gap_sec"] = (
+                    round(abs(info.points[1] - info.points[0]), 4)
+                    if prev.source_id == cur.source_id
+                    else None
+                )
                 d["speech"] = [
                     c.to_dict() for c in crossings if abs(c.join_timeline_sec - join_t) <= 1e-6
                 ]

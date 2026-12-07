@@ -23,6 +23,11 @@ def test_report_key_order_matches_the_engine():
 def test_row_key_order_appends_gap_and_speech():
     out = JoinQualityRow.model_validate(row_dict()).model_dump(mode="json")
     assert list(out) == [*report_dict(), "source_gap_sec", "speech"]
+    cross_source = JoinQualityRow.model_validate({**row_dict(), "source_gap_sec": None}).model_dump(
+        mode="json"
+    )
+    assert list(cross_source) == [*report_dict(), "source_gap_sec", "speech"]
+    assert cross_source["source_gap_sec"] is None
 
 
 def test_sweep_key_order():

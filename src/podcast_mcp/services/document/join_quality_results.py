@@ -43,7 +43,7 @@ class JoinQualityReport(BaseModel):
 
 
 class JoinQualityRow(JoinQualityReport):
-    source_gap_sec: float
+    source_gap_sec: float | None
     speech: list[dict[str, Any]]
 
 
