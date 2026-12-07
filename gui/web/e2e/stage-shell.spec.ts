@@ -2609,6 +2609,11 @@ async function expectToastClearOfPlayer(
 ): Promise<void> {
   const size = page.viewportSize();
   if (!size) throw new Error("No viewport size");
+  await toast.evaluate((el) =>
+    Promise.allSettled(
+      el.getAnimations({ subtree: true }).map((a) => a.finished),
+    ),
+  );
   const bar = await page.locator(".stage-frame-player").boundingBox();
   const box = await toast.boundingBox();
   if (!bar || !box) throw new Error("No toast or Player box");
@@ -2660,12 +2665,19 @@ test.describe("Deliver chapter toasts on a 320x568 phone", () => {
       await expect(taken).toBeVisible();
       await expectToastClearOfPlayer(page, taken, large ? 0.25 : 1);
       const takenDismiss = taken.getByRole("button", { name: "Dismiss" });
+      await expect(takenDismiss).toBeVisible();
       if (large) {
-        await expect(takenDismiss).toHaveCount(0);
-        await taken.locator(".ui-toast-message").tap();
-      } else {
-        await takenDismiss.tap();
+        expect(await insideViewport(page, takenDismiss)).toBe(true);
+        const rootPx = await page.evaluate(() =>
+          Number.parseFloat(
+            getComputedStyle(document.documentElement).fontSize,
+          ),
+        );
+        expect(
+          (await takenDismiss.boundingBox())?.height,
+        ).toBeGreaterThanOrEqual(2.75 * rootPx - 0.5);
       }
+      await takenDismiss.tap();
       await expect(taken).toBeHidden();
 
       await title.fill("");
@@ -2676,11 +2688,27 @@ test.describe("Deliver chapter toasts on a 320x568 phone", () => {
       );
       await expect(blank).toBeVisible();
       await expectToastClearOfPlayer(page, blank, large ? 0.25 : 1);
-      expect(
-        await blank
-          .locator(".ui-toast-message")
-          .evaluate((el) => el.scrollHeight - el.clientHeight),
-      ).toBeLessThanOrEqual(1);
+      const blankMessage = blank.locator(".ui-toast-message");
+      const blankDismiss = blank.getByRole("button", { name: "Dismiss" });
+      await expect(blankDismiss).toBeVisible();
+      expect(await insideViewport(page, blankDismiss)).toBe(true);
+      if (large) {
+        expect(
+          await blankMessage.evaluate((el) => {
+            const style = getComputedStyle(el);
+            const line =
+              Number.parseFloat(style.lineHeight) ||
+              1.2 * Number.parseFloat(style.fontSize);
+            return el.clientHeight - line;
+          }),
+        ).toBeGreaterThanOrEqual(0);
+      } else {
+        expect(
+          await blankMessage.evaluate(
+            (el) => el.scrollHeight - el.clientHeight,
+          ),
+        ).toBeLessThanOrEqual(1);
+      }
 
       await region
         .getByRole("button", { name: "Remove Closing thoughts" })
@@ -2693,7 +2721,7 @@ test.describe("Deliver chapter toasts on a 320x568 phone", () => {
       expect(await insideViewport(page, undo)).toBe(true);
       await expect(
         removed.getByRole("button", { name: "Dismiss" }),
-      ).toHaveCount(large ? 0 : 1);
+      ).toBeVisible();
       await undo.tap();
       await expect
         .poll(async () => {

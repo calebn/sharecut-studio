@@ -22,9 +22,9 @@ function largeTextBlock(css: string): string {
   throw new Error("Unclosed large-text toast block");
 }
 
-function hideDismiss(): void {
+function compactRegion(): void {
   const style = document.createElement("style");
-  style.textContent = "[data-toast-dismiss] { display: none; }";
+  style.textContent = ".ui-toast { --ui-toast-compact: 1; }";
   document.body.append(style);
 }
 
@@ -166,9 +166,9 @@ describe("Toast", () => {
     expect(onDismiss).toHaveBeenCalledOnce();
   });
 
-  it("closes on a tap on the card when large text hides Dismiss, and Undo still undoes", async () => {
+  it("closes on a tap on the card at large text as an extra way, and Undo still undoes", async () => {
     const user = userEvent.setup();
-    hideDismiss();
+    compactRegion();
     const onUndo = vi.fn();
     const onDismiss = vi.fn();
     render(
@@ -185,9 +185,9 @@ describe("Toast", () => {
     expect(onDismiss).toHaveBeenCalledOnce();
   });
 
-  it("closes a toast without Undo on a tap when large text hides Dismiss", async () => {
+  it("closes a toast without Undo on a tap at large text", async () => {
     const user = userEvent.setup();
-    hideDismiss();
+    compactRegion();
     const onDismiss = vi.fn();
     render(
       <Toast
@@ -196,6 +196,27 @@ describe("Toast", () => {
       />,
     );
     await user.click(document.querySelector(".ui-toast")!);
+    expect(onDismiss).toHaveBeenCalledOnce();
+  });
+
+  it("keeps a focusable Dismiss on an Undo-less toast in a 14 rem region, and Escape closes it", async () => {
+    const user = userEvent.setup();
+    compactRegion();
+    const onDismiss = vi.fn();
+    render(
+      <div style={{ inlineSize: "14rem" }}>
+        <Toast
+          toast={{ id: 1, message: "Intro already starts at 0:12" }}
+          onDismiss={onDismiss}
+        />
+      </div>,
+    );
+    const dismiss = screen.getByRole("button", { name: "Dismiss" });
+    expect(dismiss).toBeVisible();
+    expect(getComputedStyle(dismiss).display).not.toBe("none");
+    dismiss.focus();
+    expect(dismiss).toHaveFocus();
+    await user.keyboard("{Escape}");
     expect(onDismiss).toHaveBeenCalledOnce();
   });
 
@@ -215,21 +236,23 @@ describe("Toast", () => {
     expect(screen.getByRole("button", { name: "Dismiss" })).toBeVisible();
   });
 
-  it("caps the card and drops Dismiss only inside the large-text container query", () => {
+  it("caps the card and keeps a visible Dismiss inside the large-text container query", () => {
     const base = partial("ui.css");
     const css = partial("toast-progress.css");
     expect(rule(css, ".ui-toast-region")).toMatch(
       /container:\s*ui-toast-region\s*\/\s*inline-size;/,
     );
     const block = largeTextBlock(css);
+    expect(block).not.toMatch(/display:\s*none/);
+    expect(block).toMatch(/--ui-toast-compact:\s*1/);
     expect(block).toMatch(
-      /\.ui-toast > \[data-toast-dismiss\]\s*\{\s*display:\s*none;\s*\}/,
+      /\.ui-toast > \[data-toast-dismiss\]\s*\{[^}]*flex:\s*0 0 auto;[^}]*min-block-size:\s*var\(--touch-min\);/,
     );
     expect(block).toMatch(
       /\.ui-toast:not\(:has\(\.ui-toast-message--progress\)\)\s*\{[^}]*max-block-size:\s*25svh;/,
     );
     expect(block).toMatch(
-      /\.ui-toast-message:not\(\.ui-toast-message--progress\)\s*\{[^}]*max-block-size:\s*min\(3lh,/,
+      /\.ui-toast-message:not\(\.ui-toast-message--progress\)\s*\{[^}]*flex:\s*1 0 100%;[^}]*max-block-size:\s*min\(\s*3lh,\s*max\(1lh,\s*calc\(25svh - 2 \* var\(--space-1\) - var\(--touch-min\)\)\)/,
     );
     const outside = css.replace(block, "");
     expect(outside).not.toContain("data-toast-dismiss");
