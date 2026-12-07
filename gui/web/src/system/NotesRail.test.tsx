@@ -298,3 +298,45 @@ describe("NotesRail", () => {
     expect(review).toMatch(/\.sys-queue-restricted\s*\{/);
   });
 });
+
+describe("NotesRail takes", () => {
+  const base: NoteItem = {
+    id: "x",
+    kind: "note",
+    author: { name: "Maya Chen" },
+    text: "Keep the laugh",
+    time: "0:00",
+    visibility: "everyone",
+  };
+
+  it("shows a divider per take and names each row's take to a screen reader", () => {
+    const items: NoteItem[] = [
+      { ...base, id: "b", time: "0:10", take: 2 },
+      { ...base, id: "a", time: "0:42", take: 1 },
+    ];
+    const { container } = setup({ items });
+    const dividers = container.querySelectorAll(".sys-notes-take");
+    expect([...dividers].map((d) => d.textContent)).toEqual([
+      "Take 1",
+      "Take 2",
+    ]);
+    expect(dividers[0]?.getAttribute("aria-hidden")).toBe("true");
+    expect(screen.getAllByRole("listitem")).toHaveLength(2);
+    expect(screen.getByRole("button", { name: /Take 2,\s*0:10/ })).toBeTruthy();
+  });
+
+  it("keeps a focused row focused when a second take adds dividers", () => {
+    const one: NoteItem = { ...base, id: "a", time: "0:42" };
+    const { rerender, props } = setup({ items: [one] });
+    const row = screen.getByRole("button", { name: /Keep the laugh/ });
+    row.focus();
+    rerender(<NotesRail {...props} items={[{ ...one, take: 1 }]} />);
+    expect(document.activeElement).toBe(row);
+    expect(screen.getByRole("button", { name: /Take 1,\s*0:42/ })).toBe(row);
+  });
+
+  it("guard: shows no divider when no row names a take", () => {
+    const { container } = setup();
+    expect(container.querySelector(".sys-notes-take")).toBeNull();
+  });
+});

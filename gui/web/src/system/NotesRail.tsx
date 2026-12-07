@@ -10,6 +10,7 @@ import {
   type NoteItem,
   type NoteViewer,
   noteSnippet,
+  notesByTake,
   sortNotes,
   visibleNotes,
 } from "./notesRailModel";
@@ -77,6 +78,33 @@ export function NotesRail({
     if (event.repeat) return;
     send();
   };
+  const renderRow = (item: NoteItem) => (
+    <li key={item.id}>
+      <QueueRow
+        kind="comment"
+        author={item.author}
+        snippet={
+          item.kind === "marker" ? (
+            <>
+              <SystemIcon
+                name={iconOf("comment")}
+                size={14}
+                className="sys-notes-pin"
+              />
+              {noteSnippet(item)}
+            </>
+          ) : (
+            noteSnippet(item)
+          )
+        }
+        fullText={item.kind === "marker" ? undefined : noteSnippet(item)}
+        time={item.time ?? undefined}
+        timeContext={item.take === undefined ? undefined : `Take ${item.take}`}
+        restricted={isRestrictedNote(item)}
+        onSelect={onSelect ? () => onSelect(item.id) : undefined}
+      />
+    </li>
+  );
   return (
     <section className="sys-notes" aria-label="Comments">
       <div className="sys-notes-history">
@@ -86,34 +114,23 @@ export function NotesRail({
           </p>
         ) : (
           <ul className="sys-notes-list">
-            {rows.map((item) => (
-              <li key={item.id}>
-                <QueueRow
-                  kind="comment"
-                  author={item.author}
-                  snippet={
-                    item.kind === "marker" ? (
-                      <>
-                        <SystemIcon
-                          name={iconOf("comment")}
-                          size={14}
-                          className="sys-notes-pin"
-                        />
-                        {noteSnippet(item)}
-                      </>
-                    ) : (
-                      noteSnippet(item)
-                    )
-                  }
-                  fullText={
-                    item.kind === "marker" ? undefined : noteSnippet(item)
-                  }
-                  time={item.time ?? undefined}
-                  restricted={isRestrictedNote(item)}
-                  onSelect={onSelect ? () => onSelect(item.id) : undefined}
-                />
-              </li>
-            ))}
+            {/* One flat keyed list: the divider is for the eye (each row names
+                its take to a screen reader), and rows stay siblings so a focused
+                row keeps focus when a new take adds dividers. */}
+            {notesByTake(rows).flatMap((run) => [
+              ...(run.take === undefined
+                ? []
+                : [
+                    <li
+                      key={`take-${run.take}`}
+                      className="sys-notes-take"
+                      aria-hidden="true"
+                    >
+                      Take {run.take}
+                    </li>,
+                  ]),
+              ...run.items.map(renderRow),
+            ])}
           </ul>
         )}
         {paused ? (

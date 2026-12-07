@@ -4,6 +4,7 @@ import {
   isRestrictedNote,
   type NoteItem,
   noteSnippet,
+  notesByTake,
   sortNotes,
   visibleNotes,
 } from "./notesRailModel";
@@ -33,6 +34,37 @@ describe("sortNotes", () => {
       note({ id: "session", time: null }),
     ]);
     expect(sorted.map((item) => item.id)).toEqual(["session", "timed"]);
+  });
+
+  it("orders take by take, since each take's clock starts at 0:00", () => {
+    const sorted = sortNotes([
+      note({ id: "t2-early", time: "0:10", take: 2 }),
+      note({ id: "t1-late", time: "0:42", take: 1 }),
+      note({ id: "t2-late", time: "0:30", take: 2 }),
+    ]);
+    expect(sorted.map((item) => item.id)).toEqual([
+      "t1-late",
+      "t2-early",
+      "t2-late",
+    ]);
+    expect(
+      notesByTake(sorted).map((run) => [
+        run.take,
+        run.items.map((item) => item.id),
+      ]),
+    ).toEqual([
+      [1, ["t1-late"]],
+      [2, ["t2-early", "t2-late"]],
+    ]);
+  });
+
+  it("keeps one run with no take when no row names a take", () => {
+    const rows = [
+      note({ id: "a", time: "0:01" }),
+      note({ id: "b", time: "0:02" }),
+    ];
+    expect(notesByTake(rows)).toEqual([{ take: undefined, items: rows }]);
+    expect(notesByTake([])).toEqual([]);
   });
 
   it("keeps arrival order on a tie, without comparing ids as strings", () => {

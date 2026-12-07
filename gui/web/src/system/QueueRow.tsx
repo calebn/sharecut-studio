@@ -17,6 +17,8 @@ export type QueueRowProps = {
   snippet: ReactNode;
   /** "18:36". A session-level comment has none: no time chip, read as "session comment". */
   time?: string;
+  /** Read before the time chip, unseen: "Take 2" where the list's own heading shows it. */
+  timeContext?: string;
   /** Saved seconds ("0.8 s") or a reply count ("2 replies"). */
   value?: string;
   selected?: boolean;
@@ -46,6 +48,7 @@ export function QueueRow({
   kind,
   snippet,
   time,
+  timeContext,
   value,
   selected = false,
   author,
@@ -144,6 +147,9 @@ export function QueueRow({
           </>
         ) : null}
         <span className="sys-queue-meta">
+          {timeContext ? (
+            <span className="sr-only">{`${timeContext},`}</span>
+          ) : null}
           {time !== undefined ? (
             <span className="sys-mono sys-queue-time">{time}</span>
           ) : (

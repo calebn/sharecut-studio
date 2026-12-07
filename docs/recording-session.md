@@ -1431,7 +1431,11 @@ host later edits or deletes its project comment; discarding the take removes it.
 Each row carries `landed`: clients wait only on rows with `landed` false (End
 room's "Wait for the live comments" hold) and announce only those. Rows come
 take by take in recording order; the list keeps every unlanded row and the
-latest 500 landed ones. At landing each
+latest 500 landed ones. Each take's clock starts at 0:00, so once the room has
+had a second take (or the list spans more than one) the Comments rail sorts take
+by take with a `Take 2` divider above each take, and each row names its take to
+a screen reader (`noteItems` sets `take`, `sortNotes` orders by it,
+`notesByTake` groups the runs). At landing each
 becomes a normal `review.comments[]` entry through `add_comment` under
 `ProjectWorkspace.mutate()`
 (undoable) at

@@ -954,6 +954,15 @@
   padding: 0;
 }
 
+/* Each take's clock starts again at 0:00, so a room with several takes shows a
+   "Take 2" divider above each take's comments (#5637). */
+.sys-notes-list > .sys-notes-take {
+  padding-block: var(--space-1) 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+  font-weight: 600;
+}
+
 .sys-notes-pin {
   vertical-align: -0.125em;
   margin-inline-end: var(--space-1);
