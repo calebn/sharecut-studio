@@ -144,6 +144,17 @@ describe("takeCoverage with a late consent", () => {
     });
   });
 
+  it("starts at the first held span when audio exists before the consent", () => {
+    expect(
+      takeCoverage([{ startMs: 0, durationMs: 60_000 }], 600_000, 300_000),
+    ).toEqual({
+      kind: "partial",
+      takeMs: 600_000,
+      keptMs: 60_000,
+      gaps: [{ startMs: 60_000, durationMs: 540_000 }],
+    });
+  });
+
   it("reads no spans after the consent as none", () => {
     expect(takeCoverage([], 60_000, 20_000)).toEqual({
       kind: "none",

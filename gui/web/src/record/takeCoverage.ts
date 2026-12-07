@@ -70,16 +70,25 @@ export function consentLeadMs(
   return Math.max(0, consentedWallMs - take.session_start_wall_ms - paused);
 }
 
-/** `leadMs` of the take passed before the person was in it; the result covers the rest. */
+/**
+ * `leadMs` of the take passed before the person was in it; the result covers
+ * the rest. Audio held from before the consent proves they were in, so the lead
+ * never runs past the first held span: a guest who taps Join again mid-take
+ * after losing the mic still has that loss counted.
+ */
 export function takeCoverage(
   spans: readonly Span[],
   takeMs: number,
   leadMs = 0,
 ): TakeCoverage {
-  const lead = Math.min(Math.max(0, leadMs), takeMs);
   const held = spans
     .filter((span) => span.durationMs > 0)
     .toSorted((a, b) => a.startMs - b.startMs);
+  const lead = Math.min(
+    Math.max(0, leadMs),
+    takeMs,
+    Math.max(0, held[0]?.startMs ?? Number.POSITIVE_INFINITY),
+  );
   if (held.length === 0) {
     return { kind: "none", takeMs: takeMs - lead };
   }

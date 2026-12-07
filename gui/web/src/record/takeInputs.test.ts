@@ -142,6 +142,31 @@ describe("takeInputs per-person status", () => {
     });
   });
 
+  it("keeps a take partly saved when the person tapped Join again after the mic was lost in the same take", () => {
+    const snap = recordSnapshot({
+      state: "stopped",
+      take_index: 0,
+      participants: [host, { ...guest, consented_wall_ms: 300_000 }],
+      takes: [
+        {
+          take_index: 0,
+          session_start_wall_ms: 0,
+          session_start_iso: "t",
+          stopped_wall_ms: 600_000,
+          pauses: [],
+          consented_participant_ids: ["p_g"],
+          segment_reports: { p_g: 1 },
+        },
+      ],
+    });
+    expect(
+      takeInputs(snap, [row({ byte_length: wav(60_000) })])[0]?.people[0],
+    ).toMatchObject({
+      status: "partly-saved",
+      coverage: { keptSec: 60, takeSec: 600 },
+    });
+  });
+
   it("keeps saving while a segment is still uploading, whatever the coverage", () => {
     const rows = [row({ file_ack: false, byte_length: wav(30_000) })];
     expect(takeInputs(stopped({ p_g: 1 }), rows)[0]?.people[0]?.status).toBe(
