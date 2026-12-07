@@ -549,13 +549,13 @@ def test_profiles_pinned() -> None:
             span_end=23.37,
             dominated_frames=236,
             copy_frames=236,
-            consistent_frames=236,
+            consistent_frames=235,
             lag_ms=3.0,
-            level_db=-17.746742150034436,
-            examples=(7.45, 16.15, 7.4),
-            null_runs=8,
-            null_copy_rate=0.023076923076923078,
-            null_consistent_rate=0.011888111888111888,
+            level_db=-18.000000554508645,
+            examples=(1.2, 1.3, 1.5),
+            null_runs=6,
+            null_copy_rate=0.41884328358208955,
+            null_consistent_rate=0.012126865671641791,
             long_delay_regions=(),
         ),
         EchoPairProfile(
@@ -564,14 +564,14 @@ def test_profiles_pinned() -> None:
             span_start=0.0,
             span_end=9.37,
             dominated_frames=26,
-            copy_frames=0,
-            consistent_frames=0,
-            lag_ms=None,
-            level_db=None,
-            examples=(),
+            copy_frames=4,
+            consistent_frames=1,
+            lag_ms=299.0,
+            level_db=-23.47576253009973,
+            examples=(1.15,),
             null_runs=7,
-            null_copy_rate=0.08064516129032258,
-            null_consistent_rate=0.07258064516129033,
+            null_copy_rate=0.31451612903225806,
+            null_consistent_rate=0.06451612903225806,
             long_delay_regions=(),
         ),
         EchoPairProfile(
@@ -580,14 +580,14 @@ def test_profiles_pinned() -> None:
             span_start=0.0,
             span_end=23.37,
             dominated_frames=229,
-            copy_frames=210,
-            consistent_frames=210,
+            copy_frames=216,
+            consistent_frames=216,
             lag_ms=-3.0,
-            level_db=17.814595245030805,
-            examples=(7.45, 16.15, 7.4),
-            null_runs=8,
-            null_copy_rate=0.010855683269476373,
-            null_consistent_rate=0.005747126436781609,
+            level_db=18.000000536265453,
+            examples=(1.6, 1.65, 1.75),
+            null_runs=6,
+            null_copy_rate=0.2772808586762075,
+            null_consistent_rate=0.009838998211091235,
             long_delay_regions=(),
         ),
         EchoPairProfile(
@@ -596,13 +596,13 @@ def test_profiles_pinned() -> None:
             span_start=0.0,
             span_end=9.37,
             dominated_frames=17,
-            copy_frames=0,
-            consistent_frames=0,
-            lag_ms=None,
-            level_db=None,
-            examples=(),
+            copy_frames=2,
+            consistent_frames=1,
+            lag_ms=-84.75,
+            level_db=15.503269049507118,
+            examples=(3.45,),
             null_runs=4,
-            null_copy_rate=0.03278688524590164,
+            null_copy_rate=0.22950819672131148,
             null_consistent_rate=0.06557377049180328,
             long_delay_regions=(),
         ),
@@ -612,14 +612,14 @@ def test_profiles_pinned() -> None:
             span_start=0.0,
             span_end=9.37,
             dominated_frames=27,
-            copy_frames=1,
-            consistent_frames=1,
-            lag_ms=-35.5,
-            level_db=-20.466563962796965,
-            examples=(1.3,),
+            copy_frames=0,
+            consistent_frames=0,
+            lag_ms=None,
+            level_db=None,
+            examples=(),
             null_runs=7,
-            null_copy_rate=0.024193548387096774,
-            null_consistent_rate=0.056451612903225805,
+            null_copy_rate=0.22580645161290322,
+            null_consistent_rate=0.06451612903225806,
             long_delay_regions=(),
         ),
         EchoPairProfile(
@@ -628,14 +628,14 @@ def test_profiles_pinned() -> None:
             span_start=0.0,
             span_end=9.37,
             dominated_frames=69,
-            copy_frames=0,
-            consistent_frames=0,
-            lag_ms=None,
-            level_db=None,
-            examples=(),
+            copy_frames=22,
+            consistent_frames=2,
+            lag_ms=177.875,
+            level_db=-22.617854728794637,
+            examples=(0.75, 5.25),
             null_runs=8,
-            null_copy_rate=0.009884678747940691,
-            null_consistent_rate=0.013179571663920923,
+            null_copy_rate=0.32784184514003295,
+            null_consistent_rate=0.0214168039538715,
             long_delay_regions=(),
         ),
     ]
@@ -651,15 +651,15 @@ def test_profiles_pinned() -> None:
         "span_end=23.37, "
         "dominated_frames=236, "
         "copy_frames=236, "
-        "consistent_frames=236, "
+        "consistent_frames=235, "
         "lag_ms=3.0, "
-        "level_db=-17.746742150034436, "
-        "examples=(7.45, "
-        "16.15, "
-        "7.4), "
-        "null_runs=8, "
-        "null_copy_rate=0.023076923076923078, "
-        "null_consistent_rate=0.011888111888111888, "
+        "level_db=-18.000000554508645, "
+        "examples=(1.2, "
+        "1.3, "
+        "1.5), "
+        "null_runs=6, "
+        "null_copy_rate=0.41884328358208955, "
+        "null_consistent_rate=0.012126865671641791, "
         "long_delay_regions=())]"
     )
 
@@ -704,7 +704,7 @@ def test_full_track_levels_sliced_to_a_prefix_equal_the_prefix_levels() -> None:
         assert np.array_equal(full[:n], frame_rms_db(track[: n * frame], frame, frame))
 
 
-def test_copy_rows_peaks_match_the_values_develop_produced() -> None:
+def test_copy_rows_peaks_match_overlap_normalized_ncc() -> None:
     host = _speech_like(20.0, seed=3)
     guest = _delayed_copy(host, delay_samples=24, gain_db=-18.0) + _speech_like(20.0, seed=4) * 0.05
     (src, _), (bld, _) = _at_voice(host), _at_voice(guest)
@@ -722,11 +722,65 @@ def test_copy_rows_peaks_match_the_values_develop_produced() -> None:
         limit=None,
         use_open=True,
     )
-    assert (dominated, len(rows)) == (240, 225)
+    assert (dominated, len(rows)) == (240, 233)
     for row, expected in (
-        (rows[0], (13, 3.0, 0.5410046836724028)),
-        (rows[len(rows) // 2], (196, 3.0, 0.9367954218157981)),
-        (rows[-1], (396, 3.0, 0.9560011163847105)),
+        (rows[0], (13, 3.0, 0.6416823726224352)),
+        (rows[len(rows) // 2], (213, 3.0, 0.705351434741766)),
+        (rows[-1], (396, 3.0, 1.0)),
     ):
         assert row[0] == expected[0]
         assert row[1:] == pytest.approx(expected[1:], rel=1e-9)
+
+
+@pytest.mark.parametrize("delay_ms", [50.0, 150.0, 260.0, -150.0, -260.0])
+def test_overlap_normalized_ncc_detects_lags_up_to_300ms(delay_ms: float) -> None:
+    source = _speech_like(20.0, seed=11)
+    offset = round(delay_ms * RATE / 1000.0)
+    bleed = np.zeros_like(source)
+    gain = 10 ** (-14.0 / 20.0)
+    if offset > 0:
+        bleed[offset:] = source[:-offset] * gain
+    else:
+        bleed[:offset] = source[-offset:] * gain
+    bleed += _speech_like(20.0, seed=19, gaps=False) * 0.002
+    cfg = EchoConfig()
+    assert cfg.max_lag_sec == pytest.approx(0.30)
+    profile = _pair(
+        source,
+        bleed,
+        t0=0.0,
+        source_track_id="a",
+        bleed_track_id="b",
+        config=cfg,
+    )
+    assert profile.echo_risk(cfg) is True
+    assert profile.lag_ms == pytest.approx(delay_ms, abs=0.5)
+    assert profile.level_db == pytest.approx(-14.0, abs=1.5)
+    assert profile.consistent_frames >= cfg.min_consistent_frames
+    assert profile.consistent_frames >= 0.8 * profile.copy_frames
+
+
+def test_periodic_harmonic_burst_locks_to_zero_lag_over_300ms_window() -> None:
+    """Periodic voiced bursts at 0 ms lag must not scatter across pitch-period multiples in ±300 ms."""
+    rng = np.random.default_rng(42)
+    n = RATE * 12
+    source = rng.normal(0.0, 0.001, n).astype(np.float32)
+    bleed = rng.normal(0.0, 0.001, n).astype(np.float32)
+    t = np.arange(RATE, dtype=np.float64) / RATE
+    burst = (
+        0.30 * (0.6 * np.sin(2 * np.pi * 260.0 * t) + 0.4 * np.sin(2 * np.pi * 520.0 * t))
+    ).astype(np.float32)
+    source[6 * RATE : 7 * RATE] += burst
+    bleed[6 * RATE : 7 * RATE] += np.float32(0.08) * burst
+    cfg = EchoConfig()
+    profile = _pair(
+        source,
+        bleed,
+        t0=0.0,
+        source_track_id="guest",
+        bleed_track_id="host",
+        config=cfg,
+    )
+    assert profile.echo_risk(cfg) is True
+    assert profile.lag_ms == pytest.approx(0.0, abs=0.5)
+    assert profile.consistent_frames == profile.copy_frames

@@ -1,16 +1,17 @@
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass, replace
 from statistics import median
 from typing import Any
 
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.engines.analysis_policy import AnalysisPolicy
 from podcast_mcp.engines.asr_timing import word_duration_is_anomalous
+from podcast_mcp.engines.audio_audit import compute_word_audibility_map
 from podcast_mcp.engines.bleed_echo import EchoPairProfile
-from podcast_mcp.engines.lane_words import WordKey, lane_transcripts, transcript_word_key
+from podcast_mcp.engines.lane_words import WordKey, lane_transcripts, transcript_word_key, word_key
 from podcast_mcp.engines.overlap_report import overlap_duplicate_report
 from podcast_mcp.models import EpisodeProject, TranscriptWord
 from podcast_mcp.util.progress import ProgressReporter
@@ -37,6 +38,7 @@ class EchoTwinPath:
     lag_sec: float
     tolerance_sec: float = ECHO_TWIN_TOLERANCE_SEC
     twins: int = 0
+    two_way: bool = False
 
     def is_twin(self, source_start: float, bleed_start: float) -> bool:
         return abs((bleed_start - source_start) - self.lag_sec) <= self.tolerance_sec
@@ -100,16 +102,15 @@ def echo_twin_path(project: EpisodeProject, profile: EchoPairProfile) -> EchoTwi
 def echo_twin_paths(
     project: EpisodeProject, profiles: Iterable[EchoPairProfile]
 ) -> list[EchoTwinPath]:
-    """One path per mic pair whose bleed runs one way.
+    """One transcript-lag path per directed bleed pair, one-way or two-way (#5629).
 
-    A pair flagged in both directions has no single source, so it keeps the loudness
-    rule and gets no path here.
+    Two-way room pairs carry ``two_way=True`` so :func:`_echo_twin_losers` enforces
+    acoustic dominance before suppressing a delayed copy, preserving simultaneous crosstalk.
     """
     directed = {(p.source_track_id, p.bleed_track_id): p for p in profiles}
     return [
-        echo_twin_path(project, p)
+        replace(echo_twin_path(project, p), two_way=(bld, src) in directed)
         for (src, bld), p in directed.items()
-        if (bld, src) not in directed
     ]
 
 
@@ -180,6 +181,55 @@ def _pick_text_match_winner(
     return pair["track_a"]
 
 
+def _overlap_pair_loser(
+    project: EpisodeProject,
+    pair: dict[str, Any],
+    *,
+    policy: AnalysisPolicy,
+    is_suppressed: Callable[[WordKey], bool] | None,
+    seen: set[WordKey],
+) -> dict[str, Any] | None:
+    if float(pair.get("overlap_sec", 0)) < policy.bleed_text_match_min_overlap_sec:
+        return None
+    if _pair_has_anomalous_duration(project, pair, policy):
+        return None
+    min_dom = policy.bleed_text_match_min_dominance_db
+    rms_a, rms_b = pair.get("rms_a_db"), pair.get("rms_b_db")
+    if (
+        min_dom is not None
+        and rms_a is not None
+        and rms_b is not None
+        and abs(rms_a - rms_b) < min_dom
+    ):
+        return None
+    enriched = {
+        **pair,
+        "confidence_a": _word_confidence(project, pair_word_key(pair, "a")),
+        "confidence_b": _word_confidence(project, pair_word_key(pair, "b")),
+    }
+    winner = _pick_text_match_winner(enriched)
+    loser = pair_word_key(pair, "b" if winner == pair["track_a"] else "a")
+    dominant = pair["track_a"] if winner == pair["track_a"] else pair["track_b"]
+    w = pair_word(project, loser)
+    if w is None:
+        return None
+    suppressed = w.suppressed if is_suppressed is None else is_suppressed(loser)
+    if suppressed or w.audibility_locked or loser in seen:
+        return None
+    seen.add(loser)
+    return {
+        "track_id": loser[0],
+        "source_id": loser[1],
+        "word_index": loser[2],
+        "text": w.text,
+        "start": w.start,
+        "end": w.end,
+        "audibility_status": "bleed",
+        "dominant_track": dominant,
+        "reason": "text_match_overlap",
+    }
+
+
 def overlap_text_match_losers(
     project: EpisodeProject,
     *,
@@ -193,41 +243,33 @@ def overlap_text_match_losers(
     """The loser of each identical-text overlap across tracks, as a ``bleed`` verdict.
 
     Pure: nothing is written; reconcile folds each entry into that word's target. Always
-    project-wide: a pass's track or window scope bounds what it writes, never which
-    partners a word is judged against (#805). ``audibility`` and ``is_suppressed`` are
-    those of ``overlap_duplicate_report``; ``is_suppressed`` also rules a word out as a
-    loser, so with reconcile's acoustic verdict a stored-suppressed word it is about to
-    unsuppress can still lose here.
-
-    ``echo_pairs`` are the mic pairs with a measured bleed path (``echo_risk_pairs``),
-    and only those pairs can hold a duplicate: identical words on a pair with no path
-    are two people saying the same thing, and both stay (#774). On a pair whose path
-    runs one way, loudness says nothing about who spoke, so its identical-text pairs
-    are judged by :class:`EchoTwinPath` instead: the bleed mic's word loses when it
-    starts at the path's lag from the source mic's word, and identical words at any
-    other spacing are two people talking. A pair flagged both ways has no single
-    source and keeps the loudness rule.
+    project-wide (#805). Only pairs with a measured bleed path (``echo_pairs``) can hold
+    a duplicate (#774). One-way paths use :class:`EchoTwinPath`; two-way rooms run both
+    the loudness-gated overlap rule and dominance-gated :class:`EchoTwinPath` (#5629).
     """
     if not policy.bleed_text_match_enabled:
         return []
-
     echo_pairs = list(echo_pairs)
     if not echo_pairs:
         return []
+    rows = (
+        compute_word_audibility_map(project, policy=policy, progress=progress, defaults=defaults)
+        if audibility is None
+        else audibility
+    )
+    audibility_by_key = {word_key(row): row for row in rows}
     report = overlap_duplicate_report(
         project,
         policy=policy,
         progress=progress,
-        audibility=audibility,
+        audibility=rows,
         is_suppressed=is_suppressed,
         defaults=defaults,
     )
-    min_overlap = policy.bleed_text_match_min_overlap_sec
-    min_dom = policy.bleed_text_match_min_dominance_db
     losers: list[dict[str, Any]] = []
     seen: set[WordKey] = set()
     paths = echo_twin_paths(project, echo_pairs)
-    one_way = {frozenset((p.source_track_id, p.bleed_track_id)) for p in paths}
+    one_way = {frozenset((p.source_track_id, p.bleed_track_id)) for p in paths if not p.two_way}
     flagged = {frozenset((p.source_track_id, p.bleed_track_id)) for p in echo_pairs}
 
     for pair in report.get("pairs", []):
@@ -236,55 +278,11 @@ def overlap_text_match_losers(
         tracks = frozenset((pair["track_a"], pair["track_b"]))
         if tracks not in flagged or tracks in one_way:
             continue
-        if float(pair.get("overlap_sec", 0)) < min_overlap:
-            continue
-        if _pair_has_anomalous_duration(project, pair, policy):
-            continue
-
-        rms_a = pair.get("rms_a_db")
-        rms_b = pair.get("rms_b_db")
-        if (
-            min_dom is not None
-            and rms_a is not None
-            and rms_b is not None
-            and abs(rms_a - rms_b) < min_dom
-        ):
-            continue
-
-        enriched = {
-            **pair,
-            "confidence_a": _word_confidence(project, pair_word_key(pair, "a")),
-            "confidence_b": _word_confidence(project, pair_word_key(pair, "b")),
-        }
-        winner = _pick_text_match_winner(enriched)
-        if winner == pair["track_a"]:
-            loser = pair_word_key(pair, "b")
-            dominant = pair["track_a"]
-        else:
-            loser = pair_word_key(pair, "a")
-            dominant = pair["track_b"]
-
-        w = pair_word(project, loser)
-        if w is None:
-            continue
-        suppressed = w.suppressed if is_suppressed is None else is_suppressed(loser)
-        if suppressed or w.audibility_locked or loser in seen:
-            continue
-
-        seen.add(loser)
-        losers.append(
-            {
-                "track_id": loser[0],
-                "source_id": loser[1],
-                "word_index": loser[2],
-                "text": w.text,
-                "start": w.start,
-                "end": w.end,
-                "audibility_status": "bleed",
-                "dominant_track": dominant,
-                "reason": "text_match_overlap",
-            }
+        entry = _overlap_pair_loser(
+            project, pair, policy=policy, is_suppressed=is_suppressed, seen=seen
         )
+        if entry is not None:
+            losers.append(entry)
 
     for path in paths:
         losers.extend(
@@ -294,10 +292,44 @@ def overlap_text_match_losers(
                 policy=policy,
                 is_suppressed=is_suppressed,
                 seen=seen,
+                audibility_by_key=audibility_by_key,
             )
         )
-
     return losers
+
+
+def _echo_twin_dominates(
+    path: EchoTwinPath,
+    src_key: WordKey,
+    bld_key: WordKey,
+    *,
+    policy: AnalysisPolicy,
+    audibility_by_key: Mapping[WordKey, dict[str, Any]] | None,
+) -> bool:
+    """Acoustic dominance check for echo-twin suppression (#5629).
+
+    Two-way rooms require the source word to beat the bleed word by at least
+    ``bleed_text_match_min_dominance_db`` on the voice-normalized scale (or strictly
+    louder when the dominance floor is disabled), so simultaneous crosstalk is never
+    suppressed. One-way paths already have an asymmetric acoustic proof and may carry
+    AGC-boosted copies, so they only abstain when the bleed mic clearly dominates.
+    """
+    min_dom = policy.bleed_text_match_min_dominance_db
+    src_rms = (
+        None if audibility_by_key is None else audibility_by_key.get(src_key, {}).get("own_rms_db")
+    )
+    bld_rms = (
+        None if audibility_by_key is None else audibility_by_key.get(bld_key, {}).get("own_rms_db")
+    )
+    if path.two_way:
+        if src_rms is None or bld_rms is None:
+            return False
+        if min_dom is not None:
+            return float(src_rms) - float(bld_rms) >= min_dom
+        return float(src_rms) > float(bld_rms)
+    if src_rms is not None and bld_rms is not None and min_dom is not None:
+        return float(bld_rms) - float(src_rms) < min_dom
+    return True
 
 
 def _echo_twin_losers(
@@ -307,6 +339,7 @@ def _echo_twin_losers(
     policy: AnalysisPolicy,
     is_suppressed: Callable[[WordKey], bool] | None,
     seen: set[WordKey],
+    audibility_by_key: Mapping[WordKey, dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """Bleed-mic words that are the path's copy of a source-mic word with the same text.
 
@@ -314,7 +347,8 @@ def _echo_twin_losers(
     starts before the source word. Stretched ASR tokens on either side are not
     reliable duplicates and are left alone, as in the overlap rule. A source word
     the caller's verdict already suppresses anchors nothing: its copy is then the
-    only place the utterance survives in the transcript.
+    only place the utterance survives in the transcript. On two-way rooms, acoustic
+    dominance decides which side is the copy so simultaneous crosstalk stays intact.
     """
     src = _lane_words(project, path.source_track_id)
     bld = _lane_words(project, path.bleed_track_id)
@@ -325,7 +359,7 @@ def _echo_twin_losers(
     def suppressed(lw: _LaneWord) -> bool:
         return lw.word.suppressed if is_suppressed is None else is_suppressed(lw.key)
 
-    by_token: dict[str, list[float]] = defaultdict(list)
+    by_token: dict[str, list[tuple[float, WordKey]]] = defaultdict(list)
     for lw in src:
         w = lw.word
         if (
@@ -333,7 +367,7 @@ def _echo_twin_losers(
             and not word_duration_is_anomalous(w.end - w.start, max_dur)
             and not suppressed(lw)
         ):
-            by_token[tok].append(lw.start)
+            by_token[tok].append((lw.start, lw.key))
     losers: list[dict[str, Any]] = []
     for lw in bld:
         w = lw.word
@@ -341,7 +375,13 @@ def _echo_twin_losers(
             continue
         if word_duration_is_anomalous(w.end - w.start, max_dur):
             continue
-        if not any(path.is_twin(s, lw.start) for s in by_token.get(normalize_token(w.text), ())):
+        if not any(
+            path.is_twin(s, lw.start)
+            and _echo_twin_dominates(
+                path, src_key, lw.key, policy=policy, audibility_by_key=audibility_by_key
+            )
+            for s, src_key in by_token.get(normalize_token(w.text), ())
+        ):
             continue
         seen.add(lw.key)
         losers.append(

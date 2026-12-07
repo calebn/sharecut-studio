@@ -17,6 +17,8 @@ BleedReduction = Literal["mute", "attenuate"]
 BleedHandling = Literal["auto", "mute", "attenuate"]
 """The configured reduction; ``auto`` picks one per lane from the lane's floor."""
 
+DEFAULT_BLEED_TEXT_MATCH_MIN_DOMINANCE_DB = 3.0
+
 
 def parse_bleed_handling(value: object) -> BleedHandling:
     for handling in get_args(BleedHandling):
@@ -67,7 +69,7 @@ class AnalysisPolicy:
     reconcile_on_render: bool = True
     bleed_text_match_enabled: bool = True
     bleed_text_match_min_overlap_sec: float = 0.02
-    bleed_text_match_min_dominance_db: float | None = None
+    bleed_text_match_min_dominance_db: float | None = DEFAULT_BLEED_TEXT_MATCH_MIN_DOMINANCE_DB
     bleed_ratio_warn_threshold: float = 0.2
 
     @property
@@ -105,7 +107,9 @@ class AnalysisPolicy:
                 "analysis string and boolean inputs must be scalars",
                 code="pipeline_config_value_invalid",
             )
-        min_dom = heur.get("bleed_text_match_min_dominance_db")
+        min_dom = heur.get(
+            "bleed_text_match_min_dominance_db", DEFAULT_BLEED_TEXT_MATCH_MIN_DOMINANCE_DB
+        )
         return cls(
             bleed_dominance_db=float(heur.get("bleed_dominance_db", 6.0)),
             bleed_handling=parse_bleed_handling(heur.get("bleed_handling", "auto")),

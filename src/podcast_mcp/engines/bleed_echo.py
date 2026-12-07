@@ -43,6 +43,7 @@ from podcast_mcp.engines.bleed_delay import (
     LongDelayEvidence,
     measure_long_delay_regions,
 )
+from podcast_mcp.engines.bleed_echo_ncc import frame_lag_copy_rows
 from podcast_mcp.engines.envelope_lag import OPEN_UNDER_VOICE_DB
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.level_profile import file_level_profile
@@ -58,7 +59,7 @@ from podcast_mcp.util.tracks import dialogue_track_ids, existing_stem_path
 class EchoConfig:
     sample_rate: int = 8000
     frame_sec: float = 0.05
-    max_lag_sec: float = 0.04
+    max_lag_sec: float = 0.30
     source_under_voice_db: float = 25.0
     open_under_voice_db: float = OPEN_UNDER_VOICE_DB
     dominance_db: float = 6.0
@@ -283,37 +284,18 @@ def _copy_rows(
     dominated = int(selected.size)
     if limit is not None and selected.size > limit:
         selected = selected[np.linspace(0, selected.size - 1, limit).astype(int)]
-    max_lag = max(1, round(cfg.max_lag_sec * sample_rate))
-    take = min(max_lag, frame - 1)
-    fft_n = 1 << int(np.ceil(np.log2(2 * frame - 1)))
-    source_frames = source[: n * frame].reshape(n, frame)
-    bleed_frames = bleed[: n * frame].reshape(n, frame)
-    rows: list[tuple[int, float, float]] = []
-    for lo in range(0, selected.size, _COPY_CHUNK):
-        chunk = selected[lo : lo + _COPY_CHUNK]
-        a = source_frames[chunk].astype(np.float64)
-        b = bleed_frames[partner[chunk]].astype(np.float64)
-        a -= a.mean(axis=1, keepdims=True)
-        b -= b.mean(axis=1, keepdims=True)
-        energy_a = np.array([np.dot(row, row) for row in a])
-        energy_b = np.array([np.dot(row, row) for row in b])
-        norm = np.sqrt(energy_a * energy_b)
-        live = norm > 0.0
-        if not live.all():
-            chunk, a, b, norm = chunk[live], a[live], b[live], norm[live]
-        if not chunk.size:
-            continue
-        spec = np.fft.rfft(a, fft_n, axis=1) * np.conj(np.fft.rfft(b, fft_n, axis=1))
-        circ = np.fft.irfft(spec, fft_n, axis=1)
-        corr = np.zeros((chunk.size, 2 * max_lag + 1))
-        corr[:, max_lag : max_lag + 1 + take] = circ[:, : 1 + take]
-        if take:
-            corr[:, max_lag - take : max_lag] = circ[:, -take:]
-        k = np.argmax(corr, axis=1)
-        peak = corr[np.arange(chunk.size), k] / norm
-        for i, ki, p in zip(chunk, k, peak, strict=True):
-            if p >= cfg.copy_ncc:
-                rows.append((int(i), (max_lag - int(ki)) / sample_rate * 1000.0, float(p)))
+    rows = frame_lag_copy_rows(
+        source,
+        bleed,
+        n_frames=n,
+        selected=selected,
+        partner=partner,
+        sample_rate=sample_rate,
+        frame=frame,
+        max_lag_sec=cfg.max_lag_sec,
+        copy_ncc=cfg.copy_ncc,
+        chunk_size=_COPY_CHUNK,
+    )
     return dominated, rows
 
 
@@ -351,9 +333,10 @@ def _null_rates(
     measured_total = 0
     copies_total = 0
     consistent_total = 0
+    min_null_shift = math.ceil(2.0 * cfg.max_lag_sec / cfg.frame_sec)
     for shift_sec in cfg.null_shifts_sec:
         shift = round(shift_sec / cfg.frame_sec) % n if n else 0
-        if shift == 0:
+        if min(shift, n - shift) <= min_null_shift:
             continue
         dominated, rows = _copy_rows(
             source,
@@ -479,7 +462,23 @@ def _profile_from_levels(
     # The most common lag is the candidate acoustic path.
     consistent = _consistent(copies, cfg)
     lag_ms = float(np.median([c[1] for c in consistent]))
-    level_db = float(np.median([bld_db[c[0]] - src_db[c[0]] for c in consistent])) + gap_db
+    lag_samples = round(lag_ms * sample_rate / 1000.0)
+    ratios: list[float] = []
+    for idx, _, _ in consistent:
+        s0 = idx * frame
+        b0 = s0 + lag_samples
+        if b0 >= 0 and b0 + frame <= bleed.size and s0 + frame <= source.size:
+            sa = source[s0 : s0 + frame].astype(np.float64)
+            sb = bleed[b0 : b0 + frame].astype(np.float64)
+            ea = float(np.dot(sa, sa))
+            eb = float(np.dot(sb, sb))
+            if ea > 0.0 and eb > 0.0:
+                ratios.append(10.0 * math.log10(eb / ea))
+    level_db = (
+        float(np.median(ratios))
+        if ratios
+        else float(np.median([bld_db[c[0]] - src_db[c[0]] for c in consistent]))
+    ) + gap_db
     strongest = sorted(consistent, key=lambda c: -c[2])[: cfg.max_examples]
     examples = tuple(t0 + c[0] * frame / sample_rate for c in strongest)
     return EchoPairProfile(
@@ -539,8 +538,8 @@ def _cached_profiles(
         )
         mono = block[:, 0] if block.ndim == 2 else block.reshape(-1)
         profile = file_level_profile(Path(path))
-        audio[tid] = mono * np.float32(profile.voice_gain)
-        voices[tid] = profile.path_reference_db
+        audio[tid] = mono * np.float32(profile.live_gain)
+        voices[tid] = profile.live_reference_db
     levels = _track_levels(audio, _frame_samples(cfg, cfg.sample_rate))
     return _profile_pairs(
         audio, voices, sample_rate=cfg.sample_rate, t0=span_start, cfg=cfg, levels=levels

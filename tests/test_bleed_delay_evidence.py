@@ -69,7 +69,7 @@ def _profile(source: np.ndarray, bleed: np.ndarray, **kwargs):
 
 def test_existing_profile_surfaces_long_delay_without_changing_short_scale_rates() -> None:
     source = _voice(12)
-    target = _copy(source, 150.0, 0.15)
+    target = _copy(source, 350.0, 0.15)
     cfg = EchoConfig(measure_long_delays=True)
     profile = _profile(
         source,
@@ -85,7 +85,7 @@ def test_existing_profile_surfaces_long_delay_without_changing_short_scale_rates
     assert profile.to_dict(cfg)["long_delay_summary"]["supported_windows"] >= 10
     assert len(evidence) <= cfg.max_examples
     assert np.median([row["lag_ms"] for row in evidence if row["supported"]]) == pytest.approx(
-        150.0, abs=0.5
+        350.0, abs=0.5
     )
 
 

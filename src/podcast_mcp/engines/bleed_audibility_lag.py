@@ -13,7 +13,7 @@ import numpy as np
 
 from podcast_mcp.engines.bleed_lag_segments import BleedPair, LagSteps, lag_segments
 from podcast_mcp.engines.bleed_latency import DEFAULT_SETTINGS, FRAME_SEC, HOP_SEC
-from podcast_mcp.engines.envelope_lag import LEVEL_FLOOR_DB, copy_levels_db
+from podcast_mcp.engines.envelope_lag import LEVEL_FLOOR_DB, level_envelope_db
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.util.dsp import frame_peak_db
@@ -57,10 +57,15 @@ def measure_lane_lag_steps(
     if lane_cache is None:
         return None
     lane_samples = caches.path_samples(lane_id)
-    lane_env = copy_levels_db(lane_samples, sample_rate=lane_cache.sample_rate)
+    lane_env = level_envelope_db(
+        lane_samples,
+        sample_rate=lane_cache.sample_rate,
+        frame_sec=FRAME_SEC,
+        hop_sec=HOP_SEC,
+    )
     lane_peak = _lane_peak_db(lane_samples, lane_cache.sample_rate)
     references = {
-        tid: cache.profile.path_reference_db
+        tid: cache.profile.live_reference_db
         for tid, cache in caches.caches.items()
         if cache is not None
     }
@@ -74,8 +79,11 @@ def measure_lane_lag_steps(
         other_cache = caches.get(other_id)
         if other_cache is None:
             continue
-        other_env = copy_levels_db(
-            caches.path_samples(other_id), sample_rate=other_cache.sample_rate
+        other_env = level_envelope_db(
+            caches.path_samples(other_id),
+            sample_rate=other_cache.sample_rate,
+            frame_sec=FRAME_SEC,
+            hop_sec=HOP_SEC,
         )
         gap = references.get(other_id, 0.0) - references.get(lane_id, 0.0)
         pairs.append(

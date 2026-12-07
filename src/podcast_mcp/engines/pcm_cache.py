@@ -10,7 +10,12 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from podcast_mcp.engines import audibility_reuse
-from podcast_mcp.engines.copy_timbre import LIKENESS_FRAMES, confirmed_likeness, copy_similarity
+from podcast_mcp.engines.copy_timbre import (
+    LIKENESS_FRAMES,
+    MIN_CONFIRM_FRAMES,
+    confirmed_likeness,
+    copy_similarity,
+)
 from podcast_mcp.engines.decode_memo import decode_once
 from podcast_mcp.engines.envelope_lag import (
     COPY_FRAME_SEC,
@@ -216,7 +221,7 @@ class TrackRmsCacheSet:
         """
         if track_id not in self._path_samples:
             cache = self.caches[track_id]
-            gain = cache.profile.voice_gain
+            gain = cache.profile.live_gain
             self._path_samples[track_id] = (
                 cache.samples if gain == 1.0 else cache.samples * np.float32(gain)
             )
@@ -235,14 +240,14 @@ class TrackRmsCacheSet:
             rate = next((c.sample_rate for c in self.caches.values()), RMS_SAMPLE_RATE)
             can_share = not self._path_samples and audibility_reuse.scope_active()
             audio = {tid: self.path_samples(tid) for tid in self.caches}
-            voices = {tid: cache.profile.path_reference_db for tid, cache in self.caches.items()}
+            voices = {tid: cache.profile.live_reference_db for tid, cache in self.caches.items()}
 
             def scan() -> list[EchoPairProfile]:
                 return echo_risk_pairs(audio, voices, sample_rate=rate)
 
             if can_share:
                 tracks = tuple(
-                    (tid, cache.samples, cache.sample_rate, cache.profile.voice_gain, voices[tid])
+                    (tid, cache.samples, cache.sample_rate, cache.profile.live_gain, voices[tid])
                     for tid, cache in self.caches.items()
                 )
                 self._echo_pairs = audibility_reuse.shared_default_echo_pairs(
@@ -360,15 +365,25 @@ class TrackRmsCacheSet:
         direct = np.full(own.size, LEVEL_FLOOR_DB)
         lo, hi = max(0, -lag), min(own.size, peer.size - lag)
         direct[lo:hi] = peer[lo + lag : hi + lag]
-        # The copy is quieter than its source as recorded: each level back at its own voice.
-        gap = bleed.profile.path_reference_db - source.profile.path_reference_db
-        frames = (direct > PEER_OPEN_DB) & (own > LEVEL_FLOOR_DB) & (own + gap < direct)
-        if not frames.any():
-            return CopyPath()
-        loud_db = float(np.median(direct[frames]))
-        loud = np.flatnonzero(frames & (direct >= loud_db))
-        sample = loud[:: max(1, loud.size // LIKENESS_FRAMES)]
-        likeness = confirmed_likeness(
-            own_samples, peer_samples, sample, lag, peer, loud_db, sample_rate=bleed.sample_rate
-        )
+        # Prefer voice-normalized dominance so per-track gain scaling (-12/-24 dB) stays
+        # invariant; when a pure-bleed / sparse-owner mic normalizes onto the copy itself
+        # (``own ~= direct``), fall back to gain-invariant ``open_pair`` (like
+        # ``bleed_echo.echo_open_fallback``).
+        open_pair = (direct > PEER_OPEN_DB) & (own > LEVEL_FLOOR_DB)
+
+        def _confirm(mask: np.ndarray) -> float | None:
+            if not mask.any():
+                return None
+            loud_db = float(np.median(direct[mask]))
+            loud = np.flatnonzero(mask & (direct >= loud_db))
+            if loud.size < MIN_CONFIRM_FRAMES:
+                return None
+            sample = loud[:: max(1, loud.size // LIKENESS_FRAMES)]
+            return confirmed_likeness(
+                own_samples, peer_samples, sample, lag, peer, loud_db, sample_rate=bleed.sample_rate
+            )
+
+        likeness = _confirm(open_pair & (own < direct))
+        if likeness is None:
+            likeness = _confirm(open_pair)
         return CopyPath() if likeness is None else CopyPath(lag * COPY_HOP_SEC, likeness)

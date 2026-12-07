@@ -22,7 +22,7 @@ planned moves (``measure_bleed_latency(moved=...)``).
 from __future__ import annotations
 
 import itertools
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass, replace
 from typing import Any, Literal
 
@@ -50,6 +50,10 @@ TOLERANCE_SEC = 0.04
 # and four envelope hops. Re-measuring an aligned lane moves its estimate by a hop or
 # less (2.5 ms on the lab), well inside it.
 DEADBAND_SEC = 0.02
+# Clean linear crystal-oscillator clock drift (50-150 ppm typical, up to 300 ppm worst-case
+# consumer codec) stays modelable and solvable; steeper rates (e.g. 500 ppm runaway clock)
+# or erratic non-linear wandering are flagged as unmodelable drift.
+MAX_LINEAR_DRIFT_RATE = 300e-6
 
 PairReason = Literal["consistent", "no_bleed", "scattered", "drifting"]
 TrackReason = Literal[
@@ -92,6 +96,7 @@ class PairLag:
     trend_sec: float | None
     reason: PairReason
     residual_sec: float | None = None
+    drift_rate_sec_per_sec: float | None = None
 
 
 @dataclass(frozen=True)
@@ -105,6 +110,7 @@ class TrackLatency:
     latency_sec: float | None
     reason: TrackReason
     pairs: int = 0
+    drift_rate_sec_per_sec: float | None = None
 
     @property
     def decision(self) -> Decision:
@@ -155,17 +161,57 @@ def _theil_sen(times: np.ndarray, values: np.ndarray, runs: np.ndarray) -> float
     return float(np.median(slopes)) if slopes else 0.0
 
 
-def _settled(lags: np.ndarray, tolerance_sec: float) -> np.ndarray:
-    """Windows within tolerance of the pair's median or of the window before or after.
+def _step_runs(lags: np.ndarray, deadband_sec: float) -> np.ndarray:
+    """Label sustained lag plateaus separated by steps beyond ``deadband_sec``.
+
+    Transient single-window jitter beyond ``deadband_sec`` does not shatter the series
+    into 1-point runs: a new run starts only when both the prior plateau and the new
+    plateau hold for at least two consecutive windows within ``deadband_sec`` and their
+    levels stay separated beyond ``deadband_sec``.
+    """
+    n = lags.size
+    runs = np.zeros(n, dtype=int)
+    if n < 4:
+        return runs
+    run_id = 0
+    run_start = 0
+    for k in range(1, n):
+        if (
+            k - run_start >= 2
+            and k + 1 < n
+            and abs(lags[k] - lags[k - 1]) > deadband_sec
+            and abs(lags[k - 1] - lags[k - 2]) <= deadband_sec
+            and abs(lags[k + 1] - lags[k]) <= deadband_sec
+            and abs(float(np.median(lags[run_start:k])) - float(np.median(lags[k : k + 2])))
+            > deadband_sec
+        ):
+            run_id += 1
+            run_start = k
+        runs[k] = run_id
+    return runs
+
+
+def _settled(times: np.ndarray, lags: np.ndarray, tolerance_sec: float) -> np.ndarray:
+    """Windows within tolerance of the pair's median, a neighbour, or a consensus linear trend.
 
     A lane whose latency steps for a long stretch sits away from the median there, but
-    each of its windows agrees with its neighbours; a wrong-syllable peak agrees with
-    neither.
+    each of its windows agrees with its neighbours; a linearly drifting lane with
+    ``> 20 ms`` jitter stays within tolerance of its robust Theil-Sen line; a
+    wrong-syllable peak agrees with none of them.
     """
     near = np.abs(lags - np.median(lags)) <= tolerance_sec
     steady = np.abs(np.diff(lags)) <= tolerance_sec
     near[1:] |= steady
     near[:-1] |= steady
+    if times.size >= MIN_SUPPORTED_WINDOWS:
+        slope = _theil_sen(times, lags, np.zeros(times.size, dtype=int))
+        intercept = float(np.median(lags - slope * times))
+        on_line = np.abs(lags - (intercept + slope * times)) <= tolerance_sec
+        if (
+            on_line.sum() >= MIN_SUPPORTED_WINDOWS
+            and on_line.sum() >= MIN_INLIER_SHARE * times.size
+        ):
+            return near | on_line
     return near
 
 
@@ -208,19 +254,37 @@ def measure_pair(
     if len(rows) < MIN_SUPPORTED_WINDOWS:
         return PairLag(source_track_id, mic_track_id, None, len(rows), 0, None, None, "no_bleed")
     times, lags = (np.array(column) for column in zip(*rows, strict=True))
-    keep = _settled(lags, tolerance_sec)
+    keep = _settled(times, lags, tolerance_sec)
     inliers = int(keep.sum())
     if inliers < MIN_SUPPORTED_WINDOWS or inliers < MIN_INLIER_SHARE * len(rows):
         return PairLag(
             source_track_id, mic_track_id, None, len(rows), inliers, None, None, "scattered"
         )
     times, lags = times[keep], lags[keep]
-    # Runs of windows between latency steps (beyond the deadband); drift is a trend inside them.
-    runs = np.concatenate([[0], np.cumsum(np.abs(np.diff(lags)) > deadband_sec)])
-    levels = np.array([np.median(lags[runs == run]) for run in runs])
+    # Sustained plateaus between latency steps; transient > deadband jitter stays in one run.
+    runs = _step_runs(lags, deadband_sec)
+    slope = _theil_sen(times, lags, runs)
+    predicted = np.empty_like(lags)
+    for run in np.unique(runs):
+        mask_r = runs == run
+        intercept = float(np.median(lags[mask_r] - slope * times[mask_r]))
+        predicted[mask_r] = intercept + slope * times[mask_r]
+    residuals = lags - predicted
     lag = float(np.median(lags))
-    spread = float(np.median(np.abs(lags - levels)))
-    trend = _theil_sen(times, lags, runs) * float(np.ptp(times))
+    spread = float(np.median(np.abs(residuals)))
+    trend = slope * float(np.ptp(times))
+    line_inliers = int((np.abs(residuals) <= tolerance_sec).sum())
+    clean_linear_drift = (
+        abs(trend) > tolerance_sec
+        and int(runs[-1]) == 0
+        and abs(slope) <= MAX_LINEAR_DRIFT_RATE
+        and spread <= deadband_sec
+        and line_inliers >= MIN_SUPPORTED_WINDOWS
+        and line_inliers >= MIN_INLIER_SHARE * times.size
+    )
+    reason: PairReason = (
+        "consistent" if abs(trend) <= tolerance_sec or clean_linear_drift else "drifting"
+    )
     return PairLag(
         source_track_id,
         mic_track_id,
@@ -229,14 +293,20 @@ def measure_pair(
         inliers,
         spread,
         trend,
-        "drifting" if abs(trend) > tolerance_sec else "consistent",
+        reason,
+        drift_rate_sec_per_sec=slope,
     )
 
 
 def _least_squares(
-    edges: list[PairLag], track_ids: list[str], reference_track_id: str
+    edges: list[PairLag],
+    track_ids: list[str],
+    reference_track_id: str,
+    *,
+    value_fn: Callable[[PairLag], float] | None = None,
 ) -> dict[str, float]:
-    """Latency of every track the edges connect to the reference (weight = inlier windows)."""
+    """Solve one scalar per track connected to the reference (weight = inlier windows)."""
+    read_value = value_fn or (lambda p: float(p.lag_sec or 0.0))
     reached = {reference_track_id}
     grew = True
     while grew:
@@ -259,7 +329,7 @@ def _least_squares(
                 design[row, column[p.source_track_id]] = weight
             if p.mic_track_id in column:
                 design[row, column[p.mic_track_id]] = -weight
-            target[row] = weight * float(p.lag_sec or 0.0)
+            target[row] = weight * read_value(p)
         solved = np.linalg.lstsq(design, target, rcond=None)[0]
         latency.update({t: float(solved[i]) for t, i in column.items()})
     return latency
@@ -294,6 +364,17 @@ def solve_latency(
     drifting = {
         t for p in pairs if p.reason == "drifting" for t in (p.source_track_id, p.mic_track_id)
     }
+    has_modeled_drift = any(abs(p.trend_sec or 0.0) > settings.tolerance_sec for p in used)
+    drift_rates = (
+        _least_squares(
+            used,
+            track_ids,
+            reference_track_id,
+            value_fn=lambda p: float(p.drift_rate_sec_per_sec or 0.0),
+        )
+        if has_modeled_drift
+        else {}
+    )
     tracks: list[TrackLatency] = []
     for track_id in track_ids:
         value = latency.get(track_id)
@@ -311,7 +392,16 @@ def solve_latency(
             else:
                 reason = "latency" if track_id in latency_only else "copy_later"
         touching = sum(track_id in (p.source_track_id, p.mic_track_id) for p in used)
-        tracks.append(TrackLatency(track_id, value, reason, touching))
+        rate = drift_rates.get(track_id) if reason not in ("conflict", "drifting") else None
+        tracks.append(
+            TrackLatency(
+                track_id,
+                value,
+                reason,
+                touching,
+                drift_rate_sec_per_sec=rate if rate else None,
+            )
+        )
     return LatencySolution(
         reference_track_id,
         settings,

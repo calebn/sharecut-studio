@@ -80,6 +80,12 @@ def _equal_rms(project, track_id, t_start, t_end, **kwargs):
     return -35.0
 
 
+def _host_dominant_rms(project, track_id, t_start, t_end, **kwargs):
+    # 4 dB gap: under bleed_dominance_db (6 dB) so acoustically audible, above
+    # bleed_text_match_min_dominance_db (3 dB) so text-match decides cleanly.
+    return -31.0 if track_id == "host" else -35.0
+
+
 def test_audibility_score_ranks_statuses() -> None:
     assert _audibility_score("audible") > _audibility_score("bleed")
     assert _audibility_score("deferred") > _audibility_score("inaudible")
@@ -153,7 +159,7 @@ def test_text_match_overlap_names_loser_without_writing(tmp_path: Path) -> None:
     pol = AnalysisPolicy(bleed_text_match_enabled=True)
     with patch(
         "podcast_mcp.engines.audio_audit._rms_for_track_at_timeline",
-        side_effect=_equal_rms,
+        side_effect=_host_dominant_rms,
     ):
         losers = overlap_text_match_losers(
             project, policy=pol, echo_pairs=_ROOM_PAIR, defaults=load_defaults()
@@ -189,7 +195,7 @@ def test_text_match_loser_follows_the_callers_suppression_verdict(tmp_path: Path
 
     with patch(
         "podcast_mcp.engines.audio_audit._rms_for_track_at_timeline",
-        side_effect=_equal_rms,
+        side_effect=_host_dominant_rms,
     ):
         stored = overlap_text_match_losers(
             project, policy=pol, echo_pairs=_ROOM_PAIR, defaults=load_defaults()
@@ -337,7 +343,7 @@ def test_reconcile_applies_text_match_suppression(tmp_path: Path) -> None:
     with (
         patch(
             "podcast_mcp.engines.audio_audit._rms_for_track_at_timeline",
-            side_effect=_equal_rms,
+            side_effect=_host_dominant_rms,
         ),
         patch(
             "podcast_mcp.engines.pcm_cache.TrackRmsCacheSet.echo_pairs",
@@ -442,21 +448,30 @@ def test_echo_twin_path_takes_its_lag_from_the_twins_or_the_acoustic_measurement
     )
 
 
-def test_echo_twin_paths_skip_a_pair_flagged_in_both_directions(tmp_path: Path) -> None:
+def test_echo_twin_paths_retain_two_way_room_pairs(tmp_path: Path) -> None:
     project = _echo_project(tmp_path, host=_words(*_HOST_COPIES), guest=_words(*_GUEST_SIX))
     one_way = echo_twin_paths(project, [_echo_profile("guest", "host")])
-    assert [(p.source_track_id, p.bleed_track_id) for p in one_way] == [("guest", "host")]
+    assert [(p.source_track_id, p.bleed_track_id, p.two_way) for p in one_way] == [
+        ("guest", "host", False)
+    ]
     both = echo_twin_paths(
         project, [_echo_profile("guest", "host"), _echo_profile("host", "guest")]
     )
-    assert both == []
+    assert [(p.source_track_id, p.bleed_track_id, p.two_way) for p in both] == [
+        ("guest", "host", True),
+        ("host", "guest", True),
+    ]
 
 
 def test_echo_pair_copy_loses_to_the_source_whatever_its_loudness(tmp_path: Path) -> None:
     """On the lab tape Zoom's gain brought caleb's copy of audra's "that's" 1 dB above her
-    own mic, and the loudness rule kept the copy. With a measured path the copy loses."""
+    own mic, and the loudness rule kept the copy. With a measured one-way path the copy loses;
+    with the default 3 dB dominance floor a 1 dB two-way room pair protects crosstalk."""
     project = _echo_project(tmp_path, host=_words(*_HOST_COPIES), guest=_words(*_GUEST_SIX))
     pol = AnalysisPolicy(bleed_text_match_enabled=True)
+    pol_no_floor = AnalysisPolicy(
+        bleed_text_match_enabled=True, bleed_text_match_min_dominance_db=None
+    )
 
     def host_louder(project, track_id, t_start, t_end, **kwargs):
         return -24.0 if track_id == "host" else -25.0
@@ -465,8 +480,11 @@ def test_echo_pair_copy_loses_to_the_source_whatever_its_loudness(tmp_path: Path
         "podcast_mcp.engines.audio_audit._rms_for_track_at_timeline",
         side_effect=host_louder,
     ):
-        by_loudness = overlap_text_match_losers(
+        by_loudness_default = overlap_text_match_losers(
             project, policy=pol, echo_pairs=_ROOM_PAIR, defaults=load_defaults()
+        )
+        by_loudness_no_floor = overlap_text_match_losers(
+            project, policy=pol_no_floor, echo_pairs=_ROOM_PAIR, defaults=load_defaults()
         )
         by_path = overlap_text_match_losers(
             project,
@@ -475,7 +493,8 @@ def test_echo_pair_copy_loses_to_the_source_whatever_its_loudness(tmp_path: Path
             defaults=load_defaults(),
         )
 
-    assert [(e["track_id"], e["word_index"]) for e in by_loudness] == [
+    assert by_loudness_default == []
+    assert [(e["track_id"], e["word_index"]) for e in by_loudness_no_floor] == [
         ("guest", i) for i in range(6)
     ]
     assert by_path == [
@@ -535,7 +554,7 @@ def test_identical_words_on_a_pair_with_no_bleed_path_both_stay(tmp_path: Path) 
     pol = AnalysisPolicy(bleed_text_match_enabled=True)
     with patch(
         "podcast_mcp.engines.audio_audit._rms_for_track_at_timeline",
-        side_effect=_equal_rms,
+        side_effect=_host_dominant_rms,
     ):
         no_path = overlap_text_match_losers(project, policy=pol, defaults=load_defaults())
         room = overlap_text_match_losers(
@@ -602,3 +621,61 @@ def test_echo_pair_copy_that_does_not_overlap_still_loses(tmp_path: Path) -> Non
     assert [(e["track_id"], e["word_index"]) for e in losers] == [("host", i) for i in range(7)]
     assert losers[6]["text"] == "the"
     assert losers[6]["start"] == 7.85
+
+
+def test_default_dominance_preserves_simultaneous_crosstalk_on_two_way_room(tmp_path: Path) -> None:
+    """Simultaneous 'yeah'/'okay' crosstalk on a two-way room must never be suppressed on a
+    0.15 Whisper confidence tie-break or 0.5 dB RMS noise (#5629)."""
+    project = _echo_project(
+        tmp_path,
+        host=_words(("yeah", 1.0, 0.3, 0.98), ("okay", 3.0, 0.35, 0.95)),
+        guest=_words(("yeah", 1.02, 0.3, 0.72), ("okay", 3.01, 0.35, 0.75)),
+    )
+    pol = AnalysisPolicy.from_defaults(load_defaults())
+    assert pol.bleed_text_match_min_dominance_db == pytest.approx(3.0)
+
+    def near_equal_rms(project, track_id, t_start, t_end, **kwargs):
+        return -30.0 if track_id == "host" else -30.5
+
+    with patch(
+        "podcast_mcp.engines.audio_audit._rms_for_track_at_timeline",
+        side_effect=near_equal_rms,
+    ):
+        losers = overlap_text_match_losers(
+            project, policy=pol, echo_pairs=_ROOM_PAIR, defaults=load_defaults()
+        )
+    assert losers == []
+
+
+def test_two_way_room_suppresses_delayed_echo_twin_with_acoustic_dominance(tmp_path: Path) -> None:
+    """A two-way room still catches a non-overlapping delayed echo twin when the source mic
+    acoustically dominates, while keeping simultaneous equal-level crosstalk intact (#5629)."""
+    project = _echo_project(
+        tmp_path,
+        host=_words(*_HOST_COPIES, ("the", 7.85, 0.1, 1.0), ("yeah", 9.0, 0.3, 0.95)),
+        guest=_words(*_GUEST_SIX, ("the", 8.0, 0.1, 0.9), ("yeah", 9.0, 0.3, 0.75)),
+    )
+    pol = AnalysisPolicy.from_defaults(load_defaults())
+
+    def rms_by_window(project, track_id, t_start, t_end, **kwargs):
+        if t_start >= 8.8:
+            return -28.0 if track_id == "host" else -28.4  # simultaneous crosstalk
+        return -36.0 if track_id == "host" else -24.0  # guest dominates delayed echo on host
+
+    with patch(
+        "podcast_mcp.engines.audio_audit._rms_for_track_at_timeline",
+        side_effect=rms_by_window,
+    ):
+        losers = overlap_text_match_losers(
+            project, policy=pol, echo_pairs=_ROOM_PAIR, defaults=load_defaults()
+        )
+    assert [(e["track_id"], e["text"], e["dominant_track"]) for e in losers] == [
+        ("host", "one", "guest"),
+        ("host", "two", "guest"),
+        ("host", "three", "guest"),
+        ("host", "four", "guest"),
+        ("host", "five", "guest"),
+        ("host", "six", "guest"),
+        ("host", "the", "guest"),
+    ]
+    assert losers[6]["reason"] == "echo_twin"

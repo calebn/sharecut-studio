@@ -322,3 +322,46 @@ def test_align_settings_override_tolerance_and_deadband(tmp_path: Path) -> None:
     assert audra(late, {"bleed_lag_deadband_sec": 0.15}) == ("hold", 0.0, "aligned")
     assert audra(looped, {}) == ("hold", 0.0, "conflict")
     assert audra(looped, {"bleed_lag_tolerance_sec": 0.2}) == ("hold", 0.0, "aligned")
+
+
+def test_clean_linear_clock_drift_above_40ms_is_modeled_and_solved() -> None:
+    """Clean oscillator drift > 40 ms (250 ppm -> 60 ms across 240 s) solves instead of flagging."""
+    tracks = bh.tracks(bleed={"caleb": {"audra": 0.0}}, gated=("audra",))
+    index = np.arange(tracks["audra"].size)
+    # 250 ppm crystal drift: lag grows linearly from 60 ms to 120 ms (+60 ms > 40 ms tolerance).
+    late = (0.06 + 0.06 * index / index.size) * bh.RATE
+    tracks["audra"] = np.interp(index - late, index, tracks["audra"], left=0.0)
+
+    solution = measure_bleed_latency(bh.levels(tracks), "caleb", references=bh.references(tracks))
+
+    audra = solution.track("audra")
+    assert audra is not None
+    assert audra.reason == "latency"
+    assert audra.decision == "apply"
+    assert audra.latency_sec == pytest.approx(0.09, abs=0.015)
+    assert audra.drift_rate_sec_per_sec is not None
+    assert audra.drift_rate_sec_per_sec == pytest.approx(250e-6, abs=60e-6)
+    pair = next(
+        p for p in solution.pairs if p.source_track_id == "audra" and p.mic_track_id == "caleb"
+    )
+    assert pair.reason == "consistent"
+    assert pair.trend_sec is not None and pair.trend_sec > 0.04
+
+
+def test_theil_sen_and_step_runs_resist_outlier_jitter_above_20ms() -> None:
+    """Transient > 20 ms jitter must not shatter runs into 1-point runs or zero out drift."""
+    from podcast_mcp.engines.bleed_latency import _step_runs, _theil_sen
+
+    times = np.arange(0.0, 600.0, 30.0)
+    # 150 ppm linear drift (+90 ms over 600 s) with alternating +-25 ms jitter (> 20 ms deadband).
+    jitter = np.where(np.arange(times.size) % 2 == 0, -0.025, 0.025)
+    lags = 0.05 + 150e-6 * times + jitter
+
+    runs = _step_runs(lags, deadband_sec=0.02)
+    assert int(runs[-1]) == 0
+    slope = _theil_sen(times, lags, runs)
+    assert slope == pytest.approx(150e-6, abs=30e-6)
+
+    # A sustained step between two flat plateaus still splits cleanly into two runs (#1090).
+    stepped = np.array([0.12, 0.12, 0.12, 0.20, 0.20, 0.20])
+    assert _step_runs(stepped, deadband_sec=0.02).tolist() == [0, 0, 0, 1, 1, 1]

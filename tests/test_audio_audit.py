@@ -1716,7 +1716,7 @@ def test_analyze_cleanup_suggest_mode_includes_text_match_loser(tmp_path: Path):
     with (
         patch(
             "podcast_mcp.engines.audio_audit._rms_for_track_at_timeline",
-            return_value=-35.0,
+            side_effect=lambda _p, tid, *_a, **_kw: -31.0 if tid == "host" else -35.0,
         ),
         patch(
             "podcast_mcp.engines.pcm_cache.TrackRmsCacheSet.echo_pairs",
