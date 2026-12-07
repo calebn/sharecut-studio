@@ -292,7 +292,10 @@ into it; there is no sidecar process.
   `build_ffmpeg.sh` and then `scripts/ios/ffmpeg_framework.py assemble`. The build
   script requires valid option lists for LAME, Opus, FFmpeg and the iOS-only FFmpeg options
   (`ios_ffmpeg_configure`: no network and only the `file`, `pipe` and `fd` protocols; the desktop
-  build does not read it) in `contracts/ffmpeg-build.json` before it runs any configure step. It
+  build does not read it) in `contracts/ffmpeg-build.json` before it runs any configure step.
+  It refuses two inputs early: a source archive sha256 pin that is not 64 lowercase hex digits
+  stops before the download, and a repo, SDK or clang path containing whitespace stops before
+  configure, naming the variable. It
   reuses the LAME and Opus prefix only while a stamp of their inputs (pin, options, compiler,
   forced headers) matches, and logs `reusing` or `building` for each. The assemble builds
   `src-tauri/ios-payload/FFmpeg.xcframework` (untracked) from whichever of

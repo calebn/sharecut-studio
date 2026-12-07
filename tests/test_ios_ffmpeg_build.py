@@ -134,7 +134,7 @@ def test_build_script_parses_and_rejects_bad_arguments() -> None:
         assert done.returncode == 2 and "usage" in done.stderr
 
 
-def build_probe(tmp_path: Path, clang: str = "/usr/bin/true"):
+def build_probe(tmp_path: Path, clang: str = "/usr/bin/true", sdk: str = "/sdk"):
     script = tmp_path / "scripts" / "ios" / SCRIPT.name
     script.parent.mkdir(parents=True)
     shutil.copy2(SCRIPT, script)
@@ -160,7 +160,7 @@ def build_probe(tmp_path: Path, clang: str = "/usr/bin/true"):
 
     stubs = tmp_path / "tools.sh"
     stubs.write_text(
-        f'xcrun() {{ case "$3" in --show-sdk-path) echo /sdk ;; -f) echo "{clang}" ;; esac; }}\n'
+        f'xcrun() {{ case "$3" in --show-sdk-path) echo "{sdk}" ;; -f) echo "{clang}" ;; esac; }}\n'
         'nice() { shift 2; "$@"; }\n'
         'make() { if [ "$1" = install ]; then mkdir -p "$PREFIX/lib"; touch "$PREFIX/lib/libmp3lame.a" "$PREFIX/lib/libopus.a"; fi; }\n',
         encoding="utf-8",
@@ -194,16 +194,17 @@ def configure_probe(tmp_path: Path):
 
 @pytest.mark.skipif(sys.platform == "win32", reason="needs a POSIX shell")
 @pytest.mark.parametrize(
-    ("folder", "clang", "named"),
+    ("folder", "clang", "sdk", "named"),
     [
-        ("a b", "/usr/bin/true", "ROOT"),
-        ("plain", "/Applications/Xcode 15.app/clang", "CLANG"),
+        ("a b", "/usr/bin/true", "/sdk", "ROOT"),
+        ("plain", "/Applications/Xcode 15.app/clang", "/sdk", "CLANG"),
+        ("plain", "/usr/bin/true", "/Applications/Xcode 15.app/SDK", "SYSROOT"),
     ],
 )
 def test_build_stops_before_configure_on_whitespace_in_a_path(
-    tmp_path: Path, folder: str, clang: str, named: str
+    tmp_path: Path, folder: str, clang: str, sdk: str, named: str
 ) -> None:
-    _, run = build_probe(tmp_path / folder, clang)
+    _, run = build_probe(tmp_path / folder, clang, sdk)
 
     done, logs = run()
 
@@ -302,6 +303,10 @@ def test_build_passes_each_pinned_option_as_one_argument(configure_probe) -> Non
         flags = recipe[f"{name}_configure"]
         first = args.index(flags[0])
         assert args[first : first + len(flags)] == flags
+    joined = "/usr/bin/true -arch arm64 -isysroot /sdk -miphoneos-version-min=17.0"
+    assert logs["lame"].count(f"CC={joined}") == 1
+    assert logs["opus"].count(f"CC={joined}") == 1
+    assert logs["ffmpeg"].count(f"--cc={joined}") == 1
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="needs a POSIX shell")
