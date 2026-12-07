@@ -105,14 +105,6 @@ export const AwayWithEditsWaiting: Story = {
     );
   },
 };
-export const AwayCompact: Story = {
-  args: { state: "away", cause: "device", compact: true, waiting: 2 },
-  play: async ({ canvasElement }) => {
-    await expect(canvasElement.querySelector(".sys-save")).toHaveClass(
-      "sys-save--compact",
-    );
-  },
-};
 export const Unreachable: Story = {
   args: { state: "unreachable", waiting: 2 },
   play: async ({ canvasElement }) => {
@@ -129,14 +121,6 @@ export const UnreachableNothingWaiting: Story = {
   play: async ({ canvasElement }) => {
     await expect(light(canvasElement)).toHaveTextContent("Saved copy");
     await expect(light(canvasElement)).not.toHaveTextContent("waiting");
-  },
-};
-export const UnreachableCompact: Story = {
-  args: { state: "unreachable", compact: true, waiting: 2 },
-  play: async ({ canvasElement }) => {
-    await expect(canvasElement.querySelector(".sys-save")).toHaveClass(
-      "sys-save--compact",
-    );
   },
 };
 export const Failed: Story = {
@@ -163,14 +147,6 @@ export const FailedKept: Story = {
   play: async ({ canvasElement }) => {
     await expect(within(canvasElement).getByRole("status")).toHaveTextContent(
       "Your change is kept. Retry sends it again.",
-    );
-  },
-};
-export const FailedCompact: Story = {
-  args: { state: "failed", failure: "unreadable", compact: true },
-  play: async ({ canvasElement }) => {
-    await expect(canvasElement.querySelector(".sys-save")).toHaveClass(
-      "sys-save--compact",
     );
   },
 };

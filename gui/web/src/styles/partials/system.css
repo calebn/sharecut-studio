@@ -211,7 +211,6 @@
   font-family: var(--font-family-mono);
 }
 
-.sys-save--compact .sys-save-text,
 .sys-app-header-host[data-header-trim~="save"] .sys-save-text {
   position: absolute;
   inline-size: 1px;
@@ -222,8 +221,6 @@
   white-space: nowrap;
 }
 
-.sys-save--compact .sys-save-short,
-.sys-save--compact .sys-save-count,
 .sys-app-header-host[data-header-trim~="save"] .sys-save-short,
 .sys-app-header-host[data-header-trim~="save"] .sys-save-count {
   display: inline;

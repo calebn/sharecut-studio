@@ -167,16 +167,6 @@ describe("SaveIndicator light", () => {
     );
   });
 
-  it("keeps the compact form's glyph and count", () => {
-    const { container } = render(
-      <SaveIndicator state="away" cause="host" waiting={3} compact />,
-    );
-    expect(container.querySelector(".sys-save")).toHaveClass(
-      "sys-save--compact",
-    );
-    expect(container.querySelector(".sys-save-count")).toHaveTextContent("3");
-  });
-
   it("says the waiting count in the words beside the glyph", () => {
     render(<SaveIndicator state="away" cause="host" waiting={2} />);
     expect(screen.getByRole("button")).toHaveTextContent(
