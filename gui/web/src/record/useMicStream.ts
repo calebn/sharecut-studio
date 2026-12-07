@@ -87,6 +87,7 @@ export function useMicStream(
     if (!enabled) {
       stopTracks(streamRef.current);
       streamRef.current = null;
+      reacquiringRef.current = false;
       // Keep the stale-mic latch: it describes the saved id, not this stream, so
       // GuestRoomApp never writes a dead id back to storage while the mic is off.
       lostRef.current = false;
@@ -94,6 +95,7 @@ export function useMicStream(
     }
     let cancelled = false;
     let acquired: MediaStream | null = null;
+    let released = false;
     let onTrackEnded: (() => void) | null = null;
     let onTrackMute: (() => void) | null = null;
     let onTrackUnmute: (() => void) | null = null;
@@ -183,6 +185,8 @@ export function useMicStream(
         streamRef.current = next;
         const track = next.getAudioTracks()[0];
         const markLost = () => {
+          stopTracks(next);
+          released = true;
           streamRef.current = null;
           setStream(null);
           lostRef.current = true;
@@ -292,7 +296,9 @@ export function useMicStream(
       if (onTrackUnmute) {
         endedTrack?.removeEventListener?.("unmute", onTrackUnmute);
       }
-      stopTracks(acquired);
+      if (!released) {
+        stopTracks(acquired);
+      }
       if (streamRef.current === acquired) {
         streamRef.current = null;
       }
