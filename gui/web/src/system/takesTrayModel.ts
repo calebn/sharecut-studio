@@ -13,8 +13,14 @@ export type TakeLineInput =
   | { kind: "saving-indeterminate" }
   | { kind: "offline" }
   | { kind: "land-failed" }
-  | { kind: "partly-saved"; keptSec: number; takeSec: number }
-  | { kind: "not-recorded" };
+  /** `theirs` is the host reading someone else's line: it names what is missing. */
+  | {
+      kind: "partly-saved";
+      keptSec: number;
+      takeSec: number;
+      theirs?: true;
+    }
+  | { kind: "not-recorded"; theirs?: true };
 
 export type TakePersonInput = {
   person: PersonData;
@@ -120,6 +126,9 @@ export function takeLine(entry: TakePersonInput): TakeLine {
         state: "needs-you",
         detail: [
           `Kept ${clockText(line.keptSec)} of ${clockText(line.takeSec)}`,
+          line.theirs
+            ? `${clockText(line.takeSec - line.keptSec)} missing`
+            : null,
           clips,
         ]
           .filter(Boolean)
@@ -130,7 +139,12 @@ export function takeLine(entry: TakePersonInput): TakeLine {
       return {
         ...base,
         state: "failed",
-        detail: ["Not recorded", clips].filter(Boolean).join(" · "),
+        detail: [
+          line.theirs ? "Nothing recorded on their device" : "Not recorded",
+          clips,
+        ]
+          .filter(Boolean)
+          .join(" · "),
         retry: false,
       };
   }

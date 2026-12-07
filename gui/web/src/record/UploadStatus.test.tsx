@@ -54,6 +54,34 @@ describe("UploadStatus", () => {
     await expectNoA11yViolations(container);
   });
 
+  it("adds how much was kept after the done line when the take was kept in part", () => {
+    render(
+      <UploadStatus
+        stopped
+        kept={{ keptSec: 760, takeSec: 902 }}
+        progress={{
+          acked: 1,
+          total: 1,
+          fileAck: true,
+          landed: true,
+          landFailed: false,
+          takes: new Map(),
+          notRecorded: null,
+          reclaimFailed: false,
+          reclaimMismatch: false,
+          uploading: false,
+          pending: false,
+          recoverable: false,
+          segments: [],
+          error: null,
+        }}
+      />,
+    );
+    expect(
+      screen.getByText(`${UPLOAD_DONE_COPY} Kept 12:40 of 15:02.`),
+    ).toBeInTheDocument();
+  });
+
   it("warns and offers a download when landed bytes do not match", async () => {
     const download = vi.fn();
     const { container } = render(

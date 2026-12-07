@@ -1,10 +1,11 @@
 import { lastClipEndSec } from "../../edit/pickupTarget";
-import type {
-  RecordSnapshot,
-  SegmentAckRow,
-  SessionTarget,
-  StartBlockerItem,
-  TakeInput as TrayInput,
+import {
+  HOST_PARTICIPANT_ID,
+  type RecordSnapshot,
+  type SegmentAckRow,
+  type SessionTarget,
+  type StartBlockerItem,
+  type TakeInput as TrayInput,
 } from "../../record";
 import { clockText } from "../../system/roomPhase";
 import type { SessionTargetView } from "../../system/sessionTargetText";
@@ -35,11 +36,11 @@ function progressOf(rows: readonly SegmentAckRow[]): {
 }
 
 function lineOf(
-  status: TrayInput["people"][number]["status"],
+  person: TrayInput["people"][number],
   open: boolean,
   rows: readonly SegmentAckRow[],
 ): TakeLineInput {
-  switch (status) {
+  switch (person.status) {
     case "saved":
       return { kind: "saved" };
     case "failed":
@@ -50,6 +51,15 @@ function lineOf(
       return { kind: "saving-indeterminate" };
     case "waiting":
       return open ? { kind: "saving", done: 0, total: 1 } : { kind: "offline" };
+    case "not-recorded":
+      return { kind: "not-recorded", theirs: true };
+    case "partly-saved":
+      return {
+        kind: "partly-saved",
+        keptSec: person.coverage?.keptSec ?? 0,
+        takeSec: person.coverage?.takeSec ?? 0,
+        theirs: true,
+      };
   }
 }
 
@@ -82,7 +92,7 @@ export function trayTakes(
           name: person.name,
           colorIndex: colors.get(person.id) ?? 0,
         },
-        line: lineOf(person.status, take.open, rows),
+        line: lineOf(person, take.open, rows),
         clipTimes: person.clipping?.regions.map((region) =>
           clockText(region.startMs / 1000),
         ),
@@ -165,3 +175,15 @@ export function targetLocked(snapshot: RecordSnapshot): boolean {
 }
 
 export { lastClipEndSec };
+
+/** The host's own kept time on the latest finished take, when their mic left a hole in it. */
+export function hostKept(
+  inputs: readonly TrayInput[],
+): { keptSec: number; takeSec: number } | null {
+  const latest = inputs.toSorted((a, b) => a.takeIndex - b.takeIndex).at(-1);
+  if (!latest || latest.open) {
+    return null;
+  }
+  const own = latest.people.find((person) => person.id === HOST_PARTICIPANT_ID);
+  return own?.status === "partly-saved" ? (own.coverage ?? null) : null;
+}

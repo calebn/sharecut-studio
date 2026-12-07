@@ -122,6 +122,37 @@ describe("recordBadge", () => {
     });
   });
 
+  it("asks for attention once saving settled with a person who recorded nothing", () => {
+    const room = roomOf(
+      {
+        state: "stopped",
+        take_index: 0,
+        takes: [
+          {
+            take_index: 0,
+            session_start_wall_ms: 0,
+            session_start_iso: "t",
+            stopped_wall_ms: 60_000,
+            pauses: [],
+            consented_participant_ids: ["p_host", "a"],
+            segment_reports: { a: 0 },
+          },
+        ],
+      },
+      {
+        hostSegments: [
+          {
+            take_index: 0,
+            segment_index: 0,
+            participant_id: "p_host",
+            file_ack: true,
+          },
+        ],
+      },
+    );
+    expect(recordBadge(room, source)).toEqual({ kind: "alert" });
+  });
+
   it("keeps the stopped badge saving until the reported rolling tail is acknowledged", () => {
     const snapshot: Partial<RecordSnapshot> = {
       state: "stopped",

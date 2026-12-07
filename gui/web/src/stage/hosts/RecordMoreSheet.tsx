@@ -10,6 +10,7 @@ export type RecordMoreSheetProps = {
   busy: boolean;
   upload: ComponentProps<typeof UploadStatus>["progress"];
   keeperActions: ComponentProps<typeof UploadStatus>["actions"];
+  kept?: ComponentProps<typeof UploadStatus>["kept"];
   stopped: boolean;
   onResumeUpload: () => void;
   removedInvite: boolean;
@@ -55,6 +56,7 @@ export function RecordMoreSheet({
   micOn,
   onMicChange,
   micReason,
+  kept,
 }: RecordMoreSheetProps) {
   const helpId = useId();
   const micHelpId = useId();
@@ -77,6 +79,7 @@ export function RecordMoreSheet({
           segmentList={false}
           onResume={onResumeUpload}
           actions={keeperActions}
+          kept={kept}
         />
         {removedInvite ? (
           <p className="stage-host-note">

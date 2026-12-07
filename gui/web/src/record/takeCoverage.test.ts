@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  consentLeadMs,
   spansFromMetas,
   spansFromRows,
   takeCoverage,
@@ -71,6 +72,59 @@ describe("takeCoverage", () => {
       kind: "none",
       takeMs: 60_000,
     });
+  });
+});
+
+describe("takeCoverage with a late consent", () => {
+  it("measures the take from the consent, so the span before it is not missing", () => {
+    expect(
+      takeCoverage([{ startMs: 20_000, durationMs: 40_000 }], 60_000, 20_000),
+    ).toEqual({ kind: "full", takeMs: 40_000, keptMs: 40_000 });
+  });
+
+  it("still reports a gap after the consent", () => {
+    expect(
+      takeCoverage([{ startMs: 30_000, durationMs: 30_000 }], 60_000, 20_000),
+    ).toEqual({
+      kind: "partial",
+      takeMs: 40_000,
+      keptMs: 30_000,
+      gaps: [{ startMs: 20_000, durationMs: 10_000 }],
+    });
+  });
+
+  it("reads no spans after the consent as none", () => {
+    expect(takeCoverage([], 60_000, 20_000)).toEqual({
+      kind: "none",
+      takeMs: 40_000,
+    });
+  });
+});
+
+describe("consentLeadMs", () => {
+  const take = {
+    take_index: 0,
+    session_start_wall_ms: 1_000,
+    stopped_wall_ms: 101_000,
+    pauses: [{ seq: 0, pause_wall_ms: 6_000, resume_wall_ms: 16_000 }],
+  } as unknown as TakeState;
+
+  it("is the active time from take start to consent, pauses excluded", () => {
+    expect(consentLeadMs(take, 31_000)).toBe(20_000);
+  });
+
+  it("is zero for a consent before the take or none at all", () => {
+    expect(consentLeadMs(take, 500)).toBe(0);
+    expect(consentLeadMs(take, null)).toBe(0);
+    expect(consentLeadMs(take, undefined)).toBe(0);
+  });
+
+  it("stops counting inside a pause that is still open at consent", () => {
+    const open = {
+      ...take,
+      pauses: [{ seq: 0, pause_wall_ms: 6_000, resume_wall_ms: null }],
+    } as unknown as TakeState;
+    expect(consentLeadMs(open, 31_000)).toBe(5_000);
   });
 });
 

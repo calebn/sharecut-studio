@@ -17,7 +17,7 @@ import {
   roomAlerts,
 } from "./roomAlerts";
 import { ownTakeSaveLine, type SegmentSave } from "./saveStatus";
-import { takeCoverage, takeLengthMs } from "./takeCoverage";
+import { consentLeadMs, takeCoverage, takeLengthMs } from "./takeCoverage";
 import type { RecordParticipant, RecordSnapshot } from "./types";
 import type { KeeperRecoveryActions } from "./upload/useKeeperRecoveryActions";
 import type { LocalKeeper } from "./upload/useLocalKeeper";
@@ -170,6 +170,7 @@ export function guestTakes(
     const coverage = takeCoverage(
       heldTake?.spans ?? [],
       takeLengthMs(take, snapshot),
+      consentLeadMs(take, me.consented_wall_ms),
     );
     const partial = heldTake !== undefined && coverage.kind === "partial";
     if (
@@ -291,6 +292,7 @@ export function ownTakeOutcome(input: {
     const coverage = takeCoverage(
       held.spans,
       state ? takeLengthMs(state, snapshot) : 0,
+      state ? consentLeadMs(state, me.consented_wall_ms) : 0,
     );
     if (coverage.kind === "partial") {
       const keptSec = Math.round(coverage.keptMs / 1000);
@@ -366,7 +368,10 @@ export function guestRoomPhase(
     elapsedSinceSnapshotMs: options.elapsedSinceSnapshotMs,
     dropped: options.connected === false,
   });
-  const takeStopped = phase.kind === "saving" || phase.kind === "saved";
+  const takeStopped =
+    phase.kind === "saving" ||
+    phase.kind === "saved" ||
+    phase.kind === "incomplete";
   if (takeStopped && options.producer) {
     return { kind: "recording-ended" };
   }

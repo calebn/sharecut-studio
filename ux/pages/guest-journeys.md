@@ -412,8 +412,11 @@ flowchart TD
    this take? Recording ends for everyone in the room.", **Keep recording** or
    **Stop take**). There is no Land button: each saved recording lands on its
    own once its file ACK arrives, and a failed land shows **Retry** on the take's
-   row in the Takes tray. Retry is disabled with its reason before the first take
-   and while a take is open. The native
+   row in the Takes tray. A person whose device recorded nothing reads "Nothing
+   recorded on their device", and one whose mic left a hole of 1.5 seconds or more
+   reads "Kept 0:41 of 1:00 · 0:19 missing"; once everything is settled the pill
+   reads "Saved 1 of 2" (needs you), not Saved. Retry is disabled with its reason
+   before the first take and while a take is open. The native
    leave warning stays
    until your full-quality recording finishes writing its final file, then
    clears. The guest's pill reads "Saving · N%" while the file uploads and "Saved"

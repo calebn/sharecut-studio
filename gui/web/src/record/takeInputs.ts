@@ -2,14 +2,21 @@ import type { TakeClipping } from "./keeper/clipRegions";
 import { HOST_PARTICIPANT_ID } from "./roomPeople";
 import { type SegmentAckRow, segmentCoverage } from "./saveStatus";
 import { clippingFromRows } from "./takeClippingRows";
-import { takeLengthMs } from "./takeCoverage";
-import type { RecordSnapshot } from "./types";
+import {
+  consentLeadMs,
+  spansFromRows,
+  takeCoverage,
+  takeLengthMs,
+} from "./takeCoverage";
+import type { RecordSnapshot, TakeState } from "./types";
 
 export type TakePersonStatus =
   | "waiting"
   | "saving"
   | "saving-indeterminate"
   | "saved"
+  | "partly-saved"
+  | "not-recorded"
   | "failed";
 
 export type TakeInput = {
@@ -21,6 +28,8 @@ export type TakeInput = {
     id: string;
     name: string;
     status: TakePersonStatus;
+    /** Whole seconds kept and expected, for a partly saved person. */
+    coverage?: { keptSec: number; takeSec: number };
     clipping?: TakeClipping;
   }[];
   landed: boolean;
@@ -28,15 +37,38 @@ export type TakeInput = {
 
 function statusOf(
   rows: readonly SegmentAckRow[],
-  reportedCount?: number,
+  reportedCount: number | undefined,
+  stopped: boolean,
 ): TakePersonStatus {
   if (rows.some((row) => row.land_failed)) {
     return "failed";
   }
   const coverage = segmentCoverage(rows, reportedCount);
   if (!coverage.complete) return "saving-indeterminate";
-  if (rows.length === 0) return "waiting";
+  if (rows.length === 0) {
+    return stopped && reportedCount === 0 ? "not-recorded" : "waiting";
+  }
   return coverage.fileAck ? "saved" : "saving";
+}
+
+/** Set only for a person whose every segment is saved but whose mic left a hole. */
+function partialCoverage(
+  rows: readonly SegmentAckRow[],
+  take: TakeState,
+  snapshot: RecordSnapshot,
+  consentedWallMs: number | null | undefined,
+): { keptSec: number; takeSec: number } | null {
+  const coverage = takeCoverage(
+    spansFromRows(rows),
+    takeLengthMs(take, snapshot),
+    consentLeadMs(take, consentedWallMs),
+  );
+  return coverage.kind === "partial"
+    ? {
+        keptSec: Math.round(coverage.keptMs / 1000),
+        takeSec: Math.round(coverage.takeMs / 1000),
+      }
+    : null;
 }
 
 export function takeInputs(
@@ -47,11 +79,8 @@ export function takeInputs(
   if (!snapshot) {
     return [];
   }
-  const names = new Map(
-    snapshot.participants.map((person) => [
-      person.participant_id,
-      person.display_name,
-    ]),
+  const roster = new Map(
+    snapshot.participants.map((person) => [person.participant_id, person]),
   );
   return (snapshot.takes ?? []).map((take) => {
     const open =
@@ -67,10 +96,18 @@ export function takeInputs(
           ? clipping
           : null;
       const found = own ?? clippingFromRows(segments, take.take_index, id);
+      const person = roster.get(id);
+      const ownRows = rowsOf(id);
+      const status = statusOf(ownRows, take.segment_reports?.[id], !open);
+      const partial =
+        status === "saved"
+          ? partialCoverage(ownRows, take, snapshot, person?.consented_wall_ms)
+          : null;
       return {
         id,
-        name: names.get(id) ?? id,
-        status: statusOf(rowsOf(id), take.segment_reports?.[id]),
+        name: person?.display_name ?? id,
+        status: partial ? "partly-saved" : status,
+        ...(partial ? { coverage: partial } : {}),
         ...(found ? { clipping: found } : {}),
       };
     });

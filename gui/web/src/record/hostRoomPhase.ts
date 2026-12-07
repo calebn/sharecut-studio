@@ -17,7 +17,7 @@ type PhaseOptions = {
 export function takeSaveCounts(
   snapshot: RecordSnapshot,
   segments: readonly SegmentAckRow[],
-): { saved: number; total: number } {
+): { saved: number; notRecorded: number; total: number } {
   const take = snapshot.takes?.find(
     (take) => take.take_index === snapshot.take_index,
   );
@@ -37,7 +37,14 @@ export function takeSaveCounts(
         ).fileAck,
     ),
   );
-  return { saved: done.size, total: Math.max(roster.size, people.size) };
+  const empty = [...roster].filter(
+    (id) => !people.has(id) && take?.segment_reports?.[id] === 0,
+  );
+  return {
+    saved: done.size,
+    notRecorded: empty.length,
+    total: Math.max(roster.size, people.size),
+  };
 }
 
 export function hostRoomPhase(
@@ -81,10 +88,16 @@ export function hostRoomPhase(
       if (snapshot.take_index < 0 || !snapshot.takes?.length) {
         return { kind: "waiting" };
       }
-      const { saved, total } = takeSaveCounts(snapshot, options.segments ?? []);
-      return total > 0 && saved >= total
-        ? { kind: "saved" }
-        : { kind: "saving", savedPeople: saved, totalPeople: total };
+      const { saved, notRecorded, total } = takeSaveCounts(
+        snapshot,
+        options.segments ?? [],
+      );
+      if (total === 0 || saved + notRecorded < total) {
+        return { kind: "saving", savedPeople: saved, totalPeople: total };
+      }
+      return notRecorded > 0
+        ? { kind: "incomplete", savedPeople: saved, totalPeople: total }
+        : { kind: "saved" };
     }
   }
 }

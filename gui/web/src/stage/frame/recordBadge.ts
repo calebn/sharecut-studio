@@ -112,7 +112,7 @@ export function recordBadge(
       alert,
     };
   }
-  if (alert) {
+  if (alert || phase.kind === "incomplete") {
     return { kind: "alert" };
   }
   const count = waitingCount(room);
