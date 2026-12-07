@@ -31,6 +31,13 @@ function presenceOf(person: RecordParticipant, you: boolean) {
   if (!person.connected) {
     return "left" as const;
   }
+  if (
+    person.role !== "producer" &&
+    person.consented === null &&
+    person.storage_blocked === true
+  ) {
+    return "cantRecord" as const;
+  }
   if (person.consented === null && person.role !== "producer") {
     return "joining" as const;
   }

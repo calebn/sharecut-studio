@@ -315,8 +315,9 @@ never reported: the keeper deletes its files (WAV first) and reuses the index, a
 drops a trailing header-only WAV the same way, with or without its pending metadata. A failed
 or timed-out segment keeps its index, so a real loss still stalls, and so does an empty one
 whose files could not be removed until a reload removes them. A kill before the sink commits
-a segment's first audio (the `createWritable()` fallback commits on close) can still stall
-that segment. It is self-only (the server stores it under the sender's own participant id),
+a segment's first audio can still stall that segment, which today means only a browser on
+the `createWritable()` fallback (it commits its swap file on close); the sync-access-handle
+writer commits as it writes. It is self-only (the server stores it under the sender's own participant id),
 needs the join capability, never shrinks, and a count above 5000 is clamped to 5000. The keeper
 resends it, for every take, when the room's snapshot shows an older count. Each person who
 consented or reported, and was not removed, owes `max(reported segments, highest uploaded
@@ -1697,11 +1698,20 @@ acknowledged at reload is not asked for again, as for an on-time guest. Skip is 
 only on this device, so a browser without `localStorage` asks again after a reload.
 
 Before a host can Start or a recorded guest can join, the client completes an
-OPFS preflight that creates, writes, closes, and removes a disposable file in
-the `Sharecut Recordings/` keeper directory. The action remains disabled
+OPFS preflight that creates, writes, truncates, reads back, closes, and removes a disposable
+file in the `Sharecut Recordings/` keeper directory. It runs in the writer worker through a
+sync access handle, and falls back to `createWritable()` only where the worker is unavailable
+and the probe's own file handle offers that method, so Safari and iOS 15.2+ pass it without
+`createWritable` (Safari ships that only from 26). The action remains disabled
 while the preflight is pending or if the browser/app environment cannot provide writable OPFS; the sheet's
 Storage row asks the participant to use a compatible browser and offers **Retry storage check**
-(low free space adds "Low space on this device. Close other tabs.").
+(low free space adds "Low space on this device. Close other tabs."). A browser with neither
+writer API shows the unsupported-storage copy. A guest whose preflight fails for any reason
+(no writer API, Private Browsing, Lockdown Mode, a storage policy) no longer holds the
+host's Start: the guest reports `StorageBlocked` until a Retry succeeds and the room stops
+waiting for them to accept (`start_blockers`), so the take runs without that device; the
+host's room shows that guest's tile as 'Can't record on this device' and an alert '{name}
+can't record on this device. The take will run without their track.'
 The host Start transport checks the same verified sink even when invoked outside
 the Record stage, and host capture uses that sink. A guest who leaves and rejoins
 in the lobby or between takes must complete a fresh preflight and join again
@@ -2386,7 +2396,7 @@ healthy OPFS while a write that truly hangs still fails local capture instead
 of retaining unbounded memory or silently dropping audio. Each OPFS open,
 write, metadata commit, and the resume segment scan has a five-second
 wall-clock limit; close gets five seconds plus an allowance of 1 ms per
-10 KB of segment audio; the allowance covers the `createWritable()` fallback,
+10 KB of segment audio; the allowance covers the `createWritable()` fallback only,
 which commits its swap file on close, a cost that grows with segment size. A close that still lands after
 its deadline leaves a complete WAV whose metadata still says `complete: false`,
 which is treated like any other partial after Stop (and can be recovered).
@@ -2418,9 +2428,59 @@ A killed tab, a crash or a browser quit therefore keeps everything already
 written; an OS crash loses at most about the last 2 s while audio keeps arriving (after a write pause, the unflushed tail waits for the next write or close). After Stop, reopening
 the room link offers **Finish saving** (the host's save list: **Recover partial take**). Browsers without sync access
 handles fall back to `createWritable()` and still lose the open segment on a
-hard kill. A worker that does not report ready within 2 s, errors before ready, or whose open does not settle within 5 s (`SYNC_WRITER_OPEN_TIMEOUT_MS`) falls back to `createWritable()` for that segment only; in-place writes stay off for the tab only when the browser reports sync access handles unsupported, the worker cannot be spawned, or two starts in a row fail (a start counts as successful only once the open succeeds). A timed-out open, or a close that misses the session's close deadline, terminates the worker so its exclusive handle is released for **Recover partial take** and reclaim; after any writer failure, later writes reject at once. Closing and reopening with `keepExistingData` every N seconds was
+hard kill. A worker that does not report ready within 2 s, errors before ready, or whose open does not settle within 2.5 s (`SYNC_WRITER_OPEN_TIMEOUT_MS`, so ready plus open stays inside the session's 5 s operation bound) falls back to `createWritable()` for that segment only; in-place writes stay off for the tab only when the browser reports sync access handles unsupported, the worker cannot be spawned, or two starts in a row fail (a start counts as successful only once the open succeeds) **and** this browser has `createWritable` to fall back to — on a browser with no fallback nothing latches, so a slow start can never brick the tab. A timed-out open, or a close that misses the session's close deadline, terminates the worker so its exclusive handle is released for **Recover partial take** and reclaim; after any writer failure, later writes reject at once. Closing and reopening with `keepExistingData` every N seconds was
 rejected: Chrome copies the whole file into each swap file, which is O(n^2)
 over a long take.
+
+**Every keeper write goes through the worker.** The readiness probe, the
+whole-file writes (metadata, cleanup checkpoint, pruned marker, room-tone bed)
+and the pause/finalize header rewrite all run in the writer worker through sync
+access handles, on every browser; `createWritable()` is used only where the
+worker is unavailable *and* the resolved file handle has that method: the store
+checks each resolved handle for `createWritable`. The tab-wide latch checks
+`FileSystemFileHandle.prototype.createWritable`. The keeper store therefore works
+wherever OPFS plus `createSyncAccessHandle` exist, which is Safari and iOS from
+15.2, and a browser with neither API still gets the unsupported-storage message.
+Both routes write byte-identical WAVs and metadata.
+- *Whole-file write.* A hashed write-ahead journal sits beside the target as
+  `<name>.sharecut-next` (8-byte magic `SCJRNL01`, the payload length as u64 LE,
+  SHA-256 of the payload, then the payload). The writer first rolls an existing
+  valid journal forward onto the target (reading the journal without holding a
+  handle on it, so a concurrent reader still gets its payload), then writes the
+  new journal, then overwrites the target, then removes the journal. A reader therefore sees the
+  old or the complete new bytes and never a torn file: the target can only be
+  torn while a valid journal for it exists, and the roll-forward closes the
+  double fault where an abandoned write left the target torn. Readers never
+  write: the sink resolves the journal inside `read`/`readBlob`/`modifiedAt`, so
+  no parser changes, and it re-checks the journal's size and mtime after reading
+  the target (a seqlock) so a write that lands mid-read is retried rather than
+  read as a tear, and a read that stays contended fails with a lock error
+  instead of returning unverified bytes. `entries()` and the segment-index scan hide the sidecar, so
+  maintenance's directory offsets stay stable, and `remove()` deletes the
+  sidecar before the target.
+- *Header rewrite.* In place and `create: false`, not atomic on the worker
+  route, unlike the fallback, in the order truncate →
+  flush → header → flush, rejecting a file shorter than the kept length. The
+  truncation must land first: recovery sizes PCM from the file length, so a
+  crash with the header first would bring back audio from after the pause
+  cutoff. This also drops Chrome's O(n) `keepExistingData` copy of a whole
+  segment (115 MB and double the disk for 20 minutes) on every pause.
+- *File-ops worker.* One per tab, lazily started, with a serial FIFO queue and
+  an idle terminate after 60 s. Each operation's deadline is measured from the
+  call and includes the queue and ready waits: 4 s plus 1 ms per 5 KB
+  (`SYNC_WRITER_FILE_OP_BASE_MS`), which keeps a metadata write under the
+  session's 5 s bound. An operation that expires while queued is never posted,
+  so a late metadata write cannot land after a newer one; one that times out
+  after posting terminates its worker (releasing the handle) and rejects as
+  `KeeperStorageTimeoutError`, never as "unavailable", because it may have run,
+  and the queue continues on a fresh worker. Open segments keep their own
+  worker, and a warm spare stream worker is started after a successful probe and
+  after each successful open, so the next segment skips the ready wait. At most
+  three workers exist at once: segment, spare and file ops.
+- *Copy.* An unsupported writer with no `createWritable` raises
+  `OpfsUnavailableError` (the "use a compatible browser" message); a transient
+  worker failure with no fallback raises a plain error, so the Join sheet keeps
+  **Retry storage check** and the retry works, because nothing latches.
 
 Metadata-free WAVs are eligible for cleanup seven days after their last write.
 When a recording room is stopped and local capture has settled, upload polling
@@ -2681,8 +2741,8 @@ See [persistence.md](persistence.md) and
 | Platform | Support |
 |----------|---------|
 | Chromium desktop | PCM/WAV keeper encoder + mix-minus mesh (`build.monitor: true`). Keeper capture → upload → landing passes the compat core flow ([testing.md § Browser acceptance matrix](testing-ci.md#browser-acceptance-matrix)). |
-| Safari | WAV via Worklet only; AEC constraint caveat. Playwright WebKit passes the same core flow (keeper OPFS writer in a worker, upload, landing); Apple Safari, Private Browsing and native mic prompts are not automated. |
-| Firefox | Same caveat as Safari. Not in the compat matrix, so untested. |
+| Safari | WAV via Worklet only; AEC constraint caveat. Safari and iOS 15.2+ record through the sync-access-handle writer worker; `createWritable` is not required (Safari ships it only from 26). Cross-tab reclaim and cleanup need 15.4+ (Web Locks), and 15.1 and older have no `createSyncAccessHandle`, so they show the unsupported-storage message. Playwright WebKit passes the same core flow (keeper OPFS writer in a worker, upload, landing), and `e2e-compat/record-safari-storage.spec.ts` runs it with `createWritable` deleted; Apple Safari, Private Browsing and native mic prompts are not automated. |
+| Firefox | Sync access handles from 111, so the same writer path as Safari; AEC caveat as Safari. Not in the compat matrix, so untested. |
 | Tauri host | Browser Worklet in the webview (same as Chromium). macOS and Windows install a native WebView microphone handler and use operating-system permission copy: macOS also needs `NSMicrophoneUsageDescription` + hardened-runtime `audio-input`; the handler allows **microphone only** for `http://127.0.0.1:{engine-port}` (WKWebView `requestMediaCapturePermissionForOrigin`, WebView2 `PermissionRequested`). Linux uses WebKitGTK's default prompt and points blocked users to the supported browser recording path. Full deny-by-default WebView policy is [v1](../ROADMAP.md#packaging--trust). Native cpal/coreaudio mic is [Follow-up](../ROADMAP.md#after-the-beta). |
 | Mobile browsers | Join + monitor; keeper best-effort, documented. Producer role fully supported (no keeper). |
 

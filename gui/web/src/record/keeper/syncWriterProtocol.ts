@@ -1,10 +1,33 @@
 /** Messages between keeper `syncWriterClient` and `syncWriter.worker` (one worker per open segment). */
+import {
+  decodeJournal,
+  encodeJournal,
+  journalPath,
+  type KeeperDigest,
+} from "./journal";
+
 export const KEEPER_FLUSH_INTERVAL_MS = 2_000;
+export { KEEPER_JOURNAL_HEADER_BYTES } from "./journal";
+export { KEEPER_JOURNAL_SUFFIX } from "./opfsPath";
+
+const SYNC_WRITER_CONTENTION_BACKOFF_MS = [25, 100, 250] as const;
+
+const KEEPER_REWRITE_CHANGED_MESSAGE =
+  "The finalized full-quality recording changed before its details were saved.";
 
 export type SyncWriterInMsg =
   | { type: "open"; id: number; path: string }
   | { type: "write"; id: number; bytes: ArrayBuffer; offset: number }
-  | { type: "close"; id: number };
+  | { type: "close"; id: number }
+  | { type: "probe"; id: number; path: string }
+  | { type: "writeFile"; id: number; path: string; bytes: ArrayBuffer }
+  | {
+      type: "rewriteHeader";
+      id: number;
+      path: string;
+      header: ArrayBuffer;
+      byteLength: number;
+    };
 
 export type SyncWriterOutMsg =
   | { type: "ready"; supported: boolean }
@@ -13,22 +36,35 @@ export type SyncWriterOutMsg =
 
 /** Structural subset of FileSystemSyncAccessHandle; methods may return promises on Safari < 16.4. */
 export type SyncAccessHandleLike = {
-  write(buffer: Uint8Array, options: { at: number }): number;
+  read(buffer: Uint8Array, options: { at: number }): number | Promise<number>;
+  write(buffer: Uint8Array, options: { at: number }): number | Promise<number>;
+  truncate(size: number): void | Promise<void>;
+  getSize(): number | Promise<number>;
   flush(): void | Promise<void>;
   close(): void | Promise<void>;
 };
 
 export type SyncWriterEngine = {
   supported: boolean;
-  openHandle(path: string): Promise<SyncAccessHandleLike>;
+  openHandle(
+    path: string,
+    options?: { create: boolean },
+  ): Promise<SyncAccessHandleLike>;
+  removeEntry(path: string): Promise<void>;
+  readFile(path: string): Promise<Uint8Array | null>;
+  digest: KeeperDigest;
+  sleep(ms: number): Promise<void>;
   now(): number;
 };
 
 /** Thrown by the client when in-place writes are unavailable; the sink falls back to createWritable. */
 export class SyncWriterUnavailableError extends Error {
-  constructor(options?: ErrorOptions) {
+  readonly reason: "unsupported" | "failed";
+
+  constructor(reason: "unsupported" | "failed", options?: ErrorOptions) {
     super("In-place OPFS writes are unavailable.", options);
     this.name = "SyncWriterUnavailableError";
+    this.reason = reason;
   }
 }
 
@@ -37,36 +73,60 @@ export function createSyncWriterHandler(
 ): (msg: SyncWriterInMsg) => Promise<SyncWriterOutMsg> {
   let handle: SyncAccessHandleLike | null = null;
   let flushedAt = 0;
+  const fileOps = createFileOpsHandler(engine);
   return async (msg) => {
     try {
-      if (msg.type === "open") {
-        if (handle) {
-          throw new Error("The full-quality recording writer is already open");
-        }
-        handle = await engine.openHandle(msg.path);
-        flushedAt = engine.now();
-      } else if (msg.type === "write") {
-        if (!handle) {
-          throw new Error("The full-quality recording writer is not open");
-        }
-        const bytes = new Uint8Array(msg.bytes);
-        const n = handle.write(bytes, { at: msg.offset });
-        if (n !== bytes.byteLength) {
-          throw new Error(
-            `The full-quality recording writer wrote ${n} of ${bytes.byteLength} bytes`,
-          );
-        }
-        if (engine.now() - flushedAt >= KEEPER_FLUSH_INTERVAL_MS) {
-          await handle.flush();
+      switch (msg.type) {
+        case "open": {
+          if (handle) {
+            throw new Error(
+              "The full-quality recording writer is already open",
+            );
+          }
+          handle = await engine.openHandle(msg.path);
           flushedAt = engine.now();
+          break;
         }
-      } else if (handle) {
-        const h = handle;
-        handle = null;
-        try {
-          await h.flush();
-        } finally {
-          await h.close();
+        case "write": {
+          if (!handle) {
+            throw new Error("The full-quality recording writer is not open");
+          }
+          await writeExactly(handle, new Uint8Array(msg.bytes), msg.offset);
+          if (engine.now() - flushedAt >= KEEPER_FLUSH_INTERVAL_MS) {
+            await handle.flush();
+            flushedAt = engine.now();
+          }
+          break;
+        }
+        case "close": {
+          if (handle) {
+            const open = handle;
+            handle = null;
+            try {
+              await open.flush();
+            } finally {
+              await open.close();
+            }
+          }
+          break;
+        }
+        case "probe":
+        case "writeFile":
+        case "rewriteHeader": {
+          if (handle) {
+            throw new DOMException(
+              "The full-quality recording writer is open for a segment",
+              "InvalidStateError",
+            );
+          }
+          await fileOps(msg);
+          break;
+        }
+        default: {
+          const unknown: { type?: unknown } = msg;
+          throw new Error(
+            `unknown full-quality recording writer message ${String(unknown.type)}`,
+          );
         }
       }
       return { type: "result", id: msg.id };
@@ -74,6 +134,160 @@ export function createSyncWriterHandler(
       return errorReply(msg.id, error);
     }
   };
+}
+
+type FileOpMsg = Extract<
+  SyncWriterInMsg,
+  { type: "probe" | "writeFile" | "rewriteHeader" }
+>;
+
+function createFileOpsHandler(
+  engine: SyncWriterEngine,
+): (msg: FileOpMsg) => Promise<void> {
+  const contended = async <T>(op: () => Promise<T>): Promise<T> => {
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await op();
+      } catch (error) {
+        const name = errorField(error, "name");
+        const wait = SYNC_WRITER_CONTENTION_BACKOFF_MS[attempt];
+        if (
+          wait === undefined ||
+          (name !== "NoModificationAllowedError" &&
+            name !== "InvalidStateError")
+        ) {
+          throw error;
+        }
+        await engine.sleep(wait);
+      }
+    }
+  };
+
+  const open = (path: string, create: boolean): Promise<SyncAccessHandleLike> =>
+    contended(() => engine.openHandle(path, { create }));
+
+  const commit = async (path: string, bytes: Uint8Array): Promise<void> => {
+    const handle = await open(path, true);
+    try {
+      await writeExactly(handle, bytes, 0);
+      await handle.truncate(bytes.byteLength);
+      await handle.flush();
+    } finally {
+      await handle.close();
+    }
+  };
+
+  const rollForward = async (path: string, journal: string): Promise<void> => {
+    const raw = await contended(() => engine.readFile(journal));
+    if (!raw) {
+      return;
+    }
+    const payload = await decodeJournal(raw, engine.digest);
+    if (payload) {
+      await commit(path, payload);
+    }
+  };
+
+  const writeFile = async (path: string, bytes: Uint8Array): Promise<void> => {
+    const journal = journalPath(path);
+    await rollForward(path, journal);
+    const record = await encodeJournal(bytes, engine.digest);
+    const handle = await open(journal, true);
+    try {
+      await handle.truncate(0);
+      await writeExactly(handle, record, 0);
+      await handle.truncate(record.byteLength);
+      await handle.flush();
+    } finally {
+      await handle.close();
+    }
+    await commit(path, bytes);
+    await engine.removeEntry(journal);
+  };
+
+  const rewriteHeader = async (
+    path: string,
+    header: Uint8Array,
+    byteLength: number,
+  ): Promise<void> => {
+    const handle = await open(path, false);
+    try {
+      const size = await handle.getSize();
+      if (size < byteLength || header.byteLength > byteLength) {
+        throw new Error(KEEPER_REWRITE_CHANGED_MESSAGE);
+      }
+      await handle.truncate(byteLength);
+      await handle.flush();
+      await writeExactly(handle, header, 0);
+      await handle.flush();
+    } finally {
+      await handle.close();
+    }
+  };
+
+  const probe = async (path: string): Promise<void> => {
+    try {
+      const handle = await open(path, true);
+      try {
+        await writeExactly(handle, new Uint8Array([0, 1]), 0);
+        await handle.truncate(1);
+        await handle.flush();
+        const size = await handle.getSize();
+        if (size !== 1) {
+          throw new Error(
+            `The full-quality recording writer kept ${size} of 1 byte`,
+          );
+        }
+        const back = new Uint8Array(1);
+        await readExactly(handle, back, 0);
+        if (back[0] !== 0) {
+          throw new Error("The full-quality recording writer read back a hole");
+        }
+      } finally {
+        await handle.close();
+      }
+    } finally {
+      await engine.removeEntry(path).catch(() => undefined);
+    }
+  };
+
+  return async (msg) => {
+    if (msg.type === "probe") {
+      await probe(msg.path);
+      return;
+    }
+    if (msg.type === "writeFile") {
+      await writeFile(msg.path, new Uint8Array(msg.bytes));
+      return;
+    }
+    await rewriteHeader(msg.path, new Uint8Array(msg.header), msg.byteLength);
+  };
+}
+
+async function writeExactly(
+  handle: SyncAccessHandleLike,
+  bytes: Uint8Array,
+  at: number,
+): Promise<void> {
+  const written = await handle.write(bytes, { at });
+  if (written !== bytes.byteLength) {
+    throw new Error(
+      `The full-quality recording writer wrote ${written} of ${bytes.byteLength} bytes`,
+    );
+  }
+}
+
+async function readExactly(
+  handle: SyncAccessHandleLike,
+  into: Uint8Array,
+  at: number,
+): Promise<void> {
+  const read = await handle.read(into, { at });
+  if (read !== into.byteLength) {
+    throw new Error(
+      `The full-quality recording writer read ${read} of ${into.byteLength} bytes`,
+    );
+  }
 }
 
 /** Serialize any thrown value as an error reply for request `id`. */

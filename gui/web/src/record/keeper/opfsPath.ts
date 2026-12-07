@@ -3,6 +3,12 @@
 /** OPFS directory that holds every keeper, room-tone bed and storage probe. */
 export const KEEPER_OPFS_ROOT = "Sharecut Recordings";
 
+export const KEEPER_JOURNAL_SUFFIX = ".sharecut-next";
+
+export function isKeeperJournalName(name: string): boolean {
+  return name.endsWith(KEEPER_JOURNAL_SUFFIX);
+}
+
 export function assertSafePart(part: string): string {
   if (
     !part ||

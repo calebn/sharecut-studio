@@ -1,15 +1,26 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  createFakeSyncOpfs,
+  type FakeSyncOpfs,
+  patternBytes,
+  testJournal,
+} from "../../test/fakeSyncOpfs";
+import {
   createSyncWriterHandler,
   errorReply,
   KEEPER_FLUSH_INTERVAL_MS,
   type SyncAccessHandleLike,
+  type SyncWriterEngine,
+  type SyncWriterInMsg,
 } from "./syncWriterProtocol";
 
 function setup() {
   let now = 0;
   const handle = {
+    read: vi.fn((b: Uint8Array) => b.byteLength),
     write: vi.fn((b: Uint8Array) => b.byteLength),
+    truncate: vi.fn(async () => undefined),
+    getSize: vi.fn(async () => 1),
     flush: vi.fn(async () => undefined),
     close: vi.fn(async () => undefined),
   };
@@ -17,6 +28,10 @@ function setup() {
   const handler = createSyncWriterHandler({
     supported: true,
     openHandle,
+    removeEntry: vi.fn(async () => undefined),
+    readFile: vi.fn(async () => null),
+    digest: vi.fn(async () => new Uint8Array(32)),
+    sleep: vi.fn(async () => undefined),
     now: () => now,
   });
   return {
@@ -151,5 +166,345 @@ describe("errorReply", () => {
       name: "Error",
       message: "boom",
     });
+  });
+});
+
+const DIR = "Sharecut Recordings/a/0/p";
+const TARGET = `${DIR}/0.json`;
+const JOURNAL = `${TARGET}.sharecut-next`;
+
+const loose = (msg: Record<string, unknown>) =>
+  msg as unknown as SyncWriterInMsg;
+
+function fileOps(fs: FakeSyncOpfs, engine: SyncWriterEngine = fs.engine()) {
+  const handler = createSyncWriterHandler(engine);
+  let id = 100;
+  return {
+    probe: (path: string) => handler(loose({ type: "probe", id: id++, path })),
+    writeFile: (path: string, bytes: Uint8Array) =>
+      handler(
+        loose({
+          type: "writeFile",
+          id: id++,
+          path,
+          bytes: bytes.slice().buffer,
+        }),
+      ),
+    rewriteHeader: (path: string, header: Uint8Array, byteLength: number) =>
+      handler(
+        loose({
+          type: "rewriteHeader",
+          id: id++,
+          path,
+          header: header.slice().buffer,
+          byteLength,
+        }),
+      ),
+    handler,
+  };
+}
+
+const sahOps = (fs: FakeSyncOpfs, path: string) =>
+  fs.log
+    .filter((entry) => entry.endsWith(` ${path}`))
+    .map((entry) => entry.split(" ")[0]);
+
+describe("createSyncWriterHandler dispatch", () => {
+  it("an unknown or new op is not answered as close", async () => {
+    const { handler, handle } = setup();
+    await handler({ type: "open", id: 1, path: "a.wav" });
+    const out = await handler(loose({ type: "bogus", id: 2 }));
+    expect(out).toMatchObject({ type: "error", id: 2 });
+    expect(handle.close).not.toHaveBeenCalled();
+    expect(handle.flush).not.toHaveBeenCalled();
+    const write = await handler({
+      type: "write",
+      id: 3,
+      bytes: bytes(2),
+      offset: 0,
+    });
+    expect(write).toEqual({ type: "result", id: 3 });
+  });
+
+  it("an unknown op with no open handle is an error, not a result", async () => {
+    const { handler } = setup();
+    const out = await handler(loose({ type: "bogus", id: 1 }));
+    expect(out).toMatchObject({ type: "error", id: 1 });
+  });
+
+  it("rejects a file op while a stream handle is open", async () => {
+    const fs = createFakeSyncOpfs();
+    const handler = createSyncWriterHandler(fs.engine());
+    await handler({ type: "open", id: 1, path: `${DIR}/0.wav` });
+    const out = await handler(
+      loose({
+        type: "writeFile",
+        id: 2,
+        path: TARGET,
+        bytes: new Uint8Array(3).buffer,
+      }),
+    );
+    expect(out).toMatchObject({
+      type: "error",
+      id: 2,
+      name: "InvalidStateError",
+    });
+    expect(fs.exists(TARGET)).toBe(false);
+  });
+});
+
+describe("probe", () => {
+  it("writes, truncates, flushes, checks size, reads, closes and always removes", async () => {
+    const fs = createFakeSyncOpfs();
+    const out = await fileOps(fs).probe(`${DIR}/.probe`);
+    expect(out).toMatchObject({ type: "result" });
+    expect(sahOps(fs, `${DIR}/.probe`)).toEqual([
+      "open",
+      "write",
+      "truncate",
+      "flush",
+      "getSize",
+      "read",
+      "close",
+      "removeEntry",
+    ]);
+    expect(fs.exists(`${DIR}/.probe`)).toBe(false);
+  });
+
+  it("still removes the probe file when a step fails and swallows a cleanup error", async () => {
+    const fs = createFakeSyncOpfs();
+    fs.inject({ path: ".probe", op: "flush", survive: true });
+    fs.inject({ path: ".probe", op: "removeEntry", survive: true });
+    const out = await fileOps(fs).probe(`${DIR}/.probe`);
+    expect(out).toMatchObject({ type: "error" });
+    expect(sahOps(fs, `${DIR}/.probe`)).toContain("close");
+    expect(sahOps(fs, `${DIR}/.probe`).at(-1)).toBe("removeEntry");
+  });
+
+  it("fails when a handle method reports a short write", async () => {
+    const fs = createFakeSyncOpfs();
+    const engine = fs.engine();
+    const out = await fileOps(fs, {
+      ...engine,
+      openHandle: async (path: string, opts?: { create: boolean }) => {
+        const real = await (
+          engine as unknown as {
+            openHandle(
+              p: string,
+              o?: { create: boolean },
+            ): Promise<SyncAccessHandleLike>;
+          }
+        ).openHandle(path, opts);
+        return { ...real, write: () => 0 } as SyncAccessHandleLike;
+      },
+    } as unknown as SyncWriterEngine).probe(`${DIR}/.probe`);
+    expect(out).toMatchObject({ type: "error" });
+  });
+
+  it("awaits handle methods that return promises", async () => {
+    const fs = createFakeSyncOpfs({ promises: true });
+    const out = await fileOps(fs).probe(`${DIR}/.probe`);
+    expect(out).toMatchObject({ type: "result" });
+  });
+});
+
+describe("writeFile", () => {
+  it("rolls a valid journal forward, writes a new journal, the target, then removes the journal", async () => {
+    const fs = createFakeSyncOpfs();
+    fs.seed(TARGET, patternBytes(5, 1));
+    fs.seed(JOURNAL, testJournal(patternBytes(9, 2)));
+    const out = await fileOps(fs).writeFile(TARGET, patternBytes(7, 3));
+    expect(out).toMatchObject({ type: "result" });
+    expect(Array.from(fs.bytes(TARGET) ?? [])).toEqual(
+      Array.from(patternBytes(7, 3)),
+    );
+    expect(fs.exists(JOURNAL)).toBe(false);
+    const order = fs.log.filter((e) => /^(open|readFile|removeEntry) /.test(e));
+    expect(order).toEqual([
+      `readFile ${JOURNAL}`,
+      `open ${TARGET}`,
+      `open ${JOURNAL}`,
+      `open ${TARGET}`,
+      `removeEntry ${JOURNAL}`,
+    ]);
+  });
+
+  it("reads the journal without holding it, backing off while it is locked", async () => {
+    const fs = createFakeSyncOpfs({ lockedRead: "throws" });
+    fs.seed(TARGET, patternBytes(5, 1));
+    fs.seed(JOURNAL, testJournal(patternBytes(9, 2)));
+    const release = fs.hold(JOURNAL);
+    const out = await fileOps(fs).writeFile(TARGET, patternBytes(7, 3));
+    expect(out).toMatchObject({
+      type: "error",
+      name: "NoModificationAllowedError",
+    });
+    expect(fs.sleeps).toEqual([25, 100, 250]);
+    expect(fs.countOf(`readFile ${JOURNAL}`)).toBe(4);
+    expect(fs.countOf(`open ${JOURNAL}`)).toBe(0);
+    release();
+  });
+
+  it("skips the roll-forward when no journal exists", async () => {
+    const fs = createFakeSyncOpfs();
+    await fileOps(fs).writeFile(TARGET, patternBytes(7, 3));
+    const order = fs.log.filter((e) => /^(open|readFile) /.test(e));
+    expect(order).toEqual([
+      `readFile ${JOURNAL}`,
+      `open ${JOURNAL}`,
+      `open ${TARGET}`,
+    ]);
+  });
+
+  it("writes a journal of 48 header bytes plus the payload that decodes to the payload", async () => {
+    const fs = createFakeSyncOpfs();
+    fs.inject({ path: "0.json", op: "open" });
+    const payload = patternBytes(33, 8);
+    await fileOps(fs).writeFile(TARGET, payload);
+    fs.restart();
+    expect(Array.from(fs.bytes(JOURNAL) ?? [])).toEqual(
+      Array.from(testJournal(payload)),
+    );
+  });
+
+  it("retries contention with the backoff schedule and then succeeds", async () => {
+    const fs = createFakeSyncOpfs();
+    const engine = fs.engine();
+    let failures = 2;
+    const out = await fileOps(fs, {
+      ...engine,
+      openHandle: async (path: string, opts?: { create: boolean }) => {
+        if (path === TARGET && failures-- > 0) {
+          throw new DOMException("busy", "NoModificationAllowedError");
+        }
+        return (
+          engine as unknown as {
+            openHandle(
+              p: string,
+              o?: { create: boolean },
+            ): Promise<SyncAccessHandleLike>;
+          }
+        ).openHandle(path, opts);
+      },
+    } as unknown as SyncWriterEngine).writeFile(TARGET, patternBytes(4, 1));
+    expect(out).toMatchObject({ type: "result" });
+    expect(fs.sleeps).toEqual([25, 100]);
+  });
+
+  it("rethrows the original error name once contention is exhausted", async () => {
+    const fs = createFakeSyncOpfs();
+    const engine = fs.engine();
+    const out = await fileOps(fs, {
+      ...engine,
+      openHandle: async (path: string, opts?: { create: boolean }) => {
+        if (path === TARGET) {
+          throw new DOMException("busy", "InvalidStateError");
+        }
+        return (
+          engine as unknown as {
+            openHandle(
+              p: string,
+              o?: { create: boolean },
+            ): Promise<SyncAccessHandleLike>;
+          }
+        ).openHandle(path, opts);
+      },
+    } as unknown as SyncWriterEngine).writeFile(TARGET, patternBytes(4, 1));
+    expect(out).toMatchObject({ type: "error", name: "InvalidStateError" });
+    expect(fs.sleeps).toEqual([25, 100, 250]);
+  });
+
+  it("reports a short write", async () => {
+    const fs = createFakeSyncOpfs();
+    const engine = fs.engine();
+    const out = await fileOps(fs, {
+      ...engine,
+      openHandle: async (path: string, opts?: { create: boolean }) => {
+        const real = await (
+          engine as unknown as {
+            openHandle(
+              p: string,
+              o?: { create: boolean },
+            ): Promise<SyncAccessHandleLike>;
+          }
+        ).openHandle(path, opts);
+        return { ...real, write: () => 1 } as SyncAccessHandleLike;
+      },
+    } as unknown as SyncWriterEngine).writeFile(TARGET, patternBytes(4, 1));
+    expect(out).toMatchObject({ type: "error" });
+  });
+
+  it("awaits handle methods that return promises", async () => {
+    const fs = createFakeSyncOpfs({ promises: true });
+    const out = await fileOps(fs).writeFile(TARGET, patternBytes(6, 1));
+    expect(out).toMatchObject({ type: "result" });
+    expect(Array.from(fs.bytes(TARGET) ?? [])).toEqual(
+      Array.from(patternBytes(6, 1)),
+    );
+  });
+});
+
+describe("rewriteHeader", () => {
+  const WAV = `${DIR}/0.wav`;
+
+  it("opens without create, truncates, flushes, writes the header and flushes", async () => {
+    const fs = createFakeSyncOpfs();
+    fs.seed(WAV, patternBytes(100, 1));
+    const header = patternBytes(44, 200);
+    const out = await fileOps(fs).rewriteHeader(WAV, header, 60);
+    expect(out).toMatchObject({ type: "result" });
+    expect(sahOps(fs, WAV)).toEqual([
+      "open",
+      "getSize",
+      "truncate",
+      "flush",
+      "write",
+      "flush",
+      "close",
+    ]);
+    const file = fs.bytes(WAV);
+    expect(file?.byteLength).toBe(60);
+    expect(Array.from(file?.subarray(0, 44) ?? [])).toEqual(Array.from(header));
+    expect(Array.from(file?.subarray(44) ?? [])).toEqual(
+      Array.from(patternBytes(100, 1).subarray(44, 60)),
+    );
+  });
+
+  it("never creates a missing file", async () => {
+    const fs = createFakeSyncOpfs();
+    const out = await fileOps(fs).rewriteHeader(WAV, patternBytes(44, 1), 60);
+    expect(out).toMatchObject({ type: "error", name: "NotFoundError" });
+    expect(fs.exists(WAV)).toBe(false);
+  });
+
+  it("rejects a file shorter than the kept length without touching it", async () => {
+    const fs = createFakeSyncOpfs();
+    fs.seed(WAV, patternBytes(50, 1));
+    const out = await fileOps(fs).rewriteHeader(WAV, patternBytes(44, 1), 60);
+    expect(out).toMatchObject({
+      type: "error",
+      message:
+        "The finalized full-quality recording changed before its details were saved.",
+    });
+    expect(Array.from(fs.bytes(WAV) ?? [])).toEqual(
+      Array.from(patternBytes(50, 1)),
+    );
+    expect(sahOps(fs, WAV)).toContain("close");
+  });
+
+  it("rejects a header longer than the kept length", async () => {
+    const fs = createFakeSyncOpfs();
+    fs.seed(WAV, patternBytes(100, 1));
+    const out = await fileOps(fs).rewriteHeader(WAV, patternBytes(44, 1), 30);
+    expect(out).toMatchObject({ type: "error" });
+    expect(fs.bytes(WAV)?.byteLength).toBe(100);
+  });
+
+  it("awaits handle methods that return promises", async () => {
+    const fs = createFakeSyncOpfs({ promises: true });
+    fs.seed(WAV, patternBytes(100, 1));
+    const out = await fileOps(fs).rewriteHeader(WAV, patternBytes(44, 9), 60);
+    expect(out).toMatchObject({ type: "result" });
+    expect(fs.bytes(WAV)?.byteLength).toBe(60);
   });
 });

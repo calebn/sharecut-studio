@@ -51,3 +51,14 @@ describe("roomTileLabel for the viewer's own tile", () => {
     expect(roomTileLabel(live({}))).toBe("Ava");
   });
 });
+
+describe("a tile for a device that can't record", () => {
+  it("says so in the status and the label", () => {
+    const props: RoomTileProps = {
+      presence: "cantRecord",
+      person: { name: "Ava", colorIndex: 1 },
+    };
+    expect(roomTileStatus(props)).toBe("Can't record on this device");
+    expect(roomTileLabel(props)).toBe("Ava, Can't record on this device");
+  });
+});

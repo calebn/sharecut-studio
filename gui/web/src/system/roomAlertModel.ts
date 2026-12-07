@@ -14,6 +14,7 @@ export const ROOM_ALERT_PRIORITY = [
   "recovery",
   "connection-lost",
   "host-offline",
+  "guest-cant-record",
   "monitor-failed",
   "room-tone",
   "room-tone-capturing",
@@ -27,7 +28,7 @@ export type RoomAlertKind = (typeof ROOM_ALERT_PRIORITY)[number];
 
 type RoomAlertText = {
   state: StatusRowState;
-  /** `{name}` takes the host's name; generic, notice and the room-tone kinds take their own message. */
+  /** `{name}` takes a person's name; generic, notice and the room-tone kinds take their own message. */
   title: string;
   /** The one action's label. Absent when the alert has none. */
   action?: string;
@@ -74,6 +75,11 @@ export const ROOM_ALERT_TEXT: Record<RoomAlertKind, RoomAlertText> = {
     state: "needs-you",
     title: "{name} dropped. You're still recording on this device.",
   },
+  "guest-cant-record": {
+    state: "needs-you",
+    title:
+      "{name} can't record on this device. The take will run without their track.",
+  },
   "monitor-failed": {
     state: "failed",
     title: "You can't hear the room. Recording is fine.",
@@ -117,10 +123,11 @@ export const ROOM_ALERT_TEXT: Record<RoomAlertKind, RoomAlertText> = {
 
 export type RoomAlertInput = {
   kind: RoomAlertKind;
-  /** The host's name for host-offline. Missing or blank reads "The host". */
+  /** A person's name for host-offline and guest-cant-record. Missing or blank reads "The host". */
   name?: string;
   /** The generic, notice or room-tone alert's own sentence. Missing or blank keeps the default. */
   message?: string;
+  subject?: string;
   /** No audio only: the last mic check found nothing, so the title says what to try. */
   checkFailed?: boolean;
   /** 0 to 1, drawn as the row's bar: the capturing room-tone take's time used. */
@@ -132,6 +139,15 @@ export type RoomAlertInput = {
   /** Without it the alert shows no second action, even when its kind has one. */
   onSecondaryAction?: () => void;
 };
+
+export function roomAlertKey(alert: {
+  kind: string;
+  subject?: string;
+}): string {
+  return alert.subject === undefined
+    ? alert.kind
+    : `${alert.kind}:${alert.subject}`;
+}
 
 function isRoomAlertKind(kind: string): kind is RoomAlertKind {
   return (ROOM_ALERT_PRIORITY as readonly string[]).includes(kind);
@@ -183,17 +199,18 @@ export function roomAlertSecondary(
 }
 
 /**
- * Keeps the first alert of each known kind, orders them by priority and splits
+ * Keeps the first alert of each known kind and subject, orders them by priority and splits
  * off the most urgent. Unknown kinds are dropped, not shown as a guess.
  */
-export function sortRoomAlerts<T extends { kind: string }>(
+export function sortRoomAlerts<T extends { kind: string; subject?: string }>(
   active: readonly T[],
 ): { top: T | null; rest: T[] } {
   const seen = new Set<string>();
   const known: T[] = [];
   for (const alert of active) {
-    if (!isRoomAlertKind(alert.kind) || seen.has(alert.kind)) continue;
-    seen.add(alert.kind);
+    const key = roomAlertKey(alert);
+    if (!isRoomAlertKind(alert.kind) || seen.has(key)) continue;
+    seen.add(key);
     known.push(alert);
   }
   known.sort(

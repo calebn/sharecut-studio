@@ -3,6 +3,7 @@ import {
   ROOM_ALERT_TEXT,
   type RoomAlertInput,
   roomAlertAction,
+  roomAlertKey,
   roomAlertSecondary,
   roomAlertTitle,
   sortRoomAlerts,
@@ -10,7 +11,7 @@ import {
 
 function itemOf(alert: RoomAlertInput): AlertSlotItem {
   return {
-    id: alert.kind,
+    id: roomAlertKey(alert),
     state: ROOM_ALERT_TEXT[alert.kind].state,
     title: roomAlertTitle(alert),
     titleRole: alert.kind === "room-tone-capturing" ? "timer" : undefined,

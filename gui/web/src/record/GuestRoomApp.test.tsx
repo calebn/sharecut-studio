@@ -12,6 +12,7 @@ import { loadRecordParticipant } from "../services/offlineQueue/offlineStore";
 import { expectNoA11yViolations } from "../test/a11y";
 import { at } from "../test/at";
 import { deferred } from "../test/deferred";
+import { createFakeSyncOpfs, loopbackSyncWriter } from "../test/fakeSyncOpfs";
 import { seedPendingKeeper } from "../test/keepers";
 import { stubMatchMedia } from "../test/matchMedia";
 import { urlOf } from "../test/urlOf";
@@ -23,6 +24,7 @@ import {
   OpfsUnavailableError,
   parseKeeperMeta,
 } from "./keeper/store";
+import type { SyncWriterClient } from "./keeper/syncWriterClient";
 import {
   MIC_ALLOW_LABEL,
   MIC_SAVED_DEVICE_MISSING_COPY,
@@ -1571,6 +1573,35 @@ describe("GuestRoomApp", () => {
         "This device can't store your full-quality recording because this browser or app does not support private file storage. Use a compatible browser, then retry.",
       ),
     ).toBeInTheDocument();
+  });
+
+  it("missing createWritable with a working sync writer shows no storage error and enables Join", async () => {
+    const fs = createFakeSyncOpfs();
+    vi.stubGlobal("navigator", {
+      mediaDevices: {
+        getUserMedia,
+        enumerateDevices: vi.fn(async () => []),
+      },
+      storage: fs.storage,
+    });
+    const real =
+      await vi.importActual<typeof import("./keeper/store")>("./keeper/store");
+    vi.mocked(createOpfsSink).mockImplementationOnce((options) =>
+      real.createOpfsSink({
+        ...options,
+        syncWriter: loopbackSyncWriter(fs) as unknown as SyncWriterClient,
+      }),
+    );
+    stubBootstrap();
+    render(<GuestRoomApp token="guest-tok" />);
+    await readyToJoin(getUserMedia);
+    expect(
+      screen.queryByText(/This device can't store your full-quality recording/),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Retry storage check" }),
+    ).toBeNull();
+    expect(joinButton()).toBeEnabled();
   });
 
   it("preflights storage for room-tone upload even without keeper capture", async () => {

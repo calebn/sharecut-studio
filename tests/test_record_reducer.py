@@ -69,6 +69,71 @@ def test_start_blocked_by_unconsented_guest() -> None:
         apply_record_command(snap, _cmd("Start", role="host", pid="p_host"), now_wall_ms=2)
 
 
+def test_guest_without_any_local_storage_does_not_block_start() -> None:
+    snap = empty_record_snapshot("sess")
+    snap = _join(snap, pid="p_host", role="host", name="Host", now=0)
+    snap = _join(snap, pid="p_g", role="guest", name="Ava", now=1, seq=2)
+    snap = apply_record_command(
+        snap,
+        _cmd("StorageBlocked", pid="p_g", payload={"blocked": True}, seq=3),
+        now_wall_ms=2,
+    )
+    assert next(p for p in snap.participants if p.participant_id == "p_g").storage_blocked
+    assert start_blockers(snap) == []
+    started = apply_record_command(snap, _cmd("Start", role="host", pid="p_host"), now_wall_ms=3)
+    assert started.state == "recording"
+    assert started.takes[-1].consented_participant_ids == ["p_host"]
+
+
+def test_storage_blocked_guest_blocks_start_again_once_storage_works() -> None:
+    snap = empty_record_snapshot("sess")
+    snap = _join(snap, pid="p_host", role="host", name="Host", now=0)
+    snap = _join(snap, pid="p_g", role="guest", name="Ava", now=1, seq=2)
+    snap = apply_record_command(
+        snap,
+        _cmd("StorageBlocked", pid="p_g", payload={"blocked": True}, seq=3),
+        now_wall_ms=2,
+    )
+    snap = apply_record_command(
+        snap,
+        _cmd("StorageBlocked", pid="p_g", payload={"blocked": False}, seq=4),
+        now_wall_ms=3,
+    )
+    assert start_blockers(snap) == [
+        {"code": "consent_pending", "participant_id": "p_g", "display_name": "Ava"}
+    ]
+
+
+def test_rejoining_clears_a_guests_storage_block() -> None:
+    snap = empty_record_snapshot("sess")
+    snap = _join(snap, pid="p_host", role="host", name="Host", now=0)
+    snap = _join(snap, pid="p_g", role="guest", name="Ava", now=1, seq=2)
+    snap = apply_record_command(
+        snap,
+        _cmd("StorageBlocked", pid="p_g", payload={"blocked": True}, seq=3),
+        now_wall_ms=2,
+    )
+    snap = _join(snap, pid="p_g", role="guest", name="Ava", now=3, seq=4)
+    assert start_blockers(snap) == [
+        {"code": "consent_pending", "participant_id": "p_g", "display_name": "Ava"}
+    ]
+
+
+def test_storage_blocked_needs_the_join_capability() -> None:
+    from podcast_mcp.services.record.commands import (
+        RecordAuthzError,
+        authorize_record_command,
+    )
+
+    with pytest.raises(RecordAuthzError, match="join capability required"):
+        authorize_record_command(
+            role="guest", capabilities=["monitor", "comment"], command_type="StorageBlocked"
+        )
+    authorize_record_command(
+        role="guest", capabilities=["join", "monitor"], command_type="StorageBlocked"
+    )
+
+
 def test_start_allowed_with_producer_and_consented_guest() -> None:
     snap = empty_record_snapshot("sess")
     snap = _join(snap, pid="p_host", role="host", name="Host", now=0)

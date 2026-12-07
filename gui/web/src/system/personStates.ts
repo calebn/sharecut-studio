@@ -34,6 +34,7 @@ export const ROOM_TILE_TEXT = {
   left: "Left",
   // The spec names the room tile state "Declined"; the flat PersonTile keeps its own wording.
   declined: "Declined",
+  cantRecord: "Can't record on this device",
   weak: PERSON_STATES.weak.text,
   saved: PERSON_STATES.saved.text,
   failed: "Couldn't save",

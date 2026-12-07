@@ -519,6 +519,19 @@ export function useGuestRoom(
     }
   }, [ackedOn, connected, headphones, meId, producer, send]);
 
+  const storageBlocked = sinkError !== null;
+  const echoedStorageBlocked = me?.storage_blocked ?? false;
+  useEffect(() => {
+    if (
+      connected &&
+      meId &&
+      !producer &&
+      storageBlocked !== echoedStorageBlocked
+    ) {
+      send("StorageBlocked", { blocked: storageBlocked });
+    }
+  }, [connected, echoedStorageBlocked, meId, producer, send, storageBlocked]);
+
   useEffect(() => {
     if (
       producer ||

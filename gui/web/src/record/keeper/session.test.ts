@@ -1324,6 +1324,60 @@ describe("KeeperSession pause cutoff truncation", () => {
     expect(session.files[0]?.fileSha256).toBe(await sha256Hex(wav));
   });
 
+  it("closes the stream before it truncates the WAV on a late pause", async () => {
+    const sink = new MemorySink();
+    const events: string[] = [];
+    wrapSinkOpen(sink, (stream) => ({
+      async close() {
+        events.push("close:start");
+        await Promise.resolve();
+        await stream.close();
+        events.push("close:end");
+      },
+    }));
+    const original = sink.rewriteHeader?.bind(sink);
+    sink.rewriteHeader = async (...args) => {
+      events.push("rewriteHeader");
+      await original?.(...args);
+    };
+    const session = new KeeperSession(sink);
+    await session.apply(recordingGate({ recordingMs: 0 }));
+    session.push(tone(440, 0.4), rate);
+    await session.flush();
+    await session.apply(
+      recordingGate({
+        roomState: "paused",
+        recordingMs: 150,
+        pauseCutoffMs: 150,
+      }),
+    );
+    expect(events).toEqual(["close:start", "close:end", "rewriteHeader"]);
+  });
+
+  it("never truncates when closing the stream fails", async () => {
+    const sink = new MemorySink();
+    wrapSinkOpen(sink, () => ({
+      async close() {
+        throw new Error("close failed");
+      },
+    }));
+    const rewriteHeader = vi.fn(async () => undefined);
+    sink.rewriteHeader = rewriteHeader;
+    const session = new KeeperSession(sink);
+    await session.apply(recordingGate({ recordingMs: 0 }));
+    session.push(tone(440, 0.4), rate);
+    await session.flush();
+    await session.apply(
+      recordingGate({
+        roomState: "paused",
+        recordingMs: 150,
+        pauseCutoffMs: 150,
+      }),
+    );
+    expect(session.error).not.toBeNull();
+    expect(rewriteHeader).not.toHaveBeenCalled();
+  });
+
   it("fails without writing complete metadata if rewriteHeader throws", async () => {
     const sink = new MemorySink();
     sink.rewriteHeader = async () => {

@@ -24,6 +24,10 @@ describe("RoomTile states in words", () => {
     [{ presence: "joining", person: MAYA } as const, "Joining…"],
     [{ presence: "left", person: MAYA } as const, "Left"],
     [{ presence: "declined", person: MAYA } as const, "Declined"],
+    [
+      { presence: "cantRecord", person: MAYA } as const,
+      "Can't record on this device",
+    ],
     [live({ connection: "lost" }), "Reconnecting…"],
     [live({ saving: "saved" }), "Saved"],
     [live({ saving: "failed" }), "Couldn't save"],
@@ -95,7 +99,7 @@ describe("RoomTile states in words", () => {
     expect(face).toMatch(/var\(--sys-room-ring, var\(--sys-person-color\)\)/);
     expect(face).not.toContain("--color-accent-muted");
     expect(css).toMatch(
-      /\[data-presence="joining"\]\s*\)\s*\.sys-room-face\s*\{[^}]*--sys-room-ring:\s*var\(--sys-room-dim\)/,
+      /\.sys-room-tile\[data-presence\]:not\(\[data-presence="live"\]\)\s*\.sys-room-face\s*\{[^}]*--sys-room-ring:\s*var\(--sys-room-dim\)/,
     );
   });
 
@@ -132,6 +136,17 @@ describe("RoomTile states in words", () => {
     );
     expect(screen.getByText("Declined")).toBeInTheDocument();
     expect(container.querySelector(".sys-room-glyphs svg")).not.toBeNull();
+  });
+
+  it("shows a device that can't record with the mic-off glyph and keeps the tile", () => {
+    const { container } = render(
+      <RoomTile presence="cantRecord" person={MAYA} />,
+    );
+    expect(screen.getByText("Can't record on this device")).toBeInTheDocument();
+    expect(container.querySelector(".sys-room-glyphs svg")).not.toBeNull();
+    expect(
+      container.querySelector('[data-presence="cantRecord"]'),
+    ).not.toBeNull();
   });
 
   it("shows the signal beside the ear glyph only when a listener is weak or lost", () => {

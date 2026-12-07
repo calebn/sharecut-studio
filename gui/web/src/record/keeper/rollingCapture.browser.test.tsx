@@ -10,11 +10,106 @@ import {
   parseKeeperMeta,
 } from "./store";
 
-it.each(["default", "writable fallback"] as const)(
+function withoutCreateWritable(): () => void {
+  const proto = FileSystemFileHandle.prototype as unknown as Record<
+    string,
+    unknown
+  >;
+  const method = Object.getOwnPropertyDescriptor(proto, "createWritable");
+  const stream = Object.getOwnPropertyDescriptor(
+    globalThis,
+    "FileSystemWritableFileStream",
+  );
+  delete proto.createWritable;
+  Reflect.deleteProperty(globalThis, "FileSystemWritableFileStream");
+  expect(typeof proto.createWritable).toBe("undefined");
+  expect(
+    typeof (globalThis as Record<string, unknown>).FileSystemWritableFileStream,
+  ).toBe("undefined");
+  return () => {
+    if (method) Object.defineProperty(proto, "createWritable", method);
+    if (stream)
+      Object.defineProperty(globalThis, "FileSystemWritableFileStream", stream);
+  };
+}
+
+it.each(["default", "writable fallback", "safari-like"] as const)(
   "rolls real OPFS keepers at exact samples with the %s writer",
   async (mode) => {
+    const restore = mode === "safari-like" ? withoutCreateWritable() : null;
+    try {
+      await rollKeepers(mode);
+    } finally {
+      restore?.();
+    }
+  },
+);
+
+it("truncates at the pause cutoff and finalizes meta with createWritable removed", async () => {
+  const restore = withoutCreateWritable();
+  const sink = await createOpfsSink();
+  const ids = {
+    sessionId: `pause-host-${crypto.randomUUID()}`,
+    participantId: "p_host",
+  };
+  const gate = {
+    ...ids,
+    role: "host" as const,
+    consented: true,
+    roomState: "recording" as const,
+    takeIndex: 0,
+    recordingMs: 0,
+    muted: false,
+    streamAvailable: true,
+  };
+  const session = new KeeperSession(sink);
+  const path = keeperWavPath({ ...ids, takeIndex: 0, segmentIndex: 0 });
+  try {
+    await session.apply(gate);
+    session.push(
+      Float32Array.from({ length: 19_200 }, (_, i) => Math.sin(i / 20) / 2),
+      KEEPER_SAMPLE_RATE,
+    );
+    await session.flush();
+    expect(session.isWriting).toBe(true);
+    await session.apply({
+      ...gate,
+      roomState: "paused",
+      recordingMs: 150,
+      pauseCutoffMs: 150,
+    });
+    expect(session.error).toBeNull();
+    await vi.waitFor(() => expect(session.files).toHaveLength(1));
+    const kept = Math.round((150 * KEEPER_SAMPLE_RATE) / 1000);
+    const wav = await sink.read(path);
+    const meta = parseKeeperMeta(await sink.read(keeperMetaPath(path)));
+    if (!wav || !meta) throw new Error("missing sealed keeper");
+    expect(wav.byteLength).toBe(44 + kept * 2);
+    expect(parseWavHeader(wav.slice().buffer).dataSize).toBe(kept * 2);
+    expect(meta.complete).toBe(true);
+    expect(meta.samplesWritten).toBe(kept);
+    expect(meta.fileSha256).toBe(await sha256Hex(wav));
+    const names: string[] = [];
+    for await (const entry of sink.entries?.(
+      path.slice(0, path.lastIndexOf("/")),
+    ) ?? []) {
+      names.push(entry.name);
+    }
+    expect(names.filter((name) => name.endsWith(".sharecut-next"))).toEqual([]);
+  } finally {
+    restore();
+    await session.dispose();
+    await sink.remove(path);
+    await sink.remove(keeperMetaPath(path));
+  }
+});
+
+async function rollKeepers(
+  mode: "default" | "writable fallback" | "safari-like",
+) {
+  {
     const sink = await createOpfsSink(
-      mode === "default" ? {} : { syncWriter: null },
+      mode === "writable fallback" ? { syncWriter: null } : {},
     );
     const ids = {
       sessionId: `rolling-host-${crypto.randomUUID()}`,
@@ -86,5 +181,5 @@ it.each(["default", "writable fallback"] as const)(
         await sink.remove(keeperMetaPath(path));
       }
     }
-  },
-);
+  }
+}

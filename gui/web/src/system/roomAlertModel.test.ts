@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { roomAlertItems } from "./roomAlertItems";
 import {
   MIC_CHECK_FAILED_COPY,
   ROOM_ALERT_PRIORITY,
@@ -21,6 +22,7 @@ describe("ROOM_ALERT_PRIORITY", () => {
       "recovery",
       "connection-lost",
       "host-offline",
+      "guest-cant-record",
       "monitor-failed",
       "room-tone",
       "room-tone-capturing",
@@ -217,6 +219,35 @@ describe("sortRoomAlerts", () => {
     const { top, rest } = sortRoomAlerts([first, second]);
     expect(top).toBe(first);
     expect(rest).toEqual([]);
+  });
+
+  it("keeps one can't-record alert per guest, worded with their name", () => {
+    const ava = {
+      kind: "guest-cant-record" as const,
+      name: "Ava",
+      subject: "p_a",
+    };
+    const bo = {
+      kind: "guest-cant-record" as const,
+      name: "Bo",
+      subject: "p_b",
+    };
+    const { top, rest } = sortRoomAlerts([
+      ava,
+      bo,
+      { ...ava },
+      { kind: "host-offline" as const },
+    ]);
+    expect(top).toEqual({ kind: "host-offline" });
+    expect(rest).toEqual([ava, bo]);
+    expect(roomAlertTitle(ava)).toBe(
+      "Ava can't record on this device. The take will run without their track.",
+    );
+    expect(ROOM_ALERT_TEXT["guest-cant-record"].state).toBe("needs-you");
+    expect(roomAlertItems([ava, bo]).map((item) => item.id)).toEqual([
+      "guest-cant-record:p_a",
+      "guest-cant-record:p_b",
+    ]);
   });
 
   it("drops unknown kinds instead of guessing a priority", () => {

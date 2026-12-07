@@ -546,13 +546,7 @@
 }
 
 /* Away states dim the colour, not the text, so words keep their contrast. */
-.sys-room-tile:is(
-    [data-presence="lost"],
-    [data-presence="left"],
-    [data-presence="declined"],
-    [data-presence="joining"]
-  )
-  .sys-room-face {
+.sys-room-tile[data-presence]:not([data-presence="live"]) .sys-room-face {
   --sys-room-dim: color-mix(
     in srgb,
     var(--sys-person-color) 40%,
@@ -561,13 +555,7 @@
   --sys-room-ring: var(--sys-room-dim);
 }
 
-.sys-room-tile:is(
-    [data-presence="lost"],
-    [data-presence="left"],
-    [data-presence="declined"],
-    [data-presence="joining"]
-  )
-  .sys-person-avatar {
+.sys-room-tile[data-presence]:not([data-presence="live"]) .sys-person-avatar {
   background: var(--sys-room-dim);
   color: var(--color-text-primary);
 }

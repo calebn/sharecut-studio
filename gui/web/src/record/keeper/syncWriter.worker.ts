@@ -1,4 +1,5 @@
-import { opfsFileHandle } from "./opfsPath";
+import { keeperDigest } from "./journal";
+import { opfsDirHandle, opfsFileHandle, splitOpfsPath } from "./opfsPath";
 import {
   createSyncWriterHandler,
   errorReply,
@@ -16,21 +17,55 @@ export type SyncWriterScope = {
 export function createOpfsSyncEngine(): SyncWriterEngine {
   return {
     supported:
+      typeof navigator.storage?.getDirectory === "function" &&
       typeof FileSystemFileHandle !== "undefined" &&
       typeof (
         FileSystemFileHandle.prototype as unknown as {
           createSyncAccessHandle?: unknown;
         }
       ).createSyncAccessHandle === "function",
-    async openHandle(path: string) {
+    async openHandle(path: string, options = { create: true }) {
       const root = await navigator.storage.getDirectory();
-      const file = await opfsFileHandle(root, path, true);
+      const file = await opfsFileHandle(root, path, options.create);
       return (
         file as unknown as {
           createSyncAccessHandle(): Promise<SyncAccessHandleLike>;
         }
       ).createSyncAccessHandle();
     },
+    async removeEntry(path: string) {
+      const { dirParts, fileName } = splitOpfsPath(path);
+      try {
+        const dir = await opfsDirHandle(
+          await navigator.storage.getDirectory(),
+          dirParts,
+          false,
+        );
+        await dir.removeEntry(fileName);
+      } catch (error) {
+        if (error instanceof DOMException && error.name === "NotFoundError") {
+          return;
+        }
+        throw error;
+      }
+    },
+    async readFile(path: string) {
+      try {
+        const root = await navigator.storage.getDirectory();
+        const file = await (await opfsFileHandle(root, path, false)).getFile();
+        return new Uint8Array(await file.arrayBuffer());
+      } catch (error) {
+        if (error instanceof DOMException && error.name === "NotFoundError") {
+          return null;
+        }
+        throw error;
+      }
+    },
+    digest: keeperDigest,
+    sleep: (ms: number) =>
+      new Promise<void>((resolve) => {
+        setTimeout(resolve, ms);
+      }),
     now: () => performance.now(),
   };
 }

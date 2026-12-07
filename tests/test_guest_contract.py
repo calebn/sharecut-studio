@@ -961,6 +961,7 @@ RECORD_WS_COMMAND_PAYLOADS: dict[str, dict[str, object]] = {
     "Consent": {"accepted": True},
     "SetMuted": {"muted": False},
     "HeadphonesAck": {"ok": True},
+    "StorageBlocked": {"blocked": True},
     "Heartbeat": {},
     "Start": {"expected_take_index": -1},
     "Pause": {},

@@ -33,7 +33,7 @@ export type RoomPerson = {
   person: PersonData;
   /** The viewer's own entry. */
   you?: boolean;
-  presence: "live" | "joining" | "declined" | "left";
+  presence: "live" | "joining" | "declined" | "left" | "cantRecord";
   level?: number;
   speaking?: boolean;
   muted?: boolean;
@@ -220,6 +220,20 @@ function hostOffline(people: RoomPerson[], phase: RoomPhase): RoomAlertInput[] {
     host.presence === "left" ||
     (host.presence === "live" && host.connection === "lost");
   return dropped ? [{ kind: "host-offline", name: host.person.name }] : [];
+}
+
+function guestsCantRecord(
+  people: RoomPerson[],
+  phase: RoomPhase,
+): RoomAlertInput[] {
+  if (phase.kind !== "waiting") return [];
+  return people
+    .filter((person) => person.presence === "cantRecord")
+    .map((person) => ({
+      kind: "guest-cant-record" as const,
+      name: person.person.name,
+      subject: personKey(person),
+    }));
 }
 
 export function notePeek(
@@ -431,7 +445,12 @@ export function roomViewModel(input: RoomViewInput): RoomViewModel {
       : null;
   const columns = gridColumns(viewerWidth, tiles.length);
 
-  const derived = role === "guest" ? hostOffline(people, phase) : [];
+  const derived =
+    role === "guest"
+      ? hostOffline(people, phase)
+      : role === "host"
+        ? guestsCantRecord(people, phase)
+        : [];
   return {
     tiles,
     columns,

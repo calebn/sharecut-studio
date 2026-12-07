@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadRecordParticipant } from "../services/offlineQueue/offlineStore";
 import { at, first } from "../test/at";
 import { deferred } from "../test/deferred";
+import { createFakeSyncOpfs, loopbackSyncWriter } from "../test/fakeSyncOpfs";
 import { seedPendingKeeper } from "../test/keepers";
 import { urlOf } from "../test/urlOf";
 import {
@@ -13,10 +14,16 @@ import {
   OpfsUnavailableError,
   parseKeeperMeta,
 } from "./keeper/store";
+import type { SyncWriterClient } from "./keeper/syncWriterClient";
+import { SyncWriterUnavailableError } from "./keeper/syncWriterProtocol";
 import { useKeeperCapture } from "./keeper/useKeeperCapture";
 import { MIC_SAVED_DEVICE_MISSING_COPY } from "./micPermission";
 import { useRecordMonitor } from "./monitor/useRecordMonitor";
-import { OPFS_UNAVAILABLE_COPY, UPLOAD_SINK_ERROR_COPY } from "./types";
+import {
+  OPFS_UNAVAILABLE_COPY,
+  type RecordParticipant,
+  UPLOAD_SINK_ERROR_COPY,
+} from "./types";
 import { useRecordUpload } from "./upload/useRecordUpload";
 import { requestedRecordMode, useGuestRoom } from "./useGuestRoom";
 import { useRoomToneCapture } from "./useRoomToneCapture";
@@ -122,7 +129,7 @@ const snapshotOf = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-let joinedAs: Partial<typeof guest> = {};
+let joinedAs: Partial<RecordParticipant> = {};
 
 class FakeSocket {
   static OPEN = 1;
@@ -1456,6 +1463,161 @@ describe("useGuestRoom", () => {
       await waitFor(() => expect(createOpfsSink).toHaveBeenCalledOnce());
       expect(result.current.sink).toBeNull();
       expect(result.current.sinkError).toBeNull();
+    });
+
+    it("opens storage on handles without createWritable when the sync writer works", async () => {
+      const fs = createFakeSyncOpfs();
+      vi.stubGlobal("navigator", {
+        mediaDevices: { getUserMedia, enumerateDevices: vi.fn(async () => []) },
+        storage: fs.storage,
+      });
+      const real =
+        await vi.importActual<typeof import("./keeper/store")>(
+          "./keeper/store",
+        );
+      vi.mocked(createOpfsSink).mockImplementationOnce((options) =>
+        real.createOpfsSink({
+          ...options,
+          syncWriter: loopbackSyncWriter(fs) as unknown as SyncWriterClient,
+        }),
+      );
+      stubFetch(guestBootstrap);
+      const { result } = renderHook(() => useGuestRoom("guest-tok"));
+      await waitFor(() => expect(result.current.sink).not.toBeNull());
+      expect(result.current.sinkError).toBeNull();
+    });
+
+    it("shows the retryable copy for a transient writer failure without createWritable and then recovers", async () => {
+      const fs = createFakeSyncOpfs();
+      vi.stubGlobal("navigator", {
+        mediaDevices: { getUserMedia, enumerateDevices: vi.fn(async () => []) },
+        storage: fs.storage,
+      });
+      const real =
+        await vi.importActual<typeof import("./keeper/store")>(
+          "./keeper/store",
+        );
+      const loopback = loopbackSyncWriter(fs);
+      let calls = 0;
+      const writer = {
+        ...loopback,
+        probe: async (path: string) => {
+          calls += 1;
+          if (calls === 1) {
+            throw new SyncWriterUnavailableError("failed");
+          }
+          await loopback.probe(path);
+        },
+      } as unknown as SyncWriterClient;
+      vi.mocked(createOpfsSink).mockImplementation((options) =>
+        real.createOpfsSink({ ...options, syncWriter: writer }),
+      );
+      stubFetch(guestBootstrap);
+      const { result } = renderHook(() => useGuestRoom("guest-tok"));
+      await waitFor(() =>
+        expect(result.current.sinkError).toBe(UPLOAD_SINK_ERROR_COPY),
+      );
+      act(() => result.current.retryStorage());
+      await waitFor(() => expect(result.current.sink).not.toBeNull());
+      expect(result.current.sinkError).toBeNull();
+    });
+
+    it("tells the room this device cannot store a recording, so host Start is not held", async () => {
+      vi.mocked(createOpfsSink).mockRejectedValue(new OpfsUnavailableError());
+      stubFetch(guestBootstrap);
+      const { result } = renderHook(() => useGuestRoom("guest-tok"));
+      await waitFor(() =>
+        expect(result.current.sinkError).toBe(OPFS_UNAVAILABLE_COPY),
+      );
+      await waitFor(() =>
+        expect(first(sockets)?.commands("StorageBlocked")).toHaveLength(1),
+      );
+      expect(first(sockets)?.commands("StorageBlocked")[0]).toMatchObject({
+        payload: { blocked: true },
+      });
+    });
+
+    it("reports any failed preflight, so the guest does not hold Start while they cannot Join", async () => {
+      vi.mocked(createOpfsSink).mockRejectedValue(new Error("quota"));
+      stubFetch(guestBootstrap);
+      const { result } = renderHook(() => useGuestRoom("guest-tok"));
+      await waitFor(() =>
+        expect(result.current.sinkError).toBe(UPLOAD_SINK_ERROR_COPY),
+      );
+      await waitFor(() =>
+        expect(first(sockets)?.commands("StorageBlocked")).toHaveLength(1),
+      );
+      expect(first(sockets)?.commands("StorageBlocked")[0]).toMatchObject({
+        payload: { blocked: true },
+      });
+    });
+
+    it("reports storage refused by the browser as blocked, then clears it after a Retry that works", async () => {
+      const fs = createFakeSyncOpfs();
+      const refused = vi.fn(async () => {
+        throw new DOMException("denied", "SecurityError");
+      });
+      vi.stubGlobal("navigator", {
+        mediaDevices: { getUserMedia, enumerateDevices: vi.fn(async () => []) },
+        storage: { getDirectory: refused },
+      });
+      const real =
+        await vi.importActual<typeof import("./keeper/store")>(
+          "./keeper/store",
+        );
+      vi.mocked(createOpfsSink).mockImplementation((options) =>
+        real.createOpfsSink({
+          ...options,
+          syncWriter: loopbackSyncWriter(fs) as unknown as SyncWriterClient,
+        }),
+      );
+      stubFetch(guestBootstrap);
+      const { result } = renderHook(() => useGuestRoom("guest-tok"));
+      await waitFor(() =>
+        expect(result.current.sinkError).toBe(UPLOAD_SINK_ERROR_COPY),
+      );
+      await waitFor(() =>
+        expect(first(sockets)?.commands("StorageBlocked")).toEqual([
+          expect.objectContaining({ payload: { blocked: true } }),
+        ]),
+      );
+      act(() =>
+        first(sockets)?.emit({
+          type: "Snapshot",
+          snapshot: snapshotOf({
+            participants: [{ ...guest, storage_blocked: true }],
+          }),
+        }),
+      );
+      vi.stubGlobal("navigator", {
+        mediaDevices: { getUserMedia, enumerateDevices: vi.fn(async () => []) },
+        storage: fs.storage,
+      });
+      act(() => result.current.retryStorage());
+      await waitFor(() => expect(result.current.sink).not.toBeNull());
+      await waitFor(() =>
+        expect(first(sockets)?.commands("StorageBlocked")).toEqual([
+          expect.objectContaining({ payload: { blocked: true } }),
+          expect.objectContaining({ payload: { blocked: false } }),
+        ]),
+      );
+      expect(refused).toHaveBeenCalledOnce();
+    });
+
+    it("never reports storage for a producer, even against a stale echo", async () => {
+      vi.mocked(createOpfsSink).mockRejectedValue(new OpfsUnavailableError());
+      joinedAs = { role: "producer", storage_blocked: true };
+      stubFetch(producerBootstrap);
+      const { result } = renderHook(() => useGuestRoom("prod-tok"));
+      await waitFor(() => expect(result.current.producer).toBe(true));
+      act(() => result.current.setProducerJoined(true));
+      await waitFor(() =>
+        expect(first(sockets)?.commands("Join")).toHaveLength(1),
+      );
+      await waitFor(() => expect(result.current.me).not.toBeNull());
+      expect(result.current.me?.storage_blocked).toBe(true);
+      expect(createOpfsSink).not.toHaveBeenCalled();
+      expect(first(sockets)?.commands("StorageBlocked")).toEqual([]);
     });
 
     it("names a missing storage API", async () => {

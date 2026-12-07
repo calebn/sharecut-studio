@@ -114,3 +114,38 @@ describe("roomPeople reconnecting", () => {
     expect(person?.connection).toBeUndefined();
   });
 });
+
+describe("roomPeople for a device that can't record", () => {
+  it("marks a consent-pending guest whose storage is blocked, and no one else", () => {
+    const blocked = recordParticipant({
+      participant_id: "p_ava",
+      display_name: "Ava",
+      consented: null,
+      storage_blocked: true,
+    });
+    const pending = recordParticipant({
+      participant_id: "p_jo",
+      display_name: "Jo",
+      consented: null,
+    });
+    const blockedProducer = recordParticipant({
+      participant_id: "p_pro",
+      role: "producer",
+      display_name: "Pat",
+      consented: null,
+      storage_blocked: true,
+    });
+    const people = roomPeople(
+      recordSnapshot({
+        participants: [host, blocked, pending, blockedProducer],
+      }),
+      { youId: "p_host" },
+    );
+    expect(people.map((person) => person.presence)).toEqual([
+      "live",
+      "cantRecord",
+      "joining",
+      "live",
+    ]);
+  });
+});

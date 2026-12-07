@@ -271,7 +271,7 @@ export function RoomTile(props: RoomTileProps) {
       props={props}
       numeral={props.numeral}
       glyphs={
-        props.presence === "declined" ? (
+        props.presence === "declined" || props.presence === "cantRecord" ? (
           <SystemIcon name="mic-off" size={16} />
         ) : null
       }
