@@ -282,7 +282,7 @@ old build before the layout fix. Eight beta-story coverage-policy tests pass.
     segment, with no Comment (`ACTION_SETS.playhead` in
     `system/editActionSets.ts`).
   Phone Edit stage:
-  - Edit bar. The spec's SCR-PHONE-TIMELINE has a 44 px sub-bar with the
+  - Edit sub-bar. The spec's SCR-PHONE-TIMELINE has a 44 px sub-bar with the
     surface switch centered, Fit on the left and the mixer icon and eye on the
     right, and a 16 px overview strip as its own row. The code's Edit bar holds
     the switch, the overview strip and Mix (`stage/edit/PhoneEditSurfaceView.tsx`);
@@ -295,15 +295,16 @@ old build before the layout fix. Eight beta-story coverage-policy tests pass.
     hub table). The code puts Find in transcript, Show cut text and Follow the
     playhead as icon buttons in the Script header, above the text
     (`system/ScriptPane.tsx`, passed `onFind` by `stage/edit/script/ScriptHost.tsx`);
-    the phone Edit bar has no search or eye.
+    the phone Edit sub-bar has no search or eye.
 
   Header and Stage menu:
   - design-system 4.1 says Invite is hidden for Viewer and Commenter, but the
     code hides it for every guest link (`canInvite` in `system/AppHeader.tsx`).
-  - spec-edit.md (the SCR-PHONE-TIMELINE header line) and
-    design-system 4.1 still put Undo and Redo in the header on every stage and
-    device; on a phone Editor link with a Player bar they are in the Player
-    (`stage/frame/StageFrame.tsx`), which spec-review-deliver.md now says.
+  - design-system 4.1 puts Undo and Redo in the header with no exception, and
+    spec-edit.md's SCR-PHONE-TIMELINE header line lists them there too. On a
+    phone Editor link with a Player bar they are in the Player
+    (`stage/frame/StageFrame.tsx`), which spec-edit.md:942 and
+    spec-review-deliver.md now say.
   - spec-review-deliver.md's guest header says 56 px with the guest's own
     avatar; the code uses the 44 px (phone) and 48 px header tokens and has no
     own-avatar control.
