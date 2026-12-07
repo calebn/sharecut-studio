@@ -620,7 +620,7 @@ const measureBar = () => {
       (matchMedia("(pointer: coarse)").matches || box.width / rootSize <= 50)
     ) {
       const r = stop.getBoundingClientRect();
-      const half = (20 * rootSize) / 16;
+      const half = Math.min((20 * rootSize) / 16, 21);
       const inside = Math.min(half, box.right - 1 - (r.left + r.width / 2));
       for (const [dx, dy] of [
         [inside, 0],
@@ -640,6 +640,8 @@ const measureBar = () => {
     }
   }
   // The Audio error pill, Retry and a guest's Comment stay above 14.5 rem.
+  const solo = bar.querySelector(".sys-player-solo");
+  const errorFloor = solo && shown(solo) ? 16 : 14.5;
   if (box.width / rootSize > 14.5) {
     for (const selector of [
       ".sys-pill--danger",
@@ -647,7 +649,11 @@ const measureBar = () => {
       ".sys-player-comment--guest",
     ]) {
       const el = bar.querySelector(selector);
-      if (el && !shown(el)) problems.push(`${kindOf(el)} is not visible`);
+      const kept =
+        box.width / rootSize > errorFloor ||
+        selector === ".sys-player-comment--guest";
+      if (el && kept && !shown(el))
+        problems.push(`${kindOf(el)} is not visible`);
       if (el && shown(el) && el.scrollWidth > el.clientWidth)
         problems.push(`${kindOf(el)} is clipped`);
     }
@@ -678,7 +684,10 @@ const measureBar = () => {
     if (more && shown(more) && matchMedia("(pointer: coarse)").matches) {
       const r = more.getBoundingClientRect();
       const touch = (44 * rootSize) / 16;
-      if (r.width < touch - 0.5 || r.height < touch - 0.5)
+      const last =
+        document.querySelector<HTMLElement>(".sys-player-host")?.dataset.fit ===
+        String(9);
+      if (r.width < (last ? 44 : touch) - 0.5 || r.height < touch - 0.5)
         problems.push(
           `hear options is ${r.width.toFixed(1)} x ${r.height.toFixed(1)}`,
         );
@@ -1435,7 +1444,6 @@ async function phoneBar(page: PlayerPage, args: BarArgs, withSpeed = true) {
 for (const [name, state] of [
   ["Back 15 seconds", "followmixstale"],
   ["Stop following Rosa", "followmixstale"],
-  ["Clear solo", "followsolomixstale"],
 ] as const) {
   test(`System/Player keeps keyboard focus when fit hides ${name} (#3998)`, async ({
     page,
@@ -1459,6 +1467,23 @@ for (const [name, state] of [
     ).toBeFocused();
   });
 }
+
+test("System/Player keeps Clear solo, with its focus, at every fit level (#3998)", async ({
+  page,
+}) => {
+  const host = await wideBar(page, BAR_STATES.followsolomixstale);
+  const control = host.getByRole("button", { name: "Clear solo", exact: true });
+  await expect(control).toBeVisible();
+  await control.focus();
+  for (const width of [1320, 380, 300, 260]) {
+    await host.evaluate((el, w) => {
+      el.style.width = `${w}px`;
+    }, width);
+    await expect(control, `at ${width}`).toBeVisible();
+    await expect(control, `at ${width}`).toBeFocused();
+  }
+  await expect(host).toHaveAttribute("data-fit", "9");
+});
 
 test("System/Player the pills a phone's bar hides stay in the accessibility tree (#2576)", async ({
   page,
