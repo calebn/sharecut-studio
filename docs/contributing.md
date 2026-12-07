@@ -195,6 +195,11 @@ Dependabot PRs (`.github/dependabot.yml`) are ordinary PRs against the base bran
 package or a new Rust/uv root) needs a new `updates` entry in the same change
 that adds the lockfile — `tests/test_dependabot_config.py` enforces this.
 
+When a Python lockfile update changes a relay runtime dependency, update its
+exact pin in `deploy/relay/Dockerfile` in the same PR. Run
+`uv run pytest -q --no-cov tests/test_relay_dockerfile.py` to check that the
+image pins match `uv.lock`.
+
 The `/gui/web` npm entry ignores the `stylelint` and `stylelint-config-standard` majors until `stylelint-declaration-strict-value` allows stylelint 18. The reason and the removal check are in the comment above that `ignore` block in `.github/dependabot.yml`.
 
 The `frontend` CI job also runs `npm audit --omit=dev --audit-level=high` as an
