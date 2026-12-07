@@ -256,9 +256,18 @@ old build before the layout fix. Eight beta-story coverage-policy tests pass.
   into the header's More menu, or the Stage menu on a folded frame. The fold
   happens when `narrow || compact || editorOnPhone` (`rightGivesWay` in
   `system/AppHeader.tsx`, with `useNarrowHeader` for the width). The spec and
-  design-system 4.8a say the phone sheet shows Done alone, but it shows Close
-  (`InspectorSheet.tsx`); only the full-screen takeover has Done. Each needs a
-  spec line with a `Stage-Spec-Approved` trailer.
+  design-system 4.8a say the Inspector card (desktop and tablet) and the phone
+  sheet show Done (the spec allows a Close X beside Done on the card), but both
+  show Close alone (`CloseButton` in `InspectorSheet.tsx`, used by the card and
+  the phone sheet); only the full-screen takeover has Done. Each needs a spec
+  line with a `Stage-Spec-Approved` trailer. The docs audit also found stale
+  prose this PR left behind: the SCR-GUEST-MOBILE row (inventory.md line
+  219) still describes the retired Listen and More shell, INT-PLAY and
+  INT-SCRUB (inventory.md lines 282 and 284) still cite the retired
+  SCR-PHONE-LISTEN, the BAN-HOME-SCREEN-HINT Today line in
+  spec-review-deliver.md (line 150) still describes a banner inside the More
+  hub, and the Home-screen hint row in spec-edit.md (line 799) still says the
+  Project menu.
 
 - [#5205](https://github.com/calebn/sharecut-studio/issues/5205) also found two
   specs that disagree about the Home-screen hint. The More-hub table in the
