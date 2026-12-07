@@ -931,6 +931,19 @@ button.sys-version-line {
   }
 }
 
+@container sys-app-header (max-width: 36rem) {
+  :root[data-shell="phone"]
+    .sys-app-header:has(.sys-save--failed):not(:has(.sys-header-guest))
+    .sys-header-right {
+    display: none;
+  }
+
+  :root[data-shell="phone"]
+    .sys-app-header:has(.sys-save--failed):not(:has(.sys-header-guest)) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* Large text on a small phone leaves a header under 20 rem: four 44 px
    controls do not fit a row. People, Invite and search give way (the Project
    menu and the palette keep them), and what is left wraps instead of crushing
