@@ -63,7 +63,7 @@ export function hostProjectGate(ctx: CommandContext): ExecuteResult | null {
   return gate.ok ? null : { status: "disabled", reason: gate.reason };
 }
 /** Same rule and reason as the `recordRoomOpen` when-clause (handlers run with skipWhen). */
-export function recordRoomGate(ctx: CommandContext): ExecuteResult | null {
+function recordRoomGate(ctx: CommandContext): ExecuteResult | null {
   const gate = evaluateWhen("recordRoomOpen", ctx);
   return gate.ok ? null : { status: "disabled", reason: gate.reason };
 }
@@ -401,12 +401,14 @@ export function registerHostCommands(): void {
     if (blocked) {
       return blocked;
     }
-    const snap = useRecordHostStore.getState().snapshot;
-    if (!snap) {
-      return { status: "disabled", reason: NO_RECORD_ROOM_REASON };
-    }
     const s = useDawStore.getState();
     return runRecordCommand(async () => {
+      const snap =
+        useRecordHostStore.getState().snapshot ??
+        (await loadHostRecordState(s.projectPath));
+      if (!snap) {
+        return { status: "disabled", reason: NO_RECORD_ROOM_REASON };
+      }
       const { shares } = await listHostShares(s.projectPath);
       const url = activeGuestLink(shares, snap.session_id);
       if (!url) {
