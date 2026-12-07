@@ -9,6 +9,8 @@ import pytest
 
 from podcast_mcp.engines.ducking import (
     BASE_PREFIX,
+    MIX_DUCK_BASE_PREFIX,
+    MIX_DUCK_GENERATED_PREFIX,
     DuckingParams,
     EnvPoint,
     generated_point_id,
@@ -640,3 +642,46 @@ def test_a_user_boost_point_near_a_moved_fade_does_not_ask_for_a_rerun() -> None
     result = merge_fades([*old_fade, boost], 10.0, 2.0, 3.0)
     assert result.replaced_under_duck == 0
     assert boost in result.points
+
+
+def test_mix_duck_prefixes_are_recognized_in_legacy_adoption_and_lowered_fade_tracking() -> None:
+    legacy_uuid_fade = _uuid_fade(100.0, 2.0, 3.0)
+    mix_duck_g_point = EnvPoint(
+        MIX_DUCK_GENERATED_PREFIX + generated_point_id(50.0, 0.316).removeprefix("duck:g:"),
+        50.0,
+        0.316,
+    )
+    adopted = merge_fades([*legacy_uuid_fade, mix_duck_g_point], 100.0, 2.0, 3.0)
+    assert adopted.replaced_legacy == 4
+    assert mix_duck_g_point in adopted.points
+    assert len(fades(adopted.points)) == 4
+
+    out0_id = fade_point_id("out0", 97.0, 1.0)
+    mix_duck_b_fade_point = EnvPoint(
+        f"{MIX_DUCK_BASE_PREFIX}{out0_id}:1.0:0.316",
+        97.0,
+        0.316,
+    )
+    replaced = merge_fades([mix_duck_b_fade_point], 100.0, 2.0, 6.0)
+    assert replaced.replaced_under_duck == 1
+
+    legacy_lowered_out = EnvPoint(
+        f"{MIX_DUCK_BASE_PREFIX}{legacy_uuid_fade[2].id}:1.0:0.316",
+        legacy_uuid_fade[2].time,
+        0.316,
+    )
+    legacy_with_mix_b = merge_fades(
+        [
+            legacy_uuid_fade[0],
+            legacy_uuid_fade[1],
+            mix_duck_g_point,
+            legacy_lowered_out,
+            legacy_uuid_fade[3],
+        ],
+        120.0,
+        2.0,
+        3.0,
+    )
+    assert legacy_with_mix_b.replaced_legacy == 4
+    assert legacy_with_mix_b.replaced_under_duck == 1
+    assert mix_duck_g_point in legacy_with_mix_b.points

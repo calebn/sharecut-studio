@@ -11,7 +11,9 @@ import numpy as np
 import pytest
 
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.engines.ducking import EnvPoint
+from podcast_mcp.edits.ducking import plan_ducking
+from podcast_mcp.engines import music_mix as music_mix_engine
+from podcast_mcp.engines.ducking import GENERATED_PREFIX, EnvPoint
 from podcast_mcp.engines.envelope_fades import fade_targets
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.music_mix import (
@@ -19,6 +21,7 @@ from podcast_mcp.engines.music_mix import (
     detect_dialogue_speech_spans,
     detect_wav_speech_spans,
     extract_integrated_lufs,
+    prepare_music_tracks,
 )
 from podcast_mcp.engines.play_audit import premix_path
 from podcast_mcp.models import (
@@ -35,6 +38,8 @@ from podcast_mcp.models import (
     save_project,
 )
 from podcast_mcp.pipeline import steps
+from podcast_mcp.services.document_sync import submit_host_command_result
+from podcast_mcp.util.coded_error import CodedValueError
 
 SAMPLE_RATE = 48_000
 
@@ -582,3 +587,226 @@ def test_fade_targets_edge_cases_and_volume_expression_zero_fades() -> None:
     assert "1.0+(t-0.0)*0.0" in expr
     assert detect_wav_speech_spans(Path("/nonexistent/file.wav")) == ([], False)
     assert EnvPoint("a", 0.0, 1.0).value == 1.0
+
+
+# --- B1: Studio inspector dry-run & explicit ApplyDucking loudness staging -----------------
+
+
+def _make_calibrated_dialogue_and_music(
+    tmp_path: Path, eng: FFmpegEngine, *, dur: float = 11.0
+) -> tuple[Path, Path, list[TranscriptWord]]:
+    n = int(dur * SAMPLE_RATE)
+    t = np.arange(n) / float(SAMPLE_RATE)
+    raw_music = (
+        0.5 * np.sin(2.0 * math.pi * 220.0 * t)
+        + 0.3 * np.sin(2.0 * math.pi * 330.0 * t)
+        + 0.2 * np.sin(2.0 * math.pi * 440.0 * t)
+    )
+    music_sig = _calibrated_signal(eng, raw_music, -9.0, tmp_path, "b1_music")
+    music_wav = _write_mono_wav(tmp_path / "b1_music.wav", music_sig)
+
+    speech_len = int(5.0 * SAMPLE_RATE)
+    ts = np.arange(speech_len) / float(SAMPLE_RATE)
+    raw_speech = (
+        0.6 * np.sin(2.0 * math.pi * 180.0 * ts)
+        + 0.3 * np.sin(2.0 * math.pi * 520.0 * ts)
+        + 0.1 * np.sin(2.0 * math.pi * 1200.0 * ts)
+    )
+    speech_sig = _calibrated_signal(eng, raw_speech, -20.0, tmp_path, "b1_speech")
+    dialogue_sig = np.zeros(n, dtype=np.float64)
+    dialogue_sig[int(3.0 * SAMPLE_RATE) : int(8.0 * SAMPLE_RATE)] = speech_sig
+    dialogue_wav = _write_mono_wav(tmp_path / "b1_dialogue.wav", dialogue_sig)
+
+    words = [
+        TranscriptWord(text="hello", start=3.0, end=5.5),
+        TranscriptWord(text="world", start=5.5, end=8.0),
+    ]
+    return dialogue_wav, music_wav, words
+
+
+def test_plan_ducking_after_mix_with_music_reports_zero_replaced_generated(
+    tmp_path: Path, engine_ready: FFmpegEngine
+) -> None:
+    """Fresh mix_with_music auto-ducking must not trigger Studio's stale-ducking warning."""
+    dialogue_wav, music_wav, words = _make_calibrated_dialogue_and_music(tmp_path, engine_ready)
+    project = _create_project(
+        tmp_path,
+        dialogue_wav=dialogue_wav,
+        music_wav=music_wav,
+        transcript_words=words,
+    )
+    defaults = load_defaults()
+    defaults["mix"]["fade_in_sec"] = 0.5
+    defaults["mix"]["fade_out_sec"] = 0.5
+
+    steps.ingest_tracks(project, defaults)
+    steps.assemble_timeline(project, defaults)
+    steps.mix_with_music(project, defaults)
+
+    env = project.volume_envelope_for("music")
+    assert env is not None
+    assert any(p.id.startswith(MIX_DUCK_GENERATED_PREFIX) for p in env.points)
+
+    plans = plan_ducking(project, {}, defaults)
+    assert len(plans.tracks) == 1
+    track_plan = plans.tracks[0]
+    assert track_plan.plan.replaced_generated == 0
+    assert not any(p.id.startswith(MIX_DUCK_GENERATED_PREFIX) for p in track_plan.plan.points)
+    assert any(p.id.startswith(GENERATED_PREFIX) for p in track_plan.plan.points)
+
+
+@pytest.mark.parametrize("order", ["before", "after"])
+@pytest.mark.parametrize("duck_db", [-10.0, 0.0])
+def test_explicit_apply_ducking_with_mix_lands_at_music_under_vo_without_double_attenuation(
+    tmp_path: Path,
+    engine_ready: FFmpegEngine,
+    order: str,
+    duck_db: float,
+) -> None:
+    """ApplyDucking before or after mix_with_music lands at -38 LUFS (~18 dB under -20 LUFS VO)."""
+    dialogue_wav, music_wav, words = _make_calibrated_dialogue_and_music(tmp_path, engine_ready)
+    project = _create_project(
+        tmp_path,
+        dialogue_wav=dialogue_wav,
+        music_wav=music_wav,
+        transcript_words=words,
+    )
+    project_file = save_project(project)
+    defaults = load_defaults()
+    defaults["mix"]["music_under_vo_db"] = -18.0
+    defaults["mix"]["duck_db"] = duck_db
+    defaults["mix"]["fade_in_sec"] = 0.5
+    defaults["mix"]["fade_out_sec"] = 0.5
+
+    steps.ingest_tracks(project, defaults)
+    steps.assemble_timeline(project, defaults)
+
+    if order == "before":
+        save_project(project, project_file)
+        res = submit_host_command_result(str(project_file), "ApplyDucking", {})
+        assert res["applied"] is True
+        project = load_project(project_file)
+        steps.mix_with_music(project, defaults)
+    else:
+        steps.mix_with_music(project, defaults)
+        save_project(project, project_file)
+        res = submit_host_command_result(str(project_file), "ApplyDucking", {})
+        assert res["applied"] is True
+        project = load_project(project_file)
+        steps.mix_with_music(project, defaults)
+
+    music_track = project.track_by_id("music")
+    assert music_track is not None
+    # Unducked unity staged to dialogue_lufs (-20 LUFS) from -9 LUFS music -> gain_db ~ -11 dB.
+    assert abs(music_track.gain_db - (-11.0)) <= 1.5
+    env = project.volume_envelope_for("music")
+    assert env is not None
+    assert any(p.id.startswith(GENERATED_PREFIX) for p in env.points)
+    assert not any(p.id.startswith(MIX_DUCK_GENERATED_PREFIX) for p in env.points)
+
+    rendered = json.loads((project.artifacts_dir() / "track_outputs.json").read_text())
+    stem_file = Path(rendered["music"])
+    speech_lufs = (
+        _window_lufs(engine_ready, stem_file, 3.5, 7.5, tmp_path) + music_track.output_gain_db
+    )
+    # Dialogue (-20 LUFS) + music_under_vo_db (-18 dB) = -38.0 LUFS (±2.0 dB), never -46/-56 LUFS.
+    assert abs(speech_lufs - (-38.0)) <= 2.0
+
+
+def test_explicit_apply_ducking_custom_depth_lands_at_dialogue_plus_depth(
+    tmp_path: Path, engine_ready: FFmpegEngine
+) -> None:
+    dialogue_wav, music_wav, words = _make_calibrated_dialogue_and_music(tmp_path, engine_ready)
+    project = _create_project(
+        tmp_path,
+        dialogue_wav=dialogue_wav,
+        music_wav=music_wav,
+        transcript_words=words,
+    )
+    project_file = save_project(project)
+    defaults = load_defaults()
+    defaults["mix"]["fade_in_sec"] = 0.5
+    defaults["mix"]["fade_out_sec"] = 0.5
+
+    steps.ingest_tracks(project, defaults)
+    steps.assemble_timeline(project, defaults)
+    steps.mix_with_music(project, defaults)
+    save_project(project, project_file)
+    res = submit_host_command_result(str(project_file), "ApplyDucking", {"depth_db": -12.0})
+    assert res["applied"] is True
+    project = load_project(project_file)
+    steps.mix_with_music(project, defaults)
+
+    music_track = project.track_by_id("music")
+    assert music_track is not None
+    rendered = json.loads((project.artifacts_dir() / "track_outputs.json").read_text())
+    speech_lufs = (
+        _window_lufs(engine_ready, Path(rendered["music"]), 3.5, 7.5, tmp_path)
+        + music_track.output_gain_db
+    )
+    # Dialogue (-20 LUFS) + custom depth (-12 dB) = -32.0 LUFS (±2.0 dB).
+    assert abs(speech_lufs - (-32.0)) <= 2.0
+
+
+# --- B3: Envelope point-cap overflow must not add +|duck_db| headroom over speech ----------
+
+
+def test_plan_envelope_overflow_stages_flat_at_music_under_vo_without_unducked_headroom(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """When plan_envelope raises ducking_too_many_points over active speech, never boost +|duck_db|."""
+    n = int(10.0 * SAMPLE_RATE)
+    wav = _write_mono_wav(tmp_path / "tone.wav", np.zeros(n, dtype=np.float64))
+    project = _create_project(
+        tmp_path,
+        dialogue_wav=wav,
+        music_wav=wav,
+        transcript_words=[TranscriptWord(text="speaking", start=2.0, end=8.0)],
+    )
+    defaults = load_defaults()
+    defaults["mix"]["music_under_vo_db"] = -18.0
+    defaults["mix"]["duck_db"] = -10.0
+    defaults["mix"]["fade_in_sec"] = 0.5
+    defaults["mix"]["fade_out_sec"] = 0.5
+
+    host_stem = project.artifacts_dir() / "stems" / "host.wav"
+    music_stem = project.artifacts_dir() / "stems" / "music.wav"
+    host_stem.parent.mkdir(parents=True, exist_ok=True)
+    host_stem.write_bytes(wav.read_bytes())
+    music_stem.write_bytes(wav.read_bytes())
+    rendered = {"host": str(host_stem), "music": str(music_stem)}
+
+    class _FakeProbe:
+        duration_sec = 10.0
+
+    class _FakeEngine:
+        def probe(self, _path: Path) -> _FakeProbe:
+            return _FakeProbe()
+
+        def measure_loudness_full(self, path: Path) -> dict[str, float]:
+            if path.name == "host.wav":
+                return {"integrated_lufs": -20.0, "integrated_threshold_lufs": -30.0}
+            return {"integrated_lufs": -10.0, "integrated_threshold_lufs": -20.0}
+
+    def _raise_overflow(*_args: object, **_kwargs: object) -> object:
+        raise CodedValueError("too many points", code="ducking_too_many_points")
+
+    monkeypatch.setattr(music_mix_engine, "plan_envelope", _raise_overflow)
+
+    music_track = project.track_by_id("music")
+    assert music_track is not None
+    prepare_music_tracks(
+        project,
+        defaults,
+        rendered,
+        _FakeEngine(),
+        music_tracks=[music_track],
+        render_stem=lambda _t: music_stem,
+    )
+
+    # Dialogue (-20) + music_under_vo_db (-18) = -38 LUFS; music is -10 LUFS -> gain_db == -28.0.
+    # Must NOT add -duck_db (+10 dB -> gain_db == -18.0) over active speech.
+    assert music_track.gain_db == -28.0
+    env = project.volume_envelope_for("music")
+    assert env is not None
+    assert not any(p.id.startswith(MIX_DUCK_GENERATED_PREFIX) for p in env.points)

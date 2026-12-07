@@ -2,7 +2,8 @@
 
 ``mix_with_music`` writes the fade as four points with content-addressed ids
 (``mix:fade:<slot>:<hash of time and value>``) and keeps every other point: the user's own
-points and the ducking points (``duck:g:``, ``duck:b:``, ``duck:u:``). A fade point whose id
+points and the ducking points (``duck:g:``, ``duck:b:``, ``duck:u:``, ``mix:duck:g:``,
+``mix:duck:b:``). A fade point whose id
 still matches its time and value is the step's to re-place; one the user moved or retyped is
 theirs and is left alone. Pure: no project, no ffmpeg.
 """
@@ -36,6 +37,7 @@ _DUCK_PREFIXES = (
     MIX_DUCK_GENERATED_PREFIX,
     MIX_DUCK_BASE_PREFIX,
 )
+_GENERATED_PREFIXES = (GENERATED_PREFIX, MIX_DUCK_GENERATED_PREFIX)
 _LOWERED_PREFIXES = (BASE_PREFIX, MIX_DUCK_BASE_PREFIX)
 _MANAGED_PREFIXES = (FADE_PREFIX, *_DUCK_PREFIXES)
 
@@ -100,8 +102,9 @@ def _is_uuid(text: str) -> bool:
 def _legacy_fade_indices(points: list[EnvPoint], fade_in: float, fade_out: float) -> set[int]:
     """Indices of the four uuid points an earlier mix run wrote, or none.
 
-    Looks only at the base points (a ``duck:b:`` point counts as its original id and value,
-    ``duck:g:`` points are ignored). An older fade is adopted only when the base points are
+    Looks only at the base points (a ``duck:b:`` or ``mix:duck:b:`` point counts as its
+    original id and value, ``duck:g:`` and ``mix:duck:g:`` points are ignored). An older fade
+    is adopted only when the base points are
     exactly four uuid points forming (0,0) (fade_in,1) (max(fade_in, end - fade_out),1)
     (end,0) for the settings in force now and some old stem length ``end``; ``end`` may lie
     before fade_in, as an old run wrote for a short stem. Any other base point, or any
@@ -109,7 +112,7 @@ def _legacy_fade_indices(points: list[EnvPoint], fade_in: float, fade_out: float
     """
     base: list[tuple[int, float, float]] = []
     for index, point in enumerate(points):
-        if point.id.startswith(GENERATED_PREFIX):
+        if point.id.startswith(_GENERATED_PREFIXES):
             continue
         lowered = parse_lowered(point.id)
         if lowered is None:
@@ -226,7 +229,7 @@ def merge_fades(
     removed_lowered = 0
     if not any(_fade_view(p) is not None for p in current):
         legacy = _legacy_fade_indices(current, fade_in, fade_out)
-        removed_lowered = sum(1 for i in legacy if current[i].id.startswith(BASE_PREFIX))
+        removed_lowered = sum(1 for i in legacy if current[i].id.startswith(_LOWERED_PREFIXES))
         old_ones = [
             (lowered[1] if (lowered := parse_lowered(current[i].id)) else current[i].value, i)
             for i in legacy
@@ -274,7 +277,7 @@ def merge_fades(
         elif is_owner and original_id == fade_point_id(slot, *wanted[slot]):
             satisfied.add(slot)
             kept.append(point)
-        elif point.id.startswith(BASE_PREFIX) or _near_dip(
+        elif point.id.startswith(_LOWERED_PREFIXES) or _near_dip(
             current, *span(slot, point.time), dur=dur
         ):
             replaced_under_duck += 1
