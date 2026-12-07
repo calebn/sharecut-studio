@@ -946,7 +946,7 @@ describe("roomViewModel dock", () => {
     });
   });
 
-  it("tells a guest whose mic stopped how much was kept, and that the rest is missing", () => {
+  it("tells a guest whose mic stopped that part of the take is missing and how much is saved, never that it is saved", () => {
     expect(
       roomViewModel(
         base({
@@ -963,7 +963,7 @@ describe("roomViewModel dock", () => {
       ).dock,
     ).toEqual({
       kind: "done",
-      text: "Saved 12:40 of 15:02 to the project. Your mic stopped for 2:22 of take 1.",
+      text: "Part of take 1 is missing. 12:40 of 15:02 is saved to the project. Let Maya Okafor know.",
     });
   });
 

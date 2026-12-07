@@ -475,8 +475,23 @@ function GuestRoomSession({
     () =>
       producer
         ? []
-        : guestTakes(snapshot, me, upload.segments, takeClippings, room.local),
-    [producer, snapshot, me, upload.segments, takeClippings, room.local],
+        : guestTakes(
+            snapshot,
+            me,
+            upload.segments,
+            takeClippings,
+            room.local,
+            upload.remote,
+          ),
+    [
+      producer,
+      snapshot,
+      me,
+      upload.segments,
+      upload.remote,
+      takeClippings,
+      room.local,
+    ],
   );
 
   const micRef = useRef(mic);

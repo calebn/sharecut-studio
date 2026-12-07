@@ -35,6 +35,7 @@ describe("UploadStatus", () => {
           landed: false,
           landFailed: false,
           takes: new Map(),
+          remote: [],
           notRecorded: 2,
           reclaimFailed: false,
           reclaimMismatch: false,
@@ -54,7 +55,7 @@ describe("UploadStatus", () => {
     await expectNoA11yViolations(container);
   });
 
-  it("adds how much was kept after the done line when the take was kept in part", () => {
+  it("says part of the take is missing and how much was kept, never a bare saved, when the take was kept in part", () => {
     render(
       <UploadStatus
         stopped
@@ -66,6 +67,7 @@ describe("UploadStatus", () => {
           landed: true,
           landFailed: false,
           takes: new Map(),
+          remote: [],
           notRecorded: null,
           reclaimFailed: false,
           reclaimMismatch: false,
@@ -78,8 +80,9 @@ describe("UploadStatus", () => {
       />,
     );
     expect(
-      screen.getByText(`${UPLOAD_DONE_COPY} Kept 12:40 of 15:02.`),
+      screen.getByText("Part of the take is missing. Kept 12:40 of 15:02."),
     ).toBeInTheDocument();
+    expect(screen.queryByText(/^Saved to project/)).toBeNull();
   });
 
   it("warns and offers a download when landed bytes do not match", async () => {
@@ -95,6 +98,7 @@ describe("UploadStatus", () => {
           landed: true,
           landFailed: false,
           takes: new Map(),
+          remote: [],
           notRecorded: null,
           reclaimFailed: false,
           reclaimMismatch: true,
@@ -130,6 +134,7 @@ describe("UploadStatus", () => {
           landed: false,
           landFailed: false,
           takes: new Map(),
+          remote: [],
           notRecorded: null,
           reclaimFailed: false,
           reclaimMismatch: true,
@@ -169,6 +174,7 @@ describe("UploadStatus", () => {
           landed: false,
           landFailed: false,
           takes: new Map(),
+          remote: [],
           notRecorded: null,
           reclaimFailed: false,
           reclaimMismatch: true,
@@ -202,6 +208,7 @@ describe("UploadStatus", () => {
           landed: false,
           landFailed: true,
           takes: new Map(),
+          remote: [],
           notRecorded: null,
           reclaimFailed: false,
           reclaimMismatch: true,
@@ -228,6 +235,7 @@ describe("UploadStatus", () => {
           landed: false,
           landFailed: false,
           takes: new Map(),
+          remote: [],
           notRecorded: null,
           reclaimFailed: false,
           uploading: true,
@@ -249,6 +257,7 @@ describe("UploadStatus", () => {
           landed: true,
           landFailed: false,
           takes: new Map(),
+          remote: [],
           notRecorded: null,
           reclaimFailed: false,
           uploading: false,
@@ -271,6 +280,7 @@ describe("UploadStatus", () => {
           total: 1,
           fileAck: true,
           takes: new Map(),
+          remote: [],
           notRecorded: null,
           landed: true,
           landFailed: false,
@@ -299,6 +309,7 @@ describe("UploadStatus", () => {
           landed: false,
           landFailed: false,
           takes: new Map(),
+          remote: [],
           notRecorded: null,
           reclaimFailed: false,
           uploading: false,
@@ -324,6 +335,7 @@ describe("UploadStatus", () => {
           landed: false,
           landFailed: true,
           takes: new Map(),
+          remote: [],
           notRecorded: null,
           reclaimFailed: false,
           uploading: false,
@@ -349,6 +361,7 @@ describe("UploadStatus", () => {
           landed: false,
           landFailed: false,
           takes: new Map(),
+          remote: [],
           notRecorded: null,
           reclaimFailed: false,
           uploading: false,
@@ -379,6 +392,7 @@ describe("UploadStatus", () => {
           landed: false,
           landFailed: false,
           takes: new Map(),
+          remote: [],
           notRecorded: null,
           reclaimFailed: false,
           uploading: false,
@@ -411,6 +425,7 @@ describe("UploadStatus", () => {
           landed: false,
           landFailed: false,
           takes: new Map(),
+          remote: [],
           notRecorded: null,
           reclaimFailed: false,
           uploading: false,
@@ -439,6 +454,7 @@ describe("UploadStatus", () => {
       landed: false,
       landFailed: false,
       takes: new Map(),
+      remote: [],
       notRecorded: null,
       reclaimFailed: false,
       uploading: false,
@@ -490,6 +506,7 @@ describe("UploadStatus", () => {
       landed: false,
       landFailed: false,
       takes: new Map(),
+      remote: [],
       notRecorded: null,
       reclaimFailed: false,
       uploading: false,
@@ -522,6 +539,7 @@ describe("UploadStatus", () => {
       landed: true,
       landFailed: false,
       takes: new Map(),
+      remote: [],
       notRecorded: null,
       reclaimFailed: false,
       uploading: false,
@@ -561,6 +579,7 @@ describe("UploadStatus", () => {
       landed: false,
       landFailed: false,
       takes: new Map(),
+      remote: [],
       notRecorded: null,
       reclaimFailed: false,
       uploading: true,
@@ -611,6 +630,7 @@ describe("UploadStatus", () => {
       landed: false,
       landFailed: false,
       takes: new Map(),
+      remote: [],
       notRecorded: null,
       reclaimFailed: false,
       uploading: true,
@@ -717,6 +737,7 @@ describe("UploadStatus", () => {
       landed: false,
       landFailed: false,
       takes: new Map(),
+      remote: [],
       notRecorded: null,
       reclaimFailed: false,
       pending: false,

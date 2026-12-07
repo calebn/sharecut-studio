@@ -17,7 +17,11 @@ import {
   keeperSegmentPaths,
   pruneExpiredKeeperWavs,
 } from "../keeper/store";
-import { mergeSegmentSaves, type SegmentSave } from "../saveStatus";
+import {
+  mergeSegmentSaves,
+  type SegmentAckRow,
+  type SegmentSave,
+} from "../saveStatus";
 import { UPLOAD_STALLED_COPY } from "../types";
 import { RECORD_UPLOAD_WAV_HEADER } from "./chunker";
 import { uploadKeeperWav } from "./pump";
@@ -32,7 +36,9 @@ export type RecordUploadProgress = {
   total: number;
   /** Every take the pass walked that holds audio; a take with none is absent. */
   takes: ReadonlyMap<number, TakeAck>;
-  /** The current take's entry in `takes`, read as acknowledged. */
+  /** The host's own rows for this participant, from the last status read; what it holds whatever this device holds. */
+  remote: readonly SegmentAckRow[];
+  /** The current take is acknowledged and so is every take the pass walked. */
   fileAck: boolean;
   landed: boolean;
   /** One-based number of the current take once capture settled with no audio held for it. */
@@ -80,6 +86,7 @@ const EMPTY: RecordUploadProgress = {
   acked: 0,
   total: 0,
   takes: new Map(),
+  remote: [],
   fileAck: false,
   landed: false,
   notRecorded: null,
@@ -417,6 +424,8 @@ class UploadPoller {
             .filter(Boolean)
             .join(" ");
           const own = tallies.get(takeIndex);
+          const everyTake = (holds: (entry: TakeAck) => boolean) =>
+            [...tallies.values()].every(holds);
           const notRecorded =
             settled &&
             current.captureExpected !== false &&
@@ -430,8 +439,16 @@ class UploadPoller {
               acked,
               total,
               takes: tallies,
-              fileAck: own?.acked ?? false,
-              landed: (own?.acked && own.landed && !landFailed) ?? false,
+              remote: remote.segments.filter(
+                (row) => row.participant_id === participantId,
+              ),
+              fileAck:
+                (own?.acked && everyTake((entry) => entry.acked)) ?? false,
+              landed:
+                (own?.acked &&
+                  everyTake((entry) => entry.landed) &&
+                  !landFailed) ??
+                false,
               notRecorded: notRecorded ? takeIndex + 1 : null,
               landFailed,
               reclaimFailed: keeperReclaimStuck(reclaim),
@@ -506,6 +523,7 @@ function rescope(
   return {
     ...prev,
     takes: sameStore(from, to) ? prev.takes : EMPTY.takes,
+    remote: sameStore(from, to) ? prev.remote : EMPTY.remote,
     fileAck: false,
     landed: false,
     notRecorded: null,

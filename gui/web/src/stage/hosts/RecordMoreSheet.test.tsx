@@ -16,6 +16,7 @@ function sheet(overrides: Partial<RecordMoreSheetProps> = {}) {
         landed: false,
         landFailed: false,
         takes: new Map(),
+        remote: [],
         notRecorded: null,
         reclaimFailed: false,
         uploading: false,
@@ -150,6 +151,7 @@ describe("RecordMoreSheet upload status", () => {
         landed: true,
         landFailed: false,
         takes: new Map(),
+        remote: [],
         notRecorded: null,
         reclaimFailed: false,
         reclaimMismatch: false,
@@ -160,6 +162,8 @@ describe("RecordMoreSheet upload status", () => {
         segments: [],
       },
     });
-    expect(screen.getByText(/Kept 0:41 of 1:00\.$/)).toBeInTheDocument();
+    expect(
+      screen.getByText("Part of the take is missing. Kept 0:41 of 1:00."),
+    ).toBeInTheDocument();
   });
 });

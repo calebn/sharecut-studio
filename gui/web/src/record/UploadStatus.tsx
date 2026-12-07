@@ -133,7 +133,7 @@ export function UploadStatus({
     ) : progress.reclaimMismatch ? null : (
       <p id={UPLOAD_STATUS_ID} role="status">
         {kept
-          ? `${UPLOAD_DONE_COPY} Kept ${clockText(kept.keptSec)} of ${clockText(kept.takeSec)}.`
+          ? `Part of the take is missing. Kept ${clockText(kept.keptSec)} of ${clockText(kept.takeSec)}.`
           : UPLOAD_DONE_COPY}
       </p>
     );
