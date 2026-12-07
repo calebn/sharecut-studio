@@ -2177,7 +2177,7 @@ test("System/ScriptPane the speaker's name and the time are 44 px boxes, hit-tes
     browser,
     "system-scriptpane--turns",
   );
-  for (const name of ["Anneke de Vries, change speaker", "Play from 12:19"]) {
+  for (const name of ["Anneke de Vries, change speaker", "Go to 12:19"]) {
     const target = page.getByRole("button", { name });
     await expect(target).toBeVisible();
     const reach = await target.evaluate((el) => {

@@ -74,11 +74,11 @@ describe("ScriptPane turns", () => {
     const { container, rerender } = render(<ScriptPane {...props()} />);
     expect(container.querySelector(".sys-script-time")?.tagName).toBe("SPAN");
     rerender(<ScriptPane {...props({ onSeekTurn, onSpeaker })} />);
-    await user.click(word("Play from 12:19"));
+    await user.click(word("Go to 12:19"));
     expect(onSeekTurn).toHaveBeenCalledWith("t2");
     await user.click(word("Anneke de Vries, change speaker"));
     expect(onSpeaker).toHaveBeenCalledWith("t2", expect.any(HTMLButtonElement));
-    expect(word("Play from 12:19")).toHaveAttribute("tabindex", "-1");
+    expect(word("Go to 12:19")).toHaveAttribute("tabindex", "-1");
     expect(
       screen
         .getAllByRole("button", { name: "Maya Okafor, change speaker" })

@@ -2718,7 +2718,7 @@ const TurnView = memo(function TurnView({
                 tabIndex={-1}
                 data-margin="time"
                 {...SPACE_PLAYS}
-                aria-label={`Play from ${turn.time}`}
+                aria-label={`Go to ${turn.time}`}
                 ref={(el) => actions.registerMargin(turn.id, "time", el)}
                 onKeyDown={(event) => actions.marginKey(event, turn.id, "time")}
                 onClick={() => actions.seekTurn(turn.id)}

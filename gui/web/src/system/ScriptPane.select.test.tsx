@@ -206,9 +206,9 @@ describe("ScriptPane speaker and time by keyboard", () => {
     await user.keyboard("{ArrowLeft}");
     expect(word("Anneke de Vries, change speaker")).toHaveFocus();
     await user.keyboard("{ArrowDown}");
-    expect(word("Play from 12:19")).toHaveFocus();
+    expect(word("Go to 12:19")).toHaveFocus();
     await user.keyboard("{ArrowDown}");
-    expect(word("Play from 12:19")).toHaveFocus();
+    expect(word("Go to 12:19")).toHaveFocus();
     await user.keyboard("{ArrowUp}");
     expect(word("Anneke de Vries, change speaker")).toHaveFocus();
   });
@@ -251,7 +251,7 @@ describe("ScriptPane speaker and time by keyboard", () => {
     render(<ScriptPane {...props({ onSeekTurn: vi.fn() })} />);
     word("Thanks").focus();
     await user.keyboard("{ArrowLeft}");
-    expect(word("Play from 12:19")).toHaveFocus();
+    expect(word("Go to 12:19")).toHaveFocus();
   });
 
   it("keeps the margin out of the tab order", () => {

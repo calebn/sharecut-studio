@@ -122,7 +122,7 @@ export const KEYMAP_COMMANDS: readonly KeymapCommand[] = [
     requireShift: false,
     noRepeat: true,
     when: "editorFocused",
-    notes: "Timeline or Script focused, on any item; Shift+Space is Hear",
+    notes: "Plays from any focused item (Enter selects); Shift+Space is Hear",
   },
   {
     id: "transport.stop",

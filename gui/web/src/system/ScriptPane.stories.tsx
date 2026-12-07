@@ -476,9 +476,7 @@ export const Turns: Story = {
     ).toEqual(["Maya, 12:04", "Anneke, 12:19", "Anneke, 12:41", "Maya, 12:47"]);
     await expect(canvas.getAllByText("Anneke")).toHaveLength(1);
     await expect(canvas.getByText("Joss's cursor")).toBeInTheDocument();
-    await userEvent.click(
-      canvas.getByRole("button", { name: "Play from 12:19" }),
-    );
+    await userEvent.click(canvas.getByRole("button", { name: "Go to 12:19" }));
     await expect(args.onSeekTurn).toHaveBeenLastCalledWith("t2");
   },
 };
@@ -522,7 +520,7 @@ export const MarginKeys: Story = {
     await expect(args.onSpeaker).toHaveBeenLastCalledWith("t2", speaker);
     await userEvent.keyboard("{ArrowDown}");
     await expect(
-      canvas.getByRole("button", { name: "Play from 12:19" }),
+      canvas.getByRole("button", { name: "Go to 12:19" }),
     ).toHaveFocus();
     await userEvent.keyboard("{ArrowRight}");
     await expect(canvas.getByRole("button", { name: "Thanks" })).toHaveFocus();
