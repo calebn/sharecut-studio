@@ -302,6 +302,43 @@ def test_discard_take_deletes_live_and_landed_comments(
     )
 
 
+def test_saved_take_keeps_its_comments_in_the_room(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch
+):
+    """#5637: after a take lands, the room still lists what was said in it."""
+    _isolate()
+    ws = _seed(minimal_project, sample_wav)
+    room = ShareService(ws).create_record_room()
+    svc, guest = _consent_room(ws, room)
+    svc.submit(_cmd("Start"), now_wall_ms=0)
+    svc.submit(
+        _cmd(
+            "Comment",
+            pid=guest,
+            role="guest",
+            payload=_comment_payload("kept", body="keep me", pressed=1_000),
+        ),
+        now_wall_ms=2_000,
+        capabilities=["join", "monitor", "comment"],
+    )
+    svc.submit(_cmd("Stop"), now_wall_ms=3_000)
+    RecordLandingService(ws).land(align=lambda _p: None)
+    ws.reload()
+    assert [c.id for c in ws.project.comments] == ["live-kept"]
+    snap = RecordSessionService(ws.project, session_id=room["session_id"]).snapshot()
+    assert [(c["id"], c["body"], c["landed"]) for c in snap["comments"]] == [
+        ("live-kept", "keep me", True)
+    ]
+    own = filter_record_event_for_guest(
+        {"plane": "record", "type": "Snapshot", "snapshot": snap},
+        participant_id=guest,
+        role="guest",
+    )
+    assert own is not None and [c["id"] for c in own["snapshot"]["comments"]] == ["live-kept"]
+    # Landing again lands nothing new from the room.
+    assert RecordLandingService(ws).land(align=lambda _p: None)["comments"] == []
+
+
 def test_comment_forbidden_without_cap_and_outside_take(
     minimal_project, sample_wav, tmp_workspace, monkeypatch
 ):
@@ -828,3 +865,18 @@ def test_every_record_command_type_journals_inside_one_write_transaction(
     svc.submit(_cmd("RemoveParticipant", payload={"participant_id": guest}), now_wall_ms=60_000)
     svc.submit(_cmd("Leave"), now_wall_ms=70_000)
     assert {row["type"] for row in svc._store.commands_after(0)} == set(COMMAND_TYPES)
+
+
+def test_room_comment_rows_keep_unlanded_and_cap_landed(monkeypatch: pytest.MonkeyPatch) -> None:
+    from podcast_mcp.services.record import live_comments
+
+    monkeypatch.setattr(live_comments, "_ROOM_LANDED_COMMENTS_MAX", 2)
+    rows = [
+        {"comment_id": "a", "landed_ns": 1},
+        {"comment_id": "b", "landed_ns": None},
+        {"comment_id": "c", "landed_ns": 2},
+        {"comment_id": "d", "landed_ns": 3},
+        {"comment_id": "e", "landed_ns": None},
+    ]
+    kept = live_comments._room_comment_rows(rows)
+    assert [r["comment_id"] for r in kept] == ["b", "c", "d", "e"]

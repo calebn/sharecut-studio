@@ -132,6 +132,18 @@ describe("useRosterAnnouncer", () => {
     expect(result.current.text).toBe("Hana: Retake that");
   });
 
+  it("stays quiet about saved takes' comments that appear all at once", () => {
+    const { result, rerender } = setup(room());
+    const saved = { ...comment("c1", "p_host", "Earlier note"), landed: true };
+    rerender({ snapshot: room([host, me], [saved]), meId: "p_g" });
+    expect(result.current.text).toBe("");
+    rerender({
+      snapshot: room([host, me], [saved, comment("c2", "p_host", "Now")]),
+      meId: "p_g",
+    });
+    expect(result.current.text).toBe("Hana: Now");
+  });
+
   it("describes a marker rather than reading its placeholder", () => {
     const { result, rerender } = setup(room());
     rerender({

@@ -12,6 +12,7 @@ class RecordSnapshotComment(TypedDict):
     pressed_wall_ms: int
     author: str
     body: str
+    landed: bool
 
 
 class RecordSnapshotWire(TypedDict):

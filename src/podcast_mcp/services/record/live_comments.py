@@ -44,6 +44,21 @@ CREATE TABLE IF NOT EXISTS record_live_comments (
 """
 
 
+# Landed comments a room's snapshot still lists, newest kept; unlanded ones are never dropped.
+_ROOM_LANDED_COMMENTS_MAX = 500
+
+
+def _room_comment_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The room's comments for its list: every unlanded row and the latest landed ones.
+
+    A saved take keeps its comments in the room (#5637). The landed rows are capped so a
+    long room's snapshot stays bounded; the oldest saved takes' comments drop first.
+    """
+    landed = [i for i, row in enumerate(rows) if row["landed_ns"] is not None]
+    dropped = set(landed[: max(0, len(landed) - _ROOM_LANDED_COMMENTS_MAX)])
+    return [row for i, row in enumerate(rows) if i not in dropped]
+
+
 class RecordLiveCommentError(ValueError):
     """Reject a live comment upsert."""
 
@@ -216,6 +231,21 @@ class RecordLiveCommentStore:
                 (session_id, comment_id),
             ).fetchone()
         return cast(LiveCommentRow, dict(row)) if row is not None else None
+
+    def list_for_session(self, session_id: str) -> list[dict[str, Any]]:
+        """The room's live comments, take by take in recording order; landed ones capped."""
+        with store_access(self._workspace_ref, self._lock):
+            rows = self._conn.execute(
+                """
+                SELECT session_id, comment_id, take_index, recording_ms,
+                       pressed_wall_ms, author, body, created_ns, landed_ns
+                FROM record_live_comments
+                WHERE session_id = ?
+                ORDER BY take_index, recording_ms, created_ns
+                """,
+                (session_id,),
+            ).fetchall()
+        return _room_comment_rows([dict(row) for row in rows])
 
     def list_unlanded(self, session_id: str) -> list[dict[str, Any]]:
         with store_access(self._workspace_ref, self._lock):

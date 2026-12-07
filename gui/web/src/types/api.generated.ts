@@ -2092,7 +2092,7 @@ export interface RecordLandResultSummary {
   conflicts?: Array<LandConflictEntry> | null;
 }
 
-/** Unlanded live marker/comment dropped during a take. */
+/** A live marker/comment dropped during one of the room's takes. */
 export interface RecordLiveCommentResponse {
   id: string;
   take_index: number;
@@ -2100,6 +2100,7 @@ export interface RecordLiveCommentResponse {
   pressed_wall_ms: number;
   author: string;
   body: string;
+  landed?: boolean;
 }
 
 /** Participant state inside a host record room snapshot. */

@@ -118,7 +118,7 @@ class RecordStartBlockerResponse(BaseModel):
 
 
 class RecordLiveCommentResponse(BaseModel):
-    """Unlanded live marker/comment dropped during a take."""
+    """A live marker/comment dropped during one of the room's takes."""
 
     id: str
     take_index: int
@@ -126,6 +126,8 @@ class RecordLiveCommentResponse(BaseModel):
     pressed_wall_ms: int
     author: str
     body: str
+    # True once the comment is on the timeline; the room keeps listing it (#5637).
+    landed: bool = False
 
 
 class RecordSnapshotResponse(BaseModel):

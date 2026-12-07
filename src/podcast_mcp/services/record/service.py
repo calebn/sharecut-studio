@@ -792,8 +792,9 @@ class RecordSessionService:
                 "pressed_wall_ms": row["pressed_wall_ms"],
                 "author": row["author"],
                 "body": row["body"],
+                "landed": row["landed_ns"] is not None,
             }
-            for row in self._comments.list_unlanded(self.session_id)
+            for row in self._comments.list_for_session(self.session_id)
         ]
         return drop_absolute_path_strings(out)
 

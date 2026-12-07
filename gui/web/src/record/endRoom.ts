@@ -218,6 +218,11 @@ function shortfall(
  * it needs both a status poll and a state read that began after the stop. Call it with live values in
  * the moment of the check.
  */
+/** A live comment still on its way to the timeline. The room keeps listing landed ones (#5637). */
+function commentsInFlight(snapshot: RecordSnapshot): boolean {
+  return (snapshot.comments ?? []).some((row) => row.landed !== true);
+}
+
 export function endRoomReadiness(
   snapshot: RecordSnapshot | null,
   rows: Rows | null,
@@ -268,7 +273,7 @@ export function endRoomReadiness(
   }
   if (isLive(snapshot)) return waiting("Stop the take first.");
   if (take < 0) {
-    return (snapshot.comments?.length ?? 0) > 0
+    return commentsInFlight(snapshot)
       ? waiting("Wait for the live comments to reach the timeline.")
       : { status: "ready" };
   }
@@ -299,7 +304,7 @@ export function endRoomReadiness(
   if (lacking.some((entry) => connected(entry.id))) {
     return waiting("Saving everyone's recordings.");
   }
-  if ((snapshot.comments?.length ?? 0) > 0) {
+  if (commentsInFlight(snapshot)) {
     return waiting("Wait for the live comments to reach the timeline.");
   }
   if (lacking.length > 0) {
