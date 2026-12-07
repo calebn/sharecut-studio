@@ -722,6 +722,15 @@ above and nothing else.
   `Frameworks/Whisper.framework/Whisper` must be a Mach-O file of at most 12 MiB (a budget to be
   measured), export exactly the four `sc_whisper_` symbols, and have
   `Frameworks/Whisper.framework/PrivacyInfo.xcprivacy` as a property list dictionary.
+  For either native framework, the binary must be a thin arm64 Mach-O whose `LC_BUILD_VERSION`
+  says platform iOS (2, not the Simulator's 7) and minos 17.0, the same value as
+  `MINIMUM_OS`. `bundle_checks.py` reads that from the header in pure Python, so the check runs
+  in CI and does not need `vtool`. A fat binary or one with only `LC_VERSION_MIN_IPHONEOS` fails.
+  The framework manifest must have a boolean `NSPrivacyTracking`. If it has
+  `NSPrivacyAccessedAPITypes`, that must be a list of dictionaries, each with a string
+  `NSPrivacyAccessedAPIType` and a nonempty list of string reasons. The shape is checked; the
+  reason codes are not. A symlinked `Frameworks` folder or `*.framework` folder fails the check
+  as one problem, before the binary is read.
   A second Mach-O regular file anywhere inside either native framework folder fails the same
   check; symlinks are not followed.
   `WHISPER_EMBEDDED` in `scripts/ios/bundle_checks.py` turns the requirement off, and then a

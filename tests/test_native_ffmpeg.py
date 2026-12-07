@@ -1229,10 +1229,25 @@ def test_install_native_backend_installs_once_and_serves_spawns(
 def test_install_native_backend_is_safe_to_race(
     host: None, monkeypatch: pytest.MonkeyPatch, uninstall: None
 ) -> None:
+    real_lock = native_ffmpeg._install_lock
+    second_entered = threading.Event()
+    entries: list[int] = []
+
+    class CountingLock:
+        def __enter__(self) -> bool:
+            entries.append(1)
+            if len(entries) == 2:
+                second_entered.set()
+            return real_lock.__enter__()
+
+        def __exit__(self, *exc: object) -> None:
+            real_lock.__exit__(*exc)
+
     def slow_open(*args: Any, **kwargs: Any) -> FakeNative:
-        threading.Event().wait(0.05)
+        assert second_entered.wait(BOUND_SEC)
         return FakeNative()
 
+    monkeypatch.setattr(native_ffmpeg, "_install_lock", CountingLock())
     monkeypatch.setattr(ctypes, "CDLL", slow_open)
     installs: list[object] = []
     real_using = process.using_in_process_backend
@@ -1256,6 +1271,7 @@ def test_install_native_backend_is_safe_to_race(
         thread.join(BOUND_SEC)
     assert results == [True, True]
     assert len(installs) == 1
+    assert len(entries) == 2
     assert native_ffmpeg._installed is not None
 
 

@@ -528,10 +528,16 @@ def test_the_loader_refuses_a_merge_key() -> None:
 def test_minimum_os_is_one_value_everywhere() -> None:
     from scripts.ios import bundle_checks, framework_plists
 
+    whisper = json.loads((ROOT / "contracts/whisper-build.json").read_text(encoding="utf-8"))
+    ffmpeg_script = (ROOT / "scripts/ios/build_ffmpeg.sh").read_text(encoding="utf-8")
+    ffmpeg_minos = re.findall(r"^MINOS=(\S+)$", ffmpeg_script, re.MULTILINE)
+    assert len(ffmpeg_minos) == 1
     assert (
         framework_plists.FRAMEWORK_MINIMUM_OS
         == bundle_checks.MINIMUM_OS
         == OVERLAY["bundle"]["iOS"]["minimumSystemVersion"]
+        == whisper["minos"]
+        == ffmpeg_minos[0]
         == "17.0"
     )
 
