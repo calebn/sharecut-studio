@@ -309,6 +309,15 @@ describe("hostRoomPhase with a person who kept part of a take", () => {
     });
   });
 
+  it("counts a person whose acknowledged rows hold only the header as not recorded", () => {
+    expect(takeSaveCounts(snap, [whole, row({ byte_length: 44 })])).toEqual({
+      saved: 1,
+      partial: 0,
+      notRecorded: 1,
+      total: 2,
+    });
+  });
+
   it("is incomplete, a needs-you pill, once everyone's upload settled and a person kept only part", () => {
     const phase = hostRoomPhase(snap, { segments: [whole, part] });
     expect(phase).toEqual({

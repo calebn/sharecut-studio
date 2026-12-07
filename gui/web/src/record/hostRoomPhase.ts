@@ -6,7 +6,7 @@ import {
   preRollNumeral,
 } from "./preRollClock";
 import { type SegmentAckRow, segmentCoverage } from "./saveStatus";
-import { partialCoverage } from "./takeCoverage";
+import { partialCoverage, rowsHoldNoAudio } from "./takeCoverage";
 import type { RecordSnapshot } from "./types";
 
 type PhaseOptions = {
@@ -29,15 +29,13 @@ export function takeSaveCounts(
       (roster.size === 0 || roster.has(row.participant_id)),
   );
   const people = new Set(rows.map((row) => row.participant_id));
-  const done = new Set(
-    [...people].filter(
-      (id) =>
-        segmentCoverage(
-          rows.filter((row) => row.participant_id === id),
-          take?.segment_reports?.[id],
-        ).fileAck,
-    ),
+  const rowsOf = (id: string) =>
+    rows.filter((row) => row.participant_id === id);
+  const acked = [...people].filter(
+    (id) => segmentCoverage(rowsOf(id), take?.segment_reports?.[id]).fileAck,
   );
+  const silent = acked.filter((id) => rowsHoldNoAudio(rowsOf(id)));
+  const done = new Set(acked.filter((id) => !silent.includes(id)));
   const partial = new Set(
     take
       ? [...done].filter(
@@ -59,7 +57,7 @@ export function takeSaveCounts(
   return {
     saved: done.size - partial.size,
     partial: partial.size,
-    notRecorded: empty.length,
+    notRecorded: empty.length + silent.length,
     total: Math.max(roster.size, people.size),
   };
 }

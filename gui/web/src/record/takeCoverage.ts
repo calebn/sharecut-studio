@@ -139,6 +139,17 @@ export function partialCoverage(
     : null;
 }
 
+/** True for rows that say the file holds no more than its header. A row with no size says nothing. */
+export function rowsHoldNoAudio(rows: readonly SegmentAckRow[]): boolean {
+  return (
+    rows.length > 0 &&
+    rows.every(
+      (row) =>
+        row.byte_length != null && row.byte_length <= PCM_WAV_HEADER_BYTES,
+    )
+  );
+}
+
 export function spansFromMetas(metas: readonly KeeperMeta[]): Span[] {
   return metas.map((meta) => ({
     startMs: meta.joinOffsetMs,
