@@ -27,6 +27,8 @@ const ABSENT_BUTTONS = [
   "Pause",
   "A",
   "B",
+  "Original",
+  "Edited",
   "Script",
   "Timeline",
   "Mix",

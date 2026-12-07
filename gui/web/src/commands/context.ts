@@ -97,6 +97,10 @@ export type CommandContext = {
   roomKeys: RoomKeyHandlers | null;
 };
 
+export const isSuggestionSelected = (
+  selection: { kind: string } | null | undefined,
+): boolean => selection?.kind === "pending";
+
 function sameWords(a: Selection, b: Selection): boolean {
   if (a === b) return true;
   return (
@@ -232,7 +236,7 @@ export function buildCommandContext(
     ),
     hasInspectorSelection: selection != null || s.rangeArmed,
     afterCutActive: afterCutActive(s, key?.shiftKey ? "prev" : "next"),
-    suggestionSelected: selection?.kind === "pending",
+    suggestionSelected: isSuggestionSelected(selection),
     segmentSaveAvailability: () => segmentSelectionOf(s.project, selection),
     following: s.followingClientId != null,
     toastShown: s.feedbackToast !== null,

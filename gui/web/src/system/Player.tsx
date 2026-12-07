@@ -1,5 +1,6 @@
 import {
   type CSSProperties,
+  type KeyboardEventHandler,
   type PointerEvent as ReactPointerEvent,
   type RefObject,
   useEffect,
@@ -98,6 +99,8 @@ export type PlayerProps = {
    * (latched); held past `HOLD_MS` it returns to what was playing on release.
    */
   onHearOriginal?: (on: boolean) => void;
+  abKeys?: { a?: string; b?: string };
+  onKeyDown?: KeyboardEventHandler<HTMLElement>;
   /**
    * The hear menu, opened by a right-click, a long press or its chevron. Omit
    * it for a guest, who hears the mix only.
@@ -348,6 +351,18 @@ function useHoldToHear(
   };
 }
 
+function AbLabel({ word, letter }: { word: string; letter: string }) {
+  return (
+    <>
+      <span className="sys-player-ab-letter">{letter}</span>{" "}
+      <span className="sys-player-ab-word">{word}</span>
+    </>
+  );
+}
+
+const withKey = (title: string, key?: string) =>
+  key ? `${title} (${key})` : title;
+
 /**
  * The A/B audition control (design system 21): A is the original, B the edit.
  * Right-click or long-press it, or use the chevron, for the hear menu.
@@ -356,7 +371,11 @@ function HearOriginal({
   hearOriginal,
   onHearOriginal,
   hearMenu,
-}: Pick<PlayerProps, "hearOriginal" | "onHearOriginal" | "hearMenu">) {
+  abKeys,
+}: Pick<
+  PlayerProps,
+  "hearOriginal" | "onHearOriginal" | "hearMenu" | "abKeys"
+>) {
   const original = hearOriginal ?? false;
   const [open, setOpen] = useState(false);
   const hold = useHoldToHear(original, onHearOriginal);
@@ -371,29 +390,30 @@ function HearOriginal({
   const bModeLabel = bMode
     ? HEAR_MODES.find((entry) => entry.id === bMode)?.label
     : undefined;
-  const bTitle = bModeLabel
-    ? `Hear the edit — ${bModeLabel} (B)`
-    : "Hear the edit (B)";
+  const bTitle = withKey(
+    bModeLabel ? `Hear the edit — ${bModeLabel}` : "Hear the edit",
+    abKeys?.b,
+  );
   const group = (
     <SegmentedControl label="Audition" className="sys-player-ab">
       <ToggleButton
         quiet
         className="sys-player-a"
         pressed={original}
-        title="Hear the original (A)"
-        aria-keyshortcuts="A"
+        title={withKey("Hear the original", abKeys?.a)}
+        aria-keyshortcuts={abKeys?.a}
         {...hold}
       >
-        A
+        <AbLabel word="Original" letter="A" />
       </ToggleButton>
       <ToggleButton
         quiet
         pressed={!original}
         title={bTitle}
-        aria-keyshortcuts="B"
+        aria-keyshortcuts={abKeys?.b}
         onClick={() => onHearOriginal?.(false)}
       >
-        B
+        <AbLabel word="Edited" letter="B" />
       </ToggleButton>
     </SegmentedControl>
   );
@@ -657,6 +677,7 @@ export function Player(props: PlayerProps) {
       </>
     );
     return (
+      // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Review's A and B keys act from anywhere in the Player region
       <div
         role="group"
         aria-label="Player"
@@ -664,6 +685,7 @@ export function Player(props: PlayerProps) {
         data-history={props.history ? "" : undefined}
         data-state={state}
         ref={barHostRef}
+        onKeyDown={props.onKeyDown}
       >
         <div className="sys-player">
           <div className="sys-player-left">
@@ -720,6 +742,7 @@ export function Player(props: PlayerProps) {
                 hearOriginal={props.hearOriginal}
                 onHearOriginal={props.onHearOriginal}
                 hearMenu={props.hearMenu}
+                abKeys={props.abKeys}
               />
             )}
             {props.history ? sideStatus : null}
@@ -740,9 +763,11 @@ export function Player(props: PlayerProps) {
     );
   }
   return (
+    // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Review's A and B keys act from anywhere in the Player region
     <section
       aria-labelledby={headingId}
       className="sys-player sys-player--expanded"
+      onKeyDown={props.onKeyDown}
     >
       <div className="sys-player-head">
         <div>
@@ -809,6 +834,7 @@ export function Player(props: PlayerProps) {
             hearOriginal={props.hearOriginal}
             onHearOriginal={props.onHearOriginal}
             hearMenu={props.hearMenu}
+            abKeys={props.abKeys}
           />
         )}
         {props.history ? (

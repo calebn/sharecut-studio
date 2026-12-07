@@ -142,9 +142,11 @@ with its story colocated in the feature folder (for example
 A live surface can still get a template when its chrome is split into a
 presentational frame that the live component renders. `System/Player` and
 `System/AppHeader` (`src/system/`) are props-only: `Player` carries Play and
-Pause, time, edited length, Hear original (with its hear menu on long-press or
-right-click), the mix ring and the Solo chip, and `AppHeader` carries the
-Project menu, save indicator, Undo and Redo, a people slot (the live frame
+Pause, time, edited length, Original and Edited (A and B, with the hear menu on
+long-press or right-click; the words fold to bare letters, named "A Original"
+and "B Edited", only at a measured level, after the cuts and before the Hear
+options chevron goes), the mix ring and the Solo chip, and `AppHeader` carries
+the Project menu, save indicator, Undo and Redo, a people slot (the live frame
 mounts `AvatarStack` there: up to three 24 px faces, each opening its own menu,
 then a count, and the Following pill; on a phone one face plus a count), Invite and
 search. `StageFrame` (`src/stage/frame/`) adds command wiring, the store

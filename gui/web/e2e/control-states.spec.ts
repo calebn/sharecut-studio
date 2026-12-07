@@ -25,7 +25,7 @@ test.describe("control state parity", () => {
 
     const mix = page
       .getByRole("group", { name: "Audition" })
-      .getByRole("button", { name: "B", exact: true });
+      .getByRole("button", { name: "Edited", exact: true });
     await expect(mix).toHaveAttribute("aria-pressed", "true");
     await page.mouse.move(0, 0);
     const mixRest = await paint(mix);

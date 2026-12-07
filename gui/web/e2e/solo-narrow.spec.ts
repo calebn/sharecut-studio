@@ -253,7 +253,7 @@ test.describe("Solo state in a squeezed Player", () => {
     });
   }
 
-  test("reaches fit level 9 and still shows Clear solo", async ({ page }) => {
+  test("reaches the last fit level and still shows Clear solo", async ({ page }) => {
     await openProject(page, e2eProjectPath);
     await goToStage(page, "edit");
     await soloFirstTrack(page);
@@ -263,7 +263,7 @@ test.describe("Solo state in a squeezed Player", () => {
       el.style.maxInlineSize = "16rem";
       el.style.flex = "none";
     });
-    await expect(host).toHaveAttribute("data-fit", "9");
+    await expect(host).toHaveAttribute("data-fit", "10");
     await expectSoloVisibleAndClear(page);
   });
 });

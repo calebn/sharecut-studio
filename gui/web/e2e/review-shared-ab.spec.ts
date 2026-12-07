@@ -30,25 +30,34 @@ type Side = "A" | "B";
 const cardAb = (page: Page) => page.locator(".rv-stage .sys-ab");
 const barAb = (page: Page) => page.locator(".sys-player-ab");
 
-async function expectGroup(group: ReturnType<typeof cardAb>, side: Side) {
+const barName = (side: Side) =>
+  new RegExp(`^(${side} )?${side === "A" ? "Original" : "Edited"}$`);
+
+async function expectGroup(
+  group: ReturnType<typeof cardAb>,
+  side: Side,
+  nameOf: (side: Side) => string | RegExp = (s) => s,
+) {
   const other: Side = side === "A" ? "B" : "A";
   await expect(
-    group.getByRole("button", { name: side, exact: true }),
+    group.getByRole("button", { name: nameOf(side), exact: true }),
   ).toHaveAttribute("aria-pressed", "true");
   await expect(
-    group.getByRole("button", { name: other, exact: true }),
+    group.getByRole("button", { name: nameOf(other), exact: true }),
   ).toHaveAttribute("aria-pressed", "false");
 }
 
 async function expectSide(page: Page, side: Side) {
   await expectGroup(cardAb(page), side);
-  await expectGroup(barAb(page), side);
+  await expectGroup(barAb(page), side, barName);
 }
 
 const pressCard = (page: Page, side: Side) =>
   cardAb(page).getByRole("button", { name: side, exact: true }).click();
 const pressBar = (page: Page, side: Side) =>
-  barAb(page).getByRole("button", { name: side, exact: true }).click();
+  barAb(page)
+    .getByRole("button", { name: barName(side), exact: true })
+    .click();
 
 function previewRequest(page: Page, mode: "current" | "suggested") {
   return page.waitForRequest((request) => {
@@ -119,6 +128,30 @@ for (const shell of SHELLS) {
           await expectSide(page, "A");
           const suggested = previewRequest(page, "suggested");
           await pressCard(page, "B");
+          await suggested;
+          await expectSide(page, "B");
+        },
+        undefined,
+        fillerProject,
+      );
+    });
+
+    test(`a and b pressed on the bar's own buttons move both controls (${shell.name})`, async ({
+      page,
+    }) => {
+      await withShareableProject(
+        async (projectPath) => {
+          await openFiller(page, projectPath);
+          await expectSide(page, "B");
+          const bar = barAb(page).getByRole("button");
+          await bar.first().focus();
+          const current = previewRequest(page, "current");
+          await page.keyboard.press("a");
+          await current;
+          await expectSide(page, "A");
+          await bar.last().focus();
+          const suggested = previewRequest(page, "suggested");
+          await page.keyboard.press("b");
           await suggested;
           await expectSide(page, "B");
         },

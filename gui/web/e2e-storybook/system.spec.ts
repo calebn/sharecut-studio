@@ -686,7 +686,7 @@ const measureBar = () => {
       const touch = (44 * rootSize) / 16;
       const last =
         document.querySelector<HTMLElement>(".sys-player-host")?.dataset.fit ===
-        String(9);
+        String(MAX_FIT_LEVEL);
       if (r.width < (last ? 44 : touch) - 0.5 || r.height < touch - 0.5)
         problems.push(
           `hear options is ${r.width.toFixed(1)} x ${r.height.toFixed(1)}`,
@@ -1211,7 +1211,7 @@ for (const pointer of ["fine", "coarse"] as const) {
             .map((row) => row.level),
         ),
         name,
-      ).toEqual(new Set([8, MAX_FIT_LEVEL]));
+      ).toEqual(new Set([9, MAX_FIT_LEVEL]));
   });
 }
 
@@ -1354,19 +1354,21 @@ for (const withSpeed of [true, false]) {
     );
     // At 1400 px no container rule hides anything, so the levels alone decide.
     // [what goes, the level that gives it up]. With a speed button the speed
-    // button and its reason go at 6, then the hear chevron with the other pills
-    // and the status at 7; without one (so no speed button to go) the chevron
-    // goes at 6, the other pills and the status at 7.
+    // button and its reason go at 7, then the hear chevron with the other pills
+    // and the status at 8; without one (so no speed button to go) the chevron
+    // goes at 7, the other pills and the status at 8. The words go at 6, ahead
+    // of both.
     const gives: [string, number][] = [
       ["the total", 1],
       ["Following detail", 2],
       ["pill text", 3],
       ["skip buttons", 4],
       ["cuts", 5],
-      ["speed button and reason", withSpeed ? 6 : Number.POSITIVE_INFINITY],
-      ["hear chevron", withSpeed ? 7 : 6],
-      ["other pills and the status", 7],
-      ["A/B", 8],
+      ["A/B words", 6],
+      ["speed button and reason", withSpeed ? 7 : Number.POSITIVE_INFINITY],
+      ["hear chevron", withSpeed ? 8 : 7],
+      ["other pills and the status", 8],
+      ["A/B", 9],
       ["Comment", MAX_FIT_LEVEL],
     ];
     for (let level = 0; level <= MAX_FIT_LEVEL; level++) {
@@ -1392,6 +1394,7 @@ for (const withSpeed of [true, false]) {
             gone(".sys-player-pill-text"),
             gone(".sys-player-skip"),
             gone(".sys-player-cuts"),
+            gone(".sys-player-ab-word"),
             gone(".sys-player-speed, .sys-player-speed-reason"),
             gone(".sys-player-hear-more"),
             gone(
@@ -1412,7 +1415,7 @@ for (const withSpeed of [true, false]) {
         gives
           .filter(
             ([name, at]) =>
-              at <= level && (name !== "hear chevron" || level < 8),
+              at <= level && (name !== "hear chevron" || level < 9),
           )
           .map(([name]) => name),
       );
@@ -1460,7 +1463,7 @@ for (const [name, state] of [
     await host.evaluate((el) => {
       el.style.width = "380px";
     });
-    await expect(host).toHaveAttribute("data-fit", "7");
+    await expect(host).toHaveAttribute("data-fit", "8");
     await expect(control).toBeHidden();
     await expect(
       host.getByRole("button", { name: "Play", exact: true }),
@@ -1482,7 +1485,7 @@ test("System/Player keeps Clear solo, with its focus, at every fit level (#3998)
     await expect(control, `at ${width}`).toBeVisible();
     await expect(control, `at ${width}`).toBeFocused();
   }
-  await expect(host).toHaveAttribute("data-fit", "9");
+  await expect(host).toHaveAttribute("data-fit", "10");
 });
 
 test("System/Player the pills a phone's bar hides stay in the accessibility tree (#2576)", async ({
@@ -1492,7 +1495,7 @@ test("System/Player the pills a phone's bar hides stay in the accessibility tree
     ...BAR_STATES.followmixstale,
     speedReason: true,
   });
-  await expect(host).toHaveAttribute("data-fit", "7");
+  await expect(host).toHaveAttribute("data-fit", "8");
   const tree = await host.ariaSnapshot();
   for (const name of [
     "Following Rosa",
@@ -1513,7 +1516,7 @@ test("System/Player the pills a phone's bar hides stay in the accessibility tree
     page.getByRole("button", { name: /^Playback speed/ }),
   ).toHaveCount(0);
   const rated = await phoneBar(page, BAR_STATES.ratemixstale);
-  await expect(rated).toHaveAttribute("data-fit", "7");
+  await expect(rated).toHaveAttribute("data-fit", "8");
   await expect(
     page.getByRole("button", { name: /^Playback speed/ }),
   ).toHaveCount(0);
@@ -1584,19 +1587,13 @@ test("System/Player under 22 rem keeps A/B and Comment whenever measured space a
   page,
 }) => {
   const host = await tallBar(page, hostBar({}), 32, 640);
-  await expect(
-    host.getByRole("button", { name: "A", exact: true }),
-  ).toBeVisible();
-  await expect(
-    host.getByRole("button", { name: "B", exact: true }),
-  ).toBeVisible();
+  await expect(host.getByRole("button", { name: "Original" })).toBeVisible();
+  await expect(host.getByRole("button", { name: "Edited" })).toBeVisible();
   await expect(host.getByRole("button", { name: "Comment" })).toBeVisible();
   await host.evaluate((el) => {
     el.style.width = "360px";
   });
-  await expect(
-    host.getByRole("button", { name: "A", exact: true }),
-  ).toHaveCount(0);
+  await expect(host.getByRole("button", { name: "Original" })).toHaveCount(0);
   await expect(
     host.getByRole("button", { name: "Hear options" }),
   ).toBeVisible();
@@ -1725,7 +1722,7 @@ test("System/Player Following stays identifiable as the bar narrows (#4569)", as
   );
 });
 
-test("System/Player a folded frame draws the hear chevron at level 6 above 22 rem, where an open one hides it (#2576)", async ({
+test("System/Player a folded frame draws the hear chevron at level 7 above 22 rem, where an open one hides it (#2576)", async ({
   page,
 }) => {
   const host = await phoneBar(page, BAR_STATES.followcuts, false);
@@ -1734,8 +1731,8 @@ test("System/Player a folded frame draws the hear chevron at level 6 above 22 re
     if (!more) throw new Error("no chevron");
     const html = document.documentElement;
     el.style.width = "400px";
-    el.dataset.fit = "6";
-    el.dataset.fitAtLeast = atLeast[6] ?? "";
+    el.dataset.fit = "7";
+    el.dataset.fitAtLeast = atLeast[7] ?? "";
     const open = more.getBoundingClientRect().width;
     html.dataset.frameShort = "";
     const folded = more.getBoundingClientRect().width;
@@ -1750,7 +1747,7 @@ test("System/Player levels 4 and 5 keep a home for what they hide: the cuts keep
   page,
 }) => {
   const host = await phoneBar(page, BAR_STATES.followcuts);
-  await expect(host).toHaveAttribute("data-fit", /^[56789]$/);
+  await expect(host).toHaveAttribute("data-fit", /^([5-9]|10)$/);
   expect(await host.ariaSnapshot()).toContain("−4 min 10 s");
   // In one step, so the bar's own observers cannot refit between the levels.
   const seen = await host.evaluate((el, atLeast) => {
@@ -1808,6 +1805,291 @@ async function wideBar(page: PlayerPage, args: BarArgs) {
   return host;
 }
 
+/** The bar's A and B as a person meets them: what is drawn, and the name the browser gives each button. */
+function readAb(el: Element) {
+  const nameOf = (node: Node): string => {
+    if (node.nodeType === 3) return node.textContent ?? "";
+    if (!(node instanceof Element)) return "";
+    if (
+      getComputedStyle(node).display === "none" ||
+      node.getAttribute("aria-hidden") === "true"
+    )
+      return "";
+    return Array.from(node.childNodes).map(nameOf).join("");
+  };
+  const drawn = (node: Element | null) =>
+    !!node && node.getBoundingClientRect().width > 2;
+  const buttons = Array.from(
+    el.querySelectorAll<HTMLElement>(".sys-player-ab button"),
+  );
+  const bar = el.getBoundingClientRect();
+  const group = el.querySelector(".sys-player-ab");
+  const box = group?.getBoundingClientRect();
+  return {
+    names: buttons.map((button) => nameOf(button).replace(/\s+/g, " ").trim()),
+    words: buttons.map((button) =>
+      drawn(button.querySelector(".sys-player-ab-word")),
+    ),
+    letters: buttons.map((button) =>
+      drawn(button.querySelector(".sys-player-ab-letter")),
+    ),
+    wordDisplay: buttons.map(
+      (button) =>
+        getComputedStyle(button.querySelector(".sys-player-ab-word") as Element)
+          .display,
+    ),
+    group: drawn(group),
+    groupWidth: box?.width ?? 0,
+    inside: box
+      ? box.left >= bar.left - 0.5 && box.right <= bar.right + 0.5
+      : true,
+    barOverflow: el.scrollWidth - el.clientWidth,
+    pageOverflow:
+      document.documentElement.scrollWidth -
+      document.documentElement.clientWidth,
+    fit: Number((el as HTMLElement).dataset.fit ?? "0"),
+  };
+}
+
+const nextFrames = (page: PlayerPage) =>
+  page.evaluate(
+    () =>
+      new Promise<void>((done) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => done())),
+      ),
+  );
+
+test("System/Player A and B are words at levels 0 to 5, letters at 6 to 8 and gone at 9 and 10, each with its name", async ({
+  page,
+}) => {
+  const host = await wideBar(page, hostBar({}));
+  const rows = await host.evaluate(
+    (el, [source, atLeast]) => {
+      const read = new Function(`return ${source}`)() as typeof readAb;
+      const levels: ReturnType<typeof readAb>[] = [];
+      for (let level = 0; level < atLeast.length; level += 1) {
+        el.dataset.fit = String(level);
+        el.dataset.fitAtLeast = atLeast[level] ?? "";
+        levels.push({ ...read(el), fit: level });
+      }
+      return levels;
+    },
+    [readAb.toString(), FIT_AT_LEAST_BY_LEVEL] as [string, string[]],
+  );
+  expect(rows).toHaveLength(MAX_FIT_LEVEL + 1);
+  for (const row of rows) {
+    if (row.fit <= 5) {
+      expect(row.names, `level ${row.fit}`).toEqual(["Original", "Edited"]);
+      expect(row.words, `level ${row.fit}`).toEqual([true, true]);
+      expect(row.letters, `level ${row.fit}`).toEqual([false, false]);
+    } else if (row.fit <= 8) {
+      expect(row.names, `level ${row.fit}`).toEqual(["A Original", "B Edited"]);
+      expect(row.letters, `level ${row.fit}`).toEqual([true, true]);
+      expect(row.words, `level ${row.fit}`).toEqual([false, false]);
+      expect(row.wordDisplay, `level ${row.fit}`).not.toContain("none");
+    } else {
+      expect(row.group, `level ${row.fit}`).toBe(false);
+    }
+  }
+});
+
+for (const withSpeed of [true, false])
+  test(`System/Player the Hear options chevron outlasts the words under touch ${withSpeed ? "with" : "without"} a speed button`, async ({
+    browser,
+  }) => {
+    const context = await pointerContext(browser, "coarse");
+    const page = await context.newPage();
+    const host = await phoneBar(page, hostBar({}), withSpeed);
+    await host.evaluate((el) => {
+      el.style.width = "1400px";
+    });
+    const rows = await host.evaluate((el, atLeast) => {
+      const drawn = (selector: string) => {
+        const node = el.querySelector(selector);
+        return !!node && node.getBoundingClientRect().width > 2;
+      };
+      return atLeast.map((_, level) => {
+        el.dataset.fit = String(level);
+        el.dataset.fitAtLeast = atLeast[level] ?? "";
+        return {
+          level,
+          words: drawn(".sys-player-ab-word"),
+          chevron: drawn(".sys-player-hear-more"),
+        };
+      });
+    }, FIT_AT_LEAST_BY_LEVEL);
+    await context.close();
+    expect(rows.filter((row) => row.words && !row.chevron)).toEqual([]);
+    expect(rows.some((row) => row.words)).toBe(true);
+    expect(rows.some((row) => !row.chevron)).toBe(true);
+  });
+
+const AB_PLANS = [
+  {
+    root: 16,
+    widths: [360, 390, 768, 832, 896, 960, 1024, 1088, 1152, 1216, 1280],
+  },
+  { root: 32, widths: [360, 390, 768, 1024, 1280] },
+] as const;
+
+for (const [name, args] of [
+  ["a host's bar", hostBar({})],
+  ["a following host's bar with an out of date mix", BAR_STATES.followmixstale],
+] as const)
+  for (const plan of AB_PLANS)
+    test(`System/Player A and B follow the measured fit for ${name} at ${plan.root * 6.25}% text`, async ({
+      page,
+    }) => {
+      const host = await tallBar(page, args, plan.root, plan.widths[0]);
+      for (const width of plan.widths) {
+        await host.evaluate((el, w) => {
+          el.style.width = `${w}px`;
+        }, width);
+        await nextFrames(page);
+        const row = await host.evaluate(readAb);
+        test.info().annotations.push({
+          type: "measured",
+          description: `${width}px ${plan.root * 6.25}%: ${JSON.stringify({ fit: row.fit, names: row.names, groupWidth: Math.round(row.groupWidth) })}`,
+        });
+        expect(row.barOverflow, `${width} px`).toBeLessThanOrEqual(0);
+        expect(row.pageOverflow, `${width} px`).toBeLessThanOrEqual(0);
+        expect(row.inside, `${width} px`).toBe(true);
+        if (row.fit <= 5) {
+          expect(row.names, `${width} px`).toEqual(["Original", "Edited"]);
+          expect(row.letters, `${width} px`).toEqual([false, false]);
+          await expect(
+            host.getByRole("button", { name: "Original", exact: true }),
+          ).toBeVisible();
+          await expect(
+            host.getByRole("button", { name: "Edited", exact: true }),
+          ).toBeVisible();
+        } else if (row.fit <= 8) {
+          expect(row.names, `${width} px`).toEqual(["A Original", "B Edited"]);
+          expect(row.letters, `${width} px`).toEqual([true, true]);
+          await expect(
+            host.getByRole("button", { name: "A Original", exact: true }),
+          ).toBeVisible();
+        } else {
+          expect(row.group, `${width} px`).toBe(false);
+          await expect(
+            host.getByRole("button", { name: "Hear options" }),
+          ).toBeVisible();
+        }
+      }
+    });
+
+test("System/Player A and B show words at 1280 px and 200% text, where the bar has room", async ({
+  page,
+}) => {
+  const host = await tallBar(page, hostBar({}), 32, 1280);
+  const row = await host.evaluate(readAb);
+  expect(row.fit).toBeLessThanOrEqual(5);
+  expect(row.names).toEqual(["Original", "Edited"]);
+  expect(row.words).toEqual([true, true]);
+  expect(row.barOverflow).toBeLessThanOrEqual(0);
+});
+
+test("System/Player A and B show words at 1280 px and 600 px at default text, with no width rule of their own", async ({
+  page,
+}) => {
+  const host = await tallBar(page, hostBar({}), 16, 1280);
+  await expect(host).toHaveAttribute("data-fit", "0");
+  expect((await host.evaluate(readAb)).names).toEqual(["Original", "Edited"]);
+  await host.evaluate((el) => {
+    el.style.width = "600px";
+  });
+  await nextFrames(page);
+  const row = await host.evaluate(readAb);
+  expect(row.fit).toBeLessThanOrEqual(5);
+  expect(row.names).toEqual(["Original", "Edited"]);
+});
+
+test("System/Player the expanded Player keeps A and B in words", async ({
+  page,
+}) => {
+  await open(page, "system-player--expanded", 360);
+  await expect(
+    page.locator(".sys-player--expanded .sys-player-ab-word").first(),
+  ).toBeVisible();
+  await expect(
+    page.locator(".sys-player--expanded .sys-player-ab-letter").first(),
+  ).toBeHidden();
+  await expect(
+    page.getByRole("button", { name: "Original", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Edited", exact: true }),
+  ).toBeVisible();
+});
+
+for (const level of [0, 6]) {
+  test(`System/Player A and B stay in order and apart in right-to-left at level ${level}`, async ({
+    page,
+  }) => {
+    const host = await wideBar(page, hostBar({}));
+    await page.evaluate(() => {
+      document.documentElement.dir = "rtl";
+    });
+    const seen = await host.evaluate(
+      (el, [fit, atLeast]) => {
+        el.dataset.fit = String(fit);
+        el.dataset.fitAtLeast = String(atLeast);
+        const [a, b] = Array.from(
+          el.querySelectorAll<HTMLElement>(".sys-player-ab button"),
+        ).map((button) => button.getBoundingClientRect());
+        const bar = el.getBoundingClientRect();
+        return {
+          aAtInlineStart: a.left > b.left,
+          apart: a.left >= b.right - 0.5,
+          inside: a.right <= bar.right + 0.5 && b.left >= bar.left - 0.5,
+        };
+      },
+      [level, FIT_AT_LEAST_BY_LEVEL[level]] as [number, string],
+    );
+    expect(seen).toEqual({ aAtInlineStart: true, apart: true, inside: true });
+  });
+}
+
+test("System/Player A and B are at least the touch target in words and in letters", async ({
+  browser,
+}) => {
+  const context = await pointerContext(browser, "coarse");
+  const page = await context.newPage();
+  const host = await wideBar(page, hostBar({}));
+  const sizes = await host.evaluate((el, atLeast) => {
+    const probe = document.createElement("div");
+    probe.style.blockSize = "var(--touch-min)";
+    document.body.append(probe);
+    const touch = probe.getBoundingClientRect().height;
+    probe.remove();
+    return [0, 5, 6].map((level) => {
+      el.dataset.fit = String(level);
+      el.dataset.fitAtLeast = atLeast[level] ?? "";
+      return {
+        level,
+        touch,
+        boxes: Array.from(el.querySelectorAll(".sys-player-ab button")).map(
+          (button) => {
+            const r = button.getBoundingClientRect();
+            return [r.width, r.height];
+          },
+        ),
+      };
+    });
+  }, FIT_AT_LEAST_BY_LEVEL);
+  await context.close();
+  for (const { level, touch, boxes } of sizes) {
+    expect(touch).toBeGreaterThanOrEqual(44);
+    expect(boxes).toHaveLength(2);
+    for (const [width, height] of boxes) {
+      expect(width, `level ${level} width`).toBeGreaterThanOrEqual(touch - 0.5);
+      expect(height, `level ${level} height`).toBeGreaterThanOrEqual(
+        touch - 0.5,
+      );
+    }
+  }
+});
+
 test("System/Player in a short frame the bar removes the skip buttons, A and B, Stop following and a host's Comment (#2576)", async ({
   page,
 }) => {
@@ -1815,8 +2097,8 @@ test("System/Player in a short frame the bar removes the skip buttons, A and B, 
   const names = [
     "Back 15 seconds",
     "Forward 15 seconds",
-    "A",
-    "B",
+    "Original",
+    "Edited",
     "Comment",
     "Stop following Rosa",
   ];
@@ -1930,7 +2212,12 @@ test("System/Player the expanded Player keeps the skip buttons and A and B in a 
 }) => {
   await open(page, "system-player--expanded", 360);
   await foldFrame(page);
-  for (const name of ["Back 15 seconds", "Forward 15 seconds", "A", "B"])
+  for (const name of [
+    "Back 15 seconds",
+    "Forward 15 seconds",
+    "Original",
+    "Edited",
+  ])
     await expect(page.getByRole("button", { name, exact: true })).toBeVisible();
 });
 
@@ -1938,9 +2225,9 @@ test("System/Player shows the compact Hear trigger on keyboard focus (#3998)", a
   page,
 }) => {
   const host = await phoneBar(page, BAR_STATES.followcuts, false);
-  await expect(host).toHaveAttribute("data-fit", /^[67]$/);
+  await expect(host).toHaveAttribute("data-fit", /^[78]$/);
   const trigger = host.getByRole("button", { name: "Hear options" });
-  const hearEdit = host.getByRole("button", { name: "B", exact: true });
+  const hearEdit = host.getByRole("button", { name: "Edited" });
   await expect(trigger).toHaveCSS("clip-path", "inset(50%)");
 
   await hearEdit.focus();
@@ -1965,7 +2252,7 @@ for (const triggerShape of ["visually hidden", "narrow and tall"] as const) {
     page,
   }) => {
     const host = await phoneBar(page, BAR_STATES.followcuts, false);
-    await expect(host).toHaveAttribute("data-fit", /^[67]$/);
+    await expect(host).toHaveAttribute("data-fit", /^[78]$/);
     const chevron = host.locator(".sys-player-hear-more");
     const hearGroup = host.locator(".sys-player-hear");
     if (triggerShape === "narrow and tall") {
@@ -1987,7 +2274,7 @@ for (const triggerShape of ["visually hidden", "narrow and tall"] as const) {
       ).toBeGreaterThan(24);
     }
     await host
-      .getByRole("button", { name: "B", exact: true })
+      .getByRole("button", { name: "Edited" })
       .click({ button: "right" });
     const panel = page.getByRole("menu", { name: "Hear" });
     await expect(panel).toBeVisible();

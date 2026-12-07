@@ -628,7 +628,8 @@ export const KEYMAP_COMMANDS: readonly KeymapCommand[] = [
     noRepeat: true,
     release: true,
     when: "editStage",
-    notes: "A with no suggestion selected: hold to hear the original",
+    notes:
+      "A with no suggestion selected: hold to hear the original (the Player's Original button)",
   },
   {
     id: "edit.hearAfter",

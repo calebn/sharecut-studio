@@ -661,22 +661,22 @@ describe("Player", () => {
       <Player {...base} onHearOriginal={onHearOriginal} />,
     );
     const pressed = () =>
-      ["A", "B"].map((name) =>
+      ["Original", "Edited"].map((name) =>
         screen.getByRole("button", { name }).getAttribute("aria-pressed"),
       );
     expect(screen.getByRole("group", { name: "Audition" })).toBeInTheDocument();
     expect(pressed()).toEqual(["false", "true"]);
-    await user.click(screen.getByRole("button", { name: "A" }));
+    await user.click(screen.getByRole("button", { name: "Original" }));
     expect(onHearOriginal).toHaveBeenLastCalledWith(true);
     rerender(<Player {...base} hearOriginal onHearOriginal={onHearOriginal} />);
     expect(pressed()).toEqual(["true", "false"]);
-    await user.click(screen.getByRole("button", { name: "B" }));
+    await user.click(screen.getByRole("button", { name: "Edited" }));
     expect(onHearOriginal).toHaveBeenLastCalledWith(false);
   });
 
   it("leaves A/B out for a guest", () => {
     render(<Player {...base} guest />);
-    expect(screen.queryByRole("button", { name: "A" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Original" })).toBeNull();
   });
 
   it("shows the audio error as a danger pill with Retry in both forms", async () => {
@@ -904,7 +904,7 @@ describe("Player", () => {
     it("hears the original on press and stays on after a quick release", () => {
       const onHearOriginal = vi.fn();
       render(<Player {...base} onHearOriginal={onHearOriginal} />);
-      const a = screen.getByRole("button", { name: "A" });
+      const a = screen.getByRole("button", { name: "Original" });
       press(a);
       expect(onHearOriginal).toHaveBeenLastCalledWith(true);
       releaseAfter(a, 20);
@@ -914,7 +914,7 @@ describe("Player", () => {
     it("goes back on release after a hold, and ignores the click that follows", () => {
       const onHearOriginal = vi.fn();
       render(<Player {...base} onHearOriginal={onHearOriginal} />);
-      const a = screen.getByRole("button", { name: "A" });
+      const a = screen.getByRole("button", { name: "Original" });
       press(a);
       releaseAfter(a, 600);
       expect(onHearOriginal.mock.calls).toEqual([[true], [false]]);
@@ -925,7 +925,7 @@ describe("Player", () => {
     it("leaves the original on when it was already on before the hold", () => {
       const onHearOriginal = vi.fn();
       render(<Player {...base} hearOriginal onHearOriginal={onHearOriginal} />);
-      const a = screen.getByRole("button", { name: "A" });
+      const a = screen.getByRole("button", { name: "Original" });
       press(a);
       releaseAfter(a, 600);
       expect(onHearOriginal).not.toHaveBeenCalled();
@@ -939,7 +939,7 @@ describe("Player", () => {
         (_name, interrupt) => {
           const onHearOriginal = vi.fn();
           render(<Player {...base} onHearOriginal={onHearOriginal} />);
-          const a = screen.getByRole("button", { name: "A" });
+          const a = screen.getByRole("button", { name: "Original" });
           press(a);
           act(() => {
             interrupt();
@@ -955,7 +955,7 @@ describe("Player", () => {
           render(
             <Player {...base} hearOriginal onHearOriginal={onHearOriginal} />,
           );
-          const a = screen.getByRole("button", { name: "A" });
+          const a = screen.getByRole("button", { name: "Original" });
           press(a);
           act(() => {
             interrupt();
@@ -970,7 +970,7 @@ describe("Player", () => {
         (_name, interrupt) => {
           const onHearOriginal = vi.fn();
           render(<Player {...base} onHearOriginal={onHearOriginal} />);
-          const a = screen.getByRole("button", { name: "A" });
+          const a = screen.getByRole("button", { name: "Original" });
           press(a);
           act(() => {
             interrupt();
@@ -984,7 +984,7 @@ describe("Player", () => {
       it("does not swallow an Enter click after an interrupted press", () => {
         const onHearOriginal = vi.fn();
         render(<Player {...base} onHearOriginal={onHearOriginal} />);
-        const a = screen.getByRole("button", { name: "A" });
+        const a = screen.getByRole("button", { name: "Original" });
         press(a);
         act(() => {
           pageInterrupts.blur();
@@ -997,7 +997,7 @@ describe("Player", () => {
       it("swallows the click right after an interrupt once, then the next click latches A", () => {
         const onHearOriginal = vi.fn();
         render(<Player {...base} onHearOriginal={onHearOriginal} />);
-        const a = screen.getByRole("button", { name: "A" });
+        const a = screen.getByRole("button", { name: "Original" });
         press(a);
         act(() => {
           pageInterrupts.blur();
@@ -1011,7 +1011,7 @@ describe("Player", () => {
       it("keeps the hold through a height-only resize", () => {
         const onHearOriginal = vi.fn();
         render(<Player {...base} onHearOriginal={onHearOriginal} />);
-        const a = screen.getByRole("button", { name: "A" });
+        const a = screen.getByRole("button", { name: "Original" });
         press(a);
         act(() => pageRotations.heightResize());
         expect(onHearOriginal.mock.calls).toEqual([[true]]);
@@ -1022,7 +1022,7 @@ describe("Player", () => {
       it("keeps the hold when the page becomes visible again", () => {
         const onHearOriginal = vi.fn();
         render(<Player {...base} onHearOriginal={onHearOriginal} />);
-        const a = screen.getByRole("button", { name: "A" });
+        const a = screen.getByRole("button", { name: "Original" });
         press(a);
         vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
         act(() => {
@@ -1036,7 +1036,7 @@ describe("Player", () => {
       it("a fresh hold works after an interrupt", () => {
         const onHearOriginal = vi.fn();
         render(<Player {...base} onHearOriginal={onHearOriginal} />);
-        const a = screen.getByRole("button", { name: "A" });
+        const a = screen.getByRole("button", { name: "Original" });
         press(a);
         act(() => {
           pageInterrupts.pagehide();
@@ -1056,7 +1056,7 @@ describe("Player", () => {
       it("leaves no interrupt listener behind after an interrupt or a release", () => {
         const signals = trackInterruptSignals();
         render(<Player {...base} onHearOriginal={vi.fn()} />);
-        const a = screen.getByRole("button", { name: "A" });
+        const a = screen.getByRole("button", { name: "Original" });
         press(a);
         expect(signals.live()).toBeGreaterThan(0);
         act(() => {
@@ -1107,48 +1107,68 @@ describe("Player", () => {
         <Player {...base} guest hearMenu={{ mode: "mix", onMode: vi.fn() }} />,
       );
       expect(screen.queryByRole("button", { name: "Hear options" })).toBeNull();
-      expect(screen.queryByRole("button", { name: "B" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Edited" })).toBeNull();
     });
 
     it("names the edit hear mode in B's title, preserves editMode while original is active, and falls back when omitted", () => {
       const onMode = vi.fn();
-      const { rerender } = render(<Player {...base} />);
-      expect(screen.getByRole("button", { name: "B" })).toHaveAttribute(
+      const { rerender } = render(<Player {...base} abKeys={{ b: "B" }} />);
+      expect(screen.getByRole("button", { name: "Edited" })).toHaveAttribute(
         "title",
         "Hear the edit (B)",
       );
-      rerender(<Player {...base} hearMenu={{ mode: "mix", onMode }} />);
-      expect(screen.getByRole("button", { name: "B" })).toHaveAttribute(
+      rerender(
+        <Player
+          {...base}
+          abKeys={{ b: "B" }}
+          hearMenu={{ mode: "mix", onMode }}
+        />,
+      );
+      expect(screen.getByRole("button", { name: "Edited" })).toHaveAttribute(
         "title",
         "Hear the edit — Full mix (B)",
       );
-      rerender(<Player {...base} hearMenu={{ mode: "edited", onMode }} />);
-      expect(screen.getByRole("button", { name: "B" })).toHaveAttribute(
+      rerender(
+        <Player
+          {...base}
+          abKeys={{ b: "B" }}
+          hearMenu={{ mode: "edited", onMode }}
+        />,
+      );
+      expect(screen.getByRole("button", { name: "Edited" })).toHaveAttribute(
         "title",
         "Hear the edit — Without mix processing (B)",
       );
       rerender(
         <Player
           {...base}
+          abKeys={{ b: "B" }}
           hearMenu={{ mode: "original", editMode: "edited", onMode }}
         />,
       );
-      expect(screen.getByRole("button", { name: "B" })).toHaveAttribute(
+      expect(screen.getByRole("button", { name: "Edited" })).toHaveAttribute(
         "title",
         "Hear the edit — Without mix processing (B)",
       );
       rerender(
         <Player
           {...base}
+          abKeys={{ b: "B" }}
           hearMenu={{ mode: "original", editMode: "mix", onMode }}
         />,
       );
-      expect(screen.getByRole("button", { name: "B" })).toHaveAttribute(
+      expect(screen.getByRole("button", { name: "Edited" })).toHaveAttribute(
         "title",
         "Hear the edit — Full mix (B)",
       );
-      rerender(<Player {...base} hearMenu={{ mode: "original", onMode }} />);
-      expect(screen.getByRole("button", { name: "B" })).toHaveAttribute(
+      rerender(
+        <Player
+          {...base}
+          abKeys={{ b: "B" }}
+          hearMenu={{ mode: "original", onMode }}
+        />,
+      );
+      expect(screen.getByRole("button", { name: "Edited" })).toHaveAttribute(
         "title",
         "Hear the edit (B)",
       );
@@ -1547,7 +1567,7 @@ describe("Player Solo pill", () => {
 
   it("makes room for the Solo pill at the last fit level: a fixed 44 px Hear chevron, a small clock and no gaps", () => {
     const rules = cssRules(systemCss()).filter((r) =>
-      r.selectors.some((x) => x.includes('[data-fit-at-least~="9"]')),
+      r.selectors.some((x) => x.includes('[data-fit-at-least~="10"]')),
     );
     const bodyOf = (target: RegExp) =>
       rules

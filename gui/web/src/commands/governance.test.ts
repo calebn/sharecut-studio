@@ -92,6 +92,8 @@ const KEYDOWN_LISTENER_ALLOWLIST = new Set([
 const ON_KEY_DOWN_ALLOWLIST = new Set([
   // Escape with focus inside the message card dismisses it.
   "ui/Toast.tsx",
+  "system/Player.tsx",
+  "stage/frame/PlayerBar.tsx",
   // Escape closes the online-sharing popover on a Link row, and nothing under it.
   "system/ReachGlyph.tsx",
   // The ARIA tablist pattern: arrows, Home and End move among the tabs.

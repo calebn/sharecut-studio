@@ -21,6 +21,7 @@ import { clearRegisteredCommands } from "../../commands/execute";
 import { executePointerCommand } from "../../commands/pointer";
 import { registerDawCommands } from "../../commands/register";
 import { useDawKeymapListener } from "../../keymap/listener";
+import { reviewHear } from "../../review/reviewHear";
 import { useDawStore } from "../../state/dawStore";
 import { expectNoA11yViolations } from "../../test/a11y";
 import {
@@ -66,7 +67,7 @@ describe("PlayerBar", () => {
   it("hears the original while A is held and goes back to the mode it left", async () => {
     useDawStore.setState({ auditionMode: "fx", editedAudition: "fx" });
     render(<PlayerBar />);
-    const a = screen.getByRole("button", { name: "A" });
+    const a = screen.getByRole("button", { name: "Original" });
     fireEvent.pointerDown(a, { button: 0 });
     await waitFor(() => expect(audition()).toBe("raw"));
     vi.spyOn(performance, "now").mockReturnValue(performance.now() + 600);
@@ -77,9 +78,9 @@ describe("PlayerBar", () => {
   it("latches the original on a quick press, and B goes back to the mix", async () => {
     const user = userEvent.setup();
     render(<PlayerBar />);
-    await user.click(screen.getByRole("button", { name: "A" }));
+    await user.click(screen.getByRole("button", { name: "Original" }));
     await waitFor(() => expect(audition()).toBe("raw"));
-    await user.click(screen.getByRole("button", { name: "B" }));
+    await user.click(screen.getByRole("button", { name: "Edited" }));
     await waitFor(() => expect(audition()).toBe("mix"));
   });
 
@@ -94,7 +95,7 @@ describe("PlayerBar", () => {
     await waitFor(() => expect(audition()).toBe("fx"));
     await pick("Original");
     await waitFor(() => expect(audition()).toBe("raw"));
-    await user.click(screen.getByRole("button", { name: "B" }));
+    await user.click(screen.getByRole("button", { name: "Edited" }));
     await waitFor(() => expect(audition()).toBe("fx"));
   });
 
@@ -111,12 +112,15 @@ describe("PlayerBar", () => {
   });
 
   it("keeps the chosen B mix mode in B's title while A is active", async () => {
+    useDawStore.setState({ stage: "review" });
+    reviewHear.publish({ canHear: true, hear: () => undefined });
+    onTestFinished(() => reviewHear.clear());
     const user = userEvent.setup();
     render(<PlayerBar />);
-    const bButton = () => screen.getByRole("button", { name: "B" });
+    const bButton = () => screen.getByRole("button", { name: "Edited" });
 
     expect(bButton()).toHaveAttribute("title", "Hear the edit — Full mix (B)");
-    await user.click(screen.getByRole("button", { name: "A" }));
+    await user.click(screen.getByRole("button", { name: "Original" }));
     await waitFor(() => expect(audition()).toBe("raw"));
     expect(bButton()).toHaveAttribute("title", "Hear the edit — Full mix (B)");
 
@@ -132,7 +136,7 @@ describe("PlayerBar", () => {
       "Hear the edit — Without mix processing (B)",
     );
 
-    await user.click(screen.getByRole("button", { name: "A" }));
+    await user.click(screen.getByRole("button", { name: "Original" }));
     await waitFor(() => expect(audition()).toBe("raw"));
     expect(bButton()).toHaveAttribute(
       "title",
@@ -658,5 +662,59 @@ describe("PlayerBar", () => {
         "aria-disabled",
       );
     });
+  });
+});
+
+describe("PlayerBar A and B keys on Review", () => {
+  const hear = vi.fn();
+  beforeEach(() => {
+    hear.mockClear();
+    useDawStore.setState({ stage: "review" });
+  });
+  afterEach(() => reviewHear.clear());
+
+  it.each([
+    ["a", "Original", "A"],
+    ["b", "Edited", "B"],
+  ] as const)("sends %s pressed on %s to the stage", (key, name, side) => {
+    reviewHear.publish({ canHear: true, hear });
+    render(<PlayerBar />);
+    const button = screen.getByRole("button", { name });
+    const allowed = fireEvent.keyDown(button, { key });
+    expect(hear).toHaveBeenCalledWith(side);
+    expect(allowed).toBe(false);
+  });
+
+  it("leaves the key alone when the stage cannot hear a side", () => {
+    reviewHear.publish({ canHear: false, hear });
+    render(<PlayerBar />);
+    const allowed = fireEvent.keyDown(
+      screen.getByRole("button", { name: "Original" }),
+      { key: "a" },
+    );
+    expect(hear).not.toHaveBeenCalled();
+    expect(allowed).toBe(true);
+  });
+
+  it("leaves a chord with a modifier alone", () => {
+    reviewHear.publish({ canHear: true, hear });
+    render(<PlayerBar />);
+    fireEvent.keyDown(screen.getByRole("button", { name: "Original" }), {
+      key: "a",
+      ctrlKey: true,
+    });
+    expect(hear).not.toHaveBeenCalled();
+  });
+
+  it("also works on the expanded Player", async () => {
+    reviewHear.publish({ canHear: true, hear });
+    render(<PlayerBar />);
+    await userEvent.click(
+      screen.getByRole("button", { name: /Expand player/ }),
+    );
+    fireEvent.keyDown(screen.getByRole("button", { name: "Edited" }), {
+      key: "b",
+    });
+    expect(hear).toHaveBeenCalledWith("B");
   });
 });
