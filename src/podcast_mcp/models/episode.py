@@ -935,7 +935,8 @@ class AnchorBefore(BaseModel):
     ``start``/``end`` are the pre-cut times relative to the cut start. ``post_start`` and
     ``post_end`` are where the cut left it, None for ``post_start`` when it was dropped.
     ``comment`` or ``chapter`` holds the pre-cut object (times relative to the cut) so a
-    dropped anchor can return.
+    dropped anchor can return. A chapter the collapse dropped outside the cut also keeps
+    ``track_id`` and ``source``, the dialogue audio it sat on, so it returns with that audio.
     """
 
     kind: Literal["comment", "chapter"]
@@ -947,6 +948,8 @@ class AnchorBefore(BaseModel):
     post_end: float | None = None
     comment: TimelineComment | None = None
     chapter: ChapterMarker | None = None
+    track_id: str | None = None
+    source: SourceEdge | None = None
 
 
 class ReinsertClips(BaseModel):

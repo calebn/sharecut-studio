@@ -1875,7 +1875,7 @@ def test_own_lane_skips_the_chapter_when_its_second_is_held_and_reports_it(
     assert (report["chapter_added"], report["chapter_skipped"]) == (None, skip)
     dry_plain = _insert(project, segment.id, 2.0, "--own-lane", "--dry-run")
     assert dry_plain.exit_code == 0, dry_plain.output
-    assert skip in dry_plain.output.splitlines()
+    assert f"{skip}." in dry_plain.output.splitlines()
     mcp_dry = _mcp_insert(project, segment.id, 2.0, dry_run=True, placement="own_lane")
     assert (mcp_dry["chapter_added"], mcp_dry["chapter_skipped"]) == (None, skip)
 
@@ -1884,7 +1884,7 @@ def test_own_lane_skips_the_chapter_when_its_second_is_held_and_reports_it(
     assert json.loads(applied.output)["chapter_skipped"] == skip
     plain = _insert(project, segment.id, 2.0, "--own-lane")
     assert plain.exit_code == 0, plain.output
-    assert skip in plain.output.splitlines()
+    assert f"{skip}." in plain.output.splitlines()
     assert _mcp_insert(project, segment.id, 2.0, placement="own_lane")["chapter_skipped"] == skip
 
     assert _chapter_list(project) == [(2.3, "Intro"), (6.0, "Later")]

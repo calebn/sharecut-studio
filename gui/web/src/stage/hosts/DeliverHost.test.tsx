@@ -385,6 +385,7 @@ describe("Deliver host write-back through the command queue", () => {
   it.each([
     ["Late already starts at 5:00", "chapter_time_taken"],
     ["A chapter needs a title", "chapter_title_required"],
+    ["chapter time must be at most 1e12 seconds", "invalid_chapter"],
   ])(
     "says a chapter refusal (%s) and shows the saved chapters again",
     async (message, code) => {
@@ -439,28 +440,22 @@ describe("Deliver host write-back through the command queue", () => {
     );
   });
 
-  it.each([
-    ["an invalid chapter", new ApiError("boom", "invalid_chapter", 400)],
-    ["a conflict", new ApiError("boom", null, 409)],
-  ])(
-    "leaves %s to the unsaved banner and does not say its text",
-    async (_name, failure) => {
-      refuseChapters("AddChapter", failure);
-      const { said, stop } = listen();
-      try {
-        render(<DeliverStage />);
-        await userEvent.click(
-          screen.getByRole("button", { name: /Add at playhead/ }),
-        );
-        expect(await screen.findByRole("alert")).toHaveTextContent(
-          "Could not save your changes",
-        );
-        expect(said).not.toContain("boom");
-      } finally {
-        stop();
-      }
-    },
-  );
+  it("leaves a conflict to the unsaved banner and does not say its text", async () => {
+    refuseChapters("AddChapter", new ApiError("boom", null, 409));
+    const { said, stop } = listen();
+    try {
+      render(<DeliverStage />);
+      await userEvent.click(
+        screen.getByRole("button", { name: /Add at playhead/ }),
+      );
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "Could not save your changes",
+      );
+      expect(said).not.toContain("boom");
+    } finally {
+      stop();
+    }
+  });
 
   it("retitles a chapter in one command, not one per key", async () => {
     render(<DeliverStage />);

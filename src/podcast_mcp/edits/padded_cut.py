@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import replace
 
 from podcast_mcp.edits.chapter_rules import collapse_shared_seconds
@@ -9,7 +10,13 @@ from podcast_mcp.edits.timeline_ops import RippledSpan
 from podcast_mcp.models import EpisodeProject
 
 
-def settle_padded_cut(project: EpisodeProject, span: RippledSpan, pad: PadEdges) -> RippledSpan:
+def settle_padded_cut(
+    project: EpisodeProject, spans: Sequence[RippledSpan], pad: PadEdges
+) -> list[RippledSpan]:
+    return [_settle(project, spans[0], pad), *spans[1:]]
+
+
+def _settle(project: EpisodeProject, span: RippledSpan, pad: PadEdges) -> RippledSpan:
     pad_start = span.start + pad.pad.offset_from_seam
     cut = chapter_fates_for_cut(span.chapters_before, span.start, span.end, collapse=False)
     landed = [None if t is None else start_after_insert(t, pad_start, pad.pad.sec) for t in cut]
@@ -29,7 +36,9 @@ def settle_padded_cut(project: EpisodeProject, span: RippledSpan, pad: PadEdges)
                 "edges": [*span.inverse.edges, *pad.edges],
                 "anchors": [
                     *(a for a in span.inverse.anchors if a.kind == "comment"),
-                    *chapter_anchors(span.chapters_before, span.start, span.end, fates),
+                    *chapter_anchors(
+                        project, span.chapters_before, span.start, span.end, fates, landed
+                    ),
                 ],
             }
         ),

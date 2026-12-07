@@ -515,7 +515,7 @@ def test_backward_compat_project_store_loads_legacy_decisions_without_proposal_f
     project_path.write_text(json.dumps(raw, indent=2), encoding="utf-8")
 
     loaded = ProjectStore(project_path).load()
-    assert loaded.version == "2.11"
+    assert loaded.version == "2.12"
     (dec,) = loaded.edit_decisions
     assert dec.id == "old_cut"
     assert dec.chapter_proposal is None

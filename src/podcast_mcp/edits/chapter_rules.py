@@ -70,7 +70,7 @@ def collapse_shared_seconds(
 ) -> set[int]:
     moved = {index: at for index, at in enumerate(after) if at is not None}
     groups: dict[int, list[int]] = {}
-    for index, at in moved.items():
+    for index, at in sorted(moved.items(), key=lambda item: (before[item[0]].time, item[0])):
         groups.setdefault(chapter_second(at), []).append(index)
     drop: set[int] = set()
     for group in groups.values():

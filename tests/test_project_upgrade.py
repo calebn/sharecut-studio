@@ -9,7 +9,13 @@ import pytest
 from typer.testing import CliRunner
 
 from podcast_mcp.cli.main import app
-from podcast_mcp.models import EditDecision, EditDecisionType, load_project, save_project
+from podcast_mcp.models import (
+    AnchorBefore,
+    EditDecision,
+    EditDecisionType,
+    load_project,
+    save_project,
+)
 from podcast_mcp.models.project_format import SUPPORTED_PROJECT_VERSION
 from podcast_mcp.project import upgrade
 from podcast_mcp.project.store import WriteGrantKind, read_history_index, write_grant
@@ -42,11 +48,11 @@ def synthetic_old(tmp_path: Path, version: str = "2.0") -> Path:
 
 def test_the_project_version_is_2_9_everywhere() -> None:
     schema = json.loads((ROOT / "schemas/episode.project.schema.json").read_text(encoding="utf-8"))
-    assert SUPPORTED_PROJECT_VERSION == "2.11"
-    assert schema["properties"]["version"]["const"] == "2.11"
+    assert SUPPORTED_PROJECT_VERSION == "2.12"
+    assert schema["properties"]["version"]["const"] == "2.12"
     fields = schema["$defs"]["TimelineSection"]["properties"]["join_fade_max_ms"]
     assert (fields["minimum"], fields["maximum"]) == (0, 200)
-    assert load_project(DEVELOPMENT / PROJECT).version == "2.11"
+    assert load_project(DEVELOPMENT / PROJECT).version == "2.12"
 
 
 def test_ordinary_loading_opens_the_old_version_in_memory_and_leaves_the_file(
@@ -54,7 +60,7 @@ def test_ordinary_loading_opens_the_old_version_in_memory_and_leaves_the_file(
 ) -> None:
     source = synthetic_old(tmp_path)
     before = (source / PROJECT).read_bytes()
-    assert load_project(source / PROJECT).version == "2.11"
+    assert load_project(source / PROJECT).version == "2.12"
     assert (source / PROJECT).read_bytes() == before
 
 
@@ -88,13 +94,13 @@ def test_the_cli_upgrades_a_2_0_workspace_and_leaves_the_source_alone(tmp_path: 
     assert json.loads(result.output) == {
         "project": str(output.resolve() / PROJECT),
         "from_version": "2.0",
-        "to_version": "2.11",
+        "to_version": "2.12",
     }
     assert compat.inventory(source, ignore_locks=True) == before
 
     upgraded = load_project(output / PROJECT)
     current = load_project(DEVELOPMENT / PROJECT)
-    assert upgraded.version == "2.11"
+    assert upgraded.version == "2.12"
     assert upgraded.timeline.join_fade_max_ms is None
     assert (
         "join_fade_max_ms"
@@ -115,7 +121,7 @@ def test_an_upgrade_rewrites_the_version_and_adds_no_value(tmp_path: Path) -> No
     output = tmp_path / "out"
     upgrade_workspace(source / PROJECT, output)
     written = json.loads((output / PROJECT).read_text(encoding="utf-8"))
-    assert written["version"] == "2.11"
+    assert written["version"] == "2.12"
     assert "join_fade_max_ms" not in written["timeline"]
     assert json.loads((source / PROJECT).read_text(encoding="utf-8"))["version"] == "2.0"
     assert load_project(output / PROJECT).timeline.join_fade_max_ms is None
@@ -135,10 +141,10 @@ def test_the_frozen_v0_1_2_release_upgrades_to_2_7_with_history_and_media_intact
 
     output = tmp_path / "upgraded"
     result = upgrade_workspace(frozen / PROJECT, output)
-    assert (result.from_version, result.to_version) == ("2.0", "2.11")
+    assert (result.from_version, result.to_version) == ("2.0", "2.12")
 
     written = json.loads((output / PROJECT).read_text(encoding="utf-8"))
-    assert written["version"] == "2.11"
+    assert written["version"] == "2.12"
     assert "join_fade_max_ms" not in written["timeline"]
     assert {key: value for key, value in written.items() if key != "version"} == {
         key: value for key, value in old.items() if key != "version"
@@ -202,7 +208,7 @@ def test_an_upgrade_copies_no_export_marker_even_while_an_export_holds_one() -> 
 
 @pytest.mark.parametrize(
     ("version", "code"),
-    [("2.11", "upgrade_not_needed"), ("1.0", "upgrade_unsupported_version")],
+    [("2.12", "upgrade_not_needed"), ("1.0", "upgrade_unsupported_version")],
 )
 def test_versions_that_cannot_be_upgraded_publish_nothing(tmp_path: Path, version, code) -> None:
     source = synthetic_old(tmp_path, version)
@@ -276,7 +282,7 @@ def test_the_source_must_be_a_project_file(tmp_path: Path) -> None:
     assert unreadable.value.code == "upgrade_source_invalid"
 
 
-@pytest.mark.parametrize("version", ["2.12", "3.0"])
+@pytest.mark.parametrize("version", ["2.13", "3.0"])
 def test_upgrading_a_newer_project_says_to_update_the_app(tmp_path: Path, version) -> None:
     source = synthetic_old(tmp_path, version)
     with pytest.raises(CodedValueError, match="Update the app") as refusal:
@@ -303,7 +309,7 @@ def test_a_2_1_project_upgrades_to_2_5_and_a_transcript_records_no_language(
     (source / PROJECT).write_text(json.dumps(document, indent=2), encoding="utf-8")
     output = tmp_path / "out"
     result = upgrade_workspace(source / PROJECT, output)
-    assert (result.from_version, result.to_version) == ("2.1", "2.11")
+    assert (result.from_version, result.to_version) == ("2.1", "2.12")
     upgraded = load_project(output / PROJECT)
     assert [(t.track_id, t.asr_language, t.words[0].text) for t in upgraded.transcripts] == [
         ("host", None, "hi")
@@ -316,8 +322,8 @@ def test_a_2_2_project_upgrades_to_2_5_and_its_history_entries_have_no_author(
     source = synthetic_old(tmp_path, "2.2")
     output = tmp_path / "out"
     result = upgrade_workspace(source / PROJECT, output)
-    assert (result.from_version, result.to_version) == ("2.2", "2.11")
-    assert json.loads((output / PROJECT).read_text(encoding="utf-8"))["version"] == "2.11"
+    assert (result.from_version, result.to_version) == ("2.2", "2.12")
+    assert json.loads((output / PROJECT).read_text(encoding="utf-8"))["version"] == "2.12"
     index = read_history_index(output / "history" / "index.json")
     assert index is not None
     assert [(e.label, e.author, e.undone_by) for e in index.entries] == [
@@ -334,7 +340,7 @@ def test_the_frozen_v0_1_2_history_opens_through_the_loader_without_authors(
     frozen = tmp_path / "frozen"
     shutil.copytree(release.directory(ROOT), frozen)
     project = load_project(frozen / PROJECT)
-    assert project.version == "2.11"
+    assert project.version == "2.12"
     index = read_history_index(frozen / "history" / "index.json")
     assert index is not None
     assert len(index.entries) == 6
@@ -347,7 +353,7 @@ def test_a_2_2_project_opens_through_plain_load_at_2_5_with_authorless_history(
     source = synthetic_old(tmp_path, "2.2")
     before = (source / PROJECT).read_bytes()
     project = load_project(source / PROJECT)
-    assert project.version == "2.11"
+    assert project.version == "2.12"
     assert (source / PROJECT).read_bytes() == before
     assert [(e.label, e.author, e.undone_by) for e in project.history.entries] == [
         ("Development state 0", None, None),
@@ -390,12 +396,12 @@ def test_a_v0_1_2_pending_padded_cut_opens_unbound_and_is_written_at_the_new_ver
     project = load_project(path)
 
     assert path.read_bytes() == before
-    assert project.version == "2.11"
+    assert project.version == "2.12"
     (cut,) = project.edit_decisions
     assert (cut.id, cut.replace_gap_sec, cut.bound_pad) == ("um", 0.2, None)
     save_project(project)
     written = json.loads(path.read_text(encoding="utf-8"))
-    assert written["version"] == "2.11"
+    assert written["version"] == "2.12"
     assert written["editorial"]["edit_decisions"][0]["bound_pad"] is None
     assert load_project(path).edit_decisions[0].bound_pad is None
 
@@ -423,30 +429,30 @@ def test_a_2_5_project_opens_at_2_8_and_accepts_new_auto_edit_inverses(tmp_path:
     source = synthetic_old(tmp_path, "2.5")
     before = (source / PROJECT).read_bytes()
     project = load_project(source / PROJECT)
-    assert project.version == "2.11"
+    assert project.version == "2.12"
     assert (source / PROJECT).read_bytes() == before
     save_project(project)
-    assert json.loads((source / PROJECT).read_text(encoding="utf-8"))["version"] == "2.11"
+    assert json.loads((source / PROJECT).read_text(encoding="utf-8"))["version"] == "2.12"
 
 
 def test_a_2_6_project_opens_at_2_8_and_accepts_rejoin_split_inverses(tmp_path: Path) -> None:
     source = synthetic_old(tmp_path, "2.6")
     before = (source / PROJECT).read_bytes()
     project = load_project(source / PROJECT)
-    assert project.version == "2.11"
+    assert project.version == "2.12"
     assert (source / PROJECT).read_bytes() == before
     save_project(project)
-    assert json.loads((source / PROJECT).read_text(encoding="utf-8"))["version"] == "2.11"
+    assert json.loads((source / PROJECT).read_text(encoding="utf-8"))["version"] == "2.12"
 
 
 def test_a_2_7_project_opens_at_2_8_and_accepts_pending_op_proposals(tmp_path: Path) -> None:
     source = synthetic_old(tmp_path, "2.7")
     before = (source / PROJECT).read_bytes()
     project = load_project(source / PROJECT)
-    assert project.version == "2.11"
+    assert project.version == "2.12"
     assert (source / PROJECT).read_bytes() == before
     save_project(project)
-    assert json.loads((source / PROJECT).read_text(encoding="utf-8"))["version"] == "2.11"
+    assert json.loads((source / PROJECT).read_text(encoding="utf-8"))["version"] == "2.12"
 
 
 def test_2_8_tracks_and_history_open_with_automatic_extraction_enabled(tmp_path: Path) -> None:
@@ -454,12 +460,12 @@ def test_2_8_tracks_and_history_open_with_automatic_extraction_enabled(tmp_path:
     path = source / PROJECT
     before = path.read_bytes()
     project = load_project(path)
-    assert project.version == "2.11"
+    assert project.version == "2.12"
     assert all(not track.room_tone_auto_extract_disabled for track in project.tracks)
     assert path.read_bytes() == before
     save_project(project)
     payload = json.loads(path.read_text())
-    assert payload["version"] == "2.11"
+    assert payload["version"] == "2.12"
     assert all("room_tone_auto_extract_disabled" not in t for t in payload["timeline"]["tracks"])
 
 
@@ -468,11 +474,11 @@ def test_2_9_words_open_at_2_10_without_segment_confidence_bloat(tmp_path: Path)
     path = source / PROJECT
     before = path.read_bytes()
     project = load_project(path)
-    assert project.version == "2.11"
+    assert project.version == "2.12"
     assert path.read_bytes() == before
     save_project(project)
     payload = json.loads(path.read_text(encoding="utf-8"))
-    assert payload["version"] == "2.11"
+    assert payload["version"] == "2.12"
 
 
 def test_2_10_edits_open_at_2_11_without_triage_metadata_bloat(tmp_path: Path) -> None:
@@ -480,14 +486,14 @@ def test_2_10_edits_open_at_2_11_without_triage_metadata_bloat(tmp_path: Path) -
     path = source / PROJECT
     before = path.read_bytes()
     project = load_project(path)
-    assert project.version == "2.11"
+    assert project.version == "2.12"
     assert all(
         e.triage_rationale is None and e.triage_source is None for e in project.edit_decisions
     )
     assert path.read_bytes() == before
     save_project(project)
     payload = json.loads(path.read_text(encoding="utf-8"))
-    assert payload["version"] == "2.11"
+    assert payload["version"] == "2.12"
     assert all(
         "triage_rationale" not in e and "triage_source" not in e
         for e in payload["editorial"]["edit_decisions"]
@@ -496,3 +502,13 @@ def test_2_10_edits_open_at_2_11_without_triage_metadata_bloat(tmp_path: Path) -
         "triage_rationale" not in r and "triage_source" not in r
         for r in payload["editorial"]["edit_log"]
     )
+
+
+def test_2_11_projects_open_at_2_12_and_old_anchors_have_no_audio(tmp_path: Path) -> None:
+    source = synthetic_old(tmp_path, "2.11")
+    path = source / PROJECT
+    before = path.read_bytes()
+    assert load_project(path).version == "2.12"
+    assert path.read_bytes() == before
+    old = AnchorBefore.model_validate({"kind": "chapter", "index": 0, "start": -0.6})
+    assert (old.track_id, old.source) == (None, None)

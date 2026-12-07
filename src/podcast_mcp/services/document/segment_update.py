@@ -177,15 +177,9 @@ def _check_clip(
         or _has_dependencies(project, clip)
     ):
         _unsupported("This inserted clip or its track has changed. Keep the inserted audio.")
-    title = chapter_title(old.chapter_title or "")
-    chapters = project.editorial.chapters
     if (
-        title
-        and not any(
-            marker.time == clip.timeline_start and chapter_title(marker.title) == title
-            for marker in chapters
-        )
-        and chapter_in_second(chapters, clip.timeline_start) is None
+        chapter_title(old.chapter_title or "")
+        and chapter_in_second(project.editorial.chapters, clip.timeline_start) is None
     ):
         _unsupported("The segment's chapter has changed. Keep the inserted audio.")
     if any(

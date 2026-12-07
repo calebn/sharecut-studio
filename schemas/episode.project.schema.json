@@ -5,7 +5,7 @@
   "type": "object",
   "required": ["version", "meta", "timeline", "editorial", "transcripts", "mix", "render"],
   "properties": {
-    "version": { "const": "2.11" },
+    "version": { "const": "2.12" },
     "meta": { "$ref": "#/$defs/ProjectMeta" },
     "sources": { "type": "array", "items": { "$ref": "#/$defs/SourceRecording" } },
     "timeline": { "$ref": "#/$defs/TimelineSection" },
@@ -890,6 +890,11 @@
         },
         "chapter": {
           "oneOf": [{ "$ref": "#/$defs/ChapterMarker" }, { "type": "null" }],
+          "default": null
+        },
+        "track_id": { "type": ["string", "null"], "default": null },
+        "source": {
+          "oneOf": [{ "$ref": "#/$defs/SourceEdge" }, { "type": "null" }],
           "default": null
         }
       }

@@ -9,14 +9,22 @@ from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits import cut_application
 from podcast_mcp.edits.chapters import add_chapter
 from podcast_mcp.edits.comment_remap import remap_review_anchors_for_replace
-from podcast_mcp.edits.reinsert import capture_anchors
+from podcast_mcp.edits.padded_cut import settle_padded_cut
+from podcast_mcp.edits.reinsert import PadEdges, capture_anchors, pad_record
+from podcast_mcp.edits.ripple import RippleRemoval
 from podcast_mcp.edits.segment_insert import SegmentAudio, insert_segment
 from podcast_mcp.edits.session_gap import open_session_gap
-from podcast_mcp.edits.timeline_ops import insert_gap, move_segment
+from podcast_mcp.edits.timeline_ops import (
+    RippledSpan,
+    _write_ripple_delete,
+    insert_gap,
+    move_segment,
+)
 from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.models import (
     ChapterMarker,
     EpisodeProject,
+    SourceEdge,
     TrackRole,
     load_project,
     save_project,
@@ -273,12 +281,14 @@ def test_capture_anchors_includes_a_collapse_dropped_chapter_outside_the_window(
     tmp_path, monkeypatch
 ):
     chapters = _marks((10.0, "A"), (30.1, "B"))
-    [anchor] = capture_anchors([], chapters, 10.6, 30.0)
+    project = build(tmp_path, length=LONG)
+    [anchor] = capture_anchors(project, [], chapters, 10.6, 30.0)
     assert (anchor.kind, anchor.index, anchor.post_start) == ("chapter", 0, None)
     assert anchor.start == pytest.approx(-0.6)
     assert anchor.chapter is not None
     assert anchor.chapter.time == pytest.approx(-0.6)
-    assert capture_anchors([], chapters, 10.6, 30.0, collapse=False) == []
+    assert (anchor.track_id, anchor.source) == ("host", SourceEdge(source_id=None, sec=10.0))
+    assert capture_anchors(project, [], chapters, 10.6, 30.0, collapse=False) == []
 
     ws = _ws(tmp_path, monkeypatch, chapters)
     _cut(ws, 10.6, 30.0)
@@ -300,12 +310,31 @@ def test_a_chapter_inside_the_cut_is_still_dropped_and_restored(tmp_path, monkey
     assert _rows(load_project(ws.path)) == _approx([(5.0, "A"), (20.0, "X"), (35.0, "B")])
 
 
-def test_revert_after_a_later_cut_moved_the_seam_near_zero_clamps_to_zero(tmp_path, monkeypatch):
+def test_a_dropped_chapter_whose_audio_a_later_cut_took_returns_with_that_cut(
+    tmp_path, monkeypatch
+):
     ws = _ws(tmp_path, monkeypatch, _marks((0.0, "A"), (30.1, "B")))
     _cut(ws, 0.5, 30.0)
     assert _rows(ws.project) == _approx([(0.6, "B")])
-    [first] = [record.id for record in ws.project.editorial.edit_log]
+    (first,) = [record.id for record in ws.project.editorial.edit_log]
     _cut(ws, 0.0, 0.2)
+    _revert(ws, [first])
+    assert _rows(load_project(ws.path)) == _approx([(29.9, "B")])
+    [second] = [record.id for record in ws.project.editorial.edit_log]
+    _revert(ws, [second])
+    assert _rows(load_project(ws.path)) == _approx([(0.0, "A"), (30.1, "B")])
+
+
+def test_revert_of_a_dropped_chapter_off_the_audio_clamps_to_zero(tmp_path, monkeypatch):
+    project = build(tmp_path, layout="hole-left", length=12.0)
+    project.editorial.chapters = _marks((0.98, "A"), (1.95, "B"))
+    ws = workspace(project, monkeypatch, tmp_path, pad_mode="silence")
+    _cut(ws, 1.0, 1.9)
+    assert [title for _, title in _rows(ws.project)] == ["B"]
+    [first] = [record.id for record in ws.project.editorial.edit_log]
+    [anchor] = [a for a in ws.project.editorial.edit_log[0].inverse.anchors if a.kind == "chapter"]
+    assert anchor.source is None
+    _cut(ws, 0.0, 0.99)
     _revert(ws, [first])
     restored = load_project(ws.path)
     assert restored.editorial.chapters[0].title == "A"
@@ -369,9 +398,9 @@ def test_pad_follows_exactly_when_a_pad_is_laid(tmp_path, monkeypatch, gap):
     calls: list[float] = []
     settle = cut_application.settle_padded_cut
 
-    def spy(project, span, pad):
+    def spy(project, spans, pad):
         calls.append(pad.pad.sec)
-        return settle(project, span, pad)
+        return settle(project, spans, pad)
 
     monkeypatch.setattr(cut_application, "settle_padded_cut", spy)
     assert EditService(ws).approve(["c"]) == 1
@@ -385,3 +414,119 @@ def test_a_cut_on_a_project_with_a_huge_legacy_chapter_does_not_raise(tmp_path, 
     _cut(ws, 1.0, 2.0)
     ws.mutate("before add", "after add", lambda p: add_chapter(p, 20.0, "Z"))
     assert [title for _, title in _rows(load_project(ws.path))] == ["A", "Z", "Far"]
+
+
+IMAGE = "https://example.com/a.png"
+
+
+def _exact(project: EpisodeProject) -> list[tuple[object, str, str | None]]:
+    return [(c.time, c.title, c.image_url) for c in project.editorial.chapters]
+
+
+def _expected(first: float, second: float = 30.1) -> list[tuple[object, str, str | None]]:
+    return [
+        (pytest.approx(first, abs=1e-9), "A", IMAGE),
+        (pytest.approx(second, abs=1e-9), "B", None),
+    ]
+
+
+@pytest.mark.parametrize("first", [10.0, 9.9])
+def test_revert_after_a_gap_between_a_dropped_chapter_and_the_seam_is_exact(
+    tmp_path, monkeypatch, first
+):
+    ws = _ws(tmp_path, monkeypatch, _marks((first, "A", IMAGE), (30.1, "B")))
+    _cut(ws, 10.6, 30.0)
+    [record] = ws.project.editorial.edit_log
+    ws.mutate(
+        "before gap",
+        "after gap",
+        lambda p: insert_gap(p, 10.3, 5.0, defaults=load_defaults(), shift_anchors=True),
+    )
+    _revert(ws, [record.id])
+    assert _exact(load_project(ws.path)) == _expected(first, 35.1)
+
+
+@pytest.mark.parametrize("first", [10.0, 9.9])
+@pytest.mark.parametrize("order", ["first-then-second", "second-then-first", "together"])
+def test_revert_after_a_later_cut_took_a_dropped_chapters_audio_is_exact(
+    tmp_path, monkeypatch, first, order
+):
+    ws = _ws(tmp_path, monkeypatch, _marks((first, "A", IMAGE), (30.1, "B")))
+    _cut(ws, 10.6, 30.0)
+    _cut(ws, 9.5, 10.5)
+    ids = [record.id for record in ws.project.editorial.edit_log]
+    if order == "together":
+        _revert(ws, ids)
+    else:
+        for record_id in ids if order == "first-then-second" else ids[::-1]:
+            _revert(ws, [record_id])
+    restored = load_project(ws.path)
+    assert _exact(restored) == _expected(first)
+    assert restored.editorial.edit_log == []
+
+
+def test_revert_puts_a_dropped_chapter_after_the_window_back_on_its_audio(tmp_path, monkeypatch):
+    ws = _ws(tmp_path, monkeypatch, _marks((10.0, "A"), (30.1, "B"), (30.5, "C")))
+    _cut(ws, 10.3, 30.0)
+    [record] = ws.project.editorial.edit_log
+    ws.mutate(
+        "before gap",
+        "after gap",
+        lambda p: insert_gap(p, 10.35, 5.0, defaults=load_defaults(), shift_anchors=True),
+    )
+    _revert(ws, [record.id])
+    assert _rows(load_project(ws.path)) == _approx([(10.0, "A"), (35.1, "B"), (35.5, "C")])
+
+
+def test_a_reloaded_project_with_unsorted_chapters_collapses_like_a_sorted_one(
+    tmp_path, monkeypatch
+):
+    ws = _ws(tmp_path, monkeypatch, _marks((30.1, "B"), (10.0, "A")))
+    assert _rows(load_project(ws.path)) == [(30.1, "B"), (10.0, "A")]
+    _cut(ws, 10.6, 30.0)
+    assert _rows(load_project(ws.path)) == _approx([(10.7, "B")])
+
+
+def test_a_pad_off_the_seam_decides_the_collapse_from_where_it_opened(tmp_path, monkeypatch):
+    project = build(tmp_path, layout="hole-left", length=12.0)
+    project.editorial.chapters = _marks((0.97, "A"), (2.0, "B"))
+    project.edit_decisions = [cut("c", 1.0, 1.9, gap=1.0)]
+    ws = workspace(project, monkeypatch, tmp_path, pad_mode="silence")
+    assert EditService(ws).approve(["c"]) == 1
+    [record] = ws.project.editorial.edit_log
+    assert record.inverse is not None and record.inverse.pad is not None
+    assert record.inverse.pad.offset_from_seam == pytest.approx(-0.05)
+    assert _rows(ws.project) == _approx([(2.1, "B")])
+    _revert(ws, [record.id])
+    assert _rows(load_project(ws.path)) == _approx([(0.97, "A"), (2.0, "B")])
+
+
+def test_revert_of_a_pad_off_the_seam_puts_back_the_fades_at_the_pad_edges(tmp_path, monkeypatch):
+    project = build(tmp_path, layout="hole-right", length=12.0)
+    project.edit_decisions = [cut("c", 1.0, 1.9, gap=0.25)]
+    ws = workspace(project, monkeypatch, tmp_path, pad_mode="silence")
+    assert EditService(ws).approve(["c"]) == 1
+    padded = {c.id: c for c in ws.project.clips}
+    assert (padded["extra-b"].fade_out_ms, padded["extra-c"].fade_in_ms) != (0, 0)
+    [record] = ws.project.editorial.edit_log
+    _revert(ws, [record.id])
+    restored = {c.id: c for c in load_project(ws.path).clips}
+    assert (restored["extra-b"].fade_out_ms, restored["extra-c"].fade_in_ms) == (0, 0)
+    assert restored["extra-c"].join_in_mode == padded["extra-c"].join_in_mode
+
+
+def test_a_two_span_padded_cut_defers_only_the_earliest_span(tmp_path):
+    project = build(tmp_path, length=LONG)
+    project.editorial.chapters = _marks((10.0, "A"), (20.05, "E"), (21.2, "F"), (31.2, "C"))
+    spans: list[RippledSpan] = []
+    removal = RippleRemoval.of(unselected=[(10.6, 20.0), (21.5, 31.0)])
+    defaults = load_defaults()
+    _write_ripple_delete(
+        project, removal, record_log=False, defaults=defaults, spans_out=spans, pad_follows=True
+    )
+    assert [title for _, title in _rows(project)] == ["A", "E", "C"]
+    insert_gap(project, 10.6, 0.8, defaults=defaults, shift_anchors=True)
+    pad = PadEdges(pad_record(sec=0.8, offset_from_seam=0.0, room_tone_clip_ids=[]))
+    settled = settle_padded_cut(project, spans, pad)
+    assert [(s.start, s.end) for s in settled] == [(10.6, 20.0), (21.5, 31.0)]
+    assert _rows(project) == _approx([(10.0, "A"), (11.45, "E"), (13.1, "C")])

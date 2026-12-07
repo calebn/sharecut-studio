@@ -197,6 +197,30 @@ describe("useKeepFocusInView", () => {
       expect(scrollIntoView).not.toHaveBeenCalled();
     });
 
+    it("measures again after each resize it lets pass", () => {
+      const { host, control, state, scrollIntoView } = page(600);
+      act(() => {
+        host.scrollTop = 400;
+      });
+      fireEvent.scroll(host);
+      act(() => {
+        control.focus();
+      });
+      state.scrollHeight += 300;
+      const below = screen.getByTestId("below");
+      act(() => {
+        FakeResizeObserver.of(below).fire(below);
+      });
+      state.scrollHeight += 300;
+      state.controlTop += 300;
+      const above = screen.getByTestId("above");
+      act(() => {
+        FakeResizeObserver.of(above).fire(above);
+      });
+      expect(host.scrollTop).toBe(700);
+      expect(scrollIntoView).not.toHaveBeenCalled();
+    });
+
     it("leaves a control that was not shown before the growth", () => {
       const { host, control, state, scrollIntoView } = page(1450);
       act(() => {

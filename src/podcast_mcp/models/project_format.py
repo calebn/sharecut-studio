@@ -21,7 +21,7 @@ if TYPE_CHECKING:
         TranscriptWord,
     )
 
-SUPPORTED_PROJECT_VERSION = "2.11"
+SUPPORTED_PROJECT_VERSION = "2.12"
 
 Step = Callable[[dict[str, Any]], None]
 
@@ -83,6 +83,10 @@ def _add_edit_triage_metadata(data: dict[str, Any]) -> None:
     """2.10 to 2.11: triage_rationale and triage_source are optional on edits and edit_log."""
 
 
+def _add_chapter_anchor_audio(data: dict[str, Any]) -> None:
+    del data
+
+
 # One entry per released format: the version it moves to, and the edit that moves a document
 # there. Shared by `podcast episode upgrade` and the in-memory migration in `load_project`.
 STEPS: dict[str, tuple[str, Step]] = {
@@ -97,6 +101,7 @@ STEPS: dict[str, tuple[str, Step]] = {
     "2.8": ("2.9", _add_room_tone_extract_intent),
     "2.9": ("2.10", _add_transcript_word_segment_confidence),
     "2.10": ("2.11", _add_edit_triage_metadata),
+    "2.11": ("2.12", _add_chapter_anchor_audio),
 }
 
 

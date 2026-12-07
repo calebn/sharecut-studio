@@ -215,7 +215,7 @@ def segment_insert_cmd(
             f"{_plural(pending, 'pending edit', 'pending edits')} move. Nothing was changed."
         )
         if result.get("chapter_skipped"):
-            typer.echo(result["chapter_skipped"])
+            typer.echo(f"{result['chapter_skipped']}.")
         typer.echo(
             f"Timeline revision {result['timeline_revision']}: insert with "
             f"--expected-revision {result['timeline_revision']} to refuse it if the "
@@ -227,7 +227,7 @@ def segment_insert_cmd(
             f"{result['at']:g} s, {result['duration_sec']:g} s long"
         )
         if result.get("chapter_skipped"):
-            typer.echo(result["chapter_skipped"])
+            typer.echo(f"{result['chapter_skipped']}.")
         if result.get("placement") == "own_lane":
             typer.echo(
                 "It is on its own track and plays at the level the segment was saved with; "

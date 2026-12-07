@@ -5,6 +5,7 @@ import {
   CHAPTER_TIME_TAKEN_CODE,
   CHAPTER_TITLE_REQUIRED_CODE,
   errorMessage,
+  INVALID_CHAPTER_CODE,
   isAbortError,
   isChapterRefusal,
   isClientOutdated,
@@ -519,10 +520,15 @@ describe("jobErrorText", () => {
 });
 
 describe("isChapterRefusal", () => {
-  it("pins the two chapter codes", () => {
-    expect([CHAPTER_TITLE_REQUIRED_CODE, CHAPTER_TIME_TAKEN_CODE]).toEqual([
+  it("pins the three chapter codes", () => {
+    expect([
+      CHAPTER_TITLE_REQUIRED_CODE,
+      CHAPTER_TIME_TAKEN_CODE,
+      INVALID_CHAPTER_CODE,
+    ]).toEqual([
       "chapter_title_required",
       "chapter_time_taken",
+      "invalid_chapter",
     ]);
   });
 
@@ -533,6 +539,14 @@ describe("isChapterRefusal", () => {
     ],
     [
       new ApiError("Intro already starts at 0:12", "chapter_time_taken", 400),
+      true,
+    ],
+    [
+      new ApiError(
+        "chapter time must be at most 1e12 seconds",
+        "invalid_chapter",
+        400,
+      ),
       true,
     ],
     [new ApiError("No chapter is titled X", "chapter_not_found", 404), false],

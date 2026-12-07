@@ -247,7 +247,7 @@ Every ripple that removes time (`ripple_delete`, ripple trims) automatically rem
 - Anchors fully inside the cut are dropped
 - Anchors fully after subtract the cut duration
 - Overlapping spans are clamped to surviving material (zero-length → dropped)
-- When a cut or replace squeezes two or more chapters into one printed second, only the latest stays (a legacy group that already shared the second is left alone; a shift alone never drops one). History Undo and Restore bring the others back.
+- When a cut or replace squeezes two or more chapters into one printed second, only the latest stays. A legacy group that already shared the second is left alone unless the edit squeezes another chapter into that second; then only the later chapter is kept. A shift alone never drops one. History Undo brings a dropped chapter back exactly. Restore (`revert_applied_edit_tool`) does too for ripple cuts: a dropped chapter that sat on dialogue audio returns with that audio, wherever later edits moved it, and one whose audio a later cut removed returns when that cut is restored. Replace, trim, move segment and ripple-deleting selected clips have no Restore, so their dropped chapters come back through History only.
 
 Agents do not need a separate remap call after tighten/NL ripple cuts.
 
