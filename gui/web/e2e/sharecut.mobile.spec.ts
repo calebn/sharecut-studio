@@ -421,7 +421,7 @@ test.describe("ShareCut Studio mobile smoke", () => {
     });
   });
 
-  test("the Palette lists the touch gestures as result rows, not a separate sheet", async ({
+  test("Commands and shortcuts lists the touch gestures as result rows, not a separate sheet", async ({
     page,
   }) => {
     await openProject(page, e2eProjectPath);

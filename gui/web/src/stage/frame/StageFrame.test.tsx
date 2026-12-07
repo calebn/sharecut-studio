@@ -158,10 +158,12 @@ describe("StageFrame header", () => {
     );
   });
 
-  it("opens the command palette from the search button", async () => {
+  it("opens Commands and shortcuts from the search button", async () => {
     const user = userEvent.setup();
     mount();
-    await user.click(screen.getByRole("button", { name: /Palette/ }));
+    await user.click(
+      screen.getByRole("button", { name: "Commands and shortcuts" }),
+    );
     await waitFor(() =>
       expect(useDawStore.getState().chrome.commandPaletteOpen).toBe(true),
     );

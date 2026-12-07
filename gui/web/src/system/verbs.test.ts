@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { COMMANDS } from "../commands/catalog";
-import { matchKeymapCommands, SHARED_KEY_ORDER } from "../keymap/registry";
+import {
+  keymapCommandById,
+  matchKeymapCommands,
+  SHARED_KEY_ORDER,
+} from "../keymap/registry";
 import { SYSTEM_ICON_NAMES } from "./icons";
 import {
   BROWSER_RESERVED_KEYS,
@@ -47,6 +51,16 @@ describe("verb table", () => {
   it("has unique ids and labels", () => {
     expect(new Set(rows.map((v) => v.id)).size).toBe(rows.length);
     expect(new Set(rows.map((v) => v.label)).size).toBe(rows.length);
+  });
+
+  it("names the palette verb as its command and dialog do", () => {
+    const verb = rows.find((v) => v.id === "palette");
+    expect(verb?.commandId).toBe("ui.toggleCommandPalette");
+    expect(verb?.label).toBe(COMMANDS["ui.toggleCommandPalette"]?.label);
+    expect(verb?.label).toBe(
+      keymapCommandById("ui.toggleCommandPalette")?.label,
+    );
+    expect(verb?.label).toBe("Commands and shortcuts");
   });
 
   it("lists ArrowDown before Tab for Later so its tooltip leads with the arrow", () => {

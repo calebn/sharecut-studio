@@ -367,7 +367,10 @@ export async function openProjectDialog(
       await goToStage(page, "record");
       return;
     case "palette": {
-      const search = page.getByRole("button", { name: /^Palette\b/ });
+      const search = page.getByRole("button", {
+        name: "Commands and shortcuts",
+        exact: true,
+      });
       // A resize reaches the header a render later: give the direct button a
       // moment to settle before reading it as absent.
       const direct = await search
@@ -383,14 +386,17 @@ export async function openProjectDialog(
       if (!(await projectMenuButton(page).isVisible())) {
         const more = await openHeaderMore(page);
         await more
-          .getByRole("menuitem", { name: "Search commands and people" })
+          .getByRole("menuitem", {
+            name: "Commands and shortcuts",
+            exact: true,
+          })
           .click({ timeout: 10_000 });
         return;
       }
       // A folded or narrow header gives its right side to the Project menu.
       const menu = await openProjectMenu(page);
       await menu
-        .getByRole("menuitem", { name: "Search commands and people" })
+        .getByRole("menuitem", { name: "Commands and shortcuts", exact: true })
         .click();
       return;
     }

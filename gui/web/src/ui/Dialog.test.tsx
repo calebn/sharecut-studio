@@ -339,7 +339,11 @@ it("closes an anchored dialog when a modal opens over it", () => {
         >
           <p>Body</p>
         </Dialog>
-        <Dialog open={modal} onClose={() => undefined} title="Palette">
+        <Dialog
+          open={modal}
+          onClose={() => undefined}
+          title="Commands and shortcuts"
+        >
           <p>Commands</p>
         </Dialog>
       </main>
@@ -349,7 +353,9 @@ it("closes an anchored dialog when a modal opens over it", () => {
   expect(screen.getByRole("dialog", { name: "Fade join" })).toBeInTheDocument();
   rerender(<Both modal />);
   expect(screen.queryByRole("dialog", { name: "Fade join" })).toBeNull();
-  expect(screen.getByRole("dialog", { name: "Palette" })).toBeInTheDocument();
+  expect(
+    screen.getByRole("dialog", { name: "Commands and shortcuts" }),
+  ).toBeInTheDocument();
 });
 
 it("lets Tab reach the inner dialog's buttons when two modals are stacked", async () => {

@@ -1329,7 +1329,7 @@ describe("FeedbackToast", () => {
     expect(card).toHaveClass("ui-toast--error");
     expect(
       screen.getByText(
-        "Refresh failed. Try again, or report a problem from the command palette.",
+        "Refresh failed. Try again, or report a problem from Commands and shortcuts.",
       ),
     ).toBeVisible();
     expect(useDawStore.getState().statusAnnouncement).not.toMatch(/PODCAST/);

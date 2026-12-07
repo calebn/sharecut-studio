@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { plainError } from "./plainError";
 
-const NEXT = "Try again, or report a problem from the command palette.";
+const NEXT = "Try again, or report a problem from Commands and shortcuts.";
 
 it.each([
   // Internals go; the first sentence's lead stays, with the next step.

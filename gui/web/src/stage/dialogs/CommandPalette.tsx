@@ -29,7 +29,7 @@ const NO_GESTURES: readonly never[] = [];
 /**
  * Command palette (Commands and shortcuts): every runnable catalog command,
  * searchable, with its keys. Open via ?, app menu → Help, or the header's
- * Search commands and people row. Rows are rebuilt each time it opens so their reasons match now.
+ * Commands and shortcuts button or its menu row. Rows are rebuilt each time it opens so their reasons match now.
  * On Home (`scope="home"`) it lists only the commands that make sense with no
  * project open, and opens on its Help group. A touch-capable device adds the
  * Gestures rows that work here: Home lists Home gestures. `homeRowLayout` says

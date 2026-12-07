@@ -69,8 +69,8 @@ export interface CommandPaletteViewProps {
 /**
  * Store-free command palette: search every runnable command by name, keyword,
  * category or shortcut, run it, and read or remap its keys. Tab on a keyed row
- * opens its key field in place. Open via ?, app menu → Help, or the header's Search
- * commands and people row.
+ * opens its key field in place. Open via ?, app menu → Help, or the header's Commands
+ * and shortcuts button or its menu row.
  *
  * Search is a combobox over a listbox of commands. The rule is the last pointer: after a mouse or pen focus starts in Search; on a touch-first screen before any pointer event, or after a touch, it starts on Close, so no on-screen keyboard covers the list, and a tap on Search moves it there. While Search has focus,
  * the arrow keys move the active command (`aria-activedescendant`), unavailable

@@ -163,7 +163,9 @@ describe("AppHeader as a guest", () => {
 
   it.each(ROLES)("a $id keeps the palette", ({ id }) => {
     setup({ guest: { version: "v3", role: id } });
-    expect(screen.getByRole("button", { name: "Palette" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Commands and shortcuts" }),
+    ).toBeInTheDocument();
   });
 
   it.each(ROLES)(
@@ -1288,7 +1290,7 @@ describe("AppHeader Project menu", () => {
     expect(onInvite).toHaveBeenCalledTimes(1);
     await user.click(screen.getByRole("button", { name: /Episode/ }));
     await user.click(
-      screen.getByRole("menuitem", { name: "Search commands and people" }),
+      screen.getByRole("menuitem", { name: "Commands and shortcuts" }),
     );
     expect(onPalette).toHaveBeenCalledTimes(1);
   });
@@ -1368,7 +1370,9 @@ describe("AppHeader Stage menu", () => {
           compact
         />,
       );
-      expect(screen.queryByRole("button", { name: /Palette/ })).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Commands and shortcuts" }),
+      ).toBeNull();
       await user.click(
         screen.getByRole("button", {
           name: role === "viewer" ? "More" : "Stage menu, Review",
@@ -1378,7 +1382,7 @@ describe("AppHeader Stage menu", () => {
         screen.getByRole("menuitem", { name: "Maya · Follow" }),
       ).toBeInTheDocument();
       await user.click(
-        screen.getByRole("menuitem", { name: "Search commands and people" }),
+        screen.getByRole("menuitem", { name: "Commands and shortcuts" }),
       );
       expect(onPalette).toHaveBeenCalledTimes(1);
     },
@@ -1413,14 +1417,16 @@ describe("AppHeader Stage menu", () => {
       screen.queryByRole("menuitem", { name: /Review/ }),
     ).not.toBeInTheDocument();
     expect(
-      screen.getByRole("menuitem", { name: "Search commands and people" }),
+      screen.getByRole("menuitem", { name: "Commands and shortcuts" }),
     ).toBeInTheDocument();
   });
 
   it("shows the right side, and no More menu, while the header has room", () => {
     render(<AppHeader title="Episode" onPalette={() => undefined} />);
     expect(screen.queryByRole("button", { name: "More" })).toBeNull();
-    expect(screen.getByRole("button", { name: /Palette/ })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Commands and shortcuts" }),
+    ).toBeInTheDocument();
   });
 });
 
@@ -1665,14 +1671,16 @@ describe("AppHeader as an Editor on a phone", () => {
         menuPeople={<div role="menuitem">Maya · Follow</div>}
       />,
     );
-    expect(screen.queryByRole("button", { name: "Palette" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Commands and shortcuts" }),
+    ).toBeNull();
     expect(screen.queryByRole("button", { name: "Appearance" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "More" }));
     expect(
       screen.getByRole("menuitem", { name: "Maya · Follow" }),
     ).toBeInTheDocument();
     await user.click(
-      screen.getByRole("menuitem", { name: "Search commands and people" }),
+      screen.getByRole("menuitem", { name: "Commands and shortcuts" }),
     );
     expect(onPalette).toHaveBeenCalledTimes(1);
   });
@@ -1688,7 +1696,7 @@ describe("AppHeader as an Editor on a phone", () => {
         />,
       );
       expect(
-        screen.getByRole("button", { name: "Palette" }),
+        screen.getByRole("button", { name: "Commands and shortcuts" }),
       ).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "More" })).toBeNull();
     },
@@ -1702,7 +1710,9 @@ describe("AppHeader as an Editor on a phone", () => {
         onPalette={() => undefined}
       />,
     );
-    expect(screen.getByRole("button", { name: "Palette" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Commands and shortcuts" }),
+    ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "More" })).toBeNull();
   });
 
@@ -1942,7 +1952,9 @@ describe("AppHeader at 150% and 200% root text size", () => {
     );
 
     expect(screen.getByRole("button", { name: "Invite" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Palette" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Commands and shortcuts" }),
+    ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "More" })).toBeNull();
 
     // Bump to 24px (150% text: 390 / 24 = 16.25rem <= 20rem) without firing ResizeObserver.
@@ -1953,7 +1965,9 @@ describe("AppHeader at 150% and 200% root text size", () => {
       expect(screen.getByRole("button", { name: "More" })).toBeInTheDocument(),
     );
     expect(screen.queryByRole("button", { name: "Invite" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Palette" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Commands and shortcuts" }),
+    ).toBeNull();
 
     // Bump to 32px (200% text: 390 / 32 = 12.19rem <= 20rem): More and Project remain reachable & accessible.
     act(() => {
@@ -1963,7 +1977,7 @@ describe("AppHeader at 150% and 200% root text size", () => {
     await user.click(more);
     await expectNoA11yViolations(container);
     await user.click(
-      screen.getByRole("menuitem", { name: "Search commands and people" }),
+      screen.getByRole("menuitem", { name: "Commands and shortcuts" }),
     );
     expect(onPalette).toHaveBeenCalledTimes(1);
 
@@ -1988,7 +2002,9 @@ describe("AppHeader at 150% and 200% root text size", () => {
         screen.getByRole("button", { name: "Invite" }),
       ).toBeInTheDocument(),
     );
-    expect(screen.getByRole("button", { name: "Palette" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Commands and shortcuts" }),
+    ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "More" })).toBeNull();
   });
 
@@ -2015,7 +2031,9 @@ describe("AppHeader at 150% and 200% root text size", () => {
       );
 
       expect(screen.queryByRole("button", { name: "Invite" })).toBeNull();
-      expect(screen.queryByRole("button", { name: "Palette" })).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Commands and shortcuts" }),
+      ).toBeNull();
       const more = screen.getByRole("button", { name: "More" });
       await expectNoA11yViolations(container);
 
@@ -2025,7 +2043,7 @@ describe("AppHeader at 150% and 200% root text size", () => {
 
       await user.click(more);
       await user.click(
-        screen.getByRole("menuitem", { name: "Search commands and people" }),
+        screen.getByRole("menuitem", { name: "Commands and shortcuts" }),
       );
       expect(onPalette).toHaveBeenCalledTimes(1);
 
@@ -2136,7 +2154,7 @@ describe("AppHeader focus after a menu row opens a dialog", () => {
       menu: "the Stage menu",
       compact: true,
       trigger: "Stage menu, Review",
-      row: "Search commands and people",
+      row: "Commands and shortcuts",
     },
   ])(
     "$tag $row from $menu: Escape and Close return focus to that menu's button",

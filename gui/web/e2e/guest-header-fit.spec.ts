@@ -738,7 +738,7 @@ const GUEST_CONTROLS = {
   undo: 'button[aria-label="Undo"]',
   redo: 'button[aria-label="Redo"]',
   appearance: 'button[aria-label="Appearance"]',
-  palette: 'button[aria-label="Palette"]',
+  palette: 'button[aria-label="Commands and shortcuts"]',
   people: ".sys-header-right .avatar-face",
 };
 

@@ -186,7 +186,9 @@ async function openProjectMenu(user: User) {
 
 const headerPalette: Probe = async (user) => {
   mountFrame();
-  await runs("ui.toggleCommandPalette", () => user.click(button(/Palette/)));
+  await runs("ui.toggleCommandPalette", () =>
+    user.click(button("Commands and shortcuts")),
+  );
 };
 
 const headerInvite: Probe = async (user) => {

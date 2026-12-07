@@ -190,7 +190,7 @@ Tap outside a confirmation sheet to dismiss it. Hear original sits in the player
 | **Hold a project** (Home) | Open its menu | Home |
 | **Swipe left on a project** (Home) | Show Remove from list | Home, on the row layout |
 
-On a device with a touch screen the list is in the app: hosts open the Project menu; guest links use the header's search button (wide header) or the Stage menu (narrow header). All choose **Search commands and people**, then look for the **Gestures** group. It shows only the gestures that work for your link and screen.
+On a device with a touch screen the list is in the app: hosts open the Project menu; guest links use the header's **Commands and shortcuts** button (the magnifier, wide header) or the Stage menu (narrow header). All choose **Commands and shortcuts**, then look for the **Gestures** group. It shows only the gestures that work for your link and screen.
 
 ## Segment library
 
@@ -224,7 +224,7 @@ A few things live in different places on mobile:
 - **Comments** are in Review. Where the Player shows **Comment**, it starts at the playhead. A Viewer link has no Comment button.
 - **A review link on a phone (Viewer or Commenter)** opens Listen: the transcript (or, when the link has none, the chapter list or a cover), one comments row (only while the link holds comments, suggestions or something needing attention), and a player dock with the overview strip, Chapters (absent when the link has no chapters or the chapter list already fills the middle), Back 15, Play, Forward 15 and, on a Commenter link, a Comment button (a folded frame, such as a short landscape phone, cuts the dock to one row: Back 15, Forward 15, the total, the chapter name and the Comment label give way). A Commenter's comment field appears only after you tap Comment, which pauses an episode that is playing and plays it on again when you post or close, unless you touched Play or Pause first (a Viewer link has no Comment button and no field). Comments and Chapters open as sheets
 - **History** is a sheet in Edit; the **Queue** and Comments are in Review, and the pipeline steps are in Prepare
-- **Gestures** has a reference list behind the search button (Commands and shortcuts)
+- **Gestures** has a reference list in **Commands and shortcuts** (the header's magnifier)
 - **Mute/Solo and Volume** for a track: tap its header row on the left side of Timeline
 - **Solo on · Clear solo** sits above every tab while a track is soloed, so you can see why other voices are silent and turn solo off in one tap
 - **Audition and export**: Hear original is in the player (press and hold for the other choices); export is in Deliver

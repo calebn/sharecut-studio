@@ -750,7 +750,9 @@ describe("Mod+E export and the retired chords", () => {
       "export.bounce",
     ]) {
       expect(keymapCommandById(id)?.keys, id).toEqual([]);
-      expect(keymapCommandById(id)?.notes, id).toContain("Palette only");
+      expect(keymapCommandById(id)?.notes, id).toContain(
+        "Commands and shortcuts only",
+      );
     }
     const chords: [string, boolean][] = [
       ["n", false],

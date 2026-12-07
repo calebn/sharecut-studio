@@ -1646,9 +1646,12 @@ test.describe("Stage shell on a phone", () => {
     await expectNoHorizontalScroll(page);
     const header = page.locator(".sys-app-header-host");
     await expect(header.getByRole("button", { name: "Invite" })).toHaveCount(0);
-    await expect(header.getByRole("button", { name: "Palette" })).toHaveCount(
-      0,
-    );
+    await expect(
+      header.getByRole("button", {
+        name: "Commands and shortcuts",
+        exact: true,
+      }),
+    ).toHaveCount(0);
 
     const geometry = await page.evaluate((maxWidth) => {
       const host = document.querySelector(".sys-app-header-host");
@@ -1727,7 +1730,7 @@ test.describe("Stage shell on a phone", () => {
     await overflowButton.click();
     await expect(overflowMenu).toBeVisible();
     await overflowMenu
-      .getByRole("menuitem", { name: "Search commands and people" })
+      .getByRole("menuitem", { name: "Commands and shortcuts", exact: true })
       .click();
     const palette = page.getByRole("dialog", {
       name: "Commands and shortcuts",

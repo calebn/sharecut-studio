@@ -28,7 +28,7 @@ Two layers: **Partner terms** (plain language) and **Schema map** (for people wh
 | **Comment** | A note at a time on the mix |
 | **Room tone** | A track's own quiet background sound, laid into the gap a cut leaves so the track does not drop to dead silence. A track with none to lay gets a silent pad, and the cut still applies. An extracted sample retains its original recording and range. The pipeline cuts one for each dialogue track that has none (on by default, `room_tone.extract_bed`); recorded or manually assigned beds are preserved. In Record, a host can start a one-minute room-tone round on ready, consenting devices it names, including the host with the mic on and no saved bed in this room |
 | **Review mix** | Frozen listen file for guests (link previews and agents) |
-| **Play range** | The palette plays a selection on a live review link. The published copy plays from the Player. Ask the host for a live link to play a selection. |
+| **Play range** | Commands and shortcuts plays a selection on a live review link. The published copy plays from the Player. Ask the host for a live link to play a selection. |
 | **This published version isn't available** | The cover for a pinned review or Listen link whose published version cannot be opened. Ask the host to publish a new mix and send a new link. |
 | **Review link** | `/r/…` URL with limited powers. It works until the host chooses **Stop sharing**; it never expires on its own |
 | **Viewer / Commenter / Editor** | Review-link roles, as in Google Docs. Viewer views and plays; Commenter (default) also comments and suggests edits; Editor also edits directly and approves or rejects suggestions |

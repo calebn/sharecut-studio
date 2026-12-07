@@ -672,7 +672,7 @@ export const COMMANDS: Record<string, CommandDef> = {
     label: "Refresh mix",
     keywords: ["render", "rerender", "premix", "update"],
     when: "canRefreshMix",
-    notes: "Rebuild stems/premix (render_preview). Palette only",
+    notes: "Rebuild stems/premix (render_preview). Commands and shortcuts only",
   },
   "export.bounce": {
     id: "export.bounce",
@@ -681,7 +681,7 @@ export const COMMANDS: Record<string, CommandDef> = {
     keywords: ["render", "mixdown", "stems", "bounce"],
     when: "hostProjectLoaded",
     notes:
-      "Exports the whole episode's audible tracks as WAV (and MP3 when Also MP3 is on) to export/bounces/ in place, without leaving the stage. Palette only",
+      "Exports the whole episode's audible tracks as WAV (and MP3 when Also MP3 is on) to export/bounces/ in place, without leaving the stage. Commands and shortcuts only",
   },
   "export.transcript": {
     id: "export.transcript",
@@ -911,7 +911,7 @@ export const COMMANDS: Record<string, CommandDef> = {
     label: "New project…",
     keywords: ["create", "episode"],
     when: "canManageProjects",
-    notes: "Host only. Palette only",
+    notes: "Host only. Commands and shortcuts only",
   },
   "project.open": {
     id: "project.open",
@@ -921,7 +921,7 @@ export const COMMANDS: Record<string, CommandDef> = {
     home: true,
     when: "canManageProjects",
     notes:
-      "No key (Mod+O is project.home); OS dialog via local engine; Home's Open other… path field when there is none. Args: { path?: string } opens that episode without the picker (the palette's Projects group)",
+      "No key (Mod+O is project.home); OS dialog via local engine; Home's Open other… path field when there is none. Args: { path?: string } opens that episode without the picker (the Projects group in Commands and shortcuts)",
   },
   "track.add": {
     id: "track.add",
@@ -930,7 +930,7 @@ export const COMMANDS: Record<string, CommandDef> = {
     label: "New track",
     keywords: ["create", "lane"],
     when: "editStageIngest",
-    notes: "Palette only",
+    notes: "Commands and shortcuts only",
   },
   "track.remove": {
     id: "track.remove",

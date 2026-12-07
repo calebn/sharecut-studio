@@ -397,7 +397,7 @@ with axe before the collected results are asserted.
 | a tap on Home's Shortcuts and gestures row opens on Close, then a tap on Search types | `gui/web/e2e-compat/palette-touch-focus.spec.ts` | Core flow | Pass | Pass | Not run |
 | Space on a focused word and clip plays and does not select | `gui/web/e2e-compat/space-plays-focus.spec.ts` | Core flow | Pass | Pass | Not run |
 | a click on Home's Shortcuts and gestures row focuses Search | `gui/web/e2e-compat/palette-touch-focus.spec.ts` | Core flow | Pass | Pass | Not run |
-| a click on the project header Palette focuses Search | `gui/web/e2e-compat/palette-touch-focus.spec.ts` | Core flow | Pass | Pass | Not run |
+| a click on the project header Commands and shortcuts button focuses Search | `gui/web/e2e-compat/palette-touch-focus.spec.ts` | Core flow | Pass | Pass | Not run |
 | a mouse click then ? on Home focuses Search | `gui/web/e2e-compat/palette-touch-focus.spec.ts` | Core flow | Pass | Pass | Not run |
 | Project menu keeps focus after a blurred Fix text save and Undo restores the word | `gui/web/e2e-compat/project-menu-after-fix.spec.ts` | Core flow | Pass | Pass | Not run |
 | record: keeper capture, upload and landing | `gui/web/e2e-compat/core-flow.spec.ts` | getUserMedia | Pass | Pass | Not run |

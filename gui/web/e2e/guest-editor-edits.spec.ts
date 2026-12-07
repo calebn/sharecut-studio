@@ -533,7 +533,9 @@ test("a Commenter link offers no Fix text and never reads Host project required"
       await expect(
         script(guest!).getByRole("textbox", { name: "Fix text" }),
       ).toHaveCount(0);
-      await guest!.getByRole("button", { name: "Palette" }).click();
+      await guest!
+        .getByRole("button", { name: "Commands and shortcuts", exact: true })
+        .click();
       await guest!
         .getByRole("combobox", { name: "Search commands" })
         .fill("Fix text");
