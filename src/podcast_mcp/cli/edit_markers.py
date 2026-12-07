@@ -119,7 +119,7 @@ def edit_update_chapter_cmd(
 ) -> None:
     payload = chapter_update_for(project, title, at_time, new_title, new_time)
     result = document_sync.submit_host_command_result(
-        project, "UpdateChapter", payload, client_id="cli"
+        project, "UpdateChapter", payload.model_dump(), client_id="cli"
     )
     typer.echo(json.dumps(result, indent=2))
 

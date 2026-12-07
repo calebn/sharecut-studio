@@ -16,3 +16,12 @@ class DeletedChapter(BaseModel):
     deleted: bool
     time: float | int
     title: str
+
+
+class ChapterUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    old_time: float | int
+    old_title: str
+    time: float | int
+    title: str
