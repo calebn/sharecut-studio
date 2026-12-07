@@ -287,9 +287,7 @@ def test_strip_silence_no_media_and_relative_path(tmp_path, sample_wav):
                 SilenceInterval(start=1.5, end=1.8),
             ],
         )
-        result = strip_silence(
-            p, "host", min_duration_sec=0.05, use_inaudible_opt=False, defaults=load_defaults()
-        )
+        result = strip_silence(p, "host", min_duration_sec=0.05, defaults=load_defaults())
     assert result["clips_created"] >= 1
     assert result["silence_intervals"] == 2
 
