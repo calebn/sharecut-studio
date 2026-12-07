@@ -2523,6 +2523,7 @@ async function chapterGuardScenario(
     .poll(async () => {
       const log = await liveLog(page);
       return (
+        log.includes("Removed Intro") &&
         log.lastIndexOf("Restored Intro") > log.lastIndexOf("Removed Intro")
       );
     })
@@ -2685,8 +2686,9 @@ test.describe("Deliver chapter toasts on a 320x568 phone", () => {
         .poll(async () => {
           const log = await liveLog(page);
           return (
+            log.includes("Removed Closing thoughts") &&
             log.lastIndexOf("Restored Closing thoughts") >
-            log.lastIndexOf("Removed Closing thoughts")
+              log.lastIndexOf("Removed Closing thoughts")
           );
         })
         .toBe(true);

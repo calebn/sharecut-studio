@@ -87,8 +87,7 @@ type CommandSettings = {
   offline?: boolean;
   /** The caller shows the transcript-refine Waive form, so a gate refusal needs no Needs attention item. */
   refineRecoveryInline?: boolean;
-  /** Live refusals the caller handles inline: all with true, or one by code. */
-  refusalInline?: boolean | string;
+  refusalInline?: boolean | string | readonly string[];
   /** Runs right after HTTP POST starts (or queues behind a predecessor) so draft display never blocks dispatch. */
   onDispatched?: () => void;
 };
@@ -813,6 +812,8 @@ async function submitThroughQueue(
       !opts.replaying &&
       (opts.refusalInline === true ||
         opts.refusalInline === failure.code ||
+        (Array.isArray(opts.refusalInline) &&
+          opts.refusalInline.includes(failure.code)) ||
         (failure.code === CUT_SCOPE_CHANGED_CODE ||
         failure.code === FROZEN_REVIEW_VIEW_CODE
           ? ns.isShare

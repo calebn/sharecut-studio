@@ -7,6 +7,7 @@ import {
   chapterInSecond,
   chapterName,
   chapterSecond,
+  chapterTitle,
   nextChapterTitle,
   retimeBlocker,
   timedChapters,
@@ -166,5 +167,30 @@ describe("nextChapterTitle", () => {
     expect(nextChapterTitle([{ title: "Intro" }, { title: "Chapter 2" }])).toBe(
       "Chapter 3",
     );
+  });
+});
+
+describe("chapterTitle", () => {
+  it.each([
+    ["\ufeff", ""],
+    ["\u001c\u001d\u001e\u001f", ""],
+    ["\u0085", ""],
+    [" \u00a0\u3000\u2028\t\n", ""],
+    ["\ufeffIntro\u0085", "Intro"],
+    ["\u001fA \u0085 B\ufeff", "A \u0085 B"],
+    ["Intro", "Intro"],
+  ])("trims %j to %j at both ends only", (text, bare) => {
+    expect(chapterTitle(text)).toBe(bare);
+  });
+
+  it("matches what the server calls blank for every code point it trims", () => {
+    const trimmed = [
+      ..."\t\n\u000b\f\r\u001c\u001d\u001e\u001f \u0085\u00a0\u1680",
+      ..."\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a",
+      ..."\u2028\u2029\u202f\u205f\u3000\ufeff",
+    ];
+    for (const ch of trimmed) expect(chapterTitle(`${ch}x${ch}`)).toBe("x");
+    for (const ch of ["\u200b", "\u180e", "\u00ad"])
+      expect(chapterTitle(ch)).toBe(ch);
   });
 });

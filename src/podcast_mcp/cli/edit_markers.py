@@ -9,9 +9,8 @@ from typing import Any
 import typer
 
 import podcast_mcp.services.document_sync as document_sync
-from podcast_mcp.edits.chapter_rules import chapter_update_payload
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.document import EditService, TimelineService
+from podcast_mcp.services.document import EditService, TimelineService, chapter_update_for
 from podcast_mcp.util.coded_error import CodedValueError
 
 
@@ -118,8 +117,7 @@ def edit_update_chapter_cmd(
         None, "--new-time", help="New start in timeline seconds."
     ),
 ) -> None:
-    chapters = ProjectWorkspace.open(project).project.chapters
-    payload = chapter_update_payload(chapters, title, at_time, new_title, new_time)
+    payload = chapter_update_for(project, title, at_time, new_title, new_time)
     result = document_sync.submit_host_command_result(
         project, "UpdateChapter", payload, client_id="cli"
     )

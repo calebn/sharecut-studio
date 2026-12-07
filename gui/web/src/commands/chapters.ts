@@ -1,10 +1,13 @@
 import { addChapter } from "../api";
+import { queuedCommandCount } from "../services/offlineQueue/offlineAttention";
 import { useDawStore } from "../state/dawStore";
+import { documentActivityBusy } from "../state/documentSendOrder";
 import { errorMessage, isChapterRefusal } from "../utils/apiError";
 import {
   chapterClock,
   chapterEditRefusal,
   chapterInSecond,
+  chapterTitle,
   nextChapterTitle,
   type TimedChapter,
   timedChapters,
@@ -55,7 +58,7 @@ export function registerChapterCommands(): void {
       const title =
         "title" in args
           ? typeof args.title === "string"
-            ? args.title.trim()
+            ? chapterTitle(args.title)
             : ""
           : nextChapterTitle(chapters);
       const selectHolder = (holder: TimedChapter | null | undefined) => {
@@ -66,7 +69,13 @@ export function registerChapterCommands(): void {
             time: holder.at,
           });
       };
-      const held = chapterEditRefusal(chapters, { at: atSec, title });
+      const settled =
+        !documentActivityBusy(projectPath) &&
+        queuedCommandCount(projectPath) === 0;
+      const held = chapterEditRefusal(settled ? chapters : [], {
+        at: atSec,
+        title,
+      });
       if (held) {
         store.announceStatus(held.message);
         selectHolder(held.holder);

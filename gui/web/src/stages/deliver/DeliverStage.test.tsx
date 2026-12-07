@@ -6013,5 +6013,27 @@ describe("chapter guards", () => {
       unmount();
       expect(deliverChapterAdd()).toBeNull();
     });
+
+    it.each([
+      ["a guest", { guest: true }],
+      ["a stage that could not load", { state: "error" as const }],
+    ])("offers no Add for %s", (_name, extra) => {
+      setup(extra);
+      expect(deliverChapterAdd()).toBeNull();
+    });
+
+    it("lets go of the Add when the stage falls into its error state", () => {
+      const view = setup();
+      expect(deliverChapterAdd()).not.toBeNull();
+      const { link, onCopyLink, onRefreshMix, ...rest } = view.all;
+      view.rerender(
+        <DeliverStage
+          {...rest}
+          listen={listenOf({ ...link, url: null })}
+          state="error"
+        />,
+      );
+      expect(deliverChapterAdd()).toBeNull();
+    });
   });
 });

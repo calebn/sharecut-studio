@@ -11,6 +11,7 @@ import type {
   SocialClipView,
 } from "../../types/project";
 import type { StageId } from "../../types/stage";
+import { chapterSecond } from "../../utils/chapterRules";
 import { shownTitle } from "../../utils/clipTitle";
 
 export function chaptersOf(markers: readonly ChapterMarker[]): Chapter[] {
@@ -61,30 +62,78 @@ export type ChapterOp =
     }
   | { kind: "delete"; at: number; title: string };
 
+type Move = { id: string; at: number; title: string; to: Chapter };
+
+function blockers(placed: readonly Move[], move: Move): Move[] {
+  if (chapterSecond(move.at) === chapterSecond(move.to.at)) return [];
+  const second = chapterSecond(move.to.at);
+  return placed.filter(
+    (m) => m.id !== move.id && chapterSecond(m.at) === second,
+  );
+}
+
+function freeSecond(placed: readonly Move[], moves: readonly Move[]): number {
+  const taken = new Set(
+    [...placed.map((m) => m.at), ...moves.map((m) => m.to.at)].map(
+      chapterSecond,
+    ),
+  );
+  let second = 0;
+  while (taken.has(second)) second += 1;
+  return second;
+}
+
+function orderedUpdates(
+  kept: readonly Chapter[],
+  next: ReadonlyMap<string, Chapter>,
+): ChapterOp[] {
+  const placed: Move[] = kept.map((c) => ({ ...c, to: next.get(c.id) ?? c }));
+  let moves = placed.filter((m) => m.at !== m.to.at || m.title !== m.to.title);
+  const parked = new Set<Move>();
+  const ops: ChapterOp[] = [];
+  const send = (move: Move, at: number, title: string) => {
+    ops.push({
+      kind: "update",
+      from: { at: move.at, title: move.title },
+      at,
+      title,
+    });
+    move.at = at;
+    move.title = title;
+  };
+  const swapping = (move: Move) =>
+    blockers(placed, move).every((b) => moves.includes(b));
+  while (moves.length > 0) {
+    const ready =
+      moves.find((m) => blockers(placed, m).length === 0) ??
+      moves.find((m) => !swapping(m)) ??
+      moves.find((m) => parked.has(m));
+    if (ready) {
+      send(ready, ready.to.at, ready.to.title);
+      moves = moves.filter((m) => m !== ready);
+    } else {
+      const move = moves[0] as Move;
+      parked.add(move);
+      send(move, freeSecond(placed, moves), move.title);
+    }
+  }
+  return ops;
+}
+
 export function chapterOps(
   base: readonly Chapter[],
   next: readonly Chapter[],
 ): ChapterOp[] {
-  const kept = new Set(next.map((c) => c.id));
-  const was = new Map(base.map((c) => [c.id, c]));
-  const ops: ChapterOp[] = [];
-  for (const c of base) {
-    if (!kept.has(c.id)) ops.push({ kind: "delete", at: c.at, title: c.title });
-  }
-  const adds: ChapterOp[] = [];
-  for (const c of next) {
-    const old = was.get(c.id);
-    if (!old) adds.push({ kind: "add", at: c.at, title: c.title });
-    else if (old.at !== c.at || old.title !== c.title) {
-      ops.push({
-        kind: "update",
-        from: { at: old.at, title: old.title },
-        at: c.at,
-        title: c.title,
-      });
-    }
-  }
-  return [...ops, ...adds];
+  const now = new Map(next.map((c) => [c.id, c]));
+  const was = new Set(base.map((c) => c.id));
+  const deletes: ChapterOp[] = base
+    .filter((c) => !now.has(c.id))
+    .map((c) => ({ kind: "delete", at: c.at, title: c.title }));
+  const adds: ChapterOp[] = next
+    .filter((c) => !was.has(c.id))
+    .map((c) => ({ kind: "add", at: c.at, title: c.title }));
+  const kept = base.filter((c) => now.has(c.id));
+  return [...deletes, ...orderedUpdates(kept, now), ...adds];
 }
 
 export type ClipOp =

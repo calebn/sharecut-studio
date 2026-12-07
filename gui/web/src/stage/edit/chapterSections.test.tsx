@@ -32,6 +32,15 @@ function open(
   return render(<SectionsBody withRange={false} />);
 }
 
+function listen() {
+  const said: string[] = [];
+  const stop = useDawStore.subscribe((state, previous) => {
+    if (state.statusAnnouncementSeq !== previous.statusAnnouncementSeq)
+      said.push(state.statusAnnouncement);
+  });
+  return { said, stop };
+}
+
 async function typeScrub(name: string, value: string) {
   await act(async () => {
     fireEvent.keyDown(screen.getByRole("spinbutton", { name }), {
@@ -111,11 +120,15 @@ describe("chapter content", () => {
     const user = userEvent.setup();
     open();
     const title = screen.getByRole("textbox", { name: "Title" });
+    const { said, stop } = listen();
     await user.clear(title);
     await user.tab();
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "A chapter needs a title. Kept Opening",
-    );
+    expect(
+      await screen.findByText("A chapter needs a title. Kept Opening"),
+    ).not.toHaveAttribute("role");
+    expect(said).toEqual(["A chapter needs a title. Kept Opening"]);
+    stop();
+    expect(screen.queryByRole("alert")).toBeNull();
     expect(updateChapter).not.toHaveBeenCalled();
     expect(title).toHaveValue("Opening");
   });
@@ -404,10 +417,18 @@ describe("chapter content", () => {
       { time: 5, title: "Opening" },
       { time: 12.2, title: "Interview" },
     ]);
+    const { said, stop } = listen();
     await typeScrub("Time", "12.7");
-    expect(await screen.findByRole("alert")).toHaveTextContent(
+    expect(
+      await screen.findByText("Interview already starts at 0:12"),
+    ).not.toHaveAttribute("role");
+    expect(screen.queryByRole("alert")).toBeNull();
+    await typeScrub("Time", "12.4");
+    expect(said).toEqual([
       "Interview already starts at 0:12",
-    );
+      "Interview already starts at 0:12",
+    ]);
+    stop();
     expect(updateChapter).not.toHaveBeenCalled();
     expect(screen.getByRole("spinbutton", { name: "Time" })).toHaveAttribute(
       "aria-valuetext",
@@ -430,19 +451,69 @@ describe("chapter content", () => {
     );
   });
 
-  it("shows the server's chapter refusal as is", async () => {
+  it.each([
+    ["Interview already starts at 0:12", "chapter_time_taken"],
+    ["A chapter needs a title. Kept Opening", "chapter_title_required"],
+  ])("says the server's chapter refusal as is: %s", async (message, code) => {
     vi.mocked(updateChapter).mockRejectedValueOnce(
-      new ApiError(
-        "Interview already starts at 0:12",
-        "chapter_time_taken",
-        400,
-      ),
+      new ApiError(message, code, 400),
     );
+    const { said, stop } = listen();
     open();
     await typeScrub("Time", "12.5");
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Interview already starts at 0:12",
+    expect(await screen.findByText(message)).not.toHaveAttribute("role");
+    expect(said).toEqual([message]);
+    stop();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(useDawStore.getState().selection).toEqual({
+      kind: "chapter",
+      id: "Opening",
+      time: 5,
+    });
+  });
+
+  it("keeps an alert for a save that failed for another reason", async () => {
+    vi.mocked(updateChapter).mockRejectedValueOnce(new Error("Save failed"));
+    open();
+    await typeScrub("Time", "20");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Save failed");
+  });
+
+  it("finds the selected chapter by title and time when titles repeat", async () => {
+    open(
+      "host",
+      [
+        { time: 10.2, title: "Dup" },
+        { time: 30, title: "Other" },
+        { time: 50, title: "Dup" },
+      ],
+      { id: "Dup", time: 50 },
     );
+    await typeScrub("Time", "50.5");
+    expect(updateChapter).toHaveBeenCalledExactlyOnceWith(
+      "/tmp/p.json",
+      50,
+      "Dup",
+      50.5,
+      "Dup",
+    );
+  });
+
+  it("names the other same-titled chapter when it holds the second", async () => {
+    open(
+      "host",
+      [
+        { time: 10.2, title: "Dup" },
+        { time: 30, title: "Other" },
+        { time: 50, title: "Dup" },
+      ],
+      { id: "Dup", time: 50 },
+    );
+    await typeScrub("Time", "10.5");
+    expect(
+      await screen.findByText("Dup already starts at 0:10"),
+    ).toBeInTheDocument();
+    expect(updateChapter).not.toHaveBeenCalled();
   });
 
   it("shows the time as a clock", () => {

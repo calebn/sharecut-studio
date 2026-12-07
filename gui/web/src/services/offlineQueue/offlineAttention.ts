@@ -294,6 +294,10 @@ function subscribe(projectPath: string, listener: () => void): () => void {
   };
 }
 
+export function queuedCommandCount(projectPath: string): number {
+  return sources.get(projectPath)?.snapshot.pending ?? 0;
+}
+
 /** Read the queue and conflicts again now, e.g. after a Retry. */
 export function refreshOfflineAttention(projectPath: string): void {
   const source = sources.get(projectPath);

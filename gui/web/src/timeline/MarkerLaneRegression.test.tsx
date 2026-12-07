@@ -769,6 +769,86 @@ describe("marker lane regression contracts", () => {
       view.unmount();
     });
 
+    it("says a server title refusal as is", async () => {
+      vi.mocked(api.updateChapter).mockRejectedValue(
+        new ApiError(
+          "A chapter needs a title. Kept Intro",
+          "chapter_title_required",
+          400,
+        ),
+      );
+      const { view } = dragIntro(4.2);
+      await waitFor(() =>
+        expect(useDawStore.getState().statusAnnouncement).toBe(
+          "A chapter needs a title. Kept Intro",
+        ),
+      );
+      view.unmount();
+    });
+
+    it("says nothing when the refusal lands after another project opened", async () => {
+      let refuse: (err: unknown) => void = () => undefined;
+      vi.mocked(api.updateChapter).mockImplementation(
+        () =>
+          new Promise<void>((_resolve, reject) => {
+            refuse = reject;
+          }),
+      );
+      const { view } = dragIntro(4.2);
+      await waitFor(() => expect(api.updateChapter).toHaveBeenCalledOnce());
+      act(() =>
+        useDawStore
+          .getState()
+          .hydrate("/tmp/marker-b.json", { ...minimalProject(), chapters: [] }),
+      );
+      const seq = useDawStore.getState().statusAnnouncementSeq;
+      await act(async () =>
+        refuse(
+          new ApiError(
+            "Topic already starts at 0:03",
+            "chapter_time_taken",
+            400,
+          ),
+        ),
+      );
+      expect(useDawStore.getState().statusAnnouncementSeq).toBe(seq);
+      view.unmount();
+    });
+
+    it("checks the dragged chapter, not an earlier one with the same title", async () => {
+      const chapters = [
+        { time: 1.4, title: "Intro" },
+        { time: 2, title: "Intro" },
+      ];
+      act(() =>
+        useDawStore
+          .getState()
+          .hydrate("/tmp/marker-a.json", { ...minimalProject(), chapters }),
+      );
+      const view = render(
+        <LiveMarkerLane
+          {...base}
+          zoomPxPerSec={100}
+          width={4000}
+          chapters={chapters}
+          selected={["2-Intro"]}
+        />,
+      );
+      const later = screen.getByRole("button", {
+        name: "Chapter Intro, 0:02.0",
+      });
+      later.focus();
+      fireEvent.keyDown(later, { key: "ArrowLeft", shiftKey: true });
+      fireEvent.keyUp(later, { key: "ArrowLeft" });
+      await waitFor(() =>
+        expect(useDawStore.getState().statusAnnouncement).toBe(
+          "Intro already starts at 0:01",
+        ),
+      );
+      expect(api.updateChapter).not.toHaveBeenCalled();
+      view.unmount();
+    });
+
     it("says another failure as a failed move", async () => {
       vi.mocked(api.updateChapter).mockRejectedValue(new Error("disk full"));
       const { view } = dragIntro(4.2);

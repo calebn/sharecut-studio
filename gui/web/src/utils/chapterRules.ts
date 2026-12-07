@@ -41,8 +41,14 @@ export function chapterClock(at: number): string {
     : `${minutes}:${secs}`;
 }
 
+const EDGE_SPACE = /^[\s\u001c-\u001f\u0085]+|[\s\u001c-\u001f\u0085]+$/g;
+
+export function chapterTitle(text: string): string {
+  return text.replace(EDGE_SPACE, "");
+}
+
 export function chapterName(chapter: { title: string }): string {
-  return chapter.title.trim() || "A chapter";
+  return chapterTitle(chapter.title) || "A chapter";
 }
 
 export type ChapterRefusalCode =
@@ -61,8 +67,8 @@ export function chapterEditRefusal<T extends TimedChapter>(
 ): ChapterRefusal<T> | undefined {
   const old =
     edit.id === undefined ? undefined : chapters.find((c) => c.id === edit.id);
-  if (!edit.title.trim()) {
-    const kept = old ? old.title.trim() : "";
+  if (!chapterTitle(edit.title)) {
+    const kept = old ? chapterTitle(old.title) : "";
     if (!old || kept) {
       return {
         code: "chapter_title_required",

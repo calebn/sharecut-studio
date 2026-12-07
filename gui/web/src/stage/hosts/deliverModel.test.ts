@@ -1,7 +1,10 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import type { Chapter } from "../../stages/deliver/deliverLogic";
 import { at } from "../../test/at";
+import { chapterEditRefusal } from "../../utils/chapterRules";
 import {
+  type ChapterOp,
   chapterOps,
   clipOps,
   clipsOf,
@@ -122,6 +125,120 @@ describe("chapterOps", () => {
       },
       { kind: "add", at: 0, title: "Chapter 3" },
     ]);
+  });
+
+  function replay(base: readonly Chapter[], ops: readonly ChapterOp[]) {
+    let list = base.map((c) => ({ ...c }));
+    for (const op of ops) {
+      if (op.kind === "delete") {
+        list = list.filter((c) => c.at !== op.at || c.title !== op.title);
+        continue;
+      }
+      const old =
+        op.kind === "update"
+          ? list.find((c) => c.at === op.from.at && c.title === op.from.title)
+          : undefined;
+      const refusal = chapterEditRefusal(list, {
+        ...(old ? { id: old.id } : {}),
+        at: op.at,
+        title: op.title,
+      });
+      if (refusal) return { refused: refusal.message, list };
+      if (old) Object.assign(old, { at: op.at, title: op.title });
+      else list.push({ id: `new-${list.length}`, at: op.at, title: op.title });
+    }
+    return { refused: null, list };
+  }
+  const shape = (list: readonly Chapter[]) =>
+    list
+      .map((c) => [c.at, c.title])
+      .sort((x, y) => Number(x[0]) - Number(y[0]));
+
+  const a = { id: "ch-0", at: 10, title: "A" };
+  const b = { id: "ch-1", at: 20, title: "B" };
+  const c = { id: "ch-2", at: 30, title: "C" };
+
+  it("moves a chapter out of a second before another moves in, whatever the list order", () => {
+    const next = [
+      { ...a, at: 20.4 },
+      { ...b, at: 30.2 },
+      { ...c, at: 40 },
+    ];
+    const ops = chapterOps([a, b, c], next);
+    expect(ops.map((op) => op.kind === "update" && op.title)).toEqual([
+      "C",
+      "B",
+      "A",
+    ]);
+    const { refused, list } = replay([a, b, c], ops);
+    expect(refused).toBeNull();
+    expect(shape(list)).toEqual(shape(next));
+  });
+
+  it("swaps two chapters' seconds by parking one at a free second", () => {
+    const next = [
+      { ...a, at: 20 },
+      { ...b, at: 10 },
+    ];
+    const ops = chapterOps([a, b], next);
+    expect(ops).toEqual([
+      { kind: "update", from: { at: 10, title: "A" }, at: 0, title: "A" },
+      { kind: "update", from: { at: 20, title: "B" }, at: 10, title: "B" },
+      { kind: "update", from: { at: 0, title: "A" }, at: 20, title: "A" },
+    ]);
+    const { refused, list } = replay([a, b], ops);
+    expect(refused).toBeNull();
+    expect(shape(list)).toEqual([
+      [10, "B"],
+      [20, "A"],
+    ]);
+  });
+
+  it("parks at a second no chapter holds or moves to", () => {
+    const zero = { id: "ch-3", at: 0.2, title: "Zero" };
+    const one = { id: "ch-4", at: 1.4, title: "One" };
+    const base = [zero, one, a, b];
+    const next = [
+      zero,
+      one,
+      { ...a, at: 20.5, title: "A2" },
+      { ...b, at: 10.5 },
+    ];
+    const ops = chapterOps(base, next);
+    expect(ops[0]).toEqual({
+      kind: "update",
+      from: { at: 10, title: "A" },
+      at: 2,
+      title: "A",
+    });
+    const { refused, list } = replay(base, ops);
+    expect(refused).toBeNull();
+    expect(shape(list)).toEqual(shape(next));
+  });
+
+  it("rotates three chapters through their seconds", () => {
+    const next = [
+      { ...a, at: 20 },
+      { ...b, at: 30 },
+      { ...c, at: 10 },
+    ];
+    const ops = chapterOps([a, b, c], next);
+    const { refused, list } = replay([a, b, c], ops);
+    expect(refused).toBeNull();
+    expect(shape(list)).toEqual([
+      [10, "C"],
+      [20, "A"],
+      [30, "B"],
+    ]);
+    expect(ops).toHaveLength(4);
+  });
+
+  it("sends a move into a second a chapter keeps, so the server refuses it", () => {
+    const ops = chapterOps([a, b], [{ ...a, at: 20.3 }, b]);
+    expect(ops).toEqual([
+      { kind: "update", from: { at: 10, title: "A" }, at: 20.3, title: "A" },
+    ]);
+    expect(replay([a, b], ops).refused).toBe("B already starts at 0:20");
   });
 });
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from typing import Any
 
@@ -12,10 +13,15 @@ TIME_TAKEN = "chapter_time_taken"
 NOT_FOUND = "chapter_not_found"
 AMBIGUOUS = "chapter_ambiguous"
 SAME_TIME_SEC = 0.0005
+_EDGE_SPACE = re.compile(r"^[\s\ufeff]+|[\s\ufeff]+\Z")
+
+
+def chapter_title(text: str) -> str:
+    return _EDGE_SPACE.sub("", text)
 
 
 def chapter_name(chapter: ChapterMarker) -> str:
-    return chapter.title.strip() or "A chapter"
+    return chapter_title(chapter.title) or "A chapter"
 
 
 def chapter_in_second(
@@ -32,10 +38,10 @@ def chapter_edit_refusal(
     chapters: Sequence[ChapterMarker], at: float, title: str, *, index: int | None = None
 ) -> CodedValueError | None:
     old = chapters[index] if index is not None else None
-    if not title.strip():
+    if not chapter_title(title):
         if old is None:
             return CodedValueError("A chapter needs a title", code=TITLE_REQUIRED)
-        kept = old.title.strip()
+        kept = chapter_title(old.title)
         if kept:
             return CodedValueError(f"A chapter needs a title. Kept {kept}", code=TITLE_REQUIRED)
     if old is not None and chapter_second(at) == chapter_second(old.time):
@@ -60,9 +66,12 @@ def find_chapter(
     ]
     if not matches:
         raise CodedValueError(f"No chapter is titled {title}", code=NOT_FOUND)
-    if len(matches) > 1:
+    first = chapters[matches[0]].time
+    if any(chapters[index].time != first for index in matches):
+        clocks = ", ".join(chapter_clock(chapters[index].time) for index in matches)
         raise CodedValueError(
-            f"{len(matches)} chapters are titled {title}. Pass the time of the one to change.",
+            f"{len(matches)} chapters are titled {title}, at {clocks}. "
+            "Pass the time of the one to change.",
             code=AMBIGUOUS,
         )
     return matches[0]

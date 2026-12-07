@@ -862,45 +862,6 @@ async function refreshProjectPhase(
   if (isCurrentDocumentScope(scope)) applyDocumentSnapshot(snapshot, { scope });
 }
 
-export async function addChapter(
-  projectPath: string,
-  time: number,
-  title: string,
-): Promise<HistoryEntryId | null> {
-  return replyHistoryHead(
-    await submitDocumentCommand(projectPath, DocumentCommand.AddChapter, {
-      time,
-      title,
-    }),
-  );
-}
-
-export async function updateChapter(
-  projectPath: string,
-  oldTime: number,
-  oldTitle: string,
-  time: number,
-  title: string,
-): Promise<void> {
-  await submitDocumentCommand(projectPath, DocumentCommand.UpdateChapter, {
-    old_time: oldTime,
-    old_title: oldTitle,
-    time,
-    title,
-  });
-}
-
-export async function deleteChapter(
-  projectPath: string,
-  time: number,
-  title: string,
-): Promise<void> {
-  await submitDocumentCommand(projectPath, DocumentCommand.DeleteChapter, {
-    time,
-    title,
-  });
-}
-
 export async function addSocialClip(
   projectPath: string,
   trackId: string,

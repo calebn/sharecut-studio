@@ -14,6 +14,21 @@ vi.mock("../api", async (importOriginal) => {
   return { ...actual, addChapter: vi.fn() };
 });
 
+const queue = vi.hoisted(() => ({ count: 0, busy: false }));
+vi.mock(
+  "../services/offlineQueue/offlineAttention",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("../services/offlineQueue/offlineAttention")
+    >()),
+    queuedCommandCount: () => queue.count,
+  }),
+);
+vi.mock("../state/documentSendOrder", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../state/documentSendOrder")>()),
+  documentActivityBusy: () => queue.busy,
+}));
+
 function withChapters(chapters: ChapterMarker[]): void {
   useDawStore.getState().hydrate("/tmp/p.json", {
     ...minimalProject(),
@@ -26,7 +41,63 @@ describe("edit.addChapter", () => {
     clearRegisteredCommands();
     registerDawCommands();
     vi.mocked(api.addChapter).mockReset();
+    queue.count = 0;
+    queue.busy = false;
     useDawStore.getState().hydrate("/tmp/p.json", minimalProject());
+  });
+
+  it.each([
+    ["a write waits offline", { count: 1, busy: false }],
+    ["a write is still sending", { count: 0, busy: true }],
+  ])("lets the server decide the second while %s", async (_name, state) => {
+    vi.mocked(api.addChapter).mockResolvedValue(null);
+    Object.assign(queue, state);
+    withChapters([{ time: 12.1, title: "Cold open" }]);
+    useDawStore.getState().setPlayheadSec(12.6);
+    const result = await execute("edit.addChapter", {}, { skipWhen: true });
+    expect(result).toEqual({ status: "ok" });
+    expect(api.addChapter).toHaveBeenCalledWith(
+      "/tmp/p.json",
+      12.6,
+      "Chapter 2",
+    );
+  });
+
+  it("still refuses a blank title while a write waits offline", async () => {
+    queue.count = 2;
+    const result = await execute(
+      "edit.addChapter",
+      { title: " " },
+      { skipWhen: true },
+    );
+    expect(result).toMatchObject({ reason: "A chapter needs a title" });
+    expect(api.addChapter).not.toHaveBeenCalled();
+  });
+
+  it("says the server's title refusal as is and selects nothing", async () => {
+    vi.mocked(api.addChapter).mockRejectedValue(
+      new ApiError("A chapter needs a title", "chapter_title_required", 400),
+    );
+    withChapters([{ time: 12.1, title: "Cold open" }]);
+    useDawStore.setState({ selection: null });
+    useDawStore.getState().setPlayheadSec(30);
+    const result = await execute(
+      "edit.addChapter",
+      { title: "Late" },
+      { skipWhen: true },
+    );
+    expect(result).toEqual({
+      status: "disabled",
+      reason: "A chapter needs a title",
+      told: true,
+    });
+    expect(useDawStore.getState().statusAnnouncement).toBe(
+      "A chapter needs a title",
+    );
+    expect(useDawStore.getState().feedbackToast).toMatchObject({
+      tone: "status",
+    });
+    expect(useDawStore.getState().selection).toBeNull();
   });
 
   it("is host-only: disabled with 'No project loaded' when no project is loaded", async () => {
@@ -96,7 +167,7 @@ describe("edit.addChapter", () => {
     expect(useDawStore.getState().chapterAddPending).toBe(false);
   });
 
-  it.each(["", "   ", null, 7, undefined])(
+  it.each(["", "   ", "\ufeff\u0085\u001f", null, 7, undefined])(
     "refuses explicit invalid title %s before any request",
     async (title) => {
       const result = await execute(

@@ -52,6 +52,11 @@ export {
   loadBoundaryContext,
 } from "./api/boundary";
 export {
+  addChapter,
+  deleteChapter,
+  updateChapter,
+} from "./api/chapterEdits";
+export {
   addCommentReply,
   createComment,
   deleteComment,
@@ -68,7 +73,6 @@ export type {
 } from "./api/documentEdits";
 export {
   acceptSessionSuggestionCommand,
-  addChapter,
   addSocialClip,
   addTrackCommand,
   applyDuckingCommand,
@@ -79,7 +83,6 @@ export {
   clipFadeBaseline,
   correctTranscriptPhrase,
   correctTranscriptWord,
-  deleteChapter,
   deleteClips,
   deleteSocialClip,
   duplicateSegment,
@@ -120,7 +123,6 @@ export {
   submitDocumentCommand,
   trimClipEdge,
   undoHistory,
-  updateChapter,
   updatePendingEdit,
   updateSocialClip,
   updateSocialClipDetails,
