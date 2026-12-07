@@ -380,11 +380,11 @@ describe("SavePopover Download a copy", () => {
       );
     });
     expect(screen.getByRole("dialog")).toHaveTextContent(
-      "Couldn't copy the project file. Your changes are still kept on this device.",
+      "Couldn't download a copy. Try again.",
     );
     const panel = screen.getByRole("dialog");
     expect(within(panel).getByRole("alert")).toHaveTextContent(
-      "Couldn't copy the project file. Your changes are still kept on this device.",
+      "Couldn't download a copy. Try again.",
     );
     expect(within(panel).queryByRole("status")).toBeNull();
   });
@@ -424,6 +424,20 @@ describe("SavePopover Download a copy", () => {
       "Your last change may not be in the file yet.",
     );
     expect(dialog).not.toHaveTextContent("this copy");
+  });
+
+  it("names a failed Reveal in the desktop app", async () => {
+    mocks.tauri = true;
+    download.mockRejectedValue(new Error("no"));
+    const { dialog } = open({ state: "saved", onDownload: download });
+    await act(async () => {
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Show the project file" }),
+      );
+    });
+    expect(within(dialog).getByRole("alert")).toHaveTextContent(
+      "Couldn't show the project file. Try again.",
+    );
   });
 
   it("shows the project file in the desktop app instead", async () => {
