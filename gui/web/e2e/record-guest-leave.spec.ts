@@ -661,7 +661,12 @@ test.describe("a guest whose mic ended is never told a lost take was saved", () 
         await endMic(guest);
         const endedAt = Date.now();
         await expect(reconnect).toBeVisible({ timeout: 30_000 });
-        await guest.waitForTimeout(Math.max(0, 6_000 - (Date.now() - endedAt)));
+        await expect
+          .poll(() => Date.now() - endedAt, {
+            intervals: [250],
+            timeout: 10_000,
+          })
+          .toBeGreaterThanOrEqual(6_000);
         await allowMic(guest);
         await reconnect.click();
         await expect

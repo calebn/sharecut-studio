@@ -40,16 +40,13 @@ import {
   MIC_PROMPT_SLOW_MS,
   MIC_RETRY_LABEL,
   MIC_SAVED_DEVICE_MISSING_COPY,
-  moreRoomToneReason,
   noteItems,
-  preRollLeftMs,
   RECORD_ROOM_RECONNECTING_COPY,
   type RecordSessionSummary,
   recoveryInstructions,
   recoveryName,
   roomAlerts,
   roomPeople,
-  roomToneRoundLeftMs,
   type SessionTarget,
   StorageHeadroomWarning,
   sendRecordHostCommand,
@@ -79,7 +76,6 @@ import {
 import { lookingInCount, roomViewerWidth } from "../../system/roomViewModel";
 import { TakesTray } from "../../system/TakesTray";
 import { UnreadStore } from "../../system/useUnreadNotes";
-import { BUSY_REASON } from "../../ui/disabledReason";
 import { dbToFraction } from "../../ui/metering";
 import { takeAutoRoom } from "../../utils/openIntent";
 import { toastCopy } from "../../utils/toastCatalog";
@@ -103,6 +99,7 @@ import {
 import {
   firstClipped,
   hostKept,
+  moreSheetRoomToneReason,
   startDisabledReason,
   takeIndexOf,
   trayTakes,
@@ -853,18 +850,12 @@ function RecordStageBody({
 
   const toneAvailable = state === "lobby" || state === "stopped";
   const roomToneReason = snapshot
-    ? (moreRoomToneReason({
-        state: snapshot.state,
-        noRecorder: (snapshot.start_blockers ?? []).some(
-          (blocker) => blocker.code === "no_recorder",
-        ),
-        noAcceptedGuest: !snapshot.participants.some(
-          (p) => p.role === "guest" && p.consented === true && !p.removed,
-        ),
-        roundLeftMs: roomToneRoundLeftMs(snapshot, elapsed),
-        hostCapturing: room.roomTone.status === "capturing",
-        preRollLeftMs: Math.max(0, preRollLeftMs(snapshot, elapsed) ?? 0),
-      }) ?? (room.transportBusy ? BUSY_REASON : undefined))
+    ? moreSheetRoomToneReason(
+        snapshot,
+        elapsed,
+        room.roomTone.status === "capturing",
+        room.transportBusy,
+      )
     : undefined;
   const more = snapshot ? (
     <RecordMoreSheet

@@ -1813,7 +1813,7 @@ evidence:
 - #3834 journey B: a guest whose device scan hung for 12 seconds read "Couldn't save" and "Saving stopped." although the host already held every segment
 - Coordinator decision 2026-11-20: when the host already has the take, a hung scan says saved, with no failure wording
 enforced-by:
-- gui/web/src/record/guestRoomModel.test.ts::reads a device the scan could not read as saved only when the host acknowledged every segment the pass saw
+- gui/web/src/record/guestTakeOutcome.test.ts::reads a device the scan could not read as saved only when the host acknowledged every segment the pass saw
 - gui/web/src/record/GuestRoomApp.room.test.tsx::keeps saving while the capture is still finishing
 - gui/web/src/record/GuestRoomApp.room.test.tsx::reads Saved once the server has every segment, and lets Leave go
 - gui/web/src/record/GuestRoomApp.room.test.tsx::raises no storage alert once the take is saved
@@ -1849,31 +1849,31 @@ evidence:
 enforced-by:
 - gui/web/src/record/upload/useRecordUpload.test.ts::does not claim an acknowledgement for a stopped take that has no segment, because an earlier take was acked
 - gui/web/src/record/upload/useRecordUpload.test.ts::reports a take whose only segment is a header-only WAV as not recorded
-- gui/web/src/record/guestRoomModel.test.ts::reports not recorded for a take with no audio on the device even though an earlier take was acknowledged
+- gui/web/src/record/guestTakeOutcome.test.ts::reports not recorded for a take with no audio on the device even though an earlier take was acknowledged
 - gui/web/src/record/GuestRoomApp.room.test.tsx::tells a guest whose second take recorded nothing so, instead of Saved from the first take's acknowledgement
-- gui/web/src/record/guestRoomModel.test.ts::reads a take whose mic stopped for part of it as partly saved, with whole seconds
+- gui/web/src/record/guestTakeOutcome.test.ts::reads a take whose mic stopped for part of it as partly saved, with whole seconds
 - gui/web/src/record/takeCoverage.test.ts::reports a seam gap between two spans
 - gui/web/src/record/takeInputs.test.ts::reads a consented person who reported no segments and sent none as not recorded
 - gui/web/src/record/roomAdapters.test.ts::is incomplete once everyone else saved and a person reported no segments
 - gui/web/src/record/takeCoverage.test.ts::is zero for a consent after the take stopped, which belongs to a later take
 - gui/web/src/record/takeCoverage.test.ts::flags a flapping mic whose 1 s gaps add up to 3 s
 - gui/web/src/record/takeCoverage.test.ts::clamps what was kept to the take when the device ran past the stop
-- gui/web/src/record/guestRoomModel.test.ts::reports the worst take, so an unrecorded earlier take is not hidden by a good later one
-- gui/web/src/record/guestRoomModel.test.ts::keeps an earlier partly saved take partly saved after the guest consents again for a later take
-- gui/web/src/record/guestRoomModel.test.ts::reads a guest removed from the roster by a consent revoke as saved once their audio is acknowledged
-- gui/web/src/record/guestRoomModel.test.ts::does not read a take as not recorded when the host holds acknowledged rows for it and the device holds none
-- gui/web/src/record/guestRoomModel.test.ts::reads a take the host was told held nothing as not recorded when the scan was unreadable
-- gui/web/src/record/guestRoomModel.test.ts::reads a partly kept take as partly saved when the device scan was unreadable but the host acknowledged it
+- gui/web/src/record/guestTakeOutcome.test.ts::reports the worst take, so an unrecorded earlier take is not hidden by a good later one
+- gui/web/src/record/guestTakeOutcome.test.ts::keeps an earlier partly saved take partly saved after the guest consents again for a later take
+- gui/web/src/record/guestTakeOutcome.test.ts::reads a guest removed from the roster by a consent revoke as saved once their audio is acknowledged
+- gui/web/src/record/guestTakeOutcome.test.ts::does not read a take as not recorded when the host holds acknowledged rows for it and the device holds none
+- gui/web/src/record/guestTakeOutcome.test.ts::reads a take the host was told held nothing as not recorded when the scan was unreadable
+- gui/web/src/record/guestTakeOutcome.test.ts::reads a partly kept take as partly saved when the device scan was unreadable but the host acknowledged it
 - gui/web/src/record/roomAdapters.test.ts::is incomplete, a needs-you pill, once everyone's upload settled and a person kept only part
 - gui/web/src/record/upload/useRecordUpload.test.ts::does not read the current take as acknowledged while an earlier take is still unsent
 - gui/web/src/record/upload/useLocalKeeper.test.ts::does not carry a settled read of an earlier take over to the next take while its scan is pending
 - gui/web/src/record/useMicStream.test.ts::stops a re-acquired track that comes back muted or already ended instead of leaving the mic on
 - gui/web/src/record/GuestCovers.test.tsx::tells a guest whose take was saved in part how much of it is missing
 - gui/web/src/record/takeCoverage.test.ts::starts at the first held span when audio exists before the consent
-- gui/web/src/record/guestRoomModel.test.ts::keeps a take partly saved when the guest tapped Join again after losing the mic in the same take
+- gui/web/src/record/guestTakeOutcome.test.ts::keeps a take partly saved when the guest tapped Join again after losing the mic in the same take
 - gui/web/src/record/takeInputs.test.ts::keeps a take partly saved when the person tapped Join again after the mic was lost in the same take
-- gui/web/src/record/guestRoomModel.test.ts::reads a nonzero report with no acknowledged rows and nothing on the device as lost, not saving
-- gui/web/src/record/guestRoomModel.test.ts::does not read acknowledged host rows that hold only the header as saved
+- gui/web/src/record/guestTakeOutcome.test.ts::reads a nonzero report with no acknowledged rows and nothing on the device as lost, not saving
+- gui/web/src/record/guestTakeOutcome.test.ts::does not read acknowledged host rows that hold only the header as saved
 - gui/web/src/record/takeInputs.test.ts::reads acknowledged legacy rows that hold only the 44-byte header as not recorded
 - gui/web/src/record/roomAdapters.test.ts::counts a person whose acknowledged rows hold only the header as not recorded
 - gui/web/src/record/upload/recovery.test.ts::reads a finalized segment whose WAV is shorter than its metadata says as lost

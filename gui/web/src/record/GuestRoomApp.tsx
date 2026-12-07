@@ -27,23 +27,19 @@ import { clippingGate } from "./alertGates";
 import { deviceMic, deviceTone, useSheetMic } from "./deviceSheet";
 import { type GuestCoverRecoveryNotice, GuestCovers } from "./GuestCovers";
 import {
-  coversLocalTakes,
-  deviceWork,
   guestCoverProps,
   guestCovers,
   guestHostName,
   guestRoomAlerts,
   guestRoomPhase,
-  guestTakes,
   holdsJoinSheet,
   hostGoneMidTake,
   joinHere,
   joinMic,
-  ownSaving,
-  ownTakeOutcome,
   tookPart,
 } from "./guestRoomModel";
 import { guestTabTitle } from "./guestTabTitle";
+import { coversLocalTakes, deviceWork, ownSaving } from "./guestTakeOutcome";
 import { headphonesRule, readHeadphonesEnv } from "./headphonesRule";
 import { type ByteSink, createOpfsSink } from "./keeper/store";
 import { LeaveUnsentDialog } from "./LeaveUnsentDialog";
@@ -80,6 +76,7 @@ import {
   useGuestRoom,
   useRecordBootstrap,
 } from "./useGuestRoom";
+import { useGuestTakeViews } from "./useGuestTakeViews";
 import { useHostGoneWait } from "./useHostGoneWait";
 import { useInputPeakDb } from "./useInputPeakDb";
 import { useLateRoomTone } from "./useLateRoomTone";
@@ -458,41 +455,15 @@ function GuestRoomSession({
     [upload.segments],
   );
 
-  const outcome = useMemo(
-    () =>
-      producer
-        ? null
-        : ownTakeOutcome({
-            snapshot,
-            me,
-            upload,
-            local: room.local,
-            captureSettled: room.captureSettled,
-          }),
-    [producer, snapshot, me, upload, room.local, room.captureSettled],
-  );
-  const clippedTakes = useMemo(
-    () =>
-      producer
-        ? []
-        : guestTakes(
-            snapshot,
-            me,
-            upload.segments,
-            takeClippings,
-            room.local,
-            upload.remote,
-          ),
-    [
-      producer,
-      snapshot,
-      me,
-      upload.segments,
-      upload.remote,
-      takeClippings,
-      room.local,
-    ],
-  );
+  const { outcome, clippedTakes } = useGuestTakeViews({
+    producer,
+    snapshot,
+    me,
+    upload,
+    local: room.local,
+    captureSettled: room.captureSettled,
+    clippings: takeClippings,
+  });
 
   const micRef = useRef(mic);
   const meterRef = useRef(meter);

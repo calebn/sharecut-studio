@@ -1,0 +1,278 @@
+import type { RoomSaving } from "../system/roomTileModel";
+import { type SegmentAckRow, segmentCoverage } from "./saveStatus";
+import {
+  consentLeadMs,
+  type Span,
+  spansFromRows,
+  takeCoverage,
+  takeLengthMs,
+} from "./takeCoverage";
+import type { RecordParticipant, RecordSnapshot, TakeState } from "./types";
+import type { LocalKeeper } from "./upload/useLocalKeeper";
+import type { RecordUploadProgress } from "./upload/useRecordUpload";
+
+function takeCovered(
+  upload: Pick<RecordUploadProgress, "takes">,
+  take: number,
+  segments: number,
+): boolean {
+  const ack = upload.takes.get(take);
+  return ack !== undefined && ack.acked && ack.segments >= segments;
+}
+
+/** Whether the host holds every segment with audio that this device holds, take by take. */
+export function coversLocalTakes(
+  upload: Pick<RecordUploadProgress, "takes">,
+  local: Extract<LocalKeeper, { kind: "read" }>,
+): boolean {
+  return [...local.takes].every(([take, held]) =>
+    takeCovered(upload, take, held.segments),
+  );
+}
+
+export type ServerTake =
+  | { kind: "none" }
+  | { kind: "arriving"; fileAcked: number }
+  | { kind: "held"; spans: Span[] };
+
+/**
+ * What the host holds for this guest's take, whatever this device holds: its
+ * saved rows once every reported segment is acknowledged, or that more is still
+ * on its way when rows or a nonzero report say so.
+ */
+export function serverTake(
+  remote: readonly SegmentAckRow[],
+  take: TakeState,
+  participantId: string,
+): ServerTake {
+  const rows = remote.filter(
+    (row) =>
+      row.take_index === take.take_index &&
+      row.participant_id === participantId,
+  );
+  const reported = take.segment_reports?.[participantId] ?? 0;
+  const fileAcked = rows.filter((row) => row.file_ack).length;
+  if (rows.length === 0) {
+    return reported > 0 ? { kind: "arriving", fileAcked } : { kind: "none" };
+  }
+  return segmentCoverage(rows, reported).fileAck
+    ? { kind: "held", spans: spansFromRows(rows) }
+    : { kind: "arriving", fileAcked };
+}
+
+export type OwnTakeOutcome =
+  | { kind: "finishing" }
+  | { kind: "saving"; percent?: number }
+  | { kind: "failed" }
+  | { kind: "saved" }
+  | {
+      kind: "partly-saved";
+      take: number;
+      keptSec: number;
+      takeSec: number;
+      missingSec: number;
+    }
+  | { kind: "not-recorded"; take: number };
+
+function uploadStuck(upload: RecordUploadProgress): boolean {
+  return (
+    Boolean(upload.error) ||
+    (upload.recoverable && !upload.uploading && !upload.pending)
+  );
+}
+
+const PENDING = Symbol("pending");
+
+type TakeResult = OwnTakeOutcome | typeof PENDING;
+
+const OUTCOME_SEVERITY: Partial<Record<OwnTakeOutcome["kind"], number>> = {
+  saved: 0,
+  "partly-saved": 1,
+  "not-recorded": 2,
+  failed: 3,
+};
+
+function coverageOutcome(
+  spans: readonly Span[],
+  state: TakeState | undefined,
+  snapshot: RecordSnapshot,
+  me: RecordParticipant,
+  takeIndex: number,
+): OwnTakeOutcome {
+  const coverage = takeCoverage(
+    spans,
+    state ? takeLengthMs(state, snapshot) : 0,
+    state ? consentLeadMs(state, me.consented_wall_ms) : 0,
+  );
+  if (coverage.kind === "none" && coverage.takeMs > 0) {
+    return { kind: "not-recorded", take: takeIndex + 1 };
+  }
+  if (coverage.kind !== "partial") {
+    return { kind: "saved" };
+  }
+  const keptSec = Math.round(coverage.keptMs / 1000);
+  const takeSec = Math.round(coverage.takeMs / 1000);
+  return {
+    kind: "partly-saved",
+    take: takeIndex + 1,
+    keptSec,
+    takeSec,
+    missingSec: takeSec - keptSec,
+  };
+}
+
+/**
+ * What became of the guest's takes, the one answer every guest surface reads:
+ * the worst of the takes they were rostered in, so a good later take never
+ * hides an earlier one that recorded nothing or kept part. A take is saved
+ * when the host holds every segment with audio that this device holds, and
+ * every earlier take on this device is covered too. A take this device holds
+ * no audio for, once capture has settled, recorded nothing, unless the host
+ * holds rows or a report for it.
+ */
+export function ownTakeOutcome(input: {
+  snapshot: RecordSnapshot | null;
+  me: RecordParticipant | null;
+  upload: RecordUploadProgress | null | undefined;
+  local: LocalKeeper;
+  captureSettled: boolean;
+}): OwnTakeOutcome | null {
+  const { snapshot, me, upload, local, captureSettled } = input;
+  if (!snapshot || snapshot.state !== "stopped" || !me || !upload) {
+    return null;
+  }
+  const takes = snapshot.takes ?? [];
+  const rostered = takes
+    .filter(
+      (entry) =>
+        entry.take_index <= snapshot.take_index &&
+        entry.consented_participant_ids.includes(me.participant_id),
+    )
+    .map((entry) => entry.take_index);
+  // A snapshot that lists no roster at all puts everyone on the current take.
+  const unlisted = takes.every(
+    (entry) => entry.consented_participant_ids.length === 0,
+  );
+  const indices =
+    rostered.length > 0 ? rostered : unlisted ? [snapshot.take_index] : [];
+  const allAcked = [...upload.takes.values()].every((ack) => ack.acked);
+  if (indices.length === 0) {
+    return upload.takes.size > 0 &&
+      allAcked &&
+      (local.kind !== "read" || coversLocalTakes(upload, local))
+      ? { kind: "saved" }
+      : null;
+  }
+  if (!captureSettled) {
+    return { kind: "finishing" };
+  }
+  const allCovered = local.kind === "read" && coversLocalTakes(upload, local);
+  const resultOf = (takeIndex: number): TakeResult => {
+    const state = takes.find((entry) => entry.take_index === takeIndex);
+    const held = local.kind === "read" ? local.takes.get(takeIndex) : undefined;
+    if (held) {
+      return allCovered && takeCovered(upload, takeIndex, held.segments)
+        ? coverageOutcome(held.spans, state, snapshot, me, takeIndex)
+        : PENDING;
+    }
+    const server = state
+      ? serverTake(upload.remote, state, me.participant_id)
+      : ({ kind: "none" } as const);
+    if (server.kind === "held") {
+      return coverageOutcome(server.spans, state, snapshot, me, takeIndex);
+    }
+    if (server.kind === "arriving") {
+      // Rows the host never acknowledged and a device with nothing to send:
+      // the copy the report promised cannot arrive.
+      return server.fileAcked === 0 && local.kind === "read" && local.settled
+        ? { kind: "failed" }
+        : PENDING;
+    }
+    if (local.kind === "unreadable") {
+      // The upload pass reads the same device store the scan does, so for a
+      // device the scan could not read, the host holding every segment the
+      // pass saw counts.
+      if (upload.takes.get(takeIndex)?.acked && allAcked) {
+        return { kind: "saved" };
+      }
+      return state?.segment_reports?.[me.participant_id] === 0 &&
+        !upload.takes.has(takeIndex)
+        ? { kind: "not-recorded", take: takeIndex + 1 }
+        : PENDING;
+    }
+    return local.kind === "read" && local.settled
+      ? { kind: "not-recorded", take: takeIndex + 1 }
+      : PENDING;
+  };
+  const results = indices.map(resultOf);
+  const settled = results.filter((result) => result !== PENDING);
+  const worst = settled.reduce<OwnTakeOutcome | null>(
+    (acc, result) =>
+      acc === null ||
+      (OUTCOME_SEVERITY[result.kind] ?? 0) > (OUTCOME_SEVERITY[acc.kind] ?? 0)
+        ? result
+        : acc,
+    null,
+  );
+  if (
+    settled.length === results.length &&
+    worst !== null &&
+    worst.kind !== "not-recorded"
+  ) {
+    return worst;
+  }
+  if (uploadStuck(upload)) {
+    return { kind: "failed" };
+  }
+  if (settled.length === results.length) {
+    return worst;
+  }
+  const latest = indices.at(-1) ?? snapshot.take_index;
+  const held = local.kind === "read" ? local.takes.get(latest) : undefined;
+  const ack = upload.takes.get(latest);
+  return held && ack && ack.segments >= held.segments && upload.total > 0
+    ? {
+        kind: "saving",
+        percent: Math.min(100, Math.floor((upload.acked / upload.total) * 100)),
+      }
+    : { kind: "saving" };
+}
+
+/** What the guest's own device is still doing for Leave to wait on. */
+export function deviceWork(
+  outcome: OwnTakeOutcome | null,
+  upload: RecordUploadProgress | null,
+  local: LocalKeeper,
+): { uploading: boolean; verifying: boolean } {
+  if (outcome?.kind !== "saving" || upload === null) {
+    return { uploading: false, verifying: false };
+  }
+  const verifying = upload.fileAck && local.kind === "unknown";
+  return {
+    uploading:
+      !verifying && (upload.pending || upload.uploading || upload.total > 0),
+    verifying,
+  };
+}
+
+/** The guest's own tile after Stop: how far their upload has come. */
+export function ownSaving(outcome: OwnTakeOutcome | null): RoomSaving | null {
+  switch (outcome?.kind) {
+    case undefined:
+      return null;
+    case "saved":
+      return "saved";
+    case "partly-saved":
+      return "partly-saved";
+    case "failed":
+      return "failed";
+    case "not-recorded":
+      return "not-recorded";
+    case "finishing":
+      return "saving";
+    case "saving":
+      return outcome.percent === undefined
+        ? "saving"
+        : { done: outcome.percent, total: 100 };
+  }
+}
