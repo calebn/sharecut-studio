@@ -4171,32 +4171,39 @@ test("System/Player the collapsed Play button, AppHeader project button and Stat
   expect(project.width).toBeGreaterThanOrEqual(44);
 });
 
-test("System/AppHeader a failed save leaves the title 120 px from 360 to 570", async ({
+const PHONE_HOST_STORIES = [
+  "system-appheader--saved-with-tools",
+  "system-appheader--failed-with-tools",
+  "system-appheader--waiting-with-tools",
+];
+
+test("System/AppHeader a phone host keeps the title 120 px from 360 to 570 in every save state, and the same at 360", async ({
   browser,
 }) => {
-  const { context, page } = await coarsePage(
-    browser,
-    "system-appheader--failed",
-  );
-  await page.evaluate(() => {
-    document.documentElement.dataset.shell = "phone";
-  });
-  await page.setViewportSize({ width: 360, height: 800 });
-  const title = page.locator(".sys-header-project .sys-header-title");
-  await expect(title).toBeVisible();
-  const shown = await title.evaluate((el) => el.clientWidth);
-  const retry = await page
-    .locator(".sys-save-btn")
-    .evaluate((el) => el.getBoundingClientRect().height);
-  const wider: number[] = [];
-  for (const width of [430, 450, 480, 540, 570]) {
-    await page.setViewportSize({ width, height: 900 });
-    wider.push(await title.evaluate((el) => el.clientWidth));
+  const atPhone: number[] = [];
+  for (const id of PHONE_HOST_STORIES) {
+    const { context, page } = await coarsePage(browser, id);
+    await page.evaluate(() => {
+      document.documentElement.dataset.shell = "phone";
+    });
+    await page.setViewportSize({ width: 360, height: 800 });
+    const title = page.locator(".sys-header-project .sys-header-title");
+    await expect(title).toBeVisible();
+    atPhone.push(await title.evaluate((el) => el.clientWidth));
+    const light = await page
+      .locator(".sys-save-btn")
+      .evaluate((el) => el.getBoundingClientRect().height);
+    expect(light).toBeGreaterThanOrEqual(44);
+    for (const width of [430, 450, 480, 540, 570]) {
+      await page.setViewportSize({ width, height: 900 });
+      expect(
+        await title.evaluate((el) => el.clientWidth),
+      ).toBeGreaterThanOrEqual(120);
+    }
+    await context.close();
   }
-  await context.close();
-  expect(shown).toBeGreaterThanOrEqual(120);
-  expect(retry).toBeGreaterThanOrEqual(44);
-  for (const wide of wider) expect(wide).toBeGreaterThanOrEqual(120);
+  for (const width of atPhone) expect(width).toBeGreaterThanOrEqual(120);
+  expect(atPhone[0]).toBe(atPhone[1]);
 });
 
 test("System/AppHeader a failed save keeps the title 120 px past the phone cut-over, 577 to 640", async ({
@@ -4233,29 +4240,28 @@ for (const shell of ["tablet", "desktop"] as const) {
   });
 }
 
-test("System/AppHeader a failed save keeps Invite and search in the Project menu, and a guest link keeps its search button", async ({
+test("System/AppHeader a phone host header keeps Invite and search in the Project menu in every save state, and a guest link keeps its search button", async ({
   browser,
 }) => {
-  const owner = await coarsePage(
-    browser,
-    "system-appheader--failed-with-tools",
-  );
-  await owner.page.evaluate(() => {
-    document.documentElement.dataset.shell = "phone";
-  });
-  await owner.page.setViewportSize({ width: 360, height: 800 });
-  await expect(
-    owner.page.getByRole("button", { name: /Episode 14/ }),
-  ).toBeVisible();
-  await expect(owner.page.locator(".sys-header-right")).toBeHidden();
-  await owner.page.getByRole("button", { name: /Episode 14/ }).click();
-  await expect(
-    owner.page.getByRole("menuitem", { name: "Invite" }),
-  ).toBeVisible();
-  await expect(
-    owner.page.getByRole("menuitem", { name: /Search commands/ }),
-  ).toBeVisible();
-  await owner.context.close();
+  for (const id of PHONE_HOST_STORIES) {
+    const owner = await coarsePage(browser, id);
+    await owner.page.evaluate(() => {
+      document.documentElement.dataset.shell = "phone";
+    });
+    await owner.page.setViewportSize({ width: 360, height: 800 });
+    await expect(
+      owner.page.getByRole("button", { name: /Episode 14/ }),
+    ).toBeVisible();
+    await expect(owner.page.locator(".sys-header-right")).toHaveCount(0);
+    await owner.page.getByRole("button", { name: /Episode 14/ }).click();
+    await expect(
+      owner.page.getByRole("menuitem", { name: "Invite" }),
+    ).toBeVisible();
+    await expect(
+      owner.page.getByRole("menuitem", { name: /Search commands/ }),
+    ).toBeVisible();
+    await owner.context.close();
+  }
   const guest = await coarsePage(browser, "system-appheader--failed-guest");
   await guest.page.evaluate(() => {
     document.documentElement.dataset.shell = "phone";

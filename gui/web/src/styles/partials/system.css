@@ -936,14 +936,7 @@ button.sys-version-line {
 }
 
 @container sys-app-header (max-width: 36rem) {
-  :root[data-shell="phone"]
-    .sys-app-header:has(.sys-save--failed):not(:has(.sys-header-guest))
-    .sys-header-right {
-    display: none;
-  }
-
-  :root[data-shell="phone"]
-    .sys-app-header:has(.sys-save--failed):not(:has(.sys-header-guest)) {
+  :root[data-shell="phone"] .sys-app-header[data-right-folded] {
     grid-template-columns: minmax(0, 1fr);
   }
 }

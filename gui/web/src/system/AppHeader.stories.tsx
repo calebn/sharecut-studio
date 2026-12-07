@@ -551,6 +551,22 @@ export const FailedWithTools: Story = {
   ),
 };
 
+export const SavedWithTools: Story = {
+  render: () => (
+    <Header save={{ state: "saved" }} onInvite={fn()} onPalette={fn()} />
+  ),
+};
+
+export const WaitingWithTools: Story = {
+  render: () => (
+    <Header
+      save={{ state: "offline", waiting: 2 }}
+      onInvite={fn()}
+      onPalette={fn()}
+    />
+  ),
+};
+
 export const FailedGuest: Story = {
   render: () => (
     <Header
