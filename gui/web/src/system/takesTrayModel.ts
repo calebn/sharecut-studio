@@ -12,7 +12,8 @@ export type TakeLineInput =
   | { kind: "saving"; done: number; total: number }
   | { kind: "saving-indeterminate" }
   | { kind: "offline" }
-  | { kind: "land-failed" };
+  | { kind: "land-failed" }
+  | { kind: "not-recorded" };
 
 export type TakePersonInput = {
   person: PersonData;
@@ -111,6 +112,13 @@ export function takeLine(entry: TakePersonInput): TakeLine {
         state: "failed",
         detail: "Couldn't add to the timeline",
         retry: true,
+      };
+    case "not-recorded":
+      return {
+        ...base,
+        state: "failed",
+        detail: ["Not recorded", clips].filter(Boolean).join(" · "),
+        retry: false,
       };
   }
 }

@@ -39,7 +39,7 @@ it("reads committed capture expectation at the next existing poll without restar
   });
   expect(read).toHaveBeenCalledTimes(1);
   expect(result.current.pending).toBe(false);
-  expect(result.current.error).toBeNull();
+  expect(result.current.notRecorded).toBeNull();
   rerender({ expected: true });
   expect(read).toHaveBeenCalledTimes(1);
   await act(async () => {
@@ -50,15 +50,13 @@ it("reads committed capture expectation at the next existing poll without restar
     await vi.advanceTimersByTimeAsync(1);
   });
   expect(read).toHaveBeenCalledTimes(2);
-  expect(result.current.error).toContain(
-    "No full-quality recording was captured",
-  );
+  expect(result.current.notRecorded).toBe(1);
   rerender({ expected: false });
   expect(read).toHaveBeenCalledTimes(2);
   await act(async () => {
     await vi.advanceTimersByTimeAsync(2000);
   });
-  expect(result.current.error).toBeNull();
+  expect(result.current.notRecorded).toBeNull();
   expect(read).toHaveBeenCalledTimes(3);
 });
 
@@ -82,7 +80,7 @@ it("does not publish capture expectation from an uncommitted suspended render", 
       captureExpected: tentative,
     });
     if (tentative) throw pending.promise;
-    return <p>{progress.error ?? "No upload error"}</p>;
+    return <p>{progress.notRecorded ? "Not recorded" : "Recorded"}</p>;
   }
   function Host() {
     const [tentative, setTentative] = useState(false);
@@ -105,7 +103,7 @@ it("does not publish capture expectation from an uncommitted suspended render", 
     await vi.advanceTimersByTimeAsync(0);
   });
   expect(read).toHaveBeenCalledTimes(1);
-  expect(screen.getByText("No upload error")).toBeInTheDocument();
+  expect(screen.getByText("Recorded")).toBeInTheDocument();
   await act(async () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Attempt expectation" }),
@@ -113,13 +111,11 @@ it("does not publish capture expectation from an uncommitted suspended render", 
   });
   expect(consumedGate).toHaveBeenCalled();
   expect(screen.queryByText("Loading upload")).not.toBeInTheDocument();
-  expect(screen.getByText("No upload error")).toBeInTheDocument();
+  expect(screen.getByText("Recorded")).toBeInTheDocument();
   await act(async () => {
     await vi.advanceTimersByTimeAsync(2000);
   });
   expect(read).toHaveBeenCalledTimes(2);
-  expect(screen.getByText("No upload error")).toBeInTheDocument();
-  expect(
-    screen.queryByText(/No full-quality recording was captured/),
-  ).not.toBeInTheDocument();
+  expect(screen.getByText("Recorded")).toBeInTheDocument();
+  expect(screen.queryByText("Not recorded")).not.toBeInTheDocument();
 });

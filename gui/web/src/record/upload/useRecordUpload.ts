@@ -24,14 +24,19 @@ import { uploadKeeperWav } from "./pump";
 import { inspectKeeperRecovery } from "./recovery";
 import type { RecordUploadStatus, RecordUploadTransport } from "./transport";
 
+/** What the last pass saw of one take: its segments with audio, and whether the host holds all of them. */
+export type TakeAck = { segments: number; acked: boolean; landed: boolean };
+
 export type RecordUploadProgress = {
   acked: number;
   total: number;
-  denominatorSlots: number;
+  /** Every take the pass walked that holds audio; a take with none is absent. */
+  takes: ReadonlyMap<number, TakeAck>;
+  /** The current take's entry in `takes`, read as acknowledged. */
   fileAck: boolean;
-  /** Segments on the device when the last pass ran, acknowledged or not. */
-  seenSegments: number;
   landed: boolean;
+  /** One-based number of the current take once capture settled with no audio held for it. */
+  notRecorded: number | null;
   landFailed: boolean;
   /** Landed keeper WAVs could not be deleted after repeated attempts. */
   reclaimFailed: boolean;
@@ -74,10 +79,10 @@ function abandonedCopy(recoverable: boolean, lossReasons: string[]): string {
 const EMPTY: RecordUploadProgress = {
   acked: 0,
   total: 0,
-  denominatorSlots: 0,
+  takes: new Map(),
   fileAck: false,
-  seenSegments: 0,
   landed: false,
+  notRecorded: null,
   landFailed: false,
   reclaimFailed: false,
   reclaimMismatch: false,
@@ -106,37 +111,20 @@ type RestartInputs = Pick<
   "enabled" | "sessionId" | "participantId" | "transport" | "sink"
 >;
 
-type DenominatorScope = Pick<
-  UploadArgs,
-  "sessionId" | "participantId" | "takeIndex" | "sink" | "transport"
->;
-
-function sameScope(a: DenominatorScope, b: DenominatorScope): boolean {
-  return (
-    a.sessionId === b.sessionId &&
-    a.participantId === b.participantId &&
-    a.takeIndex === b.takeIndex &&
-    a.sink === b.sink &&
-    a.transport === b.transport
-  );
-}
-
 type UploadObservation =
   | { kind: "inactive" }
   | { kind: "active" }
   | {
       kind: "chunk-progress";
-      scope: DenominatorScope;
+      takes: ReadonlyMap<number, TakeAck>;
       ackedBefore: number;
       totalBefore: number;
-      denominatorSlots: number;
       chunks: { acked: number; total: number };
       live: SegmentSave;
       passSegments: readonly SegmentSave[];
     }
   | {
       kind: "pass-complete";
-      scope: DenominatorScope;
       progress: RecordUploadProgress;
     }
   | { kind: "pass-failed"; cause: unknown; holdsSegment: boolean };
@@ -237,12 +225,17 @@ class UploadPoller {
         const remote = await transport.status(abort.signal);
         let acked = 0;
         let total = 0;
-        let denominatorSlots = 0;
-        let allAcked = true;
-        let allLanded = true;
         let landFailed = false;
-        let saw = false;
-        let seen = 0;
+        const tallies = new Map<number, TakeAck>();
+        const tally = (take: number) => {
+          const entry = tallies.get(take) ?? {
+            segments: 0,
+            acked: true,
+            landed: true,
+          };
+          tallies.set(take, entry);
+          return entry;
+        };
         let awaitingAck = false;
         let finalizing = false;
         let abandoned = false;
@@ -256,8 +249,6 @@ class UploadPoller {
           segmentIndex,
           wavPath,
         } of keeperSegmentPaths(sink, sessionId, participantId, takeIndex)) {
-          saw = true;
-          seen += 1;
           const remoteSeg = remote.segments.find(
             (row) =>
               row.take_index === take &&
@@ -269,17 +260,19 @@ class UploadPoller {
           const recovery = await inspectKeeperRecovery(sink, wavPath, {
             inspectPending: settled,
           });
+          const entry = tally(take);
           if (recovery.kind === "pruned") {
             expired = true;
-            allAcked = false;
-            allLanded = false;
+            entry.segments += 1;
+            entry.acked = false;
+            entry.landed = false;
             continue;
           }
           if (remoteSeg?.file_ack && recovery.kind === "complete") {
             const n = remoteSeg.expected_parts ?? remoteSeg.acked_parts.length;
             acked += n;
             total += n;
-            denominatorSlots += 1;
+            entry.segments += 1;
             segments.push({
               take,
               segment: segmentIndex,
@@ -287,8 +280,9 @@ class UploadPoller {
               chunks: null,
               landFailed: Boolean(remoteSeg.land_failed),
             });
-            allLanded = allLanded && Boolean(remoteSeg.landed);
+            entry.landed = entry.landed && Boolean(remoteSeg.landed);
             landFailed = landFailed || Boolean(remoteSeg.land_failed);
+            entry.landed = entry.landed && !remoteSeg.land_failed;
             if (
               canReclaimKeeperSegment({ remoteSeg, take, takeIndex, settled })
             ) {
@@ -306,8 +300,9 @@ class UploadPoller {
           // Pending segments are never uploaded, and their WAV is only probed
           // once capture has settled: during REC it may still be open.
           if (recovery.kind !== "complete") {
-            allLanded = false;
-            allAcked = false;
+            entry.segments += 1;
+            entry.landed = false;
+            entry.acked = false;
             if (!stopped) continue;
             if (!settled) {
               // Stop is still finalizing this segment; hold Leave until the
@@ -327,15 +322,17 @@ class UploadPoller {
             // Complete metadata without its WAV is a landed, reclaimed segment
             // (see missingKeeperWavState); the host row may since have gone
             // (e.g. Discard take). Nothing left to upload or wait on.
-            denominatorSlots += 1;
+            entry.segments += 1;
             continue;
           }
-          // A pre-fix disk can hold a finalized segment with no audio; it was
-          // reported, so the server shows it stalled, but it must not block
-          // the segments after it.
-          denominatorSlots += 1;
-          if (wav.byteLength <= RECORD_UPLOAD_WAV_HEADER) continue;
-          allLanded = false;
+          // A finalized segment with no audio holds nothing to save: it counts
+          // for no take, so it can neither block the take nor pass for a save.
+          if (wav.byteLength <= RECORD_UPLOAD_WAV_HEADER) {
+            if (entry.segments === 0) tallies.delete(take);
+            continue;
+          }
+          entry.segments += 1;
+          entry.landed = false;
           const ackedBefore = acked;
           const totalBefore = total;
           const result = await uploadKeeperWav({
@@ -362,10 +359,18 @@ class UploadPoller {
               };
               this.observe({
                 kind: "chunk-progress",
-                scope: current,
+                takes: new Map(
+                  [...tallies].map(([at, entry]) => [
+                    at,
+                    {
+                      ...entry,
+                      acked: entry.acked && at !== take,
+                      landed: false,
+                    },
+                  ]),
+                ),
                 ackedBefore,
                 totalBefore,
-                denominatorSlots,
                 chunks,
                 live,
                 passSegments: segments,
@@ -384,10 +389,10 @@ class UploadPoller {
             landFailed: result.landFailed,
           });
           if (!result.fileAck) {
-            allAcked = false;
+            entry.acked = false;
             awaitingAck = true;
           }
-          allLanded = allLanded && result.landed;
+          entry.landed = entry.landed && result.landed && !result.landFailed;
           landFailed = landFailed || result.landFailed;
         }
         if (!cancelled) {
@@ -411,16 +416,23 @@ class UploadPoller {
           const recoveryError = [abandonedError, expiredError]
             .filter(Boolean)
             .join(" ");
+          const own = tallies.get(takeIndex);
+          const notRecorded =
+            settled &&
+            current.captureExpected !== false &&
+            !own &&
+            !abandoned &&
+            !expired &&
+            !finalizing;
           this.observe({
             kind: "pass-complete",
-            scope: current,
             progress: {
               acked,
               total,
-              denominatorSlots,
-              fileAck: saw && allAcked,
-              seenSegments: seen,
-              landed: saw && allAcked && allLanded && !landFailed,
+              takes: tallies,
+              fileAck: own?.acked ?? false,
+              landed: (own?.acked && own.landed && !landFailed) ?? false,
+              notRecorded: notRecorded ? takeIndex + 1 : null,
               landFailed,
               reclaimFailed: keeperReclaimStuck(reclaim),
               reclaimMismatch,
@@ -428,13 +440,7 @@ class UploadPoller {
               pending: false,
               recoverable,
               segments,
-              error:
-                (recoveryError || null) ??
-                (!saw && stopped && current.captureExpected !== false
-                  ? "No full-quality recording was captured. Check this device's copy before leaving."
-                  : stalled
-                    ? UPLOAD_STALLED_COPY
-                    : null),
+              error: recoveryError || (stalled ? UPLOAD_STALLED_COPY : null),
             },
           });
         }
@@ -470,63 +476,71 @@ class UploadPoller {
   }
 }
 
-function ackKey(args: UploadArgs): string {
-  return `${args.sessionId}:${args.participantId}:${args.takeIndex}`;
+type UploadScope = Pick<
+  UploadArgs,
+  "sessionId" | "participantId" | "sink" | "takeIndex"
+>;
+
+function sameStore(a: UploadScope, b: UploadScope): boolean {
+  return (
+    a.sessionId === b.sessionId &&
+    a.participantId === b.participantId &&
+    a.sink === b.sink
+  );
 }
 
-/** An acknowledgement belongs to the take it was given for; another take starts unsaved. */
-function forgetForeignAck(
+/** An acknowledgement belongs to the take it was given for, and a take list to the device it was read from. */
+function rescope(
   prev: RecordUploadProgress,
-  ackedFor: string | null,
-  key: string,
+  from: UploadScope,
+  to: UploadScope,
 ): RecordUploadProgress {
-  return ackedFor === key
-    ? prev
-    : { ...prev, fileAck: false, landed: false, seenSegments: 0 };
+  const unchanged =
+    prev.takes.size === 0 &&
+    !prev.fileAck &&
+    !prev.landed &&
+    prev.notRecorded === null;
+  if (unchanged) {
+    return prev;
+  }
+  return {
+    ...prev,
+    takes: sameStore(from, to) ? prev.takes : EMPTY.takes,
+    fileAck: false,
+    landed: false,
+    notRecorded: null,
+  };
 }
 
 export function useRecordUpload(args: UploadArgs): RecordUploadProgress {
   const [progress, setProgress] = useState<RecordUploadProgress>(EMPTY);
-  const [scope, setScope] = useState(args);
-  if (!sameScope(scope, args)) {
+  const [scope, setScope] = useState<UploadScope>(args);
+  if (!sameStore(scope, args) || scope.takeIndex !== args.takeIndex) {
     setScope(args);
-    if (progress.denominatorSlots !== 0) {
-      setProgress({ ...progress, denominatorSlots: 0 });
-    }
+    setProgress(rescope(progress, scope, args));
   }
   const argsRef = useRef(args);
-  const ackedTake = useRef<string | null>(null);
   const reclaim = useRef(createKeeperReclaimTracker());
   const [poller] = useState(
     () =>
       new UploadPoller((event) => {
         switch (event.kind) {
-          case "inactive": {
-            const acked = ackedTake.current === ackKey(argsRef.current);
+          case "inactive":
             setProgress((prev) =>
-              acked ? { ...prev, uploading: false, pending: false } : EMPTY,
+              prev.fileAck
+                ? { ...prev, uploading: false, pending: false }
+                : EMPTY,
             );
             break;
-          }
           case "active":
-            setProgress((prev) => ({
-              ...forgetForeignAck(
-                prev,
-                ackedTake.current,
-                ackKey(argsRef.current),
-              ),
-              pending: true,
-              error: null,
-            }));
+            setProgress((prev) => ({ ...prev, pending: true, error: null }));
             break;
           case "chunk-progress":
             setProgress((prev) => ({
               ...prev,
+              takes: event.takes,
               acked: event.ackedBefore + event.chunks.acked,
               total: event.totalBefore + event.chunks.total,
-              denominatorSlots: sameScope(event.scope, argsRef.current)
-                ? event.denominatorSlots
-                : 0,
               fileAck: false,
               landed: false,
               uploading: true,
@@ -538,23 +552,11 @@ export function useRecordUpload(args: UploadArgs): RecordUploadProgress {
             }));
             break;
           case "pass-complete":
-            ackedTake.current = event.progress.fileAck
-              ? ackKey(argsRef.current)
-              : null;
-            setProgress({
-              ...event.progress,
-              denominatorSlots: sameScope(event.scope, argsRef.current)
-                ? event.progress.denominatorSlots
-                : 0,
-            });
+            setProgress(event.progress);
             break;
           case "pass-failed":
             setProgress((prev) => ({
-              ...forgetForeignAck(
-                prev,
-                ackedTake.current,
-                ackKey(argsRef.current),
-              ),
+              ...prev,
               uploading: false,
               pending: false,
               error: event.holdsSegment ? errorMessage(event.cause) : null,

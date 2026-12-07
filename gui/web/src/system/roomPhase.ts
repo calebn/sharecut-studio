@@ -19,6 +19,8 @@ export type RoomPhase =
       failed?: boolean;
     }
   | { kind: "saved" }
+  /** Nothing of this guest's take reached the project. `take` is one-based. */
+  | { kind: "not-recorded"; take: number }
   | { kind: "recording-ended" }
   /** This page's room socket dropped on a live take. Recording goes on. */
   | { kind: "reconnecting"; paused: false; clockSec: number }
@@ -112,6 +114,8 @@ export function roomPillRendering(
     }
     case "saved":
       return { state: "done", text: "Saved" };
+    case "not-recorded":
+      return { state: "failed", text: "Not recorded" };
     case "recording-ended":
       return { state: "not-yet", text: RECORDING_ENDED_LABEL };
     case "reconnecting":

@@ -288,6 +288,7 @@ function guestExit(
 
 function roomDock(
   role: RoomRole,
+  host: string,
   phase: RoomPhase,
   device: DeviceWork,
   viewerWidth: ViewerWidth,
@@ -302,9 +303,17 @@ function roomDock(
   if (saving) {
     return { kind: "status", text: savingLine(saving), ...exit };
   }
-  return phase.kind === "saved"
-    ? { kind: "done", text: SAVED_DOCK_LINE, ...exit }
-    : { kind: "controls", ...exit };
+  if (phase.kind === "saved") {
+    return { kind: "done", text: SAVED_DOCK_LINE, ...exit };
+  }
+  if (phase.kind === "not-recorded") {
+    return {
+      kind: "done",
+      text: `Take ${phase.take} wasn't recorded on this device. Let ${host} know.`,
+      ...exit,
+    };
+  }
+  return { kind: "controls", ...exit };
 }
 
 /** The producer link holds a handful of sockets; a count past this is not one the server sent. */
@@ -412,7 +421,14 @@ export function roomViewModel(input: RoomViewInput): RoomViewModel {
       role === "host" && input.canRecord === true
         ? hostRecord(people, phase)
         : null,
-    dock: roomDock(role, phase, input.device ?? {}, viewerWidth),
+    dock: roomDock(
+      role,
+      people.find((person) => person.role === "host")?.person.name ??
+        "the host",
+      phase,
+      input.device ?? {},
+      viewerWidth,
+    ),
     alerts: [...derived, ...(input.alerts ?? [])],
   };
 }

@@ -7,6 +7,7 @@ export type RoomSaving =
   | { done: number; total: number }
   | "saved"
   | "failed"
+  | "not-recorded"
   | "saving";
 
 type Away = {
@@ -99,6 +100,7 @@ function savingText(saving: RoomSaving): string {
   if (saving === "saving") return "Saving";
   if (saving === "saved") return ROOM_TILE_TEXT.saved;
   if (saving === "failed") return ROOM_TILE_TEXT.failed;
+  if (saving === "not-recorded") return ROOM_TILE_TEXT.notRecorded;
   return savingPercentText(saving.done, saving.total);
 }
 
@@ -115,7 +117,9 @@ export function roomTileStatus(props: RoomTileProps): string | null {
       return ROOM_TILE_TEXT.declined;
     case "live":
       // A failed save is the one thing a lost connection must not hide.
-      if (props.saving === "failed") return savingText(props.saving);
+      if (props.saving === "failed" || props.saving === "not-recorded") {
+        return savingText(props.saving);
+      }
       if (props.connection === "lost") return ROOM_TILE_TEXT.lost;
       return props.saving ? savingText(props.saving) : null;
   }

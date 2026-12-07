@@ -6,6 +6,7 @@ import { recordParticipant, recordSnapshot } from "../test/fixtures";
 import { stubViewportShell } from "../test/viewportShell";
 import { GuestRoomApp } from "./GuestRoomApp";
 import { roomToneClock } from "./roomTone";
+import type { LocalKeeper } from "./upload/useLocalKeeper";
 import type { RecordUploadProgress } from "./upload/useRecordUpload";
 import type { GuestRoom } from "./useGuestRoom";
 import { NO_OUTPUT } from "./useOutputDevice";
@@ -43,9 +44,9 @@ const host = recordParticipant({
 const idleUpload: RecordUploadProgress = {
   acked: 0,
   total: 0,
+  takes: new Map(),
   fileAck: false,
-  denominatorSlots: 0,
-  seenSegments: 0,
+  notRecorded: null,
   landed: false,
   landFailed: false,
   reclaimFailed: false,
@@ -76,8 +77,31 @@ type Overrides = {
   localRecording?: boolean;
   localSegments?: number | null;
   localUnreadable?: boolean;
+  local?: LocalKeeper;
   sinkError?: string | null;
 };
+
+function localKeeperOf(over: Overrides): LocalKeeper {
+  const segments = over.localSegments === undefined ? 0 : over.localSegments;
+  if (segments === null) {
+    return over.localUnreadable ? { kind: "unreadable" } : { kind: "unknown" };
+  }
+  const take = (over.snapshot?.take_index ?? 0) as number;
+  return {
+    kind: "read",
+    found: over.localRecording ?? false,
+    settled: true,
+    takes: new Map(
+      segments > 0
+        ? [[take, { segments, unsent: over.localRecording ?? false }]]
+        : [],
+    ),
+  };
+}
+
+function ackedTakes(segments: number, take = 0) {
+  return new Map([[take, { segments, acked: true, landed: false }]]);
+}
 
 function fakeRoom(over: Overrides = {}) {
   const self = over.me ?? me;
@@ -172,7 +196,7 @@ function fakeRoom(over: Overrides = {}) {
     },
     captureSettled: over.captureSettled ?? true,
     localRecording: over.localRecording ?? false,
-    localSegments: over.localSegments === undefined ? 0 : over.localSegments,
+    local: over.local ?? localKeeperOf(over),
     recordedHere: false,
     localUnreadable: over.localUnreadable ?? false,
     name: "Ava",
@@ -206,7 +230,13 @@ describe("GuestRoomApp in the room", () => {
   it("holds Leave until the stopped take is file-ACK'd", () => {
     fakeRoom({
       snapshot: stopped,
-      upload: { acked: 1, total: 3, uploading: true },
+      localSegments: 1,
+      upload: {
+        acked: 1,
+        total: 3,
+        uploading: true,
+        takes: new Map([[0, { segments: 1, acked: false, landed: false }]]),
+      },
     });
     render(<GuestRoomApp token="t" />);
     expect(leave()).toHaveAttribute("aria-disabled", "true");
@@ -219,8 +249,7 @@ describe("GuestRoomApp in the room", () => {
     const upload = {
       acked: 1,
       total: 1,
-      denominatorSlots: 1,
-      seenSegments: 1,
+      takes: new Map([[0, { segments: 1, acked: false, landed: false }]]),
       pending: true,
     };
     fakeRoom({ ...base, upload });
@@ -235,7 +264,12 @@ describe("GuestRoomApp in the room", () => {
     expect(leave()).toHaveAttribute("aria-disabled", "true");
     fakeRoom({
       ...base,
-      upload: { ...upload, acked: 2, total: 2, denominatorSlots: 2 },
+      upload: {
+        ...upload,
+        acked: 2,
+        total: 2,
+        takes: new Map([[0, { segments: 2, acked: false, landed: false }]]),
+      },
     });
     rerender(<GuestRoomApp token="t" />);
     expect(screen.getByText("Saving · 100%")).toBeInTheDocument();
@@ -249,8 +283,7 @@ describe("GuestRoomApp in the room", () => {
         ...upload,
         acked: 2,
         total: 2,
-        denominatorSlots: 2,
-        seenSegments: 2,
+        takes: ackedTakes(2),
         fileAck: true,
       },
     });
@@ -297,7 +330,12 @@ describe("GuestRoomApp in the room", () => {
 
   describe("a guest whose device count is unreadable", () => {
     const SINK_FAILED = "This device couldn't save the recording.";
-    const savedPass = { acked: 3, total: 3, fileAck: true, seenSegments: 3 };
+    const savedPass = {
+      acked: 3,
+      total: 3,
+      fileAck: true,
+      takes: ackedTakes(3),
+    };
     const took = {
       ...stopped,
       takes: [
@@ -377,7 +415,11 @@ describe("GuestRoomApp in the room", () => {
       fakeRoom({
         ...unreadable,
         sinkError: "disk",
-        upload: { ...savedPass, fileAck: false },
+        upload: {
+          ...savedPass,
+          fileAck: false,
+          takes: new Map([[0, { segments: 3, acked: false, landed: false }]]),
+        },
       });
       render(<GuestRoomApp token="t" />);
       expect(screen.getByText(SINK_FAILED)).toBeInTheDocument();
@@ -424,7 +466,7 @@ describe("GuestRoomApp in the room", () => {
     it("keeps the live copy of an unsaved guest, with no failure word and Leave released", () => {
       fakeRoom({
         ...unreadable,
-        upload: { acked: 0, total: 0, fileAck: false, seenSegments: 0 },
+        upload: { acked: 0, total: 0, fileAck: false },
       });
       render(<GuestRoomApp token="t" />);
       expect(screen.getAllByText(/^Saving · 0 of 1/).length).toBeGreaterThan(0);
@@ -439,7 +481,7 @@ describe("GuestRoomApp in the room", () => {
     it("does not read an acknowledgement the pass gave without seeing a segment as saved", () => {
       fakeRoom({
         ...unreadable,
-        upload: { acked: 0, total: 1, fileAck: true, seenSegments: 0 },
+        upload: { acked: 0, total: 1, fileAck: true },
       });
       render(<GuestRoomApp token="t" />);
       expect(screen.queryByText("Couldn't save")).toBeNull();
@@ -551,7 +593,14 @@ describe("GuestRoomApp in the room", () => {
   it("tells a saved guest they can close the page, and Done leaves", async () => {
     const room = fakeRoom({
       snapshot: stopped,
-      upload: { acked: 3, total: 3, fileAck: true, landed: true },
+      localSegments: 1,
+      upload: {
+        acked: 3,
+        total: 3,
+        fileAck: true,
+        landed: true,
+        takes: ackedTakes(1),
+      },
     });
     render(<GuestRoomApp token="t" />);
     expect(
@@ -563,10 +612,58 @@ describe("GuestRoomApp in the room", () => {
     expect(window.close).toHaveBeenCalledOnce();
   });
 
+  it("tells a guest whose second take recorded nothing so, instead of Saved from the first take's acknowledgement", () => {
+    const rostered = {
+      state: "stopped" as const,
+      take_index: 1,
+      takes: [0, 1].map((take_index) => ({
+        take_index,
+        session_start_wall_ms: 1000,
+        session_start_iso: "t",
+        stopped_wall_ms: 61_000,
+        pauses: [],
+        consented_participant_ids: ["p_g"],
+      })),
+    };
+    fakeRoom({
+      snapshot: rostered,
+      local: {
+        kind: "read",
+        found: true,
+        settled: true,
+        takes: new Map([[0, { segments: 1, unsent: true }]]),
+      },
+      upload: {
+        acked: 3,
+        total: 3,
+        fileAck: false,
+        landed: false,
+        takes: ackedTakes(1),
+      },
+    });
+    render(<GuestRoomApp token="t" />);
+    expect(
+      screen.getByText("Take 2 wasn't recorded on this device. Let Hana know."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("group", { name: /^Ava, you, Not recorded$/ }),
+    ).toBeVisible();
+    expect(screen.queryByText(/Saved to project/)).toBeNull();
+    expect(screen.queryByText(/close this page/i)).toBeNull();
+    expect(document.title).toBe("Take not recorded | Shot of Truth");
+  });
+
   it("brings the normal dock back when a later take starts", () => {
     fakeRoom({
       snapshot: stopped,
-      upload: { acked: 3, total: 3, fileAck: true, landed: true },
+      localSegments: 1,
+      upload: {
+        acked: 3,
+        total: 3,
+        fileAck: true,
+        landed: true,
+        takes: ackedTakes(1),
+      },
     });
     const { rerender } = render(<GuestRoomApp token="t" />);
     expect(
@@ -587,7 +684,14 @@ describe("GuestRoomApp in the room", () => {
   it("gives a saved guest Done and lets Leave go after an upload error", () => {
     fakeRoom({
       snapshot: stopped,
-      upload: { acked: 3, total: 3, fileAck: true, landed: true },
+      localSegments: 1,
+      upload: {
+        acked: 3,
+        total: 3,
+        fileAck: true,
+        landed: true,
+        takes: ackedTakes(1),
+      },
     });
     const { rerender } = render(<GuestRoomApp token="t" />);
     expect(screen.queryByRole("button", { name: "Leave room" })).toBeNull();
@@ -818,11 +922,13 @@ describe("GuestRoomApp in the room", () => {
     const set = (saved: boolean, acked: number) =>
       fakeRoom({
         snapshot: stopped,
+        localSegments: 2,
         upload: {
           acked,
           total: 5,
           uploading: !saved,
           fileAck: saved,
+          takes: new Map([[0, { segments: 2, acked: saved, landed: false }]]),
           segments: [first, segment(saved, acked)],
         },
       });
@@ -1097,8 +1203,10 @@ describe("GuestRoomApp in the room", () => {
         snapshot: stoppedTake,
         takeClipping: clipped,
         takeClippings: { 0: clipped },
+        localSegments: 1,
         upload: {
           fileAck: true,
+          takes: ackedTakes(1),
           total: 1,
           acked: 1,
           segments: [
@@ -1153,8 +1261,7 @@ describe("GuestRoomApp in the room", () => {
           pending: true,
           total: 1,
           acked: 1,
-          denominatorSlots: 1,
-          seenSegments: 2,
+          takes: new Map([[0, { segments: 1, acked: false, landed: false }]]),
           segments: [ownPrefix],
         },
       });
@@ -1175,8 +1282,7 @@ describe("GuestRoomApp in the room", () => {
           uploading: true,
           total: 4,
           acked: 2,
-          denominatorSlots: 2,
-          seenSegments: 2,
+          takes: new Map([[0, { segments: 2, acked: false, landed: false }]]),
           segments: [
             ownPrefix,
             {
@@ -1200,8 +1306,7 @@ describe("GuestRoomApp in the room", () => {
           landed: true,
           total: 4,
           acked: 4,
-          denominatorSlots: 2,
-          seenSegments: 2,
+          takes: ackedTakes(2),
           segments: [ownPrefix, { ...ownPrefix, segment: 1 }],
         },
       });
@@ -1295,7 +1400,7 @@ describe("GuestRoomApp Leave holds", () => {
   };
 
   it("lets Leave go while the saving line has no upload behind it", () => {
-    fakeRoom({ snapshot: rostered });
+    fakeRoom({ snapshot: rostered, localSegments: 1 });
     render(<GuestRoomApp token="t" />);
     expect(screen.getAllByText(/Saving · 0 of 1/).length).toBeGreaterThan(0);
     expect(leave()).not.toHaveAttribute("aria-disabled");
@@ -1574,7 +1679,13 @@ describe("GuestRoomApp dock outside the saving phase", () => {
   it("shows the full saving line and hides the controls after Stop", () => {
     fakeRoom({
       snapshot: stopped,
-      upload: { acked: 1, total: 3, uploading: true },
+      localSegments: 1,
+      upload: {
+        acked: 1,
+        total: 3,
+        uploading: true,
+        takes: new Map([[0, { segments: 1, acked: false, landed: false }]]),
+      },
     });
     render(<GuestRoomApp token="t" />);
     expect(
@@ -1590,7 +1701,14 @@ describe("GuestRoomApp dock outside the saving phase", () => {
   it("swaps the saving line for the saved line, Done and Comments once the stopped take is file-ACK'd", () => {
     fakeRoom({
       snapshot: stopped,
-      upload: { acked: 3, total: 3, fileAck: true, landed: true },
+      localSegments: 1,
+      upload: {
+        acked: 3,
+        total: 3,
+        fileAck: true,
+        landed: true,
+        takes: ackedTakes(1),
+      },
     });
     render(<GuestRoomApp token="t" />);
     expect(screen.queryByText(SAVING)).toBeNull();
@@ -1785,7 +1903,7 @@ describe("GuestRoomApp offline alerts", () => {
         acked: 1,
         total: 1,
         fileAck: true,
-        seenSegments: 1,
+        takes: ackedTakes(1),
         landed: true,
         error: "Network error",
       },

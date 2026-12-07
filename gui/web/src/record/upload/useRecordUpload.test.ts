@@ -127,7 +127,9 @@ describe("useRecordUpload", () => {
     expect(result.current.error).toMatch(
       /Recover it before saving to the project/,
     );
-    expect(result.current.denominatorSlots).toBe(0);
+    expect([...result.current.takes]).toEqual([
+      [0, { segments: 2, acked: false, landed: false }],
+    ]);
     unmount();
   });
 
@@ -405,7 +407,16 @@ describe("useRecordUpload", () => {
     await waitFor(() => {
       expect(result.current.fileAck).toBe(true);
     });
-    expect(result.current.denominatorSlots).toBe(2);
+    expect(
+      [...result.current.takes].map(([take, ack]) => [
+        take,
+        ack.segments,
+        ack.acked,
+      ]),
+    ).toEqual([
+      [0, 1, true],
+      [1, 1, true],
+    ]);
     expect(transport.puts).toBe(2);
     expect(transport.joinOffsets).toEqual([0, 2000]);
     expect(result.current.segments).toEqual([
@@ -508,11 +519,8 @@ describe("useRecordUpload", () => {
     );
     await waitFor(() => expect(transport.joinOffsets).toContain(4000));
     await waitFor(() => expect(result.current.uploading).toBe(false));
-    expect(result.current).toMatchObject({
-      denominatorSlots: 2,
-      total: 1,
-      acked: 1,
-    });
+    expect(result.current).toMatchObject({ total: 1, acked: 1 });
+    expect(result.current.takes.get(0)).toMatchObject({ segments: 1 });
     expect(result.current.error).toBeNull();
     unmount();
   });
@@ -556,7 +564,11 @@ describe("useRecordUpload", () => {
     );
     await waitFor(() => expect(result.current.pending).toBe(false));
     expect(result.current.uploading).toBe(true);
-    expect(result.current.denominatorSlots).toBe(1);
+    expect(result.current.takes.get(0)).toEqual({
+      segments: 2,
+      acked: false,
+      landed: false,
+    });
 
     rerender({ settled: true });
     await waitFor(() =>
@@ -614,7 +626,7 @@ describe("useRecordUpload", () => {
       { initialProps: { retryNonce: 0 } },
     );
     await waitFor(() => expect(result.current.error).toMatch(/stalled/i));
-    expect(result.current.denominatorSlots).toBe(1);
+    expect(result.current.takes.get(0)).toMatchObject({ segments: 1 });
     expect(result.current.acked).toBe(1);
     expect(result.current.total).toBe(1);
     expect(result.current.error).toMatch(/stalled/i);
@@ -746,7 +758,7 @@ describe("useRecordUpload", () => {
     unmount();
   });
 
-  it("never calls an absent local segment uploaded after Stop", async () => {
+  it("reports a stopped, settled take with no segment as not recorded, not as saved", async () => {
     const sink = { ...sinkForTakes(), nextSegmentIndex: async () => 0 };
     const transport = memoryUploadTransport();
     const { result, unmount } = renderHook(() =>
@@ -761,10 +773,48 @@ describe("useRecordUpload", () => {
         sink,
       }),
     );
-    await waitFor(() =>
-      expect(result.current.error).toMatch(/no full-quality recording/i),
-    );
+    await waitFor(() => expect(result.current.notRecorded).toBe(3));
     expect(result.current.fileAck).toBe(false);
+    expect(result.current.error).toBeNull();
+    expect(result.current.takes.size).toBe(0);
+    unmount();
+  });
+
+  it("reports a take whose only segment is a header-only WAV as not recorded", async () => {
+    const sink = new MemorySink();
+    const ids = { sessionId: "room1", takeIndex: 0, participantId: "p_a" };
+    const path = keeperWavPath({ ...ids, segmentIndex: 0 });
+    await sink.write(path, wavWithPcm(0));
+    await sink.write(
+      keeperMetaPath(path),
+      new TextEncoder().encode(
+        JSON.stringify({
+          ...ids,
+          segmentIndex: 0,
+          sampleRate: 48_000,
+          joinOffsetMs: 0,
+          samplesWritten: 0,
+          complete: true,
+        }),
+      ),
+    );
+    const transport = memoryUploadTransport();
+    const { result, unmount } = renderHook(() =>
+      useRecordUpload({
+        enabled: true,
+        roomState: "stopped",
+        captureSettled: true,
+        sessionId: ids.sessionId,
+        takeIndex: ids.takeIndex,
+        participantId: ids.participantId,
+        transport,
+        sink,
+      }),
+    );
+    await waitFor(() => expect(result.current.notRecorded).toBe(1));
+    expect(result.current.fileAck).toBe(false);
+    expect(result.current.takes.size).toBe(0);
+    expect(transport.puts).toBe(0);
     unmount();
   });
 
@@ -1186,8 +1236,12 @@ describe("useRecordUpload", () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(10_000);
     });
+    expect(result.current.takes.get(0)).toEqual({
+      segments: 1,
+      acked: true,
+      landed: true,
+    });
     expect(result.current).toMatchObject({
-      denominatorSlots: 1,
       total: 0,
       fileAck: true,
       landed: true,
@@ -1269,7 +1323,11 @@ describe("useRecordUpload finalization and recovery", () => {
     await sink.write(keeperMetaPath(path), pendingMeta(ids, 0));
     const { result, rerender, unmount } = render(sink, "stopped", false);
     await waitFor(() => expect(result.current.pending).toBe(false));
-    expect(result.current.denominatorSlots).toBe(0);
+    expect(result.current.takes.get(0)).toEqual({
+      segments: 1,
+      acked: false,
+      landed: false,
+    });
     expect(result.current.total).toBe(0);
     expect(result.current.error).toBeNull();
     expect(result.current.uploading).toBe(true);
@@ -1425,8 +1483,6 @@ describe("useRecordUpload per-segment status while uploading", () => {
     );
     expect(result.current).toMatchObject({
       uploading: true,
-      denominatorSlots: 1,
-      seenSegments: 0,
       acked: 0,
       total: 1,
     });
@@ -1452,20 +1508,16 @@ describe("useRecordUpload per-segment status while uploading", () => {
       ]),
     );
 
-    expect(result.current).toMatchObject({
-      denominatorSlots: 2,
-      seenSegments: 0,
-      acked: 1,
-      total: 2,
+    expect(result.current).toMatchObject({ acked: 1, total: 2 });
+    expect(result.current.takes.get(0)).toEqual({
+      segments: 2,
+      acked: false,
+      landed: false,
     });
     release(1);
     await waitFor(() => expect(result.current.fileAck).toBe(true));
-    expect(result.current).toMatchObject({
-      denominatorSlots: 2,
-      seenSegments: 2,
-      acked: 2,
-      total: 2,
-    });
+    expect(result.current).toMatchObject({ acked: 2, total: 2 });
+    expect(result.current.takes.get(0)?.segments).toBe(2);
     expect(result.current.segments.map((save) => save.state)).toEqual([
       "saved",
       "saved",

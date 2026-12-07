@@ -2246,7 +2246,7 @@ describe("Record stage capture and storage", () => {
     await expectNoA11yViolations(baseElement);
   });
 
-  it("warns when a stopped host take captured no keeper at all", async () => {
+  it("says in More that a stopped host take captured no keeper at all, with no saving alert", async () => {
     setRoom({
       state: "stopped",
       take_index: 0,
@@ -2264,7 +2264,13 @@ describe("Record stage capture and storage", () => {
       ],
     });
     mount({ micStatus: "denied" });
-    expect(await screen.findByText("Saving stopped.")).toBeVisible();
+    const dialog = await openMore();
+    expect(
+      await within(dialog).findByText(
+        "Nothing was recorded on this device for take 1.",
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText("Saving stopped.")).toBeNull();
     expect(
       screen.queryByText(/full-quality recording was captured/),
     ).toBeNull();

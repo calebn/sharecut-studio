@@ -9,6 +9,7 @@ const PHASE_TAB: Record<RoomPhase["kind"], string> = {
   paused: "Paused",
   saving: "Saving to project…",
   saved: "Saved to project",
+  "not-recorded": "Take not recorded",
   "recording-ended": RECORDING_ENDED_LABEL,
   reconnecting: "Reconnecting…",
 };

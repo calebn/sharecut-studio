@@ -6,7 +6,13 @@ import type { RoomPhase } from "../system/roomPhase";
 import { expectNoA11yViolations } from "../test/a11y";
 import { recordParticipant, recordSnapshot } from "../test/fixtures";
 import { GuestCovers } from "./GuestCovers";
-import { guestCoverProps, guestRoomPhase, tookAnyTake } from "./guestRoomModel";
+import {
+  guestCoverProps,
+  guestRoomPhase,
+  type OwnTakeOutcome,
+  ownTakeOutcome,
+  tookAnyTake,
+} from "./guestRoomModel";
 import { guestTabTitle } from "./guestTabTitle";
 import { MemorySink } from "./keeper/store";
 import * as recovery from "./upload/recovery";
@@ -14,13 +20,21 @@ import {
   type KeeperRecoveryActions,
   useKeeperRecoveryActions,
 } from "./upload/useKeeperRecoveryActions";
-import type { RecordUploadProgress } from "./upload/useRecordUpload";
+import type { LocalKeeper } from "./upload/useLocalKeeper";
+import type { RecordUploadProgress, TakeAck } from "./upload/useRecordUpload";
 
 const host = recordParticipant({
   participant_id: "p_host",
   role: "host",
   display_name: "Hana",
 });
+
+const oneSegment: LocalKeeper = {
+  kind: "read",
+  found: true,
+  settled: true,
+  takes: new Map([[0, { segments: 1, unsent: true }]]),
+};
 
 function room(over: Partial<Parameters<typeof guestCoverProps>[0]> = {}) {
   return {
@@ -33,10 +47,9 @@ function room(over: Partial<Parameters<typeof guestCoverProps>[0]> = {}) {
     captureSettled: true,
     localRecording: true,
     producer: false,
-    localSegments: 1,
+    local: oneSegment,
     localUnreadable: false,
     recordedHere: false,
-    upload: { fileAck: false, seenSegments: 0 },
     keeperActions: {
       busy: false,
       error: null,
@@ -52,12 +65,13 @@ const waiting = { kind: "waiting" } as const;
 
 function show(
   over: Partial<Parameters<typeof guestCoverProps>[0]> = {},
-  options: { phase?: RoomPhase } = {},
+  options: { phase?: RoomPhase; outcome?: OwnTakeOutcome | null } = {},
 ) {
   const onRetry = vi.fn();
   const cover = guestCoverProps(room(over), {
     onRetry,
     phase: options.phase ?? waiting,
+    outcome: options.outcome ?? null,
   });
   if (!cover) {
     throw new Error("no cover");
@@ -73,6 +87,7 @@ describe("GuestCovers", () => {
       guestCoverProps(room(), {
         onRetry: vi.fn(),
         phase: waiting,
+        outcome: null,
       }),
     ).toBeNull();
   });
@@ -177,8 +192,6 @@ describe("GuestCovers", () => {
     show(
       {
         left: true,
-        localSegments: 1,
-        upload: { fileAck: true, seenSegments: 1 },
         snapshot: recordSnapshot({ participants: [host], take_index: 0 }),
         keeperActions: {
           busy: false,
@@ -189,7 +202,7 @@ describe("GuestCovers", () => {
           recover: vi.fn(),
         },
       },
-      { phase: { kind: "saved" } },
+      { phase: { kind: "saved" }, outcome: { kind: "saved" } },
     );
     expect(
       screen.getByText(
@@ -199,6 +212,24 @@ describe("GuestCovers", () => {
     expect(
       screen.queryByRole("button", { name: "Save my recording" }),
     ).toBeNull();
+  });
+
+  it("tells a guest whose take was not recorded that nothing reached the host, never that it is saved", async () => {
+    const { onRetry } = show(
+      { left: true },
+      {
+        phase: { kind: "not-recorded", take: 2 },
+        outcome: { kind: "not-recorded", take: 2 },
+      },
+    );
+    expect(
+      screen.getByText(
+        "Take 2 wasn't recorded on this device, so nothing from it reached Hana's project. Let Hana know.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/saved|close this page/i)).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Join again" }));
+    expect(onRetry).toHaveBeenCalledOnce();
   });
 
   it("does not say the page can close while capture is still finishing", () => {
@@ -399,19 +430,21 @@ describe("GuestCovers", () => {
   });
 
   it("offers no recording actions for a recording the server acknowledged", () => {
-    show({
-      accessEnded: true,
-      upload: { fileAck: true, seenSegments: 1 },
-      snapshot: recordSnapshot({ participants: [host], take_index: 0 }),
-      keeperActions: {
-        busy: false,
-        downloaded: false,
-        error: null,
-        notice: null,
-        download: vi.fn(),
-        recover: vi.fn(),
+    show(
+      {
+        accessEnded: true,
+        snapshot: recordSnapshot({ participants: [host], take_index: 0 }),
+        keeperActions: {
+          busy: false,
+          downloaded: false,
+          error: null,
+          notice: null,
+          download: vi.fn(),
+          recover: vi.fn(),
+        },
       },
-    });
+      { outcome: { kind: "saved" } },
+    );
     expect(screen.getByText("Thanks for recording.")).toBeInTheDocument();
     expect(screen.queryAllByRole("button")).toHaveLength(0);
   });
@@ -480,6 +513,7 @@ describe("GuestCovers headings and boot failures", () => {
     const cover = guestCoverProps(room({ bootError: "network" }), {
       onRetry: vi.fn(),
       phase: waiting,
+      outcome: null,
     });
     if (!cover) {
       throw new Error("no cover");
@@ -514,7 +548,7 @@ describe("after Save my recording handed the whole zip to the browser", () => {
           take_index: takeIndex,
         }),
       }),
-      { onRetry: vi.fn(), phase: waiting },
+      { onRetry: vi.fn(), phase: waiting, outcome: null },
     );
     useDocumentTitle(
       guestTabTitle({
@@ -699,13 +733,15 @@ describe("after Save my recording handed the whole zip to the browser", () => {
     });
 
     it("keeps Join again as the only action on You left the room once every segment is acknowledged", () => {
-      show({
-        ...take,
-        left: true,
-        leaseFresh: true,
-        upload: { fileAck: true, seenSegments: 1 },
-        keeperActions: keeperActions(),
-      });
+      show(
+        {
+          ...take,
+          left: true,
+          leaseFresh: true,
+          keeperActions: keeperActions(),
+        },
+        { outcome: { kind: "saved" } },
+      );
       expect(
         screen.getByRole("heading", { level: 1, name: "You left the room" }),
       ).toBeInTheDocument();
@@ -741,12 +777,17 @@ describe("after Save my recording handed the whole zip to the browser", () => {
         room({
           accessEnded,
           left: !accessEnded,
-          localSegments,
+          local: {
+            kind: "read",
+            found: true,
+            settled: true,
+            takes: new Map([[0, { segments: localSegments, unsent: true }]]),
+          },
           captureSettled,
           keeperActions,
           snapshot: recordSnapshot({ participants: [host], take_index: 0 }),
         }),
-        { onRetry: vi.fn(), phase: waiting },
+        { onRetry: vi.fn(), phase: waiting, outcome: null },
       );
       return cover ? <GuestCovers cover={cover} /> : null;
     }
@@ -758,10 +799,9 @@ describe("after Save my recording handed the whole zip to the browser", () => {
       "offers Save my recording after %s, not Check your downloads",
       async (_name, accessEnded) => {
         vi.spyOn(recovery, "downloadLocalKeepers").mockResolvedValue(undefined);
-        vi.spyOn(recovery, "scanLocalKeeper").mockResolvedValue({
-          found: true,
-          segments: 1,
-        });
+        vi.spyOn(recovery, "scanLocalTakes").mockResolvedValue(
+          new Map([[0, { segments: 1, unsent: true }]]),
+        );
         const view = render(
           <Leaving localSegments={1} accessEnded={accessEnded} />,
         );
@@ -795,9 +835,9 @@ describe("after Save my recording handed the whole zip to the browser", () => {
             release = resolve;
           }),
       );
-      vi.spyOn(recovery, "scanLocalKeeper")
-        .mockResolvedValueOnce({ found: true, segments: 1 })
-        .mockResolvedValue({ found: true, segments: 2 });
+      vi.spyOn(recovery, "scanLocalTakes")
+        .mockResolvedValueOnce(new Map([[0, { segments: 1, unsent: true }]]))
+        .mockResolvedValue(new Map([[0, { segments: 2, unsent: true }]]));
       const view = render(<Leaving localSegments={1} accessEnded={false} />);
       await userEvent.click(
         screen.getByRole("button", { name: "Save my recording" }),
@@ -835,18 +875,20 @@ describe("after Save my recording handed the whole zip to the browser", () => {
       const base = {
         ...over,
         localRecording: false,
-        localSegments: null,
+        local: { kind: "unknown" } as const,
         keeperActions: actions,
         snapshot: recordSnapshot({ participants: [host], take_index: 0 }),
       };
       const never = guestCoverProps(room({ ...base, recordedHere: false }), {
         onRetry: vi.fn(),
         phase: waiting,
+        outcome: null,
       });
       expect(never?.title).toBe(plain);
       const recorded = guestCoverProps(room({ ...base, recordedHere: true }), {
         onRetry: vi.fn(),
         phase: waiting,
+        outcome: null,
       });
       expect(recorded?.title).toBe("Your recording didn't finish saving");
       expect(recorded?.secondary?.label).toBe("Try saving again");
@@ -856,7 +898,7 @@ describe("after Save my recording handed the whole zip to the browser", () => {
   it("says the device could not be checked, not that it is safe, once its scan is unreadable", () => {
     const base = {
       localRecording: false,
-      localSegments: null,
+      local: { kind: "unreadable" } as const,
       recordedHere: true,
       keeperActions: {
         busy: false,
@@ -871,13 +913,14 @@ describe("after Save my recording handed the whole zip to the browser", () => {
     const readable = guestCoverProps(room({ ...base, left: true }), {
       onRetry: vi.fn(),
       phase: waiting,
+      outcome: null,
     });
     expect(readable?.children).toBe(
       "It's safe on this device. Save it and send it to Hana.",
     );
     const unreadable = guestCoverProps(
       room({ ...base, left: true, localUnreadable: true }),
-      { onRetry: vi.fn(), phase: waiting },
+      { onRetry: vi.fn(), phase: waiting, outcome: null },
     );
     expect(unreadable?.children).toBe(
       "We couldn't check this device. Try saving it again, or save a copy.",
@@ -889,7 +932,7 @@ describe("after Save my recording handed the whole zip to the browser", () => {
         inviteClosed: true,
         localUnreadable: true,
       }),
-      { onRetry: vi.fn(), phase: waiting },
+      { onRetry: vi.fn(), phase: waiting, outcome: null },
     );
     expect(closed?.children).toBe(
       "Hana closed this invite link. We couldn't check this device. Try saving it again, or save a copy, or ask for a new link.",
@@ -900,10 +943,9 @@ describe("after Save my recording handed the whole zip to the browser", () => {
     const saved = { kind: "saved" } as const;
     const base = () => ({
       localRecording: false,
-      localSegments: null,
+      local: { kind: "unreadable" } as const,
       localUnreadable: true,
       recordedHere: true,
-      upload: { fileAck: true, seenSegments: 2 },
       keeperActions: {
         busy: false,
         error: null,
@@ -923,6 +965,7 @@ describe("after Save my recording handed the whole zip to the browser", () => {
       const cover = guestCoverProps(room({ ...base(), left: true }), {
         onRetry: vi.fn(),
         phase: saved,
+        outcome: saved,
       });
       expect(cover?.title).toBe("You left the room");
       expect(cover?.children).toBe(
@@ -935,6 +978,7 @@ describe("after Save my recording handed the whole zip to the browser", () => {
       const cover = guestCoverProps(room({ ...base(), accessEnded: true }), {
         onRetry: vi.fn(),
         phase: saved,
+        outcome: saved,
       });
       expect(cover?.title).toBe("This session has ended");
       expect(cover?.children).toBe("Thanks for recording.");
@@ -950,7 +994,7 @@ describe("after Save my recording handed the whole zip to the browser", () => {
           accessEnded: true,
           keeperActions: { ...source.keeperActions, downloaded: true },
         }),
-        { onRetry: vi.fn(), phase: saved },
+        { onRetry: vi.fn(), phase: saved, outcome: saved },
       );
       expect(cover?.title).toBe("This session has ended");
       expect(cover?.children).toBe("Thanks for recording.");
@@ -961,9 +1005,8 @@ describe("after Save my recording handed the whole zip to the browser", () => {
         room({
           ...base(),
           left: true,
-          upload: { fileAck: false, seenSegments: 0 },
         }),
-        { onRetry: vi.fn(), phase: waiting },
+        { onRetry: vi.fn(), phase: waiting, outcome: null },
       );
       expect(cover?.title).toBe("Your recording didn't finish saving");
       expect(cover?.children).toBe(
@@ -976,7 +1019,7 @@ describe("after Save my recording handed the whole zip to the browser", () => {
     it("offers only a new link when the invite closes on a saved guest", () => {
       const cover = guestCoverProps(
         room({ ...base(), accessEnded: true, inviteClosed: true }),
-        { onRetry: vi.fn(), phase: saved },
+        { onRetry: vi.fn(), phase: saved, outcome: saved },
       );
       expect(cover?.title).toBe("Invite link closed");
       expect(cover?.children).toBe(
@@ -999,7 +1042,7 @@ describe("after Save my recording handed the whole zip to the browser", () => {
             left: true,
             snapshot: { ...source.snapshot, state },
           }),
-          { onRetry: vi.fn(), phase: waiting },
+          { onRetry: vi.fn(), phase: waiting, outcome: null },
         );
         expect(cover?.title).toBe("Your recording didn't finish saving");
         expect(cover?.primary?.label).toBe("Save my recording");
@@ -1014,7 +1057,7 @@ describe("after Save my recording handed the whole zip to the browser", () => {
       (_name, over) => {
         const cover = guestCoverProps(
           room({ ...base(), ...over, localUnreadable: false }),
-          { onRetry: vi.fn(), phase: waiting },
+          { onRetry: vi.fn(), phase: waiting, outcome: null },
         );
         expect(cover?.primary?.label).toBe("Save my recording");
         expect(cover?.children).not.toBe("Thanks for recording.");
@@ -1025,7 +1068,7 @@ describe("after Save my recording handed the whole zip to the browser", () => {
     it("keeps the unreadable copy while the capture is still finishing", () => {
       const cover = guestCoverProps(
         room({ ...base(), accessEnded: true, captureSettled: false }),
-        { onRetry: vi.fn(), phase: waiting },
+        { onRetry: vi.fn(), phase: waiting, outcome: null },
       );
       expect(cover?.children).toBe(
         "Finishing your full-quality recording… Keep this page open.",
@@ -1048,7 +1091,7 @@ describe("after Save my recording handed the whole zip to the browser", () => {
       room({
         left: true,
         localRecording: false,
-        localSegments: null,
+        local: { kind: "unknown" },
         recordedHere: tookAnyTake(snapshot, self),
         snapshot,
         keeperActions: {
@@ -1060,7 +1103,7 @@ describe("after Save my recording handed the whole zip to the browser", () => {
           recover: vi.fn(),
         },
       }),
-      { onRetry: vi.fn(), phase: waiting },
+      { onRetry: vi.fn(), phase: waiting, outcome: null },
     );
     expect(cover?.title).toBe("Your recording didn't finish saving");
     expect(cover?.secondary?.label).toBe("Try saving again");
@@ -1071,7 +1114,7 @@ describe("after Save my recording handed the whole zip to the browser", () => {
       room({
         accessEnded: true,
         localRecording: false,
-        localSegments: null,
+        local: { kind: "unknown" },
         snapshot: recordSnapshot({ participants: [host], take_index: 0 }),
         keeperActions: {
           busy: false,
@@ -1082,7 +1125,7 @@ describe("after Save my recording handed the whole zip to the browser", () => {
           recover: vi.fn(),
         },
       }),
-      { onRetry: vi.fn(), phase: waiting },
+      { onRetry: vi.fn(), phase: waiting, outcome: null },
     );
     expect(cover?.title).toBe("This session has ended");
     expect(cover?.primary).toBeUndefined();
@@ -1093,8 +1136,6 @@ describe("after Save my recording handed the whole zip to the browser", () => {
       room({
         accessEnded: true,
         localRecording: true,
-        localSegments: 1,
-        upload: { fileAck: true, seenSegments: 1 },
         keeperActions: {
           busy: false,
           error: null,
@@ -1105,7 +1146,7 @@ describe("after Save my recording handed the whole zip to the browser", () => {
         },
         snapshot: recordSnapshot({ participants: [host], take_index: 0 }),
       }),
-      { onRetry: vi.fn(), phase: waiting },
+      { onRetry: vi.fn(), phase: waiting, outcome: { kind: "saved" } },
     );
     expect(cover?.title).toBe("This session has ended");
     expect(cover?.children).toBe("Thanks for recording.");
@@ -1113,13 +1154,11 @@ describe("after Save my recording handed the whole zip to the browser", () => {
     expect(cover?.secondary).toBeUndefined();
   });
 
-  it("offers Save when the device holds a segment the last acknowledged pass never saw", () => {
+  it("offers Save while the device holds a segment the host has not acknowledged", () => {
     const cover = guestCoverProps(
       room({
         accessEnded: true,
         localRecording: true,
-        localSegments: 2,
-        upload: { fileAck: true, seenSegments: 1 },
         snapshot: recordSnapshot({ participants: [host], take_index: 0 }),
         keeperActions: {
           busy: false,
@@ -1130,7 +1169,7 @@ describe("after Save my recording handed the whole zip to the browser", () => {
           recover: vi.fn(),
         },
       }),
-      { onRetry: vi.fn(), phase: waiting },
+      { onRetry: vi.fn(), phase: waiting, outcome: null },
     );
     expect(cover?.title).toBe("Your recording didn't finish saving");
     expect(cover?.primary?.label).toBe("Save my recording");
@@ -1149,7 +1188,7 @@ describe("after Save my recording handed the whole zip to the browser", () => {
         },
         snapshot: recordSnapshot({ participants: [host], take_index: 0 }),
       }),
-      { onRetry: vi.fn(), phase: waiting },
+      { onRetry: vi.fn(), phase: waiting, outcome: null },
     );
     expect(cover?.title).toBe("This session has ended");
   });
@@ -1158,10 +1197,12 @@ describe("after Save my recording handed the whole zip to the browser", () => {
     const first = guestCoverProps(room({ bootError: "network" }), {
       onRetry: vi.fn(),
       phase: waiting,
+      outcome: null,
     });
     const next = guestCoverProps(room({ bootError: "server" }), {
       onRetry: vi.fn(),
       phase: waiting,
+      outcome: null,
     });
     if (!first || !next) {
       throw new Error("no cover");
@@ -1261,13 +1302,13 @@ describe("the left-room cover and the download confirmation", () => {
     );
   });
 
-  it.each([
-    [{ fileAck: true, seenSegments: 2 }, 2, "saved"],
-    [{ fileAck: true, seenSegments: 1 }, 2, "unsent"],
-    [{ fileAck: false, seenSegments: 0 }, 1, "unsent"],
+  it.each<[[number, TakeAck][], number, string]>([
+    [[[0, { segments: 2, acked: true, landed: false }]], 2, "saved"],
+    [[[0, { segments: 1, acked: true, landed: false }]], 2, "unsent"],
+    [[], 1, "unsent"],
   ])(
-    "agrees with the dock phase on %o with %i local segments (%s)",
-    (acknowledgement, localSegments, outcome) => {
+    "agrees with the dock phase on %o acknowledged with %i local segments (%s)",
+    (acknowledged, localSegments, expected) => {
       const progress = {
         acked: 1,
         total: 1,
@@ -1275,37 +1316,43 @@ describe("the left-room cover and the download confirmation", () => {
         uploading: false,
         recoverable: false,
         error: null,
-        ...acknowledgement,
-      } as RecordUploadProgress;
+        fileAck: false,
+        takes: new Map(acknowledged),
+      } as unknown as RecordUploadProgress;
+      const self = recordParticipant({
+        participant_id: "p_g",
+        consented: true,
+      });
       const snapshot = recordSnapshot({
-        participants: [host],
+        participants: [host, self],
         state: "stopped",
         take_index: 0,
+        takes: [{ take_index: 0, consented_participant_ids: ["p_g"] }] as never,
       });
-      const phase = guestRoomPhase(snapshot, {
+      const local: LocalKeeper = {
+        kind: "read",
+        found: true,
+        settled: true,
+        takes: new Map([[0, { segments: localSegments, unsent: true }]]),
+      };
+      const outcome = ownTakeOutcome({
+        snapshot,
+        me: self,
         upload: progress,
-        localSegments,
-        localUnreadable: false,
+        local,
         captureSettled: true,
       });
-      show(
-        {
-          ...unsent(),
-          snapshot,
-          localSegments,
-          upload: progress,
-        },
-        { phase },
-      );
-      expect(phase.kind === "saved").toBe(outcome === "saved");
+      const phase = guestRoomPhase(snapshot, { upload: progress, outcome });
+      show({ ...unsent(), snapshot, local }, { phase, outcome });
+      expect(phase.kind === "saved").toBe(expected === "saved");
       expect(
         screen.queryByText(
           "Your recording is saved to Hana's project. You can close this page.",
         ) !== null,
-      ).toBe(outcome === "saved");
+      ).toBe(expected === "saved");
       expect(
         screen.queryByRole("button", { name: "Save my recording" }) !== null,
-      ).toBe(outcome === "unsent");
+      ).toBe(expected === "unsent");
     },
   );
 });

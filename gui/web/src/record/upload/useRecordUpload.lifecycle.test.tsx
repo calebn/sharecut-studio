@@ -112,7 +112,7 @@ describe("useRecordUpload original lifecycle observations", () => {
     expect(result.current.segments).toEqual([
       { take: 0, segment: 0, state: "saved", chunks: null, landFailed: false },
     ]);
-    expect(result.current.denominatorSlots).toBe(1);
+    expect(result.current.takes.get(0)?.segments).toBe(1);
     const saved = result.current;
     status.mockImplementationOnce(() => nextStatus.promise);
     const retry = { ...args, retryNonce: 1 };
@@ -153,10 +153,10 @@ describe("useRecordUpload original lifecycle observations", () => {
       rerender({ ...args, enabled: false });
       expect(result.current).toMatchObject({
         fileAck: true,
-        seenSegments: 1,
         uploading: false,
         pending: false,
       });
+      expect(result.current.takes.get(0)?.segments).toBe(1);
     });
 
     it("does not count a segment written after the pass that acknowledged it", async () => {
@@ -174,7 +174,8 @@ describe("useRecordUpload original lifecycle observations", () => {
       await args.sink!.write(path, wav);
       await args.sink!.write(keeperMetaPath(path), keeperMetaBytes(late));
       rerender({ ...args, enabled: false });
-      expect(result.current).toMatchObject({ fileAck: true, seenSegments: 1 });
+      expect(result.current.fileAck).toBe(true);
+      expect(result.current.takes.get(0)?.segments).toBe(1);
     });
 
     it("does not carry it into a later take whose status calls all fail", async () => {
@@ -191,16 +192,13 @@ describe("useRecordUpload original lifecycle observations", () => {
         captureSettled: true,
       });
       await waitFor(() => expect(result.current.error).toBe("Network down."));
-      expect(result.current).toMatchObject({
-        fileAck: false,
-        seenSegments: 0,
-        denominatorSlots: 0,
-      });
+      expect(result.current.fileAck).toBe(false);
+      expect(result.current.takes.has(1)).toBe(false);
     });
 
-    it("invalidates denominator coverage across a different take and local sink before polling", async () => {
+    it("drops the take list read from another local sink before polling", async () => {
       const { args, result, rerender, unmount } = await savedTake();
-      expect(result.current.denominatorSlots).toBe(1);
+      expect(result.current.takes.size).toBe(1);
       const held = heldTransport();
       rerender({
         ...args,
@@ -208,7 +206,7 @@ describe("useRecordUpload original lifecycle observations", () => {
         sink: new MemorySink(),
         transport: held.transport,
       });
-      expect(result.current.denominatorSlots).toBe(0);
+      expect(result.current.takes.size).toBe(0);
       expect(result.current.pending).toBe(true);
       unmount();
       await act(async () => {

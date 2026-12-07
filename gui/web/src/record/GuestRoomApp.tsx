@@ -27,7 +27,8 @@ import { clippingGate } from "./alertGates";
 import { deviceMic, deviceTone, useSheetMic } from "./deviceSheet";
 import { type GuestCoverRecoveryNotice, GuestCovers } from "./GuestCovers";
 import {
-  deviceScan,
+  coversLocalTakes,
+  deviceWork,
   guestCoverProps,
   guestCovers,
   guestHostName,
@@ -39,9 +40,8 @@ import {
   joinHere,
   joinMic,
   ownSaving,
+  ownTakeOutcome,
   tookPart,
-  uploadAcknowledged,
-  uploadInFlight,
 } from "./guestRoomModel";
 import { guestTabTitle } from "./guestTabTitle";
 import { headphonesRule, readHeadphonesEnv } from "./headphonesRule";
@@ -458,10 +458,25 @@ function GuestRoomSession({
     [upload.segments],
   );
 
+  const outcome = useMemo(
+    () =>
+      producer
+        ? null
+        : ownTakeOutcome({
+            snapshot,
+            me,
+            upload,
+            local: room.local,
+            captureSettled: room.captureSettled,
+          }),
+    [producer, snapshot, me, upload, room.local, room.captureSettled],
+  );
   const clippedTakes = useMemo(
     () =>
-      producer ? [] : guestTakes(snapshot, me, upload.segments, takeClippings),
-    [producer, snapshot, me, upload.segments, takeClippings],
+      producer
+        ? []
+        : guestTakes(snapshot, me, upload.segments, takeClippings, room.local),
+    [producer, snapshot, me, upload.segments, takeClippings, room.local],
   );
 
   const micRef = useRef(mic);
@@ -505,9 +520,7 @@ function GuestRoomSession({
     snapshot,
     me,
     upload,
-    localRecording: room.localRecording,
-    localSegments: room.localSegments,
-    localUnreadable: room.localUnreadable,
+    local: room.local,
   });
   const awaitingRejoin = carried !== null && snapshot === null;
   const guestSheet =
@@ -571,21 +584,13 @@ function GuestRoomSession({
   // A partial take's upload error only explains Finish saving; one action is enough.
   const recoverable = !producer && upload.recoverable && state === "stopped";
   const inTake = !producer && tookPart(snapshot, me);
-  const scan = deviceScan(
-    room.localUnreadable,
-    state === "stopped",
-    room.captureSettled,
-  );
-  const saved =
-    !producer && uploadAcknowledged(upload, room.localSegments, scan);
-  const savedUnreadable = saved && room.localSegments === null;
+  const saved = outcome?.kind === "saved";
+  const savedUnreadable = saved && room.local.kind === "unreadable";
   const phase = guestRoomPhase(snapshot, {
     elapsedSinceSnapshotMs: elapsed,
     producer,
     upload: producer ? null : upload,
-    localSegments: room.localSegments,
-    localUnreadable: room.localUnreadable,
-    captureSettled: room.captureSettled,
+    outcome,
     tookPart: producer ? undefined : inTake,
     connected,
   });
@@ -655,7 +660,7 @@ function GuestRoomSession({
     saving:
       meId && state === "stopped" && !producer
         ? {
-            [meId]: ownSaving(upload, room.localSegments, scan),
+            [meId]: ownSaving(outcome),
           }
         : undefined,
   });
@@ -671,8 +676,7 @@ function GuestRoomSession({
     !saved &&
     (room.localRecording ||
       upload.recoverable ||
-      (room.localSegments !== null &&
-        room.localSegments > upload.seenSegments));
+      (room.local.kind === "read" && !coversLocalTakes(upload, room.local)));
   const showLeavePrompt = leavePromptOpen && unsentLocalOnLeave;
   const handleLeave = () => {
     if (unsentLocalOnLeave) {
@@ -708,7 +712,7 @@ function GuestRoomSession({
         }
       : null;
 
-  const cover = guestCoverProps(room, { onRetry, phase });
+  const cover = guestCoverProps(room, { onRetry, phase, outcome });
   useDocumentTitle(
     guestTabTitle({
       cover,
@@ -816,16 +820,7 @@ function GuestRoomSession({
         onComment={liveComments.postMarker}
         device={{
           hostGoneLong,
-          uploading: uploadInFlight(
-            producer ? null : upload,
-            room.localSegments,
-            scan,
-          ),
-          verifying:
-            !producer &&
-            upload.fileAck &&
-            room.localSegments === null &&
-            !room.localUnreadable,
+          ...deviceWork(outcome, producer ? null : upload, room.local),
           finishing: !room.captureSettled,
           capturingTone: roomTone.status === "capturing",
         }}

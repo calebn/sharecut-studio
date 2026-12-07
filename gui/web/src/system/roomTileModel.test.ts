@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { type RoomTileProps, roomTileLabel } from "./roomTileModel";
+import {
+  type RoomTileProps,
+  roomTileLabel,
+  roomTileStatus,
+} from "./roomTileModel";
 
 const live = (rest: Partial<Extract<RoomTileProps, { presence: "live" }>>) =>
   ({
@@ -7,6 +11,17 @@ const live = (rest: Partial<Extract<RoomTileProps, { presence: "live" }>>) =>
     person: { name: "Ava", colorIndex: 1 },
     ...rest,
   }) as RoomTileProps;
+
+describe("roomTileLabel for a take that was not recorded", () => {
+  it("says so on the own tile, even through a lost connection", () => {
+    expect(roomTileLabel(live({ you: true, saving: "not-recorded" }))).toBe(
+      "Ava, you, Not recorded",
+    );
+    expect(
+      roomTileStatus(live({ saving: "not-recorded", connection: "lost" })),
+    ).toBe("Not recorded");
+  });
+});
 
 describe("roomTileLabel for the viewer's own tile", () => {
   it("says you right after the name", () => {

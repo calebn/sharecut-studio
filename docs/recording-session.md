@@ -949,9 +949,9 @@ alert ("Your mic stopped.") stays until a live stream is restored, and the stage
 status uses the same capture state. Retry reacquires the mic without
 deleting any keeper segment. A stopped take clears the capture warning. An
 empty, zero-sample WAV cannot be acknowledged as an uploaded take.
-If the host joined the take but never captured a full-quality recording, Stop shows an explicit
-"No full-quality recording was captured" warning even when no mic stream was ever
-available; zero upload parts are not presented as a completed host recording.
+If the host joined the take but never captured a full-quality recording, More says "Nothing was
+recorded on this device for take N." even when no mic stream was ever available; zero upload
+parts are not presented as a completed host recording.
 After Stop, a prior microphone-loss notice no longer stays on the stage.
 
 ```mermaid
@@ -1808,8 +1808,8 @@ evidence:
 - #3834 journey B: a guest whose device scan hung for 12 seconds read "Couldn't save" and "Saving stopped." although the host already held every segment
 - Coordinator decision 2026-11-20: when the host already has the take, a hung scan says saved, with no failure wording
 enforced-by:
-- gui/web/src/record/guestRoomModel.test.ts::reads an acknowledged, stopped, settled take as saved
-- gui/web/src/record/guestRoomModel.test.ts::reads a take whose capture is still finishing as saving, never saved or failed
+- gui/web/src/record/guestRoomModel.test.ts::reads a device the scan could not read as saved only when the host acknowledged every segment the pass saw
+- gui/web/src/record/GuestRoomApp.room.test.tsx::keeps saving while the capture is still finishing
 - gui/web/src/record/GuestRoomApp.room.test.tsx::reads Saved once the server has every segment, and lets Leave go
 - gui/web/src/record/GuestRoomApp.room.test.tsx::raises no storage alert once the take is saved
 - gui/web/src/record/GuestCovers.test.tsx::never sends a saved guest to check their downloads
@@ -1831,6 +1831,38 @@ unchanged and no copy is new. Risk accepted: a hung scan can hide a device that
 holds more segments than the last upload pass saw. The pass reruns every 2
 seconds, and a later readable scan that finds more segments sends the guest back to
 "Saving…", then "Saved", or to unsent once they have left.
+
+### Decision: A take with no audio is never saved
+
+<!-- decision
+id: D-record-84
+status: accepted
+date: 2026-12-07
+decided-by: issue #5675 architect judgment
+evidence:
+- #5675 journey B: a guest whose mic track ended before take 2 read "Saved to project. You can close this page." with nothing recorded, because the take 1 acknowledgement counted for take 2 and a header-only WAV counted as acknowledged
+enforced-by:
+- gui/web/src/record/upload/useRecordUpload.test.ts::does not claim an acknowledgement for a stopped take that has no segment, because an earlier take was acked
+- gui/web/src/record/upload/useRecordUpload.test.ts::reports a take whose only segment is a header-only WAV as not recorded
+- gui/web/src/record/guestRoomModel.test.ts::reports not recorded for a take with no audio on the device even though an earlier take was acknowledged
+- gui/web/src/record/GuestRoomApp.room.test.tsx::tells a guest whose second take recorded nothing so, instead of Saved from the first take's acknowledgement
+-->
+
+The guest's upload progress is kept per take, and the one outcome every guest
+surface reads (`ownTakeOutcome`) is about the latest take the guest was on. A WAV that
+holds no audio (header only, or a finished segment with zero samples) is lost: it adds
+no segment, so it can neither block a take nor stand for a save. A take reads Saved only
+when the device holds audio for it, the host acknowledged all of it, and every earlier
+take the device holds is covered too. When the take has stopped, capture has settled
+and a device read that began after that finds no audio for the take, the guest reads
+**Not recorded**: the dock says "Take {n} wasn't recorded on this device. Let {host}
+know." with **Done**, the own tile reads "Not recorded", the tab reads "Take not
+recorded", the left cover says nothing from the take reached the host's project, and
+the Takes tray lists the take as "Not recorded". None of these says Saved or "You can
+close this page.". The old "No full-quality recording was captured" upload error is gone:
+not recorded is an outcome, not a stalled save, so it raises no "Saving stopped." alert.
+A device the page could not read is never read as not recorded; D-record-83 still
+decides the unreadable case.
 
 ### Decision: Join again is offered only on the guest-left unsent cover
 
@@ -2022,7 +2054,7 @@ stateDiagram-v2
 | The room's page code fails to load (the browser could not fetch or run the room script) | Cover "Couldn't reach the room" with the network sentence above, and **Reload**, which reloads the page; the tab reads "Couldn't reach the room \| ShareCut Studio". Any other error that stops the room page draws the cover "Something went wrong with the room"; "Reload the page to try again. If it keeps happening, let the person who invited you know."; **Reload**; the error is also written to the browser console. Neither cover says the recording is kept, because a reload stops capture on that page |
 | Server or host didn't answer (5xx including a sleeping host's 503, 408, 429, an error reply) | Cover "The room didn't answer"; "Try again in a minute. If it keeps happening, let the person who invited you know."; **Try again** |
 | After **Save my recording** handed the whole zip to the browser (ended, closed invite, or left the room) | Cover "Check your downloads"; "Look for the zip file of your recording and send it to {host}. If it isn't there, save it again."; text button **Save it again**, which reads "Saving…" at the same width and keeps focus while it runs (**Save my recording** and **Try saving again** read "Saving…" only on the one pressed, and both ignore presses meanwhile); the cover, heading and tab stay unless that run fails. Whenever a guest cover appears or its title changes, focus moves to the cover heading so a screen reader reads the new message. The cover offers Save while the device holds any segment the last upload pass did not see, whatever an earlier acknowledgement said, and an acknowledgement never carries into a later take. A "Couldn't reach the room" cover retries once by itself when the browser came back online during the attempt before it. It belongs to the audio that was downloaded: a zip saved while the room was live or paused, or while capture was still running, or one that a resume overlapped, or any segment the device holds that the zip lacked (a later segment, a later take, or a device count that could not be read), shows "Your recording didn't finish saving" with **Save my recording** instead, and "Finishing your full-quality recording…" outranks it while capture settles. A guest who left a live or paused take reads this cover once the keeper has finished the segment, with **Join again** under the two buttons while the cached lease is young enough (see the Join again decision). A recording the server acknowledged shows the ended cover instead, even while the device still holds its copy for the reclaim grace. "Saved" and "unsent" read one acknowledgement rule in every cover and in the dock: the server's acknowledgement counts only for the take it was given for and only while the device holds no more segments than that pass saw. An unreadable device count is read as saved only when the server has acknowledged every segment of the last upload pass for this take, that pass saw at least one segment, the take is stopped and capture has settled (the pass reads the same device store the scan reads); otherwise it is never read as saved. A failed device scan is tried once more after a short delay and again on the next upload pass; meanwhile an acknowledged upload shows "Saving…" and holds Leave ("Your recording is still saving"), a scan that does not answer within 5 seconds counts as failed, and once the retry also fails (or the device storage cannot be opened) an acknowledged, settled guest reads "Saved" with Done and the saved covers ("Your recording is saved to {host}'s project. You can close this page." once they leave, "Thanks for recording." once the session ends), never "Check your downloads". An unacknowledged guest keeps the live saving copy, and the cover "Your recording didn't finish saving" once they leave; that verdict holds through later rechecks (Leave, a finished run) until a scan succeeds. A hung scan can hide a device that holds more segments than the last upload pass saw. The pass reruns every 2 seconds and the guard is a stopped take with capture settled; if a later readable scan finds more segments the guest goes back to "Saving…", then "Saved", or to unsent once they have left. A guest the server's take roster lists as recorded, or whose page recorded, shows "Your recording didn't finish saving" with **Try saving again** instead of "Thanks for recording." or "You can close this page." That cover says "It's safe on this device. Save it and send it to {host}." only while the device scan could be read; once the scan is unreadable it says "We couldn't check this device. Try saving it again, or save a copy." and keeps both buttons. A partial export keeps "Your recording didn't finish saving" |
-| Tab title | `{state} \| {episode}` (`{state} \| ShareCut Studio` while the episode is unknown). State: the shown cover's title; "Joining the room" before the room code is looked up; "Join to listen" (producer, until the room lists them); "Join the room"; "Not being recorded" (guest after Not now); "Not in the room" (producer after Not now); then the pill's phase: Waiting, Stay quiet, Recording, Paused, Saving to project…, Saving stopped, Saved to project, Reconnecting…, or “Recording ended.” for a producer after a take stops. |
+| Tab title | `{state} \| {episode}` (`{state} \| ShareCut Studio` while the episode is unknown). State: the shown cover's title; "Joining the room" before the room code is looked up; "Join to listen" (producer, until the room lists them); "Join the room"; "Not being recorded" (guest after Not now); "Not in the room" (producer after Not now); then the pill's phase: Waiting, Stay quiet, Recording, Paused, Saving to project…, Saving stopped, Saved to project, Take not recorded, Reconnecting…, or “Recording ended.” for a producer after a take stops. |
 | Room tone (host Record stage) | "Record 1 minute of room tone"; while capturing "Stay quiet · 0:42" with a bar, **End early** and **Cancel** |
 | Room tone for a guest who joined late (alert row) | "Record 1 minute of room tone." **Record room tone** / **Skip**; while capturing the row reads "Stay quiet · 0:42" with a bar, **End early** and **Cancel** (any capturing guest sees it, host-started or not) |
 | Room tone ended too early | "Too short, record at least 10 seconds" (the take is discarded; End early keeps a take of 10 s or more) |

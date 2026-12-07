@@ -932,6 +932,34 @@ describe("roomViewModel dock", () => {
     });
   });
 
+  it("tells a guest whose take was not recorded so, never that it is saved", () => {
+    const dock = roomViewModel(
+      base({
+        role: "guest",
+        people: [host(), guest(JON, { you: true })],
+        phase: { kind: "not-recorded", take: 2 },
+      }),
+    ).dock;
+    expect(dock).toEqual({
+      kind: "done",
+      text: "Take 2 wasn't recorded on this device. Let Maya Okafor know.",
+    });
+  });
+
+  it("names the host as the host when the room has none to name", () => {
+    expect(
+      roomViewModel(
+        base({
+          role: "guest",
+          phase: { kind: "not-recorded", take: 1 },
+        }),
+      ).dock,
+    ).toEqual({
+      kind: "done",
+      text: "Take 1 wasn't recorded on this device. Let the host know.",
+    });
+  });
+
   it("never gives Done or a held Leave to a host or a producer", () => {
     for (const role of ["host", "producer"] as const) {
       expect(

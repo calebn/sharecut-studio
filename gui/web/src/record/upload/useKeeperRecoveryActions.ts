@@ -8,7 +8,7 @@ import {
   downloadLocalKeepers,
   type KeeperRecoveryResult,
   recoverLocalKeepers,
-  scanLocalKeeper,
+  scanLocalTakes,
 } from "./recovery";
 
 /** Download / recover actions for retained local keepers, shared by host and guest. */
@@ -124,12 +124,14 @@ export function useKeeperRecoveryActions(args: {
     run("download", async () => {
       const heldNow = async () =>
         canRecover()
-          ? await scanLocalKeeper(
-              sink,
-              sessionId,
-              participantId,
-              takeIndex,
-            ).catch(() => null)
+          ? await scanLocalTakes(sink, sessionId, participantId, takeIndex)
+              .then((takes) =>
+                [...takes.values()].reduce(
+                  (sum, take) => sum + take.segments,
+                  0,
+                ),
+              )
+              .catch(() => null)
           : null;
       const before = await heldNow();
       try {
@@ -140,8 +142,8 @@ export function useKeeperRecoveryActions(args: {
       }
       const after = await heldNow();
       setDownloadedFor(
-        before && after && canRecover() && before.segments === after.segments
-          ? { sessionId, takeIndex, segments: before.segments }
+        before !== null && after !== null && canRecover() && before === after
+          ? { sessionId, takeIndex, segments: before }
           : null,
       );
       return null;

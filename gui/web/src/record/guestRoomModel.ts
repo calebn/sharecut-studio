@@ -19,6 +19,7 @@ import {
 import { ownTakeSaveLine, type SegmentSave } from "./saveStatus";
 import type { RecordParticipant, RecordSnapshot } from "./types";
 import type { KeeperRecoveryActions } from "./upload/useKeeperRecoveryActions";
+import type { LocalKeeper } from "./upload/useLocalKeeper";
 import type { RecordUploadProgress } from "./upload/useRecordUpload";
 import type { GuestRoom } from "./useGuestRoom";
 
@@ -34,22 +35,6 @@ export function guestHostName(snapshot: RecordSnapshot | null): string {
       (participant) => participant.role === "host" && !participant.removed,
     )?.display_name ?? ""
   );
-}
-
-function coversLocalSlots(
-  upload: RecordUploadProgress,
-  localSegments: number | null,
-): boolean {
-  return localSegments === null || localSegments <= upload.denominatorSlots;
-}
-
-function uploadPercent(
-  upload: RecordUploadProgress,
-  localSegments: number | null,
-): number | undefined {
-  return upload.total > 0 && coversLocalSlots(upload, localSegments)
-    ? Math.min(100, Math.floor((upload.acked / upload.total) * 100))
-    : undefined;
 }
 
 function hasOwnUpload(upload: RecordUploadProgress | null | undefined) {
@@ -105,10 +90,8 @@ type SheetHold = {
   consented: boolean | null;
   snapshot: RecordSnapshot | null;
   me: RecordParticipant | null;
-  upload: Pick<RecordUploadProgress, "fileAck" | "seenSegments">;
-  localRecording: boolean;
-  localSegments: number | null;
-  localUnreadable: boolean;
+  upload: Pick<RecordUploadProgress, "takes">;
+  local: LocalKeeper;
 };
 
 export function holdsJoinSheet(input: SheetHold): boolean {
@@ -119,25 +102,46 @@ export function holdsJoinSheet(input: SheetHold): boolean {
   ) {
     return false;
   }
-  if (input.localSegments === null) {
-    return !input.localUnreadable;
+  if (input.local.kind === "unknown") {
+    return true;
   }
   return (
-    input.localRecording &&
-    !countAcknowledged(input.upload, input.localSegments)
+    input.local.kind === "read" &&
+    input.local.found &&
+    !coversLocalTakes(input.upload, input.local)
+  );
+}
+
+function takeCovered(
+  upload: Pick<RecordUploadProgress, "takes">,
+  take: number,
+  segments: number,
+): boolean {
+  const ack = upload.takes.get(take);
+  return ack !== undefined && ack.acked && ack.segments >= segments;
+}
+
+/** Whether the host holds every segment with audio that this device holds, take by take. */
+export function coversLocalTakes(
+  upload: Pick<RecordUploadProgress, "takes">,
+  local: Extract<LocalKeeper, { kind: "read" }>,
+): boolean {
+  return [...local.takes].every(([take, held]) =>
+    takeCovered(upload, take, held.segments),
   );
 }
 
 /**
- * The guest's Takes tray: the finished takes in which their own mic clipped,
- * each with only their own line. A clean take is not listed, and nobody
- * else's clipping is ever read here.
+ * The guest's Takes tray: the finished takes in which their own mic clipped or
+ * recorded nothing, each with only their own line. A clean take is not listed,
+ * and nobody else's clipping is ever read here.
  */
 export function guestTakes(
   snapshot: RecordSnapshot | null,
   me: RecordParticipant | null,
   saves: readonly SegmentSave[],
   clippings: Readonly<Record<number, TakeClipping>>,
+  local: LocalKeeper,
 ): TakeInput[] {
   if (!snapshot || me?.consented !== true) {
     return [];
@@ -153,10 +157,14 @@ export function guestTakes(
     const clipping = clippings[take.take_index];
     const open =
       take.take_index === snapshot.take_index && snapshot.state !== "stopped";
+    const clipped = clipping !== undefined && clipping.regions.length > 0;
+    const notRecorded =
+      local.kind === "read" &&
+      local.settled &&
+      !local.takes.has(take.take_index);
     if (
       open ||
-      !clipping ||
-      clipping.regions.length === 0 ||
+      !(clipped || notRecorded) ||
       !take.consented_participant_ids.includes(me.participant_id)
     ) {
       continue;
@@ -177,14 +185,20 @@ export function guestTakes(
       people: [
         {
           person: { name: me.display_name, colorIndex },
-          line: ownTakeSaveLine(
-            saves.filter((save) => save.take === take.take_index),
-            take.segment_reports?.[me.participant_id],
-          ),
-          clipTimes: clipping.regions.map((region) =>
-            clockText(region.startMs / 1000),
-          ),
-          clipTruncated: clipping.truncated,
+          line: notRecorded
+            ? ({ kind: "not-recorded" } as const)
+            : ownTakeSaveLine(
+                saves.filter((save) => save.take === take.take_index),
+                take.segment_reports?.[me.participant_id],
+              ),
+          ...(clipped
+            ? {
+                clipTimes: clipping.regions.map((region) =>
+                  clockText(region.startMs / 1000),
+                ),
+                clipTruncated: clipping.truncated,
+              }
+            : {}),
         },
       ],
     });
@@ -192,49 +206,12 @@ export function guestTakes(
   return takes;
 }
 
-type DeviceScan = {
-  unreadable: boolean;
-  stopped: boolean;
-  captureSettled: boolean;
-};
-
-export function deviceScan(
-  unreadable: boolean,
-  stopped: boolean,
-  captureSettled: boolean,
-): DeviceScan {
-  return { unreadable, stopped, captureSettled };
-}
-
-function countAcknowledged(
-  upload: Pick<RecordUploadProgress, "fileAck" | "seenSegments">,
-  localSegments: number,
-): boolean {
-  return upload.fileAck && localSegments <= upload.seenSegments;
-}
-
-/**
- * Whether the server's acknowledgement covers everything this device holds. It
- * counts only for the segments its pass saw, and the pass already forgets an
- * acknowledgement given for another take. An unknown device count covers
- * nothing.
- */
-export function uploadAcknowledged(
-  upload: Pick<RecordUploadProgress, "fileAck" | "seenSegments">,
-  localSegments: number | null,
-  scan: DeviceScan,
-): boolean {
-  if (localSegments !== null) {
-    return countAcknowledged(upload, localSegments);
-  }
-  return (
-    upload.fileAck &&
-    upload.seenSegments > 0 &&
-    scan.unreadable &&
-    scan.stopped &&
-    scan.captureSettled
-  );
-}
+export type OwnTakeOutcome =
+  | { kind: "finishing" }
+  | { kind: "saving"; percent?: number }
+  | { kind: "failed" }
+  | { kind: "saved" }
+  | { kind: "not-recorded"; take: number };
 
 function uploadStuck(upload: RecordUploadProgress): boolean {
   return (
@@ -243,18 +220,94 @@ function uploadStuck(upload: RecordUploadProgress): boolean {
   );
 }
 
-export function uploadInFlight(
-  upload: RecordUploadProgress | null,
-  localSegments: number | null,
-  scan: DeviceScan,
-): boolean {
-  return (
-    upload !== null &&
-    !uploadAcknowledged(upload, localSegments, scan) &&
-    !(upload.fileAck && localSegments === null) &&
-    !uploadStuck(upload) &&
-    (upload.pending || upload.uploading || upload.total > 0)
+/**
+ * What became of the guest's latest take, the one answer every guest surface
+ * reads. Saved needs the device to hold audio for that take and the host to
+ * have acknowledged all of it, and every earlier take on this device to be
+ * covered too. A device that holds no audio for a take that has stopped and
+ * settled recorded nothing, however many earlier takes were acknowledged.
+ */
+export function ownTakeOutcome(input: {
+  snapshot: RecordSnapshot | null;
+  me: RecordParticipant | null;
+  upload: RecordUploadProgress | null | undefined;
+  local: LocalKeeper;
+  captureSettled: boolean;
+}): OwnTakeOutcome | null {
+  const { snapshot, me, upload, local, captureSettled } = input;
+  if (!snapshot || snapshot.state !== "stopped" || !me || !upload) {
+    return null;
+  }
+  const takes = snapshot.takes ?? [];
+  const rostered = takes
+    .filter(
+      (entry) =>
+        entry.take_index <= snapshot.take_index &&
+        entry.consented_participant_ids.includes(me.participant_id),
+    )
+    .at(-1)?.take_index;
+  // A snapshot that lists no roster at all puts everyone on the current take.
+  const unlisted = takes.every(
+    (entry) => entry.consented_participant_ids.length === 0,
   );
+  const takeIndex = rostered ?? (unlisted ? snapshot.take_index : -1);
+  if (takeIndex < 0) {
+    return null;
+  }
+  if (!captureSettled) {
+    return { kind: "finishing" };
+  }
+  const held = local.kind === "read" ? local.takes.get(takeIndex) : undefined;
+  if (
+    local.kind === "read" &&
+    held &&
+    takeCovered(upload, takeIndex, held.segments) &&
+    coversLocalTakes(upload, local)
+  ) {
+    return { kind: "saved" };
+  }
+  // The upload pass reads the same device store the scan does, so for a device
+  // the scan could not read, the host holding every segment the pass saw counts.
+  if (
+    local.kind === "unreadable" &&
+    upload.takes.get(takeIndex)?.acked &&
+    [...upload.takes.values()].every((ack) => ack.acked)
+  ) {
+    return { kind: "saved" };
+  }
+  if (uploadStuck(upload)) {
+    return { kind: "failed" };
+  }
+  if (local.kind !== "read" || !local.settled) {
+    return { kind: "saving" };
+  }
+  if (!held) {
+    return { kind: "not-recorded", take: takeIndex + 1 };
+  }
+  const ack = upload.takes.get(takeIndex);
+  return ack && ack.segments >= held.segments && upload.total > 0
+    ? {
+        kind: "saving",
+        percent: Math.min(100, Math.floor((upload.acked / upload.total) * 100)),
+      }
+    : { kind: "saving" };
+}
+
+/** What the guest's own device is still doing for Leave to wait on. */
+export function deviceWork(
+  outcome: OwnTakeOutcome | null,
+  upload: RecordUploadProgress | null,
+  local: LocalKeeper,
+): { uploading: boolean; verifying: boolean } {
+  if (outcome?.kind !== "saving" || upload === null) {
+    return { uploading: false, verifying: false };
+  }
+  const verifying = upload.fileAck && local.kind === "unknown";
+  return {
+    uploading:
+      !verifying && (upload.pending || upload.uploading || upload.total > 0),
+    verifying,
+  };
 }
 
 export function guestRoomPhase(
@@ -263,10 +316,7 @@ export function guestRoomPhase(
     elapsedSinceSnapshotMs?: number;
     producer?: boolean;
     upload?: RecordUploadProgress | null;
-    /** Segments this device holds for the take. */
-    localSegments: number | null;
-    localUnreadable: boolean;
-    captureSettled: boolean;
+    outcome: OwnTakeOutcome | null;
     /** False for a guest who is not in the take: nothing of theirs is saving. */
     tookPart?: boolean;
     /** This page's room socket is open. Defaults to true. False on air reads reconnecting. */
@@ -281,33 +331,24 @@ export function guestRoomPhase(
   if (takeStopped && options.producer) {
     return { kind: "recording-ended" };
   }
-  const { upload, localSegments } = options;
-  const scan = deviceScan(
-    options.localUnreadable,
-    snapshot?.state === "stopped",
-    options.captureSettled,
-  );
-  const acknowledged =
-    upload !== null &&
-    upload !== undefined &&
-    uploadAcknowledged(upload, localSegments, scan);
-  if (snapshot?.state === "stopped" && upload) {
-    if (acknowledged) {
-      return { kind: "saved" };
-    }
-    if (uploadStuck(upload)) {
-      return { kind: "saving", savedPeople: 0, totalPeople: 1, failed: true };
-    }
-    if (uploadInFlight(upload, localSegments, scan)) {
-      return {
-        kind: "saving",
-        savedPeople: 0,
-        totalPeople: 1,
-        percent: uploadPercent(upload, localSegments),
-      };
-    }
-    if (upload.fileAck && localSegments === null) {
-      return { kind: "saving", savedPeople: 0, totalPeople: 1 };
+  const { upload, outcome } = options;
+  if (snapshot?.state === "stopped" && outcome) {
+    switch (outcome.kind) {
+      case "saved":
+        return { kind: "saved" };
+      case "not-recorded":
+        return { kind: "not-recorded", take: outcome.take };
+      case "failed":
+        return { kind: "saving", savedPeople: 0, totalPeople: 1, failed: true };
+      case "saving":
+        return {
+          kind: "saving",
+          savedPeople: 0,
+          totalPeople: 1,
+          percent: outcome.percent,
+        };
+      case "finishing":
+        return { kind: "saving", savedPeople: 0, totalPeople: 1 };
     }
   }
   const idle =
@@ -319,10 +360,9 @@ export function guestRoomPhase(
     return host ? { kind: "waiting", host } : { kind: "waiting" };
   }
   if (takeStopped) {
-    if (!upload || acknowledged) {
-      return { kind: "saved" };
-    }
-    return { kind: "saving", savedPeople: 0, totalPeople: 1 };
+    return upload
+      ? { kind: "saving", savedPeople: 0, totalPeople: 1 }
+      : { kind: "saved" };
   }
   return phase;
 }
@@ -483,6 +523,7 @@ type CoverSource = {
   inviteClosed: boolean;
   left: boolean;
   stake: GuestStake;
+  outcome?: OwnTakeOutcome | null;
   keeperActions: KeeperRecoveryActions;
   host?: string;
   localUnreadable?: boolean;
@@ -667,7 +708,9 @@ export function guestCovers(source: CoverSource): CoverProps | null {
         ? "Finishing your full-quality recording… Keep this page open."
         : source.stake === "saved"
           ? `Your recording is saved to ${host}'s project. You can close this page.`
-          : "You can close this page.",
+          : source.outcome?.kind === "not-recorded"
+            ? `Take ${source.outcome.take} wasn't recorded on this device, so nothing from it reached ${host}'s project. Let ${host} know.`
+            : "You can close this page.",
       primary:
         source.onRetry && !finishing
           ? { label: "Join again", onClick: source.onRetry }
@@ -713,22 +756,23 @@ function capitalized(text: string): string {
 }
 
 /** The guest's own tile after Stop: how far their upload has come. */
-export function ownSaving(
-  upload: RecordUploadProgress | null | undefined,
-  localSegments: number | null,
-  scan: DeviceScan,
-): RoomSaving | null {
-  if (!upload) {
-    return null;
+export function ownSaving(outcome: OwnTakeOutcome | null): RoomSaving | null {
+  switch (outcome?.kind) {
+    case undefined:
+      return null;
+    case "saved":
+      return "saved";
+    case "failed":
+      return "failed";
+    case "not-recorded":
+      return "not-recorded";
+    case "finishing":
+      return "saving";
+    case "saving":
+      return outcome.percent === undefined
+        ? "saving"
+        : { done: outcome.percent, total: 100 };
   }
-  if (uploadAcknowledged(upload, localSegments, scan)) {
-    return "saved";
-  }
-  if (upload.error) {
-    return "failed";
-  }
-  if (!coversLocalSlots(upload, localSegments)) return "saving";
-  return upload.total > 0 ? { done: upload.acked, total: upload.total } : null;
 }
 
 type CoverRoom = Pick<
@@ -743,12 +787,11 @@ type CoverRoom = Pick<
   | "captureSettled"
   | "keeperActions"
   | "localRecording"
-  | "localSegments"
+  | "local"
   | "localUnreadable"
   | "recordedHere"
   | "snapshot"
 > & {
-  upload: Pick<RecordUploadProgress, "fileAck" | "seenSegments">;
   keeperIdentity?: { takeIndex: number } | null;
   leaseStillFresh?: () => boolean;
 };
@@ -756,20 +799,19 @@ type CoverRoom = Pick<
 /** The page-sized Cover this room needs instead of the room, or null. */
 export function guestCoverProps(
   room: CoverRoom,
-  options: { onRetry: () => void; phase: RoomPhase },
+  options: {
+    onRetry: () => void;
+    phase: RoomPhase;
+    outcome: OwnTakeOutcome | null;
+  },
 ): CoverProps | null {
-  const scan = deviceScan(
-    room.localUnreadable,
-    room.snapshot?.state === "stopped",
-    room.captureSettled,
-  );
   // Before the first take, or once the server has acknowledged every segment
   // the device holds, there is nothing here to save: whatever the device still
   // holds (a copy kept for the reclaim grace after a download) is a duplicate.
   const hasLocalCopy =
     (room.snapshot?.take_index ?? room.keeperIdentity?.takeIndex ?? -1) >= 0 &&
-    !uploadAcknowledged(room.upload, room.localSegments, scan) &&
-    (room.localRecording || (room.localSegments === null && room.recordedHere));
+    !(options.outcome?.kind === "saved") &&
+    (room.localRecording || (room.local.kind !== "read" && room.recordedHere));
   const keeperActions = hasLocalCopy
     ? room.keeperActions
     : {
@@ -789,6 +831,7 @@ export function guestCoverProps(
       captureSettled: room.captureSettled,
       keeperActions,
     }),
+    outcome: options.outcome,
     keeperActions,
     host: guestHostName(room.snapshot),
     localUnreadable: room.localUnreadable,
