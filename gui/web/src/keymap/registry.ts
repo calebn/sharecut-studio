@@ -812,8 +812,7 @@ export const KEYMAP_COMMANDS: readonly KeymapCommand[] = [
     requireMod: true,
     requireShift: false,
     when: "canRefreshMix",
-    notes:
-      "Commands and shortcuts only: rebuild stems/premix when host or Docs Editor",
+    notes: "Commands and shortcuts only: rebuild stems/premix",
   },
   {
     id: "export.bounce",
@@ -860,8 +859,7 @@ export const KEYMAP_COMMANDS: readonly KeymapCommand[] = [
     requireMod: true,
     requireShift: false,
     when: "canManageProjects",
-    notes:
-      "Mod+O: Home. Open project… is in Commands and shortcuts and on Home",
+    notes: "Mod+O: Home. Open project… is in Commands and shortcuts",
   },
   {
     id: "track.add",
