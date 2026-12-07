@@ -80,6 +80,24 @@ describe("useHostRoom", () => {
     expect(loadHostRecordState).toHaveBeenCalledWith("/p");
   });
 
+  it("keeps a socket snapshot that arrived while the 204 read was in flight", async () => {
+    let resolveRead: (value: null) => void = () => undefined;
+    vi.mocked(loadHostRecordState).mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveRead = resolve;
+      }),
+    );
+    const { result } = renderHook(() => useHostRoom());
+    act(() =>
+      useRecordHostStore
+        .getState()
+        .setSnapshot(recordSnapshot({ state: "lobby", participants: [host] })),
+    );
+    await act(async () => resolveRead(null));
+    await waitFor(() => expect(result.current.roomLookup).toBe("none"));
+    expect(useRecordHostStore.getState().snapshot).not.toBeNull();
+  });
+
   it("exposes the store's micLive", () => {
     const { result } = renderHook(() => useHostRoom());
     expect(result.current.micLive).toBe(false);

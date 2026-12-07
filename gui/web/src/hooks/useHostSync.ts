@@ -99,7 +99,8 @@ type RecordWireMsg = {
   plane: "record";
   type: string;
   code?: string;
-  snapshot?: RecordSnapshot;
+  /** `null` on a Snapshot frame is the server's "no room" answer to the attach pass. */
+  snapshot?: RecordSnapshot | null;
 };
 type HostWireMsg = SessionWireMsg | DocumentWireMsg | RecordWireMsg;
 
@@ -485,7 +486,9 @@ export function useHostSync(
               return;
             }
             if (isRecordSignal(msg)) emitRecordSignal(msg);
-            else if (msg.snapshot) {
+            else if (msg.type === "Snapshot" && msg.snapshot === null) {
+              useRecordHostStore.getState().settleRecord();
+            } else if (msg.snapshot) {
               const snapshot = msg.snapshot;
               flushSync(() =>
                 useRecordHostStore.getState().setSnapshot(snapshot),

@@ -218,6 +218,7 @@ describe("record room status", () => {
       snapshot: null,
       connected: false,
       recordAttachFailed: false,
+      recordSettled: false,
     });
 
   beforeEach(reset);
@@ -227,6 +228,8 @@ describe("record room status", () => {
     const status = () => recordRoomStatus(store());
     expect(status()).toBe("unknown");
     store().setConnected(true);
+    expect(status()).toBe("unknown");
+    store().settleRecord();
     expect(status()).toBe("none");
     store().setRecordAttachFailed(true);
     expect(status()).toBe("unknown");
@@ -234,6 +237,38 @@ describe("record room status", () => {
     store().setRecordAttachFailed(false);
     store().setSnapshot(recordSnapshot({ session_id: "s1", state: "lobby" }));
     expect(status()).toBe("open");
+  });
+
+  it("is unknown between a socket open and the first record frame, and again after a reopen or a reset", () => {
+    store().setConnected(true);
+    store().settleRecord();
+    store().setConnected(false);
+    store().setConnected(true);
+    expect(recordRoomStatus(store())).toBe("unknown");
+    store().settleRecord();
+    store().resetConnection();
+    store().setConnected(true);
+    expect(recordRoomStatus(store())).toBe("unknown");
+  });
+
+  it("settles on an applied snapshot but not on one an ended room drops", () => {
+    store().setConnected(true);
+    store().markEnded("s1");
+    store().setSnapshot(recordSnapshot({ session_id: "s1", state: "lobby" }));
+    expect(store().recordSettled).toBe(false);
+    store().setSnapshot(recordSnapshot({ session_id: "s2", state: "lobby" }));
+    expect(store().recordSettled).toBe(true);
+  });
+
+  it("is unknown again after End room then Undo until a record frame confirms", () => {
+    store().setConnected(true);
+    store().setSnapshot(recordSnapshot({ session_id: "s1", state: "lobby" }));
+    store().markEnded("s1");
+    expect(recordRoomStatus(store())).toBe("none");
+    store().liftEnded("s1");
+    expect(recordRoomStatus(store())).toBe("unknown");
+    store().setSnapshot(recordSnapshot({ session_id: "s1", state: "lobby" }));
+    expect(recordRoomStatus(store())).toBe("open");
   });
 
   it("clears an attach failure on an applied snapshot, a fresh socket and a reset", () => {
@@ -250,6 +285,7 @@ describe("record room status", () => {
 
   it("keeps an attach failure through a null snapshot and an ended room, which then reads none", () => {
     store().setConnected(true);
+    store().settleRecord();
     store().setSnapshot(recordSnapshot({ session_id: "s1", state: "lobby" }));
     store().setRecordAttachFailed(true);
     store().setSnapshot(null);

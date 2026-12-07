@@ -187,6 +187,7 @@ describe("a guest link's palette", () => {
     resetProxyPitchStretchForTests();
     useRecordHostStore.setState({
       connected: true,
+      recordSettled: true,
       snapshot: null,
       recordAttachFailed: false,
     });

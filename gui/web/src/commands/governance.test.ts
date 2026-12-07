@@ -555,6 +555,7 @@ describe("command governance", () => {
         connected: false,
         snapshot: null,
         recordAttachFailed: false,
+        recordSettled: false,
       });
     try {
       useDawStore.setState({
@@ -566,7 +567,7 @@ describe("command governance", () => {
       expect(evaluateWhen("recordRoomOpen", buildCommandContext()).ok).toBe(
         true,
       );
-      useRecordHostStore.setState({ connected: true });
+      useRecordHostStore.setState({ connected: true, recordSettled: true });
       expect(evaluateWhen("recordRoomOpen", buildCommandContext())).toEqual(
         noRoom,
       );

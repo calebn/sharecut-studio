@@ -626,7 +626,9 @@ def test_host_ws_joins_again_when_a_room_reset_clears_its_claim(
     with client.websocket_connect(url) as host:
         assert host.receive_json()["type"] == "Snapshot"
         created = ShareService(ws).create_record_room()
-        _drain_until(host, lambda m: m.get("plane") == "record", n=40)
+        _drain_until(
+            host, lambda m: m.get("plane") == "record" and m.get("type") == "Echo", n=40
+        )
         begin_record_session(ws.project, created["session_id"])
         armed.set()
         hub = record_hub_key(ws.project)
@@ -1679,6 +1681,73 @@ def test_host_ws_record_attach_error_and_fail_until(
         msg = _drain_until(host, lambda m: m.get("type") == "Echo")
         assert msg["plane"] == "session"
         assert len(attempts) == 1
+
+
+def _host_url(ws, client_id: str) -> str:
+    from urllib.parse import quote
+
+    return f"/api/host/ws?document_client_id=doc-test&path={quote(str(ws.path))}&client_id={client_id}&role=viewer&label=Host"
+
+
+def _record_failed(message) -> bool:
+    return message.get("plane") == "record" and message.get("code") == "record_attach_failed"
+
+
+def test_host_ws_sends_a_no_room_record_frame_once(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch
+):
+    _isolate()
+    ws = _seed_premix(minimal_project, sample_wav)
+    client = TestClient(create_app())
+    with client.websocket_connect(_host_url(ws, "host-none")) as host:
+        none = _drain_until(
+            host, lambda m: m.get("plane") == "record" and m.get("type") == "Snapshot"
+        )
+        assert none["snapshot"] is None
+        for _ in range(3):
+            host.send_json({"type": "ViewerState", "snapshot": {"playhead_sec": 0}})
+            msg = _drain_until(host, lambda m: m.get("type") == "Echo")
+            assert msg["plane"] == "session"
+
+
+def test_host_ws_watch_reports_an_unexpected_attach_error(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch
+):
+    _isolate()
+    ws = _seed_premix(minimal_project, sample_wav)
+    client = TestClient(create_app())
+    monkeypatch.setattr("podcast_mcp.gui.routes.host.HOST_RECORD_ATTACH_POLL_S", 0.05)
+
+    def boom(*_a, **_k):
+        raise RuntimeError("store exploded")
+
+    monkeypatch.setattr("podcast_mcp.gui.routes.host.RecordSessionService.join", boom)
+    with client.websocket_connect(_host_url(ws, "host-watch-boom")) as host:
+        _drain_until(host, lambda m: m.get("plane") == "record" and m.get("snapshot", 1) is None)
+        ShareService(ws).create_record_room()
+        err = _drain_until(host, _record_failed, n=60)
+        assert err["detail"] == "store exploded"
+
+
+def test_host_ws_watch_reports_a_failed_session_lookup(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch
+):
+    _isolate()
+    ws = _seed_premix(minimal_project, sample_wav)
+    client = TestClient(create_app())
+    monkeypatch.setattr("podcast_mcp.gui.routes.host.HOST_RECORD_ATTACH_POLL_S", 0.05)
+    with client.websocket_connect(_host_url(ws, "host-lookup-boom")) as host:
+        _drain_until(host, lambda m: m.get("plane") == "record" and m.get("snapshot", 1) is None)
+
+        def boom(*_a, **_k):
+            raise RuntimeError("lookup exploded")
+
+        monkeypatch.setattr(
+            "podcast_mcp.gui.routes.host.RecordSessionService.started_session_id",
+            staticmethod(boom),
+        )
+        err = _drain_until(host, _record_failed, n=60)
+        assert err["detail"] == "lookup exploded"
 
 
 def test_host_ws_reattaches_when_record_session_changes(
