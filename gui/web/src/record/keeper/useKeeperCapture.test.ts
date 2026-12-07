@@ -37,7 +37,7 @@ const graphOpen = vi.hoisted(() =>
 );
 
 vi.mock("./graph", () => ({
-  openKeeperTap: graphOpen,
+  subscribeMicPcm: graphOpen,
 }));
 
 vi.mock("./store", async (importOriginal) => {
@@ -326,9 +326,9 @@ describe("useKeeperCapture", () => {
   });
 
   it("Check mic without an open tap reports failure and reopens it", async () => {
-    const { openKeeperTap } = await import("./graph");
-    vi.mocked(openKeeperTap).mockClear();
-    vi.mocked(openKeeperTap)
+    const { subscribeMicPcm } = await import("./graph");
+    vi.mocked(subscribeMicPcm).mockClear();
+    vi.mocked(subscribeMicPcm)
       .mockRejectedValueOnce(new Error("audio worklet unavailable"))
       .mockRejectedValueOnce(new Error("audio worklet unavailable"));
     const stream = { getTracks: () => [] } as unknown as MediaStream;
@@ -338,21 +338,21 @@ describe("useKeeperCapture", () => {
     await waitFor(() => expect(result.current.error).toMatch(/worklet/));
     act(() => result.current.checkMic());
     expect(result.current.micCheckFailed).toBe(true);
-    await waitFor(() => expect(openKeeperTap).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(subscribeMicPcm).toHaveBeenCalledTimes(2));
     expect(result.current.micCheckFailed).toBe(true);
     expect(result.current.error).toMatch(/worklet/);
     act(() => result.current.checkMic());
     await waitFor(() => {
-      expect(openKeeperTap).toHaveBeenCalledTimes(3);
+      expect(subscribeMicPcm).toHaveBeenCalledTimes(3);
       expect(result.current.recordingLocally).toBe(true);
       expect(result.current.micCheckFailed).toBe(false);
     });
   });
 
   it("reattaches a failed audio tap when retrying", async () => {
-    const { openKeeperTap } = await import("./graph");
-    vi.mocked(openKeeperTap).mockClear();
-    vi.mocked(openKeeperTap).mockRejectedValueOnce(
+    const { subscribeMicPcm } = await import("./graph");
+    vi.mocked(subscribeMicPcm).mockClear();
+    vi.mocked(subscribeMicPcm).mockRejectedValueOnce(
       new Error("audio worklet unavailable"),
     );
     const stream = { getTracks: () => [] } as unknown as MediaStream;
@@ -368,13 +368,13 @@ describe("useKeeperCapture", () => {
     await waitFor(() => {
       expect(result.current.error).toBeNull();
       expect(result.current.recordingLocally).toBe(true);
-      expect(openKeeperTap).toHaveBeenCalledTimes(2);
+      expect(subscribeMicPcm).toHaveBeenCalledTimes(2);
     });
   });
 
   it("reattaches the audio tap after retrying a failed initial header", async () => {
     const { createOpfsSink } = await import("./store");
-    const { openKeeperTap } = await import("./graph");
+    const { subscribeMicPcm } = await import("./graph");
     const sink = new MemorySink();
     const open = sink.open.bind(sink);
     let failHeader = true;
@@ -392,7 +392,7 @@ describe("useKeeperCapture", () => {
       };
     };
     vi.mocked(createOpfsSink).mockResolvedValueOnce(sink);
-    vi.mocked(openKeeperTap).mockClear();
+    vi.mocked(subscribeMicPcm).mockClear();
     const stream = { getTracks: () => [] } as unknown as MediaStream;
     const { result } = renderHook(() =>
       useKeeperCapture({ ...args, enabled: true, stream }),
@@ -401,13 +401,17 @@ describe("useKeeperCapture", () => {
       expect(result.current.error).toMatch(/header unavailable/),
     );
     expect(result.current.recordingLocally).toBe(false);
-    expect(openKeeperTap).not.toHaveBeenCalled();
+    expect(subscribeMicPcm).not.toHaveBeenCalled();
 
     act(() => result.current.retry());
     await waitFor(() => {
       expect(result.current.error).toBeNull();
       expect(result.current.recordingLocally).toBe(true);
-      expect(openKeeperTap).toHaveBeenCalledWith(stream, expect.any(Function));
+      expect(subscribeMicPcm).toHaveBeenCalledWith(
+        stream,
+        expect.any(Function),
+        "keeper",
+      );
     });
   });
 

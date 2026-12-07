@@ -61,7 +61,7 @@ vi.mock("./useRoomToneCapture", async (importActual) => {
 });
 
 vi.mock("./keeper/graph", () => ({
-  openKeeperTap: vi.fn(async () => ({
+  subscribeMicPcm: vi.fn(async () => ({
     stop: () => undefined,
     resume: async () => "running",
   })),
