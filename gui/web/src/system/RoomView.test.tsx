@@ -358,6 +358,42 @@ describe("RoomView", () => {
     expect(screen.getByRole("list", { name: "Listening" })).toBeInTheDocument();
   });
 
+  it("drops a producer who left from the listening row", () => {
+    renderRoom({
+      seat: "host",
+      people: [
+        { ...HOST, you: true },
+        { ...JON, you: false },
+        { ...ROSA, id: "p_1", you: false },
+        {
+          ...ROSA,
+          id: "p_2",
+          you: false,
+          person: { name: "Pat Lee", colorIndex: 5 },
+          presence: "left",
+        },
+      ],
+      selfName: "Maya Okafor",
+    });
+    const row = screen.getByRole("list", { name: "Listening" });
+    expect(within(row).getAllByRole("listitem")).toHaveLength(1);
+    expect(screen.getByText("Rosa Diaz, listening")).toBeInTheDocument();
+    expect(screen.queryByText("Pat Lee, listening")).toBeNull();
+  });
+
+  it("removes the listening row when the only producer left", () => {
+    renderRoom({
+      seat: "host",
+      people: [
+        { ...HOST, you: true },
+        { ...JON, you: false },
+        { ...ROSA, you: false, presence: "left" },
+      ],
+      selfName: "Maya Okafor",
+    });
+    expect(screen.queryByRole("list", { name: "Listening" })).toBeNull();
+  });
+
   describe("looking in", () => {
     it.each([
       [1, "Someone with the producer link is looking in"],

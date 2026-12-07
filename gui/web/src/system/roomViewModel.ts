@@ -368,7 +368,11 @@ export function roomViewModel(input: RoomViewInput): RoomViewModel {
   }
 
   const listeners = people
-    .filter((person) => person.role === "producer")
+    .filter(
+      (person) =>
+        person.role === "producer" &&
+        (person.you || person.presence === "live"),
+    )
     .map((person) => ({
       key: personKey(person),
       person: person.person,

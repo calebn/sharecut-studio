@@ -111,6 +111,44 @@ describe("roomViewModel tiles", () => {
     ]);
   });
 
+  it("drops left and declined producers from the listeners, not the tiles", () => {
+    const people = [
+      host({ you: true }),
+      guest(JON),
+      producer({ id: "p_1" }),
+      producer({ id: "p_2", person: JOSS, presence: "left" }),
+      producer({ id: "p_3", person: ANNEKE, presence: "declined" }),
+    ];
+    const model = roomViewModel(base({ role: "host", people }));
+    expect(model.listeners.map((listener) => listener.key)).toEqual(["p_1"]);
+    const without = roomViewModel(
+      base({ role: "host", people: people.slice(0, 3) }),
+    );
+    expect(model.tiles).toEqual(without.tiles);
+  });
+
+  it("keeps the viewer's own producer avatar as You whatever its presence", () => {
+    const model = roomViewModel(
+      base({
+        role: "producer",
+        people: [host(), producer({ you: true, presence: "left" })],
+      }),
+    );
+    expect(model.listeners).toEqual([
+      { key: "producer-Rosa Diaz", person: ROSA, label: "You" },
+    ]);
+  });
+
+  it("has no listeners when every producer has left", () => {
+    const model = roomViewModel(
+      base({
+        role: "host",
+        people: [host({ you: true }), producer({ presence: "left" })],
+      }),
+    );
+    expect(model.listeners).toEqual([]);
+  });
+
   it("fills a host's room with Invite slots up to four recorded people", () => {
     const solo = roomViewModel(
       base({ role: "host", people: [host({ you: true })] }),

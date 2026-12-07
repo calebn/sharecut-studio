@@ -56,6 +56,11 @@ const ROSA_PRODUCER: RoomPerson = {
   person: ROSA,
   presence: "live",
 };
+const PAT_PRODUCER_LEFT: RoomPerson = {
+  role: "producer",
+  person: { name: "Pat Lee", colorIndex: 4 },
+  presence: "left",
+};
 const ROSA_YOU: RoomPerson = { ...ROSA_PRODUCER, you: true };
 const MAYA_YOU: RoomPerson = { ...HOST, you: true };
 const JON_JOINING: RoomPerson = {
@@ -418,6 +423,23 @@ export const ProducerLive: Story = {
       "Comments",
       "Leave room",
     ]);
+  },
+};
+
+export const ProducerLeftListener: Story = {
+  args: {
+    seat: "host",
+    people: [MAYA_YOU, ANNEKE_GUEST, ROSA_PRODUCER, PAT_PRODUCER_LEFT],
+    selfName: "Maya Okafor",
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const row = canvas.getByRole("list", { name: "Listening" });
+    await expect(within(row).getAllByRole("listitem")).toHaveLength(1);
+    await expect(canvas.getByText("Rosa Diaz, listening")).toBeInTheDocument();
+    await expect(canvas.queryByText("Pat Lee, listening")).toBeNull();
+    await expect(canvas.queryByRole("group", { name: /^Pat Lee/ })).toBeNull();
+    await expect(canvas.queryByText("Left")).toBeNull();
   },
 };
 
