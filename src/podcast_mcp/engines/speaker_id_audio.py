@@ -6,6 +6,7 @@ import wave
 from collections.abc import Callable, Sequence
 from contextlib import ExitStack
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
@@ -196,3 +197,39 @@ def collect_enrollment_chunks(
             continue
         collected.append((merged, chunk_dur))
     return collected
+
+
+def attribution_word_update(
+    w: TranscriptWord,
+    *,
+    track_id: str,
+    best_track_id: str | None,
+    match_score: float,
+    role: str,
+    auto_suppress: bool,
+) -> dict[str, Any] | None:
+    """Compute ``TranscriptWord`` update fields for ``run_speaker_attribution``, or None to skip.
+
+    Confirms ``bleed`` words (suppressing when ``auto_suppress`` is set, respecting locks) and
+    restores false-positive reconciled ``bleed`` words when embeddings confirm ``role == "own"``.
+    """
+    if w.ignored:
+        return None
+    if role == "bleed":
+        return {
+            "speaker_match_track": best_track_id,
+            "speaker_match_score": round(match_score, 4),
+            "suppressed": w.resolve_auto_suppression(auto_suppress or w.suppressed),
+        }
+    if role == "own" and w.audibility_status == "bleed":
+        new_suppressed = w.resolve_auto_suppression(False)
+        update: dict[str, Any] = {
+            "speaker_match_track": track_id,
+            "speaker_match_score": round(match_score, 4),
+            "suppressed": new_suppressed,
+        }
+        if not w.audibility_locked:
+            update["audibility_status"] = "audible"
+            update["dominant_track"] = None
+        return update
+    return None

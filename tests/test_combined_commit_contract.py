@@ -773,7 +773,9 @@ def _speaker_seams(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(f"{engine}.enroll_track", lambda _p, tid, *_a, **_k: profiles[tid])
     monkeypatch.setattr(f"{engine}._speech_regions", lambda _p, tid: [(0.0, 1.5)] * (tid == "host"))
     for module in ("services.media.speaker", "services.document_sync.handlers.speaker"):
-        monkeypatch.setattr(f"podcast_mcp.{module}.load_transcript_context", lambda _p: context)
+        monkeypatch.setattr(
+            f"podcast_mcp.{module}.load_transcript_context", lambda _p, **_k: context
+        )
 
 
 def _host_friend_is_bleed(project: EpisodeProject) -> None:
@@ -947,10 +949,11 @@ def _precorrect_context(monkeypatch: pytest.MonkeyPatch, rules: list[Replacement
     ctx = TranscriptContext(replacements=rules, speaker_id=CtxSpeakerIdConfig(mode="never"))
     monkeypatch.setattr(
         "podcast_mcp.services.media.transcript_precorrect.load_transcript_context",
-        lambda _workspace: ctx,
+        lambda _workspace, **_k: ctx,
     )
     monkeypatch.setattr(
-        "podcast_mcp.edits.transcript_precorrect.load_transcript_context", lambda _workspace: ctx
+        "podcast_mcp.edits.transcript_precorrect.load_transcript_context",
+        lambda _workspace, **_k: ctx,
     )
 
 

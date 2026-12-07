@@ -512,3 +512,62 @@ def test_context_vocabulary_removal_merges_then_adds_then_removes(minimal_projec
     revision = svc.get_vocabulary()["revision"]
     svc.update_context(remove_terms=["Absent"])
     assert svc.get_vocabulary()["revision"] == revision
+
+
+def test_load_transcript_context_honors_pipeline_defaults_with_glossary_precedence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 1. In-memory defaults override shipped defaults.
+    ctx_defaults = load_transcript_context(
+        tmp_path,
+        defaults={
+            "analysis": {
+                "speaker_id": {
+                    "mode": "never",
+                    "bleed_word_threshold": 12,
+                }
+            }
+        },
+    )
+    assert ctx_defaults.speaker_id.mode == "never"
+    assert ctx_defaults.speaker_id.bleed_word_threshold == 12
+    assert ctx_defaults.speaker_id.bleed_ratio_threshold == 0.02
+
+    # 2. PODCAST_MCP_PIPELINE_DEFAULTS overrides shipped pipeline.yaml when defaults is omitted.
+    custom_pipeline = tmp_path / "custom_pipeline.yaml"
+    custom_pipeline.write_text(
+        yaml.safe_dump({"analysis": {"speaker_id": {"mode": "never", "bleed_word_threshold": 7}}}),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("PODCAST_MCP_PIPELINE_DEFAULTS", str(custom_pipeline))
+    ws = tmp_path / "ep"
+    ws.mkdir()
+    ctx_env = load_transcript_context(ws)
+    assert ctx_env.speaker_id.mode == "never"
+    assert ctx_env.speaker_id.bleed_word_threshold == 7
+
+    # 3. show_glossary.yaml overrides pipeline.yaml defaults.
+    (ws / "show_glossary.yaml").write_text(
+        yaml.safe_dump({"analysis": {"speaker_id": {"mode": "always"}}}),
+        encoding="utf-8",
+    )
+    ctx_show = load_transcript_context(ws)
+    assert ctx_show.speaker_id.mode == "always"
+    assert ctx_show.speaker_id.bleed_word_threshold == 7
+
+    # 4. transcript_context.yaml overrides show_glossary.yaml and pipeline.yaml.
+    (ws / "transcript_context.yaml").write_text(
+        yaml.safe_dump({"analysis": {"speaker_id": {"bleed_word_threshold": 3}}}),
+        encoding="utf-8",
+    )
+    ctx_ep = load_transcript_context(ws)
+    assert ctx_ep.speaker_id.mode == "always"
+    assert ctx_ep.speaker_id.bleed_word_threshold == 3
+
+    # 5. Legacy top-level speaker_id in transcript_context.yaml also overrides pipeline.yaml.
+    (ws / "transcript_context.yaml").write_text(
+        yaml.safe_dump({"speaker_id": {"mode": "auto"}}),
+        encoding="utf-8",
+    )
+    ctx_legacy = load_transcript_context(ws)
+    assert ctx_legacy.speaker_id.mode == "auto"

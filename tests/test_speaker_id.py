@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import numpy as np
+import pytest
 
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.cut_safety import ResolvedCutScope, resolve_cut_scope
@@ -1438,3 +1439,87 @@ def test_save_profile_atomic_failure_preserves_existing_and_cleans_temp(
 
     assert existing.read_bytes() == before
     assert list(existing.parent.glob(".*.tmp")) == []
+
+
+def test_run_speaker_attribution_unsuppresses_false_positive_bleed_when_own(
+    tmp_path, sample_wav
+) -> None:
+    proj = _two_track_project(tmp_path, sample_wav)
+    host_tr = proj.transcript_for_track("host")
+    assert host_tr is not None
+    host_tr.words = [
+        TranscriptWord(
+            text="own_word",
+            start=1.0,
+            end=1.5,
+            audibility_status="bleed",
+            dominant_track="guest",
+            suppressed=True,
+        ),
+        TranscriptWord(
+            text="locked_word",
+            start=2.0,
+            end=2.5,
+            audibility_status="bleed",
+            dominant_track="guest",
+            suppressed=True,
+            audibility_locked=True,
+        ),
+        TranscriptWord(
+            text="ignored_word",
+            start=3.0,
+            end=3.5,
+            audibility_status="bleed",
+            dominant_track="guest",
+            suppressed=True,
+            ignored=True,
+        ),
+    ]
+    ctx = TranscriptContext(speaker_id=CtxSpeakerIdConfig(min_margin=0.1))
+    own_score = WindowScore(
+        track_id="host",
+        start_sec=1.0,
+        end_sec=1.5,
+        scores={"host": 0.92, "guest": 0.12},
+        best_track_id="host",
+        best_identity="host",
+        margin=0.8,
+    )
+    with (
+        patch(
+            "podcast_mcp.engines.speaker_id.enroll_track",
+            side_effect=lambda p, tid, cfg, eng, **kw: _profiles().get(tid),
+        ),
+        patch(
+            "podcast_mcp.engines.speaker_id.load_all_profiles",
+            return_value=_profiles(),
+        ),
+        patch(
+            "podcast_mcp.engines.speaker_id.score_window",
+            return_value=own_score,
+        ),
+    ):
+        dry = run_speaker_attribution(proj, ctx, dry_run=True, backend=MockSpeakerBackend())
+        assert dry["attributions_would_change"] == 2
+        assert dry["attributions_changed"] == 0
+        assert host_tr.words[0].suppressed is True
+
+        applied = run_speaker_attribution(proj, ctx, dry_run=False, backend=MockSpeakerBackend())
+    assert applied["attributions_changed"] == 2
+
+    restored = host_tr.words[0]
+    assert restored.suppressed is False
+    assert restored.audibility_status == "audible"
+    assert restored.dominant_track is None
+    assert restored.speaker_match_track == "host"
+    assert restored.speaker_match_score == pytest.approx(0.92)
+
+    locked = host_tr.words[1]
+    assert locked.suppressed is True
+    assert locked.audibility_status == "bleed"
+    assert locked.speaker_match_track == "host"
+
+    ignored = host_tr.words[2]
+    assert ignored.suppressed is True
+    assert ignored.audibility_status == "bleed"
+    assert ignored.speaker_match_track is None

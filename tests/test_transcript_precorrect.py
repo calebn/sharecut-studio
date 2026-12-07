@@ -1018,7 +1018,7 @@ def test_glossary_word_finder_ignores_non_word_rules() -> None:
     assert _find_glossary_word_matches(words, rule, set()) == []
 
 
-def test_bleed_stats_ignores_suppressed_and_empty() -> None:
+def test_bleed_stats_counts_reconciled_bleed_and_ignores_non_bleed_suppressed() -> None:
     p = EpisodeProject.create("x", "/tmp")
     assert _bleed_stats(p) == (0, 0.0)
 
@@ -1027,9 +1027,17 @@ def test_bleed_stats_ignores_suppressed_and_empty() -> None:
             track_id="a",
             words=[
                 TranscriptWord(
-                    text="x",
+                    text="inaudible_word",
                     start=0.0,
+                    end=0.5,
+                    suppressed=True,
+                    audibility_status="inaudible",
+                ),
+                TranscriptWord(
+                    text="ignored_bleed",
+                    start=0.5,
                     end=1.0,
+                    ignored=True,
                     suppressed=True,
                     audibility_status="bleed",
                 ),
@@ -1037,6 +1045,163 @@ def test_bleed_stats_ignores_suppressed_and_empty() -> None:
         )
     ]
     assert _bleed_stats(p) == (0, 0.0)
+
+    p.transcripts[0].words.extend(
+        [
+            TranscriptWord(
+                text="bleed_suppressed",
+                start=1.0,
+                end=1.5,
+                suppressed=True,
+                audibility_status="bleed",
+            ),
+            TranscriptWord(
+                text="audible_word",
+                start=1.5,
+                end=2.0,
+                suppressed=False,
+                audibility_status="audible",
+            ),
+        ]
+    )
+    bleed_count, ratio = _bleed_stats(p)
+    assert bleed_count == 1
+    assert ratio == pytest.approx(0.5)
+
+
+def test_speaker_gate_auto_counts_suppressed_reconciled_bleed() -> None:
+    p = EpisodeProject.create("x", "/tmp")
+    p.transcripts = [
+        Transcript(
+            track_id="host",
+            words=[
+                TranscriptWord(
+                    text=f"b{i}",
+                    start=float(i),
+                    end=float(i) + 0.4,
+                    suppressed=True,
+                    audibility_status="bleed",
+                )
+                for i in range(5)
+            ],
+        )
+    ]
+    ctx = _ctx(
+        speaker_id=SpeakerIdConfig(
+            mode="auto",
+            bleed_word_threshold=5,
+            bleed_ratio_threshold=0.9,
+        )
+    )
+    run, reason = _should_run_speaker(p, ctx, [])
+    assert run is True
+    assert reason == ""
+
+
+def test_cross_track_sync_sees_suppressed_reconciled_bleed_words(tmp_path) -> None:
+    from podcast_mcp.models import Clip, MediaAsset, Track, TrackRole
+
+    p = EpisodeProject.create("x", str(tmp_path))
+    p.ensure_dirs()
+    (tmp_path / "raw").mkdir(exist_ok=True)
+    for tid in ("host", "guest"):
+        (tmp_path / "raw" / f"{tid}.wav").write_bytes(b"\x00" * 100)
+        p.timeline.tracks.append(
+            Track(
+                id=tid,
+                label=tid,
+                role=TrackRole.DIALOGUE,
+                media=MediaAsset(path=f"raw/{tid}.wav", duration_sec=5.0),
+            )
+        )
+        p.timeline.clips.append(
+            Clip(id=f"c-{tid}", track_id=tid, source_start=0.0, source_end=5.0, timeline_start=0.0)
+        )
+    p.transcripts = [
+        Transcript(
+            track_id="host",
+            words=[
+                TranscriptWord(
+                    text="todae",
+                    start=1.0,
+                    end=1.5,
+                    confidence=0.6,
+                    suppressed=True,
+                    audibility_status="bleed",
+                ),
+                TranscriptWord(
+                    text="xyzzy",
+                    start=2.0,
+                    end=2.5,
+                    confidence=0.6,
+                    suppressed=True,
+                    audibility_status="bleed",
+                ),
+            ],
+        ),
+        Transcript(
+            track_id="guest",
+            words=[
+                TranscriptWord(
+                    text="today",
+                    start=1.0,
+                    end=1.5,
+                    confidence=0.95,
+                    audibility_status="audible",
+                ),
+                TranscriptWord(
+                    text="different",
+                    start=2.0,
+                    end=2.5,
+                    confidence=0.95,
+                    audibility_status="audible",
+                ),
+            ],
+        ),
+    ]
+    rows = [
+        {
+            "track_id": "host",
+            "source_id": None,
+            "word_index": 0,
+            "audibility_status": "bleed",
+            "own_rms_db": -45.0,
+        },
+        {
+            "track_id": "host",
+            "source_id": None,
+            "word_index": 1,
+            "audibility_status": "bleed",
+            "own_rms_db": -45.0,
+        },
+        {
+            "track_id": "guest",
+            "source_id": None,
+            "word_index": 0,
+            "audibility_status": "audible",
+            "own_rms_db": -18.0,
+        },
+        {
+            "track_id": "guest",
+            "source_id": None,
+            "word_index": 1,
+            "audibility_status": "audible",
+            "own_rms_db": -18.0,
+        },
+    ]
+    with (
+        _HOST_GUEST_MEASURED,
+        patch(
+            "podcast_mcp.edits.transcript_precorrect.compute_word_audibility_map",
+            return_value=rows,
+        ),
+    ):
+        report = run_cross_track_sync(p, _ctx(), dry_run=False, defaults=load_defaults())
+
+    assert report["count"] == 1
+    assert p.transcripts[0].words[0].text == "today"
+    assert len(report["deferred_low_similarity"]) == 1
+    assert report["deferred_low_similarity"][0]["reason"] == "low_similarity"
 
 
 def test_speaker_gate_below_bleed_thresholds() -> None:

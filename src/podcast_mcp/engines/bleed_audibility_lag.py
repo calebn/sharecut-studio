@@ -14,7 +14,7 @@ import numpy as np
 from podcast_mcp.engines.bleed_lag_segments import BleedPair, LagSteps, lag_segments
 from podcast_mcp.engines.bleed_latency import DEFAULT_SETTINGS, FRAME_SEC, HOP_SEC
 from podcast_mcp.engines.envelope_lag import LEVEL_FLOOR_DB, copy_levels_db
-from podcast_mcp.engines.session_timeline import SessionTimeline, clip_timeline_point_to_source
+from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.util.dsp import frame_peak_db
 from podcast_mcp.util.tracks import dialogue_track_ids
@@ -23,20 +23,20 @@ if TYPE_CHECKING:
     from podcast_mcp.engines.pcm_cache import TrackRmsCacheSet
 
 
-def _segment_shift_sec(steps: LagSteps, source_sec: float) -> float:
+def _segment_shift_sec(steps: LagSteps, timeline_sec: float) -> float:
     starts = [segment.start_sec for segment in steps.segments]
-    index = max(0, bisect_right(starts, source_sec) - 1)
+    index = max(0, bisect_right(starts, timeline_sec) - 1)
     return steps.segments[index].shift_sec
 
 
 def effective_copy_lag_sec(
-    steady_lag_sec: float, steps: LagSteps | None, source_sec: float
+    steady_lag_sec: float, steps: LagSteps | None, timeline_sec: float
 ) -> float:
-    """Lag to read ``source`` at ``source_sec``, including a stepped lane's shift."""
+    """Lag to read ``source`` at timeline time ``timeline_sec``, including a stepped lane's shift."""
     if steps is None or len(steps.segments) < 2:
         return steady_lag_sec
     base = steps.segments[0].shift_sec
-    shift = _segment_shift_sec(steps, source_sec)
+    shift = _segment_shift_sec(steps, timeline_sec)
     return steady_lag_sec + (base - shift)
 
 
@@ -130,7 +130,8 @@ def copy_lag_at_timeline(
     )
     if clip is None:
         # The source lane has no audio there (it is shorter than the judged lane, or a cut left
-        # a gap), so no lag step applies; reading the first clip would raise outside its span.
+        # a gap), so no lag step applies.
         return steady
-    source_sec = clip_timeline_point_to_source(clip, read_tl)
-    return effective_copy_lag_sec(steady, steps, source_sec)
+    # ``measure_lane_lag_steps`` indexes ``steps.segments[*].start_sec`` on timeline-clock
+    # ``path_samples``, so bisect in timeline coordinates (``read_tl``), not source time.
+    return effective_copy_lag_sec(steady, steps, read_tl)

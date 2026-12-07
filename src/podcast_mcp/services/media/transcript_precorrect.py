@@ -76,7 +76,9 @@ class TranscriptPrecorrectService:
             raise TranscriptContextBusyError(TRANSCRIPT_CONTEXT_BUSY_MESSAGE) from exc
 
     def load_context(self) -> TranscriptContext:
-        return load_transcript_context(self.ws.project.workspace_path())
+        return load_transcript_context(
+            self.ws.project.workspace_path(), defaults=self.ws.effective_config()
+        )
 
     def get_context(self) -> TranscriptContextView:
         return context_to_dict(self.load_context())

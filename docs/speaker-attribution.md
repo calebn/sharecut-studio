@@ -58,7 +58,7 @@ To keep one lane and only label words, enroll segment profiles with distinct `sp
 
 ## When the pipeline runs it
 
-Inside `precorrect_transcript` when `analysis.speaker_id.mode` is `auto` (product default) or `always`, and either bleed thresholds are met or cross-track sync emits `low_similarity` deferrals. `never` skips entirely (CI / no speaker model).
+Inside `precorrect_transcript` when `analysis.speaker_id.mode` is `auto` (product default) or `always`, and either reconciled bleed thresholds (`audibility_status == "bleed"`, whether `suppressed` is true or false) are met or cross-track sync emits `low_similarity` deferrals. `never` skips entirely (CI / no speaker model). Effective `pipeline.yaml` `analysis.speaker_id` settings apply unless overridden by `show_glossary.yaml` or `transcript_context.yaml`. When embeddings confirm `role == "own"` (margin ≥ `min_margin`) on a reconciled `"bleed"` word that is not `ignored` or `audibility_locked`, `run_speaker_attribution` restores it to `audibility_status: "audible"`, `dominant_track: null`, `suppressed: false`, and records `speaker_match_track` / `speaker_match_score`.
 
 ```yaml
 analysis:

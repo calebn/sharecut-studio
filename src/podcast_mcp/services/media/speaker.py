@@ -32,7 +32,11 @@ from podcast_mcp.engines.speaker_split import RATE, SpeakerAttribution, attribut
 from podcast_mcp.engines.ungated_audio import load_mono_full
 from podcast_mcp.engines.waveform_media import schedule_track_waveforms
 from podcast_mcp.models import EpisodeProject, SpeakerSplitCrosstalk
-from podcast_mcp.project.transcript_context import context_lock, load_transcript_context
+from podcast_mcp.project.transcript_context import (
+    TranscriptContext,
+    context_lock,
+    load_transcript_context,
+)
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media.speaker_results import (
     AttributionSummary,
@@ -72,6 +76,11 @@ class SpeakerService:
     def doctor(self) -> SpeakerDoctor:
         return _doctor_report()
 
+    def _load_context(self) -> TranscriptContext:
+        return load_transcript_context(
+            self.ws.project.workspace_path(), defaults=self.ws.effective_config()
+        )
+
     def profiles(self) -> list[dict[str, Any]]:
         return list_profiles(self.ws.project)
 
@@ -106,7 +115,7 @@ class SpeakerService:
         home_track_id: str | None = None,
         progress: ProgressReporter | None = None,
     ) -> SpeakerEnrollment:
-        ctx = load_transcript_context(self.ws.project.workspace_path())
+        ctx = self._load_context()
         backend = resolve_speaker_backend()
         enrolled: list[str] = []
 
@@ -153,7 +162,7 @@ class SpeakerService:
         start_sec: float,
         end_sec: float,
     ) -> Mapping[str, Any]:
-        ctx = load_transcript_context(self.ws.project.workspace_path())
+        ctx = self._load_context()
         backend = resolve_speaker_backend()
         ws = score_window(
             self.ws.project,
@@ -174,7 +183,7 @@ class SpeakerService:
         *,
         track_ids: list[str] | None = None,
     ) -> Mapping[str, Any]:
-        ctx = load_transcript_context(self.ws.project.workspace_path())
+        ctx = self._load_context()
         backend = resolve_speaker_backend()
         return compare_window(
             self.ws.project,
@@ -194,7 +203,7 @@ class SpeakerService:
         start_b: float,
         end_b: float,
     ) -> PairComparison | CompareError:
-        ctx = load_transcript_context(self.ws.project.workspace_path())
+        ctx = self._load_context()
         backend = resolve_speaker_backend()
         wa = score_window(self.ws.project, track_a, start_a, end_a, ctx.speaker_id, backend)
         wb = score_window(self.ws.project, track_b, start_b, end_b, ctx.speaker_id, backend)
@@ -217,7 +226,7 @@ class SpeakerService:
 
         Applying goes through the ``LabelSpeakerWindow`` document command (#1849).
         """
-        ctx = load_transcript_context(self.ws.project.workspace_path())
+        ctx = self._load_context()
         backend = resolve_speaker_backend()
         return label_window(
             self.ws.project,
@@ -236,7 +245,7 @@ class SpeakerService:
         dry_run: bool = True,
         progress: ProgressReporter | None = None,
     ) -> Mapping[str, Any]:
-        ctx = load_transcript_context(self.ws.project.workspace_path())
+        ctx = self._load_context()
         backend = resolve_speaker_backend()
         track_ids = [track_id] if track_id else None
 
@@ -280,7 +289,7 @@ class SpeakerService:
         dry_run: bool = True,
         progress: ProgressReporter | None = None,
     ) -> Mapping[str, Any]:
-        ctx = load_transcript_context(self.ws.project.workspace_path())
+        ctx = self._load_context()
 
         def mutate(p: EpisodeProject) -> Mapping[str, Any]:
             return run_speaker_attribution(
@@ -326,7 +335,7 @@ class SpeakerService:
         refuse a split that cannot run without waiting for attribution.
         """
         ensure_splittable(self.ws.project, track_id)
-        ctx = load_transcript_context(self.ws.project.workspace_path())
+        ctx = self._load_context()
         count = speaker_count or (
             ctx.speaker_id.expected_speaker_count
             if ctx.speaker_id.speaker_count_source == "user"

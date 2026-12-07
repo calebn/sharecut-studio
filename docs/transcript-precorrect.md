@@ -28,11 +28,12 @@ Use `--json-progress` on long episodes; progress events use `task_id` values doc
 
 ## Configuration
 
-Three layers (merged in order):
+Three glossary layers plus pipeline `analysis.speaker_id` defaults (merged in order):
 
 1. `.agents/defaults/transcript_glossary.yaml` — global filler denylist, thresholds
-2. `{workspace}/show_glossary.yaml` — show title, recurring terms, replacements
-3. `{workspace}/transcript_context.yaml` — guest names, skip spans, per-episode overrides
+2. Effective `pipeline.yaml` `analysis.speaker_id` (`defaults` / `load_defaults()`) — speaker attribution gate and thresholds
+3. `{workspace}/show_glossary.yaml` — show title, recurring terms, replacements, show overrides
+4. `{workspace}/transcript_context.yaml` — guest names, skip spans, explicit per-episode overrides (win over `pipeline.yaml`)
 
 ```bash
 podcast transcript context show --project episode.sharecut
@@ -72,7 +73,7 @@ create named correction-report references.
 
 ## Cross-track sync
 
-Runs after glossary and **before** the optional speaker pass so `low_similarity` deferrals can automatically trigger speaker attribution when `analysis.speaker_id.mode` is `auto`. Builds unprocessed, pre-transcript-gate RMS caches (`build_reconciliation_caches`, matching `reconcile_transcript`) so FX chains and `transcript_gate` mutes never distort audibility comparisons. Uses `overlap_duplicate_report` pairs where text **does not** already match, **on mic pairs with a measured bleed path** only (`TrackRmsCacheSet.echo_pairs`, the `echo_risk` pairs reconcile uses): two mics carry one utterance only across such a path, so a text mismatch on any other pair is two people talking and is neither rewritten nor deferred (#774). On the lab tape that removed the 20 deferrals on pairs with the remote participant (17 `duration_mismatch`, 3 `ambiguous_audibility`).
+Runs after glossary and **before** the optional speaker pass so `low_similarity` deferrals can automatically trigger speaker attribution when `analysis.speaker_id.mode` is `auto`. Builds unprocessed, pre-transcript-gate RMS caches (`build_reconciliation_caches`, matching `reconcile_transcript`) so FX chains and `transcript_gate` mutes never distort audibility comparisons. Uses `overlap_duplicate_report(..., include_suppressed_bleed=True)` pairs where text **does not** already match, **on mic pairs with a measured bleed path** only (`TrackRmsCacheSet.echo_pairs`, the `echo_risk` pairs reconcile uses): unlocked reconciled `"bleed"` words stay visible even when `reconcile_transcript` suppressed them, while `ignored`, `audibility_locked`, and non-bleed suppressed words remain excluded. Two mics carry one utterance only across such a path, so a text mismatch on any other pair is two people talking and is neither rewritten nor deferred (#774). On the lab tape that removed the 20 deferrals on pairs with the remote participant (17 `duration_mismatch`, 3 `ambiguous_audibility`).
 
 | Setting (`transcript_context.yaml` → `cross_track`) | Default | Effect |
 |-----------------------------------------------------|---------|--------|
