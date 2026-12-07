@@ -695,6 +695,33 @@ describe("ownTakeOutcome with the server's word", () => {
     ).toEqual({ kind: "saving" });
   });
 
+  it("reads a nonzero report with no acknowledged rows and nothing on the device as lost, not saving", () => {
+    expect(
+      outcomeOf({
+        snapshot: windows([[0, 60_000]], { 0: { p_g: 1 } }),
+        upload: upload(),
+        local: held([]),
+      }),
+    ).toEqual({ kind: "failed" });
+    expect(
+      outcomeOf({
+        snapshot: windows([[0, 60_000]], { 0: { p_g: 1 } }),
+        upload: upload({ remote: [remoteRow(0, { file_ack: false })] }),
+        local: held([]),
+      }),
+    ).toEqual({ kind: "failed" });
+  });
+
+  it("does not read acknowledged host rows that hold only the header as saved", () => {
+    expect(
+      outcomeOf({
+        snapshot: windows([[0, 60_000]], { 0: { p_g: 1 } }),
+        upload: upload({ remote: [remoteRow(0, { byte_length: 44 })] }),
+        local: held([]),
+      }),
+    ).toEqual({ kind: "not-recorded", take: 1 });
+  });
+
   it("reads a partly kept take as partly saved when the device scan was unreadable but the host acknowledged it", () => {
     expect(
       outcomeOf({
