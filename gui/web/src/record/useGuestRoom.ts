@@ -23,6 +23,7 @@ import { OPFS_UNAVAILABLE_COPY, UPLOAD_SINK_ERROR_COPY } from "./types";
 import { guestRecordUploadTransport } from "./upload/http";
 import { useKeeperRecoveryActions } from "./upload/useKeeperRecoveryActions";
 import {
+  acksRecheckKey,
   type LocalKeeper,
   localSegmentTotal,
   useLocalKeeper,
@@ -443,7 +444,7 @@ export function useGuestRoom(
     participantId: keeperParticipantId,
     takeIndex: keeperTakeIndex,
     settled: captureSettled,
-    recheck: `${accessEnded}:${captureSettled}:${keeperRuns}:${uploadRetryNonce}:${[...upload.takes].map(([take, ack]) => `${take}.${ack.segments}.${ack.acked}`).join(",")}`,
+    recheck: `${accessEnded}:${captureSettled}:${keeperRuns}:${uploadRetryNonce}:${acksRecheckKey(upload.takes)}`,
   });
   const local: LocalKeeper =
     sink === null && sinkError !== null ? { kind: "unreadable" } : localKeeper;

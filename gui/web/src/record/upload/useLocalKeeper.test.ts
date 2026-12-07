@@ -5,6 +5,7 @@ import { keeperMetaPath, MemorySink } from "../keeper/store";
 import type { LocalTake } from "./recovery";
 import * as recovery from "./recovery";
 import {
+  acksRecheckKey,
   localSegmentTotal,
   SCAN_TIMEOUT_MS,
   useLocalKeeper,
@@ -340,5 +341,14 @@ describe("useLocalKeeper", () => {
     rerender({ settled: false });
     rerender({ settled: true });
     expect(result.current).toEqual({ kind: "unknown" });
+  });
+});
+
+describe("acksRecheckKey", () => {
+  it("changes when an acknowledged segment lands, so the scan sees its reclaimed WAV", () => {
+    const acked = new Map([[0, { segments: 1, acked: true, landed: false }]]);
+    const landed = new Map([[0, { segments: 1, acked: true, landed: true }]]);
+    expect(acksRecheckKey(acked)).toBe("0.1.true.false");
+    expect(acksRecheckKey(landed)).toBe("0.1.true.true");
   });
 });

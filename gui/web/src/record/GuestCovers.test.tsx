@@ -43,6 +43,7 @@ function room(over: Partial<Parameters<typeof guestCoverProps>[0]> = {}) {
     localRecording: true,
     producer: false,
     local: oneSegment,
+    upload: { takes: new Map() },
     localUnreadable: false,
     recordedHere: false,
     keeperActions: {
@@ -225,6 +226,32 @@ describe("GuestCovers", () => {
     expect(screen.queryByText(/saved|close this page/i)).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Join again" }));
     expect(onRetry).toHaveBeenCalledOnce();
+  });
+
+  it("reads a guest who left as done once the host holds every segment the device holds, even before the room reports the take stopped", () => {
+    show(
+      {
+        left: true,
+        keeperActions: {
+          busy: false,
+          error: null,
+          notice: null,
+          downloaded: false,
+          download: vi.fn(),
+          recover: vi.fn(),
+        },
+        upload: {
+          takes: new Map([[0, { segments: 1, acked: true, landed: true }]]),
+        },
+      },
+      { phase: { kind: "reconnecting", paused: false, clockSec: 70 } },
+    );
+    expect(
+      screen.getByRole("heading", { name: "You left the room" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Save my recording" }),
+    ).toBeNull();
   });
 
   it("names the lost take on the session-ended cover and offers no Join again", () => {
