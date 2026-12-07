@@ -38,7 +38,7 @@ The rules behind every decision below:
 ### 1.3 Switching
 
 - **Desktop and tablet:** the Stage bar is a segmented control centered in the App header (it sits to the right of centre only when the header is too tight to keep the project name readable). Click a stage or press Mod+1 to Mod+5. Clicking the active stage scrolls it to the playhead.
-- **Phone:** the Stage bar is the bottom tab bar (56 px plus the safe area). The phone does not swap it for a toolbar: free switching (Caleb 22:25Z) beats the Photos-style toolbar swap. On a host or Editor phone, a short frame (spec-edit.md, SCR-PHONE-TIMELINE) is the one case where it is not drawn: the header's Stage menu replaces it. Links with one stage and Record guests have no tab bar. The menu lists the same stages in the same order, with the same role gate and badges.
+- **Phone:** the Stage bar is the bottom tab bar (56 px plus the safe area). The phone does not swap it for a toolbar: free switching (Caleb 22:25Z) beats the Photos-style toolbar swap. On a host or Editor phone, the header's Stage menu replaces it on a short frame (spec-edit.md, SCR-PHONE-TIMELINE). Links with one stage and Record guests have no tab bar. The menu lists the same stages in the same order, with the same role gate and badges.
 - **Deep links between stages** (each lands with the object selected):
   - E or the Edit-stage icon on a Decision card opens Edit, zoomed to that item.
   - Each fix button on a Readiness row opens that item in its stage.
@@ -98,7 +98,7 @@ Storybook. Shared elements live under `System/<Element>`. Stage compositions liv
   - Left: the Project menu button (wordmark symbol 20 px and the title, truncated last), the Save indicator, then Undo and Redo.
   - Center (desktop and tablet): the Stage bar.
   - Right: presence avatars (Person, 24 px, up to 3 then "+N"), Invite (`user-plus`) and the palette (`search`).
-  - No other buttons, except Appearance (`sun-moon`) on a guest header, which has no Project menu. People, Invite and Search (and a guest's Appearance) move into one menu after the host header's Undo and Redo when the header is 20 rem wide or narrower, when the frame is short, or when the link is an Editor on a phone. The menu is the More (`ellipsis`) button, or the Stage menu on a phone's short frame (spec-edit.md, SCR-PHONE-TIMELINE; spec-review-deliver.md, guest review).
+  - No other buttons, except Appearance (`sun-moon`) on a guest header, which has no Project menu. People, Invite and Search on a host header, or people, Search and Appearance on a guest header, move into one menu after the host header's Undo and Redo when the header is 20 rem wide or narrower, when the frame is short, or when the link is an Editor on a phone. The menu is the More (`ellipsis`) button, or the Stage menu on a phone's short frame (spec-edit.md, SCR-PHONE-TIMELINE; spec-review-deliver.md, guest review).
 - States: host, guest (the title gets a second line with the version and a Role chip; Invite is hidden for Viewer and Commenter), offline, loading (renders at once with the known title).
 - Used: SCR-SHELL-DESKTOP, SCR-SHELL-TABLET, SCR-PHONE-*, SCR-GUEST-*, SCR-REC-ROOM-* (guest form with no Stage bar).
 - Replaces: App header (edit), the rdp Stage-bar header with its "more" button, the rdp 56 px guest header, the Record room header.
@@ -561,7 +561,7 @@ Keys that browsers reserve are never used: Mod+N, Mod+T, Mod+W, Mod+R, Mod+D. F6
 | Player bar / Record dock | Bottom, 56 / 80 | 56 / 80, above the tab bar (at the bottom on a short frame) |
 | Stage bar | Header center | Bottom tab bar, 56 + safe area; the header's Stage menu on a short frame |
 
-Phone bottom chrome is at most 176 px plus the safe area (dock 64, Player 56, tabs 56), and the on-screen keyboard hides all three. A short frame draws neither the dock nor the tabs and keeps the Player as one touch-height row. Record guests have no tab bar.
+Phone bottom chrome is at most 176 px plus the safe area (dock 64, Player 56, tabs 56), and the on-screen keyboard hides all three. A short frame draws neither the dock nor the tabs and keeps the Player as one 2.75 rem row (44 px at default text), and on Edit draws no Edit sub-bar (spec-edit.md, SCR-PHONE-TIMELINE). Record guests have no tab bar.
 
 The Script measure caps at 68 characters in Script focus (Shift+T). Side by side at 400 px it holds about 44 characters. spec-edit claimed 68 at 400 px, which is not possible at 16 px type, so the claim is dropped.
 
