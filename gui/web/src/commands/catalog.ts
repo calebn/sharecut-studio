@@ -5,6 +5,8 @@ import type { CommandDef } from "./types";
  * Full UX command catalog (with or without keybindings).
  * Key strings live in keymap/registry.ts: keep ids aligned.
  */
+export const COMMANDS_AND_SHORTCUTS = "Commands and shortcuts";
+
 export const COMMANDS: Record<string, CommandDef> = {
   "edit.restoreClipBleed": {
     id: "edit.restoreClipBleed",
@@ -663,7 +665,7 @@ export const COMMANDS: Record<string, CommandDef> = {
   "ui.toggleCommandPalette": {
     id: "ui.toggleCommandPalette",
     category: "ui",
-    label: "Commands and shortcuts",
+    label: COMMANDS_AND_SHORTCUTS,
     when: "always",
   },
   "render.refreshMix": {
@@ -883,7 +885,7 @@ export const COMMANDS: Record<string, CommandDef> = {
     home: true,
     when: "canManageProjects",
     notes:
-      "Host-only sheet from the app menu: Appearance, Saved in, Longest automatic join fade, Show other people's pointers, Models and Keyboard shortcuts; desktop app: Cmd+, (macOS), Ctrl+, (Linux)",
+      "Host-only sheet from the app menu: Appearance, Saved in, Longest automatic join fade, Show other people's pointers, Models and Commands and shortcuts; desktop app: Cmd+, (macOS), Ctrl+, (Linux)",
   },
   "export.deliverables": {
     id: "export.deliverables",

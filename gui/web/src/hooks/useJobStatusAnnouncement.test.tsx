@@ -71,7 +71,7 @@ it("speaks a refused transcript gate plainly and keeps the failure prefix", () =
       kind: "pipeline",
       status: "error",
       message:
-        "Transcript refine is required. Run podcast-transcript-refine, then use Commands and shortcuts.",
+        "Transcript refine is required. Run podcast-transcript-refine, then use the command palette.",
       error: "Transcript refine is required.",
       error_code: "transcript_refine_required",
     }),
@@ -82,7 +82,7 @@ it("speaks a refused transcript gate plainly and keeps the failure prefix", () =
     expect(said).toContain(
       "The transcript isn't checked yet. Check it, then try again.",
     );
-    expect(said).not.toMatch(/Commands and shortcuts|podcast-/);
+    expect(said).not.toMatch(/command palette|podcast-/);
   });
 });
 

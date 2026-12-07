@@ -51,7 +51,7 @@ const meta: Meta<typeof SettingsSheet> = {
       ...isolatedStoryParameters.docs,
       description: {
         component:
-          "Settings from the app menu: Appearance (System, Light, Dark, shared with the Project menu), Saved in with Reveal in folder and Move… (desktop app only), the episode's Longest automatic join fade (0 to 200 ms in 5 ms steps; the reset dot returns to the app default; it limits only the fades ShareCut adds at joins), and the rows that open Models and Keyboard shortcuts. A 420 px sheet on the right of a desktop or tablet, a bottom sheet as tall as its rows on a phone. On Home there is no project, so Saved in, the join fade limit and Keyboard shortcuts are absent. Rows act as they change; there is no Apply.",
+          "Settings from the app menu: Appearance (System, Light, Dark, shared with the Project menu), Saved in with Reveal in folder and Move… (desktop app only), the episode's Longest automatic join fade (0 to 200 ms in 5 ms steps; the reset dot returns to the app default; it limits only the fades ShareCut adds at joins), and the rows that open Models and Commands and shortcuts. A 420 px sheet on the right of a desktop or tablet, a bottom sheet as tall as its rows on a phone. On Home there is no project, so Saved in, the join fade limit and Commands and shortcuts are absent. Rows act as they change; there is no Apply.",
       },
     },
   },
@@ -111,7 +111,7 @@ export const InProject: Story = {
     );
     await expect(args.onOpenSegments).toHaveBeenCalledOnce();
     await userEvent.click(
-      within(sheet).getByRole("button", { name: "Keyboard shortcuts" }),
+      within(sheet).getByRole("button", { name: "Commands and shortcuts" }),
     );
     await expect(args.onOpenShortcuts).toHaveBeenCalledOnce();
   },
@@ -244,7 +244,7 @@ export const Home: Story = {
       }),
     ).toBeNull();
     await expect(
-      within(sheet).queryByRole("button", { name: "Keyboard shortcuts" }),
+      within(sheet).queryByRole("button", { name: "Commands and shortcuts" }),
     ).toBeNull();
     await expect(
       within(sheet).getByRole("button", { name: "Models" }),
@@ -351,7 +351,7 @@ export const Phone: Story = {
     if (viewMode === "docs") return;
     const sheet = await openSheet(canvasElement);
     await expect(
-      within(sheet).getByRole("button", { name: "Keyboard shortcuts" }),
+      within(sheet).getByRole("button", { name: "Commands and shortcuts" }),
     ).toBeVisible();
   },
 };

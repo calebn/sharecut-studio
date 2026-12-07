@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { COMMANDS } from "../commands/catalog";
+import { COMMANDS, COMMANDS_AND_SHORTCUTS } from "../commands/catalog";
 import {
   keymapCommandById,
   matchKeymapCommands,
@@ -60,6 +60,7 @@ describe("verb table", () => {
     expect(verb?.label).toBe(
       keymapCommandById("ui.toggleCommandPalette")?.label,
     );
+    expect(verb?.label).toBe(COMMANDS_AND_SHORTCUTS);
     expect(verb?.label).toBe("Commands and shortcuts");
   });
 
