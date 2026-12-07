@@ -48,6 +48,7 @@ GUI_PATTERNS = [
     "tests/fixtures/timing_map/**",
     "tests/fixtures/edit_head/**",
     "tests/fixtures/bootstrap_status/**",
+    "tests/fixtures/feed/**",
     "scripts/ci_plan.py",
     "scripts/docs_sync.py",
     "scripts/e2e_shards.py",

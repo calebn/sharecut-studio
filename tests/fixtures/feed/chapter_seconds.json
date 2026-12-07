@@ -1,0 +1,17 @@
+{
+  "about": "The whole second and show-notes clock a chapter start prints at (feed/notes.py clock()). Shared by the GUI chapter rules (gui/web/src/utils/chapterRules.test.ts) and tests/test_chapter_seconds_golden.py. A string at is read as a float, so \"NaN\" is the not-a-number case both sides clamp to 0:00.",
+  "cases": [
+    { "at": 0, "second": 0, "clock": "0:00" },
+    { "at": 0.04, "second": 0, "clock": "0:00" },
+    { "at": 0.95, "second": 1, "clock": "0:01" },
+    { "at": 12.3, "second": 12, "clock": "0:12" },
+    { "at": 12.94, "second": 12, "clock": "0:12" },
+    { "at": 12.95, "second": 13, "clock": "0:13" },
+    { "at": 59.96, "second": 60, "clock": "1:00" },
+    { "at": 312.4, "second": 312, "clock": "5:12" },
+    { "at": 3599.96, "second": 3600, "clock": "1:00:00" },
+    { "at": 3725, "second": 3725, "clock": "1:02:05" },
+    { "at": -1, "second": 0, "clock": "0:00" },
+    { "at": "NaN", "second": 0, "clock": "0:00" }
+  ]
+}

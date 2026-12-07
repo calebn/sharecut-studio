@@ -2,7 +2,12 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { type BrowserContext, expect, type Page } from "@playwright/test";
+import {
+  type BrowserContext,
+  expect,
+  type Locator,
+  type Page,
+} from "@playwright/test";
 import type { FeedEdit, FeedView, Served } from "../src/types/feedView";
 import type { ProjectView } from "../src/types/project";
 import { expectPageAxeClean, expectSurfaceAxeClean } from "./axe";
@@ -17,6 +22,7 @@ import {
   createRelocatedE2eProject,
   removeRelocatedE2eProject,
 } from "./liveProject";
+import { expectFitsViewport } from "./overlayReachability";
 import { openPhoneMix } from "./phoneMix";
 import { openPhoneTimeline } from "./phoneTimeline";
 import { readyPodcastListing } from "./podcastListingFixture";
@@ -2298,6 +2304,299 @@ test.describe("Podcast listing correction from XML", () => {
       await expect(target).toBeFocused();
       await expect(target).toBeInViewport();
       expect(writes).toEqual([]);
+    });
+  }
+});
+
+type ChapterPress = (target: Locator) => Promise<void>;
+
+const liveStatus = (page: Page) =>
+  page.locator('[role="status"][aria-live="polite"][aria-atomic="true"]');
+
+const chapterToast = (page: Page, text: string) =>
+  page.locator(".ui-toast").filter({
+    has: page.locator(".ui-toast-message", { hasText: text }),
+  });
+
+const chaptersRegion = (page: Page) =>
+  page.getByRole("region", { name: "Chapters", exact: true });
+
+async function focusedOutsideDeliverStage(page: Page): Promise<boolean> {
+  return page.evaluate(() => {
+    const active = document.activeElement;
+    return (
+      active !== null &&
+      active !== document.body &&
+      !active.classList.contains("dv-stage")
+    );
+  });
+}
+
+async function inputSelection(target: Locator): Promise<[number, number]> {
+  return target.evaluate((el) => {
+    const input = el as HTMLInputElement;
+    return [input.selectionStart ?? -1, input.selectionEnd ?? -1];
+  });
+}
+
+async function heldLabel(page: Page): Promise<string | null> {
+  return page.evaluate(
+    () => document.activeElement?.getAttribute("aria-label") ?? null,
+  );
+}
+
+async function savedChapters(
+  page: Page,
+  projectPath: string,
+): Promise<[number, string][] | null> {
+  const response = await page.request.get(
+    `/api/project?path=${encodeURIComponent(projectPath)}&phase=full`,
+  );
+  if (!response.ok()) return null;
+  return ((await response.json()) as ProjectView).chapters.map((c) => [
+    c.time,
+    c.title,
+  ]);
+}
+
+async function insideViewport(page: Page, target: Locator): Promise<boolean> {
+  const box = await target.boundingBox();
+  const size = page.viewportSize();
+  if (!box || !size) return false;
+  return (
+    box.y >= 0 &&
+    box.y + box.height <= size.height &&
+    box.x >= 0 &&
+    box.x + box.width <= size.width
+  );
+}
+
+async function chapterGuardScenario(
+  page: Page,
+  projectPath: string,
+  press: ChapterPress,
+): Promise<void> {
+  await openStageProject(page, projectPath, { stage: "deliver" });
+  const region = chaptersRegion(page);
+  const addButton = region.getByRole("button", { name: "Add at playhead" });
+
+  await press(addButton);
+  const firstTitle = region.getByRole("textbox", {
+    name: "Title of Chapter 1",
+  });
+  await expect(firstTitle).toBeFocused();
+  expect(await inputSelection(firstTitle)).toEqual([0, 9]);
+  await expect.poll(() => insideViewport(page, firstTitle)).toBe(true);
+  await expect(liveStatus(page)).toContainText("Added Chapter 1 at 0:00");
+  const firstTime = region.getByRole("spinbutton", {
+    name: "Time of Chapter 1",
+  });
+  await expect(firstTime).toHaveText("0:00.0");
+  await expect(firstTime).toHaveAttribute("aria-valuetext", "0:00.0");
+
+  await page.keyboard.type("Intro");
+  await page.keyboard.press("Enter");
+  const introTitle = region.getByRole("textbox", { name: "Title of Intro" });
+  await expect(introTitle).toHaveValue("Intro");
+  await expect
+    .poll(() => savedChapters(page, projectPath), { timeout: 15_000 })
+    .toEqual([[0, "Intro"]]);
+
+  const size = page.viewportSize();
+  if (!size) throw new Error("No viewport size");
+  const flipped =
+    size.width > 767
+      ? { width: 700, height: size.height }
+      : { width: size.height, height: size.width };
+  const stage = page.locator(".dv-stage");
+  const layoutOf = (box: { width: number }) =>
+    box.width > 767 ? "desktop" : "phone";
+  const playFromIntro = region.getByRole("button", {
+    name: "Play from Intro",
+  });
+  for (const box of [flipped, size]) {
+    await playFromIntro.focus();
+    await expect(playFromIntro).toBeFocused();
+    await page.setViewportSize(box);
+    await expect(stage).toHaveAttribute("data-layout", layoutOf(box));
+    await expect(playFromIntro).toBeVisible();
+    await expect(introTitle).not.toBeFocused();
+    expect(await heldLabel(page)).not.toBe("Title of Intro");
+  }
+
+  await press(addButton);
+  await expect(region.locator(".dv-chapter")).toHaveCount(1);
+  const introTime = region.getByRole("spinbutton", { name: "Time of Intro" });
+  await expect(introTime).toBeFocused();
+  const taken = chapterToast(page, "Intro already starts at 0:00");
+  await expect(taken).toBeVisible();
+  await expectFitsViewport(page, taken);
+  await expect(liveStatus(page)).toHaveText("Intro already starts at 0:00");
+
+  await introTitle.fill("");
+  await introTitle.press("Enter");
+  await expect(introTitle).toHaveValue("Intro");
+  await expect(
+    chapterToast(page, "A chapter needs a title. Kept Intro"),
+  ).toBeVisible();
+  await expect(liveStatus(page)).toHaveText(
+    "A chapter needs a title. Kept Intro",
+  );
+
+  await press(region.getByRole("button", { name: "Remove Intro" }));
+  await expect(region.locator(".dv-chapter")).toHaveCount(0);
+  await press(
+    chapterToast(page, "Removed Intro").getByRole("button", { name: "Undo" }),
+  );
+  await expect(introTime).toBeFocused();
+  await expect(liveStatus(page)).toHaveText("Restored Intro");
+  expect(await focusedOutsideDeliverStage(page)).toBe(true);
+
+  await expect
+    .poll(() => savedChapters(page, projectPath), { timeout: 15_000 })
+    .toEqual([[0, "Intro"]]);
+  await expect(introTime).toBeFocused();
+
+  await expectPageAxeClean(page, '[aria-label="Deliver"]');
+}
+
+test.describe("Deliver chapter guards on desktop", () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  test("refuses a taken second and a blank title, and Undo lands on the time", async ({
+    page,
+    isolatedProject,
+  }) => {
+    await chapterGuardScenario(page, isolatedProject, (target) =>
+      target.click(),
+    );
+  });
+});
+
+test.describe("Deliver chapter guards on a phone", () => {
+  test.use({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+  });
+
+  test("refuses a taken second and a blank title, and Undo lands on the time", async ({
+    page,
+    isolatedProject,
+  }) => {
+    await chapterGuardScenario(page, isolatedProject, (target) => target.tap());
+  });
+});
+
+async function startAtRootFont(page: Page, px: number): Promise<void> {
+  await page.addInitScript((font) => {
+    const apply = () => {
+      if (!document.documentElement) return false;
+      document.documentElement.style.fontSize = font;
+      return true;
+    };
+    if (apply()) return;
+    const observer = new MutationObserver(() => {
+      if (apply()) observer.disconnect();
+    });
+    observer.observe(document, { childList: true });
+  }, `${px}px`);
+}
+
+async function expectToastClearOfPlayer(
+  page: Page,
+  toast: Locator,
+  maxShare: number,
+): Promise<void> {
+  const size = page.viewportSize();
+  if (!size) throw new Error("No viewport size");
+  const bar = await page.locator(".stage-frame-player").boundingBox();
+  const box = await toast.boundingBox();
+  if (!bar || !box) throw new Error("No toast or Player box");
+  expect(box.height).toBeLessThanOrEqual(size.height * maxShare);
+  expect(box.y).toBeGreaterThanOrEqual(0);
+  expect(box.y + box.height).toBeLessThanOrEqual(bar.y + 1);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(size.width);
+}
+
+test.describe("Deliver chapter toasts on a 320x568 phone", () => {
+  test.use({
+    viewport: { width: 320, height: 568 },
+    hasTouch: true,
+    isMobile: true,
+  });
+
+  for (const fontSize of [32, 16]) {
+    test(`fit above the Player with Undo in reach at ${fontSize}px root text`, async ({
+      page,
+      isolatedProject,
+    }) => {
+      const large = fontSize === 32;
+      await startAtRootFont(page, fontSize);
+      await openStageProject(page, isolatedProject, { stage: "deliver" });
+      const region = chaptersRegion(page);
+      const addButton = region.getByRole("button", { name: "Add at playhead" });
+      await addButton.tap();
+      await expect(
+        region.getByRole("textbox", { name: "Title of Chapter 1" }),
+      ).toBeFocused();
+      await page.keyboard.type("Closing thoughts");
+      await page.keyboard.press("Enter");
+      const title = region.getByRole("textbox", {
+        name: "Title of Closing thoughts",
+      });
+      await expect(title).toHaveValue("Closing thoughts");
+      await expect
+        .poll(() => savedChapters(page, isolatedProject), { timeout: 15_000 })
+        .toEqual([[0, "Closing thoughts"]]);
+
+      await addButton.tap();
+      const taken = chapterToast(
+        page,
+        "Closing thoughts already starts at 0:00",
+      );
+      await expect(taken).toBeVisible();
+      await expectToastClearOfPlayer(page, taken, large ? 0.25 : 1);
+      const takenDismiss = taken.getByRole("button", { name: "Dismiss" });
+      if (large) {
+        await expect(takenDismiss).toHaveCount(0);
+        await taken.locator(".ui-toast-message").tap();
+      } else {
+        await takenDismiss.tap();
+      }
+      await expect(taken).toBeHidden();
+
+      await title.fill("");
+      await title.press("Enter");
+      const blank = chapterToast(
+        page,
+        "A chapter needs a title. Kept Closing thoughts",
+      );
+      await expect(blank).toBeVisible();
+      await expectToastClearOfPlayer(page, blank, large ? 0.25 : 1);
+      expect(
+        await blank
+          .locator(".ui-toast-message")
+          .evaluate((el) => el.scrollHeight - el.clientHeight),
+      ).toBeLessThanOrEqual(1);
+
+      await region
+        .getByRole("button", { name: "Remove Closing thoughts" })
+        .tap();
+      const removed = chapterToast(page, "Removed Closing thoughts");
+      await expect(removed).toBeVisible();
+      await expectToastClearOfPlayer(page, removed, large ? 0.25 : 1);
+      const undo = removed.getByRole("button", { name: "Undo" });
+      await expect(undo).toBeVisible();
+      expect(await insideViewport(page, undo)).toBe(true);
+      await expect(
+        removed.getByRole("button", { name: "Dismiss" }),
+      ).toHaveCount(large ? 0 : 1);
+      await undo.tap();
+      await expect(liveStatus(page)).toHaveText("Restored Closing thoughts");
+      await expect(region.locator(".dv-chapter")).toHaveCount(1);
     });
   }
 });

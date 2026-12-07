@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
 import { expect, fn, userEvent, within } from "storybook/test";
+import { largeText } from "../storybook/largeText";
 import { viewportStoryParameters } from "../storybook/storyLayout";
 import { Toast, type ToastState } from "../ui";
 import type { SystemIconName } from "./icons";
@@ -171,3 +172,26 @@ export const Failure: Story = {
 };
 
 export const Phone: Story = {};
+
+export const LargeTextPhone: Story = {
+  args: { message: "Removed Closing thoughts" },
+  beforeEach: largeText,
+  decorators: [
+    (Story) => (
+      <div style={{ inlineSize: "10rem", maxInlineSize: "none" }}>
+        <Story />
+      </div>
+    ),
+  ],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText("Removed Closing thoughts")).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Undo" })).toBeVisible();
+    const card = canvasElement.querySelector(".ui-toast");
+    if (!card || card.getBoundingClientRect().width === 0) return;
+    await expect(canvas.queryByRole("button", { name: "Dismiss" })).toBeNull();
+    await expect(card.getBoundingClientRect().height).toBeLessThanOrEqual(
+      window.innerHeight / 4,
+    );
+  },
+};

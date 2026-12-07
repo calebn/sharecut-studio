@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { formatCutsSaved, formatSeconds, formatSpan } from "./seconds";
+import {
+  formatClock,
+  formatCutsSaved,
+  formatSeconds,
+  formatSpan,
+} from "./seconds";
 
 describe("formatCutsSaved", () => {
   it.each([
@@ -52,5 +57,22 @@ describe("formatSeconds", () => {
   it("keeps one decimal for the clips row", () => {
     expect(formatSeconds(2.94)).toBe("2.9 s");
     expect(formatSeconds(0)).toBe("0.0 s");
+  });
+});
+
+describe("formatClock", () => {
+  it.each([
+    [83.5, "1:23.5", "1:23"],
+    [59.96, "1:00.0", "1:00"],
+    [0, "0:00.0", "0:00"],
+    [-3, "0:00.0", "0:00"],
+    [3119.99, "52:00.0", "52:00"],
+    [3599.96, "1:00:00.0", "1:00:00"],
+    [3725, "1:02:05.0", "1:02:05"],
+    [Number.NaN, "0:00.0", "0:00"],
+    [Number.POSITIVE_INFINITY, "0:00.0", "0:00"],
+  ])("shows %f s as %s, or %s whole", (seconds, tenths, whole) => {
+    expect(formatClock(seconds)).toBe(tenths);
+    expect(formatClock(seconds, true)).toBe(whole);
   });
 });

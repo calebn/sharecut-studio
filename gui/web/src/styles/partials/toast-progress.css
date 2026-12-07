@@ -22,3 +22,25 @@
   transform-origin: left center;
   will-change: transform;
 }
+
+.ui-toast-region {
+  container: ui-toast-region / inline-size;
+}
+
+@container ui-toast-region (max-width: 14rem) {
+  .ui-toast:not(:has(.ui-toast-message--progress)) {
+    max-block-size: 25svh;
+    overflow-y: auto;
+    padding-block: var(--space-1);
+  }
+
+  .ui-toast-message:not(.ui-toast-message--progress) {
+    flex: 1 1 0;
+    min-inline-size: min(3rem, 100%);
+    max-block-size: min(3lh, max(1lh, calc(25svh - 2 * var(--space-1))));
+  }
+
+  .ui-toast > [data-toast-dismiss] {
+    display: none;
+  }
+}

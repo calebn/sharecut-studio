@@ -1,11 +1,27 @@
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { useDawStore } from "../../state/dawStore";
 import { Cover } from "../../system/Cover";
 import { Player } from "../../system/Player";
 import { Skeleton } from "../../system/Skeleton";
 import { StageHandoff } from "../../system/StageHandoff";
+import { formatClock } from "../../system/seconds";
 import type { StageId } from "../../types/stage";
 import { Toast, type ToastState } from "../../ui";
-import { ChaptersList } from "./ChaptersList";
+import {
+  chapterInSecond,
+  chapterName,
+  finiteAt,
+  retimeBlocker,
+} from "../../utils/chapterRules";
+import { toastCopy } from "../../utils/toastCatalog";
+import { type ChapterFocus, ChaptersList } from "./ChaptersList";
 import { ClipsRow } from "./ClipsRow";
 import type { ClipWord } from "./clipTrim";
 import { DeliverSection } from "./DeliverSection";
@@ -193,6 +209,9 @@ export function DeliverStage({
   const [chapters, setChapters] = useState<readonly Chapter[]>(initialChapters);
   const [clips, setClips] = useState<readonly Clip[]>(initialClips);
   const liveChapters = useWriteBack(chapters, onChapters);
+  const [chapterFocus, setChapterFocus] = useState<ChapterFocus | null>(null);
+  const chapterFocused = useCallback(() => setChapterFocus(null), []);
+  const carried = useRef<string | null>(null);
   const [trimming, setTrimming] = useState(false);
   const [settled, setSettled] = useState(clips);
   if (!trimming && settled !== clips) setSettled(clips);
@@ -292,24 +311,129 @@ export function DeliverStage({
 
   const rows = readinessRows(facts);
   const handoff = reviewHandoff(facts);
-  const notify = (message: string, onUndo?: () => void) => {
-    setToast({ id: Date.now(), message });
+  const focusChapter = (id: string, part: "title" | "time", select = false) =>
+    setChapterFocus({ id, part, select });
+  const announce = (message: string) =>
+    useDawStore.getState().announceStatus(message, { toast: false });
+  const setLiveChapters = (next: readonly Chapter[]) => {
+    liveChapters.current = next;
+    setChapters(next);
+  };
+  const carry = (message: string) => {
+    const refusal = carried.current;
+    carried.current = null;
+    if (!refusal) return message;
+    return /[.!?]$/.test(refusal)
+      ? `${refusal} ${message}`
+      : `${refusal}. ${message}`;
+  };
+  const notify = (message: string, onUndo?: () => string | void) => {
+    const text = carry(message);
+    setToast({ id: Date.now(), message: text });
+    announce(text);
     setUndo(
       onUndo
         ? () => () => {
-            onUndo();
             setToast(null);
+            const shown = onUndo();
+            if (shown) notify(shown);
           }
         : null,
     );
+    return text;
   };
+  const show = (message: string) => {
+    if (toast === null || undo === null) return notify(message);
+    const text = carry(message);
+    announce(text);
+    return text;
+  };
+  const refuse = (message: string) => {
+    carried.current = show(message);
+  };
+  const report = (message: string) =>
+    carried.current ? show(message) : announce(message);
+  const noteClock = (at: number) => formatClock(at, true);
   const removeChapterWithUndo = (id: string) => {
-    const gone = chapters.find((c) => c.id === id);
+    const gone = liveChapters.current.find((c) => c.id === id);
     if (!gone) return;
-    setChapters((now) => removeChapter(now, id));
-    notify(`Removed ${gone.title}`, () =>
-      setChapters((now) => restoreChapter(now, gone)),
-    );
+    setLiveChapters(removeChapter(liveChapters.current, id));
+    notify(`Removed ${chapterName(gone)}`, () => {
+      const holder = chapterInSecond(liveChapters.current, gone.at, gone.id);
+      if (holder) {
+        focusChapter(holder.id, "time");
+        return toastCopy(
+          "chapters.notRestored",
+          chapterName(gone),
+          chapterName(holder),
+          noteClock(holder.at),
+        );
+      }
+      setLiveChapters(restoreChapter(liveChapters.current, gone));
+      focusChapter(gone.id, "time");
+      const restored = toastCopy("chapters.restored", chapterName(gone));
+      if (carried.current) return restored;
+      announce(restored);
+      return undefined;
+    });
+  };
+  const addChapter = () => {
+    const at = Math.min(finiteAt(getPlayheadSec()), total);
+    const holder = chapterInSecond(liveChapters.current, at);
+    if (holder) {
+      refuse(
+        toastCopy(
+          "chapters.timeTaken",
+          chapterName(holder),
+          noteClock(holder.at),
+        ),
+      );
+      focusChapter(holder.id, "time");
+      return;
+    }
+    const id = `new-${nextChapter++}`;
+    const next = addChapterAt(liveChapters.current, at, id);
+    setLiveChapters(next);
+    const added = next.find((c) => c.id === id);
+    if (added)
+      report(toastCopy("chapters.addedAt", added.title, noteClock(added.at)));
+    focusChapter(id, "title", true);
+  };
+  const retitle = (id: string, title: string): undefined | false => {
+    if (!title) {
+      const kept =
+        liveChapters.current.find((c) => c.id === id)?.title.trim() ?? "";
+      refuse(toastCopy("chapters.needsTitle", kept));
+      return false;
+    }
+    setLiveChapters(retitleChapter(liveChapters.current, id, title));
+    return undefined;
+  };
+  const retime = (id: string, raw: number) => {
+    const at = finiteAt(raw);
+    const taken = retimeBlocker(liveChapters.current, id, at);
+    if (taken) {
+      refuse(
+        toastCopy(
+          "chapters.timeTaken",
+          chapterName(taken),
+          noteClock(taken.at),
+        ),
+      );
+      return;
+    }
+    const before = liveChapters.current.findIndex((c) => c.id === id);
+    const next = retimeChapter(liveChapters.current, id, at);
+    setLiveChapters(next);
+    const focused = document.activeElement;
+    const row =
+      focused instanceof HTMLElement
+        ? focused.closest<HTMLElement>(".dv-chapter")
+        : null;
+    const heldTime =
+      row?.dataset.chapterId === id && focused?.closest(".sys-scrub") !== null;
+    if (heldTime && next.findIndex((c) => c.id === id) !== before)
+      focusChapter(id, "time");
   };
   const removeClipWithUndo = (id: string) => {
     const index = clips.findIndex((c) => c.id === id);
@@ -337,25 +461,13 @@ export function DeliverStage({
       total={total}
       sentenceStarts={starts}
       state={sharedState}
-      onRetitle={(id, title) => {
-        liveChapters.current = retitleChapter(liveChapters.current, id, title);
-        setChapters(liveChapters.current);
-      }}
-      onRetime={(id, at) => {
-        liveChapters.current = retimeChapter(liveChapters.current, id, at);
-        setChapters(liveChapters.current);
-      }}
+      onRetitle={retitle}
+      onRetime={retime}
       onPlayFrom={onPlayFrom}
       onRemove={removeChapterWithUndo}
-      onAdd={() =>
-        setChapters((now) =>
-          addChapterAt(
-            now,
-            Math.min(getPlayheadSec(), total),
-            `new-${nextChapter++}`,
-          ),
-        )
-      }
+      onAdd={addChapter}
+      focus={chapterFocus}
+      onFocused={chapterFocused}
     />
   );
   const clipsPart = (
@@ -397,6 +509,12 @@ export function DeliverStage({
       className="dv-stage"
       data-layout={layout}
       tabIndex={-1}
+      onPointerDownCapture={() => {
+        carried.current = null;
+      }}
+      onKeyDownCapture={() => {
+        carried.current = null;
+      }}
     >
       <section
         className="dv-page"

@@ -1491,3 +1491,61 @@ describe("ScrubField drag interrupted by the page", () => {
     );
   });
 });
+
+describe("ScrubField format", () => {
+  const clock = (value: number) =>
+    `${Math.floor(value / 60)}:${(value % 60).toFixed(1).padStart(4, "0")}`;
+
+  it("shows the formatted value at rest without the unit", () => {
+    const { field } = setup({
+      value: 312.4,
+      unit: "s",
+      decimals: 3,
+      format: clock,
+    });
+    expect(field()).toHaveTextContent(/^5:12\.4$/);
+    expect(field()).toHaveAttribute("aria-valuetext", "5:12.4");
+    expect(field()).toHaveAttribute("aria-valuenow", "312.4");
+    expect(field().querySelector(".sys-scrub-unit")).toBeNull();
+  });
+
+  it("keeps the number and unit in the typed draft", () => {
+    const { field } = setup({
+      value: 312.4,
+      unit: "s",
+      decimals: 3,
+      format: clock,
+    });
+    fireEvent.keyDown(field(), { key: "Enter" });
+    expect(screen.getByRole("textbox", { name: "Offset" })).toHaveValue(
+      "312.400",
+    );
+    expect(
+      document.querySelector(".sys-scrub-box[data-editing] .sys-scrub-unit"),
+    ).toHaveTextContent("s");
+  });
+
+  it("commits a clock typed into the draft", async () => {
+    const user = userEvent.setup();
+    const { calls, field } = setup({
+      value: 0,
+      unit: "s",
+      decimals: 3,
+      min: 0,
+      max: 600,
+      format: clock,
+    });
+    await user.click(field());
+    const input = screen.getByRole("textbox", { name: "Offset" });
+    await user.clear(input);
+    await user.type(input, "1:23{Enter}");
+    expect(calls.onCommit).toHaveBeenLastCalledWith(83);
+    expect(field()).toHaveAttribute("aria-valuetext", "1:23.0");
+  });
+
+  it("changes nothing without format", () => {
+    const { field } = setup({ value: 312.4, unit: "s", decimals: 2 });
+    expect(field()).toHaveAttribute("aria-valuetext", "312.40 s");
+    expect(field().querySelector(".sys-scrub-unit")).toHaveTextContent("s");
+  });
+});

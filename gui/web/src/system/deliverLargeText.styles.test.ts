@@ -65,6 +65,16 @@ describe("Deliver page at 200 to 300% text (#3787)", () => {
     );
   });
 
+  it("widens the toast dock into the Export dock's gutter only at large text", () => {
+    expect(largeText).toMatch(
+      /\.dv-stage \.sys-toast-dock\s*\{[^}]*inline-size:\s*100%/,
+    );
+    expect(largeText).toMatch(
+      /\.dv-foot > \.sys-toast-dock\s*\{[^}]*margin-inline:\s*calc\(var\(--space-3\) - var\(--space-5\)\)/,
+    );
+    expect(outsideLargeText).not.toContain("sys-toast-dock");
+  });
+
   it("scrolls the toast message and note, not its Undo and Dismiss row", () => {
     const toast = blockAt(ui, ui.indexOf(".ui-toast-region--app .ui-toast {"));
     expect(toast).not.toMatch(/overflow/);
