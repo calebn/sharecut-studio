@@ -6,11 +6,6 @@ import { setRootFontSize } from "./rootFontSize";
 import { openGuestShare } from "./shareNavigation";
 import { openProject, openToolsIfFolded, runPaletteCommand } from "./stageNav";
 
-/*
- * Snap is one magnet in the corner cell above the track headers, the same place at every width and
- * frame, for the host and for a guest. Part of #4947.
- */
-
 const NAME = "Snap to cut points";
 const TOUCH_MIN = 44;
 
