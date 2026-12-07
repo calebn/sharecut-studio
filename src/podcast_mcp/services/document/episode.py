@@ -418,8 +418,10 @@ class EpisodeService:
         return TrackMuteResult(track_id=track_id, muted=track.muted)
 
     def remove_track(self, track_id: str) -> TrackRemovedResult:
-        if self.ws.project.track_by_id(track_id) is None:
+        track = self.ws.project.track_by_id(track_id)
+        if track is None:
             raise unknown_track(track_id)
+        label = track.label or None
 
         def mutate(p: EpisodeProject) -> None:
             p.tracks = [t for t in p.tracks if t.id != track_id]
@@ -435,7 +437,7 @@ class EpisodeService:
             f"after remove track {track_id}",
             mutate,
             operation="remove_track",
-            params={"track_id": track_id},
+            params={"track_id": track_id, **({"track_label": label} if label else {})},
         )
         return TrackRemovedResult(track_id=track_id, removed=True)
 

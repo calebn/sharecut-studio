@@ -69,7 +69,7 @@ from podcast_mcp.services.document.edit_wire_results import (
     RevertResult,
     SuggestedEdit,
 )
-from podcast_mcp.services.document.range_params import range_edit_params
+from podcast_mcp.services.document.range_params import add_range_excerpt, range_edit_params
 from podcast_mcp.services.document.service_base import CutMutatingService
 from podcast_mcp.services.document.suggested_actions import revise_suggested_actions
 from podcast_mcp.util.batch_scope import batch_scope
@@ -291,10 +291,11 @@ class EditService(PendingOpsServiceMixin, CutMutatingService):
     ) -> RangeEditResult:
         from podcast_mcp.edits.range_edits import edit_selected_range
 
-        return self.ws.mutate(
-            "before selected range",
-            "after selected range",
-            lambda p: edit_selected_range(
+        params = range_edit_params(targets, action, action_id, propose)
+
+        def mutate(p: EpisodeProject) -> RangeEditResult:
+            add_range_excerpt(params, p, targets, self.ws.effective_config())
+            return edit_selected_range(
                 p,
                 targets,
                 action,
@@ -304,11 +305,14 @@ class EditService(PendingOpsServiceMixin, CutMutatingService):
                 author=author,
                 boundary_intent=boundary_intent,
                 defaults=self.ws.effective_config(),
-            ),
+            )
+
+        return self.ws.mutate(
+            "before selected range",
+            "after selected range",
+            mutate,
             operation="edit_selected_range",
-            params=range_edit_params(
-                self.ws.project, targets, action, action_id, self.ws.effective_config()
-            ),
+            params=cast(dict[str, Any], params),
         )
 
     def selected_range_target(
