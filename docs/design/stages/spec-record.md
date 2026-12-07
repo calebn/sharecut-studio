@@ -235,7 +235,7 @@ Alerts are a priority-ordered list derived from this state, not separate notice 
 ### CMP-REC-ROSTER · Participant roster
 - **Today:** bulleted list split into "Recording" and "Not recorded" with "· consented" suffixes.
 - **Fate:** replace with the tile grid and the listener row.
-- **Spec:** recorded people are tiles. Producers are avatars in the listener row. Consent shows only when pending (dashed outline, "Joining…"). Removed people disappear. Disconnected people keep their tile at 50% with the "lost" signal glyph and "Reconnecting…" for 30 s, then show "Left".
+- **Spec:** recorded people are tiles. Producers are avatars in the listener row; a producer who disconnects drops off that row after the 5 s reconnect grace (no lost glyph and no "Left" tile), and one whose rejoin succeeds within those 5 s stays on it. Consent shows only when pending (dashed outline, "Joining…"). Removed people disappear. Disconnected people keep their tile at 50% with the "lost" signal glyph and "Reconnecting…" for 30 s, then show "Left".
 - **Story to build:** `Record/PersonTile` stories, `Record/Room` › `GuestDisconnected`.
 
 ### CMP-REC-LIVECOMMENTS · Live comments
