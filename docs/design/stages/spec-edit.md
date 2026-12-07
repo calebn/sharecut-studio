@@ -611,7 +611,7 @@ Rules. Cut always removes audio and is drawn as struck text plus a hatched wavef
   - Opened by the action bar's Inspect (sliders), the I key, or double-click on an object. Never open by default on selection.
   - Phone track header: the first tap on a track's avatar selects it and shows its dock; a plain tap on the track already selected alone, or Inspect, opens the sheet. Tablet and desktop headers are unchanged.
   - Desktop/tablet: a 320 px card anchored to the action bar, below or above it whichever has room, max height 60 % of the viewport, scrolls inside. Header 40 px: object icon + name (rename inline where applicable) + **Done** (4.8a; a Close X may sit beside it). Body: rows of label (12 px secondary, left) and Scrub field (right). Sections collapse by heading.
-  - Phone: the action dock (64 px) is the sheet's first detent. Drag up to half and full (92 %); drag down past the dock clears the selection. Half is the larger of 50 % and min(18 rem, 92 % less the dock), so a 320 px wide phone shows the name and the first two fields without scrolling. Working grip, 36 × 5 px with a 44 px hit. No Expand/Collapse buttons; tapping the grip toggles half/dock.
+  - Phone: the action dock (64 px) is the sheet's first detent. Drag up to half and full (92 %); drag down past the dock clears the selection. Half is the larger of 50 % and min(18 rem, 92 % less the dock), so a 320 px wide phone at default text shows the name and the first two fields without scrolling. Working grip, 36 × 5 px with a 44 px hit. No Expand/Collapse buttons; tapping the grip toggles half/dock.
   - Short frames (large text on a short window or a phone held sideways): where the card's 60 % height, or the phone sheet's 92 %, is under 8.75 rem, neither can hold its header and a field, so the Inspector takes the whole screen as a modal with a **Done** button (Escape also closes it, and there is no Close X, as 4.8a says for a phone or full-screen surface that saves as you go; undo and redo keep working). The name field and every section are the same.
   - Values apply as they change (live preview), committing one undo step on release or Enter. No Apply buttons anywhere.
   - CMP-SEEK-FOOTER's Seek/Play/A-B buttons are removed from the footer; Hear and A/B live in the action bar at the top, always visible.
@@ -762,7 +762,7 @@ Rules. Cut always removes audio and is drawn as struck text plus a hatched wavef
 - **Fate:** replace with Edit stage, waveform surface.
 - **Spec (390 × 844):**
   - Header 44 px: title (truncates), save dot, Undo, Redo, avatars, search.
-  - Header 20 rem wide or narrower (a 320 px phone at default text; a 390 px phone at 150 % or 200 % text): people, Invite and Search leave the header and become rows of one menu at the end of the left side, Search reading "Search commands and people". The menu is a More (ellipsis) button; where the header already holds the Stage menu, the rows follow the stages there instead. The Project menu stays in the header.
+  - Header 20 rem wide or narrower (a 320 px phone at default text; a 390 px phone at 150 % or 200 % text): people, Invite and Search leave the header and become rows of one menu after Undo and Redo, Search reading "Search commands and people". The menu is a More (ellipsis) button; where the header already holds the Stage menu, the rows come after the stage entries in that menu instead. The Project menu stays in the header.
   - Edit sub-bar 44 px: surface switch segmented (waveform icon / text icon, 2 × 56 px) centered; left: scope of zoom "Fit" icon; right: mixer icon (Mix sheet) and eye.
   - Overview strip 16 px, ruler 24 px, marker lane 24 px.
   - Lanes fill the remaining height (2 tracks: about 230 px each), header column 56 px.
@@ -950,7 +950,7 @@ Existing vocabulary used: Stage bar (spec'd here), Transport (as Player bar), Ob
 
 **NEW: App header.** 48 px (44 px phone) top bar on every stage. Left: Project menu button (symbol + title) and Save indicator; Undo/Redo; center (desktop/tablet): Stage bar; right: presence avatars, Invite, Search. No other controls; a header 20 rem wide or narrower moves the right side into one menu (SCR-PHONE-TIMELINE). Reused by every stage.
 
-**NEW: Project menu.** Popover from the title: recent projects, Open, New, Project settings, Connect agent, Appearance, Help and feedback, Shortcuts. The only menu in the shell, apart from the one a header 20 rem wide or narrower folds its right side into (App header).
+**NEW: Project menu.** Popover from the title: recent projects, Open, New, Project settings, Connect agent, Appearance, Help and feedback, Shortcuts. A header 20 rem wide or narrower also folds its right side into a menu (App header).
 
 **NEW: Player bar.** The single transport, 56 px at the bottom of every stage on every device: time and edited length with cut delta, back / Play (only filled control) / forward, Hear original (hold), solo chip, mix ring. Swipe up on phone opens the Player sheet. Reused by Edit, Review, Deliver and Prepare; Record replaces it with its own record control while live (spec-record decides).
 
