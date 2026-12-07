@@ -196,24 +196,22 @@ def test_speaker_resolves_to_the_same_reply_on_every_path(tmp_path):
     assert (result.exit_code, result.stdout, result.stderr) == (0, SILENCES_WITH_GUEST + "\n", "")
 
 
-@pytest.mark.parametrize("flag", [None, True, False])
-def test_use_inaudible_opt_is_ignored(tmp_path, flag):
-    service = _path(tmp_path / "service")
-    assert _text(_service(service, track_id="host", use_inaudible_opt=flag)) == SILENCES
-    tool = _path(tmp_path / "tool")
-    assert _tool(tool, track_id="host", use_inaudible_opt=flag) == SILENCES
-    assert _clips(service) == _clips(tool) == [(*row, "fade") for row in ISLANDS]
-    assert _entries(service)[1]["params"]["use_inaudible_opt"] is flag
-    assert _entries(tool)[1]["params"]["use_inaudible_opt"] is flag
+def test_strip_silence_exposes_only_operative_options():
+    import inspect
 
-
-@pytest.mark.parametrize("flag", ["--inaudible-opt", "--no-inaudible-opt"])
-def test_cli_inaudible_opt_flag_is_ignored(tmp_path, flag):
-    path = _path(tmp_path)
-    result = _cli(path, "--track", "host", flag)
-    assert (result.exit_code, result.stdout) == (0, SILENCES + "\n")
-    _islands(path)
-    assert _entries(path)[1]["params"]["use_inaudible_opt"] is (flag == "--inaudible-opt")
+    expected = {"track_id", "speaker", "over_voice_floor_db", "min_duration_sec"}
+    assert set(inspect.signature(AnalysisService.strip_silence).parameters) == expected | {"self"}
+    assert set(inspect.signature(mcp_timeline.strip_silence_tool).parameters) == expected | {
+        "project_path"
+    }
+    assert set(validate_payload("StripSilence", {})) == expected
+    help_result = runner.invoke(app, ["edit", "strip-silence", "--help"])
+    assert help_result.exit_code == 0
+    assert "--inaudible-opt" not in _out(help_result)
+    assert "--no-inaudible-opt" not in _out(help_result)
+    cut_help = runner.invoke(app, ["edit", "cut-range", "--help"])
+    assert cut_help.exit_code == 0
+    assert "--inaudible-opt" in _out(cut_help)
 
 
 def test_the_tool_journals_the_payload_and_the_reply(tmp_path):
@@ -226,7 +224,6 @@ def test_the_tool_journals_the_payload_and_the_reply(tmp_path):
         "speaker",
         "over_voice_floor_db",
         "min_duration_sec",
-        "use_inaudible_opt",
         "result",
     ]
     assert row["payload"] == {
@@ -234,7 +231,6 @@ def test_the_tool_journals_the_payload_and_the_reply(tmp_path):
         "speaker": "Host",
         "over_voice_floor_db": 0.0,
         "min_duration_sec": 0.5,
-        "use_inaudible_opt": None,
         "result": json.loads(SILENCES),
     }
     assert list(row["payload"]["result"]) == KEYS
@@ -251,7 +247,6 @@ def test_the_tool_history_records_the_resolved_params(tmp_path):
         "track_id": "host",
         "over_voice_floor_db": 3.0,
         "min_duration_sec": 0.4,
-        "use_inaudible_opt": None,
     }
 
 
@@ -266,7 +261,6 @@ def test_the_cli_journals_one_typed_row_and_history_params(tmp_path):
         "track_id": "host",
         "over_voice_floor_db": 0.0,
         "min_duration_sec": 0.4,
-        "use_inaudible_opt": True,
     }
 
 

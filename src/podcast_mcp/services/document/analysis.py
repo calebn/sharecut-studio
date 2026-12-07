@@ -116,9 +116,7 @@ class AnalysisService(AnalysisReportService):
         speaker: str | None = None,
         over_voice_floor_db: float = DEFAULT_STRIP_OVER_VOICE_FLOOR_DB,
         min_duration_sec: float = DEFAULT_STRIP_MIN_DURATION_SEC,
-        use_inaudible_opt: bool | None = None,
     ) -> StripSilenceResult:
-        """Strip silence islands; ``use_inaudible_opt`` is ignored (API compat)."""
         tid = self._resolve(track_id, speaker)
 
         def mutate(p: EpisodeProject) -> StripSilenceResult:
@@ -128,7 +126,6 @@ class AnalysisService(AnalysisReportService):
                     tid,
                     over_voice_floor_db=over_voice_floor_db,
                     min_duration_sec=min_duration_sec,
-                    use_inaudible_opt=use_inaudible_opt,
                     defaults=self.ws.effective_config(),
                 )
             )
@@ -142,7 +139,6 @@ class AnalysisService(AnalysisReportService):
                 "track_id": tid,
                 "over_voice_floor_db": over_voice_floor_db,
                 "min_duration_sec": min_duration_sec,
-                "use_inaudible_opt": use_inaudible_opt,
             },
         )
 

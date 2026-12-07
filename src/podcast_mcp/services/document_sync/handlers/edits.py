@@ -585,7 +585,6 @@ def strip_silence(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
             speaker=p.get("speaker"),
             over_voice_floor_db=p["over_voice_floor_db"],
             min_duration_sec=p["min_duration_sec"],
-            use_inaudible_opt=p.get("use_inaudible_opt"),
         )
         .model_dump()
     )

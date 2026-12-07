@@ -60,15 +60,12 @@ def strip_silence_tool(
     speaker: str | None = None,
     over_voice_floor_db: float = DEFAULT_STRIP_OVER_VOICE_FLOOR_DB,
     min_duration_sec: float = DEFAULT_STRIP_MIN_DURATION_SEC,
-    use_inaudible_opt: bool | None = None,
 ) -> str:
     """Rebuild a track from speech islands between detected silences.
 
     Silence is audio under the track's own audibility floor (its voice floor) plus
     ``over_voice_floor_db``. A track whose voice does not stand out of its room has no
     silence to strip, whatever ``over_voice_floor_db`` is.
-
-    ``use_inaudible_opt`` is accepted for API compatibility but ignored.
     """
     return to_json(
         submit_host_command_result(
@@ -79,7 +76,6 @@ def strip_silence_tool(
                 "speaker": speaker,
                 "over_voice_floor_db": over_voice_floor_db,
                 "min_duration_sec": min_duration_sec,
-                "use_inaudible_opt": use_inaudible_opt,
             },
         )
     )

@@ -263,6 +263,10 @@ def _history_wire(hist: HistoryListResult, edit_head_id: str) -> sr.DocumentHist
 def _edit_key(command_type: str, payload: dict[str, Any]) -> str:
     """What a command does: type + payload without the ``result`` the journal stores."""
     body = {key: value for key, value in payload.items() if key != "result"}
+    if command_type == "StripSilence":
+        from podcast_mcp.services.document_sync.payloads import validate_payload
+
+        body = dict(validate_payload(command_type, body))
     return json.dumps(
         {"type": command_type, "payload": body}, sort_keys=True, separators=(",", ":")
     )
@@ -883,6 +887,7 @@ class DocumentSyncService:
         if command.type in {
             "SetEnvelope",
             "FillRoomTone",
+            "StripSilence",
             "ApplyDucking",
             "ProposeChapter",
             "ProposeDucking",
@@ -1109,7 +1114,6 @@ class DocumentSyncService:
             "ApplySuggestedActions",
             "ApplyEditPlan",
             "ShortenWordGaps",
-            "StripSilence",
             "ProposeTighten",
             *history_handlers.HISTORY_COMMANDS,
         }:

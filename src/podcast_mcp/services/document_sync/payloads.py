@@ -1069,9 +1069,6 @@ class StripSilencePayload(BaseModel):
     speaker: str | None = None
     over_voice_floor_db: float = Field(DEFAULT_STRIP_OVER_VOICE_FLOOR_DB, allow_inf_nan=False)
     min_duration_sec: float = Field(DEFAULT_STRIP_MIN_DURATION_SEC, allow_inf_nan=False)
-    use_inaudible_opt: bool | None = Field(
-        default=None, description="Accepted and ignored (API compatibility)."
-    )
 
 
 class FadeJoinsPayload(BaseModel):

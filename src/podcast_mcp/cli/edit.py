@@ -644,11 +644,6 @@ def edit_strip_silence_cmd(
         ),
     ),
     min_duration: float = typer.Option(0.5, "--min-duration"),
-    inaudible_opt: bool = typer.Option(
-        True,
-        "--inaudible-opt/--no-inaudible-opt",
-        help="Ignored for strip-silence (API compatibility only).",
-    ),
 ) -> None:
     result = _cli_submit(
         project,
@@ -658,7 +653,6 @@ def edit_strip_silence_cmd(
             "speaker": speaker,
             "over_voice_floor_db": over_voice_floor_db,
             "min_duration_sec": min_duration,
-            "use_inaudible_opt": inaudible_opt,
         },
     )
     typer.echo(json.dumps(result, indent=2))
