@@ -143,7 +143,7 @@ Dialogs launched from Home are listed in section 7: DLG-MCP, DLG-MODELS, DLG-HEL
 
 ## 6. Inspector (per selection type)
 
-`Selection` (`types/project.ts`) kinds map through `inspector/selectionSurface.tsx` to bodies. Desktop shows `Inspector` in the right column, tablet in a column or `BottomSheet`, phone in the compact inspector sheet (peek, half, full detents, `inspector/InspectorPeek.tsx`). The footer is `ui/InspectorSeekFooter*.tsx`.
+`Selection` (`types/project.ts`) kinds map through `inspector/selectionSurface.tsx` to bodies. Desktop shows `Inspector` in the right column, tablet in a column or `BottomSheet`, phone in the Inspector sheet (`system/InspectorSheet.tsx`, phone form: dock, half and full detents, the dock being the phone Action dock; the peek strip is retired). The footer is `ui/InspectorSeekFooter*.tsx`.
 
 | ID | Surface | Reach | Files | Story | View split | Purpose |
 |---|---|---|---|---|---|---|
@@ -159,8 +159,8 @@ Dialogs launched from Home are listed in section 7: DLG-MCP, DLG-MODELS, DLG-HEL
 | INS-RANGE | Exact range selection: Range actions in the sheet | Make a timeline or text range | `timeline/RangeActions.tsx` via `inspector/selectionSurface.tsx` | NONE | Store | See CMP-RANGE-ACTIONS |
 | INS-ENVELOPE | Volume envelope workspace (track) and point editor (Time, Value, Apply, conflicts, saving) | Track inspector > Edit volume envelope; click a point | `inspector/views/EnvelopeWorkspace.tsx`, `inspector/views/EnvelopeWorkspaceView.tsx` | `inspector/views/EnvelopeWorkspaceView.stories.tsx` (Empty, FirstPoint, Phone, CoincidentPoints, Conflict, Saving, ReadOnly, EnlargedTextShortLandscape) | View | Gain automation with exact values |
 | INS-BLEED | Automatic reduction (bleed attenuation) inspector | Click a bleed region | `inspector/views/BleedAttenuationInspector.tsx` | `inspector/views/BleedAttenuationInspector.stories.tsx` (PartialSavedChoice, StaleTarget, SavedWithUndo, DisabledLatePlan, UnavailableEvidence, ChangedRecording, Loading, Empty, FailedLoad, Saving, Guest, Permission) | Props | Inspect and override auto-ducking |
-| INS-PEEK | Peek strip: summary of the selection plus Related and More commands | Phone/tablet compact inspector | `inspector/InspectorPeek.tsx`, `inspector/peekBuilders.ts`, `inspector/RelatedCommands.tsx`, `inspector/ModifierInspector.tsx` | NONE | Store | Quick actions without opening the full sheet |
-| SHEET-INSPECTOR | Inspector bottom sheet (tablet and phone) with detents | Select anything on tablet or phone | `layout/useSelectionSheet.tsx`, `inspector/SelectionSheetBody.tsx`, `ui/BottomSheet.tsx` | `ui/BottomSheet.stories.tsx` (Default, DismissOutside, Untitled, ControlledResizeWithNativeControls, InspectorEnlargedTextShortLandscape); `layout/MobileShellView.stories.tsx` OpenInspector | Props | Selection details in a sheet |
+| INS-PEEK | Phone Action dock, the Inspector sheet's dock detent: the selection's name first (a word, range or suggestion shows it only when its verbs leave room), then its verbs and More, with the primary and Clear at the end; with nothing selected, the playhead verbs. The peek strip is retired and this dock replaces it | Edit stage on a phone when the frame is not folded (on a folded frame the same verbs are in the Tools sheet) | `stage/edit/EditActionBar.tsx` (dock form), `system/ActionBar.tsx`, `system/dockLayout.ts`, `system/InspectorSheet.tsx` | `system/ActionBar.stories.tsx` (PhoneDock, PhoneDock390, PhoneDockClip, PhoneDockWords, PhoneDockSuggestion, PhoneDockPlayhead, PhoneDockPlayhead390, PhoneDockEnvelopePoint, PhoneDockChapter, PhoneDockSocial); `system/InspectorSheet.stories.tsx` PhoneDock | Props | Quick actions without opening the full sheet |
+| SHEET-INSPECTOR | Inspector: a card beside the selection on desktop and tablet; on a phone, a sheet with dock, half and full detents (SHEET-PHONE-INSPECTOR); a full-screen takeover with Done on a frame too short for either | Inspect in the Action bar, the I key, or a double-click on a clip (selecting alone never opens it) | `system/InspectorSheet.tsx`, `system/inspectorSheetMath.ts`, `stage/edit/InspectorHost.tsx`, `inspector/SelectionSheetBody.tsx` | `system/InspectorSheet.stories.tsx` (DesktopCard, TabletCard, LongContent, PhoneDock, PhoneHalf, PhoneFull); `stage/edit/EditWorkspace.stories.tsx` (InspectorOnClip, InspectorPhone) | Props | Selection details in a sheet |
 | CMP-SEEK-FOOTER | Inspector footer: Seek, Play, Join A/B, Current/Suggested/A-B preview, Skip | Bottom of modifier inspectors | `ui/InspectorSeekFooter.tsx`, `ui/InspectorSeekFooterView.tsx` | `ui/InspectorSeekFooterView.stories.tsx` (Default, JoinButtons, SeekOnly, PreviewModes, SkipUnavailable, PhoneWidth) | View | Audition before committing |
 
 ---
@@ -190,20 +190,20 @@ Modal primitives: `ui/Dialog.tsx` (`ui/Dialog.stories.tsx` Default, Danger), `ui
 
 ---
 
-## 8. Phone shell (`layout/MobileShell.tsx`, `layout/MobileShellView.tsx`)
+## 8. Phone shell (`stage/frame/StageFrameView.tsx`, `stage/edit/PhoneEditSurfaceView.tsx`)
 
-Bottom nav `navigation "Primary"` with four toggle buttons: Listen, Timeline, Text, More. Mobile mode lives in the store (`mobileMode`, `view.setMobileMode`).
+The phone is the stage frame: app header, stage body, Player and the bottom tab bar (`navigation "Stages"`: Record, Prepare, Edit, Review, Deliver). The Listen / Timeline / Text / More nav is gone (#2292). Timeline and Text are the Edit stage's two surfaces, picked by the Edit surface switch (`group "Edit surface"`: Timeline, Script; `editSurface` in the store).
 
 | ID | Surface | Reach | Files | Story | View split | Purpose |
 |---|---|---|---|---|---|---|
 | SCR-PHONE-LISTEN | Retired in #2292 (the stage shell replaced it): Listen: ListenHero (menu, transport, large play/skip ±, timecode, scrubber), status chips (pending edits, stale mix, pipeline, model download), comment list ("Open all"), comment dock | Phone nav > Listen (default) | `layout/MobileShell.tsx` (ListenMode), `layout/ListenHero.tsx`, `layout/ListenPlayhead.tsx`, `layout/listenSeek.ts`, `layout/ListenCommentComposer.tsx` | `layout/ListenHero.stories.tsx` (Default, Playing); `layout/MobileShellView.stories.tsx` Phone360 | Partial View (hero yes; body is Store) | Passive review: listen and comment |
-| SCR-PHONE-TIMELINE | Timeline: fixed-playhead timeline with headers, tool rail beneath, selection sheet | Phone nav > Timeline | `layout/MobileShell.tsx`, `timeline/TimelineView.tsx` (`fixedPlayhead`), `timeline/useFixedPlayheadScroll.ts` | `layout/MobileShellView.stories.tsx` Timeline | Partial | Direct editing on phone |
-| SCR-PHONE-TEXT | Text: TranscriptPanel full screen | Phone nav > Text | `layout/MobileShell.tsx`, `panels/TranscriptPanel.tsx` | `layout/MobileShellView.stories.tsx` Text | Partial | Edit by text on phone |
+| SCR-PHONE-TIMELINE | Edit stage, Timeline surface on a phone: the Edit bar (Timeline and Script switch, overview strip, Mix), lanes with the 56 px avatar column and a fixed playhead, the view controls floating over the lanes, the Action dock below | Stage tab Edit, then Timeline in the Edit surface switch | `stage/edit/PhoneEditSurfaceView.tsx`, `stage/edit/EditWorkspace.tsx`, `stage/edit/EditCornerView.tsx`, `stage/edit/TrackColumn.tsx`, `timeline/TimelineView.tsx` (`fixedPlayhead`), `timeline/useFixedPlayheadScroll.ts` | `stage/edit/EditWorkspace.stories.tsx` (PhoneTimeline, PhoneMix, PhoneUndoHint, PhoneRangeHint); `stage/frame/StageFrame.stories.tsx` PhoneTabs | Store (story hydrates) | Direct editing on phone |
+| SCR-PHONE-TEXT | Edit stage, Script surface on a phone: the Script pane full width under the Edit bar, with Find in transcript, Show cut text and Follow the playhead above the text, and the Action dock below | Stage tab Edit, then Script in the Edit surface switch | `stage/edit/PhoneEditSurfaceView.tsx`, `stage/edit/EditWorkspace.tsx`, `stage/edit/script/ScriptHost.tsx`, `system/ScriptPane.tsx` | `stage/edit/EditWorkspace.stories.tsx` PhoneScript; `stage/edit/script/ScriptHost.stories.tsx` (Phone, FixTextPhone); `system/ScriptPane.stories.tsx` (Phone, PhoneGestures) | Store (story hydrates) | Edit by text on phone |
 | SCR-PHONE-MORE | Retired in #2292 (the stage shell replaced it): More hub: command search row, Mix, Comments, History, Pipeline (● when running), Import audio / New track + empty-session hint, Layers legend, Add chapter, Gestures, home-screen hint, People | Phone nav > More | `layout/MobileShell.tsx` (MoreHub), `layout/HomeScreenHint.tsx` | `layout/MobileShellView.stories.tsx` MoreComments, MoreMix; MoreHub itself not extracted | Partial | Everything not in the three main modes |
 | SCR-PHONE-MORE-PANEL | Retired in #2292 (the stage shell replaced it): A More destination (Comments, History, Pipeline) with "← More" back | More > item | `layout/MobileShell.tsx`, panels in section 5 | `layout/MobileShellView.stories.tsx` MoreComments only | Partial | Panel on phone |
-| SHEET-PHONE-MIX | Mix sheet (title "Mix") | More > Mix | `tracks/TrackMix.tsx` | `layout/MobileShellView.stories.tsx` MoreMix; `tracks/TrackMixView.stories.tsx` | View | See CMP-TRACK-MIX |
-| SHEET-PHONE-INSPECTOR | Inspector sheet over Timeline/Text | Tap a clip, word or comment; long-press | see SHEET-INSPECTOR | `layout/MobileShellView.stories.tsx` OpenInspector | Partial | See SHEET-INSPECTOR |
-| BAN-HOME-SCREEN-HINT | "Full screen" iPhone add-to-home-screen hint | iOS Safari, More hub | `layout/HomeScreenHint.tsx` | NONE | Props | Nudge to install as a web app |
+| SHEET-PHONE-MIX | Mix sheet (title "Mix") | Edit stage on a phone: Mix in the Edit bar; on a folded frame, Tools > Mix | `tracks/TrackMix.tsx`, `tracks/TrackMixView.tsx`, `stage/edit/editSheets.tsx`, `stage/frame/SheetHost.tsx` | `tracks/TrackMixView.stories.tsx` (Phone360, NameAboveControlsAt320, ReadOnly, ManyTracks); `stage/edit/EditWorkspace.stories.tsx` PhoneMix | View | See CMP-TRACK-MIX |
+| SHEET-PHONE-INSPECTOR | Inspector sheet over the Timeline or Script: the Action dock as its first detent, then half and full, moved by a working grip (a "Sheet height" slider); on a frame too short for it, a full-screen takeover with Done | Inspect (the grip above the dock), or a second tap on the selected track's avatar | `system/InspectorSheet.tsx` (phone and takeover forms), `system/inspectorSheetMath.ts`, `stage/edit/InspectorHost.tsx` | `system/InspectorSheet.stories.tsx` (PhoneDock, PhoneHalf, PhoneFull, RangeDraftPhone); `stage/edit/EditWorkspace.stories.tsx` InspectorPhone | Props | See SHEET-INSPECTOR |
+| BAN-HOME-SCREEN-HINT | Add to Home Screen card on Home ("For full screen, tap Share, then Add to Home Screen.") with a dismiss button | Home, in a touch Safari tab not opened from the Home Screen, from the second Home visit until dismissed on that device; never inside a project | `stages/home/HomeView.tsx`, `stages/home/HomeScreen.tsx`, `utils/homeScreenHint.ts` | `stages/home/HomeView.stories.tsx` PhoneInstallHint | Props | Nudge to install as a web app |
 
 ---
 
@@ -363,7 +363,7 @@ Run the app: `uv run --extra gui podcast gui --host 127.0.0.1 --port <p> --no-op
 | MENU-CREATE | Right-click an empty lane spot or focus the timeline and press `Shift+F10`; `role=menu` named "Create at …". |
 | CMP-RANGE-ACTIONS | Drag across an empty lane, or Shift-drag a clip; `region "Range actions"`. |
 | CMP-TRACK-HEADERS | `getByRole('group',{name:'Tracks'})`; buttons `Open track details, <label>`, `Reorder track <label>`, mute and solo by `aria-label`. |
-| CMP-TRACK-MIX, SHEET-PHONE-MIX | Phone: More > Mix. |
+| CMP-TRACK-MIX, SHEET-PHONE-MIX | Phone: Edit stage, button `Mix`, dialog "Mix" (`phone.openMix` in `e2e/stageNav.ts`); on a folded frame, Tools > Mix. |
 | PNL-TRANSCRIPT, CMP-TURN, POP-SPEAKER, POP-WORD-EDIT, CMP-FINDREPLACE | R-HOST (aligned_dialogue for words). Wait for `[data-transcript-word]`. Speaker: button "Change speaker <name>". Fix text: click a word and press F2 or Enter, field "Fix text". Find: command `Find and replace transcript` (region "Find and replace transcript"). Phone: nav > Text. |
 | CMP-WORDBAR | Select one word, region "Word timing" in the inspector (see `e2e/wordbarFlow.ts`). |
 | CMP-EDITBOUNDARY, DLG-PRECISION | After a cut, boundary mark in the transcript; precision button opens dialog "Precision boundary" (see `e2e/edit-boundary-precision.spec.ts`, `e2e/boundaryFixture.ts`). |
@@ -384,13 +384,13 @@ Run the app: `uv run --extra gui podcast gui --host 127.0.0.1 --port <p> --no-op
 | DLG-ASK-CONFIRM | Remove track: select a track, press Delete, or Track inspector > Remove; dialog title "Remove the <label> track?". Touch blade: phone, Blade tool, tap lane. Bulk review: Impact > `Approve all (n)`. |
 | DLG-ASK-TEXT | Menu > `Open project…` when the OS file picker is unavailable (mock `pickEpisodeProject` to `{unavailable:true}`). |
 | DLG-RECORD | R-HOST; Menu > `Record room…`; dialog "Record room". |
-| SCR-PHONE-LISTEN/TIMELINE/TEXT/MORE | R-HOST at 390x844; `navigation "Primary"` buttons `Listen`, `Timeline`, `Text`, `More` (see `e2e/phoneTimeline.ts`). Timeline waits for `.timeline-scroll .track-headers:not([aria-busy=true])`. |
+| SCR-PHONE-TIMELINE, SCR-PHONE-TEXT | R-HOST at 390x844 with touch; stage tab Edit, then `group "Edit surface"` button `Timeline` or `Script` (`phone.showTimeline` and `phone.showText` in `e2e/stageNav.ts`; `openPhoneTimeline` in `e2e/phoneTimeline.ts` also waits for `.timeline-scroll .track-headers:not([aria-busy=true])`). On a folded frame the switch is in the Tools sheet (`openToolsIfFolded` in `e2e/stageNav.ts`). SCR-PHONE-LISTEN and SCR-PHONE-MORE are retired: `phone.showListen` goes to Review and `phone.openMore` opens the Project menu. |
 | SCR-GUEST-* | R-GUEST for each role at 1440x900 and 390x844. Offline: block `**/api/review/**` after a first load so the cached snapshot path runs (`e2e/offlineQueue.ts`, `e2e/networkOutage.ts`). Version notice: bump the project from the host while the guest is open. |
 | BAN-FOLLOW | Two pages (host + guest); click the other person's avatar in `group "People in session"`; see `e2e/presence-follow.spec.ts`. |
 | SCR-REC-* | R-REC. Guest: heading "Join the recording"; buttons `Allow microphone`, checkbox "I am wearing headphones", `Accept`, `Decline`. Producer: heading "Producer (not recorded)". Declined: click `Decline` after the host starts. Full: open more guests than the room cap. Access ended: host ends access or closes invite. In-room: host clicks `Start`. |
 | TOAST-MAIN | Do any edit (for example nudge a fade) and read the toast; Undo button inside. |
 | BAN-LOADFAIL | Fail `/api/transcript` or `/api/history` once. |
-| BAN-HOME-SCREEN-HINT | Emulate iOS Safari UA in a browser context, More hub. |
+| BAN-HOME-SCREEN-HINT | Home with a touch context whose init script sets `navigator.standalone` to false and `sharecut.homeVisits` to 1 in localStorage (see `e2e/home-loading-shape.spec.ts`); card text "then Add to Home Screen.", button "Dismiss: Add to Home Screen hint". |
 
 ---
 
@@ -422,16 +422,17 @@ Run the app: `uv run --extra gui podcast gui --host 127.0.0.1 --port <p> --no-op
 | PNL-HISTORY, PNL-IMPACT, PNL-TIGHTEN, PNL-PIPELINE, DLG-STEP-PARAMS | no | All store-bound; no View split |
 | INS-CLIP | yes | Multi-select no |
 | INS-ENVELOPE, INS-BLEED | yes | |
-| INS-EMPTY, INS-PENDING, INS-APPLIED, INS-TRACK, INS-CHAPTER, INS-SOCIAL, INS-COMMENT, INS-WORD, INS-RANGE, INS-PEEK | no | |
+| INS-EMPTY, INS-PENDING, INS-APPLIED, INS-TRACK, INS-CHAPTER, INS-SOCIAL, INS-COMMENT, INS-WORD, INS-RANGE | no | |
 | SHEET-INSPECTOR, CMP-SEEK-FOOTER | yes | |
+| INS-PEEK | yes | Phone Action dock: `System/ActionBar` PhoneDock, PhoneDockClip, PhoneDockWords, PhoneDockSuggestion and PhoneDockPlayhead |
 | DLG-EXPORT, DLG-BOUNCE, DLG-SHARE, DLG-MCP, DLG-SPLIT, DLG-PALETTE, DLG-ASK-CONFIRM, DLG-ASK-TEXT | yes | |
 | DLG-HELP, DLG-WHISPER, DLG-RECORD | no | |
 | DLG-MODELS | yes | `Stages/Settings/ModelsSheet` |
 | DLG-MODEL-GATE | partial | Embedded in Export/Split stories only |
-| SCR-PHONE-LISTEN | partial | Hero yes; body no |
-| SCR-PHONE-TIMELINE, -TEXT, -MORE, -MORE-PANEL | partial | Shell views with fixtures |
+| SCR-PHONE-LISTEN, SCR-PHONE-MORE, SCR-PHONE-MORE-PANEL | n/a | Retired in #2292 |
+| SCR-PHONE-TIMELINE, SCR-PHONE-TEXT | yes | `Stages/Edit/Workspace` PhoneTimeline and PhoneScript; `Stages/Edit/Frame` PhoneTabs |
 | SHEET-PHONE-MIX | yes | |
-| BAN-HOME-SCREEN-HINT | no | |
+| BAN-HOME-SCREEN-HINT | yes | `Stages/Home/Home` PhoneInstallHint |
 | SCR-GUEST-VIEWER/COMMENTER/EDITOR/MOBILE | partial | Shell chrome and role toggles only; no role banner story |
 | SCR-GUEST-LINK-INVALID | yes | ErrorScreen |
 | SCR-GUEST-OFFLINE, BAN-GUEST-ATTENTION, BAN-FOLLOW | yes | |
@@ -461,7 +462,7 @@ Tally of the 154 non-interaction items, counted from the Story columns: 75 yes, 
 9. **INS-PENDING** (core review action) and **INS-TRACK**, **INS-WORD**, **INS-COMMENT**, **INS-APPLIED**, **INS-CHAPTER**, **INS-SOCIAL**, **INS-EMPTY**. All need store hydration only.
 10. **PNL-IMPACT, PNL-TIGHTEN, PNL-HISTORY, PNL-COMMENTS** as full panels (each has empty, populated, busy, error, guest variants; Comments has the guest name step).
 11. **PNL-PIPELINE and DLG-STEP-PARAMS, DLG-WHISPER**. Largest panel (1435 lines); needs a pipeline-config fixture and a split.
-12. **SCR-PHONE-MORE and SCR-PHONE-LISTEN bodies.** Extract `MoreHub` as a View (it is already a separate function in `MobileShell.tsx`), add Listen body stories with chips and comments list, guest variant.
+12. **SCR-PHONE-MORE and SCR-PHONE-LISTEN bodies**: retired in #2292 (the stage shell has no More hub or Listen mode); nothing to story.
 13. **MENU-MAIN and MENU-VIEW as real menus.** Story with Menu open for host, guest, collapsed (tablet/phone) and menu-only (Listen).
 14. **MENU-CREATE, POP-CHOOSER, CMP-RANGE-ACTIONS** (touch-first, core editing) with phone frames.
 15. **SCR-GUEST role banners and GuestVersionNotice, LoadFailureBanner, BAN-GUEST-ROLE**: one story file `Templates/GuestBanners` covering Viewer, Commenter, Editor, version notice, load failure.
