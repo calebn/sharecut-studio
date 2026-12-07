@@ -183,7 +183,7 @@ export function SavePopover({
             </p>
           ))
         : null}
-      <InlineError message={error} origin="state" />
+      <InlineError message={error} origin="action" />
       {action || onDownload ? (
         <div className="sys-save-popover-actions">
           {action ? (
