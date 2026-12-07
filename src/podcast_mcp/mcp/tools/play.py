@@ -1,10 +1,17 @@
 from __future__ import annotations
 
 from mcp.server import MCPServer
+from mcp.types import AudioContent, TextContent
 
 from podcast_mcp.mcp.serialize import to_json
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.document import EditService, PlayRequest, PlayService
+from podcast_mcp.services.document import (
+    EditService,
+    PlayRequest,
+    PlayService,
+    extract_bounded_audio_clip,
+    to_mcp_audio_content,
+)
 
 
 def play_audio_tool(
@@ -170,7 +177,9 @@ def audition_context_tool(
     detail: str = "summary",
     fresh: bool = False,
     compare_edit_id: str | None = None,
-) -> str:
+    include_audio: bool = False,
+    boost_db: float = 0.0,
+) -> str | list[TextContent | AudioContent]:
     """Caption each dialogue track in a timeline window + clip-skew / render freshness.
 
     ``detail``: ``summary`` (default) includes comments, active effects, edits, and
@@ -188,19 +197,33 @@ def audition_context_tool(
     (``analyze_prosody`` step); ``status`` is ``missing``/``stale`` with a hint
     when no fresh profile is cached yet, or ``unavailable`` (redacted ``error``)
     when the cache cannot be read. Top-level ``prosody_notes`` has up to
-    8 one-line summaries. Times are timeline (session) seconds. Does not play audio.
+    8 one-line summaries. Set ``include_audio=true`` (host-only, window ``<= 6.0 s``) to
+    attach a bounded 16 kHz mono WAV MCP ``AudioContent`` clip (optionally gained by
+    ``boost_db`` in ``[-24, +24]`` dB with peak-safe ceiling protection). Times are timeline
+    (session) seconds. Does not play audio.
     """
     ws = ProjectWorkspace.open(project_path)
-    return to_json(
-        PlayService(ws).audition_context(
-            start_sec,
-            end_sec,
-            skew_warn_sec=skew_warn_sec,
-            detail=detail,
-            fresh=fresh,
-            compare_edit_id=compare_edit_id,
-        ),
+    report = PlayService(ws).audition_context(
+        start_sec,
+        end_sec,
+        skew_warn_sec=skew_warn_sec,
+        detail=detail,
+        fresh=fresh,
+        compare_edit_id=compare_edit_id,
     )
+    if not include_audio:
+        return to_json(report)
+    clip = extract_bounded_audio_clip(
+        ws,
+        start_sec,
+        end_sec,
+        timebase="timeline",
+        boost_db=boost_db,
+        clamp_duration=False,
+    )
+    payload = dict(report)
+    payload["audio_clip"] = clip.summary()
+    return [TextContent(type="text", text=to_json(payload)), to_mcp_audio_content(clip)]
 
 
 def play_ab_tool(

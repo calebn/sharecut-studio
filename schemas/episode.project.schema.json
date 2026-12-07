@@ -5,7 +5,7 @@
   "type": "object",
   "required": ["version", "meta", "timeline", "editorial", "transcripts", "mix", "render"],
   "properties": {
-    "version": { "const": "2.10" },
+    "version": { "const": "2.11" },
     "meta": { "$ref": "#/$defs/ProjectMeta" },
     "sources": { "type": "array", "items": { "$ref": "#/$defs/SourceRecording" } },
     "timeline": { "$ref": "#/$defs/TimelineSection" },
@@ -821,6 +821,15 @@
             { "type": "null" }
           ],
           "default": null
+        },
+        "triage_rationale": {
+          "type": ["string", "null"],
+          "default": null
+        },
+        "triage_source": {
+          "type": ["string", "null"],
+          "enum": ["agent", "human", null],
+          "default": null
         }
       }
     },
@@ -1240,6 +1249,15 @@
         },
         "envelope_proposal": {
           "anyOf": [{ "$ref": "#/$defs/EnvelopeProposal" }, { "type": "null" }],
+          "default": null
+        },
+        "triage_rationale": {
+          "type": ["string", "null"],
+          "default": null
+        },
+        "triage_source": {
+          "type": ["string", "null"],
+          "enum": ["agent", "human", null],
           "default": null
         }
       }

@@ -47,7 +47,8 @@ catches the clipped entry, with or without the aligner model installed.
 
 | Tool | When |
 |------|------|
-| `audition_context_tool` | **Your ears.** Every applied join, every window before sign-off, and before play when diagnosing overlap / desync — per-track captions, stem freshness, typed `hypotheses[]` (`speech_crosses_cut`, `echo_risk`, hum, clipping), `suggested_listen[]` |
+| `audition_context_tool` | **Your ears.** Every applied join, every window before sign-off, and before play when diagnosing overlap / desync — per-track captions, stem freshness, typed `hypotheses[]` (`speech_crosses_cut`, `echo_risk`, hum, clipping), `suggested_listen[]`. Pass host-only `include_audio=true` (window `<= 6.0 s`, optional peak-safe `boost_db` in `[-24, +24]` dB) to attach a bounded 16 kHz mono WAV MCP `AudioContent` clip alongside the JSON report |
+| `triage_review_queue_tool` / `resolve_triage_item_tool` | Single-call ranked review bundle across pending edits, `deferred_queue`, and `low_confidence` words (with cross-track audible + suppressed bleed captions, `LevelProfile` `floor_margin_db`, Whisper/speaker/prosody evidence, and opt-in bounded `AudioContent` clips) plus History-safe auditable agent pre-resolution (`triage_rationale`, `triage_source`) that preserves `speech_crosses_cut` safety gates |
 | `play_transcript_query_tool` | User names a topic or phrase — *"play where they talk about family"* |
 | `search_transcript_tool` | Preview matches before playing (multiple hits) |
 | `play_audio_tool` | Explicit time range or after you already have start/end |

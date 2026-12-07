@@ -132,18 +132,26 @@ def hold_unsure_actions(
     return [item.edit_id for item in held]
 
 
+def is_agent_triage_cleared(edit: EditDecision) -> bool:
+    """True when an agent pre-resolved an unsure-word hold with an auditable rationale."""
+    return edit.triage_source == "agent" and bool((edit.triage_rationale or "").strip())
+
+
 def hold_unsure_cuts(
     project: EpisodeProject, ids: list[str], threshold: float, held: list[HeldEdit]
 ) -> list[str]:
     """``ids`` without the pending cuts that cover an unsure word; those are added to ``held``.
 
     Decided on ``project`` as it is now, never from a client's list: a stale client that
-    thinks a cut is clean still has it held. Held cuts keep their order in ``ids``.
+    thinks a cut is clean still has it held. Pending cuts pre-resolved by an agent with an
+    auditable ``triage_rationale`` and ``triage_source == "agent"`` clear this hold;
+    ``speech_crosses_cut`` and other acoustic safety gates still apply unchanged. Held cuts
+    keep their order in ``ids``.
     """
     wanted = set(ids)
     pending = [e for e in project.edit_decisions if e.id in wanted and not e.applied]
     found = unsure_words_by_edit(project, pending, threshold)
-    unsure = {e.id: e for e in pending if found[e.id]}
+    unsure = {e.id: e for e in pending if found[e.id] and not is_agent_triage_cleared(e)}
     held.extend(
         HeldEdit(i, cut_label(project, unsure[i]), UNSURE_WORD_REASON)
         for i in dict.fromkeys(ids)

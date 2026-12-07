@@ -84,6 +84,8 @@ class AppliedEditWire(TypedDict):
     cut_confidence: float | None
     params: dict[str, Any]
     restore: RestoreStateWire
+    triage_rationale: NotRequired[str | None]
+    triage_source: NotRequired[Literal["agent", "human"] | None]
 
 
 class AppliedEditsWithRestore(TypedDict):
@@ -188,3 +190,5 @@ class SuggestedEdit(TypedDict):
     chapter_proposal: dict[str, Any] | None
     ducking_proposal: dict[str, Any] | None
     envelope_proposal: dict[str, Any] | None
+    triage_rationale: NotRequired[str | None]
+    triage_source: NotRequired[Literal["agent", "human"] | None]

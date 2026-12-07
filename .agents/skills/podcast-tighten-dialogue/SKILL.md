@@ -132,6 +132,7 @@ returns the same hits, under the same ids, each run. An Ask thread
      `play_pending_preview_tool` (Suggested / Current / A/B). `list_edit_decisions_tool` and `podcast edit list` rows carry `kind`,
      `sound_kind`, `label` and `suggested_action`, like `propose_edits` rows; group by `kind`, not the reason prefix.
    Entries with `review_required: true` need `approve_edits_tool` before render.
+   Use `triage_review_queue_tool` to review `possible_word`, `unsure_word`, `filler:acoustic`, `repetition`, and `restart` holds in one ranked call (with cross-track audible + suppressed bleed captions, `LevelProfile` `floor_margin_db`, and opt-in bounded `AudioContent` clips). Clear corroborated false positives via `resolve_triage_item_tool` (`triage_rationale`, `triage_source="agent"`); `speech_crosses_cut` holds are never bypassed without explicit human override.
 5. Approve **per hit** (`approve_edits_tool` with ids) after the user hears it.
    When the user asks to apply the suggested actions, call
    `propose_edits`, read each edit's `label` and `suggested_action` (cut,

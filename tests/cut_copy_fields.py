@@ -10,7 +10,8 @@ from __future__ import annotations
 SHARED_FIELDS: dict[str, str] = {
     "AppliedEditRecord": (
         "applied_at boundary_mode crossfade_ms cut_confidence decision_ids id inverse operation "
-        "params reason source_end source_start timeline_end timeline_start track_ids"
+        "params reason source_end source_start timeline_end timeline_start track_ids "
+        "triage_rationale triage_source"
     ),
     "AnchorBefore": ("chapter comment end id index kind post_end post_start start"),
     "BalanceBasis": ("digest measured_lufs speech_gated"),

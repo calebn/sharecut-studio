@@ -1,5 +1,5 @@
 {
-  "version": "2.10",
+  "version": "2.11",
   "meta": {
     "name": "join_continuity",
     "workspace_dir": ".",

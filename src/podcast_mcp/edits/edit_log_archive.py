@@ -55,6 +55,8 @@ def archive_decision(
         cut_confidence=decision.cut_confidence,
         params=params or {},
         inverse=inverse,
+        triage_rationale=decision.triage_rationale,
+        triage_source=decision.triage_source,
     )
     project.editorial.edit_log.append(record)
     return record

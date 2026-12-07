@@ -70,10 +70,10 @@ def test_only_expected_premix_keys_are_optional():
         "size_bytes",
         "rebuilding_until",
     }
+    assert set(AppliedEditWire.__optional_keys__) == {"triage_rationale", "triage_source"}
+    assert set(SuggestedEdit.__optional_keys__) == {"triage_rationale", "triage_source"}
     for td in (
         TrackRenderStatus,
-        AppliedEditWire,
-        SuggestedEdit,
         ImpactSegment,
         RenderStatusReport,
     ):

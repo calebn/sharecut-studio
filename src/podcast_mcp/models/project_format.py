@@ -13,9 +13,15 @@ from podcast_mcp.util.atomic_file import atomic_write
 from podcast_mcp.util.coded_error import CodedValueError
 
 if TYPE_CHECKING:
-    from podcast_mcp.models.episode import TimelineSection, Track, TranscriptWord
+    from podcast_mcp.models.episode import (
+        AppliedEditRecord,
+        EditDecision,
+        TimelineSection,
+        Track,
+        TranscriptWord,
+    )
 
-SUPPORTED_PROJECT_VERSION = "2.10"
+SUPPORTED_PROJECT_VERSION = "2.11"
 
 Step = Callable[[dict[str, Any]], None]
 
@@ -73,6 +79,10 @@ def _add_transcript_word_segment_confidence(data: dict[str, Any]) -> None:
     """2.9 to 2.10: segment_avg_logprob/no_speech_prob/compression_ratio are optional on words."""
 
 
+def _add_edit_triage_metadata(data: dict[str, Any]) -> None:
+    """2.10 to 2.11: triage_rationale and triage_source are optional on edits and edit_log."""
+
+
 # One entry per released format: the version it moves to, and the edit that moves a document
 # there. Shared by `podcast episode upgrade` and the in-memory migration in `load_project`.
 STEPS: dict[str, tuple[str, Step]] = {
@@ -86,6 +96,7 @@ STEPS: dict[str, tuple[str, Step]] = {
     "2.7": ("2.8", _add_pending_op_proposals),
     "2.8": ("2.9", _add_room_tone_extract_intent),
     "2.9": ("2.10", _add_transcript_word_segment_confidence),
+    "2.10": ("2.11", _add_edit_triage_metadata),
 }
 
 
@@ -380,6 +391,17 @@ def serialize_transcript_word(
         data.pop("segment_no_speech_prob", None)
     if word.segment_compression_ratio is None:
         data.pop("segment_compression_ratio", None)
+    return data
+
+
+def serialize_edit_triage(
+    record: EditDecision | AppliedEditRecord, handler: SerializerFunctionWrapHandler
+) -> dict[str, Any]:
+    data: dict[str, Any] = handler(record)
+    if record.triage_rationale is None:
+        data.pop("triage_rationale", None)
+    if record.triage_source is None:
+        data.pop("triage_source", None)
     return data
 
 

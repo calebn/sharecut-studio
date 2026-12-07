@@ -23,6 +23,16 @@ if TYPE_CHECKING:
         queue_room_tone_pools,
         warm_in_background,
     )
+    from podcast_mcp.services.document.audio_clip import (
+        DEFAULT_AUDIO_CLIP_SR,
+        MAX_AUDIO_CLIP_BYTES,
+        MAX_AUDIO_CLIP_SEC,
+        MAX_BOOST_DB,
+        MIN_BOOST_DB,
+        BoundedAudioClip,
+        extract_bounded_audio_clip,
+        to_mcp_audio_content,
+    )
     from podcast_mcp.services.document.bleed_inspection import ClipBleedInspection
     from podcast_mcp.services.document.boundary import (
         BoundaryAudition,
@@ -170,6 +180,10 @@ if TYPE_CHECKING:
         RETAKE_CLASSES,
         score_retake_census,
     )
+    from podcast_mcp.services.document.review_triage import (
+        MAX_TRIAGE_AUDIO_CLIPS,
+        ReviewTriageService,
+    )
     from podcast_mcp.services.document.roll_join_results import (
         RollAppliedResult,
         RollUnchangedResult,
@@ -270,10 +284,16 @@ if TYPE_CHECKING:
 __all__ = [
     "APPROVE_POOL_WAIT_SEC",
     "CLIPS_DIRNAME",
+    "DEFAULT_AUDIO_CLIP_SR",
     "DEFAULT_LIMIT",
     "HISTORY_RERENDER_ERRORS",
     "LISTEN_DIRNAME",
+    "MAX_AUDIO_CLIP_BYTES",
+    "MAX_AUDIO_CLIP_SEC",
+    "MAX_BOOST_DB",
+    "MAX_TRIAGE_AUDIO_CLIPS",
     "MEASURING_RETRY_AFTER_SEC",
+    "MIN_BOOST_DB",
     "PENDING_PREVIEW_PAD_DEFAULT_SEC",
     "PENDING_PREVIEW_PAD_MAX_SEC",
     "PENDING_PREVIEW_PAD_MIN_SEC",
@@ -301,6 +321,7 @@ __all__ = [
     "BoundaryContext",
     "BoundaryEdit",
     "BoundaryTarget",
+    "BoundedAudioClip",
     "CleanupAnalysisReport",
     "ClipBleedInspection",
     "ClipGeometry",
@@ -375,6 +396,7 @@ __all__ = [
     "RevertConflict",
     "RevertPlanned",
     "RevertRestored",
+    "ReviewTriageService",
     "RollAppliedResult",
     "RollBoundaryTarget",
     "RollUnchangedResult",
@@ -433,6 +455,7 @@ __all__ = [
     "cross_process_lease",
     "describe_fields",
     "drain_approval_warm",
+    "extract_bounded_audio_clip",
     "insert_saved_segment",
     "map_pending_edits_to_timeline",
     "parse_range",
@@ -451,6 +474,7 @@ __all__ = [
     "score_golden_ear",
     "score_retake_census",
     "submit_kit_apply",
+    "to_mcp_audio_content",
     "update_saved_segment",
     "warm_in_background",
     "warm_level_profile",
@@ -460,6 +484,16 @@ __all__ = [
 _MODULE_BY_NAME = {
     "AlignAcceptService": "align_accept",
     "AnalysisService": "analysis",
+    "DEFAULT_AUDIO_CLIP_SR": "audio_clip",
+    "MAX_AUDIO_CLIP_BYTES": "audio_clip",
+    "MAX_AUDIO_CLIP_SEC": "audio_clip",
+    "MAX_BOOST_DB": "audio_clip",
+    "MIN_BOOST_DB": "audio_clip",
+    "BoundedAudioClip": "audio_clip",
+    "extract_bounded_audio_clip": "audio_clip",
+    "to_mcp_audio_content": "audio_clip",
+    "MAX_TRIAGE_AUDIO_CLIPS": "review_triage",
+    "ReviewTriageService": "review_triage",
     "AudioDiagnosticsReport": "analysis_report_results",
     "AuditionContextReport": "play_compose_results",
     "CleanupAnalysisReport": "analysis_report_results",

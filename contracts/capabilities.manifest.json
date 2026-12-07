@@ -2799,7 +2799,9 @@
           "revert_applied_edit_tool",
           "edit_impact_report_tool",
           "propose_edits",
-          "apply_edits"
+          "apply_edits",
+          "triage_review_queue_tool",
+          "resolve_triage_item_tool"
         ],
         "cli": [
           "podcast edit",
