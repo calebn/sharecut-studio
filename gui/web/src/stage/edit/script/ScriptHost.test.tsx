@@ -347,9 +347,7 @@ describe("ScriptHost selection", () => {
 
   it("seeks to the turn when its time is pressed", async () => {
     render(<ScriptHost />);
-    await userEvent.click(
-      screen.getByRole("button", { name: "Play from 0:14" }),
-    );
+    await userEvent.click(screen.getByRole("button", { name: "Go to 0:14" }));
     expect(seekTransport).toHaveBeenCalled();
   });
 });

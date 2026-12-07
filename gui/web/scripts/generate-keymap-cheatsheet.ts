@@ -30,7 +30,7 @@ const WHEN_HINTS: Record<string, string> = {
   always: "Always (when not typing in a field or on a focused Scrub field)",
   layoutShell:
     "Desktop or tablet shell (when not typing in a field or on a focused Scrub field)",
-  editorFocused: "Timeline or transcript focused",
+  editorFocused: "Timeline or Script focused",
   timelineFocused: "Timeline focused",
   canSuggestStructural: "Structural edits allowed",
   hasProject: "Project loaded",

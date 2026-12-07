@@ -212,7 +212,7 @@ describe("ScriptHost Space", () => {
       "a margin time",
       () =>
         screen.getAllByRole("button", {
-          name: /^Play from /,
+          name: /^Go to /,
         })[0] as HTMLElement,
     ],
     [

@@ -173,7 +173,7 @@ describe("ScriptPane mouse drag", () => {
     const turns = patchWords(SCRIPT_TURNS, spanPatch(2, 4, { mark: CUT }));
     const { onSelectionStart } = setup({ turns, onSeekTurn: vi.fn() });
     drag(screen.getByRole("button", { name: /^Cut, / }), 2, 8);
-    drag(screen.getByRole("button", { name: "Play from 12:04" }), 0, 8);
+    drag(screen.getByRole("button", { name: "Go to 12:04" }), 0, 8);
     expect(onSelectionStart).not.toHaveBeenCalled();
   });
 
@@ -931,7 +931,7 @@ describe("ScriptPane touch tap snap", () => {
   it("a tap on the time button or the speaker row takes nothing", () => {
     const onSeekTurn = vi.fn();
     const { onSelect, onSeek, body } = setup({ onSeekTurn });
-    tapAt(screen.getByRole("button", { name: "Play from 12:04" }), GAP);
+    tapAt(screen.getByRole("button", { name: "Go to 12:04" }), GAP);
     const margin = body.querySelector<HTMLElement>(".sys-script-margin");
     if (!margin) throw new Error("no margin");
     tapAt(margin, GAP);
