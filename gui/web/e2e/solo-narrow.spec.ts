@@ -95,7 +95,7 @@ const SCENARIOS: Scenario[] = [
     narrow: false,
     badge: "badge",
     chip: "one-line",
-    fit: 7,
+    fit: 8,
   },
   {
     name: "844x390 landscape phone at 100% text",
@@ -117,10 +117,10 @@ const SCENARIOS: Scenario[] = [
     chip: "one-line",
     fit: 0,
   },
-  phone(320, 640, 32, 9),
-  phone(360, 800, 16, 7),
-  phone(360, 800, 32, 9),
-  phone(390, 844, 16, 7),
+  phone(320, 640, 32, 10),
+  phone(360, 800, 16, 8),
+  phone(360, 800, 32, 10),
+  phone(390, 844, 16, 8),
   phone(390, 844, 32, 0),
   {
     name: "914x331 landscape phone at 100% text",
@@ -227,10 +227,10 @@ test.describe("Solo state in a squeezed Player", () => {
   test.use({ viewport: { width: 1280, height: 800 } });
 
   const FIT: Record<string, number> = {
-    "30rem": 7,
-    "24rem": 8,
-    "21rem": 8,
-    "16rem": 9,
+    "30rem": 8,
+    "24rem": 9,
+    "21rem": 9,
+    "16rem": 10,
   };
   for (const width of ["30rem", "24rem", "21rem", "16rem"]) {
     test(`keeps the Solo glyph and Clear solo at ${width}`, async ({
