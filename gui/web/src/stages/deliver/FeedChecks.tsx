@@ -18,6 +18,7 @@ type Props = {
   blockOf?: (fix: Fix) => string | null;
   /** A link that can only read shows the findings without buttons. */
   readOnly?: boolean;
+  inPlace?: (fix: Fix) => boolean;
 };
 
 /** Every finding, closed by default: the readiness strip already leads with the first one. */
@@ -27,6 +28,7 @@ export function FeedChecks({
   onFix,
   blockOf,
   readOnly = false,
+  inPlace,
 }: Props) {
   if (findings.length === 0) return null;
   return (
@@ -39,7 +41,10 @@ export function FeedChecks({
       <ul className="fd-findings">
         {sortFindings(findings).map((finding, at) => {
           const glyph = GLYPH[finding.severity];
-          const fix = readOnly ? null : finding.fix;
+          const fix =
+            readOnly || (finding.fix && inPlace?.(finding.fix))
+              ? null
+              : finding.fix;
           return (
             <li
               key={`${finding.key}-${at}`}

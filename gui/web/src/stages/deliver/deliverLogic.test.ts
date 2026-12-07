@@ -30,9 +30,12 @@ import {
   restoreChapter,
   restoreClip,
   retimeChapter,
+  retitleChapter,
   reviewHandoff,
   sentenceStarts,
   snapToSentenceStart,
+  staleCauses,
+  staleTitle,
   trimClip,
   unapproveClip,
   validSelection,
@@ -936,5 +939,140 @@ describe("sentence starts", () => {
     expect(snapToSentenceStart([1, 4, 6, 8], 5.1)).toBe(6);
     expect(snapToSentenceStart([1, 4, 6, 8], 100)).toBe(8);
     expect(snapToSentenceStart([], 5.1)).toBe(5.1);
+  });
+});
+
+describe("what changed since an export", () => {
+  const wrote = exportRequest(SETTINGS, CLIPS, CHAPTERS, null, "h1", null);
+  const settings = (change: Partial<typeof SETTINGS>) => ({
+    ...wrote,
+    settings: { ...SETTINGS, ...change },
+  });
+  const clip = (change: object) => ({
+    ...wrote,
+    clips: wrote.clips.map((c) => ({ ...c, ...change })),
+  });
+  const chapters = (list: typeof CHAPTERS) => ({ ...wrote, chapters: list });
+
+  it("names each cause on its own", () => {
+    const cases: [ReturnType<typeof settings>, string][] = [
+      [settings({ formats: ["flac"] }), "settings"],
+      [settings({ loudness: "streaming" }), "settings"],
+      [{ ...wrote, namedTarget: "broadcast" }, "settings"],
+      [settings({ part: { mode: "part", start: 0, end: 60 } }), "settings"],
+      [{ ...wrote, range: { start: 1, end: 5 } }, "settings"],
+      [{ ...wrote, edits: "h2" }, "edits"],
+      [clip({ end: 40 }), "clips"],
+      [clip({ title: "Opening" }), "clips"],
+      [chapters(retitleChapter(CHAPTERS, "c2", "The mill")), "chapters"],
+      [chapters(retimeChapter(CHAPTERS, "c2", 400)), "chapters"],
+      [chapters(addChapterAt(CHAPTERS, 50, "n")), "chapters"],
+    ];
+    for (const [now, cause] of cases)
+      expect(staleCauses(wrote, now)).toEqual([cause]);
+  });
+
+  it("lists several causes in a fixed order", () => {
+    const now = {
+      ...settings({ formats: ["flac"] }),
+      edits: "h2",
+      chapters: retitleChapter(CHAPTERS, "c1", "Open"),
+      clips: clip({ end: 40 }).clips,
+    };
+    expect(staleCauses(wrote, now)).toEqual([
+      "settings",
+      "edits",
+      "chapters",
+      "clips",
+    ]);
+    expect(staleCauses(wrote, wrote)).toEqual([]);
+  });
+
+  it("agrees with coversRequest on every pair the stale tests use", () => {
+    const pairs = [
+      wrote,
+      settings({ formats: ["wav", "mp3"] }),
+      settings({ formats: ["mp3", "wav", "flac"] }),
+      settings({ loudness: "streaming" }),
+      { ...wrote, edits: undefined },
+      { ...wrote, clips: [] },
+      chapters(removeChapter(CHAPTERS, "c2")),
+      chapters([...CHAPTERS]),
+      { ...wrote, range: { start: 1, end: 6 } },
+    ];
+    for (const now of pairs)
+      expect(staleCauses(wrote, now).length === 0).toBe(
+        coversRequest(wrote, now),
+      );
+  });
+
+  it("titles a stale export the way EpisodeFile does", () => {
+    const stale = (
+      staleReason: "edits" | "other",
+      namedTarget: "broadcast" | null = null,
+    ) =>
+      ({
+        phase: "stale",
+        when: "at 10:40 AM",
+        exported: { ...wrote, namedTarget },
+        staleReason,
+      }) as const;
+    expect(staleTitle(stale("edits"), { namedFiles: true })).toBe(
+      "Export is out of date",
+    );
+    expect(staleTitle(stale("other"), { namedFiles: false })).toBe(
+      "Export is out of date",
+    );
+    expect(
+      staleTitle(stale("edits", "broadcast"), {
+        namedFiles: false,
+        loudnessChoice: null,
+      }),
+    ).toBe("Export is out of date");
+    expect(
+      staleTitle(stale("edits", "broadcast"), {
+        namedFiles: false,
+        loudnessChoice: "broadcast",
+      }),
+    ).toBe("Edited since export");
+    expect(staleTitle(stale("edits"), { namedFiles: false })).toBe(
+      "Edited since export",
+    );
+    const { namedTarget: _unset, ...bare } = wrote;
+    expect(
+      staleTitle(
+        {
+          phase: "stale",
+          when: "at 10:40 AM",
+          exported: bare,
+          staleReason: "edits",
+        },
+        { namedFiles: false, loudnessChoice: null },
+      ),
+    ).toBe("Edited since export");
+  });
+
+  it("counts a renamed Part and the host's settings check", () => {
+    const part = settings({
+      part: { mode: "part", start: 0, end: 60, name: "Intro" },
+    });
+    expect(
+      staleCauses(part, {
+        ...part,
+        settings: {
+          ...part.settings,
+          part: { mode: "part", start: 0, end: 60, name: "Opening" },
+        },
+      }),
+    ).toEqual(["settings"]);
+    expect(staleCauses(wrote, wrote, "different")).toEqual(["settings"]);
+    expect(staleCauses(wrote, wrote, "match")).toEqual([]);
+    expect(
+      staleCauses(wrote, settings({ formats: ["flac"] }), "match"),
+    ).toEqual([]);
+  });
+
+  it("does not count chapters listed in another order", () => {
+    expect(staleCauses(wrote, chapters([...CHAPTERS].reverse()))).toEqual([]);
   });
 });

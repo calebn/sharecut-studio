@@ -1,4 +1,4 @@
-import type { StatusState } from "../../system/statusText";
+import type { StatusRowState, StatusState } from "../../system/statusText";
 import type {
   Fact,
   FeedCommand,
@@ -461,16 +461,208 @@ export const FILE_LINE_STATE: Record<FileLine, StatusState> = {
 
 export function writeLine(view: FeedView, request?: WriteRequest): WriteLine {
   const line = request ?? view.file;
-  const state = readiness(view);
-  const blockers = state.kind === "open" ? state.blockers : 0;
   return {
     ...FILE_LINE[line],
     writing: line === "writing",
-    blockedReason:
-      blockers === 0
-        ? undefined
-        : `Fix ${blockers === 1 ? "the blocker" : `the ${blockers} blockers`} first.`,
+    blockedReason: writeBlockedReason(feedBlockers(view)),
   };
+}
+
+export type FeedBlocker = {
+  id: string;
+  label: string;
+  hint?: string;
+  fix: Fix | null;
+};
+
+const SHOW_COMMANDS: ReadonlySet<FeedCommand> = new Set([
+  "create_show",
+  "link_show",
+]);
+
+const capitalise = (text: string) =>
+  text.charAt(0).toUpperCase() + text.slice(1);
+
+function showBlocker(view: FeedView, access: FeedAccess): FeedBlocker {
+  const hint = !isHostFeed(access)
+    ? "The host sets it up"
+    : view.show.kind === "none"
+      ? "Set it up above"
+      : view.show.kind === "choose"
+        ? "Choose it above"
+        : undefined;
+  return {
+    id: "show",
+    label: "Your show",
+    fix: null,
+    ...(hint ? { hint } : {}),
+  };
+}
+
+function blockerOf(
+  finding: Finding,
+  view: FeedView,
+  access: FeedAccess,
+): FeedBlocker {
+  const fix = finding.fix;
+  if (fix?.kind === "command") {
+    if (fix.command === "export_episode")
+      return {
+        id: "command:export_episode",
+        label: "An MP3 or M4A export",
+        fix,
+      };
+    if (SHOW_COMMANDS.has(fix.command)) return showBlocker(view, access);
+    if (fix.command === "choose_art")
+      return { id: "command:choose_art", label: "Show artwork", fix };
+  }
+  if (finding.key === "show") return showBlocker(view, access);
+  if (fix && fix.kind !== "command") {
+    const key = fix.kind === "input" ? fix.key : fix.edit.key;
+    const field = PIN_FIELDS[key] ?? SHOW_FIELDS[key];
+    return {
+      id: `key:${key}`,
+      label: field ? capitalise(field.label) : finding.message,
+      fix,
+    };
+  }
+  return {
+    id: `message:${finding.message}`,
+    label: finding.message,
+    fix: null,
+  };
+}
+
+export function feedBlockers(
+  view: FeedView,
+  access: FeedAccess = "host",
+): FeedBlocker[] {
+  const seen = new Set<string>();
+  const out: FeedBlocker[] = [];
+  for (const finding of view.findings) {
+    if (finding.severity !== "blocker") continue;
+    const item = blockerOf(finding, view, access);
+    if (seen.has(item.id)) continue;
+    seen.add(item.id);
+    out.push(item);
+  }
+  return out;
+}
+
+export function writeBlockedReason(
+  blockers: readonly FeedBlocker[],
+): string | undefined {
+  return blockers.length === 0
+    ? undefined
+    : `${plural(blockers.length, "thing")} needed before you can write the feed file.`;
+}
+
+export function fixShownInPlace(fix: Fix, view: FeedView): boolean {
+  return (
+    fix.kind === "command" &&
+    SHOW_COMMANDS.has(fix.command) &&
+    view.show.kind !== "ready"
+  );
+}
+
+export type FeedSummaryKind =
+  | "loading"
+  | "error"
+  | "writing"
+  | "write-failed"
+  | "no-show"
+  | "choose-show"
+  | "not-written"
+  | "stale"
+  | "check"
+  | "current";
+
+export type FeedSummary = {
+  kind: FeedSummaryKind;
+  state: StatusRowState;
+  status: string;
+  needs: number;
+  notes: boolean;
+};
+
+export function feedSummary(feed: {
+  load: "loading" | "ready" | "error";
+  view: FeedView | null;
+  request?: WriteRequest;
+}): FeedSummary {
+  const { view, request } = feed;
+  if (!view)
+    return feed.load === "error"
+      ? {
+          kind: "error",
+          state: "failed",
+          status: "Could not load the listing",
+          needs: 0,
+          notes: false,
+        }
+      : {
+          kind: "loading",
+          state: "queued",
+          status: "Loading the listing",
+          needs: 0,
+          notes: false,
+        };
+  const needs = feedBlockers(view).length;
+  const base = { needs, notes: view.notesHtml !== "" };
+  const of = (
+    kind: FeedSummaryKind,
+    state: StatusRowState,
+    status: string,
+  ) => ({
+    kind,
+    state,
+    status,
+    ...base,
+  });
+  const needed = `${plural(needs, "thing")} needed before writing`;
+  if (request === "writing")
+    return of("writing", "running", "Writing the feed file");
+  if (request === "failed")
+    return of("write-failed", "failed", "Could not write the feed file");
+  if (view.show.kind === "none")
+    return of(
+      "no-show",
+      "queued",
+      "Optional · name your show once, then it fills in",
+    );
+  if (view.show.kind === "choose")
+    return of(
+      "choose-show",
+      "queued",
+      "Optional · choose which show this episode is in",
+    );
+  if (view.file === "stale")
+    return of(
+      "stale",
+      "needs-you",
+      needs > 0
+        ? `Feed file is out of date · ${needed}`
+        : "Feed file is out of date",
+    );
+  if (view.file === "none")
+    return of(
+      "not-written",
+      "queued",
+      needs > 0 ? `Optional · ${needed}` : "Ready to write the feed file",
+    );
+  if (needs > 0)
+    return of(
+      "check",
+      "needs-you",
+      `Feed file is up to date · ${needed} again`,
+    );
+  const state = readiness(view);
+  if (state.kind === "check")
+    return of("check", "needs-you", readinessTitle(state));
+  const worth = view.findings.filter((f) => f.severity === "warn").length;
+  return worth > 0
+    ? of("current", "done", `Feed file is up to date · ${worth} worth fixing`)
+    : of("current", "done", "Feed file is up to date");
 }
 
 const DATE = new Intl.DateTimeFormat("en-US", {

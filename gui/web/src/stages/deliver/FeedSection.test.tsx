@@ -1,5 +1,6 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useEffect, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { useDawStore } from "../../state/dawStore";
 import { expectNoA11yViolations } from "../../test/a11y";
@@ -19,6 +20,7 @@ import {
 } from "./feedFixture";
 import { FeedLive } from "./feedLiveStoryHost";
 import type { FeedAccess } from "./feedLogic";
+import { useFocusRecovery } from "./useFocusRecovery";
 
 function setup(
   first: FeedView = READY,
@@ -49,6 +51,20 @@ const edit = (op: "set" | "unset", key: string, value?: string | boolean) => ({
   kind: "edit",
   edit: op === "set" ? { op, key, value } : { op, key },
 });
+
+const NEEDS_EXPORT: FeedView = {
+  ...CHECKS,
+  findings: [
+    ...CHECKS.findings,
+    {
+      key: "item.enclosure.length",
+      severity: "blocker",
+      platform: "RSS",
+      message: "The feed needs an export to measure the file.",
+      fix: { kind: "command", command: "export_episode" },
+    },
+  ],
+};
 
 const title = () =>
   screen.getByRole("button", { name: "Nobody asked the river" });
@@ -283,7 +299,9 @@ describe("FeedSection", () => {
     const { user, onAction } = setup(PENDING);
     await user.click(screen.getByRole("button", { name: "XML" }));
     await user.click(screen.getByText("Checks", { exact: true }));
-    await user.click(screen.getByRole("button", { name: /^Add address:/ }));
+    await user.click(
+      screen.getByRole("button", { name: /^Add address: The feed needs/ }),
+    );
     expect(
       screen.getByRole("textbox", { name: "Edit episode hosting address" }),
     ).toHaveFocus();
@@ -418,10 +436,18 @@ describe("FeedSection", () => {
     });
   });
 
-  it("the show fix focuses the name field", async () => {
+  it("has one show entry point", async () => {
     const { user } = setup(FIRST_RUN);
-    await user.click(screen.getByRole("button", { name: "Set up your show" }));
+    expect(
+      screen.getAllByRole("heading", { name: "Set up your show" }),
+    ).toHaveLength(1);
+    screen.getByRole("button", { name: "XML" }).focus();
+    await user.tab();
     expect(screen.getByLabelText("Show name")).toHaveFocus();
+    await user.click(screen.getByText("Checks", { exact: true }));
+    expect(
+      screen.queryAllByRole("button", { name: /Set up your show/ }),
+    ).toHaveLength(0);
   });
 
   it("moves focus into the name field when New show opens", async () => {
@@ -487,9 +513,10 @@ describe("FeedSection", () => {
     const write = screen.getByRole("button", { name: "Write feed file" });
     expect(copy).toBeDisabled();
     expect(write).toBeDisabled();
-    const note = screen.getByText("Fix the blocker first.", { selector: "p" });
+    const why = "1 thing needed before you can write the feed file.";
+    const note = screen.getByText(why, { selector: "p" });
     expect(note).toBeVisible();
-    expect(copy).toHaveAccessibleDescription("Fix the blocker first.");
+    expect(copy).toHaveAccessibleDescription(why);
   });
 
   it("writes a stale file through one command", async () => {
@@ -658,14 +685,33 @@ describe("FeedSection", () => {
       });
     });
 
-    it("keeps host-only fixes disabled with the reason for an Editor", async () => {
+    it("leaves the show to the host's card for an Editor", async () => {
       const { user, onAction } = setup(FIRST_RUN, { access: "editor" });
       await user.click(screen.getByText("Checks"));
-      const create = screen.getAllByRole("button", {
-        name: /^Set up your show:/,
-      })[0];
-      expect(create).toBeDisabled();
-      expect(create).toHaveAttribute("title", "Only the host can change this.");
+      expect(
+        screen.queryAllByRole("button", { name: /^Set up your show:/ }),
+      ).toHaveLength(0);
+      expect(screen.getByText(/The show is not set up yet/)).toBeVisible();
+      expect(onAction).not.toHaveBeenCalled();
+    });
+
+    it("keeps host-only fixes disabled with the reason for an Editor", async () => {
+      const { user, onAction } = setup(NEEDS_EXPORT, { access: "editor" });
+      await user.click(screen.getByText("Checks"));
+      const run = screen.getByRole("button", {
+        name: /^Export episode: The feed needs an export/,
+      });
+      expect(run).toBeDisabled();
+      expect(run).toHaveAttribute("title", "Only the host can change this.");
+      const needs = within(
+        screen.getByRole("list", { name: "Needed for the feed file" }),
+      );
+      expect(
+        needs.queryByRole("button", {
+          name: "Export episode: An MP3 or M4A export",
+        }),
+      ).toBeNull();
+      expect(needs.getByText("Only the host can change this")).toBeVisible();
       expect(onAction).not.toHaveBeenCalled();
     });
 
@@ -912,5 +958,188 @@ describe("FeedSection", () => {
       );
       expect(screen.queryByText("ep.feed.xml")).toBeNull();
     });
+  });
+});
+
+let reload: (view: FeedView) => void = () => {};
+
+function LoadedFeed({ first }: { first: FeedView }) {
+  const [view, setView] = useState(first);
+  useEffect(() => {
+    reload = setView;
+  }, []);
+  return (
+    <FeedSection
+      view={view}
+      itemXml=""
+      onAction={vi.fn()}
+      onOpenSource={vi.fn()}
+    />
+  );
+}
+
+function Stage({ first }: { first: FeedView }) {
+  const [root, setRoot] = useState<HTMLDivElement | null>(null);
+  useFocusRecovery(root);
+  return (
+    <div ref={setRoot} tabIndex={-1} data-testid="stage">
+      <LoadedFeed first={first} />
+    </div>
+  );
+}
+
+const DESCRIBE_SHOW: FeedView["findings"][number] = {
+  key: "channel.description",
+  severity: "blocker",
+  platform: "Apple",
+  message: "Apple needs a show description.",
+  fix: { kind: "input", key: "channel.description" },
+};
+
+const without = (view: FeedView, key: string): FeedView => ({
+  ...view,
+  findings: view.findings.filter((f) => f.key !== key),
+});
+
+describe("what the feed file still needs", () => {
+  const list = () =>
+    screen.queryByRole("list", { name: "Needed for the feed file" });
+
+  it("names each thing under Write feed file, with its fix", () => {
+    setup(FIRST_RUN);
+    const needs = within(list() as HTMLElement);
+    const items = needs.getAllByRole("listitem");
+    expect(items.map((item) => item.textContent)).toEqual([
+      "Your showSet it up above",
+      "Episode hosting addressAdd address",
+    ]);
+    expect(needs.getAllByRole("button")).toHaveLength(1);
+    expect(
+      needs.getByRole("button", {
+        name: "Add address: Episode hosting address",
+      }),
+    ).toBeEnabled();
+    expect(
+      screen.getByRole("button", { name: "Write feed file" }),
+    ).toHaveAccessibleDescription(
+      "2 things needed before you can write the feed file.",
+    );
+  });
+
+  it("shows no list when nothing blocks the file", () => {
+    for (const view of [READY, STALE]) {
+      const { unmount } = setup(view);
+      expect(list()).toBeNull();
+      unmount();
+    }
+  });
+
+  it("shows a Viewer the list without buttons", () => {
+    setup(FIRST_RUN, { access: "viewer" });
+    const needs = within(list() as HTMLElement);
+    expect(needs.getAllByRole("listitem")).toHaveLength(2);
+    expect(needs.queryAllByRole("button")).toHaveLength(0);
+    expect(needs.getByText("The host sets it up")).toBeVisible();
+  });
+
+  it("opens the hosting address editor from the list", async () => {
+    const { user, onAction } = setup(FIRST_RUN);
+    await user.click(
+      screen.getByRole("button", {
+        name: "Add address: Episode hosting address",
+      }),
+    );
+    expect(
+      screen.getByRole("textbox", { name: "Edit episode hosting address" }),
+    ).toHaveFocus();
+    expect(onAction).not.toHaveBeenCalled();
+  });
+
+  it("moves focus to the next item, then to Write, when the feed reloads", () => {
+    const announce = vi.fn();
+    useDawStore.setState({ announceStatus: announce });
+    const two: FeedView = {
+      ...PENDING,
+      findings: [...PENDING.findings, DESCRIBE_SHOW],
+    };
+    render(<Stage first={two} />);
+    act(() =>
+      screen
+        .getByRole("button", { name: "Add address: Episode hosting address" })
+        .focus(),
+    );
+    const one = without(two, "item.enclosure.url");
+    act(() => reload(one));
+    expect(
+      screen.getByRole("button", {
+        name: "Describe the show: Show description",
+      }),
+    ).toHaveFocus();
+    expect(announce).not.toHaveBeenCalled();
+    act(() => reload(without(one, "channel.description")));
+    expect(
+      screen.getByRole("button", { name: "Write feed file" }),
+    ).toHaveFocus();
+    expect(announce).toHaveBeenCalledExactlyOnceWith(
+      "Ready to write the feed file.",
+      { toast: false },
+    );
+  });
+
+  it("sends focus from the last item to Write, not back up the list", () => {
+    const two: FeedView = {
+      ...PENDING,
+      findings: [...PENDING.findings, DESCRIBE_SHOW],
+    };
+    render(<Stage first={two} />);
+    const last = screen.getByRole("button", {
+      name: "Describe the show: Show description",
+    });
+    expect(last).toHaveAttribute(
+      "data-focus-then",
+      "feed:write feed:need:key:item.enclosure.url",
+    );
+    act(() => last.focus());
+    act(() =>
+      reload(
+        without(without(two, "channel.description"), "item.enclosure.url"),
+      ),
+    );
+    expect(
+      screen.getByRole("button", { name: "Write feed file" }),
+    ).toHaveFocus();
+  });
+
+  it("keeps focus in the list while Write still waits", () => {
+    const two: FeedView = {
+      ...PENDING,
+      findings: [...PENDING.findings, DESCRIBE_SHOW],
+    };
+    render(<Stage first={two} />);
+    act(() =>
+      screen
+        .getByRole("button", { name: "Describe the show: Show description" })
+        .focus(),
+    );
+    act(() => reload(without(two, "channel.description")));
+    expect(
+      screen.getByRole("button", {
+        name: "Add address: Episode hosting address",
+      }),
+    ).toHaveFocus();
+  });
+
+  it("says it is ready to write only where Write is", () => {
+    const announce = vi.fn();
+    useDawStore.setState({ announceStatus: announce });
+    const current: FeedView = {
+      ...READY,
+      file: "current",
+      findings: [...READY.findings, DESCRIBE_SHOW],
+    };
+    render(<Stage first={current} />);
+    act(() => reload({ ...current, findings: READY.findings }));
+    expect(screen.queryByRole("button", { name: /^Write/ })).toBeNull();
+    expect(announce).not.toHaveBeenCalled();
   });
 });

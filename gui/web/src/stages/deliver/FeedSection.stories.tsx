@@ -142,6 +142,9 @@ export const ShowSetupEmpty: Story = {
     await expect(
       view.getByRole("heading", { name: "Set up your show" }),
     ).toBeInTheDocument();
+    await expect(
+      view.queryAllByRole("button", { name: /Set up your show/ }),
+    ).toHaveLength(0);
     await expect(view.getByRole("button", { name: "Create" })).toBeDisabled();
     const name = view.getByLabelText("Show name");
     await userEvent.type(name, SHOW_TITLE);
@@ -174,9 +177,9 @@ export const Checks: Story = {
     await expect(
       view.getByRole("button", { name: "Copy feed item" }),
     ).toBeDisabled();
-    await expect(view.getAllByText("Fix the blocker first.")).not.toHaveLength(
-      0,
-    );
+    await expect(
+      view.getAllByText("1 thing needed before you can write the feed file."),
+    ).not.toHaveLength(0);
     await userEvent.click(view.getByText("Checks"));
     await expect(view.getAllByText("Apple")).toHaveLength(2);
     await expect(view.getByText("Spotify")).toBeInTheDocument();
@@ -292,9 +295,41 @@ export const EditorGuestShowIsHosts: Story = {
     await expect(view.queryByRole("button", { name: "Create" })).toBeNull();
     await userEvent.click(view.getByText("Checks"));
     await expect(
-      view.getAllByRole("button", { name: /^Set up your show:/ })[0],
-    ).toBeDisabled();
+      view.queryAllByRole("button", { name: /^Set up your show:/ }),
+    ).toHaveLength(0);
   },
+};
+
+const checklistPlay: Story["play"] = async ({ canvasElement }) => {
+  const view = within(canvasElement);
+  const needs = within(
+    view.getByRole("list", { name: "Needed for the feed file" }),
+  );
+  await expect(needs.getByText("Your show")).toBeVisible();
+  await expect(needs.getByText("Set it up above")).toBeVisible();
+  await expect(needs.getByText("Episode hosting address")).toBeVisible();
+  const write = view.getByRole("button", { name: "Write feed file" });
+  await expect(write).toBeDisabled();
+  await expect(write).toHaveAccessibleDescription(
+    "2 things needed before you can write the feed file.",
+  );
+  await userEvent.click(
+    needs.getByRole("button", { name: "Add address: Episode hosting address" }),
+  );
+  await expect(
+    view.getByRole("textbox", { name: "Edit episode hosting address" }),
+  ).toHaveFocus();
+};
+
+export const BlockersChecklist: Story = {
+  args: { view: FIRST_RUN },
+  play: checklistPlay,
+};
+
+export const BlockersChecklistPhone: Story = {
+  args: { view: FIRST_RUN },
+  globals: { viewport: { value: "mobile390", isRotated: false } },
+  play: checklistPlay,
 };
 
 export const ViewerReadOnly: Story = {

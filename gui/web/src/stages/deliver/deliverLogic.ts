@@ -358,11 +358,13 @@ function sameList<T>(
 const sameSpan = (a: TimeSpan | null, b: TimeSpan | null) =>
   a === null || b === null ? a === b : a.start === b.start && a.end === b.end;
 
-function requestDifference(
+export type StaleCause = "settings" | "edits" | "chapters" | "clips";
+
+export function staleCauses(
   exported: ExportRequest,
   now: ExportRequest,
   hostedSettings?: ExportSettingsStatus,
-): "same" | "edits" | "other" {
+): readonly StaleCause[] {
   const a = exported.settings;
   const b = now.settings;
   const sameSettings =
@@ -378,24 +380,48 @@ function requestDifference(
         a.part.end === b.part.end &&
         a.part.name === b.part.name)) &&
     sameSpan(exported.range, now.range);
-  if (!sameSettings) return "other";
-  return exported.edits === now.edits &&
-    sameList(
-      byId(exported.clips),
-      byId(now.clips),
-      (x, y) =>
-        x.id === y.id &&
-        x.start === y.start &&
-        x.end === y.end &&
-        x.title === y.title,
-    ) &&
-    sameList(
-      exported.chapters,
-      now.chapters,
-      (x, y) => x.id === y.id && x.at === y.at && x.title === y.title,
-    )
-    ? "same"
-    : "edits";
+  const sameChapters = sameList(
+    byId(exported.chapters),
+    byId(now.chapters),
+    (x, y) => x.id === y.id && x.at === y.at && x.title === y.title,
+  );
+  const sameClips = sameList(
+    byId(exported.clips),
+    byId(now.clips),
+    (x, y) =>
+      x.id === y.id &&
+      x.start === y.start &&
+      x.end === y.end &&
+      x.title === y.title,
+  );
+  const causes: StaleCause[] = [];
+  if (!sameSettings) causes.push("settings");
+  if (exported.edits !== now.edits) causes.push("edits");
+  if (!sameChapters) causes.push("chapters");
+  if (!sameClips) causes.push("clips");
+  return causes;
+}
+
+function requestDifference(
+  exported: ExportRequest,
+  now: ExportRequest,
+  hostedSettings?: ExportSettingsStatus,
+): "same" | "edits" | "other" {
+  const causes = staleCauses(exported, now, hostedSettings);
+  if (causes.length === 0) return "same";
+  return causes.includes("settings") ? "other" : "edits";
+}
+
+export function staleTitle(
+  state: Extract<ExportState, { phase: "stale" }>,
+  context: { namedFiles: boolean; loudnessChoice?: LoudnessId | null },
+): "Export is out of date" | "Edited since export" {
+  return context.namedFiles ||
+    state.staleReason === "other" ||
+    (context.loudnessChoice !== undefined &&
+      context.loudnessChoice !== (state.exported.namedTarget ?? null))
+    ? "Export is out of date"
+    : "Edited since export";
 }
 
 /** Whether an export already covers what the page would write now. */
