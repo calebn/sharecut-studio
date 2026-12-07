@@ -598,7 +598,7 @@ export function guestCovers(source: CoverSource): CoverProps | null {
       children:
         source.stake === "finishing"
           ? "Finishing your full-quality recording… Keep this page open."
-          : "Thanks for recording.",
+          : (lostTakeNote(source.outcome, host) ?? "Thanks for recording."),
     };
   }
   if (source.left) {
@@ -618,13 +618,10 @@ export function guestCovers(source: CoverSource): CoverProps | null {
       title: "You left the room",
       children: finishing
         ? "Finishing your full-quality recording… Keep this page open."
-        : source.outcome?.kind === "partly-saved"
-          ? `Part of take ${source.outcome.take} is missing from ${host}'s project (${clockText(source.outcome.keptSec)} of ${clockText(source.outcome.takeSec)} is saved). Let ${host} know.`
-          : source.stake === "saved"
+        : (lostTakeNote(source.outcome, host) ??
+          (source.stake === "saved"
             ? `Your recording is saved to ${host}'s project. You can close this page.`
-            : source.outcome?.kind === "not-recorded"
-              ? `Take ${source.outcome.take} wasn't recorded on this device, so nothing from it reached ${host}'s project. Let ${host} know.`
-              : "You can close this page.",
+            : "You can close this page.")),
       primary:
         source.onRetry && !finishing
           ? { label: "Join again", onClick: source.onRetry }
@@ -663,6 +660,19 @@ function downloadedCover(
         }
       : undefined,
   };
+}
+
+function lostTakeNote(
+  outcome: OwnTakeOutcome | null | undefined,
+  host: string,
+): string | undefined {
+  if (outcome?.kind === "partly-saved") {
+    return `Part of take ${outcome.take} is missing from ${host}'s project (${clockText(outcome.keptSec)} of ${clockText(outcome.takeSec)} is saved). Let ${host} know.`;
+  }
+  if (outcome?.kind === "not-recorded") {
+    return `Take ${outcome.take} wasn't recorded on this device, so nothing from it reached ${host}'s project. Let ${host} know.`;
+  }
+  return undefined;
 }
 
 function capitalized(text: string): string {
