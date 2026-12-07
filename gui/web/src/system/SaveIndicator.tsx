@@ -184,6 +184,7 @@ export function SaveIndicator(props: SaveIndicatorProps) {
         document.getElementById(panelId)?.contains(node) === true);
     const enter = (event: FocusEvent) => {
       holdsFocus.current = within(event.target);
+      if (!holdsFocus.current) focusedAtClose.current = false;
     };
     const leave = (event: FocusEvent) => {
       if (event.relatedTarget === null) {

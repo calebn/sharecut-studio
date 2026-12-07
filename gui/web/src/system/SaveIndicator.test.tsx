@@ -299,6 +299,23 @@ describe("SaveIndicator quiet while saved", () => {
     target.remove();
   });
 
+  it("does not take focus after the popover closed and focus moved elsewhere", () => {
+    const input = document.createElement("input");
+    document.body.append(input);
+    const returnFocusTo = vi.fn();
+    const { rerender } = render(
+      quiet({ state: "waiting", waiting: 2 }, returnFocusTo),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Not saved yet/ }));
+    screen.getByRole("button", { name: "Close" }).focus();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    input.focus();
+    rerender(quiet({ state: "saved" }, returnFocusTo));
+    expect(returnFocusTo).not.toHaveBeenCalled();
+    expect(input).toHaveFocus();
+    input.remove();
+  });
+
   it("does not take focus when the light was not focused", () => {
     const returnFocusTo = vi.fn();
     const { rerender } = render(
