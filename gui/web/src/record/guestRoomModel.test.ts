@@ -338,6 +338,23 @@ describe("ownTakeOutcome", () => {
     ).toEqual({ kind: "saved" });
   });
 
+  it("keeps a take partly saved when the guest tapped Join again after losing the mic in the same take", () => {
+    expect(
+      outcomeOf({
+        snapshot: timed(600_000),
+        me: { ...me, consented_wall_ms: 301_000 },
+        upload: acked([[0, 2]]),
+        local: heldSpans([{ startMs: 0, durationMs: 60_000 }]),
+      }),
+    ).toEqual({
+      kind: "partly-saved",
+      take: 1,
+      keptSec: 60,
+      takeSec: 600,
+      missingSec: 540,
+    });
+  });
+
   it("measures a mid-take consent's partly saved take from the consent", () => {
     expect(
       outcomeOf({
