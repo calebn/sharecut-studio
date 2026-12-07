@@ -625,6 +625,7 @@ describe("keeper recovery", () => {
     });
     expect(await inspectKeeperRecovery(sink, path)).toEqual({
       kind: "complete",
+      samplesWritten: 4,
       joinOffsetMs: 1250,
     });
   });
@@ -946,7 +947,7 @@ describe("scanLocalTakes", () => {
     const sink = new MemorySink();
     const withAudio = keeperWavPath({ ...ids, takeIndex: 0, segmentIndex: 0 });
     const headerOnly = keeperWavPath({ ...ids, takeIndex: 1, segmentIndex: 0 });
-    await sink.write(withAudio, wav(8));
+    await sink.write(withAudio, wav(96_000));
     await sink.write(keeperMetaPath(withAudio), meta(0, 48_000));
     await sink.write(headerOnly, wav(0));
     await sink.write(keeperMetaPath(headerOnly), meta(1, 0));
@@ -966,6 +967,23 @@ describe("scanLocalTakes", () => {
         },
       ],
     ]);
+  });
+
+  it("reads a finalized segment whose WAV is shorter than its metadata says as lost", async () => {
+    const sink = new MemorySink();
+    const truncated = keeperWavPath({ ...ids, takeIndex: 0, segmentIndex: 0 });
+    await sink.write(truncated, wav(9_600));
+    await sink.write(keeperMetaPath(truncated), meta(0, 48_000));
+    const emptied = keeperWavPath({ ...ids, takeIndex: 1, segmentIndex: 0 });
+    await sink.write(emptied, wav(0));
+    await sink.write(keeperMetaPath(emptied), meta(1, 48_000));
+    const takes = await scanLocalTakes(
+      sink,
+      ids.sessionId,
+      ids.participantId,
+      1,
+    );
+    expect([...takes]).toEqual([]);
   });
 
   it("counts an unfinished segment that holds PCM, and a reclaimed one as sent", async () => {

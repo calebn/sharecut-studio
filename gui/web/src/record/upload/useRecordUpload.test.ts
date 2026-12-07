@@ -866,6 +866,43 @@ describe("useRecordUpload", () => {
     unmount();
   });
 
+  it("reports a take whose only segment is a truncated WAV as not recorded and sends nothing", async () => {
+    const sink = new MemorySink();
+    const ids = { sessionId: "room1", takeIndex: 0, participantId: "p_a" };
+    const path = keeperWavPath({ ...ids, segmentIndex: 0 });
+    await sink.write(path, wavWithPcm(9_600));
+    await sink.write(
+      keeperMetaPath(path),
+      new TextEncoder().encode(
+        JSON.stringify({
+          ...ids,
+          segmentIndex: 0,
+          sampleRate: 48_000,
+          joinOffsetMs: 0,
+          samplesWritten: 48_000,
+          complete: true,
+        }),
+      ),
+    );
+    const transport = memoryUploadTransport();
+    const { result, unmount } = renderHook(() =>
+      useRecordUpload({
+        enabled: true,
+        roomState: "stopped",
+        captureSettled: true,
+        sessionId: ids.sessionId,
+        takeIndex: ids.takeIndex,
+        participantId: ids.participantId,
+        transport,
+        sink,
+      }),
+    );
+    await waitFor(() => expect(result.current.notRecorded).toBe(1));
+    expect(result.current.takes.size).toBe(0);
+    expect(transport.puts).toBe(0);
+    unmount();
+  });
+
   it("does not claim an acknowledgement for a stopped take that has no segment, because an earlier take was acked", async () => {
     const sink = {
       ...sinkForTakes(),
