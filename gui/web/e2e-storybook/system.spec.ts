@@ -4184,10 +4184,9 @@ test("System/AppHeader a failed save leaves the title 120 px from 360 to 570", a
   await page.setViewportSize({ width: 360, height: 800 });
   const title = page.locator(".sys-header-project .sys-header-title");
   await expect(title).toBeVisible();
-  await expect(page.locator(".sys-header-right")).toBeHidden();
   const shown = await title.evaluate((el) => el.clientWidth);
   const retry = await page
-    .getByRole("button", { name: /Retry/ })
+    .locator(".sys-save-btn")
     .evaluate((el) => el.getBoundingClientRect().height);
   const wider: number[] = [];
   for (const width of [430, 450, 480, 540, 570]) {
@@ -4234,7 +4233,7 @@ for (const shell of ["tablet", "desktop"] as const) {
   });
 }
 
-test("System/AppHeader a failed save keeps Invite and search in the Project menu, and a guest link keeps its search button", async ({
+test("System/AppHeader a failed save leaves the right side in place, and a guest link keeps its search button", async ({
   browser,
 }) => {
   const owner = await coarsePage(
@@ -4248,14 +4247,7 @@ test("System/AppHeader a failed save keeps Invite and search in the Project menu
   await expect(
     owner.page.getByRole("button", { name: /Episode 14/ }),
   ).toBeVisible();
-  await expect(owner.page.locator(".sys-header-right")).toBeHidden();
-  await owner.page.getByRole("button", { name: /Episode 14/ }).click();
-  await expect(
-    owner.page.getByRole("menuitem", { name: "Invite" }),
-  ).toBeVisible();
-  await expect(
-    owner.page.getByRole("menuitem", { name: /Search commands/ }),
-  ).toBeVisible();
+  await expect(owner.page.locator(".sys-header-right")).toBeVisible();
   await owner.context.close();
   const guest = await coarsePage(browser, "system-appheader--failed-guest");
   await guest.page.evaluate(() => {

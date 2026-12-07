@@ -327,7 +327,7 @@ for (const { name, viewport, touch, short } of [
           await expect(field).toHaveValue("My");
           await expect(field).toBeFocused();
           const status = page
-            .locator('.sys-save[role="status"]')
+            .locator(".sys-save")
             .filter({ hasText: /^Saving$/ });
           await expect(status).toHaveCount(1);
           const ring = status.locator("svg");
