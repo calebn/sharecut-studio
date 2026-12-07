@@ -55,6 +55,35 @@ describe("UploadStatus", () => {
     await expectNoA11yViolations(container);
   });
 
+  it("shows an upload error rather than hiding it behind a not-recorded take", () => {
+    render(
+      <UploadStatus
+        stopped
+        progress={{
+          acked: 0,
+          total: 0,
+          fileAck: false,
+          landed: false,
+          landFailed: false,
+          takes: new Map(),
+          remote: [],
+          notRecorded: 2,
+          reclaimFailed: false,
+          reclaimMismatch: false,
+          uploading: false,
+          pending: false,
+          recoverable: true,
+          segments: [],
+          error: "Upload stalled for take 1.",
+        }}
+      />,
+    );
+    expect(screen.getByText("Upload stalled for take 1.")).toBeInTheDocument();
+    expect(
+      screen.queryByText("Nothing was recorded on this device for take 2."),
+    ).not.toBeInTheDocument();
+  });
+
   it("says part of the take is missing and how much was kept, never a bare saved, when the take was kept in part", () => {
     render(
       <UploadStatus

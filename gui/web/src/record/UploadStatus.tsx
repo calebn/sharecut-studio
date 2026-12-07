@@ -106,7 +106,7 @@ export function UploadStatus({
   // host panel's roster speaks the host's.
   let savingLine = false;
   let showRecoveryActions = Boolean(progress.reclaimMismatch);
-  if (stopped && progress.notRecorded !== null) {
+  if (stopped && progress.notRecorded !== null && !progress.error) {
     status = (
       <p id={UPLOAD_STATUS_ID} className="record-warn" role="status">
         {`Nothing was recorded on this device for take ${progress.notRecorded}.`}
