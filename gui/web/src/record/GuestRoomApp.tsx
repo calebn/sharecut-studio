@@ -698,7 +698,10 @@ function GuestRoomSession({
         }
       : null;
 
-  const cover = guestCoverProps(room, { onRetry, phase, outcome });
+  const cover = guestCoverProps(
+    { ...room, upload },
+    { onRetry, phase, outcome },
+  );
   useDocumentTitle(
     guestTabTitle({
       cover,

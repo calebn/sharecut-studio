@@ -696,6 +696,7 @@ type CoverRoom = Pick<
   | "recordedHere"
   | "snapshot"
 > & {
+  upload: Pick<RecordUploadProgress, "takes">;
   keeperIdentity?: { takeIndex: number } | null;
   leaseStillFresh?: () => boolean;
 };
@@ -716,6 +717,11 @@ export function guestCoverProps(
     (room.snapshot?.take_index ?? room.keeperIdentity?.takeIndex ?? -1) >= 0 &&
     options.outcome?.kind !== "saved" &&
     options.outcome?.kind !== "partly-saved" &&
+    !(
+      room.local.kind === "read" &&
+      room.local.takes.size > 0 &&
+      coversLocalTakes(room.upload, room.local)
+    ) &&
     (room.localRecording || (room.local.kind !== "read" && room.recordedHere));
   const keeperActions = hasLocalCopy
     ? room.keeperActions

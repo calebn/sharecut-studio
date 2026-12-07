@@ -32,6 +32,22 @@ export function localSegmentTotal(local: LocalKeeper): number | null {
   return total;
 }
 
+/**
+ * What can change the device scan after an upload pass: a segment's
+ * acknowledgement, and its landing, which is when the WAV is reclaimed and the
+ * device stops holding unsent audio.
+ */
+export function acksRecheckKey(
+  takes: ReadonlyMap<
+    number,
+    { segments: number; acked: boolean; landed: boolean }
+  >,
+): string {
+  return [...takes]
+    .map(([take, ack]) => `${take}.${ack.segments}.${ack.acked}.${ack.landed}`)
+    .join(",");
+}
+
 const RETRY_AFTER_MS = 2000;
 
 export const SCAN_TIMEOUT_MS = 5000;
