@@ -78,7 +78,7 @@ When the header is too crowded for that, it gives things up in this order and st
 
 1. The left column takes the spare width, so the Stage bar sits right of centre and the project name keeps its room (`lean`; `--app-header-left-min` is 15.5rem).
 2. Tabs and the gap between columns get tighter (`tight`).
-3. The Save indicator shrinks to its icon and Retry (`save`). A Download a copy button stays where a caller offers one.
+3. The Save indicator shrinks to its icon (`save`), a 44 px glyph button on a phone. Retry and Download a copy live in its popover, so a failed save no longer takes the right side of the header.
 4. The Record word is replaced by the take clock while a take runs (`record-icon`).
 5. Only the active stage keeps its label (`active`). The other four show their icon, with the name in the tooltip and the accessible name.
 6. People shrink to one avatar and a count (`people`), then the count goes (`more`; on a host link the Project menu still lists everyone).
