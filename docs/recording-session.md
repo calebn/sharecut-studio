@@ -2171,6 +2171,8 @@ not announced a second time. Elsewhere it is announced and stored in
 `useRecordHostStore.transportError` for the stage. The next record command clears it, and so
 does a project change.
 
+With no record room, Copy guest link and the Record commands in the command palette are disabled with "Create a record room first."; while the host's connection state is unknown they stay enabled and the server answers.
+
 If the host record WebSocket drops after it has connected, while a take is
 recording or paused (`useRecordHostStore.dropped`; not before the first
 connect or after an intentional teardown; a replaced socket's late close after

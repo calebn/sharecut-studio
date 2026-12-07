@@ -19,13 +19,16 @@ export type HostPreRoll = {
   armedAtMs: number;
 };
 
-type RecordHostState = {
+export type RecordHostState = {
   /** Kept here, not in a component, so a Stage switch or an unmount never loses the Start. */
   preRoll: HostPreRoll | null;
   setPreRoll: (preRoll: HostPreRoll | null) => void;
   snapshot: RecordSnapshot | null;
   receivedAtMs: number | null;
   connected: boolean;
+  /** The server could not attach this host to the room, so no snapshot does not mean no room. */
+  recordAttachFailed: boolean;
+  setRecordAttachFailed: (failed: boolean) => void;
   /** The record socket was open and has since closed (a drop, not the first connect). */
   dropped: boolean;
   startPending: boolean;
@@ -71,6 +74,18 @@ type RecordHostState = {
   bumpRecoveryRefresh: () => void;
 };
 
+export const NO_RECORD_ROOM_REASON = "Create a record room first.";
+
+export type RecordRoomStatus = "open" | "none" | "unknown";
+
+/** The host socket pushes the room on every stage, so no snapshot means no room once it is up and attached. */
+export function recordRoomStatus(
+  s: Pick<RecordHostState, "snapshot" | "connected" | "recordAttachFailed">,
+): RecordRoomStatus {
+  if (s.snapshot) return "open";
+  return s.connected && !s.recordAttachFailed ? "none" : "unknown";
+}
+
 export function isHostRecordBusy(state: RecordHostState): boolean {
   return (
     state.startPending ||
@@ -96,6 +111,8 @@ export const useRecordHostStore = create<RecordHostState>((set) => ({
   snapshot: null,
   receivedAtMs: null,
   connected: false,
+  recordAttachFailed: false,
+  setRecordAttachFailed: (recordAttachFailed) => set({ recordAttachFailed }),
   dropped: false,
   startPending: false,
   transportError: null,
@@ -174,6 +191,7 @@ export const useRecordHostStore = create<RecordHostState>((set) => ({
         snapshot.session_id === state.preRoll.sessionId;
       return {
         ...cleared,
+        ...(snapshot ? { recordAttachFailed: false } : null),
         snapshot,
         receivedAtMs: snapshot ? performance.now() : null,
         preRoll: keepPreRoll ? state.preRoll : null,
@@ -182,9 +200,11 @@ export const useRecordHostStore = create<RecordHostState>((set) => ({
   setConnected: (connected) =>
     set((state) => ({
       connected,
+      ...(connected ? { recordAttachFailed: false } : null),
       dropped: connected ? false : state.connected || state.dropped,
     })),
-  resetConnection: () => set({ connected: false, dropped: false }),
+  resetConnection: () =>
+    set({ connected: false, dropped: false, recordAttachFailed: false }),
   beginStart: () => set({ startPending: true }),
   finishStartRisk: (verified) =>
     set((state) => ({

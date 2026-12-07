@@ -14,6 +14,7 @@ import { disambiguatedNames } from "../../presence/colors";
 import { followCapsOf, planGoTo } from "../../presence/goToPlan";
 import { sessionClientList } from "../../presence/roster";
 import { useLivePresenceClients } from "../../presence/useLivePresenceClients";
+import { recordRoomStatus, useRecordHostStore } from "../../record";
 import { useDawStore } from "../../state/dawStore";
 import { useDaw } from "../../state/useDaw";
 import type { SessionClient } from "../../types/session";
@@ -82,6 +83,7 @@ export function CommandPalette({
   useDawStore((s) => s.rangeBusy);
   useDawStore((s) => s.joinMutationInFlight);
   useDawStore((s) => (s.chrome.commandPaletteOpen ? s.selection : null));
+  useRecordHostStore(recordRoomStatus);
   const { others } = useLivePresenceClients(sessionClients, localClientId);
   const [recent, setRecent] = useState<string[]>([]);
   const [projects, setProjects] = useState<RecentProject[]>([]);

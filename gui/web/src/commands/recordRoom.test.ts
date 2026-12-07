@@ -71,6 +71,11 @@ describe("record room commands", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    useRecordHostStore.setState({
+      connected: false,
+      snapshot: null,
+      recordAttachFailed: false,
+    });
   });
 
   it("creates a room in place, copies its guest link and shows the room", async () => {
@@ -235,6 +240,21 @@ describe("record room commands", () => {
     );
     expect(useDawStore.getState().statusAnnouncement).toBe("Guest link copied");
   });
+
+  it.each([true, false])(
+    "refuses to copy a guest link with no room (connected %s)",
+    async (connected) => {
+      useRecordHostStore.setState({ connected });
+      expect(
+        await execute("record.copyGuestLink", {}, { skipWhen: true }),
+      ).toEqual({
+        status: "disabled",
+        reason: "Create a record room first.",
+      });
+      expect(api.listShares).not.toHaveBeenCalled();
+      expect(writeText).not.toHaveBeenCalled();
+    },
+  );
 
   it("explains a closed guest invite instead of copying it", async () => {
     useRecordHostStore.getState().setSnapshot(room);

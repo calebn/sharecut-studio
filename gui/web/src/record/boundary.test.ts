@@ -22,6 +22,7 @@ describe("record/ boundary", () => {
       const rel = relative(SRC, file);
       if (rel.startsWith("record/") || rel.startsWith("test/")) continue;
       if (rel === "api/sharesRecord.ts") continue;
+      if (rel === "commands/context.ts") continue;
       if (/\.(test|stories)\.tsx?$/.test(rel)) continue;
       for (const match of readFileSync(file, "utf8").matchAll(IMPORT)) {
         offenders.push(`${rel} -> record/${match[2]}`);

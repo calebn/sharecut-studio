@@ -715,7 +715,7 @@ export const COMMANDS: Record<string, CommandDef> = {
     category: "ui",
     label: "Copy guest link",
     keywords: ["invite", "share"],
-    when: "hostProjectLoaded",
+    when: "recordRoomOpen",
     notes: "Copy the open record room's guest link",
   },
   "record.start": {
@@ -723,14 +723,14 @@ export const COMMANDS: Record<string, CommandDef> = {
     category: "ui",
     label: "Start recording",
     keywords: ["capture", "mic", "microphone"],
-    when: "canManageProjects",
+    when: "recordRoomOpen",
   },
   "record.roomTone": {
     id: "record.roomTone",
     category: "ui",
     label: "Capture room tone",
     keywords: ["quiet", "noise", "silence"],
-    when: "canManageProjects",
+    when: "recordRoomOpen",
     notes:
       "Record 1 minute of room tone on ready devices between takes. Replace the host's saved room tone in Devices.",
   },
@@ -739,7 +739,7 @@ export const COMMANDS: Record<string, CommandDef> = {
     category: "ui",
     label: "Quiet please countdown",
     keywords: ["countdown", "pre-roll", "preroll", "quiet", "three", "seconds"],
-    when: "canManageProjects",
+    when: "recordRoomOpen",
     notes:
       "Turn the 3 second countdown before the first take on or off (args { enabled? }; no args toggles). New rooms keep the choice",
   },
@@ -748,7 +748,7 @@ export const COMMANDS: Record<string, CommandDef> = {
     category: "ui",
     label: "Set session target",
     keywords: ["start", "end", "where", "land", "place"],
-    when: "canManageProjects",
+    when: "recordRoomOpen",
     notes:
       "Choose where this session lands (before the first take): the start or the end of the episode, or staged as an insert or replace",
   },
@@ -756,25 +756,25 @@ export const COMMANDS: Record<string, CommandDef> = {
     id: "record.pause",
     category: "ui",
     label: "Pause recording",
-    when: "canManageProjects",
+    when: "recordRoomOpen",
   },
   "record.resume": {
     id: "record.resume",
     category: "ui",
     label: "Resume recording",
-    when: "canManageProjects",
+    when: "recordRoomOpen",
   },
   "record.stop": {
     id: "record.stop",
     category: "ui",
     label: "Stop recording",
-    when: "canManageProjects",
+    when: "recordRoomOpen",
   },
   "record.land": {
     id: "record.land",
     category: "ui",
     label: "Land recording on timeline",
-    when: "canManageProjects",
+    when: "recordRoomOpen",
   },
   "record.marker": {
     id: "record.marker",

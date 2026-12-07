@@ -87,7 +87,8 @@ export type CreateHoldRoom = {
 /**
  * The one check every GUI create passes before it asks the server for a new
  * room: a new room revokes the current one, so read the server's room now (the
- * store's snapshot is only hydrated on Record) and throw CreateHeld while it
+ * store's snapshot can lag it: the REST read runs on Record, the host socket
+ * pushes the room on every stage) and throw CreateHeld while it
  * has a take, people or audio that has not saved. Fails closed on a read error.
  */
 export async function assertCreateAllowed(

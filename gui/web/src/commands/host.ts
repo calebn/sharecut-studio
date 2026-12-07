@@ -29,6 +29,7 @@ import {
   landGate,
   liveTakeOpen,
   MARKER_BODY,
+  NO_RECORD_ROOM_REASON,
   postLiveComment,
   recordOrSkipPreRoll,
   sendRecordHostCommand,
@@ -59,6 +60,11 @@ export function openGuides(): void {
 /** Same rule and reason as the `hostProjectLoaded` when-clause (handlers run with skipWhen). */
 export function hostProjectGate(ctx: CommandContext): ExecuteResult | null {
   const gate = evaluateWhen("hostProjectLoaded", ctx);
+  return gate.ok ? null : { status: "disabled", reason: gate.reason };
+}
+/** Same rule and reason as the `recordRoomOpen` when-clause (handlers run with skipWhen). */
+export function recordRoomGate(ctx: CommandContext): ExecuteResult | null {
+  const gate = evaluateWhen("recordRoomOpen", ctx);
   return gate.ok ? null : { status: "disabled", reason: gate.reason };
 }
 /** Share and record rooms live in the collaboration extension; absent until features load says so. */
@@ -391,13 +397,13 @@ export function registerHostCommands(): void {
   });
 
   registerCommand("record.copyGuestLink", (_args, ctx) => {
-    const blocked = hostProjectGate(ctx);
+    const blocked = recordRoomGate(ctx);
     if (blocked) {
       return blocked;
     }
     const snap = useRecordHostStore.getState().snapshot;
     if (!snap) {
-      return { status: "disabled", reason: "Create a record room first." };
+      return { status: "disabled", reason: NO_RECORD_ROOM_REASON };
     }
     const s = useDawStore.getState();
     return runRecordCommand(async () => {
@@ -414,44 +420,71 @@ export function registerHostCommands(): void {
     });
   });
 
-  registerCommand("record.start", () =>
-    runRecordCommand(async () => {
-      await recordOrSkipPreRoll();
-      return { status: "ok" };
-    }),
+  registerCommand(
+    "record.start",
+    (_args, ctx) =>
+      recordRoomGate(ctx) ??
+      runRecordCommand(async () => {
+        await recordOrSkipPreRoll();
+        return { status: "ok" };
+      }),
   );
-  registerCommand("record.setPreRoll", (args) =>
-    runRecordCommand(async () => {
-      const current =
-        useRecordHostStore.getState().snapshot?.pre_roll_enabled !== false;
-      await submitHostRecordTransport("SetPreRoll", {
-        enabled: typeof args.enabled === "boolean" ? args.enabled : !current,
-      });
-      return { status: "ok" };
-    }),
+  registerCommand(
+    "record.setPreRoll",
+    (args, ctx) =>
+      recordRoomGate(ctx) ??
+      runRecordCommand(async () => {
+        const current =
+          useRecordHostStore.getState().snapshot?.pre_roll_enabled !== false;
+        await submitHostRecordTransport("SetPreRoll", {
+          enabled: typeof args.enabled === "boolean" ? args.enabled : !current,
+        });
+        return { status: "ok" };
+      }),
   );
-  registerCommand("record.roomTone", () =>
-    runRecordCommand(async () => {
-      await submitHostRecordTransport("RoomToneCountdown");
-      useDawStore.getState().announceStatus(toastCopy("host.roomToneStarted"));
-      return { status: "ok" };
-    }),
+  registerCommand(
+    "record.roomTone",
+    (_args, ctx) =>
+      recordRoomGate(ctx) ??
+      runRecordCommand(async () => {
+        await submitHostRecordTransport("RoomToneCountdown");
+        useDawStore
+          .getState()
+          .announceStatus(toastCopy("host.roomToneStarted"));
+        return { status: "ok" };
+      }),
   );
-  registerCommand("record.setTarget", (args) =>
-    runRecordCommand(async () => {
-      await submitHostRecordTransport("SetTarget", {
-        target: args.target ?? { kind: "end" },
-      });
-      return { status: "ok" };
-    }),
+  registerCommand(
+    "record.setTarget",
+    (args, ctx) =>
+      recordRoomGate(ctx) ??
+      runRecordCommand(async () => {
+        await submitHostRecordTransport("SetTarget", {
+          target: args.target ?? { kind: "end" },
+        });
+        return { status: "ok" };
+      }),
   );
-  registerCommand("record.pause", () => runRecordTransportCommand("Pause"));
-  registerCommand("record.resume", () => runRecordTransportCommand("Resume"));
-  registerCommand("record.stop", () => runRecordTransportCommand("Stop"));
-  registerCommand("record.land", () => {
+  registerCommand(
+    "record.pause",
+    (_args, ctx) => recordRoomGate(ctx) ?? runRecordTransportCommand("Pause"),
+  );
+  registerCommand(
+    "record.resume",
+    (_args, ctx) => recordRoomGate(ctx) ?? runRecordTransportCommand("Resume"),
+  );
+  registerCommand(
+    "record.stop",
+    (_args, ctx) => recordRoomGate(ctx) ?? runRecordTransportCommand("Stop"),
+  );
+  registerCommand("record.land", (_args, ctx) => {
     const s = useDawStore.getState();
     if (!canManageProjects(s.projectPath)) {
       return { status: "disabled", reason: "Landing recordings is host-only" };
+    }
+    const blocked = recordRoomGate(ctx);
+    if (blocked) {
+      return blocked;
     }
     const snap = useRecordHostStore.getState().snapshot;
     const gate = snap ? landGate(snap) : null;

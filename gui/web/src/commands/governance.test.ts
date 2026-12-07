@@ -3,10 +3,11 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { KEYMAP_COMMANDS, matchKeymapCommands } from "../keymap/registry";
 import { isProgrammaticUi, withProgrammaticUi } from "../presence/followSync";
+import { useRecordHostStore } from "../record/hostStore";
 import { useDawStore } from "../state/dawStore";
 import { trackEditSave } from "../state/documentSendOrder";
 import { recordAt } from "../test/at";
-import { minimalProject, sampleTrack } from "../test/fixtures";
+import { minimalProject, recordSnapshot, sampleTrack } from "../test/fixtures";
 import {
   SRC_ROOT,
   sourceFiles,
@@ -15,7 +16,7 @@ import {
 } from "../test/sourceFiles";
 import { GUESTS_HEAR_FULL_MIX } from "../utils/auditionModes";
 import { COMMANDS, listCatalogIds } from "./catalog";
-import { buildCommandContext, evaluateWhen } from "./context";
+import { buildCommandContext, evaluateWhen, gateNeverRuns } from "./context";
 import {
   clearRegisteredCommands,
   execute,
@@ -489,7 +490,6 @@ describe("command governance", () => {
       "export.transcript",
       "share.manage",
       "record.createRoom",
-      "record.copyGuestLink",
       "edit.addChapter",
     ];
     for (const id of hostProjectCommands) {
@@ -529,6 +529,81 @@ describe("command governance", () => {
       false,
     );
     clearRegisteredCommands();
+  });
+
+  it("gates the record room commands on an open room, failing open when the connection is unknown", () => {
+    const ids = [
+      "record.copyGuestLink",
+      "record.start",
+      "record.roomTone",
+      "record.setPreRoll",
+      "record.setTarget",
+      "record.pause",
+      "record.resume",
+      "record.stop",
+      "record.land",
+    ];
+    for (const id of ids) {
+      expect(recordAt(COMMANDS, id).when, id).toBe("recordRoomOpen");
+    }
+    const noRoom = {
+      ok: false,
+      reason: "Create a record room first.",
+    };
+    const reset = () =>
+      useRecordHostStore.setState({
+        connected: false,
+        snapshot: null,
+        recordAttachFailed: false,
+      });
+    try {
+      useDawStore.setState({
+        projectPath: "/tmp/ep",
+        guestMode: null,
+        project: { meta: { name: "t" }, tracks: [] } as never,
+      });
+      reset();
+      expect(evaluateWhen("recordRoomOpen", buildCommandContext()).ok).toBe(
+        true,
+      );
+      useRecordHostStore.setState({ connected: true });
+      expect(evaluateWhen("recordRoomOpen", buildCommandContext())).toEqual(
+        noRoom,
+      );
+      useRecordHostStore.setState({ recordAttachFailed: true });
+      expect(evaluateWhen("recordRoomOpen", buildCommandContext()).ok).toBe(
+        true,
+      );
+      useRecordHostStore.setState({
+        recordAttachFailed: false,
+        snapshot: recordSnapshot(),
+      });
+      expect(evaluateWhen("recordRoomOpen", buildCommandContext()).ok).toBe(
+        true,
+      );
+      expect(gateNeverRuns("recordRoomOpen", buildCommandContext())).toBe(
+        false,
+      );
+
+      useRecordHostStore.setState({ snapshot: null });
+      useDawStore.setState({ project: null });
+      expect(evaluateWhen("recordRoomOpen", buildCommandContext())).toEqual({
+        ok: false,
+        reason: "No project loaded",
+      });
+
+      useDawStore.setState({
+        projectPath: "share:token",
+        guestMode: "edit",
+        project: { meta: { name: "t" }, tracks: [] } as never,
+      });
+      expect(evaluateWhen("recordRoomOpen", buildCommandContext()).ok).toBe(
+        false,
+      );
+      expect(gateNeverRuns("recordRoomOpen", buildCommandContext())).toBe(true);
+    } finally {
+      reset();
+    }
   });
 
   it("gates stage navigation and history on the link's role", () => {

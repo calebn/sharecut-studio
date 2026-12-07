@@ -9,6 +9,8 @@ import { registerCommand } from "../../commands/execute";
 import { registerDawCommands } from "../../commands/register";
 import { resetTouchSeenForTests } from "../../hooks/useTouchCapable";
 import { getKeymapOverride } from "../../keymap/remaps";
+import { useRecordHostStore } from "../../record/hostStore";
+import { submitHostRecordTransport } from "../../record/hostTransport";
 import { shareProjectKey } from "../../shareMode";
 import { useDawStore } from "../../state/dawStore";
 import { presenceProjectInitial } from "../../state/presenceSlice";
@@ -19,6 +21,7 @@ import { waitForDialogFocus } from "../../test/dialogFocus";
 import {
   minimalProject,
   pendingEditView,
+  recordSnapshot,
   sessionClient,
   sessionRoster,
 } from "../../test/fixtures";
@@ -26,6 +29,10 @@ import { stubMatchMedia } from "../../test/matchMedia";
 import { stubViewportShell } from "../../test/viewportShell";
 import { useShellAttributes } from "../frame/useShellAttributes";
 import { CommandPalette } from "./CommandPalette";
+
+vi.mock("../../record/hostTransport", () => ({
+  submitHostRecordTransport: vi.fn(),
+}));
 
 const ctxOverride = vi.hoisted(() => ({
   value: null as Record<string, unknown> | null,
@@ -600,6 +607,54 @@ describe("CommandPalette", () => {
     const row = screen.getByRole("option", { name: /^Report a problem…/ });
     expect(row).toHaveAttribute("aria-disabled", "true");
     expect(row.textContent).toMatch(/host/i);
+  });
+
+  describe("record room commands", () => {
+    const lobby = recordSnapshot({ session_id: "room1", state: "lobby" });
+
+    beforeEach(() => {
+      useRecordHostStore.setState({
+        connected: true,
+        snapshot: null,
+        recordAttachFailed: false,
+        micLive: false,
+      });
+    });
+
+    afterEach(() => {
+      useRecordHostStore.setState({
+        connected: false,
+        snapshot: null,
+        recordAttachFailed: false,
+        endedSessionId: null,
+      });
+    });
+
+    it("greys Pause recording with no room, enables it live when a room arrives and greys it again when the room ends", async () => {
+      const user = userEvent.setup();
+      const setSnapshot = vi.spyOn(
+        useRecordHostStore.getState(),
+        "setSnapshot",
+      );
+      renderPalette();
+      await waitForDialogFocus();
+      await user.keyboard("pause recording");
+      const row = () =>
+        screen.getByRole("option", { name: /^Pause recording/ });
+      expect(row()).toHaveAttribute("aria-disabled", "true");
+      expect(row().textContent).toMatch(/Create a record room first\./);
+      await user.keyboard("{Enter}");
+      expect(submitHostRecordTransport).not.toHaveBeenCalled();
+      expect(useDawStore.getState().chrome.commandPaletteOpen).toBe(true);
+      expect(setSnapshot).not.toHaveBeenCalled();
+      expect(useRecordHostStore.getState().micLive).toBe(false);
+
+      act(() => useRecordHostStore.getState().setSnapshot(lobby));
+      expect(row()).not.toHaveAttribute("aria-disabled");
+
+      act(() => useRecordHostStore.getState().markEnded("room1"));
+      expect(row()).toHaveAttribute("aria-disabled", "true");
+    });
   });
 
   it("finds the Stage rows by typing stages and the Help row by typing help", async () => {
