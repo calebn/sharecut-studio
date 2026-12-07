@@ -31,6 +31,7 @@ from typing_extensions import TypedDict
 
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.audition_cut_edges import CutEdgeEvidence, CutTarget, pending_cut_target
+from podcast_mcp.edits.audition_speaker_roles import speaker_roles_for_window
 from podcast_mcp.edits.audition_waveform import CombinedWaveform, build_combined_waveform
 from podcast_mcp.edits.comments import list_comments
 from podcast_mcp.edits.join_speech import SpeechCrossing, speech_crossings_in_window
@@ -479,7 +480,7 @@ def build_audition_context(
 
     speaker_roles: dict[str, Any] | None = None
     if detail in ("full", "visual"):
-        speaker_roles = _speaker_roles_for_window(
+        speaker_roles = speaker_roles_for_window(
             project,
             dialogue_track_ids(project),
             timeline_start,
@@ -1215,57 +1216,6 @@ def _warning_line(hypothesis: dict[str, Any]) -> str:
     if meaning.startswith(f"{code}:"):
         return meaning
     return f"{code}: {meaning}"
-
-
-def _speaker_roles_for_window(
-    project: EpisodeProject,
-    track_ids: list[str],
-    timeline_start: float,
-    timeline_end: float,
-) -> dict[str, Any] | None:
-    from podcast_mcp.engines.speaker_id import (
-        SpeakerBackendUnavailable,
-        classify_track_role,
-        load_all_profiles,
-        resolve_speaker_backend,
-        score_window,
-    )
-    from podcast_mcp.project.transcript_context import load_transcript_context
-
-    profiles = load_all_profiles(project)
-    if not profiles:
-        return None
-    ctx = load_transcript_context(project.workspace_path())
-    try:
-        backend = resolve_speaker_backend()
-    except SpeakerBackendUnavailable:
-        return None
-    st = SessionTimeline(project)
-    mid = (timeline_start + timeline_end) / 2.0
-    tracks_out: dict[str, Any] = {}
-    for tid in track_ids:
-        src = st.timeline_to_source(tid, TimelineSec(mid))
-        if src is None:
-            continue
-        center = float(src)
-        half = max(0.15, (timeline_end - timeline_start) / 4.0)
-        ws = score_window(
-            project,
-            tid,
-            center - half,
-            center + half,
-            ctx.speaker_id,
-            backend,
-            profiles=profiles,
-        )
-        role, match_id = classify_track_role(ws, tid, ctx.speaker_id)
-        tracks_out[tid] = {
-            "role": role,
-            "match_identity": match_id,
-            "margin": ws.margin if ws else 0.0,
-            "best_home_track": ws.best_track_id if ws else None,
-        }
-    return tracks_out if tracks_out else None
 
 
 def _active_effects(project: EpisodeProject, track_id: str) -> list[dict[str, Any]]:

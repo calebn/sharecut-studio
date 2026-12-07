@@ -181,6 +181,11 @@ a complete frame gives `status: unavailable` with a reason. The report reads exi
 stems without rendering. Use the detector as evidence when choosing a range to audition.
 The usual edit safety checks and human listening still govern approval.
 
+With speaker profiles, `full` and `visual` detail also give `speaker_roles`: each lane is
+scored on its longest phrase in the window, from the recording that plays there, so a
+pause at the window's middle or a later take does not mislead it
+(see [speaker attribution](speaker-attribution.md)).
+
 For a pending remove or mute in host `full` or `visual` detail, read
 `edits.pending[].cut_edges`. `status: located` gives one `start` and `end` pair in
 timeline seconds for each proven selected range. `scope` and `target_track_ids`

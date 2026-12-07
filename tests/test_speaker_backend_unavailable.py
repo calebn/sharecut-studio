@@ -74,11 +74,11 @@ def test_doctor_still_lists_a_missing_model_as_unavailable(no_model_no_backend: 
 def test_audition_context_leaves_speaker_roles_out_when_the_model_is_missing(
     no_model_no_backend: None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    from podcast_mcp.edits import audition_context
+    from podcast_mcp.edits import audition_speaker_roles
 
     project = EpisodeProject.create("spk_missing", str(tmp_path))
     monkeypatch.setattr(speaker_id, "load_all_profiles", lambda _project: {"Ann": object()})
-    assert audition_context._speaker_roles_for_window(project, ["host"], 0.0, 1.0) is None
+    assert audition_speaker_roles.speaker_roles_for_window(project, ["host"], 0.0, 1.0) is None
 
 
 def test_an_override_that_is_missing_is_never_a_download(
@@ -129,11 +129,11 @@ def test_service_calls_report_unavailable(unloadable_override: None, tmp_path: P
 def test_audition_context_leaves_speaker_roles_out(
     unloadable_override: None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    from podcast_mcp.edits import audition_context
+    from podcast_mcp.edits import audition_speaker_roles
 
     project = EpisodeProject.create("spk_unavailable", str(tmp_path))
     monkeypatch.setattr(speaker_id, "load_all_profiles", lambda _project: {"Ann": object()})
-    assert audition_context._speaker_roles_for_window(project, ["host"], 0.0, 1.0) is None
+    assert audition_speaker_roles.speaker_roles_for_window(project, ["host"], 0.0, 1.0) is None
 
 
 def test_a_profile_from_a_removed_model_stops_scoring_and_says_to_enroll_again() -> None:
