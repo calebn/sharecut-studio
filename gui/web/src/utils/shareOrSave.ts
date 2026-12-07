@@ -3,7 +3,7 @@ export type ExportOutcome =
   | { kind: "downloaded"; filename: string; afterShare: boolean }
   | { kind: "cancelled" };
 
-const FILE_TYPE = "application/zip";
+const DEFAULT_FILE_TYPE = "application/zip";
 const REVOKE_AFTER_MS = 60_000;
 
 function touchDevice(): boolean {
@@ -32,12 +32,13 @@ export async function shareOrSave(
   file: {
     blob: Blob;
     filename: string;
+    type?: string;
   },
   signal?: AbortSignal,
 ): Promise<ExportOutcome> {
   if (signal?.aborted) return { kind: "cancelled" };
-  const { blob, filename } = file;
-  const shareable = new File([blob], filename, { type: FILE_TYPE });
+  const { blob, filename, type = DEFAULT_FILE_TYPE } = file;
+  const shareable = new File([blob], filename, { type });
   let afterShare = false;
   if (touchDevice() && navigator.canShare?.({ files: [shareable] })) {
     try {
