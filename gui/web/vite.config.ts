@@ -3,7 +3,7 @@ import { defineConfig } from "vite";
 
 export function shouldInlineAsset(filePath: string, content: Buffer): boolean {
   if (
-    /\b(?:keeperProcessor|inputMeterProcessor|pitchStretchProcessor)\.js$/.test(
+    /\b(?:keeperProcessor|inputMeterProcessor|pitchStretchProcessor|transportProcessor)\.js$/.test(
       filePath,
     )
   ) {
