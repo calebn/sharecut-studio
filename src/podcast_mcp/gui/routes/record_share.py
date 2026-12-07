@@ -150,6 +150,10 @@ def _record_still_valid(token: str) -> bool:
     return has_capability(row.get("capabilities"), CAP_MONITOR)
 
 
+def _socket_closed(svc: RecordSessionService, participant_id: str, connection_id: str) -> None:
+    svc.disconnect(participant_id, connection_id=connection_id, grace=True)
+
+
 def _parse_record_role(raw: object) -> RecordRole | None:
     text = str(raw or "guest")
     if text == "guest":
@@ -556,7 +560,7 @@ async def record_ws(
                         if svc is not None and participant_id is not None:
                             with contextlib.suppress(WorkspaceQuiescingError):
                                 await run_in_threadpool(
-                                    svc.disconnect, participant_id, connection_id=connection_id
+                                    _socket_closed, svc, participant_id, connection_id
                                 )
                     finally:
                         svc = None

@@ -202,6 +202,20 @@ def _hub_downloads_in_process(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PODCAST_HF_IN_PROCESS", "1")
 
 
+class _RanLeave:
+    def cancel(self) -> None:
+        return None
+
+
+@pytest.fixture(autouse=True)
+def _record_leave_grace_inline(monkeypatch: pytest.MonkeyPatch) -> None:
+    def run_now(_delay_s: float, fn: Callable[[], None]) -> _RanLeave:
+        fn()
+        return _RanLeave()
+
+    monkeypatch.setattr("podcast_mcp.services.record.leave_grace._schedule_leave", run_now)
+
+
 @pytest.fixture(autouse=True)
 def _serial_transcription(monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep a host's core and RAM count from deciding whether a test's tracks run side by side."""

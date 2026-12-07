@@ -902,6 +902,8 @@ Server-synthesized disconnect `Leave` commands (`client_id="disconnect:<particip
 omit `client_seq` so `SyncStore` allocates a unique negative sequence inside the
 journal write transaction across Studio restarts, while explicit client commands
 stay positive and deduplicated on `(client_id, client_seq)`.
+When a guest's or producer's last socket closes, the server waits
+`PARTICIPANT_RECONNECT_GRACE_MS` (5 s) before that `Leave`. Meanwhile `connected` stays true and the seat stays held, so others see the person leave 5 s late (Leave and Done only close the socket; no client sends `Leave`), and a lobby guest who drops before consenting keeps Start blocked by `consent_pending` for up to 5 s. Only a Join that succeeds cancels the pending `Leave`; a refused Join lets it fire on time. The host's own close, a removal or a new room act at once, and a clean Studio shutdown applies each pending `Leave` before it exits; one that fails is logged and the rest still apply.
 
 An involuntary microphone loss is distinct from an intentional track stop: the
 browser `ended` event freezes the current keeper segment and clears the live
