@@ -84,11 +84,18 @@ function pendingValue(lane: MixLane): MixValue | undefined {
   return lane.inFlight;
 }
 
+function laneIsIdle(lane: MixLane): boolean {
+  return (
+    pendingValue(lane) === undefined &&
+    !lane.scheduled &&
+    lane.timer === undefined
+  );
+}
+
 function notifyLanes(): void {
   for (const listener of [...laneListeners]) listener();
 }
 
-/** Calls `listener` whenever a mix change starts waiting, goes out or is saved. */
 export function subscribeMixLanes(listener: () => void): () => void {
   laneListeners.add(listener);
   return () => {
@@ -96,15 +103,9 @@ export function subscribeMixLanes(listener: () => void): () => void {
   };
 }
 
-/** A track mute or level the server has not saved yet: waiting, scheduled or on its way. */
 export function hasPendingMixEdit(): boolean {
   for (const lane of lanes.values()) {
-    if (
-      lane.latest !== undefined ||
-      lane.inFlight !== undefined ||
-      lane.scheduled ||
-      lane.timer !== undefined
-    ) {
+    if (!laneIsIdle(lane)) {
       return true;
     }
   }
@@ -150,12 +151,7 @@ function showPending(key: string, lane: MixLane): void {
 
 /** Drop an idle lane and its preview. */
 function settle(key: string, lane: MixLane): void {
-  if (
-    pendingValue(lane) !== undefined ||
-    lane.scheduled ||
-    lane.timer !== undefined ||
-    lanes.get(key) !== lane
-  ) {
+  if (!laneIsIdle(lane) || lanes.get(key) !== lane) {
     return;
   }
   lanes.delete(key);
@@ -239,7 +235,6 @@ async function sendLatest(key: string, lane: MixLane): Promise<void> {
       showPending(key, lane);
     }
     settle(key, lane);
-    notifyLanes();
   }
 }
 
