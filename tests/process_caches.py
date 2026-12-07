@@ -65,6 +65,11 @@ ISOLATED: dict[str, str] = {
         "same path inside one clock tick would read the earlier profile, so each test starts "
         "empty (#2269)."
     ),
+    "podcast_mcp.engines.dynamics_calibration:_FILE_F0_CACHE": (
+        "Keyed by path and a stat revision (inode, size, mtime); a different file written at the "
+        "same path inside one clock tick would read the earlier F0 estimate, so each test starts "
+        "empty (#5580)."
+    ),
     "podcast_mcp.engines.decode_memo:_MEMO": (
         "Keyed by path and a stat stamp; tests patch the decoder and rewrite fixtures at the same "
         "path inside one clock tick, so each test starts empty (#2359)."
