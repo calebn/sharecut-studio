@@ -192,6 +192,19 @@
   background: var(--color-hover);
 }
 
+@media (pointer: coarse) {
+  :root:not([data-shell="phone"]) .sys-save-btn {
+    position: relative;
+  }
+
+  :root:not([data-shell="phone"]) .sys-save-btn::after {
+    content: "";
+    position: absolute;
+    inset-block: min(0rem, calc((var(--touch-min) - 100%) / -2));
+    inset-inline: min(0rem, calc((var(--touch-min) - 100%) / -2));
+  }
+}
+
 .sys-save-short,
 .sys-save-count {
   display: none;

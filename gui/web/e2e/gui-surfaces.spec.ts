@@ -267,6 +267,26 @@ test("tablet unreadable save indicator names the failure and the Review queue Re
     const status = saveStatus(page);
     await expect(status).toBeVisible();
     await expect(status).toContainText("Save failed");
+    const lightBox = await page
+      .locator(".sys-app-header-host .sys-save-btn")
+      .first()
+      .boundingBox();
+    expect(lightBox).not.toBeNull();
+    const reach = await page.evaluate(({ x, y, width, height }) => {
+      const hit = (px: number, py: number) =>
+        document.elementFromPoint(px, py)?.closest(".sys-save-btn") !== null;
+      const slackX = Math.max(0, (44 - width) / 2) - 1;
+      const slackY = Math.max(0, (44 - height) / 2) - 1;
+      const cx = x + width / 2;
+      const cy = y + height / 2;
+      return [
+        hit(x - slackX, cy),
+        hit(x + width + slackX, cy),
+        hit(cx, y - slackY),
+        hit(cx, y + height + slackY),
+      ];
+    }, lightBox!);
+    expect(reach).toEqual([true, true, true, true]);
     const { scrollHeight, clientHeight } = await headerScroll(
       page.locator(".stage-frame-header"),
     );
