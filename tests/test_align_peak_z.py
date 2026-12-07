@@ -66,14 +66,17 @@ def _stdlib_durations(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-def test_unrelated_recordings_confirm_no_offset(mono_wavs: dict[tuple[str, str], Path]) -> None:
-    raw_only_moves = 0
-    for ref_clip, src_clip in itertools.permutations(ALL_CLIPS, 2):
-        ref = mono_wavs[(ref_clip, "audra")]
-        src = mono_wavs[(src_clip, "caleb")]
-        assert acoustic_clip_offset(ref, src) is None, (ref_clip, src_clip)
-        if acoustic_clip_offset(ref, src, min_peak_z=0.0) is not None:
-            raw_only_moves += 1
+def test_unrelated_recordings_confirm_no_offset(
+    mono_wavs: dict[tuple[str, str], Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pairs = [
+        (mono_wavs[(ref_clip, "audra")], mono_wavs[(src_clip, "caleb")])
+        for ref_clip, src_clip in itertools.permutations(ALL_CLIPS, 2)
+    ]
+    for ref, src in pairs:
+        assert acoustic_clip_offset(ref, src) is None, (ref.name, src.name)
+    monkeypatch.setattr("podcast_mcp.edits.conversation_align.ACOUSTIC_MIN_PEAK_Z", 0.0)
+    raw_only_moves = sum(acoustic_clip_offset(ref, src) is not None for ref, src in pairs)
     # The raw 0.05 peak floor alone trusts some of these chance peaks.
     assert raw_only_moves > 0
 

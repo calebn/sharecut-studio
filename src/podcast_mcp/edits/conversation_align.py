@@ -23,6 +23,7 @@ import numpy as np
 
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.engines import bleed_lag_segments, bleed_latency
+from podcast_mcp.engines.align import ACOUSTIC_MIN_PEAK_Z
 from podcast_mcp.engines.alignment_key import (
     ingest_alignment_entry,
     ingest_alignment_key,
@@ -109,12 +110,6 @@ ACOUSTIC_CONFIRM_MIN_WINDOWS = 3
 _ACOUSTIC_METHODS = frozenset({"bleed_acoustic", "bleed_near_identity"})
 BLEED_IDENTITY_SEC = 1.0  # |bleed| below this → acoustic confirm (not blind identity)
 ACOUSTIC_MIN_PEAK = 0.05
-# A window's peak must also stand this many standard deviations above its other lags.
-# Measured on real speech (lab_bleed, asr_gold, #5589): at 8 s windows unrelated speech
-# stays under z 6 and -20 dB bleed scores 14 to 22. Raw peaks of unrelated speech reach
-# 0.14. The lab clips only fit 2 to 4 s windows, where the ranges overlap: bleed scored
-# 11.2 to 18.3 and one unrelated pair of 96 reached 11.9.
-ACOUSTIC_MIN_PEAK_Z = 10.0
 ACOUSTIC_FLOOR_SEC = 0.05  # |lag| below this → treat as synced
 ACOUSTIC_AGREE_SEC = 0.25  # |acoustic - bleed| must agree when both present
 ACOUSTIC_WINDOW_SEC = 8.0
@@ -807,7 +802,6 @@ def acoustic_clip_offset(
     starts: list[float] | None = None,
     source_starts: list[float] | None = None,
     min_peak: float = ACOUSTIC_MIN_PEAK,
-    min_peak_z: float = ACOUSTIC_MIN_PEAK_Z,
     source_shift_sec: float = 0.0,
     sample_rate: int = 8000,
     min_rms: float = 0.01,
@@ -821,8 +815,6 @@ def acoustic_clip_offset(
     Source windows start at ``ref_start - source_shift_sec`` (confirm a candidate plan
     offset; the residual lag is returned).
     """
-    import numpy as np
-
     from podcast_mcp.engines.align import (
         MonoWindowReader,
         estimate_offset_from_arrays,
@@ -904,9 +896,8 @@ def acoustic_clip_offset(
             except (OSError, ValueError, CalledProcessError):
                 n_decode_error += 1
                 continue
-            if result.correlation_peak < min_peak:
-                continue
-            if result.peak_z is None or not result.peak_z >= min_peak_z:
+            z = result.peak_z or 0.0  # NaN fails both comparisons below
+            if not (result.correlation_peak >= min_peak and z >= ACOUSTIC_MIN_PEAK_Z):
                 continue
             offsets.append(-float(result.offset_sec))
             peaks.append(float(result.correlation_peak))
