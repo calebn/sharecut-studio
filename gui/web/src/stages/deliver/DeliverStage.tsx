@@ -15,6 +15,7 @@ import { StageHandoff } from "../../system/StageHandoff";
 import { formatClock } from "../../system/seconds";
 import type { StageId } from "../../types/stage";
 import { Toast, type ToastState } from "../../ui";
+import { useKeepFocusInView } from "../../ui/useKeepFocusInView";
 import {
   chapterInSecond,
   chapterName,
@@ -224,6 +225,7 @@ export function DeliverStage({
   const [rootEl, setRootEl] = useState<HTMLDivElement | null>(null);
   const inFlight = useRef(false);
   const listenHeading = useRef<HTMLHeadingElement>(null);
+  const keepFocusInView = useKeepFocusInView();
   const phone = layout === "phone";
   const loading = state === "loading";
   const starts = useMemo(() => sentenceStarts(words), [words]);
@@ -529,6 +531,7 @@ export function DeliverStage({
       }}
     >
       <section
+        ref={keepFocusInView}
         className="dv-page"
         aria-label="Deliver"
         aria-busy={loading || undefined}

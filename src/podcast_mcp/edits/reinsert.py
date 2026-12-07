@@ -13,7 +13,11 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 
 from podcast_mcp.config.defaults import EffectiveConfig
-from podcast_mcp.edits.comment_remap import remap_interval_for_cut, shift_review_anchors_for_insert
+from podcast_mcp.edits.comment_remap import (
+    chapter_fates_for_cut,
+    remap_interval_for_cut,
+    shift_review_anchors_for_insert,
+)
 from podcast_mcp.edits.ripple import ripple_insert_clips, ripple_track_ids
 from podcast_mcp.engines.clips_ops import (
     clips_for_track,
@@ -131,6 +135,8 @@ def capture_anchors(
     chapters: Sequence[ChapterMarker],
     start: float,
     end: float,
+    *,
+    collapse: bool = True,
 ) -> list[AnchorBefore]:
     """Comments and chapters that touch ``[start, end]``: the cut dropped, clamped or left them at the seam."""
     out: list[AnchorBefore] = []
@@ -151,16 +157,27 @@ def capture_anchors(
                 comment=_rebased(comment, start) if moved is None else None,
             )
         )
-    for index, chapter in enumerate(chapters):
-        if not start - _ANCHOR_EPS <= chapter.time <= end + _ANCHOR_EPS:
+    fates = chapter_fates_for_cut(chapters, start, end, collapse=collapse)
+    return [*out, *chapter_anchors(chapters, start, end, fates)]
+
+
+def chapter_anchors(
+    chapters: Sequence[ChapterMarker],
+    start: float,
+    end: float,
+    fates: Sequence[float | None],
+) -> list[AnchorBefore]:
+    out: list[AnchorBefore] = []
+    for index, (chapter, fate) in enumerate(zip(chapters, fates, strict=True)):
+        inside = start - _ANCHOR_EPS <= chapter.time <= end + _ANCHOR_EPS
+        if not inside and fate is not None:
             continue
-        moved = remap_interval_for_cut(chapter.time, None, start, end)
         out.append(
             AnchorBefore(
                 kind="chapter",
                 index=index,
                 start=chapter.time - start,
-                post_start=None if moved is None else moved.start - start,
+                post_start=None if fate is None else fate - start,
                 chapter=chapter.model_copy(update={"time": chapter.time - start}),
             )
         )
@@ -487,7 +504,7 @@ def _restore_anchors(project: EpisodeProject, inverse: ReinsertClips, at: float)
             assert chapter is not None
             editorial.chapters.insert(
                 min(anchor.index, len(editorial.chapters)),
-                chapter.model_copy(update={"time": at + chapter.time}),
+                chapter.model_copy(update={"time": max(0.0, at + chapter.time)}),
             )
         elif anchor.comment is not None and anchor.comment.id not in comment_index:
             comment = anchor.comment
@@ -502,3 +519,4 @@ def _restore_anchors(project: EpisodeProject, inverse: ReinsertClips, at: float)
                     }
                 ),
             )
+    editorial.chapters.sort(key=lambda c: c.time)

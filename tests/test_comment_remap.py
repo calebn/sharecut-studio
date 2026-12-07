@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import pytest
+
+from podcast_mcp.edits.chapter_rules import collapse_shared_seconds
 from podcast_mcp.edits.comment_remap import (
+    chapter_fates_for_cut,
     remap_chapters_for_cut,
     remap_comments_for_cut,
     remap_interval_for_cut,
@@ -175,3 +179,47 @@ def test_multi_span_ripple_cut_remaps_right_to_left():
     assert after.timeline_start == 10.0
     assert after.timeline_end == 12.0
     assert p.editorial.chapters[1].time == 13.0
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "dropped"),
+    [
+        pytest.param([10.2, 10.7], [10.2, 10.5], set(), id="legacy-squeezed"),
+        pytest.param([10.0, 30.1], [10.0, 10.7], {0}, id="squeeze-keeps-later"),
+        pytest.param([10.9, 11.4], [10.4, 10.9], set(), id="shift-keeps-both"),
+        pytest.param([10.9, 11.4], [10.4, 10.9 - 5e-7], set(), id="within-tolerance"),
+        pytest.param([10.9, 11.4], [10.4, 10.9 - 2e-6], {0}, id="past-tolerance"),
+        pytest.param([5.0, 8.0], [5.0, 5.0], {0}, id="tie-on-after-by-before"),
+        pytest.param([5.0, 9.0, 9.0], [5.0, 5.0, 5.0], {0, 1}, id="tie-by-index"),
+        pytest.param([10.0, 20.0, 30.1], [10.0, None, 10.7], {0}, id="none-ignored"),
+        pytest.param([10.0, 30.0], [10.0, 10.95], set(), id="10.95-prints-11"),
+        pytest.param([10.0, 30.0], [10.0, 10.94], {0}, id="10.94-prints-10"),
+        pytest.param([5.1, 5.6, 30.2], [5.1, 5.6, 5.9], {0, 1}, id="newcomer-in-legacy"),
+        pytest.param([10.0, 30.1, 30.5], [10.0, 10.4, 10.8], {0, 1}, id="three-keep-latest"),
+    ],
+)
+def test_collapse_shared_seconds_table(before, after, dropped):
+    chapters = [ChapterMarker(time=t, title=f"c{i}") for i, t in enumerate(before)]
+    assert collapse_shared_seconds(chapters, after) == dropped
+
+
+def test_chapter_fates_match_the_remap():
+    chapters = [
+        ChapterMarker(time=t, title=f"c{t:g}") for t in (0.0, 4.9, 5.0, 6.0, 7.0, 7.4, 12.0)
+    ]
+    fates = chapter_fates_for_cut(chapters, 5.0, 7.0, collapse=False)
+    assert fates == [0.0, 4.9, 5.0, None, 5.0, pytest.approx(5.4), 10.0]
+    kept = remap_chapters_for_cut(chapters, 5.0, 7.0, collapse=False)
+    assert [(c.time, c.title) for c in kept] == [
+        (t, c.title) for c, t in zip(chapters, fates, strict=True) if t is not None
+    ]
+    collapsed = chapter_fates_for_cut(chapters, 5.0, 7.0)
+    assert collapsed == [0.0, 4.9, None, None, None, pytest.approx(5.4), 10.0]
+
+
+def test_remap_chapters_for_cut_collapses_a_squeezed_pair():
+    chapters = [ChapterMarker(time=10.0, title="A"), ChapterMarker(time=30.1, title="B")]
+    kept = remap_chapters_for_cut(chapters, 10.6, 30.0)
+    assert [(c.time, c.title) for c in kept] == [(pytest.approx(10.7), "B")]
+    both = remap_chapters_for_cut(chapters, 10.6, 30.0, collapse=False)
+    assert [c.title for c in both] == ["A", "B"]

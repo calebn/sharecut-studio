@@ -24,6 +24,7 @@ _NO_INLINE_IMPORTS = (
     "edit_plan",
     "join_ranker",
     "pause_floor",
+    "padded_cut",
     "pending_ops",
     "pipeline_restorers",
     "range_edits",

@@ -62,6 +62,7 @@ export interface KitApplyEntry {
   position: number;
   /** The history head this entry left, read under the document lock. */
   history_head_id: string | null;
+  chapter_skipped?: string;
   [key: string]: unknown;
 }
 

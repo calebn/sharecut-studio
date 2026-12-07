@@ -46,13 +46,13 @@ def comment(comment_id: str, start: float, end: float | None = None) -> Timeline
     )
 
 
-def build(tmp_path: Path, *, layout: str = "whole") -> EpisodeProject:
+def build(tmp_path: Path, *, layout: str = "whole", length: float = LENGTH) -> EpisodeProject:
     """``whole``: one clip per lane. ``hole-left``/``hole-right``: no lane joins at the seam of a
     cut over ``[1.0, 1.9)``, so the pad lands at the nearest join, 0.05 s left or right of it."""
     project = EpisodeProject.create("ripple restore", str(tmp_path))
     lanes = ("host", "guest", "extra") if layout.startswith("hole") else ("host", "guest")
     for tid, seed in zip(lanes, (1214, 1215, 1217), strict=False):
-        audio = room(LENGTH, seed=seed)
+        audio = room(length, seed=seed)
         voice(audio, 0, 0.4)
         write_wav(tmp_path / "raw" / f"{tid}.wav", audio)
     project.tracks = [
@@ -61,7 +61,7 @@ def build(tmp_path: Path, *, layout: str = "whole") -> EpisodeProject:
             label=tid.title(),
             role=TrackRole.DIALOGUE,
             media=MediaAsset(
-                path=f"raw/{tid}.wav", duration_sec=LENGTH, sample_rate=RATE, channels=1
+                path=f"raw/{tid}.wav", duration_sec=length, sample_rate=RATE, channels=1
             ),
         )
         for tid in lanes
@@ -79,39 +79,39 @@ def build(tmp_path: Path, *, layout: str = "whole") -> EpisodeProject:
                 "host-r",
                 "host",
                 1.9,
-                LENGTH,
+                length,
                 1.9,
                 fade_in_ms=11,
                 join_in_mode=ClipJoinMode.CROSSFADE,
             ),
-            clip("guest", "guest", 0, LENGTH, 0, timing=timing),
+            clip("guest", "guest", 0, length, 0, timing=timing),
         ]
     elif layout == "whole":
         project.clips = [
-            clip("host", "host", 0, LENGTH, 0),
-            clip("guest", "guest", 0, LENGTH, 0, timing=timing),
+            clip("host", "host", 0, length, 0),
+            clip("guest", "guest", 0, length, 0, timing=timing),
         ]
     else:
         project.clips = [
             clip("host-a", "host", 0, 0.97, 0),
-            clip("host-b", "host", 1.0, LENGTH, 1.0),
+            clip("host-b", "host", 1.0, length, 1.0),
             clip("guest-a", "guest", 0, 0.97, 0),
-            clip("guest-b", "guest", 1.0, LENGTH, 1.0, timing=timing),
+            clip("guest-b", "guest", 1.0, length, 1.0, timing=timing),
         ]
         project.clips += (
             [
                 clip("extra-a", "extra", 0, 0.95, 0),
                 clip("extra-b", "extra", 0.95, 0.97, 0.95),
-                clip("extra-c", "extra", 2.5, LENGTH, 2.5),
+                clip("extra-c", "extra", 2.5, length, 2.5),
             ]
             if layout == "hole-left"
             else [
                 clip("extra-a", "extra", 0, 0.5, 0),
                 clip("extra-b", "extra", 1.9, 1.95, 1.9),
-                clip("extra-c", "extra", 1.95, LENGTH, 1.95),
+                clip("extra-c", "extra", 1.95, length, 1.95),
             ]
         )
-    project.timeline.duration_sec = LENGTH + 0.02
+    project.timeline.duration_sec = length + 0.02
     project.transcripts = [
         Transcript(
             track_id="host",

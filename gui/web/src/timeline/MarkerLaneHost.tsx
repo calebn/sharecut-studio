@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import { updateChapter, updateSocialClip } from "../api";
+import { chapterListSettled } from "../commands/chapters";
 import { executePointerCommand } from "../commands/pointer";
 import { announceFailure, runAndAnnounceRefusal } from "../commands/refusal";
 import { SPACE_PLAYS } from "../keymap/typing";
@@ -355,7 +356,7 @@ export function LiveMarkerLane(props: LiveProps) {
           c.title === chapter.title && Math.abs(c.at - chapter.time) < 1e-6,
       );
       const blocked =
-        index >= 0
+        index >= 0 && chapterListSettled(store.projectPath)
           ? chapterEditRefusal(chapters, {
               id: String(index),
               at: nextTime,

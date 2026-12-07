@@ -6,8 +6,11 @@ export function finiteAt(at: number): number {
   return Number.isFinite(at) ? at : 0;
 }
 
+export const MAX_CHAPTER_SEC = 1e12;
+
 export function chapterSecond(at: number): number {
-  return Math.floor(Math.round(Math.max(0, finiteAt(at)) * 10) / 10);
+  const clamped = Math.min(Math.max(0, finiteAt(at)), MAX_CHAPTER_SEC);
+  return Math.floor(Math.round(clamped * 10) / 10);
 }
 
 export function chapterInSecond<T extends TimedChapter>(

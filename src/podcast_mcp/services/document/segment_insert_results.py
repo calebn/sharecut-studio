@@ -31,6 +31,7 @@ class _SegmentInsertReport(_SegmentInsertResult):
     at: float
     duration_sec: float
     placement: Literal["ripple", "own_lane"] = "ripple"
+    chapter_skipped: str | None = None
 
     @model_serializer(mode="wrap")
     def _omit_defaults(self, handler: SerializerFunctionWrapHandler) -> Any:
@@ -39,6 +40,8 @@ class _SegmentInsertReport(_SegmentInsertResult):
         data = handler(self)
         if data.get("placement") == "ripple":
             del data["placement"]
+        if "chapter_skipped" in data and data["chapter_skipped"] is None:
+            del data["chapter_skipped"]
         if "timeline_revision" in data and data["timeline_revision"] is None:
             del data["timeline_revision"]
         return data

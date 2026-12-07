@@ -14,6 +14,7 @@ import { minimalProject } from "../../test/fixtures";
 import { ApiError } from "../../utils/apiError";
 import { FrameAlerts } from "./FrameAlerts";
 import { KitOfferNotice } from "./KitOfferNotice";
+import { appliedLine } from "./kitOfferCopy";
 
 vi.mock("../../api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../api")>()),
@@ -175,6 +176,35 @@ describe("KitOfferNotice", () => {
       expect(screen.queryByText("Add your show's intro and outro?")).toBeNull(),
     );
     expect(loadKitOffer).toHaveBeenCalledTimes(2);
+  });
+
+  it("names each skipped chapter between what went in and the Undo", async () => {
+    const skip = "Outro gets no chapter. Closing already starts at 42:10";
+    const names = new Map([
+      ["intro-1", "Intro"],
+      ["outro-1", "Outro"],
+    ]);
+    const entries = offer.kits[0]?.entries ?? [];
+    expect(appliedLine(entries, names, 2, [skip])).toBe(
+      "Added Intro and Outro. Outro gets no chapter. Closing already starts at 42:10. Undo takes back both.",
+    );
+    expect(appliedLine(entries, names, 2)).toBe(
+      "Added Intro and Outro. Undo takes back both.",
+    );
+    vi.mocked(applyKit).mockResolvedValue({
+      ...report,
+      entries: [
+        { position: 1, history_head_id: "h1" },
+        { position: 2, history_head_id: "h2", chapter_skipped: skip },
+      ],
+    });
+    mount();
+    await userEvent.click(await add());
+    await waitFor(() =>
+      expect(toast()?.message).toBe(
+        `Added Warm Intro and Sign Off. ${skip}. Undo takes back both.`,
+      ),
+    );
   });
 
   it("applies once however many times Add them is tapped", async () => {

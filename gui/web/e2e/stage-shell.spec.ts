@@ -2439,6 +2439,18 @@ async function chapterGuardScenario(
   withShiftC: boolean,
 ): Promise<void> {
   await recordLiveLog(page);
+  let releaseFeed!: () => void;
+  const feedHeld = new Promise<void>((resolve) => {
+    releaseFeed = resolve;
+  });
+  await page.route(
+    /\/api\/feed\?/,
+    async (route) => {
+      if (route.request().method() === "GET") await feedHeld;
+      await route.continue();
+    },
+    { times: 1 },
+  );
   await openStageProject(page, projectPath, { stage: "deliver" });
   const region = chaptersRegion(page);
   const addButton = region.getByRole("button", { name: "Add at playhead" });
@@ -2448,6 +2460,11 @@ async function chapterGuardScenario(
     name: "Title of Chapter 1",
   });
   await expect(firstTitle).toBeFocused();
+  releaseFeed();
+  await expect(
+    page.getByRole("region", { name: "Podcast listing" }),
+  ).toBeVisible();
+  await expect(page.locator(".fd-loading")).toHaveCount(0);
   expect(await inputSelection(firstTitle)).toEqual([0, 9]);
   await expect.poll(() => insideViewport(page, firstTitle)).toBe(true);
   await expect

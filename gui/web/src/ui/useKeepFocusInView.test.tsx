@@ -14,6 +14,19 @@ function Pane() {
   );
 }
 
+function Page() {
+  const ref = useKeepFocusInView();
+  return (
+    <div ref={ref} data-testid="host">
+      <div data-testid="above" />
+      <button type="button" data-testid="control">
+        control
+      </button>
+      <div data-testid="below" />
+    </div>
+  );
+}
+
 type Geometry = { clientHeight: number; scrollHeight: number };
 
 function lay(host: HTMLElement, control: HTMLElement, geometry: Geometry) {
@@ -129,5 +142,74 @@ describe("useKeepFocusInView", () => {
     });
     expect(host.scrollTop).toBe(0);
     expect(scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  describe("when a child of the host resizes", () => {
+    function page(controlTop: number) {
+      render(<Page />);
+      const host = screen.getByTestId("host");
+      const control = screen.getByTestId("control");
+      const state = lay(host, control, {
+        clientHeight: 500,
+        scrollHeight: 1500,
+      });
+      state.controlTop = controlTop;
+      const scrollIntoView = vi.fn();
+      control.scrollIntoView = scrollIntoView;
+      return { host, control, state, scrollIntoView };
+    }
+
+    it("follows the focused control down when content above it grows", () => {
+      const { host, control, state, scrollIntoView } = page(600);
+      act(() => {
+        host.scrollTop = 400;
+      });
+      fireEvent.scroll(host);
+      act(() => {
+        control.focus();
+      });
+      state.scrollHeight += 300;
+      state.controlTop += 300;
+      const above = screen.getByTestId("above");
+      act(() => {
+        FakeResizeObserver.of(above).fire(above);
+      });
+      expect(host.scrollTop).toBe(700);
+      expect(state.controlTop - host.scrollTop).toBe(200);
+      expect(scrollIntoView).not.toHaveBeenCalled();
+    });
+
+    it("leaves the scroll alone when content below the control grows", () => {
+      const { host, control, state, scrollIntoView } = page(600);
+      act(() => {
+        host.scrollTop = 400;
+      });
+      fireEvent.scroll(host);
+      act(() => {
+        control.focus();
+      });
+      state.scrollHeight += 300;
+      const below = screen.getByTestId("below");
+      act(() => {
+        FakeResizeObserver.of(below).fire(below);
+      });
+      expect(host.scrollTop).toBe(400);
+      expect(scrollIntoView).not.toHaveBeenCalled();
+    });
+
+    it("leaves a control that was not shown before the growth", () => {
+      const { host, control, state, scrollIntoView } = page(1450);
+      act(() => {
+        control.focus();
+      });
+      state.scrollHeight += 300;
+      state.controlTop += 300;
+      const above = screen.getByTestId("above");
+      act(() => {
+        FakeResizeObserver.of(above).fire(above);
+      });
+      expect(host.scrollTop).toBe(0);
+      expect(scrollIntoView).not.toHaveBeenCalled();
+    });
   });
 });

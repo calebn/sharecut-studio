@@ -74,8 +74,14 @@ export function parseScrub(text: string, unit?: string): number | null {
   if (unit && body.endsWith(unit)) body = body.slice(0, -unit.length).trim();
   if (/,\d{3}(\D|$)/.test(body)) return null;
   if (unit === "s") {
-    const clock = /^(\d+):([0-5]?\d(?:\.\d+)?)$/.exec(body);
-    if (clock) return Number(clock[1]) * 60 + Number(clock[2]);
+    const clock = /^(?:(\d+):([0-5]?\d):|(\d+):)([0-5]?\d(?:\.\d+)?)$/.exec(
+      body,
+    );
+    if (clock) {
+      const hours = Number(clock[1] ?? 0);
+      const minutes = Number(clock[2] ?? clock[3]);
+      return hours * 3600 + minutes * 60 + Number(clock[4]);
+    }
   }
   body = body.replace(MINUS, "-").replace(",", ".");
   if (!/^[+-]?(\d+\.?\d*|\.\d+)$/.test(body)) return null;

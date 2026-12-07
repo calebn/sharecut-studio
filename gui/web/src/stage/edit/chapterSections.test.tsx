@@ -15,6 +15,21 @@ vi.mock("../../api", async (importOriginal) => ({
   updateChapter: vi.fn(async () => undefined),
 }));
 
+const queue = vi.hoisted(() => ({ count: 0, busy: false }));
+vi.mock(
+  "../../services/offlineQueue/offlineAttention",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("../../services/offlineQueue/offlineAttention")
+    >()),
+    queuedCommandCount: () => queue.count,
+  }),
+);
+vi.mock("../../state/documentSendOrder", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../state/documentSendOrder")>()),
+  documentActivityBusy: () => queue.busy,
+}));
+
 function open(
   hydrateAs: "host" | "share" = "host",
   chapters: ChapterMarker[] = [{ time: 5, title: "Opening" }],
@@ -57,6 +72,8 @@ async function typeScrub(name: string, value: string) {
 describe("chapter content", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    queue.count = 0;
+    queue.busy = false;
   });
 
   it("saves a retitle once on blur and explains why Time edits must wait", async () => {
@@ -434,6 +451,39 @@ describe("chapter content", () => {
       "aria-valuetext",
       "0:05.0",
     );
+  });
+
+  it.each([
+    ["a queued command", { count: 1, busy: false }],
+    ["document activity busy", { count: 0, busy: true }],
+  ])("lets the server decide a retime with %s", async (_label, state) => {
+    queue.count = state.count;
+    queue.busy = state.busy;
+    vi.mocked(updateChapter).mockRejectedValueOnce(
+      new ApiError(
+        "Interview already starts at 0:12",
+        "chapter_time_taken",
+        400,
+      ),
+    );
+    open("host", [
+      { time: 5, title: "Opening" },
+      { time: 12.2, title: "Interview" },
+    ]);
+    const { said, stop } = listen();
+    await typeScrub("Time", "12.7");
+    expect(updateChapter).toHaveBeenCalledExactlyOnceWith(
+      "/tmp/p.json",
+      5,
+      "Opening",
+      12.7,
+      "Opening",
+    );
+    expect(
+      await screen.findByText("Interview already starts at 0:12"),
+    ).not.toHaveAttribute("role");
+    expect(said).toEqual(["Interview already starts at 0:12"]);
+    stop();
   });
 
   it("moves a chapter inside its own second", async () => {

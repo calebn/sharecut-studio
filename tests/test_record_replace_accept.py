@@ -669,7 +669,9 @@ def _comments(ws) -> None:
     ws.mutate("comments", "commented", add)
 
 
-def test_comments_and_chapters_are_kept_and_mapped_by_the_replace_rules(ws) -> None:
+def test_comments_are_kept_and_mapped_by_the_replace_rules_and_a_squeezed_chapter_pair_keeps_the_later(
+    ws,
+) -> None:
     _comments(ws)
     sid = _stage_replace(ws, 2.0, 4.0, {0: [("host", 0.0, 3.0)]})
     result = SessionSuggestionService(ws).accept(sid)
@@ -691,7 +693,12 @@ def test_comments_and_chapters_are_kept_and_mapped_by_the_replace_rules(ws) -> N
     spans = next(c for c in ws.project.comments if c.id == "spans").timeline_spans
     assert [(s.start, s.end) for s in spans] == [(1.0, 2.0), (6.0, 7.0)]
     assert sorted(result["clamped_comment_ids"]) == ["endto", "inside", "insideiv", "tail"]
-    assert [c.time for c in ws.project.editorial.chapters] == [1.0, 2.0, 2.0, 5.0, 7.0]
+    assert [(c.time, c.title) for c in ws.project.editorial.chapters] == [
+        (1.0, "c1.0"),
+        (2.0, "c3.0"),
+        (5.0, "c4.0"),
+        (7.0, "c6.0"),
+    ]
 
 
 def test_a_shorter_replace_pulls_later_comments_back_and_keeps_inside_ones(ws) -> None:
@@ -926,7 +933,11 @@ def test_other_callers_of_the_removal_primitive_still_remap_and_leave_the_combin
         _write_ripple_delete(project, removal, defaults=ws.effective_config())
     assert calls == []
     assert "inside" not in {c.id for c in project.comments}
-    assert [c.time for c in project.editorial.chapters] == [1.0, 2.0, 2.0, 4.0]
+    assert [(c.time, c.title) for c in project.editorial.chapters] == [
+        (1.0, "c1.0"),
+        (2.0, "c4.0"),
+        (4.0, "c6.0"),
+    ]
 
 
 def test_the_public_range_removal_keeps_comments_and_leaves_the_combined_alone(ws) -> None:

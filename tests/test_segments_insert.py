@@ -79,6 +79,7 @@ def _save(
     fader_db: float = -3.0,
     lanes: tuple[int, ...] = (0,),
     chapter_title: str | None = None,
+    seconds: float = 2.0,
 ) -> SegmentFile:
     """A real two second FLAC per lane, saved into the (test-isolated) default library."""
     folder = tmp_path / f"build-{segment_id_for(name)}"
@@ -86,9 +87,9 @@ def _save(
     clips, media = [], {}
     for index, lane in enumerate(lanes, start=1):
         audio = f"clip-{index:02d}.flac"
-        path = _flac(folder / audio, 2.0)
+        path = _flac(folder / audio, seconds)
         clips.append(
-            SegmentClip(audio=audio, offset_sec=0.0, duration_sec=2.0, fade_in_ms=15, lane=lane)
+            SegmentClip(audio=audio, offset_sec=0.0, duration_sec=seconds, fade_in_ms=15, lane=lane)
         )
         media[audio] = MediaEntry(sha256=sha256_file(path), bytes=path.stat().st_size)
     segment = SegmentFile(
@@ -1032,10 +1033,16 @@ def test_the_web_key_lists_match_the_insert_models() -> None:
         tracks={},
     )
     # ``placement`` is in both lists: a ripple report leaves it out, an own_lane one carries it.
-    assert keys("SEGMENT_INSERT_APPLIED_KEYS") == set(applied.journal()) | {"placement"}
+    assert keys("SEGMENT_INSERT_APPLIED_KEYS") == set(applied.journal()) | {
+        "placement",
+        "chapter_skipped",
+    }
     assert "placement" not in applied.journal()
+    assert "chapter_skipped" not in applied.journal()
     own = applied.model_copy(update={"placement": "own_lane"})
     assert set(own.journal()) == set(applied.journal()) | {"placement"}
+    skipped = applied.model_copy(update={"chapter_skipped": "Sting gets no chapter. Intro x"})
+    assert skipped.journal()["chapter_skipped"] == "Sting gets no chapter. Intro x"
 
 
 # --- placement: own_lane (issue #1777) -------------------------------------------------------
@@ -1271,13 +1278,14 @@ def test_inserting_the_same_own_lane_segment_twice_keeps_one_chapter(
     ("existing", "expected_titles"),
     [
         ((2.0, "  bed STARTS "), ["  bed STARTS "]),
-        ((2.0, "Intro"), ["Bed starts", "Intro"]),
+        ((2.0, "Intro"), ["Intro"]),
         ((2.0005, "Bed starts"), ["Bed starts"]),
-        ((2.002, "Bed starts"), ["Bed starts", "Bed starts"]),
+        ((2.002, "Bed starts"), ["Bed starts"]),
         ((1.9995, "Bed starts"), ["Bed starts"]),
+        ((2.96, "Intro"), ["Bed starts", "Intro"]),
     ],
 )
-def test_the_chapter_check_ignores_case_and_edge_spaces_and_allows_a_millisecond(
+def test_any_chapter_in_the_second_holds_it(
     tmp_path: Path, project: str, existing: tuple[float, str], expected_titles: list[str]
 ) -> None:
     _set_chapters(project, [existing])
@@ -1494,8 +1502,18 @@ def test_the_cli_own_lane_help_mentions_the_chapter_rule() -> None:
     assert result.exit_code == 0, result.output
     plain = " ".join(re.sub(r"\x1b\[[0-9;]*m", "", result.output).replace("│", " ").split())
     assert (
-        "the segment's chapter is added when it has one unless a chapter with the same "
-        "title is already at --at"
+        "the segment's chapter is added when it has one unless another chapter already starts "
+        "in that second"
+    ) in plain
+
+
+def test_the_cli_ripple_help_mentions_the_chapter_rule() -> None:
+    result = runner.invoke(app, ["segment", "insert", "--help"])
+    assert result.exit_code == 0, result.output
+    plain = " ".join(re.sub(r"\x1b\[[0-9;]*m", "", result.output).replace("│", " ").split())
+    assert (
+        "the segment's chapter is added when it has one, unless another chapter starts in "
+        "that second"
     ) in plain
 
 
@@ -1836,6 +1854,163 @@ def test_an_own_lane_insert_at_another_time_adds_its_own_chapter(
     titles = [(c.time, c.title) for c in load_project(Path(project)).chapters]
     assert (2.0, "Jingle") in titles
     assert (4.0, "Jingle") in titles
+
+
+def _mcp_insert(path: str, segment_id: str, at: float, **kwargs) -> dict:
+    from podcast_mcp.mcp.tools import segments as tools
+
+    return json.loads(tools.segment_insert_tool(path, segment_id, at, **kwargs))
+
+
+def test_own_lane_skips_the_chapter_when_its_second_is_held_and_reports_it(
+    tmp_path: Path, project: str
+) -> None:
+    _set_chapters(project, [(2.3, "Intro"), (6.0, "Later")])
+    segment = _save(tmp_path, "Under Bed", role="music", chapter_title="Bed starts")
+    skip = "Under Bed gets no chapter. Intro already starts at 0:02"
+
+    dry = _insert(project, segment.id, 2.0, "--own-lane", "--dry-run", "--json")
+    assert dry.exit_code == 0, dry.output
+    report = json.loads(dry.output)
+    assert (report["chapter_added"], report["chapter_skipped"]) == (None, skip)
+    dry_plain = _insert(project, segment.id, 2.0, "--own-lane", "--dry-run")
+    assert dry_plain.exit_code == 0, dry_plain.output
+    assert skip in dry_plain.output.splitlines()
+    mcp_dry = _mcp_insert(project, segment.id, 2.0, dry_run=True, placement="own_lane")
+    assert (mcp_dry["chapter_added"], mcp_dry["chapter_skipped"]) == (None, skip)
+
+    applied = _insert(project, segment.id, 2.0, "--own-lane", "--json")
+    assert applied.exit_code == 0, applied.output
+    assert json.loads(applied.output)["chapter_skipped"] == skip
+    plain = _insert(project, segment.id, 2.0, "--own-lane")
+    assert plain.exit_code == 0, plain.output
+    assert skip in plain.output.splitlines()
+    assert _mcp_insert(project, segment.id, 2.0, placement="own_lane")["chapter_skipped"] == skip
+
+    assert _chapter_list(project) == [(2.3, "Intro"), (6.0, "Later")]
+    assert len([c for c in load_project(Path(project)).clips if c.segment_ref]) == 3
+
+
+def test_ripple_skips_when_an_earlier_chapter_shares_the_second(
+    tmp_path: Path, project: str
+) -> None:
+    _set_chapters(project, [(2.2, "Intro")])
+    segment = _save(tmp_path, "Warm Intro", chapter_title="Welcome")
+
+    result = _mcp_insert(project, segment.id, 2.5)
+
+    assert result["chapter_skipped"] == "Warm Intro gets no chapter. Intro already starts at 0:02"
+    assert _chapter_list(project) == [(2.2, "Intro")]
+    assert [c for c in load_project(Path(project)).clips if c.segment_ref]
+
+
+def test_ripple_adds_when_the_chapter_at_the_point_moves_out(tmp_path: Path, project: str) -> None:
+    _set_chapters(project, [(2.0, "Intro")])
+    segment = _save(tmp_path, "Warm Intro", chapter_title="Welcome", seconds=1.0)
+
+    result = _mcp_insert(project, segment.id, 2.0)
+
+    assert "chapter_skipped" not in result
+    assert _chapter_list(project) == [(2.0, "Welcome"), (pytest.approx(3.0), "Intro")]
+
+
+def test_ripple_skips_when_a_short_segment_leaves_the_old_chapter_in_the_second(
+    tmp_path: Path, project: str
+) -> None:
+    _set_chapters(project, [(2.0, "Intro")])
+    segment = _save(tmp_path, "Warm Intro", chapter_title="Welcome", seconds=0.3)
+
+    preview = _mcp_insert(project, segment.id, 2.0, dry_run=True)
+    result = _mcp_insert(project, segment.id, 2.0)
+
+    skip = "Warm Intro gets no chapter. Intro already starts at 0:02"
+    assert (preview["chapter_added"], preview["chapter_skipped"]) == (None, skip)
+    assert result["chapter_skipped"] == skip
+    assert _chapter_list(project) == [(pytest.approx(2.3), "Intro")]
+
+
+def test_whitespace_title_is_stored_stripped_and_blank_adds_nothing(
+    tmp_path: Path, project: str
+) -> None:
+    _set_chapters(project, [(6.0, "Later")])
+    spaced = _save(tmp_path, "Warm Intro", chapter_title="  Intro ")
+
+    preview = _mcp_insert(project, spaced.id, 2.0, dry_run=True)
+    assert preview["chapter_added"] == "Intro"
+    assert preview["chapters_moved"] == [{"title": "Later", "from": 6.0, "to": 8.0}]
+    assert "chapter_skipped" not in preview
+    _mcp_insert(project, spaced.id, 2.0)
+    assert _chapter_list(project) == [(2.0, "Intro"), (8.0, "Later")]
+
+    for index, title in enumerate(("   ", "\ufeff")):
+        blank = _save(tmp_path, f"Blank {index}", chapter_title=title)
+        dry = _mcp_insert(project, blank.id, 5.0, dry_run=True)
+        assert dry["chapter_added"] is None
+        assert "chapter_skipped" not in dry
+        applied = _mcp_insert(project, blank.id, 5.0)
+        assert "chapter_skipped" not in applied
+    assert [title for _, title in _chapter_list(project)] == ["Intro", "Later"]
+
+
+@pytest.mark.parametrize("placement", ["ripple", "own_lane"])
+@pytest.mark.parametrize("with_revision", [False, True])
+def test_preview_and_apply_agree_on_chapter_added_and_chapter_skipped(
+    tmp_path: Path, project: str, placement: str, with_revision: bool
+) -> None:
+    segment = _save(tmp_path, "Under Bed", role="music", chapter_title="Bed starts")
+    for at, chapters in ((2.0, [(2.3, "Intro")]), (4.0, [(2.3, "Intro")])):
+        _set_chapters(project, chapters)
+        preview = _mcp_insert(project, segment.id, at, dry_run=True, placement=placement)
+        revision = {"expected_revision": preview["timeline_revision"]} if with_revision else {}
+        applied = _mcp_insert(project, segment.id, at, placement=placement, **revision)
+        assert applied.get("chapter_skipped") == preview.get("chapter_skipped")
+        added = [title for t, title in _chapter_list(project) if t == at]
+        assert added == ([preview["chapter_added"]] if preview["chapter_added"] else [])
+        assert (preview["chapter_added"] is None) == ("chapter_skipped" in preview)
+
+
+def test_applied_result_reports_the_skip_decided_under_the_lock(
+    tmp_path: Path, project: str
+) -> None:
+    _set_chapters(project, [])
+    segment = _save(tmp_path, "Under Bed", role="music", chapter_title="Bed starts")
+
+    preview = _mcp_insert(project, segment.id, 2.0, dry_run=True, placement="own_lane")
+    assert (preview["chapter_added"], "chapter_skipped" in preview) == ("Bed starts", False)
+    _set_chapters(project, [(2.4, "Intro")])
+    applied = _mcp_insert(project, segment.id, 2.0, placement="own_lane")
+
+    assert applied["chapter_skipped"] == "Under Bed gets no chapter. Intro already starts at 0:02"
+    assert _chapter_list(project) == [(2.4, "Intro")]
+
+
+def test_chapter_skipped_is_left_out_when_none(tmp_path: Path, project: str) -> None:
+    segment = _save(tmp_path, "Warm Intro", chapter_title="Welcome")
+    plain = _save(tmp_path, "Plain Sting")
+
+    for seg in (segment, plain):
+        assert "chapter_skipped" not in _mcp_insert(project, seg.id, 2.0, dry_run=True)
+        assert "chapter_skipped" not in _mcp_insert(project, seg.id, 2.0)
+    journal = DocumentSyncService.open(project).store.commands_after(0)
+    assert all("chapter_skipped" not in json.dumps(row) for row in journal)
+
+
+def test_a_second_own_lane_insert_of_the_same_segment_reports_the_skip(
+    tmp_path: Path, project: str
+) -> None:
+    _set_chapters(project, [])
+    segment = _save(tmp_path, "Under Bed", role="music", chapter_title="Bed starts")
+
+    first = _mcp_insert(project, segment.id, 2.0, placement="own_lane")
+    second = _mcp_insert(project, segment.id, 2.0, placement="own_lane")
+
+    assert "chapter_skipped" not in first
+    assert second["chapter_skipped"] == (
+        "Under Bed gets no chapter. Bed starts already starts at 0:02"
+    )
+    assert _chapter_list(project) == [(2.0, "Bed starts")]
+    journal = DocumentSyncService.open(project).store.commands_after(0)
+    assert json.dumps(journal[-1]).count("Under Bed gets no chapter.") >= 1
 
 
 # --- timeline revision: a dry run ties the insert that follows it (issue #3015) --------------

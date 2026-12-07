@@ -10,10 +10,11 @@ import pytest
 from typer.testing import CliRunner
 
 from podcast_mcp.cli.main import app
-from podcast_mcp.models import Clip, EpisodeProject, Track, save_project
-from podcast_mcp.models.episode import MediaAsset
+from podcast_mcp.models import Clip, EpisodeProject, Track, load_project, save_project
+from podcast_mcp.models.episode import ChapterMarker, MediaAsset
 from podcast_mcp.segments.store import SegmentStore
 from segment_helpers import make_segment_dir
+from test_segments_insert import _save as _save_flac
 
 runner = CliRunner()
 
@@ -269,3 +270,22 @@ def test_insert_help_states_each_placement_effect(monkeypatch: pytest.MonkeyPatc
     assert "full level" not in own_lane
     assert "nothing ducks it unless you run `podcast edit duck`" in own_lane
     assert "dialogue segment is refused (segment_placement_unsupported)" in own_lane
+
+
+def test_plain_insert_output_prints_the_skipped_chapter_line(project: Path, tmp_path: Path) -> None:
+    episode = load_project(project)
+    episode.chapters = [ChapterMarker(time=2.2, title="Intro")]
+    save_project(episode, project)
+    segment = _save_flac(tmp_path, "Ad Break", chapter_title="Ads")
+    skip = "Ad Break gets no chapter. Intro already starts at 0:02"
+
+    dry = runner.invoke(
+        app, ["segment", "insert", str(project), segment.id, "--at", "2.5", "--dry-run"]
+    )
+    assert dry.exit_code == 0, dry.output
+    assert dry.stdout.splitlines()[1] == skip
+
+    applied = runner.invoke(app, ["segment", "insert", str(project), segment.id, "--at", "2.5"])
+    assert applied.exit_code == 0, applied.output
+    assert applied.stdout.splitlines()[1] == skip
+    assert [(c.time, c.title) for c in load_project(project).chapters] == [(2.2, "Intro")]

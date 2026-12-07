@@ -13,11 +13,11 @@ from pathlib import Path
 from podcast_mcp.edits.segment_insert import (
     Placement,
     SegmentAudio,
-    adds_chapter,
     check_layout,
     check_placement,
     check_position,
     insert_segment,
+    segment_chapter,
     timeline_end,
 )
 from podcast_mcp.engines.track_media import media_asset_from_path
@@ -324,7 +324,7 @@ def preview_segment_insert_on(
             sample_rate=int(asset.sample_rate or 0),
             channels=int(asset.channels or 0),
         )
-    added_title = segment.chapter_title if adds_chapter(project, segment, at, placement) else None
+    chapter = segment_chapter(project, segment, at, placement)
     trial = project.model_copy(deep=True)
     summary = insert_segment(
         trial, segment, audio, at, defaults=ws.effective_config(), placement=placement
@@ -345,8 +345,9 @@ def preview_segment_insert_on(
         clips_moved=sum(1 for clip in kept if clip.timeline_start != before[clip.id]),
         clips_added=len(trial.clips) - len(before),
         clips_from_segment=len(segment.clips),
-        chapters_moved=_chapters_moved(project, trial, added_title, at),
-        chapter_added=added_title,
+        chapters_moved=_chapters_moved(project, trial, chapter.added, at),
+        chapter_added=chapter.added,
+        chapter_skipped=chapter.skipped,
         comments_moved=[
             CommentMove(id=c.id, from_sec=old_comments[c.id], to=c.timeline_start)
             for c in trial.review.comments

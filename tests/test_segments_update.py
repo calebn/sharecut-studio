@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from podcast_mcp.models import TrackRole
+from podcast_mcp.models import ChapterMarker, TrackRole
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.segments.model import (
     SEGMENT_JSON,
@@ -29,7 +29,14 @@ from podcast_mcp.services.document_sync.handlers.edits import update_segment
 from podcast_mcp.util.coded_error import CodedValueError
 
 
-def _version(root: Path, store: SegmentStore, edition: int, *, duration: int = 1) -> SegmentFile:
+def _version(
+    root: Path,
+    store: SegmentStore,
+    edition: int,
+    *,
+    duration: int = 1,
+    chapter_title: str | None = None,
+) -> SegmentFile:
     folder = root / f"edition-{edition}"
     folder.mkdir()
     path = folder / "clip.wav"
@@ -41,6 +48,7 @@ def _version(root: Path, store: SegmentStore, edition: int, *, duration: int = 1
         name="Intro",
         kind="intro",
         role=TrackRole.INTRO,
+        chapter_title=chapter_title,
         clips=[SegmentClip(audio=path.name, offset_sec=0, duration_sec=duration, fade_in_ms=15)],
         media={path.name: MediaEntry(sha256=sha256_file(path), bytes=path.stat().st_size)},
     )
@@ -212,3 +220,58 @@ def test_studio_update_preview_reads_exact_selected_copy_without_changing_it(ins
     assert response.status_code == 200, response.text
     assert response.json() == expected.model_dump()
     assert ws.path.read_bytes() == before
+
+
+@pytest.fixture
+def titled(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("PODCAST_CONFIG_DIR", str(tmp_path / "config"))
+
+    def make(title: str, chapters: list[ChapterMarker]):
+        store = SegmentStore()
+        old = _version(tmp_path, store, 1, chapter_title=title)
+        new = _version(tmp_path, store, 2, chapter_title=title)
+        ws = ProjectWorkspace.create(tmp_path / "ws")
+        ws.mutate("before seed", "after seed", lambda p: setattr(p, "chapters", list(chapters)))
+        insert_saved_segment(ws, old.id, 0, version=old.version, store=store, placement="own_lane")
+        return ws, store, new
+
+    with write_grant(WriteGrantKind.DISPATCHER):
+        yield make
+
+
+def _update_through(ws, store, new) -> SegmentUpdateApplied:
+    clip = next(c for c in ws.project.clips if c.segment_ref is not None)
+    report = preview_segment_update(ws, clip.id, new.version, store=store)
+    return _update(ws, report.clip_id, new.version, expected_revision=report.revision, store=store)
+
+
+def test_update_is_allowed_when_the_insert_skipped_its_chapter(titled) -> None:
+    ws, store, new = titled("Intro", [ChapterMarker(time=0.0, title="Held")])
+    assert [(c.time, c.title) for c in ws.project.chapters] == [(0.0, "Held")]
+    assert _update_through(ws, store, new).target_version == new.version
+
+
+def test_update_compares_the_stripped_chapter_title(titled) -> None:
+    ws, store, new = titled("  Intro ", [])
+    assert [(c.time, c.title) for c in ws.project.chapters] == [(0.0, "Intro")]
+    assert _update_through(ws, store, new).target_version == new.version
+
+
+def test_update_is_allowed_for_a_blank_chapter_title(titled) -> None:
+    ws, store, new = titled("   ", [])
+    assert ws.project.chapters == []
+    assert _update_through(ws, store, new).target_version == new.version
+
+
+def test_update_is_refused_when_no_chapter_is_in_the_clip_start_second(titled) -> None:
+    ws, store, new = titled("Intro", [])
+    ws.mutate(
+        "before move",
+        "after move",
+        lambda p: setattr(p, "chapters", [ChapterMarker(time=2.0, title="Intro")]),
+    )
+    clip = next(c for c in ws.project.clips if c.segment_ref is not None)
+    with pytest.raises(CodedValueError) as caught:
+        preview_segment_update(ws, clip.id, new.version, store=store)
+    assert caught.value.code == "segment_update_unsupported"
+    assert "The segment's chapter has changed" in str(caught.value)

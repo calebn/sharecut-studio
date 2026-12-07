@@ -26,8 +26,8 @@ function snapshotOf(host: HTMLElement): Snapshot {
 }
 
 /**
- * Keeps the focused control of a scrolling host on screen when the host
- * resizes. A host that was showing it and now is not first keeps its distance
+ * Keeps the focused control of a scrolling host on screen when the host or
+ * its content resizes. A host that was showing it and now is not first keeps its distance
  * from the end, as a clamped resize does, then scrolls the control into view
  * if that is not enough. Returns a callback ref for the scroller.
  */
@@ -37,19 +37,23 @@ export function useKeepFocusInView(): (
   const hostRef = useRef<HTMLElement | null>(null);
   const snapshot = useRef<Snapshot>({ fromEnd: 0, focusShown: false });
 
-  useResizeObserver(hostRef, () => {
-    const host = hostRef.current;
-    if (!host) return;
-    const focused = focusedWithin(host);
-    if (focused && snapshot.current.focusShown && !isShown(host, focused)) {
-      host.scrollTop =
-        host.scrollHeight - host.clientHeight - snapshot.current.fromEnd;
-      if (!isShown(host, focused)) {
-        focused.scrollIntoView?.({ block: "nearest" });
+  useResizeObserver(
+    () =>
+      hostRef.current ? [hostRef.current, ...hostRef.current.children] : null,
+    () => {
+      const host = hostRef.current;
+      if (!host) return;
+      const focused = focusedWithin(host);
+      if (focused && snapshot.current.focusShown && !isShown(host, focused)) {
+        host.scrollTop =
+          host.scrollHeight - host.clientHeight - snapshot.current.fromEnd;
+        if (!isShown(host, focused)) {
+          focused.scrollIntoView?.({ block: "nearest" });
+        }
       }
-    }
-    snapshot.current = snapshotOf(host);
-  });
+      snapshot.current = snapshotOf(host);
+    },
+  );
 
   return useCallback((node: HTMLElement | null) => {
     hostRef.current = node;

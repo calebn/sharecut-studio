@@ -26,6 +26,8 @@ Show notes print chapter starts in whole seconds (`0:12`), so every writer (GUI,
 
 Legacy projects are never rewritten: delete, undo, redo, history, restore and unrelated edits are never refused, a blank chapter can keep its blank title while it moves, and naming it is allowed. Pick another second (or retime the holder) and try again. Approving a proposal whose second was taken since it was proposed leaves it pending with that message (Approve all applies the others).
 
+Cuts and replace keep the rule too: when a cut or a session replace squeezes two or more chapters into one printed second, only the latest stays at its new time (a legacy group that already shared the second is left alone, and a cut or insert that only shifts chapters never drops one); History Undo and Restore (`revert_applied_edit_tool`) bring the dropped ones back. A segment insert adds its chapter (title stripped of edge spaces; a blank title adds none) unless another chapter starts in that second once the insert is done; the audio still goes in and the result's `chapter_skipped` says which chapter holds it. A chapter time over 1e12 seconds is refused with `invalid_chapter`.
+
 ## NL workflow
 
 1. `search_transcript_tool("interview starts")` → use match **`timeline_start`** (the mapped deliverable clock), not `start` (source clock). If `timeline_start` is `null`, that span was cut — pick another anchor.

@@ -272,7 +272,9 @@ describe("segment insert", () => {
     );
     expect(result).toEqual(preview);
     expect(Object.keys(result).sort()).toEqual(
-      SEGMENT_INSERT_PREVIEW_KEYS.filter((k) => k !== "placement").sort(),
+      SEGMENT_INSERT_PREVIEW_KEYS.filter(
+        (k) => k !== "placement" && k !== "chapter_skipped",
+      ).sort(),
     );
     const call = first(vi.mocked(apiFetch).mock.calls);
     expect(call[0]).toBe(HOST_KEY);
@@ -302,8 +304,34 @@ describe("segment insert", () => {
 
   it("lists exactly the keys of the applied fixture", () => {
     expect(Object.keys(applied).sort()).toEqual(
-      SEGMENT_INSERT_APPLIED_KEYS.filter((k) => k !== "placement").sort(),
+      SEGMENT_INSERT_APPLIED_KEYS.filter(
+        (k) => k !== "placement" && k !== "chapter_skipped",
+      ).sort(),
     );
+  });
+
+  it("lists chapter_skipped in both key lists", () => {
+    expect(SEGMENT_INSERT_PREVIEW_KEYS).toContain("chapter_skipped");
+    expect(SEGMENT_INSERT_APPLIED_KEYS).toContain("chapter_skipped");
+  });
+
+  it("keeps a chapter_skipped string and drops any other value", async () => {
+    const skip = "Ad break gets no chapter. Intro already starts at 0:12";
+    vi.mocked(submitDocumentCommand).mockResolvedValue(
+      envelope({ ...applied, chapter_skipped: skip }),
+    );
+    expect(
+      await insertSegment("/p", { segment_id: "a-1", at: 2 }),
+    ).toMatchObject({ applied: { ...applied, chapter_skipped: skip } });
+    for (const odd of [null, 3, { text: skip }]) {
+      vi.mocked(submitDocumentCommand).mockResolvedValue(
+        envelope({ ...applied, chapter_skipped: odd }),
+      );
+      const outcome = await insertSegment("/p", { segment_id: "a-1", at: 2 });
+      expect(outcome.queued).toBe(false);
+      if (!outcome.queued)
+        expect("chapter_skipped" in outcome.applied).toBe(false);
+    }
   });
 
   it("forwards placement only when the request carries it", async () => {

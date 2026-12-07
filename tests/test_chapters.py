@@ -5,12 +5,15 @@ import pytest
 from podcast_mcp.edits.chapters import (
     add_chapter,
     delete_chapter,
-    has_chapter_at,
     list_chapters,
     remove_chapter,
     update_chapter,
 )
+from podcast_mcp.edits.pending_ops import propose_chapter
 from podcast_mcp.models import ChapterMarker, EpisodeProject
+from podcast_mcp.project.store import WriteGrantKind, write_grant
+from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.document_sync import submit_host_command_result
 from podcast_mcp.util.coded_error import CodedValueError
 
 
@@ -36,24 +39,6 @@ def test_chapter_update_and_delete_by_time_title():
     assert [c.title for c in list_chapters(project)] == ["A'", "B"]
     assert delete_chapter(project, 12.5, "A'") is True
     assert [c.title for c in list_chapters(project)] == ["B"]
-
-
-def test_has_chapter_at_matches_title_and_time_within_a_millisecond():
-    project = EpisodeProject.create("chapters", "/tmp/ws")
-    add_chapter(project, 2.0, "Caf\u00e9 open")
-    assert has_chapter_at(project, "Caf\u00e9 open", 2.0)
-    assert has_chapter_at(project, " CAFE\u0301 OPEN ", 2.001)
-    assert has_chapter_at(project, "Caf\u00e9 open", 1.999)
-    assert not has_chapter_at(project, "Caf\u00e9 open", 2.0011)
-    assert not has_chapter_at(project, "Other", 2.0)
-    assert has_chapter_at(project, "Caf\u00e9 open", 2.0009)
-    assert not has_chapter_at(project, "Caf\u00e9 open", 2.0015)
-
-
-def test_a_title_key_folds_case_the_full_way() -> None:
-    project = EpisodeProject.create("fold", "/tmp/ws3")
-    add_chapter(project, 2.0, "Stra\u00dfe")
-    assert has_chapter_at(project, "STRASSE", 2.0)
 
 
 def test_add_refuses_blank_title_with_chapter_title_required() -> None:
@@ -87,3 +72,39 @@ def test_delete_is_never_refused_in_a_legacy_pair() -> None:
     project.chapters = [ChapterMarker(time=900.2, title="A"), ChapterMarker(time=900.7, title="B")]
     assert delete_chapter(project, 900.7, "B") is True
     assert [c.title for c in project.chapters] == ["A"]
+
+
+@pytest.mark.parametrize("huge", [1e308, 1e12 + 1])
+def test_add_update_and_propose_refuse_a_time_over_the_limit_with_invalid_chapter(
+    tmp_path, huge: float
+) -> None:
+    project = EpisodeProject.create("huge", str(tmp_path / "domain"))
+    add_chapter(project, 5.0, "Intro")
+    for write in (
+        lambda: add_chapter(project, huge, "Later"),
+        lambda: update_chapter(project, 5.0, "Intro", time=huge, title="Intro"),
+        lambda: propose_chapter(project, time=huge, title="Later"),
+    ):
+        with pytest.raises(CodedValueError) as caught:
+            write()
+        assert caught.value.code == "invalid_chapter"
+        assert str(caught.value) == "chapter time must be at most 1e12 seconds"
+    assert [(c.time, c.title) for c in project.chapters] == [(5.0, "Intro")]
+    assert project.edit_decisions == []
+
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws = ProjectWorkspace.create(tmp_path / "episode", "huge")
+        ws.mutate("before seed", "after seed", lambda p: add_chapter(p, 5.0, "Intro"))
+    path = str(ws.path)
+    before = ws.path.read_bytes()
+    history = len(ProjectWorkspace.open(path).project.history.entries)
+    for command, payload in (
+        ("AddChapter", {"time": huge, "title": "Later"}),
+        ("UpdateChapter", {"old_time": 5.0, "old_title": "Intro", "time": huge, "title": "Intro"}),
+        ("ProposeChapter", {"time": huge, "title": "Later"}),
+    ):
+        with pytest.raises(CodedValueError) as caught:
+            submit_host_command_result(path, command, payload)
+        assert caught.value.code == "invalid_chapter"
+    assert ws.path.read_bytes() == before
+    assert len(ProjectWorkspace.open(path).project.history.entries) == history

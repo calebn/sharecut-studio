@@ -1747,3 +1747,35 @@ def test_the_kit_name_rule_answers_the_list_the_web_sheet_checks(name: str, acce
     except CodedValueError:
         got = False
     assert got is accepted
+
+
+def test_a_kit_entry_onto_a_held_second_skips_and_reports_it(tmp_path: Path, project: str) -> None:
+    opener = _save(tmp_path, "Opener", chapter_title="Open")
+    sting = _save(tmp_path, "Sting", chapter_title="Sting")
+    kit = _kit("Held Kit", (opener.id, 4), (sting.id, 4.5))
+    KitStore().add(kit)
+    skip = "Sting gets no chapter. Open already starts at 0:04"
+
+    dry = submit_kit_apply(project, kit.id, dry_run=True).wire()
+    assert "chapter_skipped" not in dry["entries"][0]
+    assert dry["entries"][0]["chapter_added"] == "Open"
+    assert dry["entries"][1]["chapter_skipped"] == skip
+    assert dry["entries"][1]["chapter_added"] is None
+    plain = runner.invoke(app, ["kit", "apply", kit.id, project, "--dry-run"])
+    assert plain.exit_code == 0, plain.output
+    lines = plain.output.splitlines()
+    assert lines[lines.index(f"  {skip}") - 1].startswith("2. Would insert")
+
+    res = _apply_client().post("/api/kits/apply", json=_apply_body(project, kit))
+    assert res.status_code == 200, res.text
+    entries = res.json()["entries"]
+    assert res.json()["undo_steps"] == 2
+    assert len({e["history_head_id"] for e in entries}) == 2
+    assert "chapter_skipped" not in entries[0]
+    assert entries[1]["chapter_skipped"] == skip
+    after = load_project(Path(project))
+    assert [(c.time, c.title) for c in after.chapters] == [(4.0, "Open"), (10.0, "Later")]
+    assert {c.segment_ref.segment_id for c in after.clips if c.segment_ref} == {
+        opener.id,
+        sting.id,
+    }

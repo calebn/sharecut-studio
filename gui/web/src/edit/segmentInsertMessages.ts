@@ -153,6 +153,7 @@ function ownLanePreviewLines(
     `Adds ${formatTimeShort(preview.duration_sec)} at ${formatTimeShort(preview.at)} on ${where}.`,
     "Nothing already in the episode moves.",
     duckingLine(row),
+    ...(preview.chapter_skipped ? [`${preview.chapter_skipped}.`] : []),
     `The episode becomes ${formatTimeShort(preview.timeline_duration_after_sec)} long.`,
   ];
 }
@@ -188,6 +189,7 @@ export function insertPreviewLines(
   const lanes = preview.tracks_added.length;
   if (lanes > 0)
     lines.push(lanes === 1 ? "Adds a new lane." : `Adds ${lanes} new lanes.`);
+  if (preview.chapter_skipped) lines.push(`${preview.chapter_skipped}.`);
   lines.push(
     `The episode becomes ${formatTimeShort(preview.timeline_duration_after_sec)} long.`,
   );
@@ -199,7 +201,8 @@ export function segmentInsertedMessage(
   applied: SegmentInsertApplied,
 ): string {
   const where = applied.placement === "own_lane" ? " over the episode" : "";
-  return `Inserted ${name}${where}: ${formatTimeShort(applied.duration_sec)} at ${formatTimeShort(applied.at)}`;
+  const base = `Inserted ${name}${where}: ${formatTimeShort(applied.duration_sec)} at ${formatTimeShort(applied.at)}`;
+  return applied.chapter_skipped ? `${base}. ${applied.chapter_skipped}` : base;
 }
 
 export function segmentInsertQueuedMessage(name: string): string {

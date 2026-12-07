@@ -180,4 +180,46 @@ describe("segmentInsertMessages", () => {
       segmentInsertedMessage("Bed", { ...applied, placement: "own_lane" }),
     ).toBe("Inserted Bed over the episode: 0:22 at 0:00");
   });
+
+  it("says a skipped chapter before the length line and in the toast", () => {
+    const skip = "Ad break gets no chapter. Intro already starts at 0:12";
+    const preview = insertPreview({ at: 12, chapter_skipped: skip });
+    expect(insertPreviewLines(preview)).toEqual([
+      "Adds 0:22 at 0:12.",
+      "Moves 4 clips later by 0:22.",
+      `${skip}.`,
+      "The episode becomes 10:22 long.",
+    ]);
+    const own = insertPreview({
+      at: 12,
+      tracks_added: ["t"],
+      chapter_skipped: skip,
+    });
+    expect(insertPreviewLines(own, "own_lane", MUSIC_BED).slice(-2)).toEqual([
+      `${skip}.`,
+      "The episode becomes 10:22 long.",
+    ]);
+    expect(insertPreviewLines(insertPreview({ at: 12 }))).not.toContain(
+      `${skip}.`,
+    );
+    const applied = {
+      operation: "insert_segment" as const,
+      affected_tracks: [],
+      clip_count: 1,
+      timeline_duration_sec: 10,
+      segment_id: "a",
+      segment_version: 1,
+      at: 12,
+      duration_sec: 22,
+      tracks: {},
+    };
+    expect(
+      segmentInsertedMessage("Ad break", { ...applied, chapter_skipped: skip }),
+    ).toBe(
+      "Inserted Ad break: 0:22 at 0:12. Ad break gets no chapter. Intro already starts at 0:12",
+    );
+    expect(segmentInsertedMessage("Ad break", applied)).toBe(
+      "Inserted Ad break: 0:22 at 0:12",
+    );
+  });
 });

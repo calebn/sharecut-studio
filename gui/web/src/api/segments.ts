@@ -139,6 +139,7 @@ export interface SegmentInsertApplied {
   duration_sec: number;
   tracks: Record<string, string>;
   placement?: SegmentPlacement;
+  chapter_skipped?: string;
 }
 
 export const SEGMENT_INSERT_APPLIED_KEYS = [
@@ -152,6 +153,7 @@ export const SEGMENT_INSERT_APPLIED_KEYS = [
   "duration_sec",
   "tracks",
   "placement",
+  "chapter_skipped",
 ] as const satisfies readonly (keyof SegmentInsertApplied)[];
 
 export type SegmentInsertOutcome =
@@ -187,6 +189,7 @@ export interface SegmentInsertPreview {
   clips_from_segment: number;
   chapters_moved: SegmentChapterMove[];
   chapter_added: string | null;
+  chapter_skipped?: string;
   comments_moved: SegmentCommentMove[];
   pending_edits_moved: number;
   tracks_added: string[];
@@ -211,6 +214,7 @@ export const SEGMENT_INSERT_PREVIEW_KEYS = [
   "clips_from_segment",
   "chapters_moved",
   "chapter_added",
+  "chapter_skipped",
   "comments_moved",
   "pending_edits_moved",
   "tracks_added",
@@ -311,6 +315,9 @@ function appliedInsert(value: unknown): SegmentInsertApplied {
     ),
     ...(value.placement === "own_lane"
       ? { placement: "own_lane" as const }
+      : {}),
+    ...(typeof value.chapter_skipped === "string"
+      ? { chapter_skipped: value.chapter_skipped }
       : {}),
   };
 }

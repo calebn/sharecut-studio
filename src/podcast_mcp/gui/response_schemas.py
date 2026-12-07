@@ -340,6 +340,7 @@ class KitApplyEntryResponse(BaseModel):
     clip_count: int
     timeline_duration_sec: float | None = None
     tracks: dict[str, str]
+    chapter_skipped: str | None = None
     history_head_id: str | None = None
 
 

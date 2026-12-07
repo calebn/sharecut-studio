@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 import math
-import unicodedata
 
 from podcast_mcp.edits.chapter_rules import TITLE_REQUIRED, chapter_edit_refusal, chapter_title
 from podcast_mcp.models import ChapterMarker, EpisodeProject
+from podcast_mcp.util.chapter_clock import MAX_CHAPTER_SEC
 from podcast_mcp.util.coded_error import CodedValueError
 
 
@@ -14,6 +14,8 @@ def _valid_time(at_time: float) -> float:
     t = float(at_time)
     if not math.isfinite(t) or t < 0.0:
         raise CodedValueError("chapter time must be finite and >= 0", code="invalid_chapter")
+    if t > MAX_CHAPTER_SEC:
+        raise CodedValueError("chapter time must be at most 1e12 seconds", code="invalid_chapter")
     return t
 
 
@@ -54,23 +56,6 @@ def add_chapter(
     project.chapters.append(ch)
     project.chapters.sort(key=lambda c: c.time)
     return ch
-
-
-# Two chapter times this close are one point: chapter times are written to the millisecond.
-_SAME_CHAPTER_SEC = 0.001
-
-
-def _title_key(title: str) -> str:
-    return unicodedata.normalize("NFC", title).strip().casefold()
-
-
-def has_chapter_at(project: EpisodeProject, title: str, at: float) -> bool:
-    """True when a chapter with this title (NFC-normalized, stripped, and compared with ``casefold``) is within 1 ms of ``at``."""
-    key = _title_key(title)
-    return any(
-        _title_key(chapter.title) == key and abs(chapter.time - at) <= _SAME_CHAPTER_SEC
-        for chapter in project.chapters
-    )
 
 
 def list_chapters(project: EpisodeProject) -> list[ChapterMarker]:
