@@ -80,6 +80,21 @@ def _wire_event(event: Mapping[str, Any], plane: Plane) -> dict[str, Any]:
     return frame
 
 
+def _attach_failed_frame(exc: Exception) -> dict[str, Any]:
+    return {"type": "Error", "code": "record_attach_failed", "detail": str(exc)}
+
+
+def _record_echo_frame(
+    client_id: str, echo: Mapping[str, Any], snapshot: Mapping[str, Any]
+) -> dict[str, Any]:
+    return {
+        "type": "Echo",
+        "client_id": client_id,
+        "participant_id": echo.get("participant_id") or HOST_PARTICIPANT_ID,
+        "snapshot": snapshot,
+    }
+
+
 @router.websocket("/api/host/ws")
 async def host_ws(
     websocket: WebSocket,
@@ -243,11 +258,6 @@ async def host_ws(
             async with attach_lock:
                 await attach_record_locked()
 
-        async def send_attach_failed(detail: str) -> None:
-            await send(
-                {"type": "Error", "code": "record_attach_failed", "detail": detail}, "record"
-            )
-
         async def attach_record_locked() -> None:
             nonlocal record, record_queue, attached_sid, failed_sid, fail_until, no_room_sent
             if participant.is_draining or not participant.is_admitting():
@@ -296,15 +306,7 @@ async def host_ws(
                 record = pending_record
                 attached_sid = session_id
                 failed_sid = None
-                await send(
-                    {
-                        "type": "Echo",
-                        "client_id": client_id,
-                        "participant_id": echo.get("participant_id") or HOST_PARTICIPANT_ID,
-                        "snapshot": snapshot,
-                    },
-                    "record",
-                )
+                await send(_record_echo_frame(client_id, echo, snapshot), "record")
                 await send({"type": "Snapshot", "snapshot": snapshot}, "record")
                 record_tasks.spawn(pump(record_queue, "record"))
             except (RecordRoomChangedError, WorkspaceQuiescingError):
@@ -320,7 +322,7 @@ async def host_ws(
                 await detach_record()
                 failed_sid = session_id
                 fail_until = time.monotonic() + 1.0
-                await send_attach_failed(str(exc))
+                await send(_attach_failed_frame(exc), "record")
 
         async def watch_record_session() -> None:
             nonlocal failed_sid, watch_failure_sent
@@ -350,7 +352,7 @@ async def host_ws(
                             await detach_record()
                     if not watch_failure_sent:
                         watch_failure_sent = True
-                        await send_attach_failed(str(exc))
+                        await send(_attach_failed_frame(exc), "record")
 
         def join_session() -> SessionApiSnapshot:
             nonlocal presence_generation
