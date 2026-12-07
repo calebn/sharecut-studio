@@ -259,7 +259,14 @@ old build before the layout fix. Eight beta-story coverage-policy tests pass.
   design-system 4.8a say the Inspector card (desktop and tablet) and the phone
   sheet show Done (the spec allows a Close X beside Done on the card), but both
   show Close alone (`CloseButton` in `InspectorSheet.tsx`, used by the card and
-  the phone sheet); only the full-screen takeover has Done. Each needs a spec
+  the phone sheet); only the full-screen takeover has Done. On desktop and tablet the
+  Inspector card also becomes a full-screen takeover when a selected bleed
+  band's picks are covered by the card (`takeover` in
+  `stage/edit/InspectorHost.tsx`, from #4512), while the spec allows the
+  takeover only on short frames. The Home-screen hint card reads "For full
+  screen, tap Share, then Add to Home Screen." with a Dismiss button
+  (`stages/home/HomeView.tsx`), where spec-review-deliver.md line 152 says
+  "Add to Home Screen for full screen." with a close icon. Each needs a spec
   line with a `Stage-Spec-Approved` trailer. The docs audit also found stale
   prose this PR left behind: the SCR-GUEST-MOBILE row (inventory.md line
   219) still describes the retired Listen and More shell, INT-PLAY and
