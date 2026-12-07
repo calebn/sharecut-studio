@@ -125,6 +125,22 @@ describe("toastCatalog", () => {
       "Adding chapter at 12.3s…",
     );
     expect(toastCopy("chapters.added", 0)).toBe("Chapter added at 0.0s");
+    expect(toastCopy("chapters.addedAt", "Chapter 5", "12:04")).toBe(
+      "Added Chapter 5 at 12:04",
+    );
+    expect(toastCopy("chapters.needsTitle", "Intro")).toBe(
+      "A chapter needs a title. Kept Intro",
+    );
+    expect(toastCopy("chapters.needsTitle", "")).toBe(
+      "A chapter needs a title",
+    );
+    expect(
+      toastCopy("chapters.notRestored", "Intro", "Chapter 4", "0:12"),
+    ).toBe("Intro not restored: Chapter 4 starts at 0:12");
+    expect(toastCopy("chapters.restored", "Intro")).toBe("Restored Intro");
+    expect(toastCopy("chapters.timeTaken", "Intro", "0:12")).toBe(
+      "Intro already starts at 0:12",
+    );
     expect(toastCopy("edit.clipsDeleted", false, 1)).toBe("Deleted clip");
     expect(toastCopy("edit.clipsDeleted", true, 3)).toBe(
       "Ripple deleted 3 clips",

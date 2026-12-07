@@ -260,8 +260,18 @@ function ToastCard({
       event.stopPropagation();
       dismiss();
     };
+    const onClick = (event: MouseEvent) => {
+      if (!(event.target instanceof Element)) return;
+      if (event.target.closest("button, a, input")) return;
+      const close = el.querySelector<HTMLElement>("[data-toast-dismiss]");
+      if (close && getComputedStyle(close).display === "none") dismiss();
+    };
     el.addEventListener("keydown", onKeyDown);
-    return () => el.removeEventListener("keydown", onKeyDown);
+    el.addEventListener("click", onClick);
+    return () => {
+      el.removeEventListener("keydown", onKeyDown);
+      el.removeEventListener("click", onClick);
+    };
   }, []);
   const onPointerEnter = (event: PointerEvent<HTMLDivElement>) => {
     if (pointerKindFromPointerType(event.pointerType) !== "coarse")

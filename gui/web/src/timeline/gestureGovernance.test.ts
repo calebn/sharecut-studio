@@ -249,6 +249,8 @@ const SURFACE_GESTURES: Record<string, string> = {
     "a suggestion's edge handles move a control inside one Decision card, not a timeline target; they preview the range and the card saves on decision",
   "stages/deliver/ClipTrimWave.tsx":
     "a clip's In and Out handles move a control inside one Deliver clip card, not a timeline target; a drag snaps to words and edits the clip's range",
+  "stages/deliver/DeliverStage.tsx":
+    "a press or key anywhere on the Deliver stage clears the carried chapter refusal so a later change starts clean; it starts no gesture and owns no timeline target",
   "system/RecordButton.tsx":
     "the Record button: a 600 ms press-and-hold stops a live take, and Enter or Space asks first; it is not a timeline target",
   "system/ScriptPane.tsx":

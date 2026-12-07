@@ -68,15 +68,7 @@ export function estimateBytes(
   return Math.round((entry?.bytesPerSecond ?? 0) * seconds);
 }
 
-/** 83.5 is "1:23.5", or "1:23" when `whole`. */
-export function formatClock(seconds: number, whole = false): string {
-  const tenths = Math.round(Math.max(0, seconds) * 10);
-  const minutes = Math.floor(tenths / 600);
-  const rest = (tenths % 600) / 10;
-  return whole
-    ? `${minutes}:${String(Math.floor(rest)).padStart(2, "0")}`
-    : `${minutes}:${rest.toFixed(1).padStart(4, "0")}`;
-}
+export { formatClock } from "../../system/seconds";
 
 export type ReadinessFacts = {
   suggestions: { decided: number; total: number };

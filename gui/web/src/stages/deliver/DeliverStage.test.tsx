@@ -7,7 +7,8 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useDawStore } from "../../state/dawStore";
 import { first } from "../../test/at";
 import {
   defaultModelsWrapper,
@@ -95,9 +96,10 @@ function props(extra: Partial<Harness> = {}): Harness {
 function setup(extra: Partial<Harness> = {}, wrapper = defaultModelsWrapper) {
   const all = props(extra);
   const { link, onCopyLink, onRefreshMix, ...rest } = all;
-  const view = render(
+  const element = (layout = rest.layout) => (
     <DeliverStage
       {...rest}
+      layout={layout}
       listen={
         rest.listen ??
         listenOf({
@@ -107,11 +109,13 @@ function setup(extra: Partial<Harness> = {}, wrapper = defaultModelsWrapper) {
           onRefreshMix,
         })
       }
-    />,
-    { wrapper },
+    />
   );
+  const view = render(element(), { wrapper });
   const stage = () => view.container.querySelector(".dv-stage") as HTMLElement;
-  return { ...view, all, stage };
+  const relayout = (layout: "desktop" | "phone") =>
+    view.rerender(element(layout));
+  return { ...view, all, stage, relayout };
 }
 
 const pressExport = () =>
@@ -442,7 +446,7 @@ describe("chapters", () => {
     const times = screen
       .getAllByRole("spinbutton", { name: /^Time of/ })
       .map((t) => t.getAttribute("aria-valuetext"));
-    expect(times).toContain("724.00 s");
+    expect(times).toContain("12:04.0");
   });
 
   it("puts focus on the next chapter after a remove", async () => {
@@ -466,7 +470,7 @@ describe("the Add at playhead position", () => {
     const times = screen
       .getAllByRole("spinbutton", { name: /^Time of/ })
       .map((t) => t.getAttribute("aria-valuetext"));
-    expect(times.at(-1)).toBe("3120.00 s");
+    expect(times.at(-1)).toBe("52:00.0");
   });
 });
 
@@ -1206,7 +1210,7 @@ describe("state edits build on each other", () => {
     await userEvent.keyboard("{End}");
     expect(
       screen.getByRole("spinbutton", { name: "Time of The old mill" }),
-    ).toHaveAttribute("aria-valuetext", "3120.00 s");
+    ).toHaveAttribute("aria-valuetext", "52:00.0");
   });
 });
 
@@ -1450,9 +1454,16 @@ describe("chapters added at the playhead keep their own ids", () => {
     screen.getByRole("textbox", { name: `Title of ${name}` });
   const time = (name: string) =>
     screen.getByRole("spinbutton", { name: `Time of ${name}` });
+  const moving = () => {
+    let at = 722;
+    return () => {
+      at += 2;
+      return at;
+    };
+  };
 
   it("retitles, retimes and removes one of two added chapters without touching the other", async () => {
-    setup();
+    setup({ getPlayheadSec: moving() });
     await add();
     await add();
     const secondTitle = title("Chapter 6");
@@ -1460,11 +1471,11 @@ describe("chapters added at the playhead keep their own ids", () => {
     await userEvent.clear(secondTitle);
     await userEvent.type(secondTitle, "Second");
     expect(title("Chapter 5")).toHaveValue("Chapter 5");
-    expect(time("Chapter 5")).toHaveAttribute("aria-valuetext", "724.00 s");
+    expect(time("Chapter 5")).toHaveAttribute("aria-valuetext", "12:04.0");
     await userEvent.click(secondTime);
     await userEvent.keyboard("1:40{Enter}");
-    expect(time("Second")).toHaveAttribute("aria-valuetext", "100.00 s");
-    expect(time("Chapter 5")).toHaveAttribute("aria-valuetext", "724.00 s");
+    expect(time("Second")).toHaveAttribute("aria-valuetext", "1:40.0");
+    expect(time("Chapter 5")).toHaveAttribute("aria-valuetext", "12:04.0");
     await userEvent.click(
       screen.getByRole("button", { name: "Remove Second" }),
     );
@@ -1478,7 +1489,7 @@ describe("chapters added at the playhead keep their own ids", () => {
   });
 
   it("removes only the chapter asked for, whichever of the two it is", async () => {
-    setup();
+    setup({ getPlayheadSec: moving() });
     await add();
     await add();
     await userEvent.click(
@@ -1491,7 +1502,7 @@ describe("chapters added at the playhead keep their own ids", () => {
   });
 
   it("gives chapters added after a remove an id that is not in use", async () => {
-    setup();
+    setup({ getPlayheadSec: moving() });
     await add();
     await userEvent.click(
       screen.getByRole("button", { name: "Remove Chapter 5" }),
@@ -2410,12 +2421,12 @@ describe("round four of the audit", () => {
   );
 
   it.each([
-    [312.4, "312.40 s"],
-    [0.1, "0.10 s"],
-    [59.9, "59.90 s"],
-    [83.5, "83.50 s"],
-    [1180, "1180.00 s"],
-    [3119.9, "3119.90 s"],
+    [312.4, "5:12.4"],
+    [0.1, "0:00.1"],
+    [59.9, "0:59.9"],
+    [83.5, "1:23.5"],
+    [1180, "19:40.0"],
+    [3119.9, "51:59.9"],
   ])("shows a chapter at %f s as %s", (at, shown) => {
     setup({ initialChapters: [{ id: "only", at, title: "Only" }] });
     expect(
@@ -2424,10 +2435,10 @@ describe("round four of the audit", () => {
   });
 
   it.each([
-    [0, "ArrowUp", "0.10 s"],
-    [312.4, "ArrowUp", "312.50 s"],
-    [312.4, "ArrowDown", "312.30 s"],
-    [59.9, "ArrowUp", "60.00 s"],
+    [0, "ArrowUp", "0:00.1"],
+    [312.4, "ArrowUp", "5:12.5"],
+    [312.4, "ArrowDown", "5:12.3"],
+    [59.9, "ArrowUp", "1:00.0"],
   ])("nudges a chapter at %f s with %s to %s", (at, key, shown) => {
     setup({ initialChapters: [{ id: "only", at, title: "Only" }] });
     const time = screen.getByRole("spinbutton", { name: "Time of Only" });
@@ -2718,7 +2729,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "done",
             "done",
           ],
-          "text": "Ready to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterEpisode fileMP3960 KBWAV11 MBFLAC6 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…In30.00sOut90.00sPart nameLeave blank to use the next Part number.Saves to Field Notes/exportChangeExportChapters0.00s312.40s1180.00s2410.50sAdd at playheadClipsFind clips41.0 sApprove28.0 sApprove33.0 sApprovedUnapproveListen linkViewerMade when you copy itPinned to the version current when you copy itCopy0:00 / 52:001515AB",
+          "text": "Ready to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterEpisode fileMP3960 KBWAV11 MBFLAC6 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…In30.00sOut90.00sPart nameLeave blank to use the next Part number.Saves to Field Notes/exportChangeExportChapters0:00.05:12.419:40.040:10.5Add at playheadClipsFind clips41.0 sApprove28.0 sApprove33.0 sApprovedUnapproveListen linkViewerMade when you copy itPinned to the version current when you copy itCopy0:00 / 52:001515AB",
         },
         "desktop: blocked clipboard": {
           "buttons": [
@@ -2780,7 +2791,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "done",
             "done",
           ],
-          "text": "Ready to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeExportChapters0.00s312.40s1180.00s2410.50sAdd at playheadClipsFind clips41.0 sApprove28.0 sApprove33.0 sApprovedUnapproveListen linkViewerhttps://share.example.app/l/7Hq2mXk9TnP4vLr8Za3wFrozen on Rough cutPress Ctrl C0:00 / 52:001515AB",
+          "text": "Ready to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeExportChapters0:00.05:12.419:40.040:10.5Add at playheadClipsFind clips41.0 sApprove28.0 sApprove33.0 sApprovedUnapproveListen linkViewerhttps://share.example.app/l/7Hq2mXk9TnP4vLr8Za3wFrozen on Rough cutPress Ctrl C0:00 / 52:001515AB",
         },
         "desktop: done in the app": {
           "buttons": [
@@ -2847,7 +2858,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "done",
             "done",
           ],
-          "text": "Ready to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeDone: ExportedLast export 2 h agoReveal in folderExport againmp3field-notes.mp3Listening file50 MBRevealwavfield-notes.wavLossless master550 MBRevealwavcold-open.wavClip6 MBRevealChapters0.00s312.40s1180.00s2410.50sAdd at playheadClipsFind clips41.0 sApprove28.0 sApprove33.0 sApprovedUnapproveListen linkViewerhttps://share.…k9TnP4vLr8Za3wFrozen on Rough cutCopy0:00 / 52:001515AB",
+          "text": "Ready to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeDone: ExportedLast export 2 h agoReveal in folderExport againmp3field-notes.mp3Listening file50 MBRevealwavfield-notes.wavLossless master550 MBRevealwavcold-open.wavClip6 MBRevealChapters0:00.05:12.419:40.040:10.5Add at playheadClipsFind clips41.0 sApprove28.0 sApprove33.0 sApprovedUnapproveListen linkViewerhttps://share.…k9TnP4vLr8Za3wFrozen on Rough cutCopy0:00 / 52:001515AB",
         },
         "desktop: done in the browser": {
           "buttons": [
@@ -2910,7 +2921,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "done",
             "done",
           ],
-          "text": "Ready to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeDone: ExportedLast export 2 h agoDownload allExport againmp3field-notes.mp3Listening file50 MBDownloadwavfield-notes.wavLossless master550 MBDownloadwavcold-open.wavClip6 MBDownloadThe master is large. Use Wi-Fi, or choose the listening file.Chapters0.00s312.40s1180.00s2410.50sAdd at playheadClipsFind clips41.0 sApprove28.0 sApprove33.0 sApprovedUnapproveListen linkViewerhttps://share.…k9TnP4vLr8Za3wFrozen on Rough cutCopy0:00 / 52:001515AB",
+          "text": "Ready to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeDone: ExportedLast export 2 h agoDownload allExport againmp3field-notes.mp3Listening file50 MBDownloadwavfield-notes.wavLossless master550 MBDownloadwavcold-open.wavClip6 MBDownloadThe master is large. Use Wi-Fi, or choose the listening file.Chapters0:00.05:12.419:40.040:10.5Add at playheadClipsFind clips41.0 sApprove28.0 sApprove33.0 sApprovedUnapproveListen linkViewerhttps://share.…k9TnP4vLr8Za3wFrozen on Rough cutCopy0:00 / 52:001515AB",
         },
         "desktop: error": {
           "buttons": [],
@@ -2980,7 +2991,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "done",
             "running",
           ],
-          "text": "Ready to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeRunning: ExportingMixingCancelYou can leave this page. The export keeps going and the status bar shows its progress.ExportChapters0.00s312.40s1180.00s2410.50sAdd at playheadClipsFind clips41.0 sApprove28.0 sApprove33.0 sApprovedUnapproveListen linkViewerMade when you copy itPinned to the version current when you copy itCopy0:00 / 52:001515AB",
+          "text": "Ready to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeRunning: ExportingMixingCancelYou can leave this page. The export keeps going and the status bar shows its progress.ExportChapters0:00.05:12.419:40.040:10.5Add at playheadClipsFind clips41.0 sApprove28.0 sApprove33.0 sApprovedUnapproveListen linkViewerMade when you copy itPinned to the version current when you copy itCopy0:00 / 52:001515AB",
         },
         "desktop: guest": {
           "buttons": [],
@@ -3066,7 +3077,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "done",
             "done",
           ],
-          "text": "Ready to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeExportChapters0.00s312.40s1180.00s2410.50sAdd at playheadClipsFind clips41.0 sApprove28.0 sApprove33.0 sApprovedUnapproveListen linkMake a mix to shareRefresh mix0:00 / 52:001515AB",
+          "text": "Ready to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeExportChapters0:00.05:12.419:40.040:10.5Add at playheadClipsFind clips41.0 sApprove28.0 sApprove33.0 sApprovedUnapproveListen linkMake a mix to shareRefresh mix0:00 / 52:001515AB",
         },
         "desktop: ready": {
           "buttons": [
@@ -3126,7 +3137,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "done",
             "done",
           ],
-          "text": "Ready to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeExportChapters0.00s312.40s1180.00s2410.50sAdd at playheadClipsFind clips41.0 sApprove28.0 sApprove33.0 sApprovedUnapproveListen linkViewerMade when you copy itPinned to the version current when you copy itCopy0:00 / 52:001515AB",
+          "text": "Ready to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeExportChapters0:00.05:12.419:40.040:10.5Add at playheadClipsFind clips41.0 sApprove28.0 sApprove33.0 sApprovedUnapproveListen linkViewerMade when you copy itPinned to the version current when you copy itCopy0:00 / 52:001515AB",
         },
         "desktop: stale": {
           "buttons": [
@@ -3188,7 +3199,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "done",
             "needs-you",
           ],
-          "text": "Ready to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeNeeds you: Edited since exportLast export 2 h agoExport againExportChapters0.00s312.40s1180.00s2410.50sAdd at playheadClipsFind clips41.0 sApprove28.0 sApprove33.0 sApprovedUnapproveListen linkViewerMade when you copy itPinned to the version current when you copy itCopy0:00 / 52:001515AB",
+          "text": "Ready to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeNeeds you: Edited since exportLast export 2 h agoExport againExportChapters0:00.05:12.419:40.040:10.5Add at playheadClipsFind clips41.0 sApprove28.0 sApprove33.0 sApprovedUnapproveListen linkViewerMade when you copy itPinned to the version current when you copy itCopy0:00 / 52:001515AB",
         },
         "desktop: the model missing": {
           "buttons": [
@@ -3251,7 +3262,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "done",
             "needs-you",
           ],
-          "text": "Ready to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeNeeds you: Needs the transcription model1.6 GBManageGetExportNeeds the transcription model.Chapters0.00s312.40s1180.00s2410.50sAdd at playheadClipsFind clips41.0 sApprove28.0 sApprove33.0 sApprovedUnapproveListen linkViewerMade when you copy itPinned to the version current when you copy itCopy0:00 / 52:001515AB",
+          "text": "Ready to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeNeeds you: Needs the transcription model1.6 GBManageGetExportNeeds the transcription model.Chapters0:00.05:12.419:40.040:10.5Add at playheadClipsFind clips41.0 sApprove28.0 sApprove33.0 sApprovedUnapproveListen linkViewerMade when you copy itPinned to the version current when you copy itCopy0:00 / 52:001515AB",
         },
         "desktop: with a link": {
           "buttons": [
@@ -3313,7 +3324,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "done",
             "done",
           ],
-          "text": "Ready to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeExportChapters0.00s312.40s1180.00s2410.50sAdd at playheadClipsFind clips41.0 sApprove28.0 sApprove33.0 sApprovedUnapproveListen linkViewerhttps://share.…k9TnP4vLr8Za3wFrozen on Rough cutCopy0:00 / 52:001515AB",
+          "text": "Ready to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeExportChapters0:00.05:12.419:40.040:10.5Add at playheadClipsFind clips41.0 sApprove28.0 sApprove33.0 sApprovedUnapproveListen linkViewerhttps://share.…k9TnP4vLr8Za3wFrozen on Rough cutCopy0:00 / 52:001515AB",
         },
         "desktop: without a link": {
           "buttons": [
@@ -3373,7 +3384,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "done",
             "done",
           ],
-          "text": "Ready to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeExportChapters0.00s312.40s1180.00s2410.50sAdd at playheadClipsFind clips41.0 sApprove28.0 sApprove33.0 sApprovedUnapproveListen linkViewerMade when you copy itPinned to the version current when you copy itCopy0:00 / 52:001515AB",
+          "text": "Ready to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeExportChapters0:00.05:12.419:40.040:10.5Add at playheadClipsFind clips41.0 sApprove28.0 sApprove33.0 sApprovedUnapproveListen linkViewerMade when you copy itPinned to the version current when you copy itCopy0:00 / 52:001515AB",
         },
         "phone: a Part range": {
           "buttons": [
@@ -3433,7 +3444,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "done",
             "done",
           ],
-          "text": "Ready to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterEpisode fileMP3960 KBWAV11 MBFLAC6 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…In30.00sOut90.00sPart nameLeave blank to use the next Part number.Saves to Field Notes/exportChangeListen linkMade when you copy itPinned to the version current when you copy itCopyChapters0.00s312.40s1180.00s2410.50sAdd at playheadClipsFind clips41.0 sApprove28.0 sApprove33.0 sApprovedUnapproveExport0:00 / 52:001515AB",
+          "text": "Ready to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterEpisode fileMP3960 KBWAV11 MBFLAC6 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…In30.00sOut90.00sPart nameLeave blank to use the next Part number.Saves to Field Notes/exportChangeListen linkMade when you copy itPinned to the version current when you copy itCopyChapters0:00.05:12.419:40.040:10.5Add at playheadClipsFind clips41.0 sApprove28.0 sApprove33.0 sApprovedUnapproveExport0:00 / 52:001515AB",
         },
         "phone: blocked clipboard": {
           "buttons": [
@@ -3495,7 +3506,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "done",
             "done",
           ],
-          "text": "Ready to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeListen linkhttps://share.example.app/l/7Hq2mXk9TnP4vLr8Za3wFrozen on Rough cutPress Ctrl CChapters0.00s312.40s1180.00s2410.50sAdd at playheadClipsFind clips41.0 sApprove28.0 sApprove33.0 sApprovedUnapproveExport0:00 / 52:001515AB",
+          "text": "Ready to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeListen linkhttps://share.example.app/l/7Hq2mXk9TnP4vLr8Za3wFrozen on Rough cutPress Ctrl CChapters0:00.05:12.419:40.040:10.5Add at playheadClipsFind clips41.0 sApprove28.0 sApprove33.0 sApprovedUnapproveExport0:00 / 52:001515AB",
         },
         "phone: done in the app": {
           "buttons": [
@@ -3562,7 +3573,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "done",
             "done",
           ],
-          "text": "Ready to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeDone: ExportedLast export 2 h agomp3field-notes.mp3Listening file50 MBRevealwavfield-notes.wavLossless master550 MBRevealwavcold-open.wavClip6 MBRevealListen linkhttps://share.…k9TnP4vLr8Za3wFrozen on Rough cutCopyChapters0.00s312.40s1180.00s2410.50sAdd at playheadClipsFind clips41.0 sApprove28.0 sApprove33.0 sApprovedUnapproveReveal in folderExport again0:00 / 52:001515AB",
+          "text": "Ready to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeDone: ExportedLast export 2 h agomp3field-notes.mp3Listening file50 MBRevealwavfield-notes.wavLossless master550 MBRevealwavcold-open.wavClip6 MBRevealListen linkhttps://share.…k9TnP4vLr8Za3wFrozen on Rough cutCopyChapters0:00.05:12.419:40.040:10.5Add at playheadClipsFind clips41.0 sApprove28.0 sApprove33.0 sApprovedUnapproveReveal in folderExport again0:00 / 52:001515AB",
         },
         "phone: done in the browser": {
           "buttons": [
@@ -3625,7 +3636,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "done",
             "done",
           ],
-          "text": "Ready to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeDone: ExportedLast export 2 h agomp3field-notes.mp3Listening file50 MBDownloadwavfield-notes.wavLossless master550 MBDownloadwavcold-open.wavClip6 MBDownloadThe master is large. Use Wi-Fi, or choose the listening file.Listen linkhttps://share.…k9TnP4vLr8Za3wFrozen on Rough cutCopyChapters0.00s312.40s1180.00s2410.50sAdd at playheadClipsFind clips41.0 sApprove28.0 sApprove33.0 sApprovedUnapproveDownload allExport again0:00 / 52:001515AB",
+          "text": "Ready to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeDone: ExportedLast export 2 h agomp3field-notes.mp3Listening file50 MBDownloadwavfield-notes.wavLossless master550 MBDownloadwavcold-open.wavClip6 MBDownloadThe master is large. Use Wi-Fi, or choose the listening file.Listen linkhttps://share.…k9TnP4vLr8Za3wFrozen on Rough cutCopyChapters0:00.05:12.419:40.040:10.5Add at playheadClipsFind clips41.0 sApprove28.0 sApprove33.0 sApprovedUnapproveDownload allExport again0:00 / 52:001515AB",
         },
         "phone: error": {
           "buttons": [],
@@ -3695,7 +3706,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "done",
             "running",
           ],
-          "text": "Ready to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeRunning: ExportingMixingCancelYou can leave this page. The export keeps going and the status bar shows its progress.Listen linkMade when you copy itPinned to the version current when you copy itCopyChapters0.00s312.40s1180.00s2410.50sAdd at playheadClipsFind clips41.0 sApprove28.0 sApprove33.0 sApprovedUnapproveExport0:00 / 52:001515AB",
+          "text": "Ready to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeRunning: ExportingMixingCancelYou can leave this page. The export keeps going and the status bar shows its progress.Listen linkMade when you copy itPinned to the version current when you copy itCopyChapters0:00.05:12.419:40.040:10.5Add at playheadClipsFind clips41.0 sApprove28.0 sApprove33.0 sApprovedUnapproveExport0:00 / 52:001515AB",
         },
         "phone: guest": {
           "buttons": [],
@@ -3782,7 +3793,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "done",
             "done",
           ],
-          "text": "Ready to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeListen linkMake a mix to shareRefresh mixChapters0.00s312.40s1180.00s2410.50sAdd at playheadClipsFind clips41.0 sApprove28.0 sApprove33.0 sApprovedUnapproveExport0:00 / 52:001515AB",
+          "text": "Ready to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeListen linkMake a mix to shareRefresh mixChapters0:00.05:12.419:40.040:10.5Add at playheadClipsFind clips41.0 sApprove28.0 sApprove33.0 sApprovedUnapproveExport0:00 / 52:001515AB",
         },
         "phone: ready": {
           "buttons": [
@@ -3842,7 +3853,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "done",
             "done",
           ],
-          "text": "Ready to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeListen linkMade when you copy itPinned to the version current when you copy itCopyChapters0.00s312.40s1180.00s2410.50sAdd at playheadClipsFind clips41.0 sApprove28.0 sApprove33.0 sApprovedUnapproveExport0:00 / 52:001515AB",
+          "text": "Ready to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeListen linkMade when you copy itPinned to the version current when you copy itCopyChapters0:00.05:12.419:40.040:10.5Add at playheadClipsFind clips41.0 sApprove28.0 sApprove33.0 sApprovedUnapproveExport0:00 / 52:001515AB",
         },
         "phone: stale": {
           "buttons": [
@@ -3904,7 +3915,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "done",
             "needs-you",
           ],
-          "text": "Ready to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeNeeds you: Edited since exportLast export 2 h agoExport againListen linkMade when you copy itPinned to the version current when you copy itCopyChapters0.00s312.40s1180.00s2410.50sAdd at playheadClipsFind clips41.0 sApprove28.0 sApprove33.0 sApprovedUnapproveExport0:00 / 52:001515AB",
+          "text": "Ready to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeNeeds you: Edited since exportLast export 2 h agoExport againListen linkMade when you copy itPinned to the version current when you copy itCopyChapters0:00.05:12.419:40.040:10.5Add at playheadClipsFind clips41.0 sApprove28.0 sApprove33.0 sApprovedUnapproveExport0:00 / 52:001515AB",
         },
         "phone: the model missing": {
           "buttons": [
@@ -3967,7 +3978,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "done",
             "needs-you",
           ],
-          "text": "Ready to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeNeeds you: Needs the transcription model1.6 GBManageGetListen linkMade when you copy itPinned to the version current when you copy itCopyChapters0.00s312.40s1180.00s2410.50sAdd at playheadClipsFind clips41.0 sApprove28.0 sApprove33.0 sApprovedUnapproveExportNeeds the transcription model.0:00 / 52:001515AB",
+          "text": "Ready to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeNeeds you: Needs the transcription model1.6 GBManageGetListen linkMade when you copy itPinned to the version current when you copy itCopyChapters0:00.05:12.419:40.040:10.5Add at playheadClipsFind clips41.0 sApprove28.0 sApprove33.0 sApprovedUnapproveExportNeeds the transcription model.0:00 / 52:001515AB",
         },
         "phone: with a link": {
           "buttons": [
@@ -4029,7 +4040,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "done",
             "done",
           ],
-          "text": "Ready to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeListen linkhttps://share.…k9TnP4vLr8Za3wFrozen on Rough cutCopyChapters0.00s312.40s1180.00s2410.50sAdd at playheadClipsFind clips41.0 sApprove28.0 sApprove33.0 sApprovedUnapproveExport0:00 / 52:001515AB",
+          "text": "Ready to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeListen linkhttps://share.…k9TnP4vLr8Za3wFrozen on Rough cutCopyChapters0:00.05:12.419:40.040:10.5Add at playheadClipsFind clips41.0 sApprove28.0 sApprove33.0 sApprovedUnapproveExport0:00 / 52:001515AB",
         },
         "phone: without a link": {
           "buttons": [
@@ -4089,7 +4100,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "done",
             "done",
           ],
-          "text": "Ready to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeListen linkMade when you copy itPinned to the version current when you copy itCopyChapters0.00s312.40s1180.00s2410.50sAdd at playheadClipsFind clips41.0 sApprove28.0 sApprove33.0 sApprovedUnapproveExport0:00 / 52:001515AB",
+          "text": "Ready to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeListen linkMade when you copy itPinned to the version current when you copy itCopyChapters0:00.05:12.419:40.040:10.5Add at playheadClipsFind clips41.0 sApprove28.0 sApprove33.0 sApprovedUnapproveExport0:00 / 52:001515AB",
         },
       }
     `);
@@ -4190,7 +4201,10 @@ describe("round six of the audit", () => {
     await userEvent.keyboard("1:23.26{Enter}");
     expect(
       screen.getByRole("spinbutton", { name: "Time of The old mill" }),
-    ).toHaveAttribute("aria-valuetext", "83.26 s");
+    ).toHaveAttribute("aria-valuetext", "1:23.3");
+    expect(
+      screen.getByRole("spinbutton", { name: "Time of The old mill" }),
+    ).toHaveAttribute("aria-valuenow", "83.26");
     await userEvent.click(screen.getByRole("button", { name: "Part…" }));
     const start = screen.getByRole("spinbutton", { name: "In" });
     await userEvent.click(start);
@@ -4242,9 +4256,9 @@ describe("round six of the audit", () => {
 
 describe("round seven of the audit", () => {
   it.each([
-    ["Time of The old mill", "125", "125.00 s"],
-    ["Time of The old mill", "999.9", "999.90 s"],
-    ["Time of The old mill", "3000", "3000.00 s"],
+    ["Time of The old mill", "125", "2:05.0"],
+    ["Time of The old mill", "999.9", "16:39.9"],
+    ["Time of The old mill", "3000", "50:00.0"],
   ])("commits %s typed as %s", async (label, typed, shown) => {
     setup();
     await userEvent.click(screen.getByRole("spinbutton", { name: label }));
@@ -4537,7 +4551,7 @@ describe("round eight of the audit", () => {
       await userEvent.keyboard(`${typed}{Enter}{Escape}`);
       expect(
         screen.getByRole("spinbutton", { name: "Time of The old mill" }),
-      ).toHaveAttribute("aria-valuetext", "312.40 s");
+      ).toHaveAttribute("aria-valuetext", "5:12.4");
       pressExport();
       const at = vi
         .mocked(all.onExport)
@@ -5544,5 +5558,414 @@ describe("Last export history section", () => {
     expect(
       screen.getAllByRole("link", { name: /^Download all / }),
     ).toHaveLength(1);
+  });
+});
+
+describe("chapter guards", () => {
+  const original = useDawStore.getState().announceStatus;
+  const announce = vi.fn();
+  beforeEach(() => {
+    announce.mockClear();
+    useDawStore.setState({ announceStatus: announce });
+  });
+  afterEach(() => {
+    useDawStore.setState({ announceStatus: original });
+  });
+
+  const spoken = () => announce.mock.calls.map((call) => call[0]);
+  const lastSpoken = () => spoken().at(-1);
+  const quiet = () =>
+    announce.mock.calls.every((call) => call[1]?.toast === false);
+  const toastText = () =>
+    document.querySelector(".ui-toast-message")?.textContent ?? null;
+  const rows = () => document.querySelectorAll(".dv-chapter");
+  const add = () =>
+    userEvent.click(screen.getByRole("button", { name: "Add at playhead" }));
+  const title = (name: string) =>
+    screen
+      .getAllByRole("textbox", { name: `Title of ${name}` })
+      .find((el) =>
+        el.classList.contains("dv-chapter-title"),
+      ) as HTMLInputElement;
+  const time = (name: string) =>
+    screen.getByRole("spinbutton", { name: `Time of ${name}` });
+
+  it("focuses the new title with all of it selected and says where it went", async () => {
+    const onChapters = vi.fn();
+    setup({ onChapters });
+    await add();
+    const added = title("Chapter 5");
+    expect(added).toHaveFocus();
+    expect(added.selectionStart).toBe(0);
+    expect(added.selectionEnd).toBe("Chapter 5".length);
+    expect(lastSpoken()).toBe("Added Chapter 5 at 12:04");
+    expect(quiet()).toBe(true);
+    expect(toastText()).toBeNull();
+    expect(onChapters).toHaveBeenCalledOnce();
+    expect(onChapters.mock.calls[0]?.[0]).toHaveLength(5);
+  });
+
+  it("focuses the first title added from the empty state", async () => {
+    const onChapters = vi.fn();
+    setup({ initialChapters: [], onChapters });
+    await add();
+    expect(title("Chapter 1")).toHaveFocus();
+    expect(lastSpoken()).toBe("Added Chapter 1 at 12:04");
+    expect(onChapters).toHaveBeenCalledOnce();
+  });
+
+  it("refuses an Add in a second another chapter already starts in and focuses that chapter's time", async () => {
+    const onChapters = vi.fn();
+    setup({ onChapters, getPlayheadSec: () => 312.9 });
+    await add();
+    expect(rows()).toHaveLength(4);
+    expect(onChapters).not.toHaveBeenCalled();
+    expect(time("The old mill")).toHaveFocus();
+    expect(toastText()).toBe("The old mill already starts at 5:12");
+    expect(lastSpoken()).toBe("The old mill already starts at 5:12");
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  it("adds one chapter for two clicks at the same playhead", () => {
+    const onChapters = vi.fn();
+    setup({ onChapters });
+    const button = screen.getByRole("button", { name: "Add at playhead" });
+    act(() => {
+      fireEvent.click(button);
+      fireEvent.click(button);
+    });
+    expect(rows()).toHaveLength(5);
+    expect(onChapters).toHaveBeenCalledOnce();
+    expect(onChapters.mock.calls[0]?.[0]).toHaveLength(5);
+    expect(lastSpoken()).toBe("Chapter 5 already starts at 12:04");
+  });
+
+  it.each([
+    ["blank", ""],
+    ["whitespace-only", "   "],
+  ])("keeps the old title when a %s title is entered", async (_kind, typed) => {
+    const onChapters = vi.fn();
+    setup({ onChapters });
+    const field = title("The old mill");
+    await userEvent.click(field);
+    await userEvent.clear(field);
+    await userEvent.keyboard(`${typed}{Enter}`);
+    expect(title("The old mill")).toHaveValue("The old mill");
+    expect(title("The old mill")).toHaveFocus();
+    expect(toastText()).toBe("A chapter needs a title. Kept The old mill");
+    expect(lastSpoken()).toBe("A chapter needs a title. Kept The old mill");
+    expect(onChapters).not.toHaveBeenCalled();
+  });
+
+  it("refuses a typed time in another chapter's second", async () => {
+    const onChapters = vi.fn();
+    setup({ onChapters });
+    await userEvent.click(time("Cold open"));
+    await userEvent.keyboard("312.2{Enter}");
+    expect(time("Cold open")).toHaveAttribute("aria-valuetext", "0:00.0");
+    expect(time("Cold open")).toHaveFocus();
+    expect(lastSpoken()).toBe("The old mill already starts at 5:12");
+    expect(toastText()).toBe("The old mill already starts at 5:12");
+    expect(onChapters).not.toHaveBeenCalled();
+  });
+
+  it("allows a move inside a second two legacy chapters share", async () => {
+    const onChapters = vi.fn();
+    setup({
+      onChapters,
+      initialChapters: [
+        { id: "x", at: 12.1, title: "One" },
+        { id: "y", at: 12.6, title: "Two" },
+        { id: "z", at: 40, title: "Three" },
+      ],
+    });
+    await userEvent.click(time("One"));
+    await userEvent.keyboard("12.4{Enter}");
+    expect(time("One")).toHaveAttribute("aria-valuenow", "12.4");
+    expect(onChapters).toHaveBeenCalledOnce();
+    expect(
+      onChapters.mock.calls[0]?.[0].find((c: { id: string }) => c.id === "x")
+        ?.at,
+    ).toBe(12.4);
+    expect(toastText()).toBeNull();
+  });
+
+  it("keeps focus on the time of a chapter the retime moved down the list", async () => {
+    const onChapters = vi.fn();
+    setup({ onChapters });
+    await userEvent.click(time("Cold open"));
+    await userEvent.keyboard("20:00{Enter}");
+    expect(
+      rows()[2]?.querySelector<HTMLInputElement>(".dv-chapter-title")?.value,
+    ).toBe("Cold open");
+    expect(time("Cold open")).toHaveFocus();
+    expect(onChapters).toHaveBeenCalledOnce();
+  });
+
+  it("speaks a Remove, and Undo restores the row and focuses its time", async () => {
+    const onChapters = vi.fn();
+    setup({ onChapters });
+    await userEvent.click(
+      screen.getByRole("button", { name: "Remove The old mill" }),
+    );
+    expect(lastSpoken()).toBe("Removed The old mill");
+    expect(rows()).toHaveLength(3);
+    await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(rows()).toHaveLength(4);
+    expect(time("The old mill")).toHaveFocus();
+    expect(lastSpoken()).toBe("Restored The old mill");
+    expect(toastText()).toBeNull();
+    expect(quiet()).toBe(true);
+    expect(onChapters.mock.calls.at(-1)?.[0]).toHaveLength(4);
+  });
+
+  it("only speaks a refusal while a toast still offers Undo", async () => {
+    const onChapters = vi.fn();
+    setup({ onChapters, getPlayheadSec: () => 0.4 });
+    await userEvent.click(
+      screen.getByRole("button", { name: "Remove The old mill" }),
+    );
+    onChapters.mockClear();
+    await add();
+    expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
+    expect(toastText()).toBe("Removed The old mill");
+    expect(lastSpoken()).toBe("Cold open already starts at 0:00");
+    expect(time("Cold open")).toHaveFocus();
+    expect(onChapters).not.toHaveBeenCalled();
+  });
+
+  it("refuses an Undo into a second taken since the Remove", async () => {
+    const onChapters = vi.fn();
+    setup({ onChapters, getPlayheadSec: () => 312.1 });
+    await userEvent.click(
+      screen.getByRole("button", { name: "Remove The old mill" }),
+    );
+    await add();
+    onChapters.mockClear();
+    await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(
+      screen.queryByRole("textbox", { name: "Title of The old mill" }),
+    ).toBeNull();
+    expect(toastText()).toBe(
+      "The old mill not restored: Chapter 4 starts at 5:12",
+    );
+    expect(lastSpoken()).toBe(
+      "The old mill not restored: Chapter 4 starts at 5:12",
+    );
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    expect(time("Chapter 4")).toHaveFocus();
+    expect(onChapters).not.toHaveBeenCalled();
+  });
+
+  it("does not take focus back when the list moves to another layout after an Add", async () => {
+    let playhead = 724;
+    const { relayout } = setup({ getPlayheadSec: () => playhead });
+    await add();
+    await userEvent.keyboard("Intro{Enter}");
+    screen.getByRole("button", { name: "Play from Intro" }).focus();
+    relayout("phone");
+    expect(document.activeElement).not.toHaveClass("dv-chapter-title");
+    relayout("desktop");
+    expect(document.activeElement).not.toHaveClass("dv-chapter-title");
+    playhead = 800;
+    await add();
+    const added = title("Chapter 6");
+    expect(added).toHaveFocus();
+    expect(added.selectionStart).toBe(0);
+    expect(added.selectionEnd).toBe("Chapter 6".length);
+  });
+
+  it("does not take focus back when the list moves to another layout after a refused Add", async () => {
+    const { relayout } = setup({ getPlayheadSec: () => 0.4 });
+    await add();
+    expect(time("Cold open")).toHaveFocus();
+    screen.getByRole("button", { name: "Play from The old mill" }).focus();
+    relayout("phone");
+    expect(time("Cold open")).not.toHaveFocus();
+  });
+
+  it("refocuses the holder's time on each refused Add after focus moved away", async () => {
+    setup({ getPlayheadSec: () => 0.4 });
+    await add();
+    expect(time("Cold open")).toHaveFocus();
+    screen.getByRole("button", { name: "Play from The old mill" }).focus();
+    await add();
+    expect(time("Cold open")).toHaveFocus();
+    screen.getByRole("button", { name: "Play from The old mill" }).focus();
+    await add();
+    expect(time("Cold open")).toHaveFocus();
+  });
+
+  it("carries a refusal made on blur into the message of the click that caused it", async () => {
+    const onChapters = vi.fn();
+    setup({ onChapters, getPlayheadSec: () => 0.4 });
+    await userEvent.click(title("The old mill"));
+    await userEvent.clear(title("The old mill"));
+    await add();
+    const both =
+      "A chapter needs a title. Kept The old mill. Cold open already starts at 0:00";
+    expect(toastText()).toBe(both);
+    expect(lastSpoken()).toBe(both);
+    expect(title("The old mill")).toHaveValue("The old mill");
+    expect(onChapters).not.toHaveBeenCalled();
+  });
+
+  it("carries a refusal made on blur into a successful Add of the same click", async () => {
+    setup();
+    await userEvent.click(title("The old mill"));
+    await userEvent.clear(title("The old mill"));
+    await add();
+    const both =
+      "A chapter needs a title. Kept The old mill. Added Chapter 5 at 12:04";
+    expect(lastSpoken()).toBe(both);
+    expect(toastText()).toBe(both);
+    expect(title("Chapter 5")).toHaveFocus();
+  });
+
+  it("carries a refusal spoken under an Undo toast into the Restored message of the Undo click", async () => {
+    const onChapters = vi.fn();
+    setup({ onChapters });
+    await userEvent.click(
+      screen.getByRole("button", { name: "Remove Cold open" }),
+    );
+    await userEvent.click(title("The old mill"));
+    await userEvent.clear(title("The old mill"));
+    await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+    const both =
+      "A chapter needs a title. Kept The old mill. Restored Cold open";
+    expect(lastSpoken()).toBe(both);
+    expect(toastText()).toBe(both);
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    expect(rows()).toHaveLength(4);
+    expect(time("Cold open")).toHaveFocus();
+    expect(title("The old mill")).toHaveValue("The old mill");
+  });
+
+  it("carries a refusal made on blur into a refused Undo of the same click", async () => {
+    setup({ getPlayheadSec: () => 312.1 });
+    await userEvent.click(
+      screen.getByRole("button", { name: "Remove The old mill" }),
+    );
+    await add();
+    await userEvent.click(title("Cold open"));
+    await userEvent.clear(title("Cold open"));
+    await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+    const both =
+      "A chapter needs a title. Kept Cold open. The old mill not restored: Chapter 4 starts at 5:12";
+    expect(lastSpoken()).toBe(both);
+    expect(toastText()).toBe(both);
+  });
+
+  it("keeps a refusal on screen and does not carry it into a later click", async () => {
+    setup();
+    await userEvent.click(title("The old mill"));
+    await userEvent.clear(title("The old mill"));
+    await userEvent.keyboard("{Enter}");
+    await add();
+    expect(lastSpoken()).toBe("Added Chapter 5 at 12:04");
+    expect(spoken()).toContain("A chapter needs a title. Kept The old mill");
+    expect(toastText()).toBe("A chapter needs a title. Kept The old mill");
+  });
+
+  it("names a chapter with a blank title in its Remove and Restored messages", async () => {
+    setup({
+      initialChapters: [
+        { id: "a", at: 0, title: "Intro" },
+        { id: "b", at: 30, title: " " },
+      ],
+    });
+    await userEvent.click(
+      screen.getByRole("button", { name: "Remove chapter 2" }),
+    );
+    expect(lastSpoken()).toBe("Removed A chapter");
+    expect(toastText()).toBe("Removed A chapter");
+    await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(lastSpoken()).toBe("Restored A chapter");
+  });
+
+  it("adds at the start when the playhead is not a number", async () => {
+    const onChapters = vi.fn();
+    setup({
+      initialChapters: [],
+      onChapters,
+      getPlayheadSec: () => Number.NaN,
+    });
+    await add();
+    expect(lastSpoken()).toBe("Added Chapter 1 at 0:00");
+    expect(time("Chapter 1")).toHaveAttribute("aria-valuenow", "0");
+    expect(onChapters.mock.calls.at(-1)?.[0][0].at).toBe(0);
+    await add();
+    expect(rows()).toHaveLength(1);
+    expect(lastSpoken()).toBe("Chapter 1 already starts at 0:00");
+  });
+
+  it("keeps a retime and a retitle of another row made before a re-render", () => {
+    const onChapters = vi.fn();
+    setup({ onChapters });
+    fireEvent.change(title("The old mill"), { target: { value: "Mill" } });
+    act(() => {
+      fireEvent.keyDown(time("Cold open"), { key: "ArrowUp", shiftKey: true });
+      fireEvent.keyDown(title("The old mill"), { key: "Enter" });
+    });
+    expect(time("Cold open")).toHaveAttribute("aria-valuenow", "1");
+    expect(title("Mill")).toHaveValue("Mill");
+    const saved = onChapters.mock.calls.at(-1)?.[0];
+    expect(saved.find((c: { id: string }) => c.id === "c1")?.at).toBe(1);
+    expect(saved.find((c: { id: string }) => c.id === "c2")?.title).toBe(
+      "Mill",
+    );
+  });
+
+  it("refuses a second retime into a second the first one took before a re-render", () => {
+    const onChapters = vi.fn();
+    setup({
+      onChapters,
+      initialChapters: [
+        { id: "a", at: 29.5, title: "Alpha" },
+        { id: "b", at: 31, title: "Beta" },
+      ],
+    });
+    act(() => {
+      fireEvent.keyDown(time("Alpha"), { key: "ArrowUp", shiftKey: true });
+      fireEvent.keyDown(time("Beta"), { key: "ArrowDown", shiftKey: true });
+    });
+    expect(time("Alpha")).toHaveAttribute("aria-valuenow", "30.5");
+    expect(time("Beta")).toHaveAttribute("aria-valuenow", "31");
+    expect(lastSpoken()).toBe("Alpha already starts at 0:30");
+  });
+
+  it("keeps a chapter added before a re-render when another is removed", () => {
+    const onChapters = vi.fn();
+    setup({ onChapters });
+    act(() => {
+      fireEvent.click(screen.getByRole("button", { name: "Add at playhead" }));
+      fireEvent.click(screen.getByRole("button", { name: "Remove Cold open" }));
+    });
+    expect(rows()).toHaveLength(4);
+    expect(title("Chapter 5")).toBeInTheDocument();
+    expect(onChapters.mock.calls.at(-1)?.[0]).toHaveLength(4);
+  });
+
+  it("keeps the time focused when a stepped retime moves its row past every neighbour", () => {
+    setup();
+    time("Cold open").focus();
+    fireEvent.keyDown(time("Cold open"), { key: "End" });
+    expect(
+      rows()[3]?.querySelector<HTMLInputElement>(".dv-chapter-title")?.value,
+    ).toBe("Cold open");
+    expect(time("Cold open")).toHaveFocus();
+    expect(toastText()).toBeNull();
+  });
+
+  it("speaks a clip Remove", async () => {
+    setup();
+    await userEvent.click(
+      screen.getByRole("button", { name: "More for The boat was still there" }),
+    );
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: "Remove" }),
+    );
+    expect(lastSpoken()).toBe("Removed The boat was still there");
+    expect(quiet()).toBe(true);
   });
 });

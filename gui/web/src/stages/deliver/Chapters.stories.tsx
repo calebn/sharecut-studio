@@ -3,7 +3,14 @@ import { useState } from "react";
 import { expect, fn, userEvent, within } from "storybook/test";
 import { viewportStoryParameters } from "../../storybook/storyLayout";
 import { ChaptersList } from "./ChaptersList";
-import { CHAPTERS, TOTAL } from "./deliverFixture";
+import { DeliverStage } from "./DeliverStage";
+import {
+  CHAPTERS,
+  CLEAR_FACTS,
+  NEVER,
+  SETTINGS,
+  TOTAL,
+} from "./deliverFixture";
 import {
   addChapterAt,
   type Chapter,
@@ -55,7 +62,7 @@ const meta: Meta<typeof ChaptersList> = {
       ...viewportStoryParameters.docs,
       description: {
         component:
-          "Chapters as 44 px rows: a time you can scrub or type, a title edited in place, play from here and remove. Add at playhead sits at the end. In Edit the same chapters stay draggable markers.\n\n**Motion.** Animations come later: a new row slides in and a deleted one collapses with `--motion-panel`.",
+          "Chapters as 44 px rows: a time you can scrub or type, a title edited in place, play from here and remove. Add at playhead sits at the end. In Edit the same chapters stay draggable markers.\n\n**Times.** A time reads as a clock with tenths (`5:12.4`, `1:02:05.0`); its whole second is the one the show notes print. Two chapters cannot start in the same whole second: Add, a retime and Undo in that second are refused and say which chapter holds it. A drag only snaps to sentence starts in a free second. Arrow keys cannot step a chapter past a neighbour one second away; drag or type the time instead.\n\n**Motion.** Animations come later: a new row slides in and a deleted one collapses with `--motion-panel`.",
       },
     },
   },
@@ -96,7 +103,7 @@ export const Editing: Story = {
     await userEvent.keyboard("6:00{Enter}");
     await expect(
       view.getByRole("spinbutton", { name: /^Time of The old mill/ }),
-    ).toHaveAttribute("aria-valuetext", "360.00 s");
+    ).toHaveAttribute("aria-valuetext", "6:00.0");
   },
 };
 
@@ -123,4 +130,51 @@ export const Phone: Story = {
       </div>
     ),
   ],
+};
+
+const LONG_TOTAL = 4000;
+
+export const AddRefused: Story = {
+  render: () => (
+    <DeliverStage
+      facts={CLEAR_FACTS}
+      total={LONG_TOTAL}
+      initialSettings={SETTINGS}
+      initialChapters={[
+        { id: "c1", at: 0, title: "Cold open" },
+        { id: "c2", at: 3725, title: "After the hour" },
+      ]}
+      initialClips={[]}
+      exportState={NEVER}
+      getPlayheadSec={() => 0.4}
+      toastMs={600_000}
+      showPlayer={false}
+      onFix={fn()}
+      onExport={fn()}
+      onPlayFrom={fn()}
+      onPlayClip={fn()}
+      onFindClips={fn()}
+      onOpenClipInEdit={fn()}
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    const view = within(canvasElement);
+    await expect(
+      view.getByRole("spinbutton", { name: "Time of After the hour" }),
+    ).toHaveAttribute("aria-valuetext", "1:02:05.0");
+    await userEvent.click(
+      view.getByRole("button", { name: "Add at playhead" }),
+    );
+    await expect(
+      await view.findByText("Cold open already starts at 0:00"),
+    ).toBeInTheDocument();
+    await expect(
+      view.getByRole("spinbutton", { name: "Time of Cold open" }),
+    ).toHaveFocus();
+    await expect(
+      within(view.getByRole("region", { name: "Chapters" })).getAllByRole(
+        "listitem",
+      ),
+    ).toHaveLength(2);
+  },
 };

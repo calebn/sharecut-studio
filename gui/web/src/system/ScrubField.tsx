@@ -76,6 +76,7 @@ export type ScrubFieldProps = ScrubRange & {
   commitOnUnmount?: boolean;
   /** A drag ended where it began, or Escape: drop the preview. */
   onCancel?: () => void;
+  format?: (value: number) => string;
 };
 
 type Drag = {
@@ -130,6 +131,7 @@ export function ScrubField({
   integerOnly = false,
   snap,
   commitOnUnmount = false,
+  format,
   variant = "plain",
   min,
   max,
@@ -574,7 +576,13 @@ export function ScrubField({
     variant !== "plain" && value !== null
       ? fillRatio(value, { min: min ?? 0, max: max ?? 0 })
       : 0;
-  const shown = value === null ? emptyText : formatScrub(value, decimals);
+  const shown =
+    value === null
+      ? emptyText
+      : format
+        ? format(value)
+        : formatScrub(value, decimals);
+  const restUnit = format ? "" : unitText;
   const showReset =
     !readOnly &&
     (value !== null || variant === "level") &&
@@ -639,7 +647,7 @@ export function ScrubField({
             aria-valuenow={value ?? undefined}
             aria-valuemin={min}
             aria-valuemax={max}
-            aria-valuetext={value === null ? emptyText : `${shown}${unitText}`}
+            aria-valuetext={value === null ? emptyText : `${shown}${restUnit}`}
             aria-readonly={readOnly || undefined}
             aria-busy={busy || undefined}
             aria-invalid={error ? true : undefined}
@@ -661,7 +669,7 @@ export function ScrubField({
               <span className="sys-scrub-fill" aria-hidden="true" />
             ) : null}
             <span className="sys-scrub-value">{shown}</span>
-            {unit && value !== null ? (
+            {unit && value !== null && !format ? (
               <span className="sys-scrub-unit">{unit}</span>
             ) : null}
             {variant === "track" ? (

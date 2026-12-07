@@ -2,10 +2,31 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { expectNoA11yViolations } from "../test/a11y";
+import { partial, rule } from "../test/cssRules";
 import { BUSY_REASON } from "./disabledReason";
 import { TOAST_CLIPPED_MAX_MS, TOAST_MS, TOAST_UNDO_MS, Toast } from "./Toast";
 
 const region = () => document.querySelector(".ui-toast-region")!;
+
+const LARGE_TEXT = "@container ui-toast-region (max-width: 14rem)";
+
+function largeTextBlock(css: string): string {
+  const start = css.indexOf(LARGE_TEXT);
+  if (start < 0) throw new Error("No large-text toast block");
+  let depth = 0;
+  for (let i = css.indexOf("{", start); i < css.length; i += 1) {
+    if (css[i] === "{") depth += 1;
+    if (css[i] === "}") depth -= 1;
+    if (depth === 0) return css.slice(start, i + 1);
+  }
+  throw new Error("Unclosed large-text toast block");
+}
+
+function hideDismiss(): void {
+  const style = document.createElement("style");
+  style.textContent = "[data-toast-dismiss] { display: none; }";
+  document.body.append(style);
+}
 
 describe("Toast", () => {
   afterEach(() => {
@@ -143,6 +164,80 @@ describe("Toast", () => {
     expect(onUndo).toHaveBeenCalledOnce();
     await user.click(screen.getByRole("button", { name: "Dismiss" }));
     expect(onDismiss).toHaveBeenCalledOnce();
+  });
+
+  it("closes on a tap on the card when large text hides Dismiss, and Undo still undoes", async () => {
+    const user = userEvent.setup();
+    hideDismiss();
+    const onUndo = vi.fn();
+    const onDismiss = vi.fn();
+    render(
+      <Toast
+        toast={{ id: 1, message: "Removed Closing thoughts" }}
+        onUndo={onUndo}
+        onDismiss={onDismiss}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    expect(onUndo).toHaveBeenCalledOnce();
+    expect(onDismiss).not.toHaveBeenCalled();
+    await user.click(screen.getByText("Removed Closing thoughts"));
+    expect(onDismiss).toHaveBeenCalledOnce();
+  });
+
+  it("closes a toast without Undo on a tap when large text hides Dismiss", async () => {
+    const user = userEvent.setup();
+    hideDismiss();
+    const onDismiss = vi.fn();
+    render(
+      <Toast
+        toast={{ id: 1, message: "Intro already starts at 0:12" }}
+        onDismiss={onDismiss}
+      />,
+    );
+    await user.click(document.querySelector(".ui-toast")!);
+    expect(onDismiss).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the card open on a tap while Dismiss shows", async () => {
+    const user = userEvent.setup();
+    const onDismiss = vi.fn();
+    render(
+      <Toast
+        toast={{ id: 1, message: "Removed Closing thoughts" }}
+        onUndo={vi.fn()}
+        onDismiss={onDismiss}
+      />,
+    );
+    await user.click(screen.getByText("Removed Closing thoughts"));
+    await user.click(document.querySelector(".ui-toast")!);
+    expect(onDismiss).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Dismiss" })).toBeVisible();
+  });
+
+  it("caps the card and drops Dismiss only inside the large-text container query", () => {
+    const base = partial("ui.css");
+    const css = partial("toast-progress.css");
+    expect(rule(css, ".ui-toast-region")).toMatch(
+      /container:\s*ui-toast-region\s*\/\s*inline-size;/,
+    );
+    const block = largeTextBlock(css);
+    expect(block).toMatch(
+      /\.ui-toast > \[data-toast-dismiss\]\s*\{\s*display:\s*none;\s*\}/,
+    );
+    expect(block).toMatch(
+      /\.ui-toast:not\(:has\(\.ui-toast-message--progress\)\)\s*\{[^}]*max-block-size:\s*25svh;/,
+    );
+    expect(block).toMatch(
+      /\.ui-toast-message:not\(\.ui-toast-message--progress\)\s*\{[^}]*max-block-size:\s*min\(3lh,/,
+    );
+    const outside = css.replace(block, "");
+    expect(outside).not.toContain("data-toast-dismiss");
+    expect(outside).not.toContain("25svh");
+    const card = rule(base, ".ui-toast");
+    expect(card).toContain("padding: var(--space-3) var(--space-3);");
+    expect(card).not.toContain("max-block-size");
+    expect(rule(base, ".ui-toast-message")).toContain("flex: 1 1 auto;");
   });
 
   it("leads with a decorative icon and names Undo as asked", async () => {

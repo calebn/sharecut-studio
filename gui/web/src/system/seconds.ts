@@ -27,3 +27,18 @@ export function formatCutsSaved(sec: number): string {
 export function formatSeconds(seconds: number): string {
   return `${seconds.toFixed(1)} s`;
 }
+
+export function formatClock(seconds: number, whole = false): string {
+  const tenths = Number.isFinite(seconds)
+    ? Math.round(Math.max(0, seconds) * 10)
+    : 0;
+  const hours = Math.floor(tenths / 36000);
+  const minutes = Math.floor((tenths % 36000) / 600);
+  const rest = (tenths % 600) / 10;
+  const secs = whole
+    ? String(Math.floor(rest)).padStart(2, "0")
+    : rest.toFixed(1).padStart(4, "0");
+  return hours > 0
+    ? `${hours}:${String(minutes).padStart(2, "0")}:${secs}`
+    : `${minutes}:${secs}`;
+}

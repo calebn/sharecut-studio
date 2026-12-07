@@ -688,6 +688,15 @@
     max-inline-size: 100%;
     min-block-size: var(--touch-min);
   }
+
+  .dv-stage .sys-toast-dock {
+    inline-size: 100%;
+  }
+
+  .dv-foot > .sys-toast-dock {
+    inline-size: auto;
+    margin-inline: calc(var(--space-3) - var(--space-5));
+  }
 }
 
 @container dv-stage (max-width: 18rem) {
