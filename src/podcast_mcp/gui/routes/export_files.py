@@ -17,8 +17,11 @@ from podcast_mcp.gui.audio import pinned_audio_response
 from podcast_mcp.gui.host_file_dialog import HOST_PICK_LOCK, pick_save_path
 from podcast_mcp.gui.host_reveal import REVEAL_UNAVAILABLE, reveal_in_file_manager
 from podcast_mcp.gui.routes import export_ticket
-from podcast_mcp.gui.routes.deps import attachment_disposition as _attachment
-from podcast_mcp.gui.routes.deps import coded_http_error, require_loopback_peer
+from podcast_mcp.gui.routes.deps import (
+    attachment_disposition,
+    coded_http_error,
+    require_loopback_peer,
+)
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import (
     CLIPS_DIRNAME,
@@ -263,7 +266,7 @@ def download_export_archive(
             **_DOWNLOAD_HEADERS,
             "Content-Type": "application/zip",
             "Content-Length": str(plan.bytes),
-            "Content-Disposition": _attachment(plan.name),
+            "Content-Disposition": attachment_disposition(plan.name),
             "Cache-Control": "no-store",
         }
         if request.method == "HEAD":

@@ -45,7 +45,7 @@ def test_the_host_gets_the_exact_saved_bytes_as_a_named_attachment(minimal_proje
     assert filename.endswith("-2026-03-09-1405.sharecut")
 
 
-def test_the_folder_name_is_reduced_to_safe_characters(
+def test_a_folder_with_unsafe_characters_is_reduced_to_a_safe_ascii_name(
     tmp_path: Path, minimal_project: Path
 ) -> None:
     odd = tmp_path / "My show: ep 1 é"
