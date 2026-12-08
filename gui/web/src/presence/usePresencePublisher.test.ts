@@ -16,6 +16,7 @@ function lastUi(sent: Record<string, unknown>[]): Record<string, unknown> {
 
 describe("usePresencePublisher", () => {
   beforeEach(() => {
+    useDawStore.setState(useDawStore.getInitialState(), true);
     useDawStore.getState().hydrate("/tmp/ep.project.json", minimalProject());
   });
   afterEach(() => {

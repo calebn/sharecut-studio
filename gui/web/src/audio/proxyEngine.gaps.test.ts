@@ -141,6 +141,26 @@ describe("ProxyEngine paused position", () => {
   });
 });
 
+describe("ProxyEngine rate while paused", () => {
+  it("sets the rate without starting the core", async () => {
+    const { engine, t } = await started();
+    t.clear();
+    engine.setPlaybackRate(-1);
+    engine.setPlaybackRate(2);
+    expect(t.ops).toEqual(["setRate", "setRate"]);
+    expect(t.ops).not.toContain("play");
+  });
+
+  it("does not start the core after a pause either", async () => {
+    const { engine, t } = await started();
+    engine.play(1);
+    engine.pause();
+    t.clear();
+    engine.setPlaybackRate(-1);
+    expect(t.ops).not.toContain("play");
+  });
+});
+
 describe("ProxyEngine play position", () => {
   it("keeps the end position when playing in reverse from the episode end", async () => {
     const { engine, t } = await started();
@@ -339,6 +359,19 @@ describe("ProxyEngine context state", () => {
     );
     engine.play(0);
     engine.pause();
+    reject(new Error("late"));
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(events.onFailure).not.toHaveBeenCalled();
+  });
+
+  it("does not fail a newer play when a superseded play's resume rejects", async () => {
+    const { engine, ctx, events } = await started();
+    let reject: (error: unknown) => void = () => {};
+    ctx.resume.mockImplementationOnce(
+      () => new Promise<undefined>((_resolve, rej) => (reject = rej)),
+    );
+    engine.play(0);
+    engine.play(1);
     reject(new Error("late"));
     await new Promise((resolve) => setTimeout(resolve, 5));
     expect(events.onFailure).not.toHaveBeenCalled();

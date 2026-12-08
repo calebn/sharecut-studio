@@ -12,6 +12,7 @@ import {
   NETWORK_ERROR_CODE,
 } from "../api";
 import { cachedFetchArrayBuffer, pruneLinkAudio } from "../audio/chunkCache";
+import { installTransportE2eHook } from "../audio/e2eTransportHook";
 import { bindPlaybackClock } from "../audio/playbackClock";
 import { bindPlaybackMeterSource } from "../audio/playbackMeterSource";
 import { leavePlaybackSession } from "../audio/playbackSession";
@@ -310,6 +311,7 @@ export function useProxyTransport(): boolean {
     prevEngineRetryRef.current = engineRetry;
     if (!retrying) lastAcceptedRef.current = null;
     else if (rebuilt) pendingManifest.current = lastAcceptedRef.current;
+    let removeE2eHook: () => void = noop;
     try {
       const Ctx = audioContextCtor();
       if (!Ctx) throw new Error("Web Audio unavailable");
@@ -339,6 +341,7 @@ export function useProxyTransport(): boolean {
         },
       );
       engineRef.current.setPlaybackRate(useDawStore.getState().playbackRate);
+      removeE2eHook = installTransportE2eHook(engineRef.current);
     } catch (error) {
       queueMicrotask(() => {
         const state = useDawStore.getState();
@@ -353,6 +356,7 @@ export function useProxyTransport(): boolean {
     return () => {
       disposed = true;
       requestGeneration.current += 1;
+      removeE2eHook();
       engineRef.current?.dispose();
       engineRef.current = null;
       pendingManifest.current = null;

@@ -161,4 +161,38 @@ describe("SignedRateCore transitions", () => {
     expect(r.edge).toEqual({ side: "end", frame: 256 });
     expect(c.state).toBe("parked");
   });
+
+  it("a primed replay from a reparked core does not report the old edge", () => {
+    const c = new SignedRateCore({
+      sampleRate: 1000,
+      xfadeFrames: 0,
+      glideFrames: 0,
+    });
+    c.setLayout({
+      tracks: [
+        {
+          id: "a",
+          segments: [
+            {
+              id: 1,
+              startFrame: 0,
+              endFrame: 1000,
+              channels: 1,
+              env: new Float64Array(0),
+            },
+          ],
+        },
+      ],
+    });
+    c.setBounds(0, 1000);
+    c.setRate(-1);
+    c.seek(0);
+    c.play();
+    expect(c.state).toBe("parked");
+    c.setRate(1);
+    c.play();
+    expect(c.state).toBe("priming");
+    expect(quantum(c).edge).toBeNull();
+    expect(c.state).toBe("priming");
+  });
 });

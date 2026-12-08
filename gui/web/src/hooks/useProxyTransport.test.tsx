@@ -112,6 +112,7 @@ describe("useProxyTransport", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    useDawStore.setState(useDawStore.getInitialState(), true);
     audioContexts.instances.length = 0;
     vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
     resetDocumentAuthority(shareProjectKey("tok"));
