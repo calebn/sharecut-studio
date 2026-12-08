@@ -32,6 +32,7 @@ TAKES = [
         "consented_participants": ["p_aa"],
         "consented_participant_ids": ["p_aa"],
         "segment_reports": {},
+        "consent_windows": {},
     }
 ]
 PEOPLE = [
