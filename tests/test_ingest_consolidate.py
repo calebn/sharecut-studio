@@ -598,6 +598,41 @@ def test_alignment_report_rows_a_guest_whose_wav_is_empty_or_cut_off(
     assert "no_audio" not in next(r for r in rows if r["speaker"] == "Ref")
 
 
+def test_alignment_report_keeps_a_healthy_guest_when_another_has_no_audio(
+    sample_wav: Path, tmp_path: Path
+) -> None:
+    audio_dir, _ = _two_speaker_manifest(tmp_path, sample_wav)
+    (audio_dir / "guest2.wav").write_bytes(b"")
+    manifest_path = tmp_path / "three.yaml"
+    manifest_path.write_text(
+        """
+session:
+  reference_speaker: Ref
+speakers:
+  - name: Ref
+    sources: [ref.wav]
+  - name: Guest
+    sources: [guest.wav]
+    session_offset_sec: 0.0
+  - name: Guest2
+    sources: [guest2.wav]
+    session_offset_sec: 0.0
+""",
+        encoding="utf-8",
+    )
+    rows = alignment_report(
+        IngestManifest.load(manifest_path),
+        audio_dir,
+        analysis_start_sec=0.0,
+        analysis_duration_sec=1.5,
+        align_mode="audio",
+    )
+    by_name = {r["speaker"]: r for r in rows}
+    assert (by_name["Guest2"]["no_audio"], by_name["Guest2"]["confidence"]) == (True, "low")
+    assert "no_audio" not in by_name["Guest"]
+    assert by_name["Guest"]["confidence"] == "high"
+
+
 @pytest.mark.parametrize("empty", ["guest.wav", "ref.wav"])
 def test_alignment_report_gives_low_confidence_to_a_manual_offset_with_no_audio(
     sample_wav: Path, tmp_path: Path, empty: str

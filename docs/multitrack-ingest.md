@@ -407,10 +407,11 @@ window past the file's end stops there, and a recording that ends before the win
 skipped, without an ffmpeg run. The rows
 of `ingest report` carry `correlation_peak`, `peak_z` and `correlation_live_sec`, and an
 audio lag under z 12 (`CLEAR_AUDIO_PEAK_Z`) is reported at medium confidence at best
-(#5589). A file that is empty or cut off before its first whole frame has no audio to
-align: `ingest report` marks its row `no_audio` and reports low confidence for any guest
-whose own or reference file has none, and `ingest suggest` refuses with
-`ingest_source_has_no_audio`, naming each such speaker and file.
+(#5589). A speaker whose first source has no audio to align (under 12 bytes, or a WAV
+empty or cut off before its first whole frame) is marked `no_audio` in `ingest report`,
+which reports low confidence for any guest whose own or reference file has none, and
+`ingest suggest` refuses with `ingest_source_has_no_audio`, naming each such speaker and
+file. A cut-off compressed file is refused earlier, as `invalid_audio`.
 
 **Primary score:** `simultaneous_speech_sec` (VAD overlap). **Secondary:** correlation peak, anchor match, drift between two windows (`drift_warning` in suggest output).
 
