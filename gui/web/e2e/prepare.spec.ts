@@ -53,6 +53,68 @@ test("Prepare: the hand-off opens the next stage once the sources are ready", as
   ).toBeVisible();
 });
 
+const partialCleanSteps = [
+  ["ingest_tracks", "2 tracks ingested"],
+  ["transcribe_tracks", "2 processed, 0 reused, 66 words"],
+  ["align_tracks", "2 aligned"],
+  ["require_align_accept", "locked"],
+  ["fill_gate_holes", "filled 2 holes"],
+  ["clean_audio", "highpass on 2 dialogue tracks"],
+  ["analyze_fillers_pauses", "4 suggestions"],
+].map(([name, summary]) => ({
+  name,
+  status: "ok" as const,
+  summary,
+  elapsed_sec: 1,
+  error: null,
+}));
+test("Prepare: partial cleaning exposes explicitly skipped operations", async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await mockBootstrap(page, {
+    rows: ROWS.map((row) => ({ ...row, state: "installed" })),
+  });
+  const job: PipelineJobSnapshot = {
+    id: "partial-details-probe",
+    project_path: e2eProjectPath,
+    from_step: "transcribe_tracks",
+    only_step: null,
+    kind: "pipeline",
+    status: "ok",
+    current: partialCleanSteps.length,
+    total: partialCleanSteps.length,
+    message: "Pipeline finished",
+    error: null,
+    elapsed_sec: 7,
+    steps: partialCleanSteps,
+    skip_steps: ["compress_tracks", "balance_tracks"],
+  };
+  await page.route("**/api/pipeline/status", (route) =>
+    route.fulfill({
+      json: { running: false, job, jobs: [job], running_count: 0 },
+    }),
+  );
+  await page.route("**/api/pipeline/run", (route) =>
+    route.fulfill({ json: { job } }),
+  );
+  await openProject(page, e2eProjectPath, { stage: "prepare" });
+  const row = page
+    .getByRole("list", { name: "Getting ready" })
+    .getByRole("listitem")
+    .filter({ has: page.getByText("Clean and level", { exact: true }) });
+  await expect(row).toContainText("Partly done: filled gaps, cleaned");
+  await row
+    .getByRole("button", { name: "Details for Clean and level" })
+    .click();
+  await expect(row.locator(".sys-status-cause")).toBeVisible();
+  await page.screenshot({ path: info.outputPath("partial-details.png") });
+  await expect(row.locator(".sys-status-cause")).toContainText(
+    "Skipped this run: Compress, Balance",
+    { timeout: 1500 },
+  );
+});
+
 test("Prepare: a completed transcribe run that found zero words explains the result", async ({
   page,
 }, info) => {

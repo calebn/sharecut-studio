@@ -2271,6 +2271,59 @@ describe("successful selected work", () => {
     expect(readySummary(rows)).toBe("Getting ready: selected work finished");
   });
 
+  it("names only explicit required unperformed skips in partial Details", () => {
+    const rows = rowsFor(
+      selected(
+        [
+          step("require_align_accept", "ok", { summary: "locked" }),
+          step("fill_gate_holes", "ok", { summary: "filled gaps" }),
+          step("clean_audio", "ok", { summary: "cleaned audio" }),
+        ],
+        {
+          skip_steps: [
+            "align_tracks",
+            "compress_tracks",
+            "balance_tracks",
+            "extract_room_tone_beds",
+            "clean_audio",
+            "unrecognized_step",
+          ],
+        },
+      ),
+    );
+    expect(rows[2]).toMatchObject({
+      state: "done",
+      detail: "Partly done: checked the lineup",
+      details: "Check alignment · locked · Skipped this run: Line up tracks",
+      runDisposition: "partial",
+    });
+    expect(rows[3]).toMatchObject({
+      state: "done",
+      detail: "Partly done: filled gaps, cleaned",
+      details:
+        "Fill gate holes · filled gaps · Clean · cleaned audio · Skipped this run: Compress, Balance",
+      runDisposition: "partial",
+    });
+  });
+
+  it("does not claim skips when required timings are simply missing", () => {
+    const rows = rowsFor(
+      selected([step("clean_audio", "ok", { summary: "cleaned audio" })], {
+        skip_steps: [
+          "extract_room_tone_beds",
+          "unrecognized_step",
+          "clean_audio",
+        ],
+      }),
+    );
+    expect(rows[3]).toMatchObject({
+      state: "done",
+      detail: "Partly done: cleaned",
+      details: "Clean · cleaned audio",
+      runDisposition: "partial",
+    });
+  });
+
   it("does not let a successful whole job certify a row whose own work is absent", () => {
     expect(rowOutcome(selected(), "transcribe")?.state).toBe("queued");
     expect(rowOutcome(selected(), "align")?.state).toBe("queued");

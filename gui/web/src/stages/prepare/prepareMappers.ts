@@ -567,6 +567,7 @@ type TerminalRowResult =
       kind: "performed";
       work: readonly [RowWork, ...RowWork[]];
       partial: boolean;
+      skippedLabels: readonly string[];
     }
   | { kind: "omitted"; detail: "Skipped this run" | "Not run this time" };
 
@@ -592,16 +593,21 @@ function terminalRowResult(
     return timing ? [{ operation, timing }] : [];
   });
   const [first, ...rest] = work;
-  if (first)
+  if (first) {
+    const missing = operations.filter(
+      (operation) =>
+        !operation.optional &&
+        !work.some((done) => done.operation === operation),
+    );
     return {
       kind: "performed",
       work: [first, ...rest],
-      partial: operations.some(
-        (operation) =>
-          !operation.optional &&
-          !work.some((done) => done.operation === operation),
-      ),
+      partial: missing.length > 0,
+      skippedLabels: missing
+        .filter((operation) => job.skip_steps?.includes(operation.step))
+        .map((operation) => operation.label),
     };
+  }
   return {
     kind: "omitted",
     detail: operations.every((operation) =>
@@ -652,7 +658,9 @@ function terminalWorkDetail(
       : "Partly done";
     return {
       detail: reuse ? `${plain} · ${reuse}` : plain,
-      details: raw,
+      details: result.skippedLabels.length
+        ? `${raw} · Skipped this run: ${result.skippedLabels.join(", ")}`
+        : raw,
     };
   }
   const raw = result.work
