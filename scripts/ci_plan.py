@@ -75,6 +75,14 @@ SMOKE_SPECS = (
     "stage-shell.spec.ts",
     "export-range.spec.ts",
 )
+# A pull request touching these UI surfaces (prefixes; stage* and e2e* cover sibling dirs)
+# also runs the compat reachability sweep, which otherwise runs only on dispatch and release.
+UI_PATHS = (
+    "gui/web/src/system/",
+    "gui/web/src/stage",
+    "gui/web/src/styles/",
+    "gui/web/e2e",
+)
 # A diff that selects more pytest files than this touched a core module: run the whole suite.
 MAX_CHANGED_TESTS = 120
 # Files every test depends on: a change to one runs the whole suite.
@@ -374,6 +382,11 @@ def smoke_job() -> E2eJob:
     return E2eJob("main-smoke", f"npm run test:e2e -- {specs}", "chromium")
 
 
+def ui_compat_job() -> E2eJob:
+    sweep = "e2e-compat/reachability-sweep.spec.ts"
+    return E2eJob("compat-ui", f"npm run test:e2e:compat -- {sweep} --project=chromium", "chromium")
+
+
 def full_compat() -> list[E2eJob]:
     return [
         E2eJob(f"compat-{engine}", f"npm run test:e2e:compat -- --project={engine}", engine)
@@ -646,8 +659,9 @@ def plan(
     """Plan the jobs an event needs.
 
     Pull requests run the fast checks, the pytest files their diff reaches and a
-    browser smoke set; the promotion run keeps the rest. Pushes to develop run the
-    fast checks. Every other event (nightly, manual dispatch) runs everything.
+    browser smoke set (plus the compat reachability sweep for UI paths); the
+    promotion run keeps the rest. Pushes to develop run the fast checks. Every
+    other event (nightly, manual dispatch) runs everything.
     """
     if event == PUSH:
         return CiPlan(gui=True, pytest="quick", e2e=())
@@ -672,10 +686,11 @@ def plan(
         reached = changed_tests(changed)
         if not changed or not reached:
             scope = "full"
+    ui_jobs = (ui_compat_job(),) if any(path.startswith(UI_PATHS) for path in changed) else ()
     return CiPlan(
         gui=gui,
         pytest=scope,
-        e2e=(smoke_job(),) if gui else (),
+        e2e=(smoke_job(), *ui_jobs) if gui else (),
         native=select_native(changed),
     )
 

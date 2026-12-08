@@ -19,6 +19,7 @@ cp = load_script("ci_plan", register=True)
 
 MAIN = [f"main-{i}of{cp.MAIN_SHARDS}" for i in range(1, cp.MAIN_SHARDS + 1)]
 PR_E2E = ["main-smoke"]
+UI_PR_E2E = ["main-smoke", "compat-ui"]
 RELEASE_E2E = [*MAIN, "compat-webkit-1of3", "compat-webkit-2of3", "compat-webkit-3of3"]
 FULL_E2E = [*MAIN, "compat-chromium", "compat-webkit"]
 
@@ -138,7 +139,7 @@ def test_an_unclassified_path_runs_the_browser_suites(
             [],
         ),
         (["src/podcast_mcp/edits/cuts.py"], False, "changed", []),
-        (["gui/web/src/App.tsx", "gui/web/e2e/recordRoom.ts"], True, "web", PR_E2E),
+        (["gui/web/src/App.tsx", "gui/web/e2e/recordRoom.ts"], True, "web", UI_PR_E2E),
         (["gui/web/src/App.tsx", "docs/gui-integration.md"], True, "web-docs", PR_E2E),
         (
             ["gui/web/src/App.tsx", "docs/design/stages/edit.md", "ux/pages/x.md"],
@@ -226,9 +227,63 @@ def test_a_release_pull_request_keeps_webkit_compat_in_shards() -> None:
     assert _names(plan) == RELEASE_E2E
 
 
-def test_a_pull_request_runs_no_compat_job() -> None:
-    plan = cp.plan("pull_request", ["gui/web/src/App.tsx"])
+@pytest.mark.parametrize(
+    "changed",
+    [
+        ["gui/web/src/App.tsx"],
+        ["gui/web/src/components/Button.tsx"],
+        ["gui/web/src/systemic.ts"],
+        ["gui/web/package.json"],
+        ["gui/web/playwright.config.ts"],
+        ["src/podcast_mcp/edits/cuts.py"],
+        ["docs/setup.md"],
+        ["scripts/ci_plan.py", "tests/test_ci_plan.py"],
+    ],
+)
+def test_a_pull_request_without_a_ui_path_runs_no_compat_job(changed: list[str]) -> None:
+    plan = cp.plan("pull_request", changed)
     assert not [name for name in _names(plan) if name.startswith("compat")]
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "gui/web/src/system/Button.tsx",
+        "gui/web/src/stage/Stage.tsx",
+        "gui/web/src/stage-edit/Panel.tsx",
+        "gui/web/src/styles/partials/save-light.css",
+        "gui/web/e2e/recordRoom.ts",
+        "gui/web/e2e-compat/reachability-sweep.spec.ts",
+        "gui/web/e2e-storybook/layout.spec.ts",
+    ],
+)
+def test_a_pull_request_touching_a_ui_path_runs_the_compat_reachability_sweep(path: str) -> None:
+    plan = cp.plan("pull_request", [path, "docs/setup.md"])
+    assert _names(plan) == UI_PR_E2E
+    sweep = plan.e2e[-1]
+    assert sweep.browser == "chromium"
+    assert sweep.command == (
+        "npm run test:e2e:compat -- e2e-compat/reachability-sweep.spec.ts --project=chromium"
+    )
+    matrix = json.loads(plan.outputs()["e2e-matrix"])["include"]
+    assert [job["name"] for job in matrix] == UI_PR_E2E
+
+
+def test_ui_path_prefixes_are_one_constant() -> None:
+    assert "gui/web/src/system/" in cp.UI_PATHS
+    assert "gui/web/src/styles/" in cp.UI_PATHS
+
+
+def test_release_and_push_runs_ignore_the_ui_compat_job() -> None:
+    path = "gui/web/src/system/Button.tsx"
+    release = cp.plan(
+        "pull_request",
+        [path],
+        head_ref="release-please--branches--main--components--podcast-mcp",
+    )
+    assert _names(release) == RELEASE_E2E
+    assert _names(cp.plan("push", [path])) == []
+    assert _names(cp.plan("workflow_dispatch", [path])) == FULL_E2E
 
 
 def test_web_subset_selects_files_that_name_gui_web(tmp_path: Path) -> None:
