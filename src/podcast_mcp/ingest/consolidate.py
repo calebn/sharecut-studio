@@ -24,6 +24,8 @@ from podcast_mcp.engines.transcript_align import (
     load_transcripts,
 )
 from podcast_mcp.ingest.manifest import IngestManifest
+from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.wav import cut_off_audio
 
 AlignMode = Literal["auto", "audio", "transcript"]
 
@@ -259,6 +261,23 @@ def consolidate_speakers(
     )
 
 
+def speakers_without_audio(groups: list[tuple[str, list[Path]]]) -> list[str]:
+    """Speakers whose primary file holds no whole audio frame: empty, or cut off."""
+    return [name for name, paths in groups if paths and cut_off_audio(paths[0])]
+
+
+def require_speaker_audio(groups: list[tuple[str, list[Path]]]) -> None:
+    """Refuse to align a manifest naming a file with no audio: any lag it got would be made up."""
+    named = {name: paths[0] for name, paths in groups if paths}
+    if missing := speakers_without_audio(groups):
+        files = ", ".join(f"{name} ({named[name].name})" for name in missing)
+        raise CodedValueError(
+            f"no audio to align for {files}: the file is empty or cut off. "
+            "Replace it with the full recording, or remove the speaker from the manifest.",
+            code="ingest_source_has_no_audio",
+        )
+
+
 def alignment_report(
     manifest: IngestManifest,
     audio_dir: Path,
@@ -285,6 +304,7 @@ def alignment_report(
     }
     ref_name = manifest.reference_speaker_name()
     ref_path = next((paths[0] for name, paths in groups if name == ref_name and paths), None)
+    no_audio = set(speakers_without_audio(groups))
     rows: list[dict[str, Any]] = []
     for name, paths in groups:
         if not paths:
@@ -317,6 +337,8 @@ def alignment_report(
                 row["correlation_window_shift_sec"] = round(score.window_shift_sec, 2)
         if len(paths) > 1:
             row["ignored_sources"] = [str(p) for p in paths[1:]]
+        if name in no_audio:
+            row["no_audio"] = True  # empty or cut off: nothing to align
         rows.append(row)
 
     if ref_path and len(groups) > 1:
@@ -348,7 +370,7 @@ def alignment_report(
                 if row["speaker"] == name:
                     row["vad_overlap_sec"] = round(vad_overlap, 4)
                     row["confidence"] = _alignment_confidence(
-                        methods.get(name, ""),
+                        "audio_rejected" if no_audio & {name, ref_name} else methods.get(name, ""),
                         score.peak_z if score is not None else None,
                         vad_overlap,
                         analysis_duration_sec,

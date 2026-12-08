@@ -594,3 +594,21 @@ def test_alignment_report_rows_a_guest_whose_wav_is_empty_or_cut_off(
     guest_row = next(r for r in rows if r["speaker"] == "Guest")
     assert guest_row["align_method"] == "audio_rejected"
     assert guest_row["vad_overlap_sec"] == 0.0
+    assert (guest_row["no_audio"], guest_row["confidence"]) == (True, "low")
+    assert "no_audio" not in next(r for r in rows if r["speaker"] == "Ref")
+
+
+@pytest.mark.parametrize("empty", ["guest.wav", "ref.wav"])
+def test_alignment_report_gives_low_confidence_to_a_manual_offset_with_no_audio(
+    sample_wav: Path, tmp_path: Path, empty: str
+) -> None:
+    """A manual offset reads high, but nothing checks it when either file has no audio."""
+    audio_dir, manifest = _two_speaker_manifest(tmp_path, sample_wav)
+    manifest.speakers[1].session_offset_sec = 0.5
+    (audio_dir / empty).write_bytes(b"")
+    rows = alignment_report(
+        manifest, audio_dir, analysis_start_sec=0.0, analysis_duration_sec=1.5, align_mode="audio"
+    )
+    guest_row = next(r for r in rows if r["speaker"] == "Guest")
+    assert guest_row["align_method"] == "manual"
+    assert guest_row["confidence"] == "low"

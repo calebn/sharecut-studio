@@ -29,6 +29,7 @@ from podcast_mcp.ingest.consolidate import (
     AlignMode,
     ConsolidateResult,
     consolidate_speakers,
+    require_speaker_audio,
     session_content_offset,
 )
 from podcast_mcp.ingest.import_folder import (
@@ -514,6 +515,7 @@ def suggest_alignment_for_manifest(
             "ingest suggest requires at least one non-reference speaker",
             code="ingest_suggest_needs_speaker",
         )
+    require_speaker_audio(groups)
     candidates_raw = _frange(sweep_start_min, sweep_start_max, sweep_step)
     with resolve_progress_task(
         "ingest.suggest",
@@ -619,10 +621,7 @@ def _suggest_alignment_for_manifest(
 
         guest_candidates: list[SuggestCandidate] = []
         for s in scored[: max(waveform_top_n, 1)]:
-            progress.set_phase(
-                "content_offsets",
-                f"Estimating {guest_name} candidate offsets…",
-            )
+            progress.set_phase("content_offsets", f"Estimating {guest_name} candidate offsets…")
             ca = sweep_content_offset(
                 ref_path,
                 guest_path,
@@ -642,8 +641,7 @@ def _suggest_alignment_for_manifest(
                 )
             )
 
-        # Public candidates / drift / default waveforms stay on the first guest
-        # for backward-compatible SuggestResult.shape; all guests still get starts.
+        # Candidates, drift and waveforms stay on the first guest; every guest gets a start.
         if guest_name == primary_guest:
             suggest_candidates = guest_candidates
             progress.set_phase("drift", "Checking alignment drift…")
