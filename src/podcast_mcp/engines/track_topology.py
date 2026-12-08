@@ -24,6 +24,7 @@ gain (J1, -12/-24 dB) moves nothing.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal
 
@@ -55,7 +56,7 @@ MIN_TRACKING_FRAC = 0.55
 # Bleed sits 6 to 30 dB under the voice; a combined recording carries the peer from 3 dB
 # under to 6 dB over it, since the call's own level control evens the voices out. The
 # boundary sits between the two.
-CONTAINS_OVER_VOICE_DB = -4.5
+CONTAINS_OVER_VOICE_DB = -5.0
 # The peer may talk this share of its time while the track sits at its room floor and
 # the track still contains it (a codec dropout, a missed word).
 MAX_PEER_UNCARRIED_FRAC = 0.1
@@ -63,6 +64,9 @@ MIN_PEER_VOICE_SEC = 3.0
 # A track's own voice is read from where its speaker leads, given this much of it.
 MIN_OWN_VOICE_SEC = 1.0
 VOICE_LEVEL_PERCENTILE = 90.0
+# A noise-gated track sits at digital silence between words; read it as this far under its
+# voice so its evidence stays in range.
+GATED_FLOOR_UNDER_VOICE_DB = 60.0
 
 
 @dataclass(frozen=True)
@@ -88,17 +92,23 @@ class _Direction:
     uncarried_frac: float
     peer_voice_sec: float
     coherent: bool
+    # Frames the peer is shifted by, and the level the peer lands at inside the track.
+    lag_frames: int = 0
+    offset_db: float = 0.0
 
     @property
     def carries_peer(self) -> bool:
         return self.coherent and self.tracking_frac >= MIN_TRACKING_FRAC
 
     @property
+    def peer_at_voice_level(self) -> bool:
+        return self.peer_level_db is not None and self.peer_level_db >= CONTAINS_OVER_VOICE_DB
+
+    @property
     def contains_peer(self) -> bool:
         return (
             self.carries_peer
-            and self.peer_level_db is not None
-            and self.peer_level_db >= CONTAINS_OVER_VOICE_DB
+            and self.peer_at_voice_level
             and self.uncarried_frac <= MAX_PEER_UNCARRIED_FRAC
         )
 
@@ -130,12 +140,22 @@ def _measure_direction(
     track_profile: LevelProfile,
     peer_profile: LevelProfile,
     coupling: PairBleedCoupling,
+    explained_by: _Direction | None = None,
 ) -> _Direction:
+    """How the track carries the peer.
+
+    ``explained_by`` is the other direction once it found that the peer contains this track:
+    peer frames that copy explains are this track's own voice, not the peer talking.
+    """
     n = min(t_db.size, p_db.size)
     lag_ms = coupling.lag_ms if coupling.coherent else None
     if not (track_profile.live and peer_profile.live):
         return _Direction(lag_ms, None, 0.0, 0.0, 0.0, coupling.coherent)
-    lag_frames = round((lag_ms or 0.0) / 1000.0 / FRAME_SEC)
+    if explained_by is not None:
+        lag_frames = -explained_by.lag_frames
+        lag_ms = None if explained_by.lag_ms is None else -explained_by.lag_ms
+    else:
+        lag_frames = round((lag_ms or 0.0) / 1000.0 / FRAME_SEC)
     p_shift = shift_frames(p_db[:n], lag_frames, fill=float(DIGITAL_SILENCE_DB))
     t = t_db[:n]
     peer_ref = _voice_level_db(p_shift, peer_profile, None)
@@ -144,23 +164,34 @@ def _measure_direction(
     # voice: there the track's speaker talks, even while it bleeds into the peer.
     rough_ref = _voice_level_db(t, track_profile, None)
     leads = (t - rough_ref) - peer_rel > OWN_VOICE_DOMINANCE_DB
+    if explained_by is not None:
+        explained = p_shift - (t + explained_by.offset_db) <= TRACKING_TOLERANCE_DB
+        leads = leads | (explained & (t >= track_profile.room_db + PEER_VOICE_OVER_ROOM_DB))
+    else:
+        explained = np.zeros(n, dtype=bool)
     track_ref = _voice_level_db(t, track_profile, leads)
     # The peer talks where its track is near its own voice level and the track does not lead.
     peer_on = (
         (p_shift >= peer_profile.room_db + PEER_VOICE_OVER_ROOM_DB)
         & (peer_rel >= -PEER_VOICE_UNDER_VOICE_DB)
         & ((t - track_ref) - peer_rel <= OWN_VOICE_DOMINANCE_DB)
+        & ~explained
     )
     voice_sec = float(np.count_nonzero(peer_on)) * FRAME_SEC
     if voice_sec < MIN_PEER_VOICE_SEC:
-        return _Direction(lag_ms, None, 0.0, 0.0, voice_sec, coupling.coherent)
+        return _Direction(lag_ms, None, 0.0, 0.0, voice_sec, coupling.coherent, lag_frames)
     at_floor = t[peer_on] < track_profile.room_db + VOICE_FLOOR_OVER_ROOM_DB
     uncarried = float(np.mean(at_floor))
-    diff = t[peer_on] - p_shift[peer_on]
+    # A gated track drops to digital silence between words; a floor under its voice stands in.
+    floor_db = max(track_profile.room_db, track_ref - GATED_FLOOR_UNDER_VOICE_DB)
+    diff = np.maximum(t[peer_on], floor_db) - p_shift[peer_on]
     offset = float(np.median(diff))
     tracking = float(np.mean(np.abs(diff - offset) <= TRACKING_TOLERANCE_DB))
     peer_level = offset + peer_ref - track_ref
-    return _Direction(lag_ms, peer_level, tracking, uncarried, voice_sec, coupling.coherent)
+    coherent = coupling.coherent or explained_by is not None
+    return _Direction(
+        lag_ms, peer_level, tracking, uncarried, voice_sec, coherent, lag_frames, offset
+    )
 
 
 def _kind(own: _Direction, other: _Direction) -> TopologyKind:
@@ -169,8 +200,49 @@ def _kind(own: _Direction, other: _Direction) -> TopologyKind:
     if own.contains_peer:
         return "duplicate" if other.contains_peer else "contains_peer"
     if own.carries_peer:
-        return "bleed"
+        # As loud as the voice but with peer words missing: a patchy combined recording
+        # and loud bleed look alike, and only bleed would be cleaned automatically.
+        return "unknown" if own.peer_at_voice_level else "bleed"
     return "independent"
+
+
+def _resolve_containment(
+    fwd: _Direction,
+    rev: _Direction,
+    remeasure_fwd: Callable[[_Direction], _Direction],
+    remeasure_rev: Callable[[_Direction], _Direction],
+) -> tuple[_Direction, _Direction]:
+    """Re-read the other direction once one track contains its peer.
+
+    A combined recording holds the clean track's own voice, so from the clean track's side
+    its own words look like the peer talking at voice level. Dropping the peer frames the
+    containing copy explains leaves only the peer's own words: the clean track then reads
+    as independent or bleed. With a few such words, too few to measure, it reads unknown.
+    With none, or when the other track contains its peer as well, the two are copies of
+    one mix.
+    """
+    split: list[tuple[_Direction, _Direction, _Direction]] = []
+    thin: list[tuple[_Direction, _Direction]] = []
+    for own, before, remeasure, as_pair in (
+        (fwd, rev, remeasure_rev, lambda o, r: (o, r)),
+        (rev, fwd, remeasure_fwd, lambda o, r: (r, o)),
+    ):
+        if not own.contains_peer:
+            continue
+        other = remeasure(own)
+        if other.peer_level_db is None:
+            # Copies of one mix never have a peer word while the other track is silent; a
+            # combined recording beside a clean mic has the clean speaker's own words.
+            if before.uncarried_frac * before.peer_voice_sec >= MIN_OWN_VOICE_SEC:
+                thin.append(as_pair(own, other))
+        elif not other.contains_peer:
+            split.append((own, *as_pair(own, other)))
+    if split:
+        _, f, r = max(split, key=lambda c: c[0].tracking_frac)
+        return f, r
+    if thin:
+        return thin[0]
+    return fwd, rev
 
 
 def classify_pair_topology(
@@ -186,35 +258,19 @@ def classify_pair_topology(
     """Classify both directions of a pair: ``(track vs peer, peer vs track)``."""
     t_db = _frame_db(np.asarray(track), sample_rate)
     p_db = _frame_db(np.asarray(peer), sample_rate)
-    fwd = _measure_direction(
-        t_db,
-        p_db,
-        track_profile,
-        peer_profile,
-        estimate_pair_coupling(
-            track,
-            peer,
-            sample_rate,
-            track_profile,
-            peer_profile,
-            victim_id=track_id,
-            peer_id=peer_id,
-        ),
+    fwd_coupling = estimate_pair_coupling(
+        track, peer, sample_rate, track_profile, peer_profile, victim_id=track_id, peer_id=peer_id
     )
-    rev = _measure_direction(
-        p_db,
-        t_db,
-        peer_profile,
-        track_profile,
-        estimate_pair_coupling(
-            peer,
-            track,
-            sample_rate,
-            peer_profile,
-            track_profile,
-            victim_id=peer_id,
-            peer_id=track_id,
-        ),
+    rev_coupling = estimate_pair_coupling(
+        peer, track, sample_rate, peer_profile, track_profile, victim_id=peer_id, peer_id=track_id
+    )
+    fwd = _measure_direction(t_db, p_db, track_profile, peer_profile, fwd_coupling)
+    rev = _measure_direction(p_db, t_db, peer_profile, track_profile, rev_coupling)
+    fwd, rev = _resolve_containment(
+        fwd,
+        rev,
+        lambda by: _measure_direction(t_db, p_db, track_profile, peer_profile, fwd_coupling, by),
+        lambda by: _measure_direction(p_db, t_db, peer_profile, track_profile, rev_coupling, by),
     )
 
     def build(tid: str, pid: str, own: _Direction, other: _Direction) -> PairTopology:
