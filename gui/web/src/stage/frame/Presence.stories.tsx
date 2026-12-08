@@ -219,6 +219,37 @@ export const FollowingPhone: Story = {
   },
 };
 
+export const FollowingFolded: Story = {
+  parameters: {
+    headerWidth: "22rem",
+    viewport: { defaultViewport: "mobile390" },
+  },
+  args: {
+    variant: "pill",
+    others: [ROSA, MAYA, BO],
+    followingClientId: "rosa",
+  },
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.queryByRole("button", { name: "Rosa, Review, 23:14" }),
+    ).toBeNull();
+    await expect(canvas.queryByRole("button", { name: "+2 more" })).toBeNull();
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Stop following Rosa" }),
+    );
+    await expect(args.onUnfollow).toHaveBeenCalledTimes(1);
+  },
+};
+
+export const FollowingFoldedIdle: Story = {
+  parameters: { headerWidth: "22rem" },
+  args: { variant: "pill", others: [ROSA, MAYA], followingClientId: null },
+  play: async ({ canvasElement }) => {
+    await expect(canvasElement.querySelector(".avatar-header")).toBeNull();
+  },
+};
+
 export const PeopleMenu: Story = {
   decorators: [
     (Story) => (

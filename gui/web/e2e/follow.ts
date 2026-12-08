@@ -7,7 +7,7 @@ import {
 import { clickHTMLElement } from "./domClick";
 import { e2eProjectPath } from "./env";
 import { openHostShare } from "./shareNavigation";
-import { openHeaderMore } from "./stageNav";
+import { openHeaderMore, openProjectMenu } from "./stageNav";
 import { withTwoBrowserPages } from "./twoBrowserPages";
 
 const FOLLOW_PILL_TRANSITION_TIMEOUT_MS = 1_000;
@@ -80,9 +80,44 @@ export async function openPeopleMenu(
   return menu;
 }
 
+export async function rightFolded(page: Page): Promise<boolean> {
+  return (await page.locator(".sys-app-header[data-right-folded]").count()) > 0;
+}
+
+function projectMenuPeople(page: Page): Locator {
+  return page
+    .getByRole("menu", { name: "Project menu" })
+    .locator(".avatar-card[role=group]")
+    .filter({
+      has: page.getByRole("menuitem", { name: /^(Follow|Stop following)$/ }),
+    });
+}
+
+async function followCandidatesInProjectMenu(
+  page: Page,
+): Promise<FollowCandidate[]> {
+  await openProjectMenu(page);
+  await expect(projectMenuPeople(page).first()).toBeVisible({
+    timeout: 15_000,
+  });
+  const count = await projectMenuPeople(page).count();
+  await page.keyboard.press("Escape");
+  const out: FollowCandidate[] = [];
+  for (let i = 0; i < count; i++) {
+    out.push(async () => {
+      await openProjectMenu(page);
+      return projectMenuPeople(page)
+        .nth(i)
+        .getByRole("menuitem", { name: "Follow", exact: true });
+    });
+  }
+  return out;
+}
+
 export type FollowCandidate = () => Promise<Locator>;
 
 export async function followCandidates(page: Page): Promise<FollowCandidate[]> {
+  if (await rightFolded(page)) return followCandidatesInProjectMenu(page);
   await expect(peopleButton(page)).toBeVisible({ timeout: 15_000 });
   const out: FollowCandidate[] = [];
   const faces = await peopleFaces(page).count();

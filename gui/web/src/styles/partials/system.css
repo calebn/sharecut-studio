@@ -429,6 +429,17 @@
   display: none;
 }
 
+.sys-header-follow {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-inline-size: 0;
+}
+
+.sys-header-follow:empty {
+  display: none;
+}
+
 .sys-app-header-host[data-header-trim~="lean"]
   .sys-app-header:not(:has(.sys-header-guest))
   .sys-header-people-slot:empty {
@@ -848,7 +859,10 @@ button.sys-version-line {
 }
 
 @container sys-app-header (max-width: 36rem) {
-  :root[data-shell="phone"] .sys-app-header[data-right-folded] {
+  :root[data-shell="phone"]
+    .sys-app-header[data-right-folded]:not(
+      :has(.sys-header-follow:not(:empty))
+    ) {
     grid-template-columns: minmax(0, 1fr);
   }
 }
