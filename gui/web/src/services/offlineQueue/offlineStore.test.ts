@@ -265,7 +265,10 @@ describe("dismissal transaction results", () => {
           : {}),
       };
       await expect(dismiss()).resolves.toEqual(snapshot);
-      await expect(readAttention()).resolves.toEqual(snapshot);
+      await expect(readAttention()).resolves.toEqual({
+        ...snapshot,
+        queuedCommandIds: ["unrelated", "history"],
+      });
       await expect(readQueue()).resolves.toEqual([unrelated, historyCommand]);
       await expect(otherQueue()).resolves.toEqual([
         refusal.command,
@@ -302,6 +305,7 @@ it("reads host pending work and its outcome from one IndexedDB snapshot", async 
   await expect(loadHostAttention("/project")).resolves.toEqual({
     pending: 1,
     conflicts: [conflict],
+    queuedCommandIds: [command.command_id],
   });
   expect(transactionCount).toBe(1);
 });
@@ -657,6 +661,7 @@ describe("dismissal transaction", () => {
     await expect(loadHostAttention("bucket")).resolves.toEqual({
       pending: 0,
       conflicts: [{ ...conflict, dismissed: true }],
+      queuedCommandIds: [],
     });
   });
 

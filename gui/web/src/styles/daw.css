@@ -30,6 +30,7 @@
 @import "./partials/system.css";
 @import "./partials/system-save-failed.css";
 @import "./partials/system-script-notice.css";
+@import "./partials/system-script-waiting.css";
 @import "./partials/system-player-ab.css";
 @import "./partials/system-player-expanded.css";
 @import "./partials/system-review.css";

@@ -74,6 +74,7 @@ import {
   type WordFound,
   type WordsSelection,
   withEditing,
+  wordFlagAttributes,
   wordLabel,
 } from "./scriptPieces";
 import {
@@ -2832,9 +2833,7 @@ const WordView = memo(function WordView({
       data-state={word.mark?.kind === "suggested" ? undefined : word.mark?.kind}
       data-playing={playing ? "" : undefined}
       data-selected={selected ? "" : undefined}
-      data-unsure={word.lowConfidence ? "" : undefined}
-      data-hallucination={word.hallucination ? "" : undefined}
-      data-locked={word.locked ? "" : undefined}
+      {...wordFlagAttributes(word)}
       title={
         [
           word.locked && TRANSCRIPT_AUDIBILITY_LOCKED_TIP,
@@ -2843,7 +2842,6 @@ const WordView = memo(function WordView({
           .filter(Boolean)
           .join("\n") || undefined
       }
-      data-restored={word.restored ? "" : undefined}
       data-found={found}
       tabIndex={tabbable ? 0 : -1}
       aria-label={wordLabel(word, { selected, found })}

@@ -1,0 +1,28 @@
+.sys-script-word[data-waiting]::before {
+  position: absolute;
+  inset-inline: 0;
+  border-block-start: var(--focus-ring-width) dashed
+    var(--color-warning-on-surface);
+  pointer-events: none;
+  content: "";
+}
+
+.sys-script-word[data-waiting="cut"]::before {
+  inset-block-start: 50%;
+}
+
+.sys-script-word[data-waiting="mute"]::before,
+.sys-script-word[data-waiting][data-suggestion]::before {
+  inset-block-start: auto;
+  inset-block-end: 0.125rem;
+}
+
+.sys-script-word[data-waiting="mute"] {
+  color: var(--color-text-secondary);
+}
+
+@media (forced-colors: active) {
+  .sys-script-word[data-waiting]::before {
+    border-block-start-color: var(--color-accent);
+  }
+}

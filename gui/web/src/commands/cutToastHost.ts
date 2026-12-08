@@ -38,3 +38,25 @@ export function cutToastOf(
     return null;
   }
 }
+
+type SelectedWordsReader = (
+  project: ProjectView,
+  selection: TranscriptRange,
+) => { text: string; keys: string[] } | null;
+
+let wordsReader: SelectedWordsReader | null = null;
+
+export function registerSelectedWords(next: SelectedWordsReader): void {
+  wordsReader = next;
+}
+
+export function selectedWordsOf(
+  project: ProjectView,
+  selection: TranscriptRange,
+): { text: string; keys: string[] } | null {
+  try {
+    return wordsReader?.(project, selection) ?? null;
+  } catch {
+    return null;
+  }
+}

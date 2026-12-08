@@ -14,6 +14,7 @@ import {
   conflictByCommandId,
   dismissAllConflicts,
   dismissOneConflict,
+  queuedCommandIdsOf,
   refreshOfflineAttention,
   useOfflineAttention,
 } from "./offlineAttention";
@@ -183,6 +184,76 @@ describe("dismissing one conflict", () => {
     await act(async () => {
       await dismissOneConflict(KEY, first);
     });
+    expect(result.current.status).toBe("ready");
+  });
+});
+
+describe("a cut queued while a conflict is being dismissed", () => {
+  const first = offlineConflict({ command: { command_id: "cut-1" } });
+  const gate = () => {
+    let open!: (value: unknown) => void;
+    const promise = new Promise((resolve) => {
+      open = resolve;
+    });
+    return { promise, open };
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    store.loadGuestAttention.mockReset().mockResolvedValue({
+      pending: 1,
+      conflicts: [first],
+      queuedCommandIds: ["old"],
+    });
+    store.dismissConflicts.mockReset();
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("keeps its id after Dismiss all", async () => {
+    const dismissal = gate();
+    store.dismissConflicts.mockReturnValueOnce(dismissal.promise);
+    renderHook(() => useOfflineAttention(KEY));
+    await flush();
+    act(() => dismissAllConflicts(KEY));
+    store.loadGuestAttention.mockResolvedValue({
+      pending: 2,
+      conflicts: [first],
+      queuedCommandIds: ["old", "new"],
+    });
+    act(() => refreshOfflineAttention(KEY));
+    await act(async () => {
+      dismissal.open({
+        pending: 1,
+        conflicts: [{ ...first, dismissed: true }],
+        queuedCommandIds: ["old"],
+      });
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(queuedCommandIdsOf(KEY)).toContain("new");
+  });
+
+  it("keeps its id after dismissing one conflict", async () => {
+    const reading = gate();
+    const { result } = renderHook(() => useOfflineAttention(KEY));
+    await flush();
+    store.loadGuestAttention.mockReturnValueOnce(reading.promise);
+    act(() => refreshOfflineAttention(KEY));
+    expect(result.current.status).toBe("checking");
+    store.loadGuestAttention.mockResolvedValue({
+      pending: 2,
+      conflicts: [first],
+      queuedCommandIds: ["old", "new"],
+    });
+    store.dismissConflicts.mockResolvedValueOnce({
+      pending: 1,
+      conflicts: [{ ...first, dismissed: true }],
+      queuedCommandIds: ["old"],
+    });
+    await act(async () => {
+      await dismissOneConflict(KEY, first);
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(queuedCommandIdsOf(KEY)).toContain("new");
     expect(result.current.status).toBe("ready");
   });
 });

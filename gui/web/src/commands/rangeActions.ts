@@ -19,9 +19,11 @@ import {
   hasShareCapability,
   isShareProjectKey,
   rangeEditMode,
+  shareTokenFromKey,
 } from "../shareMode";
 import type { AfterCut } from "../state/afterCutSlice";
 import { useDawStore } from "../state/dawStore";
+import { hostCauseNow } from "../state/hostReach";
 import { isRangeSelection } from "../state/selection";
 import { RECORD_NO_PLAYER_REASON } from "../state/transportAvailability";
 import { episodeTransportBlocked } from "../state/transportSlice";
@@ -33,12 +35,13 @@ import { toastCopy } from "../utils/toastCatalog";
 import { scriptBodyFocused, WAIT_MS } from "./afterCutWindow";
 import { startBounce } from "./bounceRunnerHandle";
 import { openCommentDraft } from "./comments";
-import { cutToastOf } from "./cutToastHost";
+import { cutToastOf, selectedWordsOf } from "./cutToastHost";
 import { registerCommand } from "./execute";
 import { commandLabel } from "./labels";
 import { rememberConsumedRange } from "./rangeUndo";
 import { submitRangeEdit } from "./submitRangeEdit";
 import type { ExecuteResult } from "./types";
+import { noteWaitingRangeEdit } from "./waitingRangeEdits";
 
 export const PLAY_DENIED_REASON = "This share cannot play audio";
 
@@ -260,6 +263,7 @@ export async function runRangeAction(
         pendingAfterCut = { ...nextAfterCut, holdTabOnly: true };
         state.setAfterCut(pendingAfterCut);
       }
+      const offlineAtSend = navigator.onLine === false;
       const result = await submitRangeEdit(action, [target]);
       const live = useDawStore.getState();
       if (live.projectEpoch !== epoch) return { status: "ok" };
@@ -286,9 +290,39 @@ export async function runRangeAction(
           ),
         });
       }
-      if (result.queued === true)
-        live.announceStatus(toastCopy("range.suggestionQueued"));
-      else {
+      if (result.queued === true) {
+        const suggestion =
+          !applies || (isShareProjectKey(state.projectPath) && offlineAtSend);
+        const picked =
+          selection?.kind === "transcriptRange"
+            ? selectedWordsOf(state.project, selection)
+            : null;
+        if (picked && typeof result.command_id === "string") {
+          noteWaitingRangeEdit(result.command_id, {
+            projectPath: state.projectPath,
+            epoch,
+            verb: action,
+            suggestion,
+            keys: picked.keys,
+          });
+          if (live.selection === selection) live.setSelection(null);
+        }
+        const shareToken = shareTokenFromKey(state.projectPath);
+        const cause = shareToken
+          ? hostCauseNow(shareToken)
+          : navigator.onLine === false
+            ? "device"
+            : null;
+        const subject = picked
+          ? `"${picked.text}"`
+          : selection?.kind === "clip"
+            ? "this clip"
+            : "this range";
+        live.announceStatus(
+          toastCopy("range.kept", action, subject, suggestion, cause),
+          { tone: "error" },
+        );
+      } else {
         if (live.selection === selection) live.setSelection(null);
         if (
           action === "cut" &&
