@@ -97,6 +97,9 @@ def test_host_and_guest_read_the_same_generation_and_guest_urls_are_unchanged(
     guest = client.get(f"/api/review/{token}/daw/proxy/manifest")
     assert guest.status_code == 200, guest.text
     guest_body = guest.json()
+    # The host body says which variant it lists; the guest body is unchanged.
+    assert host.pop("mode") == "edited"
+    assert "mode" not in guest_body
 
     def without_urls(body):
         return {
@@ -151,8 +154,8 @@ def test_errors_the_app_handles_keep_their_own_answer(client, project, monkeypat
     assert res.headers["cache-control"] == "no-store"
 
 
-def test_original_mode_is_not_offered_yet(client, project):
-    assert _manifest(client, project, mode="original").status_code == 422
+def test_an_unknown_mode_is_refused(client, project):
+    assert _manifest(client, project, mode="raw").status_code == 422
 
 
 def test_host_proxy_routes_refuse_a_foreign_origin(client, project):

@@ -51,7 +51,12 @@ export interface ProxyProjectBasis {
   readonly clips: Readonly<Record<string, ProxyClipBasis>>;
 }
 
+/** Edited: the FX stems. Original: the raw recordings, same clips (host only). */
+export type ProxyManifestMode = "edited" | "original";
+
 export interface ProxyManifest {
+  /** Which variant the chunks hold; a manifest without one (the guest's) is Edited. */
+  readonly mode?: ProxyManifestMode;
   readonly revision: string;
   readonly project_basis: ProxyProjectBasis;
   readonly tracks: Readonly<Record<string, ProxyArtifactManifest>>;
@@ -172,9 +177,16 @@ function parseArtifact(value: unknown): ProxyArtifactManifest {
   };
 }
 
+function manifestMode(value: unknown): ProxyManifestMode {
+  if (value === undefined) return "edited";
+  if (value === "edited" || value === "original") return value;
+  throw new Error("Invalid proxy manifest mode");
+}
+
 /** Parse network and persisted data before it can authorize playback. */
 export function parseProxyManifest(value: unknown): ProxyManifest {
   const raw = record(value);
+  const mode = manifestMode(raw.mode);
   const basis = record(raw.project_basis);
   const project_basis: ProxyProjectBasis = {
     history_head_id: text(basis.history_head_id),
@@ -229,6 +241,7 @@ export function parseProxyManifest(value: unknown): ProxyManifest {
     throw new Error(INVALID_MUTE_FLAG);
   }
   return {
+    mode,
     revision,
     project_basis,
     tracks,

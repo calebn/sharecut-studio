@@ -272,9 +272,12 @@ class GuestProxyManifestResponse(BaseModel):
 class HostProxyManifestResponse(BaseModel):
     """Wire payload for ``GET /api/proxy/manifest``: the share manifest's shape, read by the host.
 
-    Chunk URLs point at ``GET /api/proxy/{track_id}/{hash}/{idx}`` on this server.
+    ``mode`` says which variant it lists. Edited chunk URLs point at
+    ``GET /api/proxy/{track_id}/{hash}/{idx}`` on this server, Original ones (the raw
+    recordings, with no chain, gate or restore) at ``GET /api/proxy/original/...``.
     """
 
+    mode: Literal["edited", "original"]
     revision: str
     project_basis: ProxyProjectBasis
     tracks: dict[str, GuestProxyDescriptorResponse]
