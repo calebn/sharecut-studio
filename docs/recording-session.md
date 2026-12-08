@@ -1885,7 +1885,7 @@ enforced-by:
 - gui/web/src/record/roomAdapters.test.ts::counts a person whose acknowledged rows hold only the header as not recorded
 - gui/web/src/record/upload/recovery.test.ts::reads a finalized segment whose WAV is shorter than its metadata says as lost
 - gui/web/src/record/upload/useRecordUpload.test.ts::reports a take whose only segment is a truncated WAV as not recorded and sends nothing
-- gui/web/src/record/guestEndedOutcome.test.tsx::names the take with no audio when an earlier take kept only part
+- gui/web/src/record/guestEndedOutcome.test.tsx::names every short take: the one with no audio and the earlier one that kept only part
 - gui/web/src/record/guestEndedOutcome.test.tsx::never leaves a take that was never sent as saving once it cannot be sent
 - gui/web/src/record/GuestCovers.test.tsx::falls back to 'the host' in a lost-take note when the host kept the default name
 - gui/web/e2e/record-guest-leave.spec.ts::laptop: take 2 with no audio reads not recorded, not Saved to project
@@ -1949,7 +1949,11 @@ second seam is not. The dock says "Part of take {n} is missing. {kept} of {take}
 to the project. Let {host} know.", the tab "Part of take missing", the own tile and the
 pill "Part missing", the left cover "Part of take {n} is missing from {host}'s project
 ({kept} of {take} is saved). Let {host} know." with **Join again**, and the Takes tray
-lists "Kept {kept} of {take}". Time before a participant's `consented_wall_ms` (the
+lists "Kept {kept} of {take}". When more than one take came up short (partly saved or
+not recorded), the left cover and the session-ended cover name each one in take order
+instead of only the worst: "Some of your recording is missing from {host}'s project.",
+then one sentence per short take ("Part of take {n} is missing: {kept} of {take} is
+saved." or "Take {n} wasn't recorded on this device."), then "Let {host} know." Time before a participant's `consented_wall_ms` (the
 server's per-participant consent time, pauses excluded) is not counted against them:
 coverage starts at their consent, and "{take}" is the take's length from then on. The
 server keeps one such time per person, overwrites it on every consent and clears it on

@@ -473,7 +473,46 @@ describe("ownTakeOutcome across takes", () => {
         upload: acked([[0, 1]]),
         local: spanLocal([[0, [{ startMs: 0, durationMs: 30_000 }]]]),
       }),
-    ).toEqual({ kind: "not-recorded", take: 2 });
+    ).toEqual({
+      kind: "not-recorded",
+      take: 2,
+      shortfalls: [
+        { kind: "partly-saved", take: 1, keptSec: 30, takeSec: 60 },
+        { kind: "not-recorded", take: 2 },
+      ],
+    });
+  });
+
+  it("lists every short take, in take order, when more than one came up short", () => {
+    expect(
+      outcomeOf({
+        snapshot: windows([
+          [0, 60_000],
+          [100_000, 160_000],
+          [200_000, 260_000],
+        ]),
+        upload: acked([
+          [0, 1],
+          [1, 1],
+          [2, 1],
+        ]),
+        local: spanLocal([
+          [0, [{ startMs: 0, durationMs: 60_000 }]],
+          [1, [{ startMs: 0, durationMs: 20_000 }]],
+          [2, [{ startMs: 0, durationMs: 45_000 }]],
+        ]),
+      }),
+    ).toEqual({
+      kind: "partly-saved",
+      take: 2,
+      keptSec: 20,
+      takeSec: 60,
+      missingSec: 40,
+      shortfalls: [
+        { kind: "partly-saved", take: 2, keptSec: 20, takeSec: 60 },
+        { kind: "partly-saved", take: 3, keptSec: 45, takeSec: 60 },
+      ],
+    });
   });
 
   it("reads a guest removed from the roster by a consent revoke as saved once their audio is acknowledged", () => {

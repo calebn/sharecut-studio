@@ -145,7 +145,7 @@ async function endedGuest(options: {
 const SESSION = [take(0, 1_000, 25_000), take(1, 30_000, 50_000)];
 
 describe("the session-ended cover after the host presses End room", () => {
-  it("names the take with no audio when an earlier take kept only part", async () => {
+  it("names every short take: the one with no audio and the earlier one that kept only part", async () => {
     const { outcome } = await endedGuest({
       takes: SESSION,
       written: [
@@ -155,10 +155,17 @@ describe("the session-ended cover after the host presses End room", () => {
       keptMs: [[0, 6_000]],
       uploadFirst: true,
     });
-    expect(outcome).toEqual({ kind: "not-recorded", take: 2 });
+    expect(outcome).toEqual({
+      kind: "not-recorded",
+      take: 2,
+      shortfalls: [
+        { kind: "partly-saved", take: 1, keptSec: 6, takeSec: 24 },
+        { kind: "not-recorded", take: 2 },
+      ],
+    });
     expect(
       screen.getByText(
-        "Take 2 wasn't recorded on this device, so nothing from it reached Hana's project. Let Hana know.",
+        "Some of your recording is missing from Hana's project. Part of take 1 is missing: 0:06 of 0:24 is saved. Take 2 wasn't recorded on this device. Let Hana know.",
       ),
     ).toBeInTheDocument();
   });

@@ -1,4 +1,5 @@
 import type { RoomSaving } from "../system/roomTileModel";
+import type { TakeShortfall } from "./recoveryShortfall";
 import { type SegmentAckRow, segmentCoverage } from "./saveStatus";
 import {
   consentLeadMs,
@@ -71,8 +72,40 @@ export type OwnTakeOutcome =
       keptSec: number;
       takeSec: number;
       missingSec: number;
+      /** Every short take, in take order, this one among them. */
+      shortfalls?: TakeShortfall[];
     }
-  | { kind: "not-recorded"; take: number };
+  | { kind: "not-recorded"; take: number; shortfalls?: TakeShortfall[] };
+
+/** The outcome as a short take, for listing beside the others. */
+function asShortfall(outcome: OwnTakeOutcome): TakeShortfall | null {
+  if (outcome.kind === "not-recorded") {
+    return { kind: "not-recorded", take: outcome.take };
+  }
+  if (outcome.kind === "partly-saved") {
+    const { take, keptSec, takeSec } = outcome;
+    return { kind: "partly-saved", take, keptSec, takeSec };
+  }
+  return null;
+}
+
+/**
+ * The worst outcome, carrying every short take when more than one take came up
+ * short, so the guest hears about each one and not only the worst.
+ */
+function withShortfalls(
+  worst: OwnTakeOutcome | null,
+  settled: readonly OwnTakeOutcome[],
+): OwnTakeOutcome | null {
+  if (worst?.kind !== "partly-saved" && worst?.kind !== "not-recorded") {
+    return worst;
+  }
+  const shortfalls = settled
+    .map(asShortfall)
+    .filter((entry): entry is TakeShortfall => entry !== null)
+    .sort((a, b) => a.take - b.take);
+  return shortfalls.length > 1 ? { ...worst, shortfalls } : worst;
+}
 
 function uploadStuck(upload: RecordUploadProgress): boolean {
   return (
@@ -222,7 +255,9 @@ export function ownTakeOutcome(input: {
       : PENDING;
   };
   const results = indices.map(resultOf);
-  const settled = results.filter((result) => result !== PENDING);
+  const settled = results.filter(
+    (result): result is OwnTakeOutcome => result !== PENDING,
+  );
   const worst = settled.reduce<OwnTakeOutcome | null>(
     (acc, result) =>
       acc === null ||
@@ -236,13 +271,13 @@ export function ownTakeOutcome(input: {
     worst !== null &&
     worst.kind !== "not-recorded"
   ) {
-    return worst;
+    return withShortfalls(worst, settled);
   }
   if (uploadStuck(upload)) {
     return { kind: "failed" };
   }
   if (settled.length === results.length) {
-    return worst;
+    return withShortfalls(worst, settled);
   }
   const latest = indices.at(-1) ?? snapshot.take_index;
   const held = local.kind === "read" ? local.takes.get(latest) : undefined;
