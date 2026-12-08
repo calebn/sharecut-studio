@@ -565,6 +565,15 @@ describe("restoreCutWords", () => {
       });
     });
 
+    it("stops waiting once the user selects something else", async () => {
+      const selection = loadWords([removal("r1", 4, 6.4)]);
+      await restoreCutWords(selection);
+      const other = { ...selection, startWordIndex: 1, endWordIndex: 1 };
+      useDawStore.setState({ selection: other });
+      useDawStore.setState({ project: restored(), selection: null });
+      expect(useDawStore.getState().selection).toBeNull();
+    });
+
     it("waits through a replacement whose words are not loaded yet", async () => {
       const selection = loadWords([removal("r1", 4, 6.4)]);
       await restoreCutWords(selection);

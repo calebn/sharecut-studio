@@ -438,7 +438,10 @@ function reselectWhenRestored(
     return;
   }
   const stop = useDawStore.subscribe((state) => {
-    if (state.projectEpoch !== projectEpoch) {
+    if (
+      state.projectEpoch !== projectEpoch ||
+      (state.selection !== null && state.selection !== selection)
+    ) {
       stop();
       clearTimeout(timer);
       return;
