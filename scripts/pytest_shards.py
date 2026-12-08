@@ -32,7 +32,6 @@ def load_durations() -> dict[str, float]:
 
 
 def balance(durations: Mapping[str, float], count: int) -> dict[str, int]:
-    """Greedy longest-first: each module goes to the lightest shard, ties to the lowest index."""
     loads = [0.0] * count
     assignment: dict[str, int] = {}
     for module in sorted(durations, key=lambda name: (-durations[name], name)):
@@ -47,7 +46,6 @@ def hash_shard(nodeid: str, count: int) -> int:
 
 
 def shard_of_item(nodeid: str, count: int, assignment: Mapping[str, int]) -> int:
-    """The planned shard of the test's module; a module the plan does not name hashes by test id."""
     return assignment.get(nodeid.split("::", 1)[0]) or hash_shard(nodeid, count)
 
 
@@ -65,7 +63,6 @@ def test_modules() -> list[str]:
 
 
 def drift(durations: Mapping[str, float]) -> tuple[list[str], list[str]]:
-    """Plan keys no longer on disk, and modules on disk the plan does not name."""
     on_disk = set(test_modules())
     return sorted(set(durations) - on_disk), sorted(on_disk - set(durations))
 
@@ -95,7 +92,6 @@ def _module_for_classname(classname: str, modules: set[str]) -> str | None:
 def module_seconds(
     reports: Sequence[Path], modules: Sequence[str] | None = None
 ) -> dict[str, float]:
-    """Per-module seconds: each test's minimum over the junit reports, summed by module."""
     known = set(test_modules() if modules is None else modules)
     fastest: dict[tuple[str, str, str], float] = {}
     for report in reports:

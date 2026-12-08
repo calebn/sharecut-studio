@@ -1,5 +1,3 @@
-"""scripts/pytest_shards.py: the checked-in durations the pytest shards are balanced on."""
-
 from __future__ import annotations
 
 import json
