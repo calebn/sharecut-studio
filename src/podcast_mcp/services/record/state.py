@@ -21,6 +21,8 @@ HOST_PARTICIPANT_ID = "p_host"
 MAX_REPORTED_SEGMENTS = 5000
 HOST_OFFLINE_PAUSE_MS = 10_000
 PARTICIPANT_RECONNECT_GRACE_MS = 5_000
+#: A recorded guest's tile reads Reconnecting… this long before Left (spec-record CMP-REC-ROSTER).
+RECORDED_RECONNECT_HOLD_MS = 30_000
 HOST_HEARTBEAT_STALE_MS = 7_500
 TAKE_OPEN_REMINT_MSG = "A take is open (REC/PAUSED). Stop it before minting a new room."
 #: One minute of quiet; the web client's ROOM_TONE_DURATION_SEC must match.

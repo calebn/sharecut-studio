@@ -110,6 +110,15 @@ describe("openPlaneSocket", () => {
     expect(FakeWebSocket.instances).toHaveLength(1);
   });
 
+  it("stop closes with the code it is given, and with none by default", () => {
+    const onClose = vi.fn();
+    open({ onClose }).stop(4100, "left");
+    expect(first(FakeWebSocket.instances).closeCode).toBe(4100);
+    expect(onClose).not.toHaveBeenCalled();
+    open({}).stop();
+    expect(at(FakeWebSocket.instances, 1).closeCode).toBe(1000);
+  });
+
   it("ignores plane names that are only inherited object keys", () => {
     const handle = vi.fn();
     open({ fallback: { handle } });

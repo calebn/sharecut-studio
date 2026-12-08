@@ -23,6 +23,8 @@ export type RecordParticipant = {
   joined_wall_ms?: number;
   consented_wall_ms?: number | null;
   connected_wall_ms?: number | null;
+  /** A recorded guest whose socket closed: their tile reads Reconnecting… until they rejoin or the 30 s hold ends. */
+  reconnecting_since_wall_ms?: number | null;
 };
 
 /**

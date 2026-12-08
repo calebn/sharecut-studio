@@ -88,3 +88,29 @@ describe("roomPeople not wearing headphones", () => {
     expect(flagged([host, producer], { youId: "p_host" })).toEqual([]);
   });
 });
+
+describe("roomPeople reconnecting", () => {
+  it("shows a held guest as a lost connection, and nobody else", () => {
+    const held = { ...maya, reconnecting_since_wall_ms: 1_000 };
+    const people = roomPeople(
+      recordSnapshot({ participants: [host, held, bo] }),
+      { youId: "p_host" },
+    );
+    expect(people.map((person) => person.connection)).toEqual([
+      "good",
+      "lost",
+      undefined,
+    ]);
+    expect(people[1]?.presence).toBe("live");
+  });
+
+  it("shows Left, not lost, once the hold has ended", () => {
+    const gone = { ...maya, connected: false, reconnecting_since_wall_ms: 1 };
+    const [, person] = roomPeople(
+      recordSnapshot({ participants: [host, gone] }),
+      { youId: "p_host" },
+    );
+    expect(person?.presence).toBe("left");
+    expect(person?.connection).toBeUndefined();
+  });
+});

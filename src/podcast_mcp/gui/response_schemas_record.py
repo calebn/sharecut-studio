@@ -53,6 +53,8 @@ class RecordParticipantStateResponse(BaseModel):
     joined_wall_ms: int
     connected_wall_ms: int | None = None
     removed: bool = False
+    #: Read-time only: a recorded guest whose socket closed, held as Reconnecting… for 30 s.
+    reconnecting_since_wall_ms: int | None = None
 
 
 class RecordRoomToneRoundResponse(BaseModel):

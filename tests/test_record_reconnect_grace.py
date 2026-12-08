@@ -1,4 +1,7 @@
-"""A guest or producer whose last socket drops keeps their place for a short grace (#5654)."""
+"""A guest or producer whose last socket drops keeps their place for a grace (#5654, #5683).
+
+A producer is held 5 s; a recorded guest is held 30 s and reads Reconnecting… meanwhile.
+"""
 
 from __future__ import annotations
 
@@ -12,6 +15,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
+from podcast_mcp.gui.routes import record_share
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import load_project, save_project
 from podcast_mcp.services.app import ProjectWorkspace
@@ -153,7 +157,7 @@ def test_rejoin_inside_the_grace_keeps_the_guest_in_place(
     svc = _svc(ws, room)
     joined_at = _person(svc, pid)["connected_wall_ms"]
     _close(sock)
-    assert [leave.delay_s for leave in captured_leaves.leaves] == [5.0]
+    assert [leave.delay_s for leave in captured_leaves.leaves] == [30.0]
     assert _person(svc, pid)["connected"] is True
     sock, again = _ws_join(client, token, name="Ava", pid=pid, lease=lease)
     try:
@@ -391,7 +395,7 @@ def test_the_real_timer_leaves_after_the_grace(minimal_project, sample_wav, monk
         return _REAL_SCHEDULE_LEAVE(delay_s, run)
 
     monkeypatch.setattr(leave_grace, "_schedule_leave", schedule)
-    monkeypatch.setattr(leave_grace, "PARTICIPANT_RECONNECT_GRACE_MS", 20)
+    monkeypatch.setattr(leave_grace, "RECORDED_RECONNECT_HOLD_MS", 20)
     ws, room, client = _room(minimal_project, sample_wav)
     sock, echo = _ws_join(client, room["guest"]["token"], name="Ava")
     pid = echo["participant_id"]
@@ -482,3 +486,95 @@ def test_the_studio_shutting_down_applies_the_held_leave(
         assert _person(svc, pid)["connected"] is True
     assert _person(svc, pid)["connected"] is False
     assert len(_leave_rows(svc, pid)) == 1
+
+
+def _snapshots(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [e["snapshot"] for e in events if e.get("type") == "Snapshot" and e.get("snapshot")]
+
+
+def _held_since(snapshot: dict[str, Any], pid: str) -> int | None:
+    person = next(p for p in snapshot["participants"] if p["participant_id"] == pid)
+    return person.get("reconnecting_since_wall_ms")
+
+
+def test_a_recorded_guest_reads_reconnecting_for_30_s_then_leaves(
+    minimal_project, sample_wav, captured_leaves, published
+):
+    ws, room, client = _room(minimal_project, sample_wav)
+    sock, echo = _ws_join(client, room["guest"]["token"], name="Ava")
+    pid = echo["participant_id"]
+    svc = _svc(ws, room)
+    published.clear()
+    before = time.time_ns() // 1_000_000
+    _close(sock)
+    assert [leave.delay_s for leave in captured_leaves.leaves] == [30.0]
+    since = _held_since(svc.snapshot(), pid)
+    assert since is not None and since >= before
+    told = _snapshots(published)
+    assert told and _held_since(told[-1], pid) == since
+    assert _person(svc, pid)["connected"] is True
+    captured_leaves.fire_all()
+    person = _person(svc, pid)
+    assert person["connected"] is False
+    assert "reconnecting_since_wall_ms" not in person
+    assert len(_applied_leaves(published, pid)) == 1
+
+
+def test_a_rejoin_inside_the_hold_clears_reconnecting_without_a_left(
+    minimal_project, sample_wav, captured_leaves, published
+):
+    ws, room, client = _room(minimal_project, sample_wav)
+    token = room["guest"]["token"]
+    sock, echo = _ws_join(client, token, name="Ava")
+    pid, lease = echo["participant_id"], echo["lease"]
+    svc = _svc(ws, room)
+    _close(sock)
+    assert _held_since(svc.snapshot(), pid) is not None
+    published.clear()
+    sock, _again = _ws_join(client, token, name="Ava", pid=pid, lease=lease)
+    try:
+        joins = [
+            e
+            for e in published
+            if e.get("type") == "Applied" and e.get("command", {}).get("type") == "Join"
+        ]
+        assert joins and _held_since(joins[-1]["snapshot"], pid) is None
+        assert _held_since(svc.snapshot(), pid) is None
+        captured_leaves.fire_all()
+        assert _person(svc, pid)["connected"] is True
+        assert _applied_leaves(published, pid) == []
+        takes = svc.snapshot()["takes"]
+        assert takes == []
+    finally:
+        _close(sock)
+
+
+def test_a_producer_keeps_the_5_s_drop_off_with_no_reconnecting(
+    minimal_project, sample_wav, captured_leaves, published
+):
+    ws, room, client = _room(minimal_project, sample_wav)
+    sock, echo = _ws_join(client, room["producer"]["token"], name="Pat")
+    pid = echo["participant_id"]
+    svc = _svc(ws, room)
+    assert _person(svc, pid)["role"] == "producer"
+    published.clear()
+    _close(sock)
+    assert [leave.delay_s for leave in captured_leaves.leaves] == [5.0]
+    assert _held_since(svc.snapshot(), pid) is None
+    assert _snapshots(published) == []
+    captured_leaves.fire_all()
+    assert _person(svc, pid)["connected"] is False
+
+
+def test_a_chosen_leave_shows_left_at_once(minimal_project, sample_wav, captured_leaves, published):
+    ws, room, client = _room(minimal_project, sample_wav)
+    sock, echo = _ws_join(client, room["guest"]["token"], name="Ava")
+    pid = echo["participant_id"]
+    svc = _svc(ws, room)
+    sock.close(code=record_share.RECORD_LEFT_CLOSE_CODE)
+    _close(sock)
+    assert captured_leaves.leaves == []
+    person = _person(svc, pid)
+    assert person["connected"] is False
+    assert "reconnecting_since_wall_ms" not in person
+    assert len(_applied_leaves(published, pid)) == 1

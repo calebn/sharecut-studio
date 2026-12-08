@@ -28,6 +28,8 @@ export class FakeWebSocket {
   readonly url: string;
   sent: string[] = [];
   closed = false;
+  /** The code the page closed this socket with, null while open. */
+  closeCode: number | null = null;
 
   constructor(url: string) {
     this.url = url;
@@ -52,6 +54,7 @@ export class FakeWebSocket {
 
   close(code = 1000): void {
     this.closed = true;
+    this.closeCode = code;
     this.onclose?.({ code });
   }
 
