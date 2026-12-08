@@ -982,6 +982,32 @@ describe("roomViewModel dock", () => {
     });
   });
 
+  it("names every short take in the dock line when more than one came up short", () => {
+    expect(
+      lostTakeDockLine(
+        {
+          kind: "partly-saved",
+          take: 1,
+          keptSec: 40,
+          takeSec: 60,
+          missingSec: 20,
+          shortTakes: [1, 2, 4],
+        },
+        "Hana",
+      ),
+    ).toBe(
+      "Some of your recording is missing from takes 1, 2 and 4. Let Hana know.",
+    );
+    expect(
+      lostTakeDockLine(
+        { kind: "not-recorded", take: 3, shortTakes: [1, 3] },
+        "",
+      ),
+    ).toBe(
+      "Some of your recording is missing from takes 1 and 3. Let the host know.",
+    );
+  });
+
   it("names the host as the host in the spoken lost-take line when no name is known", () => {
     expect(lostTakeDockLine({ kind: "not-recorded", take: 3 }, "")).toBe(
       "Take 3 wasn't recorded on this device. Let the host know.",

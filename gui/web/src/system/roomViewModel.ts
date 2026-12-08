@@ -9,7 +9,12 @@ import type { PersonData } from "./Person";
 import type { RecordFace } from "./RecordButton";
 import type { DockSeat, LeaveExit, RecordDockMode } from "./RecordDock";
 import type { RoomAlertInput } from "./roomAlertModel";
-import { clockText, type RoomPhase, savingPercent } from "./roomPhase";
+import {
+  clockText,
+  type RoomPhase,
+  savingPercent,
+  takeNumbersText,
+} from "./roomPhase";
 import {
   effectiveLive,
   type RoomConnection,
@@ -323,6 +328,12 @@ export function lostTakeDockLine(
   hostName: string,
 ): string | null {
   const host = hostName || "the host";
+  if (
+    (phase.kind === "partly-saved" || phase.kind === "not-recorded") &&
+    phase.shortTakes
+  ) {
+    return `Some of your recording is missing from takes ${takeNumbersText(phase.shortTakes)}. Let ${host} know.`;
+  }
   if (phase.kind === "partly-saved") {
     return `Part of take ${phase.take} is missing. ${clockText(phase.keptSec)} of ${clockText(phase.takeSec)} is saved to the project. Let ${host} know.`;
   }

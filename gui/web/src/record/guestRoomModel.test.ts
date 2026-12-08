@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { roomPillRendering } from "../system/roomPhase";
 import { recordParticipant, recordSnapshot } from "../test/fixtures";
 import {
   acked,
@@ -185,6 +186,49 @@ describe("guestRoomPhase when this page's socket drops", () => {
         { connected: false, outcome: null },
       ),
     ).toEqual({ kind: "waiting", host: "Hana" });
+  });
+});
+
+describe("guestRoomPhase with several short takes", () => {
+  const stopped = recordSnapshot({
+    state: "stopped",
+    take_index: 2,
+    participants: [host, me],
+  });
+
+  it("carries every short take's number so the dock, tab and pill speak for all of them", () => {
+    const outcome: OwnTakeOutcome = {
+      kind: "not-recorded",
+      take: 3,
+      shortfalls: [
+        { kind: "partly-saved", take: 1, keptSec: 40, takeSec: 60 },
+        { kind: "not-recorded", take: 3 },
+      ],
+    };
+    const phase = guestRoomPhase(stopped, { outcome });
+    expect(phase).toEqual({
+      kind: "not-recorded",
+      take: 3,
+      shortTakes: [1, 3],
+    });
+    expect(roomPillRendering(phase)).toMatchObject({
+      state: "failed",
+      text: "Parts missing",
+    });
+  });
+
+  it("leaves a single short take as it was", () => {
+    const phase = guestRoomPhase(stopped, {
+      outcome: {
+        kind: "partly-saved",
+        take: 2,
+        keptSec: 40,
+        takeSec: 60,
+        missingSec: 20,
+      },
+    });
+    expect(phase).not.toHaveProperty("shortTakes");
+    expect(roomPillRendering(phase)).toMatchObject({ text: "Part missing" });
   });
 });
 
