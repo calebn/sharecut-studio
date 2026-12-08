@@ -61,7 +61,7 @@
 }
 
 .dv-wide .sys-status-pill {
-  padding-inline: var(--space-2);
+  padding-inline: var(--space-3);
   border-radius: var(--radius-xl);
   background: var(--color-bg-sunken);
   font-size: var(--font-size-ui);
