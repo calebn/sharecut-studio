@@ -41,7 +41,7 @@ _COMMAND_FIXES = {
 
 
 _SOURCE_FIXES = {
-    "item.chapters": "podcast edit list-chapters, then podcast edit update-chapter --title … --at-time …",
+    "item.chapters": "podcast edit list-chapters --project <dir>, then podcast edit update-chapter --project <dir> --title '<title>' --at-time <seconds> and --new-title '<title>' or --new-time <seconds>",
 }
 
 

@@ -114,5 +114,5 @@ def test_the_cli_names_the_chapter_tools_for_a_chapter_finding(tmp_path: Path) -
     ]
 
     assert len(lines) == 2
-    hint = "podcast edit list-chapters, then podcast edit update-chapter --title … --at-time …"
+    hint = "podcast edit list-chapters --project <dir>, then podcast edit update-chapter --project <dir> --title '<title>' --at-time <seconds> and --new-title '<title>' or --new-time <seconds>"
     assert all(line.endswith(f"({hint})") for line in lines)
