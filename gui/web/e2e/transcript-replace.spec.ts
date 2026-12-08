@@ -6,7 +6,7 @@ import { e2eProjectPath } from "./env";
 import { newFinger } from "./finger";
 import { withShareableProject } from "./shareableProject";
 import { goToStage, openProject, phone } from "./stageNav";
-import { setTheme } from "./theme";
+import { setTheme, withAppearance } from "./theme";
 import {
   openScript,
   SCRIPT_WORD,
@@ -202,15 +202,22 @@ test("a remote cut clears the deleted current Find match", async ({ page }) => {
   });
 });
 
-for (const { theme, width, height } of [
-  { theme: "light", width: 1280, height: 800 },
-  { theme: "dark", width: 1280, height: 800 },
-  { theme: "light", width: 1024, height: 768 },
-] as const) {
+for (const {
+  cell: { width, height },
+  theme,
+  reducedMotion,
+} of withAppearance([
+  { width: 1280, height: 800 },
+  { width: 1280, height: 800 },
+  { width: 1024, height: 768 },
+])) {
   test(`a focused current Find match keeps the keyboard ring (${theme}, ${width}px)`, async ({
     page,
   }, testInfo) => {
     await page.setViewportSize({ width, height });
+    await page.emulateMedia({
+      reducedMotion: reducedMotion ? "reduce" : "no-preference",
+    });
     await withShareableProject(async (projectPath) => {
       await openProject(page, projectPath);
       const script = await openScript(page);
