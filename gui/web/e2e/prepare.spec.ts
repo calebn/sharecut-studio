@@ -174,6 +174,89 @@ test("Prepare: a completed transcribe run that found zero words explains the res
   );
 });
 
+for (const skipAlign of [false, true]) {
+  test(`Prepare: running room-tone activity agrees with the row when alignment is ${skipAlign ? "skipped" : "included"}`, async ({
+    page,
+  }) => {
+    await mockBootstrap(page, {
+      rows: ROWS.map((model) => ({ ...model, state: "installed" })),
+    });
+    const job: PipelineJobSnapshot = {
+      id: "room-tone-activity",
+      project_path: e2eProjectPath,
+      from_step: "transcribe_tracks",
+      only_step: null,
+      kind: "pipeline",
+      status: "running",
+      current: skipAlign ? 2 : 3,
+      total: 8,
+      message: "Running extract_room_tone_beds",
+      error: null,
+      elapsed_sec: 3,
+      skip_steps: skipAlign ? ["align_tracks", "require_align_accept"] : [],
+      steps: [
+        {
+          name: "transcribe_tracks",
+          status: "ok",
+          elapsed_sec: 1,
+          error: null,
+          summary: "2 processed, 0 reused, 66 words",
+        },
+        ...(!skipAlign
+          ? [
+              {
+                name: "align_tracks",
+                status: "ok",
+                elapsed_sec: 1,
+                error: null,
+                summary: "2 aligned",
+              },
+            ]
+          : []),
+        {
+          name: "extract_room_tone_beds",
+          status: "running",
+          elapsed_sec: 1,
+          error: null,
+        },
+      ],
+    };
+    await page.route("**/api/pipeline/status", (route) =>
+      route.fulfill({
+        json: { running: true, job, jobs: [job], running_count: 1 },
+      }),
+    );
+    await page.route("**/api/pipeline/run", (route) =>
+      route.fulfill({
+        status: 409,
+        json: { detail: "A pipeline job is already running" },
+      }),
+    );
+    await openProject(page, e2eProjectPath, { stage: "prepare" });
+    const list = page.getByRole("list", { name: "Getting ready" });
+    const alignment = list.getByRole("listitem").filter({
+      has: page.getByText("Line up tracks", { exact: true }),
+    });
+    const clean = list.getByRole("listitem").filter({
+      has: page.getByText("Clean and level", { exact: true }),
+    });
+    if (skipAlign) {
+      await expect(alignment).toContainText("Skipped this run");
+      await expect(clean).toContainText("Running");
+      await expect(clean).toContainText("Cleaning");
+    } else {
+      await expect(alignment).toContainText("Running");
+      await expect(alignment).toContainText("Lining up tracks");
+    }
+    const status = skipAlign ? "Cleaning" : "Lining up tracks";
+    await expect(
+      page.locator("[aria-live=polite]").filter({
+        hasText: `Pipeline is running. ${status}`,
+      }),
+    ).toHaveCount(1);
+  });
+}
+
 test("Prepare: Hear starts and stops a source preview", async ({ page }) => {
   await openProject(page, e2eProjectPath, { stage: "prepare" });
   const hear = page

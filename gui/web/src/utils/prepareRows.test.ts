@@ -1,11 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  ownerRow,
-  ROW_ORDER,
-  ROW_STEPS,
-  RUN_WINDOW_ROW,
-  stepActivity,
-} from "./prepareRows";
+import { ownerRow, ROW_ORDER, ROW_STEPS, stepActivity } from "./prepareRows";
 
 describe("prepareRows", () => {
   it("gives every listed step exactly one owning row", () => {
@@ -24,10 +18,26 @@ describe("prepareRows", () => {
 
   it("uses the run window row for steps that run ahead of their owner", () => {
     expect(ownerRow("extract_room_tone_beds")).toBe("clean");
-    expect(RUN_WINDOW_ROW.extract_room_tone_beds).toBe("align");
     expect(stepActivity("extract_room_tone_beds")).toBe("Lining up tracks");
     expect(ownerRow("fill_gate_holes")).toBe("clean");
-    expect(RUN_WINDOW_ROW.fill_gate_holes).toBe("align");
     expect(stepActivity("fill_gate_holes")).toBe("Lining up tracks");
   });
+
+  it.each(["extract_room_tone_beds", "fill_gate_holes"])(
+    "uses the owning activity for %s only when both alignment operations were skipped",
+    (step) => {
+      for (const skipped of [
+        undefined,
+        [],
+        ["align_tracks"],
+        ["require_align_accept"],
+        ["other_step"],
+      ]) {
+        expect(stepActivity(step, skipped)).toBe("Lining up tracks");
+      }
+      expect(stepActivity(step, ["align_tracks", "require_align_accept"])).toBe(
+        "Cleaning",
+      );
+    },
+  );
 });

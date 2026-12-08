@@ -93,18 +93,21 @@ const COMPLETED_STEP = /^Completed \w+(:|$)/;
  * "Completed <id>" with or without a summary goes. Other jobs and messages are unchanged.
  */
 function plainJobMessage(
-  job: Pick<PipelineJobSnapshot, "kind" | "status">,
+  job: Pick<PipelineJobSnapshot, "kind" | "status" | "skip_steps">,
   message: string,
 ): string {
   if (!isPipelineKindJob(job) || job.status === "error") return message;
   const running = RUNNING_STEP.exec(message);
-  if (running) return stepActivity(running[1]!) ?? "";
+  if (running) return stepActivity(running[1]!, job.skip_steps) ?? "";
   return COMPLETED_STEP.test(message) ? "" : message;
 }
 
 /** The job's message (or label when it has none), safe to show or speak. */
 export function jobHeadline(
-  job: Pick<PipelineJobSnapshot, "kind" | "status" | "message" | "label">,
+  job: Pick<
+    PipelineJobSnapshot,
+    "kind" | "status" | "message" | "label" | "skip_steps"
+  >,
 ): string | undefined {
   return (
     (job.message ? plainJobMessage(job, job.message) : "") ||
