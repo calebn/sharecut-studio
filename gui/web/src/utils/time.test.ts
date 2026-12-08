@@ -302,6 +302,37 @@ describe("parseGoToTime", () => {
   });
 
   it.each([
+    ["12 : 04", 724],
+    ["1: 02 :03", 3723],
+    ["  12 : 04.5  ", 724.5],
+    [" 1 : 02 : 03.125 ", 3723.125],
+    ["12\t:\t04", 724],
+  ])(
+    "accepts spaces around clock separators in %j only for Go to time",
+    (text, sec) => {
+      expect(parseGoToTime(text)).toBe(sec);
+      expect(parseTimecode(text)).toBeNull();
+    },
+  );
+
+  it.each([
+    "12 : 60",
+    "1 : 60 : 00",
+    "1 : 00 : 60",
+    "1.5 : 00",
+    "1 : 2.5 : 03",
+    "1 : 2 : 3 : 4",
+    "1 : : 3",
+    "1 2 : 04",
+    "12 : 0 4",
+    "12 : 04 .5",
+    "7 54",
+  ])("still rejects malformed clock or seconds text %j", (text) => {
+    expect(parseGoToTime(text)).toBeNull();
+    expect(parseTimecode(text)).toBeNull();
+  });
+
+  it.each([
     "",
     "   ",
     "-5",

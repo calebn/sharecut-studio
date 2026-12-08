@@ -224,6 +224,44 @@ test("Player timecode total is visually hidden in a narrow Player but stays anno
   await expect(clock).toHaveAttribute("aria-label", `${prefix}. Expand player`);
 });
 
+test("Go to time accepts spaced clock separators without accepting invalid ranges", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openProject(page, e2eProjectPath);
+  const player = page.getByRole("group", { name: "Player" });
+  const toggle = player.getByRole("button", { name: /Go to time$/ });
+  const field = player.getByRole("textbox", { name: "Go to time" });
+  const now = player.locator(".sys-player-now");
+
+  // Existing unit input and visually spaced copied clock both seek on Enter.
+  for (const [input, time] of [
+    ["0m 12s", /^0?0:12(?:\.0+)?$/],
+    ["0 : 18", /^0?0:18(?:\.0+)?$/],
+  ] as const) {
+    await toggle.click();
+    await expect(field).toBeFocused();
+    await field.fill(input);
+    await field.press("Enter");
+    await expect(field).toHaveCount(0);
+    await expect(now).toHaveText(time);
+    await expect(toggle).toBeFocused();
+  }
+
+  await toggle.click();
+  await field.fill("0 : 60");
+  await field.press("Enter");
+  await expect(field).toBeFocused();
+  await expect(field).toHaveAttribute("aria-invalid", "true");
+  await expect(
+    player.getByText("Type a time like 12:04, 12m4s or 754."),
+  ).toBeVisible();
+  await field.press("Escape");
+  await expect(field).toHaveCount(0);
+  await expect(now).toHaveText(/^0?0:18(?:\.0+)?$/);
+  await expect(toggle).toBeFocused();
+});
+
 test("compact light Player keeps Comment readable", async ({ page }) => {
   await page.setViewportSize({ width: 900, height: 800 });
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
