@@ -7,6 +7,7 @@ them; a hash the project no longer accepts is refused with ``proxy_generation_un
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from typing import Any
 from urllib.parse import urlencode
@@ -33,19 +34,30 @@ from podcast_mcp.util.workspace_admission import operation, project_ref
 
 router = APIRouter()
 
-# The URL names the chunk's bytes, so a cached copy never goes stale.
+# A content hash (64 hex) names the chunk's bytes, so a cached copy never goes stale. A
+# 16-hex bootstrap hash fingerprints the inputs only and keeps the default revalidation.
 _IMMUTABLE = "private, max-age=31536000, immutable"
-_REFUSED = (KeyError, FileNotFoundError, ValueError, CodedError, ProjectMergeConflict)
+_CONTENT_HASH = re.compile(r"[0-9a-f]{64}")
+# The proxy pipeline's own refusals. Any other coded error (unreadable project, stale
+# workspace, newer format, missing model) goes to the app's handlers unchanged.
+_STATUS = {
+    "proxy_not_found": 404,
+    # 404, as the guest route answers it: the client reads the code and refetches.
+    "proxy_generation_unavailable": 404,
+    "track_not_found": 404,
+    "clip_not_found": 404,
+    "proxy_inputs_changed": 409,
+    "bleed_restore_inputs_changed": 409,
+    "proxy_artifact_damaged": 409,
+    "clip_source_missing": 400,
+    "track_has_no_media": 400,
+    "invalid_arguments": 400,
+}
 
 
-def _proxy_error(exc: Exception) -> HTTPException:
-    if isinstance(exc, ProjectMergeConflict):
-        return coded_exception_error(409, exc, code="project_merge_conflict")
-    if getattr(exc, "code", None) == "proxy_generation_unavailable":
-        return coded_exception_error(409, exc, code="proxy_generation_unavailable")
-    if isinstance(exc, (KeyError, FileNotFoundError)):
-        return coded_exception_error(404, exc, code="proxy_not_found")
-    return coded_exception_error(400, exc, code="proxy_unavailable")
+def _refused(exc: CodedError) -> HTTPException | None:
+    status = _STATUS.get(exc.code)
+    return None if status is None else coded_exception_error(status, exc, code=exc.code)
 
 
 @router.get(
@@ -56,6 +68,7 @@ def _proxy_error(exc: Exception) -> HTTPException:
 def get_proxy_manifest(
     request: Request,
     path: str = Query(..., description="Path to episode.sharecut"),
+    # Only "edited" for now; "original" (the raw source) is refused until its variant lands.
     mode: str = Query("edited", pattern="^edited$", description="edited: the FX stems"),
 ) -> Mapping[str, Any]:
     """Per-track proxy chunks for the host transport, built or reused like the share's."""
@@ -69,8 +82,12 @@ def get_proxy_manifest(
     with operation(project_ref(ws.project)):
         try:
             generation = ensure_proxy_manifest(ws)
-        except _REFUSED as exc:
-            raise _proxy_error(exc) from exc
+        except ProjectMergeConflict as exc:
+            raise coded_exception_error(409, exc, code="project_merge_conflict") from exc
+        except CodedError as exc:
+            if (refusal := _refused(exc)) is None:
+                raise
+            raise refusal from exc
     return proxy_manifest_payload(generation, chunk_url)
 
 
@@ -98,7 +115,10 @@ def get_proxy_chunk(
                 filename=chunk.name,
                 content_disposition_type="inline",
             )
-        except _REFUSED as exc:
-            raise _proxy_error(exc) from exc
-    response.headers["Cache-Control"] = _IMMUTABLE
+        except CodedError as exc:
+            if (refusal := _refused(exc)) is None:
+                raise
+            raise refusal from exc
+    if _CONTENT_HASH.fullmatch(proxy_hash):
+        response.headers["Cache-Control"] = _IMMUTABLE
     return response
