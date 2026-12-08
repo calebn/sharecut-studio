@@ -190,7 +190,9 @@ export const Checks: Story = {
 const chapterTroublePlay: Story["play"] = async ({ canvasElement, args }) => {
   const view = within(canvasElement);
   await expect(
-    view.getByRole("button", { name: "Edit chapters" }),
+    view.getByRole("button", {
+      name: "Edit chapters, A chapter at 5:12 has no title",
+    }),
   ).toBeVisible();
   await userEvent.click(view.getByText("Checks"));
   await expect(view.getByText("2 chapters start at 10:00")).toBeVisible();
