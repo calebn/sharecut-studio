@@ -1236,7 +1236,7 @@ const SHOWN: [string, "fine" | "coarse", number, number, string[]][] = [
     "followmixstale",
     "fine",
     16,
-    641,
+    660,
     [...FULL.filter((k) => !k.startsWith("skip")), "status", "updating mix"],
   ],
   ["followmixstale", "coarse", 16, 390, ["A/B", "comment", "play", "time"]],
@@ -1696,6 +1696,7 @@ test("System/Player Following stays identifiable as the bar narrows (#4569)", as
   expect(await host.ariaSnapshot()).toContain("Following Rosa");
 
   await open(page, "system-player--expanded", 360);
+  await expect(page.locator(".sys-player--expanded")).toBeVisible();
   await page.evaluate(() => {
     document.documentElement.style.fontSize = "32px";
   });
@@ -1981,6 +1982,9 @@ test("System/Player A and B show words at 1280 px and 200% text, where the bar h
   page,
 }) => {
   const host = await tallBar(page, hostBar({}), 32, 1280);
+  await expect
+    .poll(() => host.evaluate((el) => Number(el.dataset.fit)))
+    .toBeLessThanOrEqual(5);
   const row = await host.evaluate(readAb);
   expect(row.fit).toBeLessThanOrEqual(5);
   expect(row.names).toEqual(["Original", "Edited"]);
