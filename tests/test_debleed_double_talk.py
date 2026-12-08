@@ -172,11 +172,36 @@ def test_retention_still_votes_when_the_guest_talks_over_most_of_the_peer_turn()
 
 def test_stage_two_ignores_retention_on_pairs_stage_one_did_not_cut() -> None:
     """Handing Stage 2 an untouched copy (a skipped pair) must not freeze its cleanup."""
-    from podcast_mcp.engines.debleed_expander import apply_lag_compensated_expander
+    import dataclasses
+
+    from podcast_mcp.engines.debleed_expander import (
+        LagExpanderConfig,
+        apply_lag_compensated_expander,
+    )
 
     tracks, _ = _crosstalk_scene(-10.0, codec=True)
     side = {k: v.copy() for k, v in tracks.items()}
-    out = apply_lag_compensated_expander(
-        dict(tracks), SR, sidechain_tracks=side, retention_pairs=frozenset()
-    ).tracks["victim"]
-    assert _host_turn_drop_db(tracks, out) >= 25.0
+    # Open the in-band gate so only ``retention_pairs`` decides.
+    base = LagExpanderConfig()
+    cfg = dataclasses.replace(
+        base,
+        double_talk=dataclasses.replace(
+            base.double_talk, retention_engage_db=100.0, retention_min_frames=0
+        ),
+    )
+
+    def drop(pairs: frozenset[tuple[str, str]] | None) -> float:
+        res = apply_lag_compensated_expander(
+            dict(tracks), SR, sidechain_tracks=side, config=cfg, retention_pairs=pairs
+        )
+        return _host_turn_drop_db(tracks, res.tracks["victim"])
+
+    assert drop(frozenset()) >= 25.0
+    assert drop(None) < 10.0
+
+
+def test_hybrid_lets_only_the_pair_stage_one_cut_use_retention() -> None:
+    tracks, _ = _crosstalk_scene(-10.0, codec=True)
+    res = apply_hybrid_debleed(tracks, SR)
+    cut = {(r.victim_id, r.peer_id) for r in res.spectral_reports if r.applied}
+    assert cut == {("victim", "peer")}
