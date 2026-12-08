@@ -36,9 +36,37 @@ or passing a helper does not grant merge authority.
 
 CI runs before the independent review lanes. Get the required checks green on the head
 first, then launch the lanes on that same head, so a CI failure never discards a finished
-review. A follow-up commit that changes only docs or tests (confirmed from the git diff
-against the fully reviewed head, never by judgment) needs only a gates lane plus one audit
-lane at the new head. Any app-code change and any rebase gets the full set of lanes again.
+review. Run the full set of lanes for the first review and after any failed, incomplete,
+or unresolved review round. Do not retroactively reduce a review already underway.
+
+For a previously fully passing, ordinary low-risk, non-security PR, follow the native
+Poteto Shipping and Autopilot Full incremental review guidance. Compare the actual git
+diff against the fully reviewed head; an independent reviewer, not just the author,
+must confirm that the change qualifies and record the evidence.
+
+- Clean rebase with an unchanged patch: after fresh required CI, confirm the stable
+  `git patch-id` matches the fully reviewed patch and check the actual current
+  integration. An independent verifier at the new head may retain the prior native
+  Shipping verdict only when its evidence still describes the integrated code and
+  artifact, including applicable live user behavior and owner approvals. Rerun any
+  affected verification.
+- Docs/tests-only or small ordinary low-risk UI/code delta: after fresh required CI,
+  run a focused independent gates lane and audit at the new head, including the
+  changed behavior on the real user entry point if affected. Obtain a native
+  independent Shipping verdict covering the new head; an old verdict alone does not
+  cover a changed patch.
+
+In either case, retain earlier lane evidence only for behavior it still covers at
+the new head and in the current integration. Prove that the relevant build output
+is unchanged apart from documented, reproducible build noise as native Shipping
+requires. Rerun the live verification when there is no comparable build output.
+
+Require full review whenever the evidence is uncertain, behavior is unclear or
+materially changed, or the PR touches security-sensitive code, safety, data integrity,
+CI, permissions, review tooling, review policy, or their enforcement. All security and
+safety reviews remain required. Incremental review does not waive exact-head CI,
+integration checks, applicable live user verification, owner approvals, the native
+Shipping verdict, or any merge predicate.
 
 Require successful `pytest`, `frontend`, `frontend-e2e`, and `gitleaks-history`
 checks for the exact final PR head. The Python-floor job is advisory.
