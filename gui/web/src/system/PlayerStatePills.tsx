@@ -125,7 +125,7 @@ export function PlayerStatePills({
           </Pill>
           <Button
             variant="link"
-            className="sys-player-retry"
+            className="sys-player-retry sys-player-mix-action"
             aria-label="Retry mix update"
             onClick={mixAction.onAction}
           >
@@ -136,7 +136,7 @@ export function PlayerStatePills({
       {mixAction?.kind === "refresh" ? (
         <Button
           variant="link"
-          className="sys-player-retry"
+          className="sys-player-retry sys-player-mix-action"
           onClick={mixAction.onAction}
         >
           Refresh

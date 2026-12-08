@@ -2,7 +2,7 @@ import fs from "node:fs";
 import { expect, type Page, type Route, test } from "@playwright/test";
 import { createRelocatedE2eProject } from "./liveProject";
 import { withShareableProject } from "./shareableProject";
-import { openProject, setAudition } from "./stageNav";
+import { expandPlayer, openProject, setAudition } from "./stageNav";
 
 const DECISION = {
   proposal_origin: "programmatic",
@@ -154,6 +154,33 @@ for (const shell of SHELLS) {
           await page.keyboard.press("b");
           await suggested;
           await expectSide(page, "B");
+        },
+        undefined,
+        fillerProject,
+      );
+    });
+
+    test(`Hear options and Refresh are both reachable beside a stale mix (${shell.name})`, async ({
+      page,
+    }) => {
+      await withShareableProject(
+        async (projectPath) => {
+          await openFiller(page, projectPath);
+          const player = page.getByRole("group", { name: "Player" });
+          await expect(player.getByText("Mix out of date")).toBeVisible();
+          await expect(
+            player.getByRole("button", { name: "Hear options" }),
+          ).toBeVisible();
+          const refresh = page.getByRole("button", {
+            name: "Refresh",
+            exact: true,
+          });
+          if (!(await refresh.isVisible())) await expandPlayer(page);
+          await expect(refresh).toBeVisible();
+          if (shell.touch) {
+            const box = await refresh.boundingBox();
+            expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+          }
         },
         undefined,
         fillerProject,

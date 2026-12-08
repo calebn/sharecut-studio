@@ -16,3 +16,7 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+.sys-player-host[data-fit-at-least~="6"] .sys-player-mix-action {
+  display: none;
+}
