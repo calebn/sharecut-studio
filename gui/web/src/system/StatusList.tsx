@@ -1,11 +1,19 @@
 import { Children, isValidElement, type ReactNode, useRef } from "react";
 import { useFocusRescue } from "./useFocusRescue";
+import { useRovingRows } from "./useRovingRows";
 
 type StatusListProps = {
   /** Names the list for assistive tech: "Getting ready". */
   label: string;
   /** StatusRow elements. Each sits in its own list item. */
   children: ReactNode;
+  /** Wraps the list in a `nav` that takes the label, for rows that open what they name. */
+  as?: "nav";
+  /**
+   * Roving tabindex over the rows' row controls (↑ ↓ Home End). Changing it
+   * hands the tab stop back to the current row.
+   */
+  roving?: { openKey: unknown };
 };
 
 /**
@@ -16,8 +24,9 @@ type StatusListProps = {
  * itself, instead of falling to the page. When the row itself goes, it moves to
  * the nearest row left, or to the list.
  */
-export function StatusList({ label, children }: StatusListProps) {
+export function StatusList({ label, children, as, roving }: StatusListProps) {
   const list = useRef<HTMLUListElement>(null);
+  const keys = useRovingRows(list, roving?.openKey, Boolean(roving));
   useFocusRescue(list, (target) => {
     const items = [...(list.current?.children ?? [])] as HTMLElement[];
     const at = items.findIndex((item) => item.contains(target));
@@ -26,14 +35,21 @@ export function StatusList({ label, children }: StatusListProps) {
         (item) => item.isConnected,
       );
       return (
-        near?.querySelector<HTMLElement>(".sys-status-toggle") ??
+        near?.querySelector<HTMLElement>(
+          ".sys-status-toggle, [data-row-control]",
+        ) ??
         near ??
         list.current
       );
     };
   });
-  return (
-    <ul ref={list} tabIndex={-1} className="sys-status-list" aria-label={label}>
+  const items = (
+    <ul
+      ref={list}
+      tabIndex={-1}
+      className="sys-status-list"
+      aria-label={as === "nav" ? undefined : label}
+    >
       {Children.toArray(children)
         .filter(isValidElement)
         .map((child) => (
@@ -43,4 +59,12 @@ export function StatusList({ label, children }: StatusListProps) {
         ))}
     </ul>
   );
+  const keyed = roving ? (
+    <div role="presentation" onKeyDown={keys.keyDown} onBlur={keys.blur}>
+      {items}
+    </div>
+  ) : (
+    items
+  );
+  return as === "nav" ? <nav aria-label={label}>{keyed}</nav> : keyed;
 }

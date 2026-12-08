@@ -103,3 +103,135 @@ describe("StatusList", () => {
     expect(screen.getAllByRole("list")).toHaveLength(2);
   });
 });
+
+describe("StatusList as a roving nav", () => {
+  function Rail({ initial = "b" }: { initial?: string }) {
+    const [open, setOpen] = useState(initial);
+    const rows = [
+      ["a", "Episode file", "Exported 2 h ago"],
+      ["b", "Chapters", "5 chapters"],
+      ["c", "Clips", "1 idea to decide"],
+    ] as const;
+    return (
+      <>
+        <button type="button">Before</button>
+        <StatusList label="Deliver outputs" as="nav" roving={{ openKey: open }}>
+          {rows.map(([id, title, detail]) => (
+            <StatusRow
+              key={id}
+              state="done"
+              title={title}
+              detail={detail}
+              current={open === id}
+              onOpen={() => setOpen(id)}
+              action={{
+                label: `Verb ${id}`,
+                onAction: () => {},
+                tabIndex: open === id ? 0 : -1,
+              }}
+            />
+          ))}
+        </StatusList>
+        <button type="button" onClick={() => setOpen("a")}>
+          After
+        </button>
+      </>
+    );
+  }
+  const control = (name: RegExp) => screen.getByRole("button", { name });
+
+  it("names the nav, not the list", () => {
+    render(<Rail />);
+    const nav = screen.getByRole("navigation", { name: "Deliver outputs" });
+    const list = within(nav).getByRole("list");
+    expect(list).not.toHaveAttribute("aria-label");
+  });
+
+  it("moves with the arrows, Home and End between row controls, past the verbs", async () => {
+    render(<Rail />);
+    control(/^Chapters/).focus();
+    await userEvent.keyboard("{ArrowDown}");
+    expect(control(/^Clips/)).toHaveFocus();
+    await userEvent.keyboard("{ArrowDown}");
+    expect(control(/^Clips/)).toHaveFocus();
+    await userEvent.keyboard("{Home}");
+    expect(control(/^Episode file/)).toHaveFocus();
+    await userEvent.keyboard("{End}");
+    expect(control(/^Clips/)).toHaveFocus();
+    await userEvent.keyboard("{ArrowUp}");
+    expect(control(/^Chapters/)).toHaveFocus();
+    screen.getByRole("button", { name: "Verb b" }).focus();
+    await userEvent.keyboard("{ArrowUp}");
+    expect(control(/^Episode file/)).toHaveFocus();
+  });
+
+  it("tabs to the current row and its verb only", async () => {
+    render(<Rail />);
+    screen.getByRole("button", { name: "Before" }).focus();
+    await userEvent.tab();
+    expect(control(/^Chapters/)).toHaveFocus();
+    await userEvent.tab();
+    expect(screen.getByRole("button", { name: "Verb b" })).toHaveFocus();
+    await userEvent.tab();
+    expect(screen.getByRole("button", { name: "After" })).toHaveFocus();
+  });
+
+  it("hands the tab stop back to the open row when focus leaves", async () => {
+    render(<Rail />);
+    control(/^Chapters/).focus();
+    await userEvent.keyboard("{End}");
+    expect(control(/^Clips/)).toHaveAttribute("tabindex", "0");
+    expect(control(/^Chapters/)).toHaveAttribute("tabindex", "-1");
+    await userEvent.tab({ shift: true });
+    await userEvent.tab({ shift: true });
+    expect(screen.getByRole("button", { name: "Before" })).toHaveFocus();
+    expect(control(/^Chapters/)).toHaveAttribute("tabindex", "0");
+    expect(control(/^Clips/)).toHaveAttribute("tabindex", "-1");
+  });
+
+  it("follows an open that changes from outside", async () => {
+    render(<Rail />);
+    await userEvent.click(screen.getByRole("button", { name: "After" }));
+    expect(control(/^Episode file/)).toHaveAttribute("tabindex", "0");
+    expect(
+      screen
+        .getAllByRole("button")
+        .filter((b) => b.hasAttribute("data-row-control"))
+        .map((b) => b.tabIndex),
+    ).toEqual([0, -1, -1]);
+  });
+
+  it("rescues focus to a row control when the focused verb goes away", async () => {
+    function Gone() {
+      const [verb, setVerb] = useState(true);
+      return (
+        <StatusList label="Deliver outputs" as="nav" roving={{ openKey: "a" }}>
+          <StatusRow
+            state="done"
+            title="Clips"
+            current
+            onOpen={() => {}}
+            action={
+              verb
+                ? { label: "Find clips", onAction: () => setVerb(false) }
+                : undefined
+            }
+          />
+        </StatusList>
+      );
+    }
+    render(<Gone />);
+    await userEvent.click(screen.getByRole("button", { name: "Find clips" }));
+    expect(screen.getByRole("button", { name: "Clips" })).toHaveFocus();
+  });
+
+  it("leaves a plain list as it was", () => {
+    render(
+      <StatusList label="Getting ready">
+        <StatusRow state="done" title="Add audio" />
+      </StatusList>,
+    );
+    expect(screen.queryByRole("navigation")).toBeNull();
+    expect(screen.getByRole("list", { name: "Getting ready" })).toBeVisible();
+  });
+});
