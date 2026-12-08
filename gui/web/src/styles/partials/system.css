@@ -393,6 +393,14 @@
 }
 
 @container sys-app-header (width > 40rem) {
+  @media (pointer: coarse) {
+    :root[data-shell="phone"] .sys-app-header {
+      grid-template-columns:
+        minmax(var(--app-header-left-min), 1fr) auto
+        max-content;
+    }
+  }
+
   .sys-app-header-host[data-header-trim~="lean"] .sys-app-header {
     grid-template-columns:
       minmax(var(--app-header-left-min), 1fr) auto

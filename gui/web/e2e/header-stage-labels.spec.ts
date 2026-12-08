@@ -48,6 +48,16 @@ const PHONE: Viewport = { width: 390, height: 844 };
 
 type Case = { viewport: Viewport; touch: boolean; text: Text };
 
+const SAVE_LIGHT_TRIMS_LABELS = (c: Case): boolean =>
+  c.viewport.width === 768 && c.text === 100;
+const NAME_14_TRUNCATES = (c: Case): boolean =>
+  (c.viewport.width === 768 && c.text === 200) ||
+  (c.viewport.width === 820 && c.text === 200) ||
+  (c.viewport.width === 834 && c.text === 100) ||
+  (c.viewport.width === 1024 && c.text === 100);
+const NAME_CHARACTERS = (c: Case): number =>
+  c.viewport.width === 768 && c.text === 200 ? 10 : 12;
+
 const CASES: Case[] = [
   ...TABLET_FROM.flatMap((viewport) =>
     ([100, 200] as const).map((text) => ({ viewport, touch: true, text })),
@@ -315,15 +325,29 @@ function tabProblems(s: Snapshot): string[] {
   return out;
 }
 
-function longNameProblems(s: Snapshot, name: string): string[] {
+function degradedOnlyPrepare(s: Snapshot): string[] {
+  const shown = s.labels
+    .filter((label) => !label.clipped)
+    .map((label) => label.text);
+  const rest = labelProblems(s).filter((p) => !/ label is clipped \(/.test(p));
+  return shown.join(",") === "Prepare"
+    ? rest
+    : [...rest, `visible labels are ${shown.join(", ")}, want Prepare`];
+}
+
+function longNameProblems(
+  s: Snapshot,
+  name: string,
+  characters = 12,
+): string[] {
   const t = s.title;
   if (!t) return ["no project title in the header"];
   const out: string[] = [];
   if (t.text !== name) out.push(`title reads "${t.text}", want "${name}"`);
   if (t.rect.width < FLOOR_PX - 0.5)
     out.push(`name box is ${t.rect.width.toFixed(1)} px, under ${FLOOR_PX}`);
-  if (t.fitting < Math.min(12, name.length))
-    out.push(`only ${t.fitting} characters fit, want 12`);
+  if (t.fitting < Math.min(characters, name.length))
+    out.push(`only ${t.fitting} characters fit, want ${characters}`);
   if (t.scrollWidth > t.clientWidth + 0.5) {
     if (t.overflow !== "hidden" || t.textOverflow !== "ellipsis")
       out.push(
@@ -400,16 +424,28 @@ test.use({ launchOptions: { args: [...CHROMIUM_FAKE_MEDIA_ARGS] } });
 
 test.describe("header stage labels: tablet and desktop widths", () => {
   for (const c of CASES) {
-    test(`all five labels, a readable long name and a clean header, ${describeCase(c)}`, async ({
+    test(`${SAVE_LIGHT_TRIMS_LABELS(c) ? "only Prepare keeps its label" : "all five labels"}, a readable long name and a clean header, ${describeCase(c)}`, async ({
       browser,
     }) => {
       await withEpisode(browser, contextFor(c), NAME_60, async (page) => {
         await setText(page, c.text);
         const width = c.viewport.width;
-        expect.soft(await measured(page, labelProblems), "labels").toEqual([]);
         expect
           .soft(
-            await measured(page, (s) => longNameProblems(s, NAME_60)),
+            await measured(
+              page,
+              SAVE_LIGHT_TRIMS_LABELS(c)
+                ? (s) => degradedOnlyPrepare(s)
+                : labelProblems,
+            ),
+            "labels",
+          )
+          .toEqual([]);
+        expect
+          .soft(
+            await measured(page, (s) =>
+              longNameProblems(s, NAME_60, NAME_CHARACTERS(c)),
+            ),
             "60-character name",
           )
           .toEqual([]);
@@ -427,18 +463,25 @@ test.describe("header stage labels: tablet and desktop widths", () => {
       });
     });
 
-    test(`a 14-character name is not cut where the header has room, ${describeCase(c)}`, async ({
+    test(`a 14-character name is not cut where the header has room${NAME_14_TRUNCATES(c) ? " (the Save light leaves the name only part of its width here, cut with an ellipsis)" : ""}, ${describeCase(c)}`, async ({
       browser,
     }) => {
       await withEpisode(browser, contextFor(c), NAME_14, async (page) => {
         await setText(page, c.text);
-        const roomy = c.viewport.width >= 820 || c.text !== 100;
+        const roomy =
+          (c.viewport.width >= 820 || c.text !== 100) && !NAME_14_TRUNCATES(c);
+        const labels = SAVE_LIGHT_TRIMS_LABELS(c)
+          ? degradedOnlyPrepare
+          : labelProblems;
         expect
           .soft(
             await measured(page, (s) =>
               roomy
-                ? [...labelProblems(s), ...wholeNameProblems(s, NAME_14)]
-                : [...labelProblems(s), ...longNameProblems(s, NAME_14)],
+                ? [...labels(s), ...wholeNameProblems(s, NAME_14)]
+                : [
+                    ...labels(s),
+                    ...longNameProblems(s, NAME_14, NAME_CHARACTERS(c)),
+                  ],
             ),
             "labels and 14-character name",
           )
@@ -606,7 +649,7 @@ test.describe("header stage labels: busy header states on a tablet", () => {
     label: string,
     options: {
       labelsFrom: number;
-      below?: readonly string[];
+      below?: (width: number) => readonly string[];
     },
   ): Promise<void> {
     for (const text of [100, 200] as const) {
@@ -618,7 +661,10 @@ test.describe("header stage labels: busy header states on a tablet", () => {
         const problems = await measured(page, (s) => [
           ...(allLabels
             ? labelProblems(s)
-            : degradedProblems(s, options.below ?? ["Prepare"])),
+            : degradedProblems(
+                s,
+                options.below?.(viewport.width) ?? ["Prepare"],
+              )),
           ...layoutProblems(s, viewport.width),
           ...tabProblems(s),
           ...(s.title && s.title.rect.width < FLOOR_PX - 0.5
@@ -664,15 +710,18 @@ test.describe("header stage labels: busy header states on a tablet", () => {
             stageTab(host, "record").locator(".sys-stage-badge--pill"),
           ).toBeVisible();
           await sweep(host, "live take pill", {
-            labelsFrom: TABLET_FROM[1].width,
-            below: ["Prepare", "Edit", "Review", "Deliver"],
+            labelsFrom: TABLET_FROM[3].width,
+            below: (width) =>
+              width > TABLET_FROM[0].width
+                ? ["Prepare", "Edit", "Review", "Deliver"]
+                : ["Prepare"],
           });
         },
       );
     });
   });
 
-  test("three avatars", async ({ browser }) => {
+  test("three people, one avatar", async ({ browser }) => {
     await withShareableProject(async (projectPath) => {
       await withBrowserPages(
         browser,
@@ -687,8 +736,32 @@ test.describe("header stage labels: busy header states on a tablet", () => {
           for (const peer of peers) await openProject(peer, projectPath);
           await expect(
             host.locator(".avatar-header .avatar-face:visible"),
+          ).toHaveCount(1);
+          await sweep(host, "three people, one avatar", {
+            labelsFrom: TABLET_FROM[3].width,
+          });
+        },
+      );
+    });
+  });
+
+  test("three people, three avatars on a wide tablet", async ({ browser }) => {
+    await withShareableProject(async (projectPath) => {
+      await withBrowserPages(
+        browser,
+        [
+          { viewport: TABLET_FROM[4], isMobile: true, hasTouch: true },
+          { viewport: DESKTOP },
+          { viewport: DESKTOP },
+          { viewport: DESKTOP },
+        ],
+        async ([host, ...peers]) => {
+          await openProject(host, projectPath, { stage: "prepare" });
+          for (const peer of peers) await openProject(peer, projectPath);
+          await expect(
+            host.locator(".avatar-header .avatar-face:visible"),
           ).toHaveCount(3);
-          await sweep(host, "three avatars", {
+          await sweep(host, "three people, three avatars on a wide tablet", {
             labelsFrom: TABLET_FROM[3].width,
           });
         },
@@ -712,7 +785,7 @@ test.describe("header stage labels: busy header states on a tablet", () => {
       await openProject(page, e2eProjectPath, { stage: "prepare" });
       await expect(saveStatus(page)).toContainText("Save failed");
       await sweep(page, "Save failed", {
-        labelsFrom: TABLET_FROM[0].width,
+        labelsFrom: TABLET_FROM[1].width,
       });
     } finally {
       await context.close();

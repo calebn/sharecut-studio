@@ -41,15 +41,13 @@
 }
 
 @media (pointer: coarse) {
-  :root:not([data-shell="phone"]) .sys-save-btn {
-    position: relative;
+  .sys-save {
+    margin-inline: 0;
   }
 
-  :root:not([data-shell="phone"]) .sys-save-btn::after {
-    content: "";
-    position: absolute;
-    inset-block: min(0rem, calc((var(--touch-min) - 100%) / -2));
-    inset-inline: min(0rem, calc((var(--touch-min) - 100%) / -2));
+  .sys-save-btn {
+    min-inline-size: var(--touch-min);
+    min-block-size: var(--touch-min);
   }
 }
 
