@@ -53,6 +53,53 @@ test("Prepare: the hand-off opens the next stage once the sources are ready", as
   ).toBeVisible();
 });
 
+test("Prepare: completed sound actions explain an empty match", async ({
+  page,
+}, info) => {
+  await mockBootstrap(page, {
+    rows: ROWS.map((row) => ({ ...row, state: "installed" })),
+  });
+  const job: PipelineJobSnapshot = {
+    id: "sound-result",
+    project_path: e2eProjectPath,
+    from_step: null,
+    only_step: "apply_sound_actions",
+    kind: "pipeline",
+    status: "ok",
+    current: 1,
+    total: 1,
+    message: "Pipeline finished",
+    error: null,
+    elapsed_sec: 1,
+    steps: [
+      {
+        name: "apply_sound_actions",
+        status: "ok",
+        summary: "no non-speech sounds to act on",
+        elapsed_sec: 1,
+        error: null,
+      },
+    ],
+    skip_steps: ["analyze_fillers_pauses"],
+  };
+  await page.route("**/api/pipeline/status", (route) =>
+    route.fulfill({
+      json: { running: false, job, jobs: [job], running_count: 0 },
+    }),
+  );
+  await page.route("**/api/pipeline/run", (route) =>
+    route.fulfill({ json: { job } }),
+  );
+  await openProject(page, e2eProjectPath, { stage: "prepare" });
+  const row = page
+    .getByRole("list", { name: "Getting ready" })
+    .getByRole("listitem")
+    .filter({ has: page.getByText("Find suggestions", { exact: true }) });
+  await expect(row).toContainText("Done");
+  await expect(row).toContainText("No sounds matched the selected actions");
+  await page.screenshot({ path: info.outputPath("sound-result.png") });
+});
+
 const partialCleanSteps = [
   ["ingest_tracks", "2 tracks ingested"],
   ["transcribe_tracks", "2 processed, 0 reused, 66 words"],

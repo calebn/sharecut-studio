@@ -638,13 +638,22 @@ function terminalWorkDetail(
   row: ReadyRowId,
   fallback: string,
 ): TerminalWorkDetail {
+  const work = result.work.map(({ operation, timing }) => ({
+    operation,
+    timing,
+    summary:
+      operation.step === "apply_sound_actions" &&
+      timing.summary === "no non-speech sounds to act on"
+        ? "No sounds matched the selected actions"
+        : timing.summary,
+  }));
   const reuse = reuseFromSteps(result.work.map(({ timing }) => timing));
   if (result.partial) {
-    const raw = result.work
-      .map(({ operation, timing }) => {
+    const raw = work
+      .map(({ operation, timing, summary }) => {
         const detail =
           reuseFromSteps([timing]) ??
-          timing.summary ??
+          summary ??
           (operation.step === "analyze_fillers_pauses" ? fallback : undefined);
         return detail ? `${operation.label} · ${detail}` : operation.label;
       })
@@ -663,9 +672,9 @@ function terminalWorkDetail(
         : raw,
     };
   }
-  const raw = result.work
+  const raw = work
     .filter(({ operation }) => !operation.optional)
-    .map(({ timing }) => timing.summary)
+    .map(({ summary }) => summary)
     .filter(Boolean)
     .join(" · ");
   if (row === "suggest") return { detail: reuse ?? (raw || fallback) };
