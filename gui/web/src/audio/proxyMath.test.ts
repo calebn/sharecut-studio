@@ -41,6 +41,7 @@ function clip(partial: Partial<ClipRow> & Pick<ClipRow, "id">): ClipRow {
 
 function manifest(): ProxyManifest {
   return {
+    mode: "edited",
     revision: "revision",
     project_basis: { history_head_id: "root", render_hashes: {}, clips: {} },
     tracks: {
@@ -720,6 +721,17 @@ describe("manifest boundary and occurrence scheduling", () => {
         "host",
       ).hash,
     ).toHaveLength(64);
+  });
+
+  it("reads the manifest mode, Edited when absent", () => {
+    const { mode: _mode, ...guest } = manifest();
+    expect(parseProxyManifest(guest).mode).toBe("edited");
+    const original = { ...manifest(), mode: "original" };
+    expect(parseProxyManifest(original)).toEqual(original);
+    for (const mode of ["raw", "", null, 1, "Original"])
+      expect(() => parseProxyManifest({ ...manifest(), mode })).toThrow(
+        "Invalid proxy manifest mode",
+      );
   });
 
   it("rejects an occurrence binding that does not say whether it bakes mutes", () => {

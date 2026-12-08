@@ -71,6 +71,10 @@ if TYPE_CHECKING:
         local_proxy_chunk_path,
         presigned_proxy_urls,
     )
+    from podcast_mcp.services.media.proxy_original import (
+        original_proxy_chunk_path,
+        original_proxy_manifest,
+    )
     from podcast_mcp.services.media.proxy_variants import (
         accepted_proxy_chunk_path,
         ensure_proxy_manifest,
@@ -180,6 +184,8 @@ __all__ = [
     "make_admin_client",
     "media_index",
     "media_type_for_path",
+    "original_proxy_chunk_path",
+    "original_proxy_manifest",
     "parse_stage_id",
     "pcm_block",
     "presigned_proxy_urls",
@@ -218,6 +224,8 @@ _MODULE_BY_NAME = {
     "ReadyWaveformEntry": "results",
     "GeneratingWaveformEntry": "results",
     "accepted_proxy_chunk_path": "proxy_variants",
+    "original_proxy_chunk_path": "proxy_original",
+    "original_proxy_manifest": "proxy_original",
     "ensure_proxy_manifest": "proxy_variants",
     "project_basis": "proxy_variants",
     "proxy_manifest_payload": "proxy_variants",

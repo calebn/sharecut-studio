@@ -852,12 +852,17 @@ Guests with `play`+`view` prefer **FX source-clock proxy chunks** (64 kbps mono 
 3. Guest ShareCut Studio (`useProxyTransport`) decodes a sliding window via Web Audio and
    schedules clips from the project file. Host lossless WAV remains the only mixdown/export path.
 4. The host reads the same generation by project path (#5713): `GET /api/proxy/manifest?path=`
-   (host gate, `mode=edited` only for now) returns the same body with chunk URLs
+   (host gate, `mode=edited` by default) returns the same body plus `"mode": "edited"`, with chunk URLs
    `/api/proxy/{track_id}/{hash}/{i}?path=` (media host gate, HTTP Range; a 64-hex content hash
    names the bytes, so its chunk is `Cache-Control: private, max-age=31536000, immutable`). As on
    the guest route, a hash the project has moved past gets 404 `proxy_generation_unavailable` and
    an unknown track, hash or chunk gets 404 `proxy_not_found`; other project errors keep the app's
-   own answer. Host chunks never go to object storage.
+   own answer. Host chunks never go to object storage. `mode=original` returns the same shape
+   with `"mode": "original"` for the raw recordings: it bypasses the processing chain, the
+   transcript gate and bleed restore but keeps the edit (the client schedules the same clips; a
+   clip from another source binds through `occurrences`). Its chunks, cached under
+   `artifacts/proxy-original/{track_id}/{hash}/` and addressed by the recording's bytes, are
+   served by `/api/proxy/original/{track_id}/{hash}/{i}?path=` with the same gate, caching and errors.
 
 The host probes the first signed track chunk for the public guest origin. A blocked bucket
 adds `object_store_cors` metadata and replaces signed track URLs with authenticated share URLs

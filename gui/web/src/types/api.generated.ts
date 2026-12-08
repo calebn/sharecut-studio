@@ -1249,8 +1249,9 @@ export interface HostMcpActivityResponse {
   age_seconds: number | null;
 }
 
-/** Wire payload for ``GET /api/proxy/manifest``: the share manifest's shape, read by the host. Chunk URLs point at ``GET /api/proxy/{track_id}/{hash}/{idx}`` on this server. */
+/** Wire payload for ``GET /api/proxy/manifest``: the share manifest's shape, read by the host. ``mode`` says which variant it lists. Edited chunk URLs point at ``GET /api/proxy/{track_id}/{hash}/{idx}`` on this server, Original ones (the raw recordings, with no chain, gate or restore) at ``GET /api/proxy/original/...``. */
 export interface HostProxyManifestResponse {
+  mode: "edited" | "original";
   revision: string;
   project_basis: ProxyProjectBasis;
   tracks: Record<string, GuestProxyDescriptorResponse>;
