@@ -23,6 +23,7 @@ from podcast_mcp.services.session_sync import (
     ROSTER_REQUEST,
     ClientSequenceConflictError,
     CommandType,
+    SessionAccess,
     SessionApiSnapshot,
     SessionMeta,
     SessionSyncService,
@@ -95,6 +96,7 @@ def apply_ws_client_message(
     role: str,
     label: str | None,
     seq: int,
+    access: SessionAccess | None = None,
 ) -> tuple[Mapping[str, Any] | None, int]:
     """Handle one inbound WS client message. Returns (echo_or_none, next_seq).
 
@@ -132,6 +134,7 @@ def apply_ws_client_message(
             role=cast(TransportRole, role),
             client_seq=client_seq,
             command_id=command_id,
+            access=access,
         )
         try:
             result = svc.submit(cmd)
@@ -167,6 +170,7 @@ def apply_ws_client_message(
                 client_id=client_id,
                 role=cast(TransportRole, role),
                 client_seq=int(msg.get("client_seq") or seq),
+                access=access,
             )
         )
         return None, seq + 1
@@ -182,6 +186,7 @@ def apply_ws_client_message(
                 client_id=client_id,
                 role=cast(TransportRole, role),
                 client_seq=int(msg.get("client_seq") or seq),
+                access=access,
             )
         )
         return None, seq + 1

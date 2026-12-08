@@ -190,9 +190,8 @@ export const FollowingPartial: Story = {
     onUnfollow: fn(),
   },
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
     await expect(
-      canvas.getByText("Following Rosa").closest(".pill"),
+      canvasElement.querySelector(".sys-player-following"),
     ).toHaveAttribute(
       "title",
       "Following Rosa · in Pipeline (host-only) · auditioning FX",
@@ -211,9 +210,8 @@ export const FollowingGuestListeningInMix: Story = {
     onUnfollow: fn(),
   },
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
     await expect(
-      canvas.getByText("Following Rosa").closest(".pill"),
+      canvasElement.querySelector(".sys-player-following"),
     ).toHaveAttribute(
       "title",
       "Following Rosa · Listening in Mix · auditioning FX",

@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  disambiguatedNames,
-  initials,
-  presenceColorVar,
-  rosterDisplayName,
-} from "./colors";
+import { initials, presenceColorVar } from "./colors";
 
 describe("presence colors", () => {
   it("maps index onto CSS vars", () => {
@@ -24,17 +19,5 @@ describe("presence colors", () => {
   it("takes whole characters, so an astral letter is not split in two", () => {
     expect(initials("𠮷野 家")).toBe("𠮷家");
     expect(initials("𝒜da")).toBe("𝒜");
-  });
-
-  it("disambiguates duplicate names", () => {
-    const names = disambiguatedNames([
-      { client_id: "a", meta: { display_name: "Ada" } },
-      { client_id: "b", label: "Ada" },
-      { client_id: "c", label: "Bo" },
-    ]);
-    expect(names.get("a")).toBe("Ada");
-    expect(names.get("b")).toBe("Ada ·2");
-    expect(names.get("c")).toBe("Bo");
-    expect(rosterDisplayName({ client_id: "x" })).toBe("x");
   });
 });

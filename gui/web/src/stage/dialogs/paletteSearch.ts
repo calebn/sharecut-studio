@@ -146,6 +146,7 @@ export type PaletteEntry = {
   id: string;
   group: PaletteEntryGroup;
   label: string;
+  srLabel?: string;
   /** Secondary text read with the label: a time, a role, a status. */
   context?: string;
   /** The action in words, for the status line: "Open", "Follow", "Go to". */
@@ -168,7 +169,7 @@ export function searchPaletteEntries(
     .map((entry, index) => {
       const label = entry.label.toLowerCase();
       const haystack =
-        `${label} ${entry.context ?? ""} ${PALETTE_ENTRY_GROUP_LABELS[entry.group]}`.toLowerCase();
+        `${label} ${entry.srLabel ?? ""} ${entry.context ?? ""} ${PALETTE_ENTRY_GROUP_LABELS[entry.group]}`.toLowerCase();
       return { entry, index, hit: words.every((w) => haystack.includes(w)) };
     })
     .filter((r) => r.hit)

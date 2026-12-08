@@ -102,6 +102,8 @@ def test_row_changes_first_row_has_no_prev() -> None:
         "last_seen_ns": 5,
         "playhead_sec": None,
         "followers": 0,
+        "access": {"kind": "guest", "link_role": "viewer"},
+        "seat": {"base": "G", "n": 4},
         "meta": None,
     }
     changes = row_changes(None, curr)
@@ -112,6 +114,8 @@ def test_row_changes_first_row_has_no_prev() -> None:
         "acked_server_seq": 0,
         "playhead_sec": None,
         "followers": 0,
+        "access": {"kind": "guest", "link_role": "viewer"},
+        "seat": {"base": "G", "n": 4},
     }
 
 

@@ -7,7 +7,7 @@ import {
   type Page,
 } from "@playwright/test";
 import { AUTO_MIX_PREF_KEY } from "../src/hooks/autoMixPref";
-import { disambiguatedNames } from "../src/presence/colors";
+import { personIdentitiesOf } from "../src/presence/personNames";
 import {
   applyPresenceDelta,
   rosterFromList,
@@ -223,15 +223,15 @@ function requiredPeer(probe: Probe, id: string): SessionClient {
 }
 
 function peerName(probe: Probe, id: string): string {
-  const others = Object.values(probe.roster).filter(
-    (row) => row.client_id !== probe.clientId,
+  const people = personIdentitiesOf(
+    Object.values(probe.roster),
+    probe.clientId,
   );
-  const name = disambiguatedNames(others).get(id);
-  if (
-    !name ||
-    [...disambiguatedNames(others).values()].filter((value) => value === name)
-      .length !== 1
-  ) {
+  const others = [...people.values()].filter(
+    (person) => person.id !== probe.clientId,
+  );
+  const name = people.get(id)?.name;
+  if (!name || others.filter((person) => person.name === name).length !== 1) {
     inconclusive("real roster does not identify one unique rendered peer name");
   }
   return name;

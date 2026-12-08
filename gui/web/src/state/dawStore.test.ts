@@ -6,7 +6,12 @@ import {
   resetServerClock,
   setServerClockOffsetForTests,
 } from "../presence/clock";
-import { minimalProject, pendingEditView, sampleTrack } from "../test/fixtures";
+import {
+  minimalProject,
+  pendingEditView,
+  sampleTrack,
+  sessionClient,
+} from "../test/fixtures";
 import type { SessionState } from "../types/session";
 import { LANE_HEIGHT_STORAGE_KEY } from "../utils/laneHeightPref";
 import { estimateTimelineViewportWidth, useDawStore } from "./dawStore";
@@ -720,6 +725,15 @@ describe("dawStore clip multi-select", () => {
 describe("dawStore follow presence", () => {
   beforeEach(() => {
     useDawStore.getState().hydrate("/tmp/ep.project.json", minimalProject());
+    useDawStore.getState().setSessionClients(
+      [
+        sessionClient({
+          client_id: "viewer-x",
+          meta: { display_name: "Ada" },
+        }),
+      ],
+      1,
+    );
   });
 
   it("omits playhead and playing from viewer snapshot while following", () => {
@@ -756,7 +770,7 @@ describe("dawStore follow presence", () => {
         useDawStore.getState().startFollow("viewer-x");
         useDawStore.getState().stopFollow("left");
       },
-      "They left",
+      "Ada left",
     ],
   ])("speaks %s a follow without raising a toast", (_name, run, spoken) => {
     run();

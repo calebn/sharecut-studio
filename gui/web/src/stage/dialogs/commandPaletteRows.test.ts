@@ -208,7 +208,15 @@ describe("paletteEntries", () => {
       recentProject("/p/b", { folder_missing: true }),
       recentProject("/tmp/p.json"),
     ],
-    people: [{ clientId: "c1", name: "Ana", role: "editor", following: true }],
+    people: [
+      {
+        clientId: "c1",
+        name: "Ana",
+        srName: "Ana",
+        roleLabel: "Editor",
+        following: true,
+      },
+    ],
     projectPath: "/tmp/p.json",
   };
 
@@ -235,6 +243,38 @@ describe("paletteEntries", () => {
     }
   });
 
+  it("shows the link role as the context, and says when they are followed", () => {
+    const people = (following: boolean, roleLabel: string | null) => ({
+      ...sources,
+      people: [
+        {
+          clientId: "g3",
+          name: "Guest ·3",
+          srName: "Guest 3",
+          roleLabel,
+          following,
+          goTo: true,
+        },
+      ],
+    });
+    const rows = (src: ReturnType<typeof people>) =>
+      paletteEntries(buildCommandContext(), src)
+        .filter((e) => e.group === "people")
+        .map((e) => [e.label, e.srLabel, e.context, e.verb]);
+    expect(rows(people(false, "Commenter"))).toEqual([
+      ["Guest ·3", "Guest 3", "Commenter", "Follow"],
+      ["Guest ·3", "Guest 3", "Commenter", "Go to"],
+    ]);
+    expect(rows(people(true, "Commenter"))[0]).toEqual([
+      "Guest ·3",
+      "Guest 3",
+      "Commenter, following",
+      "Stop following",
+    ]);
+    expect(rows(people(true, null))[0]?.[2]).toBe("following");
+    expect(rows(people(false, null))[0]?.[2]).toBe("");
+  });
+
   it("adds a Go to row only for a person there is somewhere to go to", () => {
     const entries = paletteEntries(buildCommandContext(), {
       ...sources,
@@ -242,11 +282,18 @@ describe("paletteEntries", () => {
         {
           clientId: "c1",
           name: "Ana",
-          role: "editor",
+          srName: "Ana",
+          roleLabel: "Editor",
           following: false,
           goTo: true,
         },
-        { clientId: "c2", name: "Bo", role: "viewer", following: false },
+        {
+          clientId: "c2",
+          name: "Bo",
+          srName: "Bo",
+          roleLabel: "Viewer",
+          following: false,
+        },
       ],
     });
     expect(

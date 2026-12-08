@@ -3,6 +3,12 @@ from typing import TYPE_CHECKING
 from podcast_mcp.util.lazy_exports import resolve_export
 
 if TYPE_CHECKING:
+    from podcast_mcp.services.session_sync.access import (
+        GuestSeat,
+        access_for_review_guest,
+        guest_seat,
+        strip_link_roles,
+    )
     from podcast_mcp.services.session_sync.authz import (
         AuthzDecision,
         ClientRole,
@@ -55,6 +61,7 @@ if TYPE_CHECKING:
         PresenceResyncEvent,
         PresenceRosterEvent,
         PresenceRowChanges,
+        SessionAccess,
         SessionApiSnapshot,
         SessionAppliedEvent,
         SessionMeta,
@@ -75,6 +82,7 @@ if TYPE_CHECKING:
         ensure_commands_audit_columns,
         write_command_audit,
     )
+    from podcast_mcp.services.session_sync.seats import spoken_name
     from podcast_mcp.services.session_sync.service import (
         SessionSyncService,
         best_effort_meta,
@@ -105,6 +113,7 @@ __all__ = [
     "CommandAudit",
     "CommandAuditWire",
     "CommandType",
+    "GuestSeat",
     "HostCredential",
     "JournalCommandRow",
     "PresenceDeltaEvent",
@@ -112,6 +121,7 @@ __all__ = [
     "PresenceResyncEvent",
     "PresenceRosterEvent",
     "PresenceRowChanges",
+    "SessionAccess",
     "SessionApiSnapshot",
     "SessionAppliedEvent",
     "SessionMeta",
@@ -128,6 +138,7 @@ __all__ = [
     "TransportRole",
     "WireSessionEvent",
     "WireSnapshot",
+    "access_for_review_guest",
     "authorize_client",
     "authorize_host",
     "authorize_share_token",
@@ -145,6 +156,7 @@ __all__ = [
     "ensure_non_loopback_session_auth",
     "get_hub",
     "guest_display_name",
+    "guest_seat",
     "is_bind_loopback",
     "is_loopback_host",
     "is_own_presence_echo",
@@ -162,8 +174,10 @@ __all__ = [
     "session_dir_for_workspace",
     "session_meta",
     "session_server_seq_at",
+    "spoken_name",
     "store_access",
     "store_workspace",
+    "strip_link_roles",
     "sync_db_path",
     "wait_store_operations_idle",
     "wire_full_snapshot",
@@ -190,6 +204,7 @@ _MODULE_BY_NAME = {
     "PresenceRosterEvent": "results",
     "PresenceRowChanges": "results",
     "ROSTER_REQUEST": "presence_delta",
+    "SessionAccess": "results",
     "SessionApiSnapshot": "results",
     "SessionAppliedEvent": "results",
     "SessionMeta": "results",
@@ -231,6 +246,11 @@ _MODULE_BY_NAME = {
     "is_bind_loopback": "authz",
     "is_loopback_host": "authz",
     "is_own_presence_echo": "presence_delta",
+    "GuestSeat": "access",
+    "access_for_review_guest": "access",
+    "guest_seat": "access",
+    "strip_link_roles": "access",
+    "spoken_name": "seats",
     "guest_display_name": "commands",
     "meta_workspace_dir": "service",
     "normalize_presence_playhead": "commands",

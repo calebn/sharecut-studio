@@ -82,7 +82,16 @@ def test_typeddict_required_and_optional_keys() -> None:
 
     assert PresenceRowChanges.__required_keys__ == frozenset({"last_seen_ns"})
     assert PresenceRowChanges.__optional_keys__ == frozenset(
-        {"role", "label", "acked_server_seq", "playhead_sec", "followers", "meta"}
+        {
+            "role",
+            "label",
+            "acked_server_seq",
+            "playhead_sec",
+            "followers",
+            "access",
+            "seat",
+            "meta",
+        }
     )
 
     assert PresenceRosterEvent.__required_keys__ == frozenset(

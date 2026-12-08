@@ -8,6 +8,19 @@ from typing_extensions import TypedDict
 from podcast_mcp.services.session_sync.schema import CommandAuditWire
 
 TransportRole = Literal["agent", "viewer", "cli"]
+AccessKind = Literal["host", "guest", "agent"]
+LinkRole = Literal["viewer", "commenter", "editor"]
+
+
+class SessionAccess(TypedDict):
+    kind: AccessKind
+    link_role: NotRequired[LinkRole]
+
+
+class SessionSeat(TypedDict):
+    base: str
+    n: int
+
 
 CommandType = Literal[
     "SetPlayhead",
@@ -53,6 +66,8 @@ class PresenceRowChanges(TypedDict):
     acked_server_seq: NotRequired[int | None]
     playhead_sec: NotRequired[float | None]
     followers: NotRequired[int | None]
+    access: NotRequired[SessionAccess | None]
+    seat: NotRequired[SessionSeat | None]
     meta: NotRequired[Mapping[str, Any]]
 
 

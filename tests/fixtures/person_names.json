@@ -1,0 +1,29 @@
+{
+  "bases": [
+    {"client_id": "guest-a-tab", "label": "Guest", "display_name": null, "base": "Guest"},
+    {"client_id": "guest-a-tab", "label": "Guest", "display_name": "Rosa", "base": "Rosa"},
+    {"client_id": "guest-a-tab", "label": "  Guest  ", "display_name": "   ", "base": "Guest"},
+    {"client_id": "web-1", "label": null, "display_name": null, "base": "web-1"},
+    {"client_id": "web-1", "label": "", "display_name": "", "base": "web-1"}
+  ],
+  "rosters": [
+    {
+      "clients": [
+        {"client_id": "c1", "base": "Guest", "n": 1},
+        {"client_id": "c2", "base": "Guest", "n": 2},
+        {"client_id": "c3", "base": "Guest", "n": 3},
+        {"client_id": "c4", "base": "Rosa", "n": 1}
+      ],
+      "names": {"c1": "Guest", "c2": "Guest ·2", "c3": "Guest ·3", "c4": "Rosa"},
+      "srNames": {"c1": "Guest", "c2": "Guest 2", "c3": "Guest 3", "c4": "Rosa"}
+    },
+    {
+      "clients": [
+        {"client_id": "c9", "base": "Host", "n": 2},
+        {"client_id": "c8", "base": "Host", "n": 5}
+      ],
+      "names": {"c9": "Host ·2", "c8": "Host ·5"},
+      "srNames": {"c9": "Host 2", "c8": "Host 5"}
+    }
+  ]
+}

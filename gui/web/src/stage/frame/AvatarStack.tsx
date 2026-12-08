@@ -1,7 +1,10 @@
-import { type ComponentProps, useMemo } from "react";
+import type { ComponentProps } from "react";
 import { execute } from "../../commands/execute";
-import { disambiguatedNames } from "../../presence/colors";
 import { isLocalPresenceClient } from "../../presence/followSync";
+import {
+  selectPersonIdentities,
+  useFollowedIdentity,
+} from "../../presence/personIdentity";
 import { sessionClientList } from "../../presence/roster";
 import { useLivePresenceClients } from "../../presence/useLivePresenceClients";
 import { usePresenceViewer } from "../../presence/usePresenceViewer";
@@ -38,19 +41,18 @@ export function AvatarStack({ variant = "header" }: Props) {
   const followingClientId = useDawStore((s) => s.followingClientId);
   const { others } = useLivePresenceClients(sessionClients, localClientId);
   const self = localClient(sessionClients, localClientId);
-  const names = useMemo(
-    () => disambiguatedNames(sessionClients),
-    [sessionClients],
-  );
+  const people = useDawStore(selectPersonIdentities);
   const viewer = usePresenceViewer();
+  const departed = useFollowedIdentity(followingClientId);
 
   return (
     <AvatarStackView
       variant={variant}
       others={others}
       self={self}
-      names={names}
+      people={people}
       followingClientId={followingClientId}
+      departed={departed}
       viewer={viewer}
       onFollow={follow}
       onUnfollow={unfollow}

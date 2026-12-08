@@ -131,13 +131,9 @@ def guest_get_session_presence() -> Mapping[str, Any]:
     ctx = get_remote_mcp_context()
     if not has_capability(ctx.capabilities, CAP_VIEW):
         raise CodedPermissionError("share does not allow view", code="share_capability_required")
-    from podcast_mcp.services.collaboration import (
-        SessionControlService,
-        sanitize_guest_session_event,
-    )
+    from podcast_mcp.services.collaboration import SessionControlService
 
-    roster = SessionControlService(ctx.workspace).presence()
-    return sanitize_guest_session_event({"clients": roster})
+    return SessionControlService(ctx.workspace).guest_presence(ctx.capabilities)
 
 
 def guest_list_clips() -> Any:

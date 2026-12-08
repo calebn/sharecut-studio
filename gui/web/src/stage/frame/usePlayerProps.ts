@@ -9,8 +9,8 @@ import { useAutoMixPaused } from "../../hooks/autoMixPref";
 import { editHeadOf } from "../../hooks/useAutoRefreshMix";
 import { useCutTotal } from "../../hooks/useEditorCutTotal";
 import { useStaleRenderBreakdown } from "../../hooks/useStaleRenderBreakdown";
-import { rosterDisplayName } from "../../presence/colors";
 import { followDetail } from "../../presence/followSync";
+import { useFollowedIdentity } from "../../presence/personIdentity";
 import { rosterEntry } from "../../presence/roster";
 import { useReviewCanHear } from "../../review/reviewHear";
 import { suggestionTimesOf } from "../../review/reviewItems";
@@ -310,7 +310,7 @@ export function usePlayerProps(
             }
           : undefined;
   const mayComment = canComment(projectPath, guestMode, shareCapabilities);
-  const followingName = leader ? rosterDisplayName(leader) : followingClientId;
+  const followed = useFollowedIdentity(followingClientId);
   // Subscribe to runtime worklet availability so the speed button updates immediately
   // if a live link falls back to 1x even when playbackRate was already 1.
   useProxyPitchStretchAvailable();
@@ -334,7 +334,7 @@ export function usePlayerProps(
               ? undefined
               : followingClientId == null
                 ? speedRefusal
-                : `Following ${followingName}. Speed follows them.`,
+                : `Following ${followed.name}. Speed follows them.`,
           onCycle: () => runPointerCommand("transport.cyclePlaybackSpeed"),
         }
       : undefined;
@@ -361,7 +361,8 @@ export function usePlayerProps(
     peaks: guest ? reviewPeaks : undefined,
     following: followingClientId
       ? {
-          name: followingName ?? followingClientId,
+          name: followed.name,
+          srName: followed.srName,
           colorIndex: leader?.meta?.color_index ?? 0,
           detail: followDetail(
             followDegraded,

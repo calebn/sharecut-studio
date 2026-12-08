@@ -105,6 +105,57 @@ describe("usePlayerProps speed", () => {
     });
   });
 
+  it("says the same name as the card when two people are both called Guest", () => {
+    const guest = (client_id: string, seat: number) => ({
+      client_id,
+      role: "viewer",
+      label: "Guest",
+      seat: { base: "Guest", n: seat },
+      access: { kind: "guest" as const, link_role: "viewer" as const },
+      last_seen_ns: 1,
+      meta: { display_name: "Guest", color_index: 2 },
+    });
+    s().setPlaybackSpeed(1.5);
+    useDawStore.setState({
+      followingClientId: "g3",
+      playbackRate: 1.02,
+      sessionClients: sessionRoster([
+        guest("g1", 1),
+        guest("g2", 2),
+        guest("g3", 3),
+      ]),
+    });
+    const hook = props();
+    expect(hook.speed?.disabledReason).toBe(
+      "Following Guest ·3. Speed follows them.",
+    );
+    expect(hook.following).toMatchObject({
+      name: "Guest ·3",
+      srName: "Guest 3",
+    });
+  });
+
+  it("keeps the leader's stored name once they leave the roster", () => {
+    s().setPlaybackSpeed(1.5);
+    useDawStore.setState({
+      followingClientId: "gone",
+      followingName: "Guest ·3",
+      followingSrName: "Guest 3",
+      playbackRate: 1.02,
+      sessionClients: sessionRoster([]),
+    });
+    const hook = props();
+    expect(hook.following).toMatchObject({
+      name: "Guest ·3",
+      srName: "Guest 3",
+    });
+    expect(hook.speed?.disabledReason).toBe(
+      "Following Guest ·3. Speed follows them.",
+    );
+    useDawStore.setState({ followingName: null, followingSrName: null });
+    expect(props().following?.name).toBe("someone");
+  });
+
   it("is enabled on a link to the live episode when pitch stretch is available, and updates immediately on fallback", () => {
     open("share:tok");
     const hook = renderHook(() => usePlayerProps("dock", () => undefined));

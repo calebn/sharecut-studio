@@ -48,10 +48,13 @@ export function PlayerStatePills({
   };
   const failureId = useId();
   const followingLabel = following ? `Following ${following.name}` : "";
+  const spokenLabel = following
+    ? `Following ${following.srName ?? following.name}`
+    : "";
   return (
     <>
       <span className="sr-only" aria-live="polite" data-follow-detail>
-        {following?.detail ?? followingLabel}
+        {following?.detail ?? spokenLabel}
       </span>
       {following ? (
         <Pill
@@ -63,7 +66,10 @@ export function PlayerStatePills({
           }
         >
           <SystemIcon name="locate-fixed" size={12} />
-          <span className="sys-player-pill-text">{followingLabel}</span>
+          <span className="sys-player-pill-text" aria-hidden>
+            {followingLabel}
+          </span>
+          <span className="sr-only">{spokenLabel}</span>
           {following.detail ? (
             <span className="sys-player-pill-detail" aria-hidden>
               · {following.detail}
@@ -73,7 +79,7 @@ export function PlayerStatePills({
             <button
               type="button"
               className="sys-pill-x"
-              aria-label={`Stop following ${following.name}`}
+              aria-label={`Stop following ${following.srName ?? following.name}`}
               title="Stop following"
               onClick={onUnfollow}
             >

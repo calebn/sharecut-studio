@@ -32,6 +32,15 @@ _AUDIT_COLUMN_ALTERS: tuple[tuple[str, str], ...] = (
     ("file_before", "ALTER TABLE __COMMANDS__ ADD COLUMN file_before TEXT"),
     ("file_after", "ALTER TABLE __COMMANDS__ ADD COLUMN file_after TEXT"),
 )
+_CLIENT_COLUMN_ALTERS: tuple[tuple[str, str], ...] = (
+    ("access", "ALTER TABLE __CLIENTS__ ADD COLUMN access TEXT"),
+    ("seat_base", "ALTER TABLE __CLIENTS__ ADD COLUMN seat_base TEXT"),
+    ("seat", "ALTER TABLE __CLIENTS__ ADD COLUMN seat INTEGER"),
+)
+_RELEASED_SEATS_SQL = (
+    "CREATE TABLE IF NOT EXISTS __RELEASED__ (client_id TEXT PRIMARY KEY, "
+    "seat_base TEXT NOT NULL, seat INTEGER NOT NULL, released_ns INTEGER NOT NULL)"
+)
 _COMMAND_SELECT_COLS = (
     "server_seq, command_id, client_id, client_seq, role, type, payload, causation_id, ts_ns, "
     "actor_kind, actor_author, outcome, file_before, file_after"
@@ -94,6 +103,13 @@ class SqlBundle:
     delete_all_commands: str
     delete_all_clients: str
     list_clients: str
+    own_seat: str
+    live_seats: str
+    reserved_seats: str
+    select_released: str
+    release_client: str
+    release_stale: str
+    prune_released: str
 
 
 def _validate_table_prefix(prefix: str) -> str:
@@ -139,7 +155,17 @@ CREATE TABLE IF NOT EXISTS {p}clients (
   acked_server_seq INTEGER NOT NULL DEFAULT 0,
   last_seen_ns INTEGER NOT NULL,
   playhead_sec REAL,
-  meta TEXT
+  meta TEXT,
+  access TEXT,
+  seat_base TEXT,
+  seat INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS {p}released_seats (
+  client_id TEXT PRIMARY KEY,
+  seat_base TEXT NOT NULL,
+  seat INTEGER NOT NULL,
+  released_ns INTEGER NOT NULL
 );
 """
 
@@ -156,6 +182,7 @@ def _sql_bundle(prefix: str) -> SqlBundle:
     commands = _table(prefix, "commands")
     snapshot = _table(prefix, "snapshot")
     clients = _table(prefix, "clients")
+    released = _table(prefix, "released_seats")
 
     def bind(sql: str) -> str:
         return (
@@ -163,6 +190,7 @@ def _sql_bundle(prefix: str) -> SqlBundle:
             .replace("__COMMANDS__", commands)
             .replace("__SNAPSHOT__", snapshot)
             .replace("__CLIENTS__", clients)
+            .replace("__RELEASED__", released)
         )
 
     return SqlBundle(
@@ -198,17 +226,23 @@ def _sql_bundle(prefix: str) -> SqlBundle:
             "FROM __COMMANDS__ WHERE server_seq = ?"
         ),
         prune_clients=bind("DELETE FROM __CLIENTS__ WHERE last_seen_ns < ?"),
-        select_client=bind("SELECT acked_server_seq, meta FROM __CLIENTS__ WHERE client_id = ?"),
+        select_client=bind(
+            "SELECT acked_server_seq, meta, label FROM __CLIENTS__ WHERE client_id = ?"
+        ),
         upsert_client=bind(
             "INSERT INTO __CLIENTS__ (client_id, role, label, acked_server_seq, "
-            "last_seen_ns, playhead_sec, meta) VALUES (?, ?, ?, ?, ?, ?, ?) "
+            "last_seen_ns, playhead_sec, meta, access, seat_base, seat) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
             "ON CONFLICT(client_id) DO UPDATE SET role = excluded.role, "
             "label = COALESCE(excluded.label, __CLIENTS__.label), "
             "acked_server_seq = CASE WHEN excluded.acked_server_seq > "
             "__CLIENTS__.acked_server_seq THEN excluded.acked_server_seq ELSE "
             "__CLIENTS__.acked_server_seq END, last_seen_ns = excluded.last_seen_ns, "
             "playhead_sec = COALESCE(excluded.playhead_sec, __CLIENTS__.playhead_sec), "
-            "meta = excluded.meta"
+            "meta = excluded.meta, "
+            "access = CASE WHEN ? AND excluded.access IS NOT NULL THEN excluded.access "
+            "ELSE COALESCE(__CLIENTS__.access, excluded.access) END, "
+            "seat_base = excluded.seat_base, seat = excluded.seat"
         ),
         live_client_ids=bind("SELECT client_id FROM __CLIENTS__ WHERE last_seen_ns >= ?"),
         delete_client=bind("DELETE FROM __CLIENTS__ WHERE client_id = ?"),
@@ -216,8 +250,32 @@ def _sql_bundle(prefix: str) -> SqlBundle:
         delete_all_clients=bind("DELETE FROM __CLIENTS__"),
         list_clients=bind(
             "SELECT client_id, role, label, acked_server_seq, last_seen_ns, "
-            "playhead_sec, meta FROM __CLIENTS__ WHERE last_seen_ns >= ? ORDER BY client_id"
+            "playhead_sec, meta, access, seat_base, seat FROM __CLIENTS__ "
+            "WHERE last_seen_ns >= ? ORDER BY client_id"
         ),
+        own_seat=bind("SELECT seat_base, seat FROM __CLIENTS__ WHERE client_id = ?"),
+        live_seats=bind(
+            "SELECT seat FROM __CLIENTS__ WHERE seat_base = ? AND seat IS NOT NULL "
+            "AND last_seen_ns >= ? AND client_id != ?"
+        ),
+        reserved_seats=bind(
+            "SELECT seat FROM __RELEASED__ WHERE seat_base = ? AND released_ns >= ? "
+            "AND client_id != ?"
+        ),
+        select_released=bind(
+            "SELECT seat_base, seat, released_ns FROM __RELEASED__ WHERE client_id = ?"
+        ),
+        release_client=bind(
+            "INSERT OR REPLACE INTO __RELEASED__ (client_id, seat_base, seat, released_ns) "
+            "SELECT client_id, seat_base, seat, ? FROM __CLIENTS__ "
+            "WHERE client_id = ? AND seat_base IS NOT NULL AND seat IS NOT NULL"
+        ),
+        release_stale=bind(
+            "INSERT OR REPLACE INTO __RELEASED__ (client_id, seat_base, seat, released_ns) "
+            "SELECT client_id, seat_base, seat, last_seen_ns FROM __CLIENTS__ "
+            "WHERE last_seen_ns < ? AND seat_base IS NOT NULL AND seat IS NOT NULL"
+        ),
+        prune_released=bind("DELETE FROM __RELEASED__ WHERE released_ns < ?"),
     )
 
 
@@ -236,6 +294,29 @@ def ensure_commands_audit_columns(conn: sqlite3.Connection, prefix: str) -> None
         except sqlite3.OperationalError as exc:
             if "duplicate column name" not in str(exc).lower():
                 raise
+
+
+def ensure_clients_access_columns(conn: sqlite3.Connection, prefix: str) -> None:
+    clients = _table(prefix, "clients")
+    rows = conn.execute(f"PRAGMA table_info({clients})").fetchall()
+    if not rows:
+        return
+    released = _table(prefix, "released_seats")
+    conn.execute(_RELEASED_SEATS_SQL.replace("__RELEASED__", released))
+    existing = {str(r[1]) for r in rows}
+    for col, alter_tpl in _CLIENT_COLUMN_ALTERS:
+        if col in existing:
+            continue
+        try:
+            conn.execute(alter_tpl.replace("__CLIENTS__", clients))
+        except sqlite3.OperationalError as exc:
+            if "duplicate column name" not in str(exc).lower():
+                raise
+
+
+def ensure_session_columns(conn: sqlite3.Connection, prefix: str) -> None:
+    ensure_commands_audit_columns(conn, prefix)
+    ensure_clients_access_columns(conn, prefix)
 
 
 def _encode_file_wire(revision: dict[str, int] | None) -> str | None:

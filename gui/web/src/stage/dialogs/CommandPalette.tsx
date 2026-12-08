@@ -10,8 +10,8 @@ import { announceFailure, runAndAnnounceRefusal } from "../../commands/refusal";
 import { useTouchCapable } from "../../hooks/useTouchCapable";
 import { bareKeyConflict } from "../../keymap/registry";
 import { clearKeymapOverride, setKeymapOverride } from "../../keymap/remaps";
-import { disambiguatedNames } from "../../presence/colors";
 import { followCapsOf, planGoTo } from "../../presence/goToPlan";
+import { selectPersonIdentities } from "../../presence/personIdentity";
 import { sessionClientList } from "../../presence/roster";
 import { useLivePresenceClients } from "../../presence/useLivePresenceClients";
 import { recordRoomStatus, useRecordHostStore } from "../../record";
@@ -25,6 +25,7 @@ import { readPaletteRecent, rememberPaletteRecent } from "./paletteRecent";
 import { type PaletteEntry, paletteGestures } from "./paletteSearch";
 
 const NO_CLIENTS: SessionClient[] = [];
+const NO_PEOPLE: ReturnType<typeof selectPersonIdentities> = new Map();
 const NO_GESTURES: readonly never[] = [];
 
 /**
@@ -53,6 +54,7 @@ export function CommandPalette({
 
   const {
     sessionClients,
+    people,
     localClientId,
     followingClientId,
     project,
@@ -67,6 +69,7 @@ export function CommandPalette({
     sessionClients: s.chrome.commandPaletteOpen
       ? sessionClientList(s.sessionClients)
       : NO_CLIENTS,
+    people: s.chrome.commandPaletteOpen ? selectPersonIdentities(s) : NO_PEOPLE,
     localClientId: s.localClientId,
     followingClientId: s.followingClientId,
     project: s.project,
@@ -150,7 +153,6 @@ export function CommandPalette({
 
   let entries: PaletteEntry[] = [];
   if (commandPaletteOpen) {
-    const names = disambiguatedNames(others);
     const caps = followCapsOf(guestMode, shellBreakpoint);
     const duration = project?.timeline_duration_sec ?? Number.NaN;
     entries = paletteEntries(buildCommandContext(), {
@@ -159,8 +161,9 @@ export function CommandPalette({
       projectPath,
       people: others.map((c) => ({
         clientId: c.client_id,
-        name: names.get(c.client_id) ?? c.client_id,
-        role: c.role,
+        name: people.get(c.client_id)?.name ?? c.client_id,
+        srName: people.get(c.client_id)?.srName ?? c.client_id,
+        roleLabel: people.get(c.client_id)?.roleLabel ?? null,
         following: c.client_id === followingClientId,
         goTo: planGoTo(c, caps, duration, stage)?.moves ?? false,
       })),

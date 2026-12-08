@@ -862,7 +862,7 @@ describe("Player", () => {
         }}
       />,
     );
-    const pill = screen.getByText("Following Rosa").closest(".sys-player-pill");
+    const pill = document.querySelector(".sys-player-following");
     expect(pill).toHaveAttribute(
       "title",
       "Following Rosa · in Pipeline (host-only) · auditioning FX",
@@ -890,6 +890,60 @@ describe("Player", () => {
     );
     expect(document.querySelector("[data-follow-detail]")).toBe(region);
     expect(region).toHaveTextContent("auditioning FX");
+  });
+
+  it("draws a numbered name and speaks it without the middot", () => {
+    const { container } = render(
+      <Player
+        {...base}
+        following={{
+          name: "Guest ·3",
+          srName: "Guest 3",
+          colorIndex: 1,
+          detail: "auditioning FX",
+        }}
+        onUnfollow={vi.fn()}
+      />,
+    );
+    expect(container.querySelector(".sys-player-pill-text")).toHaveTextContent(
+      "Following Guest ·3",
+    );
+    expect(document.querySelector("[data-follow-detail]")).toHaveTextContent(
+      "auditioning FX",
+    );
+    expect(
+      screen.getByRole("button", { name: "Stop following Guest 3" }),
+    ).toBeTruthy();
+  });
+
+  it("hides the drawn pill text and speaks the number without the middot", () => {
+    const { container } = render(
+      <Player
+        {...base}
+        following={{ name: "Guest ·3", srName: "Guest 3", colorIndex: 1 }}
+      />,
+    );
+    const pill = container.querySelector(".sys-player-following");
+    expect(pill?.querySelector(".sys-player-pill-text")).toHaveAttribute(
+      "aria-hidden",
+      "true",
+    );
+    expect(pill?.querySelector(".sr-only")).toHaveTextContent(
+      "Following Guest 3",
+    );
+    expect(pill?.querySelector(".sr-only")?.textContent).not.toContain("·");
+  });
+
+  it("announces the spoken name when the follow has no detail", () => {
+    render(
+      <Player
+        {...base}
+        following={{ name: "Guest ·3", srName: "Guest 3", colorIndex: 1 }}
+      />,
+    );
+    expect(document.querySelector("[data-follow-detail]")).toHaveTextContent(
+      "Following Guest 3",
+    );
   });
 
   it("adds no status role to a Player that is not following", () => {
