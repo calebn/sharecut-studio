@@ -44,7 +44,9 @@ export function guestTabTitle(input: {
             : (phase.kind === "partly-saved" ||
                   phase.kind === "not-recorded") &&
                 phase.shortTakes
-              ? "Parts of takes missing"
+              ? phase.shortTakes.every((entry) => entry.notRecorded)
+                ? "Takes not recorded"
+                : "Some recording missing"
               : PHASE_TAB[phase.kind];
   return `${state} | ${episode.trim() || "ShareCut Studio"}`;
 }

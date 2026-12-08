@@ -991,7 +991,11 @@ describe("roomViewModel dock", () => {
           keptSec: 40,
           takeSec: 60,
           missingSec: 20,
-          shortTakes: [1, 2, 4],
+          shortTakes: [
+            { take: 1, notRecorded: false },
+            { take: 2, notRecorded: true },
+            { take: 4, notRecorded: false },
+          ],
         },
         "Hana",
       ),
@@ -1000,12 +1004,17 @@ describe("roomViewModel dock", () => {
     );
     expect(
       lostTakeDockLine(
-        { kind: "not-recorded", take: 3, shortTakes: [1, 3] },
+        {
+          kind: "not-recorded",
+          take: 3,
+          shortTakes: [
+            { take: 1, notRecorded: true },
+            { take: 3, notRecorded: true },
+          ],
+        },
         "",
       ),
-    ).toBe(
-      "Some of your recording is missing from takes 1 and 3. Let the host know.",
-    );
+    ).toBe("Takes 1 and 3 weren't recorded on this device. Let the host know.");
   });
 
   it("names the host as the host in the spoken lost-take line when no name is known", () => {

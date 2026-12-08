@@ -332,7 +332,10 @@ export function lostTakeDockLine(
     (phase.kind === "partly-saved" || phase.kind === "not-recorded") &&
     phase.shortTakes
   ) {
-    return `Some of your recording is missing from takes ${takeNumbersText(phase.shortTakes)}. Let ${host} know.`;
+    const takes = takeNumbersText(phase.shortTakes);
+    return phase.shortTakes.every((entry) => entry.notRecorded)
+      ? `Takes ${takes} weren't recorded on this device. Let ${host} know.`
+      : `Some of your recording is missing from takes ${takes}. Let ${host} know.`;
   }
   if (phase.kind === "partly-saved") {
     return `Part of take ${phase.take} is missing. ${clockText(phase.keptSec)} of ${clockText(phase.takeSec)} is saved to the project. Let ${host} know.`;

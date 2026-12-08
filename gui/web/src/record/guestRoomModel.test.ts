@@ -196,7 +196,7 @@ describe("guestRoomPhase with several short takes", () => {
     participants: [host, me],
   });
 
-  it("carries every short take's number so the dock, tab and pill speak for all of them", () => {
+  it("carries every short take so the dock and tab speak for all of them", () => {
     const outcome: OwnTakeOutcome = {
       kind: "not-recorded",
       take: 3,
@@ -209,11 +209,15 @@ describe("guestRoomPhase with several short takes", () => {
     expect(phase).toEqual({
       kind: "not-recorded",
       take: 3,
-      shortTakes: [1, 3],
+      shortTakes: [
+        { take: 1, notRecorded: false },
+        { take: 3, notRecorded: true },
+      ],
     });
+    // The pill keeps the worst take's word, as the guest's own tile does.
     expect(roomPillRendering(phase)).toMatchObject({
       state: "failed",
-      text: "Parts missing",
+      text: "Not recorded",
     });
   });
 
