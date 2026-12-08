@@ -12,6 +12,7 @@ import bleed_helpers as bh
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.conversation_align import (
     AcousticOffset,
+    equal_duration_dialogue,
     plan_conversation_alignment,
     run_conversation_align,
 )
@@ -166,6 +167,10 @@ def late_audra(tmp_path: Path) -> ProjectWorkspace:
 def test_align_tracks_shifts_a_held_late_track_and_undo_restores(
     late_audra: ProjectWorkspace,
 ) -> None:
+    """Equal-length files hold at identity, but the bleed check still runs on them: a
+    guest whose recording started late is moved off the hold, not left at 0 (#5589 item 3)."""
+    assert equal_duration_dialogue(late_audra.project) is not None
+
     PipelineService(late_audra).run(only_step="align_tracks", unattended=True)
 
     artifact = json.loads(
@@ -177,6 +182,8 @@ def test_align_tracks_shifts_a_held_late_track_and_undo_restores(
         "audra": ("bleed_lag", -0.12),
         "lana": ("hold", 0.0),
     }
+    audra = next(p for p in artifact["plans"] if p["track_id"] == "audra")
+    assert "instead of hold: every dialogue stem has the same file duration" in audra["detail"]
     assert bh.geometry(late_audra, "audra") == (0.12, 240.0, 0.0)
     assert bh.geometry(late_audra, "lana") == (0.0, 240.0, 0.0)
 
