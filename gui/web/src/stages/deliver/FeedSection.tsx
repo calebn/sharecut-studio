@@ -381,6 +381,7 @@ export function FeedSection({
           blockOf={blockOf}
           readOnly={isFeedReadOnly(access)}
           inPlace={(fix) => fixShownInPlace(fix, view)}
+          onOpenSource={onOpenSource}
         />
         <div className="fd-foot">
           <p className="fd-file-status">

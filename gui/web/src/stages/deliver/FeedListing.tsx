@@ -3,8 +3,8 @@ import { formatBytes } from "../../models";
 import { PersonAvatar } from "../../system/Person";
 import type { FeedEdit, FeedView } from "../../types/feedView";
 import { Button } from "../../ui";
+import { chapterClock } from "../../utils/chapterRules";
 import { formatDurationLabel } from "../../utils/time";
-import { formatClock } from "./deliverLogic";
 import {
   type EditControls,
   FactView,
@@ -234,10 +234,10 @@ export function FeedListing({ view, edit, onEdit, onOpenSource }: Props) {
               <FactView fact={sections.chapters}>
                 {(chapters) => (
                   <ol className="fd-chapters">
-                    {chapters.map((chapter) => (
-                      <li key={chapter.at}>
+                    {chapters.map((chapter, index) => (
+                      <li key={`${index}:${chapter.at}`}>
                         <span className="fd-time">
-                          {formatClock(chapter.at, true)}
+                          {chapterClock(chapter.at)}
                         </span>
                         {chapter.title}
                       </li>

@@ -20,6 +20,7 @@ from pydantic import AfterValidator, BeforeValidator, StringConstraints, TypeAda
 
 from podcast_mcp.export.names import sanitize_export_stem
 from podcast_mcp.feed import extras
+from podcast_mcp.feed.chapter_checks import CHAPTER_CHECKS
 from podcast_mcp.feed.model import (
     TRANSCRIPT_FORMAT_BY_EXTENSION,
     Art,
@@ -486,17 +487,6 @@ def _long_description(_: Resolution, found: Found) -> Iterable[Finding]:
             severity="warn",
             platform="Apple",
             message="Apple reads at most 4000 bytes of the show description.",
-            fix=None,
-        )
-
-
-def _long_chapter_titles(_: Resolution, found: Found) -> Iterable[Finding]:
-    if any(len(c.title) >= 45 for c in found.value):
-        yield Finding(
-            key="item.chapters",
-            severity="info",
-            platform="Apple",
-            message="Apple suggests chapter titles under 45 characters.",
             fix=None,
         )
 
@@ -1203,7 +1193,7 @@ _CORE_FIELDS: tuple[FieldSpec, ...] = (
         tags=(Tag("podcast:chapters"),),
         derive=_chapters,
         section="chapters",
-        checks=(_long_chapter_titles,),
+        checks=CHAPTER_CHECKS,
     ),
     FieldSpec(
         key="item.transcript",
