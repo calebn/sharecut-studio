@@ -41,7 +41,9 @@ class DoubleTalkConfig:
     retention_span_db: float = 1.0
     min_over_room_db: float = 12.0
     retention_engage_db: float = -4.5
+    retention_engage_percentile: float = 25.0
     retention_min_frames: int = 20
+    retention_min_stage1_db: float = 3.0
     smooth_ms: float = 80.0
     on_threshold: float = 0.55
     off_threshold: float = 0.3
@@ -66,12 +68,14 @@ def retention_evidence(
     """Per-frame [0, 1] own-speech vote from how little Stage 1 removed while the peer talks.
 
     Votes only when Stage 1 visibly worked on this pair: if it skipped the pair, or barely
-    cut it, every frame keeps its level and would read as the victim talking.
+    cut it, every frame keeps its level and would read as the victim talking. The check uses
+    a low percentile, not the median, because when the victim talks over most of the peer's
+    turn the frames Stage 1 left alone are the majority; only the bleed-only tail shows the cut.
     """
     retention_db = np.asarray(v_apply_db, dtype=np.float64) - np.asarray(v_det_db, np.float64)
     observed = retention_db[peer_active]
     if observed.size < cfg.retention_min_frames or (
-        float(np.median(observed)) > cfg.retention_engage_db
+        float(np.percentile(observed, cfg.retention_engage_percentile)) > cfg.retention_engage_db
     ):
         return np.zeros_like(retention_db)
     span = max(cfg.retention_span_db, 0.1)

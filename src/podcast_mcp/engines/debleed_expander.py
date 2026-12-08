@@ -13,7 +13,7 @@ expansion — completely transcript-free and J1 (-12/-24 dB) gain-invariant.
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -287,6 +287,7 @@ def _apply_expander_block(
     pair_lags_ms: Mapping[tuple[str, str], float] | None = None,
     couplings: Mapping[tuple[str, str], PairBleedCoupling] | None = None,
     pair_directions: Mapping[tuple[str, str], PairDirectionAssessment] | None = None,
+    retention_pairs: Collection[tuple[str, str]] | None = None,
 ) -> LagExpanderResult:
     """Run one single-pass lag-compensated expander block using global ``LevelProfile``s."""
     track_ids = list(tracks.keys())
@@ -377,7 +378,8 @@ def _apply_expander_block(
                         prof_map[peer_id],
                         cfg,
                         own_prob,
-                        use_retention=detect_src is not tracks,
+                        use_retention=detect_src is not tracks
+                        and (retention_pairs is None or (victim_id, peer_id) in retention_pairs),
                     ),
                 )
         smoothed_gain = _victim_gain_curve(combined_att_db, own_evidence, cfg)
@@ -402,8 +404,13 @@ def apply_lag_compensated_expander(
     couplings: Mapping[tuple[str, str], PairBleedCoupling] | None = None,
     pair_directions: Mapping[tuple[str, str], PairDirectionAssessment] | None = None,
     config: LagExpanderConfig | None = None,
+    retention_pairs: Collection[tuple[str, str]] | None = None,
 ) -> LagExpanderResult:
-    """Apply lag-compensated cross-track downward expansion across dialogue ``tracks``."""
+    """Apply lag-compensated cross-track downward expansion across dialogue ``tracks``.
+
+    ``retention_pairs`` names the ``(victim, peer)`` pairs Stage 1 actually cut; only those
+    may use Stage 1 retention as double-talk evidence. ``None`` allows every pair.
+    """
     cfg = config or LagExpanderConfig()
     track_ids = list(tracks.keys())
     if len(track_ids) < 2 or sample_rate <= 0:
@@ -440,6 +447,7 @@ def apply_lag_compensated_expander(
             pair_lags_ms=pair_lags_ms,
             couplings=couplings,
             pair_directions=pair_directions,
+            retention_pairs=retention_pairs,
         )
 
     global_dirs = pair_directions

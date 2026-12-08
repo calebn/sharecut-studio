@@ -340,8 +340,10 @@ def _estimate_envelope_coupling(
         )
         best_i = int(near_peak[np.argmin(np.abs(lags[near_peak]))])
     lag_ms = float(lags[best_i]) * _ENV_COUPLE_HOP_SEC * 1000.0
+    # The background is scored unsigned, as before: the sign only picks the peak, and a
+    # signed background would widen its spread and lower z for the same peak.
     excl = abs(lags - lags[best_i]) > 3
-    bg = ncc[excl] if np.any(excl) else ncc
+    bg = np.abs(ncc[excl] if np.any(excl) else ncc)
     bg_std = max(float(np.std(bg)), 1e-4)
     z = (peak - float(np.mean(bg))) / bg_std
     return lag_ms, peak, z
