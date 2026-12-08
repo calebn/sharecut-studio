@@ -2,7 +2,12 @@ import type { SystemIconName } from "../../system/icons";
 import { SystemIcon } from "../../system/SystemIcon";
 import type { Finding, Fix, Severity } from "../../types/feedView";
 import { Button, Pill } from "../../ui";
-import { fixLabel, sortFindings } from "./feedLogic";
+import {
+  findingSource,
+  fixLabel,
+  type SourceOwner,
+  sortFindings,
+} from "./feedLogic";
 
 const GLYPH: Record<Severity, { icon: SystemIconName; word: string }> = {
   blocker: { icon: "octagon-alert", word: "Blocks the feed" },
@@ -19,6 +24,7 @@ type Props = {
   /** A link that can only read shows the findings without buttons. */
   readOnly?: boolean;
   inPlace?: (fix: Fix) => boolean;
+  onOpenSource?: (owner: SourceOwner) => void;
 };
 
 /** Every finding, closed by default: the readiness strip already leads with the first one. */
@@ -29,6 +35,7 @@ export function FeedChecks({
   blockOf,
   readOnly = false,
   inPlace,
+  onOpenSource,
 }: Props) {
   if (findings.length === 0) return null;
   return (
@@ -45,6 +52,10 @@ export function FeedChecks({
             readOnly || (finding.fix && inPlace?.(finding.fix))
               ? null
               : finding.fix;
+          const source =
+            !readOnly && finding.fix === null && onOpenSource
+              ? findingSource(finding)
+              : null;
           return (
             <li
               key={`${finding.key}-${at}`}
@@ -66,6 +77,15 @@ export function FeedChecks({
                   aria-label={`${fixLabel(fix)}: ${finding.message}`}
                 >
                   {fixLabel(fix)}
+                </Button>
+              ) : null}
+              {source && onOpenSource ? (
+                <Button
+                  className="fd-finding-fix"
+                  onClick={() => onOpenSource(source)}
+                  aria-label={`Edit chapters: ${finding.message}`}
+                >
+                  Edit chapters
                 </Button>
               ) : null}
             </li>

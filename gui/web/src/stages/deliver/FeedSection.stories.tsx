@@ -9,6 +9,7 @@ import type { FeedView, WriteRequest } from "../../types/feedView";
 import { FeedSection } from "./FeedSection";
 import {
   AGENT_PIN,
+  CHAPTER_TROUBLE,
   CHECKS,
   CHOOSE_SHOW,
   DRIFTED,
@@ -183,6 +184,28 @@ export const Checks: Story = {
     await userEvent.click(view.getByText("Checks"));
     await expect(view.getAllByText("Apple")).toHaveLength(2);
     await expect(view.getByText("Spotify")).toBeInTheDocument();
+  },
+};
+
+export const ChapterTrouble: Story = {
+  args: { view: CHAPTER_TROUBLE },
+  decorators: [
+    (Story) => (
+      <div style={{ inlineSize: "23.4375rem", maxInlineSize: "100%" }}>
+        <Story />
+      </div>
+    ),
+  ],
+  play: async ({ canvasElement, args }) => {
+    const view = within(canvasElement);
+    await userEvent.click(view.getByText("Checks"));
+    await expect(view.getByText("2 chapters start at 10:00")).toBeVisible();
+    await userEvent.click(
+      view.getByRole("button", {
+        name: "Edit chapters: A chapter at 5:12 has no title",
+      }),
+    );
+    await expect(args.onOpenSource).toHaveBeenCalledWith("chapters");
   },
 };
 

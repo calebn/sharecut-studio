@@ -385,6 +385,36 @@ export const CHECKS: FeedView = feedView({
   ],
 });
 
+export const CHAPTER_TROUBLE: FeedView = feedView({
+  sections: {
+    chapters: derived(
+      [
+        { at: 0, title: "Cold open" },
+        { at: 312, title: "" },
+        { at: 600.1, title: "The old mill" },
+        { at: 600.4, title: "What the river wanted" },
+      ],
+      "4 chapters",
+    ),
+  },
+  extra: [
+    {
+      key: "item.chapters",
+      severity: "warn",
+      platform: null,
+      message: "A chapter at 5:12 has no title",
+      fix: null,
+    },
+    {
+      key: "item.chapters",
+      severity: "warn",
+      platform: null,
+      message: "2 chapters start at 10:00",
+      fix: null,
+    },
+  ],
+});
+
 const FIRST_RUN_ITEM: Scalars = {
   [KEY.intro]: NO_INTRO,
   [KEY.hosting]: NO_HOSTING,

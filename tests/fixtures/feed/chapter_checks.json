@@ -1,0 +1,233 @@
+{
+  "about": "Chapter findings on item.chapters: chapters in, findings out (severity and exact message, in order). Read by tests/test_chapter_checks_golden.py and by gui/web FeedChecks.test.tsx; there is no TypeScript copy of the checks. shiftedFrom lists the times before a cut moved them. The clock is the one in chapter_seconds.json.",
+  "cases": [
+    {
+      "name": "clean",
+      "chapters": [
+        {
+          "at": 0,
+          "title": "Cold open"
+        },
+        {
+          "at": 312.4,
+          "title": "The old mill"
+        }
+      ],
+      "findings": []
+    },
+    {
+      "name": "untitled",
+      "chapters": [
+        {
+          "at": 0,
+          "title": "Cold open"
+        },
+        {
+          "at": 312,
+          "title": ""
+        }
+      ],
+      "findings": [
+        {
+          "severity": "warn",
+          "message": "A chapter at 5:12 has no title"
+        }
+      ]
+    },
+    {
+      "name": "blank whitespace and bom",
+      "chapters": [
+        {
+          "at": 0,
+          "title": "Cold open"
+        },
+        {
+          "at": 60,
+          "title": "  \ufeff"
+        }
+      ],
+      "findings": [
+        {
+          "severity": "warn",
+          "message": "A chapter at 1:00 has no title"
+        }
+      ]
+    },
+    {
+      "name": "blank control character",
+      "chapters": [
+        {
+          "at": 0,
+          "title": "Cold open"
+        },
+        {
+          "at": 60,
+          "title": "\u0001"
+        }
+      ],
+      "findings": [
+        {
+          "severity": "warn",
+          "message": "A chapter at 1:00 has no title"
+        }
+      ]
+    },
+    {
+      "name": "pair",
+      "chapters": [
+        {
+          "at": 12.0,
+          "title": "Intro"
+        },
+        {
+          "at": 12.4,
+          "title": "Mill"
+        }
+      ],
+      "findings": [
+        {
+          "severity": "warn",
+          "message": "2 chapters start at 0:12"
+        }
+      ]
+    },
+    {
+      "name": "triple",
+      "chapters": [
+        {
+          "at": 12.0,
+          "title": "Intro"
+        },
+        {
+          "at": 12.4,
+          "title": "Mill"
+        },
+        {
+          "at": 12.9,
+          "title": "Dam"
+        }
+      ],
+      "findings": [
+        {
+          "severity": "warn",
+          "message": "3 chapters start at 0:12"
+        }
+      ]
+    },
+    {
+      "name": "boundary",
+      "chapters": [
+        {
+          "at": 12.94,
+          "title": "Intro"
+        },
+        {
+          "at": 12.95,
+          "title": "Mill"
+        }
+      ],
+      "findings": []
+    },
+    {
+      "name": "shifted pair",
+      "chapters": [
+        {
+          "at": 10.2,
+          "title": "Intro"
+        },
+        {
+          "at": 10.9,
+          "title": "Mill"
+        }
+      ],
+      "findings": [
+        {
+          "severity": "warn",
+          "message": "2 chapters start at 0:10"
+        }
+      ],
+      "shiftedFrom": [
+        10.5,
+        11.2
+      ]
+    },
+    {
+      "name": "two blanks",
+      "chapters": [
+        {
+          "at": 7.0,
+          "title": ""
+        },
+        {
+          "at": 7.2,
+          "title": ""
+        }
+      ],
+      "findings": [
+        {
+          "severity": "warn",
+          "message": "2 chapters at 0:07 have no title"
+        },
+        {
+          "severity": "warn",
+          "message": "2 chapters start at 0:07"
+        }
+      ]
+    },
+    {
+      "name": "hours",
+      "chapters": [
+        {
+          "at": 3725,
+          "title": "Late"
+        }
+      ],
+      "findings": []
+    },
+    {
+      "name": "hours untitled",
+      "chapters": [
+        {
+          "at": 3725,
+          "title": ""
+        }
+      ],
+      "findings": [
+        {
+          "severity": "warn",
+          "message": "A chapter at 1:02:05 has no title"
+        }
+      ]
+    },
+    {
+      "name": "rollover",
+      "chapters": [
+        {
+          "at": 3599.96,
+          "title": ""
+        }
+      ],
+      "findings": [
+        {
+          "severity": "warn",
+          "message": "A chapter at 1:00:00 has no title"
+        }
+      ]
+    },
+    {
+      "name": "long title",
+      "chapters": [
+        {
+          "at": 0,
+          "title": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        }
+      ],
+      "findings": [
+        {
+          "severity": "info",
+          "message": "Apple suggests chapter titles under 45 characters."
+        }
+      ]
+    }
+  ]
+}

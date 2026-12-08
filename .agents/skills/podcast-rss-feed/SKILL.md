@@ -63,6 +63,8 @@ Do not set `item.notes` to write an intro: that pins the entire notes text and s
 - `input`: a value only the person can give for that key, such as the hosting address. Ask them, then `feed_set`.
 - `command`: a step outside the listing, such as `export_episode`. Run the export (`export_audio_tool`) or tell the person.
 
+A finding on `item.chapters` ("A chapter at 5:12 has no title", "2 chapters start at 0:12") has no fix. Run `list_chapters_tool`, then `update_chapter_tool` at the exact time to retitle or move the chapter to a free second, never into a held one (`chapter_time_taken`). The Edit chapters button in the Studio listing opens the Chapters list and is hidden on read-only links.
+
 A pin with `drifted: true` means the automatic value changed after it was set (for example the chapters changed after the notes were pinned). Ask the person: keep theirs (`feed_set` the same value again) or take the new one (`feed_unset`).
 
 ## Do not edit here

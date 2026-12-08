@@ -226,6 +226,10 @@ export function fixLabel(fix: Fix): string {
   return fieldOf(fix.kind === "input" ? fix.key : fix.edit.key).add;
 }
 
+export function findingSource(finding: Finding): SourceOwner | null {
+  return finding.key === "item.chapters" ? "chapters" : null;
+}
+
 /** The key a fix still needs a value for, so a click opens its editor instead of sending. */
 export function needsInput(fix: Fix): FieldKey | null {
   if (fix.kind === "command" && fix.command === "choose_art")
