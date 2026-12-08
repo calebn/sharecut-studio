@@ -9,6 +9,7 @@ import { createReviewShare } from "./shareNavigation";
 import {
   deliverPage,
   goToStage,
+  openDeliverOutput,
   openHeaderMore,
   openProject,
   openProjectDialog,
@@ -62,6 +63,7 @@ test("phone 390x844: Listen link follows Episode file in the one column", async 
     await page.setViewportSize({ width: 390, height: 844 });
     await openProject(page, projectPath);
     await goToStage(page, "deliver");
+    await openDeliverOutput(page, "Listen link");
     const region = deliverPage(page).getByRole("region", {
       name: "Listen link",
     });
@@ -554,6 +556,7 @@ for (const { cell, theme } of withAppearance(CELLS)) {
         await setRootFontSize(page, LARGE_ROOT_PX);
         await setTheme(page, theme);
         await goToStage(page, "deliver");
+        await openDeliverOutput(page, "Listen link");
         const region = deliverPage(page).getByRole("region", {
           name: "Listen link",
         });
@@ -714,6 +717,7 @@ for (const { cell, theme } of withAppearance(SENTENCE_CELLS)) {
         await setRootFontSize(page, cell.root);
         await setTheme(page, theme);
         await goToStage(page, "deliver");
+        await openDeliverOutput(page, "Listen link");
         const region = deliverPage(page).getByRole("region", {
           name: "Listen link",
         });
@@ -865,6 +869,7 @@ for (const { cell, theme } of withAppearance(CELLS)) {
           await setRootFontSize(page, rootPx);
           await setTheme(page, theme);
           await goToStage(page, "deliver");
+          await openDeliverOutput(page, "Listen link");
           const region = deliverPage(page).getByRole("region", {
             name: "Listen link",
           });
