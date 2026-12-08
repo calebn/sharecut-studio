@@ -431,7 +431,7 @@ Storybook. Shared elements live under `System/<Element>`. Stage compositions liv
 
 **35. Link row**
 - 64 px: Role chip, link in mono truncated in the middle, opened-by avatars, Copy (`copy`; where the system share sheet exists, the Deliver row verb is Share link), More (QR code, pin to version, AI assistants, Replace link, Stop sharing).
-- The link is minted on first Copy (a Deliver Listen link on a share-sheet device mints when it opens). When the clipboard is blocked, the text gets selected and the button reads "Press ⌘C" (on touch, "Select the link, then copy").
+- The link is minted on first Copy, or on Share link, never on open. When the clipboard is blocked, the text gets selected and the button reads "Press ⌘C" (on touch, "Select the link, then copy").
 - The **Invite sheet** is a Sheet of Link rows grouped Review links / Record links / Listen link, opened from the header Invite on every stage.
   - The Record empty tile opens it at Record links.
   - Deliver carries the Listen link row on its Listen link bench.
