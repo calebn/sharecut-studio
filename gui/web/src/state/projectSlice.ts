@@ -8,6 +8,7 @@ import { anchoredPlayheadAfterProject } from "../utils/playheadAnchor";
 import { waveformViewState } from "../utils/waveformViewPref";
 import { sessionSecOf } from "../utils/zoom";
 import { afterCutAfterProject } from "./afterCutSlice";
+import { mixRefreshProjectInitial } from "./mixRefreshSlice";
 import {
   effectiveChosen,
   onProxyPitchStretchAvailabilityChange,
@@ -208,6 +209,7 @@ export const createProjectSlice: StateCreator<
               }),
               ...transportProjectInitial(),
               ...uiProjectInitial(),
+              ...mixRefreshProjectInitial(),
               ...stageProjectInitial(guestMode),
               ...NO_SELECTION,
               chrome: {
