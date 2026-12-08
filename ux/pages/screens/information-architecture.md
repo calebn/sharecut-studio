@@ -25,7 +25,7 @@ flowchart TB
   ST --> review
   ST --> PREP[Prepare: sources, getting ready, cleanup]
   ST --> REC[Record: launcher and live take]
-  ST --> DEL[Deliver: export, Listen link]
+  ST --> DEL[Deliver: outputs list, Export]
   SEL[Selection] --> BS[Bottom sheet: inspector]
 ```
 
@@ -51,7 +51,7 @@ message with the next step. Export the file again if it has gone.
 
 On a phone the Stage bar is the bottom tab bar, Edit shows one of Timeline or Script at a time, and the people slot shows one avatar plus a count. A Commenter or Viewer share link is Review alone, with no Stage bar, and an Editor link has three stages.
 
-On an Editor link, Deliver shows the host's exported files as downloads. The Files
+On an Editor link, Deliver shows Episode file, Chapters, and Show notes and feed (spec; the code shows Files and the feed panel). Episode file shows the host's exported files as downloads. The Files
 section shows when the list is loading and offers Retry if the request fails.
 While Deliver stays open and visible, the list quietly picks up files published
 by the host without a reload.

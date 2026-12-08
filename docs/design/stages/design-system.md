@@ -33,18 +33,28 @@ The rules behind every decision below:
 | Prepare | The Ready list (a Status list) in the center, Sources (Session groups) on the left, "Help the transcriber" on the right | "Prepare audio" is the one filled primary while nothing has run. When done, the Stage hand-off becomes the primary ("Review 14 suggestions") | Name speakers while it runs. Tab moves between Source cards |
 | Edit | Timeline and Script pane, one shared selection | None in chrome. Each selection has its own primary at the trailing end of the Action bar (Cut for words and ranges) | Selecting puts the verbs next to the object |
 | Review | Decision card (center), Review queue (left) | The card's verb (Cut, Shorten, Lower, Resolve, Approve, Replace). Enter | The next undecided item arrives on its own |
-| Deliver | Readiness, then Episode file, Listen link, Chapters, Clips | Export | After export: Reveal or Download, then Copy link |
+| Deliver | A list of outputs (Readiness heads it) and one open output. Order: Episode file, Chapters, Listen link, Show notes and feed, Clips | Export, fixed at the list foot or the phone dock | After export: Reveal in folder or Download all, then Copy link |
 
 ### 1.3 Switching
 
 - **Desktop and tablet:** the Stage bar is a segmented control centered in the App header (it sits to the right of centre only when the header is too tight to keep the project name readable). Click a stage or press Mod+1 to Mod+5. Clicking the active stage scrolls it to the playhead.
-- **Phone:** the Stage bar is the bottom tab bar (56 px plus the safe area). The phone does not swap it for a toolbar: free switching (Caleb 22:25Z) beats the Photos-style toolbar swap. On a host or Editor phone, the header's Stage menu replaces it on a short frame (spec-edit.md, SCR-PHONE-TIMELINE). Links with one stage and Record guests have no tab bar. The menu lists the same stages in the same order, with the same role gate and badges.
+- **Phone:** the Stage bar is the bottom tab bar (56 px plus the safe area). The phone does not swap it for a toolbar: free switching beats the Photos-style toolbar swap. On a host or Editor phone, the header's Stage menu replaces it on a short frame (spec-edit.md, SCR-PHONE-TIMELINE). Links with one stage and Record guests have no tab bar. The menu lists the same stages in the same order, with the same role gate and badges. Tapping the active Deliver tab returns to its list of outputs.
+- **Shell history (phone) (NEW).** A new hook, `stage/frame/useShellHistory`, lets the system back gesture close an in-stage page. Today the app has no history entries of its own, and only the desktop helpers call `replaceState`. The contract:
+  - Opening an in-stage page pushes one entry with `history.state = {sharecut:"deliver-page", output, from}`. The URL does not change, and never holds a project path, a token or a hash.
+  - A popstate that carries the marker does exactly what the visible back control does.
+  - If an open Sheet, popover or clip trim has its own dismissal (4.8a), back closes that first.
+  - Every other exit consumes the entry with `history.back()` and ignores the popstate that follows: the on-screen back, tapping the active tab, a stage or project switch, and close. There are no orphan entries.
+  - Back is never intercepted at the list, so nothing traps. The stack is at most two deep (the feed, then Chapters through "Edit chapters").
+  - Desktop bench switches never touch history.
+  - The existing `replaceState` callers must keep `history.state`.
+  - The native iPhone shell routes the edge swipe to `history.back()`.
 - **Deep links between stages** (each lands with the object selected):
   - E or the Edit-stage icon on a Decision card opens Edit, zoomed to that item.
   - Each fix button on a Readiness row opens that item in its stage.
   - "Go to Record" on a recording band.
   - The Record verb on an Edit selection opens Record with the target set to Replace.
   - The Stage hand-off button (Mod+Enter).
+  - **Deliver deep links.** `deliver/<output>[/<item>]` opens Deliver on one output. SCR-DELIVER owns the ids, items, chip, fallbacks and Palette entries. On phone the page bar's back label names the origin ("‹ Edit").
 - **Nothing locks.** Review with no items shows its empty Cover. Deliver with open items still exports. Edit with no audio shows Start tiles.
 - **Badges** (one glyph set, section 4.6), on the Stage bar segment or tab:
   - Record: a count of people waiting, a live red dot and take clock, "Paused", a saving ring, or an amber dot for an alert.
@@ -53,9 +63,9 @@ The rules behind every decision below:
   - Deliver: a check when a current export exists, or an amber dot when the export is older than the latest edit.
 - **Guests:**
   - Review-link Viewer and Commenter: Review only, with no Stage bar.
-  - Review-link Editor: Edit and Review.
+  - Review-link Editor: Edit, Review and Deliver. Deliver shows Episode file, Chapters and Show notes and feed, by what the role may do. Listen link and Clips are absent, not disabled.
   - Record-link guest and producer: the Room only, with no Stage bar.
-  - Prepare, Record (as host) and Deliver are host-only, because they touch the host's computer (models, files, the room).
+  - Prepare and Record (as host) are host-only, because they touch the host's computer (models, files, the room). Deliver's Listen link and Clips are host-only for the same reason.
 
 ### 1.4 What persists across stages
 
@@ -64,10 +74,13 @@ The rules behind every decision below:
 | Playhead | One per window, shared by every stage. Switching never moves it. Record has no playback, but the position is kept |
 | Selection | One selection model. The selected object travels: a suggestion selected in Review is selected in Edit, and a comment opened in Edit is the current item in Review. A selection the target stage can't show (a clip, in Deliver) is kept, not shown, and comes back when you return |
 | Player bar | On every stage except Record. In Record, the Record dock takes its place (no playback while people are on mics). Takes are heard from the Takes rows |
-| Undo history | One stack for the project across all stages. Undo in Deliver can undo a cut made in Edit, and the toast says what it undid |
+| Undo history | One stack for the project across all stages. Undo in Deliver can undo a cut made in Edit, and the toast says what it undid. Removing a Deliver chapter is a history step too (NEW; today it restores locally) |
 | Live take | Keeps recording on any stage. The Record badge shows the clock |
 | Zoom and scroll | Kept per stage |
 | Drafts | Composer drafts are kept per anchor. A Fix text field in progress commits when you leave |
+| Deliver open output | Per project and per device, in localStorage (`sharecut.deliverOutput:<projectPath>`), never for a share key, never in the document (NEW). The open order is in SCR-DELIVER, Memory |
+| Bench scroll and disclosures | Per output, in memory |
+| Skip for this episode | The episode document (NEW), so collaborators and agents see it. It is project data, unlike the open output |
 | Open sheets | Close on switch, since a sheet belongs to its surface. Sheets re-open from the selection |
 
 ### 1.5 Recording sessions (first versus later)
@@ -328,9 +341,9 @@ Storybook. Shared elements live under `System/<Element>`. Stage compositions liv
 **26. Status row.** One line about a state someone may need to act on, or a task that is running.
 - Anatomy: status glyph (4.6), plain title, a detail with numbers, a 4 px progress bar while running, at most one action (Fix, Get with size, Try again, Cancel, Retry), and an optional Details disclosure. Rows can expand to child rows.
 - Densities: 48 (lists), 44 (alert), 32 (inline in a region header).
-- **Status list** is a container of Status rows: Readiness, Ready list, Takes.
+- **Status list** is a container of Status rows: Readiness, Ready list, Takes, the Deliver output list and the Episode file manifest.
 - **Alert slot** is one 44 px slot under the App header on every stage. It shows the highest-priority row with "+N" for the rest. Record keeps its own priority table: mic lost, no audio, storage, saving failed, host offline, monitor failed, clipping.
-- Used: the Readiness check, the Prepare Ready list, Model gates (DLG-MODEL-GATE, DLG-WHISPER), Setup card, SCR-SETUP-*, the Review Checks group, the Join sheet rows (name, mic, headphones), CMP-REC-NOTICES, CMP-REC-UPLOAD, CMP-REC-HOSTROSTER, CMP-REC-CLIPPING (take detail), Takes rows, the CMP-PIPELINE-CHIP popover, Script "Transcript out of date".
+- Used: the Readiness check, the Prepare Ready list, the Deliver output list and manifest, Model gates (DLG-MODEL-GATE, DLG-WHISPER), Setup card, SCR-SETUP-*, the Review Checks group, the Join sheet rows (name, mic, headphones), CMP-REC-NOTICES, CMP-REC-UPLOAD, CMP-REC-HOSTROSTER, CMP-REC-CLIPPING (take detail), Takes rows, the CMP-PIPELINE-CHIP popover, Script "Transcript out of date".
 - Replaces: Job row, Check row, Model need row, Readiness check list (rdp); Room alert, Takes tray (record); Script header notice (edit).
 - Story: `System/StatusRow`: Queued, Running, Done, NeedsYou, Failed, NeedsModel, Expandable, Alert, Inline; `System/StatusList`; `System/AlertSlot`.
 
@@ -400,7 +413,7 @@ Storybook. Shared elements live under `System/<Element>`. Stage compositions liv
 - The link is minted on first Copy. When the clipboard is blocked, the text gets selected and the button reads "Press ⌘C".
 - The **Invite sheet** is a Sheet of Link rows grouped Review links / Record links / Listen link, opened from the header Invite on every stage.
   - The Record empty tile opens it at Record links.
-  - Deliver embeds the Listen link row in place.
+  - Deliver carries the Listen link row on its Listen link bench.
 - Used: DLG-SHARE, DLG-SHARE-CREATED, MENU-PEOPLE invite, INT-REC-INVITE, the Deliver listen link.
 - Replaces: Link row (rdp), Invite popover (edit), Invite tile popover (record).
 - Story: `System/LinkRow`, `Stages/Frame/InviteSheet`.
@@ -461,7 +474,7 @@ Storybook. Shared elements live under `System/<Element>`. Stage compositions liv
 - The next stage's icon, a label with the reason ("Review 14 suggestions"), and `arrow-right`. Mod+Enter.
 - Placement: desktop bottom-right of the stage content; phone directly above the Player bar.
 - It is secondary weight until the stage's own work is done, then it becomes the primary, unless the stage already has its own primary (Deliver's Export).
-- It appears in Record (after save), Prepare, Review (empty) and Deliver (when items are open). It never appears in Edit, where the Review badge does that job and the corner is the zoom cluster.
+- It appears in Record (after save), Prepare and Review (empty). It never appears in Deliver, where a Readiness Fix button does the job, or in Edit, where the Review badge does that job and the corner is the zoom cluster.
 - Used: SCR-PREPARE, SCR-REVIEW, SCR-DELIVER, the Session group footer.
 - Story: `System/StageHandoff`.
 
@@ -502,7 +515,7 @@ Decision (owner): `SystemIcon` stroke 2.1. Lucide draws on a 24 grid, so the 1.7
 | Shorten | `fold-horizontal` | Enter (primary) | Swipe right | Pause suggestions |
 | Lower | `volume-1` | Enter (primary) | Swipe right | Sound suggestions |
 | Replace / Insert | `replace` / `between-horizontal-start` | Enter (primary) | Swipe right | Pickup and session suggestions in Review and Edit |
-| Approve | `check` (word "Looks right" or "Use clip") | Enter (primary) | Swipe right | Check rows (align move, unsure word, transcript check), clip ideas in Deliver |
+| Approve | `check` (word "Looks right" or "Use clip"; "Use clip" is the verb on the Clips bench) | Enter (primary) | Swipe right | Check rows (align move, unsure word, transcript check), clip ideas in Deliver |
 | Resolve | `message-square-check` | Enter (primary on a comment) | Swipe right | Decision card (comment), queue rows |
 | Later | `chevron-down` | ↓ (moves on without deciding) | Swipe up | Decision card, Review dock |
 | Next / Previous of the same kind | none | Tab / Shift+Tab (↓/↑ in the queue) | Swipe up / down on the card | Review queue, Edit after a cut (next occurrence), Fix text (next unsure word) |
@@ -520,10 +533,10 @@ Decision (owner): `SystemIcon` stroke 2.1. Lucide draws on a 24 grid, so the 1.7
 | Stop take | `square` | none (hold R stops a live take) | Tap | Record dock (host, paused take) |
 | Invite | `user-plus` | none (Commands and shortcuts) | Tap | App header (every stage), empty Person tile, Deliver |
 | Copy link | `copy` (phone: share sheet) | none | Tap | Link row |
-| Export | `download` | Mod+E (with one range selected: opens Deliver with Bounce focused and the range filled in) | Tap | Deliver primary, Action bar on a range |
+| Export | `download` | Mod+E (with one range selected: exports that range in place; with nothing selected: exports the deliverables from anywhere in Deliver) | Tap | Deliver primary, Action bar on a range |
 | Import | `file-plus` | Mod+I; drop files anywhere | Tap Start tile | Start tiles, Prepare, Edit "+" |
 | Undo / Redo | `undo-2` / `redo-2` | Mod+Z / Mod+Shift+Z | Two-finger tap / three-finger swipe; long-press Undo = History | App header, every toast |
-| Add chapter | `flag` | Shift+C | Double-tap the marker lane | Playhead menu, phone dock, Deliver Chapters |
+| Add chapter | `flag` | Shift+C (in Deliver it also opens the Chapters bench) | Double-tap the marker lane | Playhead menu, phone dock, Deliver Chapters bench |
 | Find in transcript | `text-search` | Mod+F | Tap | Script header |
 | Commands and shortcuts | `search` | / or ? | Tap | App header |
 | Propose (find suggestions, clips) | `wand-sparkles` | none | Tap | Review queue header, Deliver Clips, Prepare |
@@ -555,13 +568,16 @@ Keys that browsers reserve are never used: Mod+N, Mod+T, Mod+W, Mod+R, Mod+D. F6
 | Alert slot | Under the header, 0 or 44 | Under the header, 0 or 44 |
 | Stage content | Fills | Fills |
 | List rail (navigation lists: Review queue, Prepare Sources) | Left, 360 | Becomes a Sheet |
+| Output list (Deliver) | Left, `clamp(17.5rem, 32cqi, 22.5rem)`, list foot pinned | The page itself. An output pushes as a page with a 44 px bar, not a Sheet |
 | Companion rail (Record Comments/Takes, Prepare "Help the transcriber") | Right, 360 | Becomes a Sheet with a peek |
 | Script pane | Right split pane, 400 default (320 to 640), 480 at 1920. Stacked 50/50 on tablet portrait | Its own surface (segmented switch) |
 | Action bar | Floating by the selection | Dock, 64, above the Player; the Tools sheet on a short frame |
 | Player bar / Record dock | Bottom, 56 / 80 | 56 / 80, above the tab bar (at the bottom on a short frame) |
 | Stage bar | Header center | Bottom tab bar, 56 + safe area; the header's Stage menu on a short frame |
 
-Phone bottom chrome is at most 176 px plus the safe area (dock 64, Player 56, tabs 56), and the on-screen keyboard hides all three. A short frame draws neither the dock nor the tabs and keeps the Player as one 2.75 rem row (44 px at default text), and on Edit draws no Edit sub-bar (spec-edit.md, SCR-PHONE-TIMELINE). Record guests have no tab bar.
+Phone bottom chrome is at most 176 px plus the safe area (dock 64, Player 56, tabs 56), and the on-screen keyboard hides all three. Deliver's two-slot dock replaces the Action bar dock (Deliver has none) within the 176 px budget. A short frame draws neither the dock nor the tabs and keeps the Player as one 2.75 rem row (44 px at default text), and on Edit draws no Edit sub-bar (spec-edit.md, SCR-PHONE-TIMELINE). Record guests have no tab bar.
+
+**R-short: Deliver floor (NEW).** The Player is never hidden, on Deliver or on any stage. Deliver has its own body floor `--deliver-list-min` (20rem) in `useShortFrame`, beside `--prepare-list-min`, and the Deliver dock counts as chrome in the measurement. On a short frame Deliver folds like every stage: the tabs become the Stage menu and the Player becomes one 2.75 rem row.
 
 The Script measure caps at 68 characters in Script focus (Shift+T). Side by side at 400 px it holds about 44 characters. spec-edit claimed 68 at 400 px, which is not possible at 16 px type, so the claim is dropped.
 
@@ -572,7 +588,7 @@ A 4 px grid. Use 4, 8, 12, 16, 24, 32, 48 only.
 - 16 between groups, and the phone side gutter.
 - 24 between sections, and the desktop gutter.
 - 48 above page titles on Home and Deliver.
-- Content max widths: 1040 (Home, Deliver), 760 (Decision card, guest center column).
+- Content max widths: 1040 (Home), 65rem (Deliver), 760 (Decision card, guest center column).
 
 ### 4.3 Sheet detents (phone)
 
@@ -624,6 +640,7 @@ The same glyphs are used in Status rows, badges, the Save indicator, tiles and p
 - Record red appears only on things that record.
 - Danger red appears only on failures and on the confirm button of something Undo can't reverse.
 - The Stage hand-off is secondary until the stage's work is done. On Prepare, the Prepare audio action is the primary until then.
+- Deliver: Export (or its done, stale or failed state) is the only fill. Row verbs and dock verbs are outlined or text.
 - Edit's chrome has no primary. A selection's primary sits at the trailing end of its Action bar.
 
 ### 4.8 How selection looks everywhere
@@ -631,7 +648,7 @@ The same glyphs are used in Status rows, badges, the Save indicator, tiles and p
 | What | Look |
 |---|---|
 | Selected object (clip, seam, marker, tile, card) | 2 px accent outline, handles visible |
-| Selected span (words, range, queue row, list row) | accent-subtle fill (about 12 %) with 2 px accent edges (rows: a left edge) |
+| Selected span (words, range, queue row, list row) | accent-subtle fill (about 12 %) with 2 px accent edges (rows: a left edge). Deliver's rail rows use this look. Next is a Status pill, not a selection |
 | Current Review item | the same as a selected row; the Overview tick is accented |
 | Multi-select | the same per item, and the count leads the Action bar |
 | Remote person's selection | 1 px outline in their colour, no fill |
@@ -662,6 +679,7 @@ One rule, so the same job never has two labels. Escape, an outside tap and a pho
 | Saves as you go (sheets, the Inspector, popovers a person edits in) | **Done**, a labelled button at the trailing edge of the header. A desktop card or popover may also keep a Close X beside it; a phone sheet and the full-screen Inspector show Done alone | Same as Done. Nothing is lost, so there is never a confirm |
 | Needs confirming (Rename project, Delete clip, any Ask) | **Cancel** plus the verb ("Rename", "Delete clip"). To keep something that exists, the keep button ("Keep link") is the Cancel. No X | Same as Cancel |
 | Nothing is edited (hints, cards, read-only popovers, the Find bar) | A Close X named **Close**, or **Dismiss** for a hint or card | Same as the X. A hint also closes when its anchor is used |
+| An in-stage page on phone (Deliver output page) | The on-screen back ("‹ Deliver") | The system back pops the page, after closing any surface above it that has its own dismissal |
 | A running job | **Cancel <the thing>** ("Cancel splitting"), never a bare Cancel. An icon-only control carries that name | n/a |
 
 Done is the default label. A descriptive word for the same job beats it ("Done trimming"). Never "Save", because nothing is saved on press. The speaker popover has Done and no Save.
@@ -687,7 +705,7 @@ Every place the specs disagreed or collided with each other or with themselves. 
 | K9 | R: D has reply, R has record start, D has Home ⌘R | R is Record everywhere. Reply is C | Recording is the higher-consequence verb and owns its letter |
 | K10 | ⌘⇧C copy listen link (D) | Dropped (Commands and shortcuts only) | Shift+C is Add chapter. The action is rare |
 | K11 | ⌘N new, ⌘O open (E); ⌘N import, ⌘R record, ⌘O open other, ⌘⇧O Home (D) | Mod+O goes to Home from anywhere (and on Home it opens Open other…). Mod+I imports. R records on Home. Enter opens the focused card. No Mod+N | Browsers reserve Mod+N and Mod+R. Mod+I is already Import in D's Prepare |
-| K12 | Mod+Shift+E (E) versus ⌘E (D) for export | Mod+E | One key. With one range selected it opens Deliver with Bounce focused and that range filled in (a selection that is not exactly one range is refused with a reason); with nothing selected it exports the deliverables |
+| K12 | Mod+Shift+E (E) versus ⌘E (D) for export | Mod+E | One key. With one range selected it exports that range in place (a selection that is not exactly one range is refused with a reason); with nothing selected it exports the deliverables, from anywhere in Deliver |
 | K13 | ? as Help on Home (D) versus the palette (E) | ? opens Commands and shortcuts, which holds a Help group | One discovery surface |
 | K14 | G R chords (R) | Dropped | No other spec uses chords |
 | K15 | Mod+B force mix refresh (E) | Commands and shortcuts only | The mix refreshes on its own |
@@ -730,9 +748,9 @@ Every place the specs disagreed or collided with each other or with themselves. 
 | L8 | Toast 5 s (E) versus 6 s (D) versus 10 s (R, End room, End session) | 6 s, and 10 s for session-level undo | Enough to reach Undo. The long form only where the server's window applies |
 | L9 | Stop sharing as an inline confirm (D) versus End session as an undo toast (R) | Both undo toasts (10 s). The server keeps the token restorable for 10 s. Confirm in place only for Remove person from the room. The host header's End room asks first, in the app's confirm dialog, only because it also stops and saves a running take; its end is still an undo toast. ⋯ End session was later retired (#4660); the header End room carries its undo toast | Confirm only when Undo is impossible (rubric), or when the action first stops a running take |
 | L10 | Home: a New sheet with Record and Import (R) versus Start tiles on Home (D) | Start tiles on Home. No New sheet. Name and folder default | One click fewer. D removed the create form |
-| L11 | Invites: header Invite (E), Review header Invite (D), Invite tiles (R), Deliver share card (E, D) | One Invite sheet of Link rows, from the header on every stage. The empty Person tile opens it at Record links. Deliver embeds the Listen row | One sharing object. D's Q4 is answered |
+| L11 | Invites: header Invite (E), Review header Invite (D), Invite tiles (R), Deliver share card (E, D) | One Invite sheet of Link rows, from the header on every stage. The empty Person tile opens it at Record links. Deliver carries the Listen link as an output | One sharing object. D's Q4 is answered |
 | L12 | Commenter guest: Edit in suggest mode (E) versus Review only with "Suggest a cut" (D) | Review only. The Commenter's Cut verb makes a Suggestion. No separate "Suggest cut" verb | Same verb, result by role |
-| L13 | Editor guest: Prepare, Edit and Review (E) versus Edit and Review (D) | Edit and Review | Prepare touches the host's models and files |
+| L13 | Editor guest: Prepare, Edit and Review (E) versus Edit and Review (D) | Edit, Review and Deliver | Prepare touches the host's models and files. The code and the server already give an Editor Deliver |
 | L14 | Guest header at 56 (D) | The 48 px App header with a two-line title | One header |
 | L15 | Deliver badge: check when Readiness passes (E) versus check when a current export exists, amber when stale (D) | D | Delivered is the fact the badge reports |
 | L16 | Review badge: suggestions and comments (E) versus all undecided (D) | All undecided, checks included | Matches the queue count |

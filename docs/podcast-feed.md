@@ -19,7 +19,7 @@ Each row of the field registry (`src/podcast_mcp/feed/fields.py`, `FIELDS`) reso
 
 `resolve(inputs, pins)` is pure and returns the whole `FeedView`; `render(view)` turns it into XML. `FeedService` (`services/document/feed.py`) gathers the inputs and is the only thing an adapter calls.
 
-The view's JSON is the contract the Deliver section reads (`gui/web/src/types/feedView.ts`). `tests/fixtures/feed/feed_golden.json` holds the shared `(view, fix) -> view` cases. vitest passes them through the web fixture server and `tests/test_feed_golden.py` passes the same cases through `resolve` and `render`, so the two cannot drift.
+The view's JSON is the contract the Show notes and feed bench reads (`gui/web/src/types/feedView.ts`). `tests/fixtures/feed/feed_golden.json` holds the shared `(view, fix) -> view` cases. vitest passes them through the web fixture server and `tests/test_feed_golden.py` passes the same cases through `resolve` and `render`, so the two cannot drift.
 
 ## Pins and drift
 
