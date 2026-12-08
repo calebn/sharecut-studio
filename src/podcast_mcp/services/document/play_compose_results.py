@@ -477,6 +477,7 @@ class AuditionComparisonSide(TypedDict):
     word_timeline: AuditionWordTimelineWire
     visuals: list[AuditionVisualWire]
     combined_waveform: NotRequired[CombinedWaveform]
+    join_continuity: NotRequired[list[AuditionJoinContinuityWire]]
 
 
 class AuditionComparison(TypedDict):

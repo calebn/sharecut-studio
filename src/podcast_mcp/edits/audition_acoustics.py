@@ -16,6 +16,7 @@ from podcast_mcp.edits.audio_cache import (
     source_gate_fill_path,
     track_level_profile,
 )
+from podcast_mcp.edits.audition_timeline import word_boundary_pieces
 from podcast_mcp.edits.join_continuity import (
     JoinContinuityConfig,
     _assess_existing_join,
@@ -28,14 +29,13 @@ from podcast_mcp.engines.align import read_open_wav_mono_window
 from podcast_mcp.engines.clips_ops import clips_for_track
 from podcast_mcp.engines.level_profile import LevelProfile
 from podcast_mcp.engines.ranges import SPAN_EPS_S
-from podcast_mcp.engines.session_timeline import SessionTimeline
+from podcast_mcp.engines.session_timeline import SessionTimeline, clip_source_to_timeline_shift
 from podcast_mcp.engines.stem_activity import SpeechActivity
 from podcast_mcp.models import EpisodeProject
-from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.coded_error import CodedKeyError, CodedValueError
 from podcast_mcp.util.dsp import DIGITAL_SILENCE_DB, frame_rms_db, rms_db
 from podcast_mcp.util.process import SubprocessError
-from podcast_mcp.util.timebase import TimelineSec
-from podcast_mcp.util.tracks import track_audio_path
+from podcast_mcp.util.tracks import recording_audio_path, track_audio_path
 from podcast_mcp.util.wav import open_wav
 
 log = logging.getLogger(__name__)
@@ -45,8 +45,17 @@ CONTOUR_FALLBACK_STEP_SEC = 0.1
 MAX_CONTOUR_BUCKETS = 600
 MAX_ACOUSTICS_WINDOW_SEC = 60.0
 _JOIN_GAP_SKIP_PREFIX = "timeline window is not a single source span"
+_SPEECH_CROSSING_REASON = "voiced speech cut through this join (see speech); never a pass"
 
-_AUDIO_READ_ERRORS = (OSError, CodedValueError, ValueError, wave.Error, EOFError, SubprocessError)
+_AUDIO_READ_ERRORS = (
+    OSError,
+    CodedKeyError,
+    CodedValueError,
+    ValueError,
+    wave.Error,
+    EOFError,
+    SubprocessError,
+)
 
 
 def _finite_round(value: Any, digits: int = 2) -> float | None:
@@ -118,41 +127,48 @@ def _read_placed_source_window(
     timeline_start: float,
     timeline_end: float,
 ) -> tuple[np.ndarray, int] | None:
+    """Project all overlapping placed clip pieces onto one zero-filled timeline-clock buffer."""
     span = timeline_end - timeline_start
     if span <= 0.0 or span > MAX_ACOUSTICS_WINDOW_SEC:
         return None
-    source_spans = timeline.map_timeline_span(
-        track_id, TimelineSec(timeline_start), TimelineSec(timeline_end)
-    )
-    if not source_spans:
-        return None
-    try:
-        audio_path = track_audio_path(project, track_id)
-    except _AUDIO_READ_ERRORS:
-        return None
-    if not audio_path.exists() or audio_path.suffix.lower() != ".wav":
-        return None
-    try:
-        with open_wav(audio_path) as wf:
-            sr = wf.getframerate()
-            if sr <= 0:
-                return None
-            chunks: list[np.ndarray] = []
-            for src_start, src_end in source_spans:
-                dur = float(src_end) - float(src_start)
-                if dur <= 0.0:
+    sr = WAVEFORM_SAMPLE_RATE
+    total_frames = max(1, round(span * sr))
+    buf = np.zeros(total_frames, dtype=np.float64)
+    any_audio = False
+    for source_id, piece in word_boundary_pieces(project, timeline, track_id):
+        tl_a = max(timeline_start, float(piece.timeline_start))
+        tl_b = min(timeline_end, float(piece.timeline_end))
+        dur = tl_b - tl_a
+        if dur <= SPAN_EPS_S:
+            continue
+        try:
+            audio_path = recording_audio_path(project, track_id, source_id, from_project=True)
+        except _AUDIO_READ_ERRORS:
+            continue
+        if not audio_path.exists() or audio_path.suffix.lower() != ".wav":
+            continue
+        shift = clip_source_to_timeline_shift(piece)
+        src_start = max(0.0, tl_a - shift)
+        try:
+            with open_wav(audio_path) as wf:
+                if wf.getframerate() <= 0:
                     continue
                 seg, _ = read_open_wav_mono_window(
-                    wf, start_sec=float(src_start), duration_sec=dur, out_rate=sr
+                    wf, start_sec=src_start, duration_sec=dur, out_rate=sr
                 )
-                if seg.size:
-                    chunks.append(seg)
-    except _AUDIO_READ_ERRORS:
-        log.debug("Source window read failed for track %s", track_id, exc_info=True)
-        return None
-    if not chunks:
-        return None
-    return np.concatenate(chunks), sr
+        except _AUDIO_READ_ERRORS:
+            log.debug(
+                "Source window read failed for track %s (%s)", track_id, source_id, exc_info=True
+            )
+            continue
+        if seg.size == 0:
+            continue
+        dst_start = max(0, round((tl_a - timeline_start) * sr))
+        dst_end = min(total_frames, dst_start + seg.size)
+        if dst_end > dst_start:
+            buf[dst_start:dst_end] = seg[: dst_end - dst_start]
+            any_audio = True
+    return (buf, sr) if any_audio else None
 
 
 def _contour_from_samples(
@@ -250,6 +266,19 @@ def _compact_track_acoustics(
     return acoustics
 
 
+def _speech_crossing_joins(hypotheses: Sequence[Mapping[str, Any]]) -> list[tuple[str, float]]:
+    out: list[tuple[str, float]] = []
+    for hyp in hypotheses:
+        if hyp.get("code") != "speech_crosses_cut":
+            continue
+        ev = hyp.get("evidence") or {}
+        tid = ev.get("track_id")
+        jsec = ev.get("join_timeline_sec")
+        if isinstance(tid, str) and isinstance(jsec, (int, float)):
+            out.append((tid, float(jsec)))
+    return out
+
+
 def _window_join_continuity(
     project: EpisodeProject,
     timeline: SessionTimeline,
@@ -257,6 +286,7 @@ def _window_join_continuity(
     timeline_start: float,
     timeline_end: float,
     *,
+    speech_joins: Sequence[tuple[str, float]],
     defaults: EffectiveConfig,
 ) -> list[dict[str, Any]]:
     cfg = JoinContinuityConfig.from_defaults(defaults)
@@ -306,6 +336,15 @@ def _window_join_continuity(
                         resolved=info,
                         click_score=click_score,
                     )
+                    verdict = rep.verdict
+                    reasons = list(rep.reasons)
+                    has_speech_crossing = any(
+                        s_tid == tid and abs(s_sec - join_t) <= 1e-6
+                        for s_tid, s_sec in speech_joins
+                    )
+                    if has_speech_crossing and verdict == "pass":
+                        verdict = "review"
+                        reasons.append(_SPEECH_CROSSING_REASON)
                     gate_fill_active = (
                         source_gate_fill_path(project, tid, info.left_source_id) is not None
                         or source_gate_fill_path(project, tid, info.right_source_id) is not None
@@ -313,10 +352,10 @@ def _window_join_continuity(
                     row: dict[str, Any] = {
                         "track_id": tid,
                         "join_sec": round(join_t, 4),
-                        "verdict": rep.verdict,
+                        "verdict": verdict,
                         "risk": round(rep.risk, 4),
                         "invisibility": round(rep.invisibility, 4),
-                        "reasons": list(rep.reasons),
+                        "reasons": reasons,
                         "join_in_mode": info.blend.join_in_mode,
                         "fade_out_ms": round(info.blend.fade_out_ms, 2),
                         "fade_in_ms": round(info.blend.fade_in_ms, 2),
@@ -406,6 +445,7 @@ def attach_audition_acoustics(
             track_ids,
             timeline_start,
             timeline_end,
+            speech_joins=_speech_crossing_joins(out.get("hypotheses") or ()),
             defaults=defaults,
         )
 
