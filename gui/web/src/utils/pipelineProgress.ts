@@ -86,17 +86,18 @@ export function pipelineStateSentence(
 
 const RUNNING_STEP = /^Running (\w+)$/;
 const COMPLETED_STEP = /^Completed \w+(:|$)/;
+const RENDERING_STEMS = /^Rendering ([1-9]\d*) stems…$/;
 
-/**
- * A running or finished pipeline job's message without the engine's step ids
- * and summaries: "Running <id>" becomes the row's activity or nothing, and
- * "Completed <id>" with or without a summary goes. Other jobs and messages are unchanged.
- */
 function plainJobMessage(
   job: Pick<PipelineJobSnapshot, "kind" | "status" | "skip_steps">,
   message: string,
 ): string {
   if (!isPipelineKindJob(job) || job.status === "error") return message;
+  const rendering = job.status === "running" && RENDERING_STEMS.exec(message);
+  if (rendering) {
+    const count = rendering[1];
+    return `Rendering audio for ${count} ${count === "1" ? "track" : "tracks"}`;
+  }
   const running = RUNNING_STEP.exec(message);
   if (running) return stepActivity(running[1]!, job.skip_steps) ?? "";
   return COMPLETED_STEP.test(message) ? "" : message;

@@ -257,6 +257,77 @@ for (const skipAlign of [false, true]) {
   });
 }
 
+for (const [message, status] of [
+  ["Rendering 1 stems…", "Rendering audio for 1 track"],
+  ["Rendering 2 stems…", "Rendering audio for 2 tracks"],
+  ["Running render_dialogue_stems", "Lining up tracks"],
+]) {
+  test(`Prepare: render progress announces ${status}`, async ({ page }) => {
+    await mockBootstrap(page, {
+      rows: ROWS.map((model) => ({ ...model, state: "installed" })),
+    });
+    const job: PipelineJobSnapshot = {
+      id: "render-audio-progress",
+      project_path: e2eProjectPath,
+      from_step: "transcribe_tracks",
+      only_step: null,
+      kind: "pipeline",
+      status: "running",
+      current: 3,
+      total: 8,
+      message,
+      error: null,
+      elapsed_sec: 3,
+      skip_steps: [],
+      steps: [
+        {
+          name: "transcribe_tracks",
+          status: "ok",
+          elapsed_sec: 1,
+          error: null,
+          summary: "2 processed, 0 reused, 66 words",
+        },
+        {
+          name: "align_tracks",
+          status: "ok",
+          elapsed_sec: 1,
+          error: null,
+          summary: "2 aligned",
+        },
+        {
+          name: "render_dialogue_stems",
+          status: "running",
+          elapsed_sec: 1,
+          error: null,
+        },
+      ],
+    };
+    await page.route("**/api/pipeline/status", (route) =>
+      route.fulfill({
+        json: { running: true, job, jobs: [job], running_count: 1 },
+      }),
+    );
+    await page.route("**/api/pipeline/run", (route) =>
+      route.fulfill({
+        status: 409,
+        json: { detail: "A pipeline job is already running" },
+      }),
+    );
+    await openProject(page, e2eProjectPath, { stage: "prepare" });
+    const alignment = page
+      .getByRole("list", { name: "Getting ready" })
+      .getByRole("listitem")
+      .filter({ has: page.getByText("Line up tracks", { exact: true }) });
+    await expect(alignment).toContainText("Running");
+    await expect(alignment).toContainText("Lining up tracks");
+    await expect(
+      page.locator("[aria-live=polite]").filter({
+        hasText: `Pipeline is running. ${status}`,
+      }),
+    ).toHaveCount(1);
+  });
+}
+
 test("Prepare: Hear starts and stops a source preview", async ({ page }) => {
   await openProject(page, e2eProjectPath, { stage: "prepare" });
   const hear = page
