@@ -230,3 +230,85 @@ def test_a_noise_gated_track_keeps_its_evidence_in_range() -> None:
     tracks["guest"] = gated
     guest, _ = _classify(tracks)
     assert guest.peer_level_db is not None and guest.peer_level_db > -80.0
+
+
+_LONG = round(60.0 * SR)
+
+
+def _long_call(
+    guest_turns: tuple[tuple[float, float], ...],
+) -> tuple[np.ndarray, np.ndarray, float]:
+    """A minute of conversation: the host's phrase six times, the guest's at ``(at, sec)``."""
+    ref = load_mono_window(
+        ALIGNED_DIR / "raw" / "reference.wav", start_sec=0.0, duration_sec=30.0, sample_rate=SR
+    )
+    gst = load_mono_window(
+        ALIGNED_DIR / "raw" / "guest.wav", start_sec=0.0, duration_sec=30.0, sample_rate=SR
+    )
+    host = np.zeros(_LONG, dtype=np.float32)
+    guest = np.zeros(_LONG, dtype=np.float32)
+    for at in (0.5, 9.0, 17.5, 31.5, 40.0, 48.5):
+        _put(host, ref, at, 2.0, 8.0)
+    for at, sec in guest_turns:
+        _put(guest, gst, at, 8.0, 8.0 + sec)
+    return host, guest, _active_level_db(host) - _active_level_db(guest)
+
+
+def _long_noise(seed: int) -> np.ndarray:
+    return _room_noise(_LONG, rms=0.0012, seed=seed)
+
+
+def _classify_long(guest: np.ndarray, host: np.ndarray) -> tuple[PairTopology, PairTopology]:
+    g, h = guest.astype(np.float32), host.astype(np.float32)
+    return classify_pair_topology(g, h, SR, track_profile(g, SR), track_profile(h, SR))
+
+
+@pytest.mark.parametrize(("lag_ms", "codec"), [(30.0, True), (45.0, True), (45.0, False)])
+def test_copies_of_one_mix_read_as_duplicates_over_a_long_call(lag_ms: float, codec: bool) -> None:
+    """Lags between 20 ms frames and codec level swings do not make a copy look like a voice."""
+    host, guest, _ = _long_call(((7.0, 6.0), (25.0, 6.0), (38.0, 2.0), (55.0, 4.5)))
+    mix = host + guest
+    copy = _phase_scramble_codec_copy(mix, SR, rolloff_hz=4500.0, seed=7) if codec else mix
+    a, b = _classify_long(mix + _long_noise(2), _delayed(copy, lag_ms, 0.0, SR) + _long_noise(1))
+    assert (a.kind, b.kind) == ("duplicate", "duplicate"), (a, b)
+
+
+@pytest.mark.parametrize("guest_sec", [1.8, 2.5])
+def test_a_guest_who_barely_talks_leaves_the_host_mic_clean(guest_sec: float) -> None:
+    """The combined track's owner says a couple of seconds in a minute: still not a duplicate."""
+    host, guest, host_over_guest = _long_call(((26.0, guest_sec),))
+    copy = _phase_scramble_codec_copy(host, SR, rolloff_hz=3400.0, seed=5)
+    combined = guest + _delayed(copy, 130.0, -host_over_guest, SR) + _long_noise(2)
+    a, b = _classify_long(combined, host + _long_noise(1))
+    assert a.kind == "contains_peer", (a, b)
+    assert b.kind in ("independent", "unknown"), (a, b)
+
+
+@pytest.mark.parametrize("bleed_lag_ms", [4.0, 150.0])
+def test_bleed_in_the_mic_beside_a_combined_track_reads_as_bleed(bleed_lag_ms: float) -> None:
+    """The clean side's own bleed is found on the peer's words, at the bleed's own lag."""
+    host, guest, host_over_guest = _long_call(((7.0, 6.0), (25.0, 6.0), (55.0, 4.5)))
+    copy = _phase_scramble_codec_copy(host, SR, rolloff_hz=4500.0, seed=101)
+    combined = guest + _delayed(copy, 60.0, -host_over_guest, SR) + _long_noise(2)
+    mic = host + _delayed(guest, bleed_lag_ms, -15.0 + host_over_guest, SR) + _long_noise(1)
+    a, b = _classify_long(combined, mic)
+    assert (a.kind, b.kind) == ("contains_peer", "bleed"), (a, b)
+    assert b.lag_ms is not None and abs(b.lag_ms - bleed_lag_ms) <= 20.0, b
+
+
+@pytest.mark.parametrize("host_copy_lag_ms", [60.0, 80.0])
+def test_two_combined_tracks_never_read_as_a_clean_mic(host_copy_lag_ms: float) -> None:
+    """Both people sent the call's mix at one balance: each track holds the other's voice.
+
+    One pair of copies lines up at one lag only, so which side reads as the container can
+    go either way; neither may be offered as a clean mic or as bleed to remove.
+    """
+    host, guest, host_over_guest = _long_call(((7.0, 6.0), (25.0, 6.0), (55.0, 4.5)))
+    to_guest = _phase_scramble_codec_copy(host, SR, rolloff_hz=4500.0, seed=101)
+    to_host = _phase_scramble_codec_copy(guest, SR, rolloff_hz=4500.0, seed=7)
+    g = guest + _delayed(to_guest, 60.0, -host_over_guest, SR) + _long_noise(2)
+    h = host + _delayed(to_host, host_copy_lag_ms, host_over_guest, SR) + _long_noise(1)
+    a, b = _classify_long(g, h)
+    kinds = {a.kind, b.kind}
+    assert kinds <= {"duplicate", "contains_peer", "unknown"}, (a, b)
+    assert kinds & {"duplicate", "contains_peer"}, (a, b)
