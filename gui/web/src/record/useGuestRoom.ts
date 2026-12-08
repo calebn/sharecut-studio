@@ -4,7 +4,7 @@ import { useDesktopCloseGuard } from "../desktop/useDesktopCloseGuard";
 import type { HeadphonesChoice } from "../system/joinSheetModel";
 import { readRecordName, writeRecordName } from "../utils/recordNamePref";
 import { readLocal, removeLocal, writeLocal } from "../utils/storage";
-import { tookAnyTake } from "./guestRoomModel";
+import { tookAnyTake } from "./guestTakeRoster";
 import {
   type ByteSink,
   createOpfsSink,
