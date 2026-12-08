@@ -6,6 +6,7 @@ import { e2eProjectPath } from "./env";
 import { newFinger } from "./finger";
 import { withShareableProject } from "./shareableProject";
 import { goToStage, openProject, phone } from "./stageNav";
+import { setTheme } from "./theme";
 import {
   openScript,
   SCRIPT_WORD,
@@ -200,3 +201,74 @@ test("a remote cut clears the deleted current Find match", async ({ page }) => {
     }
   });
 });
+
+for (const { theme, width, height } of [
+  { theme: "light", width: 1280, height: 800 },
+  { theme: "dark", width: 1280, height: 800 },
+  { theme: "light", width: 1024, height: 768 },
+] as const) {
+  test(`a focused current Find match keeps the keyboard ring (${theme}, ${width}px)`, async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width, height });
+    await withShareableProject(async (projectPath) => {
+      await openProject(page, projectPath);
+      const script = await openScript(page);
+      await setTheme(page, theme);
+      await expect(script.locator(SCRIPT_WORD).first()).toHaveText("my");
+      await page.getByRole("button", { name: "Find in transcript" }).click();
+      const field = page.getByRole("searchbox", { name: "Find", exact: true });
+      await field.fill("my");
+      const current = script.locator('[data-found="current"]');
+      await expect(current).toHaveCount(1);
+      const focusRing = await current.evaluate((word) => {
+        const probe = document.createElement("span");
+        probe.style.outline =
+          "var(--focus-ring-width) solid var(--color-accent)";
+        probe.style.outlineOffset = "var(--focus-ring-offset)";
+        word.append(probe);
+        const style = getComputedStyle(probe);
+        const ring = { outline: style.outline, offset: style.outlineOffset };
+        probe.remove();
+        return ring;
+      });
+      const readStyle = () =>
+        current.evaluate((word) => {
+          const style = getComputedStyle(word);
+          const { width, height } = word.getBoundingClientRect();
+          return {
+            outline: style.outline,
+            offset: style.outlineOffset,
+            background: style.backgroundColor,
+            width,
+            height,
+            focusVisible: word.matches(":focus-visible"),
+          };
+        });
+
+      const before = await readStyle();
+      await page.screenshot({ path: testInfo.outputPath("search-match.png") });
+      for (let i = 0; i < 50; i++) {
+        await page.keyboard.press("Tab");
+        if (await current.evaluate((word) => word === document.activeElement))
+          break;
+      }
+      await expect(current).toBeFocused();
+      const focused = await readStyle();
+      await page.screenshot({
+        path: testInfo.outputPath("keyboard-focus.png"),
+      });
+      expect(focused).toEqual({
+        ...before,
+        ...focusRing,
+        focusVisible: true,
+      });
+      expect(focused.outline).not.toBe(before.outline);
+
+      await page.keyboard.press("Tab");
+      await expect(current).not.toBeFocused();
+      await expect(current).toHaveAttribute("data-found", "current");
+      expect(await readStyle()).toEqual(before);
+    });
+  });
+}
