@@ -1,4 +1,5 @@
 import { expect, type Page } from "@playwright/test";
+import { waiveRefineGate } from "./documentCommand";
 import { test } from "./isolatedProject";
 import { openSuggestedPendingEdit } from "./pendingEdit";
 import { openPhoneTimeline } from "./phoneTimeline";
@@ -112,6 +113,14 @@ test.describe("desktop: a guest-suggested remove says Cut and Keep", () => {
       reason: "guest:suggest",
       inspect: false,
     });
+    // The real server refuses ApproveEdits until the transcript-refine gate
+    // is settled; this test is about the verb, so waive it as a host would.
+    const waived = await waiveRefineGate(
+      page,
+      "e2e pending action bar verbs",
+      isolatedProject,
+    );
+    expect(waived.ok(), await waived.text()).toBe(true);
     const bar = editActions(page);
     await expect(
       bar.getByRole("button", { name: "Keep", exact: true }),
