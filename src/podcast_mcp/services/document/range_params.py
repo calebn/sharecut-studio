@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Sequence
-from typing import Any, cast
+from collections.abc import Callable, Sequence
+from typing import NamedTuple
 
 from typing_extensions import TypedDict
 
@@ -97,7 +97,12 @@ def add_range_excerpt(
         params["excerpt"] = excerpt
 
 
-def mutate_range_edit(
+class RangeEditPlan(NamedTuple):
+    params: RangeHistoryParams
+    mutator: Callable[[EpisodeProject], RangeEditResult]
+
+
+def plan_range_edit(
     ws: ProjectWorkspace,
     targets: Sequence[ExactRangeTarget],
     action: RangeAction,
@@ -107,7 +112,7 @@ def mutate_range_edit(
     action_id: str,
     author: str | None,
     boundary_intent: CutIntent,
-) -> RangeEditResult:
+) -> RangeEditPlan:
     from podcast_mcp.edits.range_edits import edit_selected_range
 
     params = range_edit_params(targets, action, action_id, propose)
@@ -126,10 +131,4 @@ def mutate_range_edit(
             defaults=ws.effective_config(),
         )
 
-    return ws.mutate(
-        "before selected range",
-        "after selected range",
-        mutate,
-        operation="edit_selected_range",
-        params=cast(dict[str, Any], params),
-    )
+    return RangeEditPlan(params, mutate)
