@@ -237,7 +237,7 @@ def test_clipping_keeps_bleed_between_gated_tracks_that_are_mostly_silent() -> N
 
 
 def test_cross_speaker_offsets_reads_past_one_wav_read_s_cap(tmp_path: Path) -> None:
-    """At 96 kHz 24-bit stereo one capped read holds 29 s; the 45 s gate needs the rest."""
+    """At 96 kHz 24-bit stereo one capped read holds 29 s; the 60 s gate needs the rest."""
     rate = 96000
     rng = np.random.default_rng(2)
     base = rng.integers(-(2**22), 2**22, size=63 * rate).astype("<i4")
@@ -279,6 +279,58 @@ def test_cross_speaker_offsets_does_not_trust_a_short_window(tmp_path: Path) -> 
     assert guest.live_sec == pytest.approx(30.0, abs=0.1)
     assert (guest.peak_z or 0.0) > align.CROSS_SPEAKER_MIN_PEAK_Z
     assert guest.offset_sec == 0.0
+
+
+def test_live_audio_sec_counts_frames_not_samples() -> None:
+    sr = 8000
+    rng = np.random.default_rng(5)
+    speech = rng.standard_normal(10 * sr)
+    speech[rng.random(speech.size) < 0.05] = 0.0  # zero crossings and quiet floor
+    leak = np.zeros(10 * sr)
+    leak[rng.random(leak.size) < 0.01] = 7e-5  # a codec's stray samples in a closed gate
+    assert align.live_audio_sec(np.concatenate([speech, leak]), sr) == pytest.approx(10.0)
+    assert align.live_audio_sec(np.zeros(sr // 2 + 3), sr) == 0.0
+    assert align.live_audio_sec(np.ones(sr // 2 + 3), sr) == pytest.approx((sr // 2 + 3) / sr)
+
+
+def test_cross_speaker_offsets_confirms_a_60_s_window_of_quiet_16_bit_pcm(
+    tmp_path: Path,
+) -> None:
+    """Quiet 16-bit audio has exact zeros at every level; they are not digital silence."""
+    rate = 48000
+    rng = np.random.default_rng(6)
+    host = rng.standard_normal(65 * rate) * 0.003
+    bleed = np.concatenate([np.zeros(rate // 10), host])[: host.size] * 0.1
+    ref, other = tmp_path / "host.wav", tmp_path / "guest.wav"
+    _noise_wav(ref, host, rate)
+    _noise_wav(other, rng.standard_normal(host.size) * 0.003 + bleed, rate)
+    guest = cross_speaker_offsets(
+        [("Host", [ref]), ("Guest", [other])],
+        analysis_start_sec=0.0,
+        analysis_duration_sec=align.CROSS_SPEAKER_MIN_LIVE_SEC,
+    )["Guest"]
+    assert guest.live_sec == pytest.approx(align.CROSS_SPEAKER_MIN_LIVE_SEC)
+    assert guest.offset_sec == pytest.approx(0.1, abs=0.002)
+
+
+def test_cross_speaker_offsets_stops_a_wav_window_at_the_file_end_without_ffmpeg(
+    tmp_path: Path,
+) -> None:
+    sr = 8000
+    rng = np.random.default_rng(7)
+    host = rng.standard_normal(125 * sr) * 0.05
+    bleed = np.concatenate([np.zeros(sr // 10), host])[: host.size] * 0.1
+    ref, other = tmp_path / "host.wav", tmp_path / "guest.wav"
+    _noise_wav(ref, host)
+    _noise_wav(other, rng.standard_normal(host.size) * 0.05 + bleed)
+    with patch.object(align, "run", side_effect=AssertionError("ffmpeg ran")):
+        guest = cross_speaker_offsets(
+            [("Host", [ref]), ("Guest", [other])],
+            analysis_start_sec=60.0,
+            analysis_duration_sec=90.0,
+        )["Guest"]
+    assert guest.live_sec == pytest.approx(65.0)
+    assert guest.offset_sec == pytest.approx(0.1, abs=0.002)
 
 
 def test_consolidate_two_speaker_manifest(sample_wav: Path, tmp_path: Path) -> None:
