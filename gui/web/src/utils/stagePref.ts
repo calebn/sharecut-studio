@@ -17,7 +17,6 @@ const DELIVER_OUTPUT_PREFIX = "sharecut.deliverOutput:";
 const SCRIPT_COLLAPSED_STORAGE_KEY = "sharecut.scriptCollapsed";
 const SCRIPT_FOCUS_STORAGE_KEY = "sharecut.scriptFocus";
 
-/** A share key embeds the bearer token, so a guest never gets a storage key. */
 function keyed(prefix: string, projectPath: string): string | null {
   return projectPath && !isShareProjectKey(projectPath)
     ? prefix + projectPath

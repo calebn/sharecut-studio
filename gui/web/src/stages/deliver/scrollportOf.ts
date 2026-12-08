@@ -6,7 +6,6 @@ export type Scrollport = {
   bottom: number;
 };
 
-/** The nearest Deliver scroller above `el`, with its visible bottom clear of any scroll padding (the sticky foot). */
 export function scrollportOf(el: Element): Scrollport | null {
   const view = el.ownerDocument.defaultView;
   if (!view) return null;

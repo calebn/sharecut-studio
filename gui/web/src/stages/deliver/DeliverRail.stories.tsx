@@ -87,7 +87,6 @@ const meta: Meta<typeof RailDemo> = {
 export default meta;
 type Story = StoryObj<typeof RailDemo>;
 
-// Chromium puts a space before the row's visually hidden comma in its name.
 export const Rows: Story = {
   play: async ({ canvasElement }) => {
     const nav = within(canvasElement).getByRole("navigation", {
