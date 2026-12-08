@@ -27,7 +27,6 @@ period multiples, so the one-lag cluster is what a real acoustic path adds.
 from __future__ import annotations
 
 import math
-from collections import Counter
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from functools import lru_cache
@@ -109,10 +108,12 @@ class EchoPairProfile:
     null_copy_rate: float | None
     null_consistent_rate: float | None
     long_delay_regions: tuple[LongDelayEvidence, ...] = ()
-    # The copies' lag trend in parts per million of the span (positive: the copy falls
-    # further behind); ``lag_ms`` is the lag at the middle of the copies. 0 when the lag
-    # holds steady or nothing was measured.
+    # The copies' lag trend in parts per million (positive: the copy falls further behind).
+    # 0 when the lag holds steady or nothing was measured.
     drift_ppm: float = 0.0
+    # With drift, the timeline second where ``lag_ms`` holds: the median time of the
+    # consistent copies. None for a steady lag.
+    lag_at_sec: float | None = None
 
     @property
     def copy_rate(self) -> float:
@@ -158,6 +159,7 @@ class EchoPairProfile:
         d["null_ratio"] = None if self.null_ratio is None else round(self.null_ratio, 2)
         d["p_value"] = None if self.p_value is None else float(f"{self.p_value:.3g}")
         d["drift_ppm"] = round(self.drift_ppm, 1)
+        d["lag_at_sec"] = None if self.lag_at_sec is None else round(self.lag_at_sec, 2)
         for key in ("lag_ms", "level_db", "null_copy_rate", "null_consistent_rate"):
             if d[key] is not None:
                 d[key] = round(d[key], 3 if key.startswith("null") else 2)
@@ -204,10 +206,12 @@ def binomial_tail(k: int, n: int, p: float) -> float:
 
 def log_binomial_tail(k: int, n: int, p: float) -> float:
     """``log(binomial_tail(k, n, p))`` without underflow, to rank tails far below 1e-300."""
-    if k <= 0 or p >= 1.0:
+    if k <= 0:
         return 0.0
     if k > n or p <= 0.0:
         return -math.inf
+    if p >= 1.0:
+        return 0.0
     log_p, log_q = math.log(p), math.log1p(-p)
     j = np.arange(k, n + 1, dtype=np.float64)
     terms = (
@@ -344,9 +348,14 @@ def _steady_count(
     times: np.ndarray, lags: np.ndarray, slope: float, mid: float, tolerance_ms: float
 ) -> tuple[int, float]:
     """Copies within ``tolerance_ms`` of the most common half-millisecond bin of the lags
-    taken back by ``slope``, and that bin."""
+    taken back by ``slope`` (the first one met on a tie), and that bin."""
     level = lags - slope * (times - mid)
-    mode = Counter((np.round(level * 2.0) / 2.0).tolist()).most_common(1)[0][0]
+    bins = np.rint(level * 2.0).astype(np.int64)
+    low = int(bins.min())
+    counts = np.bincount(bins - low)
+    tied = np.flatnonzero(counts == counts.max()) + low
+    mode_bin = int(bins[np.isin(bins, tied)][0]) if tied.size > 1 else int(tied[0])
+    mode = mode_bin / 2.0
     return int(np.count_nonzero(np.abs(level - mode) <= tolerance_ms)), mode
 
 
@@ -381,10 +390,26 @@ def _consistent(
                 if count > best:
                     slope, best, mode = candidate, count, candidate_mode
     keep = np.abs(lags - slope * (times - mid) - mode) <= cfg.lag_tolerance_ms
+    if not keep.any():
+        return _LagFit([], mid, 0.0)
+    # The lag is reported at the median time of the copies that hold it, not the middle of
+    # every copy's span, so an echo over part of the span (and the few chance copies the
+    # line passes elsewhere) isn't read off the line where it has no copies.
+    kept_times = times[keep]
+    mid = float(np.median(kept_times))
     if slope:
-        # The grid places the line to half the tolerance; a straight-line fit through the
-        # copies it kept reads the drift itself.
-        slope = float(np.polyfit(times[keep] - mid, lags[keep], 1)[0])
+        # The grid places the line to half the tolerance; the median slope between each kept
+        # copy and the one half the copies later reads the drift itself, and the few chance
+        # copies the line passes far from the echo can't lever it as a least-squares fit.
+        order = np.argsort(kept_times, kind="stable")
+        t_sorted, l_sorted = kept_times[order], lags[keep][order]
+        half_n = max(1, t_sorted.size // 2)
+        dt = t_sorted[half_n:] - t_sorted[: t_sorted.size - half_n]
+        dl = l_sorted[half_n:] - l_sorted[: t_sorted.size - half_n]
+        ok = dt > 0.0
+        if ok.any():
+            fitted = float(np.median(dl[ok] / dt[ok]))
+            slope = min(max(fitted, -max_slope), max_slope)
     return _LagFit([c for c, k in zip(copies, keep, strict=True) if k], mid, slope)
 
 
@@ -597,6 +622,7 @@ def _profile_from_levels(
         null_consistent,
         long_regions,
         fit.slope_ms_per_sec * 1000.0,
+        t0 + fit.mid_sec if fit.slope_ms_per_sec else None,
     )
 
 
