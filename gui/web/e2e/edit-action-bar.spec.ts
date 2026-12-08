@@ -1,12 +1,19 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { expectPageAxeClean } from "./axe";
+import { postDocumentCommand } from "./documentCommand";
 import { e2eProjectPath } from "./env";
+import { CHROMIUM_FAKE_MEDIA_ARGS } from "./launchOptions";
 import {
   createRelocatedE2eProject,
   removeRelocatedE2eProject,
 } from "./liveProject";
 import { rememberInspectorDetent } from "./phoneTimeline";
 import { seekTo } from "./playback";
+import {
+  clickHostTransport,
+  HOST_PARTICIPANT_ID,
+  hostRecordSnapshot,
+} from "./recordRoom";
 import { switchE2eProject } from "./shareableProject";
 import {
   goToStage,
@@ -26,6 +33,8 @@ const dockBar = (page: Page) =>
   page.getByRole("group", { name: "Edit actions" });
 const inspector = (page: Page) =>
   page.getByRole("dialog", { name: "Inspector", exact: true });
+
+test.use({ launchOptions: { args: [...CHROMIUM_FAKE_MEDIA_ARGS] } });
 
 let projectPath: string;
 let workspaceDir: string;
@@ -367,6 +376,176 @@ test.describe("Cut", () => {
   });
 });
 
+test.describe("Keep on words", () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  test("Keep across a join brings cut words back and Undo cuts them again", async ({
+    page,
+  }) => {
+    await page.request.post("/api/transcript/refine/waive", {
+      data: { path: projectPath, reason: "e2e keep on words" },
+    });
+    const suggested = await page.request.post(
+      `/api/document/command?path=${encodeURIComponent(projectPath)}`,
+      {
+        data: {
+          type: "SuggestPendingEdit",
+          payload: {
+            track_id: "reference",
+            start: 2.79,
+            end: 4.04,
+            reason: "filler:um",
+          },
+          client_id: "e2e-keep-suggest",
+          role: "viewer",
+          client_seq: 1,
+        },
+      },
+    );
+    expect(suggested.ok()).toBe(true);
+    const id = (await suggested.json()).command.payload.result.id as string;
+    await postDocumentCommand(
+      page,
+      "e2e-keep-approve",
+      "ApproveEdits",
+      { ids: [id] },
+      projectPath,
+    );
+    await openEdit(page);
+    await openPanel(page, "transcript");
+    const showCut = page.getByRole("button", {
+      name: "Show cut text",
+      exact: true,
+    });
+    if ((await showCut.getAttribute("aria-pressed")) !== "true")
+      await showCut.click();
+    const struck = page.locator(
+      '.sys-script-body .sys-script-word[data-state="cut"]',
+    );
+    await expect(struck).toHaveCount(3);
+    const live = page.locator(
+      '.sys-script-body .sys-script-word[data-word-key^="reference:"]:not([data-state="cut"])',
+    );
+    const firstText = ((await live.nth(1).textContent()) ?? "").trim();
+    const lastText = ((await live.nth(2).textContent()) ?? "").trim();
+    await live.nth(1).click();
+    await live.nth(2).click({ modifiers: ["Shift"] });
+    const keep = selectionBar(page).getByRole("button", {
+      name: "Keep",
+      exact: true,
+    });
+    await expect(keep).toBeVisible();
+    const sent = watchCommands(page);
+    await keep.click();
+    await expect(struck).toHaveCount(0);
+    const selected = page.locator(
+      ".sys-script-body .sys-script-word[data-selected]",
+    );
+    await expect(selected).toHaveCount(5);
+    await expect(selected.first()).toHaveText(firstText);
+    await expect(selected.last()).toHaveText(lastText);
+    expect(
+      sent.filter((command) => command.type === "RestoreAppliedEdit"),
+    ).toHaveLength(1);
+    const toast = page.locator(".ui-toast").filter({ hasText: "Kept 3 words" });
+    await expect(toast).toBeVisible();
+    await toast.getByRole("button", { name: "Undo", exact: true }).click();
+    await expect(struck).toHaveCount(3);
+  });
+
+  test("a bar Cut on words shows Keep disabled with the History reason", async ({
+    page,
+  }) => {
+    await openEdit(page);
+    await openPanel(page, "transcript");
+    const live = page.locator(
+      '.sys-script-body .sys-script-word[data-word-key^="reference:"]:not([data-state="cut"])',
+    );
+    await live.nth(2).click();
+    await live.nth(4).click({ modifiers: ["Shift"] });
+    const before = await live.count();
+    await page.keyboard.press("Backspace");
+    await expect(live).toHaveCount(before - 3);
+    await live.nth(1).click();
+    await live.nth(2).click({ modifiers: ["Shift"] });
+    await expect(selectionBar(page)).toBeVisible();
+    const keep = selectionBar(page).getByRole("button", {
+      name: "Keep",
+      exact: true,
+    });
+    await expect(keep).toBeDisabled();
+    await expect(keep).toHaveAttribute("title", "Undo this in History");
+  });
+
+  test("a muted word offers no Keep", async ({ page }) => {
+    await openEdit(page);
+    await openPanel(page, "transcript");
+    const words = page.locator(
+      '.sys-script-body .sys-script-word[data-word-key^="reference:"]',
+    );
+    await words.nth(2).click();
+    const bar = selectionBar(page);
+    await bar.getByRole("button", { name: /^More/ }).click();
+    await page.getByRole("menuitem", { name: "Mute", exact: true }).click();
+    await expect(words.nth(2)).toHaveAttribute("data-state", "muted");
+    await words.nth(2).click();
+    await expect(bar.getByRole("button", { name: /^Fix text/ })).toBeVisible();
+    await expect(
+      bar.getByRole("button", { name: "Keep", exact: true }),
+    ).toHaveCount(0);
+  });
+});
+
+test.describe("Record over", () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  test("opens Record with the words as the target, solo, then the lobby chip", async ({
+    page,
+  }) => {
+    await openEdit(page);
+    await openPanel(page, "transcript");
+    const word = page.locator('.sys-script-word[data-word-key="reference::3"]');
+    await word.click();
+    const bar = selectionBar(page);
+    await expect(
+      bar.getByRole("button", { name: "Record over" }),
+    ).toHaveAttribute("title", /Opens Record to replace these words/);
+    await bar.getByRole("button", { name: "Record over" }).click();
+    const note = page.getByRole("region", { name: "Record target" });
+    await expect(note).toContainText("delighted");
+    await expect(note).toContainText(/Replaces \d+:\d{2} to \d+:\d{2}/);
+    const noteLeft = (await note.boundingBox())?.x ?? 0;
+    const cardLeft =
+      (
+        await page
+          .getByRole("region", { name: "No record room yet" })
+          .boundingBox()
+      )?.x ?? -1;
+    expect(noteLeft).toBeGreaterThan(0);
+    expect(noteLeft).toBeCloseTo(cardLeft, 0);
+    await expect(
+      page.getByText(
+        "Create record room also copies a guest link you can send.",
+      ),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Record without a guest" }).click();
+    await expect(
+      page.getByRole("button", { name: /^Where this session goes: Replaces/ }),
+    ).toBeVisible();
+    const start = page.getByRole("button", { name: "Record", exact: true });
+    await expect(start).toBeFocused();
+    await expect(start).toBeEnabled();
+    await clickHostTransport(page, start, projectPath, "Start", "recording");
+    const snapshot = await hostRecordSnapshot(page, projectPath);
+    expect(snapshot.state).toBe("recording");
+    expect(
+      (snapshot.participants ?? []).filter(
+        (participant) => participant.participant_id !== HOST_PARTICIPANT_ID,
+      ),
+    ).toHaveLength(0);
+  });
+});
+
 test.describe("Hear", () => {
   test.use({ viewport: { width: 1280, height: 800 } });
 
@@ -537,7 +716,7 @@ test.describe("Phone dock", () => {
     ).toHaveCount(0);
     await dock.getByRole("button", { name: /^More/ }).tap();
     await expect(
-      page.getByRole("menuitem", { name: "Record", exact: true }),
+      page.getByRole("menuitem", { name: "Record over", exact: true }),
     ).toBeVisible();
     await page.screenshot({
       path: "playwright-report/words-actionbar/phone-live-more.png",
@@ -590,17 +769,39 @@ test.describe("Phone dock", () => {
     await word.tap();
     await expect(
       dock.getByRole("button", { name: "Keep", exact: true }),
-    ).toBeVisible();
-    await expect(dock.getByRole("button", { name: /^Fix text/ })).toHaveCount(
-      0,
-    );
-    await dock.getByRole("button", { name: /^More/ }).tap();
-    await expect(
-      page.getByRole("menuitem", { name: "Fix text", exact: true }),
-    ).toBeVisible();
+    ).toHaveCount(0);
+    await expect(dock.getByRole("button", { name: /^Fix text/ })).toBeVisible();
     await page.screenshot({
-      path: "playwright-report/words-actionbar/phone-suppressed-more.png",
+      path: "playwright-report/words-actionbar/phone-suppressed-dock.png",
     });
+  });
+
+  test("keeps the dock inside a 320 px screen with Record over reachable", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await openEdit(page);
+    await openPanel(page, "transcript");
+    const word = page.locator('.sys-script-word[data-word-key="reference::3"]');
+    await word.tap();
+    await expect(word).toHaveAttribute("data-selected");
+    const dock = dockBar(page);
+    await expect(dock).toBeVisible();
+    const fits = await dock.evaluate((el) =>
+      [el, ...el.querySelectorAll<HTMLElement>(".sys-dock-slot")].every(
+        (node) => node.scrollWidth <= node.clientWidth,
+      ),
+    );
+    expect(fits).toBe(true);
+    const direct = dock.getByRole("button", { name: "Record over" });
+    if ((await direct.count()) > 0) {
+      await expect(direct).toBeVisible();
+    } else {
+      await dock.getByRole("button", { name: /^More/ }).tap();
+      await expect(
+        page.getByRole("menuitem", { name: "Record over", exact: true }),
+      ).toBeVisible();
+    }
   });
 
   test("docks the bar above the Player with 44 px targets that a touch reaches", async ({

@@ -2237,6 +2237,22 @@ cannot. Every button runs the same `record.*` command as Commands and shortcuts.
   It mints the guest and producer links in place, copies the guest link and
   loads the room; the same mint as the Invite sheet's **Create record links**, CLI
   `podcast review share --kind record` and MCP `create_record_room_tool`.
+  When Edit parked a target (Record over words or a range), the stage shows
+  that target first ("Replaces 12:04 to 16:40" and the selected words), the
+  primary button is **Record without a guest** (`record.createRoom` with
+  `{ copyLink: false }`: it makes the room without copying a guest link,
+  announces "Room ready. Start when you are." and puts focus on Record once the
+  lobby shows), and **Create record room** is the secondary one; its note says
+  it also copies a guest link. The target is checked against the audio under it
+  whenever it would be sent, for a new room, for a lobby that already exists and
+  for a room opened from the palette: if a cut moved those words or that spot,
+  nothing is sent and the status says "Not set: those words changed. Select them
+  again in Edit." (or "Not set: the audio at that spot changed. Pick the spot
+  again in Edit." for Record here). **Create record room** then opens a room with
+  no target. The note reads "Those words changed. Select them again in Edit."
+  with **Back to Edit**. A target the room cannot take is dropped and announced
+  with the reason: "Not set: this room already has a take.", "Not set: a take is
+  under way." or "Not set: this room has ended."
 - **One Record button.** The dock's Record button starts a take (on the first take
   it runs the [Quiet please countdown](#quiet-please-pre-roll) and reads **Start now**
   until the take starts), shows **Stop take**
