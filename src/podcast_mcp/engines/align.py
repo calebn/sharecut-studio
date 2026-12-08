@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import os
 import wave
+from collections.abc import Callable
 from contextlib import ExitStack
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -715,8 +716,7 @@ def _cross_speaker_offset(
     max_lag_sec: float,
     name: str,
 ) -> AlignmentResult:
-    """The first window's lag when it confirms; otherwise a lag two later windows confirm
-    alike (the stronger of the two), or the first window's scores when none do."""
+    """``pick_cross_speaker_window`` over windows of the two files."""
 
     def window(k: int) -> AlignmentResult | None:
         try:
@@ -735,6 +735,21 @@ def _cross_speaker_offset(
             return None
         return replace(result, window_shift_sec=k * duration_sec)
 
+    return pick_cross_speaker_window(
+        window, reference=reference, source=source, duration_sec=duration_sec
+    )
+
+
+def pick_cross_speaker_window(
+    window: Callable[[int], AlignmentResult | None],
+    *,
+    reference: Path,
+    source: Path,
+    duration_sec: float,
+) -> AlignmentResult:
+    """The cross-speaker window rule over ``window(k)``, the lag of the k-th window (None past
+    the end): the first window when it confirms, else a lag two later windows confirm alike
+    (the stronger of the two), else the first window's scores. The benchmark scores this."""
     first = window(0) or AlignmentResult(
         reference=reference, source=source, offset_sec=0.0, correlation_peak=0.0
     )
