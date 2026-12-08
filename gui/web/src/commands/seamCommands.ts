@@ -417,8 +417,38 @@ export async function restoreCutWords(
     false,
   );
   if (result.status === "ok")
-    reselectAfterKeep(selection, project, projectEpoch);
+    reselectWhenRestored(selection, project, projectEpoch);
   return result;
+}
+
+const RESELECT_WAIT_MS = 5000;
+
+function reselectWhenRestored(
+  selection: Extract<Selection, { kind: "transcriptRange" }>,
+  before: ProjectView,
+  projectEpoch: number,
+): void {
+  const reflects = (project: ProjectView | null) =>
+    project !== null &&
+    project.meta?.hydration?.transcript_words !== false &&
+    (project.transcript?.utterances !== before.transcript?.utterances ||
+      project.edit_boundaries !== before.edit_boundaries);
+  if (reflects(useDawStore.getState().project)) {
+    reselectAfterKeep(selection, before, projectEpoch);
+    return;
+  }
+  const stop = useDawStore.subscribe((state) => {
+    if (state.projectEpoch !== projectEpoch) {
+      stop();
+      clearTimeout(timer);
+      return;
+    }
+    if (!reflects(state.project)) return;
+    stop();
+    clearTimeout(timer);
+    reselectAfterKeep(selection, before, projectEpoch);
+  });
+  const timer = setTimeout(stop, RESELECT_WAIT_MS);
 }
 
 function reselectAfterKeep(

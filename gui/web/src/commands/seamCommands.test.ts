@@ -553,6 +553,39 @@ describe("restoreCutWords", () => {
       };
     };
 
+    it("stretches the selection when the words arrive after the restore replied and the follower cleared it", async () => {
+      const selection = loadWords([removal("r1", 4, 6.4)]);
+      await restoreCutWords(selection);
+      expect(useDawStore.getState().selection).toEqual(selection);
+      useDawStore.setState({ project: restored(), selection: null });
+      expect(useDawStore.getState().selection).toEqual({
+        ...selection,
+        startWordIndex: 0,
+        endWordIndex: 4,
+      });
+    });
+
+    it("waits through a replacement whose words are not loaded yet", async () => {
+      const selection = loadWords([removal("r1", 4, 6.4)]);
+      await restoreCutWords(selection);
+      const loaded = restored();
+      const pending = {
+        ...loaded,
+        meta: {
+          ...(useDawStore.getState().project?.meta as object),
+          hydration: { transcript_words: false },
+        },
+      } as never;
+      useDawStore.setState({ project: pending, selection: null });
+      expect(useDawStore.getState().selection).toBeNull();
+      useDawStore.setState({ project: loaded });
+      expect(useDawStore.getState().selection).toEqual({
+        ...selection,
+        startWordIndex: 0,
+        endWordIndex: 4,
+      });
+    });
+
     it("stretches over the words that came back, keeping both endpoints", async () => {
       const selection = loadWords([removal("r1", 4, 6.4)]);
       vi.mocked(api.restoreAppliedEdit).mockImplementationOnce(async () => {
