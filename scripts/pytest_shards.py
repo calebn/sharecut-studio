@@ -26,8 +26,8 @@ MIN_RUNS = 3
 DEFAULT_COUNT = 6
 
 
-def load_durations(path: Path | None = None) -> dict[str, float]:
-    plan: dict[str, dict[str, float]] = json.loads((path or PLAN_PATH).read_text(encoding="utf-8"))
+def load_durations() -> dict[str, float]:
+    plan: dict[str, dict[str, float]] = json.loads(PLAN_PATH.read_text(encoding="utf-8"))
     return plan["durations"]
 
 
@@ -97,7 +97,7 @@ def module_seconds(
 ) -> dict[str, float]:
     """Per-module seconds: each test's minimum over the junit reports, summed by module."""
     known = set(test_modules() if modules is None else modules)
-    fastest: dict[tuple[str, str], tuple[str, float]] = {}
+    fastest: dict[tuple[str, str, str], float] = {}
     for report in reports:
         for case in ElementTree.parse(report).getroot().iter("testcase"):
             classname, name = case.get("classname", ""), case.get("name", "")
@@ -105,11 +105,10 @@ def module_seconds(
             if module is None:
                 continue
             seconds = float(case.get("time") or 0)
-            _, best = fastest.get((classname, name), (module, seconds))
-            fastest[(classname, name)] = (module, min(best, seconds))
+            key = (module, classname, name)
+            fastest[key] = min(fastest.get(key, seconds), seconds)
     totals: dict[str, float] = defaultdict(float)
-    for key in sorted(fastest):
-        module, seconds = fastest[key]
+    for (module, _, _), seconds in sorted(fastest.items()):
         totals[module] += seconds
     return {module: round(seconds, 3) for module, seconds in sorted(totals.items())}
 
