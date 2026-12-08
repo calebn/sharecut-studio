@@ -15,6 +15,7 @@ import { hostRoomPhase } from "./hostRoomPhase";
 import type { TakeClipping } from "./keeper/clipRegions";
 import type { MicPermissionStatus } from "./micPermission";
 import type { BootFailure } from "./recordBootstrap";
+import { shortfallSentence } from "./recoveryShortfall";
 import {
   type RoomAlertActions,
   type RoomAlertSource,
@@ -249,7 +250,13 @@ export function guestRoomPhase(
       case "saved":
         return { kind: "saved" };
       case "partly-saved":
-        return { ...outcome };
+        return {
+          kind: "partly-saved",
+          take: outcome.take,
+          keptSec: outcome.keptSec,
+          takeSec: outcome.takeSec,
+          missingSec: outcome.missingSec,
+        };
       case "not-recorded":
         return { kind: "not-recorded", take: outcome.take };
       case "failed":
@@ -672,6 +679,14 @@ function lostTakeNote(
   outcome: OwnTakeOutcome | null | undefined,
   host: string,
 ): string | undefined {
+  if (
+    (outcome?.kind === "partly-saved" || outcome?.kind === "not-recorded") &&
+    outcome.shortfalls &&
+    outcome.shortfalls.length > 1
+  ) {
+    const each = outcome.shortfalls.map(shortfallSentence).join(" ");
+    return `Some of your recording is missing from ${host}'s project. ${each} Let ${host} know.`;
+  }
   if (outcome?.kind === "partly-saved") {
     return `Part of take ${outcome.take} is missing from ${host}'s project (${clockText(outcome.keptSec)} of ${clockText(outcome.takeSec)} is saved). Let ${host} know.`;
   }
