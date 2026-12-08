@@ -107,12 +107,10 @@ def test_the_cli_names_the_chapter_tools_for_a_chapter_finding(tmp_path: Path) -
     ]
 
     wire = json.loads(json.dumps(resolve(inputs(project), {}).wire()))
-    lines = [
-        line
-        for line in _show_text(wire).splitlines()
-        if line.startswith("warn") and "chapters" in line
-    ]
+    text = _show_text(wire)
+    lines = [line for line in text.splitlines() if line.startswith("warn") and "chapters" in line]
 
-    assert len(lines) == 2
-    hint = "podcast edit list-chapters --project <dir>, then podcast edit update-chapter --project <dir> --title '<title>' --at-time <seconds> and --new-title '<title>' or --new-time <seconds>"
-    assert all(line.endswith(f"({hint})") for line in lines)
+    assert lines == ["warn: 2 chapters at 0:07 have no title", "warn: 2 chapters start at 0:07"]
+    assert text.count("podcast edit list-chapters") == 1
+    assert text.count("podcast edit update-chapter") == 1
+    assert "--title ''" in text
