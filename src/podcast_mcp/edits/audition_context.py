@@ -588,6 +588,7 @@ def build_audition_context(
         mid=mid,
         alignment_shift=alignment_shift,
         skew_warn_sec=skew_warn_sec,
+        project=project,
         timeline=st,
         track_ids=track_ids,
         window=(timeline_start, timeline_end),
@@ -1083,7 +1084,7 @@ def _profiles_with_rendered_fallback(
     }
     if len(windows) < 2:
         return profiles, True
-    window_profiles = echo_profiles_from_windows(windows, config=config)
+    window_profiles = echo_profiles_from_windows(windows, project=project, config=config)
     if not window_profiles:
         return profiles, True
     measured_pairs = {(p.source_track_id, p.bleed_track_id) for p in profiles}

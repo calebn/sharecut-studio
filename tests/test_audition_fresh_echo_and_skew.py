@@ -13,9 +13,12 @@ from tests.test_bleed_echo import _delayed_copy, _speech_like
 
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.audition_context import build_audition_context
+from podcast_mcp.edits.audition_skew import _interior_edge_groups, _TrackClips
 from podcast_mcp.edits.timeline_ops import paste_segment
+from podcast_mcp.engines import level_profile as level_profile_mod
 from podcast_mcp.engines.room_tone import room_tone_source_id
 from podcast_mcp.models import (
+    AppliedEditRecord,
     Clip,
     EditMode,
     EpisodeProject,
@@ -27,7 +30,7 @@ from podcast_mcp.models import (
     save_project,
 )
 from podcast_mcp.models.clip_timing import ClipTiming, TimingStep
-from podcast_mcp.models.episode import SegmentRef
+from podcast_mcp.models.episode import ReinsertClips, ReinsertPad, SegmentRef
 from podcast_mcp.services.app.workspace import ProjectWorkspace
 from podcast_mcp.services.document import PlayService
 from podcast_mcp.services.document.play_compose_results import AuditionContextReport
@@ -600,3 +603,266 @@ def test_clip_skew_no_false_positive_on_segment_ref_clip(
     )
     assert ctx["clip_skew"]["any_skewed"] is False
     assert not [h for h in ctx["hypotheses"] if h["code"] == "clip_skew"]
+
+
+# ---------------------------------------------------------------------------
+# Judge Round 1 regression tests (B1, B2, A1)
+# ---------------------------------------------------------------------------
+
+
+def test_fresh_audition_short_window_single_speaker_no_phantom_reverse_or_cache_leak(
+    tmp_path: Path,
+) -> None:
+    """B2: short window where Guest is silent must not invert level, emit reverse echo, or leak temp paths."""
+    root = tmp_path / "one_speaker_window"
+    root.mkdir(parents=True, exist_ok=True)
+    rate = 8000
+    n_total = 20 * rate
+    n_15 = 15 * rate
+    host = np.zeros(n_total, dtype=np.float32)
+    host[:n_15] = _speech_like(15.0, seed=11)
+    guest_own = np.zeros(n_total, dtype=np.float32)
+    guest_own[n_15:] = _speech_like(5.0, seed=12)
+    guest = guest_own + _delayed_copy(host, delay_samples=24, gain_db=-18.0)
+
+    _write_mono_wav(root / "raw" / "host.wav", host)
+    _write_mono_wav(root / "raw" / "guest.wav", guest)
+    project = EpisodeProject.create("one-speaker-win", str(root))
+    project.ensure_dirs()
+    project.tracks = [
+        Track(
+            id="host",
+            label="Host",
+            role=TrackRole.DIALOGUE,
+            media=MediaAsset(path="raw/host.wav", duration_sec=20.0),
+        ),
+        Track(
+            id="guest",
+            label="Guest",
+            role=TrackRole.DIALOGUE,
+            media=MediaAsset(path="raw/guest.wav", duration_sec=20.0),
+        ),
+    ]
+    project.clips = [
+        Clip(id="host_0", track_id="host", source_start=0.0, source_end=20.0, timeline_start=0.0),
+        Clip(id="guest_0", track_id="guest", source_start=0.0, source_end=20.0, timeline_start=0.0),
+    ]
+    proj_path = root / "episode.sharecut"
+    save_project(project, proj_path)
+
+    level_profile_mod._FILE_PROFILES.clear()
+    report = PlayService(ProjectWorkspace.open(proj_path)).audition_context(
+        0.0, 12.0, detail="full", fresh=True
+    )
+
+    echo_hyps = [h for h in report["hypotheses"] if h["code"] == "echo_risk"]
+    assert [h["tracks"] for h in echo_hyps] == [["host", "guest"]]
+    assert echo_hyps[0]["evidence"]["lag_ms"] == pytest.approx(3.0, abs=0.25)
+    assert echo_hyps[0]["evidence"]["level_db"] == pytest.approx(-18.0, abs=2.0)
+    cached_paths = [str(key[0]) for key in level_profile_mod._FILE_PROFILES._data]
+    assert not any("sharecut-audition-" in p for p in cached_paths)
+
+
+def test_fresh_audition_synthetic_bleed_short_window_no_phantom_reverse(tmp_path: Path) -> None:
+    """B2: synthetic_bleed_60s [0, 15] without stems must keep attenuated level and no phantom reverse."""
+    workspace = tmp_path / "synthetic_bleed_60s_short"
+    shutil.copytree(_SYNTHETIC_BLEED_DIR, workspace)
+    artifacts = workspace / "artifacts"
+    if artifacts.exists():
+        shutil.rmtree(artifacts)
+    proj_path = workspace / "episode.sharecut"
+
+    level_profile_mod._FILE_PROFILES.clear()
+    report = PlayService(ProjectWorkspace.open(proj_path)).audition_context(
+        0.0, 15.0, detail="full", fresh=True
+    )
+
+    echo_hyps = [h for h in report["hypotheses"] if h["code"] == "echo_risk"]
+    by_pair = {tuple(h["tracks"]): h["evidence"]["level_db"] for h in echo_hyps}
+    assert ("host", "guest") in by_pair
+    assert by_pair[("host", "guest")] == pytest.approx(-6.02, abs=1.0)
+    assert all(level < 0.0 for level in by_pair.values())
+    cached_paths = [str(key[0]) for key in level_profile_mod._FILE_PROFILES._data]
+    assert not any("sharecut-audition-" in p for p in cached_paths)
+
+
+def test_clip_skew_no_false_positive_on_own_quiet_room_tone_pads(
+    minimal_project: Path, sample_wav: Path, tmp_workspace: Path
+) -> None:
+    """B1: OwnQuietSample (source_id=None) room-tone pads must not trigger midpoint or join skew."""
+    proj = _two_track_skew_project(
+        minimal_project,
+        sample_wav,
+        tmp_workspace,
+        clips=[
+            Clip(
+                id="host_a", track_id="host", source_start=0.0, source_end=4.0, timeline_start=0.0
+            ),
+            Clip(
+                id="host_pad",
+                track_id="host",
+                source_start=9.0,
+                source_end=9.3,
+                timeline_start=4.0,
+            ),
+            Clip(
+                id="host_b", track_id="host", source_start=5.0, source_end=20.0, timeline_start=4.3
+            ),
+            Clip(
+                id="guest_a", track_id="guest", source_start=0.0, source_end=4.0, timeline_start=0.0
+            ),
+            Clip(
+                id="guest_pad",
+                track_id="guest",
+                source_start=8.5,
+                source_end=8.8,
+                timeline_start=4.0,
+            ),
+            Clip(
+                id="guest_b",
+                track_id="guest",
+                source_start=5.0,
+                source_end=20.0,
+                timeline_start=4.3,
+            ),
+        ],
+    )
+    proj.editorial.edit_log.append(
+        AppliedEditRecord(
+            id="um",
+            applied_at="2026-12-08T00:00:00Z",
+            operation="apply_remove",
+            track_ids=["host", "guest"],
+            timeline_start=4.0,
+            timeline_end=4.3,
+            params={
+                "pad_samples": [
+                    {"track_id": "host", "source_id": None, "source_start": 9.0, "source_end": 9.3},
+                    {
+                        "track_id": "guest",
+                        "source_id": None,
+                        "source_start": 8.5,
+                        "source_end": 8.8,
+                    },
+                ]
+            },
+            inverse=ReinsertClips(
+                duration_sec=1.0,
+                pad=ReinsertPad(kind="room_tone", sec=0.3, clip_ids=["host_pad", "guest_pad"]),
+            ),
+        )
+    )
+    ctx_centered = build_audition_context(
+        proj, 2.5, 5.8, skew_warn_sec=0.05, include_dsp=False, defaults=load_defaults()
+    )
+    assert ctx_centered["clip_skew"]["any_skewed"] is False
+    assert not [h for h in ctx_centered["hypotheses"] if h["code"] == "clip_skew"]
+
+    proj2 = _two_track_skew_project(
+        minimal_project,
+        sample_wav,
+        tmp_workspace,
+        clips=[
+            Clip(
+                id="host_0", track_id="host", source_start=0.0, source_end=10.0, timeline_start=0.0
+            ),
+            Clip(
+                id="guest_a", track_id="guest", source_start=0.0, source_end=4.0, timeline_start=0.0
+            ),
+            Clip(
+                id="guest_fill",
+                track_id="guest",
+                source_start=8.75,
+                source_end=9.75,
+                timeline_start=4.0,
+            ),
+        ],
+    )
+    proj2.editorial.edit_log.append(
+        AppliedEditRecord(
+            id="fill-1",
+            applied_at="2026-12-08T00:00:00Z",
+            operation="fill_with_room_tone",
+            track_ids=["guest"],
+            timeline_start=4.0,
+            timeline_end=5.0,
+            params={
+                "pad_samples": [
+                    {
+                        "track_id": "guest",
+                        "source_id": None,
+                        "source_start": 8.75,
+                        "source_end": 9.75,
+                    }
+                ]
+            },
+        )
+    )
+    ctx_off_mid = build_audition_context(
+        proj2, 1.0, 5.0, skew_warn_sec=0.05, include_dsp=False, defaults=load_defaults()
+    )
+    assert ctx_off_mid["clip_skew"]["any_skewed"] is False
+    assert not [h for h in ctx_off_mid["hypotheses"] if h["code"] == "clip_skew"]
+
+
+def test_clip_skew_edge_groups_are_diameter_bounded_and_punch_survives_peer_timing_step(
+    minimal_project: Path, sample_wav: Path, tmp_workspace: Path
+) -> None:
+    """A1: <=250ms tiles do not chain into multi-second groups; punch survives peer TimingStep."""
+    tiles = tuple(
+        Clip(
+            id=f"t{i}",
+            track_id="host",
+            source_start=1.0 + i * 0.2,
+            source_end=1.2 + i * 0.2,
+            timeline_start=1.0 + i * 0.2,
+        )
+        for i in range(4)
+    )
+    indexed = {
+        "host": _TrackClips(
+            clips=tiles,
+            clip_starts=tuple(c.timeline_start for c in tiles),
+            pieces=(),
+            piece_starts=(),
+        )
+    }
+    groups = _interior_edge_groups(indexed, 0.0, 5.0)
+    assert len(groups) >= 2
+    assert all(end - start <= 0.25 + 1e-6 for start, end in groups)
+
+    proj = _two_track_skew_project(
+        minimal_project,
+        sample_wav,
+        tmp_workspace,
+        clips=[
+            Clip(
+                id="host_0",
+                track_id="host",
+                source_start=0.0,
+                source_end=30.0,
+                timeline_start=0.0,
+                timing=ClipTiming(steps=[TimingStep(at=11.0, delta_sec=0.3)]),
+            ),
+            Clip(
+                id="guest_0",
+                track_id="guest",
+                source_start=0.0,
+                source_end=30.0,
+                timeline_start=0.0,
+            ),
+        ],
+    )
+    paste_segment(
+        proj,
+        insert_at=10.0,
+        duration=2.0,
+        extracts=[{"track_id": "guest", "source_start": 20.0, "source_end": 22.0, "offset": 0.0}],
+        mode=EditMode.GAP,
+        defaults=load_defaults(),
+    )
+    ctx_entry = build_audition_context(
+        proj, 8.0, 11.0, skew_warn_sec=0.05, include_dsp=False, defaults=load_defaults()
+    )
+    assert ctx_entry["clip_skew"]["any_skewed"] is False
+    assert not [h for h in ctx_entry["hypotheses"] if h["code"] == "clip_skew"]
