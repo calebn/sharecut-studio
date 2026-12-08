@@ -239,6 +239,7 @@ type RawRecordSessionParticipant = Omit<
   | "missing_takes"
   | "landed_takes"
   | "land_failed_takes"
+  | "not_recorded_takes"
   | "conflict_reason"
   | "recovery_link"
 > &
@@ -249,6 +250,7 @@ type RawRecordSessionParticipant = Omit<
       | "missing_takes"
       | "landed_takes"
       | "land_failed_takes"
+      | "not_recorded_takes"
       | "conflict_reason"
       | "recovery_link"
     >
@@ -263,6 +265,7 @@ function normalizeSessionParticipant(
     missing_takes: participant.missing_takes ?? [],
     landed_takes: participant.landed_takes ?? [],
     land_failed_takes: participant.land_failed_takes ?? [],
+    not_recorded_takes: participant.not_recorded_takes ?? [],
     conflict_reason: participant.conflict_reason ?? null,
     recovery_link: participant.recovery_link ?? null,
   };

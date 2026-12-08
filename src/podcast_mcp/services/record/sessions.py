@@ -616,14 +616,17 @@ def _attach_recovery_fields(
         land_failed_takes: list[int] = []
         missing_takes: list[int] = []
         sending_takes: list[int] = []
+        not_recorded_takes: list[int] = []
 
         for take_idx in candidate_takes:
             take_failed = any(t == take_idx for t, _ in land_failed_segs)
             take_sending = any(t == take_idx for t, _ in sending_segs)
             take_landed_segs = {s for t, s in landed_segs if t == take_idx}
             owed = 0
+            reported_none = False
             if take_idx in consented:
                 take_state = takes_by_index.get(take_idx)
+                reported_none = take_state is not None and take_state.segment_reports.get(pid) == 0
                 if take_state is not None and person_state is not None:
                     owed = owed_segments(
                         take_state, person_state, have_max_by_take.get(take_idx, -1)
@@ -648,6 +651,10 @@ def _attach_recovery_fields(
                     missing_takes.append(take_idx)
             elif take_landed_segs:
                 landed_takes.append(take_idx)
+            elif reported_none:
+                # The device said it opened no segment for a take it consented to,
+                # so there is nothing to receive or recover for it.
+                not_recorded_takes.append(take_idx)
 
         status: RecoveryStatus
         if land_failed_takes:
@@ -656,6 +663,8 @@ def _attach_recovery_fields(
             status = "sending"
         elif missing_takes:
             status = "incomplete"
+        elif not_recorded_takes:
+            status = "not_recorded"
         else:
             status = "received"
 
@@ -666,6 +675,7 @@ def _attach_recovery_fields(
                 "missing_takes": missing_takes,
                 "landed_takes": landed_takes,
                 "land_failed_takes": land_failed_takes,
+                "not_recorded_takes": not_recorded_takes,
                 "conflict_reason": conflict_reason,
                 "recovery_link": _active_recovery_link(
                     recovery_rows, pid, public_base_url=public_base_url
