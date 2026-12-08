@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from "react";
+import { type ReactNode, useEffect, useId, useRef } from "react";
 import { formatBytes, ModelNeedRow, useModelNeedFocus } from "../../models";
 import { ScrubField } from "../../system/ScrubField";
 import { Skeleton } from "../../system/Skeleton";
@@ -49,6 +49,8 @@ type Props = {
   state?: "ready" | "loading";
   /** The Export button lives in the phone dock instead of here. */
   dock?: boolean;
+  /** Export, Cancel and the running row live in the rail foot; this keeps the cause lines. */
+  foot?: boolean;
   runningPart?: boolean;
   options?: ExportOptions;
   hasTranscriptSection: boolean;
@@ -57,6 +59,8 @@ type Props = {
   onChangeFolder?: () => void;
   onExport: () => void;
   onCancel?: () => void;
+  /** More of the Episode file, after its files: Last export, Transcript, the DAW session. */
+  children?: ReactNode;
 };
 
 export function EpisodeFile({
@@ -69,6 +73,7 @@ export function EpisodeFile({
   pendingCuts = 0,
   state = "ready",
   dock = false,
+  foot = false,
   runningPart = false,
   options = {},
   hasTranscriptSection,
@@ -76,6 +81,7 @@ export function EpisodeFile({
   onChangeFolder,
   onExport,
   onCancel,
+  children,
 }: Props) {
   const hostedLoudness = options.loudness || undefined;
   const part = settings.part.mode === "part" ? settings.part : null;
@@ -105,12 +111,12 @@ export function EpisodeFile({
     const starting = running && !wasRunning.current;
     wasRunning.current = running;
     const block = runningBlock.current;
-    if (!starting || !block) return;
+    if (!starting || !block || foot) return;
     if (dock) {
       block.scrollIntoView?.({ block: "center" });
       return;
     }
-    const scrollport = block.closest(".dv-page");
+    const scrollport = block.closest(".dv-page, .dv-bench");
     if (!scrollport) return;
     const viewport = scrollport.getBoundingClientRect();
     const bounds = block.getBoundingClientRect();
@@ -119,7 +125,7 @@ export function EpisodeFile({
     } else if (bounds.bottom > viewport.bottom) {
       scrollport.scrollTop += bounds.bottom - viewport.bottom;
     }
-  }, [running, dock]);
+  }, [running, dock, foot]);
   const asking = exportState.phase === "needs-model";
   const needPanel = useModelNeedFocus(asking);
   if (state === "loading") {
@@ -404,7 +410,12 @@ export function EpisodeFile({
           <ModelNeedRow model={exportState.model} />
         </div>
       ) : null}
-      {exportState.phase === "running" ? (
+      {exportState.phase === "running" && foot ? (
+        <p className="dv-note">
+          You can leave this page. The export keeps going and the status bar
+          shows its progress.
+        </p>
+      ) : exportState.phase === "running" ? (
         <div ref={runningBlock} className="dv-section">
           <StatusRow
             state="running"
@@ -508,7 +519,7 @@ export function EpisodeFile({
         <p className="dv-note">{exportState.measured}</p>
       ) : null}
 
-      {dock ? null : (
+      {dock || foot ? null : (
         <ExportButton
           exporting={running}
           showShortcut={!part}
@@ -553,6 +564,7 @@ export function EpisodeFile({
           />
         </>
       ) : null}
+      {children}
     </DeliverSection>
   );
 }

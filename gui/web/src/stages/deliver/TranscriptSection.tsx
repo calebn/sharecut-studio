@@ -87,7 +87,7 @@ export function TranscriptSection({
             heading.current);
     if (!target) return;
     target.focus({ preventScroll: true });
-    const scrollport = target.closest(".dv-page");
+    const scrollport = target.closest(".dv-page, .dv-bench");
     if (!scrollport) {
       target.scrollIntoView?.({ block: "nearest" });
       onFocused?.();
