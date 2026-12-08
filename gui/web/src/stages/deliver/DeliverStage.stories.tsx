@@ -151,7 +151,9 @@ export const ItemsOpen: Story = {
     await expect(
       view.getByText("2 things left. You can still export."),
     ).toBeInTheDocument();
-    await userEvent.click(view.getByRole("button", { name: "Resolve" }));
+    await userEvent.click(
+      view.getByRole("button", { name: "Resolve comments" }),
+    );
     await expect(args.onFix).toHaveBeenCalledWith("review", "comments");
     await expect(view.getByRole("button", { name: /^Export/ })).toBeEnabled();
     await userEvent.click(

@@ -188,7 +188,9 @@ export const Empty: Story = {
   args: { clips: [] },
   play: async ({ canvasElement, args }) => {
     await userEvent.click(
-      within(canvasElement).getByRole("button", { name: "Find clips" }),
+      within(canvasElement).getByRole("button", {
+        name: "Find clips in this episode",
+      }),
     );
     await expect(args.onFind).toHaveBeenCalledOnce();
   },

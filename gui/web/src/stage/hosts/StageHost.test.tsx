@@ -515,7 +515,7 @@ describe("Deliver host", () => {
     expect(within(readiness).getAllByRole("listitem")).toHaveLength(7);
     expect(within(readiness).getByText("0 of 2")).toBeInTheDocument();
     await userEvent.click(
-      within(readiness).getByRole("button", { name: "Review" }),
+      within(readiness).getByRole("button", { name: "Fix suggestions" }),
     );
     expect(useDawStore.getState().stage).toBe("review");
     expect(useDawStore.getState().reviewSection).toBe("queue");

@@ -1516,7 +1516,9 @@ describe("Deliver host clip titles and approvals", () => {
 describe("Deliver host Find clips", () => {
   it("proposes through the document command and shows the clips it returns, sending no deletes", async () => {
     render(<DeliverStage />);
-    await userEvent.click(screen.getByRole("button", { name: "Find clips" }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Find clips in this episode" }),
+    );
     await waitFor(() => expect(wire.post).toHaveBeenCalledOnce());
     expect(sent()).toEqual([["ProposeSocialClips", {}]]);
     expect(await screen.findByDisplayValue("A new idea")).toBeInTheDocument();
@@ -1533,7 +1535,9 @@ describe("Deliver host Find clips", () => {
         }),
     );
     render(<DeliverStage />);
-    await userEvent.click(screen.getByRole("button", { name: "Find clips" }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Find clips in this episode" }),
+    );
     await waitFor(() => expect(wire.post).toHaveBeenCalledOnce());
     await waitFor(() =>
       expect(screen.getByRole("button", { name: /Find clips/ })).toBeDisabled(),
@@ -1545,7 +1549,7 @@ describe("Deliver host Find clips", () => {
     release();
     await waitFor(() =>
       expect(
-        screen.getByRole("button", { name: "Find clips" }),
+        screen.getByRole("button", { name: "Find clips in this episode" }),
       ).not.toBeDisabled(),
     );
   });
@@ -1553,11 +1557,13 @@ describe("Deliver host Find clips", () => {
   it("keeps the existing clips when the proposal is refused", async () => {
     network.mode = "refusing";
     render(<DeliverStage />);
-    await userEvent.click(screen.getByRole("button", { name: "Find clips" }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Find clips in this episode" }),
+    );
     await waitFor(() => expect(wire.post).toHaveBeenCalledOnce());
     await waitFor(() =>
       expect(
-        screen.getByRole("button", { name: "Find clips" }),
+        screen.getByRole("button", { name: "Find clips in this episode" }),
       ).not.toBeDisabled(),
     );
     expect(await screen.findByDisplayValue("A line")).toBeInTheDocument();

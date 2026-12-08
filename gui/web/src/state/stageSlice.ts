@@ -1,5 +1,6 @@
 import type { StateCreator } from "zustand";
 import type {
+  DeliverView,
   EditSurface,
   InviteGroup,
   ReviewSection,
@@ -99,6 +100,8 @@ export interface StageSliceState {
    */
   recordScript: RecordScript | null;
   pendingEditWordReveal: EditWordReveal | null;
+  /** Deliver's open output, disclosures and focus request; a project switch resets it. */
+  deliverView: DeliverView;
   /**
    * Switch stage, or deep-link into one with `options`. In one write it saves
    * the leaving stage's view, restores the arriving one's, closes sheets and
@@ -120,7 +123,17 @@ export interface StageSliceState {
   setScriptHeaderClear: (shown: boolean) => void;
   setPanelScroll: (stage: StageId, key: string, top: number) => void;
   markLandingSettled: () => void;
+  setDeliverView: (patch: Partial<DeliverView>) => void;
+  requestBenchFocus: () => void;
 }
+
+const DELIVER_VIEW_INITIAL: DeliverView = {
+  open: null,
+  openedBy: null,
+  expanded: { transcript: false, daw: false },
+  readinessOpen: null,
+  benchFocus: 0,
+};
 
 /** Stage state tied to one project; `hydrate` clears it when the project path changes. */
 export function stageProjectInitial(guestMode: string | null = null) {
@@ -138,6 +151,7 @@ export function stageProjectInitial(guestMode: string | null = null) {
     pendingReviewItem: null as string | null,
     recordScript: null as RecordScript | null,
     pendingEditWordReveal: null as EditWordReveal | null,
+    deliverView: DELIVER_VIEW_INITIAL,
   };
 }
 
@@ -292,5 +306,14 @@ export const createStageSlice: StateCreator<
         };
       }),
     markLandingSettled: () => set({ landingSettled: true }),
+    setDeliverView: (patch) =>
+      set((s) => ({ deliverView: { ...s.deliverView, ...patch } })),
+    requestBenchFocus: () =>
+      set((s) => ({
+        deliverView: {
+          ...s.deliverView,
+          benchFocus: s.deliverView.benchFocus + 1,
+        },
+      })),
   };
 };

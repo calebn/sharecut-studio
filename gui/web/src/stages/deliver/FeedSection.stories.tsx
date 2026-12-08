@@ -369,7 +369,7 @@ export const ViewerReadOnly: Story = {
     await expect(view.queryByRole("button", { name: "Keep mine" })).toBeNull();
     await expect(view.queryByRole("button", { name: "Write" })).toBeNull();
     await expect(
-      view.getByRole("button", { name: "Copy notes" }),
+      view.getByRole("button", { name: "Copy show notes" }),
     ).toBeEnabled();
   },
 };

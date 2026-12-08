@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { LOOKING_REASON } from "../../stage/frame/invite/inviteLogic";
+import { OUTPUT_IDS, type OutputId } from "../../types/stage";
 import type { DeliverFiles } from "./deliverFiles";
 import { CHAPTERS, CLIPS, SETTINGS } from "./deliverFixture";
 import {
@@ -16,10 +17,8 @@ import { type FeedSummary, feedSummary } from "./feedLogic";
 import {
   type ListenFacts,
   nextOutput,
-  OUTPUT_IDS,
   OUTPUT_TITLE,
   type OutputFacts,
-  type OutputId,
   type OutputRow,
   outputRows,
 } from "./outputLogic";
@@ -170,10 +169,20 @@ describe("the Episode file row", () => {
       }),
     ).toMatchObject({
       state: "running",
-      status: "Exporting",
+      status: "Exporting · 40%",
       progress: 0.4,
       attention: "wait",
     });
+    expect(
+      episode({
+        exportState: { phase: "running", progress: 0.67, detail: "Mixing" },
+      }).status,
+    ).toBe("Exporting · 60%");
+    expect(
+      episode({
+        exportState: { phase: "running", progress: null, detail: "Mixing" },
+      }),
+    ).toMatchObject({ status: "Exporting", verb: null });
     expect(episode({ exportState: { phase: "confirming" } })).toMatchObject({
       state: "needs-you",
       status: "Answer the replacement question",
@@ -237,17 +246,24 @@ describe("the Episode file row", () => {
     expect(
       episode({ exportState: { phase: "cancelled", detail: "Stopped" } }),
     ).toMatchObject({
-      state: "needs-you",
-      status: "Export cancelled",
+      state: "queued",
+      status: "Never exported",
+      verb: null,
       attention: "act",
     });
+    expect(
+      episode({
+        exportState: { phase: "cancelled", detail: "Stopped" },
+        files: files("reveal"),
+      }).status,
+    ).toBe("Exported 2 h ago");
   });
 
   it("reads the files a past export left after a reload", () => {
     const never: ExportState = { phase: "never" };
     expect(episode({ exportState: never })).toMatchObject({
       state: "queued",
-      status: "Not exported yet",
+      status: "Never exported",
       verb: null,
       attention: "act",
     });
@@ -264,12 +280,12 @@ describe("the Episode file row", () => {
     ).toMatchObject({
       state: "needs-you",
       status: "Edited since export",
-      verb: { id: "reveal", label: "Reveal" },
+      verb: null,
       attention: "act",
     });
     expect(
       episode({ exportState: never, files: files("download", false) }).verb,
-    ).toMatchObject({ id: "download", label: "Download" });
+    ).toBeNull();
     expect(
       episode({
         exportState: { phase: "part-done", summary: "Part written" },
@@ -331,7 +347,7 @@ describe("stale by chapters", () => {
     expect(rowOf(input, "episode")).toMatchObject({
       state: "needs-you",
       status: "Edited since export · chapters changed",
-      verb: { id: "reveal", name: "Reveal the last export" },
+      verb: null,
       attention: "act",
     });
     expect(rowOf(input, "chapters")).toMatchObject({
@@ -437,14 +453,14 @@ describe("stale by chapters", () => {
 });
 
 describe("the Chapters row", () => {
-  it("offers Add whether or not there are chapters", () => {
+  it("offers Add chapter whether or not there are chapters", () => {
     expect(rowOf(facts({ chapters: 0 }), "chapters")).toMatchObject({
       state: "queued",
       status: "Optional · helps listeners skip around",
       verb: {
         id: "add-chapter",
-        label: "Add",
-        name: "Add chapter at playhead",
+        label: "Add chapter",
+        name: "Add chapter",
       },
       attention: "none",
     });
@@ -473,7 +489,11 @@ describe("the Listen link row", () => {
     expect(listen({ kind: "failed" })).toMatchObject({
       state: "failed",
       status: "Could not check your links",
-      verb: { id: "retry-links", label: "Try again" },
+      verb: {
+        id: "retry-links",
+        label: "Try again",
+        name: "Try again to check your links",
+      },
       attention: "none",
     });
     expect(
@@ -488,7 +508,7 @@ describe("the Listen link row", () => {
       state: "needs-you",
       status: "Make a mix to share",
       verb: { id: "refresh-mix", label: "Refresh mix" },
-      attention: "act",
+      attention: "none",
     });
     expect(listen({ kind: "none" })).toMatchObject({
       state: "queued",
@@ -496,15 +516,16 @@ describe("the Listen link row", () => {
       verb: {
         id: "copy-listen-link",
         label: "Copy link",
-        name: "Copy listen link",
+        name: "Copy link to the episode",
       },
-      attention: "offer",
+      attention: "act",
     });
     expect(listen({ ...MADE, networkOnly: true } as ListenFacts)).toMatchObject(
       {
         state: "needs-you",
         status: "Only people on this network can open it",
-        attention: "act",
+        verb: { id: "copy-listen-link" },
+        attention: "none",
       },
     );
     expect(listen(MADE)).toMatchObject({
@@ -517,6 +538,27 @@ describe("the Listen link row", () => {
         .status,
     ).toBe("Link made · not opened yet");
   });
+
+  it("has no verb to make a link until the Episode file is current", () => {
+    const none: ListenFacts = { kind: "none" };
+    for (const exportState of [
+      { phase: "never" },
+      { ...DONE, phase: "stale", staleReason: "edits" },
+      { phase: "running", progress: 0.2, detail: "x" },
+      { phase: "failed", cause: "x" },
+    ] as ExportState[]) {
+      expect(
+        rowOf(facts({ exportState, listen: none }), "listen"),
+      ).toMatchObject({
+        status: "Optional · a link people can play",
+        verb: null,
+        attention: "none",
+      });
+    }
+    expect(
+      rowOf(facts({ exportState: { phase: "never" } }), "listen").verb,
+    ).toMatchObject({ id: "copy-listen-link" });
+  });
 });
 
 describe("the Show notes and feed row", () => {
@@ -526,14 +568,18 @@ describe("the Show notes and feed row", () => {
     expect(feed(served(READY)).verb).toEqual({
       id: "copy-notes",
       label: "Copy notes",
-      name: "Copy show notes",
+      name: "Copy notes",
     });
     expect(feed(served({ ...READY, notesHtml: "" })).verb).toMatchObject({
       id: "copy-notes",
       disabledReason: "Nothing to copy yet.",
     });
     expect(feed(feedSummary({ load: "error", view: null })).verb).toMatchObject(
-      { id: "retry-feed", label: "Try again" },
+      {
+        id: "retry-feed",
+        label: "Try again",
+        name: "Try again to load the listing",
+      },
     );
     expect(feed(feedSummary({ load: "loading", view: null })).verb).toBeNull();
   });
@@ -542,10 +588,11 @@ describe("the Show notes and feed row", () => {
     const cases: [FeedSummary, string][] = [
       [feedSummary({ load: "loading", view: null }), "wait"],
       [feedSummary({ load: "error", view: null }), "none"],
-      [served(READY, "writing"), "wait"],
+      [served(READY, "writing"), "none"],
       [served(READY, "failed"), "act"],
-      [served(FIRST_RUN), "offer"],
-      [served(CHECKS), "offer"],
+      [served(FIRST_RUN), "none"],
+      [served(CHOOSE_SHOW), "none"],
+      [served(CHECKS), "none"],
       [served(STALE), "act"],
       [served({ ...CHECKS, file: "current" }), "act"],
       [served(READY), "none"],
@@ -562,90 +609,144 @@ describe("the Show notes and feed row", () => {
 describe("the Clips row", () => {
   const clips = (value: OutputFacts["clips"]) =>
     rowOf(facts({ clips: value }), "clips");
+  const FIND = { id: "find-clips", label: "Find clips", name: "Find clips" };
 
-  it("says what is found and approved", () => {
+  it("counts ideas to decide and clips to export", () => {
     expect(rowOf(facts({ loading: true }), "clips").status).toBe(
       "Loading clips",
     );
     expect(clips({ total: 0, approved: 0, finding: true })).toMatchObject({
       state: "running",
       status: "Finding clips",
+      verb: null,
     });
     expect(clips({ total: 0, approved: 0, finding: false })).toMatchObject({
       state: "queued",
       status: "Optional · short clips to share",
-      verb: { id: "find-clips", label: "Find", name: "Find clips" },
-      attention: "offer",
-    });
-    expect(clips({ total: 3, approved: 0, finding: false })).toMatchObject({
-      state: "queued",
-      status: "3 clips found · none approved yet",
-      verb: null,
-      attention: "offer",
-    });
-    expect(clips({ total: 5, approved: 2, finding: false })).toMatchObject({
-      state: "done",
-      status: "2 approved · 3 to decide",
+      verb: FIND,
       attention: "none",
     });
-    expect(clips({ total: 2, approved: 2, finding: false }).status).toBe(
-      "2 approved",
+    expect(clips({ total: 1, approved: 0, finding: false })).toMatchObject({
+      status: "1 idea to decide",
+      verb: null,
+      attention: "act",
+    });
+    expect(clips({ total: 3, approved: 0, finding: false }).status).toBe(
+      "3 ideas to decide",
+    );
+    expect(clips({ total: 3, approved: 2, finding: false })).toMatchObject({
+      state: "done",
+      status: "2 clips to export · 1 idea to decide",
+      verb: null,
+      attention: "act",
+    });
+    expect(clips({ total: 2, approved: 2, finding: false })).toMatchObject({
+      state: "done",
+      status: "2 clips to export",
+      verb: FIND,
+      attention: "none",
+    });
+    expect(clips({ total: 1, approved: 1, finding: false }).status).toBe(
+      "1 clip to export",
     );
   });
 });
 
 describe("nextOutput", () => {
   const NONE: ListenFacts = { kind: "none" };
+  const noIdeas = { total: 2, approved: 2, finding: false };
+  const ideas = { total: 3, approved: 1, finding: false };
   const next = (overrides: Partial<OutputFacts>) =>
-    nextOutput(outputRows(facts(overrides)));
-  const allDone = {
-    clips: { total: 2, approved: 2, finding: false },
+    nextOutput(outputRows(facts({ clips: noIdeas, ...overrides })));
+  const model: ExportState = {
+    phase: "needs-model",
+    model: {
+      id: "whisper",
+      variant: null,
+      label: "Speech model",
+      purpose: "",
+      size: "",
+      sizeBytes: null,
+      state: "missing",
+    },
   };
 
-  it("marks the export first", () => {
-    expect(next({ exportState: { phase: "never" } })).toBe("episode");
+  it("marks the Episode file whenever it needs an export", () => {
+    for (const exportState of [
+      { phase: "never" },
+      { phase: "confirming" },
+      model,
+      { phase: "failed", cause: "x" },
+      { ...DONE, phase: "stale", staleReason: "edits" },
+      { phase: "cancelled", detail: "x" },
+    ] as ExportState[])
+      expect(next({ exportState, listen: NONE, clips: ideas })).toBe("episode");
   });
 
-  it("holds on a running export, even while the link loads", () => {
-    const running: ExportState = {
-      phase: "running",
-      progress: null,
-      detail: "Mixing",
-    };
-    expect(next({ exportState: running })).toBe("episode");
-    expect(next({ exportState: running, listen: { kind: "loading" } })).toBe(
-      "episode",
-    );
+  it("marks nothing while the whole episode exports, checks or loads", () => {
+    const holds: Partial<OutputFacts>[] = [
+      { exportState: { phase: "running", progress: null, detail: "x" } },
+      { exportState: { ...DONE, phase: "unconfirmed" } },
+      { exportState: { phase: "never" }, filesLoading: true },
+      { loading: true },
+    ];
+    for (const hold of holds)
+      expect(next({ ...hold, listen: NONE, clips: ideas })).toBeNull();
   });
 
-  it("marks nothing until the settings are checked", () => {
-    expect(next({ exportState: { ...DONE, phase: "unconfirmed" } })).toBeNull();
-  });
-
-  it("walks the outputs in order once the export is done", () => {
-    expect(next({ listen: NONE, feed: served(CHECKS) })).toBe("listen");
-    expect(next({ feed: served(CHECKS) })).toBe("feed");
-    expect(next({ clips: { total: 0, approved: 0, finding: false } })).toBe(
-      "clips",
-    );
-    expect(next(allDone)).toBeNull();
-  });
-
-  it("puts an act ahead of an offer and keeps the order among acts", () => {
-    expect(next({ listen: NONE, feed: served(STALE) })).toBe("feed");
-    expect(next({ listen: { kind: "needs-mix" }, feed: served(STALE) })).toBe(
+  it("marks the Listen link once the export is current and no link is live", () => {
+    expect(next({ listen: NONE, feed: served(STALE), clips: ideas })).toBe(
       "listen",
     );
+    expect(next({ listen: { kind: "loading" }, clips: ideas })).toBeNull();
+  });
+
+  it("never marks a link that needs a mix, failed, is off or reaches only this network", () => {
+    for (const listen of [
+      { kind: "needs-mix" },
+      { kind: "failed" },
+      { kind: "blocked", reason: "Off." },
+      { ...MADE, networkOnly: true },
+      MADE,
+    ] as ListenFacts[])
+      expect(next({ listen })).toBeNull();
+  });
+
+  it("marks the feed for a blocker, never while it writes or is optional", () => {
+    expect(next({ feed: served(STALE) })).toBe("feed");
+    expect(next({ feed: served(READY, "failed") })).toBe("feed");
+    expect(next({ feed: served({ ...CHECKS, file: "current" }) })).toBe("feed");
+    for (const feed of [
+      served(READY, "writing"),
+      served(FIRST_RUN),
+      served(CHOOSE_SHOW),
+      served(CHECKS),
+      served(READY),
+      feedSummary({ load: "error", view: null }),
+    ])
+      expect(next({ feed, clips: ideas })).toBe("clips");
   });
 
   it("does not skip past a feed that is loading", () => {
     expect(
       next({
-        listen: NONE,
+        listen: MADE,
         feed: feedSummary({ load: "loading", view: null }),
-        clips: { total: 0, approved: 0, finding: false },
+        clips: ideas,
       }),
     ).toBeNull();
+  });
+
+  it("marks Clips only while ideas wait", () => {
+    expect(next({ clips: ideas })).toBe("clips");
+    expect(next({ clips: { total: 2, approved: 0, finding: false } })).toBe(
+      "clips",
+    );
+    expect(next({ clips: { total: 0, approved: 0, finding: false } })).toBe(
+      null,
+    );
+    expect(next({ clips: { ...ideas, finding: true } })).toBeNull();
+    expect(next({})).toBeNull();
   });
 
   it("never marks Chapters", () => {
@@ -654,8 +755,7 @@ describe("nextOutput", () => {
     );
     expect(only[0]?.verb?.id).toBe("add-chapter");
     expect(nextOutput(only)).toBeNull();
-    for (const chapters of [0, 3])
-      expect(next({ ...allDone, chapters })).not.toBe("chapters");
+    for (const chapters of [0, 3]) expect(next({ chapters })).toBeNull();
   });
 
   it("marks the export when chapters changed after it", () => {
@@ -666,46 +766,37 @@ describe("nextOutput", () => {
     expect(nextOutput(outputRows(input))).toBe("episode");
   });
 
-  it("never marks a feed file while it is written", () => {
-    expect(
-      next({
-        feed: served(READY, "writing"),
-        clips: { total: 0, approved: 0, finding: false },
-      }),
-    ).toBeNull();
+  it("skips absent outputs", () => {
+    expect(next({ listen: null, feed: null, clips: ideas })).toBe("clips");
+    expect(next({ listen: null, feed: null })).toBeNull();
   });
+});
 
-  it("offers the feed before clips, and a show still to choose", () => {
-    const noClips = { total: 0, approved: 0, finding: false };
-    expect(next({ feed: served(FIRST_RUN), clips: noClips })).toBe("feed");
-    expect(next({ feed: served(CHOOSE_SHOW), ...allDone })).toBe("feed");
-    expect(
-      next({
-        feed: served(FIRST_RUN),
-        clips: { ...noClips, finding: true },
-      }),
-    ).toBe("feed");
-  });
-
-  it("marks a failed export, and never a link that failed or is off", () => {
-    expect(next({ exportState: { phase: "failed", cause: "x" } })).toBe(
-      "episode",
+describe("names", () => {
+  it("contain each verb's visible label whole", () => {
+    const listens: ListenFacts[] = [
+      { kind: "loading" },
+      { kind: "failed" },
+      { kind: "needs-mix" },
+      { kind: "none" },
+      MADE,
+    ];
+    const verbs = listens.flatMap((listen, at) =>
+      outputRows(
+        facts({
+          listen,
+          chapters: at,
+          clips: { total: at, approved: 0, finding: false },
+          feed: [
+            served(READY),
+            feedSummary({ load: "error", view: null }),
+            served(STALE),
+          ][at % 3] as FeedSummary,
+        }),
+      ).flatMap((row) => (row.verb ? [row.verb] : [])),
     );
-    expect(next({ listen: { kind: "failed" }, ...allDone })).toBeNull();
-    expect(
-      next({ listen: { kind: "blocked", reason: "Off." }, ...allDone }),
-    ).toBeNull();
-  });
-
-  it("walks correctly without the listen link and the feed", () => {
-    expect(
-      next({
-        listen: null,
-        feed: null,
-        clips: { total: 0, approved: 0, finding: false },
-      }),
-    ).toBe("clips");
-    expect(next({ listen: null, feed: null, ...allDone })).toBeNull();
+    expect(new Set(verbs.map((v) => v.id)).size).toBe(7);
+    for (const verb of verbs) expect(verb.name).toContain(verb.label);
   });
 });
 
@@ -728,13 +819,14 @@ describe("marks, never navigates", () => {
 });
 
 describe("copy guard", () => {
-  it("never says MP3, blocker or No notes yet, and never ends in a full stop", () => {
+  it("never says MP3, blocker, No notes yet or a deferred line, and never ends in a full stop", () => {
     const states: ExportState[] = [
       DONE,
       { phase: "never" },
       { phase: "confirming" },
       { phase: "failed", cause: "x" },
       { phase: "running", progress: 0.5, detail: "x" },
+      { phase: "running", progress: null, detail: "x" },
       { ...DONE, phase: "unconfirmed" },
       { ...DONE, phase: "stale", staleReason: "edits" } as ExportState,
       { phase: "cancelled", detail: "x" },
@@ -762,7 +854,11 @@ describe("copy guard", () => {
           }),
         ))
           texts.push(row.status, row.verb?.label ?? "", row.verb?.name ?? "");
-    for (const text of texts.filter(Boolean))
+    for (const text of texts.filter(Boolean)) {
       expect(text).not.toMatch(/MP3|blocker|No notes yet|\.$/);
+      expect(text).not.toMatch(
+        /needs redoing|loudness changed|too loud|No audio yet|Plays the|Update link|Share link|Make link|Export first|Skipped|Use clip|Used|approved|Not exported yet|Export cancelled|Copied/,
+      );
+    }
   });
 });

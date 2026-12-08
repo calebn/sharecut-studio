@@ -546,7 +546,7 @@ describe("FeedSection", () => {
 
   it("copies the notes the service rendered and confirms it", async () => {
     const { user, announce } = setup();
-    await user.click(screen.getByRole("button", { name: "Copy notes" }));
+    await user.click(screen.getByRole("button", { name: "Copy show notes" }));
     expect(await navigator.clipboard.readText()).toBe(READY.notesHtml);
     expect(await screen.findByText("Copied notes")).toBeInTheDocument();
     expect(announce).toHaveBeenCalledWith("Copied notes", { toast: false });
@@ -616,10 +616,10 @@ describe("FeedSection", () => {
     ).toHaveFocus();
   });
 
-  it("an edit shows in the XML pane and in the notes Copy notes sends", async () => {
+  it("an edit shows in the XML pane and in the notes Copy show notes sends", async () => {
     const { user } = setup(DRIFTED);
     await user.click(screen.getByRole("button", { name: "Keep mine" }));
-    await user.click(screen.getByRole("button", { name: "Copy notes" }));
+    await user.click(screen.getByRole("button", { name: "Copy show notes" }));
     expect(await navigator.clipboard.readText()).toContain(
       "19:40 Listener mail",
     );
@@ -851,7 +851,7 @@ describe("FeedSection", () => {
         screen.queryByRole("button", { name: "Edit chapters" }),
       ).toBeNull();
       expect(
-        screen.getByRole("button", { name: "Copy notes" }),
+        screen.getByRole("button", { name: "Copy show notes" }),
       ).toBeInTheDocument();
       await user.click(screen.getByText("Checks"));
       expect(screen.queryByRole("button", { name: /^Choose/ })).toBeNull();

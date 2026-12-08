@@ -45,7 +45,9 @@ export const ItemsOpen: Story = {
   args: { rows: readinessRows(OPEN_FACTS) },
   play: async ({ canvasElement, args }) => {
     const view = within(canvasElement);
-    await userEvent.click(view.getByRole("button", { name: "Check" }));
+    await userEvent.click(
+      view.getByRole("button", { name: "Fix unsure words" }),
+    );
     await expect(args.onFix).toHaveBeenCalledWith("review", "unsure-words");
   },
 };
