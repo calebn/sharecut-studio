@@ -624,9 +624,11 @@ python3 scripts/e2e_shards.py show   # planned seconds per shard against the ide
 
 ### Pytest shard plan
 
-A full run splits the suite across six `pytest-shard` jobs, and the six in the matrix is the
-only place the shard count is written. `tests/pytest-shard-plan.json` holds one number per
-test module: its CPU seconds, the minimum over each test's samples in recent full runs. The
+A full run splits the suite across six `pytest-shard` jobs. The shard count is written in the
+matrix and in the coverage-count guard of the `pytest` job, and `tests/test_pytest_sharding.py`
+pins the two together. `tests/pytest-shard-plan.json` holds one number per test module: its
+seconds as junit reports them, summed over the module's tests, each test taking its minimum
+over recent full runs. The
 shards are derived from it when pytest collects, by the same greedy longest-first balance the
 e2e plan uses, so any shard count balances, including a local `PYTEST_SHARD_COUNT=4`. Every
 shard and xdist worker reads the same file, so they all compute the same assignment, and
