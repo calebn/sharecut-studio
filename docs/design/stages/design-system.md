@@ -38,7 +38,7 @@ The rules behind every decision below:
 ### 1.3 Switching
 
 - **Desktop and tablet:** the Stage bar is a segmented control centered in the App header (it sits to the right of centre only when the header is too tight to keep the project name readable). Click a stage or press Mod+1 to Mod+5. Clicking the active stage scrolls it to the playhead.
-- **Phone:** the Stage bar is the bottom tab bar (56 px plus the safe area). The phone does not swap it for a toolbar: free switching (Caleb 22:25Z) beats the Photos-style toolbar swap. On a host or Editor phone, the header's Stage menu replaces it on a short frame (spec-edit.md, SCR-PHONE-TIMELINE). Links with one stage and Record guests have no tab bar. The menu lists the same stages in the same order, with the same role gate and badges. Tapping the active Deliver tab returns to its list of outputs (NEW; other tabs keep scroll-to-playhead).
+- **Phone:** the Stage bar is the bottom tab bar (56 px plus the safe area). The phone does not swap it for a toolbar: free switching (Caleb 22:25Z) beats the Photos-style toolbar swap. On a host or Editor phone, the header's Stage menu replaces it on a short frame (spec-edit.md, SCR-PHONE-TIMELINE). Links with one stage and Record guests have no tab bar. The menu lists the same stages in the same order, with the same role gate and badges. Tapping the active Deliver tab returns to its list of outputs, and so do choosing Deliver in the Stage menu while on Deliver and Mod+5 in the page layout (NEW; other tabs keep scroll-to-playhead).
 - **Shell history (list-to-page layout) (NEW).** A new hook, `stage/frame/useShellHistory`, lets the system back gesture close an in-stage page. Today the app has no history entries of its own, and only the desktop helpers call `replaceState`. The contract:
   - Opening an in-stage page pushes one entry with `history.state = {sharecut:"deliver-page", output, from}`. The URL does not change, and never holds a project path, a token or a hash.
   - A popstate that carries the marker does exactly what the visible back control does.
@@ -50,8 +50,9 @@ The rules behind every decision below:
 
     | Trigger | Before | After | The hook |
     |---|---|---|---|
-    | Open a page (row, Shift+C, deep link, return to Deliver with a page) | `[… B]` | `[… B, P]` | `pushState` |
+    | Open a page from the list (row, opening verb, Shift+C, deep link, return to Deliver with a page) | `[… B]` | `[… B, P]` | `pushState` |
     | "Edit chapters" on the feed page | `[… B, P]` | `[… B, P, P]` | `pushState` |
+    | Any other move from an open page to another (a Then line, a manifest link, an opening verb, Shift+C, the Palette) | `[… B, P]` | `[… B, P]` | `replaceState`, keeping `from`, so one back returns to the origin |
     | System back on a page | `[… B, P]` | `[… B]` | Runs the back control's action (to the list, the feed page, or Edit after a deep link from Edit). No history call |
     | Back control on a page | `[… B, P]` | `[… B]` | `history.back()`, pending |
     | System back on the second-level page | `[… B, P, P]` | `[… B, P]` | Runs the back control's action (to the feed page). No history call |
@@ -374,8 +375,8 @@ Storybook. Shared elements live under `System/<Element>`. Stage compositions liv
 
 **28. Toast**
 - One position: centered 12 px above the Player bar (above the dock on phone). Max 480 × 44. Icon, past-tense result, at most one action (Undo, or the next step).
-- Lasts 6 s, paused on hover or touch and while focus is inside it, and 10 s for session-level undo (End room, Stop sharing, Update link). A new toast replaces the old one, and same-kind toasts merge ("3 cuts · Undo all").
-- F8 moves focus to the newest toast's action (`aria-keyshortcuts="F8"`), and Esc or the action returns focus to where it was. A session-level Undo, which Mod+Z never reaches, is always reachable this way. The action's name names its toast ("Undo stop sharing"), so it never matches the header's Undo.
+- Lasts 6 s, paused on hover or touch and while focus is inside it. A session-level undo (End room, Stop sharing, Update link) lasts the server's window: the toast reads `restore_ms` (10 s today) and leaves 500 ms before it ends (`UNDO_MARGIN_MS`). A new toast replaces the old one, and same-kind toasts merge ("3 cuts · Undo all").
+- The toast viewport is a labelled region ("Notifications") after the Player in DOM order, in the F6 cycle only while a toast shows. F8 jumps to it (`aria-keyshortcuts="F8"`): to the newest toast's action, or to the toast itself when it has none. Esc returns focus to where it was, or to the nearest surviving control. The action follows its own result's focus rule (an Undo focuses the restored item), not the pre-F8 origin. F8 is play/pause on many Mac keyboards and absent on iPad keyboards without an F row, so it is an accelerator only: the Palette lists "Undo: <toast text>" while a toast with Undo shows, and a touch screen reader reaches the region by swiping. F8 needs a Commands and shortcuts row. A session-level Undo, which Mod+Z never reaches, is reachable all these ways. The action's name names its toast ("Undo stop sharing"), so it never matches the header's Undo.
 - Used: TOAST-MAIN, every undoable action.
 - Story: `System/Toast`.
 
@@ -430,7 +431,7 @@ Storybook. Shared elements live under `System/<Element>`. Stage compositions liv
 
 **35. Link row**
 - 64 px: Role chip, link in mono truncated in the middle, opened-by avatars, Copy (`copy`; where the system share sheet exists, the Deliver row verb is Share link), More (QR code, pin to version, AI assistants, Replace link, Stop sharing).
-- The link is minted on first Copy. When the clipboard is blocked, the text gets selected and the button reads "Press ⌘C".
+- The link is minted on first Copy (a Deliver Listen link on a share-sheet device mints when it opens). When the clipboard is blocked, the text gets selected and the button reads "Press ⌘C" (on touch, "Select the link, then copy").
 - The **Invite sheet** is a Sheet of Link rows grouped Review links / Record links / Listen link, opened from the header Invite on every stage.
   - The Record empty tile opens it at Record links.
   - Deliver carries the Listen link row on its Listen link bench.
@@ -574,7 +575,7 @@ Two glyphs carry a related second meaning on purpose:
 
 Everything else is one glyph for one meaning. Gesture grammar, in one line: tap selects, long-press opens a menu (or selects a range if you drag), swipe right does the primary, swipe left does the "no" (Keep or Remove), swipe up moves on, pinch zooms, two fingers undo.
 
-Keys that browsers reserve are never used: Mod+N, Mod+T, Mod+W, Mod+R, Mod+D. F6 cycles regions (header, main surface, rail, Player) so Tab can rove inside a surface. F8 focuses the newest toast's action (Toast).
+Keys that browsers reserve are never used: Mod+N, Mod+T, Mod+W, Mod+R, Mod+D. F6 cycles regions (header, main surface, rail, Player) so Tab can rove inside a surface. F8 focuses the newest toast (Toast).
 
 ---
 
@@ -765,7 +766,7 @@ Every place the specs disagreed or collided with each other or with themselves. 
 | L5 | Review context strip at 56 (D) versus Overview strip (E) | Overview strip, 32 px, above the Player | One miniature |
 | L6 | Status cover (D) versus Room cover (R) versus Empty state (E); glyph 48 versus 64; phone text in the lower half versus at 30 % | One Cover. 48 px glyph. Text from 30 %, primary pinned in the thumb zone | Reads well and reaches well |
 | L7 | Loading: 4 s (E, R) versus 8 s (D) | 300 ms blank, then skeleton, then 4 s "Still loading…" with Retry | Two of the three specs agreed. Sooner honesty |
-| L8 | Toast 5 s (E) versus 6 s (D) versus 10 s (R, End room, End session) | 6 s, and 10 s for session-level undo | Enough to reach Undo. The long form only where the server's window applies |
+| L8 | Toast 5 s (E) versus 6 s (D) versus 10 s (R, End room, End session) | 6 s, and the server's window (10 s today) for session-level undo | Enough to reach Undo. The long form only where the server's window applies |
 | L9 | Stop sharing as an inline confirm (D) versus End session as an undo toast (R) | Both undo toasts (10 s). The server keeps the token restorable for its window (`RESTORABLE_REVOKE_SEC`, 10 s; `MAX_RESTORABLE_WINDOW` only caps any window at 30 s) and returns what is left as `restore_ms`, which the toast reads. Update link on a listen link follows the same rule (SCR-DELIVER). Confirm in place only for Remove person from the room. The host header's End room asks first, in the app's confirm dialog, only because it also stops and saves a running take; its end is still an undo toast. ⋯ End session was later retired (#4660); the header End room carries its undo toast | Confirm only when Undo is impossible (rubric), or when the action first stops a running take |
 | L10 | Home: a New sheet with Record and Import (R) versus Start tiles on Home (D) | Start tiles on Home. No New sheet. Name and folder default | One click fewer. D removed the create form |
 | L11 | Invites: header Invite (E), Review header Invite (D), Invite tiles (R), Deliver share card (E, D) | One Invite sheet of Link rows, from the header on every stage. The empty Person tile opens it at Record links. Deliver carries the Listen link as an output | One sharing object. D's Q4 is answered |
