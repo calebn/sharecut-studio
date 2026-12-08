@@ -58,6 +58,19 @@ STEP_DEFS: dict[str, StepMeta] = {
         depends_on=("align_tracks",),
         param_sections=("align",),
     ),
+    "debleed_tracks": StepMeta(
+        id="debleed_tracks",
+        group="mix",
+        title="De-bleed dialogue tracks",
+        summary=(
+            "Pre-compression transcript-free acoustic de-bleed across aligned dialogue mics "
+            "(spectral cancellation + phase-invariant power-domain fallback + similarity-protected "
+            "residual expansion)."
+        ),
+        depends_on=("require_align_accept",),
+        requires_components=("ffmpeg",),
+        param_sections=("debleed",),
+    ),
     "extract_room_tone_beds": StepMeta(
         id="extract_room_tone_beds",
         group="transcript",

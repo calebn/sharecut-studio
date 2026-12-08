@@ -16,6 +16,7 @@ from podcast_mcp.models.project_format import (
     ProjectVersionNewerError,
     ProjectVersionUnsupportedError,
     migrate_document,
+    strip_legacy_bleed_fields,
 )
 from podcast_mcp.util.atomic_json import write_text_atomic
 from podcast_mcp.util.coded_error import CodedValueError
@@ -61,6 +62,7 @@ def upgrade_workspace(project_file: Path, output_dir: Path) -> UpgradeResult:
             json.dumps(data, indent=2, ensure_ascii=False),
             creation_mode=0o666,
         )
+        _migrate_staged_snapshots(staging)
         load_project(staging / EPISODE_PROJECT_FILENAME)
         try:
             with creation(target, require_absent=True):
@@ -106,6 +108,27 @@ def _upgrade_document(data: dict[str, Any], project_file: Path) -> str:
             f"Cannot upgrade {what} to {SUPPORTED_PROJECT_VERSION!r}",
             code="upgrade_unsupported_version",
         ) from exc
+
+
+def _migrate_staged_snapshots(staging: Path) -> None:
+    """Apply format field removals to copied history snapshots so upgraded workspaces stay valid."""
+    snapshots_dir = staging / "history" / "snapshots"
+    if not snapshots_dir.is_dir():
+        return
+    for snap_path in sorted(snapshots_dir.rglob("*.json")):
+        if not snap_path.is_file():
+            continue
+        raw = json.loads(snap_path.read_text(encoding="utf-8"))
+        if not isinstance(raw, dict):
+            continue
+        before = json.dumps(raw, sort_keys=True)
+        strip_legacy_bleed_fields(raw)
+        if json.dumps(raw, sort_keys=True) != before:
+            write_text_atomic(
+                snap_path,
+                json.dumps(raw, indent=2, ensure_ascii=False),
+                creation_mode=0o666,
+            )
 
 
 def _skip_lock_files(directory: str, names: list[str]) -> list[str]:

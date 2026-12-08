@@ -52,7 +52,6 @@ CODED_PAYLOAD_TYPES = frozenset(
     {
         "SuppressBleed",
         "SuppressLowAudibility",
-        "SetBleedAlignmentMode",
         "FillRoomTone",
         "ApplyEditPlan",
         "ShortenWordGaps",
@@ -94,14 +93,6 @@ def coded_payload_error(command_type: str, exc: ValidationError) -> CodedValueEr
         return CodedValueError(
             f"fader_db must be between {FADER_MIN_DB:g} and {FADER_MAX_DB:g} dB",
             code="out_of_range",
-        )
-    if (
-        command_type == "SetBleedAlignmentMode"
-        and errors
-        and all(err["loc"] == ("mode",) for err in errors)
-    ):
-        return CodedValueError(
-            "alignment mode must be auto, manual, or declined", code="invalid_mode"
         )
     if (
         command_type == "MoveClips"

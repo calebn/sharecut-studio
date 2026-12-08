@@ -132,7 +132,6 @@ def test_speaker_id_reads_raw_source_clock_not_shifted_cut_gated_stem(tmp_path: 
             label="Guest",
             role=TrackRole.DIALOGUE,
             media=MediaAsset(path="raw/guest.wav", duration_sec=8.0),
-            transcript_gate=True,
         ),
     ]
     # Guest has a +3.0s alignment shift AND a prior cut removing source [1.0, 2.0].
@@ -424,10 +423,9 @@ def test_precorrect_uses_reconciliation_caches_and_triggers_speaker_on_low_simil
     defaults = load_defaults()
     proj = _echo_stem_project(tmp_path)
 
-    # Add FX chain + transcript_gate on host and silence its rendered stem to simulate a gated stem.
+    # Add FX chain on host and silence its rendered stem to simulate a gated stem.
     host_track = proj.track_by_id("host")
     assert host_track is not None
-    host_track.transcript_gate = True
     proj.processing_chains.append(
         ProcessingChain(
             track_id="host",
@@ -462,9 +460,7 @@ def test_precorrect_uses_reconciliation_caches_and_triggers_speaker_on_low_simil
     real_build = transcript_precorrect.build_reconciliation_caches
 
     def spy_build(project: EpisodeProject, **kwargs: object):
-        cache_calls.append(
-            {"track_gated": any(t.transcript_gate for t in project.tracks), **kwargs}
-        )
+        cache_calls.append({"track_gated": False, **kwargs})
         return real_build(project, **kwargs)
 
     monkeypatch.setattr(transcript_precorrect, "build_reconciliation_caches", spy_build)
@@ -502,7 +498,6 @@ def test_precorrect_uses_reconciliation_caches_and_triggers_speaker_on_low_simil
         )
 
     assert len(cache_calls) == 1
-    assert cache_calls[0]["track_gated"] is True
     low_sim_items = [
         item
         for item in result.report["cross_track"]["deferred_low_similarity"]

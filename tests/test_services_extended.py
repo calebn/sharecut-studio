@@ -469,20 +469,16 @@ def test_follow_transcript_playback_uses_selected_clip_recordings(
     ]
     service = PlayService(ws)
 
-    with patch(
-        "podcast_mcp.engines.transcript_gated_play.apply_track_transcript_gate",
-        side_effect=lambda _project, _track_id, path, **_kwargs: path,
-    ):
-        result = service.play(
-            PlayRequest(
-                source="processed:host",
-                start_sec=1.0,
-                end_sec=3.0,
-                follow_transcript=True,
-            ),
-            dry_run=True,
-            publish_audition=False,
-        )
+    result = service.play(
+        PlayRequest(
+            source="processed:host",
+            start_sec=1.0,
+            end_sec=3.0,
+            follow_transcript=True,
+        ),
+        dry_run=True,
+        publish_audition=False,
+    )
 
     with wave.open(str(result.wav_path), "rb") as rendered:
         audio = np.frombuffer(rendered.readframes(rendered.getnframes()), dtype="<i2")
@@ -1844,46 +1840,7 @@ def test_edit_overlap_duplicates(minimal_project, sample_wav) -> None:
     assert out.model_dump() == report
 
 
-def test_edit_apply_bleed_mute_dry_run(minimal_project, sample_wav) -> None:
-    ws = _dialogue_workspace(minimal_project, sample_wav)
-    stem = ws.project.artifacts_dir() / "tracks" / "host.wav"
-    stem.parent.mkdir(parents=True, exist_ok=True)
-    stem.write_bytes(sample_wav.read_bytes())
-    preview = {"dry_run": True, "candidate_count": 1, "candidates": []}
-    with patch(
-        "podcast_mcp.services.document.analysis.apply_transcript_bleed_mute",
-        return_value=preview,
-    ) as mute:
-        out = AnalysisService(ws).apply_bleed_mute(speaker="Host", apply=False)
-    mute.assert_called_once()
-    assert out == preview
-
-
-def test_edit_apply_bleed_mute_apply(minimal_project, sample_wav) -> None:
-    from podcast_mcp.engines.play_audit import write_stem_hash
-
-    ws = _dialogue_workspace(minimal_project, sample_wav)
-    stem = ws.project.artifacts_dir() / "tracks" / "host.wav"
-    stem.parent.mkdir(parents=True, exist_ok=True)
-    stem.write_bytes(sample_wav.read_bytes())
-    write_stem_hash(ws.project, "host", defaults=load_defaults())
-
-    def _copy_gate(src, intervals, dest, **kwargs) -> None:
-        Path(dest).write_bytes(Path(src).read_bytes())
-
-    with (
-        patch(
-            "podcast_mcp.edits.transcript_bleed_mute.gate_stem_window",
-            side_effect=_copy_gate,
-        ),
-        patch("podcast_mcp.edits.transcript_bleed_mute.probe_wav_duration_sec", return_value=2.0),
-    ):
-        out = AnalysisService(ws).apply_bleed_mute(speaker="Host", apply=True)
-    assert out["applied_count"] == 1
-    assert ws.project.track_by_id("host").transcript_gate is True
-
-
-def _apply_bleed_mute_while_locked(ws, **kwargs) -> None:
+def _debleed_tracks_while_locked(ws, **kwargs) -> None:
     held, release = threading.Event(), threading.Event()
 
     def hold() -> None:
@@ -1896,27 +1853,25 @@ def _apply_bleed_mute_while_locked(ws, **kwargs) -> None:
     assert held.wait(5)
     started = time.monotonic()
     try:
-        AnalysisService(ws).apply_bleed_mute(speaker="Host", apply=True, **kwargs)
+        AnalysisService(ws).debleed_tracks(**kwargs)
     finally:
         release.set()
         holder.join(5)
         assert time.monotonic() - started < 5
 
 
-def test_edit_apply_bleed_mute_stops_waiting_at_its_lock_timeout(
-    minimal_project, sample_wav
-) -> None:
+def test_edit_debleed_tracks_stops_waiting_at_its_lock_timeout(minimal_project, sample_wav) -> None:
     ws = _dialogue_workspace(minimal_project, sample_wav)
     with pytest.raises(RenderBusyError):
-        _apply_bleed_mute_while_locked(ws, lock_timeout=0.2)
+        _debleed_tracks_while_locked(ws, lock_timeout=0.2)
 
 
-def test_edit_apply_bleed_mute_stops_waiting_when_cancelled(minimal_project, sample_wav) -> None:
+def test_edit_debleed_tracks_stops_waiting_when_cancelled(minimal_project, sample_wav) -> None:
     from podcast_mcp.util.progress import CancelledProgress
 
     ws = _dialogue_workspace(minimal_project, sample_wav)
     with pytest.raises(CancelledProgress):
-        _apply_bleed_mute_while_locked(ws, cancel_check=lambda: True)
+        _debleed_tracks_while_locked(ws, cancel_check=lambda: True)
 
 
 def test_edit_gate_overreach(minimal_project, sample_wav) -> None:

@@ -25,11 +25,9 @@ _READ_ONLY = frozenset(
         "join_quality",
         "list_applied_edits",
         "list_bleed_words",
-        "preview_bleed_mute",
         "preview_crossfade_joins",
         "preview_fade_joins",
         "preview_reconcile_transcript",
-        "preview_retained_bleed_alignment",
         "preview_suppress_bleed",
         "list_chapters",
         "list_clips",
@@ -40,7 +38,6 @@ _READ_ONLY = frozenset(
         "low_confidence_words",
         "overlap_duplicates",
         "preview_inaudible_cut",
-        "preview_off_speaker_mute",
         "preview_transcript_replacement",
         "recommend_fades",
         "reconciliation_status",
@@ -101,7 +98,7 @@ def test_mcp_tools_call_edit_service_only_for_reads() -> None:
     assert _called_methods() == _READ_ONLY
 
 
-_AUDIO_EDIT_METHODS = frozenset({"apply_bleed_mute", "align_retained_bleed", "mute_off_speaker"})
+_AUDIO_EDIT_METHODS = frozenset({"debleed_tracks", "set_track_debleed"})
 _SRC = _MCP.parent.parent
 _AUDIO_EDIT_BODY = "podcast_mcp/services/jobs/audio_edits.py"
 

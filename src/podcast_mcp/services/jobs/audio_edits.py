@@ -8,10 +8,8 @@ from podcast_mcp.services.document import AnalysisService
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.progress import ProgressReporter
 
-AudioEditOp = Literal["apply_bleed_mute", "align_retained_bleed", "mute_off_speaker"]
-AUDIO_EDIT_OPS: frozenset[str] = frozenset(
-    {"apply_bleed_mute", "align_retained_bleed", "mute_off_speaker"}
-)
+AudioEditOp = Literal["debleed_tracks", "set_track_debleed"]
+AUDIO_EDIT_OPS: frozenset[str] = frozenset({"debleed_tracks", "set_track_debleed"})
 
 
 def run_audio_edit(
@@ -30,16 +28,14 @@ def run_audio_edit(
     # Imported here because document_sync's marker handlers import the jobs package.
     from podcast_mcp.services.document_sync import after_agent_mutation
 
-    kwargs = {**params, "apply": True, "lock_timeout": lock_timeout}
-    if progress is not None:
-        kwargs["progress"] = progress
+    kwargs: dict[str, Any] = {**params, "lock_timeout": lock_timeout}
     service = AnalysisService(ws)
     result: Mapping[str, Any]
-    if op == "apply_bleed_mute":
-        result = dict(service.apply_bleed_mute(**kwargs))
-    elif op == "align_retained_bleed":
-        result = service.align_retained_bleed(**kwargs).model_dump()
+    if op == "debleed_tracks":
+        if progress is not None:
+            kwargs["progress"] = progress
+        result = dict(service.debleed_tracks(**kwargs))
     else:
-        result = dict(service.mute_off_speaker(**kwargs))
+        result = dict(service.set_track_debleed(**kwargs))
     after_agent_mutation(ws)
     return result

@@ -65,7 +65,6 @@ export type DocumentCommandType =
   | "RollClipJoin"
   | "SelectSessionTake"
   | "SetActionDone"
-  | "SetBleedAlignmentMode"
   | "SetClipFade"
   | "SetClipGain"
   | "SetClipJoin"
@@ -173,7 +172,6 @@ export const DocumentCommand = {
   RollClipJoin: "RollClipJoin",
   SelectSessionTake: "SelectSessionTake",
   SetActionDone: "SetActionDone",
-  SetBleedAlignmentMode: "SetBleedAlignmentMode",
   SetClipFade: "SetClipFade",
   SetClipGain: "SetClipGain",
   SetClipJoin: "SetClipJoin",

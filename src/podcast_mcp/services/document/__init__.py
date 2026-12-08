@@ -6,10 +6,10 @@ if TYPE_CHECKING:
     from podcast_mcp.services.document.align_accept import AlignAcceptService
     from podcast_mcp.services.document.analysis import AnalysisService
     from podcast_mcp.services.document.analysis_edit_results import (
-        BleedMuteApplied,
-        BleedMuteDryRun,
+        DebleedTracksResult,
         ReconcileTranscriptPreview,
         ReconcileTranscriptResult,
+        SetTrackDebleedResult,
         SuggestHandoffCut,
     )
     from podcast_mcp.services.document.analysis_report_results import (
@@ -151,11 +151,6 @@ if TYPE_CHECKING:
         plan_media_import_batch,
         rollback_uncommitted_raw_files,
     )
-    from podcast_mcp.services.document.off_speaker_results import (
-        OffSpeakerApplied,
-        OffSpeakerPreview,
-        OffSpeakerSummary,
-    )
     from podcast_mcp.services.document.overlap_results import OverlapDuplicateReport
     from podcast_mcp.services.document.pending_mapper import (
         PendingEditTimelineRow,
@@ -178,11 +173,6 @@ if TYPE_CHECKING:
         ProfileWarmResult,
         cancel_level_profile,
         warm_level_profile,
-    )
-    from podcast_mcp.services.document.retained_bleed_results import (
-        RetainedBleedAlignmentApplied,
-        RetainedBleedAlignmentModeResult,
-        RetainedBleedAlignmentPreview,
     )
     from podcast_mcp.services.document.retake_census import (
         RETAKE_ANSWERS_FILENAME,
@@ -329,8 +319,6 @@ __all__ = [
     "BleedDiagnoseBundle",
     "BleedDiagnoseReport",
     "BleedDiagnoseService",
-    "BleedMuteApplied",
-    "BleedMuteDryRun",
     "BleedPairDiagnosisWire",
     "BoundaryAudition",
     "BoundaryContext",
@@ -348,6 +336,7 @@ __all__ = [
     "CommentReplyResult",
     "CommentService",
     "CrossfadeJoinsResult",
+    "DebleedTracksResult",
     "DeletedChapter",
     "DuplicateSegmentResult",
     "EditImpactReport",
@@ -384,9 +373,6 @@ __all__ = [
     "ListedFiles",
     "MoveClipsResult",
     "MoveSegmentResult",
-    "OffSpeakerApplied",
-    "OffSpeakerPreview",
-    "OffSpeakerSummary",
     "OverlapDuplicateReport",
     "PasteSegmentResult",
     "PendingEditTimelineRow",
@@ -406,9 +392,6 @@ __all__ = [
     "RemovedChapter",
     "RenderStatusReport",
     "ResidualBleedWindowWire",
-    "RetainedBleedAlignmentApplied",
-    "RetainedBleedAlignmentModeResult",
-    "RetainedBleedAlignmentPreview",
     "RevertConflict",
     "RevertPlanned",
     "RevertRestored",
@@ -434,6 +417,7 @@ __all__ = [
     "SetClipFadeResult",
     "SetClipJoinResult",
     "SetJoinModeResult",
+    "SetTrackDebleedResult",
     "ShortenWordGapsApplied",
     "ShortenWordGapsHeld",
     "ShortenWordGapsUnchanged",
@@ -523,10 +507,10 @@ _MODULE_BY_NAME = {
     "AuditionContextReport": "play_compose_results",
     "CleanupAnalysisReport": "analysis_report_results",
     "GateOverreach": "analysis_report_results",
-    "BleedMuteApplied": "analysis_edit_results",
-    "BleedMuteDryRun": "analysis_edit_results",
+    "DebleedTracksResult": "analysis_edit_results",
     "ReconcileTranscriptPreview": "analysis_edit_results",
     "ReconcileTranscriptResult": "analysis_edit_results",
+    "SetTrackDebleedResult": "analysis_edit_results",
     "SuggestHandoffCut": "analysis_edit_results",
     "ReconciliationStatus": "analysis_report_results",
     "AppliedFadeUpdates": "fade_recommendation_results",
@@ -670,12 +654,6 @@ _MODULE_BY_NAME = {
     "SuppressBleedApplied": "suppress_results",
     "SuppressBleedPreview": "suppress_results",
     "SuppressLowAudibilityResult": "suppress_results",
-    "OffSpeakerApplied": "off_speaker_results",
-    "OffSpeakerPreview": "off_speaker_results",
-    "OffSpeakerSummary": "off_speaker_results",
-    "RetainedBleedAlignmentApplied": "retained_bleed_results",
-    "RetainedBleedAlignmentModeResult": "retained_bleed_results",
-    "RetainedBleedAlignmentPreview": "retained_bleed_results",
     "ProposeSplitResult": "split_results",
     "ProsodyOverlayReport": "play_compose_results",
     "SESSION_HEAR_PUBLIC_EXCLUDE": "session_hear_results",

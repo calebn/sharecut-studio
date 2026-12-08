@@ -12,9 +12,11 @@ from podcast_mcp.edits.edit_log_archive import archive_timeline_op as archive_ti
 from podcast_mcp.edits.pipeline_restorers import (
     TrackStateConflict,
     apply_clear_extracted_bed,
+    apply_restore_debleed,
     apply_restore_gate_fill,
     apply_restore_track_levels,
     plan_clear_extracted_bed,
+    plan_restore_debleed,
     plan_restore_gate_fill,
     plan_restore_track_levels,
 )
@@ -30,11 +32,9 @@ from podcast_mcp.engines.clips_ops import (
 )
 from podcast_mcp.engines.mute_regions import (
     mute_regions_overlapping,
-    same_region_span,
     spans_touch,
     subtract_source_mute,
 )
-from podcast_mcp.engines.off_speaker_regions import remove_off_speaker_mute
 from podcast_mcp.engines.session_timeline import (
     clip_timeline_overlap_to_source,
     seam_source_clocks_over_clips,
@@ -42,7 +42,6 @@ from podcast_mcp.engines.session_timeline import (
 from podcast_mcp.models import (
     AppliedEditRecord,
     Clip,
-    ClipOffSpeakerMuteRegion,
     EpisodeProject,
     ReinsertClips,
     UnmuteSource,
@@ -162,16 +161,14 @@ class _Restorer:
 
 
 def _off_speaker(record: AppliedEditRecord) -> bool:
-    # Off-speaker records written before this key existed read as ordinary mutes.
-    return record.params.get("mute_ownership") == "off_speaker"
+    return False
 
 
 def _unmute_spans(record: AppliedEditRecord) -> list[tuple[UnmuteSpan, bool]]:
-    """``record``'s spans with whether they live in ``off_speaker_mute_regions``."""
+    """``record``'s spans."""
     if not isinstance(record.inverse, UnmuteSource):
         return []
-    off = _off_speaker(record)
-    return [(span, off) for span in record.inverse.spans]
+    return [(span, False) for span in record.inverse.spans]
 
 
 def _span_clips(project: EpisodeProject, record: AppliedEditRecord, span: UnmuteSpan) -> list[Clip]:
@@ -185,10 +182,6 @@ def _span_clips(project: EpisodeProject, record: AppliedEditRecord, span: Unmute
     if record.operation != RANGE_MUTE_OPERATION:
         return clips
     return [clip for clip in clips if clip.source_id == span.source_id]
-
-
-def _is_exact_span(region: ClipOffSpeakerMuteRegion, span: UnmuteSpan) -> bool:
-    return same_region_span(region.start_s, region.end_s, span.start, span.end)
 
 
 def _shares_source(
@@ -206,14 +199,11 @@ def _shares_source(
 def _span_is_muted(
     project: EpisodeProject, record: AppliedEditRecord, span: UnmuteSpan, off_speaker: bool
 ) -> bool:
+    _ = off_speaker
     return any(
         clip.source_start < span.end
         and clip.source_end > span.start
-        and (
-            any(_is_exact_span(r, span) for r in clip.off_speaker_mute_regions)
-            if off_speaker
-            else mute_regions_overlapping(clip.mute_regions, span.start, span.end)
-        )
+        and mute_regions_overlapping(clip.mute_regions, span.start, span.end)
         for clip in _span_clips(project, record, span)
     )
 
@@ -377,21 +367,13 @@ def _apply_unmute(
 
     An off-speaker span is one exact region, so it is removed whole rather than carved.
     """
-    off_speaker = _off_speaker(record)
     for span in inverse.spans:
         claimed = [
             (m.start, m.end)
             for r in kept
-            for m, off in _unmute_spans(r)
-            if (m.track_id, off) == (span.track_id, off_speaker)
-            and _shares_source(r, m, record, span)
+            for m, _off in _unmute_spans(r)
+            if m.track_id == span.track_id and _shares_source(r, m, record, span)
         ]
-        if off_speaker:
-            if any(same_region_span(a, b, span.start, span.end) for a, b in claimed):
-                continue
-            for clip in _span_clips(project, record, span):
-                remove_off_speaker_mute(clip, span.start, span.end)
-            continue
         for lo, hi in subtract_intervals([(span.start, span.end)], claimed):
             for clip in _span_clips(project, record, span):
                 subtract_source_mute(clip, lo, hi)
@@ -456,6 +438,13 @@ _RESTORERS: dict[str, _Restorer] = {
         lambda project, _record, inverse, _defaults, _kept: apply_restore_gate_fill(
             project, inverse
         ),
+        lambda _record, inverse: tuple(dict.fromkeys(e.track_id for e in inverse.tracks)),
+    ),
+    "restore_debleed": _Restorer(
+        lambda project, record, inverse, _batch: _to_restore_conflict(
+            record, plan_restore_debleed(project, inverse)
+        ),
+        lambda project, _record, inverse, _defaults, _kept: apply_restore_debleed(project, inverse),
         lambda _record, inverse: tuple(dict.fromkeys(e.track_id for e in inverse.tracks)),
     ),
     "rejoin_split": _Restorer(

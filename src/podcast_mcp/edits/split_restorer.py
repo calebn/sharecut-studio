@@ -215,12 +215,7 @@ def plan_rejoin_split(
 
 
 def _merge_split_pair(pair: SplitClipPair, left: Clip, right: Clip) -> Clip:
-    off_speaker = [r.model_copy(deep=True) for r in left.off_speaker_mute_regions] + [
-        r.model_copy(deep=True) for r in right.off_speaker_mute_regions
-    ]
     extra: dict[str, Any] = {}
-    if off_speaker:
-        extra["off_speaker_mute_regions"] = off_speaker
     if left.bleed_restore is not None:
         extra["bleed_restore"] = left.bleed_restore.model_copy(deep=True)
     return Clip(

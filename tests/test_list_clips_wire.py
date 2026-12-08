@@ -19,7 +19,6 @@ from podcast_mcp.models import (
     Clip,
     ClipJoinMode,
     ClipMuteRegion,
-    ClipOffSpeakerMuteRegion,
     FadeCurve,
     MediaAsset,
     SourceClippingRegion,
@@ -94,7 +93,6 @@ def episode(minimal_project: Path) -> Path:
             source_end=40.0,
             timeline_start=20.0,
             join_in_mode=ClipJoinMode.CUT,
-            off_speaker_mute_regions=[ClipOffSpeakerMuteRegion(start_s=31.0, end_s=32.0)],
         ),
         Clip(
             id="g1",
@@ -226,9 +224,6 @@ H3 = {
     "recording_key": "<rec:host>",
     "origin_track_id": "host",
     "mute_regions": [],
-    "off_speaker_mute_regions": [
-        {"start_s": 31.0, "end_s": 32.0, "fade_out_ms": 5, "fade_in_ms": 5}
-    ],
     "clipping_regions": [],
     "clipping_truncated": False,
 }
@@ -318,7 +313,6 @@ def test_service_conditional_row_keys(episode):
     assert {"gain_db", "fade_in_curve", "fade_out_curve", "join_borrow_sec"} <= rows["h2"].keys()
     assert {"ignored_word_regions", "timing_steps", "timing_summary"} <= rows["h2"].keys()
     assert "timing" not in rows["h2"]
-    assert "off_speaker_mute_regions" in rows["h3"]
     for plain in (rows["h1"], rows["h3"]):
         absent = {"gain_db", "fade_in_curve", "ignored_word_regions", "timing_steps"}
         assert not absent & plain.keys()

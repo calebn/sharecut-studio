@@ -104,7 +104,6 @@ def test_the_restore_audit_reads_a_clip_with_a_missing_source_as_an_inconsistenc
 def test_caller_actionable_argument_errors_carry_their_own_codes(tmp_path) -> None:
     from podcast_mcp.config.defaults import load_defaults
     from podcast_mcp.edits.conversation_align import acoustic_clip_offset
-    from podcast_mcp.edits.retained_bleed_alignment import plan_retained_bleed_alignment
     from podcast_mcp.edits.timeline_ops import move_clips
     from podcast_mcp.models import EpisodeProject
 
@@ -116,11 +115,6 @@ def test_caller_actionable_argument_errors_carry_their_own_codes(tmp_path) -> No
     with pytest.raises(CodedValueError) as starts:
         acoustic_clip_offset(wav, wav, starts=[1.0, 2.0], source_starts=[1.0])
     assert starts.value.code == "align_starts_mismatch"
-    with pytest.raises(CodedValueError) as window:
-        plan_retained_bleed_alignment(
-            project, override_placement_lock=True, defaults=load_defaults()
-        )
-    assert window.value.code == "placement_window_required"
 
 
 def test_a_missing_edit_the_command_names_still_is() -> None:

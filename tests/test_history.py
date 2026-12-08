@@ -972,7 +972,6 @@ def test_write_snapshot_bit_for_bit_parity_and_invalidation(tmp_path):
         ClipBleedRestore,
         ClipJoinMode,
         ClipMuteRegion,
-        ClipOffSpeakerMuteRegion,
         CombinedTranscript,
         CombinedUtterance,
         FadeCurve,
@@ -997,7 +996,6 @@ def test_write_snapshot_bit_for_bit_parity_and_invalidation(tmp_path):
                 "source_start": 4.0,
                 "source_end": 8.0,
                 "timeline_start": 4.0,
-                "off_speaker_mute_regions": [],
                 "bleed_restore": None,
             }
         ),
@@ -1012,9 +1010,6 @@ def test_write_snapshot_bit_for_bit_parity_and_invalidation(tmp_path):
             fade_out_curve=FadeCurve.S,
             join_in_mode=ClipJoinMode.CROSSFADE,
             mute_regions=[ClipMuteRegion(start_s=9.0, end_s=9.5)],
-            off_speaker_mute_regions=[
-                ClipOffSpeakerMuteRegion(start_s=10.0, end_s=10.5, fade_out_ms=5, fade_in_ms=5)
-            ],
             bleed_restore=ClipBleedRestore(
                 source_sha256="a" * 64, regions=[SourceSpan(start_s=10.0, end_s=10.5)]
             ),

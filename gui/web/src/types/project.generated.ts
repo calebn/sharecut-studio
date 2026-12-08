@@ -34,7 +34,6 @@ export interface Clip {
   gain_db?: number;
   join_in_mode?: ClipJoinMode;
   mute_regions?: Array<ClipMuteRegion>;
-  off_speaker_mute_regions?: Array<ClipOffSpeakerMuteRegion>;
   bleed_restore?: ClipBleedRestore | null;
   timing?: ClipTiming | null;
   segment_ref?: SegmentRef | null;
@@ -57,14 +56,6 @@ export interface ClipMuteRegion {
   fade_out_ms?: number;
   fade_in_ms?: number;
   gain_db?: number | null;
-}
-
-/** An automatic SOURCE envelope, independent of ordinary mute and fill ownership. */
-export interface ClipOffSpeakerMuteRegion {
-  start_s: number;
-  end_s: number;
-  fade_out_ms?: number;
-  fade_in_ms?: number;
 }
 
 export interface ClipTiming {

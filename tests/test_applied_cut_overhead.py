@@ -34,14 +34,12 @@ from podcast_mcp.edits.range_target import range_geometry, range_media_seal
 from podcast_mcp.edits.ripple import RippleRemoval, TrackExtent, plan_trim
 from podcast_mcp.edits.source_removals import ScopeChangedAtApproval
 from podcast_mcp.edits.transcript_cuts import add_remove_decision
-from podcast_mcp.engines import audio_audit, session_timeline, timeline_render
+from podcast_mcp.engines import session_timeline, timeline_render
 from podcast_mcp.engines.audio import PlacedSource, SourceAudio
 from podcast_mcp.engines.audio_audit import (
-    _without_transcript_gate,
     analyze_gate_overreach,
     build_track_rms_caches,
 )
-from podcast_mcp.engines.pcm_cache import TrackRmsCache
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import (
     ArchivedTranscriptWord,
@@ -869,11 +867,10 @@ def test_caller_and_audit_paths_visit_no_word_individually(
     )
     assert few_add == many_add
 
-    # 4. audio_audit per-track helpers (_without_transcript_gate, build_track_rms_caches, analyze_gate_overreach)
+    # 4. audio_audit per-track helpers (build_track_rms_caches, analyze_gate_overreach)
     ws_s_aud = _audio_project(tmp_path / "aud_s", 20)
     ws_l_aud = _audio_project(tmp_path / "aud_l", 2000)
     for ws in (ws_s_aud, ws_l_aud):
-        ws.project.timeline.tracks[0].transcript_gate = True
         ws.project.processing_chains = [
             ProcessingChain(
                 track_id="host",
@@ -882,10 +879,6 @@ def test_caller_and_audit_paths_visit_no_word_individually(
         ]
     defaults_s_aud = ws_s_aud.effective_config()
     defaults_l_aud = ws_l_aud.effective_config()
-
-    few_helper = _deepcopy_calls(lambda: _without_transcript_gate(ws_s_aud.project, "host"))
-    many_helper = _deepcopy_calls(lambda: _without_transcript_gate(ws_l_aud.project, "host"))
-    assert few_helper == many_helper
 
     monkeypatch.setattr(
         timeline_render,
@@ -897,7 +890,6 @@ def test_caller_and_audit_paths_visit_no_word_individually(
     few_cache = _deepcopy_calls(
         lambda: build_track_rms_caches(
             ws_s_aud.project,
-            before_transcript_gate=True,
             track_ids=["host"],
             private_copy=True,
             unprocessed=False,
@@ -907,7 +899,6 @@ def test_caller_and_audit_paths_visit_no_word_individually(
     many_cache = _deepcopy_calls(
         lambda: build_track_rms_caches(
             ws_l_aud.project,
-            before_transcript_gate=True,
             track_ids=["host"],
             private_copy=True,
             unprocessed=False,
@@ -916,13 +907,6 @@ def test_caller_and_audit_paths_visit_no_word_individually(
     )
     assert few_cache == many_cache
 
-    monkeypatch.setattr(
-        audio_audit,
-        "_pre_transcript_gate_cache",
-        lambda proj, _tid, **_k: TrackRmsCache.from_recording(
-            proj.workspace_path() / "raw" / "host.wav"
-        ),
-    )
     for ws in (ws_s_aud, ws_l_aud):
         stem = ws.project.artifacts_dir() / "tracks" / "host.wav"
         stem.parent.mkdir(parents=True, exist_ok=True)
@@ -979,7 +963,6 @@ def test_caller_and_audit_paths_never_call_project_deep_model_copy(
     )
 
     ws_aud = _audio_project(tmp_path / "aud", 40)
-    ws_aud.project.timeline.tracks[0].transcript_gate = True
     ws_aud.project.processing_chains = [
         ProcessingChain(
             track_id="host",
@@ -996,18 +979,10 @@ def test_caller_and_audit_paths_never_call_project_deep_model_copy(
     )
     build_track_rms_caches(
         ws_aud.project,
-        before_transcript_gate=True,
         track_ids=["host"],
         private_copy=True,
         unprocessed=False,
         defaults=aud_defaults,
-    )
-    monkeypatch.setattr(
-        audio_audit,
-        "_pre_transcript_gate_cache",
-        lambda proj, _tid, **_k: TrackRmsCache.from_recording(
-            proj.workspace_path() / "raw" / "host.wav"
-        ),
     )
     stem = ws_aud.project.artifacts_dir() / "tracks" / "host.wav"
     stem.parent.mkdir(parents=True, exist_ok=True)

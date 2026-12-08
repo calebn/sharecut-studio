@@ -8,7 +8,6 @@ _OPTIONAL_KEYS = (
     "gain_db",
     "fade_in_curve",
     "fade_out_curve",
-    "off_speaker_mute_regions",
     "bleed_restore",
 )
 
@@ -28,7 +27,6 @@ class ClipboardExtract(BaseModel):
     fade_out_curve: str | None = None
     join_in_mode: str
     mute_regions: list[dict[str, Any]]
-    off_speaker_mute_regions: list[dict[str, Any]] | None = None
     bleed_restore: dict[str, Any] | None = None
 
     @model_serializer(mode="wrap")

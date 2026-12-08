@@ -20,10 +20,11 @@ from podcast_mcp.engines.timeline_render import render_track_from_timeline
 from podcast_mcp.models import (
     Clip,
     ClipMuteRegion,
-    ClipOffSpeakerMuteRegion,
+    DebleedSpan,
     MediaAsset,
     SourceRecording,
     Track,
+    TrackDebleed,
     TrackRole,
     Transcript,
     TranscriptWord,
@@ -943,6 +944,15 @@ def test_combined_waveform_shares_the_clock_and_shades_only_attached_mutes(
 ):
     project = _two_track_project(minimal_project, sample_wav, tmp_workspace)
     host, guest = project.tracks
+    guest_sha = sha256_file(tmp_workspace / "raw/guest.wav")
+    guest.debleed = TrackDebleed(
+        path="raw/guest.wav",
+        source_sha256=guest_sha,
+        config_hash="test",
+        regime="spectral_plus_residual_expander",
+        reduction_db=18.0,
+        spans=[DebleedSpan(start_s=0.125, end_s=1.0, depth_db=18.0)],
+    )
     project.clips = [
         Clip(id="host", track_id=host.id, source_start=0, source_end=2, timeline_start=0),
         Clip(
@@ -952,9 +962,8 @@ def test_combined_waveform_shares_the_clock_and_shades_only_attached_mutes(
             source_end=1.75,
             timeline_start=0.5,
             mute_regions=[ClipMuteRegion(start_s=1.25, end_s=1.4)],
-            off_speaker_mute_regions=[ClipOffSpeakerMuteRegion(start_s=0.125, end_s=1)],
             bleed_restore=ClipBleedRestore(
-                source_sha256=sha256_file(tmp_workspace / "raw/guest.wav"),
+                source_sha256=guest_sha,
                 regions=[SourceSpan(start_s=0.5, end_s=0.75)],
             ),
         ),
@@ -1049,7 +1058,14 @@ def test_combined_waveform_preserves_the_image_from_each_report(
     assert visual()["combined_waveform"] == earlier
     assert earlier_plot.read_bytes() == earlier_bytes
 
-    project.clips[1].off_speaker_mute_regions = [ClipOffSpeakerMuteRegion(start_s=0.3, end_s=0.6)]
+    guest.debleed = TrackDebleed(
+        path="raw/guest.wav",
+        source_sha256=sha256_file(tmp_workspace / "raw/guest.wav"),
+        config_hash="test2",
+        regime="spectral_plus_residual_expander",
+        reduction_db=18.0,
+        spans=[DebleedSpan(start_s=0.3, end_s=0.6, depth_db=18.0)],
+    )
     save_project(project, minimal_project)
     publish(guest)
     newer = visual()["combined_waveform"]

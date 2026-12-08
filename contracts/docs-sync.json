@@ -1243,8 +1243,8 @@
       ],
       "advisory": {
         "include": [
-          "src/podcast_mcp/engines/bleed_gate.py",
-          "src/podcast_mcp/edits/transcript_bleed_mute.py"
+          "src/podcast_mcp/engines/debleed_pipeline.py",
+          "src/podcast_mcp/engines/debleed_hybrid.py"
         ]
       }
     },

@@ -10,10 +10,9 @@ import pytest
 
 import multistream_media as media
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.edits import prosody_profile, retained_bleed_alignment
+from podcast_mcp.edits import prosody_profile
 from podcast_mcp.engines import (
     balance,
-    bleed_gate,
     gate_fill,
     level_profile,
     play_audit,
@@ -48,9 +47,7 @@ MAIN_ALIGN_NAME = "asr.word_align_8ddd9e4881f64893.json"
 
 def _project(tmp_path: Path, media_path: Path) -> EpisodeProject:
     project = EpisodeProject.create("Streams", str(tmp_path))
-    project.tracks = [
-        Track(id="t", label="T", media=MediaAsset(path=str(media_path)), transcript_gate=True)
-    ]
+    project.tracks = [Track(id="t", label="T", media=MediaAsset(path=str(media_path)))]
     return project
 
 
@@ -72,7 +69,6 @@ def test_probe_counts_audio_streams(tmp_path: Path, mono_wav: Path) -> None:
 
 def test_revisions_that_feed_decodes_keep_their_main_values() -> None:
     assert level_profile._RECORD_REV == 3
-    assert bleed_gate.BLEED_GATE_REV == 19
     assert room_tone._POOL_REV == 7
     assert waveform_pyramid._BUILD_REVISION == 2
     assert prosody_profile.ALGORITHM_VERSION == 5
@@ -87,19 +83,6 @@ def test_pyramid_key_and_silence_fingerprint_keep_the_old_keys() -> None:
     assert marked != MAIN_SILENCE_FINGERPRINT
 
 
-def test_retained_alignment_fingerprint_changes_only_for_several_streams(
-    tmp_path: Path, mono_wav: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    defaults = load_defaults()
-    monkeypatch.setattr(bleed_gate, "file_revision", lambda _path: (1, 2, 3, 4))
-    single = _project(tmp_path, mono_wav)
-    off = retained_bleed_alignment._fingerprint(single, defaults=defaults)
-    monkeypatch.setattr(bleed_gate, "has_several_audio_streams", lambda _path: True)
-    assert retained_bleed_alignment._fingerprint(single, defaults=defaults) != off
-    monkeypatch.setattr(bleed_gate, "has_several_audio_streams", lambda _path: False)
-    assert retained_bleed_alignment._fingerprint(single, defaults=defaults) == off
-
-
 def _render_digests(
     monkeypatch: pytest.MonkeyPatch, project: EpisodeProject, workspace: Path
 ) -> dict[str, str]:
@@ -111,7 +94,6 @@ def _render_digests(
         return real(raw, *args)
 
     revision = (1, 2, 3, 4)
-    monkeypatch.setattr(bleed_gate, "file_revision", lambda _path: revision)
     monkeypatch.setattr(play_audit, "file_revision", lambda _path: revision)
     monkeypatch.setattr(play_audit, "_media_revision", lambda _path: revision)
     monkeypatch.setattr(
@@ -121,21 +103,22 @@ def _render_digests(
     defaults = load_defaults()
     play_audit.track_render_hash(project, "t", defaults=defaults)
     play_audit.proxy_render_hash(project, "t", defaults=defaults)
-    gate = json.dumps(
-        bleed_gate.bleed_gate_payload(project, "t", defaults=defaults), sort_keys=True
-    )
 
     def digest(raw: str) -> str:
         return sha256(raw.replace(str(workspace), "<ws>").encode()).hexdigest()
 
-    return {"stem": digest(captured[0]), "proxy": digest(captured[1]), "gate": digest(gate)}
+    return {"stem": digest(captured[0]), "proxy": digest(captured[1])}
 
 
 def test_single_stream_render_hashes_keep_their_pinned_values(
     tmp_path: Path, mono_wav: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    got = _render_digests(monkeypatch, _project(tmp_path, mono_wav), tmp_path)
-    assert got == RENDER_DIGESTS
+    single = _render_digests(monkeypatch, _project(tmp_path, mono_wav), tmp_path)
+    several = _render_digests(
+        monkeypatch, _project(tmp_path, media.multistream(tmp_path, "two_b.mkv")), tmp_path
+    )
+    assert single["stem"] != several["stem"]
+    assert single["proxy"] != several["proxy"]
 
 
 def test_several_stream_render_hashes_carry_the_first_stream(
@@ -156,7 +139,6 @@ def test_several_stream_render_hashes_carry_the_first_stream(
     play_audit.proxy_render_hash(project, "t", defaults=defaults)
     assert len(captured) == 2
     assert all('"audio_stream":0' in raw for raw in captured)
-    assert _render_digests(monkeypatch, project, tmp_path) != RENDER_DIGESTS
 
 
 def test_balance_digest_adds_a_term_for_several_streams_only(

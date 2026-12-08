@@ -1,0 +1,458 @@
+"""Shared gain-invariant envelope, lag-discovery, and interpolation primitives for de-bleed engines (#5631).
+
+Every detector sidechain normalizes each track by its own ``LevelProfile.live_reference_db``
+so gain curves and coupling estimates remain invariant under J1 (-12/-24 dB) single-mic
+recording level shifts without altering output track loudness.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+
+import numpy as np
+
+from podcast_mcp.engines.level_profile import LevelProfile, track_profile
+from podcast_mcp.util.dsp import DIGITAL_SILENCE_DB, DIGITAL_SILENCE_RMS, db_to_amplitude
+
+DEBLEED_MAX_LAG_SEC = 0.50
+COMB_FILTER_MAX_LAG_MS = 30.0
+DEFAULT_HOP_SEC = 0.005
+DEFAULT_WIN_SEC = 0.020
+COUPLE_RATE = 8000
+COHERENT_NCC_MIN = 0.18
+COHERENT_Z_SCORE_MIN = 4.0
+_CODEC_NCC_MIN = 0.14
+_CODEC_Z_SCORE_MIN = 8.0
+_STRONG_NCC_MIN = 0.70
+_STRONG_EXCESS_MIN = 0.25
+_ENV_COUPLE_HOP_SEC = 0.010
+_ENV_COUPLE_NCC_MIN = 0.45
+_ENV_COUPLE_Z_MIN = 4.0
+_CANDIDATE_DOMINANCE_MARGIN_DB = 2.0
+_NUM_GUARD = 1e-12
+
+
+@dataclass(frozen=True)
+class PairBleedCoupling:
+    """Measured acoustic coupling from ``peer`` into ``victim`` on the raw timeline."""
+
+    victim_id: str
+    peer_id: str
+    lag_ms: float | None
+    peak_ncc: float
+    z_score: float
+    coherent: bool
+    waveform_coherent: bool = False
+    envelope_ncc: float = 0.0
+
+
+def resolve_profiles(
+    tracks: Mapping[str, np.ndarray],
+    sample_rate: int,
+    profiles: Mapping[str, LevelProfile] | None = None,
+) -> dict[str, LevelProfile]:
+    """Return a ``LevelProfile`` for every track, computing any missing ones."""
+    resolved: dict[str, LevelProfile] = {}
+    for tid, samples in tracks.items():
+        if profiles is not None and tid in profiles:
+            resolved[tid] = profiles[tid]
+        else:
+            resolved[tid] = track_profile(np.asarray(samples, dtype=np.float32), sample_rate)
+    return resolved
+
+
+def normalized_frame_envelope(
+    samples: np.ndarray,
+    sample_rate: int,
+    profile: LevelProfile,
+    *,
+    hop_sec: float = DEFAULT_HOP_SEC,
+    win_sec: float = DEFAULT_WIN_SEC,
+) -> tuple[np.ndarray, int]:
+    """Compute speech-reference-normalized Hann-weighted RMS envelope per hop frame.
+
+    Returns ``(envelope, hop_samples)`` where ``envelope`` is float64 normalized so
+    ``profile.live_reference_db`` maps to ``1.0`` (``0 dB``), preserving exact J1
+    gain invariance across recording level differences.
+    """
+    arr = np.asarray(samples, dtype=np.float64).reshape(-1)
+    hop = max(1, round(sample_rate * hop_sec))
+    win = max(hop, round(sample_rate * win_sec))
+    if arr.size == 0 or not profile.live:
+        n_frames = max(1, math.ceil(arr.size / hop)) if arr.size else 0
+        return np.zeros(n_frames, dtype=np.float64), hop
+
+    scale = db_to_amplitude(-profile.live_reference_db)
+    scaled = arr * scale
+    n_frames = max(1, math.ceil(scaled.size / hop))
+    pad_left = win // 2
+    pad_right = max(0, (n_frames - 1) * hop + win - pad_left - scaled.size)
+    padded = np.pad(scaled, (pad_left, pad_right), mode="edge")
+    frames = np.lib.stride_tricks.sliding_window_view(padded, win)[::hop][:n_frames]
+    window = np.hanning(win)
+    weights = window / max(float(np.sum(window)), _NUM_GUARD)
+    power = np.einsum("ij,j->i", frames * frames, weights)
+    return np.sqrt(np.maximum(power, 0.0)), hop
+
+
+def smooth_attack_release(
+    values: np.ndarray,
+    hop_sec: float,
+    attack_ms: float,
+    release_ms: float,
+    *,
+    lookahead_ms: float = 0.0,
+) -> np.ndarray:
+    """One-pole asymmetric attack/release smoother with optional offline lookahead."""
+    src = np.asarray(values, dtype=np.float64).reshape(-1)
+    if src.size == 0:
+        return src.copy()
+    if lookahead_ms > 0.0:
+        shift = max(0, round((lookahead_ms / 1000.0) / max(hop_sec, _NUM_GUARD)))
+        if 0 < shift < src.size:
+            shifted = np.empty_like(src)
+            shifted[:-shift] = src[shift:]
+            shifted[-shift:] = src[-1]
+            src = shifted
+    a_att = (
+        1.0 if attack_ms <= 0.0 else 1.0 - math.exp(-hop_sec / max(attack_ms / 1000.0, _NUM_GUARD))
+    )
+    a_rel = (
+        1.0
+        if release_ms <= 0.0
+        else 1.0 - math.exp(-hop_sec / max(release_ms / 1000.0, _NUM_GUARD))
+    )
+    out = np.empty_like(src)
+    state = float(src[0])
+    out[0] = state
+    for i in range(1, src.size):
+        x = float(src[i])
+        alpha = a_att if x >= state else a_rel
+        state += alpha * (x - state)
+        out[i] = state
+    return out
+
+
+def smooth_gain_envelope(
+    target_gain: np.ndarray,
+    hop_sec: float,
+    attack_ms: float,
+    release_ms: float,
+    *,
+    open_lookahead_ms: float = 0.0,
+) -> np.ndarray:
+    """Smooth a linear gain curve in ``(0, 1]`` where attack drops gain and release opens it.
+
+    ``open_lookahead_ms`` shifts opening (rising gain) forward in time so speaker onsets
+    reach unity gain before the first consonant lands, preventing onset chopping.
+    """
+    src = np.asarray(target_gain, dtype=np.float64).reshape(-1)
+    if src.size == 0:
+        return src.copy()
+    if open_lookahead_ms > 0.0:
+        shift = max(0, round((open_lookahead_ms / 1000.0) / max(hop_sec, _NUM_GUARD)))
+        if 0 < shift < src.size:
+            padded = np.pad(src, (0, shift), mode="edge")
+            src = np.lib.stride_tricks.sliding_window_view(padded, shift + 1).max(axis=1)
+    a_att = (
+        1.0 if attack_ms <= 0.0 else 1.0 - math.exp(-hop_sec / max(attack_ms / 1000.0, _NUM_GUARD))
+    )
+    a_rel = (
+        1.0
+        if release_ms <= 0.0
+        else 1.0 - math.exp(-hop_sec / max(release_ms / 1000.0, _NUM_GUARD))
+    )
+    out = np.empty_like(src)
+    state = float(src[0])
+    out[0] = state
+    for i in range(1, src.size):
+        g = float(src[i])
+        alpha = a_att if g < state else a_rel
+        state += alpha * (g - state)
+        out[i] = state
+    return out
+
+
+def interpolate_frame_gains(
+    frame_gains: np.ndarray, hop_samples: int, total_samples: int
+) -> np.ndarray:
+    """Linearly interpolate per-frame gains to sample rate with click-free boundaries."""
+    if total_samples <= 0:
+        return np.zeros(0, dtype=np.float64)
+    gains = np.asarray(frame_gains, dtype=np.float64).reshape(-1)
+    if gains.size == 0:
+        return np.ones(total_samples, dtype=np.float64)
+    if gains.size == 1:
+        return np.full(total_samples, float(gains[0]), dtype=np.float64)
+    centers = (np.arange(gains.size, dtype=np.float64) + 0.5) * hop_samples
+    sample_idx = np.arange(total_samples, dtype=np.float64)
+    return np.interp(sample_idx, centers, gains)
+
+
+def envelope_to_db(envelope: np.ndarray) -> np.ndarray:
+    """Convert a linear envelope array to dB with ``DIGITAL_SILENCE_DB`` floor."""
+    arr = np.asarray(envelope, dtype=np.float64)
+    out = np.full(arr.shape, float(DIGITAL_SILENCE_DB), dtype=np.float64)
+    live = arr > DIGITAL_SILENCE_RMS
+    out[live] = 20.0 * np.log10(arr[live])
+    return out
+
+
+def shift_frames(arr: np.ndarray, shift_frames_count: int, fill: float = 0.0) -> np.ndarray:
+    """Shift a 1-D frame array by ``shift_frames_count`` (positive delays the signal)."""
+    if shift_frames_count == 0 or arr.size == 0:
+        return arr.copy()
+    out = np.full_like(arr, fill)
+    if 0 < shift_frames_count < arr.size:
+        out[shift_frames_count:] = arr[:-shift_frames_count]
+    elif shift_frames_count < 0 and -shift_frames_count < arr.size:
+        out[:shift_frames_count] = arr[-shift_frames_count:]
+    return out
+
+
+def shift_samples(arr: np.ndarray, lag_samples: int) -> np.ndarray:
+    """Shift a 1-D audio array by ``lag_samples`` (positive delays ``arr`` to align with victim)."""
+    if lag_samples == 0 or arr.size == 0:
+        return arr.copy()
+    out = np.zeros_like(arr)
+    if 0 < lag_samples < arr.size:
+        out[lag_samples:] = arr[:-lag_samples]
+    elif lag_samples < 0 and -lag_samples < arr.size:
+        out[:lag_samples] = arr[-lag_samples:]
+    return out
+
+
+def downsample_for_coupling(samples: np.ndarray, sample_rate: int) -> tuple[np.ndarray, int]:
+    """Fast deterministic decimation to ~8 kHz for rapid ±500 ms NCC lag discovery."""
+    arr = np.asarray(samples, dtype=np.float32).reshape(-1)
+    if sample_rate <= COUPLE_RATE or arr.size == 0:
+        return arr, sample_rate
+    factor = max(1, round(sample_rate / COUPLE_RATE))
+    if factor <= 1:
+        return arr, sample_rate
+    n_blocks = arr.size // factor
+    if n_blocks == 0:
+        return arr, sample_rate
+    decimated = arr[: n_blocks * factor].reshape(n_blocks, factor).mean(axis=1)
+    return decimated.astype(np.float32), sample_rate // factor
+
+
+def _is_waveform_coherent(peak_ncc: float, z_score: float, background_mean: float) -> bool:
+    return (
+        (peak_ncc >= COHERENT_NCC_MIN and z_score >= COHERENT_Z_SCORE_MIN)
+        or (peak_ncc >= _CODEC_NCC_MIN and z_score >= _CODEC_Z_SCORE_MIN)
+        or (peak_ncc >= _STRONG_NCC_MIN and (peak_ncc - background_mean) >= _STRONG_EXCESS_MIN)
+    )
+
+
+def _estimate_envelope_coupling(
+    v_ds: np.ndarray,
+    p_ds: np.ndarray,
+    ds_sr: int,
+    victim_profile: LevelProfile,
+    peer_profile: LevelProfile,
+    *,
+    max_lag_sec: float,
+) -> tuple[float | None, float, float]:
+    """Gain-invariant 10 ms RMS envelope NCC fallback for codec-distorted calls (Zoom/Opus)."""
+    v_env, _ = normalized_frame_envelope(
+        v_ds, ds_sr, victim_profile, hop_sec=_ENV_COUPLE_HOP_SEC, win_sec=0.02
+    )
+    p_env, _ = normalized_frame_envelope(
+        p_ds, ds_sr, peer_profile, hop_sec=_ENV_COUPLE_HOP_SEC, win_sec=0.02
+    )
+    n_f = min(v_env.size, p_env.size)
+    max_lag_f = min(max(1, round(max_lag_sec / _ENV_COUPLE_HOP_SEC)), n_f // 3)
+    if n_f < 20 or max_lag_f < 1:
+        return None, 0.0, 0.0
+    v_c = v_env[:n_f] - float(np.mean(v_env[:n_f]))
+    p_c = p_env[:n_f] - float(np.mean(p_env[:n_f]))
+    # Zero-mean envelope NCC via overlap_normalized_ncc across [-max_lag_f, +max_lag_f].
+    from podcast_mcp.engines.bleed_echo import overlap_normalized_ncc
+
+    lags, ncc = overlap_normalized_ncc(v_c, p_c, max_lag_f)
+    if ncc.size == 0:
+        return None, 0.0, 0.0
+    best_i = int(np.argmax(ncc))
+    peak = float(ncc[best_i])
+    lag_ms = float(lags[best_i]) * _ENV_COUPLE_HOP_SEC * 1000.0
+    excl = abs(lags - lags[best_i]) > 3
+    bg = ncc[excl] if np.any(excl) else ncc
+    bg_std = max(float(np.std(bg)), 1e-4)
+    z = (peak - float(np.mean(bg))) / bg_std
+    return lag_ms, peak, z
+
+
+def estimate_pair_coupling(
+    victim: np.ndarray,
+    peer: np.ndarray,
+    sample_rate: int,
+    victim_profile: LevelProfile,
+    peer_profile: LevelProfile,
+    *,
+    victim_id: str = "victim",
+    peer_id: str = "peer",
+    max_lag_sec: float = DEBLEED_MAX_LAG_SEC,
+) -> PairBleedCoupling:
+    """Estimate acoustic lag and coherence from ``peer`` into ``victim`` without transcripts."""
+    if not victim_profile.live or not peer_profile.live:
+        return PairBleedCoupling(victim_id, peer_id, None, 0.0, 0.0, False)
+    v_ds, ds_sr = downsample_for_coupling(victim, sample_rate)
+    p_ds, _ = downsample_for_coupling(peer, sample_rate)
+    n = min(v_ds.size, p_ds.size)
+    if n < max(16, round(0.04 * ds_sr)):
+        return PairBleedCoupling(victim_id, peer_id, None, 0.0, 0.0, False)
+    v_ds, p_ds = v_ds[:n], p_ds[:n]
+
+    v_env, hop = normalized_frame_envelope(v_ds, ds_sr, victim_profile, hop_sec=0.02, win_sec=0.02)
+    p_env, _ = normalized_frame_envelope(p_ds, ds_sr, peer_profile, hop_sec=0.02, win_sec=0.02)
+    v_db = envelope_to_db(v_env)
+    p_db = envelope_to_db(p_env)
+    peer_floor_offset_db = (
+        peer_profile.voice_floor_db - peer_profile.live_reference_db
+        if math.isfinite(peer_profile.voice_floor_db)
+        else float(DIGITAL_SILENCE_DB)
+    )
+    pad_frames = max(1, round(max_lag_sec / 0.02))
+    padded_p = np.pad(p_db, (pad_frames, pad_frames), constant_values=float(DIGITAL_SILENCE_DB))
+    p_near_max = np.lib.stride_tricks.sliding_window_view(padded_p, 2 * pad_frames + 1).max(axis=1)
+    cand_frames = (p_near_max >= peer_floor_offset_db) & (
+        p_near_max >= v_db + _CANDIDATE_DOMINANCE_MARGIN_DB
+    )
+    if not np.any(cand_frames):
+        cand_frames = p_near_max >= peer_floor_offset_db
+    mask = np.repeat(cand_frames.astype(np.float64), hop)[:n]
+    if mask.size < n:
+        mask = np.pad(mask, (0, n - mask.size), constant_values=0.0)
+
+    from podcast_mcp.engines.bleed_echo import measure_local_bleed_echo
+
+    res = measure_local_bleed_echo(v_ds, p_ds, ds_sr, max_lag_sec=max_lag_sec, mask=mask)
+    wf_ok = _is_waveform_coherent(res.peak_ncc, res.z_score, res.background_mean)
+    env_lag, env_ncc, env_z = _estimate_envelope_coupling(
+        v_ds, p_ds, ds_sr, victim_profile, peer_profile, max_lag_sec=max_lag_sec
+    )
+    env_ok = env_lag is not None and (
+        (env_ncc >= _ENV_COUPLE_NCC_MIN and env_z >= _ENV_COUPLE_Z_MIN)
+        or (env_ncc >= 0.55 and env_z >= 1.2)
+    )
+    if wf_ok:
+        lag_ms: float | None = res.lag_ms
+    elif env_ok:
+        lag_ms = env_lag
+    else:
+        lag_ms = None
+    return PairBleedCoupling(
+        victim_id=victim_id,
+        peer_id=peer_id,
+        lag_ms=lag_ms,
+        peak_ncc=res.peak_ncc,
+        z_score=res.z_score,
+        coherent=(wf_ok or env_ok),
+        waveform_coherent=wf_ok,
+        envelope_ncc=env_ncc,
+    )
+
+
+def resolve_pair_couplings(
+    tracks: Mapping[str, np.ndarray],
+    sample_rate: int,
+    profiles: Mapping[str, LevelProfile],
+    total_samples: int,
+    *,
+    pair_lags_ms: Mapping[tuple[str, str], float] | None = None,
+    couplings: Mapping[tuple[str, str], PairBleedCoupling] | None = None,
+    max_lag_sec: float = DEBLEED_MAX_LAG_SEC,
+) -> dict[tuple[str, str], PairBleedCoupling]:
+    """Resolve pairwise acoustic couplings for every ordered ``(victim, peer)`` track pair."""
+    track_ids = list(tracks.keys())
+    resolved: dict[tuple[str, str], PairBleedCoupling] = {}
+    for victim_id in track_ids:
+        for peer_id in track_ids:
+            if victim_id == peer_id:
+                continue
+            pair = (victim_id, peer_id)
+            if pair_lags_ms is not None and pair in pair_lags_ms:
+                resolved[pair] = PairBleedCoupling(
+                    victim_id=victim_id,
+                    peer_id=peer_id,
+                    lag_ms=float(pair_lags_ms[pair]),
+                    peak_ncc=1.0,
+                    z_score=10.0,
+                    coherent=True,
+                    waveform_coherent=True,
+                    envelope_ncc=1.0,
+                )
+            elif couplings is not None and pair in couplings:
+                resolved[pair] = couplings[pair]
+            else:
+                resolved[pair] = estimate_pair_coupling(
+                    tracks[victim_id][:total_samples],
+                    tracks[peer_id][:total_samples],
+                    sample_rate,
+                    profiles[victim_id],
+                    profiles[peer_id],
+                    victim_id=victim_id,
+                    peer_id=peer_id,
+                    max_lag_sec=max_lag_sec,
+                )
+    return resolved
+
+
+def apply_windowed_blocks(
+    tracks: Mapping[str, np.ndarray],
+    sample_rate: int,
+    block_fn: Callable[[dict[str, np.ndarray]], dict[str, np.ndarray]],
+    *,
+    block_sec: float = 16.0,
+) -> dict[str, np.ndarray]:
+    """Run ``block_fn`` over 50%-overlapping raised-cosine blocks for mid-episode path changes.
+
+    Tracks shorter than ``1.25 * block_sec`` run in a single pass with zero overhead.
+    Longer tracks re-estimate local lag, transfer path, and bleed ratio per block and
+    crossfade cleanly so mid-episode speaker-to-headphone switches never inject inverted bleed.
+    """
+    track_ids = list(tracks.keys())
+    if not track_ids or sample_rate <= 0:
+        return {tid: np.asarray(arr, dtype=np.float32).copy() for tid, arr in tracks.items()}
+    total_samples = min(np.asarray(tracks[tid]).size for tid in track_ids)
+    block_len = max(1, round(block_sec * sample_rate))
+    if block_sec <= 0.0 or total_samples <= round(block_len * 1.25):
+        trimmed = {
+            tid: np.asarray(tracks[tid][:total_samples], dtype=np.float32) for tid in track_ids
+        }
+        return block_fn(trimmed)
+
+    hop = max(1, block_len // 2)
+    starts = list(range(0, max(1, total_samples - block_len + 1), hop))
+    if starts[-1] + block_len < total_samples:
+        starts.append(max(0, total_samples - block_len))
+
+    accum = {tid: np.zeros(total_samples, dtype=np.float64) for tid in track_ids}
+    weight_sum = np.zeros(total_samples, dtype=np.float64)
+    for idx, start in enumerate(starts):
+        end = min(total_samples, start + block_len)
+        seg_len = end - start
+        sub_tracks = {
+            tid: np.asarray(tracks[tid][start:end], dtype=np.float32) for tid in track_ids
+        }
+        proc_sub = block_fn(sub_tracks)
+        win = np.hanning(seg_len + 2)[1:-1].astype(np.float64)
+        half = seg_len // 2
+        if idx == 0:
+            win[:half] = 1.0
+        if idx == len(starts) - 1:
+            win[half:] = 1.0
+        weight_sum[start:end] += win
+        for tid in track_ids:
+            accum[tid][start:end] += np.asarray(proc_sub[tid][:seg_len], dtype=np.float64) * win
+
+    valid = weight_sum > _NUM_GUARD
+    out: dict[str, np.ndarray] = {}
+    for tid in track_ids:
+        arr = accum[tid]
+        arr[valid] /= weight_sum[valid]
+        out[tid] = arr.astype(np.float32)
+    return out

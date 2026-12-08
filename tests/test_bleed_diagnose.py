@@ -15,9 +15,7 @@ from mcp.types import AudioContent, TextContent
 from typer.testing import CliRunner
 
 from podcast_mcp.cli.main import app as cli_app
-from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.engines.align import load_mono_window
-from podcast_mcp.engines.audio_audit import build_track_rms_caches
 from podcast_mcp.engines.bleed_diagnose import (
     ALL_BLEED_CAUSES,
     CAUSE_ATTENUATE_20DB_RESIDUAL,
@@ -39,7 +37,7 @@ from podcast_mcp.mcp.server import diagnose_bleed_tool
 from podcast_mcp.models import (
     Clip,
     ClipBleedRestore,
-    ClipOffSpeakerMuteRegion,
+    ClipMuteRegion,
     EpisodeProject,
     MediaAsset,
     Track,
@@ -48,8 +46,6 @@ from podcast_mcp.models import (
     TranscriptWord,
 )
 from podcast_mcp.models.episode import SourceSpan, save_project
-from podcast_mcp.pipeline import steps as pipeline_steps
-from podcast_mcp.project.io import open_project
 from podcast_mcp.services.document.audio_clip import (
     DEFAULT_AUDIO_CLIP_SR,
     MAX_AUDIO_CLIP_BYTES,
@@ -143,8 +139,7 @@ def _make_two_track_project(
     peer_samples: np.ndarray,
     *,
     sample_rate: int = SR,
-    transcript_gate: bool = False,
-    off_speaker_regions: list[ClipOffSpeakerMuteRegion] | None = None,
+    mute_regions: list[ClipMuteRegion] | None = None,
     bleed_restore: ClipBleedRestore | None = None,
     victim_words: list[TranscriptWord] | None = None,
     peer_words: list[TranscriptWord] | None = None,
@@ -163,7 +158,7 @@ def _make_two_track_project(
         source_start=0.0,
         source_end=dur,
         timeline_start=0.0,
-        off_speaker_mute_regions=off_speaker_regions or [],
+        mute_regions=mute_regions or [],
         bleed_restore=bleed_restore,
     )
     p_clip = Clip(
@@ -186,7 +181,6 @@ def _make_two_track_project(
             label="Victim",
             role=TrackRole.DIALOGUE,
             media=MediaAsset(path="raw/victim.wav", duration_sec=dur, sample_rate=sample_rate),
-            transcript_gate=transcript_gate,
         ),
         Track(
             id="peer",
@@ -529,34 +523,6 @@ def test_measure_local_bleed_echo_handles_negative_and_positive_lags() -> None:
         assert res.z_score > 10.0
 
 
-def test_audio_audit_before_bleed_gates_strips_off_speaker_mutes(tmp_path: Path) -> None:
-    victim_raw, peer_raw, _ = _build_turn_taking_pair(lag_ms=10.0, bleed_gain_db=-12.0)
-    proj_path = _make_two_track_project(
-        tmp_path,
-        victim_raw,
-        peer_raw,
-        transcript_gate=False,
-        off_speaker_regions=[ClipOffSpeakerMuteRegion(start_s=3.5, end_s=6.5)],
-    )
-    _, project = open_project(proj_path)
-    defaults = load_defaults()
-    pipeline_steps.render_dialogue_stems(project, defaults)
-
-    post_caches = build_track_rms_caches(project, track_ids=["victim"], defaults=defaults)
-    legacy_caches = build_track_rms_caches(
-        project, before_transcript_gate=True, track_ids=["victim"], defaults=defaults
-    )
-    pre_caches = build_track_rms_caches(
-        project, before_bleed_gates=True, track_ids=["victim"], defaults=defaults
-    )
-    post_db = post_caches.caches["victim"].rms_db(4.0, 6.0)
-    legacy_db = legacy_caches.caches["victim"].rms_db(4.0, 6.0)
-    pre_db = pre_caches.caches["victim"].rms_db(4.0, 6.0)
-    assert post_db is not None and legacy_db is not None and pre_db is not None
-    assert legacy_db == pytest.approx(post_db, abs=0.5)
-    assert pre_db - post_db > 10.0
-
-
 def test_clobbered_bleed_restore_attributed_from_project_model(tmp_path: Path) -> None:
     victim_raw, peer_raw, _ = _build_turn_taking_pair(lag_ms=10.0, bleed_gain_db=-12.0)
     proj_path = _make_two_track_project(tmp_path, victim_raw, peer_raw)
@@ -608,7 +574,7 @@ def test_diagnose_bleed_tool_include_audio_ab_clips_and_boost(tmp_path: Path) ->
         tmp_path,
         victim_raw,
         peer_raw,
-        off_speaker_regions=[ClipOffSpeakerMuteRegion(start_s=3.5, end_s=6.5)],
+        mute_regions=[ClipMuteRegion(start_s=3.5, end_s=6.5)],
     )
 
     # Default include_audio=False returns JSON string.

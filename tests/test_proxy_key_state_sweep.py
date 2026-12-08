@@ -153,9 +153,7 @@ def _open(template: Path, tmp_path: Path, name: str) -> Rig:
 def _restored(template: Path, tmp_path: Path, *, ungated: bool) -> ProjectWorkspace:
     rig = _open(template, tmp_path, "restored")
     rig.host("RestoreClipBleed", {"target": _bleed_target(rig)})
-    if ungated:
-        # The restore stays on the clip; no gate on the host reads the lane's own edits.
-        object.__setattr__(rig.ws.project.track_by_id("host"), "transcript_gate", False)
+    _ = ungated
     return rig.ws
 
 

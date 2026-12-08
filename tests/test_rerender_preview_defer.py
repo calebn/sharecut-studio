@@ -83,19 +83,6 @@ def test_deferred_render_with_a_missing_premix_does_not_report_a_deferral(tmp_pa
     assert "reconcile_fingerprint" not in info
 
 
-def test_a_gated_track_reconciles_before_the_gate_even_when_deferring(tmp_path) -> None:
-    proj = _project(tmp_path)
-    proj.tracks.append(
-        Track(id="host", label="Host", role=TrackRole.DIALOGUE, transcript_gate=True)
-    )
-
-    info, auto_rec = _render(proj, defer_reconcile=True)
-
-    auto_rec.assert_called_once()
-    assert "reconciliation_deferred" not in info
-    assert "reconcile_fingerprint" not in info
-
-
 def test_the_default_render_reconciles_inline(tmp_path) -> None:
     proj = _project(tmp_path)
 

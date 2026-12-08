@@ -6,7 +6,6 @@ from unittest.mock import patch
 
 import pytest
 
-from podcast_mcp.engines.bleed_gate import _scope_intervals
 from podcast_mcp.engines.room_tone import _pool_spans_in_use
 from podcast_mcp.engines.session_timeline import (
     SessionTimeline,
@@ -20,7 +19,6 @@ from podcast_mcp.models import (
     RoomToneFill,
     Track,
     TrackRole,
-    TranscriptGateScope,
 )
 from podcast_mcp.services.media.ingest import _timeline_vad_intervals, _waveform_file_start
 
@@ -92,7 +90,7 @@ def test_relative_drift_scores_each_piece_of_a_timed_clip() -> None:
 
 
 def test_a_mute_region_after_a_step_overlaps_where_it_plays() -> None:
-    muted = _clip(off_speaker_mute_regions=[{"start_s": 33, "end_s": 38}])
+    muted = _clip(mute_regions=[{"start_s": 33, "end_s": 38}])
     other = Clip(id="b", track_id="guest", source_start=10, source_end=40, timeline_start=100)
     stacks = same_source_timeline_overlaps(_project(muted, other, tracks=2))
     assert len(stacks) == 1
@@ -104,18 +102,10 @@ def test_a_mute_region_after_a_step_overlaps_where_it_plays() -> None:
 def test_a_mute_region_touching_a_skip_mutes_only_the_audible_part(
     start: float, end: float, expected: float
 ) -> None:
-    muted = _clip(off_speaker_mute_regions=[{"start_s": start, "end_s": end}])
+    muted = _clip(mute_regions=[{"start_s": start, "end_s": end}])
     other = Clip(id="b", track_id="guest", source_start=10, source_end=40, timeline_start=100)
     stacks = same_source_timeline_overlaps(_project(muted, other, tracks=2))
     assert stacks[0].overlap_sec == pytest.approx(expected, abs=1e-6)
-
-
-def test_a_gate_scope_crossing_a_step_gives_one_interval_per_piece() -> None:
-    clip = _clip(source_id="src")
-    project = _project(clip)
-    track = project.timeline.tracks[0]
-    track.transcript_gate_scope = [TranscriptGateScope(start_s=15, end_s=35, source_id="src")]
-    assert _scope_intervals(project, "host") == [(105.0, 110.0), (112.0, 126.0)]
 
 
 def test_the_room_tone_pool_in_use_is_placed_after_the_step() -> None:

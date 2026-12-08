@@ -336,7 +336,7 @@ def test_a_src_change_selects_the_guards_that_walk_the_src_tree() -> None:
         "tests/test_module_size_budget.py",
         "tests/test_service_boundaries.py",
     }
-    assert guards <= set(cp.changed_tests(["src/podcast_mcp/edits/bleed_review.py"]) or [])
+    assert guards <= set(cp.changed_tests(["src/podcast_mcp/engines/debleed_pipeline.py"]) or [])
     assert not guards & set(cp.changed_tests(["docs/setup.md"], ROOT) or [])
 
 

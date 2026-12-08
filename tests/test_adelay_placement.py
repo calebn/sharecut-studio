@@ -12,8 +12,6 @@ from collections.abc import Callable
 from itertools import pairwise
 from pathlib import Path
 from subprocess import CompletedProcess
-from types import SimpleNamespace
-from typing import cast
 from unittest.mock import patch
 
 import numpy as np
@@ -21,7 +19,7 @@ import pytest
 
 import multistream_media as media
 from podcast_mcp.engines import ffmpeg as ff
-from podcast_mcp.engines import render_clock, source_proxy_audio
+from podcast_mcp.engines import render_clock
 from podcast_mcp.engines.audio import (
     At,
     Audio,
@@ -936,23 +934,6 @@ def test_run_cancellable_spawn_refusal(
 
     monkeypatch.setattr(ff.runtime, "popen", popen)
     _assert_refusal(refusal, coded, lambda: ff.runtime._run_cancellable(["ffmpeg"], lambda: False))
-
-
-@pytest.mark.parametrize("refusal,coded", _REFUSALS)
-def test_proxy_execute_spawn_refusal(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, refusal: OSError, coded: bool
-) -> None:
-    def run(*args, **kwargs):
-        raise refusal
-
-    monkeypatch.setattr(source_proxy_audio, "run", run)
-    _assert_refusal(
-        refusal,
-        coded,
-        lambda: source_proxy_audio._execute(
-            cast(FFmpegEngine, SimpleNamespace(ffmpeg="ffmpeg")), ["-i", "x"], tmp_path, "proxy", {}
-        ),
-    )
 
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="E2BIG limit is Linux's")

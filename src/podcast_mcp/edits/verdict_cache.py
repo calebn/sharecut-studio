@@ -636,7 +636,6 @@ def _heard(clip: Clip, lo: float, hi: float) -> list[Any] | None:
         clip.fade_out_ms if closes else None,
         clip.join_in_mode.value if opens else None,
         [r.model_dump(mode="json") for r in clip.mute_regions],
-        [r.model_dump(mode="json") for r in clip.off_speaker_mute_regions],
         clip.bleed_restore.model_dump(mode="json") if clip.bleed_restore else None,
     ]
     if timing is not None:

@@ -11,7 +11,15 @@ from podcast_mcp.mcp.project_default import install_project_default
 from podcast_mcp.mcp.request_cancel import install_request_cancel
 from podcast_mcp.mcp.tool_errors import install_tool_errors
 from podcast_mcp.mcp.tools import register_all
-from podcast_mcp.mcp.tools.bleed import diagnose_bleed_tool as diagnose_bleed_tool
+from podcast_mcp.mcp.tools.bleed import (
+    debleed_tracks_tool as debleed_tracks_tool,
+)
+from podcast_mcp.mcp.tools.bleed import (
+    diagnose_bleed_tool as diagnose_bleed_tool,
+)
+from podcast_mcp.mcp.tools.bleed import (
+    set_track_debleed_tool as set_track_debleed_tool,
+)
 from podcast_mcp.util.progress import install_mcp_progress
 
 mcp = MCPServer("podcast-mcp", version=__version__)

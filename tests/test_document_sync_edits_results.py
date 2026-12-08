@@ -241,7 +241,6 @@ def test_document_sync_edits_runtime_type_hints() -> None:
         edits_mod.apply_fade_recommendations,
         edits_mod.apply_fade_recommendation_list,
         edits_mod.add_effect,
-        edits_mod.set_bleed_alignment_mode,
         edits_mod.remove_effect,
         edits_mod.set_effect_bypass,
         edits_mod.split_at_time,

@@ -222,7 +222,6 @@ tape reads as before:
 | --- | --- | --- |
 | Envelope floor (`envelope_lag.LEVEL_FLOOR_DB`) | -90 | 75 |
 | Track open (`PEER_OPEN_DB`, was also `bleed_latency.OPEN_DB`) | -60 | 45 |
-| Gate owner floor (`bleed_gate._OWNER_FLOOR_UNDER_VOICE_DB`) | -80 | 65 |
 | Echo source speaking (`EchoConfig.source_under_voice_db`) | -40 | 25 |
 | Echo mic open (`EchoConfig.open_under_voice_db`) | -60 | 45 |
 | Gate overreach, word judged / lost | -60 / -80 | 45 / 65 |
@@ -780,7 +779,7 @@ A track with no clean stretch stays without a bed and the reply carries the reas
 
 **Not covered.** A tighten mute whose `filler_pad_mode: room_tone` finds no room tone
 still renders digital silence. It is our own edit, and its fill is decided by its own
-setting. A bleed-gate mute (`transcript_gate`) has its own fill, [below](#bleed-mute-fill). A hold under 15 ms is
+setting. Pre-compression acoustic de-bleed preserves the victim track's natural room floor natively rather than inserting hard-mute fills ([§ Pre-compression hybrid acoustic de-bleed](#decision-pre-compression-hybrid-acoustic-de-bleed-5631)). A hold under 15 ms is
 unmeasured, so those holes stay silent, as do AAC holds shorter than about one codec frame.
 A 20 ms hold sits at the profile's resolution. Over few closures its three or four blocks
 scatter as much as a slow tail rises, so the steady-run rule rejects it on some tracks
@@ -795,51 +794,9 @@ render reads the fill through the same `MediaSeek` as its media (#1141), so on A
 (`.m4a`) media too the fill lands on the samples of the exact decode it was placed on;
 `test_fill_never_overlaps_speech_in_a_multi_source_render[m4a]` pins it.
 
-### Bleed mute fill
+### Bleed room-floor preservation
 
-A bleed-gate mute (`bleed_handling` resolving to `mute`, #945) sets the lane's gain to zero
-over each foreign copy. On a lane whose own room is not digital silence that is a gate to the
-ear: the room drops out whenever the other speaker talks (#1734). The gate plan therefore
-carries a fill, `BleedGatePlan.fill`, and everywhere the plan's gain is applied the muted span
-takes `noise x (1 - gain)`. The fill ramps in as the mute ramps out over the same 20 ms, so
-the two always sum to the room.
-
-**Sources**, tried in order, all the lane's own (`engines/bleed_fill.py`, `engines/gate_fill.py`):
-
-1. the lane's recorded room-tone bed (`track.room_tone`), read from its usable stretch (the longest run of 0.5 s windows that pass its own levels and voice check, at least 3 s or the whole live bed when shorter), so one cough in a long bed does not discard it (#2699); when a cough has left less than 20 s of a longer bed (or less of a shorter one than its whole length) the fill moves on to comfort noise rather than loop a short stretch;
-2. comfort noise read from the stretches the plan found to hold neither a foreign copy nor
-   the lane's own voice, trimmed 150 ms from each end. A copy that fills the lane's pauses
-   is never read as its room, and the plan, not the audio, says where the copies are. It
-   needs 1 s of them with live audio;
-3. the recorder-gate fill's comfort noise (the gate's hold, else the track's own pauses),
-   for a lane that is gated so hard it has no live quiet stretch.
-
-No source reads another track (bleed is never the main audio, #945). The same credibility rule
-applies as for gate holes: the noise must sit 15 dB under the lane's speech (`#5587`), else the span
-stays digital silence and the dry run says why (`room_tone_fill_reason`). `gate_fill.mode: off`
-switches this fill off with the other. An `attenuate` gate has no hole to fill and adds nothing.
-
-**One noise, any clock.** Only the power spectrum is kept. The noise is synthesised at the rate
-of the audio it is added to, as a seamless loop of at least 20 s read at `frame % length` on
-the clock the gain is applied on. Stems, play segments, source proxies and export read the same
-plan the same way, so any chunking of one clock lands on the same samples. A spectrum measured
-at 48 kHz keeps its density at 16 kHz, with nothing above the band it was measured in. The
-noise sequence is seeded from the track id and the fill source, so each lane has its own
-noise and the same lane reads the same noise on every run.
-
-**Bleed Restore.** A restored span is the recording's own sound again. The fill leaves as the
-restore gain comes in (weight `1 - restore gain`), so a restored span carries no fill under it.
-
-**Undo and the render hash.** The fill is a function of the plan, the lane's media and
-`gate_fill.mode`; the stem hash carries a fill revision, the mode and the lane's room-tone bed, so
-turning the fill off or changing how it is read renders the stem again. Undo of the bleed mute
-restores the previous gate, and with it the fill.
-
-**Not covered.** A lane with no room to read (digital silence where nobody talks) stays
-silent, as before. A copy that fills every pause and every hold of a lane leaves nothing but
-bleed to read, and the credibility rule then keeps the fill silent rather than letting the
-copy's tails stand in for a room. The lab check (#1734) compares the muted spans with the
-lane's own pauses by spectrum and level, and with and without the forced aligner.
+The legacy hard-mute `BleedGatePlan.fill` (`engines/bleed_fill.py`) was removed in `#5631`. The pre-compression RAW-sidechain hybrid expander (`engines/debleed_expander.py`) preserves the victim mic's natural room floor natively via `preserve_room_floor=True` so attenuated passages avoid digital-silence dropouts without synthesized fill loops.
 
 ### Evidence: comfort-noise estimators
 
@@ -984,24 +941,13 @@ those gaps at −84.1 and −83.8 dBFS. The 150 ms before each pause is mostly t
 closing. Both A/B windows, rendered through `podcast play` with main's code and this step,
 are sample-identical outside every track's holes.
 
-## Transcript gate diagnostics
+## Gate overreach diagnostics
 
-`analyze_gate_overreach` recognizes `track.transcript_gate` as well as `agate`
-effects. For a transcript gate, it compares retained words' onset, body, and tail
-windows in the processed stem against selected raw media on the edited timeline.
-It reports added onset or tail loss and wholly missing words. Missing stems or
-raw evidence produce `risk: unknown`; an enabled gate is not evidence of safety.
-These measurements detect excessive attenuation, but do not prove speaker
-ownership or complete speech preservation when ASR omitted a word.
+`analyze_gate_overreach` inspects `agate` effects (and compares retained words' onset, body, and tail windows in the processed stem against selected raw media on the edited timeline). It reports added onset or tail loss and wholly missing words. Missing stems or raw evidence produce `risk: unknown`; an enabled gate or de-bleed step is not evidence of safety. These measurements detect excessive attenuation, but do not prove speaker ownership or complete speech preservation when ASR omitted a word.
 
-Reconciliation on a gated track renders evidence with the transcript gate
-disabled. Timeline edits and other effects remain active. If that evidence
-cannot be rendered, reconciliation fails without falling back to gated silence.
+Reconciliation reads stems rendered from the active pre-compression de-bleed source (`artifacts/debleed/<track_id>.wav`, or raw media when `debleed_disabled` is true or stems are absent). Timeline edits and other effects remain active.
 
-Follow-transcript playback uses the same acoustic gate policy as stem rendering.
-It applies the envelope once on the absolute timeline, so an audition window
-starting inside a word does not create a new gate fade. Its returned transcript
-intervals identify caption evidence, not all audio that survives the gate.
+Follow-transcript playback uses the same effective clip source path as stem rendering, so an audition window starting inside a word stays aligned with the rendered stem. Its returned transcript intervals identify caption evidence, not all audio that survives processing.
 
 ## Effect presets (source of truth)
 
@@ -1514,73 +1460,49 @@ Packet recovery scans Ogg, MPEG-TS, and other containers whose declarations cann
 
 ## Retained bleed during overlapping speech
 
-### Decision: Each track keeps only its own speaker
+### Decision: Pre-compression hybrid de-bleed replaces transcript-coupled acoustic bleed gates
+
+<!-- decision
+id: D-precompression-hybrid-debleed
+status: accepted
+date: 2026-12-07
+decided-by: calebn
+evidence:
+- #5631 owner Round 3 blind listening bake-off: r3_hybrid_deep won 4/6 clips outright with 2 virtual ties and 0 Raw wins across same-room, remote high-lag, and overlap passages
+- #5631 AMI + lab bleed fixtures: >25 dB peer-only reduction on room/Zoom bleed, <0.15 post-debleed NCC, zero digital-silence dropouts, and >=0.94 own-speech preservation
+- #5631 J1 gain invariance: <=-90 dB relative error under -12 dB and -24 dB single-mic gain shifts
+enforced-by:
+- tests/test_debleed_candidates.py::test_lag_expander_reduces_remote_high_lag_bleed_without_transcripts
+- tests/test_debleed_candidates.py::test_spectral_debleed_cancels_simultaneous_crosstalk_and_protects_two_way_own_speech
+- tests/test_debleed_candidates.py::test_hybrid_debleed_combines_overlap_cancellation_with_residual_cleanup
+- tests/test_debleed_candidates.py::test_all_debleed_candidates_are_j1_gain_invariant
+- tests/test_debleed_candidates.py::test_committed_ami_bleed_60s_and_lab_bleed_fixtures_improve_cleanly
+- tests/test_debleed_pipeline.py::test_debleed_tracks_step_runs_pre_compression_after_align
+- tests/test_debleed_pipeline.py::test_debleed_pipeline_caches_and_supports_undo_redo_and_track_bypass
+- tests/test_debleed_pipeline.py::test_clip_bleed_restore_blends_raw_back_over_debleed_span
+- docs-sync: decision-bleed
+supersedes: D-bleed-own-speaker-only
+-->
+
+Acoustic bleed reduction runs as the `debleed_tracks` pipeline step immediately after `require_align_accept` and strictly before `extract_room_tone_beds`, `fill_gate_holes`, `clean_audio`, `compress_tracks`, `balance_tracks`, and stem rendering (#5631). It operates purely on aligned multitrack dialogue waveforms—completely decoupled from transcripts and text-level reconciliation—using a two-stage hybrid engine (`debleed_hybrid.apply_hybrid_debleed`):
+
+1. **Stage 1 (coherent spectral cancellation):** Multi-tap frequency-domain Wiener/NLMS subtraction on coherent same-room pairs (`<= 30 ms` lag) cancels simultaneous crosstalk with pure linear subtraction during overlap and gentle 2D-smoothed Ephraim-Malah peer-only post-filtering (`postfilter_beta=0.85`, capped at 16 dB) plus power-domain diffuse cancellation (up to 32 dB).
+2. **Stage 2 (RAW-sidechain lag-compensated expander):** Driven by pre-Stage-1 gain-invariant sidechains (`LevelProfile`), pulls residual same-room or remote high-lag (up to ±500 ms) peer-only tails down toward the victim's natural room floor (`max_attenuation_db=42.0`, `attack_ms=8.0`, `release_ms=200.0`, `open_lookahead_ms=15.0`, `peer_hold_ms=150.0/160.0`, `own_protect_margin_db=6.5`, `soft_knee_db=4.5`) with zero digital-silence dropouts.
+
+The legacy transcript-coupled acoustic bleed stack (`bleed_gate`, `bleed_fill`, `off_speaker_mute`, `transcript_bleed_mute`, `retained_bleed_alignment`, `bleed_review`) is deleted with no runtime fallback. Manual user overrides remain simple and non-destructive: per-track bypass (`Track.debleed_disabled`, `set_track_debleed_tool`, `podcast edit set-debleed`) and per-clip selective raw-audio restoration (`Clip.bleed_restore`, `inspect_clip_bleed_tool`, `restore_clip_bleed_tool`).
+
+### Superseded decision: Each track keeps only its own speaker
 
 <!-- decision
 id: D-bleed-own-speaker-only
-status: accepted
+status: superseded
 date: 2026-10-06
 decided-by: calebn
 evidence:
 - #945 owner: "Each track keeps only its own speaker." and "Bleed is never the source for another speaker's audio."
-- #945 owner: alignment is the intended fix for the bleed under the speaker's own voice
-- #1053 review round 1: judging own speech against the peer's track cut "your" and "thinking"; an expected-copy-level model then touched 0 of 2,393 Caleb words
-- lab tape: Caleb's mic carries intentional Audra bleed, and Zoom gates each track to digital silence between words
-- #1066 owner: own speech is never touched, including unvoiced own sound such as laughs, breaths and consonants; absence of evidence must never become evidence of copy
-- #1066 rejected: per-frame pitch and voice gating, three rounds on the realigned lab. Round 1 cut own laughs and 21.2 s of untranscribed sound main kept; round 2 was safe but left the copy coming in and out (39 short pieces against main's 8); round 3 left copy at full level 77.3 s → 73.0 s, the owner-flagged passage at 1656.4 s −2.8 → −2.9 dB, and still took 4% of a laugh 2–3 dB over the copy that main keeps
-- #1066 limit: 74% of the copy main keeps has no pitch, and its sibilants and gate ring stand up to 19 dB over what the peer's own track predicts, so by level they look like own breaths and laughs
-- #1094: an own "uh-huh" 10 dB down on one stereo channel was muted, because the gate judged own versus copy on the mixdown of both channels; each channel is now judged, and a frame is turned down only where every channel reads as copy
-- #1094 verifier: decoding with `-ac <count>` remixed a quad-tagged file (two channels summed, one silent), so own sound on one channel was cut again; channels are now decoded as recorded. An AAC or Opus dual-mono track decodes its channels slightly apart, which read as true stereo and moved the noise-floor reading 3 dB
-- #1159: Opus at 32k, 64k and 128k decode dual-mono with a difference at the edge of a sound that reads within 7.7 dB of that quiet frame's own level, though it is 22 dB or more under the codec block's. The difference is now weighed against the loudest channel within 50 ms; the lab lanes' plans and mono signal hashes are byte-identical to main
-- #1052 lab, unaligned run: judging words at the 140 ms copy lag moved 9 of Audra's words off Caleb's track and gave 8 of his back; without a timbre check 12 of his crosstalk words would have gone to her; 0 s of his words turned down; the 1656.4 s passage stays at −1.2 dB because the own-voice check, not a transcript word, keeps that copy
-- #1131: the gate read 200 ms ahead before every opening of the peer's track, so own laughs in the peer's gaps lost up to 45.5%; the copy's expected level now reads ahead of each opening only as far as the lane sounds up to it, while where the copy can be keeps the full 200 ms, and synthetic laughs and breaths over the copy keep all but a burst on a loud word (at most 5.6%, against up to 45.5%)
-- #1477: when half or more of a peer's gate openings arrive late on their own track, the lane reads the peer's level 90 ms further past each such opening when judging copy, so foreign syllables before the gate opens attenuate instead of reading as own sound; generality caps and `test_late_gate_on_the_direct_track_still_mutes_the_foreign_copy` (BLEED_GATE_REV 18, same change set as #1131)
-- #2110: every analysis decode of source media read FFmpeg's default audio stream (default-flagged, else most channels) while the probe, the layout and the render read the first, so on a file with several audio streams the gate judged one stream and the render played another; the decodes now map `0:a:0` (BLEED_GATE_REV stays 19: the gate payload carries a first-audio-stream term for media with several audio streams, so stems and proxies of single-stream tracks keep their hashes), and single-stream media decodes the same samples as before
-- #1130 rejected: deciding per copy from the lane's level in the raised frames is circular, since own laughs sit in those frames; a host laughing four to six times brought main's trimming back
-- #1131 rejected: re-reading the coupling at the measured lead cut a breath 4 dB over the copy whole and five of six laughs beside a late-opening peer; the late-opening copy it would remove (2.5 s on a synthetic peer) stays
-- #1134 rejected: one lead per episode (95th percentile, skipping sound louder before an opening than after it) threw out real copy onsets and ignored late openings rarer than 5%; with 2–7 of 74 words late it left up to twice the copy at full level in twice the pieces
-- #1134 rejected: the measured lead also deciding where the copy can be turned the lab lane down later after Caleb's words, holding 0.04 s more of Audra's copy level frames at full level
-- #1134 lab: Audra's and Lana's lanes byte-identical to main; on Caleb's lane copy at full level, chatter and words touched (0) match main on the bare and realigned runs, main turns down 0.53 s more, and every sample whose gain changes is −62.7 dBFS or quieter
-- #1134 owner: ship. Keeping own laughs and breaths whole next to a guest's gaps is worth slightly more leak when a peer's gate opens late: on synthetic peers whose track opens late on every word, or 250 ms late on several, 0.06–0.76 s more copy stays at full level per episode, in up to 5 more pieces, and copy beside a kept own sound can reach past the 40/80 ms holds; in 600 random placements no own sound was touched more than main
-- #1070: a copy path needs the evidence of correlation 0.4 over 30 s (Fisher z), so a strong match is trusted from 20 s. Lab excerpts: the gate acts in 49% of 2-minute windows (main 32%) and 94% of 5-minute windows (main 87%), touching no own word; whole-episode plans are unchanged
-- #1070 verifier: the level match alone passed own sound that starts and stops with the peer's (voices gated together word by word, the same cadence, laughing together) in 604 of 4,800 synthetic trials from 20 s, and main's 30 s rule 213 at 30 and 60 s; untranscribed, up to 69 s of own sound per 6 excerpts was turned down. The copy's timbre must now confirm the lag against the peer's speech 1 and 2 s away: 0 of 4,800 pass, true copies pass as before at 30 s and up, and every lab plan is unchanged
-- #1070 round 2 verifier: the 20 to 30 s floor computed 0.40 at every length (`max` for `min`); corrected, the lab copy passes 17 and 49 of 100 at 20 and 25 s (32 and 51 under the dead floor) and every lab plan is unchanged. Own sound at its own pitch stays at 0 of 6,762 more trials. Own sound that follows the peer's pitch is not caught: unison singing and speech along at the peer's pitch (±0.3 semitone) pass 96 to 100 of 100 from 20 s, which main passes from 30 s (#1190). A copy of a near-monotone peer passes 25 to 34 of 100 where main passes all from 30 s; that bleed is kept. A peer silent at every near null left the check an absolute likeness of 0.15; it is now compared with the peer's speech 3 to 10 s away, pooled, and unconfirmed with none (abstaining instead would have lost every sparse-peer copy, 99 to 100 of 100). With #1134's peer that opens 180 ms late on every word the level lag read 60 ms late and the timbre there failed, leaving 22.4 s of copy at full level; the timbre is now read at the lag up to 50 ms earlier where it matches best (a gate never opens early), and under 50 frames at the copy's level nothing is confirmed (one co-timed own voice passed on 6; true copies had 90 or more)
-enforced-by:
-- tests/test_bleed_attenuation.py::test_late_gate_on_the_direct_track_still_mutes_the_foreign_copy
-- tests/test_bleed_attenuation.py::test_track_speakers_own_speech_is_untouched
-- tests/test_bleed_attenuation.py::test_quiet_untranscribed_owner_overlapping_foreign_audio_stays_audible
-- tests/test_bleed_gate_generality.py::test_own_sound_over_a_voiced_copy_is_untouched
-- tests/test_bleed_gate_generality.py::test_unpitched_own_sound_clearly_over_the_copy_is_untouched
-- tests/test_bleed_gate_generality.py::test_own_voice_is_kept_for_other_speaker_pairs
-- tests/test_bleed_gate_generality.py::test_a_laugh_is_touched_no_more_than_level_and_timbre_do_for_other_speaker_pairs
-- tests/test_bleed_gate_channels.py::test_own_sound_on_one_channel_is_untouched
-- tests/test_bleed_gate_channels.py::test_copy_on_every_channel_is_turned_down
-- tests/test_bleed_gate_channels.py::test_own_sound_on_any_channel_of_a_tagged_layout_is_untouched
-- tests/test_bleed_gate_channels.py::test_lossy_dual_mono_is_judged_once_like_wav_dual_mono
-- tests/test_bleed_gate_channels.py::test_a_short_sound_on_one_channel_is_not_one_signal
-- tests/test_bleed_gate_channels.py::test_identical_channels_are_judged_at_ffmpegs_mono_level
-- tests/test_bleed_gate_channels.py::test_codec_noise_at_the_edge_of_a_sound_is_one_signal
-- tests/test_bleed_gate_channels.py::test_lossy_stereo_with_a_short_sound_on_one_channel_is_two_signals
-- tests/test_bleed_gate_channels.py::test_lossy_stereo_with_a_second_voice_on_one_channel_is_two_signals
-- tests/test_reconcile_copy_lag.py::test_crosstalk_keeps_both_words_own
-- tests/test_reconcile_copy_lag.py::test_a_word_at_the_peers_level_stays_own
-- tests/test_bleed_gate_generality.py::test_a_host_who_laughs_again_and_again_keeps_each_laugh
-- tests/test_bleed_gate_generality.py::test_a_laugh_over_the_copy_on_a_mic_with_a_noise_floor_is_untouched
-- tests/test_bleed_gate_generality.py::test_laughs_beside_a_peer_whose_track_opens_late_are_kept
-- tests/test_bleed_gate_generality.py::test_copy_that_leads_the_peers_track_past_the_read_ahead_is_reduced_as_before
-- tests/test_bleed_gate_generality.py::test_copy_of_a_few_words_whose_track_opens_late_is_reduced_as_much_as_before
-- tests/test_bleed_gate_generality.py::test_copy_beside_a_peer_whose_track_opens_late_on_every_word_leaks_no_more_than_accepted
-- tests/test_bleed_gate_generality.py::test_the_lane_is_turned_down_from_200_ms_before_the_peers_track_opens
-- tests/test_bleed_gate_generality.py::test_own_breaths_running_into_the_peers_openings_leave_no_more_copy
-- tests/test_bleed_attenuation.py::test_own_voice_talking_with_the_peer_is_untouched
-- tests/test_bleed_attenuation.py::test_short_excerpt_with_a_strong_copy_is_muted
-- tests/test_reconcile_copy_lag.py::test_own_voice_starting_and_stopping_with_the_peer_is_no_copy_path
-- tests/test_envelope_lag.py::test_a_short_stretch_with_a_weaker_match_than_its_floor_abstains
-- tests/test_copy_timbre.py::test_own_hum_with_a_sparse_peer_at_one_pitch_is_no_copy
-- tests/test_copy_timbre.py::test_no_peer_speech_to_compare_against_is_no_copy
-- tests/test_copy_timbre.py::test_the_timbre_needs_half_a_second_of_copy_frames
-- docs-sync: decision-bleed
+- #1053–#2110: legacy transcript-coupled acoustic gate iterations prior to #5631
 supersedes: D-bleed-keep-onset-copies
+superseded-by: D-precompression-hybrid-debleed
 -->
 
 If a dialogue mic contains both its owner and another speaker, removing that bleed can remove the owner too. Wherever the other speaker's own track is talking and the owner is silent, the transcript gate reduces the copy, with a 40/80 ms hold around the owner's speech ([transcript reconcile](transcript-reconcile.md#acoustic-follow-up-preserve-speech-while-reducing-verified-bleed)). The copy is never used as the other speaker's audio, even where their own track's gate opened late. On a stereo or multichannel mic the owner can be on one channel only, so each channel is judged on its own and a copy is reduced only where every channel reads as copy (#1094). Where both talk at once, the owner's speech stays and the fix is alignment ([recorder latency from bleed](multitrack-ingest.md#recorder-latency-from-bleed)), not muting: the default is to preserve uncertain audio and attempt local alignment of the other speaker's complete direct phrase; the transcript-seeded planner skips copies the gate would already reduce. `apply_transcript_gate_tool` and `podcast edit apply-bleed-mute` include this check. Alignment does not move the uncertain mixed lane, ripple other material, or stretch voiced audio. Before each opening of the other speaker's track, the gate expects their copy only as far ahead as this mic was already sounding, so own laughs and breaths in their pauses stay, at the cost of slightly more of their copy where their call app opens their track late, a trade the owner accepted ([read-ahead per opening](transcript-reconcile.md#read-ahead-per-opening-1131), #1134). On the realigned lab tape 77.3 s of Audra's copy stays at full level on Caleb's mic, 16.4 s of it at her pitch (#1066). Telling that copy from own voice per frame by pitch and voice was tried in three rounds and rejected: it gained little, and the remaining copy looks like own breaths and laughs ([evidence](transcript-reconcile.md#rejected-per-frame-pitch-and-voice-1066)). Better alignment (#1089, #1090) and, later, source separation would help instead. Reconcile now judges word ownership at the copy lag (#1052), with a timbre check so a crosstalk word stays its speaker's ([transcript reconcile](transcript-reconcile.md#words-are-judged-at-the-copy-lag-1052)); on the lab tape that moved Audra's words off Caleb's track but left the 1656.4 s passage as it was.
@@ -1603,26 +1525,35 @@ while their own track's gate was still closed. The owner replaced it the same
 day with the rule above and accepted the clipped onset. Alignment (#1060) later
 moved the lab example, Audra's "And" at 1653.25 s, onto her own track.
 
-### Decision: Bleed handling defaults to auto
+### Decision: Single pre-compression de-bleed engine with no legacy runtime fallback
+
+<!-- decision
+id: D-precompression-debleed-no-fallback
+status: accepted
+date: 2026-12-07
+decided-by: calebn
+evidence:
+- #5631 owner Round 3 blind listening sign-off: cut over cleanly to the winning hybrid pre-compression engine and delete legacy transcript-coupled acoustic bleed gates without keeping runtime fallback modes
+enforced-by:
+- tests/test_debleed_pipeline.py::test_debleed_pipeline_caches_and_supports_undo_redo_and_track_bypass
+- tests/test_debleed_pipeline.py::test_v2_12_to_v2_13_migration_strips_legacy_bleed_fields_on_load
+- docs-sync: decision-bleed
+supersedes: D-bleed-auto-mode
+-->
+
+The single pre-compression hybrid engine (`debleed_tracks`, configured under `debleed:` in `pipeline.yaml`) replaces `analysis.heuristics.bleed_handling` (`auto` / `mute` / `attenuate`) and `bleed_attenuation_db` with no runtime fallback. Older project files (`<= 2.12`) are transparently upgraded in memory on load (`2.12 -> 2.13`) by stripping retired acoustic bleed fields, while manual per-track bypass (`Track.debleed_disabled`) and per-clip raw-audio restoration (`Clip.bleed_restore`) remain supported.
+
+### Superseded decision: Bleed handling defaults to auto
 
 <!-- decision
 id: D-bleed-auto-mode
-status: accepted
+status: superseded
 date: 2026-10-06
 decided-by: calebn
 evidence:
-- #1053 owner listening, round 1: "All tracks still have bleed audio still slightly ahead of the speaker's main audio making an echo sound."
-- #945 owner: "The quieter result was an improvement, but the echo remained."
-- #1053 lab, Caleb stem 1611.40 to 1619.40 s: −36.1 to −56.2 dB, own speech at 1506.84 s unchanged
-- #1053 review round 3: a floor read from copy tails kept Zoom lanes from muting; a median bed fixed it
-- #1053 owner listening, round 4: "Clips 1, 2, 4, 5 and 6 sound great or good."
-enforced-by:
-- tests/test_bleed_attenuation.py::test_foreign_copy_on_a_gated_lane_is_muted
-- tests/test_bleed_attenuation.py::test_lane_with_a_room_floor_is_turned_down_20_db_not_muted
-- tests/test_bleed_attenuation.py::test_lane_whose_bed_cannot_survive_attenuation_is_muted
-- tests/test_bleed_attenuation.py::test_explicit_bleed_handling_overrides_auto
-- docs-sync: decision-bleed
+- #1053 owner listening: legacy transcript-gate auto/mute/attenuate mode replaced by pre-compression hybrid de-bleed (#5631)
 supersedes: D-bleed-attenuate-everywhere
+superseded-by: D-precompression-debleed-no-fallback
 -->
 
 `analysis.heuristics.bleed_handling` picks how the gate reduces a copy. `auto` (default) mutes it on a lane gated to digital silence between words and turns it down by `bleed_attenuation_db` (20 dB) on a lane whose room bed stays above the gate's level floor (75 dB under the lane's voice level) once turned down. `bleed_bed_db` is dB relative to the lane's voice level. A hard gate on a lane with a room bed makes the bed vanish, so a `mute` span carries the lane's own room tone ([Bleed mute fill](#bleed-mute-fill), #1734). `mute` and `attenuate` override `auto` for every lane.
@@ -1645,86 +1576,17 @@ now mute.
 
 ### Occurrence Restore rendering
 
-The core timeline renderer honors content-bound `Clip.bleed_restore` choices.
-Automatic off-speaker envelopes remain in `Clip.off_speaker_mute_regions` with
-their original SOURCE bounds and fades. They apply around the complete prepared
-clip body, including ordinary Lower, manual mute, ignored words, room tone, and
-gate fill. Restore bypasses the automatic factor only inside active saved source
-windows. Ordinary masks and ignored words still apply there. A Lower under an
-automatic mute stays silent outside explicit Restore support.
+The core timeline renderer honors content-bound `Clip.bleed_restore` choices on primary track clips (`None in project.equivalent_source_ids(track.id, clip.source_id)`). When a track has an active pre-compression de-bleed artifact (`artifacts/debleed/<track_id>.wav`), `debleed_pipeline.resolve_effective_source_path` checks `Clip.bleed_restore` against the raw source SHA-256 and, when active saved source windows exist, blends raw source audio back over the de-bled audio with cosine crossfade ramps (`write_restored_debleed_wav`) into a content-hashed cached WAV under `artifacts/debleed/restored/`. Zero choices read `artifacts/debleed/<track_id>.wav` directly with zero extra work; non-primary secondary recordings bypass track de-bleed.
 
-The renderer keeps three bus definitions. `U` retains automatic envelopes. `W`
-bypasses them inside selected windows. `V` removes those selected prepared bodies
-from `W`. The output is `saturate16(B + h*((L-B) + (1-g)*(W-V)))`, where `B` and
-`L` are the existing PCM16 gate of `U` and `W`. Gate truncation precedes widened
-subtraction. The final ramp `h` applies once. Zero corrections preserve exact
-baseline bytes. Several choices use one joint union.
-
-Late-gate-only recovery still uses two FX evaluations. Combined recovery uses
-three. Automatic-only recovery with an empty or disabled late gate uses two.
-The ramp uses the plan's fade duration at the full saved source bounds, capped
-to half the interval. Splits and audition windows do not restart original fades.
-Configuration-only graph queries bind the automatic wrapper's primary trim,
-leaf, prepared body, and evaluator clocks before its numeric gain is lowered.
-Passive observations in the actual passes validate rates, formats, layouts,
-counts, and ordered source-coordinate mappings. Both sides of the binary mask
-retain the observed producer format and the observed consumer context.
-
-Shared nonlinear FX interactions belong to this joint marginal. Full stems and
-segments retain their existing request contexts and staging gain rules. No
-arbitrary-window PCM parity is promised. Changed recording bytes deactivate
-saved choices and retain the full authored automatic baseline. Reapply preserves
-ordinary ownership and saved choices. Equivalent application adds no history.
-Media or render-dependency changes refuse publication and preserve the previous
-completed artifact. Host Restore commands and source-context proxy variants
-remain separate integration work.
+Changed recording bytes deactivate saved choices cleanly. Ordinary mute regions, ignored words, room tone, gate fill, and downstream FX chains remain independently authored and apply downstream of the effective source WAV.
 
 #### Source proxy PCM
 
-`engines/source_proxy_audio.py` renders a private source-context variant for one
-occurrence. Its independent `B0` uses the legacy source renderer, origin FX,
-source gate, and eligible gate fill. An affected secondary recording is selected
-before inactive-choice or unity-gate shortcuts. Empty choices retain the legacy
-primary-source path. Existing proxy manifests and chunk routing remain unchanged.
+`engines/source_proxy_audio.py` renders source-context proxy variants for legacy tracks, individual restored occurrences, and secondary recordings. `capture_source_proxy_inputs` seals ordered legacy, occurrence, and recording selections from one private project snapshot per nonempty operation, binding the track's `debleed_payload`, `Clip.bleed_restore` active windows, FX recipe, eligible gate fill, and binary/file content digests. `render_source_proxy_inputs` renders through `FFmpegEngine` using `resolve_effective_source_path` and validates project and media dependencies before atomically publishing the proxy output.
 
-`capture_source_proxy_inputs` seals ordered legacy, occurrence, and recording
-selections from one private project snapshot per nonempty operation. An empty
-selection takes no snapshot. Its legacy selection seals a track's primary
-baseline without inventing a clip. `SourceProxyInputs.capture_occurrence` adapts
-one selected occurrence through that batch. The sealed inputs expose a
-content-based input identity and retain separate project, file, and
-logical-reference guards. `render_source_proxy_inputs`
-consumes that exact capture, including its FX recipe, eligible fill, and source
-gate. Default legacy callers retain their existing render command and behavior.
+### Known limitations of acoustic de-bleed
 
-Private `W` and `V` decode the complete source through EOF. Ordinary masks,
-ignored words, room tone, gate fill, and automatic envelopes prepare the selected
-body. `W` bypasses automatic gain inside the joint saved windows. `V` removes
-those windows from the complete prepared body before the same FX chain. Client
-clip fades and output gain remain outside this preparation.
-
-The source variant uses `saturate16(B0 + (1-g0)*h*(W-V))`. It has no timeline
-`L-B` term. Zero correction preserves exact `B0` bytes. Saved ramp anchors stay
-whole when active occurrence membership crops their support.
-
-The `packed-source-proxy-v1` clock maps native source frames through the observed
-prepared producer, the observed FX consumer, and the packed `B0` WAV grid.
-Each owned conversion uses the existing half-up frame rescaling rule. Internal
-FX rate changes add no editorial endpoint conversions. Binary removal uses the
-producer grid. Final eligibility uses the complete mapped support. Packet
-timestamps and acoustic latency do not move these endpoints. Stateful filters
-can emit padded tails or discontinuous packet timestamps, so equal formats and
-sample counts alone do not establish physical source ownership.
-
-The renderer validates actual private clocks and PCM extents, checks project and
-media dependencies, and replaces only a completed private output. A failure
-retains the previous output. This entry point does not create an occurrence
-manifest, upload chunks, or change guest playback bindings. Those integrations
-and their native and listening acceptance remain separate work.
-
-### Known limitations of the bleed gate
-
-The gate decides that a stretch is another speaker's copy by matching the lane against the peer's track at a fixed lag, then checking the copy's timbre against the peer's speech ([how the copy is found](../.agents/skills/podcast-mute-bleed/SKILL.md#design)). Two kinds of own sound look like a copy to that check. The owner accepted these limitations on 2026-10-12. The gate still leaves own sound alone in the cases the decision above pins with tests. Before you trust a gated stem, run `apply_transcript_gate_tool` with `dry_run=true` and listen to the passages below.
+Two acoustic edge cases can still confuse cross-track de-bleed. The owner accepted these limitations on 2026-10-12. Before finalizing an episode with shared program audio or unison singing/chanting, audition those passages with `play --compare` or `diagnose_bleed_tool` and use `restore_clip_bleed_tool` or `set_track_debleed_tool` (`disabled=True`) if own voice is attenuated.
 
 #### Decision: Accept that a music bed shared by two mics can turn down own voice
 
@@ -1748,8 +1610,8 @@ What you hear: that person's voice is turned down 20 dB, or muted on a call-app 
 
 What to do:
 
-- Dry-run the gate and listen to every passage with shared music or cues, in the stem and in the mix. Compare `attenuation_count` and `gate_reasons` per track with what you hear.
-- If own voice is turned down, apply the gate with `start_sec` and `end_sec` windows that leave the passage out, or undo the apply step and keep the gate off for that lane.
+- Audition passages with shared music or cues in the stem and mix (`play --compare` / `diagnose_bleed_tool`).
+- If own voice is attenuated, restore that span with `restore_clip_bleed_tool` or bypass de-bleed on the track with `set_track_debleed_tool` (`disabled=True`).
 - Prefer to record shared music on its own lane, not through the mics.
 
 Reopen #1187 on a user report, or when a new method such as source separation can pass the bar listed in the block.
@@ -1779,30 +1641,13 @@ The reverse also happens: a copy of a near-monotone peer, a sung melody, or a re
 
 What to do:
 
-- Dry-run the gate and listen to every passage where two people sing, chant or speak in unison.
-- Window the apply around those passages with `start_sec` and `end_sec`, or undo the apply step for the lane.
-- For a copy that stays, use [aligning retained bleed](#aligning-retained-bleed) or a reviewed mute range.
+- Audition passages where two people sing, chant or speak in unison.
+- Restore attenuated passages with `restore_clip_bleed_tool` or bypass de-bleed on the lane with `set_track_debleed_tool`.
+- For residual bleed that stays, use a reviewed mute range (`propose_range_mute_tool`).
 
 Reopen #1190 on a user report, or when a method such as source separation can tell own sound from the peer's copy without losing true copies.
 
-### Aligning retained bleed
-
-Preview with `align_retained_bleed_tool(apply=False)` or `podcast edit align-retained-bleed --dry-run`. Supply a timeline window and select the lane carrying the bleed. Proposals require quiet boundary space, independent delay evidence, consistent held-out probes, and agreement from other known retained copies. The evidence reports sampled residuals; it does not certify every sample or exclude competing room reflections. Unsupported or inconsistent regions remain unchanged and appear in `skipped`. An applied gate flag or successful command does not mean those regions are aligned.
-
-An explicit selected bleed lane plus finite `start_sec` and `end_sec` enables bounded acoustic discovery from retained owner phrases on the matching selected direct recording, even if copy words or its transcript are absent. Missing any of these arguments keeps transcript-seeded discovery. Both paths exclude owner seeds explicitly marked `bleed`, dominant on another lane or speaker-matched to another lane, even when a manual choice retains their text. Unattributed and own-lane words remain eligible seeds; eligibility alone does not prove ownership. The completed selected-source interval must also have no explicit foreign attribution, including merged seed gaps and acoustic completion margins. Suppressed or ignored foreign rows conservatively veto because ungated evidence includes their raw samples; text decisions are preserved. Attribution on another recording or outside the completed source interval does not veto. Both paths use the same complete-phrase, quiet-slack, source-coverage, saved-choice and delay acceptance checks.
-
-The bounded path reads local raw context only and does not construct fresh whole-recording gate plans. It does not assume hard attenuation makes a peer irrelevant. Every other unmuted placed lane in the possible copy footprint must be measured quiet in every channel or independently validate the same complete-phrase delay. Known retained-copy peers always validate. An active unrelated, unreadable, partial or conflicting peer causes conservative abstention. This can reduce recall in three-lane episodes; a failed correlation is not proof of copy absence. One global 64-unit budget charges phrase attempts, pair measurements and quiet reads before work. Completed phrases are at most 30 seconds, with bounded lag/null context outside scope used only as evidence. Correction, quiet trim and internal fades remain inside the requested window. Budget exhaustion never emits a partly validated proposal.
-
-`no_retained_bleed_candidate` means an unmuted selected lane has audio placement but no usable transcript seed or eligible bounded owner-phrase candidate. The planner has not measured alignment there; this reason does not establish that the audio is copy-free. Preserve the audio and review the actual mix. In all-track runs, a lane can report no copy seed while also serving as the direct reference in another lane's supported correction or saved hold. These are separate relationships.
-
-Users can save `manual` or `declined` timing decisions with `set_retained_bleed_alignment_mode_tool` or `podcast edit bleed-alignment-choice`. For a preview proposal, pass its decision ID and the same track/window. Choices survive reopening and take priority over automatic correction across retained peers. Set the mode to `auto` to release a saved timing hold for future planning; this does not undo an applied move. A legacy recorder placement lock requires an explicit scoped `override_placement_lock`; this does not override saved manual or declined choices. `align_retained_bleed=False` disables the alignment check for one gate call.
-For a timed clip, this check compares each playable source piece in the seed with
-the saved choice. A choice entirely inside a source skip can apply again when an
-edit makes those samples playable.
-
-An overlapped blended crossfade (the right clip starts before the left clip ends) keeps the declared timeline clock: the right clip's borrowed head starts where the timeline puts it and the blend spans both borrows plus the overlap, so the lane renders at its raw placement length and is gated like any other lane. A right clip inside the left clip does not blend, and neither does one whose blend (twice the borrow plus the shared span) would pass 30 s (`_MAX_BLEND_SEC`; FFmpeg's `acrossfade` takes at most 60 s): that pair plays as a cut or fade join. The borrow stops short of the distance between the two clips' starts, so the blend always fits inside the left clip's audio.
-
-Audition context reports `retained_bleed_misalignment` when supported local long-delay evidence exists. It names `podcast-mute-bleed` and the alignment tools. A delay measurement does not prove that owner speech is absent or authorize muting it.
+An overlapped blended crossfade (the right clip starts before the left clip ends) keeps the declared timeline clock: the right clip's borrowed head starts where the timeline puts it and the blend spans both borrows plus the overlap, so the lane renders at its raw placement length. A right clip inside the left clip does not blend, and neither does one whose blend (twice the borrow plus the shared span) would pass 30 s (`_MAX_BLEND_SEC`; FFmpeg's `acrossfade` takes at most 60 s): that pair plays as a cut or fade join. The borrow stops short of the distance between the two clips' starts, so the blend always fits inside the left clip's audio.
 
 Clip-local mute envelopes use nominal 5 ms transitions rounded to source samples for spans at least 10 ms long. Shorter spans use a hard half-open mute, with zero gain from the start sample up to but excluding the end sample. Gain is evaluated on every channel at sample boundaries. Segment renders preserve the original envelope when their window begins inside a mute. Stateful FX and premix normalization can affect output beyond the edited interval; see [reviewed bleed ranges](transcript-reconcile.md#reviewed-bleed-ranges).
 
@@ -1810,94 +1655,20 @@ Clip-local mute envelopes use nominal 5 ms transitions rounded to source samples
 
 `diagnose_bleed_tool` (host-only MCP; CLI `podcast bleed diagnose <project> [--start FLOAT] [--end FLOAT] [--victim TEXT] [--peer TEXT] [--json]`) measures before-vs-after acoustic bleed across dialogue track pairs without requiring pre-existing full-episode stems.
 
-- **Symmetric raw vs processed comparison:** Raw timeline audio comes from `engines/ungated_audio.py` (`raw_timeline_window`); processed timeline audio reads a fresh stem when present or renders the requested local window via `engines/window_render.py` (`render_window_segment`). For full-track RMS audits, `engines/audio_audit.py` also accepts `before_bleed_gates=True` on `build_track_rms_caches` (and `clear_off_speaker_mutes=True` on `_without_transcript_gate`) to strip both `track.transcript_gate` and `clip.off_speaker_mute_regions` symmetrically.
+- **Symmetric raw vs processed comparison:** Raw timeline audio comes from `engines/ungated_audio.py` (`raw_timeline_window`); processed timeline audio reads a fresh stem when present or renders the requested local window via `engines/window_render.py` (`render_window_segment`). For full-track RMS audits, `engines/audio_audit.py` also accepts `before_bleed_gates=True` on `build_track_rms_caches` to read raw ungated audio symmetrically.
 - **Local ±500 ms overlap-normalized NCC:** `engines/bleed_echo.py` provides `overlap_normalized_ncc`, `measure_local_bleed_echo`, and `ncc_at_lag` over `[-0.50 s, +0.50 s]` without 40 ms lag cutoffs or 600 s span washout. Each pair classifies persistent coherent residual bleed as `comb_filter_risk` (`|lag_ms| <= 30 ms`), `echo_risk` (`|lag_ms| > 30 ms`), or `clean`.
 - **Gain-invariant metrics (`engines/bleed_diagnose.py`):** Every level threshold is relative to each track's `LevelProfile` (or `DIGITAL_SILENCE_RMS` / `DIGITAL_SILENCE_DB`) so `-12 dB` and `-24 dB` gain scaling keeps `reduction_db`, `residual_above_floor_db`, `lag_ms`, `ncc_before`, `ncc_after`, `room_floor_continuity_score`, and `own_speech_preservation_score` consistent.
 - **Continuity and preservation:** `room_floor_continuity_score` (`0..1`) flags gate pumping (`floor_step_max_db >= 6.0 dB`, `pumping_detected`) and digital-silence dropouts (`dropout_fraction >= 0.05`, `dropout_detected`). `own_speech_preservation_score` (`0..1`) tracks RMS delta and onset/tail energy retention on owner-only speech turns.
 - **Structured root-cause attribution:** Worst-first `residual_windows[]` attach deterministic cause tokens: `not_enabled_in_pipeline`, `echo_lag_gt_40ms`, `lag_gt_300ms`, `shielded_by_unsuppressed_word`, `shielded_by_untranscribed_span`, `missing_transcript`, `peer_only_lt_20s_abstain`, `attenuate_20db_residual`, `off_speaker_zero_lag_mismatch`, and `clobbered_bleed_restore`.
 - **Opt-in A/B `AudioContent`:** Passing host-only `include_audio=true` (and optional `boost_db` in `[-24, +24]` dB) encodes a bounded 16 kHz mono WAV A/B pair (`raw:<victim>` and `processed:<victim>`, `<= 6.0 s` and `<= 256 KiB` each) through `services/document/audio_clip.py` (`encode_bounded_audio_clip`) and returns `[TextContent, AudioContent(raw), AudioContent(processed)]`.
 
-## Off-speaker mute (#1740)
+## Bleed inspection and restore internals
 
-The transcript gate leaves audio it cannot verify as a copy, so on a call recording a few seconds of the other speaker can stay audible on a lane where that lane's own speaker never spoke: a word that pops in and out like an echo. `podcast edit mute-off-speaker` (`mute_off_speaker_tool`) is the plainer rule a person applies by ear. A stretch is muted when all of these hold:
+`inspect_clip_bleed` (`services/document/bleed_inspection.py`) reports the active pre-compression de-bleed spans (`Track.debleed.spans`), artifact freshness, and saved `Clip.bleed_restore` choices separately for primary track clips (non-primary secondary recordings report `plan_state="disabled"`). It partitions saved restore coverage from remaining actionable SOURCE intervals. Ordinary project projections do not perform this explicit inspection or hash recording bytes.
 
-- another dialogue lane has an unsuppressed word there (words merged across pauses under 0.5 s, 80 ms either side) and this lane has no unsuppressed word within 120 ms (a lane's own words are never judged by level, #1594);
-- this lane's level envelope follows the other speaker's over that turn (correlation of 0.6 or more, with the lane up to 50 ms early or 300 ms late), so it is a copy; a breath or a laugh of the lane's own speaker does not follow the other voice and the turn is left open (`kept_uncorrelated_sec`, `no_copy_evidence` when no turn qualifies);
-- no frame of it is more than 12 dB over the copy level, which is the 40th percentile of this lane minus the speaking peer over the confirmed turns where the peer is within 12 dB of its speech (`leak_ratio_db`). Fewer than one second of that evidence refuses with `no_leak_evidence`. An untranscribed laugh or backchannel under the other voice lasts 50 ms or more over the copy level and stays open with 60 ms around it (`kept_own_energy_sec`).
+`services/document/bleed_inspection.py` owns the guarded mutation. Its transaction adopts external changes, checks the opening history, occurrence, selected recording bytes, file revisions, relevant track state, and current candidate, then saves one Undoable choice. The helper does not render audio or reconcile transcripts.
 
-An automatic mute across a timing-map skip saves separate regions for the playable source pieces when the skip falls outside the two outer mute fades. A skip through either fade keeps the original continuous envelope so the fade plays as authored. Reapplying a plan that already owns an exact region saved across a skip leaves that region intact so its existing Restore can remove it cleanly.
-
-A short (0.6 s or less), isolated (0.6 s from any other own word) unsuppressed word inside the other speaker's turn is judged from the audio, because reconcile can leave a one-word fragment of the other speaker between words it suppressed: it is released and muted as a copy when the lane's envelope follows the other speaker's (correlation 0.7 or more) and it is no more than 6 dB over the copy level; with only one of the two it is listed as `review` and kept; otherwise it is the speaker's own. `judged_words` lists each with text, source and timeline times, correlation, level over the peer (`level_over_peer_db`, which includes the lane's usual gain difference) and `over_copy_db` (that minus the lane's leak ratio, the number the 6 dB rule reads), so the owner can audition the ones muted or in doubt.
-
-Levels are measured against each recording's own room and speech levels, not a dBFS value (#1443). Only the parts where the lane sounds (6 dB over its room, 100 ms either side) become regions; regions under 150 ms and already-quiet stretches are not written. `audible_muted_sec` and `quiet_muted_sec` split the total, and `own_word_overlap_sec` re-checks, on the same timeline clock, that no region covers an unsuppressed word of the lane (always 0). `still_audible_sec` is the post-check on what plays now: seconds where another speaker talks, the lane has no word and still sounds after the regions (it includes turns left open for want of copy evidence); `still_audible_copy_sec` counts confirmed copies left unmuted that no rule explains (own-energy frames, already in `kept_own_energy_sec`, are not counted) and should be near 0. Copy evidence is read from the track with its earlier mutes removed, so re-running after an apply only closes what still sounds; `kept_gaps` names the rule that left each audible gap under a second open. A gap under 0.5 s inside a turn is held closed unless it holds an own word or own-voice energy, and a loud non-word sound on the other speaker's track (a clap) joins the turn it sits beside.
-
-Each confirmed region is a trusted exact-range MUTE application stored in `Clip.off_speaker_mute_regions`. Ordinary mute and fill ownership remains separate. One History Undo reverses the command. Each region restores on its own through its applied-edit record (`revert_applied_edit_tool`) when no earlier mute touched it, removing exactly that region; otherwise the record is history-only. Reopening a bleed-gated copy by occurrence is still the guarded Restore choice. The plan's audio evidence is the audio check, so it applies with trusted boundary intent: the cut-edge audition that guards a ripple cut would hold every edge here, because the lane has no clean edge under a voice that is not its own. Scope and geometry holds still hold a region; they are listed under `held`.
-
-## Bleed render internals
-
-## Layers
-
-Occurrence attenuation choices live in `Clip.bleed_restore`. Automatic SOURCE
-mutes live separately in `Clip.off_speaker_mute_regions`. Ordinary mute, Lower,
-ignored-word, and fill state remains independently authored. `OffSpeakerAudio`
-applies automatic gain around the complete prepared body. Its primary
-`SourceAudio` is clock metadata, not a second child. A content-valid Restore
-bypasses only that automatic factor inside its saved source windows.
-
-For automatic recovery, the renderer evaluates authored input `U` and bypassed
-input `W` through the same continuous track FX. Late-gate recovery also evaluates
-`V`, which removes the joint selected windows from complete bypassed bodies.
-With `B = legacyGate(U)` and `L = legacyGate(W)`, the PCM16 result is
-`saturate16(B + h*((L-B) + (1-g)*(W-V)))`. Legacy gate truncation stays separate
-from widened residual arithmetic. Zero corrections copy `B` exactly. Late-only
-Restore retains two FX evaluations. Combined recovery uses three, and automatic
-recovery with a unity or disabled late gate uses two.
-
-The output ramp `h` uses the plan's fade duration at complete saved source bounds,
-capped to half the interval. Splits and crops retain the original automatic fade
-anchors. `engines/render_clock.py` observes actual trim, prepared body,
-composition, and delay counts, including both sides of conversions. The compiler
-first configures the same automatic `aeval` topology with a placeholder gain.
-It then maps absolute SOURCE endpoints through the configured primary trim,
-leaf, prepared body, and evaluator clocks with the shared `MediaSeek` origin.
-Only numeric expressions change before the actual authored pass validates those
-associations. Configuration adds no complete FX evaluation.
-
-`MaskAudio` preserves the full observed producer format before and after binary
-removal, then restores the observed consumer format. Every rendered branch must
-have matching clocks, formats, and extents. Malformed observations or changed
-media refuse publication and retain the previous artifact. Private clock files
-stay inside the render directory. `RenderDependencies` captures primary media,
-room tone, gate fill, peer evidence, and render metadata around every pass.
-Automatic-only recovery also captures dependencies when the late gate is disabled.
-
-This is a joint marginal of quantized shared bus renders. Shared nonlinear FX
-interactions belong to that marginal. Full renders and segments retain their
-existing contexts and staging rules. Empty automatic state leaves the legacy
-commands, PCM, and render identities unchanged. Detector cache serialization and
-direct clip payloads omit empty automatic fields and always exclude Restore.
-Nonempty automatic state participates in detector and render dependencies.
-Changed recording bytes deactivate bypass while retaining authored automatic mutes.
-When a late-gate interval crosses skipped source audio in a timed clip, inspection
-offers separate Restore choices for the playable pieces on either side.
-
-`inspect_clip_bleed` reports the late plan, artifact freshness, and
-saved choice separately. It maps actual automatic regions into the selected
-occurrence and partitions saved coverage from remaining actionable SOURCE
-intervals. Unity late plans expose no late-gate target. Authored speaker mutes
-remain eligible independently. Ordinary project projections do not perform this
-explicit inspection or hash recording bytes.
-
-`services/document/bleed_inspection.py` owns the guarded mutation. Its transaction
-adopts external changes, checks the opening history, occurrence, selected recording
-bytes, file revisions, relevant track state, and current candidate, then saves one
-Undoable choice. The helper does not render audio or reconcile transcripts.
-
-`BleedAttenuationOverlay` is a controlled React leaf and the Inspector sheet
-sections (`stage/edit/bleedSections.tsx`) read the session directly. They consume
-targets, eligibility, receipts, and geometry from it. Their
-timeline and inspector host integration uses the current-occurrence session and
-shared selection registry described below.
+`BleedAttenuationOverlay` is a controlled React leaf and the Inspector sheet sections (`stage/edit/bleedSections.tsx`) read the session directly. They consume targets, eligibility, receipts, and geometry from it. Their timeline and inspector host integration uses the current-occurrence session and shared selection registry described below.
 
 Whole-lane recorder latency is the last stage of pipeline `align_tracks`.
 `engines/envelope_lag.py` finds the lag between a voice's direct track and its copy
@@ -1943,111 +1714,9 @@ moved. Comments stay in step through
 `edits/comments.py`. A word a person re-timed (`TranscriptWord.retime(..., by_person=True)`, via
 `apply_word_timing`) carries `timing_edited` and is never judged. It reads only the project and audio, never the solver's internals.
 
-Retained mixed bleed has a separate, conservative local alignment path.
-`engines/bleed_delay.py` measures signed copy delays with extended reference
-context and shifted null controls; it never claims that the lane owner is absent.
-`edits/retained_bleed_alignment.py` plans immutable complete direct-source phrase
-moves, validates quiet seams in every source channel, and applies existing split
-and move operations on a working copy. Services own workspace history and render
-publication. The mixed lane is unchanged. An overlapped blended crossfade (the
-right clip starts before the left clip ends) keeps the declared clock and is gated.
-An empty gate plan with an `unsupported_`
-or `unavailable_` reason is logged as a warning. Supported windows must cover the inferred copy phrase
-endpoints as well as independent interior probes. All known retained-copy peers in
-the region must corroborate one offset; uncertain or conflicting evidence abstains.
-Source-scoped user choices live in `editorial.retained_bleed_alignments`.
-Destination overlap is removed only from verified quiet source material using
-existing clip geometry, with source ranges and reason in the move edit log.
-Any reduction of retained-word source coverage abstains. Saved mix-muted lanes
-are excluded from automatic alignment; muted secondary copies cannot veto it.
-Planning, trim guards, and bleed gates share `selected_source_transcripts`.
-An explicitly selected bleed lane with finite start/end also discovers candidates
-from retained owner phrases on selected direct recordings, without inventing copy
-transcript words. Both origins exclude retained words explicitly marked bleed,
-dominant on another lane or speaker-matched to another lane from owner seeds.
-Manual text retention does not override those ownership exclusions; unattributed
-and own-lane words remain eligible for the acoustic validator.
-Both discovery origins use one complete-phrase validator. It also refuses a
-completed direct interval overlapping explicit foreign attribution on that
-selected recording, including gaps between seeds and completion margins. Foreign
-rows veto even when suppressed or ignored because raw evidence includes their
-samples. Attribution on another recording or outside that source interval does
-not veto it. A lane with neither a transcript seed nor an eligible bounded owner
-phrase reports
-`no_retained_bleed_candidate`; this is unmeasured alignment, not acoustic clearance.
-Examined candidates retain their specific abstention reasons.
-`transcript_for_source` prefers an exact recording transcript; track-level words
-apply only to primary media or a physically equivalent explicit source alias.
-An unrelated source without a transcript supplies no phrase or gate authorization,
-and a destination trim touching it abstains. Its complete selected placement is
-protected from lane-wide attenuation, including overlaps with authorized clips;
-when candidate planning proceeds, the gate reports
-`untranscribed_source_protected`. Earlier abstentions preserve the whole lane
-without an attenuation plan. Transcript enrollment, including empty transcripts,
-is part of the persistent gate fingerprint. Disjoint authorized bleed
-remains eligible for attenuation. Selected transcript words map only
-through that recording's placements using
-`SessionTimeline.map_selected_source_span(s)`. Implicit primary lanes keep the
-identity source-to-timeline clock, independent of copies parked on other lanes.
-Phrase indexes retain selected recording identity and are built once per direct
-lane. Unbounded runs retain the 64-phrase transcript-seeded workflow. Explicit
-lane/start/end requests have one 64-unit budget for phrase attempts, directed pair
-measurements and quiet reads. Completed envelopes cannot exceed 30 seconds. The
-bounded path does not build fresh whole-recording bleed gate plans or assume hard
-attenuation to exclude peers. Every other unmuted placed lane in the possible
-copy footprint must be measured quiet in every channel or corroborate the full
-phrase delay; known retained-copy peers always participate. Missing, active
-unverified or conflicting peers veto the candidate. No proposal survives an
-unmeasured required peer when the budget is exhausted.
-Local delay reads include bounded lag and shifted-null context with an explicit
-timeline origin, rather than decoding complete recordings. Overlapping old/new
-correction footprints, including quiet trim and seam fades, abstain as a batch.
-Each immutable proposal records every retained-copy reference lane used in its
-evidence. A batch also abstains when another correction would move a referenced
-copy region. Repeated transcript seeds expanding to identical complete source
-geometry produce one correction. Measured unsupported probes intersecting the
-copy phrase prevent whole-phrase approval, even if endpoints and other probes agree.
-Implicit full-media timelines remain playable but local retiming abstains until
-explicit clip placements exist. Missing or unmatched direct phrases are reported.
-`set_track_clips` carries manual per-clip ingest metadata onto surviving
-same-source subclips, so a split or scoped override preserves other placement locks.
-Replacing explicit placements with an empty list sets `timeline_empty`. Adding
-placements clears it. Empty-to-empty replacement preserves the flag, including
-implicit primary-media playback. Project-aware raw timeline readers silence
-flagged lanes without placements while retaining decoded sample shapes and
-shared source PCM. Raw source audition remains available.
-Saved choices include an optional opaque digest of the normalized recording path;
-primary media and equivalent explicit source references share that identity.
-No host path is added to editorial metadata. Legacy choices resolve through their
-existing source/primary media references.
+`set_track_clips` carries manual per-clip ingest metadata onto surviving same-source subclips, so a split or scoped override preserves other placement locks. Replacing explicit placements with an empty list sets `timeline_empty`. Adding placements clears it. Empty-to-empty replacement preserves the flag, including implicit primary-media playback. Project-aware raw timeline readers silence flagged lanes without placements while retaining decoded sample shapes and shared source PCM. Raw source audition remains available.
 
-Transcript bleed gating plans bounded foreign reduction in
-`engines/bleed_gate.py` from ungated selected media, mapped by
-`engines/ungated_audio.py`. An immutable `BleedGatePlan` carries protected phrases,
-verified reduction spans, the lane's resolved reduction (`mute` or `attenuate`, from
-`analysis.heuristics.bleed_handling` read through `AnalysisPolicy` in
-`engines/analysis_policy.py`; `auto` picks per
-lane from its bed, the median level away from its own speech and the copies), the
-attenuation in dB, that bed, and abstention reasons. Evidence is each lane's level envelope; the copy lag comes from
-the shared `engines/envelope_lag.py` estimator over the peer's own speech and holds
-only when the copy's timbre confirms it (`copy_timbre.confirmed_likeness`), every frame
-the peer's direct track reaches at that lag is foreign, and own speech is sound over
-the copy's expected level by more than the copy's own spread, or nearer it, a fifth
-of a second whose fine spectrum is not the peer's (`engines/copy_timbre.py`).
-Reconciliation reuses both: `TrackRmsCacheSet.copy_path` measures each bleed pair's
-copy lag and likeness once, and `compute_word_audibility_map` reads the source mic
-at that lag, taking a word from its speaker only when its fine spectrum is the copy's
-([transcript-reconcile.md](transcript-reconcile.md#words-are-judged-at-the-copy-lag-1052)).
-Project playback and rendering apply those conservative plans to rendered audio.
-
-`engines/transcript_gated_play.py` uses absolute transition positions so segment
-requests add no word-edge fades. `edits/transcript_bleed_mute.py` persists the
-track's source selection and publishes a fresh source render through the existing
-render lock and history mutation path. ASR coverage is not an exhaustive audio
-whitelist. A process-local LRU retains at most 16 immutable gate plans keyed by
-serialized relevant metadata, selected media revisions, and policy; it retains
-neither live projects nor PCM. Initial evidence still decodes selected sources.
-Owner phrases and unresolved activity retain full gain.
+Transcript bleed reconciliation measures each bleed pair's copy lag (`engines/envelope_lag.py`) and timbre match (`engines/copy_timbre.py`) via `TrackRmsCacheSet.copy_path`, and `compute_word_audibility_map` reads the source mic at that lag, taking a word from its speaker only when its fine spectrum is the copy's ([transcript-reconcile.md](transcript-reconcile.md#words-are-judged-at-the-copy-lag-1052)). Pre-compression acoustic de-bleed (`engines/debleed_pipeline.py`) operates independently on aligned multitrack waveforms without reading transcript word lists.
 
 `engines/media_probe.py` shares successful `AudioProbe` metadata by resolved path
 and file revision in a bounded process-local cache. Rendered-media audit uses

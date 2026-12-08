@@ -95,6 +95,40 @@ class RestoreGateFill(BaseModel):
     tracks: list[GateFillBefore] = Field(min_length=1)
 
 
+class DebleedSpan(BaseModel):
+    """One source-clock span attenuated by pre-compression acoustic de-bleed (#5631)."""
+
+    start_s: float = Field(ge=0.0, allow_inf_nan=False)
+    end_s: float = Field(gt=0.0, allow_inf_nan=False)
+    depth_db: float = Field(ge=0.0, allow_inf_nan=False)
+
+
+class TrackDebleed(BaseModel):
+    """Pre-compression acoustic de-bleed artifact metadata written by ``debleed_tracks`` (#5631)."""
+
+    path: str
+    source_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    config_hash: str
+    regime: str
+    reduction_db: float = Field(default=0.0, allow_inf_nan=False)
+    spans: list[DebleedSpan] = Field(default_factory=list)
+
+
+class DebleedBefore(BaseModel):
+    """Prior and applied ``debleed`` metadata for one dialogue track."""
+
+    track_id: str
+    prev_debleed: TrackDebleed | None = None
+    applied_debleed: TrackDebleed | None = None
+
+
+class RestoreDebleed(BaseModel):
+    """Inverse of ``debleed_tracks``: restore each track's prior ``debleed`` metadata."""
+
+    kind: Literal["restore_debleed"] = "restore_debleed"
+    tracks: list[DebleedBefore] = Field(min_length=1)
+
+
 class SplitClipPair(BaseModel):
     """Identity and timing snapshot for one clip split into ``left_clip_id`` and ``right_clip_id``."""
 

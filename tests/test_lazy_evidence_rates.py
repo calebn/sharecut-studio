@@ -22,7 +22,7 @@ from podcast_mcp.engines.track_evidence import Declined, EvidenceKey, _Entry, _S
 from podcast_mcp.util.batch_scope import batch_scope
 from test_audio_eval import _ffmpeg_or_skip, _project
 from test_retained_evidence import _bits, _tone, _tree
-from test_track_evidence import _with_mutes, _with_off_speaker
+from test_track_evidence import _with_mutes
 
 JUMP, WAVEFORM = 8000, 16000
 BOTH = (JUMP, WAVEFORM)
@@ -71,17 +71,15 @@ def test_the_rate_set_follows_the_tree_not_the_clip_regions(tmp_path: Path) -> N
     plain = _project(tmp_path / "plain", "mixed joins and pads")
     muted = _project(tmp_path / "muted", "mixed joins and pads")
     _with_mutes(muted, tmp_path / "muted" / "project")
-    off_speaker = _project(tmp_path / "off", "mixed joins and pads")
-    _with_off_speaker(off_speaker, tmp_path / "off" / "project")
     defaults = load_defaults()
 
     rates = {}
-    for name, project in (("plain", plain), ("muted", muted), ("off", off_speaker)):
+    for name, project in (("plain", plain), ("muted", muted)):
         planned = track_evidence._plan(project, "caleb", defaults)
         assert not isinstance(planned, Declined)
         rates[name] = track_evidence._rates(planned[1])
 
-    assert rates == {"plain": (JUMP,), "muted": BOTH, "off": (JUMP,)}
+    assert rates == {"plain": (JUMP,), "muted": BOTH}
 
 
 @pytest.mark.parametrize("empty_rate", [JUMP, WAVEFORM])

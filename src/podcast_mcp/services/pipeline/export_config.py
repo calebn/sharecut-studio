@@ -14,9 +14,7 @@ import yaml
 from typing_extensions import TypedDict
 
 from podcast_mcp.config.defaults import EffectiveConfig, join_micro_fade_ms, mix_peak_ceiling_db
-from podcast_mcp.engines.analysis_policy import AnalysisPolicy
 from podcast_mcp.engines.asr_options import AsrOptions
-from podcast_mcp.engines.bleed_gate import bleed_fill_enabled
 from podcast_mcp.engines.clips_ops import clips_for_track
 from podcast_mcp.engines.mastering import MasterQcLimits, MasterTarget
 from podcast_mcp.engines.play_audit import mix_gains
@@ -211,10 +209,6 @@ def require_source_config(project: EpisodeProject, defaults: EffectiveConfig) ->
                 if cuts is not None and not isinstance(cuts, Mapping):
                     raise TypeError("inaudible_cuts must be a mapping or null")
                 join_micro_fade_ms(defaults)
-            track = project.track_by_id(track_id)
-            if track is not None and track.transcript_gate:
-                AnalysisPolicy.from_defaults(defaults, strict_inputs=True)
-                bleed_fill_enabled(defaults, strict_inputs=True)
     except (TypeError, ValueError, OverflowError) as exc:
         raise CodedValueError(
             "The mix settings are invalid. Correct the pipeline settings and retry.",

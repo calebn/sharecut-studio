@@ -14,9 +14,6 @@ ROOT = Path(__file__).resolve().parent.parent
 AUDIT = "podcast_mcp.engines.audio_audit"
 MOVED = {
     "AnalysisPolicy",
-    "BleedReduction",
-    "BleedHandling",
-    "parse_bleed_handling",
 }
 DOTTED = re.compile(r"audio_audit\.(" + "|".join(sorted(MOVED)) + r")\b")
 
@@ -85,17 +82,12 @@ def test_policy_class_is_defined_in_analysis_policy(name: str) -> None:
     assert getattr(analysis_policy, name).__module__ == "podcast_mcp.engines.analysis_policy"
 
 
-def test_parser_is_defined_in_analysis_policy() -> None:
-    assert analysis_policy.parse_bleed_handling.__module__ == "podcast_mcp.engines.analysis_policy"
-    assert analysis_policy.parse_bleed_handling("auto") == "auto"
-
-
 def test_the_alias_scan_sees_relative_and_aliased_imports() -> None:
     for source in (
         "from ..engines import audio_audit as aa\naa.AnalysisPolicy",
-        "from . import audio_audit as aa\naa.BleedHandling",
-        "from podcast_mcp.engines import audio_audit as aa\naa.BleedReduction",
-        "import podcast_mcp.engines.audio_audit as aa\naa.parse_bleed_handling",
+        "from . import audio_audit as aa\naa.AnalysisPolicy",
+        "from podcast_mcp.engines import audio_audit as aa\naa.AnalysisPolicy",
+        "import podcast_mcp.engines.audio_audit as aa\naa.AnalysisPolicy",
     ):
         tree = ast.parse(source)
         assert _audit_aliases(tree) == {"aa"}, source

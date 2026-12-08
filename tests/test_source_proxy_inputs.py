@@ -11,14 +11,12 @@ import pytest
 
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.engines import source_proxy_audio as proxy
-from podcast_mcp.engines import timeline_render, transcript_gated_play
-from podcast_mcp.engines.bleed_gate import BleedGatePlan
+from podcast_mcp.engines import timeline_render
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.models import (
     Clip,
     ClipBleedRestore,
     ClipMuteRegion,
-    ClipOffSpeakerMuteRegion,
     EpisodeProject,
     MediaAsset,
     ProcessingChain,
@@ -201,7 +199,6 @@ def test_irrelevant_occurrence_changes_preserve_identity(capture_project, change
         "bounds",
         "anchors",
         "ordinary",
-        "automatic",
         "ignored",
     ],
 )
@@ -230,8 +227,6 @@ def test_audible_occurrence_dependencies_change_identity(capture_project, change
         clip.bleed_restore.regions[0].end_s = 0.75
     elif change == "ordinary":
         clip.mute_regions = [ClipMuteRegion(start_s=0.2, end_s=0.8, gain_db=-12)]
-    elif change == "automatic":
-        clip.off_speaker_mute_regions = [ClipOffSpeakerMuteRegion(start_s=0.2, end_s=0.8)]
     elif change == "ignored":
         project.transcripts = [
             Transcript(
@@ -322,42 +317,12 @@ def test_prepared_baseline_keeps_default_command_and_pcm(
         target,
         engine=engine,
         selected_source_path=captured.source,
-        processing=timeline_render.SourceChainProcessing(
-            captured.recipe, captured.fill, captured.gate
-        ),
+        processing=timeline_render.SourceChainProcessing(captured.recipe, captured.fill),
         defaults=load_defaults(),
     )
     assert run.call_args == command
     assert target.read_bytes() == expected
     np.testing.assert_array_equal(_samples(target), np.full(16000, 1200 if filled else 1000))
-
-
-def test_prepared_renderer_consumes_captured_gate(capture_project, tmp_path, monkeypatch):
-    project, engine = capture_project
-    project.tracks[0].transcript_gate = True
-    project.clips = []
-    gate = BleedGatePlan(attenuation_spans=((0.2, 0.4),), fade_sec=0)
-    monkeypatch.setattr(proxy, "build_bleed_gate_plan", lambda *_a, **_k: gate)
-    captured = proxy.capture_source_proxy_inputs(
-        project, proxy.SourceProxySelection(legacy=("origin",)), engine, defaults=load_defaults()
-    ).legacy["origin"]
-    monkeypatch.setattr(
-        proxy,
-        "build_bleed_gate_plan",
-        lambda *_a, **_k: pytest.fail("Captured gate must be reused"),
-    )
-    monkeypatch.setattr(
-        transcript_gated_play,
-        "build_bleed_gate_plan",
-        lambda *_a, **_k: pytest.fail("Captured gate must be reused"),
-    )
-    target = tmp_path / "captured.wav"
-    proxy.render_source_proxy_inputs(
-        project, captured, target, engine=engine, defaults=load_defaults()
-    )
-    expected = np.full(16000, 1000)
-    expected[3200:6400] = 0
-    np.testing.assert_array_equal(_samples(target), expected)
 
 
 def test_legacy_and_occurrence_preparation_identities_are_independent(capture_project):
@@ -380,52 +345,6 @@ def test_legacy_and_occurrence_preparation_identities_are_independent(capture_pr
         == legacy.input_hash
     )
     assert _capture(project, engine).input_hash != occurrence.input_hash
-
-
-def test_actual_unsupported_source_layout_is_captured_at_unity(capture_project):
-    project, engine = capture_project
-    project.tracks[0].transcript_gate = True
-    captured = _capture(project, engine)
-    assert captured.gate.attenuation_spans == ()
-    assert captured.gate.reasons == ("unsupported_source_proxy_layout",)
-    assert captured.identity_payload["gate"]["reasons"] == ["unsupported_source_proxy_layout"]
-
-
-@pytest.mark.parametrize(
-    "change", ["gate_spans", "gate_floor", "gate_fade", "peer_content", "policy", "transcript"]
-)
-def test_source_gate_dependencies_invalidate_identity(
-    capture_project, tmp_path, monkeypatch, change
-):
-    project, engine = capture_project
-    project.tracks[0].transcript_gate = True
-    _write(tmp_path / "peer.wav", 600)
-    project.tracks.append(Track(id="peer", label="Peer", media=MediaAsset(path="peer.wav")))
-    plan = BleedGatePlan(attenuation_spans=((0.2, 0.4),))
-    monkeypatch.setattr(proxy, "build_bleed_gate_plan", lambda *_a, **_k: plan)
-    original = _capture(project, engine).input_hash
-    if change == "gate_spans":
-        plan = BleedGatePlan(attenuation_spans=((0.3, 0.5),))
-    elif change == "gate_floor":
-        plan = BleedGatePlan(
-            attenuation_spans=((0.2, 0.4),), reduction="attenuate", attenuation_db=12
-        )
-    elif change == "gate_fade":
-        plan = BleedGatePlan(attenuation_spans=((0.2, 0.4),), fade_sec=0.01)
-    elif change == "peer_content":
-        _write(tmp_path / "peer.wav", 800)
-    elif change == "policy":
-        policy = proxy.ffmpeg_policy()
-        monkeypatch.setattr(proxy, "ffmpeg_policy", lambda: {**policy, "identity_probe": 1})
-    elif change == "transcript":
-        project.transcripts = [
-            Transcript(
-                track_id="origin",
-                source_id="secondary",
-                words=[TranscriptWord(text="speech", start=0.1, end=0.6)],
-            )
-        ]
-    assert _capture(project, engine).input_hash != original
 
 
 @pytest.mark.parametrize("change", ["fill_content", "eligibility"])

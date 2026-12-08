@@ -7,7 +7,6 @@ import math
 import re
 import struct
 import wave
-from contextlib import ExitStack
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -151,15 +150,12 @@ def _build(tmp_path: Path) -> EpisodeProject:
 def _workspace(
     tmp_path: Path,
     *,
-    gate: bool = False,
     agate: bool = False,
     stem: bool = False,
     words: bool = True,
     reconcile: tuple[str | None, bool] | None = None,
 ) -> ProjectWorkspace:
     project = _build(tmp_path)
-    if gate:
-        project.track_by_id("host").transcript_gate = True
     if agate:
         project.processing_chains.append(
             ProcessingChain(track_id="host", effects=[ProcessingEffect(effect="agate")])
@@ -240,7 +236,6 @@ def _gate_patches():
         patch.object(audio_audit, "measure_window_rms_db", side_effect=_onset_drop),
         patch.object(TrackRmsCache, "from_recording", return_value=None),
         patch.object(TrackRmsCache, "from_timeline_stem", return_value=_FINAL),
-        patch.object(audio_audit, "_pre_transcript_gate_cache", return_value=_RAW),
     )
 
 
@@ -445,65 +440,6 @@ def test_gate_overreach_noise_gate_overreach_wire(tmp_path):
     patches = _gate_patches()
     with patches[0], patches[1], patches[2]:
         _pinned(ws, "gate_overreach", _NOISE_REPORT, track_id="host")
-
-
-def test_gate_overreach_transcript_gate_without_evidence_wire(tmp_path):
-    expected = {
-        "track_id": "host",
-        "gate_present": True,
-        "gate_type": "transcript",
-        "risk": "unknown",
-        "issue_count": 0,
-        "issues": [],
-        "analyzed_words": 0,
-        "advice": "Ungated and processed audio evidence is required to assess this transcript gate.",
-    }
-    _pinned(_workspace(tmp_path, gate=True), "gate_overreach", expected, track_id="host")
-
-
-def test_gate_overreach_transcript_gate_overreach_wire(tmp_path):
-    ws = _workspace(tmp_path, gate=True, stem=True)
-    patches = _gate_patches()
-    with patches[2], patches[3]:
-        _pinned(ws, "gate_overreach", _TRANSCRIPT_REPORT, track_id="host")
-
-
-def test_gate_overreach_combined_wire(tmp_path):
-    ws = _workspace(tmp_path, gate=True, agate=True, stem=True)
-    noise = {**_NOISE_REPORT, "gate_type": "noise"}
-    expected = {
-        "track_id": "host",
-        "gate_present": True,
-        "gate_type": "combined",
-        "risk": "high",
-        "issue_count": 7,
-        "issues": [
-            *({**issue, "gate_type": "noise"} for issue in _NOISE_ISSUES),
-            *({**issue, "gate_type": "transcript"} for issue in _LOSS_ISSUES),
-        ],
-        "components": [noise, _TRANSCRIPT_REPORT],
-        "advice": "Review each gate separately; noise-gate tuning only uses the noise component.",
-    }
-    with ExitStack() as stack:
-        for manager in _gate_patches():
-            stack.enter_context(manager)
-        _pinned(ws, "gate_overreach", expected, track_id="host")
-
-
-def test_gate_overreach_combined_without_ungated_evidence_wire(tmp_path):
-    ws = _workspace(tmp_path, gate=True, agate=True, stem=True)
-    expected = {
-        "track_id": "host",
-        "gate_present": True,
-        "gate_type": "combined",
-        "risk": "unknown",
-        "issue_count": 0,
-        "issues": [],
-        "components": [],
-        "advice": "Evidence before transcript gating is unavailable; neither gate is verified safe.",
-    }
-    with patch.object(audio_audit, "_pre_transcript_gate_cache", side_effect=OSError("gone")):
-        _pinned(ws, "gate_overreach", expected, track_id="host")
 
 
 def test_analyze_cleanup_wire(tmp_path):

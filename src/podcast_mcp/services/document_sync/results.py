@@ -40,7 +40,6 @@ DocumentCommandType = Literal[
     "ReconcileTranscript",
     "SuppressBleed",
     "SuppressLowAudibility",
-    "SetBleedAlignmentMode",
     "RemoveEffect",
     "ReplaceTranscriptMatches",
     "CorrectTranscriptWord",

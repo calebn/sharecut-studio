@@ -710,6 +710,36 @@ _PARAM_SPECS: tuple[_ParamSpec, ...] = (
         affects=("extract_room_tone_beds",),
     ),
     _ParamSpec(
+        path="debleed.enabled",
+        label="Pre-compression de-bleed",
+        description=(
+            "Run transcript-free multitrack acoustic de-bleed after align and before cleanup, "
+            "compression, and leveling."
+        ),
+        group="common",
+        section="debleed",
+        affects=("debleed_tracks",),
+    ),
+    _ParamSpec(
+        path="debleed.max_attenuation_db",
+        label="De-bleed depth",
+        description="Maximum continuous attenuation depth on confirmed peer bleed.",
+        minimum=6.0,
+        maximum=60.0,
+        unit="dB",
+        group="advanced",
+        section="debleed",
+        affects=("debleed_tracks",),
+    ),
+    _ParamSpec(
+        path="debleed.preserve_room_floor",
+        label="De-bleed preserve room floor",
+        description="Clamp continuous attenuation to the track's own room floor to avoid pumping.",
+        group="advanced",
+        section="debleed",
+        affects=("debleed_tracks",),
+    ),
+    _ParamSpec(
         path="gate_fill.mode",
         label="Gate fill",
         description=(
@@ -917,6 +947,7 @@ ALLOWED_CONFIG_TOP_KEYS = frozenset(
         "master",
         "balance",
         "compression",
+        "debleed",
         "gate_fill",
         "room_tone",
         "prosody",

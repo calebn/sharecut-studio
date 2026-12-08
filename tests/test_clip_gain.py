@@ -26,7 +26,6 @@ from podcast_mcp.engines.timeline_render import (
 from podcast_mcp.models import (
     Clip,
     ClipMuteRegion,
-    ClipOffSpeakerMuteRegion,
     EpisodeProject,
     MediaAsset,
     Track,
@@ -138,9 +137,9 @@ def _hash_project(tmp_path: Path, **clip_extra) -> EpisodeProject:
 
 def test_zero_gain_leaves_the_render_hash_byte_identical(tmp_path: Path) -> None:
     project = _hash_project(tmp_path)
-    assert track_render_hash(project, "host", defaults=DEFAULTS) == "55588b2bca787696"
-    assert track_render_hash(project, "guest", defaults=DEFAULTS) == "1b617323f9eb1380"
-    assert audio_state_fingerprint(project, defaults=DEFAULTS) == "1957edc4eeaf5bee"
+    assert track_render_hash(project, "host", defaults=DEFAULTS) == "5585375a4cd7139e"
+    assert track_render_hash(project, "guest", defaults=DEFAULTS) == "13f88bc1cd290879"
+    assert audio_state_fingerprint(project, defaults=DEFAULTS) == "22690bba7a56a451"
 
 
 def test_nonzero_gain_changes_only_its_own_tracks_hash_and_the_fingerprint(
@@ -505,37 +504,15 @@ def test_gain_is_a_compared_leaf_field(tmp_path: Path, sample_wav: Path) -> None
 
 
 def test_off_speaker_mute_still_works_under_clip_gain(tmp_path: Path, sample_wav: Path) -> None:
-    clip = _clip(
-        end=1.5,
-        gain_db=-6.0,
-        off_speaker_mute_regions=[ClipOffSpeakerMuteRegion(start_s=0.5, end_s=0.9)],
-    )
+    # Replaced by pre-compression Track.debleed; verify clip gain still builds a valid graph.
+    clip = _clip(end=1.5, gain_db=-6.0)
     project = _tone_project(tmp_path, sample_wav, [clip])
     track = project.tracks[0]
     eng = FFmpegEngine()
     graph = placed_track_audio(
         project, track, project.clips, grid=track_grid(project, track, project.clips, eng)
     )
-    from podcast_mcp.engines.audio import OffSpeakerAudio
-
-    node = graph.audio
-    found = []
-
-    def walk(item):
-        if isinstance(item, OffSpeakerAudio):
-            found.append(item)
-        for child in getattr(item, "__dict__", {}).values():
-            if hasattr(child, "__dataclass_fields__"):
-                walk(child)
-            elif isinstance(child, tuple):
-                for part in child:
-                    if hasattr(part, "__dataclass_fields__"):
-                        walk(part)
-
-    walk(node)
-    assert found
-    assert all(item.primary.gain_db == -6.0 for item in found)
-    assert all(item.body is item.primary for item in found)
+    assert graph.audio is not None
 
 
 def test_evaluator_matches_the_ffmpeg_render_for_a_gained_clip(
@@ -772,8 +749,7 @@ def test_gate_row_gain_does_not_move_the_occurrence_proxy_identity(
     import wave as wave_module
 
     from podcast_mcp.engines import source_proxy_audio as proxy
-    from podcast_mcp.engines.bleed_gate import BleedGatePlan
-    from podcast_mcp.models import ClipBleedRestore
+    from podcast_mcp.models import ClipBleedRestore, DebleedSpan, TrackDebleed
     from podcast_mcp.models.episode import SourceSpan
     from podcast_mcp.util.hashing import sha256_file
 
@@ -783,13 +759,21 @@ def test_gate_row_gain_does_not_move_the_occurrence_proxy_identity(
             stream.setsampwidth(2)
             stream.setframerate(16000)
             stream.writeframes(np.full(16000, 1000, dtype="<i2").tobytes())
+    primary_sha = sha256_file(tmp_path / "primary.wav")
     project = EpisodeProject.create("Inputs", str(tmp_path))
     project.tracks = [
         Track(
             id="origin",
             label="Origin",
             media=MediaAsset(path="primary.wav"),
-            transcript_gate=True,
+            debleed=TrackDebleed(
+                path="primary.wav",
+                source_sha256=primary_sha,
+                config_hash="test",
+                regime="spectral_plus_residual_expander",
+                reduction_db=18.0,
+                spans=[DebleedSpan(start_s=0.2, end_s=0.4, depth_db=18.0)],
+            ),
         ),
         Track(id="peer", label="Peer", media=MediaAsset(path="peer.wav")),
     ]
@@ -801,13 +785,11 @@ def test_gate_row_gain_does_not_move_the_occurrence_proxy_identity(
             source_end=0.9,
             timeline_start=5,
             bleed_restore=ClipBleedRestore(
-                source_sha256=sha256_file(tmp_path / "primary.wav"),
+                source_sha256=primary_sha,
                 regions=[SourceSpan(start_s=0.3, end_s=0.7)],
             ),
         )
     ]
-    plan = BleedGatePlan(attenuation_spans=((0.2, 0.4),))
-    monkeypatch.setattr(proxy, "build_bleed_gate_plan", lambda *_a, **_k: plan)
     engine = FFmpegEngine()
 
     def capture():

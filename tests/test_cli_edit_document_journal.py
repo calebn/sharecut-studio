@@ -153,9 +153,6 @@ def test_changed_service_cli_publishes_once(edit_project, args, expected_types):
         ["crossfade-joins", "--track", "host", "--dry-run"],
         ["reconcile-transcript", "--dry-run"],
         ["reconcile-transcript", "--dry-run", "--apply"],
-        ["apply-bleed-mute", "--track", "host", "--dry-run"],
-        ["mute-off-speaker", "--track", "host", "--dry-run"],
-        ["align-retained-bleed", "--track", "host", "--dry-run"],
         ["suppress-bleed", "--track", "host", "--dry-run"],
     ],
     ids=lambda args: " ".join(args),
@@ -450,9 +447,8 @@ def test_adjacent_cli_aliases_keep_the_same_notification_contract(
         (["set-clip-fade", "--clip", "h1", "--fade-in-ms", "400"], "SetClipFade"),
         (["suppress-low-audibility", "--track", "host"], "SuppressLowAudibility"),
         (["suppress-bleed", "--track", "host"], "SuppressBleed"),
-        (["apply-bleed-mute", "--track", "host"], "ExternalMutate"),
-        (["mute-off-speaker", "--track", "host"], "ExternalMutate"),
-        (["align-retained-bleed", "--track", "host"], "ExternalMutate"),
+        (["debleed"], "ExternalMutate"),
+        (["set-debleed", "--track", "host", "--disabled"], "ExternalMutate"),
     ],
 )
 def test_existing_cli_owners_still_publish_exactly_once(edit_project, args, command_type):
@@ -527,21 +523,6 @@ def test_restore_cli_uses_one_typed_owner(restore_project):
     assert len(_rows(restore_project)) == 1
 
 
-def test_alignment_choice_cli_uses_one_typed_owner(tmp_path):
-    from test_bleed_alignment_surfaces import _workspace
-
-    ws = _workspace(tmp_path)
-    options = ["--track", "uncertain", "--start", "0.8", "--end", "3.5"]
-    preview = _invoke(ws.path, ["align-retained-bleed", *options, "--dry-run"])
-    assert preview.exit_code == 0, preview.output
-    decision = json.loads(preview.stdout)["proposals"][0]["decision_id"]
-    result = _invoke(
-        ws.path, ["bleed-alignment-choice", *options, "--decision", decision, "--mode", "declined"]
-    )
-    assert result.exit_code == 0, result.output
-    assert [row["type"] for row in _rows(ws.path)] == ["SetBleedAlignmentMode"]
-
-
 def test_suggested_leave_and_revise_are_one_row_per_committed_batch(edit_project):
     result = _invoke(
         edit_project, ["apply-suggested", "--ids", "pending", "--override", "pending=leave"]
@@ -599,7 +580,7 @@ print("writer acquired")
         return decode(self, *args, **kwargs)
 
     monkeypatch.setattr(FFmpegEngine, "decode_full_f32", checked_decode)
-    result = _invoke(edit_project, ["apply-bleed-mute", "--track", "guest"])
+    result = _invoke(edit_project, ["debleed"])
     assert result.exit_code == 0, result.output
     assert probes == ["writer acquired"]
     assert [row["type"] for row in _rows(edit_project)] == ["ExternalMutate"]
@@ -615,7 +596,7 @@ def test_every_registered_edit_command_has_a_documented_journal_owner():
     table = doc.split("| CLI edit command | Journal owner | Contract |", 1)[1].split("\n\n", 1)[0]
     documented = {line.split("`", 2)[1] for line in table.splitlines() if line.startswith("| `")}
     assert documented == registered
-    assert len(registered) == 63
+    assert len(registered) == 61
 
 
 def test_add_chapter_with_fresh_stems_does_not_decode_under_submit(edit_project, monkeypatch):

@@ -3,14 +3,13 @@ from __future__ import annotations
 import subprocess
 import wave
 from pathlib import Path
-from unittest.mock import ANY, Mock
+from unittest.mock import Mock
 
 import numpy as np
 import pytest
 
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.engines import timeline_render
-from podcast_mcp.engines.bleed_gate import BleedGatePlan
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.models import EpisodeProject, MediaAsset, ProcessingChain, ProcessingEffect, Track
 
@@ -83,11 +82,10 @@ def test_default_and_explicit_primary_keep_legacy_command(
     np.testing.assert_array_equal(_read(target), np.full(16000, 1300 if filled else 1000))
 
 
-def test_selected_secondary_keeps_origin_fx_gate_and_fill_eligibility(
+def test_selected_secondary_keeps_origin_fx_and_fill_eligibility(
     tmp_path: Path, monkeypatch
 ) -> None:
     project, track = _project(tmp_path)
-    track.transcript_gate = True
     project.processing_chains = [
         ProcessingChain(
             track_id=track.id,
@@ -99,11 +97,6 @@ def test_selected_secondary_keeps_origin_fx_gate_and_fill_eligibility(
     fill = tmp_path / "fill.wav"
     _write(fill, np.full(16000, 300))
     monkeypatch.setattr(timeline_render, "current_gate_fill_path", lambda *_: fill)
-    plan = BleedGatePlan(attenuation_spans=((0.2, 0.4),), fade_sec=0)
-    gate_builder = Mock(return_value=plan)
-    monkeypatch.setattr(
-        "podcast_mcp.engines.transcript_gated_play.build_bleed_gate_plan", gate_builder
-    )
     before = project.model_dump(mode="json")
     engine = FFmpegEngine()
     target = tmp_path / "selected.wav"
@@ -132,9 +125,7 @@ def test_selected_secondary_keeps_origin_fx_gate_and_fill_eligibility(
         capture_output=True,
     )
     samples = _read(expected).copy()
-    samples[3200:6400] = 0
     np.testing.assert_array_equal(_read(target), samples)
-    gate_builder.assert_called_once_with(project, "origin", source_clock=True, defaults=ANY)
     assert project.track_by_id("origin") is track
     assert project.model_dump(mode="json") == before
 

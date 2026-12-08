@@ -214,51 +214,6 @@ def test_render_applies_edit_in_clip(sample_wav: Path, tmp_path: Path) -> None:
     assert dur < 1.8
 
 
-def test_render_applies_transcript_gate_when_flagged(sample_wav: Path, tmp_path: Path) -> None:
-    eng = FFmpegEngine()
-    if not eng.check_available()[0]:
-        pytest.skip("ffmpeg not available")
-
-    ws = tmp_path / "ws_gate"
-    ws.mkdir()
-    raw = ws / "raw"
-    raw.mkdir()
-    (raw / "host.wav").write_bytes(sample_wav.read_bytes())
-
-    project = EpisodeProject.create("gate", str(ws))
-    project.timeline.tracks.append(
-        Track(
-            id="host",
-            label="Host",
-            role=TrackRole.DIALOGUE,
-            media=MediaAsset(path="raw/host.wav", duration_sec=2.0),
-            transcript_gate=True,
-        )
-    )
-    project.timeline.clips = [
-        Clip(
-            id="c1",
-            track_id="host",
-            source_start=0.0,
-            source_end=2.0,
-            timeline_start=0.0,
-        ),
-    ]
-    out = ws / "artifacts" / "gated.wav"
-    with patch("podcast_mcp.engines.transcript_gated_play.apply_track_transcript_gate") as gate:
-        gate.side_effect = lambda project, tid, path, **kw: path
-        render_track_from_timeline(project, project.tracks[0], out, {})
-        gate.assert_called_once()
-        assert gate.call_args.kwargs["timeline_start"] == 0.0
-
-    seg = ws / "artifacts" / "seg.wav"
-    with patch("podcast_mcp.engines.transcript_gated_play.apply_track_transcript_gate") as gate:
-        gate.side_effect = lambda project, tid, path, **kw: path
-        render_track_segment(project, "host", 0.0, 1.0, seg, {})
-        gate.assert_called_once()
-        assert gate.call_args.kwargs["timeline_end"] == 1.0
-
-
 def test_render_track_segment_range(sample_wav: Path, tmp_path: Path) -> None:
     eng = FFmpegEngine()
     if not eng.check_available()[0]:
@@ -434,7 +389,6 @@ def test_render_track_segment_uses_each_clip_source_and_keeps_timeline_hole(
         label="Host",
         role=TrackRole.DIALOGUE,
         media=MediaAsset(path="raw/primary.wav", duration_sec=4.0),
-        transcript_gate=True,
     )
     project.timeline.tracks.append(track)
     project.timeline.clips = [
@@ -457,10 +411,7 @@ def test_render_track_segment_uses_each_clip_source_and_keeps_timeline_hole(
     ]
 
     out = ws / "artifacts" / "segment_sources.wav"
-    with patch("podcast_mcp.engines.transcript_gated_play.apply_track_transcript_gate") as gate:
-        render_track_segment(project, "host", 1.0, 3.0, out, {}, engine=eng)
-    assert gate.call_args.kwargs["timeline_start"] == 1.0
-    assert gate.call_args.kwargs["timeline_end"] == 3.0
+    render_track_segment(project, "host", 1.0, 3.0, out, {}, engine=eng)
     with wave.open(str(out), "rb") as rendered:
         audio = np.frombuffer(rendered.readframes(rendered.getnframes()), dtype="<i2")
         sample_rate = rendered.getframerate()
@@ -1402,74 +1353,6 @@ def test_render_overlapping_multi_source_clips_mixes(sample_wav: Path, tmp_path:
     assert mix_cmds
     dur = eng.probe(out).duration_sec
     assert 1.2 < dur < 1.5
-
-
-def test_multi_source_segment_applies_transcript_gate_once_to_pcm(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    import numpy as np
-
-    from podcast_mcp.engines.bleed_gate import BleedGatePlan
-    from podcast_mcp.models import SourceRecording
-
-    eng = FFmpegEngine()
-    if not eng.check_available()[0]:
-        pytest.skip("ffmpeg not available")
-
-    ws = tmp_path / "ws_multi_source_gate_once"
-    raw = ws / "raw"
-    raw.mkdir(parents=True)
-    for name in ("a.wav", "b.wav"):
-        _write_constant_pcm_wav(raw / name, duration_sec=2.0, amplitude=0.4)
-
-    project = EpisodeProject.create("multi_source_gate_once", str(ws))
-    project.sources.extend(
-        [
-            SourceRecording(id="a", path="raw/a.wav", speaker="Host"),
-            SourceRecording(id="b", path="raw/b.wav", speaker="Host"),
-        ]
-    )
-    track = Track(
-        id="host",
-        label="Host",
-        role=TrackRole.DIALOGUE,
-        media=MediaAsset(path="raw/a.wav", duration_sec=2.0),
-        transcript_gate=True,
-    )
-    project.timeline.tracks.append(track)
-    project.timeline.clips = [
-        Clip(
-            id="a",
-            track_id="host",
-            source_start=0.0,
-            source_end=1.0,
-            timeline_start=0.0,
-            source_id="a",
-        ),
-        Clip(
-            id="b",
-            track_id="host",
-            source_start=0.0,
-            source_end=1.0,
-            timeline_start=1.0,
-            source_id="b",
-        ),
-    ]
-    plan = BleedGatePlan(attenuation_spans=((0.2, 0.8),), fade_sec=0.1)
-    monkeypatch.setattr(
-        "podcast_mcp.engines.transcript_gated_play.build_bleed_gate_plan",
-        lambda *_args, **_kwargs: plan,
-    )
-
-    full = ws / "artifacts" / "full.wav"
-    segment = ws / "artifacts" / "segment.wav"
-    render_track_from_timeline(project, track, full, {}, engine=eng)
-    render_track_segment(project, "host", 0.0, 2.0, segment, {}, engine=eng)
-
-    full_pcm = _read_pcm(full)
-    segment_pcm = _read_pcm(segment)
-    assert segment_pcm.shape == full_pcm.shape
-    np.testing.assert_allclose(segment_pcm, full_pcm, atol=2)
 
 
 def test_multi_source_segment_fades_only_at_real_clip_edges(tmp_path: Path) -> None:

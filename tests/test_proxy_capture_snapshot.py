@@ -165,7 +165,7 @@ def test_batch_preparation_and_returned_identity_do_not_mutate_siblings_or_proje
         assert str(model) not in sealed.identity_json
         payload = sealed.identity_payload
         payload["recording"]["source_id"] = "changed"
-        payload["gate"]["floor_gain"] = -1
+        payload["debleed"] = {"tampered": True}
     assert [sealed.identity_json for sealed in inputs.all()] == identities
     for sealed in inputs.all():
         sealed.validate(ws.project, FFmpegEngine(), defaults=ws.effective_config())

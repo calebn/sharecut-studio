@@ -3,8 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Mapping
-from dataclasses import asdict
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Literal, cast, overload
 
@@ -18,12 +17,7 @@ from podcast_mcp.edits.inaudible_cuts import (
     optimize_timeline_cut_range,
 )
 from podcast_mcp.edits.loudness import check_loudness
-from podcast_mcp.edits.retained_bleed_alignment import (
-    AlignmentPlan,
-    apply_retained_bleed_alignment,
-    plan_retained_bleed_alignment,
-    set_retained_bleed_alignment_mode,
-)
+from podcast_mcp.edits.pipeline_restorers import apply_and_archive_debleed
 from podcast_mcp.edits.silence_islands import (
     SilenceIsland,
     silence_islands_from_hops,
@@ -37,19 +31,17 @@ from podcast_mcp.edits.strip_silence import (
     DEFAULT_STRIP_OVER_VOICE_FLOOR_DB,
     strip_silence,
 )
-from podcast_mcp.edits.transcript_bleed_mute import apply_transcript_bleed_mute
 from podcast_mcp.edits.transcript_reconcile import (
     run_reconciliation,
 )
-from podcast_mcp.models import EpisodeProject
+from podcast_mcp.engines.debleed_pipeline import run_project_debleed
+from podcast_mcp.models import EpisodeProject, TrackRole
 from podcast_mcp.services.document.analysis_edit_results import (
-    AlignmentPreview,
-    AlignmentProposal,
-    AlignmentSkip,
-    BleedMuteApplied,
-    BleedMuteDryRun,
+    DebleedTrackOutcomeWire,
+    DebleedTracksResult,
     ReconcileTranscriptPreview,
     ReconcileTranscriptResult,
+    SetTrackDebleedResult,
     SuggestHandoffCut,
 )
 from podcast_mcp.services.document.analysis_reports import AnalysisReportService
@@ -67,19 +59,6 @@ from podcast_mcp.services.document.inaudible_snap_results import (
     WaveformSnapWindow,
 )
 from podcast_mcp.services.document.loudness_results import LoudnessReport, build_loudness_report
-from podcast_mcp.services.document.off_speaker_results import (
-    OffSpeakerApplied,
-    OffSpeakerPreview,
-    OffSpeakerSummary,
-)
-from podcast_mcp.services.document.retained_bleed_results import (
-    RetainedBleedAlignmentApplied,
-    RetainedBleedAlignmentModeResult,
-    RetainedBleedAlignmentPreview,
-    retained_bleed_applied,
-    retained_bleed_mode,
-    retained_bleed_preview,
-)
 from podcast_mcp.services.document.strip_silence_results import (
     StripSilenceResult,
     strip_silence_result,
@@ -93,19 +72,9 @@ from podcast_mcp.services.pipeline import rerender_preview
 from podcast_mcp.util.progress import ProgressReporter
 from podcast_mcp.util.project_state import RENDER_LOCK_TIMEOUT_SEC, render_lock
 from podcast_mcp.util.timeline_zoom import snap_tick_decimals
-from podcast_mcp.util.tracks import dialogue_track_ids
+from podcast_mcp.util.tracks import dialogue_track_ids, existing_stem_path
 
 log = logging.getLogger(__name__)
-
-
-def _alignment_preview(plan: AlignmentPlan) -> AlignmentPreview:
-    return {
-        "proposed_count": len(plan.proposals),
-        "proposals": cast(
-            list[AlignmentProposal], [asdict(proposal) for proposal in plan.proposals]
-        ),
-        "skipped": cast(list[AlignmentSkip], list(plan.skipped)),
-    }
 
 
 class AnalysisService(AnalysisReportService):
@@ -477,250 +446,95 @@ class AnalysisService(AnalysisReportService):
             progress=progress,
         )
 
-    def _retained_bleed_plan(
-        self,
-        p: EpisodeProject,
-        track_id: str | None,
-        start_sec: float | None,
-        end_sec: float | None,
-        override_placement_lock: bool,
-    ) -> AlignmentPlan:
-        return plan_retained_bleed_alignment(
-            p,
-            track_id=track_id,
-            start_sec=start_sec,
-            end_sec=end_sec,
-            override_placement_lock=override_placement_lock,
-            defaults=self.ws.effective_config(),
-        )
-
-    def align_retained_bleed(
+    def debleed_tracks(
         self,
         *,
-        track_id: str | None = None,
-        start_sec: float | None = None,
-        end_sec: float | None = None,
-        apply: bool = True,
-        override_placement_lock: bool = False,
-        lock_timeout: float = RENDER_LOCK_TIMEOUT_SEC,
-    ) -> RetainedBleedAlignmentPreview | RetainedBleedAlignmentApplied:
-        if not apply:
-            return self.preview_retained_bleed_alignment(
-                track_id=track_id,
-                start_sec=start_sec,
-                end_sec=end_sec,
-                override_placement_lock=override_placement_lock,
-            )
-
-        def mutate(p: EpisodeProject) -> Mapping[str, Any]:
-            plan = self._retained_bleed_plan(
-                p, track_id, start_sec, end_sec, override_placement_lock
-            )
-            result = apply_retained_bleed_alignment(p, plan, defaults=self.ws.effective_config())
-            if result["applied_count"]:
-                rerender_preview(p, reconcile=False, defaults=self.ws.effective_config())
-            return result
-
-        with render_lock(self.ws.project, timeout=lock_timeout):
-            out = self.ws.mutate(
-                "before retained bleed alignment", "after retained bleed alignment", mutate
-            )
-        return retained_bleed_applied(out)
-
-    def preview_retained_bleed_alignment(
-        self,
-        *,
-        track_id: str | None = None,
-        start_sec: float | None = None,
-        end_sec: float | None = None,
-        override_placement_lock: bool = False,
-    ) -> RetainedBleedAlignmentPreview:
-        plan = self._retained_bleed_plan(
-            self.ws.project, track_id, start_sec, end_sec, override_placement_lock
-        )
-        return retained_bleed_preview(_alignment_preview(plan))
-
-    def set_bleed_alignment_mode(
-        self,
-        decision_id: str,
-        mode: Literal["auto", "manual", "declined"],
-        *,
-        track_id: str | None = None,
-        start_sec: float | None = None,
-        end_sec: float | None = None,
-        override_placement_lock: bool = False,
-    ) -> RetainedBleedAlignmentModeResult:
-        def mutate(p: EpisodeProject) -> Mapping[str, Any]:
-            proposal = None
-            if not any(d.id == decision_id for d in p.editorial.retained_bleed_alignments):
-                plan = plan_retained_bleed_alignment(
-                    p,
-                    track_id=track_id,
-                    start_sec=start_sec,
-                    end_sec=end_sec,
-                    override_placement_lock=override_placement_lock,
-                    defaults=self.ws.effective_config(),
-                )
-                proposal = next(
-                    (item for item in plan.proposals if item.decision_id == decision_id), None
-                )
-            return set_retained_bleed_alignment_mode(p, decision_id, mode, proposal=proposal)
-
-        out = self.ws.mutate(
-            "before bleed alignment choice", "after bleed alignment choice", mutate
-        )
-        return retained_bleed_mode(out)
-
-    def apply_bleed_mute(
-        self,
-        *,
-        track_id: str | None = None,
-        speaker: str | None = None,
-        start_sec: float | None = None,
-        end_sec: float | None = None,
-        apply: bool = True,
-        align_retained_bleed: bool = True,
-        override_placement_lock: bool = False,
+        force: bool = False,
         progress: ProgressReporter | None = None,
         lock_timeout: float = RENDER_LOCK_TIMEOUT_SEC,
         cancel_check: Callable[[], bool] | None = None,
-    ) -> BleedMuteDryRun | BleedMuteApplied:
-        tid = self._resolve(track_id, speaker) if track_id or speaker else None
+    ) -> DebleedTracksResult:
+        """Run pre-compression multitrack acoustic de-bleed across aligned dialogue tracks."""
+        defaults = self.ws.effective_config()
 
-        def run(p: EpisodeProject, *, dry_run: bool) -> BleedMuteDryRun | BleedMuteApplied:
-            alignment: Mapping[str, Any] | None = None
-            if align_retained_bleed:
-                plan = plan_retained_bleed_alignment(
-                    p,
-                    track_id=tid,
-                    start_sec=start_sec,
-                    end_sec=end_sec,
-                    override_placement_lock=override_placement_lock,
-                    defaults=self.ws.effective_config(),
-                )
-                if plan.proposals or plan.skipped:
-                    if dry_run:
-                        alignment = _alignment_preview(plan)
-                    else:
-                        alignment = apply_retained_bleed_alignment(
-                            p, plan, defaults=self.ws.effective_config()
-                        )
-                        if alignment["applied_count"]:
-                            rerender_preview(
-                                p,
-                                reconcile=False,
-                                progress=progress,
-                                defaults=self.ws.effective_config(),
-                            )
-            result = apply_transcript_bleed_mute(
-                p,
-                track_id=tid,
-                start_sec=start_sec,
-                end_sec=end_sec,
-                dry_run=dry_run,
-                progress=progress,
-                defaults=self.ws.effective_config(),
-            )
-            if alignment is not None:
-                result["alignment"] = alignment
-            return cast(BleedMuteDryRun | BleedMuteApplied, result)
-
-        if not apply:
-            return run(self.ws.project, dry_run=True)
+        def mutate(p: EpisodeProject) -> DebleedTracksResult:
+            dialogue = [t for t in p.tracks if t.role == TrackRole.DIALOGUE]
+            prev_map = {
+                t.id: t.debleed.model_copy(deep=True) if t.debleed is not None else None
+                for t in dialogue
+            }
+            outcomes = run_project_debleed(p, defaults, force=force)
+            updates = [
+                (track, prev_map.get(track.id), track.debleed)
+                for track in dialogue
+                if prev_map.get(track.id) != track.debleed
+            ]
+            if updates:
+                apply_and_archive_debleed(p, updates)
+                if any(existing_stem_path(p, t.id) is not None for t in dialogue):
+                    rerender_preview(p, reconcile=False, progress=progress, defaults=defaults)
+            rows: list[DebleedTrackOutcomeWire] = [
+                {
+                    "track_id": o.track_id,
+                    "status": o.status,
+                    "reason": o.reason,
+                    "reduction_db": o.debleed.reduction_db if o.debleed is not None else 0.0,
+                    "bleed_before_db": None,
+                    "bleed_after_db": None,
+                    "span_count": len(o.debleed.spans) if o.debleed is not None else 0,
+                }
+                for o in outcomes
+            ]
+            return {
+                "applied_count": sum(1 for o in outcomes if o.status == "applied"),
+                "cached_count": sum(1 for o in outcomes if o.status == "cached"),
+                "unchanged_count": sum(1 for o in outcomes if o.status == "unchanged"),
+                "skipped_count": sum(1 for o in outcomes if o.status == "skipped"),
+                "tracks": rows,
+            }
 
         with render_lock(self.ws.project, timeout=lock_timeout, cancel_check=cancel_check):
-            return self.ws.mutate(
-                "before apply bleed mute",
-                "after apply bleed mute",
-                lambda p: run(p, dry_run=False),
-            )
+            return self.ws.mutate("before debleed tracks", "after debleed tracks", mutate)
 
-    def preview_bleed_mute(
+    def set_track_debleed(
         self,
         *,
         track_id: str | None = None,
         speaker: str | None = None,
-        start_sec: float | None = None,
-        end_sec: float | None = None,
-        align_retained_bleed: bool = True,
-        override_placement_lock: bool = False,
-        progress: ProgressReporter | None = None,
-    ) -> BleedMuteDryRun:
-        return cast(
-            BleedMuteDryRun,
-            self.apply_bleed_mute(
-                track_id=track_id,
-                speaker=speaker,
-                start_sec=start_sec,
-                end_sec=end_sec,
-                apply=False,
-                align_retained_bleed=align_retained_bleed,
-                override_placement_lock=override_placement_lock,
-                progress=progress,
-            ),
-        )
-
-    def _off_speaker_preview(
-        self, tid: str, progress: ProgressReporter | None
-    ) -> OffSpeakerPreview:
-        from podcast_mcp.edits.off_speaker_mute import plan_off_speaker_mutes
-
-        plan = plan_off_speaker_mutes(
-            self.ws.project, tid, progress=progress, defaults=self.ws.effective_config()
-        )
-        return cast(OffSpeakerPreview, {"dry_run": True, **plan.summary()})
-
-    def preview_off_speaker_mute(
-        self,
-        *,
-        track_id: str | None = None,
-        speaker: str | None = None,
-        progress: ProgressReporter | None = None,
-    ) -> OffSpeakerPreview:
-        return self._off_speaker_preview(self._resolve(track_id, speaker), progress)
-
-    def mute_off_speaker(
-        self,
-        *,
-        track_id: str | None = None,
-        speaker: str | None = None,
-        apply: bool = True,
-        progress: ProgressReporter | None = None,
+        enabled: bool,
         lock_timeout: float = RENDER_LOCK_TIMEOUT_SEC,
-    ) -> OffSpeakerPreview | OffSpeakerSummary | OffSpeakerApplied:
-        """Mute a track wherever another speaker talks and its own speaker does not (#1740).
-
-        Preview with ``apply=False``. Applied stretches retain separate automatic ownership.
-        One History Undo reverses the command. Equivalent reapply adds no history.
-        Stretches held by cut safety checks stay open.
-        """
-        from podcast_mcp.edits.off_speaker_mute import (
-            apply_off_speaker_mutes,
-            plan_off_speaker_mutes,
-        )
-
+    ) -> SetTrackDebleedResult:
+        """Enable or bypass pre-compression acoustic de-bleed on one dialogue track."""
         tid = self._resolve(track_id, speaker)
-        if not apply:
-            return self._off_speaker_preview(tid, progress)
+        defaults = self.ws.effective_config()
 
-        from podcast_mcp.project.merge import adopt_project_state
+        def mutate(p: EpisodeProject) -> SetTrackDebleedResult:
+            track = p.track_by_id(tid)
+            if track is None:
+                from podcast_mcp.util.coded_error import CodedValueError
 
-        with render_lock(self.ws.project, timeout=lock_timeout), self.ws.transaction():
-            plan = plan_off_speaker_mutes(
-                self.ws.project, tid, progress=progress, defaults=self.ws.effective_config()
-            )
-            result = cast(OffSpeakerSummary, {"dry_run": False, **plan.summary()})
-            if not plan.regions:
-                return result
-            candidate = self.ws.project.model_copy(deep=True)
-            applied = apply_off_speaker_mutes(candidate, plan, defaults=self.ws.effective_config())
-            if applied["applied_count"]:
-                self.ws.mutate(
-                    "before mute off speaker",
-                    "after mute off speaker",
-                    lambda p: adopt_project_state(p, candidate),
-                )
-            return cast(OffSpeakerApplied, {**result, **applied})
+                raise CodedValueError(f"Track {tid!r} not found", code="track_not_found")
+            prev = track.debleed.model_copy(deep=True) if track.debleed is not None else None
+            track.debleed_disabled = not enabled
+            has_stem = existing_stem_path(p, tid) is not None
+            if not enabled:
+                track.debleed = None
+                if prev is not None:
+                    apply_and_archive_debleed(p, [(track, prev, None)])
+            elif has_stem:
+                run_project_debleed(p, defaults)
+                if prev != track.debleed:
+                    apply_and_archive_debleed(p, [(track, prev, track.debleed)])
+            if has_stem:
+                rerender_preview(p, reconcile=False, defaults=defaults)
+            return {
+                "track_id": tid,
+                "enabled": enabled,
+                "debleed_disabled": track.debleed_disabled,
+            }
+
+        with render_lock(self.ws.project, timeout=lock_timeout):
+            return self.ws.mutate("before set track debleed", "after set track debleed", mutate)
 
     def preview_reconcile_transcript(
         self,

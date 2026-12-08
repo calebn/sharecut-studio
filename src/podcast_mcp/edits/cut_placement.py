@@ -501,7 +501,6 @@ def original_pause_support(
         if (
             clip_track is None
             or clip_track.muted
-            or clip_track.transcript_gate
             or (
                 (at > 0 and uses_crossfade_join(lane_clips[at - 1], clip))
                 or (at + 1 < len(lane_clips) and uses_crossfade_join(clip, lane_clips[at + 1]))
@@ -517,7 +516,6 @@ def original_pause_support(
             (region.start_s, region.end_s)
             for region in [
                 *clip.mute_regions,
-                *clip.off_speaker_mute_regions,
                 *ignored.for_clip(clip),
             ]
         ] + duplicated

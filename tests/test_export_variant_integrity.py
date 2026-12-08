@@ -1212,28 +1212,16 @@ def test_saved_bundle_ticket_open_has_no_comparison_dependency(saved_bundle, mon
     assert {name: res.content for name, res in responses.items()} == expected
 
 
-@pytest.mark.parametrize("gated", [False, True], ids=["inactive", "active"])
 @pytest.mark.parametrize(
     "section,key",
     [("analysis", "ml_backend"), ("analysis", "reconcile_on_render"), ("gate_fill", "mode")],
 )
-def test_named_export_rejects_consumed_containers_only(
-    prepared, tmp_path, monkeypatch, gated, section, key
-):
+def test_named_export_ignores_unconsumed_containers(prepared, tmp_path, monkeypatch, section, key):
     import yaml
 
     from podcast_mcp.config.defaults import load_defaults
-    from podcast_mcp.engines.play_audit import write_stem_hash
 
     ws, engine, _ = prepared
-    if gated:
-        with write_grant(WriteGrantKind.DISPATCHER):
-            ws.mutate(
-                "before gate",
-                "after gate",
-                lambda project: setattr(project.tracks[0], "transcript_gate", True),
-            )
-        write_stem_hash(ws.project, "host", defaults=load_defaults())
     defaults = load_defaults()
     defaults[section][key] = ["invalid"]
     path = tmp_path / "containers.yaml"
@@ -1241,21 +1229,14 @@ def test_named_export_rejects_consumed_containers_only(
     monkeypatch.setenv("PODCAST_MCP_PIPELINE_DEFAULTS", str(path))
     client = TestClient(create_app(), raise_server_exceptions=False)
     job = done(client, ws.path, start(client, ws.path, target="podcast", formats=[{"ext": "wav"}]))
-    if gated:
-        assert job["status"] == "error", job
-        assert job["result"] is None
-        assert engine.master_targets == []
-        root = ws.project.export_dir() / "variants"
-        assert not root.exists() or list(root.iterdir()) == []
-    else:
-        assert job["status"] == "ok", job["error"]
-        file_id = job["result"]["file_ids"][0]
-        response = client.get(f"{FILES}/{file_id}", params={"path": str(ws.path)})
-        assert (response.status_code, response.content) == (
-            200,
-            premix_path(ws.project).read_bytes(),
-        )
-        assert engine.master_targets == [-16]
+    assert job["status"] == "ok", job["error"]
+    file_id = job["result"]["file_ids"][0]
+    response = client.get(f"{FILES}/{file_id}", params={"path": str(ws.path)})
+    assert (response.status_code, response.content) == (
+        200,
+        premix_path(ws.project).read_bytes(),
+    )
+    assert engine.master_targets == [-16]
 
 
 @pytest.mark.parametrize(
@@ -1329,9 +1310,6 @@ def test_listing_selects_one_private_config_snapshot(saved_bundle, monkeypatch):
     [
         {"mix": []},
         {"mix": {"premix_peak_ceiling_db": []}},
-        {"analysis": {"reconcile_on_render": []}},
-        {"analysis": {"heuristics": {"bleed_text_match_enabled": {}}}},
-        {"gate_fill": {"mode": []}},
     ],
 )
 def test_config_changed_before_commit_refuses_publication(prepared, monkeypatch, patch):
@@ -1339,12 +1317,6 @@ def test_config_changed_before_commit_refuses_publication(prepared, monkeypatch,
     from podcast_mcp.engines.play_audit import write_stem_hash
 
     ws, engine, _ = prepared
-    with write_grant(WriteGrantKind.DISPATCHER):
-        ws.mutate(
-            "before gate",
-            "after gate",
-            lambda project: setattr(project.tracks[0], "transcript_gate", True),
-        )
     write_stem_hash(ws.project, "host", defaults=load_defaults())
     before = _canonical_snapshot(ws)
     original = engine.master_loudness
@@ -1404,75 +1376,12 @@ def test_source_admission_uses_actual_timed_clips(prepared, timed):
         assert job["result"] is None
 
 
-@pytest.mark.parametrize(
-    "patch",
-    [
-        {"analysis": []},
-        {"analysis": {"heuristics": []}},
-        {"analysis": {"heuristics": {"bleed_text_match_enabled": {}}}},
-        {"analysis": {"heuristics": {"min_fade_ms": []}}},
-        {"gate_fill": []},
-    ],
-)
-def test_gated_source_shapes_are_refused_before_mastering(prepared, patch):
-    from podcast_mcp.config.defaults import load_defaults
-    from podcast_mcp.engines.play_audit import write_stem_hash
-
-    ws, engine, _ = prepared
-    with write_grant(WriteGrantKind.DISPATCHER):
-        ws.mutate(
-            "before gate",
-            "after gate",
-            lambda project: setattr(project.tracks[0], "transcript_gate", True),
-        )
-    write_stem_hash(ws.project, "host", defaults=load_defaults())
-    config_store().put(ws.path, config=patch)
-    client = TestClient(create_app(), raise_server_exceptions=False)
-    job = done(client, ws.path, start(client, ws.path, target="podcast", formats=[{"ext": "wav"}]))
-    assert job["status"] == "error", job
-    assert job["result"] is None
-    assert engine.master_calls == 0
-    assert not (ws.project.export_dir() / "variants").exists()
-
-
-@pytest.mark.parametrize("with_media", [False, True], ids=["no-media", "muted"])
-def test_unmixed_gated_track_does_not_consume_gate_config(prepared, with_media):
-    from podcast_mcp.models import Track
-
-    ws, engine, _ = prepared
-    with write_grant(WriteGrantKind.DISPATCHER):
-        ws.mutate(
-            "before inactive track",
-            "after inactive track",
-            lambda project: project.tracks.append(
-                Track(
-                    id="unused",
-                    label="Unused",
-                    transcript_gate=True,
-                    media=project.tracks[0].media if with_media else None,
-                    muted=with_media,
-                )
-            ),
-        )
-    config_store().put(ws.path, config={"analysis": [], "gate_fill": []})
-    client = TestClient(create_app(), raise_server_exceptions=False)
-    job = done(client, ws.path, start(client, ws.path, target="podcast", formats=[{"ext": "wav"}]))
-    assert job["status"] == "ok", job
-    assert engine.master_calls == 1
-
-
 def test_nondefault_inputs_preserve_actual_source_certificate(prepared):
     from podcast_mcp.config.defaults import load_defaults
     from podcast_mcp.engines.play_audit import mix_gains, write_premix_hash, write_stem_hash
     from podcast_mcp.services.pipeline.export_variant import _source_certificate
 
     ws, _, _ = prepared
-    with write_grant(WriteGrantKind.DISPATCHER):
-        ws.mutate(
-            "before gate",
-            "after gate",
-            lambda project: setattr(project.tracks[0], "transcript_gate", True),
-        )
     config = load_defaults()
     config["mix"]["premix_peak_ceiling_db"] = "-2.5"
     config["analysis"]["ml_backend"] = False

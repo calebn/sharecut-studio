@@ -92,11 +92,6 @@ SNAPSHOT: dict[str, tuple[str, str, str]] = {
         "edits.suppress_low_audibility",
         "editor",
     ),
-    "SetBleedAlignmentMode": (
-        "SetBleedAlignmentModePayload",
-        "edits.set_bleed_alignment_mode",
-        "editor",
-    ),
     "RemoveEffect": ("RemoveEffectPayload", "edits.remove_effect", "editor"),
     "ReplaceTranscriptMatches": (
         "ReplaceTranscriptMatchesPayload",
@@ -273,7 +268,7 @@ def _access(command_type: str) -> str:
 
 def test_snapshot_covers_every_command_type() -> None:
     assert set(SNAPSHOT) == set(get_args(DocumentCommandType))
-    assert len(SNAPSHOT) == 105
+    assert len(SNAPSHOT) == 104
 
 
 @pytest.mark.parametrize("command_type", sorted(SNAPSHOT))
@@ -449,10 +444,6 @@ AUDITED_TWINS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "SuppressLowAudibility": (
         ("apply_low_audibility_suppression_tool",),
         ("podcast edit suppress-low-audibility",),
-    ),
-    "SetBleedAlignmentMode": (
-        ("set_retained_bleed_alignment_mode_tool",),
-        ("podcast edit bleed-alignment-choice",),
     ),
     "CutRange": (("ripple_delete_tool",), ("podcast edit ripple-delete",)),
     "RippleDeleteText": (("ripple_delete_text_tool",), ("podcast edit ripple-delete",)),

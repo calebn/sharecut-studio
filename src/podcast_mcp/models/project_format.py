@@ -21,7 +21,7 @@ if TYPE_CHECKING:
         TranscriptWord,
     )
 
-SUPPORTED_PROJECT_VERSION = "2.12"
+SUPPORTED_PROJECT_VERSION = "2.13"
 
 Step = Callable[[dict[str, Any]], None]
 
@@ -87,6 +87,27 @@ def _add_chapter_anchor_audio(data: dict[str, Any]) -> None:
     del data
 
 
+def strip_legacy_bleed_fields(data: dict[str, Any]) -> None:
+    """Strip retired acoustic bleed fields from a project or history snapshot dict in place."""
+    timeline = data.get("timeline")
+    if isinstance(timeline, dict):
+        for track in timeline.get("tracks", ()):
+            if isinstance(track, dict):
+                track.pop("transcript_gate", None)
+                track.pop("transcript_gate_scope", None)
+        for clip in timeline.get("clips", ()):
+            if isinstance(clip, dict):
+                clip.pop("off_speaker_mute_regions", None)
+    editorial = data.get("editorial")
+    if isinstance(editorial, dict):
+        editorial.pop("retained_bleed_alignments", None)
+
+
+def _replace_legacy_bleed_with_precompression_debleed(data: dict[str, Any]) -> None:
+    """2.12 to 2.13: drop legacy transcript-gate / off-speaker / retained-bleed fields (#5631)."""
+    strip_legacy_bleed_fields(data)
+
+
 # One entry per released format: the version it moves to, and the edit that moves a document
 # there. Shared by `podcast episode upgrade` and the in-memory migration in `load_project`.
 STEPS: dict[str, tuple[str, Step]] = {
@@ -102,6 +123,7 @@ STEPS: dict[str, tuple[str, Step]] = {
     "2.9": ("2.10", _add_transcript_word_segment_confidence),
     "2.10": ("2.11", _add_edit_triage_metadata),
     "2.11": ("2.12", _add_chapter_anchor_audio),
+    "2.12": ("2.13", _replace_legacy_bleed_with_precompression_debleed),
 }
 
 
@@ -369,9 +391,6 @@ def clip_json_dict(clip: Any) -> dict[str, Any]:
     data["join_in_mode"] = str(clip.join_in_mode)
     data["mute_regions"] = [m.model_dump(mode="json") for m in mutes] if mutes else []
     fields_set = clip.__pydantic_fields_set__
-    off_speaker = clip.off_speaker_mute_regions
-    if off_speaker or "off_speaker_mute_regions" in fields_set:
-        data["off_speaker_mute_regions"] = [r.model_dump(mode="json") for r in off_speaker]
     bleed_restore = clip.bleed_restore
     if bleed_restore is not None or "bleed_restore" in fields_set:
         data["bleed_restore"] = (
@@ -414,6 +433,10 @@ def serialize_track_intent(track: Track, handler: SerializerFunctionWrapHandler)
     data: dict[str, Any] = handler(track)
     if not track.room_tone_auto_extract_disabled:
         data.pop("room_tone_auto_extract_disabled", None)
+    if track.debleed is None:
+        data.pop("debleed", None)
+    if not track.debleed_disabled:
+        data.pop("debleed_disabled", None)
     return data
 
 

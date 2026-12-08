@@ -25,14 +25,13 @@ from podcast_mcp.engines.session_timeline import map_timeline_spans_over_clips
 from podcast_mcp.models import (
     Clip,
     ClipMuteRegion,
-    ClipOffSpeakerMuteRegion,
     EpisodeProject,
     RoomToneFill,
 )
 
 REGION_TOUCH_SEC = 1e-6
 
-_RangeMute = TypeVar("_RangeMute", ClipMuteRegion, ClipOffSpeakerMuteRegion)
+_RangeMute = TypeVar("_RangeMute", bound=ClipMuteRegion)
 
 
 def range_mute_regions(
@@ -213,8 +212,8 @@ def muted_source_spans(project: EpisodeProject) -> dict[str, list[ClipMuteRegion
     for clip in project.clips:
         by_track.setdefault(clip.track_id, []).extend(
             ClipMuteRegion(start_s=r.start_s, end_s=r.end_s)
-            for r in [*clip.mute_regions, *clip.off_speaker_mute_regions]
-            if not isinstance(r, ClipMuteRegion) or r.gain_db is None
+            for r in clip.mute_regions
+            if r.gain_db is None
         )
     return {
         track_id: merge_mute_regions(regions) for track_id, regions in by_track.items() if regions
@@ -322,3 +321,22 @@ class IgnoredWordRegions:
         if not raw:
             return []
         return mute_regions_overlapping(raw, clip.source_start, clip.source_end)
+
+
+def nonzero_gain_payload(clip: Clip) -> dict[str, Any]:
+    """Return clip gain payload only when non-zero so zero-gain hashes stay compact."""
+    return {"gain_db": clip.gain_db} if clip.gain_db else {}
+
+
+def nonlinear_fade_curves_payload(clip: Clip) -> dict[str, Any]:
+    """Return clip fade curves only when non-linear."""
+    from podcast_mcp.models import FadeCurve
+
+    return {
+        key: curve.value
+        for key, curve in (
+            ("fade_in_curve", clip.fade_in_curve),
+            ("fade_out_curve", clip.fade_out_curve),
+        )
+        if curve is not FadeCurve.LINEAR
+    }

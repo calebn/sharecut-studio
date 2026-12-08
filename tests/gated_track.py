@@ -4,8 +4,8 @@ from podcast_mcp.models.episode import Transcript, TranscriptWord
 from podcast_mcp.services.app import ProjectWorkspace
 
 
-def transcribed_gate_project(ws: ProjectWorkspace, *, gate: bool) -> None:
-    ws.project.tracks[0].transcript_gate = gate
+def transcribed_gate_project(ws: ProjectWorkspace, *, gate: bool = False) -> None:
+    _ = gate
     ws.project.transcripts = [
         Transcript(
             track_id="host",

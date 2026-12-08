@@ -27,6 +27,7 @@ STAMPED = {
     "podcast_mcp/engines/alignment_audit.py",
     "podcast_mcp/engines/audibility_reuse.py",
     "podcast_mcp/engines/balance.py",
+    "podcast_mcp/engines/debleed_pipeline.py",
     "podcast_mcp/engines/decode_memo.py",
     "podcast_mcp/engines/decoded_source.py",
     "podcast_mcp/engines/evidence_records.py",

@@ -8,46 +8,59 @@ import pytest
 
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.bleed_restore_targets import BleedRestoreChangedError
-from podcast_mcp.engines.bleed_gate import BleedGatePlan
-from podcast_mcp.models import Clip, ClipOffSpeakerMuteRegion, EpisodeProject, MediaAsset, Track
+from podcast_mcp.models import (
+    Clip,
+    DebleedSpan,
+    EpisodeProject,
+    MediaAsset,
+    Track,
+    TrackDebleed,
+)
 from podcast_mcp.models.clip_timing import ClipTiming
 from podcast_mcp.models.episode import (
     ClipBleedRestore,
     SourceRecording,
     SourceSpan,
-    TranscriptGateScope,
 )
 from podcast_mcp.project.history import HistoryManager
 from podcast_mcp.project.store import ProjectStore, save_project
 from podcast_mcp.services.app.workspace import ProjectWorkspace
 from podcast_mcp.services.document.bleed_inspection import inspect_clip_bleed, restore_clip_bleed
+from podcast_mcp.util.hashing import sha256_file
 
 
 @pytest.fixture
-def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ProjectWorkspace:
-    with wave.open(str(tmp_path / "host.wav"), "wb") as audio:
+def workspace(tmp_path: Path) -> ProjectWorkspace:
+    raw = tmp_path / "host.wav"
+    with wave.open(str(raw), "wb") as audio:
         audio.setnchannels(1)
         audio.setsampwidth(2)
         audio.setframerate(8000)
         audio.writeframes(b"\x01\x00" * 80000)
     project = EpisodeProject.create("inspection", str(tmp_path))
     project.ensure_dirs()
+    debleed_path = project.artifacts_dir() / "debleed" / "host.wav"
+    debleed_path.parent.mkdir(parents=True, exist_ok=True)
+    debleed_path.write_bytes(raw.read_bytes())
     project.tracks.append(
         Track(
             id="host",
             label="Host",
             media=MediaAsset(path="host.wav", duration_sec=10),
-            transcript_gate=True,
+            debleed=TrackDebleed(
+                path="artifacts/debleed/host.wav",
+                source_sha256=sha256_file(raw),
+                config_hash="0" * 16,
+                regime="same_room",
+                spans=[DebleedSpan(start_s=3.0, end_s=7.0, depth_db=14.0)],
+                reduction_db=14.0,
+            ),
         )
     )
     project.clips = [
         Clip(id="selected", track_id="host", source_start=2, source_end=8, timeline_start=10),
         Clip(id="other", track_id="host", source_start=2, source_end=8, timeline_start=10),
     ]
-    monkeypatch.setattr(
-        "podcast_mcp.services.document.bleed_inspection.build_bleed_gate_plan",
-        lambda *_args, **_kwargs: BleedGatePlan(attenuation_spans=((11, 15),)),
-    )
     return ProjectWorkspace.open(save_project(project))
 
 
@@ -72,116 +85,22 @@ def test_late_restore_across_a_timing_skip_saves_only_the_selected_piece(workspa
     assert [
         (region.source.start_s, region.source.end_s, region.timeline.start, region.timeline.end)
         for region in initial.regions
-    ] == [(3, 4, 11, 12), (6, 8, 12, 14)]
-
-    restore_clip_bleed(workspace, initial.regions[0].target)
-    reopened = ProjectWorkspace.open(workspace.path)
-    assert reopened.project.clips[1].bleed_restore is None
-    restored = inspect_clip_bleed(reopened, "selected", track_id="host")
-    assert [
-        (region.source.start_s, region.source.end_s, region.restore_state)
-        for region in restored.regions
-    ] == [(3, 4, "saved"), (6, 8, "available")]
-
-
-def test_off_speaker_restore_only_offers_playable_source_across_a_skip(workspace):
-    workspace.project.tracks[0].transcript_gate = False
-    clip = workspace.project.clips[0]
-    clip.timing = ClipTiming.model_validate(
-        {"steps": [{"at": 4, "delta_sec": -2, "quiet": {"start_s": 4, "end_s": 6}}]}
-    )
-    clip.off_speaker_mute_regions = [
-        ClipOffSpeakerMuteRegion(start_s=3, end_s=7),
-        ClipOffSpeakerMuteRegion(start_s=4.5, end_s=5.5),
-    ]
-    workspace.save()
-
-    initial = inspect_clip_bleed(workspace, "selected", track_id="host")
-    assert [
-        (region.source.start_s, region.source.end_s, region.timeline.start, region.timeline.end)
-        for region in initial.regions
     ] == [(3, 4, 11, 12), (6, 7, 12, 13)]
-    assert all(region.actual_source == SourceSpan(start_s=3, end_s=7) for region in initial.regions)
 
     restore_clip_bleed(workspace, initial.regions[0].target)
     reopened = ProjectWorkspace.open(workspace.path)
-    assert reopened.project.clips[0].off_speaker_mute_regions == clip.off_speaker_mute_regions
     assert reopened.project.clips[1].bleed_restore is None
     restored = inspect_clip_bleed(reopened, "selected", track_id="host")
-    assert restored.saved_source_regions == [SourceSpan(start_s=3, end_s=4)]
     assert [
         (region.source.start_s, region.source.end_s, region.restore_state)
         for region in restored.regions
     ] == [(3, 4, "saved"), (6, 7, "available")]
 
 
-def test_authored_mask_is_actionable_when_late_gate_is_disabled(workspace):
-    workspace.project.tracks[0].transcript_gate = False
-    workspace.project.clips[0].off_speaker_mute_regions = [
-        ClipOffSpeakerMuteRegion(start_s=1, end_s=5)
-    ]
-    workspace.save()
-    inspection = inspect_clip_bleed(workspace, "selected", track_id="host")
-    assert inspection.plan_state == "disabled"
-    assert [region.kind for region in inspection.regions] == ["bleed_mute:off_speaker"]
-    assert (inspection.regions[0].source.start_s, inspection.regions[0].source.end_s) == (2, 5)
-    assert inspection.regions[0].actual_source.start_s == 1
-    before = workspace.project.clips[1].model_copy(deep=True)
-    result = restore_clip_bleed(workspace, inspection.regions[0].target)
-    assert result["history_head_id"] == workspace.project.history.head_id()
-    assert workspace.project.clips[1] == before
-    assert workspace.project.clips[0].off_speaker_mute_regions[0].start_s == 1
-    assert workspace.project.clips[0].bleed_restore.regions[0].start_s == 2
-
-
-def test_real_unity_plan_has_no_late_restore_target(tmp_path, monkeypatch):
-    from podcast_mcp.engines.bleed_gate import build_bleed_gate_plan
-    from test_bleed_attenuation import _configure, _talking_over
-
-    _configure(monkeypatch, tmp_path, bleed_handling="attenuate", bleed_attenuation_db=0.0)
-    project = _talking_over(tmp_path)
-    project.clips[0].off_speaker_mute_regions = [ClipOffSpeakerMuteRegion(start_s=3, end_s=5)]
-    ws = ProjectWorkspace.open(save_project(project))
-    plan = build_bleed_gate_plan(ws.project, "host", defaults=load_defaults())
-    assert plan.attenuation_spans and plan.floor_gain == 1.0
-    inspection = inspect_clip_bleed(ws, "clip-host", track_id="host")
-    assert inspection.plan_state == "ready"
-    assert [region.kind for region in inspection.regions] == ["bleed_mute:off_speaker"]
-    assert inspection.regions[0].target is not None
-
-
-@pytest.mark.parametrize(
-    "plan",
-    [
-        BleedGatePlan(),
-        BleedGatePlan(attenuation_spans=((11, 15),), reasons=("unavailable_peer_source",)),
-    ],
-)
-def test_authored_targets_do_not_depend_on_late_plan_evidence(workspace, monkeypatch, plan):
-    workspace.project.clips[0].off_speaker_mute_regions = [
-        ClipOffSpeakerMuteRegion(start_s=3, end_s=7)
-    ]
-    workspace.save()
-    monkeypatch.setattr(
-        "podcast_mcp.services.document.bleed_inspection.build_bleed_gate_plan",
-        lambda *_, **_kw: plan,
-    )
-    inspection = inspect_clip_bleed(workspace, "selected", track_id="host")
-    authored = [r for r in inspection.regions if r.kind == "bleed_mute:off_speaker"]
-    assert len(authored) == 1 and authored[0].target is not None
-    assert all(r.target is None for r in inspection.regions if r.kind == "late_gate")
-    restore_clip_bleed(workspace, authored[0].target)
-
-
-def test_valid_empty_plan_and_ordinary_masks_do_not_invent_automatic_regions(
-    workspace, monkeypatch
-):
+def test_valid_empty_plan_and_ordinary_masks_do_not_invent_automatic_regions(workspace):
     from podcast_mcp.models import ClipMuteRegion, Transcript, TranscriptWord
 
-    monkeypatch.setattr(
-        "podcast_mcp.services.document.bleed_inspection.build_bleed_gate_plan",
-        lambda *_, **_kw: BleedGatePlan(),
-    )
+    workspace.project.tracks[0].debleed.spans = []
     workspace.project.clips[0].mute_regions = [
         ClipMuteRegion(start_s=3, end_s=6),
         ClipMuteRegion(start_s=6, end_s=7, gain_db=-6),
@@ -235,13 +154,9 @@ def test_saved_choices_partition_rows_and_each_target_names_its_own_fragment(wor
     [
         "geometry",
         "source",
-        "gate_disabled",
-        "automatic_mask",
-        "scope",
+        "debleed_disabled",
         "other_choice",
         "history",
-        "peer",
-        "policy",
         "plan",
         "content",
         "atomic_content",
@@ -258,38 +173,18 @@ def test_changed_inputs_refuse_before_any_mutation(workspace, monkeypatch, chang
     elif change == "source":
         workspace.project.sources.append(SourceRecording(id="secondary", path="host.wav"))
         workspace.project.clips[0].source_id = "secondary"
-    elif change == "gate_disabled":
-        workspace.project.tracks[0].transcript_gate = False
-    elif change == "automatic_mask":
-        workspace.project.clips[0].off_speaker_mute_regions = [
-            ClipOffSpeakerMuteRegion(start_s=3, end_s=4)
-        ]
-    elif change == "scope":
-        workspace.project.tracks[0].transcript_gate_scope = [
-            TranscriptGateScope(start_s=3, end_s=5)
-        ]
+    elif change == "debleed_disabled":
+        workspace.project.tracks[0].debleed_disabled = True
     elif change == "other_choice":
         workspace.project.clips[1].bleed_restore = ClipBleedRestore(
             source_sha256=target.source_sha256, regions=[SourceSpan(start_s=3, end_s=4)]
         )
     elif change == "history":
         workspace.record_snapshot("external history", force=True)
-    elif change == "peer":
-        workspace.project.tracks[1].timeline_empty = True
-    elif change == "policy":
-        import podcast_mcp.services.document.bleed_inspection as service
-
-        original = service.bleed_gate_payload
-        monkeypatch.setattr(
-            service,
-            "bleed_gate_payload",
-            lambda *args, **_kw: {**original(*args, **_kw), "policy": {"changed": True}},
-        )
     elif change == "plan":
-        monkeypatch.setattr(
-            "podcast_mcp.services.document.bleed_inspection.build_bleed_gate_plan",
-            lambda *_, **_kw: BleedGatePlan(attenuation_spans=((11, 14),)),
-        )
+        workspace.project.tracks[0].debleed.spans = [
+            DebleedSpan(start_s=3.0, end_s=6.0, depth_db=14.0)
+        ]
     else:
         path = workspace.path.parent / "host.wav"
         previous = path.stat()
@@ -350,18 +245,12 @@ def test_external_commit_is_adopted_before_history_validation(workspace, monkeyp
     assert workspace.path.read_bytes() == before
 
 
-def test_implicit_inspection_is_read_only_and_restore_materializes_selected_lane_once(
-    workspace, monkeypatch
-):
+def test_implicit_inspection_is_read_only_and_restore_materializes_selected_lane_once(workspace):
     workspace.project.clips = []
     workspace.project.tracks.append(
         Track(id="peer", label="Peer", media=MediaAsset(path="host.wav", duration_sec=10))
     )
     workspace.save()
-    monkeypatch.setattr(
-        "podcast_mcp.services.document.bleed_inspection.build_bleed_gate_plan",
-        lambda *_, **_kw: BleedGatePlan(attenuation_spans=((1, 5),)),
-    )
     before = workspace.path.read_bytes()
     inspection = inspect_clip_bleed(workspace, "clip_host_full", track_id="host")
     assert workspace.project.clips == [] and workspace.path.read_bytes() == before
@@ -381,6 +270,8 @@ def test_changed_content_deactivates_choices_and_explicit_new_target_binds_new_b
     restore_clip_bleed(workspace, target)
     path = workspace.path.parent / "host.wav"
     path.write_bytes(path.read_bytes()[:-2] + b"\x02\x00")
+    workspace.project.tracks[0].debleed.source_sha256 = sha256_file(path)
+    workspace.save()
     inspection = inspect_clip_bleed(workspace, "selected", track_id="host")
     assert inspection.restore_state == "changed_content"
     assert inspection.regions[0].restore_state == "available"
@@ -402,8 +293,7 @@ def test_missing_recording_leaves_saved_intent_unverified_and_issues_no_targets(
     assert all(region.target is None for region in inspection.regions)
 
 
-@pytest.mark.parametrize("during", ["hash", "plan"])
-def test_media_replaced_during_inspection_is_refused(workspace, monkeypatch, during):
+def test_media_replaced_during_inspection_is_refused(workspace, monkeypatch):
     import podcast_mcp.services.document.bleed_inspection as service
 
     path = workspace.path.parent / "host.wav"
@@ -413,22 +303,14 @@ def test_media_replaced_during_inspection_is_refused(workspace, monkeypatch, dur
         replacement.write_bytes(path.read_bytes())
         replacement.replace(path)
 
-    if during == "hash":
-        original = service.sha256_file
+    original = service.sha256_file
 
-        def changed_hash(path):
-            digest = original(path)
-            replace()
-            return digest
+    def changed_hash(target_path):
+        digest = original(target_path)
+        replace()
+        return digest
 
-        monkeypatch.setattr(service, "sha256_file", changed_hash)
-    else:
-
-        def changed_plan(*_args, **_kw):
-            replace()
-            return BleedGatePlan(attenuation_spans=((11, 15),))
-
-        monkeypatch.setattr(service, "build_bleed_gate_plan", changed_plan)
+    monkeypatch.setattr(service, "sha256_file", changed_hash)
     before = workspace.path.read_bytes()
     with pytest.raises(BleedRestoreChangedError):
         inspect_clip_bleed(workspace, "selected", track_id="host")
@@ -458,10 +340,6 @@ def test_restore_changes_only_selected_choice_and_preserves_metadata_through_rel
         )
     ]
     workspace.project.clips[0].mute_regions = [ClipMuteRegion(start_s=3, end_s=5)]
-    workspace.project.clips[0].off_speaker_mute_regions = [
-        ClipOffSpeakerMuteRegion(start_s=3, end_s=6)
-    ]
-    workspace.project.tracks[0].transcript_gate_scope = [TranscriptGateScope(start_s=3, end_s=7)]
     workspace.save()
     before = workspace.project.model_copy(deep=True)
     target = inspect_clip_bleed(workspace, "selected", track_id="host").regions[0].target
@@ -520,11 +398,7 @@ def test_ordinary_project_projection_does_not_inspect_or_hash_recordings(workspa
         pytest.fail("ordinary projection performed acoustic inspection")
 
     monkeypatch.setattr("podcast_mcp.services.document.bleed_inspection.sha256_file", forbidden)
-    monkeypatch.setattr(
-        "podcast_mcp.services.document.bleed_inspection.build_bleed_gate_plan", forbidden
-    )
     monkeypatch.setattr("podcast_mcp.util.hashing.sha256_file", forbidden)
-    monkeypatch.setattr("podcast_mcp.engines.bleed_gate.build_bleed_gate_plan", forbidden)
     from podcast_mcp.util.registry_privacy_error import RegistryPrivacyError
 
     try:
@@ -542,7 +416,6 @@ def test_clips_projection_does_not_inspect_or_hash_recordings(workspace, monkeyp
 
     monkeypatch.setattr("podcast_mcp.services.document.bleed_inspection.sha256_file", forbidden)
     monkeypatch.setattr("podcast_mcp.util.hashing.sha256_file", forbidden)
-    monkeypatch.setattr("podcast_mcp.engines.bleed_gate.build_bleed_gate_plan", forbidden)
     result = list_clips(workspace.project, secret=b"disposable-test-key")
     assert result["clip_count"] == 2
 
@@ -556,14 +429,15 @@ def test_secondary_recording_and_moved_duplicate_use_the_selected_bytes(workspac
     workspace.project.clips[0].source_id = "secondary"
     workspace.project.clips[1].timeline_start = 11
     workspace.save()
-    selected = inspect_clip_bleed(workspace, "selected", track_id="host").regions[0]
+    secondary_insp = inspect_clip_bleed(workspace, "selected", track_id="host")
+    assert secondary_insp.plan_state == "disabled"
+    assert secondary_insp.regions == []
     other = inspect_clip_bleed(workspace, "other", track_id="host").regions[0]
-    assert selected.target.source_sha256 == sha256_file(path)
-    assert other.target.source_sha256 != selected.target.source_sha256
-    assert (selected.source.start_s, selected.source.end_s) == (3, 7)
-    assert (other.source.start_s, other.source.end_s) == (2, 6)
-    restore_clip_bleed(workspace, selected.target)
-    assert workspace.project.clips[1].bleed_restore is None
+    assert other.target.source_sha256 == sha256_file(workspace.path.parent / "host.wav")
+    assert other.target.source_sha256 != sha256_file(path)
+    assert (other.source.start_s, other.source.end_s) == (3, 7)
+    restore_clip_bleed(workspace, other.target)
+    assert workspace.project.clips[0].bleed_restore is None
 
 
 def test_artifact_freshness_is_independent_from_plan_and_saved_choice(workspace):

@@ -556,21 +556,6 @@ def test_a_track_scoped_map_is_never_shared(tmp_path: Path, builds: list) -> Non
     assert builds == ["host", "host"]
 
 
-def test_a_transcript_gated_project_is_never_shared(tmp_path: Path, builds: list) -> None:
-    project = _echo_stem_project(tmp_path)
-    track = project.track_by_id("host")
-    assert track is not None
-    track.transcript_gate = True
-
-    with audibility_run_scope():
-        caches = build_reconciliation_caches(project, defaults=DEFAULTS)
-        assert caches.audio_identity is None
-        _map(project)
-        _map(project)
-
-    assert builds == [None, None]
-
-
 def test_consumers_cannot_change_what_the_run_keeps(tmp_path: Path, builds: list) -> None:
     project = _echo_stem_project(tmp_path)
 

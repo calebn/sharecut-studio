@@ -639,8 +639,9 @@ def test_a_record_that_is_read_is_the_newest_and_outlives_an_unread_one(
 # #5500: strict mypy annotations in EVIDENCE_MODULES preserve identical evaluated samples.
 # #4461: windowed_recording_rms_cache in windowed_rms is an additive held-source helper unused
 # by track_evidence; recorded track-evidence samples and keys are unchanged.
-EVIDENCE_CODE_PIN = "51bc1142c08893f9"
-EVIDENCE_RECORD_REV_PIN = 2
+# #5631: replaced legacy off-speaker transcript bleed gate with pre-compression debleed.
+EVIDENCE_CODE_PIN = "55b5fb8ab8b8aa6c"
+EVIDENCE_RECORD_REV_PIN = 3
 
 
 def _normalised(text: str) -> str:
@@ -665,6 +666,7 @@ EVIDENCE_MODULES = (
 # Modules a build runs that decide the tree, which is part of the key, or are the record itself.
 TREE_AND_CONFIG_MODULES = (
     "clips_ops.py",
+    "debleed_pipeline.py",
     "evidence_records.py",
     "gate_fill.py",
     "models/whisper.py",

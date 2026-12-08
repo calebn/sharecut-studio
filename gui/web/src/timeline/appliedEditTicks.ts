@@ -202,6 +202,7 @@ export function recordAnchors(
       // Recorded by clip id with no source clocks: no tick, and no list shows it since #2293.
       return { kind: "seam", anchors: [] };
     case "balance_levels":
+    case "debleed_tracks":
     case "extract_room_tone_beds":
     case "fill_gate_holes":
       // Track-wide pipeline auto-edits have no point seam tick.

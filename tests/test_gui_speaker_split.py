@@ -113,7 +113,7 @@ def test_the_project_view_marks_the_lanes_of_a_split(room: Path) -> None:
 def test_the_split_duration_follows_current_clip_geometry(room: Path) -> None:
     from podcast_mcp.edits.speaker_split import LaneSpanMove, move_lane_span
     from podcast_mcp.gui.assembler import dump_project_projection
-    from podcast_mcp.models import ClipBleedRestore, ClipMuteRegion, ClipOffSpeakerMuteRegion
+    from podcast_mcp.models import ClipBleedRestore, ClipMuteRegion
     from podcast_mcp.models.clip_timing import ClipTiming, TimingStep
     from podcast_mcp.models.episode import SourceSpan
     from podcast_mcp.services.document_sync import ViewProjection
@@ -130,7 +130,6 @@ def test_the_split_duration_follows_current_clip_geometry(room: Path) -> None:
     second.timeline_start = 8.0
     second.timing = ClipTiming(steps=[TimingStep(at=6.0, delta_sec=1.0)])
     second.mute_regions.append(ClipMuteRegion(start_s=7.0, end_s=8.0, gain_db=-12.0))
-    second.off_speaker_mute_regions = [ClipOffSpeakerMuteRegion(start_s=8.0, end_s=10.0)]
     second.bleed_restore = ClipBleedRestore(
         source_sha256=sha256_file(project.workspace_path() / "raw" / "room.wav"),
         regions=[SourceSpan(start_s=9.0, end_s=10.0)],
@@ -150,7 +149,7 @@ def test_the_split_duration_follows_current_clip_geometry(room: Path) -> None:
     first.mute_regions = [ClipMuteRegion(start_s=0.0, end_s=10.0)]
 
     view = dump_project_projection(ws, projection=ViewProjection.CLIPS)
-    assert [t.get("speaker_audio_sec") for t in view["tracks"]] == pytest.approx([0.0, 13.98])
+    assert [t.get("speaker_audio_sec") for t in view["tracks"]] == pytest.approx([0.0, 15.98])
 
     project.tracks[1].media = MediaAsset(path="raw/replacement.wav", duration_sec=7.0)
     replaced = dump_project_projection(ws, projection=ViewProjection.TRACKS)["tracks"][1]

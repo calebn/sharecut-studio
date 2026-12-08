@@ -1406,73 +1406,42 @@ def edit_suppress_bleed_cmd(
     typer.echo(json.dumps(result, indent=2))
 
 
-@edit_app.command("apply-bleed-mute")
-def edit_apply_bleed_mute_cmd(
+@edit_app.command("debleed")
+def edit_debleed_cmd(
     project: Path = typer.Option(..., "--project"),
-    track: str | None = typer.Option(None, "--track"),
-    speaker: str | None = typer.Option(None, "--speaker"),
-    start: float | None = typer.Option(None, "--start"),
-    end: float | None = typer.Option(None, "--end"),
-    align_retained_bleed: bool = typer.Option(
-        True, "--align-retained-bleed/--no-align-retained-bleed"
-    ),
-    override_placement_lock: bool = typer.Option(False, "--override-placement-lock"),
-    dry_run: bool = typer.Option(
-        False,
-        "--dry-run",
-        help="Preview gate spans without rewriting stems",
+    force: bool = typer.Option(
+        False, "--force", help="Recompute de-bleed WAVs even when inputs are unchanged"
     ),
 ) -> None:
+    """Run pre-compression multitrack acoustic de-bleed across dialogue tracks."""
     ws = ProjectWorkspace.open(project)
-    params: dict[str, Any] = {
-        "track_id": track,
-        "speaker": speaker,
-        "start_sec": start,
-        "end_sec": end,
-        "align_retained_bleed": align_retained_bleed,
-        "override_placement_lock": override_placement_lock,
-    }
-    result: Mapping[str, Any]
-    if dry_run:
-        result = AnalysisService(ws).preview_bleed_mute(**params, progress=get_progress())
-    else:
-        result = run_audio_edit(
-            ws,
-            "apply_bleed_mute",
-            params,
-            lock_timeout=RENDER_LOCK_TIMEOUT_SEC,
-            progress=get_progress(),
-        )
+    result = run_audio_edit(
+        ws,
+        "debleed_tracks",
+        {"force": force},
+        lock_timeout=RENDER_LOCK_TIMEOUT_SEC,
+        progress=get_progress(),
+    )
     typer.echo(json.dumps(result, indent=2))
 
 
-@edit_app.command("mute-off-speaker")
-def edit_mute_off_speaker_cmd(
+@edit_app.command("set-debleed")
+def edit_set_debleed_cmd(
     project: Path = typer.Option(..., "--project"),
     track: str | None = typer.Option(None, "--track"),
     speaker: str | None = typer.Option(None, "--speaker"),
-    dry_run: bool = typer.Option(
-        False,
-        "--dry-run",
-        help="List the stretches without muting them",
+    enabled: bool = typer.Option(
+        True, "--enabled/--disabled", help="Enable or bypass pre-compression de-bleed on this track"
     ),
 ) -> None:
-    """Mute a track wherever another speaker talks and its own speaker does not."""
+    """Enable or bypass pre-compression acoustic de-bleed on a dialogue track."""
     ws = ProjectWorkspace.open(project)
-    params: dict[str, Any] = {"track_id": track, "speaker": speaker}
-    result: Mapping[str, Any]
-    if dry_run:
-        result = dict(
-            AnalysisService(ws).preview_off_speaker_mute(**params, progress=get_progress())
-        )
-    else:
-        result = run_audio_edit(
-            ws,
-            "mute_off_speaker",
-            params,
-            lock_timeout=RENDER_LOCK_TIMEOUT_SEC,
-            progress=get_progress(),
-        )
+    result = run_audio_edit(
+        ws,
+        "set_track_debleed",
+        {"track_id": track, "speaker": speaker, "enabled": enabled},
+        lock_timeout=RENDER_LOCK_TIMEOUT_SEC,
+    )
     typer.echo(json.dumps(result, indent=2))
 
 
@@ -1495,60 +1464,3 @@ def edit_overlap_duplicates_cmd(
             indent=2,
         )
     )
-
-
-@edit_app.command("align-retained-bleed")
-def edit_align_retained_bleed_cmd(
-    project: Path = typer.Option(..., "--project"),
-    track: str | None = typer.Option(None, "--track"),
-    start: float | None = typer.Option(None, "--start"),
-    end: float | None = typer.Option(None, "--end"),
-    dry_run: bool = typer.Option(False, "--dry-run"),
-    override_placement_lock: bool = typer.Option(False, "--override-placement-lock"),
-) -> None:
-    """Align supported complete phrases only where uncertain bleed remains."""
-    ws = ProjectWorkspace.open(project)
-    params: dict[str, Any] = {
-        "track_id": track,
-        "start_sec": start,
-        "end_sec": end,
-        "override_placement_lock": override_placement_lock,
-    }
-    result: Mapping[str, Any]
-    if dry_run:
-        result = AnalysisService(ws).preview_retained_bleed_alignment(**params).model_dump()
-    else:
-        result = run_audio_edit(
-            ws, "align_retained_bleed", params, lock_timeout=RENDER_LOCK_TIMEOUT_SEC
-        )
-    typer.echo(json.dumps(result, indent=2))
-
-
-@edit_app.command("bleed-alignment-choice")
-def edit_bleed_alignment_choice_cmd(
-    project: Path = typer.Option(..., "--project"),
-    decision: str = typer.Option(..., "--decision"),
-    mode: str = typer.Option(..., "--mode", help="auto, manual, or declined"),
-    track: str | None = typer.Option(None, "--track"),
-    start: float | None = typer.Option(None, "--start"),
-    end: float | None = typer.Option(None, "--end"),
-    override_placement_lock: bool = typer.Option(False, "--override-placement-lock"),
-) -> None:
-    """Save or reset a source-scoped timing choice, including a preview proposal."""
-    if mode not in ("auto", "manual", "declined"):
-        raise typer.BadParameter("mode must be auto, manual, or declined", param_hint="--mode")
-
-    reply = document_sync.submit_host_document_command(
-        project,
-        "SetBleedAlignmentMode",
-        {
-            "decision_id": decision,
-            "mode": mode,
-            "track_id": track,
-            "start_sec": start,
-            "end_sec": end,
-            "override_placement_lock": override_placement_lock,
-        },
-        client_id="cli:host",
-    )
-    typer.echo(json.dumps(document_sync.host_command_result(reply), indent=2))

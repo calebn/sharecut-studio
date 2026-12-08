@@ -101,11 +101,6 @@ from podcast_mcp.engines.clips_ops import (
 )
 from podcast_mcp.engines.ffmpeg import LateMpegAudioError
 from podcast_mcp.engines.mute_regions import add_source_mute, range_mute_regions, spans_touch
-from podcast_mcp.engines.off_speaker_regions import (
-    MuteOwnership,
-    add_off_speaker_mute,
-    off_speaker_source_regions,
-)
 from podcast_mcp.engines.pcm_cache import TrackRmsCacheSet
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.timeline_render import timeline_duration_sec
@@ -117,7 +112,6 @@ from podcast_mcp.models import (
     Clip,
     ClipJoinMode,
     ClipMuteRegion,
-    ClipOffSpeakerMuteRegion,
     CutIntent,
     CutSpeech,
     EditDecision,
@@ -1843,14 +1837,12 @@ def apply_auto_edits(project: EpisodeProject, defaults: EffectiveConfig) -> int:
     )
 
 
-def _touches_region(
-    regions: Sequence[ClipMuteRegion | ClipOffSpeakerMuteRegion], start: float, end: float
-) -> bool:
+def _touches_region(regions: Sequence[ClipMuteRegion], start: float, end: float) -> bool:
     """True when a region overlaps or abuts ``[start, end)``, so a restore could not be exact."""
     return any(spans_touch(r.start_s, r.end_s, start, end) for r in regions)
 
 
-_PriorMute = tuple[str, Sequence[ClipMuteRegion | ClipOffSpeakerMuteRegion]]
+_PriorMute = tuple[str, Sequence[ClipMuteRegion]]
 
 
 def _same_source_neighbour_holds(
@@ -1872,7 +1864,6 @@ def _range_candidate(
     edits: list[EditDecision],
     *,
     application_intent: CutIntent = CutIntent.PROGRAMMATIC,
-    mute_ownership: MuteOwnership = MuteOwnership.ORDINARY,
     defaults: EffectiveConfig,
 ) -> EpisodeProject:
     published = project
@@ -1889,14 +1880,12 @@ def _range_candidate(
             timeline_duration_sec(project),
             max(c.timeline_end for _edit, target in plans for c in target.clips),
         )
-    off_speaker = mute_ownership is MuteOwnership.OFF_SPEAKER
     prior_mutes: dict[tuple[str, str | None], list[_PriorMute]] = {}
     if any(edit.type == EditDecisionType.MUTE for edit, _target in plans):
         for other in published.clips:
-            regions = other.off_speaker_mute_regions if off_speaker else other.mute_regions
-            if regions:
+            if other.mute_regions:
                 prior_mutes.setdefault((other.track_id, other.source_id), []).append(
-                    (other.id, regions)
+                    (other.id, other.mute_regions)
                 )
     operations: dict[str, list[tuple[str, EditDecisionType, RangeInterval]]] = {}
     # An edit whose write Restore could not take back exactly stays a history-only record.
@@ -1926,36 +1915,21 @@ def _range_candidate(
                 continue
             clip = original.model_copy(deep=True)
             cuts: list[tuple[float, float]] = []
-            regions_before_edit: dict[
-                str, tuple[list[ClipMuteRegion], list[ClipOffSpeakerMuteRegion]]
-            ] = {}
+            regions_before_edit: dict[str, list[ClipMuteRegion]] = {}
             for edit_id, action, interval in actions:
                 a = max(interval.start, clip.timeline_start)
                 b = min(interval.end, clip.timeline_end)
                 if b <= a:
                     continue
                 if action == EditDecisionType.MUTE:
-                    mute_regions: Sequence[ClipMuteRegion | ClipOffSpeakerMuteRegion]
-                    if off_speaker:
-                        mute_regions = off_speaker_source_regions(clip, a, b)
-                    else:
-                        mute_regions = range_mute_regions(
-                            clip, a, b, ClipMuteRegion, clip.mute_regions
-                        )
+                    mute_regions = range_mute_regions(clip, a, b, ClipMuteRegion, clip.mute_regions)
                     for mute_region in mute_regions:
                         start_s, end_s = mute_region.start_s, mute_region.end_s
-                        ordinary_before, off_speaker_before = regions_before_edit.setdefault(
+                        same_list_before = regions_before_edit.setdefault(
                             edit_id,
-                            (list(clip.mute_regions), list(clip.off_speaker_mute_regions)),
+                            list(clip.mute_regions),
                         )
-                        if isinstance(mute_region, ClipOffSpeakerMuteRegion):
-                            wrote = add_off_speaker_mute(clip, mute_region)
-                            same_list_before: Sequence[
-                                ClipMuteRegion | ClipOffSpeakerMuteRegion
-                            ] = off_speaker_before
-                        else:
-                            wrote = add_source_mute(clip, mute_region)
-                            same_list_before = ordinary_before
+                        wrote = add_source_mute(clip, mute_region)
                         exact = (
                             wrote
                             and not _touches_region(same_list_before, start_s, end_s)
@@ -1973,7 +1947,7 @@ def _range_candidate(
                                     clip.id,
                                     clip.track_id,
                                     clip.source_id,
-                                    off_speaker,
+                                    False,
                                     start_s,
                                     end_s,
                                 )
@@ -2048,12 +2022,6 @@ def _range_candidate(
                     if edit.id in history_only_writes
                     else {}
                 ),
-                **(
-                    {"mute_ownership": MuteOwnership.OFF_SPEAKER.value}
-                    if edit.type == EditDecisionType.MUTE
-                    and mute_ownership is MuteOwnership.OFF_SPEAKER
-                    else {}
-                ),
             },
         )
 
@@ -2084,14 +2052,12 @@ def apply_ranges(
     edits: list[EditDecision],
     *,
     application_intent: CutIntent = CutIntent.PROGRAMMATIC,
-    mute_ownership: MuteOwnership = MuteOwnership.ORDINARY,
     defaults: EffectiveConfig,
 ) -> None:
     candidate = _range_candidate(
         project,
         edits,
         application_intent=application_intent,
-        mute_ownership=mute_ownership,
         defaults=defaults,
     )
     project_merge.adopt_project_state(project, candidate)

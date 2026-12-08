@@ -69,9 +69,6 @@ from podcast_mcp.engines.mute_regions import (
     IgnoredWordRegions,
     mute_regions_overlapping,
     mute_regions_payload,
-)
-from podcast_mcp.engines.off_speaker_regions import (
-    nonempty_off_speaker_regions_payload,
     nonlinear_fade_curves_payload,
     nonzero_gain_payload,
 )
@@ -108,7 +105,6 @@ from podcast_mcp.models import (
     ClipBleedRestore,
     ClipJoinMode,
     ClipMuteRegion,
-    ClipOffSpeakerMuteRegion,
     CutSpeech,
     EditMode,
     EpisodeProject,
@@ -860,7 +856,6 @@ def copy_segment(
             **nonlinear_fade_curves_payload(clip),
             "join_in_mode": clip.join_in_mode.value,
             "mute_regions": mute_regions_payload(clip.mute_regions),
-            **nonempty_off_speaker_regions_payload(clip),
             **(
                 {"bleed_restore": clip.bleed_restore.model_dump(mode="json")}
                 if clip.bleed_restore is not None
@@ -981,10 +976,6 @@ def _clips_from_paste(
                     continue
 
         try:
-            automatic = [
-                ClipOffSpeakerMuteRegion.model_validate(item)
-                for item in raw.get("off_speaker_mute_regions", [])
-            ]
             restore = (
                 ClipBleedRestore.model_validate(raw["bleed_restore"])
                 if raw.get("bleed_restore") is not None
@@ -1009,7 +1000,6 @@ def _clips_from_paste(
                 gain_db=_pasted_gain_db(raw.get("gain_db")),
                 join_in_mode=join_mode,
                 mute_regions=mute_regions_overlapping(parsed_mutes, src_start, src_end),
-                off_speaker_mute_regions=automatic,
                 bleed_restore=restore,
             )
         )
@@ -1439,7 +1429,6 @@ def list_clips(
                 "mute_regions": mute_regions_payload(c.mute_regions),
                 # Transcript-ignored words render as mutes without being stored on the clip.
                 **({"ignored_word_regions": mute_regions_payload(ignored)} if ignored else {}),
-                **nonempty_off_speaker_regions_payload(c),
                 "clipping_regions": clip_clipping_payload(src, c.source_start, c.source_end),
                 "clipping_truncated": clip_clipping_truncated(src, c.source_end),
                 **timed,

@@ -75,9 +75,9 @@ Bleed mute uses enrolled profiles to keep owner speech open across short inter-w
 
 ## Same-room workflow
 
-1. `podcast speaker enroll` (segment enroll from clean owner spans when possible)
-2. `podcast speaker gate-track --dry-run` then `--apply`
-3. `podcast edit apply-bleed-mute` — gate stems to non-suppressed intervals
+1. `podcast edit debleed` — run pre-compression multitrack acoustic de-bleed on aligned dialogue tracks
+2. `podcast speaker enroll` (segment enroll from clean owner spans when possible)
+3. `podcast speaker gate-track --dry-run` then `--apply`
 4. Solo-audition with `play --source processed:TRACK`
 
 ## MCP

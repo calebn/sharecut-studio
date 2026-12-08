@@ -104,8 +104,8 @@ def seeded_project(tmp_path: Path) -> str:
 @pytest.mark.parametrize(
     ("registrar", "expected_count"),
     [
-        (transcript_tools.register, 35),
-        (timeline_tools.register, 46),
+        (transcript_tools.register, 32),
+        (timeline_tools.register, 45),
     ],
 )
 def test_no_registered_transcript_or_timeline_tool_uses_notify_after_mutation(

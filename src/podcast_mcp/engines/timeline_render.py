@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,7 +14,7 @@ from podcast_mcp.config.defaults import (
     EffectiveConfig,
     join_micro_fade_ms,
 )
-from podcast_mcp.engines import room_tone
+from podcast_mcp.engines import debleed_pipeline, room_tone
 from podcast_mcp.engines.audio import (
     At,
     Audio,
@@ -24,21 +23,14 @@ from podcast_mcp.engines.audio import (
     FrameTransform,
     MaskAudio,
     MixAudio,
-    OffSpeakerAudio,
-    RenderClock,
     RequestedExtent,
     SequenceAudio,
     SourceAudio,
-    SourceMuteEnvelope,
     StoredFillFades,
     delay_frames,
     duration,
     fade_duration,
-    postorder,
-    rendered_sources,
-    sources,
 )
-from podcast_mcp.engines.bleed_restore import RestoreSupport, active_restore_regions
 from podcast_mcp.engines.clips_ops import (
     JOIN_GAP_TOLERANCE_SEC,
     MuteIndex,
@@ -56,21 +48,15 @@ from podcast_mcp.engines.mute_regions import (
     room_tone_fills_for_source_window,
 )
 from podcast_mcp.engines.ranges import SPAN_EPS_S
-from podcast_mcp.engines.render_clock import read_render_clock
 from podcast_mcp.engines.room_tone_tiles import Tile, tile_at, tile_span
 from podcast_mcp.engines.session_timeline import clip_timeline_overlap_to_source
 from podcast_mcp.engines.timed_pieces import TimingHole, expand_timed_pieces
 from podcast_mcp.models import Clip, ClipJoinMode, EpisodeProject, FadeCurve, Track
-from podcast_mcp.util.batch_scope import batch_scope
 from podcast_mcp.util.coded_error import CodedValueError
-from podcast_mcp.util.media_identity import same_recording
 from podcast_mcp.util.process import run
 from podcast_mcp.util.workspace_paths import resolve_under_workspace
 
-if TYPE_CHECKING:
-    from podcast_mcp.engines.bleed_gate import BleedGatePlan
-
-RENDER_SEMANTICS_REV = 28
+RENDER_SEMANTICS_REV = 29
 WINDOW_RENDER_SEMANTICS_REV = 3
 _MAX_GRID_RATE = 192_000
 
@@ -90,12 +76,12 @@ def resolve_clip_audio_path(
 def _placement_source_path(
     project: EpisodeProject, track: Track, clip: Clip, paths: dict[str | None, Path]
 ) -> Path:
-    """Resolve this source once within the caller's track placement pass."""
-    path = paths.get(clip.source_id)
-    if path is None:
-        path = resolve_clip_audio_path(project, track, clip)
-        paths[clip.source_id] = path
-    return path
+    """Resolve effective pre-compression source (de-bled + restore bypass if active, else raw)."""
+    raw = paths.get(clip.source_id)
+    if raw is None:
+        raw = resolve_clip_audio_path(project, track, clip)
+        paths[clip.source_id] = raw
+    return debleed_pipeline.resolve_effective_source_path(project, track, clip, raw)
 
 
 def _source_audio_path(
@@ -394,8 +380,8 @@ def gate_fill_paths(project: EpisodeProject, track: Track, paths: list[Path]) ->
     fill = current_gate_fill_path(project, track)
     if fill is None or track.media is None:
         return [None] * len(paths)
-    primary = resolve_under_workspace(project, track.media.path).resolve()
-    return [fill if same_recording(path, primary) else None for path in paths]
+    match = debleed_pipeline.is_primary_or_debleed_path
+    return [fill if match(project, track, p) else None for p in paths]
 
 
 def timeline_duration_sec(project: EpisodeProject) -> float:
@@ -462,18 +448,9 @@ def _segment_fade_out(clip: Clip, nxt: Clip | None, *, last: bool, blended: bool
 
 
 def restore_applies(project: EpisodeProject, track: Track, *, gated: bool | None = None) -> bool:
-    """Whether the render adds a bleed-restore step after the track's tree.
-
-    ``gated`` overrides the track's transcript gate. Pass False to leave the gate off.
-    """
-    gated = track.transcript_gate if gated is None else gated
-    return any(
-        clip.track_id == track.id
-        and (gated or clip.off_speaker_mute_regions)
-        and clip.bleed_restore
-        and clip.bleed_restore.regions
-        for clip in project.clips
-    )
+    """Whether pre-compression de-bleed has active clip restore bypass regions."""
+    del gated
+    return debleed_pipeline.track_has_active_restore(project, track)
 
 
 def _restore_dependencies(
@@ -565,7 +542,7 @@ def unfiltered_audio_decline(project: EpisodeProject, track: Track) -> str | Non
     envelope = project.volume_envelope_for(track.id)
     if envelope and envelope.points:
         return "envelope"
-    if restore_applies(project, track, gated=False):
+    if restore_applies(project, track):
         return "bleed_restore"
     return None
 
@@ -954,25 +931,6 @@ def _stem_leaf_bounds(
     return clip.source_start - borrow_in, clip.source_end + borrow_out
 
 
-def _apply_off_speaker_mutes(
-    body: Audio,
-    leaf: SourceAudio,
-    clip: Clip,
-    bypass_regions: dict[str, tuple[tuple[float, float], ...]] | None,
-) -> Audio:
-    if not clip.off_speaker_mute_regions:
-        return body
-    return OffSpeakerAudio(
-        body,
-        leaf,
-        tuple(
-            SourceMuteEnvelope(r.start_s, r.end_s, r.fade_out_ms / 1000, r.fade_in_ms / 1000)
-            for r in clip.off_speaker_mute_regions
-        ),
-        (bypass_regions or {}).get(clip.id, ()),
-    )
-
-
 def placed_track_audio(
     project: EpisodeProject,
     track: Track,
@@ -983,7 +941,6 @@ def placed_track_audio(
     removed_regions: dict[str, tuple[tuple[float, float], ...]] | None = None,
     mask_clocks: dict[tuple[str, int], tuple[BoundaryClock, int, int, tuple[FrameTransform, ...]]]
     | None = None,
-    bypass_regions: dict[str, tuple[tuple[float, float], ...]] | None = None,
     micro_fade_ms: int = DEFAULT_MICRO_FADE_MS,
 ) -> _PlacedTrack:
     """Build the exact source, envelope and placement graph without rendering or saving."""
@@ -1072,7 +1029,6 @@ def placed_track_audio(
             fill_paths=fill_paths,
         )
         body: Audio = MixAudio(At(0.0, leaf), tuple(tiles)) if tiles else leaf
-        body = _apply_off_speaker_mutes(body, leaf, clip, bypass_regions)
         if removed_regions and clip.id in removed_regions:
             windows = tuple(
                 (start, end)
@@ -1191,49 +1147,16 @@ def _render_placed_track(
         window=window,
         micro_fade_ms=shell_micro_fade_ms(sorted_clips, defaults),
     )
-    start, end = window or (0.0, timeline_duration_sec(project))
-    removed: dict[str, tuple[tuple[float, float], ...]] = {}
-    clips = {clip.id: clip for clip in sorted_clips}
-    if dependencies is not None:
-        with batch_scope():
-            for source in sources(placed.audio):
-                if source.is_fill or source.clip_id is None:
-                    continue
-                regions = active_restore_regions(clips[source.clip_id], source.path)
-                if any(lo < source.src_end and hi > source.src_start for lo, hi in regions):
-                    removed[source.clip_id] = regions
-        dependencies.validate(project, track.id, defaults=defaults)
 
-    from podcast_mcp.engines.transcript_gated_play import (
-        apply_bleed_gate_plan,
-        apply_restored_bleed_gate_plan,
-        apply_track_transcript_gate,
-        build_bleed_gate_plan,
-    )
-
-    automatic = bool(removed) and any(
-        clips[clip_id].off_speaker_mute_regions for clip_id in removed
-    )
-    if removed and track.transcript_gate:
-        plan = build_bleed_gate_plan(project, track.id, defaults=defaults)
-    elif automatic:
-        from podcast_mcp.engines.bleed_gate import BleedGatePlan
-
-        plan = BleedGatePlan()
-    else:
-        plan = None
-
-    def render(audio: Audio, target: Path, clock_path: Path | None = None) -> None:
+    def render(audio: Audio, target: Path) -> None:
         temporary = target.with_suffix(".render_tmp.wav") if staging_gain_db else target
         try:
-            options = {"clock_path": clock_path} if clock_path is not None else {}
             eng.render_timeline(
                 temporary,
                 audio,
                 af,
                 crossfade_curve=crossfade_curve,
                 requested_extent=placed.extent,
-                **options,
             )
             if staging_gain_db:
                 eng.apply_gain(temporary, target, staging_gain_db)
@@ -1241,188 +1164,18 @@ def _render_placed_track(
             if temporary != target:
                 temporary.unlink(missing_ok=True)
 
-    if dependencies is not None and plan is not None and (plan.attenuation_spans or automatic):
+    if dependencies is None:
+        render(placed.audio, output_path)
+    else:
         output_path.parent.mkdir(parents=True, exist_ok=True)
         with TemporaryDirectory(prefix=".bleed-restore-", dir=output_path.parent) as directory:
-            authored = Path(directory) / "authored.wav"
-            whole = Path(directory) / "whole.wav"
-            without = Path(directory) / "without.wav"
-            whole_clock_path = Path(directory) / "whole-clock.json"
-            without_clock_path = Path(directory) / "without-clock.json"
+            baseline = Path(directory) / "baseline.wav"
             dependencies.validate(project, track.id, defaults=defaults)
-            render(placed.audio, authored if automatic else whole, whole_clock_path)
-            if automatic:
-                dependencies.validate(project, track.id, defaults=defaults)
-                bypassed = placed_track_audio(
-                    project,
-                    track,
-                    sorted_clips,
-                    grid=grid,
-                    window=window,
-                    bypass_regions=removed,
-                    micro_fade_ms=shell_micro_fade_ms(sorted_clips, defaults),
-                )
-                bypass_clock_path = Path(directory) / "bypass-clock.json"
-                render(bypassed.audio, whole, bypass_clock_path)
-                if read_render_clock(bypass_clock_path) != read_render_clock(whole_clock_path):
-                    raise CodedValueError(
-                        "Bleed Restore automatic clocks differ", code="bleed_restore_clock_invalid"
-                    )
-            dependencies.validate(project, track.id, defaults=defaults)
-            clock = read_render_clock(whole_clock_path)
-            rendered = rendered_sources(placed.audio, clock)
-            supports: list[RestoreSupport] = []
-            primary = {}
-            for rendered_source in rendered:
-                if rendered_source.source.is_fill or rendered_source.source.clip_id not in removed:
-                    continue
-                primary[rendered_source.source.clip_id, rendered_source.source.piece] = (
-                    rendered_source
-                )
-                rate = rendered_source.source_sample_rate
-                for lo, hi in removed[rendered_source.source.clip_id]:
-                    if (
-                        lo >= rendered_source.source.src_end
-                        or hi <= rendered_source.source.src_start
-                    ):
-                        continue
-                    supports.append(
-                        RestoreSupport(
-                            saved_first_frame=math.ceil(lo * rate),
-                            saved_last_frame=math.ceil(hi * rate),
-                            active_first_frame=max(
-                                math.ceil(lo * rate), rendered_source.source_first_frame
-                            ),
-                            active_last_frame=min(
-                                math.ceil(hi * rate), rendered_source.source_last_frame
-                            ),
-                            source_first_frame=rendered_source.source_first_frame,
-                            source_rate=rate,
-                            placement_frame=rendered_source.frame(
-                                rendered_source.source_first_frame
-                            ),
-                            placement_rate=clock.nodes[-1].consumer.sample_rate,
-                            timeline_origin_sec=start,
-                            transforms=rendered_source.transforms,
-                        )
-                    )
-            output_rate = clock.output.sample_rate
-            late_affected = any(
-                max(
-                    s.output_frame(s.active_first_frame, output_rate),
-                    math.ceil(lo * output_rate),
-                    round(start * output_rate),
-                )
-                < min(
-                    s.output_frame(s.active_last_frame, output_rate),
-                    math.ceil(hi * output_rate),
-                    round(end * output_rate),
-                )
-                for s in supports
-                for lo, hi in plan.attenuation_spans
-            )
-            if late_affected:
-                node_indices = {id(node): i for i, node in enumerate(postorder(placed.audio))}
-                mask_clocks = {}
-                for key, body in placed.bodies:
-                    if key not in primary:
-                        continue
-                    body_index = node_indices[id(body)]
-                    body_nodes = [
-                        node for node in postorder(body) if not isinstance(node, MaskAudio)
-                    ]
-                    first_node = body_index + 1 - len(body_nodes)
-                    first_leaf = sum(
-                        isinstance(node, SourceAudio)
-                        for node in list(postorder(placed.audio))[:first_node]
-                    )
-                    count = len(sources(body))
-                    local_clock = RenderClock(
-                        clock.trims[first_leaf : first_leaf + count],
-                        clock.nodes[first_node : body_index + 1],
-                        clock.seek_us[first_leaf : first_leaf + count],
-                        clock.nodes[body_index].producer,
-                        tuple(
-                            (i - first_node, child, boundary)
-                            for i, child, boundary in clock.delays
-                            if first_node <= i <= body_index
-                        ),
-                    )
-                    local_primary = next(
-                        source
-                        for source in rendered_sources(body, local_clock)
-                        if not source.source.is_fill
-                    )
-                    mask_clocks[key] = (
-                        clock.nodes[body_index],
-                        primary[key].source_first_frame,
-                        primary[key].source_sample_rate,
-                        local_primary.transforms[:-1] if automatic else (),
-                    )
-                counterfactual = placed_track_audio(
-                    project,
-                    track,
-                    sorted_clips,
-                    grid=grid,
-                    window=window,
-                    removed_regions=removed,
-                    mask_clocks=mask_clocks,
-                    bypass_regions=removed if automatic else None,
-                    micro_fade_ms=shell_micro_fade_ms(sorted_clips, defaults),
-                )
-                render(counterfactual.audio, without, without_clock_path)
-                dependencies.validate(project, track.id, defaults=defaults)
-                if read_render_clock(without_clock_path) != clock:
-                    raise CodedValueError(
-                        "Bleed Restore render clocks differ", code="bleed_restore_clock_invalid"
-                    )
-            if late_affected or automatic:
-                apply_restored_bleed_gate_plan(
-                    whole,
-                    without if late_affected else None,
-                    plan,
-                    tuple(supports),
-                    timeline_start=start,
-                    timeline_end=end,
-                    authored_path=authored if automatic else None,
-                )
-            else:
-                apply_bleed_gate_plan(whole, plan, timeline_start=start, timeline_end=end)
+            render(placed.audio, baseline)
             from podcast_mcp.util.atomic_file import publish_completed_file
 
             dependencies.validate(project, track.id, defaults=defaults)
-            publish_completed_file(whole, output_path)
-    else:
-        if dependencies is None:
-            render(placed.audio, output_path)
-            if track.transcript_gate:
-                apply_track_transcript_gate(
-                    project,
-                    track.id,
-                    output_path,
-                    timeline_start=start,
-                    timeline_end=end,
-                    defaults=defaults,
-                )
-        else:
-            output_path.parent.mkdir(parents=True, exist_ok=True)
-            with TemporaryDirectory(prefix=".bleed-restore-", dir=output_path.parent) as directory:
-                baseline = Path(directory) / "baseline.wav"
-                dependencies.validate(project, track.id, defaults=defaults)
-                render(placed.audio, baseline)
-                if track.transcript_gate:
-                    apply_track_transcript_gate(
-                        project,
-                        track.id,
-                        baseline,
-                        timeline_start=start,
-                        timeline_end=end,
-                        defaults=defaults,
-                    )
-                from podcast_mcp.util.atomic_file import publish_completed_file
-
-                dependencies.validate(project, track.id, defaults=defaults)
-                publish_completed_file(baseline, output_path)
+            publish_completed_file(baseline, output_path)
     return grid
 
 
@@ -1438,7 +1191,6 @@ def source_fill_mix_filter(
 class SourceChainProcessing:
     recipe: str
     fill: Path | None
-    gate: BleedGatePlan
 
 
 def render_source_with_chain(
@@ -1451,16 +1203,17 @@ def render_source_with_chain(
     processing: SourceChainProcessing | None = None,
     defaults: EffectiveConfig,
 ) -> Path:
-    """Render FX + optional transcript gate on the full raw source (no timeline edits).
+    """Render FX on the full pre-compression source (de-bled if active, no timeline edits).
 
     Used for guest proxy media. Excludes envelope and gain - the client applies
     both (``gui/web/src/audio/gainCurve.ts``).
-    A selected recording retains the track's FX, source gate, and fill eligibility.
     """
+    _ = defaults
     if selected_source_path is not None:
-        stored_path = str(selected_source_path)
+        src = resolve_under_workspace(project, str(selected_source_path))
     elif track.media is not None:
-        stored_path = track.media.path
+        raw_src = resolve_under_workspace(project, track.media.path)
+        src = debleed_pipeline.resolve_effective_source_path(project, track, None, raw_src)
     else:
         raise CodedValueError(
             f"track {track.id} has no media. Add media to that track first.",
@@ -1468,7 +1221,6 @@ def render_source_with_chain(
         )
 
     eng = engine or FFmpegEngine()
-    src = resolve_under_workspace(project, stored_path)
     if not src.is_file():
         raise FileNotFoundError(f"source media missing for track {track.id}: {src}")
 
@@ -1483,25 +1235,6 @@ def render_source_with_chain(
         inputs = ["-i", str(src), "-i", str(fill), "-filter_complex", graph]
     cmd = [eng.ffmpeg, "-y", *inputs, "-acodec", "pcm_s16le", str(output_path)]
     run(cmd, check=True, capture_output=True)
-
-    probe = eng.probe(output_path)
-    if track.transcript_gate or processing is not None:
-        from podcast_mcp.engines.transcript_gated_play import (
-            apply_bleed_gate_plan,
-            build_bleed_gate_plan,
-        )
-
-        plan = (
-            build_bleed_gate_plan(project, track.id, source_clock=True, defaults=defaults)
-            if processing is None
-            else processing.gate
-        )
-        apply_bleed_gate_plan(
-            output_path,
-            plan,
-            timeline_start=0.0,
-            timeline_end=probe.duration_sec,
-        )
     return output_path
 
 

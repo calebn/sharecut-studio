@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from podcast_mcp.models import Clip, EpisodeProject, MediaAsset, Track, load_project, save_project
-from podcast_mcp.models.episode import ClipBleedRestore, ClipOffSpeakerMuteRegion, SourceSpan
+from podcast_mcp.models.episode import ClipBleedRestore, SourceSpan
 from podcast_mcp.models.project_format import apply_editable_snapshot, snapshot_editable_state
 from podcast_mcp.services.app import ProjectWorkspace
 
@@ -15,13 +15,8 @@ from podcast_mcp.services.app import ProjectWorkspace
     "automatic_fields",
     [
         {},
-        {"off_speaker_mute_regions": []},
         {"bleed_restore": None},
-        {"off_speaker_mute_regions": [], "bleed_restore": None},
         {
-            "off_speaker_mute_regions": [
-                {"start_s": 1.0, "end_s": 2.0, "fade_out_ms": 5, "fade_in_ms": 5}
-            ],
             "bleed_restore": {
                 "source_sha256": "a" * 64,
                 "regions": [{"start_s": 1.0, "end_s": 2.0}],
@@ -31,10 +26,7 @@ from podcast_mcp.services.app import ProjectWorkspace
 )
 def test_unrelated_save_and_history_keep_clip_field_presence(tmp_path: Path, automatic_fields):
     clip = Clip(id="clip", track_id="host", source_start=0, source_end=4, timeline_start=0)
-    original = (
-        clip.model_dump(mode="json", exclude={"off_speaker_mute_regions", "bleed_restore"})
-        | automatic_fields
-    )
+    original = clip.model_dump(mode="json", exclude={"bleed_restore"}) | automatic_fields
     project = EpisodeProject.create("before", str(tmp_path))
     project.clips = [Clip.model_validate(original)]
 
@@ -54,22 +46,15 @@ def test_in_place_automatic_mask_and_restore_survive_save_and_history(tmp_path: 
     project = EpisodeProject.create("automatic choices", str(tmp_path))
     clip = Clip(id="clip", track_id="host", source_start=0, source_end=4, timeline_start=0)
     project.clips = [clip]
-    clip.off_speaker_mute_regions.append(
-        ClipOffSpeakerMuteRegion(start_s=1, end_s=2, fade_out_ms=5, fade_in_ms=5)
-    )
     clip.bleed_restore = ClipBleedRestore(
         source_sha256="a" * 64, regions=[SourceSpan(start_s=1, end_s=2)]
     )
     path = save_project(project)
     saved = json.loads(path.read_text())["timeline"]["clips"][0]
-    assert saved["off_speaker_mute_regions"] == [
-        {"start_s": 1.0, "end_s": 2.0, "fade_out_ms": 5, "fade_in_ms": 5}
-    ]
     assert saved["bleed_restore"]["source_sha256"] == "a" * 64
     snapshot = snapshot_editable_state(project)
     loaded = load_project(path)
     apply_editable_snapshot(loaded, snapshot)
-    assert loaded.clips[0].off_speaker_mute_regions == clip.off_speaker_mute_regions
     assert loaded.clips[0].bleed_restore == clip.bleed_restore
 
 
@@ -81,14 +66,10 @@ def test_workspace_undo_and_redo_preserve_absence_and_automatic_choices(tmp_path
     ]
     path = save_project(project)
     original = json.loads(path.read_text())["timeline"]["clips"]
-    assert "off_speaker_mute_regions" not in original[0]
     assert "bleed_restore" not in original[0]
     workspace = ProjectWorkspace.open(path)
 
     def change_choice(current: EpisodeProject) -> None:
-        current.clips[0].off_speaker_mute_regions.append(
-            ClipOffSpeakerMuteRegion(start_s=1, end_s=2, fade_out_ms=5, fade_in_ms=5)
-        )
         current.clips[0].bleed_restore = ClipBleedRestore(
             source_sha256="a" * 64, regions=[SourceSpan(start_s=1, end_s=2)]
         )

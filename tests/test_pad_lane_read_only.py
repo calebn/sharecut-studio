@@ -31,7 +31,6 @@ from podcast_mcp.models import (
     Clip,
     ClipBleedRestore,
     ClipMuteRegion,
-    ClipOffSpeakerMuteRegion,
     EpisodeProject,
     MediaAsset,
     Track,
@@ -60,10 +59,6 @@ def _random_clip(rng: random.Random, tid: str, index: int, timeline: float) -> C
         ClipMuteRegion(start_s=source + a, end_s=source + a + rng.uniform(0.05, 0.4))
         for a in sorted(rng.uniform(0.0, max(length - 0.5, 0.1)) for _ in range(rng.randint(0, 3)))
     ]
-    off = [
-        ClipOffSpeakerMuteRegion(start_s=source + a, end_s=source + a + rng.uniform(0.05, 0.3))
-        for a in (rng.uniform(0.0, max(length - 0.4, 0.1)) for _ in range(rng.randint(0, 2)))
-    ]
     restore = (
         ClipBleedRestore(
             source_sha256="a" * 64,
@@ -81,7 +76,6 @@ def _random_clip(rng: random.Random, tid: str, index: int, timeline: float) -> C
         fade_in_ms=rng.choice((0, 10, 30)),
         fade_out_ms=rng.choice((0, 10, 30)),
         mute_regions=mutes,
-        off_speaker_mute_regions=off,
         bleed_restore=restore,
     )
 

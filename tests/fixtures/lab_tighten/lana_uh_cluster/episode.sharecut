@@ -1,5 +1,5 @@
 {
-  "version": "2.12",
+  "version": "2.13",
   "meta": {
     "name": "Lab tighten lana_uh_cluster",
     "workspace_dir": ".",
@@ -27,8 +27,6 @@
         "balance_basis": null,
         "fader_db": 0.0,
         "muted": false,
-        "transcript_gate": false,
-        "transcript_gate_scope": null,
         "proxy": null,
         "timeline_empty": false
       },
@@ -48,8 +46,6 @@
         "balance_basis": null,
         "fader_db": 0.0,
         "muted": false,
-        "transcript_gate": false,
-        "transcript_gate_scope": null,
         "proxy": null,
         "timeline_empty": false
       },
@@ -69,8 +65,6 @@
         "balance_basis": null,
         "fader_db": 0.0,
         "muted": false,
-        "transcript_gate": false,
-        "transcript_gate_scope": null,
         "proxy": null,
         "timeline_empty": false
       }
@@ -118,7 +112,6 @@
     "edit_decisions": [],
     "edit_log": [],
     "chapters": [],
-    "retained_bleed_alignments": [],
     "speaker_splits": []
   },
   "transcripts": {

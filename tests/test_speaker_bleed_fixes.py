@@ -9,7 +9,6 @@ from unittest.mock import patch
 import numpy as np
 import pytest
 
-from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.engines.speaker_id import (
     MockSpeakerBackend,
     SpeakerIdConfig,
@@ -454,76 +453,6 @@ def test_enroll_track_sets_audio_source_raw_and_invalidates_legacy_processed(
     )
     assert _profile_stem_status(proj, legacy_processed) == "stem_changed"
     assert _profile_stem_valid(proj, legacy_processed) is False
-
-
-def test_bleed_mute_does_not_depend_on_speaker_extension(tmp_path, sample_wav) -> None:
-    from podcast_mcp.edits.transcript_bleed_mute import apply_transcript_bleed_mute
-    from podcast_mcp.models import (
-        Clip,
-        EpisodeProject,
-        MediaAsset,
-        Track,
-        TrackRole,
-        Transcript,
-        TranscriptWord,
-        load_project,
-        save_project,
-    )
-
-    raw = tmp_path / "raw"
-    raw.mkdir()
-    (raw / "host.wav").write_bytes(sample_wav.read_bytes())
-    proj = EpisodeProject.create("mute_err", str(tmp_path))
-    proj.tracks = [
-        Track(
-            id="host",
-            label="Host",
-            role=TrackRole.DIALOGUE,
-            media=MediaAsset(path="raw/host.wav"),
-        )
-    ]
-    proj.clips = [
-        Clip(id="c1", track_id="host", source_start=0.0, source_end=2.0, timeline_start=0.0)
-    ]
-    proj.transcripts = [
-        Transcript(
-            track_id="host",
-            words=[TranscriptWord(text="hi", start=0.0, end=0.5, suppressed=False)],
-        )
-    ]
-    path = tmp_path / "episode.sharecut"
-    save_project(proj, path)
-    proj = load_project(path)
-    stems = proj.artifacts_dir() / "tracks"
-    stems.mkdir(parents=True)
-    (stems / "host.wav").write_bytes(sample_wav.read_bytes())
-    from podcast_mcp.engines.play_audit import write_stem_hash
-
-    write_stem_hash(proj, "host", defaults=load_defaults())
-    with (
-        patch(
-            "podcast_mcp.engines.speaker_id.load_all_profiles",
-            return_value={
-                "host": SpeakerProfile(
-                    speaker_id="host",
-                    track_id="host",
-                    embedding=[1.0],
-                    enrollment_sec=1.0,
-                    stem_hash="x",
-                    home_track_id="host",
-                )
-            },
-        ) as profiles,
-        patch(
-            "podcast_mcp.engines.speaker_id.extend_intervals_with_speaker_gaps",
-            side_effect=RuntimeError("speaker boom"),
-        ) as extension,
-    ):
-        out = apply_transcript_bleed_mute(proj, dry_run=True, defaults=load_defaults())
-    profiles.assert_not_called()
-    extension.assert_not_called()
-    assert out["speaker_errors"] is None
-    assert out["candidates"][0]["attenuation_count"] == 0
 
 
 def test_profile_stem_invalid_when_track_missing_media(tmp_path) -> None:

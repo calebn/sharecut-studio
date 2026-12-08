@@ -130,7 +130,7 @@ def word_timing_context(
         media=media.view(),
         window={"start": start, "end": end},
         warnings=timing_warnings(transcript.words, target.word_index, word.start, word.end),
-        transcript_gate=bool(track and track.transcript_gate),
+        transcript_gate=bool(track and track.debleed is not None and not track.debleed_disabled),
     )
 
 

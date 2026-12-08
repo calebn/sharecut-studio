@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Literal
 
@@ -12,21 +11,20 @@ from podcast_mcp.edits.bleed_restore_targets import (
     BleedRegionKind,
     BleedRestoreChangedError,
     BleedRestoreTarget,
-    late_source_regions,
     merged_restore_choice,
     region_fragments,
     selected_occurrence,
     state_digest,
 )
-from podcast_mcp.engines.bleed_gate import (
-    bleed_gate_payload,
-    build_bleed_gate_plan,
-    evidence_unavailable_reason,
+from podcast_mcp.engines.debleed_pipeline import (
+    current_debleed_path,
+    debleed_payload,
+    is_primary_track_clip,
 )
 from podcast_mcp.engines.play_audit import RenderDependencies, stem_is_fresh
 from podcast_mcp.engines.session_timeline import shift_at
 from podcast_mcp.engines.timeline_render import resolve_clip_audio_path
-from podcast_mcp.models import Clip, EpisodeProject, Track
+from podcast_mcp.models import Clip, EpisodeProject, Track, TrackDebleed
 from podcast_mcp.models.episode import RangeInterval, SourceSpan
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.util.hashing import sha256_file
@@ -83,14 +81,12 @@ def _content(path: Path) -> tuple[str, FileRevision]:
 def _gate_state(
     project: EpisodeProject, track_id: str, defaults: EffectiveConfig
 ) -> BleedGateState:
-    payload = bleed_gate_payload(project, track_id, defaults=defaults)
+    _ = defaults
+    track = project.track_by_id(track_id)
+    payload = debleed_payload(project, track) if track is not None else {"active": False}
     return {
         "gate": payload,
-        "lanes": [
-            lane.model_dump(mode="json")
-            for item in payload.get("inputs", [])
-            if (lane := project.track_by_id(item["track_id"])) is not None
-        ],
+        "lanes": [track.model_dump(mode="json")] if track is not None else [],
     }
 
 
@@ -102,6 +98,12 @@ def _media_seal(
     return state_digest(
         {"reference": selected.model_dump(mode="json"), "path": str(path), "revision": revision}
     )
+
+
+def _clip_debleed(project: EpisodeProject, track: Track, clip: Clip) -> TrackDebleed | None:
+    if not is_primary_track_clip(project, track.id, clip):
+        return None
+    return track.debleed if current_debleed_path(project, track) is not None else None
 
 
 def _inspect_locked(
@@ -128,21 +130,10 @@ def _inspect_locked(
         raise
     except (OSError, ValueError):
         sha = None
-    plan = (
-        build_bleed_gate_plan(project, track_id, defaults=defaults)
-        if track.transcript_gate
-        else None
+    debleed = _clip_debleed(project, track, clip)
+    plan_state: Literal["disabled", "ready", "unavailable_evidence"] = (
+        "ready" if debleed is not None else "disabled"
     )
-    plan_state: Literal["disabled", "ready", "unavailable_evidence"] = "disabled"
-    if plan is not None:
-        plan_state = (
-            "unavailable_evidence"
-            if any(
-                evidence_unavailable_reason(reason) or reason == "missing_transcript"
-                for reason in plan.reasons
-            )
-            else "ready"
-        )
     restore = clip.bleed_restore
     restore_state: Literal["none", "current", "changed_content", "unverified"] = "none"
     saved: list[SourceSpan] = []
@@ -164,19 +155,17 @@ def _inspect_locked(
         }
     )
     candidates: list[tuple[BleedRegionKind, SourceSpan, str, bool]] = []
-    if plan is not None and plan.floor_gain < 1.0:
-        plan_digest = state_digest(asdict(plan))
+    if debleed is not None and debleed.spans:
+        plan_digest = state_digest(debleed.model_dump(mode="json"))
         candidates.extend(
-            ("late_gate", region, plan_digest, plan_state == "ready")
-            for region in late_source_regions(clip, plan.attenuation_spans)
+            (
+                "late_gate",
+                SourceSpan(start_s=span.start_s, end_s=span.end_s),
+                plan_digest,
+                True,
+            )
+            for span in debleed.spans
         )
-    authored_digest = state_digest(
-        [region.model_dump(mode="json") for region in clip.off_speaker_mute_regions]
-    )
-    candidates.extend(
-        ("bleed_mute:off_speaker", region, authored_digest, True)
-        for region in clip.off_speaker_mute_regions
-    )
     regions: list[BleedRegion] = []
     for kind, actual, plan_digest, eligible in candidates:
         covered, available = region_fragments(clip, actual, saved)
@@ -250,10 +239,10 @@ def _inspect_locked(
         plan_state=plan_state,
         artifact_state=artifact_state,
         restore_state=restore_state,
-        reasons=list(plan.reasons) if plan else [],
-        fade_sec=plan.fade_sec if plan else None,
-        reduction=plan.reduction if plan else None,
-        attenuation_db=plan.attenuation_db if plan else None,
+        reasons=[],
+        fade_sec=0.02 if debleed is not None else None,
+        reduction="attenuate" if debleed is not None else None,
+        attenuation_db=debleed.reduction_db if debleed is not None else None,
         saved_source_regions=[span.model_copy(deep=True) for span in restore.regions]
         if restore
         else [],

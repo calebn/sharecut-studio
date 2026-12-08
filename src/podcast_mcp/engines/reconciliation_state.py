@@ -5,9 +5,8 @@ from collections.abc import Mapping
 from typing import Any
 
 from podcast_mcp.config.defaults import EffectiveConfig
-from podcast_mcp.engines.mute_regions import mute_regions_payload
-from podcast_mcp.engines.off_speaker_regions import (
-    nonempty_off_speaker_regions_payload,
+from podcast_mcp.engines.mute_regions import (
+    mute_regions_payload,
     nonlinear_fade_curves_payload,
     nonzero_gain_payload,
 )
@@ -52,7 +51,6 @@ def audio_state_fingerprint(
                             "fade_in_ms": clip.fade_in_ms,
                             "fade_out_ms": clip.fade_out_ms,
                             "mute_regions": mute_regions_payload(clip.mute_regions),
-                            **nonempty_off_speaker_regions_payload(clip),
                             **nonzero_gain_payload(clip),
                             **nonlinear_fade_curves_payload(clip),
                         },

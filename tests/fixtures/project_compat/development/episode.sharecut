@@ -1,5 +1,5 @@
 {
-  "version": "2.12",
+  "version": "2.13",
   "meta": {
     "name": "DEVELOPMENT compatibility example, never shipped",
     "workspace_dir": ".",
@@ -48,8 +48,6 @@
         "balance_basis": null,
         "fader_db": 0.0,
         "muted": false,
-        "transcript_gate": false,
-        "transcript_gate_scope": null,
         "proxy": null,
         "timeline_empty": false
       }
@@ -74,15 +72,7 @@
               "end_s": 0.008
             }
           ]
-        },
-        "off_speaker_mute_regions": [
-          {
-            "start_s": 0.001,
-            "end_s": 0.009,
-            "fade_out_ms": 1,
-            "fade_in_ms": 1
-          }
-        ]
+        }
       }
     ]
   },
@@ -96,7 +86,6 @@
         "image_url": null
       }
     ],
-    "retained_bleed_alignments": [],
     "sound_actions": [],
     "speaker_splits": [],
     "record_sessions": [],

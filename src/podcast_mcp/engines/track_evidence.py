@@ -857,7 +857,7 @@ def _rendered(
             f"track {track_id!r} is unavailable. Add media to that track first.",
             code="track_has_no_media",
         )
-    track.transcript_gate = False
+    track.debleed_disabled = True
     snapshot.processing_chains = [c for c in snapshot.processing_chains if c.track_id != track_id]
     with tempfile.TemporaryDirectory(prefix=RENDER_PREFIX) as directory:
         path = Path(directory) / "evidence.wav"

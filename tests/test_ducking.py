@@ -37,7 +37,6 @@ from podcast_mcp.models import (
     AutomationPoint,
     Clip,
     ClipMuteRegion,
-    ClipOffSpeakerMuteRegion,
     EpisodeProject,
     MediaAsset,
     Track,
@@ -475,14 +474,10 @@ def make_project(tmp_path: Path, *, with_segments: bool = False) -> EpisodeProje
         TranscriptWord(text="suspect", start=26.0, end=27.0, suspect_hallucination=True),
         TranscriptWord(text="bleed", start=28.0, end=29.0, suppressed=True),
         TranscriptWord(text="muted", start=30.2, end=30.8),
-        TranscriptWord(text="off", start=34.2, end=34.8),
         TranscriptWord(text="c", start=36.0, end=37.0),
     ]
     project.transcripts = [Transcript(track_id="host", words=words)]
     project.timeline.clips[1].mute_regions = [ClipMuteRegion(start_s=30.0, end_s=31.0)]
-    project.timeline.clips[1].off_speaker_mute_regions = [
-        ClipOffSpeakerMuteRegion(start_s=34.0, end_s=35.0)
-    ]
     return project
 
 
@@ -681,7 +676,6 @@ def write_project(tmp_path: Path) -> Path:
         Clip(id="h1", track_id="host", source_start=0.0, source_end=60.0, timeline_start=0.0)
     ]
     project.timeline.clips[0].mute_regions = []
-    project.timeline.clips[0].off_speaker_mute_regions = []
     project.transcripts = [
         Transcript(
             track_id="host",

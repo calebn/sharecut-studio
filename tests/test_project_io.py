@@ -388,7 +388,6 @@ def _rich_serialization_project(tmp_path: Path) -> EpisodeProject:
         ClipBleedRestore,
         ClipJoinMode,
         ClipMuteRegion,
-        ClipOffSpeakerMuteRegion,
         CombinedTranscript,
         CombinedUtterance,
         FadeCurve,
@@ -416,7 +415,6 @@ def _rich_serialization_project(tmp_path: Path) -> EpisodeProject:
             "source_start": 5.0,
             "source_end": 10.0,
             "timeline_start": 5.0,
-            "off_speaker_mute_regions": [],
             "bleed_restore": None,
         }
     )
@@ -433,9 +431,6 @@ def _rich_serialization_project(tmp_path: Path) -> EpisodeProject:
         gain_db=-3.5,
         join_in_mode=ClipJoinMode.CROSSFADE,
         mute_regions=[ClipMuteRegion(start_s=11.0, end_s=11.5, gain_db=-12.0)],
-        off_speaker_mute_regions=[
-            ClipOffSpeakerMuteRegion(start_s=12.0, end_s=12.5, fade_out_ms=5, fade_in_ms=5)
-        ],
         bleed_restore=ClipBleedRestore(
             source_sha256="b" * 64, regions=[SourceSpan(start_s=12.0, end_s=12.5)]
         ),
@@ -530,7 +525,6 @@ def test_clip_and_timeline_fast_json_cover_all_model_fields():
         "gain_db",
         "join_in_mode",
         "mute_regions",
-        "off_speaker_mute_regions",
         "bleed_restore",
         "timing",
         "segment_ref",

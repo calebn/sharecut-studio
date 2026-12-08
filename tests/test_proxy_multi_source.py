@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import dataclasses
 import json
 import wave
 
@@ -8,7 +7,6 @@ import numpy as np
 import pytest
 
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.engines.bleed_gate import BleedGatePlan
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.source_proxy_audio import SourceProxyInputs
 from podcast_mcp.models import Clip, MediaAsset, Track, load_project, save_project
@@ -165,7 +163,7 @@ def test_restored_clip_with_unknown_source_id_fails_with_clip_source_missing(two
     assert raised.value.code == "clip_source_missing"
 
 
-def test_inputs_bake_mutes_only_when_the_gate_attenuates(two_recording_track):
+def test_inputs_do_not_bake_legacy_mutes(two_recording_track):
     ws = two_recording_track
     _restore_second(ws)
     ws.save()
@@ -174,12 +172,6 @@ def test_inputs_bake_mutes_only_when_the_gate_attenuates(two_recording_track):
     )
     assert captured.regions
     assert captured.bakes_mutes is False
-    gate = BleedGatePlan(attenuation_spans=((0.6, 0.9),), reduction="mute")
-    assert dataclasses.replace(captured, gate=gate).bakes_mutes is True
-    unity = BleedGatePlan(attenuation_spans=((0.6, 0.9),), reduction="attenuate", attenuation_db=0)
-    assert unity.floor_gain == 1
-    assert dataclasses.replace(captured, gate=unity).bakes_mutes is False
-    assert dataclasses.replace(captured, gate=gate, regions=()).bakes_mutes is False
 
 
 def test_missing_recording_file_fails_instead_of_playing_the_primary(two_recording_track):

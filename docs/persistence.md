@@ -184,21 +184,14 @@ Each `timeline.tracks[]` entry may store `balance_basis` beside `gain_db`. The r
 
 ## Inventory
 
-Transcript bleed gating stores its enabled flag and optional
-`timeline.tracks[].transcript_gate_scope` in the existing episode project and
-history snapshots. Each selection names `start_s`, `end_s`, and optional
-`source_id` in source-media seconds. Null scope means the whole lane. Scoped
-applies union their source selections so repeats converge to the same state.
-Derived acoustic plans use raw selected sources and are not a new durable store.
-
-`timeline.clips[].off_speaker_mute_regions` stores automatic SOURCE envelopes
-separately from ordinary mute, Lower, and room-tone state. Each element retains
-its full original bounds and fade lengths. History snapshots carry this array
-with each occurrence. Reapply keeps saved Restore choices and skips equivalent
-writes without adding history. Empty arrays stay outside acoustic plan cache
-serialization and direct clip dependency payloads, preserving existing keys.
-Nonempty automatic state participates in those dependencies. Historical archive
-geometry and reason strings never classify existing ordinary masks.
+Pre-compression acoustic de-bleed (`debleed_tracks`, format `2.13`) writes per-track
+de-bleeded source WAVs under `artifacts/debleed/<track_id>.wav` (plus restored blends
+under `artifacts/debleed/restore_*.wav` when a clip carries active `bleed_restore` spans)
+and records metadata in `timeline.tracks[].debleed` (`TrackDebleed`) and
+`timeline.tracks[].debleed_disabled` in the existing episode project and history
+snapshots. Loading a pre-`2.13` project strips retired `transcript_gate`,
+`transcript_gate_scope`, `off_speaker_mute_regions`, and `retained_bleed_alignments`
+fields on upgrade.
 
 `timeline.clips[].bleed_restore` stores a nullable content-bound object with a
 `source_sha256` and canonical source `regions`. Editable history snapshots retain
@@ -207,10 +200,9 @@ streamed reads and the existing revision-keyed batch memo during affected render
 The memo includes resolved path, device, inode, size, and mtime. Hashing checks
 revision stability, so atomic replacements with unchanged size and mtime miss it.
 Ordinary project and render-identity projections never hash or decode media.
-Automatic gate payloads and their immutable plan cache exclude this manual state.
 The timeline stem hash includes the persisted choices explicitly.
-Affected renders revalidate all bus, fill, and gate-evidence revisions before
-publication. A refused publication retains the previous artifact and hash.
+Affected renders revalidate dependencies before publication; a refused publication
+retains the previous artifact and hash.
 
 `editorial.edit_decisions[].bound_pad` (project format 2.5) stores the room tone a pending
 padded cut plays on each lane: per lane the sample's source span and kind (own audio, recorded

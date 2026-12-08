@@ -429,7 +429,7 @@ def _without_mutes(
         if clip.track_id != track_id:
             continue
         hard = [r for r in clip.mute_regions if r.gain_db is None]
-        for region in [*hard, *clip.off_speaker_mute_regions]:
+        for region in hard:
             lo = max(region.start_s, clip.source_start)
             hi = min(region.end_s, clip.source_end)
             if hi > lo:
