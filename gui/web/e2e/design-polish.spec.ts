@@ -267,6 +267,34 @@ test("Go to time accepts spaced clock separators without accepting invalid range
   await expect(toggle).toBeFocused();
 });
 
+test("Go to time announces the actual fractional playhead", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openProject(page, e2eProjectPath);
+  const player = page.getByRole("group", { name: "Player" });
+  const toggle = player.getByRole("button", { name: /Go to time$/ });
+  const field = player.getByRole("textbox", { name: "Go to time" });
+  const now = player.locator(".sys-player-now");
+  const live = player.locator(".sys-player-time-field [aria-live=polite]");
+  for (const [input, clock, announcement] of [
+    ["0:12", "00:12.000", "Moved to 0:12."],
+    ["0:12.5", "00:12.500", "Moved to 0:12.5."],
+    ["12.5", "00:12.500", "Moved to 0:12.5.\u00a0"],
+    ["99:00", "01:00.000", "Moved to 1:00, the end."],
+  ] as const) {
+    await toggle.focus();
+    await page.keyboard.press("Enter");
+    await expect(field).toBeFocused();
+    await field.fill(input);
+    await page.keyboard.press("Enter");
+    await expect(field).toHaveCount(0);
+    await expect(toggle).toBeFocused();
+    await expect(now).toHaveText(clock);
+    expect.soft(await live.textContent()).toBe(announcement);
+  }
+});
+
 for (const { cell, theme, reducedMotion } of withAppearance([
   { width: 390, rootFont: 32 },
   { width: 390, rootFont: 32 },

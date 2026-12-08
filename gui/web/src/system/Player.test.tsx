@@ -196,6 +196,28 @@ describe("Player time field", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(BAD);
   });
 
+  it.each([
+    ["0:12.5", 4000, 12.5, "0:12.5"],
+    ["0:12.3454", 4000, 12.3454, "0:12.345"],
+    ["0:12.3456", 4000, 12.3456, "0:12.346"],
+    ["0:59.9995", 4000, 59.9995, "1:00"],
+    ["1:00:00.050", 4000, 3600.05, "1:00:00.05"],
+    ["99:00", 3130.125, 5940, "52:10.125, the end"],
+  ] as const)(
+    "reports %s to the same millisecond precision as the Player clock",
+    async (text, duration, requested, announced) => {
+      const onSeekTo = vi.fn();
+      render(<Player {...base} duration={duration} onSeekTo={onSeekTo} />);
+      await userEvent.click(goTo());
+      await userEvent.keyboard(`${text}{Enter}`);
+      expect(onSeekTo).toHaveBeenCalledExactlyOnceWith(requested);
+      expect(goTo()).toHaveFocus();
+      expect(
+        document.querySelector("[aria-live=polite]:not([data-follow-detail])"),
+      ).toHaveTextContent(`Moved to ${announced}.`);
+    },
+  );
+
   it("announces an identical seek again by changing the region's text", async () => {
     render(<Player {...base} duration={3130} onSeekTo={vi.fn()} />);
     const region = () =>

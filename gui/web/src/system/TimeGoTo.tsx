@@ -10,7 +10,7 @@ import {
 import {
   clampToSession,
   formatTime,
-  formatTimeShort,
+  formatTimeMs,
   parseGoToTime,
   parseTimecode,
 } from "../utils/time";
@@ -108,9 +108,10 @@ export function TimeGoTo({
     const landed = known ? clampToSession(sec, duration) : Math.max(0, sec);
     const atEnd = known && sec > duration;
     onSeekTo(sec);
+    const timestamp = formatTimeMs(landed).replace(/\.?0+$/, "");
     const message = atEnd
-      ? `Moved to ${formatTimeShort(landed)}, the end.`
-      : `Moved to ${formatTimeShort(landed)}.`;
+      ? `Moved to ${timestamp}, the end.`
+      : `Moved to ${timestamp}.`;
     setAnnouncement((previous) => repeatable(message, previous));
     close(true);
   };
