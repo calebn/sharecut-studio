@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { selectionFromWire } from "../session/wire";
 import { createAfterCutSlice } from "./afterCutSlice";
+import { createMixRefreshSlice } from "./mixRefreshSlice";
 import { createPresenceSlice } from "./presenceSlice";
 import { createProjectSlice } from "./projectSlice";
 import { createSelectionSlice } from "./selectionSlice";
@@ -36,6 +37,7 @@ export const useDawStore = create<DawStore>()(
     ...createUiSlice(...args),
     ...createStageSlice(...args),
     ...createAfterCutSlice(...args),
+    ...createMixRefreshSlice(...args),
   })),
 );
 

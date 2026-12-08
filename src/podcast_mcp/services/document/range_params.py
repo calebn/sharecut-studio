@@ -4,12 +4,16 @@ import logging
 import re
 from collections.abc import Sequence
 
+from typing import Any, cast
+
 from typing_extensions import TypedDict
 
 from podcast_mcp.config.defaults import EffectiveConfig
+from podcast_mcp.edits.range_edits import RangeAction, RangeEditResult
 from podcast_mcp.edits.speech_energy_guard import guard_min_overlap_sec, speech_words_in
-from podcast_mcp.models import EpisodeProject
+from podcast_mcp.models import CutIntent, EpisodeProject
 from podcast_mcp.models.episode import ExactRangeTarget
+from podcast_mcp.services.app import ProjectWorkspace
 
 log = logging.getLogger(__name__)
 
@@ -92,3 +96,41 @@ def add_range_excerpt(
     excerpt = range_excerpt(project, targets, defaults)
     if excerpt:
         params["excerpt"] = excerpt
+
+
+def mutate_range_edit(
+    ws: ProjectWorkspace,
+    targets: Sequence[ExactRangeTarget],
+    action: RangeAction,
+    *,
+    propose: bool,
+    reason: str,
+    action_id: str,
+    author: str | None,
+    boundary_intent: CutIntent,
+) -> RangeEditResult:
+    from podcast_mcp.edits.range_edits import edit_selected_range
+
+    params = range_edit_params(targets, action, action_id, propose)
+
+    def mutate(p: EpisodeProject) -> RangeEditResult:
+        add_range_excerpt(params, p, targets, ws.effective_config())
+        return edit_selected_range(
+            p,
+            targets,
+            action,
+            propose=propose,
+            reason=reason,
+            action_id=action_id,
+            author=author,
+            boundary_intent=boundary_intent,
+            defaults=ws.effective_config(),
+        )
+
+    return ws.mutate(
+        "before selected range",
+        "after selected range",
+        mutate,
+        operation="edit_selected_range",
+        params=cast(dict[str, Any], params),
+    )
