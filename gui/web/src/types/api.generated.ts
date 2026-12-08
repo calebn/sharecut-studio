@@ -1249,6 +1249,15 @@ export interface HostMcpActivityResponse {
   age_seconds: number | null;
 }
 
+/** Wire payload for ``GET /api/proxy/manifest``: the share manifest's shape, read by the host. Chunk URLs point at ``GET /api/proxy/{track_id}/{hash}/{idx}`` on this server. */
+export interface HostProxyManifestResponse {
+  revision: string;
+  project_basis: ProxyProjectBasis;
+  tracks: Record<string, GuestProxyDescriptorResponse>;
+  artifacts: Record<string, GuestProxyDescriptorResponse>;
+  occurrences: Record<string, GuestProxyOccurrenceResponse>;
+}
+
 /** Minted live recording room payload. */
 export interface HostRecordRoomPayload {
   session_id: string;
@@ -3401,6 +3410,7 @@ export interface ApiRouteResponses {
   readonly "GET /api/project/meta": ProjectMetaResponse;
   readonly "GET /api/project/prosody": ProsodyOverlayReport;
   readonly "GET /api/projects/recent": RecentProjectsResponse;
+  readonly "GET /api/proxy/manifest": HostProxyManifestResponse;
   readonly "GET /api/rec/{token}/bootstrap":
     | RecordBootstrapLiveResponse
     | RecordBootstrapRecoveryResponse;

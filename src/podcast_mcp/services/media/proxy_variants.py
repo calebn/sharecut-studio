@@ -861,7 +861,7 @@ def accepted_proxy_chunk_path(
 
 def proxy_manifest_payload(
     generation: ProxyManifestGeneration,
-    token: str,
+    chunk_url: Callable[[str, str, int], str],
     *,
     legacy_urls: dict[str, list[str]] | None = None,
 ) -> ProxyManifest:
@@ -877,7 +877,7 @@ def proxy_manifest_payload(
             "urls": urls
             if urls is not None
             else [
-                f"/api/review/{token}/daw/proxy/{artifact.context_track_id}/{artifact.hash}/{index}"
+                chunk_url(artifact.context_track_id, artifact.hash, index)
                 for index in range(artifact.chunk_count)
             ],
         }

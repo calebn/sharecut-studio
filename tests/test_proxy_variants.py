@@ -53,6 +53,11 @@ def fast_encode(monkeypatch):
     return encode
 
 
+def _guest_urls(token):
+    """The share's chunk URLs, as ``share_proxy_manifest`` builds them."""
+    return lambda tid, proxy_hash, i: f"/api/review/{token}/daw/proxy/{tid}/{proxy_hash}/{i}"
+
+
 def _chunk(ws, artifact, index=0):
     return (
         pv.artifact_directory(ws.project, artifact.context_track_id, artifact.hash)
@@ -539,7 +544,7 @@ def test_all_nonempty_choices_bind_inactive_and_unity_occurrences(workspace, fas
     assert set(generation.artifacts) == {b.artifact_id for b in generation.occurrences.values()}
     assert all(binding.output_track_id == "host" for binding in generation.occurrences.values())
     assert len(generation.artifacts) == 2
-    payload = pv.proxy_manifest_payload(generation, "test-token")
+    payload = pv.proxy_manifest_payload(generation, _guest_urls("test-token"))
     assert set(payload) == {"revision", "project_basis", "tracks", "artifacts", "occurrences"}
     assert set(payload["tracks"]["host"]) == {
         "hash",
@@ -1765,7 +1770,10 @@ def test_live_share_cors_fallback_preserves_current_complete_restore_generation(
     body = share.share_proxy_manifest("token")
     assert body["project_basis"] == generation.project_basis.model_dump(mode="json")
     assert body["revision"] == generation.revision
-    assert body["artifacts"] == pv.proxy_manifest_payload(generation, "token")["artifacts"]
+    assert (
+        body["artifacts"]
+        == pv.proxy_manifest_payload(generation, _guest_urls("token"))["artifacts"]
+    )
     assert body["tracks"]["host"]["hash"] == generation.tracks["host"].hash
     assert body["occurrences"] == {
         "selected": {
@@ -1972,7 +1980,7 @@ def test_ensure_proxy_manifest_builds_recording_for_dialogue_segment_lane(worksp
     assert chunk.is_file()
     assert FFmpegEngine().probe(chunk).require_duration_sec() > 0
 
-    payload = pv.proxy_manifest_payload(generation, "share-tok")
+    payload = pv.proxy_manifest_payload(generation, _guest_urls("share-tok"))
     assert set(payload["tracks"]) == {"host"}
     assert payload["artifacts"][occurrence.artifact_id]["urls"] == [
         f"/api/review/share-tok/daw/proxy/sponsor/{artifact.hash}/{i}"

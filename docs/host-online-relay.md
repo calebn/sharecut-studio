@@ -851,6 +851,12 @@ Guests with `play`+`view` prefer **FX source-clock proxy chunks** (64 kbps mono 
    `/api/review/{token}/daw/proxy/{track_id}/{hash}/{i}`). A pinned Viewer or Commenter link is refused the manifest (`frozen_review_view`) and plays the review WAV.
 3. Guest ShareCut Studio (`useProxyTransport`) decodes a sliding window via Web Audio and
    schedules clips from the project file. Host lossless WAV remains the only mixdown/export path.
+4. The host reads the same generation by project path (#5713): `GET /api/proxy/manifest?path=`
+   (host gate, `mode=edited` only for now) returns the same body with chunk URLs
+   `/api/proxy/{track_id}/{hash}/{i}?path=` (media host gate, HTTP Range,
+   `Cache-Control: private, max-age=31536000, immutable`, since the hash names the bytes). A hash
+   the project has moved past gets 409 `proxy_generation_unavailable`; an unknown track, hash or
+   chunk gets 404 `proxy_not_found`. Host chunks never go to object storage.
 
 The host probes the first signed track chunk for the public guest origin. A blocked bucket
 adds `object_store_cors` metadata and replaces signed track URLs with authenticated share URLs

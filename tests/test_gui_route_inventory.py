@@ -390,6 +390,7 @@ def test_media_host_gate_covers_only_expected_non_json_routes() -> None:
     assert inventory.media_gate_routes() == {
         ("GET", "/api/audio"),
         ("GET", "/api/boundary/audition/{opaque_id}/{side}"),
+        ("GET", "/api/proxy/{track_id}/{proxy_hash}/{chunk_idx}"),
         ("GET", "/api/segments/{segment_id}/audio"),
         ("GET", "/api/segments/import/{staged_id}/audio"),
     }

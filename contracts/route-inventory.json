@@ -600,6 +600,18 @@
     },
     {
       "gate": "host",
+      "handler": "podcast_mcp.gui.routes.host_proxy:get_proxy_manifest",
+      "method": "GET",
+      "path": "/api/proxy/manifest"
+    },
+    {
+      "gate": "host",
+      "handler": "podcast_mcp.gui.routes.host_proxy:get_proxy_chunk",
+      "method": "GET",
+      "path": "/api/proxy/{track_id}/{proxy_hash}/{chunk_idx}"
+    },
+    {
+      "gate": "host",
       "handler": "podcast_mcp.gui.routes.document:range_audio",
       "method": "POST",
       "path": "/api/range-audio"
