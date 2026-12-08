@@ -70,6 +70,35 @@ def test_cli_show_prints_a_readable_summary_with_the_fix_for_each_finding(episod
     assert "item.intro: (missing) Say what this episode is about." in out
     assert "blocker RSS: The feed needs an address for the audio file." in out
     assert "warn Apple:" in out and "podcast feed set item.intro <value>" in out
+    assert "podcast edit list-chapters" not in out
+
+
+def test_cli_show_prints_chapter_repair_guidance_once(episode: Path) -> None:
+    project = load_project(episode)
+    project.chapters.extend([ChapterMarker(time=12, title=""), ChapterMarker(time=18, title="")])
+    save_project(project, episode)
+    export = project.export_dir()
+    export.mkdir(parents=True, exist_ok=True)
+    (export / "test_episode.mp3").write_bytes(b"x" * 10)
+
+    out = _cli("show", "-p", str(episode), "--check")
+
+    assert "warn: A chapter at 0:12 has no title" in out
+    assert "warn: A chapter at 0:18 has no title" in out
+    assert "podcast feed set item.intro <value>" in out
+    assert out.count("podcast edit list-chapters") == 1
+    assert out.count("podcast edit update-chapter") == 1
+    assert "--title '<stored title>' --at-time <seconds> --new-title '<new title>'" in out
+    assert "--title ''" in out
+    assert "--new-time <seconds>" in out
+
+    wire = json.loads(_cli("show", "-p", str(episode), "--json", "--check"))
+    findings = [f for f in wire["findings"] if f["key"] == "item.chapters"]
+    assert [(f["severity"], f["message"], f["fix"]) for f in findings] == [
+        ("warn", "A chapter at 0:12 has no title", None),
+        ("warn", "A chapter at 0:18 has no title", None),
+    ]
+    _cli("show", "-p", str(episode), "--check", "--strict", code=1)
 
 
 def test_cli_show_json_xml_item_and_notes_are_the_views(episode: Path) -> None:

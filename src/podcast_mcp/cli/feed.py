@@ -41,7 +41,14 @@ _COMMAND_FIXES = {
 
 
 _SOURCE_FIXES = {
-    "item.chapters": "podcast edit list-chapters --project <dir>, then podcast edit update-chapter --project <dir> --title '<title>' --at-time <seconds> and --new-title '<title>' or --new-time <seconds>",
+    "item.chapters": (
+        "To fix chapters, run podcast edit list-chapters --project <dir>.\n"
+        "Use the exact stored title and start time in seconds from that list:\n"
+        "  podcast edit update-chapter --project <dir> --title '<stored title>' "
+        "--at-time <seconds> --new-title '<new title>'\n"
+        "For an empty stored title, use --title ''. "
+        "To move a chapter, use --new-time <seconds> instead of --new-title."
+    ),
 }
 
 
@@ -74,12 +81,16 @@ def _show_text(view: dict[str, Any]) -> str:
         lines.append(
             f"{name}: {'(missing) ' + fact['source']['why'] if fact['value'] is None else fact['source'].get('rule') or fact['source']['kind']}"
         )
+    source_fixes: dict[str, str] = {}
     for finding in view["findings"]:
         where = f" {finding['platform']}" if finding["platform"] else ""
-        fix = _fix_text(finding["fix"]) or _SOURCE_FIXES.get(finding["key"], "")
+        fix = _fix_text(finding["fix"])
+        if not fix and (source_fix := _SOURCE_FIXES.get(finding["key"])):
+            source_fixes[finding["key"]] = source_fix
         lines.append(
             f"{finding['severity']}{where}: {finding['message']}" + (f"  ({fix})" if fix else "")
         )
+    lines.extend(source_fixes.values())
     return "\n".join(lines)
 
 
