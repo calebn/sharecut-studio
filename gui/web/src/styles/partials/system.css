@@ -917,6 +917,24 @@ button.sys-version-line {
 }
 
 @container sys-app-header (max-width: 19rem) {
+  /* At large text the brand symbol and most of the button's padding give their
+     room to the Project name, the button's visible label, so the name keeps its
+     120 px floor beside the 44 px save light. A short frame hides the name
+     instead and keeps the symbol. */
+  html:not([data-frame-short])
+    .sys-header-left
+    > .sys-header-menu
+    .sys-header-symbol {
+    display: none;
+  }
+
+  html:not([data-frame-short])
+    .sys-header-left
+    > .sys-header-menu
+    .sys-header-project {
+    padding-inline: var(--space-0);
+  }
+
   /* Same specificity as the base margin rule above; this one wins by coming later. */
   .sys-header-left > .sys-header-guest ~ .sys-save {
     margin-inline-start: var(--space-1);

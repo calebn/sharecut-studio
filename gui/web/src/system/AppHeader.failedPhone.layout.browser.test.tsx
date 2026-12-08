@@ -13,6 +13,7 @@ afterEach(() => {
   root = undefined;
   host = undefined;
   document.documentElement.removeAttribute("data-shell");
+  document.documentElement.removeAttribute("data-frame-short");
   document.documentElement.style.fontSize = "";
 });
 
@@ -23,7 +24,8 @@ const TITLE = "Sweep the long way round · part two of the long episode";
 type Save =
   | { state: "failed"; failure?: "project-unavailable" }
   | { state: "saved" }
-  | { state: "saving" };
+  | { state: "saving" }
+  | { state: "waiting"; waiting: number };
 
 async function render(
   width: number,
@@ -68,6 +70,7 @@ async function render(
     history: width_(".sys-header-history"),
     redo: width_(".sys-header-history > :last-child"),
     light: width_(".sys-save-btn"),
+    symbol: width_(".sys-header-symbol"),
     lightTop: top_(".sys-save-btn"),
     menuTop: top_(".sys-header-menu"),
     menuBottom: bottom_(".sys-header-menu"),
@@ -178,13 +181,24 @@ describe("a failed save in the phone header", () => {
     });
   }
 
-  for (const [width, rootPx] of [
-    [360, 20],
-    [320, 24],
+  for (const [width, rootPx, save] of [
+    [320, 20, { state: "saved" }],
+    [360, 20, { state: "saved" }],
+    [320, 24, { state: "saved" }],
+    [320, 48, { state: "saved" }],
+    [320, 48, { state: "failed" }],
+    [320, 48, { state: "waiting", waiting: 3 }],
   ] as const) {
-    it(`keeps the Project name at 120px at ${width}px and ${rootPx}px text while saved`, async () => {
-      const box = await render(width, rootPx, { save: { state: "saved" } });
+    it(`keeps the Project name at 120px beside the light at ${width}px and ${rootPx}px text while ${save.state}`, async () => {
+      const box = await render(width, rootPx, { save });
       expect(box.title).toBeGreaterThanOrEqual(120);
+      expect(box.lightTop).toBeLessThan(box.menuBottom);
     });
   }
+
+  it("keeps the brand symbol as the Project button's face in a short frame at 48px text", async () => {
+    document.documentElement.setAttribute("data-frame-short", "");
+    const box = await render(320, 48, { save: { state: "saved" } });
+    expect(box.symbol).toBeGreaterThan(0);
+  });
 });
