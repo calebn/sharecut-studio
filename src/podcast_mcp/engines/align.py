@@ -18,7 +18,7 @@ from podcast_mcp.util.dsp import DIGITAL_SILENCE_RMS
 from podcast_mcp.util.fingerprint import file_stamp
 from podcast_mcp.util.pcm_stream import no_audio_decoded_message
 from podcast_mcp.util.process import run
-from podcast_mcp.util.wav import open_wav
+from podcast_mcp.util.wav import cut_off_audio, open_wav
 
 log = logging.getLogger(__name__)
 
@@ -254,27 +254,6 @@ def _readable_wav(path: Path) -> bool:
         with open_wav(path) as wf:
             return _wav_window_readable(wf)
     except (OSError, wave.Error, EOFError, RuntimeError):
-        return False
-
-
-def cut_off_audio(path: Path) -> bool:
-    """Whether ``path`` ends before any audio: under 12 bytes (nothing decodes that), or a
-    RIFF/RF64 WAVE whose chunks run out before a complete ``data`` chunk header. Read from the
-    file's structure: ``wave`` raises EOFError or ``wave.Error`` depending on where it ends."""
-    try:
-        with path.open("rb") as fh:
-            head = fh.read(12)
-            if len(head) < 12:
-                return True
-            if head[:4] not in (b"RIFF", b"RF64") or head[8:12] != b"WAVE":
-                return False
-            while len(chunk := fh.read(8)) == 8:
-                if chunk[:4] == b"data":
-                    return False
-                size = int.from_bytes(chunk[4:8], "little")
-                fh.seek(size + (size & 1), 1)
-            return True
-    except OSError:
         return False
 
 

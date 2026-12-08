@@ -7,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
-from podcast_mcp.engines.align import AudioWindowUnavailableError, cut_off_audio, load_mono_window
+from podcast_mcp.engines.align import AudioWindowUnavailableError, load_mono_window
 from podcast_mcp.engines.audio import At, MixAudio, SourceAudio
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.session_clock import file_time_for_session
@@ -19,6 +19,7 @@ from podcast_mcp.util.binaries import FFmpegPair
 from podcast_mcp.util.dsp import bool_runs, bridge_short_dips
 from podcast_mcp.util.fingerprint import file_stamp
 from podcast_mcp.util.process import CalledProcessError, SpawnUnavailableError
+from podcast_mcp.util.wav import cut_off_audio
 
 log = logging.getLogger(__name__)
 
@@ -101,9 +102,10 @@ def _block_rms(
     except AudioWindowUnavailableError:
         return {}
     except Exception:
-        if cut_off_audio(path):  # empty, or a WAV cut off before its audio: no speech
-            return {}
-        raise
+        if not cut_off_audio(path):
+            raise
+        log.warning("%s has no whole audio frame; reading it as silence", path.name)
+        return {}
     if not window.size:
         return dict.fromkeys(block)
     out: dict[int, float | None] = {}

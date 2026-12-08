@@ -139,6 +139,37 @@ def open_wav(source: str | Path | BinaryIO) -> Iterator[wave.Wave_read]:
         reader.close()
 
 
+_BLOCK_ALIGN_OFFSET = 12  # nBlockAlign within the ``fmt `` body
+
+
+def cut_off_audio(path: Path) -> bool:
+    """Whether ``path`` holds no whole audio frame: under 12 bytes (nothing decodes that), or a
+    RIFF/RF64 WAVE whose chunks run out before ``data``, or whose ``data`` chunk holds less than
+    one frame. ffmpeg finds no audio in any of these (a wrong chunk size before ``data`` reads
+    the same as a cut), so callers treat the file as silent rather than decode it."""
+    try:
+        with path.open("rb") as fh:
+            end = fh.seek(0, 2)
+            fh.seek(0)
+            head = fh.read(12)
+            if len(head) < 12:
+                return True
+            if head[:4] not in (b"RIFF", b"RF64") or head[8:12] != b"WAVE":
+                return False
+            frame = 1
+            while len(chunk := fh.read(8)) == 8:
+                name, size = struct.unpack("<4sI", chunk)
+                if name == b"data":
+                    return end - fh.tell() < frame
+                body = fh.read(min(size, _BLOCK_ALIGN_OFFSET + 2)) if name == b"fmt " else b""
+                if len(body) == _BLOCK_ALIGN_OFFSET + 2:
+                    frame = max(1, struct.unpack_from("<H", body, _BLOCK_ALIGN_OFFSET)[0])
+                fh.seek(size + (size & 1) - len(body), 1)
+            return True
+    except OSError:
+        return False
+
+
 def rendered_wav_is_complete(path: Path) -> bool:
     """Whether an uncompressed RIFF/RF64 WAV has its complete, nonempty declared payload.
 
