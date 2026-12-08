@@ -208,6 +208,8 @@ export function useRecordSync(
     }
     let heartbeat: number | null = null;
     let joined = false;
+    // stays true across reconnects, so a Leave pressed mid-reconnect still closes with the Leave code
+    let everJoined = false;
     let openedWatching = false;
     let accessEnded = false;
     let lookRefused = false;
@@ -331,6 +333,7 @@ export function useRecordSync(
           }
           if (msg.type === "Echo" && msg.participant_id && msg.lease) {
             joined = true;
+            everJoined = true;
             setEchoed(true);
             seatSocketRef.current = false;
             ctx.markHealthy();
@@ -382,9 +385,9 @@ export function useRecordSync(
       shouldReconnect: () => !accessEnded && !lookRefused,
     });
     return () => {
-      // A joined person who turned the room off chose to leave: the server shows
+      // A person who joined on this effect and turned the room off chose to leave: the server shows
       // them Left at once instead of holding their tile as Reconnecting….
-      if (joined && modeRef.current === "off") {
+      if (everJoined && modeRef.current === "off") {
         socket.stop(RECORD_LEFT_CLOSE_CODE, "left");
       } else {
         socket.stop();

@@ -631,13 +631,52 @@ describe("useRecordSync", () => {
           lease: "abc",
         });
       });
-      if (mode === null) hook.unmount();
-      else hook.rerender({ m: mode });
-      return ws.closeCode;
+      if (mode !== null) hook.rerender({ m: mode });
+      const code = mode === null ? null : ws.closeCode;
+      hook.unmount();
+      return code ?? ws.closeCode;
     };
     expect(await joinThen("off")).toBe(RECORD_LEFT_CLOSE_CODE);
     // Closing the page is a drop, not a Leave: the room holds the tile.
     expect(await joinThen(null)).toBe(1000);
+  });
+
+  it("closes with the Leave code when Leave comes while the socket is reconnecting", async () => {
+    vi.useFakeTimers();
+    try {
+      const hook = renderHook(({ m }) => useRecordSync("tok", "Ava", m), {
+        initialProps: { m: "join" as RecordSocketMode },
+      });
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      await act(async () => {
+        at(FakeWebSocket.instances, 0).emit({
+          type: "Echo",
+          plane: "record",
+          participant_id: "p_g",
+          lease: "abc",
+        });
+      });
+      await act(async () => {
+        at(FakeWebSocket.instances, 0).close(1006);
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000);
+      });
+      expect(FakeWebSocket.instances.length).toBeGreaterThan(1);
+      const reopened = at(
+        FakeWebSocket.instances,
+        FakeWebSocket.instances.length - 1,
+      );
+      // The rejoin's Echo has not arrived, but the server may already hold the Join.
+      hook.rerender({ m: "off" });
+      expect(reopened.closeCode).toBe(RECORD_LEFT_CLOSE_CODE);
+      hook.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("counts record frames per token under record:<token>:client_seq", async () => {

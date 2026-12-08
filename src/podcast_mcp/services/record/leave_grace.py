@@ -147,7 +147,11 @@ class LeaveGrace:
     def _defer_leave(self, participant_id: str, connection_id: str) -> None:
         leaves = self._leaves
         key = guest_key(self._hub_key, participant_id)
-        person = find_participant(self._model(), participant_id)
+        try:
+            person = find_participant(self._model(), participant_id)
+        except Exception:  # a failed read must never leave the person live for good
+            log.exception("could not read the room before holding a closed socket")
+            person = None
         recorded = (
             person is not None
             and person.role in RECORDED_ROLES
@@ -203,7 +207,12 @@ class LeaveGrace:
                     if key in leaves.connections:
                         return
                 self._leave_now(participant_id, connection_id, self._model())
-        except (WorkspaceQuiescingError, RecordStateError, RecordAuthzError, RoomFullError):
+        except WorkspaceQuiescingError:
+            # the room is closing: drop the hold so the tile never reads Reconnecting… for good
+            with leaves.lock:
+                if leaves.held.get(key) is pending:
+                    leaves.held.pop(key, None)
+        except (RecordStateError, RecordAuthzError, RoomFullError):
             return
 
     def _leave_now(
