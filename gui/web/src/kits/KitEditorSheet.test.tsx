@@ -1,4 +1,5 @@
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -10,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../api/kits";
 import type { SegmentListRow } from "../api/segments";
 import { DAMAGED, HEALTHY, MULTI_VERSION, segment } from "../segments/fixtures";
+import { LIBRARY_CHANGED_EVENT } from "../segments/libraryChanged";
 import { useDawStore } from "../state/dawStore";
 import { expectNoA11yViolations } from "../test/a11y";
 import { at, first as firstItem } from "../test/at";
@@ -735,5 +737,179 @@ describe("KitEditorSheet", () => {
     const { dialog } = await openSheet();
     expect(within(dialog).getByLabelText("Name")).toBeVisible();
     expect(screen.getByRole("button", { name: "Save kit" })).toBeVisible();
+  });
+});
+
+const SAVED = kitRow({
+  id: "weekly-edit",
+  name: "Weekly edit",
+  version: 2,
+  versions: [1, 2],
+  entries: 2,
+  edit_entries: [
+    {
+      segment_id: MULTI_VERSION.id,
+      at: 12.125,
+      version: 1,
+      note: "Sponsor note",
+    },
+    { segment_id: HEALTHY.id, at: "start", version: null, note: "" },
+  ],
+});
+
+async function openEdit() {
+  loadKits.mockResolvedValue([SAVED]);
+  const user = userEvent.setup();
+  const view = render(<Section />);
+  const more = await screen.findByRole("button", {
+    name: "More actions for Weekly edit",
+  });
+  await user.click(more);
+  await user.click(await screen.findByRole("menuitem", { name: "Edit kit" }));
+  const dialog = await screen.findByRole("dialog", { name: "Edit kit" });
+  return { user, view, more, dialog };
+}
+
+describe("Edit kit", () => {
+  it("prefills exact saved entries and keeps the read-only name; Cancel saves nothing and returns focus", async () => {
+    const { user, view, more, dialog } = await openEdit();
+    expect(within(dialog).getByLabelText("Name")).toHaveValue("Weekly edit");
+    expect(within(dialog).getByLabelText("Name")).toHaveAttribute("readonly");
+    expect(within(dialog).getByText(/At 12.125 seconds/)).toBeVisible();
+    expect(within(dialog).getByText("Note: Sponsor note")).toBeVisible();
+    expect(
+      within(dialog).getByRole("combobox", {
+        name: "Version for Acme sponsor read, entry 1",
+      }),
+    ).toHaveValue("1");
+    expect(
+      within(dialog).getByRole("combobox", {
+        name: "Version for Cold open, entry 2",
+      }),
+    ).toHaveValue("");
+    expect(view.container.querySelector(".kit-new-button")).toBeDisabled();
+    await expectNoA11yViolations(view.baseElement);
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Edit kit" })).toBeNull(),
+    );
+    await waitFor(() => expect(more).toHaveFocus());
+    expect(saveKit).not.toHaveBeenCalled();
+  });
+
+  it("sends the exact version snapshot even when unchanged and retains notes and numeric placement", async () => {
+    const { user } = await openEdit();
+    saveKit.mockResolvedValueOnce({
+      status: "unchanged",
+      id: SAVED.id,
+      version: 2,
+    });
+    await user.click(screen.getByRole("button", { name: "Save kit" }));
+    await waitFor(() =>
+      expect(saveKit).toHaveBeenCalledWith({
+        name: SAVED.name,
+        expected_version: 2,
+        entries: [
+          {
+            segment_id: MULTI_VERSION.id,
+            at: 12.125,
+            version: 1,
+            note: "Sponsor note",
+          },
+          { segment_id: HEALTHY.id, at: "start", note: "" },
+        ],
+      }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Edit kit" })).toBeNull(),
+    );
+    expect(announced()).toMatch(/Nothing changed/);
+  });
+
+  it("reorders a snapshot with its notes and pin and only changes placement explicitly", async () => {
+    const { user, dialog } = await openEdit();
+    await user.click(
+      within(firstItem(entries(dialog))).getByRole("button", {
+        name: "Move Acme sponsor read down",
+      }),
+    );
+    const row = at(entries(dialog), 1);
+    await user.click(within(row).getByRole("button", { name: "End" }));
+    saveKit.mockResolvedValueOnce({
+      status: "new_version",
+      id: SAVED.id,
+      version: 3,
+    });
+    await user.click(screen.getByRole("button", { name: "Save kit" }));
+    await waitFor(() =>
+      expect(saveKit).toHaveBeenCalledWith({
+        name: SAVED.name,
+        expected_version: 2,
+        entries: [
+          { segment_id: HEALTHY.id, at: "start", note: "" },
+          {
+            segment_id: MULTI_VERSION.id,
+            at: "end",
+            version: 1,
+            note: "Sponsor note",
+          },
+        ],
+      }),
+    );
+  });
+
+  it("retains the edited snapshot and blocks Save when a refreshed list has a newer version", async () => {
+    const { user, dialog } = await openEdit();
+    loadKits.mockResolvedValue([{ ...SAVED, version: 3, versions: [1, 2, 3] }]);
+    await act(() => {
+      window.dispatchEvent(new Event(LIBRARY_CHANGED_EVENT));
+    });
+    await waitFor(() =>
+      expect(within(dialog).getByRole("alert")).toHaveTextContent(
+        "This kit changed.",
+      ),
+    );
+    expect(within(dialog).getByText("Note: Sponsor note")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Save kit" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Save kit" }));
+    expect(saveKit).not.toHaveBeenCalled();
+  });
+
+  it("keeps the draft and disables Save if the latest list cannot be checked", async () => {
+    const { dialog } = await openEdit();
+    loadKits.mockRejectedValueOnce(new Error("List unavailable"));
+    await act(() => {
+      window.dispatchEvent(new Event(LIBRARY_CHANGED_EVENT));
+    });
+    await waitFor(() =>
+      expect(within(dialog).getByRole("alert")).toHaveTextContent(
+        "Couldn't check the latest kit version.",
+      ),
+    );
+    expect(within(dialog).getByText("Note: Sponsor note")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Save kit" })).toBeDisabled();
+    expect(saveKit).not.toHaveBeenCalled();
+  });
+
+  it("holds a stale server refusal visible and requires reopening even after changing a row", async () => {
+    const { user, dialog } = await openEdit();
+    saveKit.mockRejectedValueOnce(
+      new ApiError("Kit changed.", "kit_changed", 409),
+    );
+    loadKits.mockResolvedValue([{ ...SAVED, version: 3, versions: [1, 2, 3] }]);
+    await user.click(screen.getByRole("button", { name: "Save kit" }));
+    await waitFor(() =>
+      expect(within(dialog).getByRole("alert")).toHaveTextContent(
+        "Cancel and reopen",
+      ),
+    );
+    await user.click(
+      within(firstItem(entries(dialog))).getByRole("button", { name: "End" }),
+    );
+    expect(within(dialog).getByRole("alert")).toHaveTextContent(
+      "Cancel and reopen",
+    );
+    expect(screen.getByRole("button", { name: "Save kit" })).toBeDisabled();
+    expect(saveKit).toHaveBeenCalledTimes(1);
   });
 });

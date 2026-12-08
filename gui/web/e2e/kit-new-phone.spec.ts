@@ -53,6 +53,20 @@ const SHOW_KIT: Row = {
   version: 2,
   versions: [1, 2],
   entries: 2,
+  edit_entries: [
+    {
+      segment_id: "acme-read-21bc0000",
+      at: 12.125,
+      version: 1,
+      note: "Sponsor note",
+    },
+    {
+      segment_id: "cold-open-1a2b3c4d",
+      at: "start",
+      version: null,
+      note: null,
+    },
+  ],
   missing: 0,
   usable: true,
   problem: null,
@@ -69,6 +83,7 @@ async function mockLibrary(
 ): Promise<Mock> {
   const mock: Mock = { lists: 0, saves: [] };
   const saved: Row[] = [];
+  let edited: Row | null = null;
   await page.route(
     (url) => url.pathname === "/api/segments",
     async (route) => {
@@ -80,15 +95,36 @@ async function mockLibrary(
     (url) => url.pathname === "/api/kits",
     async (route) => {
       if (route.request().method() === "POST") {
-        const body = route.request().postDataJSON() as { name: string };
+        const body = route.request().postDataJSON() as {
+          name: string;
+          expected_version?: number;
+          entries: Row[];
+        };
         mock.saves.push(body);
+        if (body.expected_version !== undefined) {
+          const kit = kits.find((row) => row.name === body.name);
+          if (!kit) throw new Error("Missing kit fixture");
+          const version = body.expected_version + 1;
+          edited = {
+            ...kit,
+            version,
+            versions: [...(kit.versions as number[]), version],
+            entries: body.entries.length,
+            edit_entries: body.entries,
+          };
+          await route.fulfill({
+            json: { status: "new_version", id: kit.id, version },
+          });
+          return;
+        }
         saved.push({
           ...SHOW_KIT,
           id: "weekly-5c1d0000",
           name: body.name,
           version: 1,
           versions: [1],
-          entries: 2,
+          entries: body.entries.length,
+          edit_entries: body.entries,
         });
         await route.fulfill({
           json: { status: "added", id: "weekly-5c1d0000", version: 1 },
@@ -96,7 +132,12 @@ async function mockLibrary(
         return;
       }
       mock.lists += 1;
-      await route.fulfill({ json: [...kits, ...saved] });
+      await route.fulfill({
+        json: [
+          ...kits.map((row) => (edited?.id === row.id ? edited : row)),
+          ...saved,
+        ],
+      });
     },
   );
   return mock;
@@ -229,6 +270,65 @@ for (const { cell, theme, reducedMotion } of withAppearance(CELLS)) {
           ],
         },
       ]);
+    });
+
+    test("edits an existing kit as a new version without dropping stored placement or notes", async ({
+      page,
+    }) => {
+      const mock = await mockLibrary(page, {});
+      await openHome(page);
+      if (cell.fontPx) await setRootFontSize(page, cell.fontPx);
+      const section = page.getByRole("region", { name: "Kits" });
+      const more = section.getByRole("button", {
+        name: "More actions for Show Kit",
+      });
+      const open = async () => {
+        await more.tap();
+        await page.getByRole("menuitem", { name: "Edit kit" }).tap();
+        const dialog = page.getByRole("dialog", { name: "Edit kit" });
+        await expect(dialog).toBeVisible();
+        return dialog;
+      };
+      let dialog = await open();
+      await expect(dialog.getByLabel("Name")).toHaveValue("Show Kit");
+      await expect(dialog.getByLabel("Name")).toHaveAttribute("readonly", "");
+      const first = dialog.getByRole("combobox", {
+        name: "Version for Acme sponsor read, entry 1",
+      });
+      await expect(first).toHaveValue("1");
+      await expect(dialog.getByText("Note: Sponsor note")).toBeVisible();
+      await expect(dialog.getByText(/At 12.125 seconds/)).toBeVisible();
+      await first.scrollIntoViewIfNeeded();
+      await expectNoHorizontalScroll(page);
+      await expectSurfaceAxeClean(page, "[role=dialog]");
+      await shot(page, cell.name, theme, "edit-kit-prefill");
+      await dialog.getByRole("button", { name: "Cancel" }).tap();
+      await expect(dialog).toHaveCount(0);
+      expect(mock.saves).toEqual([]);
+      await expect(more).toBeFocused();
+      dialog = await open();
+      await dialog
+        .getByRole("button", { name: "Move Acme sponsor read down" })
+        .tap();
+      await dialog.getByRole("button", { name: "Save kit" }).tap();
+      await expect(dialog).toHaveCount(0);
+      expect(mock.saves).toEqual([
+        {
+          name: "Show Kit",
+          expected_version: 2,
+          entries: [
+            { segment_id: "cold-open-1a2b3c4d", at: "start", note: null },
+            {
+              segment_id: "acme-read-21bc0000",
+              at: 12.125,
+              version: 1,
+              note: "Sponsor note",
+            },
+          ],
+        },
+      ]);
+      await expect(section.getByText("v3 · 3 versions")).toBeVisible();
+      await expectNoHorizontalScroll(page);
     });
 
     test("warns when a Start entry follows another Start entry", async ({

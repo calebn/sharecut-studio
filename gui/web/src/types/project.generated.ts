@@ -210,6 +210,7 @@ export interface KitSaveEntry {
 export interface KitSaveRequest {
   name: string;
   entries: Array<KitSaveEntry>;
+  expected_version?: number | null;
 }
 
 export interface PipelineAnalyzeRequest {

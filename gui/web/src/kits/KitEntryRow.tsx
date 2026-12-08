@@ -73,6 +73,15 @@ export function KitEntryRow({
           </span>
         ) : null}
       </div>
+      {typeof entry.at === "number" ? (
+        <p className="kit-problem">
+          At {entry.at} seconds.
+          {segment ? " Choose Start or End to change this placement." : null}
+        </p>
+      ) : null}
+      {entry.note != null && entry.note !== "" ? (
+        <p className="kit-problem">Note: {entry.note}</p>
+      ) : null}
       {segment ? (
         <SegmentedControl label={`Where ${name} goes`} className="kit-entry-at">
           {(["start", "end"] as const).map((at) => (

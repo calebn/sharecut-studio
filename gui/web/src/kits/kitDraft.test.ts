@@ -4,6 +4,7 @@ import { first } from "../test/at";
 import {
   type DraftAction,
   defaultAt,
+  draftFromEntries,
   draftReducer,
   EMPTY_DRAFT,
   type KitDraft,
@@ -59,6 +60,41 @@ describe("draftReducer", () => {
       [3, undefined],
     ]);
   });
+  it("seeds a saved kit in order with exact numeric placement, notes and pins", () => {
+    const draft = draftFromEntries([
+      { segment_id: "a", at: 12.125, version: 1, note: "Lead in" },
+      { segment_id: "a", at: "end", version: null, note: "" },
+      { segment_id: "b", at: 0, note: null },
+    ]);
+    expect(draft).toEqual({
+      entries: [
+        { uid: 1, segmentId: "a", at: 12.125, version: 1, note: "Lead in" },
+        { uid: 2, segmentId: "a", at: "end", note: "" },
+        { uid: 3, segmentId: "b", at: 0, note: null },
+      ],
+      nextUid: 4,
+    });
+    const moved = draftReducer(draft, { type: "move", uid: 1, by: 1 });
+    const changed = draftReducer(moved, { type: "setAt", uid: 1, at: "start" });
+    const added = draftReducer(changed, add("c"));
+    expect(added.entries).toEqual([
+      { uid: 2, segmentId: "a", at: "end", note: "" },
+      { uid: 1, segmentId: "a", at: "start", version: 1, note: "Lead in" },
+      { uid: 3, segmentId: "b", at: 0, note: null },
+      { uid: 4, segmentId: "c", at: "end" },
+    ]);
+    expect(draft.entries[0]?.at).toBe(12.125);
+    expect(
+      draftReducer(added, {
+        type: "reset",
+        entries: [{ segment_id: "z", at: 3.25 }],
+      }),
+    ).toEqual({
+      entries: [{ uid: 1, segmentId: "z", at: 3.25 }],
+      nextUid: 2,
+    });
+  });
+
   it("holds at most 32 entries", () => {
     const full = run(
       ...Array.from({ length: MAX_ENTRIES + 3 }, (_, i) => add(`s${i}`)),

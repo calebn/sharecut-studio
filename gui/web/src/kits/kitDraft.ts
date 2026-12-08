@@ -1,4 +1,4 @@
-import type { SegmentKind } from "../api";
+import type { KitSaveEntry, SegmentKind } from "../api";
 
 /** The server's cap on entries in one kit (`MAX_KIT_ENTRIES`). */
 export const MAX_ENTRIES = 32;
@@ -9,8 +9,9 @@ export type KitAt = "start" | "end";
 export type DraftEntry = {
   uid: number;
   segmentId: string;
-  at: KitAt;
+  at: KitAt | number;
   version?: number;
+  note?: string | null;
 };
 
 export type KitDraft = {
@@ -24,9 +25,22 @@ export type DraftAction =
   | { type: "move"; uid: number; by: -1 | 1 }
   | { type: "setAt"; uid: number; at: KitAt }
   | { type: "setVersion"; uid: number; version: number | undefined }
-  | { type: "reset" };
+  | { type: "reset"; entries?: readonly KitSaveEntry[] };
 
 export const EMPTY_DRAFT: KitDraft = { entries: [], nextUid: 1 };
+
+export function draftFromEntries(entries: readonly KitSaveEntry[]): KitDraft {
+  return {
+    entries: entries.map((entry, index) => ({
+      uid: index + 1,
+      segmentId: entry.segment_id,
+      at: entry.at,
+      ...(entry.version == null ? {} : { version: entry.version }),
+      ...(entry.note === undefined ? {} : { note: entry.note }),
+    })),
+    nextUid: entries.length + 1,
+  };
+}
 
 /**
  * An intro goes at the start and every other kind at the end. Start entries apply one
@@ -40,7 +54,9 @@ export function defaultAt(kind: SegmentKind): KitAt {
 export function draftReducer(draft: KitDraft, action: DraftAction): KitDraft {
   switch (action.type) {
     case "reset":
-      return EMPTY_DRAFT;
+      return action.entries === undefined
+        ? EMPTY_DRAFT
+        : draftFromEntries(action.entries);
     case "add":
       if (draft.entries.length >= MAX_ENTRIES) return draft;
       return {

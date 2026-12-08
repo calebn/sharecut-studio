@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from podcast_mcp.feed.model import FeedView
 from podcast_mcp.models.episode import TimelineComment
-from podcast_mcp.segments.kit import KitAddStatus
+from podcast_mcp.segments.kit import KitAddStatus, KitEntry
 from podcast_mcp.segments.store import AddStatus
 from podcast_mcp.services.collaboration import FailureKind, TunnelPhase, TunnelState
 from podcast_mcp.services.document import (
@@ -297,6 +297,7 @@ class KitSummaryRowResponse(BaseModel):
     version: int
     versions: list[int]
     entries: int
+    edit_entries: list[KitEntry]
     missing: int
     usable: bool
     problem: str | None = None

@@ -296,6 +296,7 @@ class KitSaveRequest(BaseModel):
 
     name: str
     entries: list[KitSaveEntry]
+    expected_version: Annotated[StrictInt, Field(ge=1)] | None = None
 
 
 class KitImportCommit(BaseModel):

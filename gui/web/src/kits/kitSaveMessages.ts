@@ -7,6 +7,7 @@ const REFUSALS = {
   kit_name_invalid: "A kit name needs at least one letter, digit or symbol.",
   kit_segment_missing:
     "A segment in this kit was removed from the library. Remove it from the list, then save again.",
+  kit_changed: "This kit changed. Cancel and reopen the latest version.",
   kit_busy: "Another action is using the kit library. Try again.",
   kit_write_failed:
     "The kit library couldn't be written to. Check that there is room on the disk, then try again.",

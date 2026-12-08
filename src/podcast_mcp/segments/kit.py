@@ -284,7 +284,9 @@ class KitStore:
     def list(self) -> Sequence[KitFile]:
         return self.scan().kits
 
-    def add(self, kit: KitFile, *, keep_existing: bool = False) -> KitAddResult:
+    def add(
+        self, kit: KitFile, *, keep_existing: bool = False, expected_version: int | None = None
+    ) -> KitAddResult:
         """Store ``kit`` as the next version of its id, unless a stored version has its entries.
 
         The id must be the one its name derives. The version number on ``kit`` is ignored.
@@ -293,6 +295,13 @@ class KitStore:
         newest stored version has these entries.
         """
         with self._lock():
+            if expected_version is not None:
+                versions = self.versions(kit.id)
+                if not versions or versions[-1] != expected_version:
+                    raise CodedValueError(
+                        "The kit changed while you were editing it. Reopen it to see the latest version.",
+                        code="kit_changed",
+                    )
             plan = self.plan(kit, keep_existing=keep_existing)
             if plan.status in ("unchanged", "skipped"):
                 return plan

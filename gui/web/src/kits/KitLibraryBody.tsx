@@ -27,6 +27,8 @@ export type KitSegments = {
   reload: () => void;
 };
 
+export type KitEditorSession = { kind: "new" } | { kind: "edit"; row: KitRow };
+
 type Props = {
   library: KitLibraryState;
   /** Offers New kit when given; left out where a kit cannot be built. */
@@ -34,10 +36,8 @@ type Props = {
   /** What an export last failed with; held by the section so it outlives an emptied list. */
   failure: string | null;
   onFailure: (message: string | null) => void;
-  /** Whether the New kit sheet is open. */
-  editing: boolean;
-  /** Told when the New kit sheet opens or closes, so the section stays while it is open. */
-  onEditingChange: (editing: boolean) => void;
+  editing: KitEditorSession | null;
+  onEditingChange: (editing: KitEditorSession | null) => void;
   /** Takes focus when a refused export leaves the list out of date. */
   focusTarget?: RefObject<HTMLElement | null>;
 };
@@ -164,6 +164,18 @@ export function KitLibraryBody({
             highlighted={highlightId === row.id}
             exportDisabledReason={reloading ? "Updating the kits." : undefined}
             onExport={(target) => void exportRow(target)}
+            onEdit={
+              segments
+                ? (row) => onEditingChange({ kind: "edit", row })
+                : undefined
+            }
+            editDisabledReason={
+              editing !== null
+                ? "Close the open kit editor first."
+                : reloading
+                  ? "Updating the kits."
+                  : undefined
+            }
           />
         ))}
       </ul>
@@ -179,17 +191,23 @@ export function KitLibraryBody({
         <div className="kit-library-actions">
           <Button
             className="kit-new-button"
-            onClick={() => onEditingChange(true)}
+            disabledReason={
+              editing !== null ? "Close the open kit editor first." : undefined
+            }
+            onClick={() => onEditingChange({ kind: "new" })}
           >
             <SystemIcon name="plus" size={16} />
             {NEW_KIT_LABEL}
           </Button>
           <KitEditorSheet
-            open={editing}
-            onClose={() => onEditingChange(false)}
+            open={editing !== null}
+            editing={editing?.kind === "edit" ? editing.row : undefined}
+            onClose={() => onEditingChange(null)}
             segments={segments.rows}
             segmentsError={segments.error}
             kits={rows}
+            kitsReloading={reloading}
+            onKitsChanged={reload}
             onSaved={saved}
             onSegmentsChanged={segments.reload}
           />

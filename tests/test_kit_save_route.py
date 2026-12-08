@@ -8,8 +8,11 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from typer.testing import CliRunner
 
+from podcast_mcp.cli.main import app
 from podcast_mcp.gui.server import create_app
+from podcast_mcp.mcp.tools.kits import kit_list_tool
 from podcast_mcp.segments.kit import KitStore, kit_id_for
 from podcast_mcp.segments.kit_summary import make_entry, save_kit
 from podcast_mcp.segments.store import SegmentStore
@@ -95,6 +98,78 @@ def test_entries_keep_their_order_at_and_note(client: TestClient, ids: list[str]
         (ids[1], "end", 1, "Last"),
         (ids[0], 12.5, None, None),
     ]
+
+
+def test_edit_entries_round_trip_without_changing_the_cli_or_mcp_list(
+    client: TestClient, ids: list[str]
+) -> None:
+    kit_id = kit_id_for("Show Kit")
+    entries = [
+        {"segment_id": ids[1], "at": "end", "note": "Last", "version": 1},
+        {"segment_id": ids[0], "at": 12.5},
+    ]
+    assert client.post("/api/kits", json=_body(ids, entries=entries)).status_code == 200
+    kit_path = KitStore().directory / kit_id / "v1" / "kit.json"
+    original = kit_path.read_bytes()
+    listed = client.get("/api/kits").json()
+    row = listed[0]
+    assert row["edit_entries"] == [
+        entries[0],
+        {"segment_id": ids[0], "at": 12.5, "version": None, "note": None},
+    ]
+    compact = {key: value for key, value in row.items() if key != "edit_entries"}
+    cli = CliRunner().invoke(app, ["kit", "list", "--json"])
+    assert cli.exit_code == 0, cli.output
+    assert json.loads(cli.output) == [compact]
+    assert json.loads(kit_list_tool()) == [compact]
+
+    unchanged = client.post(
+        "/api/kits",
+        json=_body(ids, entries=row["edit_entries"], expected_version=row["version"]),
+    )
+    assert (unchanged.status_code, unchanged.json()) == (
+        200,
+        {"status": "unchanged", "id": kit_id, "version": 1},
+    )
+    assert KitStore().versions(kit_id) == [1]
+    assert kit_path.read_bytes() == original
+
+    changed_entries = list(reversed(row["edit_entries"]))
+    changed = client.post(
+        "/api/kits",
+        json=_body(ids, entries=changed_entries, expected_version=row["version"]),
+    )
+    assert (changed.status_code, changed.json()) == (
+        200,
+        {"status": "new_version", "id": kit_id, "version": 2},
+    )
+    assert client.get("/api/kits").json()[0]["edit_entries"] == changed_entries
+    assert kit_path.read_bytes() == original
+    assert KitStore().versions(kit_id) == [1, 2]
+
+
+def test_editing_an_older_kit_version_is_refused_without_creating_a_version(
+    client: TestClient, ids: list[str]
+) -> None:
+    kit_id = kit_id_for("Show Kit")
+    assert client.post("/api/kits", json=_body(ids)).status_code == 200
+    original = client.get("/api/kits").json()[0]["edit_entries"]
+    save_kit(KitStore(), SegmentStore(), "Show Kit", [make_entry(ids[0], 1, 25.0, "Later")])
+
+    current = KitStore().get(kit_id)
+    stale = client.post("/api/kits", json=_body(ids, entries=original, expected_version=1))
+    assert (stale.status_code, stale.headers[CODE]) == (409, "kit_changed")
+    assert KitStore().versions(kit_id) == [1, 2]
+    assert KitStore().get(kit_id) == current
+
+
+def test_editing_a_removed_kit_does_not_recreate_it(client: TestClient, ids: list[str]) -> None:
+    kit_id = kit_id_for("Show Kit")
+    assert client.post("/api/kits", json=_body(ids)).status_code == 200
+    KitStore().remove(kit_id)
+    stale = client.post("/api/kits", json=_body(ids, expected_version=1))
+    assert (stale.status_code, stale.headers[CODE]) == (409, "kit_changed")
+    assert KitStore().versions(kit_id) == []
 
 
 def test_same_entries_as_the_cli_path_save_the_same_bytes(
@@ -215,7 +290,7 @@ def test_a_segment_missing_from_the_library_is_a_409_that_names_it(
 def test_a_busy_library_is_a_409(
     client: TestClient, ids: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def busy(self: KitStore, kit: object) -> object:
+    def busy(self: KitStore, kit: object, *, expected_version: int | None = None) -> object:
         raise CodedValueError("Another action is using the kit library.", code="kit_busy")
 
     monkeypatch.setattr(KitStore, "add", busy)

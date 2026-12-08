@@ -12,6 +12,7 @@ const refused = (code: string | null, message = "The studio says no.") =>
 describe("kitSaveMessage", () => {
   it.each([
     ["kit_name_invalid", /letter, digit or symbol/],
+    ["kit_changed", /Cancel and reopen the latest version/],
     ["kit_busy", /Another action is using the kit library/],
     ["kit_write_failed", /room on the disk/],
   ])("%s", (code, text) => {
