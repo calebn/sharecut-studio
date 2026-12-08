@@ -141,6 +141,7 @@ export function KitEditorSheet({
     (!currentKit ||
       currentKit.version !== editing.version ||
       !("edit_entries" in currentKit) ||
+      pyStrip(currentKit.name) !== pyStrip(editing.name) ||
       currentKit.content_sha256 !== editing.content_sha256);
   const editBlock = editing
     ? kitsReloading

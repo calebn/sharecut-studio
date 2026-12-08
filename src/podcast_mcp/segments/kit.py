@@ -308,6 +308,7 @@ class KitStore:
                 if (
                     current is None
                     or current.version != expected_version
+                    or current.name.strip() != kit.name.strip()
                     or current.content_sha256 != expected_content_sha256
                 ):
                     raise CodedValueError(

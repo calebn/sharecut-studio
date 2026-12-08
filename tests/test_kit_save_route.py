@@ -222,6 +222,37 @@ def test_editing_a_replaced_same_version_kit_refuses_the_obsolete_draft(
     assert KitStore().get(kit_id) == replacement
 
 
+def test_editing_a_recreated_kit_with_equivalent_id_but_different_name_refuses_old_spelling(
+    client: TestClient, ids: list[str]
+) -> None:
+    original = "ガイド"
+    spelling = "ｶﾞｲﾄﾞ"
+    created = client.post("/api/kits", json=_body(ids, name=original))
+    assert created.status_code == 200
+    kit_id = created.json()["id"]
+    snapshot = client.get("/api/kits").json()[0]
+    KitStore().remove(kit_id)
+    recreated = client.post("/api/kits", json=_body(ids, name=spelling))
+    assert recreated.json()["id"] == kit_id
+    replacement = KitStore().get(kit_id)
+    assert replacement.version == snapshot["version"] == 1
+    assert replacement.content_sha256 == snapshot["content_sha256"]
+    assert replacement.name == spelling
+    stale = client.post(
+        "/api/kits",
+        json=_body(
+            ids,
+            name=original,
+            entries=[{"segment_id": ids[0], "at": 30}],
+            expected_version=snapshot["version"],
+            expected_content_sha256=snapshot["content_sha256"],
+        ),
+    )
+    assert (stale.status_code, stale.headers[CODE]) == (409, "kit_changed")
+    assert KitStore().versions(kit_id) == [1]
+    assert KitStore().get(kit_id) == replacement
+
+
 def test_recreating_a_kit_with_identical_entries_remains_an_unchanged_save(
     client: TestClient, ids: list[str]
 ) -> None:
