@@ -194,6 +194,24 @@ def test_module_seconds_takes_the_minimum_per_test_and_sums_by_module(tmp_path: 
     assert seconds == {"tests/test_one.py": 1.0, "tests/test_two.py": 5.5}
 
 
+def test_build_ignores_reports_from_a_no_cov_subset_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    many = {("tests.test_one", f"test_{n}"): 2.0 for n in range(ps.MIN_SHARD_TESTS)}
+    reports = [
+        _junit(tmp_path / "shard.xml", many),
+        _junit(tmp_path / "subset.xml", {("tests.test_one", "test_0"): 0.1}),
+    ]
+    plan = tmp_path / "plan.json"
+    monkeypatch.setattr(ps, "PLAN_PATH", plan)
+    monkeypatch.setattr(ps, "_fetch_reports", lambda sources, scratch: reports)
+    monkeypatch.setattr(ps, "test_modules", lambda: ["tests/test_one.py"])
+    assert ps.build(["a", "b", "c"]) == 0
+    assert json.loads(plan.read_text())["durations"] == {
+        "tests/test_one.py": 2.0 * ps.MIN_SHARD_TESTS
+    }
+
+
 def test_build_refuses_fewer_than_three_runs(capsys: pytest.CaptureFixture[str]) -> None:
     assert ps.main(["build", "run-a", "run-b"]) == 2
     assert "at least 3 runs" in capsys.readouterr().err

@@ -23,6 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 TESTS_DIR = ROOT / "tests"
 PLAN_PATH = TESTS_DIR / "pytest-shard-plan.json"
 MIN_RUNS = 3
+MIN_SHARD_TESTS = 1000
 DEFAULT_COUNT = 6
 
 
@@ -109,6 +110,10 @@ def module_seconds(
     return {module: round(seconds, 3) for module, seconds in sorted(totals.items())}
 
 
+def is_shard_report(report: Path) -> bool:
+    return sum(1 for _ in ElementTree.parse(report).getroot().iter("testcase")) >= MIN_SHARD_TESTS
+
+
 def _fetch_reports(sources: Sequence[str], scratch: Path) -> list[Path]:
     found: list[Path] = []
     for source in sources:
@@ -137,7 +142,8 @@ def build(sources: Sequence[str]) -> int:
         print(f"build needs at least {MIN_RUNS} runs, got {len(sources)}", file=sys.stderr)
         return 2
     with tempfile.TemporaryDirectory() as scratch:
-        durations = module_seconds(_fetch_reports(sources, Path(scratch)))
+        reports = _fetch_reports(sources, Path(scratch))
+        durations = module_seconds([report for report in reports if is_shard_report(report)])
     text = json.dumps({"durations": durations}, indent=2, sort_keys=True) + "\n"
     PLAN_PATH.write_text(text, encoding="utf-8")
     return 0
