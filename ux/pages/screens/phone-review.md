@@ -17,11 +17,11 @@
 ├─────────────────────────────────────┤
 │ [Add a comment                    ] │
 │ [at 12:34]                   [↑]    │
-├─ ▶ 12:34   Hear original ───────────┤
+├─ ▶ 12:34   Original Edited ─────────┤
 ├─ Record │ Prepare │ Edit │ Review │ Deliver ─┤
 ```
 
-Hear original’s menu (Full mix / Without mix processing / Original) is on every stage; Review keeps its controls focused on playback and comments.
+The Hear menu (Full mix / Without mix processing / Original) is on every stage; Review keeps its controls focused on playback and comments.
 
 A host's A/B on the Decision card and the A/B on the player bar are one state: pressing either moves both, B returns to the chosen mix mode (**Full mix** or **Without mix processing**, named in B's tooltip), pressing A on the card latches the original so Space plays it too, and the choice stays when you move to the next item. A guest's card A/B stays local to the card. Switching A/B on the card announces the active side politely.
 

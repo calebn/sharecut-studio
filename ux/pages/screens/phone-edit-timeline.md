@@ -18,7 +18,7 @@ If you use a keyboard, Tab moves to Close and then to the action rows.
 │ ref │░░░░│░░░░░│░░░░░░░░░░░░░░░░   │
 │ gue │░░░░│░░░░░░░░│░░░░░▼░░░░░░░   │  ← Ferrite gutter + CapCut ▼
 │ [Range]  [Fit][−][+][👁]         │  ← corner (Undo/Redo are in the header)
-├─ ▶ 12:34   Hear original ────────────┤
+├─ ▶ 12:34   Original Edited ──────────┤
 ├─ Record │ Prepare │ Edit │ Review │ Deliver ─┤
 │ ┌ sheet: track / Pending cut ── X ┐ │
 │ │ Track: Name/Level/M/S + Tools     │ │
