@@ -1,4 +1,4 @@
-"""Host-only MCP tools for pre-compression acoustic de-bleed and bleed diagnostics (#5630, #5631)."""
+"""Host-only MCP tools for acoustic de-bleed, bleed diagnostics and track topology (#5630, #5631, #5693)."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from podcast_mcp.mcp.serialize import to_json
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import (
     BleedDiagnoseService,
+    TrackTopologyService,
     to_mcp_audio_content,
 )
 from podcast_mcp.services.jobs import run_audio_edit
@@ -51,6 +52,26 @@ def diagnose_bleed_tool(
     ]
 
 
+def track_topology_tool(
+    project_path: str,
+    start: float | None = None,
+    end: float | None = None,
+) -> str:
+    """Find combined call recordings and duplicate copies among the dialogue tracks.
+
+    Read-only; runs on raw timeline audio, no stems needed. ``pairs`` lists every dialogue
+    track pair both ways as ``independent``, ``bleed``, ``contains_peer``, ``duplicate`` or
+    ``unknown``. Clean mics and bleed need nothing: de-bleed handles them. Each
+    ``contains_peer`` (a track carrying its peer's voice at full level, like a combined call
+    recording) and each ``duplicate`` pair is also a ``finding`` with a plain message, the
+    ways to fix it (each naming the tool that does it, the recommended one first) and a
+    timeline preview: one 10 s span holding both voices, or two 5 s spans, one per voice.
+    Without ``end``, at most the first 30 minutes are read (``window.truncated``).
+    """
+    ws = ProjectWorkspace.open(project_path)
+    return to_json(TrackTopologyService(ws).report(start=start, end=end))
+
+
 def debleed_tracks_tool(
     project_path: str,
     force: bool = False,
@@ -91,5 +112,10 @@ def set_track_debleed_tool(
 
 
 def register(mcp: MCPServer) -> None:
-    for fn in (diagnose_bleed_tool, debleed_tracks_tool, set_track_debleed_tool):
+    for fn in (
+        diagnose_bleed_tool,
+        track_topology_tool,
+        debleed_tracks_tool,
+        set_track_debleed_tool,
+    ):
         mcp.tool()(fn)

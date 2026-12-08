@@ -67,6 +67,7 @@ TOOL_TIMEBASE: dict[str, TimebaseKind] = {
     "reconcile_transcript_tool": "source",
     "bleed_words_tool": "source",
     "diagnose_bleed_tool": "timeline",
+    "track_topology_tool": "timeline",
     "debleed_tracks_tool": "na",
     "set_track_debleed_tool": "na",
     "apply_bleed_suppression_tool": "source",
