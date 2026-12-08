@@ -671,7 +671,7 @@ function RecordStageBody({
         mute: host ? () => room.setMuted(!host.muted) : undefined,
       }
     : null;
-  const { onCreateRoom, onCreateSoloRoom } = useSoloRoomStart({
+  const { onCreateRoom, onCreateSoloRoom, ourRoom } = useSoloRoomStart({
     room,
     project,
     state,
@@ -722,7 +722,7 @@ function RecordStageBody({
         phase,
         viewerWidth: roomViewerWidth(shell, landscape),
         alerts,
-        defaultNotesOpen: shell !== "phone",
+        defaultNotesOpen: !(shell === "phone" && ourRoom),
         collapseNotesInTake: true,
         unreadStore,
         notes: noteItems(snapshot, host?.participant_id),

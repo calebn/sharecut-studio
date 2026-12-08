@@ -306,17 +306,14 @@ describe("Record stage host phone Comments sheet (#4660)", () => {
     expect(document.documentElement).not.toHaveAttribute("data-room-sheet");
   });
 
-  it("keeps the lobby uncovered on a phone before the take, and the peek bar after it starts", async () => {
+  it("keeps the sheet open before the take on a phone, and collapses it when the take starts", async () => {
     stubViewportShell("phone");
     setRoom({ participants: [hostPerson(), avaGuest()] });
     mount();
-    await waitFor(() => expect(peek()).toBeInTheDocument());
-    expect(sheet()).toBeNull();
+    await waitFor(() => expect(sheet()).toBeVisible());
     act(() => setRoom({ ...recording(), server_time_ns: 9 }));
-    await waitFor(() =>
-      expect(peek()).toHaveAttribute("aria-expanded", "false"),
-    );
-    expect(sheet()).toBeNull();
+    await waitFor(() => expect(sheet()).toBeNull());
+    expect(peek()).toHaveAttribute("aria-expanded", "false");
   });
 
   it("labels the host's dock on a phone, and leaves the desktop dock bare", async () => {
@@ -4153,7 +4150,32 @@ describe("Record stage session target", () => {
     await waitFor(() => expect(record()).toHaveFocus());
   });
 
-  it("on a phone the solo room leaves the lobby uncovered and Record focused", async () => {
+  it("on a phone a room entered by the tab alone keeps the sheet open (#4660)", async () => {
+    stubViewportShell("phone");
+    withClip();
+    useRecordHostStore.getState().setSnapshot(null);
+    setRoom({ participants: [hostPerson()] });
+    mount();
+    await waitFor(() =>
+      expect(
+        screen.getByRole("dialog", { name: "Comments and takes" }),
+      ).toBeVisible(),
+    );
+  });
+
+  it("on a phone Record over, parked from Edit, opens a room with the sheet closed", async () => {
+    stubViewportShell("phone");
+    withClip();
+    useDawStore.getState().setPendingRecordTarget(okTarget());
+    setRoom({ participants: [hostPerson()], target: { kind: "end" } });
+    mount();
+    await waitFor(() => expect(record()).toBeVisible());
+    expect(
+      screen.queryByRole("dialog", { name: "Comments and takes" }),
+    ).toBeNull();
+  });
+
+  it("on a phone the solo room, made from Edit, leaves the lobby uncovered and Record focused", async () => {
     stubViewportShell("phone");
     withClip();
     useRecordHostStore.getState().setSnapshot(null);

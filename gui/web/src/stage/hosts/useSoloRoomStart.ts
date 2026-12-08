@@ -28,6 +28,15 @@ export function useSoloRoomStart({
     !startDisabledReason(room.startBlocked, room.blockers);
   const pendingTarget = useDawStore((s) => s.pendingRecordTarget);
   const [focusStart, setFocusStart] = useState(false);
+  const [ours, setOurs] = useState(false);
+  const opened = () => {
+    setFocusStart(true);
+    setOurs(true);
+  };
+  useEffect(() => {
+    if (pendingTarget) setOurs(true);
+    else if (!hasSnapshot) setOurs(false);
+  }, [pendingTarget, hasSnapshot]);
   useOutsidePointerDown({
     enabled: focusStart,
     capture: true,
@@ -78,7 +87,7 @@ export function useSoloRoomStart({
       useDawStore.getState().setPendingRecordTarget(null);
     }
     void room.runCommandAsync("record.createRoom").then((outcome) => {
-      if (outcome.status === "ok") setFocusStart(true);
+      if (outcome.status === "ok") opened();
     });
   };
   const onCreateSoloRoom =
@@ -87,9 +96,9 @@ export function useSoloRoomStart({
           void room
             .runCommandAsync("record.createRoom", { copyLink: false })
             .then((outcome) => {
-              if (outcome.status === "ok") setFocusStart(true);
+              if (outcome.status === "ok") opened();
             });
         }
       : undefined;
-  return { onCreateRoom, onCreateSoloRoom };
+  return { onCreateRoom, onCreateSoloRoom, ourRoom: ours };
 }
