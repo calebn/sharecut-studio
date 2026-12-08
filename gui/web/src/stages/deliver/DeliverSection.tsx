@@ -1,4 +1,9 @@
-import { type ReactNode, type Ref, useId } from "react";
+import { type ReactNode, type Ref, useContext, useId } from "react";
+import {
+  type BenchHeading,
+  DeliverBenchHeading,
+  NESTED_HEADING,
+} from "./deliverBenchHeading";
 
 type Props = {
   title: string;
@@ -7,22 +12,52 @@ type Props = {
   headingRef?: Ref<HTMLHeadingElement>;
 };
 
+function assign(
+  ref: Ref<HTMLHeadingElement> | undefined,
+  el: HTMLHeadingElement | null,
+) {
+  if (typeof ref === "function") ref(el);
+  else if (ref) ref.current = el;
+}
+
+function headingRefOf(
+  bench: BenchHeading | null,
+  own?: Ref<HTMLHeadingElement>,
+) {
+  const benchRef = bench?.ref;
+  if (!benchRef) return own;
+  if (!own) return benchRef;
+  return (el: HTMLHeadingElement | null) => {
+    assign(benchRef, el);
+    assign(own, el);
+  };
+}
+
 export function DeliverSection({ title, action, children, headingRef }: Props) {
   const id = useId();
+  const bench = useContext(DeliverBenchHeading);
+  const ref = headingRefOf(bench, headingRef);
+  const Heading = bench?.level === 3 ? "h3" : "h2";
   return (
     <section className="dv-section" aria-labelledby={id}>
       <header className="dv-section-head">
-        <h2
-          ref={headingRef}
+        <Heading
+          ref={ref}
           id={id}
           className="dv-section-title"
-          tabIndex={headingRef ? -1 : undefined}
+          tabIndex={ref ? -1 : undefined}
         >
-          {title}
-        </h2>
+          {bench?.title ?? title}
+        </Heading>
         {action}
       </header>
-      {children}
+      {bench ? (
+        <DeliverBenchHeading.Provider value={NESTED_HEADING}>
+          {children}
+        </DeliverBenchHeading.Provider>
+      ) : (
+        children
+      )}
     </section>
   );
 }
