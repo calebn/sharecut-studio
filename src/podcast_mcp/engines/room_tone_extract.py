@@ -58,7 +58,7 @@ from podcast_mcp.util.workspace_paths import resolve_under_workspace, workspace_
 log = logging.getLogger(__name__)
 
 EXTRACT_DIR = "raw/room-tone-extracted"
-EXTRACTOR_REV = 2
+EXTRACTOR_REV = 3
 BED_TARGET_SEC = 8.0
 
 

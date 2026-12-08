@@ -61,6 +61,7 @@ from podcast_mcp.engines.alignment_key import (
     speaker_label,
 )
 from podcast_mcp.engines.media_probe import has_several_audio_streams
+from podcast_mcp.engines.room_tone_bleed import envelope_db, follows
 from podcast_mcp.engines.session_timeline import source_span_on_timeline
 from podcast_mcp.engines.snr_adaptive import (
     MIN_SNR_BELOW_SPEECH_DB,
@@ -345,7 +346,7 @@ POOL_ANCHOR_SPACING_SEC = 60.0
 POOL_SAMPLE_SEC = 2.0
 # A pooled sample shorter than this is a scrap that a pad tiles into a stutter.
 POOL_MIN_SAMPLE_SEC = 1.0
-_POOL_REV = 6
+_POOL_REV = 7
 _SHIFT_EPS_SEC = 1e-3
 # A pooled sample that a clip or mute fill this close to a pad (timeline seconds, either
 # side) already plays ranks after the unused ones: the listener hears both fills together.
@@ -1074,40 +1075,14 @@ def _from_pool(
     return None
 
 
-# A sample whose 10 ms level envelope follows another track's voice this closely is that
-# voice reaching this microphone, whatever level it sits at.
-BLEED_ENVELOPE_CORRELATION = 0.5
-MIN_ENVELOPE_FRAMES = 8
-
-
-def _envelope_db(audio: np.ndarray) -> np.ndarray:
-    frame = int(FRAME_SEC * SAMPLE_RATE)
-    count = audio.shape[0] // frame
-    shaped = audio[: count * frame].reshape(count, frame)
-    return 10.0 * np.log10(np.mean(shaped**2, axis=1) + 1e-12)
-
-
-def _follows(own: np.ndarray, other: np.ndarray) -> bool:
-    count = min(own.shape[0], other.shape[0])
-    if count < MIN_ENVELOPE_FRAMES:
-        return False
-    a, b = own[:count], other[:count]
-    if np.ptp(a) == 0.0 or np.ptp(b) == 0.0:
-        return False
-    return float(np.corrcoef(a, b)[0, 1]) >= BLEED_ENVELOPE_CORRELATION
-
-
 def _no_foreign_voice(project: EpisodeProject, track_id: str) -> Callable[[Span], float | None]:
-    """While another track speaks, its voice reaches this microphone as bleed that sits near
-    the room's floor, below any level check: a pad tiles such a sample and repeats the word.
-    Each track's primary file sits on its own session clock, so the window is read from a
-    peer's file shifted by the difference of their ingest alignments.
+    """Another track's voice reaches this microphone as bleed near the room's floor, under any
+    level check: a pad tiling it repeats the word. A peer's window is read from its file,
+    shifted by the difference of the two tracks' ingest alignments (each its own clock).
 
-    The answer is None for a window a peer's voice follows, else how many dB the loudest peer
-    that covers the window rises above its floor there (0 with no peers; infinite when no
-    peer's file covers it, which is no evidence either way and so ranks last). A peer whose
-    file ends before the window is left out of the maximum, so one short file does not sink a
-    window the others show to be quiet.
+    None for a window a peer's voice follows, else how many dB the loudest covering peer rises
+    over its floor there (0 with no peers; infinite when no peer's file covers it, no evidence
+    either way, so it ranks last). A peer whose file ends first is left out of the maximum.
     """
     own_path = track_audio_path(project, track_id)
     own_shift = _ingest_shift(project, track_id)
@@ -1126,7 +1101,7 @@ def _no_foreign_voice(project: EpisodeProject, track_id: str) -> Callable[[Span]
             duration_sec=span[1] - span[0],
             sample_rate=SAMPLE_RATE,
         )
-        return _envelope_db(audio)
+        return envelope_db(audio, int(FRAME_SEC * SAMPLE_RATE))
 
     def clear(span: Span) -> float | None:
         try:
@@ -1154,7 +1129,7 @@ def _no_foreign_voice(project: EpisodeProject, track_id: str) -> Callable[[Span]
             if not theirs.size:
                 continue
             peak = float(np.max(theirs)) - floor_db
-            if peak > FLOOR_BAND_DB and _follows(own, theirs):
+            if peak > FLOOR_BAND_DB and follows(own, theirs):
                 return None
             covered.append(peak)
         if others and not covered:
