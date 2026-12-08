@@ -135,7 +135,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(needs.changes.outputs.pytest == 'full' && '[1,2,3,4]' || '[1]') }}
+        shard: ${{ fromJSON(needs.changes.outputs.pytest == 'full' && '[1,2,3,4,5,6]' || '[1]') }}
     env:
       COVERAGE_CORE: ctrace
       PYTEST_SHARD_INDEX: ${{ matrix.shard }}
@@ -397,7 +397,7 @@ jobs:
       - name: Combine coverage and enforce the floor
         if: needs.changes.outputs.pytest == 'full'
         run: |
-          test "$(ls cov/shard-* | wc -l)" -eq 4 || { echo "Expected 4 cov/shard-* files, found: $(ls cov)" >&2; exit 1; }
+          test "$(ls cov/shard-* | wc -l)" -eq 6 || { echo "Expected 6 cov/shard-* files, found: $(ls cov)" >&2; exit 1; }
           coverage combine cov/shard-*
           coverage report --fail-under=95
           coverage xml -o coverage.xml
