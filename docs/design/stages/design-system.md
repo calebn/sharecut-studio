@@ -38,7 +38,7 @@ The rules behind every decision below:
 ### 1.3 Switching
 
 - **Desktop and tablet:** the Stage bar is a segmented control centered in the App header (it sits to the right of centre only when the header is too tight to keep the project name readable). Click a stage or press Mod+1 to Mod+5. Clicking the active stage scrolls it to the playhead.
-- **Phone:** the Stage bar is the bottom tab bar (56 px plus the safe area). The phone does not swap it for a toolbar: free switching (Caleb 22:25Z) beats the Photos-style toolbar swap. On a host or Editor phone, the header's Stage menu replaces it on a short frame (spec-edit.md, SCR-PHONE-TIMELINE). Links with one stage and Record guests have no tab bar. The menu lists the same stages in the same order, with the same role gate and badges. Tapping the active Deliver tab returns to its list of outputs, and so do choosing Deliver in the Stage menu while on Deliver and Mod+5 in the page layout (NEW; other tabs keep scroll-to-playhead).
+- **Phone:** the Stage bar is the bottom tab bar (56 px plus the safe area). The phone does not swap it for a toolbar: free switching (Caleb 22:25Z) beats the Photos-style toolbar swap. On a host or Editor phone, the header's Stage menu replaces it on a short frame (spec-edit.md, SCR-PHONE-TIMELINE). Links with one stage and Record guests have no tab bar. The menu lists the same stages in the same order, with the same role gate and badges. Tapping the active Deliver tab returns to its list of outputs, and so do choosing Deliver in the Stage menu while on Deliver and Mod+5 in the page layout (NEW; other tabs keep scroll-to-playhead). On the list itself they do nothing.
 - **Shell history (list-to-page layout) (NEW).** A new hook, `stage/frame/useShellHistory`, lets the system back gesture close an in-stage page. Today the app has no history entries of its own, and only the desktop helpers call `replaceState`. The contract:
   - Opening an in-stage page pushes one entry with `history.state = {sharecut:"deliver-page", output, from}`. The URL does not change, and never holds a project path, a token or a hash.
   - A popstate that carries the marker does exactly what the visible back control does.
@@ -53,6 +53,7 @@ The rules behind every decision below:
     | Open a page from the list (row, opening verb, Shift+C, deep link, return to Deliver with a page) | `[… B]` | `[… B, P]` | `pushState` |
     | "Edit chapters" on the feed page | `[… B, P]` | `[… B, P, P]` | `pushState` |
     | Any other move from an open page to another (a Then line, a manifest link, an opening verb, Shift+C, the Palette) | `[… B, P]` | `[… B, P]` | `replaceState`, keeping `from`, so one back returns to the origin |
+    | Any other move from the second-level page | `[… B, P, P]` | `[… B, P]` | `history.back()`, pending, then `replaceState` keeping the original `from` |
     | System back on a page | `[… B, P]` | `[… B]` | Runs the back control's action (to the list, the feed page, or Edit after a deep link from Edit). No history call |
     | Back control on a page | `[… B, P]` | `[… B]` | `history.back()`, pending |
     | System back on the second-level page | `[… B, P, P]` | `[… B, P]` | Runs the back control's action (to the feed page). No history call |
@@ -375,7 +376,7 @@ Storybook. Shared elements live under `System/<Element>`. Stage compositions liv
 
 **28. Toast**
 - One position: centered 12 px above the Player bar (above the dock on phone). Max 480 × 44. Icon, past-tense result, at most one action (Undo, or the next step).
-- Lasts 6 s, paused on hover or touch and while focus is inside it. A session-level undo (End room, Stop sharing, Update link) lasts the server's window: the toast reads `restore_ms` (10 s today) and leaves 500 ms before it ends (`UNDO_MARGIN_MS`). A new toast replaces the old one, and same-kind toasts merge ("3 cuts · Undo all").
+- Lasts 6 s, paused on hover or touch and while focus is inside it. A session-level undo (End room, Stop sharing, Update link) lasts the server's window: the toast reads `restore_ms` (10 s today) and leaves 500 ms before it ends (`UNDO_MARGIN_MS`). Pause never holds it past that point: it leaves then, and focus returns as for Esc. An Undo that still reaches the server after the window is refused with the shipped "Too late to undo." A new toast replaces the old one, except that only another session-level toast replaces a session-level one (a plain toast waits behind it, at most one waiting), and same-kind toasts merge ("3 cuts · Undo all").
 - The toast viewport is a labelled region ("Notifications") after the Player in DOM order, in the F6 cycle only while a toast shows. F8 jumps to it (`aria-keyshortcuts="F8"`): to the newest toast's action, or to the toast itself when it has none. Esc returns focus to where it was, or to the nearest surviving control. The action follows its own result's focus rule (an Undo focuses the restored item), not the pre-F8 origin. F8 is play/pause on many Mac keyboards and absent on iPad keyboards without an F row, so it is an accelerator only: the Palette lists "Undo: <toast text>" while a toast with Undo shows, and a touch screen reader reaches the region by swiping. F8 needs a Commands and shortcuts row. A session-level Undo, which Mod+Z never reaches, is reachable all these ways. The action's name names its toast ("Undo stop sharing"), so it never matches the header's Undo.
 - Used: TOAST-MAIN, every undoable action.
 - Story: `System/Toast`.
@@ -431,7 +432,7 @@ Storybook. Shared elements live under `System/<Element>`. Stage compositions liv
 
 **35. Link row**
 - 64 px: Role chip, link in mono truncated in the middle, opened-by avatars, Copy (`copy`; where the system share sheet exists, the Deliver row verb is Share link), More (QR code, pin to version, AI assistants, Replace link, Stop sharing).
-- The link is minted on first Copy, or on Share link, never on open. When the clipboard is blocked, the text gets selected and the button reads "Press ⌘C" (on touch, "Select the link, then copy").
+- The link is minted only by an action (first Copy, Share link, or Deliver's Make link), never on open. With no live link, Deliver's Listen link row is unminted: the Viewer chip, "Not shared yet" and "Make link", with no link text, avatars or More. When the clipboard is blocked, the text gets selected and the button reads "Press ⌘C" (on touch, "Select the link, then copy").
 - The **Invite sheet** is a Sheet of Link rows grouped Review links / Record links / Listen link, opened from the header Invite on every stage.
   - The Record empty tile opens it at Record links.
   - Deliver carries the Listen link row on its Listen link bench.
@@ -596,7 +597,7 @@ Keys that browsers reserve are never used: Mod+N, Mod+T, Mod+W, Mod+R, Mod+D. F6
 | Player bar / Record dock | Bottom, 56 / 80 | 56 / 80, above the tab bar (at the bottom on a short frame) |
 | Stage bar | Header center | Bottom tab bar, 56 + safe area; the header's Stage menu on a short frame |
 
-Phone bottom chrome is at most 176 px plus the safe area (dock 64, Player 56, tabs 56), and the on-screen keyboard hides all three. Deliver's dock (one or two slots) replaces the Action bar dock (Deliver has none) within the 176 px budget. A short frame draws neither the dock nor the tabs, except Deliver's one-row Export dock (SCR-DELIVER), and keeps the Player as one 2.75 rem row (44 px at default text), and on Edit draws no Edit sub-bar (spec-edit.md, SCR-PHONE-TIMELINE). Record guests have no tab bar.
+Phone bottom chrome is at most 176 px plus the safe area (dock 64, Player 56, tabs 56), and the on-screen keyboard hides all three. Deliver's dock (one slot, the foot's state button) replaces the Action bar dock (Deliver has none) within the 176 px budget. A short frame draws neither the dock nor the tabs, except Deliver's one-row Export dock (SCR-DELIVER), and keeps the Player as one 2.75 rem row (44 px at default text), and on Edit draws no Edit sub-bar (spec-edit.md, SCR-PHONE-TIMELINE). Record guests have no tab bar.
 
 **R-short: Deliver floor (NEW).** The Player is never hidden, on Deliver or on any stage. Deliver has its own body floor `--deliver-list-min` (20rem) in `useShortFrame`, beside `--prepare-list-min`, in both orientations (Prepare's floor is portrait only), and the Deliver dock counts as chrome in the measurement. On a short frame Deliver folds like every stage: the tabs become the Stage menu and the Player becomes one 2.75 rem row.
 
