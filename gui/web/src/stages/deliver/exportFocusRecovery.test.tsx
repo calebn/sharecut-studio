@@ -83,7 +83,7 @@ describe("Deliver export keyboard focus recovery", () => {
     expect(document.activeElement).toBe(stage);
 
     rerenderStage({ exportState: RUNNING });
-    const cancelBtn = screen.getByRole("button", { name: "Cancel" });
+    const cancelBtn = screen.getByRole("button", { name: "Cancel export" });
     expect(cancelBtn).toBeEnabled();
     expect(document.activeElement).toBe(cancelBtn);
   });
@@ -107,7 +107,7 @@ describe("Deliver export keyboard focus recovery", () => {
         exportState: RUNNING,
         files,
       });
-      const cancelBtn = screen.getByRole("button", { name: "Cancel" });
+      const cancelBtn = screen.getByRole("button", { name: "Cancel export" });
       cancelBtn.focus();
       expect(document.activeElement).toBe(cancelBtn);
 
@@ -122,7 +122,7 @@ describe("Deliver export keyboard focus recovery", () => {
     const { rerenderStage } = renderStage({
       exportState: RUNNING,
     });
-    const cancelBtn = screen.getByRole("button", { name: "Cancel" });
+    const cancelBtn = screen.getByRole("button", { name: "Cancel export" });
     cancelBtn.focus();
 
     rerenderStage({ exportState: DONE });
@@ -133,7 +133,7 @@ describe("Deliver export keyboard focus recovery", () => {
 
   it("moves focus from Cancel to Try again on failure, and back to Cancel on retry", () => {
     const { rerenderStage } = renderStage({ exportState: RUNNING });
-    const cancelBtn = screen.getByRole("button", { name: "Cancel" });
+    const cancelBtn = screen.getByRole("button", { name: "Cancel export" });
     cancelBtn.focus();
 
     rerenderStage({ exportState: FAILED });
@@ -142,7 +142,7 @@ describe("Deliver export keyboard focus recovery", () => {
 
     rerenderStage({ exportState: RUNNING });
     expect(document.activeElement).toBe(
-      screen.getByRole("button", { name: "Cancel" }),
+      screen.getByRole("button", { name: "Cancel export" }),
     );
   });
 
@@ -152,7 +152,7 @@ describe("Deliver export keyboard focus recovery", () => {
       detail: "Export cancelled.",
     };
     const first = renderStage({ exportState: RUNNING });
-    screen.getByRole("button", { name: "Cancel" }).focus();
+    screen.getByRole("button", { name: "Cancel export" }).focus();
     first.rerenderStage({ exportState: cancelled });
     expect(document.activeElement).toBe(
       screen.getByRole("button", { name: "Export again" }),
@@ -163,7 +163,7 @@ describe("Deliver export keyboard focus recovery", () => {
       exportState: RUNNING,
       exportOptions: undefined,
     });
-    screen.getByRole("button", { name: "Cancel" }).focus();
+    screen.getByRole("button", { name: "Cancel export" }).focus();
     noAgain.rerenderStage({ exportState: cancelled });
     expect(document.activeElement).toBe(
       screen.getByRole("button", { name: /^Export$/ }),

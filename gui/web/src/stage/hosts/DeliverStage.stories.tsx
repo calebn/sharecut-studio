@@ -114,6 +114,13 @@ export const Ready: Story = {
 export const ExportFormats: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
+    await waitFor(() =>
+      expect(canvasElement.querySelector(".dv-wide, .dv-page")).not.toBeNull(),
+    );
+    const row = canvasElement.querySelector<HTMLElement>(
+      '[data-output-row="episode"] [data-row-control]',
+    );
+    if (row) await userEvent.click(row);
     const formats = await canvas.findByRole("group", { name: "Formats" });
     await waitFor(() =>
       expect(

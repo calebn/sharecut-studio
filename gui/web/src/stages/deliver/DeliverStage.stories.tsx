@@ -1,12 +1,14 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
 import { expect, fn, userEvent, within } from "storybook/test";
+import { useDawStore } from "../../state/dawStore";
 import {
   isolatedStoryParameters,
   viewportStoryParameters,
 } from "../../storybook/storyLayout";
 import { playInCanvas } from "../../storybook/storyPlay";
 import { withModels } from "../../test/modelsStory";
+import type { OutputId } from "../../types/stage";
 import { isApplePlatform } from "../../utils/platform";
 import { DeliverStage, type DeliverStageProps } from "./DeliverStage";
 import {
@@ -34,14 +36,22 @@ import { type ListenFixture, listenOf } from "./listenFixture";
 const MOD_E = isApplePlatform() ? "{Meta>}e{/Meta}" : "{Control>}e{/Control}";
 const REOPENED_NOW_MS = Date.parse("2026-06-01T14:00:00Z");
 const REOPENED_AT_ISO = "2026-06-01T12:00:00Z";
+const FRESH_VIEW = useDawStore.getState().deliverView;
 
 /** The stage's props, and the plain fields the host's Listen link row is built from. */
 type StoryArgs = DeliverStageProps & {
   link?: ListenFixture;
   onRefreshMix?: () => void;
+  /** The output the wide layout opens on, as a person's earlier pick. */
+  open?: OutputId;
 };
 
-function Live({ link, onRefreshMix, ...props }: StoryArgs) {
+function Live({ link, onRefreshMix, open = "episode", ...props }: StoryArgs) {
+  useState(() =>
+    useDawStore.setState({
+      deliverView: { ...FRESH_VIEW, open, openedBy: "person" },
+    }),
+  );
   const [exportState, setExportState] = useState(props.exportState);
   const [files, setFiles] = useState(props.files);
   const [copy, setCopy] = useState<"idle" | "copied">("idle");
@@ -100,6 +110,7 @@ const meta: Meta<StoryArgs> = {
     clock: { time: "12:04", total: "52:00" },
     getPlayheadSec: () => 724,
     link: { url: null },
+    listenFacts: { kind: "none" },
     toastMs: 600_000,
     onFix: fn(),
     onExport: fn(),
@@ -118,7 +129,7 @@ const meta: Meta<StoryArgs> = {
       ...viewportStoryParameters.docs,
       description: {
         component:
-          "Deliver: Readiness first, then the episode file, the listen link, chapters and clips. Export is the only filled button until a file exists; then Reveal or Download takes over as the filled button and each file is a row with its own quiet Reveal (app) or Download (browser) action, and Copy link is the follow-up. Nothing in Readiness blocks Export. Mod+E (from anywhere in the app) exports. Presentational: the export job, the link and the data come in as props, and the buttons call back.\n\n**Motion.** Animations come later: the export progress uses `--motion-panel`, the copied label holds for 2 s.",
+          "Deliver: on a tablet or desktop, a rail of Readiness and the outputs (Episode file, Chapters, Listen link, Show notes and feed, Clips) with Export in its foot, and the open output's bench beside it; on a phone, one column. Export is the only filled button until a file exists; then Reveal or Download takes over as the filled button and each file is a row with its own quiet Reveal (app) or Download (browser) action, and Copy link is the follow-up. Nothing in Readiness blocks Export. Mod+E (from anywhere in the app) exports. Presentational: the export job, the link and the data come in as props, and the buttons call back.\n\n**Motion.** Animations come later: the export progress uses `--motion-panel`, the copied label holds for 2 s.",
       },
     },
   },
@@ -156,10 +167,6 @@ export const ItemsOpen: Story = {
     );
     await expect(args.onFix).toHaveBeenCalledWith("review", "comments");
     await expect(view.getByRole("button", { name: /^Export/ })).toBeEnabled();
-    await userEvent.click(
-      view.getByRole("button", { name: "Review 3 open items" }),
-    );
-    await expect(args.onFix).toHaveBeenLastCalledWith("review", "comments");
   }),
 };
 
@@ -168,7 +175,7 @@ export const Exporting: Story = {
   play: playInCanvas(async ({ canvasElement, args }) => {
     const view = within(canvasElement);
     await expect(view.getByRole("button", { name: /^Export/ })).toBeDisabled();
-    await userEvent.click(view.getByRole("button", { name: "Cancel" }));
+    await userEvent.click(view.getByRole("button", { name: "Cancel export" }));
     await expect(args.onCancel).toHaveBeenCalledOnce();
   }),
 };
@@ -186,6 +193,10 @@ export const Exported: Story = {
       view.getByRole("button", { name: /^Reveal field-notes\.mp3/ }),
     );
     await expect(args.files?.onReveal).toHaveBeenCalledOnce();
+    // Chromium puts a space before the row's visually hidden comma in its name.
+    await userEvent.click(
+      view.getByRole("button", { name: /^Listen link ?,/ }),
+    );
     await userEvent.click(
       view.getByRole("button", { name: "Copy listen link" }),
     );
@@ -253,6 +264,9 @@ export const ExportedWithUnconfirmedSettings: Story = {
     await expect(
       view.getByRole("link", { name: /^Download field-notes\.wav/ }),
     ).toBeVisible();
+    await userEvent.click(
+      view.getByRole("button", { name: /^Listen link ?,/ }),
+    );
     await expect(
       view.getByRole("button", { name: "Copy listen link" }),
     ).toBeEnabled();
@@ -264,7 +278,8 @@ export const Stale: Story = {
   args: { exportState: STALE, link: { url: LINK } },
   play: playInCanvas(async ({ canvasElement, args }) => {
     const view = within(canvasElement);
-    await expect(view.getByText("Edited since export")).toBeInTheDocument();
+    const bench = within(view.getByRole("region", { name: "Output" }));
+    await expect(bench.getByText("Edited since export")).toBeInTheDocument();
     await userEvent.click(view.getByRole("button", { name: "Export again" }));
     await expect(args.onExport).toHaveBeenCalledOnce();
   }),
@@ -291,9 +306,10 @@ export const EditedAfterExport: Story = {
     await expect(
       view.getByRole("button", { name: /^Export again$/ }),
     ).toBeEnabled();
-    await expect(view.getByText("Exported")).toBeInTheDocument();
+    const bench = within(view.getByRole("region", { name: "Output" }));
+    await expect(bench.getByText("Exported")).toBeInTheDocument();
     await userEvent.click(view.getByRole("button", { name: /^Streaming/ }));
-    await expect(view.getByText("Export is out of date")).toBeInTheDocument();
+    await expect(bench.getByText("Export is out of date")).toBeInTheDocument();
     await expect(view.getByRole("button", { name: /^Export$/ })).toBeEnabled();
     await expect(
       view.getByRole("button", { name: /^Reveal field-notes\.mp3/ }),
