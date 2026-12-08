@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from script_loader import load_script
+from script_loader import SCRIPTS, load_script
 
 TARGET = "x86_64-unknown-linux-gnu"
 
@@ -883,5 +883,5 @@ def test_importer_cli_forwards_the_cdn_base(payload, tmp_path, monkeypatch):
 
 
 def test_importer_script_names_no_host_or_repository():
-    source = Path(load_script("ffmpeg_payload").__file__).read_text(encoding="utf-8")
+    source = (SCRIPTS / "ffmpeg_payload.py").read_text(encoding="utf-8")
     assert "GITHUB_REPOSITORY" not in source and "cdn.sharecut.studio" not in source
