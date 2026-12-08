@@ -1012,14 +1012,11 @@ ECHO_LISTEN_PAD_SEC = 1.5
 
 
 def _echo_meaning(p: EchoPairProfile) -> str:
-    lag = f"{p.lag_ms:+.1f} ms" if p.lag_ms is not None else "an unresolved lag"
-    if p.lag_ms is not None and round(p.drift_ppm):
-        at = f" at {p.lag_at_sec:.0f}s" if p.lag_at_sec is not None else ""
-        lag += f" ({'measured' + at + ', ' if at else ''}drifting {p.drift_ppm:+.0f} ppm)"
+    lag = p.lag_phrase()
     level = f"{p.level_db:.0f} dB down" if p.level_db is not None else "at an unmeasured level"
     example = f" (e.g. {p.examples[0]:.1f}s)" if p.examples else ""
     return (
-        f"echo_risk: {p.bleed_track_id} carries {p.source_track_id}'s voice {level} at {lag} lag "
+        f"echo_risk: {p.bleed_track_id} carries {p.source_track_id}'s voice {level} at {lag} "
         f"in {p.consistent_frames} of {p.copy_frames} correlated frames over timeline "
         f"{p.span_start:.0f}-{p.span_end:.0f}s{example}: same-room bleed doubles "
         f"{p.source_track_id} in the mix. Inspect verified removal and retained-bleed alignment "
