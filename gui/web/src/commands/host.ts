@@ -24,6 +24,7 @@ import {
   CreateHeld,
   copyText,
   createdRoomNotes,
+  createRecordRoom,
   createRecordRoomAndCopyGuestLink,
   HOST_COMMENT_QUEUE_TOKEN,
   landGate,
@@ -384,7 +385,7 @@ export function registerHostCommands(): void {
     return { status: "ok" };
   });
 
-  registerCommand("record.createRoom", (_args, ctx) => {
+  registerCommand("record.createRoom", (args, ctx) => {
     const blocked = hostProjectGate(ctx) ?? shareFeatureGate("Record rooms");
     if (blocked) {
       return blocked;
@@ -409,21 +410,22 @@ export function registerHostCommands(): void {
         }
         throw err;
       }
-      const { copied, room } = await createRecordRoomAndCopyGuestLink(
-        s.projectPath,
-      );
+      const solo = args.copyLink === false;
+      const { copied, room } = solo
+        ? await createRecordRoom(s.projectPath)
+        : await createRecordRoomAndCopyGuestLink(s.projectPath);
       const snap = await loadHostRecordState(s.projectPath);
       if (snap) {
         useRecordHostStore.getState().setSnapshot(snap);
       }
-      const notes = createdRoomNotes(room);
-      if (notes.length > 0) {
-        s.announceStatus(
-          toastCopy("host.recordRoomCreated", copied, notes.join(" ")),
-          { tone: "error" },
-        );
+      const notes = createdRoomNotes(room).join(" ");
+      const message = solo
+        ? toastCopy("host.recordRoomCreatedSolo", notes || undefined)
+        : toastCopy("host.recordRoomCreated", copied, notes || undefined);
+      if (notes) {
+        s.announceStatus(message, { tone: "error" });
       } else {
-        s.announceStatus(toastCopy("host.recordRoomCreated", copied));
+        s.announceStatus(message);
       }
       return { status: "ok" };
     });

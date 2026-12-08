@@ -6,6 +6,7 @@ import {
   registerCommand,
 } from "../../commands/execute";
 import { registerDawCommands } from "../../commands/register";
+import { sourceMapOf } from "../../edit/pickupTarget";
 import { useDawStore } from "../../state/dawStore";
 import { editFixtureProject } from "../../test/actionBarFixtures";
 import { minimalProject, sampleTrack } from "../../test/fixtures";
@@ -64,6 +65,12 @@ describe("PlusMenu", () => {
       expect(useDawStore.getState().pendingRecordTarget).toEqual({
         kind: "insert",
         at_sec: 12,
+        source_map: sourceMapOf(
+          useDawStore.getState().project!,
+          12,
+          12,
+          Object.keys(useDawStore.getState().project!.clips.tracks),
+        ),
       }),
     );
     expect(screen.queryByRole("menu")).toBeNull();

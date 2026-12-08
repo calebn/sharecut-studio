@@ -57,6 +57,13 @@ export type CreatedRecordRoom = {
   copyError: string | null;
 };
 
+export async function createRecordRoom(
+  projectPath: string,
+): Promise<CreatedRecordRoom> {
+  const room = await createHostRecordRoom(projectPath);
+  return { room, copied: false, copyError: null };
+}
+
 /** Create a record room and copy its guest link, the step a host takes next. */
 export async function createRecordRoomAndCopyGuestLink(
   projectPath: string,

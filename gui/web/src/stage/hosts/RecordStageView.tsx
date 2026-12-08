@@ -11,6 +11,7 @@ import {
 } from "./EndedSessionCard";
 import { HostBody } from "./HostBody";
 import type { HostState, LoadFailure } from "./hostModels";
+import { PendingTargetNote } from "./PendingTargetNote";
 
 /** A screen-reader-only note; a new key makes the live region speak it again. */
 export type SrNote = { key: string; text: string };
@@ -50,6 +51,7 @@ export type RecordStageViewProps = {
   more?: ReactNode;
   scrollRef?: Ref<HTMLDivElement>;
   onCreateRoom: () => void;
+  onCreateSoloRoom?: () => void;
   onCheckAgain: () => void;
 };
 
@@ -79,6 +81,7 @@ function EmptyRoom({
   hydrateError,
   transportError,
   onCreateRoom,
+  onCreateSoloRoom,
   onCheckAgain,
 }: Pick<
   RecordStageViewProps,
@@ -99,6 +102,7 @@ function EmptyRoom({
   | "hydrateError"
   | "transportError"
   | "onCreateRoom"
+  | "onCreateSoloRoom"
   | "onCheckAgain"
 >) {
   const failure = transportError ? (
@@ -129,6 +133,7 @@ function EmptyRoom({
           : [];
     return (
       <>
+        <PendingTargetNote />
         {cards.map((card) => (
           <EndedSessionCard key={card.session.session_id} {...card} />
         ))}
@@ -140,12 +145,23 @@ function EmptyRoom({
             No record room yet
           </h2>
           <p className="stage-host-note">
-            Creating one copies a guest link you can send.
+            {onCreateSoloRoom
+              ? "Create record room also copies a guest link you can send."
+              : "Creating one copies a guest link you can send."}
           </p>
           {failure}
           <div className="stage-host-actions">
+            {onCreateSoloRoom ? (
+              <Button
+                variant="primary"
+                aria-disabled={busy || undefined}
+                onClick={onCreateSoloRoom}
+              >
+                Record without a guest
+              </Button>
+            ) : null}
             <Button
-              variant="primary"
+              variant={onCreateSoloRoom ? "default" : "primary"}
               aria-disabled={busy || undefined}
               onClick={onCreateRoom}
             >
@@ -216,6 +232,7 @@ export function RecordStageView({
   more,
   scrollRef,
   onCreateRoom,
+  onCreateSoloRoom,
   onCheckAgain,
 }: RecordStageViewProps) {
   useFrameAlertList(roomAlertItems(room?.alerts ?? []));
@@ -274,6 +291,7 @@ export function RecordStageView({
           hydrateError={hydrateError}
           transportError={transportError}
           onCreateRoom={onCreateRoom}
+          onCreateSoloRoom={onCreateSoloRoom}
           onCheckAgain={onCheckAgain}
         />
       )}

@@ -1,4 +1,8 @@
-import type { PendingRecordTarget } from "../state/stageSlice";
+import type {
+  PendingRecordTarget,
+  PendingRecordWire,
+  SourceSpan,
+} from "../state/stageSlice";
 import type { ProjectView, Selection } from "../types/project";
 import { transcriptSpanText } from "../utils/transcript";
 import type { EditSpan } from "./editSelection";
@@ -26,11 +30,6 @@ export function timelineEndSec(project: ProjectView): number {
   return project.timeline_duration_sec ?? lastClipEndSec(project) ?? 0;
 }
 
-/**
- * The selection as a span a Record take can replace: it covers time on at
- * least one track and ends inside the timeline. Null otherwise, which is when
- * Record over a selection and the target chip's Replace selection are absent.
- */
 export function replaceableSpan(
   span: EditSpan | null,
   project: ProjectView | null,
@@ -44,17 +43,96 @@ export function replaceableSpan(
     : null;
 }
 
-/** Replace the selected span: the target Record over a selection asks Record to open with. */
+const toMs = (sec: number) => Math.round(sec * 1000);
+
+export function sourceMapOf(
+  project: ProjectView,
+  fromSec: number,
+  toSec: number,
+  trackIds: readonly string[],
+): SourceSpan[] {
+  const lo = toMs(fromSec);
+  const hi = toMs(toSec);
+  const spans: SourceSpan[] = [];
+  for (const trackId of [...trackIds].sort()) {
+    for (const clip of project.clips.tracks[trackId] ?? []) {
+      const clipLo = toMs(clip.timeline_start);
+      const clipHi = toMs(clip.timeline_end);
+      const overlaps =
+        lo === hi ? clipLo <= lo && lo <= clipHi : clipLo < hi && clipHi > lo;
+      if (!overlaps) continue;
+      const tlLo = Math.max(clipLo, lo);
+      const tlHi = Math.min(clipHi, hi);
+      const srcLo = toMs(clip.source_start) + (tlLo - clipLo);
+      spans.push({
+        track_id: trackId,
+        source_id: clip.source_id ?? null,
+        src_lo_ms: srcLo,
+        src_hi_ms: srcLo + (tlHi - tlLo),
+        tl_lo_ms: tlLo,
+        tl_hi_ms: tlHi,
+      });
+    }
+  }
+  spans.sort(
+    (a, b) =>
+      a.track_id.localeCompare(b.track_id) ||
+      a.tl_lo_ms - b.tl_lo_ms ||
+      a.src_lo_ms - b.src_lo_ms,
+  );
+  const merged: SourceSpan[] = [];
+  for (const span of spans) {
+    const last = merged[merged.length - 1];
+    if (
+      last &&
+      last.track_id === span.track_id &&
+      last.source_id === span.source_id &&
+      last.tl_hi_ms === span.tl_lo_ms &&
+      last.src_hi_ms === span.src_lo_ms
+    ) {
+      last.tl_hi_ms = span.tl_hi_ms;
+      last.src_hi_ms = span.src_hi_ms;
+    } else {
+      merged.push({ ...span });
+    }
+  }
+  return merged;
+}
+
+export function insertTargetOf(
+  atSec: number,
+  project: ProjectView | null,
+): Extract<PendingRecordTarget, { kind: "insert" }> {
+  return project
+    ? {
+        kind: "insert",
+        at_sec: atSec,
+        source_map: sourceMapOf(
+          project,
+          atSec,
+          atSec,
+          Object.keys(project.clips.tracks),
+        ),
+      }
+    : { kind: "insert", at_sec: atSec };
+}
+
 export function replaceTargetOf(
   span: EditSpan,
   script?: string,
-): PendingRecordTarget {
+  project?: ProjectView | null,
+): Extract<PendingRecordTarget, { kind: "replace" }> {
   return {
     kind: "replace",
     from_sec: span.start,
     to_sec: span.end,
     track_ids: [...span.trackIds],
     ...(script ? { script } : {}),
+    ...(project
+      ? {
+          source_map: sourceMapOf(project, span.start, span.end, span.trackIds),
+        }
+      : {}),
   };
 }
 
@@ -77,4 +155,85 @@ export function scriptOf(
       ? text.slice(0, SCRIPT_MAX_CHARS).trimEnd()
       : text;
   return `…${line}…`;
+}
+
+export type ResolvedTarget =
+  | { kind: "ok"; wire: PendingRecordWire }
+  | { kind: "gone" };
+
+function sameSourceMap(a: readonly SourceSpan[], b: readonly SourceSpan[]) {
+  return (
+    a.length === b.length &&
+    a.every((span, i) => {
+      const other = b[i]!;
+      return (
+        span.track_id === other.track_id &&
+        span.source_id === other.source_id &&
+        span.src_lo_ms === other.src_lo_ms &&
+        span.src_hi_ms === other.src_hi_ms &&
+        span.tl_lo_ms === other.tl_lo_ms &&
+        span.tl_hi_ms === other.tl_hi_ms
+      );
+    })
+  );
+}
+
+export function resolveParkedTarget(
+  target: PendingRecordTarget,
+  project: ProjectView | null,
+): ResolvedTarget {
+  if (target.kind === "start" || target.kind === "end") {
+    return { kind: "ok", wire: target };
+  }
+  if (target.kind === "replace") {
+    const span = replaceableSpan(
+      {
+        start: target.from_sec,
+        end: target.to_sec,
+        trackIds: target.track_ids,
+      },
+      project,
+    );
+    if (
+      !span ||
+      !project ||
+      (target.source_map &&
+        !sameSourceMap(
+          target.source_map,
+          sourceMapOf(
+            project,
+            target.from_sec,
+            target.to_sec,
+            target.track_ids,
+          ),
+        ))
+    ) {
+      return { kind: "gone" };
+    }
+    return {
+      kind: "ok",
+      wire: {
+        kind: "replace",
+        from_sec: target.from_sec,
+        to_sec: target.to_sec,
+        track_ids: [...target.track_ids],
+      },
+    };
+  }
+  if (
+    target.source_map &&
+    (!project ||
+      !sameSourceMap(
+        target.source_map,
+        sourceMapOf(
+          project,
+          target.at_sec,
+          target.at_sec,
+          Object.keys(project.clips.tracks),
+        ),
+      ))
+  ) {
+    return { kind: "gone" };
+  }
+  return { kind: "ok", wire: { kind: "insert", at_sec: target.at_sec } };
 }

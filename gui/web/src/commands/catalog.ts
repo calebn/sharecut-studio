@@ -307,7 +307,7 @@ export const COMMANDS: Record<string, CommandDef> = {
     keywords: ["restore", "reject", "skip"],
     when: "editStage",
     notes:
-      "X: reject the selected suggestion, or open History to bring a cut back (the server restores a mute, not a removal)",
+      "X: reject the selected suggestion, or restore the cut words or join in the selection",
   },
   "edit.inspect": {
     id: "edit.inspect",
@@ -708,7 +708,7 @@ export const COMMANDS: Record<string, CommandDef> = {
     label: "Create record room",
     keywords: ["invite", "guest", "remote", "interview"],
     when: "hostProjectLoaded",
-    notes: "Mint guest + producer links in place and copy the guest link",
+    notes: "Mint guest + producer links in place; copyLink false skips copying",
   },
   "record.copyGuestLink": {
     id: "record.copyGuestLink",

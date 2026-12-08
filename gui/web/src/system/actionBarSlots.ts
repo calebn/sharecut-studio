@@ -19,6 +19,7 @@ export type BarItem = {
   readonly id: BarId;
   /** The word on the button when it differs from the verb label: "Looks right". */
   readonly label?: string;
+  readonly hint?: string;
   /** Hear while it plays, Mute while it is on. */
   readonly pressed?: boolean;
   readonly icon?: SystemIconName;

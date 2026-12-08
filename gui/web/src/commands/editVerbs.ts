@@ -17,10 +17,9 @@ import {
 import { exportRequestNow, exportScopeOf } from "../edit/exportRange";
 import { JOIN_MODES, joinTypeChoices } from "../edit/joinType";
 import {
+  insertTargetOf,
   lastClipEndSec,
   replaceableSpan,
-  replaceTargetOf,
-  scriptOf,
 } from "../edit/pickupTarget";
 import {
   makeRangeTarget,
@@ -47,7 +46,6 @@ import {
   selectedClipIdsOf,
   selectedTrackIdsOf,
 } from "../state/selection";
-import type { PendingRecordTarget } from "../state/stageSlice";
 import type { BarItem, SPLIT_OPTIONS_ARG } from "../system/actionBarSlots";
 import { type BarId, resolveBar } from "../system/editActionSets";
 import type { HistoryEntryId, ProjectView, Selection } from "../types/project";
@@ -100,6 +98,7 @@ import {
   rangeActionDescriptors,
   runRangeAction,
 } from "./rangeActions";
+import { openRecordWith, recordBarItem, recordOver } from "./recordVerbs";
 import { announceRefusal } from "./refusal";
 import {
   appliedMuteKeepReason,
@@ -108,6 +107,7 @@ import {
   hearAppliedMute,
   keepSelectedAppliedMute,
   replayIfInspected,
+  restoreCutWords,
   restoreSeam,
   seamKeepReason,
   setSeamJoin,
@@ -153,6 +153,9 @@ export function editFactsOf(
   return editFacts(s.selection, s.project, {
     role: editRoleOf(s),
     clipboardHasAudio: getClipboard() != null,
+    canApply:
+      rangeEditMode(s.projectPath, s.shareCapabilities, s.frozenReview) ===
+      "edit",
   });
 }
 
@@ -471,13 +474,11 @@ async function keep(facts: EditFacts): Promise<ExecuteResult> {
   }
   if (facts.kind === "appliedMute") return keepSelectedAppliedMute();
   if (facts.kind === "words") {
-    if (!facts.holdsCut) return disabled("Nothing was cut here");
-    // The server restores a mute but not a removal; a removal comes back with
-    // History's Undo, which is the honest way to say Keep.
-    const opened = await executePointerCommand("edit.history");
-    if (opened.status === "ok")
-      useDawStore.getState().announceStatus(toastCopy("edit.keepCutHistory"));
-    return opened;
+    const selection = useDawStore.getState().selection;
+    if (facts.keep === null || selection?.kind !== "transcriptRange")
+      return disabled("Nothing was cut here");
+    if (typeof facts.keep === "object") return disabled(facts.keep.disabled);
+    return restoreCutWords(selection);
   }
   return disabled("Nothing to keep here");
 }
@@ -731,46 +732,13 @@ async function comment(facts: EditFacts): Promise<ExecuteResult> {
   return executePointerCommand("comment.draftAt", {});
 }
 
-/** Open Record, then park the target for its room; a refusal parks nothing. */
-async function openRecordWith(
-  target: PendingRecordTarget,
-): Promise<ExecuteResult> {
-  const opened = await executePointerCommand("stage.record");
-  if (opened.status !== "ok") return opened;
-  useDawStore.getState().setPendingRecordTarget(target);
-  return opened;
-}
-
-/**
- * The Record verb from Edit. Over words or a range it is Record over a selection: a pickup
- * that replaces the selection. On the playhead it is Record here: an insert.
- */
-async function record(facts: EditFacts): Promise<ExecuteResult> {
-  const s = useDawStore.getState();
-  if (!canManageProjects(s.projectPath))
-    return disabled("Only the host can record");
-  if (facts.kind === "words" || facts.kind === "range") {
-    const span = replaceableSpan(facts.span, s.project);
-    if (!span) return disabled("Select words or a range on the timeline first");
-    return openRecordWith(
-      replaceTargetOf(span, scriptOf(s.selection, s.project)),
-    );
-  }
-  return recordHere();
-}
-
-/**
- * Record here: open Record with an Insert target, at `atSec` (the held time of
- * the create menu) or else the playhead. Host only. On an empty timeline there
- * is nothing to insert into, so Record opens with its default target.
- */
 export async function recordHere(atSec?: number): Promise<ExecuteResult> {
   const s = useDawStore.getState();
   if (!canManageProjects(s.projectPath))
     return disabled("Only the host can record");
   if (lastClipEndSec(s.project) === undefined)
     return executePointerCommand("stage.record");
-  return openRecordWith({ kind: "insert", at_sec: atSec ?? s.playheadSec });
+  return openRecordWith(insertTargetOf(atSec ?? s.playheadSec, s.project));
 }
 
 function singleClipTarget(project: ProjectView, selection: Selection) {
@@ -869,7 +837,9 @@ async function dispatch(
         : disabled("Select one word to fix its text");
     }
     case "record":
-      return record(facts);
+      if (facts.kind === "words" || facts.kind === "range")
+        return recordOver(facts);
+      return recordHere();
     case "paste":
       return executePointerCommand("edit.paste");
     case "export":
@@ -1180,6 +1150,11 @@ export function barModelOf(
         const reason = seamKeepReason(s);
         return reason ? { id, disabledReason: reason } : item;
       }
+      if (id === "keep" && facts.kind === "words") {
+        return typeof facts.keep === "object" && facts.keep !== null
+          ? { id, disabledReason: facts.keep.disabled }
+          : item;
+      }
       if (id === "keep" && facts.kind === "appliedMute") {
         const reason = appliedMuteKeepReason(s);
         return reason ? { id, disabledReason: reason } : item;
@@ -1204,8 +1179,7 @@ export function barModelOf(
         const reason = trackRemoveReason(facts);
         return reason ? { id, disabledReason: reason } : item;
       }
-      if (id === "record")
-        return { id, label: rangeLike ? "Record" : "Record here" };
+      if (id === "record") return recordBarItem(facts, rangeLike);
       if (id === "export") {
         if (exporting)
           return {

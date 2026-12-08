@@ -150,6 +150,24 @@
   max-inline-size: 32rem;
 }
 
+.stage-host-record-target {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: var(--space-4) var(--space-4) 0;
+  max-inline-size: 32rem;
+  min-inline-size: 0;
+}
+
+.stage-host-record-target > .stage-host-note {
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.stage-host-record-target > .sys-target-script {
+  margin: 0;
+}
+
 .stage-host-participant {
   display: flex;
   flex-direction: column;

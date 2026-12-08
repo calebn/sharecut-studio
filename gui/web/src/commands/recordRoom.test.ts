@@ -98,6 +98,25 @@ describe("record room commands", () => {
     );
   });
 
+  it("creates a room without copying a guest link when asked", async () => {
+    api.createRoom.mockResolvedValue({
+      session_id: "room1",
+      guest: guestRow({}),
+      producer: guestRow({ record_role: "producer", token: "p" }),
+      linksStale: false,
+    });
+    api.loadState.mockResolvedValue(room);
+    expect(await execute("record.createRoom", { copyLink: false })).toEqual({
+      status: "ok",
+    });
+    expect(api.createRoom).toHaveBeenCalledWith("/tmp/p.json");
+    expect(writeText).not.toHaveBeenCalled();
+    expect(useRecordHostStore.getState().snapshot?.session_id).toBe("room1");
+    expect(useDawStore.getState().statusAnnouncement).toBe(
+      "Room ready. Start when you are.",
+    );
+  });
+
   it("shows the room and warns when earlier rooms' links could not all be revoked", async () => {
     api.createRoom.mockResolvedValue({
       session_id: "room1",

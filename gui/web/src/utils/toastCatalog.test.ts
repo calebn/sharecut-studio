@@ -184,6 +184,34 @@ describe("toastCatalog", () => {
     expect(toastCopy("edit.pasted", "0:42")).toBe(
       "Pasted at 0:42 (same track)",
     );
+    expect(toastCopy("edit.wordsKept", 1)).toBe("Kept 1 word");
+    expect(toastCopy("edit.wordsKept", 3)).toBe("Kept 3 words");
+    expect(toastCopy("edit.wordsKept", 5, 2)).toBe("Kept 5 words on 2 tracks");
+    expect(toastCopy("edit.wordsKept", 1, 1)).toBe("Kept 1 word");
+    expect(toastCopy("edit.wordsKeptSome", 3, 2, "host")).toBe(
+      "Kept 3 words. 2 cut words can only come back through History.",
+    );
+    expect(toastCopy("edit.wordsKeptSome", 1, 1, "host")).toBe(
+      "Kept 1 word. 1 cut word can only come back through History.",
+    );
+    expect(toastCopy("edit.wordsKeptSome", 3, 2, "guest")).toBe(
+      "Kept 3 words. 2 cut words can't be put back from here.",
+    );
+    expect(toastCopy("record.pickupGone", "replace")).toBe(
+      "Not set: those words changed. Select them again in Edit.",
+    );
+    expect(toastCopy("record.pickupGone", "insert")).toBe(
+      "Not set: the audio at that spot changed. Pick the spot again in Edit.",
+    );
+    expect(toastCopy("record.pickupNotSet", "take")).toBe(
+      "Not set: this room already has a take.",
+    );
+    expect(toastCopy("record.pickupNotSet", "live")).toBe(
+      "Not set: a take is under way.",
+    );
+    expect(toastCopy("record.pickupNotSet", "ended")).toBe(
+      "Not set: this room has ended.",
+    );
     expect(toastCopy("edit.seamRestored", 0, 1)).toBe("Restored cut");
     expect(toastCopy("edit.seamRestored", 2.44, 3)).toBe(
       "Restored 2.4 s on 3 tracks",

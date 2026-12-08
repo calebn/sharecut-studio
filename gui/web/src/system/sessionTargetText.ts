@@ -52,3 +52,9 @@ export function sessionTargetMenuText(
       return "Replace selection";
   }
 }
+
+export function sessionTargetSpokenText(target: SessionTargetView): string {
+  return target.kind === "replace"
+    ? `Replaces ${clockText(target.fromSec)} to ${clockText(target.toSec)}`
+    : sessionTargetText(target);
+}
