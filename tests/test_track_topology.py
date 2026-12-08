@@ -39,8 +39,10 @@ def _voices() -> tuple[np.ndarray, np.ndarray, float]:
     guest = np.zeros(_N, dtype=np.float32)
     _put(host, ref, 0.5, 2.0, 8.0)
     _put(guest, gst, 6.8, 8.0, 14.0)
-    _put(host, ref, 13.0, 14.0, 20.0)
-    _put(guest, gst, 19.3, 2.0, 8.0)
+    # The fixtures hold one phrase each (reference 2-8 s, guest 8-14 s); each speaker says
+    # theirs twice.
+    _put(host, ref, 13.0, 2.0, 8.0)
+    _put(guest, gst, 19.3, 8.0, 14.0)
     return host, guest, _active_level_db(host) - _active_level_db(guest)
 
 
@@ -178,3 +180,53 @@ def test_a_peer_with_only_room_noise_is_unknown() -> None:
     guest, _ = _classify(tracks)
     assert guest.kind == "unknown"
     assert guest.peer_level_db is None
+
+
+def test_a_host_who_talks_far_more_still_reads_as_the_clean_side() -> None:
+    """The combined file holds the host's own words at the host's level; from the host's
+    side those must not read as the guest talking."""
+    ref = load_mono_window(
+        ALIGNED_DIR / "raw" / "reference.wav", start_sec=2.0, duration_sec=6.0, sample_rate=SR
+    )
+    gst = load_mono_window(
+        ALIGNED_DIR / "raw" / "guest.wav", start_sec=8.0, duration_sec=6.0, sample_rate=SR
+    )
+    host = np.zeros(_N, dtype=np.float32)
+    guest = np.zeros(_N, dtype=np.float32)
+    for at in (0.5, 6.7, 13.0):
+        _put(host, ref, at, 0.0, 6.0)
+    _put(guest, gst, 19.3, 0.0, 6.0)
+    host_over_guest = _active_level_db(host) - _active_level_db(guest)
+    for codec in (True, False):
+        copy = _phase_scramble_codec_copy(host, SR, rolloff_hz=4500.0, seed=101) if codec else host
+        tracks = {
+            "host": host + _noise(1),
+            "guest": guest + _noise(2) + _delayed(copy, 60.0, -host_over_guest, SR),
+        }
+        guest_dir, host_dir = _classify({k: v.astype(np.float32) for k, v in tracks.items()})
+        assert guest_dir.kind == "contains_peer", guest_dir
+        assert host_dir.kind == "independent", host_dir
+
+
+def test_a_patchy_copy_at_voice_level_is_unknown_not_bleed() -> None:
+    """Bleed gets cleaned automatically, so a voice-level copy that misses words is not
+    called bleed."""
+    tracks = _scene("combined", 0.0, codec=False)
+    host, _, host_over_guest = _voices()
+    copy = _delayed(host, 60.0, -host_over_guest, SR)
+    # Drop a quarter of the copy in 200 ms blocks, as a failing call connection would.
+    block = round(0.2 * SR)
+    keep = np.repeat(np.arange(copy.size // block + 1) % 4 != 1, block)[: copy.size]
+    tracks["guest"] = (tracks["guest"] - copy + copy * keep).astype(np.float32)
+    guest, _ = _classify(tracks)
+    assert guest.uncarried_frac > 0.1
+    assert guest.kind == "unknown", guest
+
+
+def test_a_noise_gated_track_keeps_its_evidence_in_range() -> None:
+    tracks = _scene("clean")
+    gated = tracks["guest"].copy()
+    gated[np.abs(_voices()[1]) < 1e-4] = 0.0
+    tracks["guest"] = gated
+    guest, _ = _classify(tracks)
+    assert guest.peer_level_db is not None and guest.peer_level_db > -80.0
