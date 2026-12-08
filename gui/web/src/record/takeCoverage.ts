@@ -181,7 +181,8 @@ export function takeCoverage(
     }
     const end = Math.min(span.startMs + span.durationMs, takeMs);
     if (span.kept) {
-      keptMs += Math.max(0, end - Math.max(cursor, span.startMs));
+      const from = Math.max(cursor, span.startMs);
+      keptMs += Math.max(0, end - from) - excusedWithin(excused, from, end);
     }
     cursor = Math.max(cursor, end);
   }
@@ -190,7 +191,7 @@ export function takeCoverage(
   }
   const gaps = holes.filter((hole) => hole.durationMs >= GAP_MIN_MS);
   const missingMs = holes.reduce((sum, hole) => sum + hole.durationMs, 0);
-  // A few frames that landed after a Decline must not read as more than owed.
+  // Excused spans are not merged, so an overlap could count twice; never read more than owed.
   const keptOwedMs = Math.min(keptMs, owedMs);
   if (gaps.length === 0 && missingMs < MISSING_TOTAL_MS) {
     return { kind: "full", takeMs: owedMs, keptMs: keptOwedMs };
@@ -201,6 +202,19 @@ export function takeCoverage(
     keptMs: keptOwedMs,
     gaps: gaps.length > 0 ? gaps : holes,
   };
+}
+
+/** How much of `from`..`to` falls inside the (non-overlapping) excused spans. */
+function excusedWithin(
+  excused: readonly Span[],
+  from: number,
+  to: number,
+): number {
+  return excused.reduce((sum, span) => {
+    const start = Math.max(span.startMs, from);
+    const end = Math.min(span.startMs + span.durationMs, to);
+    return sum + Math.max(0, end - start);
+  }, 0);
 }
 
 /** Set only for a person whose every segment is saved but whose mic left a hole. */
