@@ -28,6 +28,7 @@ _CODEC_Z_SCORE_MIN = 8.0
 _STRONG_NCC_MIN = 0.70
 _STRONG_EXCESS_MIN = 0.25
 _ENV_LAG_TIE_TOL = 0.01
+_ENV_LAG_TIE_MAX_FRAMES = 3
 _ENV_COUPLE_HOP_SEC = 0.010
 _ENV_COUPLE_NCC_MIN = 0.45
 _ENV_COUPLE_Z_MIN = 4.0
@@ -324,6 +325,7 @@ def _estimate_envelope_coupling(
         frame_rate,
         max_lag_sec=max_lag_f / frame_rate,
         mask=mask.astype(np.float64),
+        signed=True,
     )
     if ncc.size == 0:
         return None, 0.0, 0.0
@@ -332,10 +334,11 @@ def _estimate_envelope_coupling(
     # A codec copy smears its envelope across neighbouring frames, so the peak is often a
     # near-tie between two lags. Take the one nearest zero: one frame (10 ms) too late
     # cost the expander about 6 dB of cleanup on Zoom-style bleed (#5695).
-    near_peak = np.flatnonzero(
-        (ncc >= peak - _ENV_LAG_TIE_TOL * abs(peak)) & (np.abs(lags - lags[best_i]) <= 1)
-    )
-    best_i = int(near_peak[np.argmin(np.abs(lags[near_peak]))])
+    if abs(int(lags[best_i])) <= _ENV_LAG_TIE_MAX_FRAMES:
+        near_peak = np.flatnonzero(
+            (ncc >= peak - _ENV_LAG_TIE_TOL * abs(peak)) & (np.abs(lags - lags[best_i]) <= 1)
+        )
+        best_i = int(near_peak[np.argmin(np.abs(lags[near_peak]))])
     lag_ms = float(lags[best_i]) * _ENV_COUPLE_HOP_SEC * 1000.0
     excl = abs(lags - lags[best_i]) > 3
     bg = ncc[excl] if np.any(excl) else ncc

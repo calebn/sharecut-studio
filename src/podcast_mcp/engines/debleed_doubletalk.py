@@ -40,6 +40,8 @@ class DoubleTalkConfig:
     retention_mid_db: float = -3.0
     retention_span_db: float = 1.0
     min_over_room_db: float = 12.0
+    retention_engage_db: float = -4.5
+    retention_min_frames: int = 20
     smooth_ms: float = 80.0
     on_threshold: float = 0.55
     off_threshold: float = 0.3
@@ -47,6 +49,7 @@ class DoubleTalkConfig:
     lead_ms: float = 100.0
     hold_ms: float = 400.0
     max_attenuation_db: float = 1.5
+    floor_attack_ms: float = 10.0
     floor_release_ms: float = 120.0
 
 
@@ -60,8 +63,17 @@ def retention_evidence(
     peer_active: np.ndarray,
     cfg: DoubleTalkConfig,
 ) -> np.ndarray:
-    """Per-frame [0, 1] own-speech vote from how little Stage 1 removed while the peer talks."""
+    """Per-frame [0, 1] own-speech vote from how little Stage 1 removed while the peer talks.
+
+    Votes only when Stage 1 visibly worked on this pair: if it skipped the pair, or barely
+    cut it, every frame keeps its level and would read as the victim talking.
+    """
     retention_db = np.asarray(v_apply_db, dtype=np.float64) - np.asarray(v_det_db, np.float64)
+    observed = retention_db[peer_active]
+    if observed.size < cfg.retention_min_frames or (
+        float(np.median(observed)) > cfg.retention_engage_db
+    ):
+        return np.zeros_like(retention_db)
     span = max(cfg.retention_span_db, 0.1)
     z = np.clip((retention_db - cfg.retention_mid_db) / span, -_SIGMOID_CLIP, _SIGMOID_CLIP)
     return np.where(peer_active, 1.0 / (1.0 + np.exp(-2.0 * z)), 0.0)
@@ -74,7 +86,11 @@ def double_talk_runs(evidence: np.ndarray, hop_sec: float, cfg: DoubleTalkConfig
     if n == 0:
         return np.zeros(0, dtype=bool)
     win = max(1, _frames(cfg.smooth_ms, hop_sec))
-    smooth = np.convolve(ev, np.full(win, 1.0 / win), mode="same")
+    csum = np.cumsum(np.r_[0.0, ev])
+    idx = np.arange(n)
+    lo = np.maximum(idx - win // 2, 0)
+    hi = np.minimum(idx + win - win // 2, n)
+    smooth = (csum[hi] - csum[lo]) / np.maximum(hi - lo, 1)
     active = np.zeros(n, dtype=bool)
     on = False
     for i in range(n):
@@ -94,12 +110,15 @@ def double_talk_runs(evidence: np.ndarray, hop_sec: float, cfg: DoubleTalkConfig
 
 
 def protection_floor_gain(mask: np.ndarray, hop_sec: float, cfg: DoubleTalkConfig) -> np.ndarray:
-    """Linear gain floor that opens at once on a run and eases back after it."""
+    """Linear gain floor that opens within ``floor_attack_ms`` of a run and eases back after it."""
     m = np.asarray(mask, dtype=np.float64).reshape(-1)
     if m.size == 0:
         return m.copy()
     weight = smooth_attack_release(
-        m, hop_sec, attack_ms=0.0, release_ms=max(cfg.floor_release_ms, 0.0)
+        m,
+        hop_sec,
+        attack_ms=max(cfg.floor_attack_ms, 0.0),
+        release_ms=max(cfg.floor_release_ms, 0.0),
     )
     cap_gain = float(10.0 ** (-abs(cfg.max_attenuation_db) / 20.0))
     return weight * cap_gain
