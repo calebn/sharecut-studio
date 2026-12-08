@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient
 from podcast_mcp.gui.routes import record_share
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import load_project, save_project
-from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.app import ProjectWorkspace, WorkspaceQuiescingError
 from podcast_mcp.services.collaboration.share import ShareService
 from podcast_mcp.services.record import leave_grace
 from podcast_mcp.services.record import service as record_service
@@ -578,3 +578,40 @@ def test_a_chosen_leave_shows_left_at_once(minimal_project, sample_wav, captured
     assert person["connected"] is False
     assert "reconnecting_since_wall_ms" not in person
     assert len(_applied_leaves(published, pid)) == 1
+
+
+def test_a_closing_workspace_drops_the_hold_instead_of_reconnecting_for_good(
+    minimal_project, sample_wav, captured_leaves, monkeypatch
+):
+    ws, room, client = _room(minimal_project, sample_wav)
+    sock, echo = _ws_join(client, room["guest"]["token"], name="Ava")
+    pid = echo["participant_id"]
+    svc = _svc(ws, room)
+    _close(sock)
+    assert _held_since(svc.snapshot(), pid) is not None
+
+    def quiescing(_workspace):
+        raise WorkspaceQuiescingError("closing")
+
+    monkeypatch.setattr(leave_grace, "operation", quiescing)
+    captured_leaves.fire_all()
+    assert _held_since(svc.snapshot(), pid) is None
+
+
+def test_a_failed_room_read_still_schedules_the_drop_off(
+    minimal_project, sample_wav, captured_leaves, monkeypatch
+):
+    ws, room, client = _room(minimal_project, sample_wav)
+    sock, echo = _ws_join(client, room["guest"]["token"], name="Ava")
+    pid = echo["participant_id"]
+    svc = _svc(ws, room)
+
+    def broken(*_args):
+        raise RuntimeError("read failed")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(leave_grace, "find_participant", broken)
+        _close(sock)
+    assert [leave.delay_s for leave in captured_leaves.leaves] == [5.0]
+    captured_leaves.fire_all()
+    assert _person(svc, pid)["connected"] is False
