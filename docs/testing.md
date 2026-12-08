@@ -302,7 +302,7 @@ GitHub Actions runs the required checks on every pull request and the full suite
 | Run | `pytest` | Frontend workload (`frontend-suite`) | Browser suites (`frontend-e2e-suites`) |
 |---|---|---|---|
 | PR with no GUI-facing change | only the test files the diff reaches (`python3 scripts/ci_plan.py changed-tests`), `--no-cov`; the full suite (with the floor) when a changed file is named by no test or `conftest.py`, `pyproject.toml` or `uv.lock` changes; the full suite with the floor when it reaches more than `MAX_CHANGED_TESTS` | skipped | skipped |
-| PR with a GUI-facing change | as above | runs | one `main-smoke` job: the `SMOKE_SPECS` in `scripts/ci_plan.py` |
+| PR with a GUI-facing change | as above | runs | one `main-smoke` job: the `SMOKE_SPECS` in `scripts/ci_plan.py`; plus a chromium `compat-ui` job (the compat `reachability-sweep.spec.ts`) when the diff touches a path in `UI_PATHS` (`gui/web/src/system/`, `gui/web/src/stage*`, `gui/web/src/styles/`, `gui/web/e2e*`) |
 | PR where every changed file is under `gui/web/` | only the test files that name `gui/web`, or run a `scripts/` file that does (`python3 scripts/ci_plan.py subset-tests web`), `--no-cov` | runs | as above |
 | PR where every changed file is docs (`docs/`, `docs-site/`, `ux/`, `.agents/skills/`, `README.md`, `ROADMAP.md`, `AGENTS.md`) | only the test files that name those paths, or run a `scripts/` file that does (`python3 scripts/ci_plan.py subset-tests docs`), `--no-cov`, then the docs-sync gate | skipped, unless the diff also touches a GUI-facing doc such as `docs/daw-shortcuts.md` | skipped, same exception |
 | PR whose changed files are all under `gui/web/` or the docs paths above (a UI change that updates its docs) | the union of the two subsets above (`python3 scripts/ci_plan.py subset-tests web-docs`), `--no-cov` | runs | as above |
@@ -785,8 +785,8 @@ server, project, share registry and output directory. Retries are failure
 recovery, not a runtime optimization. Both suites retry a failed test once in
 CI, so one flake does not force a job rerun.
 
-On a pull request CI runs only the `main-smoke` job (the critical-path specs named in
-`SMOKE_SPECS`). On promotion dispatch and `workflow_dispatch` it runs the main suite as `main-<i>of<n>` shards
+On a pull request CI runs the `main-smoke` job (the critical-path specs named in
+`SMOKE_SPECS`), plus the chromium `compat-ui` reachability sweep for a UI path (`UI_PATHS`). On promotion dispatch and `workflow_dispatch` it runs the main suite as `main-<i>of<n>` shards
 (each `npm run test:e2e -- e2e/<spec> e2e/<spec> ...` with its
 specs from `gui/web/e2e/shard-plan.json`) and the
 compatibility suite as two complete engine jobs (`compat-chromium`,
