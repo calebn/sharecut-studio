@@ -3,6 +3,7 @@ import {
   type CaptureHealth,
   captureAttention,
   type RecordRoomState,
+  storageRetryCanHelp,
 } from "./types";
 
 export type RoomAlertSource = {
@@ -56,7 +57,12 @@ export function roomAlerts(
     });
   }
   if (source.sinkError) {
-    alerts.push({ kind: "storage-failed", onAction: actions.retryStorage });
+    alerts.push({
+      kind: "storage-failed",
+      onAction: storageRetryCanHelp(source.sinkError)
+        ? actions.retryStorage
+        : undefined,
+    });
   } else if (source.keeperError) {
     alerts.push({ kind: "storage-failed", onAction: actions.retryKeeper });
   }

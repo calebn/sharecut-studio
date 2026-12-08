@@ -565,6 +565,10 @@
   border-color: var(--color-border-subtle);
 }
 
+.sys-room-main:has(> .sys-room-status) {
+  gap: calc(var(--sys-ring-base) + var(--sys-ring-grow));
+}
+
 .sys-room-status {
   line-height: 1;
   color: var(--color-text-secondary);

@@ -16,6 +16,7 @@ import {
   recoverKeeperSegment,
 } from "../upload/recovery";
 import { sha256Hex } from "./fingerprint";
+import { decodeJournal, keeperDigest } from "./journal";
 import { KEEPER_CHANNELS, KEEPER_FRAME_BYTES, KEEPER_SAMPLE_RATE } from "./pcm";
 import {
   type ByteSink,
@@ -318,6 +319,30 @@ describe("seqlock reads", () => {
     expect(list(await sink.read(TARGET))).toEqual(Array.from(OLD));
     expect(fs.countOf(`getFile ${TARGET}`)).toBe(1);
   });
+
+  it.each([
+    [
+      "one flipped payload byte",
+      (bytes: Uint8Array) => bytes.set([(bytes.at(51) ?? 0) ^ 0x01], 51),
+    ],
+    ["a zero-filled payload", (bytes: Uint8Array) => bytes.fill(0, 48)],
+  ])(
+    "ignores a journal of the right length with %s and reads the target",
+    async (_name, corrupt) => {
+      const torn = testJournal(NEW);
+      corrupt(torn);
+      expect(await decodeJournal(testJournal(NEW), keeperDigest)).toEqual(NEW);
+      expect(await decodeJournal(torn, keeperDigest)).toBeNull();
+      const fs = createFakeSyncOpfs();
+      seedOld(fs);
+      fs.seed(JOURNAL, torn);
+      const sink = await sinkOn(fs);
+      expect(list(await sink.read(TARGET))).toEqual(Array.from(OLD));
+      await sink.write(TARGET, NEW2);
+      expect(list(await sink.read(TARGET))).toEqual(Array.from(NEW2));
+      expect(fs.exists(JOURNAL)).toBe(false);
+    },
+  );
 
   it("reads the intact target while the journal is busy", async () => {
     const fs = createFakeSyncOpfs({ lockedRead: "throws" });

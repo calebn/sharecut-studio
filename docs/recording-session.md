@@ -1704,14 +1704,22 @@ sync access handle, and falls back to `createWritable()` only where the worker i
 and the probe's own file handle offers that method, so Safari and iOS 15.2+ pass it without
 `createWritable` (Safari ships that only from 26). The action remains disabled
 while the preflight is pending or if the browser/app environment cannot provide writable OPFS; the sheet's
-Storage row asks the participant to use a compatible browser and offers **Retry storage check**
+Storage row says why and offers **Retry storage check**
 (low free space adds "Low space on this device. Close other tabs."). A browser with neither
-writer API shows the unsupported-storage copy. A guest whose preflight fails for any reason
+writer API shows the unsupported-storage copy, "This browser can't save your full-quality
+recording. Update it (on an iPhone or iPad, update iOS), or open this page in a current Chrome,
+Edge, Firefox or Safari.", as a quiet *unavailable* row with no Retry (a retry cannot change the
+browser), and the Join button reads "This browser can't record"; the storage-failed alert drops
+its **Retry recording** for the same reason, on the host page too. A guest whose preflight fails for any reason
 (no writer API, Private Browsing, Lockdown Mode, a storage policy) no longer holds the
 host's Start: the guest reports `StorageBlocked` until a Retry succeeds and the room stops
 waiting for them to accept (`start_blockers`), so the take runs without that device; the
-host's room shows that guest's tile as 'Can't record on this device' and an alert '{name}
-can't record on this device. The take will run without their track.'
+host's room shows that guest's tile as 'Can't record on this device' and a neutral
+*unavailable* alert '{name} can't record on this device, so they can't join the take and you
+won't hear them.' (a blank name reads "A guest"). The guest sends no live audio until they
+join, so the alert says the host won't hear them either. The alert stays for as long as the
+tile does, before, during and after a take, so a guest who arrives mid-take is announced too,
+and it goes when they join, leave or are removed.
 The host Start transport checks the same verified sink even when invoked outside
 the Record stage, and host capture uses that sink. A guest who leaves and rejoins
 in the lobby or between takes must complete a fresh preflight and join again
@@ -2462,7 +2470,7 @@ Both routes write byte-identical WAVs and metadata.
   after each successful open, so the next segment skips the ready wait. At most
   three workers exist at once: segment, spare and file ops.
 - *Copy.* An unsupported writer with no `createWritable` raises
-  `OpfsUnavailableError` (the "use a compatible browser" message); a transient
+  `OpfsUnavailableError` (the "update it, or open this page in a current browser" message, with no Retry); a transient
   worker failure with no fallback raises a plain error, so the Join sheet keeps
   **Retry storage check** and the retry works, because nothing latches.
 

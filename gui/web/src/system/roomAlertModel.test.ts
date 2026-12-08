@@ -241,9 +241,15 @@ describe("sortRoomAlerts", () => {
     expect(top).toEqual({ kind: "host-offline" });
     expect(rest).toEqual([ava, bo]);
     expect(roomAlertTitle(ava)).toBe(
-      "Ava can't record on this device. The take will run without their track.",
+      "Ava can't record on this device, so they can't join the take and you won't hear them.",
     );
-    expect(ROOM_ALERT_TEXT["guest-cant-record"].state).toBe("needs-you");
+    expect(roomAlertTitle({ ...ava, name: " " })).toBe(
+      "A guest can't record on this device, so they can't join the take and you won't hear them.",
+    );
+    expect(roomAlertTitle({ kind: "host-offline" })).toBe(
+      "The host dropped. You're still recording on this device.",
+    );
+    expect(ROOM_ALERT_TEXT["guest-cant-record"].state).toBe("unavailable");
     expect(roomAlertItems([ava, bo]).map((item) => item.id)).toEqual([
       "guest-cant-record:p_a",
       "guest-cant-record:p_b",

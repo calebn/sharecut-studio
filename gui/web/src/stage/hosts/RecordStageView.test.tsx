@@ -48,7 +48,7 @@ describe("RecordStageView", () => {
     );
     expect(
       screen.getAllByText(
-        "Ava can't record on this device. The take will run without their track.",
+        "Ava can't record on this device, so they can't join the take and you won't hear them.",
       ),
     ).toHaveLength(1);
   });

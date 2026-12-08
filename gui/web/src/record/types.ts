@@ -304,7 +304,23 @@ export const UPLOAD_LAND_FAILED_COPY =
 export const UPLOAD_SINK_ERROR_COPY =
   "This device can't store your full-quality recording. Check that this browser or app allows local storage, then retry.";
 export const OPFS_UNAVAILABLE_COPY =
-  "This device can't store your full-quality recording because this browser or app does not support private file storage. Use a compatible browser, then retry.";
+  "This browser can't save your full-quality recording. Update it (on an iPhone or iPad, update iOS), or open this page in a current Chrome, Edge, Firefox or Safari.";
+export function storageRetryCanHelp(error: string | null): boolean {
+  return error !== OPFS_UNAVAILABLE_COPY;
+}
+export function guestStorageBlocker(
+  error: string | null,
+  ready: boolean,
+):
+  | { text: string; action?: { label: string }; unavailable?: true }
+  | undefined {
+  if (error === null) {
+    return ready ? undefined : { text: LOCAL_KEEPER_PENDING_COPY };
+  }
+  return storageRetryCanHelp(error)
+    ? { text: error, action: { label: "Retry storage check" } }
+    : { text: error, unavailable: true };
+}
 export const LOCAL_KEEPER_PENDING_COPY =
   "Preparing device storage for your full-quality recording…";
 export const UPLOAD_STATUS_ID = "record-upload-status";

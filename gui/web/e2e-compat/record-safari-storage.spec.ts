@@ -28,7 +28,9 @@ import { withBrowserPages } from "../e2e/twoBrowserPages";
 import { KEEPER_OPFS_ROOT } from "../src/record/keeper/opfsPath";
 
 const OPFS_UNAVAILABLE_TEXT =
-  "This device can't store your full-quality recording because this browser or app does not support private file storage. Use a compatible browser, then retry.";
+  "This browser can't save your full-quality recording. Update it (on an iPhone or iPad, update iOS), or open this page in a current Chrome, Edge, Firefox or Safari.";
+const CANT_RECORD_ALERT =
+  "Ava can't record on this device, so they can't join the take and you won't hear them.";
 const STORAGE_FAILED_TEXT =
   "This device can't store your full-quality recording.";
 
@@ -371,7 +373,12 @@ test.describe("recording without createWritable", () => {
           await expect(guest.getByText(OPFS_UNAVAILABLE_TEXT)).toBeVisible();
           const join = guest.getByRole("button", { name: "Join and record" });
           await expect(join).toBeDisabled();
-          await expect(guest.getByText("Fix storage first")).toBeVisible();
+          await expect(
+            guest.getByText("This browser can't record"),
+          ).toBeVisible();
+          await expect(
+            guest.getByRole("button", { name: "Retry storage check" }),
+          ).toHaveCount(0);
 
           await expect(roomTile(host, "Ava")).toHaveAccessibleName(
             "Ava, Can't record on this device",
@@ -379,13 +386,18 @@ test.describe("recording without createWritable", () => {
           await expect(roomTile(host, "Ava")).toContainText(
             "Can't record on this device",
           );
-          await expectRoomAlert(
+          await expectRoomAlert(host, CANT_RECORD_ALERT);
+          await clickHostTransport(
             host,
-            "Ava can't record on this device. The take will run without their track.",
-          );
-          await expect(
             roomDlg.getByRole("button", { name: "Record", exact: true }),
-          ).toBeEnabled();
+            projectPath,
+            "Start",
+            "recording",
+          );
+          await expectRoomAlert(host, CANT_RECORD_ALERT);
+          await expect(roomTile(host, "Ava")).toHaveAccessibleName(
+            "Ava, Can't record on this device",
+          );
         },
       );
     });
