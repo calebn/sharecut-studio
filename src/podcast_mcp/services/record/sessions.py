@@ -8,6 +8,7 @@ import re
 import threading
 import time
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -542,6 +543,51 @@ def _active_recovery_link(
     return None
 
 
+@dataclass
+class _UploadRowSet:
+    land_failed: set[tuple[int, int]] = field(default_factory=set)
+    sending: set[tuple[int, int]] = field(default_factory=set)
+    landed: set[tuple[int, int]] = field(default_factory=set)
+    have_max_by_take: dict[int, int] = field(default_factory=dict)
+    conflict_reason: str | None = None
+
+
+def _classify_upload_rows(rows: Sequence[Mapping[str, Any]]) -> _UploadRowSet:
+    """Sort one participant's upload rows into failed, sending and landed segments."""
+    out = _UploadRowSet()
+    for seg in rows:
+        take_idx = int(seg["take_index"])
+        seg_idx = int(seg["segment_index"])
+        out.have_max_by_take[take_idx] = max(out.have_max_by_take.get(take_idx, -1), seg_idx)
+        if seg.get("land_failed"):
+            out.land_failed.add((take_idx, seg_idx))
+            if out.conflict_reason is None and seg.get("land_conflict_reason"):
+                out.conflict_reason = str(seg["land_conflict_reason"])
+        elif seg.get("landed"):
+            out.landed.add((take_idx, seg_idx))
+        elif seg.get("file_ack") or seg.get("acked_parts"):
+            out.sending.add((take_idx, seg_idx))
+    return out
+
+
+def _recovery_status(
+    land_failed_takes: list[int],
+    sending_takes: list[int],
+    missing_takes: list[int],
+    not_recorded_takes: list[int],
+) -> RecoveryStatus:
+    """Pick the worst state across a participant's takes."""
+    if land_failed_takes:
+        return "needs_attention"
+    if sending_takes:
+        return "sending"
+    if missing_takes:
+        return "incomplete"
+    if not_recorded_takes:
+        return "not_recorded"
+    return "received"
+
+
 def _attach_recovery_fields(
     project: EpisodeProject,
     session_id: str,
@@ -582,29 +628,16 @@ def _attach_recovery_fields(
             if t_idx not in tombstoned
         }
 
-        land_failed_segs: set[tuple[int, int]] = set()
-        sending_segs: set[tuple[int, int]] = set()
-        upload_landed_segs: set[tuple[int, int]] = set()
-        have_max_by_take: dict[int, int] = {}
-        conflict_reason: str | None = None
-
-        for seg in rows:
-            take_idx = int(seg["take_index"])
-            seg_idx = int(seg["segment_index"])
-            have_max_by_take[take_idx] = max(have_max_by_take.get(take_idx, -1), seg_idx)
-            if seg.get("land_failed"):
-                land_failed_segs.add((take_idx, seg_idx))
-                if conflict_reason is None and seg.get("land_conflict_reason"):
-                    conflict_reason = str(seg["land_conflict_reason"])
-            elif seg.get("landed"):
-                upload_landed_segs.add((take_idx, seg_idx))
-            elif seg.get("file_ack") or seg.get("acked_parts"):
-                sending_segs.add((take_idx, seg_idx))
+        rowset = _classify_upload_rows(rows)
+        land_failed_segs = rowset.land_failed
+        sending_segs = rowset.sending
+        have_max_by_take = rowset.have_max_by_take
+        conflict_reason = rowset.conflict_reason
 
         for take_idx, seg_idx in project_landed_segs:
             have_max_by_take[take_idx] = max(have_max_by_take.get(take_idx, -1), seg_idx)
 
-        landed_segs = (upload_landed_segs | project_landed_segs) - land_failed_segs - sending_segs
+        landed_segs = (rowset.landed | project_landed_segs) - land_failed_segs - sending_segs
         candidate_takes = sorted(
             set(consented)
             | {t for t, _ in landed_segs}
@@ -652,22 +685,13 @@ def _attach_recovery_fields(
             elif take_landed_segs:
                 landed_takes.append(take_idx)
             elif reported_none:
-                # The device said it opened no segment for a take it consented to,
-                # so there is nothing to receive or recover for it.
+                # The device said it opened no segment for this consented take.
+                # It may have recorded elsewhere, so the link stays offered.
                 not_recorded_takes.append(take_idx)
 
-        status: RecoveryStatus
-        if land_failed_takes:
-            status = "needs_attention"
-        elif sending_takes:
-            status = "sending"
-        elif missing_takes:
-            status = "incomplete"
-        elif not_recorded_takes:
-            status = "not_recorded"
-        else:
-            status = "received"
-
+        status = _recovery_status(
+            land_failed_takes, sending_takes, missing_takes, not_recorded_takes
+        )
         enriched.append(
             {
                 **person,

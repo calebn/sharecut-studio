@@ -168,7 +168,6 @@
     "services/record/landing.py::RecordLandingService._land_planned": 752,
     "services/record/landing.py::RecordLandingService._land_planned.mutate": 304,
     "services/record/reducer.py::apply_record_command": 167,
-    "services/record/sessions.py::_attach_recovery_fields": 131,
     "services/record/upload.py::RecordUploadService._ingest_part_locked": 200,
     "services/session_sync/viewer.py::publish_viewer_snapshot": 127,
     "services/support/doctor.py::run_doctor_checks": 127,
