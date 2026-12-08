@@ -489,7 +489,7 @@ function reselectAfterKeep(
   ) {
     return;
   }
-  live.setSelection(next);
+  live.setSelection(next, null);
 }
 
 export async function restoreAppliedMute(
