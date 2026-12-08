@@ -639,9 +639,8 @@ longer on disk is tolerated: it only skews the balance slightly, so a test file 
 `develop` never turns a pull request red, and the next rebuild drops the key. `show` lists the
 stale keys and the unplanned modules. When test files have been added or removed, or a shard
 drifts, rebuild from the
-`pytest-reports-*` artifacts of at least three recent full runs. `build` skips any report with
-fewer than 1000 test cases, the mark of a `--no-cov` subset run, since a shard of the full suite
-holds thousands:
+`pytest-reports-*` artifacts of at least three recent full runs. `build` skips reports with
+fewer than 1000 test cases, which come from `--no-cov` subset runs:
 
 ```sh
 python3 scripts/pytest_shards.py build <run-id> <run-id> <run-id> [...]

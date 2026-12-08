@@ -64,8 +64,7 @@ def main_callback(
         help="Never prompt: a missing model prints its install command instead of offering the download.",
     ),
 ) -> None:
-    # Scoped to this invocation: a reporter may hold the caller's stderr (--json-progress),
-    # which CliRunner closes after invoke, and it must never outlive the command.
+    # The reporter may hold the caller's stderr (--json-progress), so it ends with the command.
     ctx.with_resource(
         cli_context.cli_session(progress=progress, json_progress=json_progress, no_input=no_input)
     )
