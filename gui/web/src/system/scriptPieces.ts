@@ -53,7 +53,23 @@ export type ScriptTurn = {
    * cannot be tapped, selected, found or reached by Tab.
    */
   settling?: readonly number[];
+  trackMuted?: true;
 };
+
+export const TRACK_MUTED_NOTE = "(muted)";
+
+export const firstName = (name: string) => name.split(/\s+/)[0] ?? name;
+
+export function turnAttributes(turn: ScriptTurn) {
+  return {
+    "aria-label": `${firstName(turn.speaker.name)}${turn.trackMuted ? ` ${TRACK_MUTED_NOTE}` : ""}, ${turn.time}`,
+    "data-track-muted": turn.trackMuted ? "" : undefined,
+  };
+}
+
+export function speakerButtonLabel(turn: ScriptTurn) {
+  return `${turn.speaker.name}${turn.trackMuted ? ` ${TRACK_MUTED_NOTE}` : ""}, change speaker`;
+}
 
 /** One bar per word of a settling line, keyed by where it starts in the line. */
 export function settlingBars(

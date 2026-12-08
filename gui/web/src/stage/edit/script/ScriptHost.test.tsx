@@ -52,6 +52,10 @@ vi.mock("../../../system/ScriptPane", async (original) => {
 const word = (name: string) => screen.getByRole("button", { name });
 const selection = () => useDawStore.getState().selection;
 
+afterEach(() => {
+  useDawStore.setState({ viewerMute: {} });
+});
+
 beforeEach(() => {
   localStorage.clear();
   _resetCoachTipsForTests();
@@ -69,6 +73,17 @@ describe("ScriptHost reading", () => {
       "data-layout",
       "desktop",
     );
+  });
+
+  it("notes a muted track's turns", () => {
+    useDawStore.setState({ viewerMute: { host: true } });
+    render(<ScriptHost />);
+    expect(
+      screen.getAllByRole("group", { name: /^Maya \(muted\), / })[0],
+    ).toBeInTheDocument();
+    expect(
+      screen.getAllByRole("group", { name: /^Anneke, / })[0],
+    ).toBeInTheDocument();
   });
 
   it("follows the shell breakpoint unless told", () => {

@@ -1,4 +1,4 @@
-import { render } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { ScriptPaneProps } from "./ScriptPane";
 import { ScriptPane } from "./ScriptPane";
@@ -291,5 +291,55 @@ describe("ScriptPane locked marker", () => {
     const { container } = render(<ScriptPane {...props()} />);
     expect(container.querySelector("[data-locked]")).toBeNull();
     expect(container.querySelector(".sys-script-lock")).toBeNull();
+  });
+});
+
+describe("ScriptPane muted track", () => {
+  const muted = SCRIPT_TURNS.map((turn) =>
+    turn.speakerId === "anneke" ? { ...turn, trackMuted: true as const } : turn,
+  );
+
+  it("marks the muted turns, names them and notes one per drawn margin", () => {
+    const { container } = render(
+      <ScriptPane {...props({ turns: muted, onSpeaker: () => {} })} />,
+    );
+    const turns = container.querySelectorAll("[data-track-muted]");
+    expect(turns).toHaveLength(2);
+    expect(
+      screen.getByRole("group", { name: "Anneke (muted), 12:19" }),
+    ).toBeInTheDocument();
+    const notes = container.querySelectorAll(".sys-script-track-muted");
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toHaveAttribute("aria-hidden", "true");
+    expect(
+      screen.getByRole("button", {
+        name: "Anneke de Vries (muted), change speaker",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getAllByRole("button", { name: "Maya Okafor, change speaker" })
+        .length,
+    ).toBeGreaterThan(0);
+  });
+
+  it("keeps a muted word drawn inside a muted turn", () => {
+    const turns = patchWords(muted, spanPatch(22, 23, { mark: MUTED }));
+    const { container } = render(<ScriptPane {...props({ turns })} />);
+    expect(
+      container.querySelector(
+        "[data-track-muted] .sys-script-word[data-state='muted']",
+      ),
+    ).not.toBeNull();
+  });
+
+  it("draws one note beside a read-only speaker", () => {
+    const { container } = render(<ScriptPane {...props({ turns: muted })} />);
+    expect(
+      container.querySelectorAll("button.sys-script-speaker"),
+    ).toHaveLength(0);
+    const notes = container.querySelectorAll(".sys-script-track-muted");
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toHaveAttribute("aria-hidden", "true");
+    expect(notes[0]?.textContent).toBe("(muted)");
   });
 });

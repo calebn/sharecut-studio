@@ -1,0 +1,18 @@
+.sys-script-turn[data-track-muted] .sys-script-text {
+  color: var(--color-text-secondary);
+}
+
+.sys-script-track-muted {
+  flex: none;
+  margin-inline-start: calc(1.25rem + var(--space-1));
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-caption);
+  font-weight: 400;
+  white-space: nowrap;
+  max-inline-size: 100%;
+  overflow: hidden;
+}
+
+.sys-script[data-layout="phone"] .sys-script-track-muted {
+  margin-inline-start: calc(var(--space-1) - var(--space-3));
+}

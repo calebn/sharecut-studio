@@ -25,6 +25,7 @@
 
 ### Fixes
 
+* A muted track's turns now read grey in the Script, and the speaker margin and the turn's accessible name say "(muted)", for a track muted in the mix or for you only (#5061 slice 15). A track silent only because another is soloed is not marked in the Script, though the lane still greys it.
 * Suggestions that cut audio say Cut and Keep on the Edit bar and Inspector (a guest's or agent's suggestion and exact ranges included); Re-record reads Record; lane and seam names drop internal codes and authors ("Cut at 0:08.0, 0.3 s cut · Fade join"); the Script's hidden prefix is "Suggested cut:"; the cut toast says "1 more like it" (#5061).
 * A Script or timeline cut or mute the server could not take yet now names the verb ("Couldn't cut "glimpse" yet. Your cut is kept and will be sent again.") and says "back online" only when this device is offline. Only a Script selection names the words, clears the selection and marks them as waiting to send, until the edit lands, is refused or the page is reloaded; a timeline cut keeps its selection (#5061).
 * A cut's first preview now plays the same room tone as its approval. Before the episode's room tone was measured, a preview filled with a live pick that later previews and Approve no longer used. Preview and Approve now wait for the measurement, showing "Measuring room tone…" if it is still running (#4874).

@@ -532,6 +532,45 @@ export const MutedWords: Story = {
   },
 };
 
+const mutedTrackTurns = SCRIPT_TURNS.map((turn) =>
+  turn.speakerId === "maya" ? { ...turn, trackMuted: true as const } : turn,
+);
+
+const mutedTrackArgs = {
+  turns: patchWords(mutedTrackTurns, {
+    ...spanPatch(12, 14, { mark: MUTED }),
+    ...spanPatch(6, 7, { mark: suggestedMark("s1") }),
+    ...spanPatch(8, 9, { waiting: "cut" }),
+  }),
+};
+
+const mutedTrackPlay: Story["play"] = async ({ canvasElement }) => {
+  const canvas = within(canvasElement);
+  const group = canvas.getByRole("group", { name: "Maya (muted), 12:04" });
+  await expect(group).toHaveAttribute("data-track-muted", "");
+  await expect(within(group).getByText("(muted)")).toBeVisible();
+  await expect(
+    canvas.getAllByRole("button", {
+      name: "Maya Okafor (muted), change speaker",
+    })[0],
+  ).toBeVisible();
+  await expect(
+    canvas.getByRole("group", { name: "Anneke, 12:19" }),
+  ).not.toHaveAttribute("data-track-muted");
+};
+
+export const MutedTrack: Story = {
+  ...live,
+  args: mutedTrackArgs,
+  play: mutedTrackPlay,
+};
+
+export const MutedTrackPhone: Story = {
+  ...live,
+  args: { ...mutedTrackArgs, layout: "phone", following: false },
+  play: mutedTrackPlay,
+};
+
 export const MarginKeys: Story = {
   ...live,
   play: async ({ canvasElement, args }) => {

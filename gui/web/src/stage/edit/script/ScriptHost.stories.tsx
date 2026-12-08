@@ -15,6 +15,7 @@ import { ScriptHost, type ScriptHostProps } from "./ScriptHost";
 import {
   loadingEpisode,
   longEpisode,
+  mutedTrackEpisode,
   noTranscriptEpisode,
   PLAYHEAD_SEC,
   splitLanesEpisode,
@@ -389,4 +390,26 @@ export const Phone: Story = {
   play: async ({ canvasElement }) => {
     await expect(await word(within(canvasElement), /^Welcome/)).toBeVisible();
   },
+};
+
+const mutedTrackPlay: Story["play"] = async ({ canvasElement }) => {
+  const canvas = within(canvasElement);
+  const [group] = await canvas.findAllByRole("group", { name: /\(muted\), / });
+  if (!group) throw new Error("Expected a muted turn");
+  await expect(group).toHaveAttribute("data-track-muted", "");
+  await expect(
+    canvas.getAllByRole("button", { name: /\(muted\), change speaker$/ })
+      .length,
+  ).toBeGreaterThan(0);
+};
+
+export const MutedTrack: Story = {
+  parameters: { episode: { project: mutedTrackEpisode(episode()) } },
+  play: mutedTrackPlay,
+};
+
+export const MutedTrackPhone: Story = {
+  ...phone,
+  parameters: { episode: { project: mutedTrackEpisode(episode()) } },
+  play: mutedTrackPlay,
 };
