@@ -14,7 +14,7 @@ import {
   openGuestShare,
   openHostShare,
 } from "./shareNavigation";
-import { goToStage, stageTab } from "./stageNav";
+import { goToStage, openDeliverOutput, stageTab } from "./stageNav";
 import { withTwoBrowserPages } from "./twoBrowserPages";
 
 const test = base.extend({ trace: "off", screenshot: "off", video: "off" });
@@ -161,6 +161,7 @@ export function registerClipCurrentnessSmoke() {
                 }
                 phase = "host Clips Remove and resulting real server refresh";
                 const beforeRemoval = reads.length;
+                await openDeliverOutput(host, "Clips");
                 await host
                   .getByRole("button", {
                     name: "More for Current clip",

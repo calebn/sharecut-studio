@@ -27,6 +27,7 @@ function isDisabled(el: Element): boolean {
 export function useFocusRecovery(root: HTMLElement | null): void {
   const last = useRef<Lost | null>(null);
   const pending = useRef<Lost | null>(null);
+  const handoff = useRef<Element | null>(null);
 
   useEffect(() => {
     if (!root) return;
@@ -34,6 +35,7 @@ export function useFocusRecovery(root: HTMLElement | null): void {
       const el = event.target;
       if (!(el instanceof Element) || el === root) return;
       pending.current = null;
+      handoff.current = null;
       const list = el.closest<HTMLElement>("[data-focus-list]");
       const item = list ? el.closest("li") : null;
       last.current = {
@@ -53,6 +55,12 @@ export function useFocusRecovery(root: HTMLElement | null): void {
     };
     const clearOnFocusOut = (event: FocusEvent) => {
       if (event.target === root) pending.current = null;
+      if (event.relatedTarget instanceof Element && event.target !== root) {
+        handoff.current = event.target as Element;
+        window.setTimeout(() => {
+          handoff.current = null;
+        }, 0);
+      }
     };
     root.addEventListener("focusin", remember);
     root.addEventListener("focusout", clearOnFocusOut);
@@ -98,6 +106,7 @@ export function useFocusRecovery(root: HTMLElement | null): void {
 
     const lost = last.current;
     if (!lost) return;
+    if (handoff.current === lost.el) return;
     const gone = !lost.el.isConnected || isDisabled(lost.el);
     const stranded =
       !active || active === root.ownerDocument.body || active === lost.el;
