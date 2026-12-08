@@ -4,6 +4,14 @@ import { MIX_FAILED_HINT, MIX_FAILED_LABEL } from "../utils/staleRender";
 import type { PlayerProps } from "./Player";
 import { SystemIcon } from "./SystemIcon";
 
+export type MixActionProp = {
+  mixAction?: {
+    kind: "retry" | "refresh";
+    reason?: string;
+    onAction: () => void;
+  };
+};
+
 type StatePillsProps = Pick<
   PlayerProps,
   | "solo"
