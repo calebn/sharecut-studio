@@ -372,6 +372,76 @@ describe("KitEditorSheet", () => {
     );
   });
 
+  it("pins each entry independently and follows Latest again after switching back", async () => {
+    const { user, dialog } = await openSheet();
+    await add(user, "Acme sponsor read");
+    await add(user, "Acme sponsor read");
+    await add(user, "Cold open");
+    const choose = (position: number, name = "Acme sponsor read") =>
+      within(dialog).getByRole("combobox", {
+        name: `Version for ${name}, entry ${position}`,
+      });
+    expect(choose(1)).toHaveValue("");
+    expect(choose(2)).toHaveValue("");
+    await user.selectOptions(choose(1), "1");
+    expect(
+      firstItem(entries(dialog)).querySelector(".kit-meta"),
+    ).not.toBeInTheDocument();
+    expect(choose(2)).toHaveValue("");
+    await user.selectOptions(choose(2), "3");
+    await user.selectOptions(choose(2), "");
+    await user.selectOptions(choose(3, "Cold open"), "1");
+    await user.click(
+      within(at(entries(dialog), 2)).getByRole("button", {
+        name: "Move Cold open up",
+      }),
+    );
+    expect(choose(1)).toHaveValue("1");
+    expect(choose(2, "Cold open")).toHaveValue("1");
+    expect(choose(3)).toHaveValue("");
+    await user.type(within(dialog).getByLabelText("Name"), "Pinned kit");
+    await user.click(within(dialog).getByRole("button", { name: "Save kit" }));
+    await waitFor(() =>
+      expect(saveKit).toHaveBeenCalledWith({
+        name: "Pinned kit",
+        entries: [
+          { segment_id: MULTI_VERSION.id, at: "end", version: 1 },
+          { segment_id: HEALTHY.id, at: "start", version: 1 },
+          { segment_id: MULTI_VERSION.id, at: "end" },
+        ],
+      }),
+    );
+  });
+
+  it("keeps a missing pin visible and blocks Save until a version can be checked and chosen", async () => {
+    const { user, dialog, view } = await openSheet();
+    await add(user, "Acme sponsor read");
+    const select = () =>
+      within(dialog).getByRole("combobox", {
+        name: "Version for Acme sponsor read, entry 1",
+      });
+    await user.selectOptions(select(), "1");
+    await user.type(within(dialog).getByLabelText("Name"), "Pinned kit");
+    const save = within(dialog).getByRole("button", { name: "Save kit" });
+    view.rerender(<Section rows={null} />);
+    expect(save).toBeDisabled();
+    expect(save).toHaveAttribute(
+      "title",
+      "Load the segment library to check these versions.",
+    );
+    view.rerender(<Section rows={[{ ...MULTI_VERSION, versions: [2, 3] }]} />);
+    expect(select()).toHaveValue("1");
+    expect(select()).toHaveAccessibleDescription(
+      "Version 1 is no longer available. Choose another version or Latest.",
+    );
+    expect(save).toBeDisabled();
+    await user.click(save);
+    expect(saveKit).not.toHaveBeenCalled();
+    await user.selectOptions(select(), "2");
+    expect(save).toBeEnabled();
+    expect(select()).toHaveValue("2");
+  });
+
   it("strips U+001C-001F and U+0085 like Python str.strip(), and refuses names with only those characters", async () => {
     const { user, dialog } = await openSheet();
     await add(user, "Cold open");
@@ -549,6 +619,11 @@ describe("KitEditorSheet", () => {
     expect(await within(dialog).findByText("Saving the kit…")).toBeVisible();
     expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Add Sign off" })).toBeDisabled();
+    expect(
+      within(dialog).getByRole("combobox", {
+        name: "Version for Cold open, entry 1",
+      }),
+    ).toBeDisabled();
     await user.keyboard("{Escape}");
     expect(screen.getByRole("dialog", { name: "New kit" })).toBeVisible();
     pending.resolve({ status: "added", id: "weekly-1", version: 1 });

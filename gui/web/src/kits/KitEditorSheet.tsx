@@ -25,7 +25,7 @@ import {
   startsAfterStart,
   usesOf,
 } from "./kitDraft";
-import { GONE_NAME, healthySegments } from "./kitEditorCopy";
+import { GONE_NAME, healthySegments, versionProblem } from "./kitEditorCopy";
 import { kitNameProblem, matchKitName, nameHint, pyStrip } from "./kitName";
 import { type KitSender, useKitSave } from "./useKitSave";
 
@@ -37,9 +37,12 @@ export const ENTRIES_EMPTY =
 export const NO_ENTRIES_REASON = "Add at least one segment.";
 export const GONE_REASON =
   "Remove the segments that are no longer in the library.";
+const VERSION_GONE_REASON = "Choose an available version for each segment.";
+const CHECK_VERSIONS_REASON =
+  "Load the segment library to check these versions.";
 export const SAVING_TEXT = "Saving the kit…";
 export const KIT_HELP =
-  "A kit puts these segments on an episode that has none. Each one follows the newest version of its segment.";
+  "A kit puts these segments on an episode that has none. Each follows the latest version unless you choose a specific version.";
 
 type Props = {
   open: boolean;
@@ -115,6 +118,12 @@ export function KitEditorSheet({
   };
   const gone =
     segments !== null && entries.some((entry) => !byId.has(entry.segmentId));
+  const unavailableVersion = entries.some((entry) => {
+    const segment = byId.get(entry.segmentId);
+    return (
+      segment !== undefined && versionProblem(entry.version, segment) !== null
+    );
+  });
   const problem = kitNameProblem(name);
   const nameError = touched ? problem : null;
   const match = matchKitName(name, kits);
@@ -124,6 +133,12 @@ export function KitEditorSheet({
   if (saving) saveReason = SAVING_TEXT;
   else if (entries.length === 0) saveReason = NO_ENTRIES_REASON;
   else if (gone) saveReason = GONE_REASON;
+  else if (
+    segments === null &&
+    entries.some((entry) => entry.version !== undefined)
+  )
+    saveReason = CHECK_VERSIONS_REASON;
+  else if (unavailableVersion) saveReason = VERSION_GONE_REASON;
 
   const emptySaveBlocked = problem === null && saveReason === NO_ENTRIES_REASON;
   const nameFieldHint =
@@ -215,6 +230,7 @@ export function KitEditorSheet({
       entries: entries.map((entry) => ({
         segment_id: entry.segmentId,
         at: entry.at,
+        ...(entry.version !== undefined ? { version: entry.version } : {}),
       })),
     });
     if (result === null) return;
@@ -306,6 +322,10 @@ export function KitEditorSheet({
                     busyId={savingId}
                     onAt={(at) => {
                       dispatch({ type: "setAt", uid: entry.uid, at });
+                      clearFailure();
+                    }}
+                    onVersion={(version) => {
+                      dispatch({ type: "setVersion", uid: entry.uid, version });
                       clearFailure();
                     }}
                     onMove={(by) => move(entry.uid, by)}

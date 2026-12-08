@@ -23,3 +23,11 @@ export function unreadableNote(count: number): string {
     ? "1 segment can't be read and isn't listed."
     : `${count} segments can't be read and aren't listed.`;
 }
+
+export function versionProblem(
+  version: number | undefined,
+  segment: SegmentRow,
+): string | null {
+  if (version === undefined || segment.versions.includes(version)) return null;
+  return `Version ${version} is no longer available. Choose another version or Latest.`;
+}

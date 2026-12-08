@@ -310,6 +310,17 @@
   min-inline-size: var(--touch-min);
 }
 
+.kit-entry-version {
+  flex: 1 1 100%;
+  min-inline-size: 0;
+  margin-block-end: 0;
+}
+
+.kit-entry-version select {
+  min-block-size: var(--touch-min);
+  max-inline-size: 100%;
+}
+
 .kit-entry-actions {
   display: flex;
   flex: 0 0 auto;

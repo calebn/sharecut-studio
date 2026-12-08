@@ -2,10 +2,15 @@ import { useId } from "react";
 import type { SegmentRow } from "../api";
 import { KIND_LABEL, segmentLengthSec } from "../segments/format";
 import { SystemIcon } from "../system/SystemIcon";
-import { Button, Pill, SegmentedControl, ToggleButton } from "../ui";
+import { Button, Field, Pill, SegmentedControl, ToggleButton } from "../ui";
 import { formatTimeShort } from "../utils/time";
 import type { DraftEntry, KitAt } from "./kitDraft";
-import { GONE_NAME, GONE_NOTE, startOrderNote } from "./kitEditorCopy";
+import {
+  GONE_NAME,
+  GONE_NOTE,
+  startOrderNote,
+  versionProblem,
+} from "./kitEditorCopy";
 
 type Props = {
   entry: DraftEntry;
@@ -19,6 +24,7 @@ type Props = {
   /** Id of the sheet's "Saving the kit" line, which says why a disabled control is off. */
   busyId?: string;
   onAt: (at: KitAt) => void;
+  onVersion: (version: number | undefined) => void;
   onMove: (by: -1 | 1) => void;
   onRemove: () => void;
 };
@@ -36,10 +42,13 @@ export function KitEntryRow({
   disabled,
   busyId,
   onAt,
+  onVersion,
   onMove,
   onRemove,
 }: Props) {
   const name = segment?.name ?? GONE_NAME;
+  const version = entry.version;
+  const versionError = segment ? versionProblem(version, segment) : null;
   const edgeId = useId();
   const first = position === 1;
   const last = position === total;
@@ -55,7 +64,7 @@ export function KitEntryRow({
           {position}
         </span>
         <span className="kit-name">{name}</span>
-        {segment ? (
+        {segment && (version === undefined || version === segment.version) ? (
           <span className="kit-meta">
             <Pill>{KIND_LABEL[segment.kind] ?? KIND_LABEL.other}</Pill>
             <span className="kit-count">
@@ -83,6 +92,56 @@ export function KitEntryRow({
           {GONE_NOTE}
         </p>
       )}
+      {segment ? (
+        <Field
+          className="kit-entry-version"
+          label="Version"
+          error={versionError}
+        >
+          {(control) => (
+            <select
+              {...control}
+              aria-label={`Version for ${name}, entry ${position}`}
+              aria-describedby={
+                [control["aria-describedby"], disabled ? busyId : undefined]
+                  .filter(Boolean)
+                  .join(" ") || undefined
+              }
+              disabled={disabled}
+              value={version ?? ""}
+              onChange={(event) => {
+                const value = event.target.value;
+                if (value === "") onVersion(undefined);
+                else {
+                  const chosen = segment.versions.find(
+                    (v) => String(v) === value,
+                  );
+                  if (
+                    chosen !== undefined &&
+                    Number.isInteger(chosen) &&
+                    chosen > 0
+                  )
+                    onVersion(chosen);
+                }
+              }}
+            >
+              <option value="">Latest</option>
+              {versionError !== null ? (
+                <option value={version} disabled>
+                  Version {version} (unavailable)
+                </option>
+              ) : null}
+              {[...segment.versions]
+                .sort((a, b) => b - a)
+                .map((v) => (
+                  <option key={v} value={v}>
+                    Version {v}
+                  </option>
+                ))}
+            </select>
+          )}
+        </Field>
+      ) : null}
       <div className="kit-entry-actions">
         <Button
           className="kit-icon-button"
