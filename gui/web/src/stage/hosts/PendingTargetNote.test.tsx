@@ -70,7 +70,19 @@ describe("PendingTargetNote script line", () => {
     useDawStore.setState({
       project: minimalProject({
         timeline_duration_sec: 100,
-        clips: { clip_count: 1, tracks: { t1: [clipRow({ track_id: "t1" })] } },
+        clips: {
+          clip_count: 1,
+          tracks: {
+            t1: [
+              clipRow({
+                track_id: "t1",
+                timeline_start: 0,
+                timeline_end: 100,
+                source_end: 100,
+              }),
+            ],
+          },
+        },
       }),
     });
     render(<PendingTargetNote />);
