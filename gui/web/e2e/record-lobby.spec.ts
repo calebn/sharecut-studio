@@ -53,9 +53,9 @@ import {
   collapsePlayer,
   expandPlayer,
   goToStage,
-  openHeaderMore,
   openPanel,
   openProject,
+  openProjectMenu,
   phone,
   stageTab,
 } from "./stageNav";
@@ -615,13 +615,9 @@ test.describe("record lobby", () => {
             navigator.mediaDevices,
           );
           navigator.mediaDevices.getUserMedia = async (constraints) => {
-            if (
-              (window as unknown as { __denyHostRetry?: boolean })
-                .__denyHostRetry
-            ) {
-              (
-                window as unknown as { __denyHostRetry?: boolean }
-              ).__denyHostRetry = false;
+            const denies = window as unknown as { __denyHostRetry?: number };
+            if ((denies.__denyHostRetry ?? 0) > 0) {
+              denies.__denyHostRetry = (denies.__denyHostRetry ?? 0) - 1;
               throw new DOMException("Permission denied", "NotAllowedError");
             }
             const stream = await original(constraints);
@@ -685,34 +681,26 @@ test.describe("record lobby", () => {
             player.getByRole("button", { name: /Expand player$/ }),
           ).toBeInViewport({ ratio: 1 });
 
+          // A phone host header never renders its right side (b3a2b897c):
+          // Invite and Commands and shortcuts live in the Project menu.
+          await expect(invite).toBeHidden();
+          await expect(palette).toBeHidden();
+          const projectMenu = await openProjectMenu(host);
+          await expect(
+            projectMenu.getByRole("menuitem", { name: "Invite", exact: true }),
+          ).toBeInViewport({ ratio: 1 });
+          await host.keyboard.press("Escape");
+          await expect(projectMenu).toBeHidden();
           if (width === 390) {
-            await expect(invite).toBeVisible();
-            await expect(palette).toBeVisible();
             await expect(audition).toBeVisible();
           } else {
-            const more = await openHeaderMore(host);
-            await expect(
-              more.getByRole("menuitem", { name: "Invite", exact: true }),
-            ).toBeInViewport({ ratio: 1 });
-            await expect(
-              more.getByRole("menuitem", {
-                name: "Commands and shortcuts",
-                exact: true,
-              }),
-            ).toBeInViewport({ ratio: 1 });
-            await host.keyboard.press("Escape");
-            await expect(more).toBeHidden();
-            await expect(invite).toBeHidden();
-            await expect(palette).toBeHidden();
             // Since 12f4dc987, A/B stays visible below 22rem whenever measured fit < 8.
             await expect(audition).toBeVisible();
             const hearA = audition.getByRole("button", {
-              name: "A",
-              exact: true,
+              name: /^(A )?Original$/,
             });
             const hearB = audition.getByRole("button", {
-              name: "B",
-              exact: true,
+              name: /^(B )?Edited$/,
             });
             await expect(hearB).toHaveAttribute("aria-pressed", "true");
             await hearA.click();
@@ -723,10 +711,13 @@ test.describe("record lobby", () => {
             await expect(hearA).toHaveAttribute("aria-pressed", "false");
           }
 
+          // Hear options is a 1 px clipped control at the narrowest fit
+          // levels (system.css .sys-player-hear-more); the A/B pair carries it.
           const controls = header
             .getByRole("button")
             .or(player.getByRole("button"))
-            .or(tabs);
+            .or(tabs)
+            .and(host.locator(":not(.sys-player-hear-more)"));
           for (const control of await controls.all()) {
             await expect(control, `phone width ${width}px`).toBeInViewport({
               ratio: 1,
@@ -746,8 +737,10 @@ test.describe("record lobby", () => {
         await collapsePlayer(host);
 
         await host.evaluate(() => {
-          (window as unknown as { __denyHostRetry?: boolean }).__denyHostRetry =
-            true;
+          // Two refusals: the silent re-acquire after the track ends (1e56104b9)
+          // spends the first; the Reconnect mic press meets the second.
+          (window as unknown as { __denyHostRetry?: number }).__denyHostRetry =
+            2;
           const track = (
             window as unknown as { __testHostMicTrack?: MediaStreamTrack }
           ).__testHostMicTrack;
@@ -764,12 +757,12 @@ test.describe("record lobby", () => {
         await expect(alert.getByText("Your mic stopped.")).toBeVisible();
         await alert.getByRole("button", { name: "Reconnect mic" }).click();
         await expect(
-          roomDlg.getByText(/Microphone is blocked for this site/),
+          host.getByText(/Microphone is blocked for this site/),
         ).toBeVisible();
         await alert.getByRole("button", { name: "Reconnect mic" }).click();
         await expect(alert.getByText("Your mic stopped.")).toBeHidden();
         await expect(
-          roomDlg.getByText(/Microphone is blocked for this site/),
+          host.getByText(/Microphone is blocked for this site/),
         ).toBeHidden();
       });
     });

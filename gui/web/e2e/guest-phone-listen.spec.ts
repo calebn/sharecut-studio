@@ -123,6 +123,7 @@ async function withPhoneGuest(
   run: (guest: Page) => Promise<void>,
   colorScheme: "light" | "dark" = "light",
   screen: Size = size,
+  beforeOpen?: (guest: Page) => Promise<void>,
 ): Promise<void> {
   await withShareableProject(async (projectPath) => {
     await withBrowserPages(
@@ -141,6 +142,7 @@ async function withPhoneGuest(
         await openHostShare(host, projectPath);
         await seedReview(host, projectPath);
         const token = await createReviewShare(host, projectPath, role);
+        await beforeOpen?.(guest);
         await openGuestShare(guest, token);
         await guest
           .getByRole("button", { name: "Dismiss hint" })
@@ -267,6 +269,9 @@ test("a Commenter can scrub a folded dock with Chapters at 32 px text on a 320 p
   browser,
 }) => {
   const size = { width: 320, height: 568 };
+  // The guest loads its audio chunks as soon as the link opens, so the
+  // failure has to be in place before it opens, not after the first tap.
+  let failAudio = true;
   await withPhoneGuest(
     browser,
     PROFILES[0],
@@ -298,11 +303,6 @@ test("a Commenter can scrub a folded dock with Chapters at 32 px text on a 320 p
         .poll(async () => Number(await overview.getAttribute("aria-valuenow")))
         .toBeGreaterThan(0);
 
-      let failAudio = true;
-      await guest.route(
-        (url) => /\/daw\/proxy\/[^/]+\/[^/]+\/\d+$/.test(url.pathname),
-        (route) => (failAudio ? route.abort("failed") : route.continue()),
-      );
       await overview.press("Home");
       await expect(overview).toHaveAttribute("aria-valuenow", "0");
       await play.tap();
@@ -324,6 +324,14 @@ test("a Commenter can scrub a folded dock with Chapters at 32 px text on a 320 p
       failAudio = false;
       await retry.tap();
       await expect(retry).toHaveCount(0);
+    },
+    "light",
+    size,
+    async (guest) => {
+      await guest.route(
+        (url) => /\/daw\/proxy\/[^/]+\/[^/]+\/\d+$/.test(url.pathname),
+        (route) => (failAudio ? route.abort("failed") : route.continue()),
+      );
     },
   );
 });
