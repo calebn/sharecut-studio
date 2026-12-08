@@ -8,9 +8,23 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.audition_context import DEFAULT_SKEW_WARN_SEC, build_audition_context
-from podcast_mcp.engines.session_timeline import SessionTimeline
+from podcast_mcp.edits.range_target import range_is_current
+from podcast_mcp.edits.reinsert import SeamConflict, locate_seam
+from podcast_mcp.edits.timeline_span import (
+    source_remove_timeline_spans,
+    validated_source_edit_span,
+)
+from podcast_mcp.engines.session_timeline import SessionTimeline, clip_plays_lane
 from podcast_mcp.engines.timeline_render import timeline_duration_sec
-from podcast_mcp.models import EpisodeProject
+from podcast_mcp.models import (
+    AppliedEditRecord,
+    EditDecision,
+    EditDecisionType,
+    EpisodeProject,
+    ReinsertClips,
+    RejoinSplit,
+    UnmuteSource,
+)
 from podcast_mcp.util.batch_scope import batch_scope
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.timebase import SourceSec
@@ -143,6 +157,154 @@ def _validate_span(start_val: Any, end_val: Any) -> tuple[float, float]:
     return start, end
 
 
+def _map_source_to_current_timeline(
+    project: EpisodeProject,
+    timeline: SessionTimeline,
+    track_id: str,
+    source_id: str | None,
+    start: float,
+    end: float,
+) -> list[tuple[float, float]]:
+    placements = project.equivalent_source_ids(track_id, source_id)
+    lane_clips = [c for c in project.clips if clip_plays_lane(project, c, track_id)]
+    if lane_clips:
+        mapped = timeline.map_placements_source_span(
+            track_id, placements, SourceSec(start), SourceSec(end)
+        )
+    elif None in placements:
+        mapped = timeline.map_source_span(track_id, SourceSec(start), SourceSec(end))
+    else:
+        mapped = []
+    return [(float(a), float(b)) for a, b in mapped]
+
+
+def _resolve_pending_edit_span(
+    project: EpisodeProject,
+    timeline: SessionTimeline,
+    decision: EditDecision,
+) -> tuple[float, float]:
+    if decision.exact_range is not None:
+        if not range_is_current(project, decision.exact_range):
+            raise CodedValueError(
+                f"Edit {decision.id!r} selection is stale on the current timeline.",
+                code="edit_outside_timeline",
+            )
+        ivs = decision.exact_range.intervals
+        return min(float(iv.start) for iv in ivs), max(float(iv.end) for iv in ivs)
+    if decision.type == EditDecisionType.SPLIT or decision.timebase == "timeline":
+        return float(decision.start), float(decision.end)
+    if decision.track_id is None:
+        raise CodedValueError(
+            f"Edit {decision.id!r} has no track placement on the timeline.",
+            code="edit_outside_timeline",
+        )
+    if decision.source_timeline_span is not None:
+        placement = validated_source_edit_span(project, decision)
+        if placement is None:
+            raise CodedValueError(
+                f"Edit {decision.id!r} is no longer on the current timeline.",
+                code="edit_outside_timeline",
+            )
+        return float(placement[0]), float(placement[1])
+    if decision.type == EditDecisionType.REMOVE:
+        spans = source_remove_timeline_spans(project, decision)
+        if not spans:
+            raise CodedValueError(
+                f"Edit {decision.id!r} is no longer on the timeline.",
+                code="edit_outside_timeline",
+            )
+        return float(spans[0]["start"]), float(spans[-1]["end"])
+    mapped = _map_source_to_current_timeline(
+        project,
+        timeline,
+        decision.track_id,
+        decision.source_id,
+        float(decision.start),
+        float(decision.end),
+    )
+    if not mapped:
+        raise CodedValueError(
+            f"Edit {decision.id!r} is no longer on the timeline.",
+            code="edit_outside_timeline",
+        )
+    return min(a for a, _ in mapped), max(b for _, b in mapped)
+
+
+def _resolve_single_applied_record(
+    project: EpisodeProject,
+    timeline: SessionTimeline,
+    record: AppliedEditRecord,
+) -> tuple[float, float]:
+    inv = record.inverse
+    if isinstance(inv, ReinsertClips):
+        seam = locate_seam(project, record, inv)
+        if isinstance(seam, SeamConflict):
+            raise CodedValueError(seam.message, code="edit_outside_timeline")
+        a = b = float(seam.time)
+        if inv.pad is not None:
+            pad_start = float(seam.time) + float(inv.pad.offset_from_seam)
+            pad_end = pad_start + float(inv.pad.sec)
+            a, b = min(a, pad_start), max(b, pad_end)
+        return a, b
+    if isinstance(inv, UnmuteSource):
+        mapped: list[tuple[float, float]] = []
+        for span in inv.spans:
+            mapped.extend(
+                _map_source_to_current_timeline(
+                    project,
+                    timeline,
+                    span.track_id,
+                    span.source_id,
+                    float(span.start),
+                    float(span.end),
+                )
+            )
+        if not mapped:
+            raise CodedValueError(
+                f"Applied mute {record.id!r} is no longer on the current timeline.",
+                code="edit_outside_timeline",
+            )
+        return min(a for a, _ in mapped), max(b for _, b in mapped)
+    if isinstance(inv, RejoinSplit):
+        by_id = {c.id: c for c in project.clips}
+        pts: list[float] = []
+        for pair in inv.pairs:
+            if (left := by_id.get(pair.left_clip_id)) is not None:
+                pts.append(float(left.timeline_end))
+            if (right := by_id.get(pair.right_clip_id)) is not None:
+                pts.append(float(right.timeline_start))
+        if not pts:
+            raise CodedValueError(
+                f"Applied split {record.id!r} is no longer on the current timeline.",
+                code="edit_outside_timeline",
+            )
+        return min(pts), max(pts)
+    if record.timeline_start is None or record.timeline_end is None:
+        raise CodedValueError(
+            f"Applied edit {record.id!r} has no timeline span.",
+            code="edit_outside_timeline",
+        )
+    return float(record.timeline_start), float(record.timeline_end)
+
+
+def _pad_and_round_window(
+    a: float, b: float, pad_sec: float, total_duration: float
+) -> tuple[float, float]:
+    start = round(max(0.0, a - pad_sec), 4)
+    end = round(b + pad_sec, 4)
+    if total_duration > 0.0:
+        end = round(min(total_duration, end), 4)
+    if end <= start:
+        fallback = max(0.1, round(pad_sec, 4))
+        end = round(start + fallback, 4)
+        if total_duration > 0.0 and end > total_duration:
+            end = round(total_duration, 4)
+            start = round(max(0.0, end - fallback), 4)
+    if end <= start:
+        end = round(start + 0.1, 4)
+    return start, end
+
+
 def _resolve_edit_span(
     project: EpisodeProject,
     timeline: SessionTimeline,
@@ -152,40 +314,21 @@ def _resolve_edit_span(
 ) -> tuple[float, float]:
     decision = next((e for e in project.edit_decisions if e.id == edit_id), None)
     if decision is not None:
-        if decision.exact_range and decision.exact_range.intervals:
-            a = min(float(iv.start) for iv in decision.exact_range.intervals)
-            b = max(float(iv.end) for iv in decision.exact_range.intervals)
-        elif decision.timebase == "timeline" or decision.track_id is None:
-            a, b = float(decision.start), float(decision.end)
-        else:
-            mapped = timeline.map_source_span(
-                decision.track_id, SourceSec(decision.start), SourceSec(decision.end)
-            )
-            if not mapped:
-                raise CodedValueError(
-                    f"Edit {edit_id!r} is no longer on the timeline.",
-                    code="edit_outside_timeline",
-                )
-            a = min(float(s) for s, _ in mapped)
-            b = max(float(e) for _, e in mapped)
-    else:
-        record = next((r for r in project.editorial.edit_log if r.id == edit_id), None)
-        if record is None:
-            raise CodedValueError(f"Unknown edit_id {edit_id!r}.", code="edit_not_found")
-        if record.timeline_start is None or record.timeline_end is None:
-            raise CodedValueError(
-                f"Applied edit {edit_id!r} has no timeline span.",
-                code="edit_outside_timeline",
-            )
-        a, b = float(record.timeline_start), float(record.timeline_end)
+        a, b = _resolve_pending_edit_span(project, timeline, decision)
+        return _pad_and_round_window(a, b, pad_sec, total_duration)
 
-    start = max(0.0, a - pad_sec)
-    end = b + pad_sec
-    if total_duration > 0.0:
-        end = min(total_duration, end)
-    if end <= start:
-        end = start + max(0.1, pad_sec)
-    return round(start, 4), round(end, 4)
+    records = [
+        r for r in project.editorial.edit_log if r.id == edit_id or edit_id in r.decision_ids
+    ]
+    if not records:
+        raise CodedValueError(f"Unknown edit_id {edit_id!r}.", code="edit_not_found")
+    spans = [_resolve_single_applied_record(project, timeline, rec) for rec in records]
+    return _pad_and_round_window(
+        min(a for a, _ in spans),
+        max(b for _, b in spans),
+        pad_sec,
+        total_duration,
+    )
 
 
 def _resolve_batch_specs(
@@ -194,6 +337,16 @@ def _resolve_batch_specs(
     edit_ids: Sequence[str] | None,
     pad_sec: float,
 ) -> list[tuple[float, float, str | None]]:
+    if windows is not None and isinstance(windows, (str, bytes, Mapping)):
+        raise CodedValueError(
+            "windows must be a sequence of window entries, not a bare string or mapping.",
+            code="invalid_batch_window",
+        )
+    if edit_ids is not None and isinstance(edit_ids, (str, bytes, Mapping)):
+        raise CodedValueError(
+            "edit_ids must be a sequence of edit ID strings, not a bare string or mapping.",
+            code="invalid_batch_window",
+        )
     default_pad = _validate_pad(pad_sec)
     timeline = SessionTimeline(project)
     total_duration = timeline_duration_sec(project)

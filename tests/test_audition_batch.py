@@ -27,6 +27,7 @@ from podcast_mcp.models import (
     MediaAsset,
     ProcessingChain,
     ProcessingEffect,
+    SourceRecording,
     Track,
     TrackRole,
     Transcript,
@@ -318,3 +319,178 @@ def test_compare_edit_id_skips_duplicate_echo_scan_on_suggested_side(
     assert "comparison" in report
     # Only the Current side ran _echo_hypotheses; Suggested skipped the duplicate stem echo scan.
     assert echo_calls == single_side_calls
+
+
+def test_batch_edit_id_resolves_multi_recording_source_id_and_duplicate_placements(
+    minimal_project: Path, tmp_workspace: Path
+) -> None:
+    project = _seed_project(minimal_project, tmp_workspace, duration=10.0)
+    sr = 16_000
+    t = np.arange(int(10.0 * sr), dtype=np.float64) / sr
+    _write_wav(tmp_workspace / "raw" / "host_r2.wav", 0.14 * np.sin(2 * np.pi * 260.0 * t), sr=sr)
+    project.sources = [SourceRecording(id="r2", path="raw/host_r2.wav", duration_sec=10.0)]
+    project.clips = [
+        Clip(id="c-r1", track_id="host", source_start=0.0, source_end=10.0, timeline_start=0.0),
+        Clip(
+            id="c-r2",
+            track_id="host",
+            source_id="r2",
+            source_start=0.0,
+            source_end=10.0,
+            timeline_start=10.0,
+        ),
+        Clip(id="c-g", track_id="guest", source_start=0.0, source_end=10.0, timeline_start=0.0),
+    ]
+    project.edit_decisions = [
+        EditDecision(
+            id="rm-r2",
+            track_id="host",
+            source_id="r2",
+            type=EditDecisionType.REMOVE,
+            start=2.0,
+            end=3.0,
+            applied=False,
+        ),
+        EditDecision(
+            id="mute-r2",
+            track_id="host",
+            source_id="r2",
+            type=EditDecisionType.MUTE,
+            start=4.0,
+            end=5.0,
+            applied=False,
+        ),
+    ]
+    save_project(project, minimal_project)
+
+    batch = build_audition_batch(
+        project,
+        edit_ids=["rm-r2", "mute-r2"],
+        pad_sec=0.5,
+        include_dsp=False,
+        defaults=load_defaults(),
+    )
+    assert batch["windows"][0]["window"]["start"] == pytest.approx(11.5)
+    assert batch["windows"][0]["window"]["end"] == pytest.approx(13.5)
+    assert batch["windows"][1]["window"]["start"] == pytest.approx(13.5)
+    assert batch["windows"][1]["window"]["end"] == pytest.approx(15.5)
+
+
+def test_batch_applied_edit_id_resolves_shifted_current_seam_and_long_tangent_cut(
+    minimal_project: Path, tmp_workspace: Path
+) -> None:
+    from podcast_mcp.edits.cut_application import approve_edits
+
+    # 80s project with silence on guest so cuts apply cleanly
+    project = _seed_project(minimal_project, tmp_workspace, duration=80.0)
+    project.transcripts = [
+        Transcript(track_id="host", word_aligner="forced", words=[]),
+        Transcript(track_id="guest", word_aligner="forced", words=[]),
+    ]
+    # Use low-amplitude room tone so cuts have no voiced-speech holds
+    sr = 16_000
+    quiet = np.zeros(int(80.0 * sr), dtype=np.float64)
+    _write_wav(tmp_workspace / "raw" / "host.wav", quiet, sr=sr)
+    _write_wav(tmp_workspace / "raw" / "guest.wav", quiet, sr=sr)
+    project.edit_decisions = [
+        EditDecision(
+            id="cut-late",
+            track_id="host",
+            type=EditDecisionType.REMOVE,
+            start=10.0,
+            end=10.5,
+            applied=False,
+            reason="filler",
+        ),
+        EditDecision(
+            id="cut-early",
+            track_id="host",
+            type=EditDecisionType.REMOVE,
+            start=1.0,
+            end=5.0,
+            applied=False,
+            reason="tangent",
+        ),
+        EditDecision(
+            id="cut-long",
+            track_id="host",
+            type=EditDecisionType.REMOVE,
+            start=12.0,
+            end=77.0,
+            applied=False,
+            reason="long_tangent",
+        ),
+    ]
+    defaults = load_defaults()
+    # Apply cut-late first (at 10.0s), then cut-early (removes 4.0s -> shifts cut-late seam left to 6.0s),
+    # then cut-long (65s cut whose post-cut seam is a point at 7.5s, NOT a 66s window!).
+    assert approve_edits(project, ["cut-late"], defaults=defaults) == 1
+    assert approve_edits(project, ["cut-early"], defaults=defaults) == 1
+    assert approve_edits(project, ["cut-long"], defaults=defaults) == 1
+    save_project(project, minimal_project)
+
+    batch = build_audition_batch(
+        project,
+        edit_ids=["cut-late", "cut-long"],
+        pad_sec=0.5,
+        detail="full",
+        defaults=defaults,
+    )
+    _BATCH_ADAPTER.validate_python(batch)
+
+    # cut-late shifted from 10.0s -> 6.0s; window is [5.5, 6.5] and catches the join at 6.0s
+    w0 = batch["windows"][0]
+    assert w0["window"]["start"] == pytest.approx(5.5)
+    assert w0["window"]["end"] == pytest.approx(6.5)
+    assert any(
+        j["track_id"] == "host" and j["join_sec"] == pytest.approx(6.0, abs=0.05)
+        for j in w0["join_continuity"]
+    )
+
+    # cut-long removed 65s; post-cut seam is a point at ~7.5s, so window is ~1.0s (no dsp_unavailable!)
+    w1 = batch["windows"][1]
+    assert w1["window"]["end"] - w1["window"]["start"] <= 2.0
+    assert not any(h["code"] == "dsp_unavailable" for h in w1["hypotheses"])
+
+
+def test_batch_point_split_tiny_pad_and_bare_string_guards(
+    minimal_project: Path, tmp_workspace: Path
+) -> None:
+    project = _seed_project(minimal_project, tmp_workspace, duration=6.0)
+    project.edit_decisions = [
+        EditDecision(
+            id="sp-1",
+            track_id="host",
+            type=EditDecisionType.SPLIT,
+            timebase="timeline",
+            start=2.0,
+            end=2.0,
+            applied=False,
+        )
+    ]
+    save_project(project, minimal_project)
+
+    # A1: sub-50us pad on a point split must not round to empty (2.0, 2.0)
+    batch = build_audition_batch(
+        project,
+        edit_ids=["sp-1"],
+        pad_sec=1e-5,
+        include_dsp=False,
+        defaults=load_defaults(),
+    )
+    win = batch["windows"][0]["window"]
+    assert win["end"] > win["start"]
+
+    # A2: bare string/mapping for edit_ids or windows rejected cleanly
+    with pytest.raises(CodedValueError) as exc1:
+        build_audition_batch(project, edit_ids="sp-1", defaults=load_defaults())
+    assert exc1.value.code == "invalid_batch_window"
+
+    bad_windows: object = {"start_sec": 0.0, "end_sec": 1.0}
+    with pytest.raises(CodedValueError) as exc2:
+        build_audition_batch(
+            project,
+            windows=bad_windows,
+            defaults=load_defaults(),
+        )
+    assert exc2.value.code == "invalid_batch_window"
