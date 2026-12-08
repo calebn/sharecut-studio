@@ -1964,11 +1964,13 @@ lists "Kept {kept} of {take}". When more than one take came up short (partly sav
 not recorded), the left cover and the session-ended cover name each one in take order
 instead of only the worst: "Some of your recording is missing from {host}'s project.",
 then one sentence per short take ("Part of take {n} is missing: {kept} of {take} is
-saved." or "Take {n} wasn't recorded on this device."), then "Let {host} know." The
-compact surfaces count them too, so the worst take never stands in for the rest: the
-dock says "Some of your recording is missing from takes {1 and 3}. Let {host} know.",
-the tab "Parts of takes missing" and the pill "Parts missing" (failed when any take was
-not recorded); the Takes tray already lists each take. Time a participant was not in the take is not counted against them. Each take keeps
+saved." or "Take {n} wasn't recorded on this device."), then "Let {host} know." The dock
+and tab name them too, so the worst take never stands in for the rest: the dock says
+"Some of your recording is missing from takes {1 and 3}. Let {host} know." and the tab
+"Some recording missing", or, when none of those takes was recorded at all, "Takes {1
+and 3} weren't recorded on this device. Let {host} know." and "Takes not recorded". The
+pill and the guest's own tile keep the worst take's word ("Not recorded" over "Part
+missing"), so the two always agree. Time a participant was not in the take is not counted against them. Each take keeps
 its own consent windows per person (`TakeState.consent_windows`, wall clock): Start
 opens one for every consented person, Accept opens one when none is open, and Decline
 closes the open one. `consentBounds` (`takeCoverage.ts`, mirroring the server's

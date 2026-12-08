@@ -153,10 +153,27 @@ describe("guestTabTitle", () => {
         phase: {
           kind: "not-recorded",
           take: 2,
-          shortTakes: [1, 2],
+          shortTakes: [
+            { take: 1, notRecorded: false },
+            { take: 2, notRecorded: true },
+          ],
         } as RoomPhase,
       },
-      "Parts of takes missing | Shot of Truth",
+      "Some recording missing | Shot of Truth",
+    ],
+    [
+      "several takes not recorded",
+      {
+        phase: {
+          kind: "not-recorded",
+          take: 2,
+          shortTakes: [
+            { take: 1, notRecorded: true },
+            { take: 2, notRecorded: true },
+          ],
+        } as RoomPhase,
+      },
+      "Takes not recorded | Shot of Truth",
     ],
     [
       "reconnecting",
