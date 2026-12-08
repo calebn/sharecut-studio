@@ -1163,7 +1163,11 @@ describe("chapter trouble leads the strip", () => {
 
   it("offers Edit chapters on the strip and opens the Chapters list once", async () => {
     const { user, onOpenSource } = setup(CHAPTER_ONLY);
-    await user.click(strip().getByRole("button", { name: "Edit chapters" }));
+    await user.click(
+      strip().getByRole("button", {
+        name: "Edit chapters, A chapter at 5:12 has no title",
+      }),
+    );
     expect(onOpenSource).toHaveBeenCalledTimes(1);
     expect(onOpenSource).toHaveBeenCalledWith("chapters");
   });
@@ -1198,7 +1202,9 @@ describe("chapter trouble leads the strip", () => {
     expect(
       strip().getByRole("button", { name: "Export episode" }),
     ).toBeInTheDocument();
-    expect(strip().queryByRole("button", { name: "Edit chapters" })).toBeNull();
+    expect(
+      strip().queryByRole("button", { name: /^Edit chapters/ }),
+    ).toBeNull();
   });
 
   it("keys listing rows apart when two chapters share an exact time", () => {

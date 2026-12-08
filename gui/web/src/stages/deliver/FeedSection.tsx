@@ -278,6 +278,7 @@ export function FeedSection({
         : firstSource
           ? {
               label: "Edit chapters",
+              name: `Edit chapters, ${first?.message ?? ""}`,
               onAction: () => onOpenSource(firstSource),
             }
           : undefined;
