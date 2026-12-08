@@ -1,9 +1,9 @@
 import type {
   CoreState,
+  LayoutTrack,
   NeedRange,
   PcmWindow,
   RenderReport,
-  TransportLayout,
   WindowKey,
 } from "./transportProtocol";
 
@@ -51,7 +51,7 @@ export declare function planWindow(
 
 export declare class SignedRateCore {
   constructor(opts: CoreOptions);
-  setLayout(layout: TransportLayout): void;
+  setLayout(layout: { tracks: LayoutTrack[] }): void;
   load(w: PcmWindow): { evicted: WindowKey[]; overBudget: boolean };
   setGains(gains: ArrayLike<number>, master: number): void;
   setBounds(startFrame: number, endFrame: number): void;

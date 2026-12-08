@@ -53,6 +53,7 @@ function tick(ackSeq: number, over: Record<string, unknown> = {}) {
   return {
     type: "tick",
     ackSeq,
+    layoutSeq: ackSeq,
     state: "playing",
     frame: 0,
     rate: 1,
@@ -401,7 +402,13 @@ describe("SignedRateTransport", () => {
       ranges: [{ segmentId: 1, lo: 0, hi: 10 }],
     };
     const edge = { type: "edge", ackSeq: 1, side: "start", frame: 0 };
-    const starved = { type: "starved", ackSeq: 1, trackIndex: 1, frame: 5 };
+    const starved = {
+      type: "starved",
+      ackSeq: 1,
+      trackIndex: 1,
+      trackId: "guest",
+      frame: 5,
+    };
     const evicted = {
       type: "evicted",
       keys: [{ segmentId: 1, startFrame: 0 }],
@@ -424,6 +431,49 @@ describe("SignedRateTransport", () => {
       "host",
       "guest",
     ]);
+  });
+
+  it("N1 meters use the ids of the tick's layout", async () => {
+    const onMeters = vi.fn();
+    const { t, node } = await ready(fakeCtx(okModule()), { onMeters });
+    t.setLayout(layout);
+    const a = lastSeq(node);
+    t.setLayout({ tracks: [...layout.tracks].reverse() });
+    const b = lastSeq(node);
+    for (const layoutSeq of [a, b, a])
+      deliver(node, tick(b, { layoutSeq, peaks: new Float32Array(6) }));
+    expect(onMeters.mock.calls.map((c) => c[1])).toEqual([
+      ["host", "guest"],
+      ["guest", "host"],
+    ]);
+  });
+
+  it("N2 setLayout inlines the last gains by id", async () => {
+    const { t, node } = await ready();
+    const posted = () =>
+      (sent(node).at(-1) as { layout: { tracks: object[] } }).layout.tracks;
+    const gains = () => posted().map((tr) => (tr as { gain?: number }).gain);
+    const extra = { tracks: [...layout.tracks, { id: "x", segments: [] }] };
+    t.setLayout(layout);
+    expect(posted().some((tr) => "gain" in tr)).toBe(false);
+    t.setGains({ host: 0.5 });
+    t.setLayout(layout);
+    expect(gains()).toEqual([0.5, 0]);
+    t.setGains({ host: 0.5, x: Number.NaN });
+    t.setLayout(extra);
+    expect(gains()).toEqual([0.5, 0, 0]);
+  });
+
+  it("N3 drops a tick without layoutSeq and a starved without trackId", async () => {
+    const events = { onMeters: vi.fn(), onStarved: vi.fn() };
+    const { t, node } = await ready(fakeCtx(okModule()), events);
+    t.setLayout(layout);
+    const seq = lastSeq(node);
+    deliver(node, tick(seq, { layoutSeq: undefined, frame: 5 * SR }));
+    deliver(node, { type: "starved", ackSeq: 1, trackIndex: 1, frame: 5 });
+    expect(events.onMeters).not.toHaveBeenCalled();
+    expect(events.onStarved).not.toHaveBeenCalled();
+    expect(t.currentTimeSec()).toBe(0);
   });
 
   it("processorerror and fault reach onError and the transport goes inert", async () => {

@@ -23,6 +23,7 @@ const nodeTestFiles = [
   "src/audio/transport/transportPlan.test.ts",
   "src/audio/transport/transportClock.test.ts",
   "src/audio/transport/transportSupply.test.ts",
+  "src/audio/transport/transportLayout.test.ts",
 ];
 
 export default defineConfig({
