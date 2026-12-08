@@ -253,7 +253,15 @@ test.describe("End room from the Record header", () => {
         );
         await ensureHostRecordCommand(host, projectPath, "Stop", "stopped");
         await guest.close();
-        await expect(roomTile(host, "Ava")).toContainText(/Left/);
+        // A closed page is held as Reconnecting… for 30 s; only Leave reads Left at once.
+        await expect(roomTile(host, "Ava")).toContainText(/Reconnecting/);
+        await expect(roomTile(host, "Ava")).toHaveAttribute(
+          "data-presence",
+          "lost",
+        );
+        await expect(roomTile(host, "Ava")).toContainText(/Left/, {
+          timeout: 45_000,
+        });
 
         await headerEnd(host).click();
         const dialog = host.getByRole("dialog", {
