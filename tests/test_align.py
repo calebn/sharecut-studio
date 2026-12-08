@@ -429,20 +429,35 @@ def test_cross_speaker_offsets_stops_at_the_real_end_of_a_wav_that_claims_more(
     assert guest.offset_sec == 0.0  # held: too little live audio to take the lag
 
 
-@pytest.mark.parametrize("cut", [0, 20])
-def test_cross_speaker_offsets_holds_an_empty_or_cut_off_wav_without_ffmpeg(
-    tmp_path: Path, cut: int
+@pytest.mark.parametrize(
+    ("name", "cut"),
+    [("guest.wav", n) for n in (0, 4, 8, 11, 12, 16, 20, 30, 36, 43)]
+    + [("guest.mp3", 0), ("guest.m4a", 0)],
+)
+def test_cross_speaker_offsets_holds_an_empty_or_cut_off_file_without_ffmpeg(
+    tmp_path: Path, name: str, cut: int
 ) -> None:
+    """``wave`` raises EOFError or ``wave.Error`` depending on where the header stops; every
+    cut before the data chunk is held, as is an empty file of another container."""
     sr = 8000
-    ref, other = tmp_path / "host.wav", tmp_path / "guest.wav"
+    ref, other = tmp_path / "host.wav", tmp_path / name
     _noise_wav(ref, np.random.default_rng(10).standard_normal(160 * sr) * 0.05)
     _noise_wav(other, np.zeros(sr))
-    other.write_bytes(other.read_bytes()[:cut])  # empty, or the header cut off at 20 bytes
+    other.write_bytes(other.read_bytes()[:cut])
     with patch.object(align, "run", side_effect=AssertionError("ffmpeg ran")):
         guest = cross_speaker_offsets(
             [("Host", [ref]), ("Guest", [other])], analysis_start_sec=60.0
         )["Guest"]
     assert (guest.offset_sec, guest.correlation_peak) == (0.0, 0.0)
+
+
+def test_a_wav_with_a_complete_header_is_not_cut_off(tmp_path: Path) -> None:
+    whole, float_wav = tmp_path / "whole.wav", tmp_path / "float.wav"
+    _noise_wav(whole, np.zeros(10))
+    float_wav.write_bytes(whole.read_bytes().replace(b"\x01\x00\x01\x00", b"\x03\x00\x01\x00", 1))
+    assert not align._cut_off_wav(whole)
+    assert not align._cut_off_wav(float_wav)  # wave refuses it; ffmpeg decodes it
+    assert align._cut_off_wav(Path(str(whole) + ".missing")) is False
 
 
 def test_consolidate_two_speaker_manifest(sample_wav: Path, tmp_path: Path) -> None:
