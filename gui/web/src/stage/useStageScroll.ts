@@ -42,7 +42,7 @@ export function useStageScroll(
         if (++tries < MAX_RESTORE_FRAMES)
           frame = requestAnimationFrame(restore);
       };
-      if (saved > 0) restore();
+      restore();
       const onScroll = (e: Event) => {
         if (e.target === scroller()) top = (e.target as HTMLElement).scrollTop;
       };

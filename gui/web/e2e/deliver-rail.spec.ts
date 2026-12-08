@@ -8,6 +8,7 @@ import {
   goToStage,
   openDeliverOutput,
   openProject,
+  openProjectDialog,
   reloadProject,
 } from "./stageNav";
 
@@ -117,6 +118,35 @@ test("the rail is axe-clean with Readiness open", async ({ page }) => {
   await expectSurfaceAxeClean(page, ".dv-rail");
 });
 
+async function expectFocusClearOfFoot(page: Page) {
+  const focused = page.locator(":focus");
+  await expect(focused).toBeInViewport();
+  const control = await box(focused);
+  const pinned = await box(foot(page));
+  const apart =
+    control.y + control.height <= pinned.y + 1 ||
+    control.y >= pinned.y + pinned.height - 1;
+  expect(apart).toBe(true);
+}
+
+async function expectStackedFocusClear(page: Page) {
+  await openProjectDialog(page, "palette");
+  const search = page.getByRole("combobox", { name: "Search commands" });
+  await search.fill("Export transcript");
+  await search.press("Enter");
+  await expect(
+    page.getByRole("dialog", { name: "Commands and shortcuts" }),
+  ).toBeHidden();
+  await expect(bench(page).locator(":focus")).toHaveCount(1);
+  await expectFocusClearOfFoot(page);
+  await page.locator(".dv-bench").getByRole("heading").first().focus();
+  for (let i = 0; i < 30; i += 1) {
+    await page.keyboard.press("Tab");
+    if (!(await bench(page).locator(":focus").count())) break;
+    await expectFocusClearOfFoot(page);
+  }
+}
+
 test("a narrow stage stacks the rail above the bench and pins the Export foot", async ({
   page,
 }) => {
@@ -125,6 +155,7 @@ test("a narrow stage stacks the rail above the bench and pins the Export foot", 
   await openDeliverOutput(page, "Episode file");
   await expectStacked(page);
   await expectNoHorizontalScroll(page);
+  await expectStackedFocusClear(page);
 });
 
 test("at 200% text the rail stacks, keeps every row whole, and Export stays reachable", async ({
@@ -135,6 +166,7 @@ test("at 200% text the rail stacks, keeps every row whole, and Export stays reac
   await openDeliverOutput(page, "Episode file");
   await expectStacked(page);
   await expectNoHorizontalScroll(page);
+  await expectStackedFocusClear(page);
   const controls = rail(page).locator("[data-row-control]");
   for (const control of await controls.all()) {
     expect(

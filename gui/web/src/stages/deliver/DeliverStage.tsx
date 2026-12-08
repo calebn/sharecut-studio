@@ -57,6 +57,7 @@ export function DeliverStage({
   exportState,
   exportScope,
   files,
+  filesLoad = "ready",
   namedFiles: wholeNamedFiles,
   lastExportNowMs,
   clock = NO_CLOCK,
@@ -170,7 +171,7 @@ export function DeliverStage({
       loading,
       exportBlocker: blocker,
       files,
-      filesLoading: false,
+      filesLoad,
       nowMs: lastExportNowMs ?? nowSec * 1000,
       chapters: chapters.length,
       clips,
@@ -425,7 +426,10 @@ export function DeliverStage({
               blocker={blocker}
               after={after}
               showShortcut={!isPart}
-              onExport={() => startExport()}
+              onExport={() => {
+                setDeliverView({ open: "episode" });
+                startExport();
+              }}
               onCancel={onCancel}
             />
           }

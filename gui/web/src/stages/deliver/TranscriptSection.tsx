@@ -7,6 +7,7 @@ import { useDisabledReasonNote } from "../../ui/disabledReason";
 import { DeliverSection } from "./DeliverSection";
 import { type DeliverFiles, filesOfKinds } from "./deliverFiles";
 import { ExportedFiles } from "./ExportedFiles";
+import { scrollportOf } from "./scrollportOf";
 import { TranscriptPreview } from "./TranscriptPreview";
 import {
   exportLabel,
@@ -87,7 +88,7 @@ export function TranscriptSection({
             heading.current);
     if (!target) return;
     target.focus({ preventScroll: true });
-    const scrollport = target.closest(".dv-page, .dv-bench");
+    const scrollport = scrollportOf(target);
     if (!scrollport) {
       target.scrollIntoView?.({ block: "nearest" });
       onFocused?.();
@@ -95,11 +96,11 @@ export function TranscriptSection({
     }
     const frame = requestAnimationFrame(() => {
       if (target.ownerDocument.activeElement === target) {
-        const viewport = scrollport.getBoundingClientRect();
         const bounds = target.getBoundingClientRect();
-        if (bounds.top < viewport.top || bounds.bottom > viewport.bottom) {
-          scrollport.scrollTop +=
-            (bounds.top + bounds.bottom - viewport.top - viewport.bottom) / 2;
+        if (bounds.top < scrollport.top || bounds.bottom > scrollport.bottom) {
+          scrollport.node.scrollTop +=
+            (bounds.top + bounds.bottom - scrollport.top - scrollport.bottom) /
+            2;
         }
       }
       onFocused?.();

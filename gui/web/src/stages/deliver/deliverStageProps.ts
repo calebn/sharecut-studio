@@ -15,6 +15,7 @@ import type { FeedBenchProps } from "./FeedBench";
 import type { ExportScope } from "./outputFacts";
 import type { ListenFacts, OutputVerbId } from "./outputLogic";
 import type { TranscriptOptions } from "./transcriptLogic";
+import type { ExportedFilesLoad } from "./useExportedFiles";
 
 export type DeliverStageProps = {
   facts: ReadinessFacts;
@@ -26,6 +27,7 @@ export type DeliverStageProps = {
   exportState: ExportState;
   exportScope?: ExportScope;
   files?: DeliverFiles;
+  filesLoad?: ExportedFilesLoad;
   namedFiles?: NamedExportFiles;
   lastExportNowMs?: number;
   clock?: { time: string; total: string };

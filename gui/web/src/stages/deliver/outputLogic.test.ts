@@ -55,7 +55,7 @@ function facts(overrides: Partial<OutputFacts> = {}): OutputFacts {
     exportState: DONE,
     request: WROTE,
     staleContext: { namedFiles: false },
-    filesLoading: false,
+    filesLoad: "ready",
     nowMs: NOW,
     chapters: 4,
     clips: { total: 3, approved: 1, finding: false },
@@ -301,7 +301,7 @@ describe("the Episode file row", () => {
     ] as ExportState[]) {
       const input = facts({
         exportState,
-        filesLoading: true,
+        filesLoad: "loading",
         listen: { kind: "none" },
       });
       expect(rowOf(input, "episode")).toMatchObject({
@@ -312,9 +312,29 @@ describe("the Episode file row", () => {
       });
       expect(nextOutput(outputRows(input))).toBeNull();
     }
-    expect(episode({ exportState: DONE, filesLoading: true }).status).toBe(
+    expect(episode({ exportState: DONE, filesLoad: "loading" }).status).toBe(
       "Exported at 10:40 AM",
     );
+  });
+
+  it("holds the Episode row, Next and Listen while the folder loads or fails", () => {
+    for (const [filesLoad, status] of [
+      ["loading", "Checking the last export"],
+      ["error", "Exported files could not be loaded"],
+    ] as const) {
+      const input = facts({
+        exportState: { phase: "never" },
+        filesLoad,
+        listen: { kind: "none" },
+      });
+      expect(rowOf(input, "episode")).toMatchObject({
+        status,
+        verb: null,
+        attention: "wait",
+      });
+      expect(nextOutput(outputRows(input))).toBeNull();
+      expect(rowOf(input, "listen").verb).toBeNull();
+    }
   });
 
   it("names what is needed when the blocker text is missing", () => {
@@ -687,7 +707,7 @@ describe("nextOutput", () => {
     const holds: Partial<OutputFacts>[] = [
       { exportState: { phase: "running", progress: null, detail: "x" } },
       { exportState: { ...DONE, phase: "unconfirmed" } },
-      { exportState: { phase: "never" }, filesLoading: true },
+      { exportState: { phase: "never" }, filesLoad: "loading" },
       { loading: true },
     ];
     for (const hold of holds)

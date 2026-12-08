@@ -96,6 +96,7 @@
     grid-auto-rows: max-content;
     align-content: start;
     overflow-y: auto;
+    scroll-padding-block-end: var(--dv-foot-block-size, 0);
   }
 
   .dv-wide .dv-rail {

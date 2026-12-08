@@ -13,7 +13,7 @@ const FACTS: OutputFacts = {
   exportState: DONE,
   request: REQUEST,
   staleContext: { namedFiles: false },
-  filesLoading: false,
+  filesLoad: "ready",
   nowMs: 0,
   chapters: CHAPTERS.length,
   clips: {

@@ -99,7 +99,7 @@ describe("wholeEpisodeFacts", () => {
       outputFactsOf({
         loading: false,
         whole,
-        filesLoading: false,
+        filesLoad: "ready",
         nowMs: 0,
         chapters: CHAPTERS.length,
         clips: CLIPS,
@@ -196,7 +196,7 @@ describe("outputFactsOf", () => {
         chapters: CHAPTERS,
       }),
       exportBlocker: "Needs the speech model.",
-      filesLoading: true,
+      filesLoad: "loading",
       nowMs: 5,
       chapters: 2,
       clips: CLIPS,
@@ -206,7 +206,7 @@ describe("outputFactsOf", () => {
     });
     expect(facts).toMatchObject({
       exportBlocker: "Needs the speech model.",
-      filesLoading: true,
+      filesLoad: "loading",
       nowMs: 5,
       chapters: 2,
       clips: { total: 3, approved: 1, finding: true },
