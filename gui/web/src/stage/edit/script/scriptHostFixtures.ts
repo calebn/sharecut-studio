@@ -25,6 +25,13 @@ export function splitLanesEpisode(base: ProjectView): ProjectView {
   return { ...base, tracks };
 }
 
+export function mutedTrackEpisode(base: ProjectView): ProjectView {
+  const tracks: TrackView[] = base.tracks.map((track, at) =>
+    at === 0 ? { ...track, muted: true } : track,
+  );
+  return { ...base, tracks };
+}
+
 /** Words are still being fetched: the host shows the loading skeleton. */
 export function loadingEpisode(base: ProjectView): ProjectView {
   return {

@@ -9,6 +9,7 @@ import {
   type ScriptHostModel,
   scriptModelForInputs,
 } from "./scriptHostModel";
+import { mutedTrackKey, withTrackMute } from "./scriptTrackMute";
 
 /**
  * The project's transcript as the Script pane's model. One field per store
@@ -23,6 +24,10 @@ export function useScriptModel(): ScriptHostModel {
   const pending = useDawStore((s) => s.project?.pending_edits) ?? NO_PENDING;
   const tracks = useDawStore((s) => s.project?.tracks) ?? NO_TRACKS;
 
+  const mutedKey = useDawStore((s) =>
+    mutedTrackKey(s.project?.tracks ?? NO_TRACKS, s.viewerMute, s.soloTracks),
+  );
+
   const projectPath = useDawStore((s) => s.projectPath);
   const projectEpoch = useDawStore((s) => s.projectEpoch);
   const waiting = useWaitingWords(projectPath, projectEpoch);
@@ -32,7 +37,7 @@ export function useScriptModel(): ScriptHostModel {
     [utterances, boundaries, pending, tracks],
   );
 
-  return useMemo(() => {
+  const withWaiting = useMemo(() => {
     if (waiting.size === 0) return host;
     const turns = host.model.turns.map((turn) =>
       turn.words.some((word) => word.key && waiting.has(word.key))
@@ -53,4 +58,9 @@ export function useScriptModel(): ScriptHostModel {
     );
     return { ...host, model: { ...host.model, turns } };
   }, [host, waiting]);
+
+  return useMemo(
+    () => withTrackMute(withWaiting, mutedKey),
+    [withWaiting, mutedKey],
+  );
 }

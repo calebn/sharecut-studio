@@ -73,4 +73,21 @@ describe("ScriptHost words waiting to send", () => {
     ).map((el) => el.dataset.stop);
     expect(after).toEqual(before);
   });
+
+  it("keeps a waiting word waiting inside a muted track's turn", () => {
+    noteWaitingRangeEdit("c1", {
+      projectPath: "/tmp/ep",
+      epoch: 1,
+      verb: "cut",
+      suggestion: false,
+      keys: ["host::1"],
+    });
+    useDawStore.setState({ viewerMute: { host: true } });
+    render(<ScriptHost />);
+    expect(
+      screen.getByRole("button", { name: "glimpse (cut, waiting to send)" }),
+    ).toHaveAttribute("data-waiting", "cut");
+    expect(document.querySelectorAll("[data-track-muted]")).toHaveLength(1);
+    useDawStore.setState({ viewerMute: {} });
+  });
 });

@@ -38,8 +38,8 @@ import type { CoachHint } from "./CoachTip";
 import { CoachTipBubble } from "./CoachTipBubble";
 import { Cover } from "./Cover";
 import { placeHandleHint } from "./handleHintPlace";
-import { PersonAvatar } from "./Person";
 import { percentOf } from "./progress";
+import { SpeakerLabel } from "./ScriptSpeakerLabel";
 import { Seam, type SeamRoll } from "./Seam";
 import { type HandlePlace, SelectionHandles } from "./SelectionHandles";
 import { Skeleton } from "./Skeleton";
@@ -71,6 +71,7 @@ import {
   settlingBars,
   stopContaining,
   stopsOf,
+  turnAttributes,
   type WordFound,
   type WordsSelection,
   withEditing,
@@ -685,8 +686,6 @@ const NO_NUMBERS: readonly number[] = [];
 const NO_FOUND: readonly FoundHit[] = [];
 const NO_MATCHES: readonly FindHit[] = [];
 const READY: ScriptStatus = { kind: "ready" };
-
-const firstName = (name: string) => name.split(/\s+/)[0] ?? name;
 
 const within = (span: ScriptSpan | null, index: number) =>
   span !== null && index >= span.start && index <= span.end;
@@ -2695,7 +2694,7 @@ const TurnView = memo(function TurnView({
       role="group"
       className="sys-script-turn"
       data-turn-id={turn.id}
-      aria-label={`${firstName(turn.speaker.name)}, ${turn.time}`}
+      {...turnAttributes(turn)}
     >
       <div
         className="sys-script-margin"
@@ -2768,40 +2767,6 @@ const TurnView = memo(function TurnView({
     </div>
   );
 });
-
-function SpeakerLabel({
-  turn,
-  interactive,
-  actions,
-}: {
-  turn: ScriptTurn;
-  interactive: boolean;
-  actions: Actions;
-}) {
-  const content = (
-    <>
-      <PersonAvatar person={turn.speaker} size={20} drawn={interactive} />
-      <span className="sys-script-name">{firstName(turn.speaker.name)}</span>
-    </>
-  );
-  return interactive ? (
-    <button
-      type="button"
-      className="sys-script-speaker"
-      tabIndex={-1}
-      data-margin="speaker"
-      {...SPACE_PLAYS}
-      aria-label={`${turn.speaker.name}, change speaker`}
-      ref={(el) => actions.registerMargin(turn.id, "speaker", el)}
-      onKeyDown={(event) => actions.marginKey(event, turn.id, "speaker")}
-      onClick={(event) => actions.speaker(turn.id, event.currentTarget)}
-    >
-      {content}
-    </button>
-  ) : (
-    <span className="sys-script-speaker">{content}</span>
-  );
-}
 
 type WordProps = {
   word: ScriptWord;

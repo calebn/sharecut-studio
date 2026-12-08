@@ -18,14 +18,20 @@ afterEach(() => {
 
 const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
 
-async function render(layout: "desktop" | "phone", width: number) {
+async function render(
+  layout: "desktop" | "phone",
+  width: number,
+  muted = false,
+) {
   host = document.createElement("div");
   host.style.cssText = `inline-size:${width}px;block-size:34rem;`;
   document.body.appendChild(host);
   root = createRoot(host);
   root.render(
     createElement(ScriptPane, {
-      turns: SCRIPT_TURNS,
+      turns: muted
+        ? SCRIPT_TURNS.map((turn) => ({ ...turn, trackMuted: true as const }))
+        : SCRIPT_TURNS,
       layout,
       onSelect: () => {},
       onSpeaker: () => {},
@@ -46,6 +52,11 @@ async function render(layout: "desktop" | "phone", width: number) {
     margin: margin.getBoundingClientRect(),
     text: text.getBoundingClientRect(),
     avatar: avatar?.getBoundingClientRect(),
+    name: host.querySelector(".sys-script-name")?.getBoundingClientRect(),
+    note: host
+      .querySelector(".sys-script-track-muted")
+      ?.getBoundingClientRect(),
+    time: host.querySelector(".sys-script-time")?.getBoundingClientRect(),
   };
 }
 
@@ -59,6 +70,18 @@ for (const theme of ["light", "dark"] as const) {
       expect(Math.abs(box.margin.left - box.text.left)).toBeLessThan(0.5);
       expect(box.text.width).toBeGreaterThan(box.turn.width - 1);
       expect(box.avatar?.width).toBe(20);
+    });
+
+    it("puts the muted note on the name's row on the phone", async () => {
+      await page.viewport(390, 844);
+      document.documentElement.setAttribute("data-theme", theme);
+      const box = await render("phone", 390, true);
+      expect(box.note).toBeDefined();
+      expect(
+        Math.abs((box.note?.top ?? 0) - (box.name?.top ?? 0)),
+      ).toBeLessThan(8);
+      expect(box.note?.height).toBeLessThan(20);
+      expect(box.time?.right).toBeLessThanOrEqual(box.margin.right + 0.5);
     });
 
     it("keeps the speaker in a margin column beside the text on the desktop", async () => {

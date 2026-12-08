@@ -16,8 +16,10 @@ import {
   pieceStart,
   piecesOf,
   settlingBars,
+  speakerButtonLabel,
   stopContaining,
   stopsOf,
+  turnAttributes,
   withEditing,
   wordLabel,
 } from "./scriptPieces";
@@ -341,5 +343,23 @@ describe("wordLabel waiting to send", () => {
     expect(
       wordLabel({ ...word, waiting: "mute", waitingSuggestion: true }, off),
     ).toBe("glimpse (suggested mute, waiting to send)");
+  });
+});
+
+describe("turn labels for a muted track", () => {
+  it("adds the note to the group and the speaker button", () => {
+    expect(turnAttributes(first)).toEqual({
+      "aria-label": "Maya, 12:04",
+      "data-track-muted": undefined,
+    });
+    expect(speakerButtonLabel(first)).toBe("Maya Okafor, change speaker");
+    const muted = { ...first, trackMuted: true as const };
+    expect(turnAttributes(muted)).toEqual({
+      "aria-label": "Maya (muted), 12:04",
+      "data-track-muted": "",
+    });
+    expect(speakerButtonLabel(muted)).toBe(
+      "Maya Okafor (muted), change speaker",
+    );
   });
 });
