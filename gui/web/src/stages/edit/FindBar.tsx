@@ -172,16 +172,17 @@ export const FindBar = forwardRef<FindBarHandle, FindBarProps>(function FindBar(
   // Once per settle: the host passes returnFocus as a new arrow on every render, and re-running on that would pull focus out of the Find field while the person types.
   useEffect(() => {
     if (settled.n === 0) return;
-    if (settled.bulk && returnFocusRef.current) {
-      returnFocusRef.current();
-      return;
-    }
     const active = document.activeElement;
     const lost =
       !active ||
       active === document.body ||
-      !root.current?.contains(active) ||
+      !active.isConnected ||
       (active instanceof HTMLButtonElement && active.disabled);
+    if (!lost && !root.current?.contains(active)) return;
+    if (settled.bulk && returnFocusRef.current) {
+      returnFocusRef.current();
+      return;
+    }
     if (lost) focus();
   }, [settled]);
 

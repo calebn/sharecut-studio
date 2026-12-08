@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { LONG_PRESS_MS } from "../src/hooks/gestureConstants";
+import { deferred } from "../src/test/deferred";
 import { expectPageAxeClean } from "./axe";
 import { postDocumentCommand } from "./documentCommand";
 import { e2eProjectPath } from "./env";
@@ -158,6 +159,87 @@ test("replace all is one command and one Undo restores every instance", async ({
     expect(types.filter((type) => type === "UndoHistory")).toHaveLength(1);
   });
 });
+
+for (const {
+  cell: { width, height },
+  theme,
+  reducedMotion,
+} of withAppearance([
+  { width: 1280, height: 800 },
+  { width: 1280, height: 800 },
+])) {
+  test(`Replace all leaves deliberately moved keyboard focus alone (${theme})`, async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width, height });
+    await page.emulateMedia({
+      reducedMotion: reducedMotion ? "reduce" : "no-preference",
+    });
+    await openProject(page, e2eProjectPath);
+    await setTheme(page, theme);
+    const script = await openScript(page);
+    const words = (text: RegExp) =>
+      script.locator(SCRIPT_WORD).filter({ hasText: text });
+    await expect(words(/^delighted$/i).first()).toBeVisible();
+    const count = await words(/^delighted$/i).count();
+    expect(count).toBeGreaterThan(1);
+    await page.getByRole("button", { name: "Find in transcript" }).click();
+    const bar = page.getByRole("search", { name: "Find in transcript" });
+    const find = bar.getByRole("searchbox", { name: "Find", exact: true });
+    await find.fill("delighted");
+    await bar.getByRole("button", { name: "Show replace" }).click();
+    await bar.getByRole("textbox", { name: "Replace with" }).fill("Focusproof");
+    const release = deferred();
+    const submitted = deferred();
+    await page.route(
+      (url) => url.pathname === "/api/document/command",
+      async (route) => {
+        const request = route.request();
+        if (
+          request.method() === "POST" &&
+          request.postDataJSON()?.type === "ReplaceTranscriptMatches"
+        ) {
+          submitted.resolve(undefined);
+          await release.promise;
+        }
+        await route.continue();
+      },
+    );
+
+    try {
+      await withDocumentCommandTypes(page, async (types) => {
+        await bar
+          .getByRole("button", { name: "Replace all", exact: true })
+          .click();
+        await submitted.promise;
+        const play = page.getByRole("button", { name: "Play", exact: true });
+        for (let i = 0; i < 80; i++) {
+          if (await play.evaluate((el) => el === document.activeElement)) break;
+          await page.keyboard.press("Tab");
+        }
+        await expect(play).toBeFocused();
+        await expect(find).toHaveAttribute("readonly", "");
+        await page.screenshot({
+          path: testInfo.outputPath("focus-before.png"),
+        });
+        release.resolve(undefined);
+        await expect(words(/^Focusproof$/)).toHaveCount(count);
+        await expect(find).not.toHaveAttribute("readonly", "");
+        await expect(play).toBeFocused();
+        await page.screenshot({ path: testInfo.outputPath("focus-after.png") });
+        expect(
+          types.filter((type) => type === "ReplaceTranscriptMatches"),
+        ).toHaveLength(1);
+        await page.keyboard.press("ControlOrMeta+Z");
+        await expect(words(/^delighted$/i)).toHaveCount(count);
+        await expect(words(/^Focusproof$/)).toHaveCount(0);
+        expect(types.filter((type) => type === "UndoHistory")).toHaveLength(1);
+      });
+    } finally {
+      release.resolve(undefined);
+    }
+  });
+}
 
 test("a remote cut clears the deleted current Find match", async ({ page }) => {
   await withShareableProject(async (projectPath) => {
