@@ -238,7 +238,7 @@ Rules. Cut always removes audio and is drawn as struck text plus a hatched wavef
 - **Spec:**
   - Header right: up to 3 avatars, 24 px, each with a 2 px ring in that person's presence color; an avatar for someone in a different stage shows that stage's 10 px icon at its corner. "+N" overflow chip.
   - Click an avatar: popover 260 px with name, role, where they are ("Review · 23:14"), buttons Follow (eye icon) and Go to (arrow icon, jumps your playhead and stage to theirs once, no follow). Following shows the BAN-FOLLOW bar (spec owned elsewhere) and a ring of their color around the play button.
-  - Invite button (person-plus): popover 320 px: role segmented (Can listen / Can comment / Can edit, icons ear, bubble, pencil), "Copy link" primary button, list of people with this link. Same component as the Deliver Listen link bench's Link row.
+  - Invite button (person-plus): popover 320 px: role segmented (Can listen / Can comment / Can edit, icons `ear`, `message-square`, the Edit stage icon), "Copy link" primary button, list of people with this link. Same component as the Deliver Listen link bench's Link row.
   - Phone: one avatar max in the header plus the count; tap opens the same content as a sheet. A header 20 rem wide or narrower shows no avatar; the people are rows in its menu (SCR-PHONE-TIMELINE).
 - **Shared elements used:** Person tile (24 px avatar form), NEW: Invite popover (shared with Deliver).
 - **Story to build:** `Shell/People` stories `Solo`, `TwoPeople`, `Overflow`, `PersonPopover`, `InvitePopover`, `Phone`.

@@ -35,7 +35,7 @@ In Deliver, a selected audio format that becomes unavailable stays checked and
 removable in Episode file, without a size estimate. Export and Feed repair wait
 until that choice is restored or removed. It cannot make an earlier export
 current by silently dropping the missing format. Once compatible choices return,
-Deliver checks current settings again before it marks the Listen link as Next. Once the link has been copied and a newer whole-episode export exists (spec; the code does not do this yet), the row reads "Plays the 10:40 export · Update link", and Update link points the same URL at the new export. Its toast "Link now plays the newest export · Undo" lasts the server's restore window (10 s by design), like Stop sharing, and Mod+Z does not undo it.
+Deliver checks current settings again before it marks the Listen link as Next. Once the link has been copied and a newer whole-episode export exists (spec; the code does not do this yet), the row reads "Plays the 10:40 export · Update link", and Update link points the same URL at the new export. Its toast "Link now plays the latest export · Undo" lasts the server's restore window (10 s by design), like Stop sharing, and Mod+Z does not undo it.
 
 When a participant is removed, the Record stage directs the host to **Copy
 links…**. The Invite sheet marks the affected role's invite closed to new guests, disables

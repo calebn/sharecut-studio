@@ -43,7 +43,7 @@ The rules behind every decision below:
   - Opening an in-stage page pushes one entry with `history.state = {sharecut:"deliver-page", output, from}`. The URL does not change, and never holds a project path, a token or a hash.
   - A popstate that carries the marker does exactly what the visible back control does.
   - If an open Sheet, popover or clip trim has its own dismissal (4.8a), back closes that first.
-  - Every other exit consumes the hook's entries with `history.back()` (or `history.go(-n)` for two) and ignores the popstate that follows: the on-screen back, tapping the active tab, a stage or project switch, and close. There are no orphan entries.
+  - Every other exit consumes the hook's entries with `history.back()` (or `history.go(-n)` for two) and ignores the popstate that follows: the on-screen back, tapping the active tab, a stage or project switch, and close. There are no orphan entries except the one inert entry the orphan rule below leaves.
   - One history move at a time. While the hook waits for the popstate of its own `back()` or `go()`, that move is pending: the next popstate is ignored (matched by the pending count, never by timing or state contents), and a push asked for meanwhile waits until it lands. A layout switch never runs a back action, because its pop is a pending one.
   - Orphan marker: on load or a page restore, a `history.state` that carries the marker with no page open in memory is replaced (`replaceState`, marker removed) and the list shows. That leaves one inert entry, which is safer than a pop during load.
   - Every transition matches this table. `B` is the app's own entry, whatever stage shows. `P` is a page entry. Stage switches push nothing.
@@ -54,13 +54,15 @@ The rules behind every decision below:
     | "Edit chapters" on the feed page | `[… B, P]` | `[… B, P, P]` | `pushState` |
     | System back on a page | `[… B, P]` | `[… B]` | Runs the back control's action (to the list, the feed page, or Edit after a deep link from Edit). No history call |
     | Back control on a page | `[… B, P]` | `[… B]` | `history.back()`, pending |
+    | System back on the second-level page | `[… B, P, P]` | `[… B, P]` | Runs the back control's action (to the feed page). No history call |
+    | Back control on the second-level page | `[… B, P, P]` | `[… B, P]` | `history.back()`, pending |
     | Tap the active Deliver tab, switch stage or project, close | `[… B, P]` or `[… B, P, P]` | `[… B]` | `history.go(-n)`, pending |
-    | Layout turns wide with a page open | `[… B, P]` | `[… B]` | `history.back()`, pending. The page becomes the open bench |
-    | Layout turns narrow with a bench open | `[… B]` | `[… B, P]` | `pushState` once nothing is pending. The bench becomes the open page |
+    | Layout turns wide with a page open | `[… B, P]` or `[… B, P, P]` | `[… B]` | `history.go(-n)`, pending. The top page becomes the open bench. The origin stays in memory, so after a deep link from Edit the chip "‹ Back to Edit" shows, and Chapters reached from the feed shows "‹ Show notes and feed" |
+    | Layout turns narrow with a bench open | `[… B]` | `[… B, P]`, or `[… B, P, P]` for Chapters reached from the feed | `pushState` once nothing is pending, one entry per level, `from` set to the remembered origin. The bench becomes the open page |
     | Load or restore with the marker and no page in memory | `[… P]` | `[… B]` | `replaceState` without the marker. The list shows |
     | Wide bench switch | unchanged | unchanged | Nothing |
   - Back is never intercepted at the list, so nothing traps. The stack is at most two deep (the feed, then Chapters through "Edit chapters").
-  - History follows the layout, not the device. Any frame in the list-to-page layout (container under 50rem, or `data-frame-short`) pushes page entries and uses the back label. Wide layouts use benches and the chip, and never touch history. If the layout switches to wide while a page is open, the page becomes the open bench and its entry is consumed.
+  - History follows the layout, not the device. Any frame in the list-to-page layout (container under 50rem, or `data-frame-short`) pushes page entries and uses the back label. Wide layouts use benches and the chip, and never touch history. If the layout switches to wide while a page is open, the top page becomes the open bench and its entries are consumed.
   - An exit caused by the popstate itself never calls `history.back()`; the entry is already gone. So system back on "‹ Edit" switches to Edit once.
   - The back label names the origin: "‹ Deliver", or "‹ Edit" after a deep link from Edit. A cold deep link (no origin stage) is labelled "‹ Deliver" and returns to the list. The second-level page (feed, then Chapters) is labelled "‹ Show notes and feed", the same as the desktop chip. The control's accessible name contains the label and starts with "Back to" ("Back to Deliver", "Back to Edit", "Back to Show notes and feed"), so it never shares a name with the Deliver or Edit tab.
   - The existing `replaceState` callers must keep `history.state`.
@@ -372,7 +374,8 @@ Storybook. Shared elements live under `System/<Element>`. Stage compositions liv
 
 **28. Toast**
 - One position: centered 12 px above the Player bar (above the dock on phone). Max 480 × 44. Icon, past-tense result, at most one action (Undo, or the next step).
-- Lasts 6 s, paused on hover or touch, and 10 s for session-level undo (End room, Stop sharing). A new toast replaces the old one, and same-kind toasts merge ("3 cuts · Undo all").
+- Lasts 6 s, paused on hover or touch and while focus is inside it, and 10 s for session-level undo (End room, Stop sharing, Update link). A new toast replaces the old one, and same-kind toasts merge ("3 cuts · Undo all").
+- F8 moves focus to the newest toast's action (`aria-keyshortcuts="F8"`), and Esc or the action returns focus to where it was. A session-level Undo, which Mod+Z never reaches, is always reachable this way. The action's name names its toast ("Undo stop sharing"), so it never matches the header's Undo.
 - Used: TOAST-MAIN, every undoable action.
 - Story: `System/Toast`.
 
@@ -417,16 +420,16 @@ Storybook. Shared elements live under `System/<Element>`. Stage compositions liv
 
 **34. Role chip**
 - A segmented control or a chip for a link role.
-  - Can listen: `ear`.
+  - Can listen: `ear` (Viewer, and the Record Producer).
   - Can comment: `message-square`.
   - Can edit: the Edit stage icon.
-  - Can record: `mic`.
+  - Can record: `mic` (Record guest).
 - Used: Link row, guest App header, Person sheet.
 - Replaces: Role chip (rdp, where eye, pencil and headphones become ear, Edit icon and ear), the role segmented control in the Invite popover (edit).
 - Story: `System/RoleChip`.
 
 **35. Link row**
-- 64 px: Role chip, link in mono truncated in the middle, opened-by avatars, Copy (`copy`; on phone, the system share sheet), More (QR code, pin to version, AI assistants, Replace link, Stop sharing).
+- 64 px: Role chip, link in mono truncated in the middle, opened-by avatars, Copy (`copy`; where the system share sheet exists, the Deliver row verb is Share link), More (QR code, pin to version, AI assistants, Replace link, Stop sharing).
 - The link is minted on first Copy. When the clipboard is blocked, the text gets selected and the button reads "Press ⌘C".
 - The **Invite sheet** is a Sheet of Link rows grouped Review links / Record links / Listen link, opened from the header Invite on every stage.
   - The Record empty tile opens it at Record links.
@@ -571,7 +574,7 @@ Two glyphs carry a related second meaning on purpose:
 
 Everything else is one glyph for one meaning. Gesture grammar, in one line: tap selects, long-press opens a menu (or selects a range if you drag), swipe right does the primary, swipe left does the "no" (Keep or Remove), swipe up moves on, pinch zooms, two fingers undo.
 
-Keys that browsers reserve are never used: Mod+N, Mod+T, Mod+W, Mod+R, Mod+D. F6 cycles regions (header, main surface, rail, Player) so Tab can rove inside a surface.
+Keys that browsers reserve are never used: Mod+N, Mod+T, Mod+W, Mod+R, Mod+D. F6 cycles regions (header, main surface, rail, Player) so Tab can rove inside a surface. F8 focuses the newest toast's action (Toast).
 
 ---
 
@@ -763,7 +766,7 @@ Every place the specs disagreed or collided with each other or with themselves. 
 | L6 | Status cover (D) versus Room cover (R) versus Empty state (E); glyph 48 versus 64; phone text in the lower half versus at 30 % | One Cover. 48 px glyph. Text from 30 %, primary pinned in the thumb zone | Reads well and reaches well |
 | L7 | Loading: 4 s (E, R) versus 8 s (D) | 300 ms blank, then skeleton, then 4 s "Still loading…" with Retry | Two of the three specs agreed. Sooner honesty |
 | L8 | Toast 5 s (E) versus 6 s (D) versus 10 s (R, End room, End session) | 6 s, and 10 s for session-level undo | Enough to reach Undo. The long form only where the server's window applies |
-| L9 | Stop sharing as an inline confirm (D) versus End session as an undo toast (R) | Both undo toasts (10 s). The server keeps the token restorable for its window (`MAX_RESTORABLE_WINDOW`), and the toast reads the window the server returns. The design value is 10 s. Update link on a listen link follows the same rule (SCR-DELIVER). Confirm in place only for Remove person from the room. The host header's End room asks first, in the app's confirm dialog, only because it also stops and saves a running take; its end is still an undo toast. ⋯ End session was later retired (#4660); the header End room carries its undo toast | Confirm only when Undo is impossible (rubric), or when the action first stops a running take |
+| L9 | Stop sharing as an inline confirm (D) versus End session as an undo toast (R) | Both undo toasts (10 s). The server keeps the token restorable for its window (`RESTORABLE_REVOKE_SEC`, 10 s; `MAX_RESTORABLE_WINDOW` only caps any window at 30 s) and returns what is left as `restore_ms`, which the toast reads. Update link on a listen link follows the same rule (SCR-DELIVER). Confirm in place only for Remove person from the room. The host header's End room asks first, in the app's confirm dialog, only because it also stops and saves a running take; its end is still an undo toast. ⋯ End session was later retired (#4660); the header End room carries its undo toast | Confirm only when Undo is impossible (rubric), or when the action first stops a running take |
 | L10 | Home: a New sheet with Record and Import (R) versus Start tiles on Home (D) | Start tiles on Home. No New sheet. Name and folder default | One click fewer. D removed the create form |
 | L11 | Invites: header Invite (E), Review header Invite (D), Invite tiles (R), Deliver share card (E, D) | One Invite sheet of Link rows, from the header on every stage. The empty Person tile opens it at Record links. Deliver carries the Listen link as an output | One sharing object. D's Q4 is answered |
 | L12 | Commenter guest: Edit in suggest mode (E) versus Review only with "Suggest a cut" (D) | Review only. The Commenter's Cut verb makes a Suggestion. No separate "Suggest cut" verb | Same verb, result by role |
