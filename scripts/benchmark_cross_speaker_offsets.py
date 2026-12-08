@@ -20,25 +20,33 @@ digital silence (a gated track also drops the bleed while its own speaker is sil
   (reverberant tail 10 dB under the direct sound) at -20, -30 or -40 dB. Its window starts
   ``shift`` seconds later in the session, so the shared part is the window less the shift. A
   taken lag is right within 20 ms of the true one.
+- Long: the engine's whole window rule (``pick_cross_speaker_window``) over 900 s pairs, with
+  90 s windows from 60 s on. When the first window can't confirm a lag it tries up to
+  ``CROSS_SPEAKER_EXTRA_WINDOWS`` later ones and uses a lag two of them confirm alike. Null
+  pairs are unrelated, half with the other side silent until 180 s; every extra window is
+  another chance to take a wrong lag. Late joiners are silent until 180 s, then carry the
+  reference's bleed 20 to 300 ms or 1.25 s late. Long tracks reuse their speech stretches.
 - Lab: the lab's same-take microphone pairs (25 s, Zoom-locked, so the true lag is a room
   delay under 0.3 s). Most of these mics are gated and share nothing; their 25 s is under
   the engine's live-audio floor, so it takes none of them.
 
-Not modelled: codecs, a remote call's network echo, music beds, and recordings longer than
-the pools (about a minute of speech a side), so 90 s windows run out of fresh speech.
+Not modelled: codecs, a remote call's network echo, music beds, and fresh speech past the
+pools (about a minute a side), so 90 s windows run out of it and long tracks repeat it.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
 from podcast_mcp.engines.align import (
+    CROSS_SPEAKER_EXTRA_WINDOWS,
     CROSS_SPEAKER_MIN_LIVE_SEC,
     CROSS_SPEAKER_MIN_PEAK_Z,
     ROBUST_CLIP_SIGMA,
@@ -46,6 +54,7 @@ from podcast_mcp.engines.align import (
     cross_speaker_confirmed,
     estimate_offset_from_arrays,
     load_mono_window,
+    pick_cross_speaker_window,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -80,6 +89,11 @@ OTHER_TAKES = (
     "asr_gold/audio/03_1272-135031-0003.flac",
     "word_boundary/6241-61943-0003.wav",
 )
+LONG_SEC = 900.0
+LONG_START_SEC = 60.0
+LONG_WINDOW_SEC = 90.0
+JOIN_SEC = 180.0
+LONG_LEVEL_DB = -30.0
 LAB_TAKES = ("caleb_um_pause", "lana_uh_cluster")
 LAB_MICS = ("audra", "caleb", "lana")
 
@@ -234,6 +248,116 @@ def bleed_cell(
     return {key: count / trials for key, count in tally.items()}
 
 
+def _windows(a: np.ndarray, b: np.ndarray) -> Callable[[int], AlignmentResult | None]:
+    """The k-th 90 s window from 60 s on, as the engine reads two files; None past the end."""
+    n = int(LONG_WINDOW_SEC * SR)
+
+    def window(k: int) -> AlignmentResult | None:
+        start = int((LONG_START_SEC + k * LONG_WINDOW_SEC) * SR)
+        if start + n > min(a.size, b.size):
+            return None
+        result = estimate_offset_from_arrays(
+            a[start : start + n],
+            b[start : start + n],
+            max_lag_sec=MAX_LAG_SEC,
+            sample_rate=SR,
+            reference=Path("a"),
+            source=Path("b"),
+            clip_sigma=ROBUST_CLIP_SIGMA,
+        )
+        return replace(result, window_shift_sec=k * LONG_WINDOW_SEC)
+
+    return window
+
+
+def _pick(a: np.ndarray, b: np.ndarray) -> AlignmentResult:
+    return pick_cross_speaker_window(
+        _windows(a, b), reference=Path("a"), source=Path("b"), duration_sec=LONG_WINDOW_SEC
+    )
+
+
+def _joins_late(x: np.ndarray, gated: bool, rng: np.random.Generator) -> np.ndarray:
+    """``x`` with nothing before ``JOIN_SEC``: digital silence when gated, else the floor."""
+    out = x.copy()
+    join = int(JOIN_SEC * SR)
+    out[:join] = 0.0 if gated else _floor(rng, join)
+    return out
+
+
+def long_null_cell(
+    ref: list[np.ndarray], other: list[np.ndarray], trials: int, seed: int, *, gated: bool
+) -> dict[str, Any]:
+    rng = np.random.default_rng(seed)
+    taken = later = 0
+    for i in range(trials):
+        a = track(rng, ref, LONG_SEC, fresh=False, gated=gated)
+        b = track(rng, other, LONG_SEC, fresh=False, gated=gated)
+        if i % 2:
+            b = _joins_late(b, gated, rng)
+        result = _pick(a, b)
+        if cross_speaker_confirmed(result):
+            taken += 1
+            later += result.window_shift_sec > 0
+    return {
+        "trials": trials,
+        "half_join_late_sec": JOIN_SEC,
+        "engine_takes_a_lag": taken / trials,
+        "from_a_later_window": later / trials,
+    }
+
+
+def long_bleed_cell(
+    ref: list[np.ndarray],
+    other: list[np.ndarray],
+    lag: float | None,
+    trials: int,
+    seed: int,
+    *,
+    gated: bool,
+) -> dict[str, float]:
+    """A side that joins at ``JOIN_SEC`` and carries the reference ``lag`` late (None: 20 to
+    300 ms) at ``LONG_LEVEL_DB``."""
+    rng = np.random.default_rng(seed)
+    tally = {"right": 0, "wrong": 0, "right_from_a_later_window": 0}
+    for _ in range(trials):
+        a = track(rng, ref, LONG_SEC, fresh=False, gated=gated)
+        true_lag = rng.uniform(0.02, 0.3) if lag is None else lag
+        late = int(true_lag * SR)
+        leak = np.zeros_like(a)
+        leak[late:] = a[:-late]
+        own = track(rng, other, LONG_SEC, fresh=False, gated=gated)
+        b = own + _room(rng, leak) * 10 ** (LONG_LEVEL_DB / 20)
+        if gated:
+            b[own == 0] = 0.0
+        b = _joins_late(b, gated, rng)
+        result = _pick(a, b)
+        if not cross_speaker_confirmed(result):
+            continue
+        right = abs(result.offset_sec - true_lag) <= RIGHT_WITHIN_SEC
+        tally["right" if right else "wrong"] += 1
+        tally["right_from_a_later_window"] += right and result.window_shift_sec > 0
+    return {key: count / trials for key, count in tally.items()}
+
+
+def long_recordings(trials: int, null_trials: int, seed: int) -> dict[str, Any]:
+    ref, other = _speech(REFERENCE_TAKES), _speech(OTHER_TAKES)
+    report: dict[str, Any] = {
+        "rule": (
+            f"first 90 s window from {LONG_START_SEC:.0f} s, else up to"
+            f" {CROSS_SPEAKER_EXTRA_WINDOWS} later windows with two agreeing"
+        )
+    }
+    for pauses, gated in (("floor", False), ("gated", True)):
+        report[pauses] = {
+            "null": long_null_cell(ref, other, null_trials, seed, gated=gated),
+            "late_joiner": {
+                label: long_bleed_cell(ref, other, lag, trials, seed, gated=gated)
+                for label, lag in (("20-300ms", None), ("1250ms", 1.25))
+            },
+        }
+    return report
+
+
 def lab_pairs() -> list[dict[str, Any]]:
     rows = []
     for take in LAB_TAKES:
@@ -261,6 +385,8 @@ def benchmark(
     trials: int = 40,
     null_trials: int = 100,
     seed: int = 1,
+    long_trials: int = 0,
+    long_null_trials: int = 0,
 ) -> dict[str, Any]:
     ref, other = _speech(REFERENCE_TAKES), _speech(OTHER_TAKES)
     report: dict[str, Any] = {
@@ -286,6 +412,8 @@ def benchmark(
             }
             cell[pauses] = {"null": null, "bleed": bleed}
         report["windows"][f"{window:.0f}"] = cell
+    if long_trials or long_null_trials:
+        report["long"] = long_recordings(long_trials, long_null_trials, seed)
     report["lab"] = lab_pairs()
     return report
 
@@ -296,9 +424,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--trials", type=int, default=40, help="bleed trials per cell")
     parser.add_argument("--null-trials", type=int, default=100, help="unrelated pairs per cell")
     parser.add_argument("--seed", type=int, default=1)
+    parser.add_argument("--long-trials", type=int, default=0, help="late joiners per cell")
+    parser.add_argument(
+        "--long-null-trials", type=int, default=0, help="unrelated 900 s pairs per cell"
+    )
     args = parser.parse_args(argv)
     report = benchmark(
-        windows=args.windows, trials=args.trials, null_trials=args.null_trials, seed=args.seed
+        windows=args.windows,
+        trials=args.trials,
+        null_trials=args.null_trials,
+        seed=args.seed,
+        long_trials=args.long_trials,
+        long_null_trials=args.long_null_trials,
     )
     print(json.dumps(report, indent=2))
     return 0
