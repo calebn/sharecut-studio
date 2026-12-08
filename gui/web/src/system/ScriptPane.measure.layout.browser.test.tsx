@@ -169,7 +169,14 @@ for (const theme of ["light", "dark"] as const) {
 
     it("pins the turn at its cap with today's start padding between narrow and centred", async () => {
       await setup();
-      const box = await render(860);
+      // 68ch is a font metric, so pick the width from it: measure + 200px
+      // leaves the start padding at its 24px floor and the end padding at
+      // gutter, which is exactly where the turn reaches its cap.
+      const probe = await render(860);
+      const measure = probe.measure;
+      root?.unmount();
+      host?.remove();
+      const box = await render(Math.round(measure + 200));
       expect(
         Math.abs(box.turn.width - (box.gutter + box.measure)),
       ).toBeLessThan(1);
