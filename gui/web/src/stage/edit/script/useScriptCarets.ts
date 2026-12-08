@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { transcriptWordPresenceAnchor } from "../../../presence/anchors";
-import { rosterDisplayName } from "../../../presence/colors";
+import { selectPersonIdentities } from "../../../presence/personIdentity";
 import { useShowOthersPointers } from "../../../presence/pointerPreference";
 import { sessionClientList } from "../../../presence/roster";
 import { useLivePresenceClients } from "../../../presence/useLivePresenceClients";
@@ -47,6 +47,7 @@ export function useScriptCarets(
   own: readonly ScriptCaret[],
 ): readonly ScriptCaret[] {
   const roster = useDawStore((s) => s.sessionClients);
+  const people = useDawStore(selectPersonIdentities);
   const localClientId = useDawStore((s) => s.localClientId);
   const { others } = useLivePresenceClients(
     sessionClientList(roster),
@@ -71,11 +72,11 @@ export function useScriptCarets(
       remote.push({
         before,
         person: {
-          name: rosterDisplayName(client),
+          name: people.get(client.client_id)?.name ?? client.client_id,
           colorIndex: client.meta?.color_index ?? 0,
         },
       });
     }
     return remote.length === 0 ? own : [...own, ...remote];
-  }, [others, byAnchor, own, showPointers]);
+  }, [others, people, byAnchor, own, showPointers]);
 }

@@ -40,6 +40,24 @@ afterEach(() => {
   });
 });
 
+describe("presence.follow", () => {
+  it("refuses a person who is not here with the goTo announcement", async () => {
+    const gone = { status: "disabled", reason: "They are not here any more" };
+    expect(await execute("presence.goTo", { clientId: "gone" })).toEqual(gone);
+    expect(await execute("presence.follow", { clientId: "gone" })).toEqual(
+      gone,
+    );
+    expect(useDawStore.getState().followingClientId).toBeNull();
+  });
+
+  it("follows a person who is here", async () => {
+    expect(await execute("presence.follow", { clientId: "rosa" })).toEqual({
+      status: "ok",
+    });
+    expect(useDawStore.getState().followingClientId).toBe("rosa");
+  });
+});
+
 describe("presence.goTo", () => {
   it("is a session command that ends an earlier follow", () => {
     expect(recordAt(COMMANDS, "presence.goTo").breaksFollow).toBe(true);

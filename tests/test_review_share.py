@@ -30,6 +30,7 @@ from podcast_mcp.services.collaboration.share import (
 )
 from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
 from podcast_mcp.services.document import HistoryService
+from podcast_mcp.services.session_sync.access import GuestSeat
 from podcast_mcp.util.coded_error import GENERIC_GUEST_MESSAGE
 
 
@@ -2294,8 +2295,7 @@ def test_handle_guest_presence_frame_invalid_playhead_not_malformed(minimal_proj
     result = _handle_guest_presence_frame(
         '{"type":"Presence","client_seq":3,"playhead_sec":NaN}',
         session_svc=svc,
-        guest_client_id="guest-abcd-tab",
-        label="A",
+        seat=GuestSeat("guest-abcd-tab", "A", {"kind": "guest"}),
         seq=3,
         token="abcd1234token",
         share_id="a1b2c3d4e5f6",
@@ -2332,8 +2332,7 @@ def test_handle_guest_presence_frame_rejects(minimal_project, monkeypatch) -> No
     ws = MagicMock()
     kwargs = {
         "session_svc": svc,
-        "guest_client_id": "guest-abcd-tab",
-        "label": "A",
+        "seat": GuestSeat("guest-abcd-tab", "A", {"kind": "guest"}),
         "seq": 2,
         "token": "abcd1234token",
         "share_id": "a1b2c3d4e5f6",
@@ -2408,8 +2407,7 @@ def test_presence_rejection_logs_name_the_share_and_not_its_token(
     _handle_guest_presence_frame(
         frame,
         session_svc=svc,
-        guest_client_id="guest-tab",
-        label="A",
+        seat=GuestSeat("guest-tab", "A", {"kind": "guest"}),
         seq=1,
         token="velvet-quokka-umbra",
         share_id="a1b2c3d4e5f6",
@@ -2486,8 +2484,7 @@ def test_handle_guest_presence_frame_rejects_viewer_state(minimal_project) -> No
     result = _handle_guest_presence_frame(
         '{"type":"ViewerState","snapshot":{"selection":{"kind":"track","track_id":"host"}}}',
         session_svc=svc,
-        guest_client_id="guest-abcd-tab",
-        label="A",
+        seat=GuestSeat("guest-abcd-tab", "A", {"kind": "guest"}),
         seq=2,
         token="abcd1234token",
         share_id="a1b2c3d4e5f6",
@@ -2505,8 +2502,7 @@ def test_handle_guest_presence_frame_roster_request(minimal_project) -> None:
     svc = SessionSyncService(load_project(minimal_project))
     kwargs = {
         "session_svc": svc,
-        "guest_client_id": "guest-abcd-tab",
-        "label": "A",
+        "seat": GuestSeat("guest-abcd-tab", "A", {"kind": "guest"}),
         "seq": 2,
         "token": "abcd1234token",
         "share_id": "a1b2c3d4e5f6",
@@ -2531,7 +2527,8 @@ def test_handle_guest_presence_frame_roster_request(minimal_project) -> None:
     assert reconnect.reply is None
     # A different guest client gets its own budget.
     other = _handle_guest_presence_frame(
-        '{"type":"RosterRequest"}', **{**kwargs, "guest_client_id": "guest-abcd-tab2"}
+        '{"type":"RosterRequest"}',
+        **{**kwargs, "seat": GuestSeat("guest-abcd-tab2", "A", {"kind": "guest"})},
     )
     assert other.reply is not None
 

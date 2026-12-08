@@ -23,6 +23,7 @@ from pydantic import (
 from podcast_mcp.services.session_sync.results import (
     CommandType,
     PresenceMetaDict,
+    SessionAccess,
     SyncCommandRow,
     TransportRole,
 )
@@ -81,6 +82,7 @@ class SyncCommand:
     client_seq: int | None
     command_id: str = field(default_factory=lambda: uuid4().hex)
     causation_id: str | None = None
+    access: SessionAccess | None = None
 
     def to_row(self) -> SyncCommandRow:
         return {

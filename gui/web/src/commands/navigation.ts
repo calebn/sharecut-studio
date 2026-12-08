@@ -17,6 +17,7 @@ import type { LinkedReveal } from "../types/project";
 import { errorMessage } from "../utils/apiError";
 import { GUESTS_HEAR_FULL_MIX } from "../utils/auditionModes";
 import { clampToSession, playheadNudgeStepSec } from "../utils/time";
+import { toastCopy } from "../utils/toastCatalog";
 import { registerCommand } from "./execute";
 import { seekReveal } from "./seek";
 import { shuttleBack, shuttleForward } from "./shuttle";
@@ -142,6 +143,9 @@ export function registerNavigationCommands(): void {
     if (episodeTransportBlocked(s)) {
       return { status: "disabled", reason: FOLLOW_ON_RECORD_REASON };
     }
+    if (!rosterEntry(s.sessionClients, clientId)) {
+      return { status: "disabled", reason: toastCopy("presence.gone") };
+    }
     s.startFollow(clientId);
     return { status: "ok" };
   });
@@ -154,7 +158,7 @@ export function registerNavigationCommands(): void {
     const s = useDawStore.getState();
     const client = rosterEntry(s.sessionClients, clientId);
     if (!client) {
-      return { status: "disabled", reason: "They are not here any more" };
+      return { status: "disabled", reason: toastCopy("presence.gone") };
     }
     const plan = planGoTo(
       client,

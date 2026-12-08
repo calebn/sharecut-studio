@@ -5,9 +5,9 @@ import { useDawStore } from "../state/dawStore";
 import { timelineViewportRegistry } from "../state/timelineViewportRegistry";
 import { expectNoA11yViolations } from "../test/a11y";
 import { sessionRoster } from "../test/fixtures";
-import * as colors from "./colors";
 import { isLaneCursor, lanePointerPoint } from "./lanePointer";
 import { PresenceGhostLayer } from "./PresenceGhostLayer";
+import * as identity from "./personIdentity";
 import {
   resetShowOthersPointersForTests,
   SHOW_POINTERS_STORAGE_KEY,
@@ -136,6 +136,38 @@ describe("PresenceGhostLayer", () => {
     }
   });
 
+  it("tags two ghosts both called Guest with their numbers", () => {
+    const guest = (client_id: string, seat: number) => ({
+      client_id,
+      role: "viewer",
+      seat: { base: "Guest", n: seat },
+      last_seen_ns: Date.now() * 1e6,
+      meta: {
+        display_name: "Guest",
+        cursor: { anchor: "audition:near", x: 0.5, y: 0.5 },
+      },
+    });
+    useDawStore.setState({
+      localClientId: "me",
+      sessionClients: sessionRoster([
+        { client_id: "me", role: "viewer" },
+        guest("g1", 1),
+        guest("g2", 2),
+      ]),
+    });
+    const rootRef = createRef<HTMLDivElement>();
+    const { container } = render(
+      <div ref={rootRef}>
+        <PresenceGhostLayer rootRef={rootRef} />
+      </div>,
+    );
+    expect(
+      [...container.querySelectorAll(".presence-cursor-tag")].map(
+        (tag) => tag.textContent,
+      ),
+    ).toEqual(["Guest", "Guest ·2"]);
+  });
+
   it("a PresenceDelta for one client re-renders only that client's ghost row", () => {
     const clients = ["a", "b", "c", "d", "e"].map((id) => ({
       client_id: id,
@@ -155,13 +187,13 @@ describe("PresenceGhostLayer", () => {
       ]),
     });
     const rootRef = createRef<HTMLDivElement>();
-    const spy = vi.spyOn(colors, "rosterDisplayName");
+    const spy = vi.spyOn(identity, "usePersonIdentity");
     render(
       <div ref={rootRef}>
         <PresenceGhostLayer rootRef={rootRef} />
       </div>,
     );
-    expect(spy.mock.calls.map(([c]) => c.client_id).sort()).toEqual([
+    expect(spy.mock.calls.map(([id]) => id).sort()).toEqual([
       "a",
       "b",
       "c",
@@ -176,7 +208,7 @@ describe("PresenceGhostLayer", () => {
         .applyPresenceDelta("a", { meta: { display_name: "A2" } }, 5);
     });
 
-    expect(spy.mock.calls.map(([c]) => c.client_id)).toEqual(["a"]);
+    expect(spy.mock.calls.map(([id]) => id)).toEqual(["a"]);
   });
 
   it("moves and hides a ghost when a peer's cursor changes but the roster length stays the same", () => {

@@ -14,6 +14,7 @@ from weakref import WeakKeyDictionary, WeakValueDictionary
 
 from podcast_mcp.models.episode import EPISODE_PROJECT_FILENAME
 from podcast_mcp.services.app import assert_workspace_admitted, normalize_workspace_path
+from podcast_mcp.services.session_sync.access import client_row, encode_access
 from podcast_mcp.services.session_sync.commands import presence_color_index
 from podcast_mcp.services.session_sync.results import JournalCommandRow
 from podcast_mcp.services.session_sync.schema import (
@@ -22,8 +23,9 @@ from podcast_mcp.services.session_sync.schema import (
     _sql_bundle,
     _validate_table_prefix,
     audit_from_row,
-    ensure_commands_audit_columns,
+    ensure_session_columns,
 )
+from podcast_mcp.services.session_sync.seats import RECLAIM_NS, assign_seat, seat_base
 from podcast_mcp.services.session_sync.sqlite import connect_session_db
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.progress import CancelledProgress
@@ -420,7 +422,7 @@ class SyncStore:
                 db_path,
                 create=create,
                 schema=_schema(self._p),
-                migrate=lambda conn: ensure_commands_audit_columns(conn, self._p),
+                migrate=lambda conn: ensure_session_columns(conn, self._p),
             )
         self._connection_finalizer = sqlite_connection_finalizer(self, self._conn, lock=self._lock)
         register_workspace_store(self, self._workspace_ref)
@@ -734,11 +736,15 @@ class SyncStore:
         acked_server_seq: int | None = None,
         playhead_sec: float | None = None,
         meta: Mapping[str, Any] | None = None,
+        access: Mapping[str, Any] | None = None,
+        access_explicit: bool = False,
     ) -> None:
         now = time.time_ns()
         prune_cutoff = now - 600_000_000_000
-        with store_access(self._workspace_ref, self._lock):
+        with self.write_transaction():
+            self._conn.execute(self._sql.release_stale, (prune_cutoff,))
             self._conn.execute(self._sql.prune_clients, (prune_cutoff,))
+            self._conn.execute(self._sql.prune_released, (now - RECLAIM_NS,))
             row = self._conn.execute(self._sql.select_client, (client_id,)).fetchone()
             prev_ack = int(row["acked_server_seq"]) if row else 0
             ack = prev_ack if acked_server_seq is None else int(acked_server_seq)
@@ -751,6 +757,9 @@ class SyncStore:
                 if isinstance(parsed, dict):
                     existing_meta = parsed
             merged = self._merge_client_meta(client_id, existing_meta, meta, now=now)
+            kept_label = label if label is not None else (row["label"] if row else None)
+            base = seat_base(kept_label, merged, client_id)
+            seat = assign_seat(self._conn, self._sql, client_id, base, now)
             self._conn.execute(
                 self._sql.upsert_client,
                 (
@@ -761,6 +770,10 @@ class SyncStore:
                     now,
                     playhead_sec,
                     json.dumps(merged, separators=(",", ":")),
+                    encode_access(access),
+                    base,
+                    seat,
+                    access_explicit,
                 ),
             )
 
@@ -807,7 +820,9 @@ class SyncStore:
                 return False
             if generation is not None and self._client_generation.get(client_id) != generation:
                 return False
-            self._conn.execute(self._sql.delete_client, (client_id,))
+            with self.write_transaction():
+                self._conn.execute(self._sql.release_client, (time.time_ns(), client_id))
+                self._conn.execute(self._sql.delete_client, (client_id,))
             self._client_generation.pop(client_id, None)
             return True
 
@@ -815,22 +830,7 @@ class SyncStore:
         cutoff = time.time_ns() - max_age_ns
         with store_access(self._workspace_ref, self._lock):
             rows = self._conn.execute(self._sql.list_clients, (cutoff,)).fetchall()
-        parsed: list[dict[str, Any]] = []
-        for r in rows:
-            meta = json.loads(r["meta"]) if r["meta"] else None
-            if meta is not None and not isinstance(meta, dict):
-                meta = None
-            parsed.append(
-                {
-                    "client_id": r["client_id"],
-                    "role": r["role"],
-                    "label": r["label"],
-                    "acked_server_seq": int(r["acked_server_seq"]),
-                    "last_seen_ns": int(r["last_seen_ns"]),
-                    "playhead_sec": r["playhead_sec"],
-                    "meta": meta,
-                }
-            )
+        parsed = [dict(client_row(r)) for r in rows]
         follower_counts: dict[str, int] = {}
         for row in parsed:
             target = (row["meta"] or {}).get("following") if row["meta"] else None

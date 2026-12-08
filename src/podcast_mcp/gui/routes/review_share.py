@@ -91,7 +91,6 @@ from podcast_mcp.services.collaboration import (
     review_peaks_target,
     sanitize_guest_document_event,
     sanitize_guest_session_event,
-    sanitize_guest_session_snapshot,
     share_add_comment,
     share_add_reply,
     share_audio_path,
@@ -146,12 +145,15 @@ from podcast_mcp.services.remote_mcp import (
 from podcast_mcp.services.session_sync import (
     GUEST_CLIENT_ID_PREFIX,
     ROSTER_REQUEST,
+    GuestSeat,
     SessionSyncService,
     SyncCommand,
     authorize_share_token,
     get_hub,
     guest_display_name,
+    guest_seat,
     is_own_presence_echo,
+    strip_link_roles,
 )
 from podcast_mcp.services.share_auth import access_required
 from podcast_mcp.util.body_limits import BodyTooLarge, payload_too_large_response, read_body_capped
@@ -898,14 +900,12 @@ def _recheck_review_ws(websocket: WebSocket, token: str) -> bool | GuestWsClose:
 
 
 def _guest_session_frame(
-    event: Mapping[str, Any], *, guest_client_id: str, frozen: bool = False
+    event: Mapping[str, Any], *, seat: GuestSeat, frozen: bool = False
 ) -> Mapping[str, Any]:
-    """Sanitize and tag one session-plane event (a hub event, or a direct ``RosterRequest``
-    reply) for the guest wire: adds ``plane`` / the guest's assigned ``client_id``."""
-    return sanitize_guest_session_event(
-        {**event, "plane": "session", "client_id": guest_client_id},
-        frozen=frozen,
+    framed = sanitize_guest_session_event(
+        {**event, "plane": "session", "client_id": seat.client_id}, frozen=frozen
     )
+    return strip_link_roles(framed, seat.access.get("link_role"))
 
 
 @dataclass
@@ -926,8 +926,7 @@ def _handle_guest_presence_frame(
     text: str,
     *,
     session_svc: SessionSyncService,
-    guest_client_id: str,
-    label: str,
+    seat: GuestSeat,
     seq: int,
     token: str,
     share_id: str,
@@ -959,11 +958,11 @@ def _handle_guest_presence_frame(
     if msg.get("type") == ROSTER_REQUEST:
         # Keyed by the assigned guest client id (stable across reconnects, like the host
         # socket's ``host:{client_id}``), so a reconnect does not reset the budget.
-        if not ws_roster_request_allowed(f"guest:{guest_client_id}"):
+        if not ws_roster_request_allowed(f"guest:{seat.client_id}"):
             return GuestFrameResult(seq, malformed, None)
         reply = _guest_session_frame(
             session_svc.roster_event(),
-            guest_client_id=guest_client_id,
+            seat=seat,
             frozen=is_frozen() if is_frozen is not None else False,
         )
         return GuestFrameResult(seq, malformed, None, reply=reply)
@@ -971,9 +970,10 @@ def _handle_guest_presence_frame(
         _, seq = apply_ws_client_message(
             session_svc,
             msg,
-            client_id=guest_client_id,
+            client_id=seat.client_id,
             role="viewer",
-            label=label,
+            label=seat.label,
+            access=seat.access,
             seq=seq,
         )
     except (ValueError, TypeError, KeyError):
@@ -1038,7 +1038,7 @@ async def daw_ws(
     progress_hub = guest_progress_hub()
     session_svc: SessionSyncService | None = None
     doc_svc: DocumentSyncService | None = None
-    guest_client_id: str | None = None
+    seat: GuestSeat | None = None
     conn_gen: int | None = None
     guard: GuestWsGuard | None = None
     loop = asyncio.get_running_loop()
@@ -1093,36 +1093,39 @@ async def daw_ws(
                         SessionSyncService, ws_proj.project
                     )
                     doc_svc = await participant.run_in_threadpool(DocumentSyncService, ws_proj)
-                    guest_client_id = _guest_client_id(share_id, client_id)
-                    conn_gen = await participant.run_in_threadpool(
-                        session_svc.claim_client, guest_client_id
+                    seat = guest_seat(
+                        row, _guest_client_id(share_id, client_id), guest_display_name(name)
                     )
-                    label = guest_display_name(name)
+                    conn_gen = await participant.run_in_threadpool(
+                        session_svc.claim_client, seat.client_id
+                    )
                     await participant.run_in_threadpool(
                         session_svc.submit,
                         SyncCommand(
                             type="PresenceHeartbeat",
                             payload={
-                                "label": label,
+                                "label": seat.label,
                                 "playhead_sec": None,
-                                "meta": {"display_name": label},
+                                "meta": {"display_name": seat.label},
                             },
-                            client_id=guest_client_id,
+                            client_id=seat.client_id,
                             role="viewer",
                             client_seq=1,
+                            access=seat.access,
                         ),
                     )
                     seq = 2
                     await guard.send_json(
-                        {
-                            "type": "Snapshot",
-                            "plane": "session",
-                            "client_id": guest_client_id,
-                            "snapshot": sanitize_guest_session_snapshot(
-                                await participant.run_in_threadpool(session_svc.snapshot),
-                                frozen=await participant.run_in_threadpool(frozen_state.is_frozen),
-                            ),
-                        }
+                        _guest_session_frame(
+                            {
+                                "type": "Snapshot",
+                                "snapshot": await participant.run_in_threadpool(
+                                    session_svc.snapshot
+                                ),
+                            },
+                            seat=seat,
+                            frozen=await participant.run_in_threadpool(frozen_state.is_frozen),
+                        )
                     )
                     await guard.send_json(
                         sanitize_guest_document_event(
@@ -1138,22 +1141,18 @@ async def daw_ws(
                     )
 
                     async def _pump_session() -> None:
-                        assert q_session is not None and guest_client_id is not None
+                        assert q_session is not None and seat is not None
                         assert guard is not None
                         try:
                             while True:
                                 event = await q_session.get()
-                                if is_own_presence_echo(event, guest_client_id):
+                                if is_own_presence_echo(event, seat.client_id):
                                     continue
                                 frozen_now = await participant.run_in_threadpool(
                                     frozen_state.is_frozen
                                 )
                                 await guard.send_json(
-                                    _guest_session_frame(
-                                        event,
-                                        guest_client_id=guest_client_id,
-                                        frozen=frozen_now,
-                                    )
+                                    _guest_session_frame(event, seat=seat, frozen=frozen_now)
                                 )
                         except (asyncio.CancelledError, WorkspaceQuiescingError):
                             return
@@ -1208,8 +1207,7 @@ async def daw_ws(
                             _handle_guest_presence_frame,
                             text,
                             session_svc=session_svc,
-                            guest_client_id=guest_client_id,
-                            label=label,
+                            seat=seat,
                             seq=seq,
                             token=token,
                             share_id=share_id,
@@ -1241,12 +1239,12 @@ async def daw_ws(
                     finally:
                         if (
                             session_svc is not None
-                            and guest_client_id is not None
+                            and seat is not None
                             and conn_gen is not None
                             and participant.can_cleanup_presence()
                         ):
                             await run_in_threadpool(
-                                session_svc.remove_client, guest_client_id, generation=conn_gen
+                                session_svc.remove_client, seat.client_id, generation=conn_gen
                             )
     except (WebSocketDisconnect, WorkspaceQuiescingError):
         pass

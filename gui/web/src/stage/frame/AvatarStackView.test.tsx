@@ -2,20 +2,21 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
+import { personIdentitiesOf } from "../../presence/personNames";
 import { expectNoA11yViolations } from "../../test/a11y";
 import { sessionClient } from "../../test/fixtures";
-import type { PresenceUi } from "../../types/session";
+import type { PresenceUi, SessionClient } from "../../types/session";
 import { Menu } from "../../ui/Menu";
 import { AvatarStackView } from "./AvatarStackView";
 import type { PresenceViewer } from "./personCard";
 
-const NAMES = new Map([
-  ["me", "Me"],
-  ["a", "Ada"],
-  ["b", "Bo"],
-  ["c", "Cy"],
-  ["d", "Di"],
-]);
+const NAMES: Record<string, string> = {
+  me: "Me",
+  a: "Ada",
+  b: "Bo",
+  c: "Cy",
+  d: "Di",
+};
 
 const VIEWER: PresenceViewer = {
   stage: "edit",
@@ -31,6 +32,7 @@ function peer(
   return sessionClient({
     client_id,
     meta: {
+      display_name: NAMES[client_id],
       color_index: 1,
       ui,
       ...(playhead === undefined
@@ -40,16 +42,21 @@ function peer(
   });
 }
 
+function peopleOf(others: readonly SessionClient[], self?: SessionClient) {
+  return personIdentitiesOf(self ? [...others, self] : others);
+}
+
 function stack(
   props: Partial<React.ComponentProps<typeof AvatarStackView>> = {},
 ) {
   const onFollow = vi.fn();
   const onUnfollow = vi.fn();
   const onGoTo = vi.fn();
+  const others = props.others ?? [peer("a", { tab: "impact" }, 874)];
   const view = render(
     <AvatarStackView
-      others={[peer("a", { tab: "impact" }, 874)]}
-      names={NAMES}
+      others={others}
+      people={peopleOf(others, props.self)}
       followingClientId={null}
       viewer={VIEWER}
       onFollow={onFollow}
@@ -108,7 +115,7 @@ describe("AvatarStackView header", () => {
     const { onFollow, onGoTo } = stack();
     await userEvent.click(screen.getByRole("button", { name: /^Ada/ }));
     const menu = screen.getByRole("menu", { name: "Ada, Review, 14:34" });
-    expect(menu).toHaveTextContent("Viewer · Review · 14:34");
+    expect(menu).toHaveTextContent("Review · 14:34");
     await expectNoA11yViolations(menu);
     await userEvent.click(
       within(menu).getByRole("menuitem", { name: "Go to where they are" }),
@@ -153,7 +160,12 @@ describe("AvatarStackView header", () => {
   it("says who a person follows instead of a time", () => {
     const rider = sessionClient({
       client_id: "b",
-      meta: { color_index: 2, following: "a", ui: { tab: "impact" } },
+      meta: {
+        display_name: "Bo",
+        color_index: 2,
+        following: "a",
+        ui: { tab: "impact" },
+      },
     });
     stack({ others: [peer("a", { tab: "impact" }, 5), rider] });
     expect(
@@ -258,7 +270,7 @@ describe("AvatarStackView menu variant", () => {
         <AvatarStackView
           variant="menu"
           others={[peer("a", { tab: "impact" }, 9)]}
-          names={NAMES}
+          people={peopleOf([peer("a", { tab: "impact" }, 9)])}
           followingClientId={null}
           viewer={VIEWER}
           onFollow={onFollow}
@@ -268,7 +280,7 @@ describe("AvatarStackView menu variant", () => {
     );
     expect(screen.getByRole("group", { name: "People" })).toBeTruthy();
     const group = screen.getByRole("group", { name: "Ada, Review, 0:09" });
-    expect(group).toHaveTextContent("Viewer · Review · 0:09");
+    expect(group).toHaveTextContent("Review · 0:09");
     await userEvent.click(
       within(group).getByRole("menuitem", { name: "Follow" }),
     );
@@ -283,7 +295,7 @@ describe("AvatarStackView menu variant", () => {
         <AvatarStackView
           variant="menu"
           others={[]}
-          names={NAMES}
+          people={peopleOf([])}
           followingClientId={null}
           onFollow={vi.fn()}
         />
@@ -313,7 +325,7 @@ describe("AvatarStackView menu variant", () => {
             <AvatarStackView
               variant="menu"
               others={[peer("a", { tab: "impact" }, 9)]}
-              names={NAMES}
+              people={peopleOf([peer("a", { tab: "impact" }, 9)])}
               followingClientId={null}
               viewer={VIEWER}
               onFollow={onFollow}
@@ -331,4 +343,135 @@ describe("AvatarStackView menu variant", () => {
       expect(more).toHaveAttribute("aria-expanded", "false");
     },
   );
+});
+
+function linkGuest(
+  id: string,
+  joined: number,
+  link_role: "viewer" | "commenter" | "editor",
+  extra: Record<string, unknown> = {},
+): SessionClient {
+  return sessionClient({
+    client_id: id,
+    label: "Guest",
+    seat: { base: "Guest", n: joined },
+    access: { kind: "guest", link_role },
+    meta: {
+      display_name: "Guest",
+      color_index: 3,
+      ui: { tab: "impact" },
+      transport: { playhead_sec: 23 * 60 + 14, playing: false, rate: 1 },
+      ...extra,
+    },
+  });
+}
+
+const GUESTS = [
+  linkGuest("g1", 1, "editor"),
+  linkGuest("g2", 2, "viewer"),
+  linkGuest("g3", 3, "commenter"),
+  linkGuest("g4", 4, "commenter"),
+];
+
+describe("AvatarStackView link roles", () => {
+  it("names each face with its screen-reader name and link role", () => {
+    stack({ others: GUESTS.slice(0, 3) });
+    expect(
+      screen.getByRole("button", { name: "Guest, Editor, Review, 23:14" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Guest 2, Viewer, Review, 23:14" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Guest 3, Commenter, Review, 23:14" }),
+    ).toBeTruthy();
+  });
+
+  it("draws the middot name and the role in the card line", async () => {
+    stack({ others: GUESTS.slice(0, 3) });
+    await userEvent.click(
+      screen.getByRole("button", { name: /^Guest 3, Commenter/ }),
+    );
+    const menu = screen.getByRole("menu", {
+      name: "Guest 3, Commenter, Review, 23:14",
+    });
+    expect(menu).toHaveTextContent("Guest ·3");
+    expect(menu).toHaveTextContent("Commenter · Review · 23:14");
+  });
+
+  it("shows the Following pill with the drawn name and stops it by the spoken one", async () => {
+    stack({ others: GUESTS.slice(0, 3), followingClientId: "g3" });
+    const stop = screen.getByRole("button", { name: "Stop following Guest 3" });
+    expect(stop.closest(".avatar-follow")).toHaveTextContent(
+      "Following Guest ·3",
+    );
+  });
+
+  it("hides the drawn pill text from screen readers and speaks the number", () => {
+    stack({ others: GUESTS.slice(0, 3), followingClientId: "g3" });
+    const pill = screen
+      .getByRole("button", { name: "Stop following Guest 3" })
+      .closest(".avatar-follow");
+    expect(pill?.querySelector(".avatar-follow-text")).toHaveAttribute(
+      "aria-hidden",
+      "true",
+    );
+    expect(pill?.querySelector(".sr-only")?.textContent).toBe(
+      "Following Guest 3",
+    );
+  });
+
+  it("draws each face tooltip with the drawn name while the label is spoken", () => {
+    stack({ others: GUESTS.slice(0, 3) });
+    const face = screen.getByRole("button", { name: /^Guest 3, Commenter/ });
+    expect(face.getAttribute("aria-label")).toBe(
+      "Guest 3, Commenter, Review, 23:14",
+    );
+    expect(face.getAttribute("title")).toBe(
+      "Guest ·3, Commenter, Review, 23:14",
+    );
+  });
+
+  it("names the leader a follower follows by the spoken name", () => {
+    const rider = linkGuest("g2", 2, "viewer", { following: "g3" });
+    stack({
+      others: [GUESTS[0] as SessionClient, rider, GUESTS[2] as SessionClient],
+    });
+    expect(
+      screen.getByRole("button", {
+        name: "Guest 2, Viewer, Review, Following Guest 3",
+      }),
+    ).toBeTruthy();
+  });
+
+  it("names the people behind the count in the overflow menu", async () => {
+    stack({ others: GUESTS });
+    await userEvent.click(screen.getByRole("button", { name: "+1 more" }));
+    const group = screen.getByRole("group", {
+      name: "Guest 4, Commenter, Review, 23:14",
+    });
+    expect(group).toHaveTextContent("Guest ·4");
+    expect(group).toHaveTextContent("Commenter · Review · 23:14");
+  });
+
+  it("draws the host and an AI assistant with their role word", () => {
+    const host = sessionClient({
+      client_id: "h",
+      access: { kind: "host" },
+      meta: { display_name: "Caleb", color_index: 1, ui: { tab: "impact" } },
+    });
+    const bot = sessionClient({
+      client_id: "b",
+      role: "agent",
+      access: { kind: "agent" },
+      meta: { display_name: "Agent", color_index: 2, ui: { tab: "impact" } },
+    });
+    stack({ others: [host, bot] });
+    expect(
+      screen.getByRole("button", { name: "Caleb, Host, Review" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Agent, AI assistant, Review" }),
+    ).toBeTruthy();
+  });
 });

@@ -118,10 +118,21 @@ export function paletteCommands(
 export type PalettePerson = {
   clientId: string;
   name: string;
-  role: string;
+  srName: string;
+  roleLabel: string | null;
   following: boolean;
   goTo?: boolean;
 };
+
+function srLabelOf(person: PalettePerson): { srLabel?: string } {
+  return person.srName === person.name ? {} : { srLabel: person.srName };
+}
+
+function personContext(person: PalettePerson): string {
+  return [person.roleLabel, person.following ? "following" : null]
+    .filter((part) => part !== null)
+    .join(", ");
+}
 
 export type PaletteEntrySources = {
   chapters: readonly ChapterMarker[];
@@ -169,7 +180,8 @@ export function paletteEntries(
         id: `person:${person.clientId}`,
         group: "people",
         label: person.name,
-        context: person.following ? `${person.role}, following` : person.role,
+        ...srLabelOf(person),
+        context: personContext(person),
         verb: person.following ? "Stop following" : "Follow",
         commandId: "presence.follow",
         args: { clientId: person.clientId },
@@ -183,7 +195,8 @@ export function paletteEntries(
         id: `person:goTo:${person.clientId}`,
         group: "people",
         label: person.name,
-        context: person.role,
+        ...srLabelOf(person),
+        context: person.roleLabel ?? "",
         verb: "Go to",
         commandId: "presence.goTo",
         args: { clientId: person.clientId },

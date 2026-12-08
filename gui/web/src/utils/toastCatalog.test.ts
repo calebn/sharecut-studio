@@ -123,9 +123,14 @@ describe("toastCatalog", () => {
     expect(toastCopy("host.transcriptUpdated")).toBe("Transcript updated");
     expect(toastCopy("host.updatingTranscript")).toBe("Updating transcript…");
     expect(toastCopy("timeline.chooseTrack")).toBe("Choose at least one track");
+    expect(toastCopy("presence.stoppedFollowing")).toBe("Stopped following");
   });
 
   it("formats parameterized builders with exact spacing and punctuation", () => {
+    expect(toastCopy("presence.following", "Guest 3")).toBe(
+      "Following Guest 3",
+    );
+    expect(toastCopy("presence.leaderLeft", "Guest 3")).toBe("Guest 3 left");
     expect(toastCopy("library.preparingExport", "Interview Kit")).toBe(
       "Preparing Interview Kit to export…",
     );

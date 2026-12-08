@@ -1,9 +1,12 @@
 import { type CSSProperties, useRef, useState } from "react";
-import { presenceColorVar, rosterDisplayName } from "../../presence/colors";
+import { presenceColorVar } from "../../presence/colors";
+import type { PersonIdentity } from "../../presence/personIdentity";
 import { PersonAvatar } from "../../system/Person";
+import { RoleChip } from "../../system/RoleChip";
 import { SystemIcon } from "../../system/SystemIcon";
 import { STAGES } from "../../system/verbs";
 import type { SessionClient } from "../../types/session";
+import { REVIEW_ROLES } from "../../types/shares";
 import { Avatar } from "../../ui/Avatar";
 import { Menu, MenuItem, MenuSection } from "../../ui/Menu";
 import { useMenuClose } from "../../ui/menuClose";
@@ -11,6 +14,7 @@ import { Pill } from "../../ui/Pill";
 import { overflowLabel } from "../../utils/format";
 import {
   cardLabel,
+  cardTitle,
   cardWhere,
   type PersonCard,
   type PresenceViewer,
@@ -28,6 +32,12 @@ function colorStyle(colorIndex: number): CSSProperties {
   } as CSSProperties;
 }
 
+function isLinkRole(
+  id: PersonCard["roleId"],
+): id is (typeof REVIEW_ROLES)[number]["id"] {
+  return REVIEW_ROLES.some((role) => role.id === id);
+}
+
 function stageIcon(stage: PersonCard["badge"]) {
   return STAGES.find((s) => s.id === stage)?.icon ?? "circle";
 }
@@ -41,7 +51,12 @@ function PersonRows({
   return (
     <>
       <div className="avatar-card-head" aria-hidden="true">
-        <span className="avatar-card-name">{card.name}</span>
+        <span className="avatar-card-who">
+          <span className="avatar-card-name">{card.name}</span>
+          {isLinkRole(card.roleId) ? (
+            <RoleChip access={card.roleId} compact />
+          ) : null}
+        </span>
         <span className="avatar-card-meta">{cardWhere(card)}</span>
       </div>
       <MenuItem
@@ -89,7 +104,7 @@ function PersonFace({
           className="avatar-face"
           {...t}
           aria-label={label}
-          title={label}
+          title={cardTitle(card)}
           data-following={card.following || undefined}
           data-person={card.id}
           style={colorStyle(card.colorIndex)}
@@ -169,11 +184,14 @@ function FollowingPill({
     <span className="avatar-follow" style={colorStyle(card.colorIndex)}>
       <Pill className="avatar-follow-pill">
         <SystemIcon name="locate-fixed" size={12} />
-        <span className="avatar-follow-text">Following {card.name}</span>
+        <span className="avatar-follow-text" aria-hidden>
+          Following {card.name}
+        </span>
+        <span className="sr-only">Following {card.srName}</span>
         <button
           type="button"
           className="sys-pill-x avatar-follow-x"
-          aria-label={`Stop following ${card.name}`}
+          aria-label={`Stop following ${card.srName}`}
           title="Stop following"
           onClick={onUnfollow}
         >
@@ -186,10 +204,10 @@ function FollowingPill({
 
 function FollowersBadge({
   self,
-  names,
+  person,
 }: {
   self: SessionClient;
-  names: ReadonlyMap<string, string>;
+  person: PersonIdentity | undefined;
 }) {
   return (
     <span
@@ -199,7 +217,7 @@ function FollowersBadge({
     >
       <span aria-hidden>
         <Avatar
-          name={names.get(self.client_id) ?? rosterDisplayName(self)}
+          name={person?.name ?? self.client_id}
           colorIndex={self.meta?.color_index}
           sessionRole={self.role}
           ring="dashed"
@@ -214,8 +232,9 @@ type Props = {
   variant?: "menu" | "header" | "pill";
   others: readonly SessionClient[];
   self?: SessionClient;
-  names: ReadonlyMap<string, string>;
+  people: ReadonlyMap<string, PersonIdentity>;
   followingClientId: string | null;
+  departed?: PersonIdentity;
   onFollow: (id: string) => void;
   onUnfollow?: () => void;
   onGoTo?: (id: string) => void;
@@ -226,8 +245,9 @@ export function AvatarStackView({
   variant = "header",
   others,
   self,
-  names,
+  people,
   followingClientId,
+  departed,
   onFollow,
   onUnfollow,
   onGoTo,
@@ -236,7 +256,7 @@ export function AvatarStackView({
   const root = useRef<HTMLDivElement>(null);
   const closeMenu = useMenuClose();
   const cards = others.map((c) =>
-    personCard(c, names, viewer, followingClientId),
+    personCard(c, people, viewer, followingClientId, departed),
   );
 
   if (variant === "menu") {
@@ -322,7 +342,7 @@ export function AvatarStackView({
         <FollowingPill card={followed} onUnfollow={unfollow} />
       ) : null}
       {self && (self.followers ?? 0) > 0 ? (
-        <FollowersBadge self={self} names={names} />
+        <FollowersBadge self={self} person={people.get(self.client_id)} />
       ) : null}
     </div>
   );

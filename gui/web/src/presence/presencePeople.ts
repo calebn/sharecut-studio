@@ -1,6 +1,6 @@
 import type { SessionClient } from "../types/session";
-import { rosterDisplayName } from "./colors";
 import { isObservingClient, remotePlayheadSec } from "./followSync";
+import type { PersonIdentity } from "./personIdentity";
 
 /** A remote person as System/Presence draws them. */
 export type PresencePerson = {
@@ -22,6 +22,7 @@ export type PresencePerson = {
  */
 export function presencePeople(
   clients: readonly SessionClient[],
+  people: ReadonlyMap<string, PersonIdentity>,
   durationSec: number,
   nowMs?: number,
 ): PresencePerson[] {
@@ -31,7 +32,7 @@ export function presencePeople(
       : remotePlayheadSec(client, durationSec, nowMs);
     return {
       id: client.client_id,
-      name: rosterDisplayName(client),
+      name: people.get(client.client_id)?.name ?? client.client_id,
       colorIndex: client.meta?.color_index ?? 0,
       ...(playhead === null ? {} : { playhead }),
     };

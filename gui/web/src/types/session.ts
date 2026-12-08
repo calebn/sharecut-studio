@@ -69,9 +69,21 @@ export interface PresenceMeta {
   ui?: PresenceUi | null;
 }
 
+export interface SessionAccess {
+  kind: "host" | "guest" | "agent";
+  link_role?: "viewer" | "commenter" | "editor" | null;
+}
+
+export interface SessionSeat {
+  base: string;
+  n: number;
+}
+
 export interface SessionClient {
   client_id: string;
   role: string;
+  access?: SessionAccess | null;
+  seat?: SessionSeat | null;
   label?: string | null;
   playhead_sec?: number | null;
   last_seen_ns?: number;

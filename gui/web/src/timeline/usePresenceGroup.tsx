@@ -46,7 +46,6 @@ const flagSelector = (key: string) => `[data-flag="${CSS.escape(key)}"]`;
 export function usePresenceGroup({
   flags,
   jumpable,
-  names,
   host,
   start,
   pxPerSecond,
@@ -54,7 +53,6 @@ export function usePresenceGroup({
 }: {
   flags: readonly PresenceFlag[];
   jumpable: ReadonlySet<string>;
-  names: ReadonlyMap<string, string>;
   /** Holds the flags: where focus comes back to. */
   host: RefObject<HTMLElement | null>;
   /** The window's left edge in seconds and its scale: the menu closes when either moves. */
@@ -102,7 +100,7 @@ export function usePresenceGroup({
           .filter((person) => jumpable.has(person.id))
           .map((person) => ({
             id: person.id,
-            name: names.get(person.id) ?? person.name,
+            name: person.name,
             colorIndex: person.colorIndex,
             time: formatTimeShort(person.time),
           })),

@@ -114,14 +114,9 @@ function Stack({
     () => new Set(canGoTo ? people.map((person) => person.id) : []),
     [canGoTo, people],
   );
-  const names = useMemo(
-    () => new Map(people.map((person) => [person.id, person.name])),
-    [people],
-  );
   const { onGroup, menu } = usePresenceGroup({
     flags,
     jumpable,
-    names,
     host: column,
     start: windowStart,
     pxPerSecond,

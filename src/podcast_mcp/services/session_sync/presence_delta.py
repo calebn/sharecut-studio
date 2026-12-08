@@ -38,7 +38,15 @@ PRESENCE_RESYNC: Literal["PresenceResync"] = "PresenceResync"
 
 # Row keys diffed for a PresenceDelta's top-level ``changes``. ``meta`` is diffed
 # separately (``meta_changes``); ``client_id`` identifies the row, not a change.
-_ROW_KEYS = ("role", "label", "acked_server_seq", "playhead_sec", "followers")
+_ROW_KEYS = (
+    "role",
+    "label",
+    "acked_server_seq",
+    "playhead_sec",
+    "followers",
+    "access",
+    "seat",
+)
 
 
 def row_changes(prev: Mapping[str, Any] | None, curr: Mapping[str, Any]) -> PresenceRowChanges:

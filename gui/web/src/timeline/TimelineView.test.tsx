@@ -520,7 +520,12 @@ describe("TimelineView scroll to playhead", () => {
     it("keeps the Presence Follow status when the same scroll reveals Back to playhead", () => {
       useDawStore.setState({ playheadSec: 5 });
       mount(false);
-      act(() => useDawStore.getState().startFollow("leader"));
+      act(() => {
+        useDawStore
+          .getState()
+          .setSessionClients([{ client_id: "leader", role: "viewer" }], 1);
+        useDawStore.getState().startFollow("leader");
+      });
       const { statusAnnouncementSeq } = useDawStore.getState();
 
       act(() => {

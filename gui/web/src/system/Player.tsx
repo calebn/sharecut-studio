@@ -64,10 +64,6 @@ export type PlayerProps = {
   state?: "ready" | "loading" | "mix-updating" | "error";
   /** The short label for a known playback error. */
   errorLabel?: string;
-  /**
-   * The mix's status ("No mix yet", "Mix out of date") or why Play cannot
-   * start ("Import audio to play."), as a visible status line.
-   */
   status?: string;
   /** Play cannot start: it is aria-disabled and `status` is its description. */
   playUnavailable?: boolean;
@@ -75,6 +71,7 @@ export type PlayerProps = {
   solo?: { label: string; detail: string };
   following?: {
     name: string;
+    srName?: string;
     colorIndex: number;
     /** Why the follow is partial (host-only tab, audition mode); tooltip and screen-reader text. */
     detail?: string;

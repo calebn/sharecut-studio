@@ -1,15 +1,15 @@
-import { rosterDisplayName } from "../../presence/colors";
 import {
   isObservingClient,
   remotePlayheadSec,
 } from "../../presence/followSync";
 import { planGoTo } from "../../presence/goToPlan";
+import type { PersonIdentity } from "../../presence/personIdentity";
+import { unknownPerson } from "../../presence/personNames";
 import { clientStage, presenceStage } from "../../presence/presenceStage";
 import type { PresenceViewer } from "../../presence/usePresenceViewer";
 import { stageLabel } from "../../system/verbs";
 import type { SessionClient } from "../../types/session";
 import type { StageId } from "../../types/stage";
-import { capitalize } from "../../utils/format";
 import { formatTimeShort } from "../../utils/time";
 
 export type { PresenceViewer };
@@ -17,10 +17,13 @@ export type { PresenceViewer };
 export type PersonCard = {
   id: string;
   name: string;
+  srName: string;
   colorIndex: number;
   agent: boolean;
-  roleLabel: string;
+  roleId: PersonIdentity["roleId"];
+  roleLabel: string | null;
   parts: readonly string[];
+  srParts: readonly string[];
   badge: StageId | null;
   goTo: boolean;
   following: boolean;
@@ -28,45 +31,64 @@ export type PersonCard = {
 
 export function personCard(
   client: SessionClient,
-  names: ReadonlyMap<string, string>,
+  people: ReadonlyMap<string, PersonIdentity>,
   viewer: PresenceViewer | undefined,
   followingClientId: string | null,
+  departed?: PersonIdentity,
 ): PersonCard {
-  const name = names.get(client.client_id) ?? rosterDisplayName(client);
+  const self = people.get(client.client_id) ?? unknownPerson(client.client_id);
   const stage = clientStage(client);
   const leaderId = client.meta?.following;
   const duration = viewer?.durationSec ?? Number.NaN;
   const sec = isObservingClient(client)
     ? null
     : remotePlayheadSec(client, duration);
-  const parts = [
+  const where = (leader: string | undefined) => [
     stage ? stageLabel(stage) : null,
     leaderId
-      ? `Following ${names.get(leaderId) ?? leaderId}`
+      ? `Following ${leader ?? "someone"}`
       : sec === null
         ? null
         : formatTimeShort(sec),
-  ].filter((part): part is string => part !== null);
+  ];
+  const present = (part: string | null): part is string => part !== null;
+  const leader = leaderId
+    ? (people.get(leaderId) ??
+      (departed?.id === leaderId ? departed : undefined))
+    : undefined;
+  const parts = where(leader?.name).filter(present);
+  const srParts = where(leader?.srName).filter(present);
   const plan = viewer
     ? planGoTo(client, viewer.caps, duration, viewer.stage)
     : null;
   return {
     id: client.client_id,
-    name,
+    name: self.name,
+    srName: self.srName,
     colorIndex: client.meta?.color_index ?? 0,
     agent: client.role === "agent",
-    roleLabel: capitalize(client.role),
+    roleId: self.roleId,
+    roleLabel: self.roleLabel,
     parts,
+    srParts,
     badge: viewer ? presenceStage(client, viewer.stage) : null,
     goTo: Boolean(plan?.moves),
     following: followingClientId === client.client_id,
   };
 }
 
+function withRole(card: PersonCard, rest: readonly string[]): string[] {
+  return card.roleLabel === null ? [...rest] : [card.roleLabel, ...rest];
+}
+
 export function cardLabel(card: PersonCard): string {
-  return [card.name, ...card.parts].join(", ");
+  return [card.srName, ...withRole(card, card.srParts)].join(", ");
+}
+
+export function cardTitle(card: PersonCard): string {
+  return [card.name, ...withRole(card, card.parts)].join(", ");
 }
 
 export function cardWhere(card: PersonCard): string {
-  return [card.roleLabel, ...card.parts].join(" · ");
+  return withRole(card, card.parts).join(" · ");
 }

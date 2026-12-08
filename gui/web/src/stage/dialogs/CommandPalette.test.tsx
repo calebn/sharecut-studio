@@ -752,6 +752,70 @@ describe("CommandPalette", () => {
     expect(useDawStore.getState().chrome.commandPaletteOpen).toBe(false);
   });
 
+  it("names People by the link role and tells Guests apart by number", async () => {
+    renderPalette();
+    const guest = (
+      id: string,
+      joined: number,
+      link_role: "editor" | "viewer",
+    ) => ({
+      client_id: id,
+      role: "viewer",
+      label: "Guest",
+      seat: { base: "Guest", n: joined },
+      access: { kind: "guest" as const, link_role },
+      last_seen_ns: Date.now() * 1e6,
+      meta: { display_name: "Guest" },
+    });
+    act(() =>
+      useDawStore.setState({
+        localClientId: "me",
+        sessionClients: sessionRoster([
+          { client_id: "me", role: "viewer", last_seen_ns: Date.now() * 1e6 },
+          guest("g1", 1, "editor"),
+          guest("g2", 2, "viewer"),
+        ]),
+      }),
+    );
+    const people = within(screen.getByRole("group", { name: "People" }));
+    const options = people.getAllByRole("option");
+    expect(options.map((o) => o.textContent)).toEqual([
+      expect.stringContaining("Guest"),
+      expect.stringContaining("Guest ·2"),
+    ]);
+    expect(
+      people.getByRole("option", { name: /Guest 2.*Viewer/ }),
+    ).toBeTruthy();
+    expect(people.getByRole("option", { name: /Editor/ })).toBeTruthy();
+  });
+
+  it("speaks the Enter status line with the number and no middot", async () => {
+    renderPalette();
+    const guest = (id: string, n: number) => ({
+      client_id: id,
+      role: "viewer",
+      label: "Guest",
+      seat: { base: "Guest", n },
+      access: { kind: "guest" as const, link_role: "viewer" as const },
+      last_seen_ns: Date.now() * 1e6,
+      meta: { display_name: "Guest" },
+    });
+    act(() =>
+      useDawStore.setState({
+        localClientId: "me",
+        sessionClients: sessionRoster([
+          { client_id: "me", role: "viewer", last_seen_ns: Date.now() * 1e6 },
+          guest("g3", 3),
+        ]),
+      }),
+    );
+    const user = userEvent.setup();
+    await user.keyboard("Guest 3");
+    const status = screen.getByRole("status");
+    expect(status.textContent).toContain("Guest 3");
+    expect(status.textContent).not.toContain("·");
+  });
+
   function seedPalettePerson(playhead: number | null = null) {
     useDawStore.setState({
       localClientId: "me",

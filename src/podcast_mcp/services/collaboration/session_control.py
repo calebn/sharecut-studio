@@ -11,6 +11,7 @@ from podcast_mcp.services.session_sync import (
     SessionApiSnapshot,
     SessionSyncService,
     normalize_presence_playhead,
+    spoken_name,
 )
 from podcast_mcp.util.coded_error import CodedValueError
 
@@ -90,6 +91,13 @@ class SessionControlService:
             payload["selection"] = selection
         return self._sync.submit_control("SetRegion", payload)["snapshot"]
 
+    def guest_presence(self, capabilities: Any) -> Mapping[str, Any]:
+        from podcast_mcp.services.collaboration.share import sanitize_guest_session_event
+        from podcast_mcp.services.session_sync import access_for_review_guest, strip_link_roles
+
+        role = access_for_review_guest({"capabilities": capabilities}).get("link_role")
+        return strip_link_roles(sanitize_guest_session_event({"clients": self.presence()}), role)
+
     def presence(self) -> list[dict[str, Any]]:
         """Flattened live roster for agents (ephemeral; never journaled)."""
         snap = self._sync.snapshot()
@@ -112,11 +120,13 @@ class SessionControlService:
         for row in sorted(clients, key=sort_key):
             raw_meta = row.get("meta")
             meta: Mapping[str, Any] = raw_meta if isinstance(raw_meta, Mapping) else {}
+            seat = row.get("seat")
+            name = meta.get("display_name") or row.get("label")
             out.append(
                 {
                     "client_id": row.get("client_id"),
                     "role": row.get("role"),
-                    "display_name": meta.get("display_name") or row.get("label"),
+                    "display_name": name,
                     "color_index": meta.get("color_index"),
                     "cursor": meta.get("cursor"),
                     "selection": meta.get("selection"),
@@ -125,6 +135,11 @@ class SessionControlService:
                     "following": meta.get("following"),
                     "ui": meta.get("ui"),
                     "followers": row.get("followers", 0),
+                    "access": row.get("access"),
+                    "seat": seat,
+                    "spoken_name": spoken_name(seat["base"], seat["n"])
+                    if seat
+                    else (name or row.get("client_id")),
                     "last_seen_ns": row.get("last_seen_ns"),
                 }
             )

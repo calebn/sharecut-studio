@@ -8,13 +8,13 @@ import {
   useState,
 } from "react";
 import { execute } from "../commands/execute";
-import { disambiguatedNames } from "../presence/colors";
 import {
   isObservingClient,
   remotePlayheadSec,
   serverNowMs,
 } from "../presence/followSync";
 import { planGoTo } from "../presence/goToPlan";
+import { selectPersonIdentities } from "../presence/personIdentity";
 import {
   type PresencePerson,
   presencePeople,
@@ -176,6 +176,7 @@ export const TimelinePresence = memo(function TimelinePresence({
   followingClientId,
 }: Props) {
   const clients = useDawStore((s) => sessionClientList(s.sessionClients));
+  const identities = useDawStore(selectPersonIdentities);
   const localClientId = useDawStore((s) => s.localClientId);
   const project = useDawStore((s) => s.project);
   const { others } = useLivePresenceClients(clients, localClientId);
@@ -194,8 +195,14 @@ export const TimelinePresence = memo(function TimelinePresence({
 
   const nextPeople = useMemo(
     // Never older than the ticker's last frame, never older than now.
-    () => presencePeople(others, durationSec, Math.max(tickMs, serverNowMs())),
-    [others, durationSec, tickMs],
+    () =>
+      presencePeople(
+        others,
+        identities,
+        durationSec,
+        Math.max(tickMs, serverNowMs()),
+      ),
+    [others, identities, durationSec, tickMs],
   );
   // A person whose name, colour and playhead did not change keeps their object,
   // and an unchanged list keeps its array, so a cursor-only change redraws nothing.
@@ -260,7 +267,6 @@ export const TimelinePresence = memo(function TimelinePresence({
     [],
   );
   const viewer = usePresenceViewer();
-  const names = useMemo(() => disambiguatedNames(clients), [clients]);
   const jumpKey = others
     .filter(
       (client) =>
@@ -278,7 +284,6 @@ export const TimelinePresence = memo(function TimelinePresence({
   const { onGroup, menu } = usePresenceGroup({
     flags,
     jumpable,
-    names,
     host,
     start,
     pxPerSecond: zoomPxPerSec,

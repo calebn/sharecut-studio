@@ -5,9 +5,10 @@ import { timelineViewportRegistry } from "../state/timelineViewportRegistry";
 import type { SessionClient, SessionSelection } from "../types/session";
 import { useStableCallback } from "../utils/useStableCallback";
 import { resolvePresenceAnchor, transcriptWordPresenceAnchor } from "./anchors";
-import { presenceColorVar, rosterDisplayName } from "./colors";
+import { presenceColorVar } from "./colors";
 import { createCursorMotion } from "./cursorMotion";
 import { hasPointer, isLaneCursor, lanePointerPoint } from "./lanePointer";
+import { usePersonIdentity } from "./personIdentity";
 import { useShowOthersPointers } from "./pointerPreference";
 import { sessionClientList } from "./roster";
 import { useLivePresenceClients } from "./useLivePresenceClients";
@@ -37,6 +38,7 @@ const GhostRow = memo(function GhostRow({
   cursorEls,
   selEls,
 }: GhostRowProps) {
+  const { name } = usePersonIdentity(c.client_id);
   return (
     <div>
       {pointer ? (
@@ -55,7 +57,7 @@ const GhostRow = memo(function GhostRow({
             } as CSSProperties
           }
         >
-          <span className="presence-cursor-tag">{rosterDisplayName(c)}</span>
+          <span className="presence-cursor-tag">{name}</span>
         </div>
       ) : null}
       {wordSelectionAnchors(c.meta?.selection) ? (

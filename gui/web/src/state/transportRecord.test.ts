@@ -122,6 +122,7 @@ describe("episode transport on Record", () => {
     expect(s().followingClientId).toBeNull();
     expect(s().statusAnnouncement).toBe("Leave Record to follow.");
     useDawStore.setState({ stage: "edit" });
+    s().setSessionClients([{ client_id: "leader", role: "viewer" }], 1);
     expect(await execute("presence.follow", { clientId: "leader" })).toEqual({
       status: "ok",
     });

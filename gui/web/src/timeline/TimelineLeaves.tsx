@@ -1,5 +1,5 @@
 import { type RefObject, useEffect, useRef } from "react";
-import { rosterDisplayName } from "../presence/colors";
+import { usePersonIdentity } from "../presence/personIdentity";
 import { useDawStore } from "../state/dawStore";
 import { SystemIcon } from "../system/SystemIcon";
 import type { TrackView } from "../types/project";
@@ -50,13 +50,14 @@ export function SplitGuide({
 /** Fixed playhead: the avatar of the client being followed, if any. */
 export function FollowPlayheadChip() {
   const target = useDawStore(followTarget);
+  const person = usePersonIdentity(target?.client_id ?? "");
   if (!target) {
     return null;
   }
   return (
     <span className="playhead-fixed-chip">
       <Avatar
-        name={rosterDisplayName(target)}
+        name={person.name}
         colorIndex={target.meta?.color_index}
         sessionRole={target.role}
         size="sm"

@@ -1,14 +1,17 @@
 import type { StateCreator } from "zustand";
+import { identityOf } from "../presence/personIdentity";
 import {
   applyPresenceDelta as applyPresenceDeltaToRoster,
   EMPTY_ROSTER,
   rosterEntry,
   rosterFromList,
+  type SessionRoster,
 } from "../presence/roster";
 import { selectionToWire, wireSelectionPatch } from "../session/wire";
 import { guestHearsMixOnly } from "../shareMode";
 import type { LinkedReveal } from "../types/project";
 import type { SessionState, ViewerSessionSnapshot } from "../types/session";
+import { toastCopy } from "../utils/toastCatalog";
 import { effectiveChosen } from "./playbackSpeed";
 import { selectionPatch } from "./selectionSlice";
 import { FOLLOW_ON_RECORD_REASON } from "./transportAvailability";
@@ -28,6 +31,8 @@ type PresenceSlice = Pick<
   | "localClientId"
   | "setLocalClientId"
   | "followingClientId"
+  | "followingName"
+  | "followingSrName"
   | "followDegraded"
   | "setFollowDegraded"
   | "transcriptViewAnchor"
@@ -81,6 +86,10 @@ function remoteSelectionPatch(
   };
 }
 
+function rosterPatch(roster: SessionRoster, sessionRosterVersion: number) {
+  return { sessionClients: roster, sessionRosterVersion };
+}
+
 /** Session state tied to one project; `hydrate` clears it when the project path changes. */
 export function presenceProjectInitial() {
   return {
@@ -88,6 +97,8 @@ export function presenceProjectInitial() {
     sessionRosterVersion: 0,
     localClientId: null as string | null,
     followingClientId: null as string | null,
+    followingName: null as string | null,
+    followingSrName: null as string | null,
     followDegraded: {} as DawState["followDegraded"],
     transcriptViewAnchor: null as string | null,
     transcriptScrollRequest: null as string | null,
@@ -106,10 +117,12 @@ export const createPresenceSlice: StateCreator<
 > = (set, get) => ({
   ...presenceProjectInitial(),
   setSessionClients: (clients, rosterVersion) =>
-    set((s) => ({
-      sessionClients: rosterFromList(clients, s.sessionClients),
-      sessionRosterVersion: rosterVersion ?? s.sessionRosterVersion,
-    })),
+    set((s) =>
+      rosterPatch(
+        rosterFromList(clients, s.sessionClients),
+        rosterVersion ?? s.sessionRosterVersion,
+      ),
+    ),
   applyPresenceDelta: (authorClientId, changes, rosterVersion) => {
     const s = get();
     const result = applyPresenceDeltaToRoster(
@@ -120,10 +133,7 @@ export const createPresenceSlice: StateCreator<
       rosterVersion,
     );
     if (result.outcome === "applied") {
-      set({
-        sessionClients: result.roster,
-        sessionRosterVersion: result.version,
-      });
+      set(rosterPatch(result.roster, result.version));
     }
     return result.outcome === "resync";
   },
@@ -144,25 +154,38 @@ export const createPresenceSlice: StateCreator<
       s.announceStatus(FOLLOW_ON_RECORD_REASON, { toast: false });
       return;
     }
-    const target = rosterEntry(s.sessionClients, clientId);
-    const name = target?.meta?.display_name || target?.label || clientId;
-    set({ followingClientId: clientId });
-    get().announceStatus(`Following ${name}`, { toast: false });
-  },
-  stopFollow: (reason) => {
-    if (get().followingClientId == null) {
+    if (!rosterEntry(s.sessionClients, clientId)) {
       return;
     }
+    const { name, srName } = identityOf(s, clientId);
+    set({
+      followingClientId: clientId,
+      followingName: name,
+      followingSrName: srName,
+    });
+    get().announceStatus(toastCopy("presence.following", srName), {
+      toast: false,
+    });
+  },
+  stopFollow: (reason) => {
+    const { followingClientId, followingSrName } = get();
+    if (followingClientId == null) {
+      return;
+    }
+    const leader =
+      followingSrName ?? identityOf(get(), followingClientId).srName;
     set({
       followingClientId: null,
+      followingName: null,
+      followingSrName: null,
       playbackRate: effectiveChosen(get()),
       followDegraded: {},
     });
-    if (reason === "left") {
-      get().announceStatus("They left", { toast: false });
-    } else {
-      get().announceStatus("Stopped following", { toast: false });
-    }
+    const text =
+      reason === "left"
+        ? toastCopy("presence.leaderLeft", leader)
+        : toastCopy("presence.stoppedFollowing");
+    get().announceStatus(text, { toast: false });
   },
   // --- session publish ---
   suppressPublish: false,
@@ -253,14 +276,10 @@ export const createPresenceSlice: StateCreator<
             }
           : {}),
         ...(state.clients
-          ? {
-              sessionClients: rosterFromList(
-                state.clients,
-                get().sessionClients,
-              ),
-              sessionRosterVersion:
-                state.roster_version ?? get().sessionRosterVersion,
-            }
+          ? rosterPatch(
+              rosterFromList(state.clients, get().sessionClients),
+              state.roster_version ?? get().sessionRosterVersion,
+            )
           : {}),
       });
       return;
@@ -274,11 +293,10 @@ export const createPresenceSlice: StateCreator<
       lastAppliedCommandId: state.last_command_id,
       ...hear,
       ...(state.clients
-        ? {
-            sessionClients: rosterFromList(state.clients, get().sessionClients),
-            sessionRosterVersion:
-              state.roster_version ?? get().sessionRosterVersion,
-          }
+        ? rosterPatch(
+            rosterFromList(state.clients, get().sessionClients),
+            state.roster_version ?? get().sessionRosterVersion,
+          )
         : {}),
     });
   },

@@ -222,6 +222,16 @@ class SessionRegionResponse(BaseModel):
     end_sec: float
 
 
+class SessionAccessResponse(BaseModel):
+    kind: Literal["host", "guest", "agent"]
+    link_role: Literal["viewer", "commenter", "editor"] | None = None
+
+
+class SessionSeatResponse(BaseModel):
+    base: str
+    n: int
+
+
 class SessionClientResponse(BaseModel):
     """Connected session client presence record."""
 
@@ -233,6 +243,8 @@ class SessionClientResponse(BaseModel):
     playhead_sec: float | None
     meta: dict[str, Any] | None
     followers: int
+    access: SessionAccessResponse | None = None
+    seat: SessionSeatResponse | None = None
 
 
 class SessionStateResponse(BaseModel):
@@ -486,6 +498,7 @@ __all__ = [
     "RecentProjectForgetResponse",
     "RecentProjectsResponse",
     "SelectTakeWire",
+    "SessionAccessResponse",
     "SessionClientResponse",
     "SessionCommandAckResponse",
     "SessionCommandAppliedResponse",
@@ -499,6 +512,7 @@ __all__ = [
     "SessionHearPublicSuggestedSideResponse",
     "SessionMetaResponse",
     "SessionRegionResponse",
+    "SessionSeatResponse",
     "SessionStateResponse",
     "SessionTakesWire",
     "WarmPreviewResult",

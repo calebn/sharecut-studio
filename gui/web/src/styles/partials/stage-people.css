@@ -74,8 +74,16 @@
   padding: var(--space-3) var(--space-3) var(--space-1);
 }
 
+.avatar-card-who {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
 .avatar-card-name {
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 .avatar-card-meta {

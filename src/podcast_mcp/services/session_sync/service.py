@@ -17,6 +17,7 @@ from typing import Any, TypeVar
 
 from podcast_mcp.models import EpisodeProject, workspace_artifacts_dir
 from podcast_mcp.project.io import resolve_project_path
+from podcast_mcp.services.session_sync.access import access_for_command
 from podcast_mcp.services.session_sync.commands import (
     GUEST_CLIENT_ID_PREFIX,
     CommandType,
@@ -517,6 +518,8 @@ class SessionSyncService:
                     acked_server_seq=ack_seq,
                     playhead_sec=normalize_presence_playhead(command.payload.get("playhead_sec")),
                     label=_presence_label(command),
+                    access=access_for_command(command),
+                    access_explicit=command.access is not None,
                 )
                 snap = self.snapshot()
                 return {
@@ -577,6 +580,8 @@ class SessionSyncService:
                     role=command.role,
                     playhead_sec=normalize_presence_playhead(stored_snap.get("playhead_sec")),
                     meta={"display_name": "Agent"} if command.role == "agent" else None,
+                    access=access_for_command(command),
+                    access_explicit=command.access is not None,
                 )
                 clients = store.list_clients()
                 api_snap = flatten_for_api(stored_snap, clients)
@@ -671,6 +676,8 @@ class SessionSyncService:
             label=_presence_label(command),
             playhead_sec=normalize_presence_playhead(command.payload.get("playhead_sec")),
             meta=meta,
+            access=access_for_command(command),
+            access_explicit=command.access is not None,
         )
         snap = self.snapshot()
         clients = snap["clients"]

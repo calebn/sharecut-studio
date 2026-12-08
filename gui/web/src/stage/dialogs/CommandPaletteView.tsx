@@ -267,7 +267,7 @@ export function CommandPaletteView({
   const activeStatus = !active
     ? ""
     : active.kind === "entry"
-      ? `Enter: ${active.entry.verb} ${active.entry.label}`
+      ? `Enter: ${active.entry.verb} ${active.entry.srLabel ?? active.entry.label}`
       : activeReason === undefined
         ? `Enter runs ${active.command.label}${active.command.defaultKey != null ? ". Tab remaps" : ""}`
         : `${active.command.label} is unavailable: ${activeReason}`;
@@ -430,6 +430,7 @@ function PaletteOption({
   const disabled = reason !== undefined;
   const command = row.kind === "command" ? row.command : undefined;
   const label = row.kind === "command" ? row.command.label : row.entry.label;
+  const srLabel = row.kind === "command" ? undefined : row.entry.srLabel;
   const note =
     row.kind === "command" ? (reason ?? row.command.note) : row.entry.context;
   const keys = row.kind === "command" ? row.command.shortcut : null;
@@ -483,7 +484,14 @@ function PaletteOption({
               className="command-palette-icon"
             />
           ) : null}
-          {label}
+          {srLabel ? (
+            <>
+              <span aria-hidden="true">{label}</span>
+              <span className="sr-only">{srLabel}</span>
+            </>
+          ) : (
+            label
+          )}
           {showCategory && command ? (
             <>
               {" "}

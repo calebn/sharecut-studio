@@ -71,17 +71,22 @@ def test_check_accepts_a_spec_on_disk_the_plan_does_not_name(plan: dict[str, Any
     assert es.check_plan(plan, [*es.spec_paths(), "brand-new.spec.ts"]) == []
 
 
+def _planned_specs(plan: dict[str, Any]) -> list[str]:
+    return sorted(spec for shard in es.plan_shards(plan) for spec in shard)
+
+
 def test_unplanned_specs_returns_the_sorted_specs_absent_from_the_plan(
     plan: dict[str, Any],
 ) -> None:
-    specs = [*es.spec_paths(), "zeta.spec.ts", "alpha.spec.ts"]
+    planned = _planned_specs(plan)
+    specs = [*planned, "zeta.spec.ts", "alpha.spec.ts"]
     assert es.unplanned_specs(plan, specs) == ["alpha.spec.ts", "zeta.spec.ts"]
-    assert es.unplanned_specs(plan, es.spec_paths()) == []
+    assert es.unplanned_specs(plan, planned) == []
 
 
 def test_unplanned_specs_sorts_many_names(plan: dict[str, Any]) -> None:
     names = [f"new-{i:02d}.spec.ts" for i in range(40)]
-    assert es.unplanned_specs(plan, [*es.spec_paths(), *reversed(names)]) == names
+    assert es.unplanned_specs(plan, [*_planned_specs(plan), *reversed(names)]) == names
 
 
 def test_check_rejects_an_unplanned_spec_that_contains_a_planned_one(
@@ -187,7 +192,7 @@ def test_build_ignores_and_rejects_reports_that_are_not_main_shards(tmp_path: Pa
 
 
 def test_planner_matches_the_plan_when_nothing_changed(plan: dict[str, Any]) -> None:
-    assert es.planned_shards(cp.MAIN_SHARDS, plan, es.spec_paths()) == es.plan_shards(plan)
+    assert es.planned_shards(cp.MAIN_SHARDS, plan, _planned_specs(plan)) == es.plan_shards(plan)
 
 
 def test_planner_puts_an_unplanned_spec_in_the_lightest_shard_ties_to_lowest_index() -> None:

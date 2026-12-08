@@ -2668,6 +2668,11 @@ export interface SelectTakeWire {
   selected_take: number;
 }
 
+export interface SessionAccessResponse {
+  kind: "host" | "guest" | "agent";
+  link_role?: "viewer" | "commenter" | "editor" | null;
+}
+
 /** Connected session client presence record. */
 export interface SessionClientResponse {
   client_id: string;
@@ -2678,6 +2683,8 @@ export interface SessionClientResponse {
   playhead_sec: number | null;
   meta: Record<string, unknown> | null;
   followers: number;
+  access?: SessionAccessResponse | null;
+  seat?: SessionSeatResponse | null;
 }
 
 /** ``Ack`` reply from ``POST /api/session/command``. */
@@ -2798,6 +2805,11 @@ export interface SessionMetaResponse {
 export interface SessionRegionResponse {
   start_sec: number;
   end_sec: number;
+}
+
+export interface SessionSeatResponse {
+  base: string;
+  n: number;
 }
 
 /** Wire payload for ``GET /api/session/state``, ``POST /api/session/state``, and embedded snapshots. */

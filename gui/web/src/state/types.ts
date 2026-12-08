@@ -522,6 +522,8 @@ export interface DawState {
   localClientId: string | null;
   setLocalClientId: (id: string | null) => void;
   followingClientId: string | null;
+  followingName: string | null;
+  followingSrName: string | null;
   startFollow: (clientId: string) => void;
   stopFollow: (reason?: string) => void;
   followDegraded: { tab?: DawTab; audition?: "fx" | "raw" };
