@@ -291,7 +291,7 @@ context.
 
 `Stages/Frame/InviteSheet` renders the Invite sheet: Link rows grouped Review
 links, Record links and Listen link, opened by `share.manage` from the header
-Invite on every stage. Deliver has the Listen link as its own output;
+Invite on every stage. Deliver carries the Listen link row today (the spec makes it its own output, NEW: SCR-DELIVER);
 `ShareFlowProvider` owns listing, making, copying and stopping, and
 `deliverShare.ts` maps it to both.
 
@@ -305,7 +305,7 @@ typed `FeedView` (`feedView.ts`): facts that say where each value came from,
 findings tagged by platform, and the state of the feed file. Fictional show and
 episode fixtures (`feedFixture.ts`) cover preview, in-place editing, a drifted
 pin with Undo, missing values, first-run show setup and show picking, checks,
-stale, writing and failed feed files, the XML view, an agent pin and 360px. Deliver mounts it as the Show notes and feed bench (host and Editor).
+stale, writing and failed feed files, the XML view, an agent pin and 360px. Deliver mounts it on the host page and the Editor's Deliver (the spec makes it the Show notes and feed bench).
 Its in-place edit is `System/InlineEdit`, shared with the chapter title.
 
 ### Shell chrome
