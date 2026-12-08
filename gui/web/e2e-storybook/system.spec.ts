@@ -31,6 +31,18 @@ async function open(
   await page.goto(storyUrl(id, { theme: "light" }));
 }
 
+/** The story's play function has finished (it leaves focus on a header control). */
+async function storyPlayed(page: import("@playwright/test").Page) {
+  await page.waitForFunction(() => {
+    const phase = (
+      window as unknown as {
+        __STORYBOOK_PREVIEW__?: { currentRender?: { phase?: string } };
+      }
+    ).__STORYBOOK_PREVIEW__?.currentRender?.phase;
+    return phase === "finished" || phase === "errored";
+  });
+}
+
 test("System/AppHeader shows the stage labels at 1280", async ({ page }) => {
   await open(page, "system-appheader--host", 1280);
   const tab = page.getByRole("tab", { name: /^Prepare/ });
@@ -3144,6 +3156,7 @@ test("System/TrackHeader is 168, 280 and 56 px wide, shows row two on hover unti
   const header = page.locator(".sys-track");
   const mute = page.getByRole("button", { name: "Mute Maya Okafor" });
   await expect(header).toBeVisible();
+  await storyPlayed(page);
   expect((await header.boundingBox())?.width).toBe(168);
   const shown = () =>
     page
