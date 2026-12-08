@@ -404,9 +404,33 @@ class AuditionSpeakerRoleWire(TypedDict):
     best_home_track: str | None
 
 
+class AuditionWordEntryWire(TypedDict):
+    track_id: str
+    text: str
+    start: float
+    end: float
+    gap_before_sec: NotRequired[float]
+    confidence: NotRequired[float]
+    segment_avg_logprob: NotRequired[float]
+    segment_no_speech_prob: NotRequired[float]
+    suspect_hallucination: NotRequired[Literal[True]]
+    overlong: NotRequired[Literal[True]]
+    suppressed: NotRequired[Literal[True]]
+    suppressed_reason: NotRequired[str]
+    dominant_track: NotRequired[str]
+
+
+class AuditionWordTimelineWire(TypedDict):
+    clock: Literal["timeline"]
+    unit: Literal["sec"]
+    truncated: bool
+    entries: list[AuditionWordEntryWire]
+
+
 class AuditionComparisonSide(TypedDict):
     window: TimelineWindowWire
     tracks: list[AuditionTrackWire]
+    word_timeline: AuditionWordTimelineWire
     visuals: list[AuditionVisualWire]
     combined_waveform: NotRequired[CombinedWaveform]
 
@@ -425,6 +449,7 @@ class AuditionContextReport(TypedDict):
     mid_sec: float
     detail: AuditionDetail
     tracks: list[AuditionTrackWire]
+    word_timeline: AuditionWordTimelineWire
     auxiliary_tracks: list[AuditionAuxiliaryTrackWire]
     clip_skew: AuditionClipSkewWire
     comments: list[AuditionCommentWire]

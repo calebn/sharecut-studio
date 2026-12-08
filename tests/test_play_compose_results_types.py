@@ -54,6 +54,8 @@ from podcast_mcp.services.document.play_compose_results import (
     AuditionVisualUnavailableWire,
     AuditionVisualWordBoundariesWire,
     AuditionVisualWordWire,
+    AuditionWordEntryWire,
+    AuditionWordTimelineWire,
     ProsodyBoundaryKind,
     ProsodyEnergyTrend,
     ProsodyEnergyWire,
@@ -125,6 +127,17 @@ _NOT_REQUIRED = {
     AuditionListenWire: {"source", "track_ids", "tier", "pair"},
     AuditionVisualEventWire: {"id", "t_end", "x_end"},
     AuditionVisualMeasuredWire: {"annotate_error", "word_boundaries", "window_render"},
+    AuditionWordEntryWire: {
+        "gap_before_sec",
+        "confidence",
+        "segment_avg_logprob",
+        "segment_no_speech_prob",
+        "suspect_hallucination",
+        "overlong",
+        "suppressed",
+        "suppressed_reason",
+        "dominant_track",
+    },
     ProsodyF0Wire: {"p10_hz"},
 }
 
@@ -154,6 +167,8 @@ _VARIANTS: dict[str, tuple[type, ...]] = {
     "tracks[].speech_activity": (MeasuredSpeechActivity, UnavailableSpeechActivity),
     "tracks[].prosody": (ProsodyWindowFresh, ProsodyWindowNotCached, ProsodyWindowUnavailable),
     "tracks[].prosody.segments[]": (ProsodyWindowSegmentWire,),
+    "word_timeline": (AuditionWordTimelineWire,),
+    "word_timeline.entries[]": (AuditionWordEntryWire,),
     "auxiliary_tracks[]": (AuditionAuxiliaryTrackWire,),
     "comments[]": (AuditionCommentWire,),
     "edits.pending[]": (AuditionPendingEditWire,),
@@ -187,6 +202,11 @@ _UNPINNED = {
     ),  # Real producer in test_audition_fresh.
     ("", "AuditionContextReport.comparison"),
     ("visuals[].hum", "HumSkipped"),
+    ("word_timeline.entries[]", "AuditionWordEntryWire.segment_avg_logprob"),
+    ("word_timeline.entries[]", "AuditionWordEntryWire.segment_no_speech_prob"),
+    ("word_timeline.entries[]", "AuditionWordEntryWire.suspect_hallucination"),
+    ("word_timeline.entries[]", "AuditionWordEntryWire.overlong"),
+    ("word_timeline.entries[]", "AuditionWordEntryWire.dominant_track"),
     *((path, "AuditionQuietSpan") for path in _VARIANTS if ".quiet_" in path),
 }
 _DYNAMIC_MAPS = {"render_status.tracks", "speaker_roles"}
@@ -238,6 +258,24 @@ _UNPINNED_ROWS: list[tuple[Any, dict[str, Any]]] = [
     (ProsodyWindowUnavailable, {"status": "unavailable", "error": "OSError: disk error"}),
     (HumSkipped, {"hum_detected": False, "reason": "clip too short to analyze"}),
     (AuditionQuietSpan, {"start": 1.5, "end": 1.875}),
+    (
+        AuditionWordEntryWire,
+        {
+            "track_id": "guest",
+            "text": "hello",
+            "start": 0.5,
+            "end": 1.0,
+            "gap_before_sec": 0.25,
+            "confidence": 0.35,
+            "segment_avg_logprob": -1.2,
+            "segment_no_speech_prob": 0.7,
+            "suspect_hallucination": True,
+            "overlong": True,
+            "suppressed": True,
+            "suppressed_reason": "bleed",
+            "dominant_track": "host",
+        },
+    ),
 ]
 
 

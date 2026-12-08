@@ -20,18 +20,25 @@ from __future__ import annotations
 import contextlib
 import logging
 import tempfile
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from heapq import nsmallest
 from pathlib import Path
 from statistics import median
-from typing import TYPE_CHECKING, Any, Literal, NamedTuple
+from typing import TYPE_CHECKING, Any, Literal
 
 from typing_extensions import TypedDict
 
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.audition_cut_edges import CutEdgeEvidence, CutTarget, pending_cut_target
 from podcast_mcp.edits.audition_speaker_roles import speaker_roles_for_window
+from podcast_mcp.edits.audition_timeline import (
+    PlacedWord as _PlacedWord,
+)
+from podcast_mcp.edits.audition_timeline import (
+    build_word_timeline,
+    placed_words_in_window,
+)
 from podcast_mcp.edits.audition_waveform import CombinedWaveform, build_combined_waveform
 from podcast_mcp.edits.comments import list_comments
 from podcast_mcp.edits.join_speech import SpeechCrossing, speech_crossings_in_window
@@ -43,19 +50,13 @@ from podcast_mcp.engines.bleed_echo import EchoConfig, EchoPairProfile, echo_pro
 from podcast_mcp.engines.clips_ops import clips_for_track, is_session_join
 from podcast_mcp.engines.ranges import SPAN_EPS_S
 from podcast_mcp.engines.render_status import render_status_report
-from podcast_mcp.engines.session_timeline import (
-    SessionTimeline,
-    TimelineSourceSpan,
-    clip_source_to_timeline_shift,
-    shift_at,
-)
+from podcast_mcp.engines.session_timeline import SessionTimeline, shift_at
 from podcast_mcp.engines.stem_activity import detected_speech_islands
 from podcast_mcp.engines.window_render import RenderedLaneWindow
-from podcast_mcp.models import Clip, EditMode, EpisodeProject, TrackRole, TranscriptWord
+from podcast_mcp.models import Clip, EditMode, EpisodeProject, TrackRole
 from podcast_mcp.util.atomic_file import publish_completed_file
 from podcast_mcp.util.batch_scope import batch_scope
 from podcast_mcp.util.coded_error import CodedValueError
-from podcast_mcp.util.intervals import HalfOpenIntervalIndex
 from podcast_mcp.util.text import count_noun
 from podcast_mcp.util.timebase import SourceSec, TimelineSec
 from podcast_mcp.util.tracks import dialogue_track_ids
@@ -74,13 +75,6 @@ class _VisualWord:
     start: TimelineSec
     text: str
     end: TimelineSec | None
-
-
-class _PlacedWord(NamedTuple):
-    start: float
-    end: float
-    word: TranscriptWord
-    word_aligner: str | None
 
 
 class _PlacementRange(TypedDict):
@@ -455,6 +449,21 @@ def _auxiliary_tracks(
     return tracks
 
 
+def _render_status_summary(render: Mapping[str, Any]) -> dict[str, Any]:
+    return {
+        "needs_rerender": render.get("needs_rerender"),
+        "tracks": {
+            tid: {
+                "stem_exists": info.get("stem_exists"),
+                "stem_is_fresh": info.get("stem_is_fresh"),
+            }
+            for tid, info in (render.get("tracks") or {}).items()
+        },
+        "premix_exists": bool((render.get("premix") or {}).get("exists")),
+        "reconciliation_stale": bool((render.get("reconciliation") or {}).get("stale")),
+    }
+
+
 def build_audition_context(
     project: EpisodeProject,
     timeline_start: float,
@@ -517,7 +526,7 @@ def build_audition_context(
                 (lane.start, lane.end) if lane is not None else (timeline_start, timeline_end)
             )
             placed = sorted(
-                _placed_visual_words(project, st, tid, start, end),
+                placed_words_in_window(project, st, tid, start, end),
                 key=lambda entry: (entry.start, entry.end),
             )
             rendered_words[tid] = placed
@@ -576,18 +585,7 @@ def build_audition_context(
     edits = _edits_in_window(
         project, st, timeline_start, timeline_end, full=detail != "summary", edges=edges
     )
-    render_status = {
-        "needs_rerender": render.get("needs_rerender"),
-        "tracks": {
-            tid: {
-                "stem_exists": info.get("stem_exists"),
-                "stem_is_fresh": info.get("stem_is_fresh"),
-            }
-            for tid, info in (render.get("tracks") or {}).items()
-        },
-        "premix_exists": bool((render.get("premix") or {}).get("exists")),
-        "reconciliation_stale": bool((render.get("reconciliation") or {}).get("stale")),
-    }
+    render_status = _render_status_summary(render)
 
     hypotheses = _build_hypotheses(
         window=window,
@@ -685,6 +683,9 @@ def build_audition_context(
         "mid_sec": mid,
         "detail": detail,
         "tracks": tracks_out,
+        "word_timeline": build_word_timeline(
+            project, st, track_ids, timeline_start, timeline_end, rendered_words=rendered_words
+        ),
         "auxiliary_tracks": _auxiliary_tracks(project, st, timeline_start, timeline_end),
         "clip_skew": skew,
         "comments": comments,
@@ -1590,60 +1591,6 @@ def _publish_visuals(
                 vis["annotate_error"] = type(exc).__name__
 
 
-def _word_boundary_pieces(
-    project: EpisodeProject, timeline: SessionTimeline, track_id: str
-) -> Iterator[tuple[str | None, TimelineSourceSpan]]:
-    """The selected recording and paired clocks of each lane placement."""
-    pieces = timeline.lane_clip_spans(track_id)
-    if pieces:
-        for piece in pieces:
-            yield piece.clip.source_id, piece
-        return
-
-    track = project.track_by_id(track_id)
-    if track and not track.timeline_empty and track.media and track.media.duration_sec:
-        duration = track.media.duration_sec
-        yield (
-            None,
-            TimelineSourceSpan(
-                timeline_start=TimelineSec(0.0),
-                timeline_end=TimelineSec(duration),
-                source_start=SourceSec(0.0),
-                source_end=SourceSec(duration),
-            ),
-        )
-
-
-def _placed_visual_words(
-    project: EpisodeProject,
-    timeline: SessionTimeline,
-    track_id: str,
-    start: float,
-    end: float,
-) -> Iterator[_PlacedWord]:
-    transcripts = dict(project.selected_source_transcripts(track_id))
-    indexes: dict[str | None, HalfOpenIntervalIndex] = {}
-    for source_id, piece in _word_boundary_pieces(project, timeline, track_id):
-        shift = clip_source_to_timeline_shift(piece)
-        left = max(piece.source_start, start - shift)
-        right = min(piece.source_end, end - shift)
-        transcript = transcripts.get(source_id)
-        if transcript is None or right <= left:
-            continue
-        if source_id not in indexes:
-            indexes[source_id] = HalfOpenIntervalIndex.build(
-                (word.start, word.end) for word in transcript.words
-            )
-        for ordinal in indexes[source_id].overlapping_ordinals(left, right):
-            word = transcript.words[ordinal]
-            if word.ignored:
-                continue
-            a = max(start, max(left, word.start) + shift)
-            b = min(end, min(right, word.end) + shift)
-            if b > a:
-                yield _PlacedWord(a, b, word, transcript.word_aligner)
-
-
 def _visual_word_boundaries(
     project: EpisodeProject,
     timeline: SessionTimeline,
@@ -1656,7 +1603,7 @@ def _visual_word_boundaries(
     if placed is None:
         placed = nsmallest(
             MAX_VISUAL_WORD_BOUNDARIES + 1,
-            _placed_visual_words(project, timeline, track_id, start, end),
+            placed_words_in_window(project, timeline, track_id, start, end),
             key=lambda entry: (entry.start, entry.end),
         )
     return {
