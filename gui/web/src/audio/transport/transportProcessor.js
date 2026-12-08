@@ -111,10 +111,10 @@ function findWindow(seg, idx) {
   return idx >= w.start && idx < w.end ? w : null;
 }
 
-function makeTrack(gain) {
+function makeTrack(id, gain) {
   return {
-    segs: [],
-    gain: glider(gain),
+    id,
+    gain: glider(Number.isFinite(gain) ? gain : 1),
     starved: false,
     last: new Float64Array(2),
     decay: new Float64Array(2),
@@ -148,7 +148,6 @@ export class SignedRateCore {
     this._tracks = [];
     this._segs = [];
     this._segById = new Map();
-    this._targets = [];
     this._master = glider(1);
     this._amp = glider(0);
     this._fadeLeft = 0;
@@ -180,10 +179,12 @@ export class SignedRateCore {
     const old = this._segById;
     const byId = new Map();
     const req = new Map();
+    const was = new Map(this._tracks.map((t) => [t.id, t]).reverse());
     this._segs = [];
-    this._tracks = layout.tracks.map((t, ti) => {
-      const g = this._targets[ti];
-      const track = makeTrack(Number.isFinite(g) ? g : 1);
+    this._tracks = layout.tracks.map((t) => {
+      const track = was.get(t.id) ?? makeTrack(t.id, t.gain);
+      was.delete(t.id);
+      track.segs = [];
       for (const { id, startFrame, endFrame, env } of t.segments) {
         const start = Math.round(startFrame);
         const end = Math.round(endFrame);
@@ -267,9 +268,8 @@ export class SignedRateCore {
   }
 
   _plan() {
-    const { aheadFrames, behindFrames, gridFrames } = this;
-    const pos = this.cur.pos;
-    return planWindow(pos, this.dir, aheadFrames, behindFrames, gridFrames);
+    const { aheadFrames: a, behindFrames: b, gridFrames: g } = this;
+    return planWindow(this.cur.pos, this.dir, a, b, g);
   }
 
   missing() {
@@ -311,7 +311,6 @@ export class SignedRateCore {
   setGains(gains, master) {
     const n = sounding(this.state) ? this.glideFrames : 0;
     const at = (i) => (Number.isFinite(gains[i]) ? gains[i] : 0);
-    this._targets = Array.from({ length: gains.length }, (_, i) => at(i));
     this._tracks.forEach((t, i) => aim(t.gain, at(i), n));
     aim(this._master, Number.isFinite(master) ? master : 1, n);
   }
@@ -399,8 +398,7 @@ export class SignedRateCore {
   }
 
   _applyPending(fade) {
-    const s = this._pendingSeek;
-    const r = this._pendingRate;
+    const { _pendingSeek: s, _pendingRate: r } = this;
     this._pendingSeek = null;
     this._pendingRate = null;
     const c = this.cur;
@@ -432,7 +430,7 @@ export class SignedRateCore {
       if (report === null || t.starved) return;
       t.starved = true;
       t.decayLeft = 0;
-      report.starved.push({ trackIndex, frame: p });
+      report.starved.push({ trackIndex, trackId: t.id, frame: p });
     });
     return count;
   }
@@ -488,7 +486,7 @@ export class SignedRateCore {
     }
   }
 
-  _trackFrame(t, ti, g, report) {
+  _trackFrame(t, trackIndex, g, report) {
     const v = this._v;
     this._miss = false;
     this._trackAt(t, this.cur, v);
@@ -498,13 +496,12 @@ export class SignedRateCore {
       this._trackAt(t, this.prev, pv);
       for (let c = 0; c < 2; c++) v[c] = pv[c] * (1 - g) + v[c] * g;
     }
-    const D = this.declickFrames;
-    const X = this.xfadeFrames;
+    const { declickFrames: D, xfadeFrames: X } = this;
     if (miss && !t.starved) {
       t.starved = true;
       t.decay.set(t.last);
       t.decayLeft = D;
-      report.starved.push({ trackIndex: ti, frame: this.cur.pos });
+      report.starved.push({ trackIndex, trackId: t.id, frame: this.cur.pos });
     } else if (!miss && t.starved) {
       t.starved = false;
       t.recoverLeft = Math.round(X - ((X - t.recoverLeft) * t.decayLeft) / D);
@@ -640,7 +637,7 @@ if (
     config: (m) => maybe(m.tickQuanta, posInt) && maybe(m.budgetBytes, posNum),
   };
   const APPLY = {
-    layout: (p, m) => p.layout(m.layout),
+    layout: (p, m) => p.layout(m.layout, m.seq),
     load: (p, m) => p.evicted(p.core.load(m.window)),
     gains: (p, m) => p.core.setGains(m.gains, m.master),
     bounds: (p, m) => {
@@ -666,6 +663,7 @@ if (
       const tq = o.tickQuanta;
       this.tickQuanta = posInt(tq) ? tq : CORE_DEFAULTS.tickQuanta;
       this.ackSeq = 0;
+      this.layoutSeq = 0;
       this.heldFrom = null;
       this.stopped = false;
       this.faulted = false;
@@ -708,8 +706,9 @@ if (
       this.tickDue = true;
     }
 
-    layout(layout) {
+    layout(layout, seq) {
       this.core.setLayout(layout);
+      this.layoutSeq = seq;
       this.acc = new Float32Array(this.core.quantumPeaks.length);
     }
 
@@ -732,11 +731,11 @@ if (
     }
 
     postTick(n) {
-      const { acked: ackSeq, core } = this;
+      const { acked: ackSeq, core, layoutSeq } = this;
       const peaks = this.acc.slice();
       const { state, position: frame, rate } = core;
       const ctxFrame = currentFrame + n;
-      const msg = { ackSeq, state, frame, rate, ctxFrame, peaks };
+      const msg = { ackSeq, layoutSeq, state, frame, rate, ctxFrame, peaks };
       this.port.postMessage({ type: "tick", ...msg }, [peaks.buffer]);
       this.acc.fill(0);
       this.quanta = 0;

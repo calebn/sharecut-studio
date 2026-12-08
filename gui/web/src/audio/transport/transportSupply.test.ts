@@ -414,7 +414,9 @@ describe("SignedRateCore bound holds, recovery and cubic support", () => {
     put(c, 1, 1010, dc(3990, 0.5));
     start(c, 500, 1);
     const run = render(c, 8 * Q);
-    expect(run.starved).toEqual([{ trackIndex: 0, frame: 1000 }]);
+    expect(run.starved).toEqual([
+      { trackIndex: 0, trackId: "t0", frame: 1000 },
+    ]);
     expect(maxStep(run.L)).toBeLessThan(0.02);
     expect(run.L[1023]).toBeCloseTo(0.5, 6);
   });

@@ -14,6 +14,7 @@ function tick(
   return {
     type: "tick",
     ackSeq,
+    layoutSeq: 0,
     state,
     frame,
     rate,

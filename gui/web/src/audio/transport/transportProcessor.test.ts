@@ -397,11 +397,50 @@ describe("transportProcessor worklet", () => {
     h.send({ type: "play", seq: 5, prime: false });
     for (let q = 0; q < 6; q++) h.step();
     expect(h.ofType("starved")).toEqual([
-      { type: "starved", ackSeq: 5, trackIndex: 0, frame: 500 },
+      { type: "starved", ackSeq: 5, trackIndex: 0, trackId: "a", frame: 500 },
     ]);
     expect(h.ofType("edge")).toEqual([
       { type: "edge", ackSeq: 5, side: "end", frame: 1000 },
     ]);
+  });
+
+  it("W2 pause ticks at once with its seq", () => {
+    const h = boot({ tickQuanta: 1000 });
+    h.send(layoutMsg(1, 2000));
+    h.send({
+      type: "load",
+      seq: 2,
+      window: { segmentId: 1, startFrame: 0, channels: [ramp(2000)] },
+    });
+    h.send({ type: "bounds", seq: 3, startFrame: 0, endFrame: 2000 });
+    h.send({ type: "play", seq: 4, prime: false });
+    h.step();
+    h.step();
+    const n = h.ofType("tick").length;
+    h.send({ type: "pause", seq: 5 });
+    h.step();
+    const ticks = h.ofType("tick");
+    expect(ticks).toHaveLength(n + 1);
+    expect(ticks[n]).toMatchObject({ state: "stopping", ackSeq: 5 });
+  });
+
+  it("LY2b an identical layout resend posts no second need", () => {
+    const h = boot();
+    h.send(layoutMsg(1, 10_000_000));
+    h.send(layoutMsg(2, 10_000_000));
+    expect(h.ofType("need")).toHaveLength(1);
+  });
+
+  it("P1 ticks carry the seq of the applied layout", () => {
+    const h = boot({ tickQuanta: 1000 });
+    h.send(layoutMsg(1, 4000));
+    h.send({ type: "seek", seq: 2, frame: 10 });
+    h.step();
+    expect(h.ofType("tick").at(-1)).toMatchObject({ layoutSeq: 1, ackSeq: 2 });
+    h.send(layoutMsg(3, 4000));
+    h.send({ type: "seek", seq: 4, frame: 20 });
+    h.step();
+    expect(h.ofType("tick").at(-1)).toMatchObject({ layoutSeq: 3, ackSeq: 4 });
   });
 
   it("posts evicted when a load exceeds the budget", () => {

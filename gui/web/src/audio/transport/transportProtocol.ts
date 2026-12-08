@@ -31,6 +31,10 @@ export interface TransportTrack {
   segments: Segment[];
 }
 
+export interface LayoutTrack extends TransportTrack {
+  gain?: number;
+}
+
 export interface TransportLayout {
   tracks: TransportTrack[];
 }
@@ -59,6 +63,7 @@ export interface EdgeInfo {
 
 export interface StarvedInfo {
   trackIndex: number;
+  trackId: string;
   frame: number;
 }
 
@@ -69,7 +74,7 @@ export interface RenderReport {
 }
 
 export type ToProcessor =
-  | { type: "layout"; seq: number; layout: TransportLayout }
+  | { type: "layout"; seq: number; layout: { tracks: LayoutTrack[] } }
   | { type: "load"; seq: number; window: PcmWindow }
   | { type: "gains"; seq: number; gains: number[]; master: number }
   | { type: "bounds"; seq: number; startFrame: number; endFrame: number }
@@ -83,6 +88,7 @@ export type ToProcessor =
 export type TickMsg = {
   type: "tick";
   ackSeq: number;
+  layoutSeq: number;
   state: CoreState;
   frame: number;
   rate: number;
@@ -99,6 +105,7 @@ export type StarvedMsg = {
   type: "starved";
   ackSeq: number;
   trackIndex: number;
+  trackId: string;
   frame: number;
 };
 export type EdgeMsg = {
@@ -180,6 +187,7 @@ export function isFromProcessor(x: unknown): x is FromProcessor {
     case "tick":
       return (
         num(m.ackSeq) &&
+        num(m.layoutSeq) &&
         typeof m.state === "string" &&
         STATES.includes(m.state) &&
         num(m.frame) &&
@@ -195,7 +203,12 @@ export function isFromProcessor(x: unknown): x is FromProcessor {
         m.ranges.every(isRange)
       );
     case "starved":
-      return num(m.ackSeq) && num(m.trackIndex) && num(m.frame);
+      return (
+        num(m.ackSeq) &&
+        num(m.trackIndex) &&
+        typeof m.trackId === "string" &&
+        num(m.frame)
+      );
     case "edge":
       return (
         num(m.ackSeq) &&

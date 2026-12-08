@@ -12,6 +12,7 @@ import {
   type NeedMsg,
   type StarvedMsg,
   TICK_QUANTA,
+  type TickMsg,
   type ToProcessor,
   TRANSPORT_PROCESSOR_NAME,
   type TransportLayout,
@@ -91,6 +92,10 @@ export class SignedRateTransport {
   private lastSec = 0;
   private requestedRate = 1;
   private trackIds: readonly string[] = [];
+  private gainById: Readonly<Record<string, number>> | null = null;
+  private layouts: { seq: number; ids: readonly string[] }[] = [
+    { seq: 0, ids: [] },
+  ];
 
   private constructor(
     ctx: BaseAudioContext,
@@ -155,12 +160,19 @@ export class SignedRateTransport {
     const ok = layout.tracks.every((t) => t.segments.every(isValidSegment));
     check(ok, "layout segment");
     if (this.inert) return;
-    const tracks = layout.tracks.map((t) => ({
-      id: t.id,
-      segments: t.segments.map((s) => ({ ...s, env: s.env.slice() })),
-    }));
-    this.trackIds = tracks.map((t) => t.id);
-    this.post({ type: "layout", seq: ++this.seq, layout: { tracks } });
+    const { gainById } = this;
+    const tracks = layout.tracks.map((t) => {
+      const segments = t.segments.map((s) => ({ ...s, env: s.env.slice() }));
+      if (gainById === null) return { id: t.id, segments };
+      const v = gainById[t.id];
+      return { id: t.id, segments, gain: Number.isFinite(v) ? v : 0 };
+    });
+    const ids = tracks.map((t) => t.id);
+    this.trackIds = ids;
+    const seq = ++this.seq;
+    this.layouts.push({ seq, ids });
+    if (this.layouts.length > 16) this.layouts.shift();
+    this.post({ type: "layout", seq, layout: { tracks } });
   }
 
   load(segmentId: number, startFrame: number, channels: Float32Array[]): void {
@@ -178,6 +190,7 @@ export class SignedRateTransport {
   setGains(byTrackId: Readonly<Record<string, number>>, master = 1): void {
     const gains = this.trackIds.map((id) => byTrackId[id] ?? 0);
     check([...gains, master].every(Number.isFinite), "gains");
+    this.gainById = { ...byTrackId };
     if (this.inert) return;
     this.post({ type: "gains", seq: ++this.seq, gains, master });
   }
@@ -264,12 +277,19 @@ export class SignedRateTransport {
     this.events.onError?.(new TransportUnavailableError(reason, { cause }));
   }
 
+  private meters(data: TickMsg): void {
+    const ls = this.layouts;
+    while (ls.length > 1 && ls[1]!.seq <= data.layoutSeq) ls.shift();
+    if (ls[0]!.seq > data.layoutSeq) return;
+    this.events.onMeters?.(data.peaks, ls[0]!.ids);
+  }
+
   private receive(data: unknown): void {
     if (this.inert || !isFromProcessor(data)) return;
     switch (data.type) {
       case "tick":
         this.clock.accept(data);
-        this.events.onMeters?.(data.peaks, this.trackIds);
+        this.meters(data);
         return;
       case "need":
         this.events.onNeed?.(data);

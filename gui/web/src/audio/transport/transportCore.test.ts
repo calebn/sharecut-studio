@@ -463,7 +463,7 @@ describe("SignedRateCore supply and starvation", () => {
     start(c, 1000, 1);
     const run = render(c, 1536);
     expect(c.position).toBe(2536);
-    expect(run.starved).toEqual([{ trackIndex: 0, frame: 2000 }]);
+    expect(run.starved).toMatchObject([{ trackIndex: 0, frame: 2000 }]);
     expectFill(run.L, 1064, 1536, 0);
     expect(run.L.some((v) => Number.isNaN(v))).toBe(false);
     put(c, 1, 2000, dcSignal(8000, 0.5));
@@ -492,7 +492,7 @@ describe("SignedRateCore supply and starvation", () => {
     const run = render(c, 1024);
     expectFill(run.L, 0, 500, 0.75);
     expectFill(run.L, 600, 1024, 0.25);
-    expect(run.starved).toEqual([{ trackIndex: 1, frame: 1000 }]);
+    expect(run.starved).toMatchObject([{ trackIndex: 1, frame: 1000 }]);
     expect(c.position).toBe(1524);
   });
 
@@ -525,7 +525,7 @@ describe("SignedRateCore supply and starvation", () => {
     expect(held.starved).toEqual([]);
     const run = render(c, 128);
     expect(c.state).toBe("playing");
-    expect(run.starved).toEqual([{ trackIndex: 0, frame: 1000 }]);
+    expect(run.starved).toMatchObject([{ trackIndex: 0, frame: 1000 }]);
     expect(c.position).toBe(1000 + (384 - 300));
     expect(render(c, 256).starved).toEqual([]);
   });
