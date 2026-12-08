@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useLayoutEffect, useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { expectNoA11yViolations } from "../test/a11y";
 import { barScene, EDIT_SELECTIONS, itemsOf } from "../test/actionBarFixtures";
@@ -1214,6 +1215,9 @@ describe("ActionBar item glyph", () => {
   });
 });
 
+const frame = () =>
+  new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+
 describe("ActionBar focus when the focused verb goes away", () => {
   const form = {
     dock: { form: "dock" } as const,
@@ -1235,13 +1239,14 @@ describe("ActionBar focus when the focused verb goes away", () => {
       keep.focus();
       expect(document.activeElement).toBe(keep);
       rerender(bar(["hear", "comment"]));
+      await frame();
       const group = screen.getByRole("group", { name: "Actions" });
       expect(group.contains(document.activeElement)).toBe(true);
       expect(document.activeElement).toBe(group);
     },
   );
 
-  it("never hands focus to a verb that changes the project", () => {
+  it("never hands focus to a verb that changes the project", async () => {
     const onVerb = vi.fn();
     const bar = (verbs: Parameters<typeof itemsOf>[0]) => (
       <ActionBar
@@ -1253,6 +1258,7 @@ describe("ActionBar focus when the focused verb goes away", () => {
     const { rerender } = render(bar(["keep", "split", "comment"]));
     screen.getByRole("button", { name: "Keep" }).focus();
     rerender(bar(["split", "comment"]));
+    await frame();
     expect(document.activeElement).toBe(
       screen.getByRole("group", { name: "Actions" }),
     );
@@ -1260,7 +1266,7 @@ describe("ActionBar focus when the focused verb goes away", () => {
     expect(onVerb).not.toHaveBeenCalled();
   });
 
-  it("keeps focus on the bar when the whole bar remounts after the verb is gone", () => {
+  it("keeps focus on the bar when the whole bar remounts after the verb is gone", async () => {
     const bar = (verbs: Parameters<typeof itemsOf>[0] | null) =>
       verbs ? (
         <ActionBar
@@ -1272,12 +1278,62 @@ describe("ActionBar focus when the focused verb goes away", () => {
     const { rerender } = render(bar(["keep", "split"]));
     screen.getByRole("button", { name: "Keep" }).focus();
     rerender(bar(["split"]));
+    await frame();
     rerender(bar(null));
     expect(document.activeElement).toBe(document.body);
     rerender(bar(["keep", "split"]));
+    await frame();
     expect(document.activeElement).toBe(
       screen.getByRole("group", { name: "Actions" }),
     );
+  });
+
+  it("leaves focus to a host that reclaims it in the same render", async () => {
+    function Host({ verbs }: { verbs: Parameters<typeof itemsOf>[0] }) {
+      const ref = useRef<HTMLDivElement>(null);
+      useLayoutEffect(() => {
+        const active = document.activeElement;
+        if (!active || active === document.body) ref.current?.focus();
+      });
+      return (
+        <div ref={ref} tabIndex={-1} data-testid="host">
+          <ActionBar
+            placement={{ form: "inline" }}
+            items={itemsOf(verbs)}
+            onVerb={vi.fn()}
+          />
+        </div>
+      );
+    }
+    const { rerender } = render(<Host verbs={["keep", "split"]} />);
+    screen.getByRole("button", { name: "Keep" }).focus();
+    rerender(<Host verbs={["split"]} />);
+    await frame();
+    expect(document.activeElement).toBe(screen.getByTestId("host"));
+  });
+
+  it("does not carry focus to a later bar when something else took it as the bar went", async () => {
+    const bar = (verbs: Parameters<typeof itemsOf>[0] | null) => (
+      <>
+        <button type="button">stage</button>
+        {verbs ? (
+          <ActionBar
+            placement={{ form: "inline" }}
+            items={itemsOf(verbs)}
+            onVerb={vi.fn()}
+          />
+        ) : null}
+      </>
+    );
+    const { rerender } = render(bar(["keep", "split"]));
+    screen.getByRole("button", { name: "Keep" }).focus();
+    rerender(bar(null));
+    const stage = screen.getByRole("button", { name: "stage" });
+    stage.focus();
+    await frame();
+    stage.blur();
+    rerender(bar(["keep", "split"]));
+    expect(document.activeElement).toBe(document.body);
   });
 
   it("does not take focus on a remount when focus moved elsewhere", () => {
@@ -1302,7 +1358,7 @@ describe("ActionBar focus when the focused verb goes away", () => {
     expect(document.activeElement).toBe(other);
   });
 
-  it("lands on the bar itself when the only verbs left are others", () => {
+  it("lands on the bar itself when the only verbs left are others", async () => {
     const bar = (verbs: Parameters<typeof itemsOf>[0]) => (
       <ActionBar
         placement={{ form: "inline" }}
@@ -1313,6 +1369,7 @@ describe("ActionBar focus when the focused verb goes away", () => {
     const { rerender } = render(bar(["hear", "keep"]));
     screen.getByRole("button", { name: "Keep" }).focus();
     rerender(bar(["hear"]));
+    await frame();
     expect(document.activeElement).toBe(
       screen.getByRole("group", { name: "Actions" }),
     );

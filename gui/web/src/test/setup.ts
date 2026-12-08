@@ -8,6 +8,7 @@ import { resetLoadingClockForTests } from "../stage/frame/loadingClock";
 import { resetHostReach } from "../state/hostReach";
 import { resetPublishKeyForTests } from "../state/publishKey";
 import { resetFeedbackRepeatForTests } from "../state/uiSlice";
+import { resetBarFocusCarryForTests } from "../system/useBarFocusRescue";
 import { resetWaveformQualityTierForTests } from "../waveform/qualityTier";
 import { resetQuestions } from "./ask";
 
@@ -64,6 +65,7 @@ afterEach(() => {
   // sees another's server clock offset or cached publish key.
   resetServerClock();
   resetPublishKeyForTests();
+  resetBarFocusCarryForTests();
   resetHostReach();
   resetLoadingClockForTests();
   resetQuestions();

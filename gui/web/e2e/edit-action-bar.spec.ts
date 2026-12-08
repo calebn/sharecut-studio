@@ -481,7 +481,12 @@ test.describe("Keep on words", () => {
       )
       .toBe("Selection actions");
     await page.keyboard.press("Enter");
-    await page.waitForTimeout(400);
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        ),
+    );
     expect(sent.map((command) => command.type)).toEqual(["RestoreAppliedEdit"]);
   });
 
@@ -1315,7 +1320,12 @@ test.describe("Keep on words at 320 px", () => {
       )
       .toBe("Edit actions");
     await page.keyboard.press("Enter");
-    await page.waitForTimeout(400);
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        ),
+    );
     expect(sent.map((command) => command.type)).toEqual(["RestoreAppliedEdit"]);
   });
 });
