@@ -368,7 +368,8 @@ user outcomes. Before pruning a browser case, name its remaining coverage owner.
 See [Browser test scope and runtime](../../docs/testing.md#browser-test-scope-and-runtime)
 for placement rules and the CI `playwright-reports-<name>` timing artifacts
 (`main-<i>of<n>`, `compat-chromium`, `compat-webkit`; ordinary PRs run
-only `main-smoke`; release-please PRs run the main and WebKit shards). Each suite's live project is shared, so Playwright requires one
+`main-smoke`, plus `compat-ui` (the compat reachability sweep) when they touch
+`src/system`, `src/stage*`, `src/styles` or `e2e*`; release-please PRs run the main and WebKit shards). Each suite's live project is shared, so Playwright requires one
 worker. CI splits the main suite into duration-balanced shards from
 [`e2e/shard-plan.json`](e2e/shard-plan.json)
 (`tests/test_e2e_shards.py` checks the plan) and, on the nightly schedule, runs the full

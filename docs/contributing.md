@@ -349,7 +349,7 @@ and decides:
 - A PR that touches only docs (`docs/`, `docs-site/`, `ux/`, `.agents/skills/`,
   `README.md`, `ROADMAP.md`, `AGENTS.md`) runs just the Python tests that read
   those paths, plus the docs-sync gate.
-- Ordinary PRs run the `main-smoke` browser job only; the WebKit compat shards run on release-please PRs, and promotion runs both engines.
+- Ordinary PRs run the `main-smoke` browser job, plus the chromium `compat-ui` reachability sweep when they touch `gui/web/src/system/`, `gui/web/src/stage*`, `gui/web/src/styles/` or `gui/web/e2e*`; the WebKit compat shards run on release-please PRs, and promotion runs both engines.
 
 `workflow_dispatch` runs everything, with the
 95% coverage floor and both compat engines, and the nightly promotion dispatches it. A push to `develop` runs only
