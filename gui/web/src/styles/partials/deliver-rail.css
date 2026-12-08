@@ -90,7 +90,6 @@
 }
 
 @container dv-stage (max-width: 50rem) {
-  /* Rows take their content's height; in a fixed-height grid auto rows would shrink and overlap. */
   .dv-wide {
     grid-template-columns: minmax(0, 1fr);
     grid-auto-rows: max-content;

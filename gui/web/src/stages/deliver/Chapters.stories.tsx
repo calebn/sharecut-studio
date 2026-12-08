@@ -159,7 +159,6 @@ export const AddRefused: Story = {
   ),
   play: async ({ canvasElement }) => {
     const view = within(canvasElement);
-    // Chromium puts a space before the row's visually hidden comma in its name.
     await userEvent.click(view.getByRole("button", { name: /^Chapters ?,/ }));
     await expect(
       view.getByRole("spinbutton", { name: "Time of After the hour" }),

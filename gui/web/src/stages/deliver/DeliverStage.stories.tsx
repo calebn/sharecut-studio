@@ -192,7 +192,6 @@ export const Exported: Story = {
       view.getByRole("button", { name: /^Reveal field-notes\.mp3/ }),
     );
     await expect(args.files?.onReveal).toHaveBeenCalledOnce();
-    // Chromium puts a space before the row's visually hidden comma in its name.
     await userEvent.click(
       view.getByRole("button", { name: /^Listen link ?,/ }),
     );

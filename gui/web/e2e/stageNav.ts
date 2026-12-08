@@ -307,10 +307,6 @@ export function deliverPage(page: Page): Locator {
   return page.getByRole("region", { name: "Deliver" });
 }
 
-/**
- * The rail's row control for one Deliver output, named "title, state line".
- * Chromium puts a space before the visually hidden comma.
- */
 export function deliverRow(page: Page, title: string): Locator {
   return page
     .getByRole("navigation", { name: "Deliver outputs" })
