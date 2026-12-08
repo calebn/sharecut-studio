@@ -1982,9 +1982,10 @@ test("System/Player A and B show words at 1280 px and 200% text, where the bar h
   page,
 }) => {
   const host = await tallBar(page, hostBar({}), 32, 1280);
+  // The 380 px phone bar it starts from already fits 5 or less, so wait for the words the 1280 px refit draws.
   await expect
-    .poll(() => host.evaluate((el) => Number(el.dataset.fit)))
-    .toBeLessThanOrEqual(5);
+    .poll(() => host.evaluate(readAb))
+    .toMatchObject({ names: ["Original", "Edited"], words: [true, true] });
   const row = await host.evaluate(readAb);
   expect(row.fit).toBeLessThanOrEqual(5);
   expect(row.names).toEqual(["Original", "Edited"]);
