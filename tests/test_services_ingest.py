@@ -28,6 +28,7 @@ from podcast_mcp.services.media.ingest import (
     write_alignment_report,
 )
 from podcast_mcp.util.binaries import FFmpegPair
+from podcast_mcp.util.coded_error import CodedValueError
 
 
 def _ingest_manifest(tmp_path: Path, sample_wav: Path) -> tuple[Path, IngestManifest]:
@@ -398,6 +399,24 @@ def test_apply_consolidated_extra_clips_sequential(minimal_project: Path, sample
     assert proj.meta.ingest_alignment is not None
     assert "Host" not in proj.meta.ingest_alignment
     assert all(":" in k for k in proj.meta.ingest_alignment)
+
+
+@pytest.mark.parametrize("empty", ["guest.wav", "ref.wav"])
+def test_suggest_alignment_refuses_a_speaker_with_no_audio(
+    tmp_path: Path, sample_wav: Path, empty: str
+) -> None:
+    """An empty or cut-off file has nothing to align: suggest names it rather than make up 0.0."""
+    audio_dir, manifest = _ingest_manifest(tmp_path, sample_wav)
+    (audio_dir / empty).write_bytes(sample_wav.read_bytes()[:20])
+    with (
+        patch(
+            "podcast_mcp.services.media.ingest.sweep_session_starts",
+            side_effect=AssertionError("scored a file with no audio"),
+        ),
+        pytest.raises(CodedValueError, match=empty) as err,
+    ):
+        suggest_alignment_for_manifest(manifest, audio_dir)
+    assert err.value.code == "ingest_source_has_no_audio"
 
 
 def test_suggest_alignment_for_manifest(tmp_path: Path, sample_wav: Path) -> None:
