@@ -93,7 +93,7 @@ def _render_side(
             ):
                 # The host report marks this lane unavailable for both visual and numeric
                 # evidence. It must not substitute stale stem or raw audio for a fresh render;
-                # the echo check reads fresh stems separately, as no one lane holds a bleed path.
+                # when stems are stale, the echo check falls back to rendered lanes that succeeded.
                 continue
         return cast(
             AuditionContextReport,
