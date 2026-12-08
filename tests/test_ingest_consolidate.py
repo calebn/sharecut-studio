@@ -371,6 +371,48 @@ def test_alignment_report_includes_correlation_peak(
     assert [call.kwargs["start_sec"] for call in vad_mock.call_args_list] == [0.0, 0.2]
 
 
+def test_alignment_report_checks_overlap_in_the_window_the_lag_came_from(
+    sample_wav: Path,
+    tmp_path: Path,
+) -> None:
+    """A late joiner's lag comes from a later window; the overlap check reads that one."""
+    audio_dir, manifest = _two_speaker_manifest(tmp_path, sample_wav)
+    audio_align = AlignmentResult(
+        reference=audio_dir / "ref.wav",
+        source=audio_dir / "guest.wav",
+        offset_sec=0.2,
+        correlation_peak=0.12,
+        peak_z=15.0,
+        live_sec=90.0,
+        window_shift_sec=180.0,
+    )
+    with (
+        patch(
+            "podcast_mcp.ingest.consolidate.cross_speaker_offsets",
+            return_value={"Guest": audio_align},
+        ),
+        patch(
+            "podcast_mcp.ingest.consolidate.vad_speech_intervals",
+            return_value=[(0.0, 1.0)],
+        ) as vad_mock,
+        patch(
+            "podcast_mcp.ingest.consolidate.simultaneous_speech_sec",
+            return_value=5.0,
+        ),
+    ):
+        rows = alignment_report(
+            manifest,
+            audio_dir,
+            analysis_start_sec=0.0,
+            analysis_duration_sec=1.5,
+            align_mode="audio",
+        )
+    guest_row = next(r for r in rows if r["speaker"] == "Guest")
+    assert guest_row["correlation_window_shift_sec"] == 180.0
+    # reference at the requested start, then the guest and the reference 180 s later
+    assert [call.kwargs["start_sec"] for call in vad_mock.call_args_list] == [0.0, 180.2, 180.0]
+
+
 def test_alignment_report_skips_empty_source_groups(
     sample_wav: Path,
     tmp_path: Path,

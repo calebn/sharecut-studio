@@ -203,6 +203,51 @@ def test_cross_speaker_confirmed_needs_a_finite_score_over_the_bar_with_enough_l
     assert not align.cross_speaker_confirmed(scored(50.0, None))
 
 
+def _late_joiner(tmp_path: Path, *live: tuple[int, int, float]) -> tuple[Path, Path]:
+    """A 420 s host and a guest mic that is digital silence outside the ``live`` spans
+    (start s, end s, lag s), where it carries its own noise and the host's bleed at -20 dB
+    that many seconds late."""
+    sr = 8000
+    rng = np.random.default_rng(6)
+    host = rng.standard_normal(420 * sr) * 0.02
+    own = rng.standard_normal(host.size) * 0.02
+    guest = np.zeros(host.size)
+    for start, end, lag in live:
+        leak = np.concatenate([np.zeros(round(lag * sr)), host])[: host.size] * 0.1
+        on = slice(start * sr, end * sr)
+        guest[on] = own[on] + leak[on]
+    ref, other = tmp_path / "host.wav", tmp_path / "guest.wav"
+    _noise_wav(ref, host)
+    _noise_wav(other, guest)
+    return ref, other
+
+
+def test_cross_speaker_offsets_finds_a_speaker_silent_until_180_s(tmp_path: Path) -> None:
+    """The 60 to 150 s window holds none of the guest; later windows that agree find them."""
+    ref, other = _late_joiner(tmp_path, (180, 420, 1.25))
+    results = cross_speaker_offsets([("Host", [ref]), ("Guest", [other])], analysis_start_sec=60.0)
+    guest = results["Guest"]
+    assert guest.offset_sec == pytest.approx(1.25, abs=0.002)
+    assert guest.window_shift_sec in (180.0, 270.0)
+    assert align.cross_speaker_confirmed(guest)
+
+
+def test_cross_speaker_offsets_rejects_later_windows_that_disagree(tmp_path: Path) -> None:
+    """Two later windows confirm lags 150 ms apart: neither is used."""
+    ref, other = _late_joiner(tmp_path, (160, 240, 1.25), (240, 330, 1.4))
+    results = cross_speaker_offsets([("Host", [ref]), ("Guest", [other])], analysis_start_sec=60.0)
+    assert results["Guest"].offset_sec == 0.0
+
+
+def test_cross_speaker_offsets_wants_two_later_windows_to_agree(tmp_path: Path) -> None:
+    """Only the 150 to 240 s window holds enough of the guest: one later window is not enough."""
+    ref, other = _late_joiner(tmp_path, (160, 250, 1.25))
+    results = cross_speaker_offsets([("Host", [ref]), ("Guest", [other])], analysis_start_sec=60.0)
+    guest = results["Guest"]
+    assert guest.offset_sec == 0.0
+    assert not align.cross_speaker_confirmed(guest)
+
+
 def _gated(rng: np.random.Generator, x: np.ndarray, sample_rate: int = 8000) -> np.ndarray:
     """Zero about two thirds of ``x`` in 0.5 to 3 s runs, as a gated mic leaves it."""
     out = x.copy()
