@@ -334,7 +334,7 @@ old build before the layout fix. Eight beta-story coverage-policy tests pass.
     minimum body" includes the Prepare floor.
 
   Home-screen hint: the card reads "For full screen, tap Share, then Add to Home
-  Screen." (`stages/home/HomeView.tsx`), where spec-review-deliver.md line 152
+  Screen." (`stages/home/HomeView.tsx`), where spec-review-deliver.md BAN-HOME-SCREEN-HINT (Spec)
   says "Add to Home Screen for full screen." Its close control is an X icon
   (`CloseButton` in `system/Card.tsx`) named "Dismiss: Add to Home Screen
   hint", which is what design-system 4.8a asks for a hint, so only the wording
@@ -343,11 +343,10 @@ old build before the layout fix. Eight beta-story coverage-policy tests pass.
   follow-up: the SCR-GUEST-MOBILE row
   (inventory.md line 219) still describes the retired Listen and More shell;
   INT-PLAY and INT-SCRUB (inventory.md lines 282 and 284) still cite the retired
-  SCR-PHONE-LISTEN; design-system.md lines 140 and 174 still name
-  the retired SCR-PHONE-LISTEN and INS-PEEK as users of the Player and the Action
-  bar; the heading at spec-edit.md line 621 still says "peek";
+  SCR-PHONE-LISTEN; design-system.md, the Player and Action bar entries' Used lines, still name
+  the retired SCR-PHONE-LISTEN and INS-PEEK; the heading at spec-edit.md line 621 still says "peek";
   ux/pages/brief.md line 123 still lists Listen / Timeline / Text / More; the
-  BAN-HOME-SCREEN-HINT Today line in spec-review-deliver.md (line 150) still
+  BAN-HOME-SCREEN-HINT (Today) line in spec-review-deliver.md still
   describes a banner inside the More hub, and the Home-screen hint row in
   spec-edit.md (line 804) still says the Project menu.
 

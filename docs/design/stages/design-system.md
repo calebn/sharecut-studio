@@ -38,14 +38,16 @@ The rules behind every decision below:
 ### 1.3 Switching
 
 - **Desktop and tablet:** the Stage bar is a segmented control centered in the App header (it sits to the right of centre only when the header is too tight to keep the project name readable). Click a stage or press Mod+1 to Mod+5. Clicking the active stage scrolls it to the playhead.
-- **Phone:** the Stage bar is the bottom tab bar (56 px plus the safe area). The phone does not swap it for a toolbar: free switching beats the Photos-style toolbar swap. On a host or Editor phone, the header's Stage menu replaces it on a short frame (spec-edit.md, SCR-PHONE-TIMELINE). Links with one stage and Record guests have no tab bar. The menu lists the same stages in the same order, with the same role gate and badges. Tapping the active Deliver tab returns to its list of outputs.
-- **Shell history (phone) (NEW).** A new hook, `stage/frame/useShellHistory`, lets the system back gesture close an in-stage page. Today the app has no history entries of its own, and only the desktop helpers call `replaceState`. The contract:
+- **Phone:** the Stage bar is the bottom tab bar (56 px plus the safe area). The phone does not swap it for a toolbar: free switching (Caleb 22:25Z) beats the Photos-style toolbar swap. On a host or Editor phone, the header's Stage menu replaces it on a short frame (spec-edit.md, SCR-PHONE-TIMELINE). Links with one stage and Record guests have no tab bar. The menu lists the same stages in the same order, with the same role gate and badges. Tapping the active Deliver tab returns to its list of outputs (NEW; other tabs keep scroll-to-playhead).
+- **Shell history (list-to-page layout) (NEW).** A new hook, `stage/frame/useShellHistory`, lets the system back gesture close an in-stage page. Today the app has no history entries of its own, and only the desktop helpers call `replaceState`. The contract:
   - Opening an in-stage page pushes one entry with `history.state = {sharecut:"deliver-page", output, from}`. The URL does not change, and never holds a project path, a token or a hash.
   - A popstate that carries the marker does exactly what the visible back control does.
   - If an open Sheet, popover or clip trim has its own dismissal (4.8a), back closes that first.
   - Every other exit consumes the entry with `history.back()` and ignores the popstate that follows: the on-screen back, tapping the active tab, a stage or project switch, and close. There are no orphan entries.
   - Back is never intercepted at the list, so nothing traps. The stack is at most two deep (the feed, then Chapters through "Edit chapters").
-  - Desktop bench switches never touch history.
+  - History follows the layout, not the device. Any frame in the list-to-page layout (container under 50rem, or `data-frame-short`) pushes page entries and uses the back label. Wide layouts use benches and the chip, and never touch history. If the layout switches to wide while a page is open, the page becomes the open bench and its entry is consumed.
+  - An exit caused by the popstate itself never calls `history.back()`; the entry is already gone. So system back on "‹ Edit" switches to Edit once.
+  - The back label names the origin: "‹ Deliver", or "‹ Edit" after a deep link from Edit. A cold deep link (no origin stage) is labelled "‹ Deliver" and returns to the list. The second-level page (feed, then Chapters) is labelled "‹ Show notes and feed", the same as the desktop chip.
   - The existing `replaceState` callers must keep `history.state`.
   - The native iPhone shell routes the edge swipe to `history.back()`.
 - **Deep links between stages** (each lands with the object selected):
@@ -74,7 +76,7 @@ The rules behind every decision below:
 | Playhead | One per window, shared by every stage. Switching never moves it. Record has no playback, but the position is kept |
 | Selection | One selection model. The selected object travels: a suggestion selected in Review is selected in Edit, and a comment opened in Edit is the current item in Review. A selection the target stage can't show (a clip, in Deliver) is kept, not shown, and comes back when you return |
 | Player bar | On every stage except Record. In Record, the Record dock takes its place (no playback while people are on mics). Takes are heard from the Takes rows |
-| Undo history | One stack for the project across all stages. Undo in Deliver can undo a cut made in Edit, and the toast says what it undid. Removing a Deliver chapter is a history step too (NEW; today it restores locally) |
+| Undo history | One stack for the project across all stages. Undo in Deliver can undo a cut made in Edit, and the toast says what it undid. Removing a Deliver chapter is a history step too (NEW; today it restores locally). Update link on a listen link is not in it: it is a session-level undo, like Stop sharing (SCR-DELIVER) |
 | Live take | Keeps recording on any stage. The Record badge shows the clock |
 | Zoom and scroll | Kept per stage |
 | Drafts | Composer drafts are kept per anchor. A Fix text field in progress commits when you leave |
@@ -475,7 +477,7 @@ Storybook. Shared elements live under `System/<Element>`. Stage compositions liv
 - Placement: desktop bottom-right of the stage content; phone directly above the Player bar.
 - It is secondary weight until the stage's own work is done, then it becomes the primary, unless the stage already has its own primary (Deliver's Export).
 - It appears in Record (after save), Prepare and Review (empty). It never appears in Deliver, where a Readiness Fix button does the job, or in Edit, where the Review badge does that job and the corner is the zoom cluster.
-- Used: SCR-PREPARE, SCR-REVIEW, SCR-DELIVER, the Session group footer.
+- Used: SCR-PREPARE, SCR-REVIEW, the Session group footer.
 - Story: `System/StageHandoff`.
 
 ### Edit-local (not shared, listed so nobody re-invents them)
@@ -533,7 +535,7 @@ Decision (owner): `SystemIcon` stroke 2.1. Lucide draws on a 24 grid, so the 1.7
 | Stop take | `square` | none (hold R stops a live take) | Tap | Record dock (host, paused take) |
 | Invite | `user-plus` | none (Commands and shortcuts) | Tap | App header (every stage), empty Person tile, Deliver |
 | Copy link | `copy` (phone: share sheet) | none | Tap | Link row |
-| Export | `download` | Mod+E (with one range selected: exports that range in place; with nothing selected: exports the deliverables from anywhere in Deliver) | Tap | Deliver primary, Action bar on a range |
+| Export | `download` | Mod+E (with one range selected: exports that range in place; otherwise: opens Deliver if needed and exports what its Range row says) | Tap | Deliver primary, Action bar on a range |
 | Import | `file-plus` | Mod+I; drop files anywhere | Tap Start tile | Start tiles, Prepare, Edit "+" |
 | Undo / Redo | `undo-2` / `redo-2` | Mod+Z / Mod+Shift+Z | Two-finger tap / three-finger swipe; long-press Undo = History | App header, every toast |
 | Add chapter | `flag` | Shift+C (in Deliver it also opens the Chapters bench) | Double-tap the marker lane | Playhead menu, phone dock, Deliver Chapters bench |
@@ -575,9 +577,9 @@ Keys that browsers reserve are never used: Mod+N, Mod+T, Mod+W, Mod+R, Mod+D. F6
 | Player bar / Record dock | Bottom, 56 / 80 | 56 / 80, above the tab bar (at the bottom on a short frame) |
 | Stage bar | Header center | Bottom tab bar, 56 + safe area; the header's Stage menu on a short frame |
 
-Phone bottom chrome is at most 176 px plus the safe area (dock 64, Player 56, tabs 56), and the on-screen keyboard hides all three. Deliver's two-slot dock replaces the Action bar dock (Deliver has none) within the 176 px budget. A short frame draws neither the dock nor the tabs and keeps the Player as one 2.75 rem row (44 px at default text), and on Edit draws no Edit sub-bar (spec-edit.md, SCR-PHONE-TIMELINE). Record guests have no tab bar.
+Phone bottom chrome is at most 176 px plus the safe area (dock 64, Player 56, tabs 56), and the on-screen keyboard hides all three. Deliver's dock (one or two slots) replaces the Action bar dock (Deliver has none) within the 176 px budget. A short frame draws neither the dock nor the tabs, except Deliver's one-row Export dock (SCR-DELIVER), and keeps the Player as one 2.75 rem row (44 px at default text), and on Edit draws no Edit sub-bar (spec-edit.md, SCR-PHONE-TIMELINE). Record guests have no tab bar.
 
-**R-short: Deliver floor (NEW).** The Player is never hidden, on Deliver or on any stage. Deliver has its own body floor `--deliver-list-min` (20rem) in `useShortFrame`, beside `--prepare-list-min`, and the Deliver dock counts as chrome in the measurement. On a short frame Deliver folds like every stage: the tabs become the Stage menu and the Player becomes one 2.75 rem row.
+**R-short: Deliver floor (NEW).** The Player is never hidden, on Deliver or on any stage. Deliver has its own body floor `--deliver-list-min` (20rem) in `useShortFrame`, beside `--prepare-list-min`, in both orientations (Prepare's floor is portrait only), and the Deliver dock counts as chrome in the measurement. On a short frame Deliver folds like every stage: the tabs become the Stage menu and the Player becomes one 2.75 rem row.
 
 The Script measure caps at 68 characters in Script focus (Shift+T). Side by side at 400 px it holds about 44 characters. spec-edit claimed 68 at 400 px, which is not possible at 16 px type, so the claim is dropped.
 
@@ -587,7 +589,7 @@ A 4 px grid. Use 4, 8, 12, 16, 24, 32, 48 only.
 - 8 inside a cluster (icon buttons in one group).
 - 16 between groups, and the phone side gutter.
 - 24 between sections, and the desktop gutter.
-- 48 above page titles on Home and Deliver.
+- 48 above page titles on Home.
 - Content max widths: 1040 (Home), 65rem (Deliver), 760 (Decision card, guest center column).
 
 ### 4.3 Sheet detents (phone)
@@ -705,7 +707,7 @@ Every place the specs disagreed or collided with each other or with themselves. 
 | K9 | R: D has reply, R has record start, D has Home ⌘R | R is Record everywhere. Reply is C | Recording is the higher-consequence verb and owns its letter |
 | K10 | ⌘⇧C copy listen link (D) | Dropped (Commands and shortcuts only) | Shift+C is Add chapter. The action is rare |
 | K11 | ⌘N new, ⌘O open (E); ⌘N import, ⌘R record, ⌘O open other, ⌘⇧O Home (D) | Mod+O goes to Home from anywhere (and on Home it opens Open other…). Mod+I imports. R records on Home. Enter opens the focused card. No Mod+N | Browsers reserve Mod+N and Mod+R. Mod+I is already Import in D's Prepare |
-| K12 | Mod+Shift+E (E) versus ⌘E (D) for export | Mod+E | One key. With one range selected it exports that range in place (a selection that is not exactly one range is refused with a reason); with nothing selected it exports the deliverables, from anywhere in Deliver |
+| K12 | Mod+Shift+E (E) versus ⌘E (D) for export | Mod+E | One key. With one range selected it exports that range in place (a selection that is not exactly one range is refused with a reason); otherwise it opens Deliver if needed and exports what its Range row says |
 | K13 | ? as Help on Home (D) versus the palette (E) | ? opens Commands and shortcuts, which holds a Help group | One discovery surface |
 | K14 | G R chords (R) | Dropped | No other spec uses chords |
 | K15 | Mod+B force mix refresh (E) | Commands and shortcuts only | The mix refreshes on its own |

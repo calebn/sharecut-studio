@@ -748,7 +748,7 @@ The host-only Restore action has no default shortcut or Commands and shortcuts e
 
 ## Export an editable DAW session from Deliver
 
-On a Linux or macOS host, open **Deliver → Episode file → Editable DAW session**. Choose a
+On a Linux or macOS host, open **Deliver**, then **Editable DAW session** (in the spec it moves under **Episode file**). Choose a
 **DAW format**, then **Export DAW session**. Each export reads the saved episode
 and creates a new ZIP. Download it in a browser or use **Reveal** in the desktop
 app. Extract the ZIP before opening the session. Keep the WAV media folder

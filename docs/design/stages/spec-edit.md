@@ -191,7 +191,7 @@ Rules. Cut always removes audio and is drawn as struck text plus a hatched wavef
 | New project…, Open project… | Project menu (title dropdown): "Recent" list (5) + "Open…" + "New project"; Mod+N, Mod+O | Project switching is project-level |
 | Bounce… | Range action bar ⋯ "Export selection…"; Deliver | Bounce is always of a selection |
 | Export deliverables… | Deliver stage (Mod+5; Mod+E exports, or with one range selected exports that range in place; a selection that is not exactly one range is refused with a reason) | Stage C |
-| Share… | Header invite button (person-plus) for review links; Deliver "Share for review" card | Inviting happens mid-edit too |
+| Share… | Header invite button (person-plus) for review links; the Deliver Listen link bench's Link row | Inviting happens mid-edit too |
 | Record room… | Record stage (Mod+2) | Stage C |
 | Connect agent… | Project menu "Connect agent" | Rare, project-level |
 | Import audio…, New track | Prepare; in Edit, the "+" under the last track header (Import audio / Empty track / Record a take); drop anywhere | Next to the tracks it creates |
@@ -238,7 +238,7 @@ Rules. Cut always removes audio and is drawn as struck text plus a hatched wavef
 - **Spec:**
   - Header right: up to 3 avatars, 24 px, each with a 2 px ring in that person's presence color; an avatar for someone in a different stage shows that stage's 10 px icon at its corner. "+N" overflow chip.
   - Click an avatar: popover 260 px with name, role, where they are ("Review · 23:14"), buttons Follow (eye icon) and Go to (arrow icon, jumps your playhead and stage to theirs once, no follow). Following shows the BAN-FOLLOW bar (spec owned elsewhere) and a ring of their color around the play button.
-  - Invite button (person-plus): popover 320 px: role segmented (Can listen / Can comment / Can edit, icons ear, bubble, pencil), "Copy link" primary button, list of people with this link. Same component as Deliver's share card.
+  - Invite button (person-plus): popover 320 px: role segmented (Can listen / Can comment / Can edit, icons ear, bubble, pencil), "Copy link" primary button, list of people with this link. Same component as the Deliver Listen link bench's Link row.
   - Phone: one avatar max in the header plus the count; tap opens the same content as a sheet. A header 20 rem wide or narrower shows no avatar; the people are rows in its menu (SCR-PHONE-TIMELINE).
 - **Shared elements used:** Person tile (24 px avatar form), NEW: Invite popover (shared with Deliver).
 - **Story to build:** `Shell/People` stories `Solo`, `TwoPeople`, `Overflow`, `PersonPopover`, `InvitePopover`, `Phone`.
@@ -670,6 +670,7 @@ Rules. Cut always removes audio and is drawn as struck text plus a hatched wavef
 - **Today:** INS-CHAPTER--desktop-light.png. Interaction cost: Title field and Time field with Apply.
 - **Fate:** restyle; editing is direct on the marker.
 - **Spec:** select chapter: action bar Hear (from here), Fix text (rename inline on the marker), Remove. Inspect: Title field, Time Scrub field. Dragging the flag moves it.
+  - **Spec (NEW):** "Open in Deliver" opens `deliver/chapters/<id>` (host and Editor).
 - **Story to build:** `Edit/InspectorSheet` story `Chapter`.
 
 ### INS-SOCIAL · Social clip
@@ -986,7 +987,7 @@ Existing vocabulary used: Stage bar (spec'd here), Transport (as Player bar), Ob
 
 **NEW: Drop overlay.** Full-window overlay while dragging files: "New tracks" or "Add to <name>'s track". Reused in Prepare.
 
-**NEW: Invite popover.** Role segmented (listen, comment, edit) + Copy link + who has it. Same component as Deliver's share card.
+**NEW: Invite popover.** Role segmented (listen, comment, edit) + Copy link + who has it. Same component as the Deliver Listen link bench's Link row.
 
 **NEW: Coach tip.** One-line hint anchored to an element, shown once at the first moment it is needed, dismissed by any action. Replaces permanent help text and the Gestures dialog.
 
