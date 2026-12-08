@@ -261,6 +261,23 @@ export const TOAST_COPY = {
   "script.textFixed": (text: string) => `Text fixed: ${text}`,
   "segment.updateQueued": "Update queued. Wait for it to save.",
   "segment.updated": (name: string) => `Updated the selected ${name} clip.`,
+  "share.earlierFailed": (message: string) =>
+    `The earlier ${message.charAt(0).toLowerCase()}${message.slice(1)}`,
+  "share.linkDone": (name: string, verb: string, copied: string) =>
+    `${name} ${verb} ${copied}`,
+  "share.linkNotCopied": (name: string, verb: string) =>
+    `${name} ${verb} but not copied`,
+  "share.linkNotDone": (name: string, verb: string) =>
+    `${name} was not ${verb}`,
+  "share.linkPlain": (name: string, verb: string) => `${name} ${verb}`,
+  "share.noteSuffix": (onDeliver: boolean) =>
+    onDeliver
+      ? "See the note on Deliver."
+      : "Open Invite to read a note about it.",
+  "share.notDoneDetail": (notDone: string, detail: string) =>
+    `${notDone}. ${detail}`,
+  "share.openInvite": "Open Invite",
+  "share.recordLinksNotCreated": "Record links were not created",
   "speaker.movedRange": (label: string) =>
     `Moved the range to ${label}. Use Undo to restore it.`,
   "timeline.chooseTrack": "Choose at least one track",

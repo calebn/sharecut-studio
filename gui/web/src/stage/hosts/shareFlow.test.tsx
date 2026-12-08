@@ -1,6 +1,8 @@
 import { act, render, waitFor } from "@testing-library/react";
 import { StrictMode, useLayoutEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FeaturesContext } from "../../extensions/FeaturesContext";
+import { FEATURE_SHARE_UI_MENU } from "../../extensions/features";
 import {
   CREATE_HELD_LIVE,
   CREATE_HELD_OPEN_RECORD,
@@ -817,7 +819,7 @@ describe("creating a link", () => {
     await waitFor(() => expect(flow.rows).toEqual([liveRow]));
   });
 
-  it("ignores a create completion after Deliver is left", async () => {
+  it("only announces, without listing, a create completion after Deliver is left", async () => {
     const minted = deferred<HostShareRow>();
     createHostShare.mockReturnValue(minted.promise);
     mount();
@@ -827,7 +829,7 @@ describe("creating a link", () => {
       minted.resolve(liveRow);
       await minted.promise;
     });
-    expect(announcement()).toBe("");
+    expect(announcement()).toBe("Review link created but not copied");
     expect(listHostShares).not.toHaveBeenCalled();
     expect(flow.busy).toBe(false);
   });
@@ -1112,7 +1114,7 @@ describe("where the links are on show", () => {
     expect(flow.copiedKey).toBeNull();
   });
 
-  it("drops a result that arrives after the sheet closed on another stage", async () => {
+  it("keeps a result that arrives after the sheet closed on another stage out of the visit", async () => {
     const minted = deferred<HostShareRow>();
     createHostShare.mockReturnValue(minted.promise);
     mount();
@@ -1122,7 +1124,8 @@ describe("where the links are on show", () => {
     act(() => useDawStore.getState().setOpenSheet(null));
     await act(async () => minted.resolve(liveRow));
     expect(flow.copiedKey).toBeNull();
-    expect(announcement()).toBe("");
+    expect(flow.status).toBeNull();
+    expect(announcement()).toBe("Review link created but not copied");
   });
 });
 
@@ -2419,7 +2422,7 @@ describe("record rooms", () => {
     expect(listHostShares).not.toHaveBeenCalled();
   });
 
-  it("ignores a replacement clipboard completion after Deliver is left and shown again", async () => {
+  it("reports a replacement clipboard completion after Deliver is left and shown again without marking Copied", async () => {
     const replacement = { ...guestRow, token: "replacement-guest-token" };
     const clipboard = deferred<void>();
     const writeText = vi.fn(() => clipboard.promise);
@@ -2435,7 +2438,7 @@ describe("record rooms", () => {
       await clipboard.promise;
     });
     expect(flow.copiedKey).toBeNull();
-    expect(announcement()).not.toContain("replaced and copied");
+    expect(announcement()).toBe("Guest link replaced and copied");
   });
 });
 
@@ -3290,5 +3293,745 @@ describe("End room gate and the Record stage", () => {
     await waitFor(() => expect(toast()?.reverse).not.toBeNull());
     expect(forgetRoom).not.toHaveBeenCalled();
     expect(recheck).not.toHaveBeenCalled();
+  });
+});
+
+describe("a link finishing after the Invite sheet closed", () => {
+  class FakeItem {
+    readonly items: Record<string, Promise<Blob>>;
+    constructor(items: Record<string, Promise<Blob>>) {
+      this.items = items;
+    }
+  }
+
+  const minted = {
+    listen: {
+      start: () => flow.create(LISTEN_CHOICES),
+      api: createHostShare,
+      value: liveRow,
+      name: "Listen link",
+      saved: "Listen link created and copied",
+      notCopied: "Listen link created but not copied",
+      notMade: "Listen link was not created. Nope.",
+    },
+    review: {
+      start: () => flow.create(),
+      api: createHostShare,
+      value: liveRow,
+      name: "Review link",
+      saved: "Review link created and copied",
+      notCopied: "Review link created but not copied",
+      notMade: "Review link was not created. Nope.",
+    },
+    record: {
+      start: () => flow.createRecord(),
+      api: createHostRecordRoom,
+      value: {
+        session_id: "sess1",
+        guest: guestRow,
+        producer: producerRow,
+        linksStale: false,
+      },
+      name: "Record links",
+      saved: "Record links created and guest link copied",
+      notCopied: "Record links created but not copied",
+      notMade: "Record links were not created. Nope.",
+    },
+    replace: {
+      start: () => flow.replaceInvite(guestRow.token),
+      api: replaceHostRecordInvite,
+      value: {
+        ...guestRow,
+        token: "replacement-guest-token",
+        url: "http://127.0.0.1:8765/rec/replacement-guest-token",
+      },
+      name: "Guest link",
+      saved: "Guest link replaced and copied",
+      notCopied: "Guest link replaced but not copied",
+      notMade: "Record invite was not replaced. Nope.",
+    },
+  };
+  const CASES = Object.entries(minted);
+
+  const mountWithShares = () =>
+    render(
+      <FeaturesContext.Provider
+        value={{
+          ready: true,
+          manifest: { api_version: 1, features: [FEATURE_SHARE_UI_MENU] },
+        }}
+      >
+        <ShareFlowProvider>
+          <Probe />
+        </ShareFlowProvider>
+      </FeaturesContext.Provider>,
+    );
+
+  const openInvite = () =>
+    act(() => useDawStore.setState({ stage: "edit", openSheet: "invite" }));
+  const closeInvite = () =>
+    act(() => useDawStore.setState({ openSheet: null }));
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown) => unhandled.push(reason);
+
+  const idleRoom = () =>
+    recordSnapshot({
+      session_id: "sess1",
+      state: "lobby",
+      take_index: -1,
+      participants: [
+        recordParticipant({ participant_id: "p_host", role: "host" }),
+      ],
+      unlanded_takes: 0,
+      unlanded_saving: 0,
+      unlanded_stalled: 0,
+    });
+
+  beforeEach(() => {
+    loadHostRecordState.mockResolvedValue(idleRoom());
+    unhandled.length = 0;
+    process.on("unhandledRejection", onUnhandled);
+    vi.stubGlobal("ClipboardItem", FakeItem);
+  });
+
+  afterEach(() => {
+    process.off("unhandledRejection", onUnhandled);
+  });
+
+  async function flush() {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  }
+
+  function writes(settle: (item: FakeItem) => Promise<void>) {
+    const written: string[] = [];
+    const write = vi.fn(async ([item]: FakeItem[]) => {
+      if (!item) return;
+      await settle(item);
+      written.push(await (await recordAt(item.items, "text/plain")).text());
+    });
+    setClipboard({ write, writeText: vi.fn() });
+    return { write, written };
+  }
+
+  describe.each(CASES)("%s", (_n, c) => {
+    it("writes nothing, says it was not copied, and offers Open Invite", async () => {
+      const { written } = writes(async (item) => {
+        await recordAt(item.items, "text/plain");
+      });
+      const mint = deferred<unknown>();
+      c.api.mockReturnValue(mint.promise);
+      listHostShares.mockResolvedValue(listed([liveRow, guestRow]));
+      mountWithShares();
+      openInvite();
+      act(() => c.start());
+      await waitFor(() => expect(c.api).toHaveBeenCalled());
+      closeInvite();
+      await act(async () => mint.resolve(c.value));
+      await flush();
+      expect(written).toEqual([]);
+      expect(announcement()).toBe(c.notCopied);
+      expect(toast()?.message).toBe(c.notCopied);
+      expect(toast()?.action?.label).toBe("Open Invite");
+      expect(announcement()).not.toMatch(/and (guest link )?copied/);
+      const before = listHostShares.mock.calls.length;
+      act(() => void toast()?.action?.run());
+      expect(useDawStore.getState().openSheet).toBe("invite");
+      await waitFor(() =>
+        expect(listHostShares.mock.calls.length).toBeGreaterThan(before),
+      );
+      expect(unhandled).toEqual([]);
+    });
+
+    it("leaves no page error when the browser refuses the write at once", async () => {
+      const write = vi.fn(() => Promise.reject(new Error("NotAllowedError")));
+      setClipboard({ write, writeText: vi.fn() });
+      const mint = deferred<unknown>();
+      c.api.mockReturnValue(mint.promise);
+      mount();
+      openInvite();
+      act(() => c.start());
+      await waitFor(() => expect(c.api).toHaveBeenCalled());
+      closeInvite();
+      await act(async () => mint.resolve(c.value));
+      await flush();
+      expect(announcement()).toBe(c.notCopied);
+      expect(toast()?.action?.label).toBe("Open Invite");
+      expect(unhandled).toEqual([]);
+    });
+
+    it("says why when the mint fails after the sheet closed", async () => {
+      writes(async (item) => {
+        await recordAt(item.items, "text/plain");
+      });
+      const mint = deferred<unknown>();
+      c.api.mockReturnValue(mint.promise);
+      mount();
+      openInvite();
+      act(() => c.start());
+      await waitFor(() => expect(c.api).toHaveBeenCalled());
+      closeInvite();
+      await act(async () => mint.reject(new Error("Nope")));
+      await flush();
+      expect(announcement()).toBe(c.notMade);
+      expect(toast()?.tone).toBe("error");
+      expect(toast()?.action?.label).toBe("Open Invite");
+      expect(unhandled).toEqual([]);
+    });
+
+    it("stays silent when the project changed meanwhile", async () => {
+      writes(async (item) => {
+        await recordAt(item.items, "text/plain");
+      });
+      const mint = deferred<unknown>();
+      c.api.mockReturnValue(mint.promise);
+      mount();
+      openInvite();
+      act(() => c.start());
+      await waitFor(() => expect(c.api).toHaveBeenCalled());
+      closeInvite();
+      act(() =>
+        useDawStore.setState({
+          projectPath: "/tmp/other.project.json",
+          projectEpoch: 2,
+        }),
+      );
+      await act(async () => mint.resolve(c.value));
+      await flush();
+      expect(announcement()).toBe("");
+      expect(toast()).toBeNull();
+      expect(unhandled).toEqual([]);
+    });
+
+    it("offers no action when the sheet is open again", async () => {
+      writes(async (item) => {
+        await recordAt(item.items, "text/plain");
+      });
+      const mint = deferred<unknown>();
+      c.api.mockReturnValue(mint.promise);
+      mount();
+      openInvite();
+      act(() => c.start());
+      await waitFor(() => expect(c.api).toHaveBeenCalled());
+      closeInvite();
+      openInvite();
+      listHostShares.mockResolvedValue(listed([liveRow, guestRow]));
+      await act(async () => mint.resolve(c.value));
+      await flush();
+      expect(announcement()).toBe(c.notCopied);
+      expect(toast()?.action ?? null).toBeNull();
+      await waitFor(() => expect(flow.rows).toEqual([liveRow, guestRow]));
+    });
+
+    it.each([
+      ["resolves", true, "saved", false],
+      ["rejects", false, "notCopied", true],
+    ] as const)(
+      "reports the copy when the sheet closes before the write %s",
+      async (_m, ok, line, offers) => {
+        const settle = deferred<void>();
+        const { write } = writes(async (item) => {
+          await recordAt(item.items, "text/plain");
+          await settle.promise;
+        });
+        const mint = deferred<unknown>();
+        c.api.mockReturnValue(mint.promise);
+        mount();
+        openInvite();
+        act(() => c.start());
+        await waitFor(() => expect(c.api).toHaveBeenCalled());
+        await act(async () => mint.resolve(c.value));
+        await flush();
+        expect(write).toHaveBeenCalled();
+        closeInvite();
+        expect(announcement()).toBe("");
+        expect(toast()).toBeNull();
+        await act(async () =>
+          ok ? settle.resolve() : settle.reject(new Error("NotAllowedError")),
+        );
+        await flush();
+        expect(announcement()).toBe(c[line]);
+        expect(toast()?.message).toBe(c[line]);
+        expect(toast()?.action?.label ?? null).toBe(
+          offers ? "Open Invite" : null,
+        );
+        expect(unhandled).toEqual([]);
+      },
+    );
+
+    describe("when another copy started after it", () => {
+      const startTwice = async (
+        first: ReturnType<typeof deferred<unknown>>,
+      ) => {
+        const second = deferred<unknown>();
+        c.api
+          .mockReset()
+          .mockReturnValueOnce(first.promise)
+          .mockReturnValueOnce(second.promise);
+        mount();
+        openInvite();
+        act(() => c.start());
+        await waitFor(() => expect(c.api).toHaveBeenCalledTimes(1));
+        closeInvite();
+        openInvite();
+        act(() => c.start());
+        await waitFor(() => expect(c.api).toHaveBeenCalledTimes(2));
+        return second;
+      };
+      const earlier = (line: string) =>
+        `The earlier ${line.charAt(0).toLowerCase()}${line.slice(1)}`;
+
+      it("leaves the newer copy's line alone and lists the earlier row", async () => {
+        writes(async (item) => {
+          await recordAt(item.items, "text/plain");
+        });
+        const first = deferred<unknown>();
+        const second = await startTwice(first);
+        listHostShares.mockResolvedValue(listed([liveRow, guestRow]));
+        await act(async () => second.resolve(c.value));
+        await flush();
+        expect(announcement()).toBe(c.saved);
+        await act(async () => first.resolve(c.value));
+        await flush();
+        expect(announcement()).toBe(c.saved);
+        expect(toast()?.message ?? "").not.toMatch(/not copied/);
+        await waitFor(() => expect(flow.rows).toEqual([liveRow, guestRow]));
+        expect(unhandled).toEqual([]);
+      });
+
+      it("says the earlier link was not made, without an action", async () => {
+        writes(async (item) => {
+          await recordAt(item.items, "text/plain");
+        });
+        const first = deferred<unknown>();
+        const second = await startTwice(first);
+        await act(async () => second.resolve(c.value));
+        await flush();
+        await act(async () => first.reject(new Error("Nope")));
+        await flush();
+        expect(announcement()).toBe(earlier(c.notMade));
+        expect(toast()?.message).toBe(earlier(c.notMade));
+        expect(toast()?.tone).toBe("error");
+        expect(toast()?.action ?? null).toBeNull();
+        expect(unhandled).toEqual([]);
+      });
+
+      it("says it was made, not copied, when the sheet is closed", async () => {
+        writes(async (item) => {
+          await recordAt(item.items, "text/plain");
+        });
+        const first = deferred<unknown>();
+        const second = await startTwice(first);
+        await act(async () => second.resolve(c.value));
+        await flush();
+        closeInvite();
+        await act(async () => first.resolve(c.value));
+        await flush();
+        const plain = c.notCopied.replace(" but not copied", "");
+        expect(announcement()).toBe(plain);
+        expect(toast()?.message).toBe(plain);
+        expect(toast()?.action?.label).toBe("Open Invite");
+        expect(unhandled).toEqual([]);
+      });
+    });
+  });
+
+  it("makes no request and says nothing when the hold ends after the sheet closed", async () => {
+    writes(async (item) => {
+      await recordAt(item.items, "text/plain");
+    });
+    const hold = deferred<unknown>();
+    loadHostRecordState.mockReturnValue(hold.promise);
+    mount();
+    openInvite();
+    act(() => flow.createRecord());
+    closeInvite();
+    await act(async () => hold.resolve(idleRoom()));
+    await flush();
+    expect(createHostRecordRoom).not.toHaveBeenCalled();
+    expect(announcement()).toBe("");
+    expect(toast()).toBeNull();
+    expect(unhandled).toEqual([]);
+  });
+
+  describe("where the link lands and what it carries", () => {
+    const heldReview = async () => {
+      writes(async (item) => {
+        await recordAt(item.items, "text/plain");
+      });
+      const mint = deferred<unknown>();
+      createHostShare.mockReturnValue(mint.promise);
+      mount();
+      openInvite();
+      act(() => flow.create());
+      await waitFor(() => expect(createHostShare).toHaveBeenCalled());
+      return mint;
+    };
+
+    it("offers Open Invite when the link lands on Deliver", async () => {
+      const mint = await heldReview();
+      closeInvite();
+      enterDeliver();
+      await act(async () => mint.resolve(liveRow));
+      await flush();
+      expect(announcement()).toBe("Review link created but not copied");
+      expect(toast()?.action?.label).toBe("Open Invite");
+      act(() => void toast()?.action?.run());
+      expect(useDawStore.getState().openSheet).toBe("invite");
+    });
+
+    it("offers no action for a listen link that lands on Deliver, which lists it", async () => {
+      writes(async (item) => {
+        await recordAt(item.items, "text/plain");
+      });
+      const mint = deferred<unknown>();
+      createHostShare.mockReturnValue(mint.promise);
+      mount();
+      act(() => flow.create(LISTEN_CHOICES));
+      await waitFor(() => expect(createHostShare).toHaveBeenCalled());
+      leaveDeliver();
+      enterDeliver();
+      await act(async () => mint.resolve(liveRow));
+      await flush();
+      expect(announcement()).toBe("Listen link created but not copied");
+      expect(toast()?.action ?? null).toBeNull();
+    });
+
+    it("carries a link note into the sheet and says so in the toast", async () => {
+      const mint = await heldReview();
+      closeInvite();
+      await act(async () =>
+        mint.resolve({
+          ...liveRow,
+          warnings: [{ code: "online_sharing_not_set_up" }],
+        }),
+      );
+      await flush();
+      expect(toast()?.message).toBe(
+        "Review link created but not copied. Open Invite to read a note about it.",
+      );
+      expect(flow.linkWarning).toBeNull();
+      act(() => void toast()?.action?.run());
+      expect(flow.linkWarning?.code).toBe("online_sharing_not_set_up");
+      expect(flow.linkWarning?.text).toContain("Online sharing");
+      expect(flow.linkWarning?.guide.href).toMatch(/^https?:/);
+    });
+
+    it("keeps the note on a copied line and offers the action", async () => {
+      const settle = deferred<void>();
+      writes(async (item) => {
+        await recordAt(item.items, "text/plain");
+        await settle.promise;
+      });
+      const mint = deferred<unknown>();
+      createHostShare.mockReturnValue(mint.promise);
+      mount();
+      openInvite();
+      act(() => flow.create());
+      await waitFor(() => expect(createHostShare).toHaveBeenCalled());
+      await act(async () =>
+        mint.resolve({
+          ...liveRow,
+          warnings: [{ code: "online_sharing_not_set_up" }],
+        }),
+      );
+      await flush();
+      closeInvite();
+      await act(async () => settle.resolve());
+      await flush();
+      expect(toast()?.message).toBe(
+        "Review link created and copied. Open Invite to read a note about it.",
+      );
+      expect(toast()?.action?.label).toBe("Open Invite");
+    });
+
+    it("points a listen link's note at Deliver and applies it there", async () => {
+      writes(async (item) => {
+        await recordAt(item.items, "text/plain");
+      });
+      const mint = deferred<unknown>();
+      createHostShare.mockReturnValue(mint.promise);
+      mount();
+      act(() => flow.create(LISTEN_CHOICES));
+      await waitFor(() => expect(createHostShare).toHaveBeenCalled());
+      leaveDeliver();
+      enterDeliver();
+      await act(async () =>
+        mint.resolve({
+          ...liveRow,
+          warnings: [{ code: "online_sharing_not_set_up" }],
+        }),
+      );
+      await flush();
+      expect(toast()?.message).toBe(
+        "Listen link created but not copied. See the note on Deliver.",
+      );
+      expect(toast()?.action ?? null).toBeNull();
+      expect(flow.linkWarning?.code).toBe("online_sharing_not_set_up");
+    });
+
+    it("carries a record room's notes into the sheet", async () => {
+      writes(async (item) => {
+        await recordAt(item.items, "text/plain");
+      });
+      const mint = deferred<unknown>();
+      createHostRecordRoom.mockReturnValue(mint.promise);
+      mount();
+      openInvite();
+      act(() => flow.createRecord());
+      await waitFor(() => expect(createHostRecordRoom).toHaveBeenCalled());
+      closeInvite();
+      await act(async () =>
+        mint.resolve({
+          session_id: "sess1",
+          guest: guestRow,
+          producer: producerRow,
+          linksStale: true,
+        }),
+      );
+      await flush();
+      expect(toast()?.message).toBe(
+        "Record links created but not copied. Open Invite to read a note about it.",
+      );
+      act(() => void toast()?.action?.run());
+      expect(flow.error).toContain(STALE_ROOM_LINKS_WARNING);
+    });
+
+    it("hands the refresh back to the reopened sheet when the mix is missing", async () => {
+      writes(async (item) => {
+        await recordAt(item.items, "text/plain");
+      });
+      const mint = deferred<unknown>();
+      createHostShare
+        .mockReturnValueOnce(mint.promise)
+        .mockResolvedValue(liveRow);
+      mount();
+      openInvite();
+      act(() => flow.create());
+      await waitFor(() => expect(createHostShare).toHaveBeenCalled());
+      closeInvite();
+      await act(async () => mint.reject(refusal(409, "no_mix")));
+      await flush();
+      expect(toast()?.message).toBe(
+        "Review link was not created. This project has no mix yet. Refresh the mix to create the link.",
+      );
+      expect(toast()?.tone).toBe("error");
+      act(() => void toast()?.action?.run());
+      expect(flow.recovery.kind).toBe("needs_refresh");
+      act(() => flow.refreshMix());
+      await waitFor(() => expect(createHostShare).toHaveBeenCalledTimes(2));
+      expect(execute).toHaveBeenCalledWith("render.refreshMix");
+      expect(createHostShare.mock.calls[1]).toEqual(
+        createHostShare.mock.calls[0],
+      );
+    });
+
+    const NOTE = { warnings: [{ code: "online_sharing_not_set_up" }] };
+    const switchProject = () =>
+      act(() =>
+        useDawStore.setState({
+          projectPath: "/tmp/other.project.json",
+          projectEpoch: 2,
+        }),
+      );
+    const reopenWhileMinting = async () => {
+      const first = await heldReview();
+      closeInvite();
+      openInvite();
+      const second = deferred<unknown>();
+      createHostShare.mockReturnValueOnce(second.promise);
+      act(() => flow.create());
+      await waitFor(() => expect(createHostShare).toHaveBeenCalledTimes(2));
+      return { first, second };
+    };
+
+    it("hands the refresh back when the earlier create fails while a newer one runs", async () => {
+      writes(async (item) => {
+        await recordAt(item.items, "text/plain");
+      });
+      const { first, second } = await reopenWhileMinting();
+      await act(async () => first.reject(refusal(409, "no_mix")));
+      await flush();
+      expect(flow.recovery.kind).toBe("idle");
+      await act(async () => second.resolve(liveRow));
+      await flush();
+      expect(flow.recovery.kind).toBe("needs_refresh");
+    });
+
+    it("hands back a record room's notes when the earlier create ends while a newer one runs", async () => {
+      writes(async (item) => {
+        await recordAt(item.items, "text/plain");
+      });
+      const room = deferred<unknown>();
+      createHostRecordRoom.mockReturnValue(room.promise);
+      const other = deferred<unknown>();
+      createHostShare.mockReturnValue(other.promise);
+      mount();
+      openInvite();
+      act(() => flow.createRecord());
+      await waitFor(() => expect(createHostRecordRoom).toHaveBeenCalled());
+      closeInvite();
+      openInvite();
+      act(() => flow.create());
+      await waitFor(() => expect(createHostShare).toHaveBeenCalled());
+      await act(async () =>
+        room.resolve({
+          session_id: "sess1",
+          guest: guestRow,
+          producer: producerRow,
+          linksStale: true,
+        }),
+      );
+      await flush();
+      await act(async () => other.reject(new Error("Nope")));
+      await flush();
+      expect(flow.error).toContain(STALE_ROOM_LINKS_WARNING);
+      expect(flow.error).toContain("Nope");
+    });
+
+    it("keeps the link note on show when an earlier link's note arrives", async () => {
+      writes(async (item) => {
+        await recordAt(item.items, "text/plain");
+      });
+      const { first, second } = await reopenWhileMinting();
+      await act(async () =>
+        first.resolve({ ...liveRow, ...NOTE, token: "earlier" }),
+      );
+      await flush();
+      await act(async () =>
+        second.resolve({ ...liveRow, ...NOTE, token: "newer" }),
+      );
+      await flush();
+      expect(flow.linkWarning?.token).toBe("newer");
+    });
+
+    it("keeps the Refresh mix of the create on show when an earlier create's arrives", async () => {
+      writes(async (item) => {
+        await recordAt(item.items, "text/plain");
+      });
+      const first = deferred<unknown>();
+      const second = deferred<unknown>();
+      createHostShare
+        .mockReturnValueOnce(first.promise)
+        .mockReturnValueOnce(second.promise);
+      mount();
+      act(() => flow.create(LISTEN_CHOICES));
+      await waitFor(() => expect(createHostShare).toHaveBeenCalledTimes(1));
+      leaveDeliver();
+      enterDeliver();
+      openInvite();
+      act(() => flow.create());
+      await waitFor(() => expect(createHostShare).toHaveBeenCalledTimes(2));
+      await act(async () => first.reject(refusal(409, "no_mix")));
+      await flush();
+      await act(async () => second.reject(refusal(409, "no_mix")));
+      await flush();
+      expect(flow.recovery.kind).toBe("needs_refresh");
+      expect(flow.refreshFor?.listen).toBe(false);
+    });
+
+    it("keeps an earlier link's note until the newer create ends, then shows it", async () => {
+      writes(async (item) => {
+        await recordAt(item.items, "text/plain");
+      });
+      const { first, second } = await reopenWhileMinting();
+      await act(async () => first.resolve({ ...liveRow, ...NOTE }));
+      await flush();
+      expect(flow.linkWarning).toBeNull();
+      await act(async () => second.reject(new Error("Nope")));
+      await flush();
+      expect(flow.linkWarning?.code).toBe("online_sharing_not_set_up");
+    });
+
+    it("promises a listen link's note on Deliver only once it can show", async () => {
+      writes(async (item) => {
+        await recordAt(item.items, "text/plain");
+      });
+      const first = deferred<unknown>();
+      const second = deferred<unknown>();
+      createHostShare
+        .mockReturnValueOnce(first.promise)
+        .mockReturnValueOnce(second.promise);
+      mount();
+      act(() => flow.create(LISTEN_CHOICES));
+      await waitFor(() => expect(createHostShare).toHaveBeenCalledTimes(1));
+      leaveDeliver();
+      enterDeliver();
+      act(() => flow.create(LISTEN_CHOICES));
+      await waitFor(() => expect(createHostShare).toHaveBeenCalledTimes(2));
+      await act(async () => first.resolve({ ...liveRow, ...NOTE }));
+      await flush();
+      expect(toast()?.message).toMatch(/See the note on Deliver\.$/);
+      expect(flow.linkWarning).toBeNull();
+      await act(async () => second.resolve(liveRow));
+      await flush();
+      expect(flow.linkWarning?.code).toBe("online_sharing_not_set_up");
+    });
+
+    it("adds no note pointer to the toast when the sheet is showing", async () => {
+      const mint = await heldReview();
+      closeInvite();
+      openInvite();
+      await act(async () => mint.resolve({ ...liveRow, ...NOTE }));
+      await flush();
+      expect(toast()?.message ?? "").not.toMatch(/note/);
+      expect(flow.linkWarning?.code).toBe("online_sharing_not_set_up");
+    });
+
+    it("forgets a note that was waiting when the project changes", async () => {
+      const mint = await heldReview();
+      closeInvite();
+      await act(async () => mint.resolve({ ...liveRow, ...NOTE }));
+      await flush();
+      switchProject();
+      openInvite();
+      expect(flow.linkWarning).toBeNull();
+    });
+
+    it("shows a waiting note once", async () => {
+      const mint = await heldReview();
+      closeInvite();
+      await act(async () => mint.resolve({ ...liveRow, ...NOTE }));
+      await flush();
+      act(() => void toast()?.action?.run());
+      expect(flow.linkWarning?.code).toBe("online_sharing_not_set_up");
+      closeInvite();
+      openInvite();
+      expect(flow.linkWarning).toBeNull();
+    });
+
+    it("takes the earlier-link error toast down when the project changes", async () => {
+      writes(async (item) => {
+        await recordAt(item.items, "text/plain");
+      });
+      const { first, second } = await reopenWhileMinting();
+      await act(async () => second.resolve(liveRow));
+      await flush();
+      await act(async () => first.reject(new Error("Nope")));
+      await flush();
+      expect(toast()?.tone).toBe("error");
+      switchProject();
+      expect(toast()).toBeNull();
+    });
+
+    it("takes the toast down when the project changes, and its action does nothing", async () => {
+      const mint = await heldReview();
+      closeInvite();
+      await act(async () => mint.resolve(liveRow));
+      await flush();
+      const run = toast()?.action?.run;
+      expect(run).toBeDefined();
+      act(() =>
+        useDawStore.setState({
+          projectPath: "/tmp/other.project.json",
+          projectEpoch: 2,
+        }),
+      );
+      expect(toast()).toBeNull();
+      act(() => void run?.());
+      expect(useDawStore.getState().openSheet).toBeNull();
+    });
   });
 });

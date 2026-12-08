@@ -10,6 +10,7 @@ import { copyText } from "../../record";
  * link for a manual copy.
  *
  * Rejects when the text promise rejects or the browser refuses the write.
+ * Never leaves an unhandled rejection.
  */
 export function copyWhenReady(text: Promise<string>): Promise<void> {
   const clipboard =
@@ -18,10 +19,10 @@ export function copyWhenReady(text: Promise<string>): Promise<void> {
     const blob = text.then(
       (value) => new Blob([value], { type: "text/plain" }),
     );
+    blob.catch(() => undefined);
     try {
       return clipboard.write([new ClipboardItem({ "text/plain": blob })]);
     } catch (err) {
-      blob.catch(() => undefined);
       return Promise.reject(err);
     }
   }
