@@ -81,3 +81,39 @@ def test_nothing_to_hear_gives_no_clips() -> None:
     assert voice_preview((), 60.0) == ()
     assert voice_preview((turn(0.0, 1.0, 0),), 60.0) == ()
     assert voice_preview((turn(0.0, 10.0, 0),), 0.0) == ()
+
+
+def test_ties_hold_on_times_that_are_not_whole_seconds() -> None:
+    """Float noise from the boundary arithmetic must not pick the later of two equal windows."""
+    turns = (turn(30.3, 34.3, 0), turn(34.3, 38.3, 1), turn(40.3, 60.3, 0))
+    (clip,) = voice_preview(turns, 60.3)
+    assert (clip.start, clip.end) == (28.3, 38.3)
+
+
+def test_voice_order_does_not_depend_on_turn_order() -> None:
+    turns = (
+        turn(30.0, 40.0, 0),
+        turn(0.0, 10.0, 1),
+        turn(10.0, 20.0, 0),
+        turn(20.0, 25.0, 2),
+    )
+    assert [c.voices for c in voice_preview(turns, 40.0)] == [(1,), (0,), (2,)]
+
+
+def test_confidence_at_the_cut_off_counts_as_clear() -> None:
+    turns = (turn(0.0, 10.0, 0, confidence=0.5), turn(10.0, 20.0, 1, confidence=0.49))
+    assert voice_preview(turns, 20.0) == (PreviewClip(0.0, 5.0, (0,)),)
+
+
+def test_a_voice_needs_two_seconds_alone_for_its_own_clip() -> None:
+    """Ben's 1.9 s alone is too little; Cal's 2 s, heard only at the end, is enough."""
+    turns = (
+        turn(0.0, 10.0, 0),
+        turn(30.0, 31.9, 1),
+        turn(50.0, 58.0, 0),
+        turn(58.0, 60.0, 2),
+    )
+    assert voice_preview(turns, 60.0) == (
+        PreviewClip(0.0, 5.0, (0,)),
+        PreviewClip(55.0, 60.0, (2,)),
+    )
