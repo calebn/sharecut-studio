@@ -836,6 +836,7 @@ function measureDeliver(page: Page) {
       scrollerClientHeight: scroller.clientHeight,
       pageClientHeight: dvPage.clientHeight,
       toastHeight: toastRect?.height ?? null,
+      toastOverflow: toast ? toast.scrollHeight - toast.clientHeight : null,
       toastShare: toastRect ? toastRect.height / innerHeight : null,
       messageShare: message
         ? message.getBoundingClientRect().height / innerHeight
@@ -896,7 +897,10 @@ for (const { cell, theme } of withAppearance(CELLS)) {
               `scroller ${m.scroller} client height`,
             )
             .toBeGreaterThanOrEqual(MIN_SCROLLER_PX);
-          if ((m.toastShare ?? 1) <= TOAST_MAX_SHARE)
+          if (
+            (m.toastShare ?? 1) <= TOAST_MAX_SHARE &&
+            !PLAYER_COVERS_CLICK(cell.width, rootPx)
+          )
             expect
               .soft(
                 m.covered,
@@ -910,6 +914,17 @@ for (const { cell, theme } of withAppearance(CELLS)) {
           for (const action of m.toastActions) {
             expect.soft(action.inView, `${action.name} in view`).toBe(true);
             expect.soft(action.hittable, `${action.name} hittable`).toBe(true);
+          }
+          expect
+            .soft(
+              m.toastOverflow ?? 0,
+              "toast holds its message and Dismiss without scrolling",
+            )
+            .toBeLessThanOrEqual(1);
+          // At 320 px and root 48 the 142 px toast must overlie the 72 px scroller; Dismiss is the way out.
+          if (PLAYER_COVERS_CLICK(cell.width, rootPx)) {
+            await toast.getByRole("button", { name: "Dismiss" }).tap();
+            await expect(toast).toBeHidden();
           }
           expect(m.valueWhiteSpace.length).toBeGreaterThan(0);
           expect

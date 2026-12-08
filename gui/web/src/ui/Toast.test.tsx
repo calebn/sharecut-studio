@@ -246,7 +246,7 @@ describe("Toast", () => {
     expect(block).not.toMatch(/display:\s*none/);
     expect(block).toMatch(/--ui-toast-compact:\s*1/);
     expect(block).toMatch(
-      /\.ui-toast > \[data-toast-dismiss\]\s*\{[^}]*flex:\s*0 0 auto;[^}]*min-block-size:\s*var\(--touch-min\);/,
+      /\.ui-toast-region--app\s+\.ui-toast\s*>\s*\[data-toast-dismiss\]\s*\{[^}]*flex:\s*0 0 auto;[^}]*min-block-size:\s*max\(\s*var\(--touch-fixed\),\s*min\(var\(--touch-min\),\s*calc\(25svh - 2 \* var\(--space-1\) - 1lh\)\)\s*\);/,
     );
     expect(block).toMatch(
       /\.ui-toast:not\(:has\(\.ui-toast-message--progress\)\)\s*\{[^}]*max-block-size:\s*25svh;/,

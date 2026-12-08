@@ -434,7 +434,10 @@ the Snap magnet (on touch only; with a mouse it is `--control-height`, and both
 are capped by the corner cell's px `--corner-snap-max`) and the corner Clear
 solo chip, which stay inside the 48 px corner cell, and the Player pill's x
 (Stop following, Clear solo), whose hit area must stay inside the screen. The
-header save light is another (44 px, so it adds no row at any text size).
+header save light is another (44 px, so it adds no row at any text size). So is
+the compact app toast's Dismiss, whose floor is `--touch-fixed` and which grows
+toward `--touch-min` only as far as the 25svh cap leaves room for one message
+line.
 
 ### Stage layout tokens
 
