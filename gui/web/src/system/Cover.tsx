@@ -99,6 +99,11 @@ export type CoverProps = {
   headingLevel?: "h1" | "h2";
   /** The title element, so a page can move focus to it when the Cover changes. */
   titleRef?: Ref<HTMLHeadingElement>;
+  /**
+   * Reads the sentence out politely whenever it changes in place, such as an
+   * outcome settling under the same title, since focus moves only with the title.
+   */
+  sentenceLive?: boolean;
 };
 
 /** The one "nothing to show here" layout. A `<section>`: the page owns `<main>`. */
@@ -114,6 +119,7 @@ export function Cover({
   status,
   headingLevel: Heading = "h2",
   titleRef,
+  sentenceLive,
 }: CoverProps) {
   const titleId = useId();
   const sentenceId = useId();
@@ -136,7 +142,12 @@ export function Cover({
           >
             {title}
           </Heading>
-          <p id={sentenceId} className="sys-cover-text">
+          <p
+            id={sentenceId}
+            className="sys-cover-text"
+            aria-live={sentenceLive ? "polite" : undefined}
+            aria-atomic={sentenceLive || undefined}
+          >
             {children}
           </p>
           {extra}

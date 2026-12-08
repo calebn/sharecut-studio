@@ -440,7 +440,9 @@ flowchart TD
    segment was cut short on this device reads like one with no audio. After the host ends
    the room, the session-ended cover reads the same outcome from the last
    acknowledgements: it names a take with no audio or a missing part, and only a guest
-   whose takes the host holds in full reads "Thanks for recording." A screen
+   whose takes the host holds in full reads "Thanks for recording."; while the
+   device is still being checked it reads "Checking what reached {host}'s
+   project…", and a screen reader hears the outcome when it settles. A screen
    reader hears each segment start and finish politely, not each chunk; the guest
    room shows no chunk counts. For an incomplete or stalled take the alerts offer
    **Resume saving** and **Save a copy** ("Saving stopped.", which a dropped connection mid-take does not raise while its own alert shows, and never raises for a saved guest, including a saved guest whose device scan cannot be read), or **Finish saving**

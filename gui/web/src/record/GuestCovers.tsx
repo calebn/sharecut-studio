@@ -11,6 +11,7 @@ export type GuestCoverRecoveryNotice = {
  * save or recovery went, in a polite status line under the Cover's text.
  * Focus moves to the Cover's heading whenever its title changes, the first
  * one included, so a keyboard or screen reader user lands on the new message.
+ * The sentence under it is read out when it changes in place.
  */
 export function GuestCovers({
   cover,
@@ -64,7 +65,13 @@ export function GuestCovers({
     ) : undefined;
   return (
     <main>
-      <Cover {...cover} headingLevel="h1" titleRef={titleRef} extra={extra} />
+      <Cover
+        {...cover}
+        headingLevel="h1"
+        titleRef={titleRef}
+        extra={extra}
+        sentenceLive
+      />
     </main>
   );
 }
