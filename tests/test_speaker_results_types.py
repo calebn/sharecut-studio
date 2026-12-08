@@ -210,6 +210,7 @@ def test_attribution_summary_matches_the_typed_dict():
         "seconds_by_speaker": {"Ann": 4.0, "Ben": 2.5},
         "crosstalk_sec": 2.5,
         "low_confidence_sec": 2.5,
+        "preview": [{"start_sec": 0.0, "end_sec": 5.0, "speakers": ["Ann"]}],
     }
     assert json.loads(json.dumps(result)) == result
 
@@ -226,6 +227,7 @@ def test_attribution_summary_matches_the_typed_dict():
                 "turns": 2,
                 "seconds_by_speaker": {"Ann": 3.0, "Ben": 2.5},
                 "crosstalk_sec": 2.5,
+                "preview": [{"start_sec": 0.0, "end_sec": 5.0, "speakers": ["Ann"]}],
             },
             id="turns-none-low-confidence",
         ),
@@ -235,6 +237,7 @@ def test_attribution_summary_matches_the_typed_dict():
                 "turns": 0,
                 "seconds_by_speaker": {"Ann": 0.0, "Ben": 0.0},
                 "crosstalk_sec": 0.0,
+                "preview": [],
             },
             id="zero-turns",
         ),
@@ -254,8 +257,9 @@ def test_attribution_summary_without_low_confidence_turns(turns, expected_counts
         "speakers": ["Ann", "Ben"],
         "method": "enroll",
         "backend": "mock",
-        **expected_counts,
+        **{k: v for k, v in expected_counts.items() if k != "preview"},
         "low_confidence_sec": 0,
+        "preview": expected_counts["preview"],
     }
     assert type(result) is dict
     assert list(result) == _keys(AttributionSummary)

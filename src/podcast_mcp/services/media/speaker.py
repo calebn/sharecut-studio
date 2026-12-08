@@ -30,6 +30,7 @@ from podcast_mcp.engines.speaker_id import (
 )
 from podcast_mcp.engines.speaker_split import RATE, SpeakerAttribution, attribute_speakers
 from podcast_mcp.engines.ungated_audio import load_mono_full
+from podcast_mcp.engines.voice_preview import voice_preview
 from podcast_mcp.engines.waveform_media import schedule_track_waveforms
 from podcast_mcp.models import EpisodeProject, SpeakerSplitCrosstalk
 from podcast_mcp.project.transcript_context import (
@@ -583,4 +584,12 @@ def _attribution_summary(
         "low_confidence_sec": round(
             sum(t.end - t.start for t in attribution.turns if t.confidence < LOW_CONFIDENCE), 2
         ),
+        "preview": [
+            {
+                "start_sec": round(clip.start, 2),
+                "end_sec": round(clip.end, 2),
+                "speakers": [speakers[v] for v in clip.voices],
+            }
+            for clip in voice_preview(attribution.turns, attribution.duration)
+        ],
     }
