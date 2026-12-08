@@ -495,10 +495,12 @@ def _profile_from_levels(
         s0 = idx * frame
         b0 = s0 + round((lag_ms + fit.trend_ms(idx * frame_sec)) * sample_rate / 1000.0)
         if b0 >= 0 and b0 + frame <= bleed.size and s0 + frame <= source.size:
+            # Sum squares with numpy's own reduction: np.dot is an OpenBLAS ddot whose
+            # summation order follows the CPU kernel, so level_db moved by 1 ulp across runners.
             sa = source[s0 : s0 + frame].astype(np.float64)
             sb = bleed[b0 : b0 + frame].astype(np.float64)
-            ea = float(np.dot(sa, sa))
-            eb = float(np.dot(sb, sb))
+            ea = float(np.square(sa).sum())
+            eb = float(np.square(sb).sum())
             if ea > 0.0 and eb > 0.0:
                 ratios.append(10.0 * math.log10(eb / ea))
     level_db = (

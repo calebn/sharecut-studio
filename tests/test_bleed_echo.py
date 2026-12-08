@@ -665,7 +665,7 @@ def test_profiles_pinned() -> None:
             copy_frames=2,
             consistent_frames=1,
             lag_ms=-84.75,
-            level_db=15.503269049507118,
+            level_db=15.503269049507116,
             examples=(3.45,),
             null_runs=4,
             null_copy_rate=0.22950819672131148,
