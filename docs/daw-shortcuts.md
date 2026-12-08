@@ -157,7 +157,7 @@ Available via toolbar / `execute`; some also appear in Commands and shortcuts (`
 | Snap to cut points | `view.toggleSnap` | Project loaded, on a link with a timeline | The Snap magnet above the track headers: moves, trims and the suggestion Start/End pull to nearby cut points. Alt inverts it for one gesture |
 | Export transcript… | `export.transcript` | Loaded host project | Go to Deliver and focus the Transcript Export → export/ |
 | Share… | `share.manage` | Loaded host project | Open the Invite sheet on any stage: review, record and listen links. Args: at = record to open at the Record links |
-| Create record room | `record.createRoom` | Loaded host project | Mint guest + producer links in place and copy the guest link |
+| Create record room | `record.createRoom` | Loaded host project | Mint guest + producer links in place; copyLink false skips copying |
 | Copy guest link | `record.copyGuestLink` | Host, with a record room open | Copy the open record room's guest link |
 | Start recording | `record.start` | Host, with a record room open |  |
 | Capture room tone | `record.roomTone` | Host, with a record room open | Record 1 minute of room tone on ready devices between takes. Replace the host's saved room tone in Devices. |
