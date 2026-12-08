@@ -9,6 +9,7 @@ import {
 } from "../keeper/reclaim";
 import { type ByteSink, createOpfsSink } from "../keeper/store";
 import type { RecordRecoveryBootstrap } from "../recordBootstrap";
+import { type TakeShortfall, takeShortfalls } from "../recoveryShortfall";
 import type { SegmentAckRow } from "../saveStatus";
 import {
   RECORD_UPLOAD_PART_PCM_BYTES,
@@ -55,6 +56,8 @@ export type RecoveryUploadState = {
 };
 
 export type RecoveryUploadControls = RecoveryUploadState & {
+  /** Takes the host holds in full that still lack audio; empty unless saved. */
+  shortfalls: TakeShortfall[];
   pause: () => void;
   resume: () => void;
   retry: () => void;
@@ -196,6 +199,16 @@ export function useRecoveryUpload(
     localSegmentCount: 0,
     errorDetail: null,
   }));
+
+  // Status rows fetched for this bootstrap; a new bootstrap starts from its own rows.
+  const [fetchedRows, setFetchedRows] = useState<{
+    from: readonly SegmentAckRow[];
+    rows: readonly SegmentAckRow[];
+  } | null>(null);
+  const knownRows =
+    fetchedRows?.from === bootstrap.uploads.segments
+      ? fetchedRows.rows
+      : bootstrap.uploads.segments;
 
   const transport = useMemo(
     () =>
@@ -428,6 +441,10 @@ export function useRecoveryUpload(
       }
 
       if (cancelled) return;
+      setFetchedRows({
+        from: bootstrap.uploads.segments,
+        rows: remote.segments,
+      });
 
       if (recoveryWriteError !== null && local.recoverable.length > 0) {
         setState((prev) => ({
@@ -695,6 +712,10 @@ export function useRecoveryUpload(
       try {
         const verified = await transport.status(abort.signal);
         if (cancelled || pausedRef.current) return;
+        setFetchedRows({
+          from: bootstrap.uploads.segments,
+          rows: verified.segments,
+        });
 
         let allVerified = true;
         for (const seg of local.complete) {
@@ -871,8 +892,17 @@ export function useRecoveryUpload(
     mountedRef,
   ]);
 
+  const shortfalls = useMemo(
+    () =>
+      state.phase === "saved"
+        ? takeShortfalls(bootstrap.takes, knownRows, bootstrap.participant_id)
+        : [],
+    [state.phase, bootstrap.takes, knownRows, bootstrap.participant_id],
+  );
+
   return {
     ...state,
+    shortfalls,
     downloadBusy,
     downloadError: downloadFeedback.error,
     downloadNotice: downloadFeedback.notice,

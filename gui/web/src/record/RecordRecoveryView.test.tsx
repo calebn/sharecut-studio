@@ -43,6 +43,17 @@ function makeBootstrap(
   };
 }
 
+/** One stopped take exactly as long as `pcmBytes` of keeper audio, so a full upload reads saved. */
+function takesFor(pcmBytes: number): RecordRecoveryBootstrap["takes"] {
+  return [
+    {
+      take_index: 0,
+      recording_ms: Math.round(pcmBytes / 96),
+      stopped_wall_ms: 1000,
+    },
+  ];
+}
+
 async function seedKeeperWav(
   sink: MemorySink,
   opts: {
@@ -136,7 +147,9 @@ describe("RecordRecoveryView", () => {
 
     const { container } = render(
       <RecordRecoveryView
-        bootstrap={makeBootstrap()}
+        bootstrap={makeBootstrap({
+          takes: takesFor(RECORD_UPLOAD_PART_PCM_BYTES + 128_000),
+        })}
         token="recover-tok"
         uploadOptions={{
           sinkFactory: async () => sink,
@@ -320,7 +333,9 @@ describe("RecordRecoveryView", () => {
 
     render(
       <RecordRecoveryView
-        bootstrap={makeBootstrap()}
+        bootstrap={makeBootstrap({
+          takes: takesFor(RECORD_UPLOAD_PART_PCM_BYTES + 64_000),
+        })}
         token="recover-tok"
         uploadOptions={{
           sinkFactory: async () => sink,
@@ -413,7 +428,7 @@ describe("RecordRecoveryView", () => {
 
     const { container } = render(
       <RecordRecoveryView
-        bootstrap={makeBootstrap()}
+        bootstrap={makeBootstrap({ takes: takesFor(64_000) })}
         token="recover-tok"
         uploadOptions={{
           sinkFactory: async () => sink,
@@ -481,6 +496,61 @@ describe("RecordRecoveryView", () => {
       ).toBeInTheDocument();
     });
     expect(screen.queryByText("Recordings to send")).toBeNull();
+    expect(transport.put).not.toHaveBeenCalled();
+    await expectNoA11yViolations(container);
+  });
+
+  it("never says Saved to project when the host holds every file but part of the take is missing", async () => {
+    const sink = new MemorySink();
+    const bootstrap = makeBootstrap({
+      uploads: {
+        session_id: "sess-1",
+        segments: [
+          {
+            take_index: 0,
+            segment_index: 0,
+            participant_id: "p_guest",
+            acked_parts: [0],
+            expected_parts: 1,
+            file_ack: true,
+            landed: true,
+            land_failed: false,
+            join_offset_ms: 0,
+            byte_length: 44 + 30_000 * 96,
+          },
+        ],
+      },
+    });
+    const transport: RecordUploadTransport = {
+      status: vi.fn(async () => bootstrap.uploads),
+      put: vi.fn(),
+    };
+
+    const { container } = render(
+      <RecordRecoveryView
+        bootstrap={bootstrap}
+        token="recover-tok"
+        uploadOptions={{ sinkFactory: async () => sink, transport }}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("heading", {
+          level: 1,
+          name: "Part of your recording is missing",
+        }),
+      ).toBeInTheDocument();
+    });
+    expect(
+      screen.getByText(
+        "Part of take 1 is missing: 0:30 of 1:05 is saved. Let the host know. You can close this tab.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Saved to project")).toBeNull();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Part of your recording is missing",
+    );
     expect(transport.put).not.toHaveBeenCalled();
     await expectNoA11yViolations(container);
   });
