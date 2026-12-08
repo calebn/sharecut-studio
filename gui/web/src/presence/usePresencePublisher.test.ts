@@ -326,7 +326,19 @@ describe("usePresencePublisher", () => {
     act(() => useDawStore.getState().setPlaybackRate(1.5));
     expect(transports().at(-1)?.rate).toBe(1.5);
     expect(transports()).toHaveLength(4);
+    // Follow only starts for a person the server's roster lists.
+    useDawStore.setState({
+      sessionClients: sessionRoster([
+        {
+          client_id: "leader",
+          role: "viewer",
+          last_seen_ns: Date.now() * 1e6,
+          meta: {},
+        },
+      ]),
+    });
     act(() => useDawStore.getState().startFollow("leader"));
+    expect(useDawStore.getState().followingClientId).toBe("leader");
     sent.length = 0;
     act(() => {
       useDawStore.getState().setPlayheadSec(30);
