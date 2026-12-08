@@ -420,7 +420,17 @@ async function setText(page: Page, text: Text): Promise<void> {
   await settled(page);
 }
 
-test.use({ launchOptions: { args: [...CHROMIUM_FAKE_MEDIA_ARGS] } });
+// The header is measured in fractional pixels (the 84 px name floor is "about
+// 12 characters", read with a 0.5 px tolerance). Chromium's headless shell on
+// Linux hints full by default, which rounds every glyph advance to a whole
+// pixel; in the CI container that took the live-pill name box at 768 px from
+// 83.67 to 83.0, while a real iPad lays text out at fractional advances. Pin
+// them so the measurement does not depend on the host's hinting.
+test.use({
+  launchOptions: {
+    args: [...CHROMIUM_FAKE_MEDIA_ARGS, "--font-render-hinting=none"],
+  },
+});
 
 test.describe("header stage labels: tablet and desktop widths", () => {
   for (const c of CASES) {
