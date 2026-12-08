@@ -753,6 +753,13 @@ class RecordSessionService(LeaveGrace, leaves=_LEAVES):
         out["start_blockers"] = start_blockers(snap)
         out["server_time_ns"] = now_ns
         out["watchers"] = watcher_count(self._hub_key, snap.session_id)
+        # Read-time only, like watchers: a recorded guest whose socket closed is held for
+        # 30 s and reads Reconnecting… until they rejoin or leave (#5683).
+        held = self.reconnecting_since()
+        for person in out["participants"]:
+            since = held.get(person["participant_id"])
+            if since is not None and person["connected"] and not person["removed"]:
+                person["reconnecting_since_wall_ms"] = since
         out["timeline_start_sec"] = None
         # One tombstone read serves the take flag and the recording clock. The flag is
         # derived here and never stored: the tombstone row is the only authority.

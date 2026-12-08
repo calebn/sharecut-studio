@@ -48,7 +48,10 @@ export type PlaneSocketOptions<M extends PlaneFrame> = {
   shouldReconnect?: (event: CloseEvent) => boolean;
 };
 
-export type PlaneSocket = { stop: () => void };
+export type PlaneSocket = {
+  /** Stop for good; `code` tells the server why (the record page's Leave). */
+  stop: (code?: number, reason?: string) => void;
+};
 
 /**
  * The one realtime WebSocket client: connect, one jittered reconnect policy,
@@ -147,10 +150,10 @@ export function openPlaneSocket<M extends PlaneFrame>(
   connect();
 
   return {
-    stop: () => {
+    stop: (code, reason) => {
       stopped = true;
       if (retryTimer !== null) window.clearTimeout(retryTimer);
-      if (socket) detachSocket(socket);
+      if (socket) detachSocket(socket, code, reason);
     },
   };
 }

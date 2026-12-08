@@ -80,6 +80,12 @@ export function roomPeople(
         entry.level = level;
         entry.speaking = level > SPEAKING_FRACTION && !participant.muted;
       }
+      if (
+        entry.presence === "live" &&
+        participant.reconnecting_since_wall_ms != null
+      ) {
+        entry.connection = "lost";
+      }
       const clipped = options.peerClipped?.[participant.participant_id];
       if (clipped) {
         entry.clipped = clipped;

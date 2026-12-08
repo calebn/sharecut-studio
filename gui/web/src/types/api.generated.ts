@@ -2117,6 +2117,7 @@ export interface RecordParticipantStateResponse {
   joined_wall_ms: number;
   connected_wall_ms?: number | null;
   removed?: boolean;
+  reconnecting_since_wall_ms?: number | null;
 }
 
 /** Pause/resume interval inside a recording take. */

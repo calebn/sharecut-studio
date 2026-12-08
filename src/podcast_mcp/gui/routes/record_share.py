@@ -150,8 +150,14 @@ def _record_still_valid(token: str) -> bool:
     return has_capability(row.get("capabilities"), CAP_MONITOR)
 
 
-def _socket_closed(svc: RecordSessionService, participant_id: str, connection_id: str) -> None:
-    svc.disconnect(participant_id, connection_id=connection_id, grace=True)
+#: A guest page closes with this code when the person chose Leave: no reconnect hold.
+RECORD_LEFT_CLOSE_CODE = 4100
+
+
+def _socket_closed(
+    svc: RecordSessionService, participant_id: str, connection_id: str, left: bool
+) -> None:
+    svc.disconnect(participant_id, connection_id=connection_id, grace=not left)
 
 
 def _parse_record_role(raw: object) -> RecordRole | None:
@@ -209,7 +215,7 @@ async def record_ws(
     svc: RecordSessionService | None = None
     joined = False
     watching = observe == "1" and role == "producer"
-    counted = False
+    counted = left = False
     send_lock = asyncio.Lock()
     q = None
     guard = None
@@ -357,7 +363,8 @@ async def record_ws(
         while not guard.closed and not participant.is_draining and participant.is_admitting():
             try:
                 text = await participant.receive(websocket.receive_text)
-            except WebSocketDisconnect:
+            except WebSocketDisconnect as exc:
+                left = exc.code == RECORD_LEFT_CLOSE_CODE
                 break
             except RuntimeError:
                 if guard.closed or participant.is_draining:
@@ -560,7 +567,7 @@ async def record_ws(
                         if svc is not None and participant_id is not None:
                             with contextlib.suppress(WorkspaceQuiescingError):
                                 await run_in_threadpool(
-                                    _socket_closed, svc, participant_id, connection_id
+                                    _socket_closed, svc, participant_id, connection_id, left
                                 )
                     finally:
                         svc = None

@@ -1,16 +1,27 @@
-"""Hold a guest's Leave for a short grace after their last socket closes."""
+"""Hold a guest's Leave for a grace after their last socket closes.
+
+A producer is held 5 s. A recorded guest is held 30 s, and meanwhile the room
+snapshot marks them reconnecting so their tile reads Reconnecting… (#5683).
+"""
 
 from __future__ import annotations
 
 import logging
 import threading
-from collections.abc import Callable, Container
+import time
+from collections.abc import Callable, Container, Mapping
 from typing import TYPE_CHECKING, Protocol
 
 from podcast_mcp.services.app import WorkspaceQuiescingError
 from podcast_mcp.services.record.commands import RecordAuthzError, RecordCommand
 from podcast_mcp.services.record.reducer import RecordStateError, RoomFullError
-from podcast_mcp.services.record.state import HOST_PARTICIPANT_ID, PARTICIPANT_RECONNECT_GRACE_MS
+from podcast_mcp.services.record.state import (
+    HOST_PARTICIPANT_ID,
+    PARTICIPANT_RECONNECT_GRACE_MS,
+    RECORDED_RECONNECT_HOLD_MS,
+    RECORDED_ROLES,
+    find_participant,
+)
 from podcast_mcp.util.workspace_admission import operation
 
 if TYPE_CHECKING:
@@ -25,12 +36,14 @@ class _LeaveHandle(Protocol):
 
 
 class PendingLeave:
-    __slots__ = ("cancelled", "fire", "handle")
+    __slots__ = ("cancelled", "fire", "handle", "reconnecting_since_wall_ms")
 
-    def __init__(self) -> None:
+    def __init__(self, *, reconnecting_since_wall_ms: int | None = None) -> None:
         self.cancelled = False
         self.handle: _LeaveHandle | None = None
         self.fire: Callable[[], None] | None = None
+        #: Set for a recorded guest: the room shows them Reconnecting… from then.
+        self.reconnecting_since_wall_ms = reconnecting_since_wall_ms
 
     def cancel(self) -> None:
         self.cancelled = True
@@ -77,6 +90,18 @@ class PendingLeaves:
         if pending is not None:
             pending.cancel()
 
+    def reconnecting(self, prefix: str) -> Mapping[str, int]:
+        """Held recorded guests under ``prefix`` with no socket back yet, by participant id."""
+        with self.lock:
+            return {
+                key[len(prefix) :]: pending.reconnecting_since_wall_ms
+                for key, pending in self.held.items()
+                if key.startswith(prefix)
+                and pending.reconnecting_since_wall_ms is not None
+                and not pending.cancelled
+                and key not in self.connections
+            }
+
     def drop_locked(self, prefix: str = "") -> None:
         for key in [key for key in self.held if key.startswith(prefix)]:
             self.held.pop(key).cancel()
@@ -99,6 +124,8 @@ class LeaveGrace:
 
         def _model(self) -> RecordSnapshot: ...
 
+        def _publish_snapshot(self) -> int: ...
+
         def submit(
             self,
             cmd: RecordCommand,
@@ -120,17 +147,44 @@ class LeaveGrace:
     def _defer_leave(self, participant_id: str, connection_id: str) -> None:
         leaves = self._leaves
         key = guest_key(self._hub_key, participant_id)
-        pending = PendingLeave()
+        person = find_participant(self._model(), participant_id)
+        recorded = (
+            person is not None
+            and person.role in RECORDED_ROLES
+            and person.connected
+            and not person.removed
+        )
+        pending = PendingLeave(
+            reconnecting_since_wall_ms=time.time_ns() // 1_000_000 if recorded else None
+        )
         with leaves.lock:
             previous = leaves.held.pop(key, None)
             leaves.held[key] = pending
         if previous is not None:
             previous.cancel()
         pending.fire = lambda: self._finalize_grace_leave(participant_id, connection_id, pending)
-        handle = _schedule_leave(PARTICIPANT_RECONNECT_GRACE_MS / 1000, pending.fire)
+        hold_ms = RECORDED_RECONNECT_HOLD_MS if recorded else PARTICIPANT_RECONNECT_GRACE_MS
+        handle = _schedule_leave(hold_ms / 1000, pending.fire)
         pending.handle = handle
         if pending.cancelled:
             handle.cancel()
+        elif recorded:
+            self._announce_reconnecting()
+
+    def _announce_reconnecting(self) -> None:
+        """Tell the room a recorded guest's tile now reads Reconnecting…."""
+        try:
+            with operation(self._workspace), self._authority_lock:
+                if self.is_current_room():
+                    self._publish_snapshot()
+        except WorkspaceQuiescingError:
+            return
+        except Exception:
+            log.exception("could not announce a reconnecting guest")
+
+    def reconnecting_since(self) -> Mapping[str, int]:
+        """Recorded guests held after their socket closed, by participant id (read-time only)."""
+        return self._leaves.reconnecting(guest_key(self._hub_key, ""))
 
     def _finalize_grace_leave(
         self, participant_id: str, connection_id: str, pending: PendingLeave

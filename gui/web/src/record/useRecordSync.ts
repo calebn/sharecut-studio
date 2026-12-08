@@ -52,6 +52,8 @@ function nextRecordClientSeq(token: string): number {
 
 /** A lease or identity hiccup the server expects the client to retry almost at once. */
 const RECORD_QUICK_RETRY_MS = 250;
+/** Close code for a chosen Leave; the server's `RECORD_LEFT_CLOSE_CODE` must match. */
+export const RECORD_LEFT_CLOSE_CODE = 4100;
 
 type RecordMsg = {
   server_time_ns?: number;
@@ -380,7 +382,13 @@ export function useRecordSync(
       shouldReconnect: () => !accessEnded && !lookRefused,
     });
     return () => {
-      socket.stop();
+      // A joined person who turned the room off chose to leave: the server shows
+      // them Left at once instead of holding their tile as Reconnecting….
+      if (joined && modeRef.current === "off") {
+        socket.stop(RECORD_LEFT_CLOSE_CODE, "left");
+      } else {
+        socket.stop();
+      }
       stopHeartbeat();
       phaseRef.current = "idle";
       setCounted(false);

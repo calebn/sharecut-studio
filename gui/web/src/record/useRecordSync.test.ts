@@ -9,6 +9,7 @@ import {
   RECORD_ACCESS_ENDED_REASONS,
   RECORD_ACCESS_REMOVED,
   RECORD_INVITE_CLOSED,
+  RECORD_LEFT_CLOSE_CODE,
   RECORD_SYNC_ERROR_FALLBACK_COPY,
   type RecordSocketMode,
   recordSyncErrorCopy,
@@ -609,6 +610,34 @@ describe("useRecordSync", () => {
     rerender({ mode: "off" });
     expect(result.current.connected).toBe(false);
     expect(result.current.send("Heartbeat")).toBe(false);
+  });
+
+  it("closes with the Leave code only when a joined person turns the room off", async () => {
+    const joinThen = async (mode: RecordSocketMode | null) => {
+      FakeWebSocket.reset();
+      const hook = renderHook(({ m }) => useRecordSync("tok", "Ava", m), {
+        initialProps: { m: "join" as RecordSocketMode },
+      });
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      const ws = at(FakeWebSocket.instances, 0);
+      await act(async () => {
+        ws.emit({
+          type: "Echo",
+          plane: "record",
+          participant_id: "p_g",
+          lease: "abc",
+        });
+      });
+      if (mode === null) hook.unmount();
+      else hook.rerender({ m: mode });
+      return ws.closeCode;
+    };
+    expect(await joinThen("off")).toBe(RECORD_LEFT_CLOSE_CODE);
+    // Closing the page is a drop, not a Leave: the room holds the tile.
+    expect(await joinThen(null)).toBe(1000);
   });
 
   it("counts record frames per token under record:<token>:client_seq", async () => {
