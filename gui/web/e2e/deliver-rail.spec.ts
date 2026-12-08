@@ -25,7 +25,6 @@ async function box(target: Locator) {
   return bounds;
 }
 
-/** One column: Readiness and the outputs, then the bench, with the foot pinned to the bottom of the scroller. */
 async function expectStacked(page: Page) {
   const wide = page.locator(".dv-wide");
   const list = page.locator(".dv-rail-list");

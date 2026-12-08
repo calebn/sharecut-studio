@@ -13,11 +13,6 @@ type Props = {
   onCancel?: () => void;
 };
 
-/**
- * The rail's fixed foot: the one home of Export, and of Cancel while a job
- * runs, whatever output is open. Its buttons carry the stage's focus keys, so
- * focus moves from Export to Cancel export and back as the job starts and ends.
- */
 export function ExportFoot({
   exportState,
   blocker,

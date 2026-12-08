@@ -12,9 +12,7 @@ type Props = {
 } & (
   | { variant?: "section"; open?: never; onToggle?: never }
   | {
-      /** The Deliver rail header: the heading is a toggle and the rows show only while open. */
       variant: "rail";
-      /** The person's toggle for this session; null opens it while a row needs you. */
       open: boolean | null;
       onToggle: (open: boolean) => void;
     }

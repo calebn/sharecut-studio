@@ -49,7 +49,6 @@ type Props = {
   state?: "ready" | "loading";
   /** The Export button lives in the phone dock instead of here. */
   dock?: boolean;
-  /** Export, Cancel and the running row live in the rail foot; this keeps the cause lines. */
   foot?: boolean;
   runningPart?: boolean;
   options?: ExportOptions;
@@ -59,7 +58,6 @@ type Props = {
   onChangeFolder?: () => void;
   onExport: () => void;
   onCancel?: () => void;
-  /** More of the Episode file, after its files: Last export, Transcript, the DAW session. */
   children?: ReactNode;
 };
 

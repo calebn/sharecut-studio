@@ -8,7 +8,6 @@ import type { Fix } from "../../types/feedView";
 
 type Props = Omit<BodyProps, "feed"> & {
   projectPath: string | null;
-  /** Remounts the body on a new draft page; the feed above it stays. */
   bodyKey: string;
   feed: Omit<FeedBenchProps, "data" | "access"> & {
     refreshKey?: string;
@@ -16,11 +15,6 @@ type Props = Omit<BodyProps, "feed"> & {
   };
 };
 
-/**
- * The host's Podcast listing, read once per project above the Deliver body,
- * so a body remount keeps it. Mount it keyed by the project path: a new path
- * needs a new feed hook.
- */
 export function DeliverFeedScope({
   projectPath,
   bodyKey,

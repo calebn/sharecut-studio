@@ -7,12 +7,7 @@ type StatusListProps = {
   label: string;
   /** StatusRow elements. Each sits in its own list item. */
   children: ReactNode;
-  /** Wraps the list in a `nav` that takes the label, for rows that open what they name. */
   as?: "nav";
-  /**
-   * Roving tabindex over the rows' row controls (↑ ↓ Home End). Changing it
-   * hands the tab stop back to the current row.
-   */
   roving?: { openKey: unknown };
 };
 

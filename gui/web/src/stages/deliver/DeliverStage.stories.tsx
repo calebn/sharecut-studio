@@ -42,7 +42,6 @@ const FRESH_VIEW = useDawStore.getState().deliverView;
 type StoryArgs = DeliverStageProps & {
   link?: ListenFixture;
   onRefreshMix?: () => void;
-  /** The output the wide layout opens on, as a person's earlier pick. */
   open?: OutputId;
 };
 

@@ -14,7 +14,6 @@ import type { FeedSummary } from "./feedLogic";
 import type { ListenFacts, OutputFacts } from "./outputLogic";
 import { reachOf, type ShareOptions, shareRowsOf } from "./shareLogic";
 
-/** What the Listen link row reads from the share flow; null hides the row. */
 export function listenFactsOf(
   options: ShareOptions | null,
 ): ListenFacts | null {
@@ -49,10 +48,6 @@ type WholeEpisodeInput = {
   wholeNamedFiles?: NamedExportFiles;
 };
 
-/**
- * The whole-episode export as the Episode file row and Next see it. A Part
- * export, running or done, and a Range set to a Part never change it.
- */
 export function wholeEpisodeFacts({
   exportState,
   exportScope,
@@ -129,10 +124,6 @@ export function outputFactsOf({
   };
 }
 
-/**
- * Which output the bench opens: the one already open, else the stored pick,
- * else (once rows settle) Next, else Episode file. Hidden outputs fall through.
- */
 export function resolveOpen({
   view,
   stored,
