@@ -16,6 +16,7 @@ import {
   ROW_ORDER,
   ROW_STEPS,
   RUN_WINDOW_ROW,
+  reuseFromSteps,
 } from "../../utils/prepareRows";
 import { formatTimeShort } from "../../utils/time";
 import { timeLeftText } from "../../utils/timeLeft";
@@ -574,19 +575,6 @@ function planRows(plan: RerunPlan): ReadyRowData[] {
   ];
 }
 
-function reuseFromSteps(
-  steps: readonly PipelineStepTiming[],
-): string | undefined {
-  let reused = 0;
-  let recomputed = 0;
-  for (const step of steps) {
-    if (!step.reuse) continue;
-    reused += step.reuse.reused;
-    recomputed += step.reuse.recomputed;
-  }
-  return reused > 0 ? `${recomputed} new · ${reused} reused` : undefined;
-}
-
 function reuseDetail(
   job: PipelineJobSnapshot | null,
   row: ReadyRowId,
@@ -982,9 +970,18 @@ export function readyRows(input: ReadyInput): ReadyRowData[] {
       input.transcribed)
   ) {
     const kept = terminalTranscribe?.kind === "omitted" || transcribe?.skipped;
-    const approximateDetail = kept
-      ? "Existing transcripts kept. Word timing is approximate, so cuts may clip word edges."
-      : "Transcribed. Word timing is approximate, so cuts may clip word edges.";
+    const noWords =
+      input.jobCoversMedia &&
+      !kept &&
+      !job?.skip_steps?.includes("transcribe_tracks") &&
+      terminalTranscribe?.kind === "performed" &&
+      terminalTranscribe.work.some(({ timing }) =>
+        /^\d+ processed, \d+ reused, 0 words(?:,|$)/.test(timing.summary ?? ""),
+      )
+        ? "No words found in this run"
+        : undefined;
+    const reuse = reuseDetail(job, "transcribe");
+    const approximateDetail = `${kept ? "Existing transcripts kept" : (noWords ?? "Transcribed")}. Word timing is approximate, so cuts may clip word edges.`;
     rows.push(
       input.approximateTiming
         ? {
@@ -1008,7 +1005,9 @@ export function readyRows(input: ReadyInput): ReadyRowData[] {
             title: ROW_TITLE.transcribe,
             detail: kept
               ? "Existing transcripts kept"
-              : (reuseDetail(job, "transcribe") ?? speakers),
+              : noWords
+                ? [noWords, reuse].filter(Boolean).join(" · ")
+                : (reuse ?? speakers),
             ...(terminalTranscribe?.kind === "omitted"
               ? { runDisposition: "omitted" as const }
               : {}),

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import {
@@ -13,6 +14,8 @@ import type {
   PipelineStatusResponse,
 } from "../src/types/pipeline";
 import { e2eProjectPath, repoRoot } from "./env";
+import { createRelocatedE2eProject } from "./liveProject";
+import { mockBootstrap, ROWS } from "./modelsMock";
 import { withShareableProject } from "./shareableProject";
 import { openProject } from "./stageNav";
 import { setTheme } from "./theme";
@@ -42,12 +45,133 @@ test("Prepare: the hand-off opens the next stage once the sources are ready", as
   page,
 }) => {
   await openProject(page, e2eProjectPath, { stage: "prepare" });
-  const handoff = page.getByRole("button", { name: /^(Edit|Review)/ });
+  const handoff = page.getByRole("button", { name: /^(Edit|Review)$/ });
   await expect(handoff).toBeEnabled();
   await handoff.click();
   await expect(
     page.getByRole("tab", { name: /^(Edit|Review)\b/, selected: true }),
   ).toBeVisible();
+});
+
+test("Prepare: a completed transcribe run that found zero words explains the result", async ({
+  page,
+}, info) => {
+  await mockBootstrap(page, {
+    rows: ROWS.map((model) => ({ ...model, state: "installed" })),
+  });
+  await withShareableProject(
+    async (projectPath) => {
+      const seedTerms = await page.request.put("/api/transcript/vocabulary", {
+        data: {
+          path: projectPath,
+          terms: ["Novel term"],
+          guest_names: [],
+          base_revision: null,
+        },
+      });
+      expect(seedTerms.ok()).toBe(true);
+      expect(await seedTerms.json()).toMatchObject({
+        needs_retranscription: true,
+      });
+      const completed: PipelineJobSnapshot = {
+        id: "zero-word-completion",
+        project_path: projectPath,
+        from_step: "transcribe_tracks",
+        only_step: null,
+        kind: "pipeline",
+        status: "ok",
+        current: 1,
+        total: 1,
+        message: "Pipeline finished",
+        error: null,
+        elapsed_sec: 1,
+        steps: [
+          {
+            name: "transcribe_tracks",
+            status: "ok",
+            elapsed_sec: 1,
+            error: null,
+            summary: "2 processed, 0 reused, 0 words",
+          },
+        ],
+      };
+      let current: PipelineJobSnapshot | null = null;
+      let posts = 0;
+      await page.route("**/api/pipeline/status", (route) =>
+        route.fulfill({
+          json: {
+            running: false,
+            job: current,
+            jobs: current ? [current] : [],
+            running_count: 0,
+          },
+        }),
+      );
+      await page.route("**/api/pipeline/run", async (route) => {
+        if (route.request().method() !== "POST") {
+          await route.fallback();
+          return;
+        }
+        posts += 1;
+        expect(route.request().postDataJSON()).toMatchObject({
+          force_transcribe: true,
+        });
+        current = completed;
+        await route.fulfill({ json: { job: completed } });
+      });
+      await openProject(page, projectPath, { stage: "prepare" });
+      const row = page
+        .getByRole("list", { name: "Getting ready" })
+        .getByRole("listitem")
+        .filter({
+          has: page.getByText("Transcribe", { exact: true }),
+        });
+      await expect(row).toContainText("2 speakers");
+      await page.getByRole("button", { name: "Re-transcribe" }).click();
+      await expect.poll(() => posts).toBe(1);
+      await expect(row).toContainText("No words found in this run");
+      await expect(row).toContainText("Done");
+      await page.screenshot({ path: info.outputPath("zero-words.png") });
+    },
+    undefined,
+    (prefix) => {
+      const fixture = createRelocatedE2eProject(prefix);
+      const project = JSON.parse(
+        fs.readFileSync(fixture.projectPath, "utf8"),
+      ) as {
+        timeline: { tracks: { id: string; media: { path: string } }[] };
+        transcripts: {
+          per_track: {
+            track_id: string;
+            words: unknown[];
+            archived_words: unknown[];
+            audio_sha256: string | null;
+            audio_size: number | null;
+            audio_mtime_ns: number | null;
+            user_edited: boolean;
+          }[];
+          combined: { utterances: unknown[] };
+        };
+      };
+      for (const transcript of project.transcripts.per_track) {
+        const track = project.timeline.tracks.find(
+          (track) => track.id === transcript.track_id,
+        )!;
+        const media = path.join(fixture.workspaceDir, track.media.path);
+        transcript.words = [];
+        transcript.archived_words = [];
+        transcript.audio_sha256 = createHash("sha256")
+          .update(fs.readFileSync(media))
+          .digest("hex");
+        transcript.audio_size = fs.statSync(media).size;
+        transcript.audio_mtime_ns = null;
+        transcript.user_edited = false;
+      }
+      project.transcripts.combined.utterances = [];
+      fs.writeFileSync(fixture.projectPath, JSON.stringify(project));
+      return fixture;
+    },
+  );
 });
 
 test("Prepare: Hear starts and stops a source preview", async ({ page }) => {
