@@ -290,6 +290,42 @@ def test_a_recording_on_two_lanes_shares_one_directory(client, project):
         assert client.get(tracks[tid]["urls"][0]).status_code == 200
 
 
+def test_a_hash_one_lane_drops_stays_while_another_reads_it(
+    client, project, ten_second_silence_wav
+):
+    ws = ProjectWorkspace.open(project)
+    with write_grant(WriteGrantKind.DISPATCHER), ws.transaction():
+        guest = ws.project.track_by_id("host").media.model_copy()
+        ws.project.tracks.append(
+            Track(id="guest", label="Guest", role=TrackRole.DIALOGUE, media=guest)
+        )
+        ws.save()
+    shared = _manifest(client, project)["tracks"]["guest"]
+    (project.parent / "raw/guest.wav").write_bytes((project.parent / "raw/host.wav").read_bytes())
+    with write_grant(WriteGrantKind.DISPATCHER), ws.transaction():
+        ws.project.track_by_id("guest").media.path = "raw/guest.wav"
+        ws.save()
+    _replace_media(project, ten_second_silence_wav)
+    tracks = _manifest(client, project)["tracks"]
+    assert tracks["guest"]["hash"] == shared["hash"] != tracks["host"]["hash"]
+    assert sorted(p.name for p in _root(project).iterdir()) == sorted(
+        [tracks["host"]["hash"], shared["hash"]]
+    )
+    assert client.get(shared["urls"][0]).status_code == 200
+
+
+def test_an_eviction_left_behind_does_not_block_a_rebuild(client, project):
+    entry = _manifest(client, project)["tracks"]["host"]
+    directory = _root(project) / entry["hash"]
+    leftover = _root(project) / f".proxy-original-evicted-{entry['hash']}"
+    leftover.mkdir()
+    (leftover / ".DS_Store").write_bytes(b"x")
+    (directory / "00000.mp3").write_bytes(b"tampered")
+    assert client.get(entry["urls"][0]).headers[CODE] == "proxy_generation_unavailable"
+    again = _manifest(client, project)["tracks"]["host"]
+    assert client.get(again["urls"][0]).status_code == 200
+
+
 def test_the_digest_cache_is_skipped_off_posix(project, monkeypatch):
     recording = ProjectWorkspace.open(project).project.workspace_path() / "raw" / "host.wav"
     calls = []
@@ -310,3 +346,9 @@ def test_the_digest_cache_is_skipped_off_posix(project, monkeypatch):
         for _ in range(3):
             po._file_digest(recording)
         assert len(calls) == expected
+        # The chunk route's currency check never rehashes an unchanged recording.
+        calls.clear()
+        po._DIGESTS.clear()
+        for _ in range(3):
+            po._file_digest(recording, trust_stamp=True)
+        assert len(calls) == 1

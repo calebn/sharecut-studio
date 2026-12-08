@@ -21,6 +21,7 @@ import re
 import shutil
 import tempfile
 import threading
+import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -66,8 +67,10 @@ class OriginalProxyManifest(ProxyManifest):
 
 
 # sha256 of a recording or binary, keyed by its path and stat stamp: a chunk read must not
-# hash a long recording again just to learn whether its hash is still current. POSIX only:
-# Windows reports creation time as ctime, so an overwrite keeping size and mtime looks unchanged.
+# hash a long recording again just to learn whether its hash is still current. The manifest
+# build trusts it on POSIX only: Windows reports creation time as ctime, so an overwrite keeping
+# size and mtime looks unchanged there. The chunk route trusts it everywhere, because the
+# manifest it answers to rehashed the recording, and a miss only asks the client to refetch.
 _DIGESTS: dict[tuple[str, FileStamp], str] = {}
 _DIGESTS_LIMIT = 256
 _DIGESTS_LOCK = threading.Lock()
@@ -81,10 +84,10 @@ def _damaged() -> CodedValueError:
     return CodedValueError("Proxy artifact is incomplete or damaged", code="proxy_artifact_damaged")
 
 
-def _file_digest(path: Path) -> str:
+def _file_digest(path: Path, *, trust_stamp: bool | None = None) -> str:
     stamp = file_stamp(path)
     key = str(path), stamp
-    reuse = host_platform.current().is_posix
+    reuse = host_platform.current().is_posix if trust_stamp is None else trust_stamp
     with _DIGESTS_LOCK:
         cached = _DIGESTS.get(key) if reuse else None
     if cached is not None:
@@ -101,7 +104,7 @@ def _file_digest(path: Path) -> str:
     return digest
 
 
-def _engine_identity(engine: FFmpegEngine) -> dict[str, Any]:
+def _engine_identity(engine: FFmpegEngine, *, trust_stamp: bool | None = None) -> dict[str, Any]:
     """The binary and policy identity, read as ``SourceProxyInputs`` reads it."""
     binaries: list[str | None] = []
     for command in (engine.ffmpeg, engine.ffprobe):
@@ -110,7 +113,10 @@ def _engine_identity(engine: FFmpegEngine) -> dict[str, Any]:
             continue
         try:
             binaries.append(
-                _file_digest(Path(shutil.which(command) or command).absolute().resolve())
+                _file_digest(
+                    Path(shutil.which(command) or command).absolute().resolve(),
+                    trust_stamp=trust_stamp,
+                )
             )
         except FileNotFoundError:
             binaries.append(None)
@@ -322,9 +328,8 @@ def _discard(directory: Path) -> None:
         if directory.is_symlink() or not directory.is_dir():
             return
         if not directory.name.startswith((_BUILD_PREFIX, _EVICTED_PREFIX)):
-            private = directory.parent / f"{_EVICTED_PREFIX}{directory.name}"
-            if private.exists() or private.is_symlink():
-                return
+            # A unique name: an earlier eviction left behind must not keep this one in place.
+            private = directory.parent / f"{_EVICTED_PREFIX}{directory.name}-{uuid.uuid4().hex}"
             os.rename(directory, private)
             directory = private
         if not _holds_only_artifact_files(directory):
@@ -519,14 +524,14 @@ def _current_hashes(project: EpisodeProject, engine: FFmpegEngine, track_id: str
     _, recordings = _select(project)
     keys = [(track_id, None), *{key for key in recordings.values() if key[0] == track_id}]
     try:
-        identity = _engine_identity(engine)
+        identity = _engine_identity(engine, trust_stamp=True)
     except (CodedError, OSError):
         return set()
     hashes = set()
     for tid, source_id in keys:
         try:
             path = _recording_path(project, tid, source_id)
-            hashes.add(original_proxy_hash(identity, _file_digest(path)))
+            hashes.add(original_proxy_hash(identity, _file_digest(path, trust_stamp=True)))
         except (CodedError, OSError):
             continue
     return hashes
