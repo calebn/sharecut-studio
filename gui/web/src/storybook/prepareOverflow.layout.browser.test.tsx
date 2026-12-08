@@ -62,6 +62,8 @@ const APP_COPY = [
   ".ui-field-hint:not(.sys-source *)",
   ".sys-scrub-value",
   ".sys-scrub-unit",
+  ".sys-player-ab-letter",
+  ".sys-player-ab-word",
 ].join(",");
 
 type ComposedStory = {
@@ -265,7 +267,12 @@ describe("Prepare text never scrolls the page sideways", () => {
     expect(stories.length).toBeGreaterThan(40);
   });
 
-  for (const className of ["sys-scrub-value", "sys-scrub-unit"]) {
+  for (const className of [
+    "sys-scrub-value",
+    "sys-scrub-unit",
+    "sys-player-ab-letter",
+    "sys-player-ab-word",
+  ]) {
     it(`leaves app-generated ${className} text out of the mutation`, async () => {
       host = document.createElement("div");
       const value = document.createElement("span");
