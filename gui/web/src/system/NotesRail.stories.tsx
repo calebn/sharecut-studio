@@ -96,7 +96,7 @@ const meta: Meta<typeof NotesRail> = {
       ...viewportStoryParameters.docs,
       description: {
         component:
-          'The Comments rail: a 320 px column in the Record room. Markers and comments are one chronological list of QueueRow comment rows (the same row Review uses, so a comment looks the same before and after it lands). A marker reads "Marker" with the comment-pin glyph; a comment shows its text, clamped to one line with the full text as its title. A session-level comment has no time chip. A hosts-only comment carries a lock. The composer is one field with the time chip at its left (clear it to make a session comment) and the post arrow inside: Enter posts, Shift+Enter starts a new line. Post is off until the draft has words, and says why. The "Everyone" toggle appears for host and producers only; guests see markers, everyone-comments and their own.\n\n**Motion.** None in this slice. The new row settling into the list and the post arrow come later.',
+          'The Comments rail: a 320 px column in the Record room. Markers and comments are one chronological list of QueueRow comment rows (the same row Review uses, so a comment looks the same before and after it lands). A marker reads "Marker" with the comment-pin glyph; a comment shows its text, clamped to one line with the full text as its title. A session-level comment has no time chip. A hosts-only comment carries a lock. The composer is one field with the time chip at its left (clear it to make a session comment) and the post arrow inside: Enter posts, Shift+Enter starts a new line. The field grows with a comment that wraps, up to six lines, then scrolls; the chip and the arrow stay on its last line. Post is off until the draft has words, and says why. The "Everyone" toggle appears for host and producers only; guests see markers, everyone-comments and their own.\n\n**Motion.** None in this slice. The new row settling into the list and the post arrow come later.',
       },
     },
   },
@@ -238,6 +238,34 @@ export const Drafting: Story = {
     await expect(
       canvas.getByRole("textbox", { name: "Add a comment" }),
     ).toHaveValue("");
+  },
+};
+
+export const DraftingTwoLines: Story = {
+  args: { items: MIXED, draftTime: "12:04" },
+  render: (args) => <LiveRail {...args} />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const field = canvas.getByRole("textbox", { name: "Add a comment" });
+    const oneLine = field.clientHeight;
+    await userEvent.type(
+      field,
+      "The cold open runs long, so let's cut the first story and start on the laugh",
+    );
+    // The field grows to the wrapped text: nothing scrolls the first line out of view.
+    await expect(field.clientHeight).toBeGreaterThan(oneLine);
+    await expect(field.scrollHeight).toBeLessThanOrEqual(
+      field.clientHeight + 1,
+    );
+    await expect(field.scrollTop).toBe(0);
+    await userEvent.type(
+      field,
+      "{shift>}{enter}{/shift}two{shift>}{enter}{/shift}three{shift>}{enter}{/shift}four{shift>}{enter}{/shift}five{shift>}{enter}{/shift}six{shift>}{enter}{/shift}seven",
+    );
+    // Past six lines the field stops growing and scrolls instead.
+    await expect(field.scrollHeight).toBeGreaterThan(field.clientHeight + 1);
+    await userEvent.clear(field);
+    await expect(field.clientHeight).toBe(oneLine);
   },
 };
 

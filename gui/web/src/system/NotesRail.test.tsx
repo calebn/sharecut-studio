@@ -285,6 +285,32 @@ describe("NotesRail", () => {
     expect(field()).toHaveAttribute("placeholder", "Add a comment");
   });
 
+  it("sizes the field to its text, so a wrapped comment shows every line", () => {
+    const tall = vi
+      .spyOn(HTMLTextAreaElement.prototype, "scrollHeight", "get")
+      .mockReturnValue(72);
+    const { rerender, props } = setup({
+      draft: "A comment long enough to wrap",
+    });
+    expect(field().style.height).toBe("72px");
+    tall.mockReturnValue(36);
+    rerender(<NotesRail {...props} draft="Short" />);
+    expect(field().style.height).toBe("36px");
+    tall.mockRestore();
+  });
+
+  it("caps the growing field and scrolls past the cap, with the controls on its last line", () => {
+    const css = readFileSync(
+      join(SRC_ROOT, "styles/partials/system-notes.css"),
+      "utf8",
+    );
+    const rule = (name: string) =>
+      css.match(new RegExp(`\\.${name}\\s*\\{([^}]*)\\}`))?.[1] ?? "";
+    expect(rule("sys-notes-input")).toMatch(/max-block-size:\s*calc\(6lh/);
+    expect(rule("sys-notes-input")).toMatch(/overflow-y:\s*auto/);
+    expect(rule("sys-notes-field")).toMatch(/align-items:\s*flex-end/);
+  });
+
   it("keeps the send rule in the notes stylesheet and the lock rule in the review one", () => {
     const record = readFileSync(
       join(SRC_ROOT, "styles/partials/system-notes.css"),

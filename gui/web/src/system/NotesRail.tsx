@@ -16,6 +16,7 @@ import {
 } from "./notesRailModel";
 import { QueueRow } from "./QueueRow";
 import { SystemIcon } from "./SystemIcon";
+import { useGrowingField } from "./useGrowingField";
 import { iconOf } from "./verbDisplay";
 
 export type NotesRailProps = {
@@ -62,6 +63,7 @@ export function NotesRail({
 }: NotesRailProps) {
   const fieldId = useId();
   const input = useRef<HTMLTextAreaElement>(null);
+  useGrowingField(input, draft);
   const reasonId = useId();
   const rows = sortNotes(visibleNotes(items, viewer, selfName));
   const blockedReason = unavailableReason(disabledReason);
