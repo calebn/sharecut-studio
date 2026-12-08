@@ -66,6 +66,7 @@ _SAVE_STATUS = {
     **KIT_STATUS,
     "kit_name_invalid": 422,
     "segment_version_invalid": 422,
+    "kit_changed": 409,
 }
 
 _EXPORT_STATUS = {
@@ -94,7 +95,7 @@ def refuse_kit(exc: CodedValueError, statuses: Mapping[str, int] = KIT_STATUS) -
 
 @router.get("/api/kits", dependencies=_HOST_GATE, response_model=list[KitListRowResponse])
 def list_kits_route() -> list[dict[str, Any]]:
-    return kit_rows(KitStore(), SegmentStore())
+    return kit_rows(KitStore(), SegmentStore(), include_edit_entries=True)
 
 
 @router.post("/api/kits", dependencies=_HOST_GATE, response_model=KitAddResultResponse)
@@ -109,7 +110,9 @@ def save_kit_route(body: KitSaveRequest) -> dict[str, str | int]:
             make_entry(entry.segment_id, entry.version, entry.at, entry.note)
             for entry in body.entries
         ]
-        return save_kit(KitStore(), SegmentStore(), body.name, entries).wire()
+        return save_kit(
+            KitStore(), SegmentStore(), body.name, entries, expected_version=body.expected_version
+        ).wire()
     except CodedValueError as exc:
         refuse_kit(exc, _SAVE_STATUS)
 

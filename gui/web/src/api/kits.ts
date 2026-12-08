@@ -1,3 +1,4 @@
+import type { KitEntry as GeneratedKitEntry } from "../types/api.generated";
 import type {
   KitSaveEntry as GeneratedSaveEntry,
   KitSaveRequest as GeneratedSaveRequest,
@@ -110,6 +111,7 @@ export interface KitRow {
   version: number;
   versions: number[];
   entries: number;
+  edit_entries: GeneratedKitEntry[];
   missing: number;
   usable: boolean;
   /** The first entry that fails, in the server's words; null when the kit is usable. */
@@ -158,6 +160,7 @@ export const KIT_SAVE_REFUSALS = [
   "kit_name_invalid",
   "kit_invalid",
   "kit_segment_missing",
+  "kit_changed",
   "kit_busy",
   "kit_write_failed",
 ] as const;

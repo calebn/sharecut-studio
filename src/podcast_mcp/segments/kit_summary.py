@@ -113,7 +113,9 @@ def show_kit(kits: KitStore, segments: SegmentStore, kit_id: str) -> dict[str, A
     return detail
 
 
-def kit_rows(kits: KitStore, segments: SegmentStore) -> list[dict[str, Any]]:
+def kit_rows(
+    kits: KitStore, segments: SegmentStore, *, include_edit_entries: bool = False
+) -> list[dict[str, Any]]:
     """The newest version of each kit, then a ``damaged`` row for each unreadable one.
 
     ``usable`` is the cheap read the episode offer uses (every entry resolves and reads, no
@@ -134,6 +136,11 @@ def kit_rows(kits: KitStore, segments: SegmentStore) -> list[dict[str, Any]]:
                 "missing": len(find_missing(k, segments)),
                 "usable": not failing,
                 "problem": failing[0].problem if failing else None,
+                **(
+                    {"edit_entries": [entry.model_dump(mode="json") for entry in k.entries]}
+                    if include_edit_entries
+                    else {}
+                ),
             }
         )
     rows += [
@@ -151,7 +158,12 @@ def kit_rows(kits: KitStore, segments: SegmentStore) -> list[dict[str, Any]]:
 
 
 def save_kit(
-    kits: KitStore, segments: SegmentStore, name: str, entries: list[KitEntry]
+    kits: KitStore,
+    segments: SegmentStore,
+    name: str,
+    entries: list[KitEntry],
+    *,
+    expected_version: int | None = None,
 ) -> KitAddResult:
     """Save a kit called ``name``. Every segment (and pinned version) must be in the library.
 
@@ -171,7 +183,7 @@ def save_kit(
     missing = find_missing(kit, segments)
     if missing:
         raise CodedValueError(missing_text(missing), code="kit_segment_missing")
-    return kits.add(kit)
+    return kits.add(kit, expected_version=expected_version)
 
 
 _ENTRY_KEYS = {"segment_id", "version", "at", "note"}

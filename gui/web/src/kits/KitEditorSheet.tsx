@@ -9,6 +9,7 @@ import {
 } from "react";
 import type {
   KitListRow,
+  KitRow,
   KitSaveResult,
   SegmentListRow,
   SegmentRow,
@@ -19,8 +20,8 @@ import { Button, Field, InlineError } from "../ui";
 import { KitEntryRow } from "./KitEntryRow";
 import { KitSegmentPicker } from "./KitSegmentPicker";
 import {
+  draftFromEntries,
   draftReducer,
-  EMPTY_DRAFT,
   MAX_ENTRIES,
   startsAfterStart,
   usesOf,
@@ -30,6 +31,7 @@ import { kitNameProblem, matchKitName, nameHint, pyStrip } from "./kitName";
 import { type KitSender, useKitSave } from "./useKitSave";
 
 export const NEW_KIT_LABEL = "New kit";
+export const EDIT_KIT_LABEL = "Edit kit";
 export const SAVE_KIT_LABEL = "Save kit";
 export const ENTRIES_LABEL = "Kit segments";
 export const ENTRIES_EMPTY =
@@ -46,6 +48,9 @@ export const KIT_HELP =
 
 type Props = {
   open: boolean;
+  editing?: KitRow;
+  kitsReloading?: boolean;
+  onKitsChanged?: () => void;
   onClose: () => void;
   /** The segment library; null while it loads. */
   segments: readonly SegmentListRow[] | null;
@@ -71,6 +76,9 @@ function nth(position: number, total: number): string {
 
 export function KitEditorSheet({
   open,
+  editing,
+  kitsReloading = false,
+  onKitsChanged,
   onClose,
   segments,
   segmentsError = null,
@@ -85,8 +93,12 @@ export function KitEditorSheet({
   const saveButton = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLOListElement>(null);
   const focus = useRef<Focus | null>(null);
-  const [draft, dispatch] = useReducer(draftReducer, EMPTY_DRAFT);
-  const [name, setName] = useState("");
+  const [draft, dispatch] = useReducer(
+    draftReducer,
+    editing?.edit_entries ?? [],
+    draftFromEntries,
+  );
+  const [name, setName] = useState(editing?.name ?? "");
   const [touched, setTouched] = useState(false);
   const [attemptedEmptySave, setAttemptedEmptySave] = useState(false);
   const [wasOpen, setWasOpen] = useState(open);
@@ -95,12 +107,11 @@ export function KitEditorSheet({
 
   const { saving, failure, refusal, save, clearFailure } = useKitSave(send);
 
-  // Each open starts from an empty kit.
   if (open !== wasOpen) {
     setWasOpen(open);
     if (open) {
-      dispatch({ type: "reset" });
-      setName("");
+      dispatch({ type: "reset", entries: editing?.edit_entries });
+      setName(editing?.name ?? "");
       setTouched(false);
       setAttemptedEmptySave(false);
       setSpoken("");
@@ -124,6 +135,28 @@ export function KitEditorSheet({
       segment !== undefined && versionProblem(entry.version, segment) !== null
     );
   });
+  const currentKit = editing && kits?.find((row) => row.id === editing.id);
+  const editChanged =
+    editing !== undefined &&
+    (!currentKit ||
+      currentKit.version !== editing.version ||
+      !("edit_entries" in currentKit));
+  const editBlock = editing
+    ? kitsReloading
+      ? "Checking the latest kit version."
+      : refusal === "kit_changed"
+        ? "This kit changed. Cancel and reopen the latest version."
+        : kits === null
+          ? "Couldn't check the latest kit version. Cancel and reopen the kit."
+          : editChanged
+            ? "This kit changed. Cancel and reopen the latest version."
+            : segments === null
+              ? "Load the segment library to edit this kit."
+              : undefined
+    : undefined;
+  const clearEditableFailure = () => {
+    if (refusal !== "kit_changed") clearFailure();
+  };
   const problem = kitNameProblem(name);
   const nameError = touched ? problem : null;
   const match = matchKitName(name, kits);
@@ -131,6 +164,7 @@ export function KitEditorSheet({
 
   let saveReason: string | undefined;
   if (saving) saveReason = SAVING_TEXT;
+  else if (editBlock !== undefined) saveReason = editBlock;
   else if (entries.length === 0) saveReason = NO_ENTRIES_REASON;
   else if (gone) saveReason = GONE_REASON;
   else if (
@@ -144,7 +178,9 @@ export function KitEditorSheet({
   const nameFieldHint =
     emptySaveBlocked && attemptedEmptySave
       ? NO_ENTRIES_REASON
-      : nameHint(match);
+      : editing
+        ? `Editing v${editing.version}. Save creates a new version if anything changed.`
+        : nameHint(match);
   const savingId = `${formId}-saving`;
 
   // After a move or a remove the control that had focus may be disabled or gone.
@@ -180,15 +216,16 @@ export function KitEditorSheet({
       if (refusal === "kit_name_invalid") nameField.current?.focus();
       else saveButton.current?.focus();
       if (refusal === "kit_segment_missing") onSegmentsChanged?.();
+      if (refusal === "kit_changed") onKitsChanged?.();
     }
     wasSaving.current = saving;
-  }, [saving, failure, refusal, onSegmentsChanged]);
+  }, [saving, failure, refusal, onSegmentsChanged, onKitsChanged]);
 
   const add = (segment: SegmentRow) => {
     if (full) return;
     dispatch({ type: "add", segmentId: segment.id, kind: segment.kind });
     setAttemptedEmptySave(false);
-    clearFailure();
+    clearEditableFailure();
     setSpoken(`Added ${segment.name} at position ${entries.length + 1}.`);
   };
 
@@ -197,7 +234,7 @@ export function KitEditorSheet({
     const to = from + by;
     if (from < 0 || to < 0 || to >= entries.length) return;
     dispatch({ type: "move", uid, by });
-    clearFailure();
+    clearEditableFailure();
     focus.current = { kind: "move", uid, direction: by < 0 ? "up" : "down" };
     setSpoken(`Moved ${entryName(uid)} to ${nth(to + 1, entries.length)}.`);
   };
@@ -206,7 +243,7 @@ export function KitEditorSheet({
     const index = entries.findIndex((entry) => entry.uid === uid);
     const removed = entryName(uid);
     dispatch({ type: "remove", uid });
-    clearFailure();
+    clearEditableFailure();
     focus.current = { kind: "remove", index };
     setSpoken(`Removed ${removed} from the kit.`);
   };
@@ -227,10 +264,12 @@ export function KitEditorSheet({
     const trimmed = pyStrip(name);
     const result = await save({
       name: trimmed,
+      ...(editing ? { expected_version: editing.version } : {}),
       entries: entries.map((entry) => ({
         segment_id: entry.segmentId,
         at: entry.at,
         ...(entry.version !== undefined ? { version: entry.version } : {}),
+        ...(entry.note !== undefined ? { note: entry.note } : {}),
       })),
     });
     if (result === null) return;
@@ -247,7 +286,7 @@ export function KitEditorSheet({
       form={phone ? "bottom" : "end"}
       open={open}
       onClose={close}
-      title={NEW_KIT_LABEL}
+      title={editing ? EDIT_KIT_LABEL : NEW_KIT_LABEL}
       detent="full"
       initialFocusRef={phone ? undefined : nameField}
       footer={
@@ -289,11 +328,11 @@ export function KitEditorSheet({
               type="text"
               autoComplete="off"
               spellCheck
-              readOnly={saving}
+              readOnly={saving || editing !== undefined}
               value={name}
               onChange={(event) => {
                 setName(event.target.value);
-                clearFailure();
+                clearEditableFailure();
               }}
               onBlur={() => {
                 if (name !== "") setTouched(true);
@@ -322,11 +361,11 @@ export function KitEditorSheet({
                     busyId={savingId}
                     onAt={(at) => {
                       dispatch({ type: "setAt", uid: entry.uid, at });
-                      clearFailure();
+                      clearEditableFailure();
                     }}
                     onVersion={(version) => {
                       dispatch({ type: "setVersion", uid: entry.uid, version });
-                      clearFailure();
+                      clearEditableFailure();
                     }}
                     onMove={(by) => move(entry.uid, by)}
                     onRemove={() => remove(entry.uid)}
@@ -357,7 +396,14 @@ export function KitEditorSheet({
             {SAVING_TEXT}
           </p>
         ) : null}
-        <InlineError message={failure} />
+        {editing && kitsReloading ? (
+          <p className="kit-problem" role="status">
+            {editBlock}
+          </p>
+        ) : null}
+        <InlineError
+          message={failure ?? (kitsReloading ? null : (editBlock ?? null))}
+        />
       </form>
     </Sheet>
   );

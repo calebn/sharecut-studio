@@ -1422,6 +1422,14 @@ export interface KitApplyResponse {
   plan_token?: string | null;
 }
 
+/** One segment of a kit: which one, which version, and where it goes. */
+export interface KitEntry {
+  segment_id: string;
+  version?: number | null;
+  at: number | "start" | "end";
+  note?: string | null;
+}
+
 /** Wire payload for ``DELETE /api/kits/import/{staged_id}``. */
 export interface KitImportCancelResponse {
   cancelled: string;
@@ -1479,6 +1487,7 @@ export interface KitSummaryRowResponse {
   version: number;
   versions: Array<number>;
   entries: number;
+  edit_entries: Array<KitEntry>;
   missing: number;
   usable: boolean;
   problem?: string | null;

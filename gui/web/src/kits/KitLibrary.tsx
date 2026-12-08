@@ -1,7 +1,12 @@
 import { useId, useRef, useState } from "react";
 import { useDawStore } from "../state/dawStore";
 import { useBundleImport } from "../system/importSheet/BundleImportContext";
-import { KITS_LABEL, KitLibraryBody, type KitSegments } from "./KitLibraryBody";
+import {
+  KITS_LABEL,
+  type KitEditorSession,
+  KitLibraryBody,
+  type KitSegments,
+} from "./KitLibraryBody";
 import { healthySegments } from "./kitEditorCopy";
 import type { KitLibraryState } from "./useKitLibrary";
 
@@ -24,8 +29,7 @@ export function KitLibrary({
   const headingId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const [failure, setFailure] = useState<string | null>(null);
-  // The New kit sheet lives in the body: the section stays while it is open.
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState<KitEditorSession | null>(null);
   const hosted = useDawStore((s) => s.guestMode === null);
   const imports = useBundleImport();
   if (!hosted) return null;
@@ -60,7 +64,9 @@ export function KitLibrary({
         failure={failure}
         onFailure={setFailure}
         editing={editing}
-        onEditingChange={setEditing}
+        onEditingChange={(next) =>
+          setEditing((current) => (next && current ? current : next))
+        }
         focusTarget={heading}
       />
     </section>

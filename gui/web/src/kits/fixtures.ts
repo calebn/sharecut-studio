@@ -13,6 +13,10 @@ export function kit(over: Partial<KitRow> = {}): KitRow {
     version: 1,
     versions: [1],
     entries: 2,
+    edit_entries: Array.from({ length: over.entries ?? 2 }, (_, index) => ({
+      segment_id: index === 0 ? "intro-9f3a" : "sponsor-21bc",
+      at: index === 0 ? "start" : "end",
+    })),
     missing: 0,
     usable: true,
     problem: null,

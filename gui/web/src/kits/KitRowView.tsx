@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { isDamagedKit, type KitListRow, type KitRow } from "../api";
 import { SystemIcon } from "../system/SystemIcon";
 import { Menu, MenuItem, Pill } from "../ui";
@@ -18,18 +18,25 @@ type Props = {
   /** Why Export as file cannot run right now. */
   exportDisabledReason?: string;
   onExport: (row: KitRow) => void;
+  onEdit?: (row: KitRow) => void;
+  editDisabledReason?: string;
 };
 
 function RowMenu({
   row,
   exportDisabledReason,
   onExport,
+  onEdit,
+  editDisabledReason,
 }: {
   row: KitRow;
   exportDisabledReason?: string;
   onExport: Props["onExport"];
+  onEdit?: Props["onEdit"];
+  editDisabledReason?: string;
 }) {
   const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
   return (
     <Menu
       open={open}
@@ -43,21 +50,39 @@ function RowMenu({
           aria-label={`More actions for ${row.name}`}
           data-kit-more={row.id}
           {...props}
+          ref={(node) => {
+            triggerRef.current = node;
+            return props.ref(node);
+          }}
         >
           <SystemIcon name="ellipsis" size={16} />
         </button>
       )}
     >
-      <MenuItem
-        disabledReason={exportDisabledReason}
-        onSelect={() => {
-          setOpen(false);
-          onExport(row);
-        }}
-      >
-        <SystemIcon name="download" size={16} />
-        Export as file
-      </MenuItem>
+      {onEdit ? (
+        <MenuItem
+          disabledReason={editDisabledReason}
+          onSelect={() => {
+            triggerRef.current?.focus();
+            setOpen(false);
+            onEdit(row);
+          }}
+        >
+          Edit kit
+        </MenuItem>
+      ) : null}
+      {row.usable ? (
+        <MenuItem
+          disabledReason={exportDisabledReason}
+          onSelect={() => {
+            setOpen(false);
+            onExport(row);
+          }}
+        >
+          <SystemIcon name="download" size={16} />
+          Export as file
+        </MenuItem>
+      ) : null}
     </Menu>
   );
 }
@@ -67,6 +92,8 @@ export function KitRowView({
   highlighted = false,
   exportDisabledReason,
   onExport,
+  onEdit,
+  editDisabledReason,
 }: Props) {
   if (isDamagedKit(row)) {
     return (
@@ -86,6 +113,8 @@ export function KitRowView({
   // Export is offered exactly when the server says the kit is usable; it refuses the
   // rest (409 kit_segment_missing), whether a segment is absent or only unreadable.
   const exportable = row.usable;
+  const editable = onEdit !== undefined;
+  const detailsAvailable = row.edit_entries?.length === row.entries;
   return (
     <li
       className="kit-row"
@@ -110,11 +139,16 @@ export function KitRowView({
           </span>
         )}
       </div>
-      {exportable ? (
+      {exportable || editable ? (
         <RowMenu
           row={row}
           exportDisabledReason={exportDisabledReason}
           onExport={onExport}
+          onEdit={onEdit}
+          editDisabledReason={
+            editDisabledReason ??
+            (detailsAvailable ? undefined : "Reload the kits to edit this one.")
+          }
         />
       ) : null}
     </li>

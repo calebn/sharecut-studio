@@ -89,6 +89,10 @@ describe("kit library routes", () => {
         version: 1,
         versions: [1],
         entries: 2,
+        edit_entries: [
+          { segment_id: "intro-9f3a", at: "start" },
+          { segment_id: "sponsor-21bc", at: "end" },
+        ],
         missing: 0,
         usable: true,
         problem: null,
@@ -316,6 +320,7 @@ describe("kit save route", () => {
     const refused = (code: string | null) =>
       kitSaveRefusal(new ApiError("no", code, 409));
     expect(refused("kit_segment_missing")).toBe("kit_segment_missing");
+    expect(refused("kit_changed")).toBe("kit_changed");
     expect(refused("kit_busy")).toBe("kit_busy");
     expect(refused("project_write_failed")).toBeNull();
     expect(refused(null)).toBeNull();
