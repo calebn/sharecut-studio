@@ -93,7 +93,7 @@ and leaves focus on the destination the user chose.
 │ so we ┌were┐ talking about …         │
 │ GUEST                                │
 │ yeah and the ┌launch┐ …              │
-├─ ▶ 12:34   Hear original ────────────┤
+├─ ▶ 12:34   Original Edited ──────────┤
 ├─ Record │ Prepare │ Edit │ Review │ Deliver ─┤
 ```
 
