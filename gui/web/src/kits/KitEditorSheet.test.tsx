@@ -893,6 +893,22 @@ describe("Edit kit", () => {
     expect(saveKit).not.toHaveBeenCalled();
   });
 
+  it("blocks a same-version refresh with a different saved name", async () => {
+    const { dialog } = await openEdit();
+    loadKits.mockResolvedValue([{ ...SAVED, name: "Updated spelling" }]);
+    await act(() => {
+      window.dispatchEvent(new Event(LIBRARY_CHANGED_EVENT));
+    });
+    await waitFor(() =>
+      expect(within(dialog).getByRole("alert")).toHaveTextContent(
+        "This kit changed.",
+      ),
+    );
+    expect(within(dialog).getByLabelText("Name")).toHaveValue(SAVED.name);
+    expect(screen.getByRole("button", { name: "Save kit" })).toBeDisabled();
+    expect(saveKit).not.toHaveBeenCalled();
+  });
+
   it("keeps the draft and disables Save if the latest list cannot be checked", async () => {
     const { dialog } = await openEdit();
     loadKits.mockRejectedValueOnce(new Error("List unavailable"));
