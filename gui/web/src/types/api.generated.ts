@@ -1488,6 +1488,7 @@ export interface KitSummaryRowResponse {
   versions: Array<number>;
   entries: number;
   edit_entries: Array<KitEntry>;
+  content_sha256: string;
   missing: number;
   usable: boolean;
   problem?: string | null;

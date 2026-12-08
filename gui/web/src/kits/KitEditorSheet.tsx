@@ -140,7 +140,8 @@ export function KitEditorSheet({
     editing !== undefined &&
     (!currentKit ||
       currentKit.version !== editing.version ||
-      !("edit_entries" in currentKit));
+      !("edit_entries" in currentKit) ||
+      currentKit.content_sha256 !== editing.content_sha256);
   const editBlock = editing
     ? kitsReloading
       ? "Checking the latest kit version."
@@ -264,7 +265,12 @@ export function KitEditorSheet({
     const trimmed = pyStrip(name);
     const result = await save({
       name: trimmed,
-      ...(editing ? { expected_version: editing.version } : {}),
+      ...(editing
+        ? {
+            expected_version: editing.version,
+            expected_content_sha256: editing.content_sha256,
+          }
+        : {}),
       entries: entries.map((entry) => ({
         segment_id: entry.segmentId,
         at: entry.at,

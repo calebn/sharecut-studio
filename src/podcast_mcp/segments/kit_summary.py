@@ -137,7 +137,10 @@ def kit_rows(
                 "usable": not failing,
                 "problem": failing[0].problem if failing else None,
                 **(
-                    {"edit_entries": [entry.model_dump(mode="json") for entry in k.entries]}
+                    {
+                        "edit_entries": [entry.model_dump(mode="json") for entry in k.entries],
+                        "content_sha256": k.content_sha256,
+                    }
                     if include_edit_entries
                     else {}
                 ),
@@ -164,6 +167,7 @@ def save_kit(
     entries: list[KitEntry],
     *,
     expected_version: int | None = None,
+    expected_content_sha256: str | None = None,
 ) -> KitAddResult:
     """Save a kit called ``name``. Every segment (and pinned version) must be in the library.
 
@@ -183,7 +187,9 @@ def save_kit(
     missing = find_missing(kit, segments)
     if missing:
         raise CodedValueError(missing_text(missing), code="kit_segment_missing")
-    return kits.add(kit, expected_version=expected_version)
+    return kits.add(
+        kit, expected_version=expected_version, expected_content_sha256=expected_content_sha256
+    )
 
 
 _ENTRY_KEYS = {"segment_id", "version", "at", "note"}

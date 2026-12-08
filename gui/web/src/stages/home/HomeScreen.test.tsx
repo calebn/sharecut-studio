@@ -2964,6 +2964,7 @@ describe("HomeScreen", () => {
           version: 1,
           versions: [1],
           entries: 2,
+          content_sha256: "a".repeat(64),
           edit_entries: [
             { segment_id: "intro-9f3a", at: "start" },
             { segment_id: "sponsor-21bc", at: "end" },

@@ -220,6 +220,7 @@ export interface KitSaveRequest {
   name: string;
   entries: Array<KitSaveEntry>;
   expected_version?: number | null;
+  expected_content_sha256?: string | null;
 }
 
 export interface PipelineAnalyzeRequest {

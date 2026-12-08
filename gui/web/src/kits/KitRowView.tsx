@@ -114,7 +114,8 @@ export function KitRowView({
   // rest (409 kit_segment_missing), whether a segment is absent or only unreadable.
   const exportable = row.usable;
   const editable = onEdit !== undefined;
-  const detailsAvailable = row.edit_entries?.length === row.entries;
+  const detailsAvailable =
+    row.edit_entries?.length === row.entries && Boolean(row.content_sha256);
   return (
     <li
       className="kit-row"

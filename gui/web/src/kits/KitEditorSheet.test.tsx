@@ -809,6 +809,7 @@ describe("Edit kit", () => {
       expect(saveKit).toHaveBeenCalledWith({
         name: SAVED.name,
         expected_version: 2,
+        expected_content_sha256: SAVED.content_sha256,
         entries: [
           {
             segment_id: MULTI_VERSION.id,
@@ -845,6 +846,7 @@ describe("Edit kit", () => {
       expect(saveKit).toHaveBeenCalledWith({
         name: SAVED.name,
         expected_version: 2,
+        expected_content_sha256: SAVED.content_sha256,
         entries: [
           { segment_id: HEALTHY.id, at: "start", note: "" },
           {
@@ -872,6 +874,22 @@ describe("Edit kit", () => {
     expect(within(dialog).getByText("Note: Sponsor note")).toBeVisible();
     expect(screen.getByRole("button", { name: "Save kit" })).toBeDisabled();
     await user.click(screen.getByRole("button", { name: "Save kit" }));
+    expect(saveKit).not.toHaveBeenCalled();
+  });
+
+  it("blocks an obsolete draft when a same-version list row has different saved content", async () => {
+    const { dialog } = await openEdit();
+    loadKits.mockResolvedValue([{ ...SAVED, content_sha256: "b".repeat(64) }]);
+    await act(() => {
+      window.dispatchEvent(new Event(LIBRARY_CHANGED_EVENT));
+    });
+    await waitFor(() =>
+      expect(within(dialog).getByRole("alert")).toHaveTextContent(
+        "This kit changed.",
+      ),
+    );
+    expect(within(dialog).getByText("Note: Sponsor note")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Save kit" })).toBeDisabled();
     expect(saveKit).not.toHaveBeenCalled();
   });
 
