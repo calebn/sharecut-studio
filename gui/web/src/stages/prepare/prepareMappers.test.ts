@@ -2419,6 +2419,51 @@ describe("successful selected work", () => {
     });
   });
 
+  it.each([
+    [true, "Apply sound actions · No sounds matched the selected actions"],
+    [false, "4 suggestions · No sounds matched the selected actions"],
+  ])(
+    "explains an empty sound action result (sound only: %s)",
+    (soundOnly, detail) => {
+      const sound = step("apply_sound_actions", "ok", {
+        summary: "no non-speech sounds to act on",
+      });
+      const rows = rowsFor(
+        selected(
+          soundOnly
+            ? [sound]
+            : [
+                step("analyze_fillers_pauses", "ok", {
+                  summary: "4 suggestions",
+                }),
+                sound,
+              ],
+          { skip_steps: soundOnly ? ["analyze_fillers_pauses"] : [] },
+        ),
+      );
+      expect(rows[4]).toMatchObject({ state: "done", detail });
+    },
+  );
+
+  it.each([
+    [
+      "apply_sound_actions",
+      "no non-speech sounds to act on today",
+      "Apply sound actions · no non-speech sounds to act on today",
+    ],
+    [
+      "analyze_fillers_pauses",
+      "no non-speech sounds to act on",
+      "Find suggestions · no non-speech sounds to act on",
+    ],
+  ])(
+    "does not rewrite another result or operation (%s)",
+    (name, summary, detail) => {
+      const rows = rowsFor(selected([step(name, "ok", { summary })]));
+      expect(rows[4]).toMatchObject({ state: "done", detail });
+    },
+  );
+
   it("keeps actual sound action failure when suggestion analysis was omitted", () => {
     const rows = rowsFor(
       selected(
