@@ -200,7 +200,8 @@ export function parseGoToTime(text: string): number | null {
     }
     return Number(h ?? 0) * 3600 + Number(m ?? 0) * 60 + Number(s ?? 0);
   }
-  return parseTimecode(text);
+  // Go to time also accepts whitespace around copied clock separators.
+  return parseTimecode(text.replace(/\s*:\s*/g, ":"));
 }
 
 /**
