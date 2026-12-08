@@ -162,6 +162,13 @@ def _apply_hybrid_block(
             couplings=stage1.couplings,
             pair_directions=pair_directions,
             config=cfg.residual_expander,
+            retention_pairs=frozenset(
+                (r.victim_id, r.peer_id)
+                for r in stage1.pair_reports
+                if r.applied
+                and r.estimated_reduction_db
+                >= cfg.residual_expander.double_talk.retention_min_stage1_db
+            ),
         ).tracks
     elif regime == "remote_lag_expander":
         final_tracks = apply_lag_compensated_expander(

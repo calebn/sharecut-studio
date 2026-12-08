@@ -156,3 +156,27 @@ def test_retention_stays_silent_when_stage_one_left_the_pair_alone() -> None:
     few = np.zeros(200, dtype=bool)
     few[:5] = True
     assert not retention_evidence(det, np.full(200, -9.0), few, cfg).any()
+
+
+def test_retention_still_votes_when_the_guest_talks_over_most_of_the_peer_turn() -> None:
+    """Most peer frames hold the guest's voice; the cut bleed-only tail still shows Stage 1 worked."""
+    cfg = DoubleTalkConfig()
+    det = np.zeros(100)
+    applied = np.full(100, -0.5)
+    applied[:30] = -25.0  # bleed-only frames Stage 1 cut hard
+    peer_on = np.ones(100, dtype=bool)
+    votes = retention_evidence(det, applied, peer_on, cfg)
+    assert votes[50] > 0.9
+    assert votes[10] < 0.05
+
+
+def test_stage_two_ignores_retention_on_pairs_stage_one_did_not_cut() -> None:
+    """Handing Stage 2 an untouched copy (a skipped pair) must not freeze its cleanup."""
+    from podcast_mcp.engines.debleed_expander import apply_lag_compensated_expander
+
+    tracks, _ = _crosstalk_scene(-10.0, codec=True)
+    side = {k: v.copy() for k, v in tracks.items()}
+    out = apply_lag_compensated_expander(
+        dict(tracks), SR, sidechain_tracks=side, retention_pairs=frozenset()
+    ).tracks["victim"]
+    assert _host_turn_drop_db(tracks, out) >= 25.0
