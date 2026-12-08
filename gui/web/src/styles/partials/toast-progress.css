@@ -49,7 +49,7 @@
   }
 
   /* 2 * space-1 stands in for the border and the message line being up to 0.25rem taller than this button's 1lh; the compact toast has no block padding. */
-  /* The phone/tablet selector exists to beat ui.css:880-885 at equal specificity; it wins because daw.css imports toast-progress.css after ui.css (lines 14-15). */
+  /* The phone/tablet selector exists to beat ui.css:880-885; it wins on specificity, and daw.css imports toast-progress.css after ui.css (lines 14-15) for the rest. */
   .ui-toast > [data-toast-dismiss],
   html:is([data-shell="phone"], [data-shell="tablet"])
     .ui-toast-region--app
