@@ -1,3 +1,4 @@
+import type { ShortTake } from "../system/roomPhase";
 import type { RoomSaving } from "../system/roomTileModel";
 import type { TakeShortfall } from "./recoveryShortfall";
 import { type SegmentAckRow, segmentCoverage } from "./saveStatus";
@@ -331,4 +332,20 @@ export function ownSaving(outcome: OwnTakeOutcome | null): RoomSaving | null {
         ? "saving"
         : { done: outcome.percent, total: 100 };
   }
+}
+
+/** Every short take, for the room phase, when the outcome carries more than one. */
+export function shortTakesOf(outcome: {
+  shortfalls?: readonly TakeShortfall[];
+}): {
+  shortTakes?: ShortTake[];
+} {
+  return outcome.shortfalls && outcome.shortfalls.length > 1
+    ? {
+        shortTakes: outcome.shortfalls.map((entry) => ({
+          take: entry.take,
+          notRecorded: entry.kind === "not-recorded",
+        })),
+      }
+    : {};
 }
