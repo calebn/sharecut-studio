@@ -259,7 +259,7 @@ REQUIRED_CHECKS: tuple[RequiredCheck, ...] = (
         "pytest",
         "test.yml",
         "pytest",
-        "Aggregates pytest-quality and the planned pytest-shard jobs (four on a full run); combines shard coverage for the 95% floor. "
+        "Aggregates pytest-quality and the planned pytest-shard jobs (six on a full run); combines shard coverage for the 95% floor. "
         "Fails unless the plan and every planned job succeed.",
         ("lint-py", "format-py-check", "typecheck", "generated-check", "docs-sync", "test"),
     ),
