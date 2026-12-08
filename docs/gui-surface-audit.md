@@ -157,7 +157,7 @@ old build before the layout fix. Eight beta-story coverage-policy tests pass.
 
 ## Stage spec deviations
 
-- spec-record.md still names a Re-record verb; code follows design-system.md:478 (Record with a Replace target).
+- spec-record.md still names a Re-record verb; code follows design-system.md:478 (Record over, with a Replace target).
 
 - [#3524](https://github.com/calebn/sharecut-studio/issues/3524) tracks Help
   report delivery. [#5248](https://github.com/calebn/sharecut-studio/issues/5248)
