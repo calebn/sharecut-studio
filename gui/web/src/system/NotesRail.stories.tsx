@@ -247,6 +247,8 @@ export const DraftingTwoLines: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const field = canvas.getByRole("textbox", { name: "Add a comment" });
+    // Measure the one-line height with the web font in, not the fallback.
+    await document.fonts.ready;
     const oneLine = field.clientHeight;
     await userEvent.type(
       field,
@@ -258,6 +260,28 @@ export const DraftingTwoLines: Story = {
       field.clientHeight + 1,
     );
     await expect(field.scrollTop).toBe(0);
+    // Clearing the time chip widens the field with the text unchanged: it
+    // measures again without a ResizeObserver loop.
+    const loops: string[] = [];
+    const onError = (event: ErrorEvent) => {
+      if (event.message.startsWith("ResizeObserver loop"))
+        loops.push(event.message);
+    };
+    window.addEventListener("error", onError);
+    const wrapped = field.clientHeight;
+    await userEvent.click(
+      canvas.getByRole("button", {
+        name: "12:04, clear time to make this a session comment",
+      }),
+    );
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+    window.removeEventListener("error", onError);
+    await expect(loops).toEqual([]);
+    await expect(field.clientHeight).toBeLessThanOrEqual(wrapped);
+    await expect(field.scrollHeight).toBeLessThanOrEqual(
+      field.clientHeight + 1,
+    );
     await userEvent.type(
       field,
       "{shift>}{enter}{/shift}two{shift>}{enter}{/shift}three{shift>}{enter}{/shift}four{shift>}{enter}{/shift}five{shift>}{enter}{/shift}six{shift>}{enter}{/shift}seven",
