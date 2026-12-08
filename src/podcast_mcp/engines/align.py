@@ -226,6 +226,26 @@ def read_wav_mono_window(
         return np.zeros(0, dtype=np.float64), 0
 
 
+def _wav_window_readable(wf: wave.Wave_read) -> bool:
+    """Whether ``read_open_wav_mono_window`` reads this WAV (integer PCM, bounded rate and
+    channels) rather than leaving it to ffmpeg."""
+    return (
+        0 < int(wf.getframerate() or 0) <= _MAX_WAV_RATE
+        and int(wf.getnframes() or 0) > 0
+        and 0 < int(wf.getnchannels() or 0) <= _MAX_WAV_CHANNELS
+        and int(wf.getsampwidth() or 0) in (1, 2, 3, 4)
+        and str(wf.getcomptype() or "NONE") == "NONE"
+    )
+
+
+def _readable_wav(path: Path) -> bool:
+    try:
+        with open_wav(path) as wf:
+            return _wav_window_readable(wf)
+    except (OSError, wave.Error, EOFError):
+        return False
+
+
 def read_open_wav_mono_window(
     wf: wave.Wave_read,
     *,
@@ -246,20 +266,12 @@ def read_open_wav_mono_window(
     duration_sec = max(0.0, duration_sec)
     if duration_sec <= 0 or out_rate <= 0:
         return np.zeros(0, dtype=np.float64), 0
-    in_rate = int(wf.getframerate() or 0)
-    channels = max(1, int(wf.getnchannels() or 1))
-    width = int(wf.getsampwidth() or 2)
-    nframes = int(wf.getnframes() or 0)
-    comptype = str(wf.getcomptype() or "NONE")
-    if (
-        in_rate <= 0
-        or nframes <= 0
-        or in_rate > _MAX_WAV_RATE
-        or channels > _MAX_WAV_CHANNELS
-        or width not in (1, 2, 3, 4)
-        or comptype != "NONE"
-    ):
+    if not _wav_window_readable(wf):
         return np.zeros(0, dtype=np.float64), 0
+    in_rate = int(wf.getframerate())
+    channels = int(wf.getnchannels())
+    width = int(wf.getsampwidth())
+    nframes = int(wf.getnframes())
     start = min(nframes, round(start_sec * in_rate))
     count = min(nframes - start, round(duration_sec * in_rate))
     frame_bytes = channels * width
@@ -458,8 +470,9 @@ def load_whole_mono_window(
 ) -> np.ndarray:
     """``load_mono_window`` for the whole duration. One WAV read stops at 16 MiB of PCM
     (29 s of 96 kHz 24-bit stereo), so a WAV is read in further windows until the duration
-    or the file runs out; the file's end stops the reads without falling back to ffmpeg.
-    Other containers decode the whole window in one ffmpeg run."""
+    or the file runs out; the file's end stops the reads, and a WAV that ends before the
+    window raises ``AudioWindowUnavailableError``, without falling back to ffmpeg. Other
+    containers decode the whole window in one ffmpeg run."""
     want = round(duration_sec * sample_rate)
     parts: list[np.ndarray] = []
     got = 0
@@ -478,6 +491,9 @@ def load_whole_mono_window(
         parts.append(np.asarray(part, dtype=np.float32))
         got += part.size
     if not parts:
+        if want > 0 and _readable_wav(path):
+            # A WAV that ends before the window starts: a short recording, not a decode job.
+            raise AudioWindowUnavailableError(f"{path.name} ends before the analysis window")
         return load_mono_window(
             path,
             start_sec=start_sec,
@@ -626,7 +642,7 @@ def cross_speaker_offsets(
     speaker_paths: list[tuple[str, list[Path]]],
     *,
     analysis_start_sec: float,
-    analysis_duration_sec: float = 60.0,
+    analysis_duration_sec: float = 90.0,
     max_lag_sec: float = 180.0,
     session_starts_in_file: dict[str, float] | None = None,
 ) -> dict[str, AlignmentResult]:

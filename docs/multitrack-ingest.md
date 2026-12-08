@@ -395,7 +395,8 @@ the old rule gated pairs took a wrong lag in 2% to 28% of trials. The lab's one 
 pair (`lana_uh_cluster`, Audra and Caleb) scores 14.3 at its 157 ms lag but is 25 s long.
 Not modelled: codecs, a remote call's network echo and music beds. A long WAV window is
 read in several reads (one read stops at 16 MiB, 29 s of 96 kHz 24-bit stereo), and a
-window past the file's end stops there without an ffmpeg run. The rows
+window past the file's end stops there, and a recording that ends before the window is
+skipped, without an ffmpeg run. The rows
 of `ingest report` carry `correlation_peak`, `peak_z` and `correlation_live_sec`, and an
 audio lag under z 12 (`CLEAR_AUDIO_PEAK_Z`) is reported at medium confidence at best
 (#5589).

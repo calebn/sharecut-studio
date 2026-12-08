@@ -333,6 +333,27 @@ def test_cross_speaker_offsets_stops_a_wav_window_at_the_file_end_without_ffmpeg
     assert guest.offset_sec == pytest.approx(0.1, abs=0.002)
 
 
+def test_cross_speaker_offsets_skips_a_wav_that_ends_before_the_window_without_ffmpeg(
+    tmp_path: Path,
+) -> None:
+    sr = 8000
+    rng = np.random.default_rng(8)
+    host = rng.standard_normal(160 * sr) * 0.05
+    bleed = np.concatenate([np.zeros(sr // 10), host])[: host.size] * 0.1
+    ref, short, other = tmp_path / "host.wav", tmp_path / "short.wav", tmp_path / "guest.wav"
+    _noise_wav(ref, host)
+    _noise_wav(short, rng.standard_normal(30 * sr) * 0.05)
+    _noise_wav(other, rng.standard_normal(host.size) * 0.05 + bleed)
+    with patch.object(align, "run", side_effect=FileNotFoundError("ffmpeg")):
+        results = cross_speaker_offsets(
+            [("Host", [ref]), ("Short", [short]), ("Guest", [other])],
+            analysis_start_sec=60.0,
+        )
+    assert results["Short"].offset_sec == 0.0
+    assert results["Short"].correlation_peak == 0.0
+    assert results["Guest"].offset_sec == pytest.approx(0.1, abs=0.002)
+
+
 def test_consolidate_two_speaker_manifest(sample_wav: Path, tmp_path: Path) -> None:
     audio_dir = tmp_path / "audio"
     audio_dir.mkdir()
