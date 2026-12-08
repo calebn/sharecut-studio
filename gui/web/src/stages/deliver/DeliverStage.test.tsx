@@ -21,6 +21,7 @@ import {
   modelsWrapper,
   registryRows,
 } from "../../test/renderWithModels";
+import type { OutputId } from "../../types/stage";
 import { DeliverStage, type DeliverStageProps } from "./DeliverStage";
 import {
   CHAPTERS,
@@ -42,6 +43,14 @@ import {
   WORDS,
 } from "./deliverFixture";
 import type { ExportState } from "./deliverLogic";
+import {
+  bench,
+  foot,
+  outputRow,
+  seedDeliverView,
+  showOutput,
+  TRANSCRIPT_OPEN,
+} from "./deliverWideFixture";
 import { type ListenFixture, listenOf } from "./listenFixture";
 import { SAMPLE_PREVIEW, transcriptOptions } from "./transcriptFixtures";
 
@@ -49,6 +58,14 @@ const platform = vi.hoisted(() => ({ apple: false }));
 vi.mock("../../utils/platform", () => ({
   isApplePlatform: () => platform.apple,
 }));
+
+/** What the old page always showed: Readiness open and the Transcript row expanded. */
+const SHOWN = { ...TRANSCRIPT_OPEN, readinessOpen: true };
+
+beforeEach(() => {
+  localStorage.clear();
+  seedDeliverView("episode", SHOWN);
+});
 
 afterEach(() => {
   platform.apple = false;
@@ -75,6 +92,8 @@ function handlers() {
 /** The stage's props plus the plain fields the host's Listen link row is built from. */
 type Harness = DeliverStageProps & {
   link?: ListenFixture;
+  /** The output the wide layout opens on; Episode file when absent. */
+  open?: OutputId;
   onCopyLink?: () => void;
   onRefreshMix?: () => void;
 };
@@ -99,11 +118,13 @@ function props(extra: Partial<Harness> = {}): Harness {
 
 function setup(extra: Partial<Harness> = {}, wrapper = defaultModelsWrapper) {
   const all = props(extra);
-  const { link, onCopyLink, onRefreshMix, ...rest } = all;
+  const { link, onCopyLink, onRefreshMix, open, ...rest } = all;
+  if (open) seedDeliverView(open, SHOWN);
   const element = (layout = rest.layout) => (
     <DeliverStage
       {...rest}
       layout={layout}
+      listenFacts={rest.listenFacts ?? { kind: "none" }}
       listen={
         rest.listen ??
         listenOf({
@@ -117,8 +138,7 @@ function setup(extra: Partial<Harness> = {}, wrapper = defaultModelsWrapper) {
   );
   const view = render(element(), { wrapper });
   const stage = () => view.container.querySelector(".dv-stage") as HTMLElement;
-  const relayout = (layout: "desktop" | "phone") =>
-    view.rerender(element(layout));
+  const relayout = (layout: "wide" | "phone") => view.rerender(element(layout));
   return { ...view, all, stage, relayout };
 }
 
@@ -144,9 +164,9 @@ describe("Mod+E", () => {
   });
 });
 
-describe("Review hand-off", () => {
+describe("Review hand-off on the phone", () => {
   it("leads back to Review with the open count, and is not a filled button", async () => {
-    const { container, all } = setup({ facts: OPEN_FACTS });
+    const { container, all } = setup({ facts: OPEN_FACTS, layout: "phone" });
     const handoff = screen.getByRole("button", { name: "Review 3 open items" });
     expect(handoff).not.toHaveClass("primary");
     expect(container.querySelectorAll(".primary")).toHaveLength(1);
@@ -156,7 +176,7 @@ describe("Review hand-off", () => {
   });
 
   it("is absent when nothing is open or only the mix is open", () => {
-    const view = setup();
+    const view = setup({ layout: "phone" });
     expect(screen.queryByRole("button", { name: /^Review \d/ })).toBeNull();
     view.rerender(
       <DeliverStage
@@ -168,7 +188,11 @@ describe("Review hand-off", () => {
   });
 
   it("is absent while loading and counts one item in the singular", () => {
-    const view = setup({ state: "loading", facts: OPEN_FACTS });
+    const view = setup({
+      state: "loading",
+      facts: OPEN_FACTS,
+      layout: "phone",
+    });
     expect(screen.queryByRole("button", { name: /^Review \d/ })).toBeNull();
     view.rerender(
       <DeliverStage
@@ -245,6 +269,10 @@ const setScrub = async (name: string | RegExp, text: string) => {
   await userEvent.keyboard(`{Control>}a{/Control}${text}{Enter}`);
 };
 
+/** Whether the rail's Episode file row says the export no longer matches. */
+const editedSinceExport = () =>
+  (outputRow("episode").textContent ?? "").includes("Edited since export");
+
 describe("stale after an export", () => {
   it("offers Export again beside the stale row, and it exports what the page shows", async () => {
     const { all, container } = setup({ exportState: STALE });
@@ -258,18 +286,18 @@ describe("stale after an export", () => {
   it("brings Export back when the loudness changes", async () => {
     setup({ exportState: DONE });
     await userEvent.click(screen.getByRole("button", { name: /^Streaming/ }));
-    expect(screen.getByText("Export is out of date")).toBeInTheDocument();
+    expect(bench().getByText("Export is out of date")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^Export$/ })).toBeEnabled();
   });
 
   it("goes stale when a format or the range changes", async () => {
     setup({ exportState: DONE });
     await userEvent.click(screen.getByRole("button", { name: /^FLAC/ }));
-    expect(screen.getByText("Export is out of date")).toBeInTheDocument();
+    expect(bench().getByText("Export is out of date")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /^FLAC/ }));
     expect(screen.queryByText("Export is out of date")).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Part…" }));
-    expect(screen.getByText("Export is out of date")).toBeInTheDocument();
+    expect(bench().getByText("Export is out of date")).toBeInTheDocument();
   });
 
   it("goes stale when a clip is approved afterwards, without listing a file that was never written", async () => {
@@ -279,26 +307,26 @@ describe("stale after an export", () => {
       chapters: CHAPTERS,
       range: null,
     });
-    setup({ exportState: exported });
+    setup({ exportState: exported, open: "clips" });
     expect(screen.queryByText("clips/cold-open.wav")).toBeNull();
     await userEvent.click(
       screen.getAllByRole("button", { name: /^Approve/ })[0] as HTMLElement,
     );
-    expect(screen.getByText("Edited since export")).toBeInTheDocument();
+    expect(editedSinceExport()).toBe(true);
     expect(screen.queryByText("clips/nobody-asked-the-river.wav")).toBeNull();
   });
 
   it("stays done when an edit is typed back to what was exported", async () => {
-    setup({ exportState: DONE });
+    setup({ exportState: DONE, open: "clips" });
     const title = clipTitle("Cold open");
     await userEvent.type(title, "x");
-    expect(screen.getByText("Edited since export")).toBeInTheDocument();
+    expect(editedSinceExport()).toBe(true);
     await userEvent.type(title, "{Backspace}");
-    expect(screen.queryByText("Edited since export")).toBeNull();
+    expect(editedSinceExport()).toBe(false);
   });
 
   it("goes stale when an approved clip is trimmed", async () => {
-    setup({ exportState: DONE });
+    setup({ exportState: DONE, open: "clips" });
     await userEvent.click(
       screen.getByRole("button", { name: "More for Cold open" }),
     );
@@ -306,18 +334,18 @@ describe("stale after an export", () => {
       await screen.findByRole("menuitem", { name: "Trim" }),
     );
     await setScrub("Out of Cold open", "20");
-    expect(screen.getByText("Edited since export")).toBeInTheDocument();
+    expect(editedSinceExport()).toBe(true);
   });
 
   it("ignores edits to a clip that was not approved at export", async () => {
-    setup({ exportState: DONE });
+    setup({ exportState: DONE, open: "clips" });
     await userEvent.type(clipTitle("Nobody asked the river"), "!");
-    expect(screen.queryByText("Edited since export")).toBeNull();
+    expect(editedSinceExport()).toBe(false);
   });
 
   it("goes stale when a chapter is retitled, retimed, added or removed", async () => {
-    setup({ exportState: DONE });
-    const stale = () => screen.queryByText("Edited since export") !== null;
+    setup({ exportState: DONE, open: "chapters" });
+    const stale = editedSinceExport;
     await userEvent.type(chapterTitle("The old mill"), "!{Enter}");
     expect(stale()).toBe(true);
     await userEvent.type(chapterTitle("The old mill!"), "{Backspace}{Enter}");
@@ -349,7 +377,7 @@ describe("stale after an export", () => {
 
   it("stays done when loudness or Part is changed and changed back", async () => {
     setup({ exportState: DONE });
-    const stale = () => screen.queryByText("Export is out of date") !== null;
+    const stale = () => bench().queryByText("Export is out of date") !== null;
     await userEvent.click(screen.getByRole("button", { name: /^Streaming/ }));
     expect(stale()).toBe(true);
     await userEvent.click(screen.getByRole("button", { name: /^Podcast/ }));
@@ -376,7 +404,7 @@ describe("stale after an export", () => {
   });
 
   it("goes stale when an approved clip's In moves", async () => {
-    setup({ exportState: DONE });
+    setup({ exportState: DONE, open: "clips" });
     await userEvent.click(
       screen.getByRole("button", { name: "More for Cold open" }),
     );
@@ -384,9 +412,9 @@ describe("stale after an export", () => {
       await screen.findByRole("menuitem", { name: "Trim" }),
     );
     await setScrub("In of Cold open", "5");
-    expect(screen.getByText("Edited since export")).toBeInTheDocument();
+    expect(editedSinceExport()).toBe(true);
     await setScrub("In of Cold open", "0");
-    expect(screen.queryByText("Edited since export")).toBeNull();
+    expect(editedSinceExport()).toBe(false);
   });
 
   it("says how many pending cuts the export does not contain", () => {
@@ -421,7 +449,7 @@ describe("chapters", () => {
       .filter((el) => el.classList.contains("dv-chapter-title"));
 
   it("removes a chapter and brings back only that one with Undo", async () => {
-    setup();
+    setup({ open: "chapters" });
     await userEvent.click(
       screen.getByRole("button", { name: "Remove The old mill" }),
     );
@@ -445,7 +473,7 @@ describe("chapters", () => {
   });
 
   it("adds a chapter at the playhead", async () => {
-    setup();
+    setup({ open: "chapters" });
     await userEvent.click(
       screen.getByRole("button", { name: "Add at playhead" }),
     );
@@ -456,7 +484,7 @@ describe("chapters", () => {
   });
 
   it("puts focus on the next chapter after a remove", async () => {
-    setup();
+    setup({ open: "chapters" });
     const button = screen.getByRole("button", { name: "Remove The old mill" });
     button.focus();
     fireEvent.click(button);
@@ -469,7 +497,7 @@ describe("chapters", () => {
 
 describe("the Add at playhead position", () => {
   it("never puts a chapter past the end of the episode", async () => {
-    setup({ getPlayheadSec: () => TOTAL + 500 });
+    setup({ open: "chapters", getPlayheadSec: () => TOTAL + 500 });
     await userEvent.click(
       screen.getByRole("button", { name: "Add at playhead" }),
     );
@@ -483,6 +511,7 @@ describe("the Add at playhead position", () => {
 describe("names for assistive technology", () => {
   it("falls back for an empty title and tells duplicates apart", async () => {
     setup({
+      open: "chapters",
       initialChapters: [
         { id: "a", at: 0, title: "" },
         { id: "b", at: 10, title: "Same" },
@@ -503,7 +532,7 @@ describe("names for assistive technology", () => {
 
 describe("clips", () => {
   it("keeps focus on the clip after Approve", () => {
-    setup();
+    setup({ open: "clips" });
     const approve = screen.getAllByRole("button", {
       name: /^Approve/,
     })[0] as HTMLElement;
@@ -515,7 +544,7 @@ describe("clips", () => {
 
   it("unapproves a clip, reports it, and focus lands on its Approve button", () => {
     const onClips = vi.fn();
-    setup({ onClips });
+    setup({ open: "clips", onClips });
     const approve = screen.getAllByRole("button", {
       name: /^Approve/,
     })[0] as HTMLElement;
@@ -542,7 +571,7 @@ describe("clips", () => {
   });
 
   it("removes a clip, and Undo brings back only that clip", async () => {
-    setup();
+    setup({ open: "clips" });
     await userEvent.click(
       screen.getByRole("button", { name: "More for The boat was still there" }),
     );
@@ -563,7 +592,7 @@ describe("clips", () => {
   });
 
   it("opens a clip in Edit from the more menu", async () => {
-    const { all } = setup();
+    const { all } = setup({ open: "clips" });
     await userEvent.click(
       screen.getByRole("button", { name: "More for Cold open" }),
     );
@@ -589,7 +618,7 @@ describe("focus after Export", () => {
       rerender(<DeliverStage {...all} exportState={running} />);
     });
     expect(document.activeElement).toBe(
-      screen.getByRole("button", { name: "Cancel" }),
+      screen.getByRole("button", { name: "Cancel export" }),
     );
   });
 
@@ -657,7 +686,9 @@ describe("what each part of the page shows", () => {
     "Exported",
   ];
   const shown = () =>
-    rowTitles.filter((t) => screen.queryByText(t, { exact: true }) !== null);
+    rowTitles.filter((t) =>
+      [bench(), foot()].some((q) => q.queryByText(t, { exact: true }) !== null),
+    );
 
   it.each([
     [
@@ -724,20 +755,20 @@ describe("what each part of the page shows", () => {
   });
 
   it("marks the listen link only after an export", () => {
-    const never = setup();
+    const never = setup({ open: "listen" });
     expect(never.container.querySelector("[data-highlight]")).toBeNull();
     never.unmount();
-    const done = setup({ exportState: DONE });
+    const done = setup({ exportState: DONE, open: "listen" });
     expect(done.container.querySelector("[data-highlight]")).not.toBeNull();
   });
 
   it("shows the listen link when ready and a skeleton while loading", () => {
-    const ready = setup();
+    const ready = setup({ open: "listen" });
     expect(
       screen.getByRole("button", { name: "Copy listen link" }),
     ).toBeInTheDocument();
     ready.unmount();
-    setup({ state: "loading" });
+    setup({ state: "loading", open: "listen" });
     expect(
       screen.queryByRole("button", { name: "Copy listen link" }),
     ).toBeNull();
@@ -745,11 +776,11 @@ describe("what each part of the page shows", () => {
 
   it("marks the page busy only while loading", () => {
     const ready = setup();
-    expect(ready.container.querySelector(".dv-page[aria-busy]")).toBeNull();
+    expect(ready.container.querySelector(".dv-wide[aria-busy]")).toBeNull();
     ready.unmount();
     const loading = setup({ state: "loading" });
     expect(
-      loading.container.querySelector('.dv-page[aria-busy="true"]'),
+      loading.container.querySelector('.dv-wide[aria-busy="true"]'),
     ).not.toBeNull();
   });
 
@@ -778,12 +809,12 @@ describe("what each part of the page shows", () => {
   });
 
   it("shows one Find clips when there are no clips, and the strength and approval of each card", () => {
-    const empty = setup({ initialClips: [] });
+    const empty = setup({ open: "clips", initialClips: [] });
     expect(
       screen.getAllByRole("button", { name: "Find clips in this episode" }),
     ).toHaveLength(1);
     empty.unmount();
-    const full = setup();
+    const full = setup({ open: "clips" });
     expect(
       full.container.querySelectorAll(".dv-clip[data-approved]"),
     ).toHaveLength(1);
@@ -894,18 +925,23 @@ describe("host callbacks", () => {
     const running = setup({
       exportState: { phase: "running", progress: 0.3, detail: "x" },
     });
-    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Cancel export" }),
+    );
     expect(running.all.onCancel).toHaveBeenCalledOnce();
     await userEvent.click(screen.getByRole("button", { name: "Change" }));
     expect(running.all.onChangeFolder).toHaveBeenCalledOnce();
+    showOutput("listen");
     await userEvent.click(
       screen.getByRole("button", { name: "Copy listen link" }),
     );
     expect(running.all.onCopyLink).toHaveBeenCalledOnce();
+    showOutput("chapters");
     await userEvent.click(
       screen.getByRole("button", { name: "Play from The old mill" }),
     );
     expect(running.all.onPlayFrom).toHaveBeenCalledWith(312.4);
+    showOutput("clips");
     await userEvent.click(
       screen.getByRole("button", { name: "Play The boat was still there" }),
     );
@@ -915,7 +951,7 @@ describe("host callbacks", () => {
     );
     expect(running.all.onFindClips).toHaveBeenCalledOnce();
     running.unmount();
-    const noMix = setup({ link: { url: null, noMix: true } });
+    const noMix = setup({ link: { url: null, noMix: true }, open: "listen" });
     await userEvent.click(screen.getByRole("button", { name: "Refresh mix" }));
     expect(noMix.all.onRefreshMix).toHaveBeenCalledOnce();
   });
@@ -923,7 +959,7 @@ describe("host callbacks", () => {
 
 describe("empty lists", () => {
   it("lets you add the first chapter", async () => {
-    setup({ initialChapters: [] });
+    setup({ open: "chapters", initialChapters: [] });
     await userEvent.click(
       screen.getByRole("button", { name: "Add at playhead" }),
     );
@@ -935,7 +971,7 @@ describe("empty lists", () => {
   });
 
   it("offers Find clips when there are no clips", async () => {
-    const { all } = setup({ initialClips: [] });
+    const { all } = setup({ open: "clips", initialClips: [] });
     expect(screen.getByText("No clip ideas yet.")).toBeInTheDocument();
     await userEvent.click(
       screen.getByRole("button", { name: "Find clips in this episode" }),
@@ -999,7 +1035,7 @@ describe("clip Undo", () => {
       .map((el) => (el as HTMLInputElement).value);
 
   it("puts the clip back where it was and dismisses the toast", async () => {
-    setup();
+    setup({ open: "clips" });
     const before = order();
     await userEvent.click(
       screen.getByRole("button", { name: "More for The boat was still there" }),
@@ -1027,7 +1063,7 @@ describe("trimming a clip", () => {
   };
 
   it("moves Out and In separately and shows the new length", async () => {
-    setup();
+    setup({ open: "clips" });
     await open();
     await setScrub("Out of Cold open", "20");
     expect(scrub("In of Cold open")).toHaveAttribute("aria-valuenow", "0");
@@ -1044,7 +1080,7 @@ describe("trimming a clip", () => {
   });
 
   it("takes the end of the episode and closes again from the menu", async () => {
-    setup();
+    setup({ open: "clips" });
     await open();
     await setScrub("Out of Cold open", "3120");
     expect(scrub("Out of Cold open")).toHaveAttribute("aria-valuenow", "3120");
@@ -1062,9 +1098,11 @@ describe("trimming a clip", () => {
 
 describe("the listen link follows what is shown", () => {
   it("loses its mark when the export goes stale", async () => {
-    const { container } = setup({ exportState: DONE });
+    const { container } = setup({ exportState: DONE, open: "listen" });
     expect(container.querySelector("[data-highlight]")).not.toBeNull();
+    showOutput("episode");
     await userEvent.click(screen.getByRole("button", { name: /^Streaming/ }));
+    showOutput("listen");
     expect(container.querySelector("[data-highlight]")).toBeNull();
   });
 });
@@ -1091,13 +1129,13 @@ describe("what the status rows say", () => {
       exportState: { phase: "running", progress: 0.6, detail: "Mastering 60%" },
     });
     expect(screen.getByText("Mastering 60%")).toBeInTheDocument();
-    expect(screen.getByRole("progressbar")).toBeInTheDocument();
+    expect(foot().getByRole("progressbar")).toBeInTheDocument();
   });
 });
 
 describe("the right item gets the action", () => {
   it("approves only the clip whose button was pressed", async () => {
-    setup();
+    setup({ open: "clips" });
     await userEvent.click(
       screen.getByRole("button", { name: "Approve The boat was still there" }),
     );
@@ -1113,7 +1151,7 @@ describe("the right item gets the action", () => {
   });
 
   it("trims and plays the clip whose menu or button was used", async () => {
-    const { all } = setup();
+    const { all } = setup({ open: "clips" });
     await userEvent.click(
       screen.getByRole("button", { name: "More for The boat was still there" }),
     );
@@ -1162,7 +1200,7 @@ describe("a stale export still has its files", () => {
 
 describe("state edits build on each other", () => {
   it("keeps every chapter and clip edit made one after the other", async () => {
-    setup();
+    setup({ open: "chapters" });
     await userEvent.type(chapterTitle("Cold open"), "!");
     const time = screen.getByRole("spinbutton", {
       name: "Time of The old mill",
@@ -1185,6 +1223,7 @@ describe("state edits build on each other", () => {
       "Chapter 5",
       "What the river wanted",
     ]);
+    showOutput("clips");
     await userEvent.type(clipTitle("Nobody asked the river"), "?");
     await userEvent.click(
       screen.getByRole("button", { name: "Approve The boat was still there" }),
@@ -1207,11 +1246,12 @@ describe("state edits build on each other", () => {
     );
     expect(clipTitle("Nobody asked the river?")).toBeInTheDocument();
     expect(screen.getByText("20.0 s")).toBeInTheDocument();
+    showOutput("chapters");
     expect(chapterTitle("Cold open!")).toBeInTheDocument();
   });
 
   it("holds a chapter time at the end of the episode", async () => {
-    setup();
+    setup({ open: "chapters" });
     const time = screen.getByRole("spinbutton", {
       name: "Time of The old mill",
     });
@@ -1278,7 +1318,7 @@ describe("the model row", () => {
     never.unmount();
     const missing = setup({ exportState: NEEDS_MODEL });
     expect(
-      screen.getByText("Needs the transcription model"),
+      bench().getByText("Needs the transcription model"),
     ).toBeInTheDocument();
     expect(screen.getByText("1.6 GB")).toBeInTheDocument();
     missing.unmount();
@@ -1326,12 +1366,15 @@ describe("the phone layout", () => {
     ).toBeInTheDocument();
   });
 
-  it("shows chapters and clips once on desktop too, with the word Viewer", () => {
-    setup();
+  it("shows chapters, clips and the Listen link one bench at a time on wide, with the word Viewer", () => {
+    setup({ open: "chapters" });
     expect(screen.getAllByRole("heading", { name: "Chapters" })).toHaveLength(
       1,
     );
+    showOutput("clips");
     expect(screen.getAllByRole("heading", { name: "Clips" })).toHaveLength(1);
+    expect(screen.queryByRole("heading", { name: "Chapters" })).toBeNull();
+    showOutput("listen");
     expect(screen.getByText("Viewer")).toBeInTheDocument();
     expect(
       screen.getByText("Pinned to the version current when you copy it"),
@@ -1365,7 +1408,7 @@ describe("the toast and the Player", () => {
   it("keeps the Undo toast for the time the host asked for", () => {
     vi.useFakeTimers();
     try {
-      setup({ toastMs: 5000 });
+      setup({ toastMs: 5000, open: "chapters" });
       fireEvent.click(
         screen.getByRole("button", { name: "Remove The old mill" }),
       );
@@ -1448,11 +1491,11 @@ describe("more of what the page shows", () => {
     setup({ exportState: DONE });
     await userEvent.click(screen.getByRole("button", { name: /^WAV/ }));
     await userEvent.click(screen.getByRole("button", { name: /^FLAC/ }));
-    expect(screen.getByText("Export is out of date")).toBeInTheDocument();
+    expect(bench().getByText("Export is out of date")).toBeInTheDocument();
   });
 
   it("explains an empty chapter list", () => {
-    setup({ initialChapters: [] });
+    setup({ open: "chapters", initialChapters: [] });
     expect(
       screen.getByText(/Chapters help listeners skip around/),
     ).toBeInTheDocument();
@@ -1475,7 +1518,7 @@ describe("chapters added at the playhead keep their own ids", () => {
   };
 
   it("retitles, retimes and removes one of two added chapters without touching the other", async () => {
-    setup({ getPlayheadSec: moving() });
+    setup({ open: "chapters", getPlayheadSec: moving() });
     await add();
     await add();
     const secondTitle = title("Chapter 6");
@@ -1501,7 +1544,7 @@ describe("chapters added at the playhead keep their own ids", () => {
   });
 
   it("removes only the chapter asked for, whichever of the two it is", async () => {
-    setup({ getPlayheadSec: moving() });
+    setup({ open: "chapters", getPlayheadSec: moving() });
     await add();
     await add();
     await userEvent.click(
@@ -1514,7 +1557,7 @@ describe("chapters added at the playhead keep their own ids", () => {
   });
 
   it("gives chapters added after a remove an id that is not in use", async () => {
-    setup({ getPlayheadSec: moving() });
+    setup({ open: "chapters", getPlayheadSec: moving() });
     await add();
     await userEvent.click(
       screen.getByRole("button", { name: "Remove Chapter 5" }),
@@ -1537,7 +1580,7 @@ describe("chapters added at the playhead keep their own ids", () => {
   });
 });
 
-describe.each(["desktop", "phone"] as const)(
+describe.each(["wide", "phone"] as const)(
   "every action on the %s layout",
   (layout) => {
     it("Export sends the request, from a fresh state and from a stale one", async () => {
@@ -1613,6 +1656,7 @@ describe.each(["desktop", "phone"] as const)(
           layout,
           exportState,
           link: { url: "https://x.test/l/abc" },
+          open: "listen",
         });
         await userEvent.click(screen.getByRole("button", { name: label }));
         expect(all.onCopyLink).toHaveBeenCalledOnce();
@@ -1622,13 +1666,14 @@ describe.each(["desktop", "phone"] as const)(
     });
 
     it("Undo brings back a removed chapter and a removed clip", async () => {
-      setup({ layout });
+      setup({ layout, open: "chapters" });
       await userEvent.click(
         screen.getByRole("button", { name: "Remove The old mill" }),
       );
       expect(screen.queryByDisplayValue("The old mill")).toBeNull();
       await userEvent.click(screen.getByRole("button", { name: "Undo" }));
       expect(screen.getByDisplayValue("The old mill")).toBeInTheDocument();
+      showOutput("clips");
       await userEvent.click(
         screen.getByRole("button", {
           name: "More for The boat was still there",
@@ -1646,7 +1691,7 @@ describe.each(["desktop", "phone"] as const)(
     });
 
     it("Dismiss closes the toast without undoing", async () => {
-      setup({ layout });
+      setup({ layout, open: "chapters" });
       await userEvent.click(
         screen.getByRole("button", { name: "Remove The old mill" }),
       );
@@ -1664,6 +1709,7 @@ describe.each(["desktop", "phone"] as const)(
       });
       await userEvent.click(screen.getByRole("button", { name: "Change" }));
       expect(app.all.onChangeFolder).toHaveBeenCalledOnce();
+      showOutput("listen");
       await userEvent.click(
         screen.getByRole("button", { name: "Refresh mix" }),
       );
@@ -1672,10 +1718,12 @@ describe.each(["desktop", "phone"] as const)(
         screen.getByRole("button", { name: "Resolve comments" }),
       );
       expect(app.all.onFix).toHaveBeenCalledWith("review", "comments");
+      showOutput("chapters");
       await userEvent.click(
         screen.getByRole("button", { name: "Play from The old mill" }),
       );
       expect(app.all.onPlayFrom).toHaveBeenCalledWith(312.4);
+      showOutput("clips");
       await userEvent.click(
         screen.getByRole("button", { name: "Play Nobody asked the river" }),
       );
@@ -1701,7 +1749,11 @@ describe.each(["desktop", "phone"] as const)(
         exportState: { phase: "running", progress: 0.3, detail: "x" },
       });
       expect(screen.getByRole("button", { name: /^Export/ })).toBeDisabled();
-      await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      await userEvent.click(
+        screen.getByRole("button", {
+          name: layout === "wide" ? "Cancel export" : "Cancel",
+        }),
+      );
       expect(all.onCancel).toHaveBeenCalledOnce();
       expect(all.onExport).not.toHaveBeenCalled();
     });
@@ -1728,6 +1780,9 @@ describe.each(["desktop", "phone"] as const)(
 );
 
 describe("toasts and timers", () => {
+  beforeEach(() => {
+    seedDeliverView("chapters", SHOWN);
+  });
   const remove = (name: string) =>
     fireEvent.click(screen.getByRole("button", { name: `Remove ${name}` }));
   const wait = (ms: number) =>
@@ -1824,7 +1879,7 @@ describe("toasts and timers", () => {
 });
 
 describe("the stage keeps its layout name in every state", () => {
-  it.each(["desktop", "phone"] as const)(
+  it.each(["wide", "phone"] as const)(
     "marks the %s layout while ready, loading and on error",
     (layout) => {
       for (const state of ["ready", "loading", "error"] as const) {
@@ -1838,11 +1893,11 @@ describe("the stage keeps its layout name in every state", () => {
     },
   );
 
-  it("is the desktop layout unless told otherwise", () => {
+  it("is the wide layout unless told otherwise", () => {
     const { container } = setup({ layout: undefined });
     expect(container.querySelector(".dv-stage")).toHaveAttribute(
       "data-layout",
-      "desktop",
+      "wide",
     );
     expect(container.querySelector(".dv-foot .dv-export")).toBeNull();
   });
@@ -1857,7 +1912,7 @@ describe("timers that depend on the host's settings", () => {
   it("keeps the Undo toast for ten seconds when the host does not say", () => {
     vi.useFakeTimers();
     try {
-      setup({ toastMs: undefined });
+      setup({ toastMs: undefined, open: "chapters" });
       fireEvent.click(
         screen.getByRole("button", { name: "Remove The old mill" }),
       );
@@ -1871,7 +1926,7 @@ describe("timers that depend on the host's settings", () => {
   });
 
   it("keeps the double-export guard through re-renders until the host answers", async () => {
-    const { all } = setup();
+    const { all } = setup({ open: "chapters" });
     pressExport();
     await userEvent.click(
       screen.getByRole("button", { name: "Remove The old mill" }),
@@ -1885,7 +1940,7 @@ describe("loading skeletons and the toast dock", () => {
   it("draw each section in its own layout and row count", () => {
     vi.useFakeTimers();
     try {
-      const { container } = setup({ state: "loading" });
+      const { container } = setup({ state: "loading", layout: "phone" });
       act(() => {
         vi.advanceTimersByTime(400);
       });
@@ -1895,9 +1950,9 @@ describe("loading skeletons and the toast dock", () => {
       ).toEqual([
         ["list", 4],
         ["list", 4],
+        ["list", 2],
         ["list", 3],
         ["cards", 3],
-        ["list", 2],
       ]);
     } finally {
       vi.useRealTimers();
@@ -1914,7 +1969,7 @@ describe("loading skeletons and the toast dock", () => {
 
 describe("what the last audit found unguarded", () => {
   it("keeps a space typed in a chapter title, even a trailing one", async () => {
-    setup();
+    setup({ open: "chapters" });
     const input = screen.getByRole("textbox", {
       name: "Title of The old mill",
     });
@@ -2012,6 +2067,7 @@ describe("what the last audit found unguarded", () => {
 
   it("holds a clip's Out at the episode end even when its In sits at the end", async () => {
     setup({
+      open: "clips",
       initialClips: [
         {
           id: "z",
@@ -2035,14 +2091,18 @@ describe("what the last audit found unguarded", () => {
 
   it("fires Refresh mix, not Try again, when both handlers exist", async () => {
     const onRetry = vi.fn();
-    const { all } = setup({ link: { url: null, noMix: true }, onRetry });
+    const { all } = setup({
+      link: { url: null, noMix: true },
+      onRetry,
+      open: "listen",
+    });
     await userEvent.click(screen.getByRole("button", { name: "Refresh mix" }));
     expect(all.onRefreshMix).toHaveBeenCalledOnce();
     expect(onRetry).not.toHaveBeenCalled();
   });
 
   it("leaves focus where the user moved it when the remembered control goes away", () => {
-    const { container } = setup();
+    const { container } = setup({ open: "chapters" });
     const outside = document.createElement("button");
     document.body.append(outside);
     try {
@@ -2081,7 +2141,7 @@ describe("round three of the audit: what the page shows", () => {
 
   it("shows the real progress of a running export", () => {
     setup({ exportState: { phase: "running", progress: 0.3, detail: "x" } });
-    expect(screen.getByRole("progressbar")).toHaveAttribute(
+    expect(foot().getByRole("progressbar")).toHaveAttribute(
       "aria-valuenow",
       "30",
     );
@@ -2116,6 +2176,7 @@ describe("round three of the audit: what the page shows", () => {
 
   it("shows one clip with Find clips still on offer", async () => {
     const { all } = setup({
+      open: "clips",
       initialClips: [CLIPS[0] as (typeof CLIPS)[number]],
     });
     await userEvent.click(
@@ -2124,8 +2185,8 @@ describe("round three of the audit: what the page shows", () => {
     expect(all.onFindClips).toHaveBeenCalledOnce();
   });
 
-  it("names the summary heading as a polite live region that labels the section", () => {
-    setup({ facts: OPEN_FACTS });
+  it("names the phone summary heading as a polite live region that labels the section", () => {
+    setup({ facts: OPEN_FACTS, layout: "phone" });
     const heading = screen.getByRole("heading", {
       name: "2 things left. You can still export.",
     });
@@ -2136,7 +2197,7 @@ describe("round three of the audit: what the page shows", () => {
   });
 
   it("makes the Approved mark no tab stop", () => {
-    setup();
+    setup({ open: "clips" });
     const mark = screen.getByText("Approved");
     expect(mark.getAttribute("tabindex")).not.toBe("0");
     expect(mark.tabIndex).toBeLessThan(0);
@@ -2174,7 +2235,7 @@ describe("round three of the audit: names that tell items apart", () => {
   ])(
     "every clip button and field is named by its own clip: %j",
     (titles, names) => {
-      setup({ initialClips: titled(titles) });
+      setup({ open: "clips", initialClips: titled(titles) });
       for (const name of names) {
         expect(
           screen.getByRole("textbox", { name: `Title of ${name}` }),
@@ -2193,7 +2254,10 @@ describe("round three of the audit: names that tell items apart", () => {
   );
 
   it("acts on the clip named, not the first", async () => {
-    const { all } = setup({ initialClips: titled(["Same", "Same", "Other"]) });
+    const { all } = setup({
+      open: "clips",
+      initialClips: titled(["Same", "Same", "Other"]),
+    });
     await userEvent.click(screen.getByRole("button", { name: "Play Same 2" }));
     expect(all.onPlayClip).toHaveBeenLastCalledWith("n1");
     await userEvent.click(screen.getByRole("button", { name: "Play Other" }));
@@ -2202,6 +2266,7 @@ describe("round three of the audit: names that tell items apart", () => {
 
   it("names chapters the same way", () => {
     setup({
+      open: "chapters",
       initialChapters: [
         { id: "a", at: 1, title: "Intro" },
         { id: "b", at: 2, title: "Intro " },
@@ -2224,7 +2289,7 @@ describe("round three of the audit: names that tell items apart", () => {
 
 describe("round three of the audit: chapters", () => {
   it("never lets a chapter go below zero by arrow, Shift-arrow or drag", () => {
-    const { all } = setup();
+    const { all } = setup({ open: "chapters" });
     const time = screen.getByRole("spinbutton", { name: "Time of Cold open" });
     time.focus();
     fireEvent.keyDown(time, { key: "ArrowDown" });
@@ -2248,7 +2313,7 @@ describe("round three of the audit: chapters", () => {
   ])(
     "after removing chapter %i, focus lands in the chapters list on %s",
     (index, expected) => {
-      setup();
+      setup({ open: "chapters" });
       const titles = [
         "Cold open",
         "The old mill",
@@ -2273,7 +2338,7 @@ describe("round three of the audit: chapters", () => {
   );
 
   it("after removing the last chapter focus lands on the new last one", () => {
-    setup();
+    setup({ open: "chapters" });
     const button = screen.getByRole("button", { name: "Remove Listener mail" });
     button.focus();
     fireEvent.click(button);
@@ -2306,10 +2371,10 @@ describe("round three of the audit: the listen link through the stage", () => {
   const URL = "https://share.example.app/l/7Hq2mXk9TnP4vLr8Za3w";
   const link = { url: URL };
 
-  it.each(["desktop", "phone"] as const)(
+  it.each(["wide", "phone"] as const)(
     "passes the whole link on %s",
     (layout) => {
-      const { container } = setup({ layout, link });
+      const { container } = setup({ open: "listen", layout, link });
       expect(container.querySelector(".sys-link-text")).toHaveAttribute(
         "title",
         URL,
@@ -2318,12 +2383,16 @@ describe("round three of the audit: the listen link through the stage", () => {
   );
 
   it.each([
-    ["desktop", "copied", /^Copied/],
+    ["wide", "copied", /^Copied/],
     ["phone", "copied", /^Copied/],
-    ["desktop", "blocked", /^Press Ctrl C/],
+    ["wide", "blocked", /^Press Ctrl C/],
     ["phone", "blocked", /^Press Ctrl C/],
   ] as const)("on %s a %s clipboard says %s", (layout, copyState, label) => {
-    const { container } = setup({ layout, link: { ...link, copyState } });
+    const { container } = setup({
+      open: "listen",
+      layout,
+      link: { ...link, copyState },
+    });
     expect(screen.getByRole("button", { name: label })).toBeInTheDocument();
     expect(container.querySelector(".sys-link")).toHaveAttribute(
       "data-copy",
@@ -2333,7 +2402,7 @@ describe("round three of the audit: the listen link through the stage", () => {
 
   it("says Press ⌘ C on Apple platforms", () => {
     platform.apple = true;
-    setup({ link: { ...link, copyState: "blocked" } });
+    setup({ open: "listen", link: { ...link, copyState: "blocked" } });
     expect(
       screen.getByRole("button", { name: /^Press ⌘ C/ }),
     ).toBeInTheDocument();
@@ -2388,7 +2457,7 @@ describe("round four of the audit", () => {
   it.each(["Nobody asked the river x", "two  spaces in", "ends with a space "])(
     "keeps every keystroke of the clip title %j",
     async (text) => {
-      setup();
+      setup({ open: "clips" });
       const input = clipTitle("Nobody asked the river");
       await userEvent.clear(input);
       await userEvent.type(input, text);
@@ -2399,7 +2468,7 @@ describe("round four of the audit", () => {
   it.each([0, 1, 2])(
     "after removing clip %i from its menu, focus lands in the Clips list",
     async (index) => {
-      setup({ initialClips: clipsFor(3) });
+      setup({ open: "clips", initialClips: clipsFor(3) });
       await userEvent.click(
         screen.getByRole("button", {
           name: `More for Clip number ${index + 1}`,
@@ -2413,7 +2482,7 @@ describe("round four of the audit", () => {
   );
 
   it("after removing a chapter, focus lands in the Chapters list", () => {
-    setup();
+    setup({ open: "chapters" });
     const button = screen.getByRole("button", { name: "Remove The old mill" });
     button.focus();
     fireEvent.click(button);
@@ -2423,7 +2492,7 @@ describe("round four of the audit", () => {
   it.each([0, 1, 2, 3])(
     "approving clip %i leaves focus on that clip's own Approved mark",
     (index) => {
-      setup({ initialClips: clipsFor(4) });
+      setup({ open: "clips", initialClips: clipsFor(4) });
       const button = screen.getByRole("button", {
         name: `Approve Clip number ${index + 1}`,
       });
@@ -2450,7 +2519,10 @@ describe("round four of the audit", () => {
     [1180, "19:40.0"],
     [3119.9, "51:59.9"],
   ])("shows a chapter at %f s as %s", (at, shown) => {
-    setup({ initialChapters: [{ id: "only", at, title: "Only" }] });
+    setup({
+      open: "chapters",
+      initialChapters: [{ id: "only", at, title: "Only" }],
+    });
     expect(
       screen.getByRole("spinbutton", { name: "Time of Only" }),
     ).toHaveAttribute("aria-valuetext", shown);
@@ -2462,7 +2534,10 @@ describe("round four of the audit", () => {
     [312.4, "ArrowDown", "5:12.3"],
     [59.9, "ArrowUp", "1:00.0"],
   ])("nudges a chapter at %f s with %s to %s", (at, key, shown) => {
-    setup({ initialChapters: [{ id: "only", at, title: "Only" }] });
+    setup({
+      open: "chapters",
+      initialChapters: [{ id: "only", at, title: "Only" }],
+    });
     const time = screen.getByRole("spinbutton", { name: "Time of Only" });
     time.focus();
     fireEvent.keyDown(time, { key });
@@ -2517,7 +2592,7 @@ describe("round four of the audit", () => {
   ] as const)(
     "labels the primary button exactly for %s",
     (_name, extra, label) => {
-      for (const layout of ["desktop", "phone"] as const) {
+      for (const layout of ["wide", "phone"] as const) {
         const { container, unmount } = setup({
           ...(extra as Partial<DeliverStageProps>),
           layout,
@@ -2547,7 +2622,9 @@ describe("round four of the audit", () => {
     "a %s export names its time on the status row",
     (_name, exportState, title) => {
       setup({ exportState });
-      const row = screen.getByText(title).closest(".sys-status") as HTMLElement;
+      const row = bench()
+        .getByText(title)
+        .closest(".sys-status") as HTMLElement;
       expect(within(row).getByText("Last export 2 h ago")).toBeInTheDocument();
     },
   );
@@ -2563,13 +2640,18 @@ describe("round four of the audit", () => {
     ["Could not load Deliver", { state: "error" }],
     ["Your edits are saved.", { state: "error" }],
   ] as const)("shows the exact copy %j", (copy, extra) => {
-    setup(extra as Partial<DeliverStageProps>);
-    expect(screen.getByText(copy)).toBeInTheDocument();
+    setup({
+      ...(extra as Partial<DeliverStageProps>),
+      open: copy === "Listen link" ? "listen" : undefined,
+    });
+    expect(
+      (copy === "Listen link" ? bench() : screen).getByText(copy),
+    ).toBeInTheDocument();
   });
 });
 
 describe("Episode file transcript note", () => {
-  it.each(["desktop", "phone"] as const)(
+  it.each(["wide", "phone"] as const)(
     "%s keeps the above-reader Episode file content unchanged through preview hydration",
     (layout) => {
       const all = props({
@@ -2578,12 +2660,24 @@ describe("Episode file transcript note", () => {
       });
       const view = render(<DeliverStage {...all} />);
       const episode = screen.getByRole("region", { name: "Episode file" });
-      const before = episode.textContent;
+      const aboveReader = () => {
+        const reader = [...episode.querySelectorAll(".sys-status")].find(
+          (row) =>
+            row.querySelector(".sys-status-title")?.textContent ===
+            "Transcript",
+        );
+        if (!reader) return episode.textContent;
+        const range = document.createRange();
+        range.setStart(episode, 0);
+        range.setEndBefore(reader);
+        return range.toString();
+      };
+      const before = aboveReader();
       view.rerender(<DeliverStage {...all} transcript={transcriptOptions()} />);
       expect(screen.getByRole("region", { name: "Episode file" })).toBe(
         episode,
       );
-      expect(episode.textContent).toBe(before);
+      expect(aboveReader()).toBe(before);
     },
   );
   it.each([
@@ -2695,726 +2789,11 @@ describe("round five of the audit: the whole visible page, state by state", () =
 
   it("pins the text, button names, region names and row states", () => {
     const seen: Record<string, ReturnType<typeof describeState>> = {};
-    for (const layout of ["desktop", "phone"] as const)
+    for (const layout of ["wide", "phone"] as const)
       for (const [name, extra] of STATES)
         seen[`${layout}: ${name}`] = describeState({ ...extra, layout });
     expect(seen).toMatchInlineSnapshot(`
       {
-        "desktop: a Part range": {
-          "buttons": [
-            "MP3960 KB",
-            "WAV11 MB",
-            "FLAC6 MB",
-            "Podcast−16",
-            "Broadcast−23",
-            "Streaming−14",
-            "Whole episode",
-            "Part…",
-            "Change",
-            "Export",
-            "Play from Cold open",
-            "Remove Cold open",
-            "Play from The old mill",
-            "Remove The old mill",
-            "Play from What the river wanted",
-            "Remove What the river wanted",
-            "Play from Listener mail",
-            "Remove Listener mail",
-            "Add at playhead",
-            "Find clips in this episode",
-            "Play Nobody asked the river",
-            "Approve Nobody asked the river",
-            "More for Nobody asked the river",
-            "Play The boat was still there",
-            "Approve The boat was still there",
-            "More for The boat was still there",
-            "Play Cold open",
-            "Unapprove Cold open",
-            "More for Cold open",
-            "Pin to this version (disabled)",
-            "Copy listen link",
-            "0:00 / 52:00. Expand player",
-            "Back 15 seconds",
-            "Play",
-            "Forward 15 seconds",
-            "Original",
-            "Edited",
-          ],
-          "regions": [
-            "Deliver",
-            "Ready to export",
-            "Episode file",
-            "Chapters",
-            "Clips",
-            "Listen link",
-          ],
-          "rows": [
-            "done",
-            "done",
-            "done",
-            "done",
-            "done",
-            "done",
-            "done",
-            "done",
-          ],
-          "text": "Ready to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterEpisode fileMP3960 KBWAV11 MBFLAC6 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…In30.00sOut90.00sPart nameLeave blank to use the next Part number.Saves to Field Notes/exportChangeExportChapters0:00.05:12.419:40.040:10.5Add at playheadClipsFind clips41.0 sApprove28.0 sApprove33.0 sApprovedUnapproveListen linkViewerMade when you copy itPinned to the version current when you copy itCopy0:00 / 52:001515 Original Edited",
-        },
-        "desktop: blocked clipboard": {
-          "buttons": [
-            "MP350 MB",
-            "WAV550 MB",
-            "FLAC303 MB",
-            "Podcast−16",
-            "Broadcast−23",
-            "Streaming−14",
-            "Whole episode",
-            "Part…",
-            "Change",
-            "Export",
-            "Play from Cold open",
-            "Remove Cold open",
-            "Play from The old mill",
-            "Remove The old mill",
-            "Play from What the river wanted",
-            "Remove What the river wanted",
-            "Play from Listener mail",
-            "Remove Listener mail",
-            "Add at playhead",
-            "Find clips in this episode",
-            "Play Nobody asked the river",
-            "Approve Nobody asked the river",
-            "More for Nobody asked the river",
-            "Play The boat was still there",
-            "Approve The boat was still there",
-            "More for The boat was still there",
-            "Play Cold open",
-            "Unapprove Cold open",
-            "More for Cold open",
-            "Reachable from anywhere",
-            "Pin to this version (disabled)",
-            "Press Ctrl C listen link",
-            "More for listen link",
-            "0:00 / 52:00. Expand player",
-            "Back 15 seconds",
-            "Play",
-            "Forward 15 seconds",
-            "Original",
-            "Edited",
-          ],
-          "regions": [
-            "Deliver",
-            "Ready to export",
-            "Episode file",
-            "Chapters",
-            "Clips",
-            "Listen link",
-          ],
-          "rows": [
-            "done",
-            "done",
-            "done",
-            "done",
-            "done",
-            "done",
-            "done",
-            "done",
-          ],
-          "text": "Ready to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeExportChapters0:00.05:12.419:40.040:10.5Add at playheadClipsFind clips41.0 sApprove28.0 sApprove33.0 sApprovedUnapproveListen linkViewerhttps://share.example.app/l/7Hq2mXk9TnP4vLr8Za3wFrozen on Rough cutPress Ctrl C0:00 / 52:001515 Original Edited",
-        },
-        "desktop: done in the app": {
-          "buttons": [
-            "MP350 MB",
-            "WAV550 MB",
-            "FLAC303 MB",
-            "Podcast−16",
-            "Broadcast−23",
-            "Streaming−14",
-            "Whole episode",
-            "Part…",
-            "Change",
-            "Reveal in folder",
-            "Export again",
-            "Reveal field-notes.mp3, 50 MB",
-            "Reveal field-notes.wav, 550 MB",
-            "Reveal cold-open.wav, 6 MB",
-            "Play from Cold open",
-            "Remove Cold open",
-            "Play from The old mill",
-            "Remove The old mill",
-            "Play from What the river wanted",
-            "Remove What the river wanted",
-            "Play from Listener mail",
-            "Remove Listener mail",
-            "Add at playhead",
-            "Find clips in this episode",
-            "Play Nobody asked the river",
-            "Approve Nobody asked the river",
-            "More for Nobody asked the river",
-            "Play The boat was still there",
-            "Approve The boat was still there",
-            "More for The boat was still there",
-            "Play Cold open",
-            "Unapprove Cold open",
-            "More for Cold open",
-            "Reachable from anywhere",
-            "Pin to this version (disabled)",
-            "Copy listen link",
-            "More for listen link",
-            "0:00 / 52:00. Expand player",
-            "Back 15 seconds",
-            "Play",
-            "Forward 15 seconds",
-            "Original",
-            "Edited",
-          ],
-          "regions": [
-            "Deliver",
-            "Ready to export",
-            "Episode file",
-            "Chapters",
-            "Clips",
-            "Listen link",
-          ],
-          "rows": [
-            "done",
-            "done",
-            "done",
-            "done",
-            "done",
-            "done",
-            "done",
-            "done",
-            "done",
-          ],
-          "text": "Ready to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeDone: ExportedLast export 2 h agoReveal in folderExport againmp3field-notes.mp3Listening file50 MBRevealwavfield-notes.wavLossless master550 MBRevealwavcold-open.wavClip6 MBRevealChapters0:00.05:12.419:40.040:10.5Add at playheadClipsFind clips41.0 sApprove28.0 sApprove33.0 sApprovedUnapproveListen linkViewerhttps://share.…k9TnP4vLr8Za3wFrozen on Rough cutCopy0:00 / 52:001515 Original Edited",
-        },
-        "desktop: done in the browser": {
-          "buttons": [
-            "MP350 MB",
-            "WAV550 MB",
-            "FLAC303 MB",
-            "Podcast−16",
-            "Broadcast−23",
-            "Streaming−14",
-            "Whole episode",
-            "Part…",
-            "Change",
-            "Export again",
-            "Play from Cold open",
-            "Remove Cold open",
-            "Play from The old mill",
-            "Remove The old mill",
-            "Play from What the river wanted",
-            "Remove What the river wanted",
-            "Play from Listener mail",
-            "Remove Listener mail",
-            "Add at playhead",
-            "Find clips in this episode",
-            "Play Nobody asked the river",
-            "Approve Nobody asked the river",
-            "More for Nobody asked the river",
-            "Play The boat was still there",
-            "Approve The boat was still there",
-            "More for The boat was still there",
-            "Play Cold open",
-            "Unapprove Cold open",
-            "More for Cold open",
-            "Reachable from anywhere",
-            "Pin to this version (disabled)",
-            "Copy listen link",
-            "More for listen link",
-            "0:00 / 52:00. Expand player",
-            "Back 15 seconds",
-            "Play",
-            "Forward 15 seconds",
-            "Original",
-            "Edited",
-          ],
-          "regions": [
-            "Deliver",
-            "Ready to export",
-            "Episode file",
-            "Chapters",
-            "Clips",
-            "Listen link",
-          ],
-          "rows": [
-            "done",
-            "done",
-            "done",
-            "done",
-            "done",
-            "done",
-            "done",
-            "done",
-            "done",
-          ],
-          "text": "Ready to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeDone: ExportedLast export 2 h agoDownload allExport againmp3field-notes.mp3Listening file50 MBDownloadwavfield-notes.wavLossless master550 MBDownloadwavcold-open.wavClip6 MBDownloadThe master is large. Use Wi-Fi, or choose the listening file.Chapters0:00.05:12.419:40.040:10.5Add at playheadClipsFind clips41.0 sApprove28.0 sApprove33.0 sApprovedUnapproveListen linkViewerhttps://share.…k9TnP4vLr8Za3wFrozen on Rough cutCopy0:00 / 52:001515 Original Edited",
-        },
-        "desktop: error": {
-          "buttons": [],
-          "regions": [
-            "Could not load Deliver",
-          ],
-          "rows": [],
-          "text": "Could not load DeliverYour edits are saved.",
-        },
-        "desktop: exporting": {
-          "buttons": [
-            "MP350 MB",
-            "WAV550 MB",
-            "FLAC303 MB",
-            "Podcast−16",
-            "Broadcast−23",
-            "Streaming−14",
-            "Whole episode",
-            "Part…",
-            "Change",
-            "Cancel",
-            "Export (disabled)",
-            "Play from Cold open",
-            "Remove Cold open",
-            "Play from The old mill",
-            "Remove The old mill",
-            "Play from What the river wanted",
-            "Remove What the river wanted",
-            "Play from Listener mail",
-            "Remove Listener mail",
-            "Add at playhead",
-            "Find clips in this episode",
-            "Play Nobody asked the river",
-            "Approve Nobody asked the river",
-            "More for Nobody asked the river",
-            "Play The boat was still there",
-            "Approve The boat was still there",
-            "More for The boat was still there",
-            "Play Cold open",
-            "Unapprove Cold open",
-            "More for Cold open",
-            "Pin to this version (disabled)",
-            "Copy listen link",
-            "0:00 / 52:00. Expand player",
-            "Back 15 seconds",
-            "Play",
-            "Forward 15 seconds",
-            "Original",
-            "Edited",
-          ],
-          "regions": [
-            "Deliver",
-            "Ready to export",
-            "Episode file",
-            "Chapters",
-            "Clips",
-            "Listen link",
-          ],
-          "rows": [
-            "done",
-            "done",
-            "done",
-            "done",
-            "done",
-            "done",
-            "done",
-            "done",
-            "running",
-          ],
-          "text": "Ready to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeRunning: ExportingMixingCancelYou can leave this page. The export keeps going and the status bar shows its progress.ExportChapters0:00.05:12.419:40.040:10.5Add at playheadClipsFind clips41.0 sApprove28.0 sApprove33.0 sApprovedUnapproveListen linkViewerMade when you copy itPinned to the version current when you copy itCopy0:00 / 52:001515 Original Edited",
-        },
-        "desktop: guest": {
-          "buttons": [],
-          "regions": [
-            "Only the host can deliver",
-          ],
-          "rows": [],
-          "text": "Only the host can deliverYou can listen and comment in Review.",
-        },
-        "desktop: loading": {
-          "buttons": [
-            "0:00 / 52:00. Expand player",
-            "Back 15 seconds",
-            "Play",
-            "Forward 15 seconds",
-            "Original",
-            "Edited",
-          ],
-          "regions": [
-            "Deliver",
-            "Readiness",
-            "Episode file",
-            "Chapters",
-            "Clips",
-          ],
-          "rows": [],
-          "text": "Episode fileChaptersClips0:00 / 52:001515 Original Edited",
-        },
-        "desktop: no mix": {
-          "buttons": [
-            "MP350 MB",
-            "WAV550 MB",
-            "FLAC303 MB",
-            "Podcast−16",
-            "Broadcast−23",
-            "Streaming−14",
-            "Whole episode",
-            "Part…",
-            "Change",
-            "Export",
-            "Play from Cold open",
-            "Remove Cold open",
-            "Play from The old mill",
-            "Remove The old mill",
-            "Play from What the river wanted",
-            "Remove What the river wanted",
-            "Play from Listener mail",
-            "Remove Listener mail",
-            "Add at playhead",
-            "Find clips in this episode",
-            "Play Nobody asked the river",
-            "Approve Nobody asked the river",
-            "More for Nobody asked the river",
-            "Play The boat was still there",
-            "Approve The boat was still there",
-            "More for The boat was still there",
-            "Play Cold open",
-            "Unapprove Cold open",
-            "More for Cold open",
-            "Refresh mix",
-            "0:00 / 52:00. Expand player",
-            "Back 15 seconds",
-            "Play",
-            "Forward 15 seconds",
-            "Original",
-            "Edited",
-          ],
-          "regions": [
-            "Deliver",
-            "Ready to export",
-            "Episode file",
-            "Chapters",
-            "Clips",
-            "Listen link",
-          ],
-          "rows": [
-            "done",
-            "done",
-            "done",
-            "done",
-            "done",
-            "done",
-            "done",
-            "done",
-          ],
-          "text": "Ready to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeExportChapters0:00.05:12.419:40.040:10.5Add at playheadClipsFind clips41.0 sApprove28.0 sApprove33.0 sApprovedUnapproveListen linkMake a mix to shareRefresh mix0:00 / 52:001515 Original Edited",
-        },
-        "desktop: ready": {
-          "buttons": [
-            "MP350 MB",
-            "WAV550 MB",
-            "FLAC303 MB",
-            "Podcast−16",
-            "Broadcast−23",
-            "Streaming−14",
-            "Whole episode",
-            "Part…",
-            "Change",
-            "Export",
-            "Play from Cold open",
-            "Remove Cold open",
-            "Play from The old mill",
-            "Remove The old mill",
-            "Play from What the river wanted",
-            "Remove What the river wanted",
-            "Play from Listener mail",
-            "Remove Listener mail",
-            "Add at playhead",
-            "Find clips in this episode",
-            "Play Nobody asked the river",
-            "Approve Nobody asked the river",
-            "More for Nobody asked the river",
-            "Play The boat was still there",
-            "Approve The boat was still there",
-            "More for The boat was still there",
-            "Play Cold open",
-            "Unapprove Cold open",
-            "More for Cold open",
-            "Pin to this version (disabled)",
-            "Copy listen link",
-            "0:00 / 52:00. Expand player",
-            "Back 15 seconds",
-            "Play",
-            "Forward 15 seconds",
-            "Original",
-            "Edited",
-          ],
-          "regions": [
-            "Deliver",
-            "Ready to export",
-            "Episode file",
-            "Chapters",
-            "Clips",
-            "Listen link",
-          ],
-          "rows": [
-            "done",
-            "done",
-            "done",
-            "done",
-            "done",
-            "done",
-            "done",
-            "done",
-          ],
-          "text": "Ready to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeExportChapters0:00.05:12.419:40.040:10.5Add at playheadClipsFind clips41.0 sApprove28.0 sApprove33.0 sApprovedUnapproveListen linkViewerMade when you copy itPinned to the version current when you copy itCopy0:00 / 52:001515 Original Edited",
-        },
-        "desktop: stale": {
-          "buttons": [
-            "MP350 MB",
-            "WAV550 MB",
-            "FLAC303 MB",
-            "Podcast−16",
-            "Broadcast−23",
-            "Streaming−14",
-            "Whole episode",
-            "Part…",
-            "Change",
-            "Export again",
-            "Export",
-            "Play from Cold open",
-            "Remove Cold open",
-            "Play from The old mill",
-            "Remove The old mill",
-            "Play from What the river wanted",
-            "Remove What the river wanted",
-            "Play from Listener mail",
-            "Remove Listener mail",
-            "Add at playhead",
-            "Find clips in this episode",
-            "Play Nobody asked the river",
-            "Approve Nobody asked the river",
-            "More for Nobody asked the river",
-            "Play The boat was still there",
-            "Approve The boat was still there",
-            "More for The boat was still there",
-            "Play Cold open",
-            "Unapprove Cold open",
-            "More for Cold open",
-            "Pin to this version (disabled)",
-            "Copy listen link",
-            "0:00 / 52:00. Expand player",
-            "Back 15 seconds",
-            "Play",
-            "Forward 15 seconds",
-            "Original",
-            "Edited",
-          ],
-          "regions": [
-            "Deliver",
-            "Ready to export",
-            "Episode file",
-            "Chapters",
-            "Clips",
-            "Listen link",
-          ],
-          "rows": [
-            "done",
-            "done",
-            "done",
-            "done",
-            "done",
-            "done",
-            "done",
-            "done",
-            "needs-you",
-          ],
-          "text": "Ready to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeNeeds you: Edited since exportLast export 2 h agoExport againExportChapters0:00.05:12.419:40.040:10.5Add at playheadClipsFind clips41.0 sApprove28.0 sApprove33.0 sApprovedUnapproveListen linkViewerMade when you copy itPinned to the version current when you copy itCopy0:00 / 52:001515 Original Edited",
-        },
-        "desktop: the model missing": {
-          "buttons": [
-            "MP350 MB",
-            "WAV550 MB",
-            "FLAC303 MB",
-            "Podcast−16",
-            "Broadcast−23",
-            "Streaming−14",
-            "Whole episode",
-            "Part…",
-            "Change",
-            "Manage models",
-            "Get the transcription model",
-            "Export (disabled)",
-            "Play from Cold open",
-            "Remove Cold open",
-            "Play from The old mill",
-            "Remove The old mill",
-            "Play from What the river wanted",
-            "Remove What the river wanted",
-            "Play from Listener mail",
-            "Remove Listener mail",
-            "Add at playhead",
-            "Find clips in this episode",
-            "Play Nobody asked the river",
-            "Approve Nobody asked the river",
-            "More for Nobody asked the river",
-            "Play The boat was still there",
-            "Approve The boat was still there",
-            "More for The boat was still there",
-            "Play Cold open",
-            "Unapprove Cold open",
-            "More for Cold open",
-            "Pin to this version (disabled)",
-            "Copy listen link",
-            "0:00 / 52:00. Expand player",
-            "Back 15 seconds",
-            "Play",
-            "Forward 15 seconds",
-            "Original",
-            "Edited",
-          ],
-          "regions": [
-            "Deliver",
-            "Ready to export",
-            "Episode file",
-            "Chapters",
-            "Clips",
-            "Listen link",
-          ],
-          "rows": [
-            "done",
-            "done",
-            "done",
-            "done",
-            "done",
-            "done",
-            "done",
-            "done",
-            "needs-you",
-          ],
-          "text": "Ready to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeNeeds you: Needs the transcription model1.6 GBManageGetExportNeeds the transcription model.Chapters0:00.05:12.419:40.040:10.5Add at playheadClipsFind clips41.0 sApprove28.0 sApprove33.0 sApprovedUnapproveListen linkViewerMade when you copy itPinned to the version current when you copy itCopy0:00 / 52:001515 Original Edited",
-        },
-        "desktop: with a link": {
-          "buttons": [
-            "MP350 MB",
-            "WAV550 MB",
-            "FLAC303 MB",
-            "Podcast−16",
-            "Broadcast−23",
-            "Streaming−14",
-            "Whole episode",
-            "Part…",
-            "Change",
-            "Export",
-            "Play from Cold open",
-            "Remove Cold open",
-            "Play from The old mill",
-            "Remove The old mill",
-            "Play from What the river wanted",
-            "Remove What the river wanted",
-            "Play from Listener mail",
-            "Remove Listener mail",
-            "Add at playhead",
-            "Find clips in this episode",
-            "Play Nobody asked the river",
-            "Approve Nobody asked the river",
-            "More for Nobody asked the river",
-            "Play The boat was still there",
-            "Approve The boat was still there",
-            "More for The boat was still there",
-            "Play Cold open",
-            "Unapprove Cold open",
-            "More for Cold open",
-            "Reachable from anywhere",
-            "Pin to this version (disabled)",
-            "Copy listen link",
-            "More for listen link",
-            "0:00 / 52:00. Expand player",
-            "Back 15 seconds",
-            "Play",
-            "Forward 15 seconds",
-            "Original",
-            "Edited",
-          ],
-          "regions": [
-            "Deliver",
-            "Ready to export",
-            "Episode file",
-            "Chapters",
-            "Clips",
-            "Listen link",
-          ],
-          "rows": [
-            "done",
-            "done",
-            "done",
-            "done",
-            "done",
-            "done",
-            "done",
-            "done",
-          ],
-          "text": "Ready to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeExportChapters0:00.05:12.419:40.040:10.5Add at playheadClipsFind clips41.0 sApprove28.0 sApprove33.0 sApprovedUnapproveListen linkViewerhttps://share.…k9TnP4vLr8Za3wFrozen on Rough cutCopy0:00 / 52:001515 Original Edited",
-        },
-        "desktop: without a link": {
-          "buttons": [
-            "MP350 MB",
-            "WAV550 MB",
-            "FLAC303 MB",
-            "Podcast−16",
-            "Broadcast−23",
-            "Streaming−14",
-            "Whole episode",
-            "Part…",
-            "Change",
-            "Export",
-            "Play from Cold open",
-            "Remove Cold open",
-            "Play from The old mill",
-            "Remove The old mill",
-            "Play from What the river wanted",
-            "Remove What the river wanted",
-            "Play from Listener mail",
-            "Remove Listener mail",
-            "Add at playhead",
-            "Find clips in this episode",
-            "Play Nobody asked the river",
-            "Approve Nobody asked the river",
-            "More for Nobody asked the river",
-            "Play The boat was still there",
-            "Approve The boat was still there",
-            "More for The boat was still there",
-            "Play Cold open",
-            "Unapprove Cold open",
-            "More for Cold open",
-            "Pin to this version (disabled)",
-            "Copy listen link",
-            "0:00 / 52:00. Expand player",
-            "Back 15 seconds",
-            "Play",
-            "Forward 15 seconds",
-            "Original",
-            "Edited",
-          ],
-          "regions": [
-            "Deliver",
-            "Ready to export",
-            "Episode file",
-            "Chapters",
-            "Clips",
-            "Listen link",
-          ],
-          "rows": [
-            "done",
-            "done",
-            "done",
-            "done",
-            "done",
-            "done",
-            "done",
-            "done",
-          ],
-          "text": "Ready to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeExportChapters0:00.05:12.419:40.040:10.5Add at playheadClipsFind clips41.0 sApprove28.0 sApprove33.0 sApprovedUnapproveListen linkViewerMade when you copy itPinned to the version current when you copy itCopy0:00 / 52:001515 Original Edited",
-        },
         "phone: a Part range": {
           "buttons": [
             "MP3960 KB",
@@ -4131,13 +3510,601 @@ describe("round five of the audit: the whole visible page, state by state", () =
           ],
           "text": "Ready to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeListen linkMade when you copy itPinned to the version current when you copy itCopyChapters0:00.05:12.419:40.040:10.5Add at playheadClipsFind clips41.0 sApprove28.0 sApprove33.0 sApprovedUnapproveExport0:00 / 52:001515 Original Edited",
         },
+        "wide: a Part range": {
+          "buttons": [
+            "Ready to export",
+            "Episode file, Never exported",
+            "Chapters, 4 chapters",
+            "Add chapter",
+            "Listen link, Optional · a link people can play",
+            "Clips, 1 clip to export · 2 ideas to decide",
+            "Export",
+            "MP3960 KB",
+            "WAV11 MB",
+            "FLAC6 MB",
+            "Podcast−16",
+            "Broadcast−23",
+            "Streaming−14",
+            "Whole episode",
+            "Part…",
+            "Change",
+            "0:00 / 52:00. Expand player",
+            "Back 15 seconds",
+            "Play",
+            "Forward 15 seconds",
+            "Original",
+            "Edited",
+          ],
+          "regions": [
+            "Deliver",
+            "Ready to export",
+            "Export",
+            "Output",
+            "Episode file",
+          ],
+          "rows": [
+            "done",
+            "done",
+            "done",
+            "done",
+            "done",
+            "done",
+            "done",
+            "done",
+            "queued",
+            "done",
+            "queued",
+            "done",
+          ],
+          "text": "DeliverReady to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterNot yet: Episode file, Never exportedNextDone: Chapters, 4 chaptersAdd chapterNot yet: Listen link, Optional · a link people can playDone: Clips, 1 clip to export · 2 ideas to decideExportEpisode fileMP3960 KBWAV11 MBFLAC6 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…In30.00sOut90.00sPart nameLeave blank to use the next Part number.Saves to Field Notes/exportChange0:00 / 52:001515 Original Edited",
+        },
+        "wide: blocked clipboard": {
+          "buttons": [
+            "Ready to export",
+            "Episode file, Never exported",
+            "Chapters, 4 chapters",
+            "Add chapter",
+            "Listen link, Optional · a link people can play",
+            "Clips, 1 clip to export · 2 ideas to decide",
+            "Export",
+            "MP350 MB",
+            "WAV550 MB",
+            "FLAC303 MB",
+            "Podcast−16",
+            "Broadcast−23",
+            "Streaming−14",
+            "Whole episode",
+            "Part…",
+            "Change",
+            "0:00 / 52:00. Expand player",
+            "Back 15 seconds",
+            "Play",
+            "Forward 15 seconds",
+            "Original",
+            "Edited",
+          ],
+          "regions": [
+            "Deliver",
+            "Ready to export",
+            "Export",
+            "Output",
+            "Episode file",
+          ],
+          "rows": [
+            "done",
+            "done",
+            "done",
+            "done",
+            "done",
+            "done",
+            "done",
+            "done",
+            "queued",
+            "done",
+            "queued",
+            "done",
+          ],
+          "text": "DeliverReady to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterNot yet: Episode file, Never exportedNextDone: Chapters, 4 chaptersAdd chapterNot yet: Listen link, Optional · a link people can playDone: Clips, 1 clip to export · 2 ideas to decideExportEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChange0:00 / 52:001515 Original Edited",
+        },
+        "wide: done in the app": {
+          "buttons": [
+            "Ready to export",
+            "Episode file, Exported 2 h ago",
+            "Chapters, 4 chapters",
+            "Add chapter",
+            "Listen link, Optional · a link people can play",
+            "Copy link to the episode",
+            "Clips, 1 clip to export · 2 ideas to decide",
+            "Reveal in folder",
+            "Export again",
+            "MP350 MB",
+            "WAV550 MB",
+            "FLAC303 MB",
+            "Podcast−16",
+            "Broadcast−23",
+            "Streaming−14",
+            "Whole episode",
+            "Part…",
+            "Change",
+            "Reveal field-notes.mp3, 50 MB",
+            "Reveal field-notes.wav, 550 MB",
+            "Reveal cold-open.wav, 6 MB",
+            "0:00 / 52:00. Expand player",
+            "Back 15 seconds",
+            "Play",
+            "Forward 15 seconds",
+            "Original",
+            "Edited",
+          ],
+          "regions": [
+            "Deliver",
+            "Ready to export",
+            "Export",
+            "Output",
+            "Episode file",
+          ],
+          "rows": [
+            "done",
+            "done",
+            "done",
+            "done",
+            "done",
+            "done",
+            "done",
+            "done",
+            "done",
+            "done",
+            "queued",
+            "done",
+            "done",
+          ],
+          "text": "DeliverReady to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterDone: Episode file, Exported 2 h agoDone: Chapters, 4 chaptersAdd chapterNot yet: Listen link, Optional · a link people can playNextCopy linkDone: Clips, 1 clip to export · 2 ideas to decideReveal in folderExport againEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeDone: ExportedLast export 2 h agomp3field-notes.mp3Listening file50 MBRevealwavfield-notes.wavLossless master550 MBRevealwavcold-open.wavClip6 MBReveal0:00 / 52:001515 Original Edited",
+        },
+        "wide: done in the browser": {
+          "buttons": [
+            "Ready to export",
+            "Episode file, Exported 2 h ago",
+            "Chapters, 4 chapters",
+            "Add chapter",
+            "Listen link, Optional · a link people can play",
+            "Copy link to the episode",
+            "Clips, 1 clip to export · 2 ideas to decide",
+            "Export again",
+            "MP350 MB",
+            "WAV550 MB",
+            "FLAC303 MB",
+            "Podcast−16",
+            "Broadcast−23",
+            "Streaming−14",
+            "Whole episode",
+            "Part…",
+            "Change",
+            "0:00 / 52:00. Expand player",
+            "Back 15 seconds",
+            "Play",
+            "Forward 15 seconds",
+            "Original",
+            "Edited",
+          ],
+          "regions": [
+            "Deliver",
+            "Ready to export",
+            "Export",
+            "Output",
+            "Episode file",
+          ],
+          "rows": [
+            "done",
+            "done",
+            "done",
+            "done",
+            "done",
+            "done",
+            "done",
+            "done",
+            "done",
+            "done",
+            "queued",
+            "done",
+            "done",
+          ],
+          "text": "DeliverReady to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterDone: Episode file, Exported 2 h agoDone: Chapters, 4 chaptersAdd chapterNot yet: Listen link, Optional · a link people can playNextCopy linkDone: Clips, 1 clip to export · 2 ideas to decideDownload allExport againEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeDone: ExportedLast export 2 h agomp3field-notes.mp3Listening file50 MBDownloadwavfield-notes.wavLossless master550 MBDownloadwavcold-open.wavClip6 MBDownloadThe master is large. Use Wi-Fi, or choose the listening file.0:00 / 52:001515 Original Edited",
+        },
+        "wide: error": {
+          "buttons": [],
+          "regions": [
+            "Could not load Deliver",
+          ],
+          "rows": [],
+          "text": "Could not load DeliverYour edits are saved.",
+        },
+        "wide: exporting": {
+          "buttons": [
+            "Ready to export",
+            "Episode file, Exporting · 40%",
+            "Chapters, 4 chapters",
+            "Add chapter",
+            "Listen link, Optional · a link people can play",
+            "Clips, 1 clip to export · 2 ideas to decide",
+            "Cancel export",
+            "Export (disabled)",
+            "MP350 MB",
+            "WAV550 MB",
+            "FLAC303 MB",
+            "Podcast−16",
+            "Broadcast−23",
+            "Streaming−14",
+            "Whole episode",
+            "Part…",
+            "Change",
+            "0:00 / 52:00. Expand player",
+            "Back 15 seconds",
+            "Play",
+            "Forward 15 seconds",
+            "Original",
+            "Edited",
+          ],
+          "regions": [
+            "Deliver",
+            "Ready to export",
+            "Export",
+            "Output",
+            "Episode file",
+          ],
+          "rows": [
+            "done",
+            "done",
+            "done",
+            "done",
+            "done",
+            "done",
+            "done",
+            "done",
+            "running",
+            "done",
+            "queued",
+            "done",
+            "running",
+          ],
+          "text": "DeliverReady to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterRunning: Episode file, Exporting · 40%Done: Chapters, 4 chaptersAdd chapterNot yet: Listen link, Optional · a link people can playDone: Clips, 1 clip to export · 2 ideas to decideRunning: ExportingMixingCancelExportEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeYou can leave this page. The export keeps going and the status bar shows its progress.0:00 / 52:001515 Original Edited",
+        },
+        "wide: guest": {
+          "buttons": [],
+          "regions": [
+            "Only the host can deliver",
+          ],
+          "rows": [],
+          "text": "Only the host can deliverYou can listen and comment in Review.",
+        },
+        "wide: loading": {
+          "buttons": [
+            "Episode file, Checking the last export",
+            "Chapters, Loading chapters",
+            "Listen link, Checking your links",
+            "Clips, Loading clips",
+            "Export (disabled)",
+            "0:00 / 52:00. Expand player",
+            "Back 15 seconds",
+            "Play",
+            "Forward 15 seconds",
+            "Original",
+            "Edited",
+          ],
+          "regions": [
+            "Deliver",
+            "Readiness",
+            "Export",
+            "Output",
+            "Episode file",
+          ],
+          "rows": [
+            "queued",
+            "queued",
+            "queued",
+            "queued",
+          ],
+          "text": "DeliverNot yet: Episode file, Checking the last exportNot yet: Chapters, Loading chaptersNot yet: Listen link, Checking your linksNot yet: Clips, Loading clipsExportStill loading.Episode file0:00 / 52:001515 Original Edited",
+        },
+        "wide: no mix": {
+          "buttons": [
+            "Ready to export",
+            "Episode file, Never exported",
+            "Chapters, 4 chapters",
+            "Add chapter",
+            "Listen link, Optional · a link people can play",
+            "Clips, 1 clip to export · 2 ideas to decide",
+            "Export",
+            "MP350 MB",
+            "WAV550 MB",
+            "FLAC303 MB",
+            "Podcast−16",
+            "Broadcast−23",
+            "Streaming−14",
+            "Whole episode",
+            "Part…",
+            "Change",
+            "0:00 / 52:00. Expand player",
+            "Back 15 seconds",
+            "Play",
+            "Forward 15 seconds",
+            "Original",
+            "Edited",
+          ],
+          "regions": [
+            "Deliver",
+            "Ready to export",
+            "Export",
+            "Output",
+            "Episode file",
+          ],
+          "rows": [
+            "done",
+            "done",
+            "done",
+            "done",
+            "done",
+            "done",
+            "done",
+            "done",
+            "queued",
+            "done",
+            "queued",
+            "done",
+          ],
+          "text": "DeliverReady to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterNot yet: Episode file, Never exportedNextDone: Chapters, 4 chaptersAdd chapterNot yet: Listen link, Optional · a link people can playDone: Clips, 1 clip to export · 2 ideas to decideExportEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChange0:00 / 52:001515 Original Edited",
+        },
+        "wide: ready": {
+          "buttons": [
+            "Ready to export",
+            "Episode file, Never exported",
+            "Chapters, 4 chapters",
+            "Add chapter",
+            "Listen link, Optional · a link people can play",
+            "Clips, 1 clip to export · 2 ideas to decide",
+            "Export",
+            "MP350 MB",
+            "WAV550 MB",
+            "FLAC303 MB",
+            "Podcast−16",
+            "Broadcast−23",
+            "Streaming−14",
+            "Whole episode",
+            "Part…",
+            "Change",
+            "0:00 / 52:00. Expand player",
+            "Back 15 seconds",
+            "Play",
+            "Forward 15 seconds",
+            "Original",
+            "Edited",
+          ],
+          "regions": [
+            "Deliver",
+            "Ready to export",
+            "Export",
+            "Output",
+            "Episode file",
+          ],
+          "rows": [
+            "done",
+            "done",
+            "done",
+            "done",
+            "done",
+            "done",
+            "done",
+            "done",
+            "queued",
+            "done",
+            "queued",
+            "done",
+          ],
+          "text": "DeliverReady to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterNot yet: Episode file, Never exportedNextDone: Chapters, 4 chaptersAdd chapterNot yet: Listen link, Optional · a link people can playDone: Clips, 1 clip to export · 2 ideas to decideExportEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChange0:00 / 52:001515 Original Edited",
+        },
+        "wide: stale": {
+          "buttons": [
+            "Ready to export",
+            "Episode file, Edited since export",
+            "Chapters, 4 chapters",
+            "Add chapter",
+            "Listen link, Optional · a link people can play",
+            "Clips, 1 clip to export · 2 ideas to decide",
+            "Export",
+            "MP350 MB",
+            "WAV550 MB",
+            "FLAC303 MB",
+            "Podcast−16",
+            "Broadcast−23",
+            "Streaming−14",
+            "Whole episode",
+            "Part…",
+            "Change",
+            "Export again",
+            "0:00 / 52:00. Expand player",
+            "Back 15 seconds",
+            "Play",
+            "Forward 15 seconds",
+            "Original",
+            "Edited",
+          ],
+          "regions": [
+            "Deliver",
+            "Ready to export",
+            "Export",
+            "Output",
+            "Episode file",
+          ],
+          "rows": [
+            "done",
+            "done",
+            "done",
+            "done",
+            "done",
+            "done",
+            "done",
+            "done",
+            "needs-you",
+            "done",
+            "queued",
+            "done",
+            "needs-you",
+          ],
+          "text": "DeliverReady to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterNeeds you: Episode file, Edited since exportNextDone: Chapters, 4 chaptersAdd chapterNot yet: Listen link, Optional · a link people can playDone: Clips, 1 clip to export · 2 ideas to decideExportEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeNeeds you: Edited since exportLast export 2 h agoExport again0:00 / 52:001515 Original Edited",
+        },
+        "wide: the model missing": {
+          "buttons": [
+            "Ready to export",
+            "Episode file, Needs the transcription model",
+            "Chapters, 4 chapters",
+            "Add chapter",
+            "Listen link, Optional · a link people can play",
+            "Clips, 1 clip to export · 2 ideas to decide",
+            "Export (disabled)",
+            "MP350 MB",
+            "WAV550 MB",
+            "FLAC303 MB",
+            "Podcast−16",
+            "Broadcast−23",
+            "Streaming−14",
+            "Whole episode",
+            "Part…",
+            "Change",
+            "Manage models",
+            "Get the transcription model",
+            "0:00 / 52:00. Expand player",
+            "Back 15 seconds",
+            "Play",
+            "Forward 15 seconds",
+            "Original",
+            "Edited",
+          ],
+          "regions": [
+            "Deliver",
+            "Ready to export",
+            "Export",
+            "Output",
+            "Episode file",
+          ],
+          "rows": [
+            "done",
+            "done",
+            "done",
+            "done",
+            "done",
+            "done",
+            "done",
+            "done",
+            "needs-you",
+            "done",
+            "queued",
+            "done",
+            "needs-you",
+          ],
+          "text": "DeliverReady to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterNeeds you: Episode file, Needs the transcription modelNextDone: Chapters, 4 chaptersAdd chapterNot yet: Listen link, Optional · a link people can playDone: Clips, 1 clip to export · 2 ideas to decideExportNeeds the transcription model.Episode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeNeeds you: Needs the transcription model1.6 GBManageGet0:00 / 52:001515 Original Edited",
+        },
+        "wide: with a link": {
+          "buttons": [
+            "Ready to export",
+            "Episode file, Never exported",
+            "Chapters, 4 chapters",
+            "Add chapter",
+            "Listen link, Optional · a link people can play",
+            "Clips, 1 clip to export · 2 ideas to decide",
+            "Export",
+            "MP350 MB",
+            "WAV550 MB",
+            "FLAC303 MB",
+            "Podcast−16",
+            "Broadcast−23",
+            "Streaming−14",
+            "Whole episode",
+            "Part…",
+            "Change",
+            "0:00 / 52:00. Expand player",
+            "Back 15 seconds",
+            "Play",
+            "Forward 15 seconds",
+            "Original",
+            "Edited",
+          ],
+          "regions": [
+            "Deliver",
+            "Ready to export",
+            "Export",
+            "Output",
+            "Episode file",
+          ],
+          "rows": [
+            "done",
+            "done",
+            "done",
+            "done",
+            "done",
+            "done",
+            "done",
+            "done",
+            "queued",
+            "done",
+            "queued",
+            "done",
+          ],
+          "text": "DeliverReady to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterNot yet: Episode file, Never exportedNextDone: Chapters, 4 chaptersAdd chapterNot yet: Listen link, Optional · a link people can playDone: Clips, 1 clip to export · 2 ideas to decideExportEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChange0:00 / 52:001515 Original Edited",
+        },
+        "wide: without a link": {
+          "buttons": [
+            "Ready to export",
+            "Episode file, Never exported",
+            "Chapters, 4 chapters",
+            "Add chapter",
+            "Listen link, Optional · a link people can play",
+            "Clips, 1 clip to export · 2 ideas to decide",
+            "Export",
+            "MP350 MB",
+            "WAV550 MB",
+            "FLAC303 MB",
+            "Podcast−16",
+            "Broadcast−23",
+            "Streaming−14",
+            "Whole episode",
+            "Part…",
+            "Change",
+            "0:00 / 52:00. Expand player",
+            "Back 15 seconds",
+            "Play",
+            "Forward 15 seconds",
+            "Original",
+            "Edited",
+          ],
+          "regions": [
+            "Deliver",
+            "Ready to export",
+            "Export",
+            "Output",
+            "Episode file",
+          ],
+          "rows": [
+            "done",
+            "done",
+            "done",
+            "done",
+            "done",
+            "done",
+            "done",
+            "done",
+            "queued",
+            "done",
+            "queued",
+            "done",
+          ],
+          "text": "DeliverReady to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterNot yet: Episode file, Never exportedNextDone: Chapters, 4 chaptersAdd chapterNot yet: Listen link, Optional · a link people can playDone: Clips, 1 clip to export · 2 ideas to decideExportEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChange0:00 / 52:001515 Original Edited",
+        },
       }
     `);
   });
 
   it("gives the stale row the needs-you state, not done", () => {
     setup({ exportState: { ...DONE, phase: "stale" } as ExportState });
-    const row = screen.getByText("Edited since export").closest(".sys-status");
+    const row = bench().getByText("Edited since export").closest(".sys-status");
     expect(row).toHaveAttribute("data-state", "needs-you");
     expect(row).not.toHaveAttribute("data-state", "done");
   });
@@ -4157,7 +4124,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
     ["10:06.9", "606.90 s"],
     ["83.5", "83.50 s"],
   ])("keeps the tenths when a clip In is typed as %s", async (typed, shown) => {
-    setup();
+    setup({ open: "clips" });
     await userEvent.click(
       screen.getByRole("button", { name: "More for Nobody asked the river" }),
     );
@@ -4174,7 +4141,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
   ])(
     "keeps the tenths when a clip In is nudged with %s",
     async (key, shown) => {
-      setup();
+      setup({ open: "clips" });
       await userEvent.click(
         screen.getByRole("button", { name: "More for Nobody asked the river" }),
       );
@@ -4206,7 +4173,7 @@ describe("round six of the audit", () => {
     "Find clips in %s reaches onFindClips, not onRetry",
     async (_where, initialClips) => {
       const onRetry = vi.fn();
-      const { all } = setup({ initialClips, onRetry });
+      const { all } = setup({ initialClips, onRetry, open: "clips" });
       await userEvent.click(
         screen.getByRole("button", { name: "Find clips in this episode" }),
       );
@@ -4224,7 +4191,7 @@ describe("round six of the audit", () => {
   });
 
   it("keeps two-decimal times typed into the chapter, In and Out fields", async () => {
-    const { all } = setup();
+    const { all } = setup({ open: "chapters" });
     const time = screen.getByRole("spinbutton", {
       name: "Time of The old mill",
     });
@@ -4236,6 +4203,7 @@ describe("round six of the audit", () => {
     expect(
       screen.getByRole("spinbutton", { name: "Time of The old mill" }),
     ).toHaveAttribute("aria-valuenow", "83.26");
+    showOutput("episode");
     await userEvent.click(screen.getByRole("button", { name: "Part…" }));
     const start = screen.getByRole("spinbutton", { name: "In" });
     await userEvent.click(start);
@@ -4258,7 +4226,7 @@ describe("round six of the audit", () => {
       { text: "mill.", start: 305.4, end: 306 },
       { text: "Next", start: 330, end: 330.4 },
     ];
-    const { all } = setup({ words });
+    const { all } = setup({ words, open: "chapters" });
     const time = screen.getByRole("spinbutton", {
       name: "Time of The old mill",
     });
@@ -4291,7 +4259,7 @@ describe("round seven of the audit", () => {
     ["Time of The old mill", "999.9", "16:39.9"],
     ["Time of The old mill", "3000", "50:00.0"],
   ])("commits %s typed as %s", async (label, typed, shown) => {
-    setup();
+    setup({ open: "chapters" });
     await userEvent.click(screen.getByRole("spinbutton", { name: label }));
     await userEvent.keyboard(`${typed}{Enter}`);
     expect(screen.getByRole("spinbutton", { name: label })).toHaveAttribute(
@@ -4320,7 +4288,7 @@ describe("round seven of the audit", () => {
   });
 
   it("commits three-digit seconds in a clip's In and Out fields", async () => {
-    setup();
+    setup({ open: "clips" });
     await userEvent.click(
       screen.getByRole("button", { name: "More for Nobody asked the river" }),
     );
@@ -4334,7 +4302,7 @@ describe("round seven of the audit", () => {
   });
 
   it("keeps a 60-character chapter title intact, keystroke by keystroke", async () => {
-    setup();
+    setup({ open: "chapters" });
     const title =
       "A chapter title that runs on well past any short limit, 60 ch";
     expect(title).toHaveLength(61);
@@ -4357,7 +4325,7 @@ describe("round seven of the audit", () => {
       { state: "loading", initialChapters: [], initialClips: [] },
     ],
   ] as const)("shows a guest only the cover while %s", (_name, extra) => {
-    for (const layout of ["desktop", "phone"] as const) {
+    for (const layout of ["wide", "phone"] as const) {
       const { container, unmount } = setup({
         ...(extra as Partial<DeliverStageProps>),
         guest: true,
@@ -4382,6 +4350,7 @@ describe("round seven of the audit", () => {
 
   it("names chapter Play buttons by the same disambiguated names", () => {
     setup({
+      open: "chapters",
       initialChapters: [
         { id: "a", at: 1, title: "Intro" },
         { id: "b", at: 2, title: "Intro " },
@@ -4409,7 +4378,7 @@ describe("round eight of the audit", () => {
   it.each(["chapter", "clip"] as const)(
     "keeps a 100-character %s title whole",
     async (which) => {
-      setup();
+      setup({ open: which === "chapter" ? "chapters" : "clips" });
       const input = inputs[which]();
       const text = long(
         "Quick brown fox, jumps over the lazy dog 0123456789. ",
@@ -4433,7 +4402,9 @@ describe("round eight of the audit", () => {
         "2024",
         "😀 ok",
       ]) {
-        const { unmount } = setup();
+        const { unmount } = setup({
+          open: which === "chapter" ? "chapters" : "clips",
+        });
         const input = inputs[which]();
         await userEvent.clear(input);
         await userEvent.type(input, text);
@@ -4453,7 +4424,9 @@ describe("round eight of the audit", () => {
         " ",
         "a b  c   d ",
       ]) {
-        const { unmount } = setup();
+        const { unmount } = setup({
+          open: which === "chapter" ? "chapters" : "clips",
+        });
         const input = inputs[which]();
         await userEvent.clear(input);
         await userEvent.type(input, text);
@@ -4473,7 +4446,7 @@ describe("round eight of the audit", () => {
   it.each(nudges)(
     "%s+ArrowUp moves a chapter time by %f steps of 0.1 s",
     (_n, init, steps) => {
-      const { all } = setup();
+      const { all } = setup({ open: "chapters" });
       const time = screen.getByRole("spinbutton", {
         name: "Time of The old mill",
       });
@@ -4512,7 +4485,7 @@ describe("round eight of the audit", () => {
     "%s+ArrowUp moves a clip's In and Out by %f steps of 0.1 s",
     async (_n, init, steps) => {
       for (const which of ["In", "Out"] as const) {
-        const { all, unmount } = setup();
+        const { all, unmount } = setup({ open: "clips" });
         await userEvent.click(
           screen.getByRole("button", {
             name: "Approve Nobody asked the river",
@@ -4547,6 +4520,7 @@ describe("round eight of the audit", () => {
 
   it("brings back both of two chapters with the same title, in order, after Undo", async () => {
     const { all } = setup({
+      open: "chapters",
       initialChapters: [
         { id: "a", at: 10, title: "Intro" },
         { id: "b", at: 20, title: "Intro" },
@@ -4574,7 +4548,7 @@ describe("round eight of the audit", () => {
   it.each(["1:23,4", "1;23", "1e3", "0x10", "Infinity", "NaN", "1:23:45"])(
     "keeps the old chapter time when %j is committed",
     async (typed) => {
-      const { all } = setup();
+      const { all } = setup({ open: "chapters" });
       const time = screen.getByRole("spinbutton", {
         name: "Time of The old mill",
       });
@@ -4593,6 +4567,9 @@ describe("round eight of the audit", () => {
 });
 
 describe("clip trim handles in the stage", () => {
+  beforeEach(() => {
+    seedDeliverView("clips", SHOWN);
+  });
   const openTrim = async () => {
     await userEvent.click(
       screen.getByRole("button", { name: "More for Nobody asked the river" }),
@@ -4613,7 +4590,7 @@ describe("clip trim handles in the stage", () => {
     vi.mocked(all.onExport).mock.calls[0]?.[0].clips.find((c) => c.id === "k1");
 
   it("shows the strip only for the clip being trimmed", async () => {
-    setup({ words: WORDS, peaks: PEAKS });
+    setup({ open: "clips", words: WORDS, peaks: PEAKS });
     expect(screen.queryByRole("group", { name: /^Waveform of/ })).toBeNull();
     await openTrim();
     expect(screen.getAllByRole("group", { name: /^Waveform of/ })).toHaveLength(
@@ -4821,10 +4798,11 @@ describe("clip trim handles in the stage", () => {
 });
 
 describe("the Listen link reach in the stage", () => {
-  it.each(["desktop", "phone"] as const)(
+  it.each(["wide", "phone"] as const)(
     "marks a link only this network reaches with a slashed globe on %s, and says so in its popover",
     async (layout) => {
       setup({
+        open: "listen",
         layout,
         link: { url: "https://share.example.app/l/abc", reach: "network" },
       });
@@ -4843,6 +4821,7 @@ describe("the Listen link reach in the stage", () => {
 
   it("marks a link that reaches anywhere with a filled globe", () => {
     setup({
+      open: "listen",
       link: { url: "https://share.example.app/l/abc", reach: "anywhere" },
     });
     expect(
@@ -4866,7 +4845,7 @@ describe("write-back to the host", () => {
   it("reports the chapters after one is added at the playhead", async () => {
     const onChapters = vi.fn();
     const getPlayheadSec = vi.fn(() => 900);
-    setup({ onChapters, getPlayheadSec });
+    setup({ open: "chapters", onChapters, getPlayheadSec });
     expect(getPlayheadSec).not.toHaveBeenCalled();
     await userEvent.click(
       screen.getByRole("button", { name: /Add at playhead/ }),
@@ -4880,7 +4859,7 @@ describe("write-back to the host", () => {
   it("reports the chapters after one is removed, and not the clips", async () => {
     const onChapters = vi.fn();
     const onClips = vi.fn();
-    setup({ onChapters, onClips });
+    setup({ open: "chapters", onChapters, onClips });
     await userEvent.click(
       screen.getByRole("button", { name: `Remove ${CHAPTERS[1]?.title}` }),
     );
@@ -4892,7 +4871,7 @@ describe("write-back to the host", () => {
 
   it("reports the clips after one is approved", async () => {
     const onClips = vi.fn();
-    setup({ onClips });
+    setup({ open: "clips", onClips });
     await userEvent.click(
       screen.getAllByRole("button", { name: /^Approve/ })[0]!,
     );
@@ -4905,7 +4884,7 @@ describe("write-back to the host", () => {
 describe("a chapter title", () => {
   it("is reported once, when Enter or leaving the field commits it", async () => {
     const onChapters = vi.fn();
-    setup({ onChapters });
+    setup({ open: "chapters", onChapters });
     const title = screen.getByRole("textbox", {
       name: "Title of The old mill",
     });
@@ -4929,7 +4908,7 @@ describe("a clip trim gesture", () => {
 
   it("is reported once when a drag ends", async () => {
     const onClips = vi.fn();
-    setup({ onClips });
+    setup({ open: "clips", onClips });
     await openTrim();
     const handle = screen.getByRole("slider", {
       name: "In handle of Nobody asked the river",
@@ -4944,7 +4923,7 @@ describe("a clip trim gesture", () => {
 
   it("is reported once when focus leaves after arrow presses", async () => {
     const onClips = vi.fn();
-    setup({ onClips });
+    setup({ open: "clips", onClips });
     await openTrim();
     screen
       .getByRole("slider", { name: "Out handle of Nobody asked the river" })
@@ -4959,7 +4938,7 @@ describe("a clip trim gesture", () => {
 describe("a clip removed in a host that restores it", () => {
   it("tells the host which clip Undo brought back", async () => {
     const onClipRestore = vi.fn();
-    setup({ onClipRestore });
+    setup({ open: "clips", onClipRestore });
     await userEvent.click(
       screen.getByRole("button", { name: "More for Nobody asked the river" }),
     );
@@ -5237,7 +5216,9 @@ describe("host export options", () => {
     });
     expect(screen.queryByRole("progressbar")).toBeNull();
     expect(screen.getByText("Starting export…")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Cancel" })).toHaveAttribute(
+    expect(
+      screen.getByRole("button", { name: "Cancel export" }),
+    ).toHaveAttribute(
       "title",
       "The export is still starting. Cancel once it has started.",
     );
@@ -5343,21 +5324,29 @@ describe("host Listen link slot", () => {
   ));
 
   it("puts the host's row in the Listen link section, in place of the one the link prop describes", () => {
-    setup({ listen, showLink: true, link: { url: "https://x.test/r/a" } });
+    setup({
+      listen,
+      showLink: true,
+      link: { url: "https://x.test/r/a" },
+      open: "listen",
+    });
     expect(screen.getByRole("heading", { name: "Listen link" })).toBeTruthy();
     expect(screen.getByText("plain listen row")).toBeTruthy();
     expect(screen.queryByText("https://x.test/r/a")).toBeNull();
   });
 
-  it("sits in the side column after the episode file, and there is no Share section", () => {
-    setup({ listen, showLink: true });
-    const titles = screen
-      .getAllByRole("heading", { level: 2 })
-      .map((h) => h.textContent);
-    expect(titles.indexOf("Listen link")).toBeGreaterThan(
-      titles.indexOf("Episode file"),
+  it("has its own bench, listed after Episode file in the rail, and there is no Share section", () => {
+    setup({ listen, showLink: true, open: "listen" });
+    expect(
+      bench().getByRole("heading", { level: 2, name: "Listen link" }),
+    ).toBeTruthy();
+    const rows = [...document.querySelectorAll("[data-output-row]")].map((el) =>
+      el.getAttribute("data-output-row"),
     );
-    expect(titles).not.toContain("Share");
+    expect(rows.indexOf("listen")).toBeGreaterThan(rows.indexOf("episode"));
+    expect(
+      screen.queryByRole("heading", { level: 2, name: "Share" }),
+    ).toBeNull();
   });
 
   it("comes after the episode file and before Chapters and Clips on a phone", () => {
@@ -5384,6 +5373,7 @@ describe("host Listen link slot", () => {
       listen,
       showLink: true,
       exportState: DONE as ExportState,
+      open: "listen",
     });
     expect(screen.getByText("highlighted listen row")).toBeTruthy();
   });
@@ -5395,7 +5385,30 @@ describe("host Listen link slot", () => {
 });
 
 describe("Deliver asynchronous section composition", () => {
-  it.each(["desktop", "phone"] as const)(
+  it("wide keeps one Transcript on the Episode file bench during hydration", () => {
+    const all = props({
+      transcript: transcriptOptions({ preview: { kind: "loading" } }),
+    });
+    const view = render(<DeliverStage {...all} />);
+    const transcript = bench().getByRole("region", { name: "Transcript" });
+    const reader = bench().getByRole("button", { name: /^MP3/ });
+    reader.focus();
+    view.rerender(
+      <DeliverStage
+        {...all}
+        transcript={transcriptOptions({
+          preview: { kind: "ready", preview: SAMPLE_PREVIEW },
+        })}
+      />,
+    );
+    expect(screen.getAllByRole("region", { name: "Transcript" })).toHaveLength(
+      1,
+    );
+    expect(screen.getByRole("region", { name: "Transcript" })).toBe(transcript);
+    expect(document.activeElement).toBe(reader);
+  });
+
+  it.each(["phone"] as const)(
     "%s keeps one Transcript after Chapters and Clips during hydration",
     (layout) => {
       const all = props({
@@ -5412,7 +5425,7 @@ describe("Deliver asynchronous section composition", () => {
             Node.DOCUMENT_POSITION_FOLLOWING,
         ).toBeTruthy();
       }
-      expect(transcript.closest(".dv-col") !== null).toBe(layout === "desktop");
+      expect(transcript.closest(".dv-col")).toBeNull();
       chapters.querySelector("input")!.focus();
       const reader = document.activeElement;
       const preview = {
@@ -5443,10 +5456,10 @@ describe("Deliver asynchronous section composition", () => {
         within(
           screen.getByRole("list", { name: "Transcript preview" }),
         ).getAllByRole("listitem"),
-      ).toHaveLength(layout === "phone" ? 4 : 6);
+      ).toHaveLength(4);
     },
   );
-  it.each(["desktop", "phone"] as const)(
+  it.each(["wide", "phone"] as const)(
     "%s breakpoint relocation uses existing stage focus recovery without restarting work or changing choices",
     (layout) => {
       const transcript = transcriptOptions({
@@ -5475,7 +5488,7 @@ describe("Deliver asynchronous section composition", () => {
         view.rerender(
           <DeliverStage
             {...all}
-            layout={layout === "desktop" ? "phone" : "desktop"}
+            layout={layout === "wide" ? "phone" : "wide"}
           />,
         );
         const region = screen.getByRole("region", { name: "Transcript" });
@@ -5510,7 +5523,7 @@ describe("Deliver asynchronous section composition", () => {
       }
     },
   );
-  it.each(["desktop", "phone"] as const)(
+  it.each(["wide", "phone"] as const)(
     "%s still honors an explicit Transcript focus request",
     async (layout) => {
       const onFocused = vi.fn();
@@ -5536,9 +5549,9 @@ describe("Last export history section", () => {
     expect(screen.queryByRole("region", { name: "Last export" })).toBeNull();
   });
 
-  it("renders Last export in the right column with Reveal when reopened in desktop mode", async () => {
+  it("renders Last export on the Episode file bench with Reveal when reopened", async () => {
     const onReveal = vi.fn();
-    const { container } = setup({
+    setup({
       exportState: NEVER,
       lastExportNowMs: FIXED_NOW,
       files: {
@@ -5548,8 +5561,7 @@ describe("Last export history section", () => {
       },
     });
     const section = screen.getByRole("region", { name: "Last export" });
-    const cols = container.querySelectorAll(".dv-col");
-    expect(cols[1]?.contains(section)).toBe(true);
+    expect(bench().getByRole("region", { name: "Last export" })).toBe(section);
     expect(
       within(section).getByText("Last export 2 h ago"),
     ).toBeInTheDocument();
@@ -5597,6 +5609,7 @@ describe("chapter guards", () => {
   const announce = vi.fn();
   beforeEach(() => {
     announce.mockClear();
+    seedDeliverView("chapters", SHOWN);
     useDawStore.setState({ announceStatus: announce });
   });
   afterEach(() => {
@@ -5796,7 +5809,7 @@ describe("chapter guards", () => {
     screen.getByRole("button", { name: "Play from Intro" }).focus();
     relayout("phone");
     expect(document.activeElement).not.toHaveClass("dv-chapter-title");
-    relayout("desktop");
+    relayout("wide");
     expect(document.activeElement).not.toHaveClass("dv-chapter-title");
     playhead = 800;
     await add();
@@ -5900,6 +5913,7 @@ describe("chapter guards", () => {
 
   it("names a chapter with a blank title in its Remove and Restored messages", async () => {
     setup({
+      open: "chapters",
       initialChapters: [
         { id: "a", at: 0, title: "Intro" },
         { id: "b", at: 30, title: " " },
@@ -5989,7 +6003,7 @@ describe("chapter guards", () => {
   });
 
   it("speaks a clip Remove", async () => {
-    setup();
+    setup({ open: "clips" });
     await userEvent.click(
       screen.getByRole("button", { name: "More for The boat was still there" }),
     );

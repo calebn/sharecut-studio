@@ -6,130 +6,42 @@ import { Cover } from "../../system/Cover";
 import { Player } from "../../system/Player";
 import { Skeleton } from "../../system/Skeleton";
 import { StageHandoff } from "../../system/StageHandoff";
-import type { OutputId, StageId } from "../../types/stage";
+import type { OutputId } from "../../types/stage";
 import { Toast } from "../../ui";
 import { useKeepFocusInView } from "../../ui/useKeepFocusInView";
 import { ChaptersList } from "./ChaptersList";
 import { ClipsRow } from "./ClipsRow";
-import type { ClipWord } from "./clipTrim";
 import { DeliverRail } from "./DeliverRail";
 import { DeliverSection } from "./DeliverSection";
 import { DeliverWide } from "./DeliverWide";
+import { afterExportOf } from "./deliverFiles";
 import {
-  afterExportOf,
-  type DeliverFiles,
-  type NamedExportFiles,
-} from "./deliverFiles";
-import {
-  type Chapter,
-  type Clip,
   currentExportState,
-  type EpisodeSettings,
-  type ExportOptions,
-  type ExportRequest,
-  type ExportState,
   exportBlocker,
   exportRequest,
-  type ReadinessFacts,
   readinessRows,
   reviewHandoff,
   sentenceStarts,
 } from "./deliverLogic";
+import type { DeliverStageProps } from "./deliverStageProps";
 import { EpisodeBench } from "./EpisodeBench";
 import { EpisodeFile } from "./EpisodeFile";
 import { ExportButton } from "./ExportButton";
 import { ExportFoot } from "./ExportFoot";
-import { FeedBench, type FeedBenchProps } from "./FeedBench";
+import { FeedBench } from "./FeedBench";
 import { feedSummary } from "./feedLogic";
 import { LastExportRow } from "./LastExportRow";
-import type { ExportScope } from "./outputFacts";
-import {
-  type ListenFacts,
-  OUTPUT_TITLE,
-  type OutputVerbId,
-} from "./outputLogic";
+import { OUTPUT_TITLE, type OutputVerbId } from "./outputLogic";
 import { Readiness } from "./Readiness";
 import { TranscriptSection } from "./TranscriptSection";
-import type { TranscriptOptions } from "./transcriptLogic";
 import { useChapterEdits } from "./useChapterEdits";
 import { useClipEdits } from "./useClipEdits";
 import { useDeliverNotices } from "./useDeliverNotices";
 import { copyShowNotes, useDeliverOutputs } from "./useDeliverOutputs";
+import { useEpisodeSettings } from "./useEpisodeSettings";
 import { useFocusRecovery } from "./useFocusRecovery";
 
-export type DeliverStageProps = {
-  facts: ReadinessFacts;
-  /** Episode length in seconds. */
-  total: number;
-  initialSettings: EpisodeSettings;
-  initialChapters: readonly Chapter[];
-  initialClips: readonly Clip[];
-  saveTo?: string;
-  exportState: ExportState;
-  exportScope?: ExportScope;
-  /** The files the export folder holds, shown as rows in the section that owns each. */
-  files?: DeliverFiles;
-  namedFiles?: NamedExportFiles;
-  /** Fixed reference timestamp in ms for deterministic Last export age formatting in tests/stories. */
-  lastExportNowMs?: number;
-  clock?: { time: string; total: string };
-  /** Playhead in seconds, where Add at playhead puts a chapter. */
-  getPlayheadSec: () => number;
-  /** Episode words in seconds, sorted by start; clip trim handles snap to them. Without them the handles move freely. */
-  words?: readonly ClipWord[];
-  /** Peaks spread evenly over the episode, 0 to 1, for the clip trim strip. */
-  peaks?: readonly number[];
-  /** "wide" is the rail and one open output; "desktop" the two columns. */
-  layout?: "wide" | "desktop" | "phone";
-  /** Where the open output is remembered on this device. */
-  projectPath?: string | null;
-  /** The Listen link row's facts for the rail; null or absent hides the row there. */
-  listenFacts?: ListenFacts | null;
-  /** Rail verbs the host owns: the Listen link's copy, retry and Refresh mix. */
-  onOutputVerb?: (id: OutputVerbId) => void;
-  state?: "ready" | "loading" | "error";
-  /** Guests get Review only; Deliver shows a Cover instead of controls. */
-  guest?: boolean;
-  toastMs?: number;
-  /** Each change to the chapters or clips, after the first values. */
-  onChapters?: (chapters: readonly Chapter[]) => void;
-  onClips?: (clips: readonly Clip[]) => void;
-  /** False hides the Listen link section even when the host offers one. */
-  showLink?: boolean;
-  /** False when the app frame already carries the Player bar. */
-  showPlayer?: boolean;
-  exportOptions?: ExportOptions;
-  /** Without it the Transcript section is not shown. */
-  transcript?: TranscriptOptions;
-  /**
-   * The host's Listen link row, in the Listen link section. It gets
-   * `highlight` once an export is done, and `phone`. Without it the section is not shown.
-   */
-  listen?: (state: {
-    highlight: boolean;
-    phone: boolean;
-    returnFocus: () => HTMLHeadingElement | null;
-  }) => ReactNode;
-  /** The Podcast listing, loaded above this body, shown after the Listen link. Without it the section is not shown. */
-  feed?: FeedBenchProps;
-  dawSession?: ReactNode;
-  /** Called when Undo brings a removed clip back, so a host can take the removal back too. */
-  onClipRestore?: (clip: Clip) => void;
-  /** True when each clip title is saved as it is finished (Enter or leaving the field), not on every keystroke. */
-  clipTitleCommit?: boolean;
-  onFix: (stage: StageId, target?: string) => void;
-  onExport: (request: ExportRequest, ownsDraft?: () => boolean) => void;
-  onCancel?: () => void;
-  /** Without it the Saves to line is not shown. */
-  onChangeFolder?: () => void;
-  onPlayFrom: (seconds: number) => void;
-  onPlayClip: (id: string) => void;
-  onFindClips: () => void;
-  /** True while Find clips runs; the button reads unavailable with the reason. */
-  findingClips?: boolean;
-  onOpenClipInEdit: (id: string) => void;
-  onRetry?: () => void;
-};
+export type { DeliverStageProps };
 
 const NO_CLOCK = { time: "", total: "" };
 
@@ -151,7 +63,7 @@ export function DeliverStage({
   getPlayheadSec,
   words,
   peaks,
-  layout = "desktop",
+  layout = "wide",
   state = "ready",
   guest = false,
   toastMs,
@@ -180,30 +92,10 @@ export function DeliverStage({
   listenFacts,
   onOutputVerb,
 }: DeliverStageProps) {
-  const [settings, setSettings] = useState(initialSettings);
-  const partRevision = useRef(0);
-  useEffect(
-    () => () => {
-      partRevision.current += 1;
-    },
-    [],
+  const { settings, changeSettings, partRevision } = useEpisodeSettings(
+    initialSettings,
+    exportOptions,
   );
-  const hostFormats = exportOptions?.selected;
-  const hostKey = hostFormats?.join("\n");
-  const [seenHostKey, setSeenHostKey] = useState(hostKey);
-  if (hostKey !== seenHostKey) {
-    setSeenHostKey(hostKey);
-    if (hostFormats && hostKey !== settings.formats.join("\n")) {
-      setSettings({ ...settings, formats: [...hostFormats] });
-    }
-  }
-  const onFormats = exportOptions?.onFormats;
-  const changeSettings = (next: EpisodeSettings) => {
-    if (next.part !== settings.part) partRevision.current += 1;
-    setSettings(next);
-    if (next.formats.join("\n") !== settings.formats.join("\n"))
-      onFormats?.(next.formats);
-  };
   const notices = useDeliverNotices();
   const chapterEdits = useChapterEdits({
     initialChapters,
@@ -257,13 +149,12 @@ export function DeliverStage({
   );
   const shownState = currentExportState(scopedExport, request);
   const exporting = shownState.phase === "running";
-  const wide = layout === "wide";
-  const nowSec = useNowSec(wide && lastExportNowMs === undefined);
+  const nowSec = useNowSec(!phone && lastExportNowMs === undefined);
   const readinessOpen = useDawStore((s) => s.deliverView.readinessOpen);
   const setDeliverView = useDawStore((s) => s.setDeliverView);
   const feedData = feed?.data;
   const outputs = useDeliverOutputs({
-    enabled: wide && !guest && state !== "error",
+    enabled: !phone && !guest && state !== "error",
     projectPath,
     whole: {
       exportState,
@@ -359,12 +250,12 @@ export function DeliverStage({
 
   const rows = readinessRows(facts);
   const handoff = reviewHandoff(facts);
-  addRef.current = wide
-    ? () => {
+  addRef.current = phone
+    ? chapterEdits.add
+    : () => {
         outputs.openOutput("chapters");
         chapterEdits.add();
-      }
-    : chapterEdits.add;
+      };
   const sharedState = loading ? "loading" : "ready";
   const transcriptPart = transcript ? (
     <TranscriptSection
@@ -478,7 +369,7 @@ export function DeliverStage({
     onKeyDownCapture: notices.dropCarried,
   };
 
-  if (wide) {
+  if (!phone) {
     const benches: Record<OutputId, ReactNode> = {
       episode: (
         <EpisodeBench
@@ -559,15 +450,8 @@ export function DeliverStage({
         <Readiness rows={rows} state={sharedState} onFix={onFix} />
         <div className="dv-columns">
           <div className="dv-col">
-            <EpisodeFile {...episode} dock={phone} />
+            <EpisodeFile {...episode} dock />
             {dawSession}
-            {phone ? null : (
-              <>
-                {chaptersPart}
-                {clipsPart}
-                {transcriptPart}
-              </>
-            )}
           </div>
           <div className="dv-col">
             {listenPart}
@@ -575,30 +459,24 @@ export function DeliverStage({
             {feedPart}
           </div>
         </div>
-        {phone ? (
-          <>
-            {chaptersPart}
-            {clipsPart}
-            {transcriptPart}
-          </>
-        ) : null}
+        {chaptersPart}
+        {clipsPart}
+        {transcriptPart}
       </section>
       <div className="dv-foot">
-        {phone ? (
-          <ExportButton
-            exporting={exporting}
-            showShortcut={!isPart}
-            blocker={blocker}
-            after={after}
-            onExport={() => startExport()}
-          />
-        ) : null}
+        <ExportButton
+          exporting={exporting}
+          showShortcut={!isPart}
+          blocker={blocker}
+          after={after}
+          onExport={() => startExport()}
+        />
         {handoff && !loading ? (
           <div className="dv-handoff">
             <StageHandoff
               stage="review"
               label={handoff.label}
-              size={phone ? 48 : 40}
+              size={48}
               keyHint={false}
               onActivate={() => onFix("review", handoff.target)}
             />

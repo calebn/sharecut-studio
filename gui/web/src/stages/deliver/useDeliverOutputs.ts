@@ -77,7 +77,7 @@ export async function copyShowNotes(notesHtml: string): Promise<void> {
   const { announceStatus } = useDawStore.getState();
   try {
     await navigator.clipboard.writeText(notesHtml);
-    announceStatus("Copied notes");
+    announceStatus(toastCopy("deliver.copiedNotes"));
   } catch {
     announceStatus(toastCopy("deliver.copyFailed", "notes"), { tone: "error" });
   }

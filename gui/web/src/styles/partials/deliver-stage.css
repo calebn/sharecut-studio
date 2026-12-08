@@ -1,6 +1,4 @@
 .dv-stage {
-  --dv-main-width: 40rem;
-  --dv-side-width: 23.5rem;
   container: dv-stage / inline-size;
   display: flex;
   flex-direction: column;
@@ -26,10 +24,7 @@
 
 .dv-columns {
   display: grid;
-  grid-template-columns: minmax(0, var(--dv-main-width)) minmax(
-      0,
-      var(--dv-side-width)
-    );
+  grid-template-columns: minmax(0, 1fr);
   align-items: start;
   gap: var(--space-6);
 }
@@ -493,10 +488,6 @@
 }
 
 @container (max-width: 48rem) {
-  .dv-columns {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .dv-readiness-list {
     grid-template-columns: minmax(0, 1fr);
   }
