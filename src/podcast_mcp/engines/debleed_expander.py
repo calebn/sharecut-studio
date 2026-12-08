@@ -14,10 +14,16 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 
+from podcast_mcp.engines.debleed_doubletalk import (
+    DoubleTalkConfig,
+    double_talk_runs,
+    protection_floor_gain,
+    retention_evidence,
+)
 from podcast_mcp.engines.debleed_envelope import (
     DEBLEED_MAX_LAG_SEC,
     DEFAULT_HOP_SEC,
@@ -67,6 +73,7 @@ class LagExpanderConfig:
     require_coherent_coupling: bool = True
     use_similarity_own_protect: bool = True
     sim_agc_boost_db: float = 8.0
+    double_talk: DoubleTalkConfig = field(default_factory=DoubleTalkConfig)
     hop_sec: float = DEFAULT_HOP_SEC
     win_sec: float = DEFAULT_WIN_SEC
 
@@ -190,6 +197,34 @@ def _pair_attenuation_db(
     return gate_prob * desired_drop_db
 
 
+def _pair_own_evidence(
+    v_det_db: np.ndarray,
+    v_apply_db: np.ndarray,
+    p_shifted_db: np.ndarray,
+    victim_profile: LevelProfile,
+    peer_profile: LevelProfile,
+    cfg: LagExpanderConfig,
+    own_prob: np.ndarray | None,
+    *,
+    use_retention: bool,
+) -> np.ndarray:
+    """Per-frame evidence that the victim talks over this peer (see ``debleed_doubletalk``)."""
+    evidence = np.zeros_like(v_det_db, dtype=np.float64) if own_prob is None else own_prob.copy()
+    if use_retention:
+        # Stage 1 leaves room tone and faint bleed tails alone, so only frames where the
+        # victim stands well clear of its room floor while the peer talks can vote.
+        room_offset_db = _target_room_offset_db(victim_profile, v_det_db)
+        voiced = v_det_db >= room_offset_db + cfg.double_talk.min_over_room_db
+        peer_on = _peer_activity_weight(
+            p_shifted_db, peer_profile, knee_db=cfg.peer_activity_knee_db
+        )
+        evidence = np.maximum(
+            evidence,
+            retention_evidence(v_det_db, v_apply_db, voiced & (peer_on > 0.5), cfg.double_talk),
+        )
+    return evidence
+
+
 def _build_env_db_map(
     tracks: Mapping[str, np.ndarray],
     track_ids: list[str],
@@ -197,8 +232,10 @@ def _build_env_db_map(
     sample_rate: int,
     prof_map: Mapping[str, LevelProfile],
     cfg: LagExpanderConfig,
-) -> tuple[dict[str, np.ndarray], int]:
+) -> tuple[dict[str, np.ndarray], dict[str, np.ndarray], int]:
+    """Smoothed and raw normalized frame envelopes (dB) per track."""
     env_db: dict[str, np.ndarray] = {}
+    raw_db: dict[str, np.ndarray] = {}
     hop_samples = max(1, round(sample_rate * cfg.hop_sec))
     for tid in track_ids:
         raw_env, hop_samples = normalized_frame_envelope(
@@ -215,7 +252,29 @@ def _build_env_db_map(
             release_ms=min(cfg.release_ms, 90.0),
         )
         env_db[tid] = envelope_to_db(sm_env)
-    return env_db, hop_samples
+        raw_db[tid] = envelope_to_db(raw_env)
+    return env_db, raw_db, hop_samples
+
+
+def _victim_gain_curve(
+    combined_att_db: np.ndarray, own_evidence: np.ndarray, cfg: LagExpanderConfig
+) -> np.ndarray:
+    """Smoothed linear gain for one victim, floored during double-talk runs (#5695)."""
+    min_gain = db_to_amplitude(-abs(cfg.max_attenuation_db))
+    target_gain = np.clip(np.power(10.0, -combined_att_db / 20.0), min_gain, 1.0)
+    smoothed_gain = smooth_gain_envelope(
+        target_gain,
+        cfg.hop_sec,
+        attack_ms=cfg.attack_ms,
+        release_ms=cfg.release_ms,
+        open_lookahead_ms=cfg.open_lookahead_ms,
+    )
+    if cfg.double_talk.enabled and np.any(own_evidence > 0.0):
+        runs = double_talk_runs(own_evidence, cfg.hop_sec, cfg.double_talk)
+        smoothed_gain = np.maximum(
+            smoothed_gain, protection_floor_gain(runs, cfg.hop_sec, cfg.double_talk)
+        )
+    return smoothed_gain
 
 
 def _apply_expander_block(
@@ -232,13 +291,13 @@ def _apply_expander_block(
     """Run one single-pass lag-compensated expander block using global ``LevelProfile``s."""
     track_ids = list(tracks.keys())
     total_samples = min(np.asarray(tracks[tid]).size for tid in track_ids)
-    det_env_db, hop_samples = _build_env_db_map(
+    det_env_db, det_raw_db, hop_samples = _build_env_db_map(
         detect_src, track_ids, total_samples, sample_rate, prof_map, cfg
     )
-    apply_env_db = (
-        det_env_db
+    apply_env_db, apply_raw_db = (
+        (det_env_db, det_raw_db)
         if detect_src is tracks
-        else _build_env_db_map(tracks, track_ids, total_samples, sample_rate, prof_map, cfg)[0]
+        else _build_env_db_map(tracks, track_ids, total_samples, sample_rate, prof_map, cfg)[:2]
     )
     n_frames = min(det_env_db[tid].size for tid in track_ids)
     resolved_couplings = resolve_pair_couplings(
@@ -252,7 +311,6 @@ def _apply_expander_block(
     )
     out_tracks: dict[str, np.ndarray] = {}
     gain_curves_db: dict[str, np.ndarray] = {}
-    min_gain = db_to_amplitude(-abs(cfg.max_attenuation_db))
     for victim_id in track_ids:
         arr = np.asarray(tracks[victim_id][:total_samples], dtype=np.float32)
         if not prof_map[victim_id].live:
@@ -262,6 +320,7 @@ def _apply_expander_block(
         v_det = det_env_db[victim_id][:n_frames]
         v_apply = apply_env_db[victim_id][:n_frames]
         combined_att_db = np.zeros(n_frames, dtype=np.float64)
+        own_evidence = np.zeros(n_frames, dtype=np.float64)
         for peer_id in track_ids:
             if peer_id == victim_id or not prof_map[peer_id].live:
                 continue
@@ -270,6 +329,7 @@ def _apply_expander_block(
                 continue
             lag_ms = coupling.lag_ms if coupling.lag_ms is not None else 0.0
             sim_prob: np.ndarray | None = None
+            own_prob: np.ndarray | None = None
             direction: PairDirectionAssessment | None = None
             if cfg.use_similarity_own_protect:
                 sim = compute_pair_similarity(
@@ -290,6 +350,7 @@ def _apply_expander_block(
                 if not direction.allow_bleed:
                     continue
                 sim_prob = resample_frame_curve(sim.sim_bleed_prob, n_frames)
+                own_prob = resample_frame_curve(sim.own_speech_prob, n_frames)
             lag_frames = round((lag_ms / 1000.0) / cfg.hop_sec)
             p_raw = det_env_db[peer_id][:n_frames]
             edge_fill = float(p_raw[-1]) if lag_frames < 0 else float(p_raw[0])
@@ -305,14 +366,21 @@ def _apply_expander_block(
                 direction=direction,
             )
             combined_att_db = np.maximum(combined_att_db, pair_att_db)
-        target_gain = np.clip(np.power(10.0, -combined_att_db / 20.0), min_gain, 1.0)
-        smoothed_gain = smooth_gain_envelope(
-            target_gain,
-            cfg.hop_sec,
-            attack_ms=cfg.attack_ms,
-            release_ms=cfg.release_ms,
-            open_lookahead_ms=cfg.open_lookahead_ms,
-        )
+            if cfg.double_talk.enabled:
+                own_evidence = np.maximum(
+                    own_evidence,
+                    _pair_own_evidence(
+                        det_raw_db[victim_id][:n_frames],
+                        apply_raw_db[victim_id][:n_frames],
+                        p_shifted_db,
+                        prof_map[victim_id],
+                        prof_map[peer_id],
+                        cfg,
+                        own_prob,
+                        use_retention=detect_src is not tracks,
+                    ),
+                )
+        smoothed_gain = _victim_gain_curve(combined_att_db, own_evidence, cfg)
         sample_gain = interpolate_frame_gains(smoothed_gain, hop_samples, total_samples)
         out_tracks[victim_id] = (arr.astype(np.float64) * sample_gain).astype(np.float32)
         gain_curves_db[victim_id] = 20.0 * np.log10(np.maximum(smoothed_gain, _NUM_GUARD))
