@@ -145,7 +145,7 @@ SCRIPT_FRAGMENTS = [
     'compile_plain "$GLUE/sc_whisper_core.c"',
     'compile_glue "$GLUE/sc_whisper_glue.cpp"',
     'rm -rf "$SRC/$WDIR" "$WSRC"',
-    'tar -xf "$SRC/$(pin sources.whisper.archive)" -C "$SRC"',
+    'tar -xf "$SRC/$WARCHIVE" -C "$SRC"',
     "patch -p1 --fuzz=0 --dry-run --batch --quiet",
     "&& patch -p1 --fuzz=0 --batch --quiet",
     'rm -rf "$BUILD/cmake"',
