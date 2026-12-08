@@ -3,6 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { expectNoA11yViolations } from "../test/a11y";
 import { barScene, EDIT_SELECTIONS, itemsOf } from "../test/actionBarFixtures";
+import { cssRules } from "../test/cssRules";
+import { systemCss } from "../test/systemCss";
 import { UNAVAILABLE_REASON } from "../utils/disabledReason";
 import { ActionBar, SelectionCount, SelectionObject } from "./ActionBar";
 import { type BarItem, foldDock } from "./actionBarSlots";
@@ -1314,5 +1316,15 @@ describe("ActionBar focus when the focused verb goes away", () => {
     expect(document.activeElement).toBe(
       screen.getByRole("group", { name: "Actions" }),
     );
+  });
+});
+
+describe("ActionBar disabled reason text", () => {
+  it("reads at the small text size, not the micro size, in the secondary colour", () => {
+    const rule = cssRules(systemCss()).find((r) =>
+      r.selectors.some((x) => x === ".sys-actions-reason"),
+    );
+    expect(rule?.body).toContain("font-size: var(--font-size-small)");
+    expect(rule?.body).toContain("color: var(--color-text-secondary)");
   });
 });
