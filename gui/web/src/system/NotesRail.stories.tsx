@@ -247,6 +247,8 @@ export const DraftingTwoLines: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const field = canvas.getByRole("textbox", { name: "Add a comment" });
+    // Heights need real layout; jsdom has none (the unit tests cover the hook there).
+    if (canvasElement.getBoundingClientRect().width === 0) return;
     // Measure the one-line height with the web font in, not the fallback.
     await document.fonts.ready;
     const oneLine = field.clientHeight;
@@ -274,6 +276,8 @@ export const DraftingTwoLines: Story = {
         name: "12:04, clear time to make this a session comment",
       }),
     );
+    // The observer reports on the next frame and measures on the one after.
+    await new Promise(requestAnimationFrame);
     await new Promise(requestAnimationFrame);
     await new Promise(requestAnimationFrame);
     window.removeEventListener("error", onError);
