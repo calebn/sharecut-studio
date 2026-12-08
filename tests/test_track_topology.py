@@ -90,6 +90,9 @@ def _classify(
         ("clean", 0.0, "independent", "independent"),
         ("bleed", -20.0, "bleed", "independent"),
         ("bleed", -12.0, "bleed", "independent"),
+        # The issue's edges: the loudest bleed and the quietest combined recording.
+        ("bleed", -6.0, "bleed", "independent"),
+        ("combined", -3.0, "contains_peer", "independent"),
         ("combined", 0.0, "contains_peer", "independent"),
         ("combined", 6.0, "contains_peer", "independent"),
         ("duplicate", 0.0, "duplicate", "duplicate"),
