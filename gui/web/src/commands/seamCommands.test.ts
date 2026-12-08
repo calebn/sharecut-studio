@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../api";
-import { seamById } from "../edit/seam";
+import { GUEST_HISTORY_ONLY, seamById } from "../edit/seam";
 import { shareProjectKey } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
 import { trackEditSave } from "../state/documentSendOrder";
@@ -19,6 +19,7 @@ import {
   ROLL_CONFLICT_MESSAGE,
   replayIfInspected,
   restoreAppliedMute,
+  restoreCutWords,
   restoreSeam,
   rollSeam,
   rollSkipMessage,
@@ -434,6 +435,381 @@ describe("restoreSeam", () => {
       status: "disabled",
       reason: "Undo this in History",
     });
+    expect(api.restoreAppliedEdit).not.toHaveBeenCalled();
+  });
+});
+
+describe("restoreCutWords", () => {
+  const cutWord = (index: number, text: string) => ({
+    track_id: TRACK,
+    source_id: null,
+    word_index: -1 - index,
+    text,
+    start: 4 + index * 0.1,
+    end: 4.1 + index * 0.1,
+  });
+
+  function loadWords(records: AppliedEditRecord[]) {
+    load(R, records);
+    const project = useDawStore.getState().project;
+    if (!project) throw new Error("no project");
+    useDawStore.setState({
+      project: {
+        ...project,
+        transcript: {
+          utterances: [
+            {
+              track_id: TRACK,
+              speaker: "Mira",
+              start: 3,
+              end: 7,
+              text: "a b",
+              words: [
+                { text: "a", start: 3, end: 3.9, word_index: 0 },
+                { text: "b", start: 6.5, end: 7, word_index: 1 },
+              ],
+            },
+          ],
+        },
+        edit_boundaries: (project.edit_boundaries ?? []).map((boundary) => ({
+          ...boundary,
+          cutaway_word_ids: [
+            cutWord(1, "um"),
+            cutWord(2, "so"),
+            cutWord(3, "yeah"),
+          ],
+        })),
+      },
+    });
+    const selection = {
+      kind: "transcriptRange",
+      trackId: TRACK,
+      startWordIndex: 0,
+      endWordIndex: 1,
+    } as const;
+    useDawStore.setState({ selection });
+    return selection;
+  }
+
+  it("restores the records of the cut seams in the span as one call, keeps the selection and counts the words that come back", async () => {
+    vi.mocked(api.restoreAppliedEdit).mockResolvedValueOnce("h-keep" as never);
+    const selection = loadWords([removal("r1", 4, 5), removal("r2", 5, 6.4)]);
+    expect(await restoreCutWords(selection)).toEqual({ status: "ok" });
+    expect(api.restoreAppliedEdit).toHaveBeenCalledTimes(1);
+    expect(api.restoreAppliedEdit).toHaveBeenCalledWith(PATH, ["r1", "r2"]);
+    expect(useDawStore.getState().selection).toEqual(selection);
+    expect(useDawStore.getState().feedbackToast).toMatchObject({
+      message: "Kept 3 words",
+      undo: "h-keep",
+    });
+  });
+
+  it("ignores a second Keep while one is in flight", async () => {
+    let finish: (head: never) => void = () => undefined;
+    vi.mocked(api.restoreAppliedEdit).mockImplementationOnce(
+      () => new Promise((resolve) => (finish = resolve)) as never,
+    );
+    const selection = loadWords([removal("r1", 4, 5), removal("r2", 5, 6.4)]);
+    const first = restoreCutWords(selection);
+    const second = await restoreCutWords(selection);
+    expect(second.status).toBe("disabled");
+    expect(api.restoreAppliedEdit).toHaveBeenCalledTimes(1);
+    finish("h-keep" as never);
+    expect(await first).toEqual({ status: "ok" });
+    vi.mocked(api.restoreAppliedEdit).mockResolvedValueOnce("h-2" as never);
+    expect(await restoreCutWords(selection)).toEqual({ status: "ok" });
+    expect(api.restoreAppliedEdit).toHaveBeenCalledTimes(2);
+  });
+
+  describe("the selection after Keep", () => {
+    const restored = () => {
+      const project = useDawStore.getState().project;
+      if (!project) throw new Error("no project");
+      const texts = ["a", "um", "so", "yeah", "b"];
+      return {
+        ...project,
+        transcript: {
+          utterances: [
+            {
+              track_id: TRACK,
+              speaker: "Mira",
+              start: 3,
+              end: 8,
+              text: texts.join(" "),
+              words: texts.map((text, word_index) => ({
+                text,
+                start: 3 + word_index,
+                end: 3.5 + word_index,
+                word_index,
+              })),
+            },
+          ],
+        },
+        edit_boundaries: (project.edit_boundaries ?? []).map((row) => ({
+          ...row,
+          cutaway_word_ids: [],
+        })),
+        applied_edits: { count: 0, records: [] },
+      };
+    };
+
+    it("stretches over the words that came back, keeping both endpoints", async () => {
+      const selection = loadWords([removal("r1", 4, 6.4)]);
+      vi.mocked(api.restoreAppliedEdit).mockImplementationOnce(async () => {
+        useDawStore.setState({ project: restored(), selection: null });
+        return "h-1" as never;
+      });
+      await restoreCutWords(selection);
+      expect(useDawStore.getState().selection).toEqual({
+        ...selection,
+        startWordIndex: 0,
+        endWordIndex: 4,
+      });
+    });
+
+    it("leaves the selection alone when the endpoints no longer read the same", async () => {
+      const selection = loadWords([removal("r1", 4, 6.4)]);
+      vi.mocked(api.restoreAppliedEdit).mockImplementationOnce(async () => {
+        const next = restored();
+        const words = next.transcript.utterances[0]?.words;
+        if (words?.[4]) words[4].text = "changed";
+        useDawStore.setState({ project: next, selection: null });
+        return "h-1" as never;
+      });
+      await restoreCutWords(selection);
+      expect(useDawStore.getState().selection).toBeNull();
+    });
+  });
+
+  it("passes the head the save tracker returned to the Undo toast", async () => {
+    vi.mocked(api.restoreAppliedEdit).mockResolvedValueOnce("h-api" as never);
+    vi.mocked(trackEditSave).mockResolvedValueOnce("h-tracked" as never);
+    const selection = loadWords([removal("r1", 4, 6.4)]);
+    await restoreCutWords(selection);
+    expect(useDawStore.getState().feedbackToast?.undo).toBe("h-tracked");
+  });
+
+  it("uses the guest audience for a guest, who cannot put back a history-only cut", async () => {
+    const selection = loadWords([
+      appliedEditRecord({
+        ...removal("r1", 4, 6.4),
+        restore: { state: "history_only" },
+      }),
+    ]);
+    useDawStore.setState({
+      projectPath: shareProjectKey("tok"),
+      guestMode: "editor",
+      shareCapabilities: ["edit"],
+    });
+    const result = await restoreCutWords(selection);
+    expect(result).toMatchObject({ status: "disabled" });
+    expect((result as { reason: string }).reason).toBe(GUEST_HISTORY_ONLY);
+    expect(api.restoreAppliedEdit).not.toHaveBeenCalled();
+  });
+
+  describe("across several seams and tracks", () => {
+    const A = clipRow({
+      id: "A",
+      track_id: TRACK,
+      source_start: 0,
+      source_end: 4,
+      timeline_start: 0,
+      timeline_end: 4,
+    });
+    const B = clipRow({
+      id: "B",
+      track_id: TRACK,
+      source_start: 6,
+      source_end: 10,
+      timeline_start: 4,
+      timeline_end: 8,
+    });
+    const C = clipRow({
+      id: "C",
+      track_id: TRACK,
+      source_start: 12,
+      source_end: 14,
+      timeline_start: 8,
+      timeline_end: 10,
+    });
+    const word = (trackId: string, n: number, text: string) => ({
+      track_id: trackId,
+      source_id: null,
+      word_index: -1 - n,
+      text,
+      start: 4 + n * 0.1,
+      end: 4.1 + n * 0.1,
+    });
+
+    function loadMixed(records: AppliedEditRecord[], extra: ClipRow[] = []) {
+      const lane = [A, B, C];
+      const tracks: Record<string, ClipRow[]> = { [TRACK]: lane };
+      let boundaries = editBoundaries(lane).map((row) => ({
+        ...row,
+        cutaway_word_ids:
+          row.id === "eb:A:B"
+            ? [word(TRACK, 1, "um"), word(TRACK, 2, "so")]
+            : [word(TRACK, 3, "yeah")],
+      }));
+      if (extra.length > 0) {
+        tracks.jonas = extra;
+        boundaries = [
+          ...boundaries,
+          ...editBoundaries(extra).map((row) => ({
+            ...row,
+            cutaway_word_ids: [word("jonas", 4, "uh"), word("jonas", 5, "er")],
+          })),
+        ];
+      }
+      useDawStore.setState({
+        project: minimalProject({
+          tracks: [sampleTrack({ id: TRACK }), sampleTrack({ id: "jonas" })],
+          clips: { tracks, clip_count: lane.length + extra.length },
+          edit_boundaries: boundaries,
+          applied_edits: { count: records.length, records },
+          transcript: {
+            utterances: [
+              {
+                track_id: TRACK,
+                speaker: "Mira",
+                start: 3,
+                end: 9,
+                text: "a b c",
+                words: [
+                  { text: "a", start: 3, end: 3.9, word_index: 0 },
+                  { text: "b", start: 7, end: 7.5, word_index: 1 },
+                  { text: "c", start: 12.5, end: 13, word_index: 2 },
+                ],
+              },
+            ],
+          },
+        }),
+        projectPath: PATH,
+        guestMode: null,
+        shareCapabilities: null,
+        statusAnnouncement: "",
+      });
+      return {
+        kind: "transcriptRange",
+        trackId: TRACK,
+        startWordIndex: 0,
+        endWordIndex: 2,
+      } as const;
+    }
+
+    const historyOnly = (id: string, from: number, to: number) =>
+      appliedEditRecord({
+        ...removal(id, from, to),
+        restore: { state: "history_only" },
+      });
+
+    it("sends only the restorable seam and says what stayed cut", async () => {
+      vi.mocked(api.restoreAppliedEdit).mockResolvedValueOnce(
+        "h-some" as never,
+      );
+      const selection = loadMixed([
+        removal("ready", 4, 6),
+        historyOnly("hist", 10, 12),
+      ]);
+      expect(await restoreCutWords(selection)).toEqual({ status: "ok" });
+      expect(api.restoreAppliedEdit).toHaveBeenCalledWith(PATH, ["ready"]);
+      expect(useDawStore.getState().feedbackToast).toMatchObject({
+        message: "Kept 2 words. 1 cut word can only come back through History.",
+        undo: "h-some",
+      });
+    });
+
+    it("tells a guest the leftover cut cannot be put back from there", async () => {
+      const selection = loadMixed([
+        removal("ready", 4, 6),
+        historyOnly("hist", 10, 12),
+      ]);
+      useDawStore.setState({
+        projectPath: shareProjectKey("tok"),
+        guestMode: "editor",
+        shareCapabilities: ["edit"],
+      });
+      await restoreCutWords(selection);
+      expect(useDawStore.getState().feedbackToast?.message).toBe(
+        "Kept 2 words. 1 cut word can't be put back from here.",
+      );
+    });
+
+    it("counts the words of every track a record covers", async () => {
+      const jonasA = clipRow({
+        id: "JA",
+        track_id: "jonas",
+        source_start: 0,
+        source_end: 4,
+        timeline_start: 0,
+        timeline_end: 4,
+      });
+      const jonasB = clipRow({
+        id: "JB",
+        track_id: "jonas",
+        source_start: 6,
+        source_end: 10,
+        timeline_start: 4,
+        timeline_end: 8,
+      });
+      const selection = loadMixed(
+        [
+          appliedEditRecord({
+            ...removal("both", 4, 6),
+            track_ids: [TRACK, "jonas"],
+          }),
+          removal("second", 10, 12),
+        ],
+        [jonasA, jonasB],
+      );
+      await restoreCutWords(selection);
+      expect(useDawStore.getState().feedbackToast?.message).toBe(
+        "Kept 5 words on 2 tracks",
+      );
+    });
+  });
+
+  it("passes the undo head for a seam Keep as well", async () => {
+    vi.mocked(api.restoreAppliedEdit).mockResolvedValueOnce("h-seam" as never);
+    const seam = load(R, [removal("r1", 4, 6.4)]);
+    if (seam.kind !== "cut") throw new Error("expected a cut");
+    await restoreSeam(seam);
+    expect(useDawStore.getState().feedbackToast).toMatchObject({
+      message: "Restored 2.4 s",
+      undo: "h-seam",
+    });
+  });
+
+  it("says nothing was cut and sends nothing when the span holds no restorable cut", async () => {
+    const selection = loadWords([]);
+    expect(await restoreCutWords(selection)).toEqual({
+      status: "disabled",
+      reason: "Nothing was cut here",
+    });
+    expect(api.restoreAppliedEdit).not.toHaveBeenCalled();
+  });
+
+  it("answers a conflict with an error toast and a told refusal", async () => {
+    vi.mocked(api.restoreAppliedEdit).mockRejectedValueOnce(
+      new Error("A later cut overlaps."),
+    );
+    const selection = loadWords([removal("r1", 4, 6.4)]);
+    expect(await restoreCutWords(selection)).toEqual({
+      status: "disabled",
+      reason: "A later cut overlaps.",
+      told: true,
+    });
+    expect(useDawStore.getState().statusAnnouncement).toBe(
+      "A later cut overlaps.",
+    );
+    expect(useDawStore.getState().selection).toEqual(selection);
+  });
+
+  it("refuses a share link that cannot edit", async () => {
+    const selection = loadWords([removal("r1", 4, 6.4)]);
+    useDawStore.setState({ projectPath: "share:tok", shareCapabilities: [] });
+    const result = await restoreCutWords(selection);
+    expect(result.status).toBe("disabled");
     expect(api.restoreAppliedEdit).not.toHaveBeenCalled();
   });
 });

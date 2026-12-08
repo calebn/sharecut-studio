@@ -16,6 +16,7 @@ const facts = (over: Partial<EditFacts>): EditFacts => ({
   count: 1,
   span: null,
   holdsCut: false,
+  keep: null,
   hasGap: false,
   suggestedAction: null,
   pendingOffersCut: false,

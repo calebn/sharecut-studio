@@ -324,7 +324,7 @@ export async function updatePendingEdit(
 export async function restoreAppliedEdit(
   projectPath: string,
   ids: readonly string[],
-): Promise<void> {
+): Promise<HistoryEntryId | null> {
   const reply = await submitDocumentCommand(
     projectPath,
     DocumentCommand.RestoreAppliedEdit,
@@ -335,14 +335,13 @@ export async function restoreAppliedEdit(
   const command = reply.command;
   const payload = isSuggestionRecord(command) ? command.payload : null;
   const result = isSuggestionRecord(payload) ? payload.result : null;
-  const resultConflicted =
-    isSuggestionRecord(result) && result.status === "conflict";
-  if (reply.restore_conflicts === undefined && !resultConflicted) return;
-  const conflicts = Array.isArray(reply.restore_conflicts)
-    ? reply.restore_conflicts
-    : isSuggestionRecord(result)
-      ? result.conflicts
-      : undefined;
+  const conflicted =
+    reply.restore_conflicts !== undefined ||
+    (isSuggestionRecord(result) && result.status === "conflict");
+  if (!conflicted) return replyHistoryHead(reply);
+  const conflicts =
+    reply.restore_conflicts ??
+    (isSuggestionRecord(result) ? result.conflicts : undefined);
   const [first] = Array.isArray(conflicts) ? conflicts : [];
   throw new Error(
     isSuggestionRecord(first) && typeof first.message === "string"

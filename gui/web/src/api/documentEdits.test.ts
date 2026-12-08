@@ -62,6 +62,24 @@ describe("restoreAppliedEdit", () => {
     );
   });
 
+  it("returns the history entry the restore left", async () => {
+    vi.mocked(submitQueuedDocumentCommand).mockResolvedValueOnce({
+      command: { type: "RestoreAppliedEdit" },
+      history_head_id: "restore-head",
+    });
+    await expect(restoreAppliedEdit("/tmp/ep", ["alog_1"])).resolves.toBe(
+      "restore-head",
+    );
+  });
+
+  it("returns no entry when the restore moved no history", async () => {
+    vi.mocked(submitQueuedDocumentCommand).mockResolvedValueOnce({
+      command: { type: "RestoreAppliedEdit" },
+      history_head_id: null,
+    });
+    await expect(restoreAppliedEdit("/tmp/ep", ["alog_1"])).resolves.toBeNull();
+  });
+
   it("throws the first conflict message and does not treat it as restored", async () => {
     vi.mocked(submitQueuedDocumentCommand).mockResolvedValueOnce({
       command: {

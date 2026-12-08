@@ -14,7 +14,11 @@ import type {
 } from "../types/project";
 import {
   type CutSeam,
+  cutSeamsWithin,
+  GUEST_HISTORY_ONLY,
   keepPlan,
+  keepPlanFor,
+  keepPlanForSeams,
   seamById,
   seamsOnTrack,
   seamTitle,
@@ -247,6 +251,17 @@ describe("keepPlan", () => {
     });
   });
 
+  it("plans from a bare record list the same way the seam does", () => {
+    const records = [removal("r1", 4, 5), removal("r2", 5, 6.4)];
+    expect(keepPlanFor(records, "host")).toEqual(
+      keepPlan(cut(records), "host"),
+    );
+    expect(keepPlanFor([], "guest")).toMatchObject({
+      kind: "disabled",
+      openHistory: false,
+    });
+  });
+
   it("restores a record blocked only by another record in the batch", () => {
     const blocked = removal("r1", 4, 5, {
       restore: {
@@ -327,6 +342,107 @@ describe("keepPlan", () => {
     expect(keepPlan(cut([removal("r1", 4, 5)]), "guest")).toMatchObject({
       kind: "restore",
       ids: ["r1"],
+    });
+  });
+});
+
+describe("cutSeamsWithin", () => {
+  const p = () => project([A, B], [removal("r1", 4, 6.4)]);
+  const within = (start: number, end: number) =>
+    cutSeamsWithin(p(), TRACK, start, end).length;
+
+  it("keeps a join strictly inside the window", () => {
+    expect(within(3, 5)).toBe(1);
+  });
+
+  it("drops a join exactly at either edge, with the epsilon margin", () => {
+    expect(within(4, 6)).toBe(0);
+    expect(within(2, 4)).toBe(0);
+    expect(within(4 - 0.002, 6)).toBe(1);
+    expect(within(2, 4 + 0.002)).toBe(1);
+    expect(within(4 - 0.0005, 6)).toBe(0);
+  });
+});
+
+describe("keepPlanForSeams", () => {
+  const C = clipRow({
+    id: "c",
+    source_start: 12,
+    source_end: 14,
+    timeline_start: 7.6,
+    timeline_end: 9.6,
+  });
+  const seamsOf = (records: AppliedEditRecord[]) =>
+    seamsOnTrack(project([A, B, C], records), TRACK).filter(
+      (seam): seam is CutSeam => seam.kind === "cut",
+    );
+  const ready = () => removal("ready", 4, 6.4);
+  const historyOnly = () =>
+    removal("hist", 10, 12, { restore: { state: "history_only" } });
+
+  it("restores only the ready seam of a mixed set and reports the other", () => {
+    const seams = seamsOf([ready(), historyOnly()]);
+    expect(seams).toHaveLength(2);
+    const plan = keepPlanForSeams(seams, "host");
+    expect(plan).toMatchObject({ kind: "restore", ids: ["ready"] });
+    if (plan.kind !== "restore") throw new Error("expected restore");
+    expect(plan.restored.map((seam) => seam.records[0]?.id)).toEqual(["ready"]);
+    expect(plan.skipped.map((seam) => seam.records[0]?.id)).toEqual(["hist"]);
+  });
+
+  it("restores a blocked seam whose blocker is in the set", () => {
+    const blocked = removal("ready", 4, 6.4, {
+      restore: {
+        state: "blocked",
+        code: "overlap",
+        message: "Later edit",
+        blocked_by: ["later"],
+      },
+    });
+    const later = removal("later", 10, 12);
+    const plan = keepPlanForSeams(seamsOf([blocked, later]), "host");
+    expect(plan).toMatchObject({ kind: "restore", ids: ["ready", "later"] });
+  });
+
+  it("skips a blocked seam whose blocker is outside the set", () => {
+    const blocked = removal("ready", 4, 6.4, {
+      restore: {
+        state: "blocked",
+        code: "overlap",
+        message: "Later edit",
+        blocked_by: ["foreign"],
+      },
+    });
+    const plan = keepPlanForSeams(
+      seamsOf([blocked, removal("ok", 10, 12)]),
+      "host",
+    );
+    expect(plan).toMatchObject({ kind: "restore", ids: ["ok"] });
+    if (plan.kind !== "restore") throw new Error("expected restore");
+    expect(plan.skipped).toHaveLength(1);
+  });
+
+  it("drops a seam whose blocker was itself skipped", () => {
+    const blocked = removal("ready", 4, 6.4, {
+      restore: {
+        state: "blocked",
+        code: "overlap",
+        message: "Later edit",
+        blocked_by: ["hist"],
+      },
+    });
+    const plan = keepPlanForSeams(seamsOf([blocked, historyOnly()]), "host");
+    expect(plan).toMatchObject({ kind: "disabled", reason: "Later edit" });
+  });
+
+  it("gives the first seam's disabled reason when nothing can come back", () => {
+    expect(keepPlanForSeams(seamsOf([historyOnly()]), "host")).toMatchObject({
+      kind: "disabled",
+      reason: UNDO_IN_HISTORY,
+    });
+    expect(keepPlanForSeams(seamsOf([historyOnly()]), "guest")).toMatchObject({
+      kind: "disabled",
+      reason: GUEST_HISTORY_ONLY,
     });
   });
 });

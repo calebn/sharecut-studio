@@ -7,10 +7,14 @@ import type {
 } from "../types/project";
 import { isRemovalRecord } from "../utils/appliedRecords";
 import { pendingCutsAudio, pendingOffersCut } from "../utils/pendingOffersCut";
-import { findTranscriptWord } from "../utils/transcript";
 import { appliedMuteTimelineSpan } from "./appliedMute";
 import { roomToneGaps } from "./roomToneGaps";
-import { seamById } from "./seam";
+import {
+  type CutSeam,
+  cutSeamsWithin,
+  keepPlanForSeams,
+  seamById,
+} from "./seam";
 import { rangeTimelineSpan } from "./selectionClipboard";
 
 export type EditKind =
@@ -33,6 +37,8 @@ export type PendingSuggestedAction = NonNullable<
   PendingEditView["suggested_action"]
 > | null;
 
+export type WordsKeep = "restore" | { readonly disabled: string } | null;
+
 /** `readOnly` is a Viewer or Commenter guest. */
 export type EditRole = "host" | "editor" | "readOnly";
 
@@ -45,8 +51,8 @@ export interface EditFacts {
   /** Clips, tracks or words held; 1 for any other object, 0 for the playhead. */
   readonly count: number;
   readonly span: EditSpan | null;
-  /** Words: any selected word is suppressed. Range: it overlaps an applied removal. Seam: it is a cut, not a split. */
   readonly holdsCut: boolean;
+  readonly keep: WordsKeep;
   /** A room-tone fill would cover time between clips in this range. */
   readonly hasGap: boolean;
   /** The pending edit's table default, which names the suggestion's primary verb. */
@@ -259,22 +265,46 @@ function overlapsAppliedCut(span: EditSpan, project: ProjectView): boolean {
   );
 }
 
-function holdsCutWord(
+export function cutSeamsInWords(
   selection: Extract<Selection, { kind: "transcriptRange" }>,
   project: ProjectView,
-): boolean {
-  const lo = Math.min(selection.startWordIndex, selection.endWordIndex);
-  const hi = Math.max(selection.startWordIndex, selection.endWordIndex);
-  for (let index = lo; index <= hi; index++) {
-    const word = findTranscriptWord(
-      project,
-      selection.trackId,
-      index,
-      selection.sourceId,
-    );
-    if (word?.suppressed) return true;
-  }
-  return false;
+): CutSeam[] {
+  const span = selectionSpan(selection, project);
+  if (!span) return [];
+  const sourceId = selection.sourceId ?? null;
+  const rows = new Map(
+    (project.edit_boundaries ?? []).map((row) => [row.id, row]),
+  );
+  return cutSeamsWithin(
+    project,
+    selection.trackId,
+    span.start,
+    span.end,
+  ).filter(
+    (seam) =>
+      rows
+        .get(seam.id)
+        ?.cutaway_word_ids.some(
+          (word) =>
+            word.track_id === selection.trackId &&
+            (word.source_id ?? null) === sourceId,
+        ) ?? false,
+  );
+}
+
+function wordsKeepOf(
+  selection: Extract<Selection, { kind: "transcriptRange" }>,
+  project: ProjectView,
+  role: EditRole,
+  canApply: boolean,
+): WordsKeep {
+  if (role === "readOnly" || !canApply) return null;
+  const seams = cutSeamsInWords(selection, project).filter(
+    (seam) => seam.records.length > 0,
+  );
+  if (seams.length === 0) return null;
+  const plan = keepPlanForSeams(seams, role === "host" ? "host" : "guest");
+  return plan.kind === "restore" ? "restore" : { disabled: plan.reason };
 }
 
 function holdsCutOf(
@@ -282,11 +312,11 @@ function holdsCutOf(
   kind: EditKind,
   span: EditSpan | null,
   project: ProjectView,
+  keep: WordsKeep,
 ): boolean {
   if (selection?.kind === "seam")
     return seamById(project, selection.id)?.kind === "cut";
-  if (selection?.kind === "transcriptRange")
-    return holdsCutWord(selection, project);
+  if (selection?.kind === "transcriptRange") return keep !== null;
   return kind === "range" && span !== null && overlapsAppliedCut(span, project);
 }
 
@@ -308,7 +338,11 @@ function countOf(selection: Selection): number {
 export function editFacts(
   selection: Selection,
   project: ProjectView,
-  ctx: { readonly role: EditRole; readonly clipboardHasAudio: boolean },
+  ctx: {
+    readonly role: EditRole;
+    readonly clipboardHasAudio: boolean;
+    readonly canApply: boolean;
+  },
 ): EditFacts {
   const kind = selectionKind(selection);
   const span = selectionSpan(selection, project);
@@ -317,11 +351,16 @@ export function editFacts(
     selection?.kind === "pending"
       ? (project.pending_edits.find((edit) => edit.id === selection.id) ?? null)
       : null;
+  const keep =
+    selection?.kind === "transcriptRange"
+      ? wordsKeepOf(selection, project, ctx.role, ctx.canApply)
+      : null;
   return {
     kind,
     count: countOf(selection),
     span,
-    holdsCut: holdsCutOf(selection, kind, span, project),
+    holdsCut: holdsCutOf(selection, kind, span, project, keep),
+    keep,
     hasGap: range !== null && roomToneGaps(project, range).length > 0,
     suggestedAction: pending?.suggested_action ?? null,
     pendingOffersCut: pending !== null && pendingOffersCut(pending),
