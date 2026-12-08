@@ -56,6 +56,7 @@ STAMPED = {
     "podcast_mcp/services/document/play_support.py",
     "podcast_mcp/services/document_sync/service.py",
     "podcast_mcp/services/document_sync/snapshot_cache.py",
+    "podcast_mcp/services/media/proxy_original.py",
     "podcast_mcp/services/media/waveform.py",
     "podcast_mcp/util/batch_scope.py",
     "podcast_mcp/util/model_manifest.py",
