@@ -75,10 +75,27 @@ export function editFixtureProject(): ProjectView {
           track_ids: [MIRA],
           source_start: 4,
           source_end: 6,
+          restore: { state: "ready" },
         }),
       ],
     },
-    edit_boundaries: editBoundaries(miraClips),
+    edit_boundaries: editBoundaries(miraClips).map((boundary) =>
+      boundary.id === "eb:a:b"
+        ? {
+            ...boundary,
+            cutaway_word_ids: [
+              {
+                track_id: MIRA,
+                source_id: null,
+                word_index: -2,
+                text: "um",
+                start: 4.2,
+                end: 5,
+              },
+            ],
+          }
+        : boundary,
+    ),
     pending_edits: [
       pendingEditView({
         id: "pending-cut",
@@ -104,6 +121,12 @@ const range = (spans: { start: number; end: number }[], tracks: string[]) => {
 
 export const EDIT_SELECTIONS = {
   playhead: null,
+  mutedWords: {
+    kind: "transcriptRange",
+    trackId: MIRA,
+    startWordIndex: 1,
+    endWordIndex: 1,
+  },
   liveWords: {
     kind: "transcriptRange",
     trackId: MIRA,
@@ -114,7 +137,7 @@ export const EDIT_SELECTIONS = {
     kind: "transcriptRange",
     trackId: MIRA,
     startWordIndex: 0,
-    endWordIndex: 1,
+    endWordIndex: 2,
   },
   rangeOnAllTracks: range([{ start: 1, end: 2 }], [MIRA, JONAS]),
   rangeOverGap: range([{ start: 4.5, end: 5.5 }], [MIRA]),
@@ -150,7 +173,11 @@ export function barScene(
     clipboardHasAudio = false,
   }: { role?: EditRole; clipboardHasAudio?: boolean } = {},
 ): BarScene {
-  const facts = editFacts(selection, project, { role, clipboardHasAudio });
+  const facts = editFacts(selection, project, {
+    role,
+    clipboardHasAudio,
+    canApply: role !== "readOnly",
+  });
   const resolved = resolveBar(facts);
   const scoped = project.tracks.filter((track) =>
     facts.span?.trackIds.includes(track.id),
