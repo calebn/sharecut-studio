@@ -6,8 +6,13 @@ import { e2eProjectPath } from "./env";
 import { settleAnimations } from "./motion";
 import { openPhoneTimeline } from "./phoneTimeline";
 import { playButton } from "./playback";
-import { openProject, openProjectDialog, openProjectMenu } from "./stageNav";
-import { setTheme } from "./theme";
+import {
+  expandPlayer,
+  openProject,
+  openProjectDialog,
+  openProjectMenu,
+} from "./stageNav";
+import { setTheme, withAppearance } from "./theme";
 import { waitForWaveformsSettled } from "./waveformHook";
 
 test("stage follows the theme and motion respects preference", async ({
@@ -261,6 +266,110 @@ test("Go to time accepts spaced clock separators without accepting invalid range
   await expect(now).toHaveText(/^0?0:18(?:\.0+)?$/);
   await expect(toggle).toBeFocused();
 });
+
+for (const { cell, theme, reducedMotion } of withAppearance([
+  { width: 390, rootFont: 32 },
+  { width: 390, rootFont: 32 },
+  { width: 320, rootFont: 32 },
+  { width: 320, rootFont: 32 },
+  { width: 390, rootFont: 16 },
+  { width: 820, rootFont: 32 },
+] as const)) {
+  test.describe(`Expanded Go to time at ${cell.width}px root${cell.rootFont} ${theme}`, () => {
+    test.use({
+      viewport: { width: cell.width, height: 800 },
+      reducedMotion: reducedMotion ? "reduce" : "no-preference",
+    });
+    test("keeps the error hint readable without moving the focused field", async ({
+      page,
+    }, info) => {
+      await openProject(page, e2eProjectPath);
+      await setTheme(page, theme);
+      await page.locator("html").evaluate((html, px) => {
+        html.style.fontSize = `${px}px`;
+      }, cell.rootFont);
+      const player = await expandPlayer(page);
+      const toggle = player.getByRole("button", { name: /Go to time$/ });
+      const field = player.getByRole("textbox", { name: "Go to time" });
+      await toggle.focus();
+      await toggle.press("Enter");
+      await expect(field).toBeFocused();
+      await field.fill("0 : 60");
+      await page.evaluate(() => document.fonts.ready);
+      await settleAnimations(player, { subtree: true });
+      const before = await field.boundingBox();
+
+      await field.press("Enter");
+      await expect(field).toBeFocused();
+      await expect(field).toHaveAttribute("aria-invalid", "true");
+      const error = player.getByText("Type a time like 12:04, 12m4s or 754.");
+      await expect(error).toBeVisible();
+      await page.screenshot({ path: info.outputPath("time-error.png") });
+      const lines = await error.evaluate((el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const field = el.parentElement?.querySelector("input");
+        const fieldBox = field?.getBoundingClientRect();
+        return Array.from(range.getClientRects()).map((rect) => ({
+          fits:
+            rect.left >= 0 &&
+            rect.right <= innerWidth &&
+            rect.top >= 0 &&
+            rect.bottom <= innerHeight,
+          painted: el.contains(
+            document.elementFromPoint(
+              (rect.left + rect.right) / 2,
+              (rect.top + rect.bottom) / 2,
+            ),
+          ),
+          clearsField: !!fieldBox && rect.bottom <= fieldBox.top,
+        }));
+      });
+      expect(lines.length).toBeGreaterThan(0);
+      expect
+        .soft(
+          lines.every((line) => line.fits),
+          "every line fits the viewport",
+        )
+        .toBe(true);
+      expect
+        .soft(
+          lines.every((line) => line.painted),
+          "every line is unobscured",
+        )
+        .toBe(true);
+      expect
+        .soft(
+          lines.every((line) => line.clearsField),
+          "the hint does not obscure the input",
+        )
+        .toBe(true);
+      expect(await field.boundingBox()).toEqual(before);
+      await expectPageAxeClean(page, ".sys-player--expanded");
+
+      await field.fill("0:18");
+      await field.press("Enter");
+      await expect(field).toHaveCount(0);
+      await expect(player.locator(".sys-player-now")).toHaveText(
+        /^0?0:18(?:\.0+)?$/,
+      );
+      await expect(toggle).toBeFocused();
+      await toggle.press("Enter");
+      await field.fill("0 : 60");
+      await field.press("Enter");
+      await expect(error).toBeVisible();
+      await field.press("Escape");
+      await expect(error).toHaveCount(0);
+      await expect(field).toHaveCount(0);
+      await expect(player.locator(".sys-player-now")).toHaveText(
+        /^0?0:18(?:\.0+)?$/,
+      );
+      await expect(toggle).toBeFocused();
+      await player.getByRole("button", { name: "Collapse player" }).click();
+      await expect(player).toBeHidden();
+    });
+  });
+}
 
 test("compact light Player keeps Comment readable", async ({ page }) => {
   await page.setViewportSize({ width: 900, height: 800 });
