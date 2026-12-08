@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { FakeResizeObserver, stubResizeObserver } from "../test/resizeObserver";
 import { SRC_ROOT } from "../test/sourceFiles";
 import { UNAVAILABLE_REASON } from "../utils/disabledReason";
 import { NotesRail, type NotesRailProps } from "./NotesRail";
@@ -285,18 +286,69 @@ describe("NotesRail", () => {
     expect(field()).toHaveAttribute("placeholder", "Add a comment");
   });
 
-  it("sizes the field to its text, so a wrapped comment shows every line", () => {
-    const tall = vi
-      .spyOn(HTMLTextAreaElement.prototype, "scrollHeight", "get")
-      .mockReturnValue(72);
-    const { rerender, props } = setup({
-      draft: "A comment long enough to wrap",
+  describe("growing field", () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
     });
-    expect(field().style.height).toBe("72px");
-    tall.mockReturnValue(36);
-    rerender(<NotesRail {...props} draft="Short" />);
-    expect(field().style.height).toBe("36px");
-    tall.mockRestore();
+
+    const tallness = (px: number) =>
+      vi
+        .spyOn(HTMLTextAreaElement.prototype, "scrollHeight", "get")
+        .mockReturnValue(px);
+
+    it("sizes the field to its text, so a wrapped comment shows every line", () => {
+      const tall = tallness(72);
+      const { rerender, props } = setup({
+        draft: "A comment long enough to wrap",
+      });
+      expect(field().style.height).toBe("72px");
+      tall.mockReturnValue(36);
+      rerender(<NotesRail {...props} draft="Short" />);
+      expect(field().style.height).toBe("36px");
+    });
+
+    it("measures without a scrollbar and leaves the composer's height alone", () => {
+      const seen: string[] = [];
+      vi.spyOn(
+        HTMLTextAreaElement.prototype,
+        "scrollHeight",
+        "get",
+      ).mockImplementation(function (this: HTMLTextAreaElement) {
+        seen.push(
+          `${this.style.overflowY}|${this.parentElement?.style.minHeight ?? ""}`,
+        );
+        return 54;
+      });
+      setup({ draft: "Two lines of comment" });
+      expect(seen.at(-1)).toMatch(/^hidden\|\d+px$/);
+      expect(field().style.overflowY).toBe("");
+      expect(field().parentElement?.style.minHeight).toBe("");
+    });
+
+    it("measures again on the next frame when the field's width changes, not when it stays", async () => {
+      stubResizeObserver();
+      const tall = tallness(54);
+      setup({ draft: "A comment that wraps" });
+      const ro = FakeResizeObserver.of(field());
+      act(() =>
+        ro.fire(field(), { contentRect: { width: 200 } as DOMRectReadOnly }),
+      );
+      await act(() => new Promise(requestAnimationFrame));
+      tall.mockReturnValue(90);
+      act(() =>
+        ro.fire(field(), { contentRect: { width: 200 } as DOMRectReadOnly }),
+      );
+      await act(() => new Promise(requestAnimationFrame));
+      expect(field().style.height).toBe("54px");
+      act(() =>
+        ro.fire(field(), { contentRect: { width: 120 } as DOMRectReadOnly }),
+      );
+      // Not inside the observer callback: that would be a ResizeObserver loop.
+      expect(field().style.height).toBe("54px");
+      await act(() => new Promise(requestAnimationFrame));
+      expect(field().style.height).toBe("90px");
+    });
   });
 
   it("caps the growing field and scrolls past the cap, with the controls on its last line", () => {
