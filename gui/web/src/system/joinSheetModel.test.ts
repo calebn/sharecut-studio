@@ -10,6 +10,8 @@ import {
   joinProducerModel,
   listenersLine,
   micRow,
+  STORAGE_BLOCKED_TEXT,
+  storageSeenLine,
 } from "./joinSheetModel";
 
 const MAYA = { name: "Maya Okafor", colorIndex: 0 };
@@ -299,6 +301,31 @@ describe("joinGuestModel blocker and notes", () => {
     expect(first(model.rows)).toMatchObject({ state: "running" });
     expect(first(model.rows).action).toBeUndefined();
     expect(model.primary.reason).toBe("Wait for the storage check first");
+  });
+
+  it("titles a storage blocker the browser can never pass in prose, with the step as its detail", () => {
+    const model = joinGuestModel({
+      ...ready,
+      blocker: { text: "Use another browser.", unavailable: true },
+    });
+    expect(first(model.rows)).toMatchObject({
+      state: "unavailable",
+      title: "This browser can't record.",
+      detail: "Use another browser.",
+    });
+    expect(first(model.rows).action).toBeUndefined();
+    expect(model.primary.reason).toBe("This browser can't record");
+    expect(STORAGE_BLOCKED_TEXT.line).not.toMatch(/recorded in full quality/);
+  });
+
+  it("says the host can see a blocked device only when the room told this page so", () => {
+    expect(storageSeenLine(undefined)).toBeNull();
+    expect(storageSeenLine("Maya Okafor")).toBe(
+      "Maya can see that this browser can't record.",
+    );
+    expect(storageSeenLine("  ")).toBe(
+      "The host can see that this browser can't record.",
+    );
   });
 
   it("adds no row without a blocker", () => {

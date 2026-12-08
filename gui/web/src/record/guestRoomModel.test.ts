@@ -22,6 +22,7 @@ import {
   joinHere,
   joinMic,
   onTakeRoster,
+  storageSeenBy,
   tookAnyTake,
   tookPart,
 } from "./guestRoomModel";
@@ -1601,5 +1602,34 @@ describe("hostGoneMidTake", () => {
       hostGoneMidTake(people(true), { kind: "waiting", host: "Hana" }, true),
     ).toBe(false);
     expect(hostGoneMidTake(people(true), { kind: "saved" }, true)).toBe(false);
+  });
+});
+
+describe("storageSeenBy", () => {
+  const me = (storage_blocked: boolean) =>
+    recordParticipant({
+      participant_id: "p_me",
+      display_name: "Ava",
+      consented: false,
+      storage_blocked,
+    });
+  const host = (connected: boolean) =>
+    recordParticipant({
+      participant_id: "p_host",
+      role: "host",
+      display_name: "Sam Lee",
+      connected,
+    });
+  const seen = (blocked: boolean, connected: boolean) =>
+    storageSeenBy(
+      recordSnapshot({ participants: [host(connected), me(blocked)] }),
+      me(blocked),
+    );
+
+  it("names the host only once the room holds the block and the host is here", () => {
+    expect(seen(true, true)).toBe("Sam Lee");
+    expect(seen(false, true)).toBeUndefined();
+    expect(seen(true, false)).toBeUndefined();
+    expect(storageSeenBy(null, me(true))).toBeUndefined();
   });
 });

@@ -53,6 +53,7 @@ export type JoinBlocker = {
   /** Absent while the check is still running. */
   action?: { label: string; name?: string };
   unavailable?: boolean;
+  seenBy?: string;
 };
 
 /** A row's control. `busy` holds its place, disabled, while the browser asks. */
@@ -164,6 +165,14 @@ const MIC_REASON: Record<Exclude<JoinMic["status"], "ready">, string> = {
 const STORAGE_PENDING_REASON = "Wait for the storage check first";
 const STORAGE_UNAVAILABLE_REASON = "This browser can't record";
 
+export const STORAGE_BLOCKED_TEXT = {
+  title: `${STORAGE_UNAVAILABLE_REASON}.`,
+  line: "Guests join by recording on their own device, so you can't join from this browser and the room won't hear you.",
+  declined: "This browser can't record, so you can't join the take.",
+  live: "This take is running without you. This browser can't record.",
+  label: "Can't record on this device",
+} as const;
+
 /** "Maya Okafor" reads "Maya" in a sentence. */
 function firstName(name: string): string {
   return name.trim().split(/\s+/)[0] ?? "";
@@ -212,6 +221,11 @@ function hostName(host: string): string {
 }
 
 const possessive = (name: string) => `${name}'s`;
+
+export function storageSeenLine(seenBy: string | undefined): string | null {
+  if (seenBy === undefined) return null;
+  return `${firstName(seenBy) || "The host"} can see that this browser can't record.`;
+}
 
 export function consentLine(host: string): string {
   return `You'll be recorded in full quality on this device. It saves to ${possessive(hostName(host))} project when the take ends.`;
@@ -320,7 +334,7 @@ function storageRow(blocker: JoinBlocker): JoinRow {
   return {
     key: "storage",
     state: blocker.unavailable ? "unavailable" : action ? "failed" : "running",
-    title: "Storage",
+    title: blocker.unavailable ? STORAGE_BLOCKED_TEXT.title : "Storage",
     detail: blocker.text,
     action: action
       ? {

@@ -35,6 +35,8 @@ import {
   joinHeadline,
   joinProducerModel,
   listenersLine,
+  STORAGE_BLOCKED_TEXT,
+  storageSeenLine,
 } from "./joinSheetModel";
 import { MicRow, MicStatus } from "./MicRow";
 import { PersonAvatar, type PersonData } from "./Person";
@@ -88,12 +90,23 @@ export type JoinSheetProps = {
 function Consent({
   host,
   listeners,
+  blocker,
 }: {
   host: string;
   listeners: string | null;
+  blocker?: JoinBlocker;
 }) {
   const [open, setOpen] = useState(false);
   const detailsId = useId();
+  if (blocker?.unavailable) {
+    const seen = storageSeenLine(blocker.seenBy);
+    return (
+      <div className="sys-join-consent">
+        <p className="sys-join-line">{STORAGE_BLOCKED_TEXT.line}</p>
+        {seen ? <p className="sys-join-line">{seen}</p> : null}
+      </div>
+    );
+  }
   return (
     <div className="sys-join-consent">
       <p className="sys-join-line">{consentLine(host)}</p>
@@ -431,7 +444,11 @@ export function JoinSheet({
           onDecline={onDecline}
           consent={
             guest ? (
-              <Consent host={host} listeners={listenersLine(here, lookingIn)} />
+              <Consent
+                host={host}
+                listeners={listenersLine(here, lookingIn)}
+                blocker={blocker}
+              />
             ) : null
           }
         />

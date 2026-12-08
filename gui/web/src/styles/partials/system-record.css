@@ -1711,6 +1711,13 @@ html:not([data-shell="phone"], [data-shell="tablet"])
   min-block-size: 0;
 }
 
+.sys-join-row[data-step="storage"] .sys-status-detail {
+  flex-basis: 100%;
+  max-inline-size: 60ch;
+  font-family: var(--font-family-sans);
+  font-size: var(--font-size-body);
+}
+
 .sys-join-control {
   display: flex;
   flex-direction: column;

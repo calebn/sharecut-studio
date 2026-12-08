@@ -5,10 +5,12 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadRecordParticipant } from "../services/offlineQueue/offlineStore";
+import { STORAGE_BLOCKED_TEXT } from "../system/joinSheetModel";
 import { expectNoA11yViolations } from "../test/a11y";
 import { at } from "../test/at";
 import { deferred } from "../test/deferred";
@@ -29,7 +31,7 @@ import {
   MIC_ALLOW_LABEL,
   MIC_SAVED_DEVICE_MISSING_COPY,
 } from "./micPermission";
-import { UPLOAD_SINK_ERROR_COPY } from "./types";
+import { OPFS_UNAVAILABLE_STEP, UPLOAD_SINK_ERROR_COPY } from "./types";
 import { recordSyncErrorCopy } from "./useRecordSync";
 
 const closeGuardSpy = vi.hoisted(() => vi.fn());
@@ -1570,13 +1572,71 @@ describe("GuestRoomApp", () => {
     render(<GuestRoomApp token="guest-tok" />);
     expect(
       await screen.findByText(
-        "This browser can't save your full-quality recording. Update it (on an iPhone or iPad, update iOS), or open this page in a current Chrome, Edge, Firefox or Safari.",
+        "Update it (on an iPhone or iPad, update iOS), or open this page in a current Chrome, Edge, Firefox or Safari.",
       ),
     ).toBeInTheDocument();
+    expect(screen.getByText("This browser can't record.")).toBeInTheDocument();
     expect(screen.getByText("This browser can't record")).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Retry storage check" }),
     ).toBeNull();
+  });
+
+  it("a guest whose browser can't record keeps the same calm step after Not now, with no red alert and no Join", async () => {
+    vi.mocked(createOpfsSink).mockRejectedValueOnce(new OpfsUnavailableError());
+    stubBootstrap();
+    render(<GuestRoomApp token="guest-tok" />);
+    expect(await screen.findByText(STORAGE_BLOCKED_TEXT.line)).toBeVisible();
+    expect(screen.getByText(OPFS_UNAVAILABLE_STEP)).toBeVisible();
+    expect(screen.queryByText(/recorded in full quality/)).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Not now" }));
+    const bar = await screen.findByRole("region", {
+      name: STORAGE_BLOCKED_TEXT.label,
+    });
+    expect(
+      await within(bar).findByText(STORAGE_BLOCKED_TEXT.live),
+    ).toBeVisible();
+    expect(within(bar).getByText(OPFS_UNAVAILABLE_STEP)).toBeVisible();
+    expect(within(bar).queryByText(/can see that/)).toBeNull();
+    expect(screen.queryByText(/couldn't save the recording/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Join recording" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Retry recording" }),
+    ).toBeNull();
+    const seenBy = (state: "lobby" | "recording") =>
+      snapshotMessage(
+        {
+          state,
+          participants: [
+            {
+              ...guestSnap.participants[0],
+              consented: false,
+              storage_blocked: true,
+            },
+            {
+              ...guestSnap.participants[0],
+              participant_id: "p_h",
+              role: "host",
+              display_name: "Sam Lee",
+              consented: true,
+            },
+          ],
+        },
+        false,
+      );
+    at(sockets, 0).onmessage?.(seenBy("lobby"));
+    expect(
+      await within(bar).findByText(
+        "Sam can see that this browser can't record.",
+      ),
+    ).toBeVisible();
+    expect(within(bar).getByText(STORAGE_BLOCKED_TEXT.declined)).toBeVisible();
+    at(sockets, 0).onmessage?.(seenBy("recording"));
+    expect(
+      await within(bar).findByText(STORAGE_BLOCKED_TEXT.live),
+    ).toBeVisible();
+    expect(screen.queryByText(/couldn't save the recording/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Join recording" })).toBeNull();
   });
 
   it("missing createWritable with a working sync writer shows no storage error and enables Join", async () => {

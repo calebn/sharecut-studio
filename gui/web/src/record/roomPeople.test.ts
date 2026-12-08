@@ -148,4 +148,38 @@ describe("roomPeople for a device that can't record", () => {
       "live",
     ]);
   });
+
+  it("keeps a blocked guest who chose Not now marked while they are here", () => {
+    const declined = (participant_id: string, connected: boolean) =>
+      recordParticipant({
+        participant_id,
+        display_name: participant_id,
+        consented: false,
+        connected,
+        storage_blocked: true,
+      });
+    const joined = recordParticipant({
+      participant_id: "p_joined",
+      display_name: "Jo",
+      consented: true,
+      storage_blocked: true,
+    });
+    const people = roomPeople(
+      recordSnapshot({
+        participants: [
+          host,
+          declined("p_here", true),
+          declined("p_gone", false),
+          joined,
+        ],
+      }),
+      { youId: "p_host" },
+    );
+    expect(people.map((person) => person.presence)).toEqual([
+      "live",
+      "cantRecord",
+      "declined",
+      "live",
+    ]);
+  });
 });

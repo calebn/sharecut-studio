@@ -25,18 +25,19 @@ function presenceOf(person: RecordParticipant, you: boolean) {
   if (you) {
     return "live" as const;
   }
+  if (
+    person.connected &&
+    person.role !== "producer" &&
+    person.consented !== true &&
+    person.storage_blocked === true
+  ) {
+    return "cantRecord" as const;
+  }
   if (person.consented === false) {
     return "declined" as const;
   }
   if (!person.connected) {
     return "left" as const;
-  }
-  if (
-    person.role !== "producer" &&
-    person.consented === null &&
-    person.storage_blocked === true
-  ) {
-    return "cantRecord" as const;
   }
   if (person.consented === null && person.role !== "producer") {
     return "joining" as const;

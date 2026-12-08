@@ -37,6 +37,7 @@ import {
   joinHere,
   joinMic,
   lostTakeDockLine,
+  storageSeenBy,
   tookPart,
 } from "./guestRoomModel";
 import { guestTabTitle } from "./guestTabTitle";
@@ -583,7 +584,7 @@ function GuestRoomSession({
       captureHealth,
       keeperError: keeper.error,
       micLost: micNeedsAttention,
-      sinkError: sheetOpen || producer || savedUnreadable ? null : sinkError,
+      sinkError: sheetOpen || !recorded || savedUnreadable ? null : sinkError,
       uploadError: producer || recoverable || saved ? null : upload.error,
       recoverable,
       monitorError: monitor.error,
@@ -744,21 +745,22 @@ function GuestRoomSession({
     );
   }
 
+  const seenBy = storageSeenBy(snapshot, me);
+  const storageBlocker = !storageRequired
+    ? undefined
+    : guestStorageBlocker(sinkError, sink !== null, seenBy);
   const declined = producer
     ? producerDismissed
       ? { onJoin: () => setProducerDismissed(false) }
       : undefined
     : consented === false && !rejoinOpen
-      ? { onJoin: rejoin }
+      ? { onJoin: rejoin, blocker: storageBlocker }
       : undefined;
   const micNotes = [
     staleMic ? MIC_SAVED_DEVICE_MISSING_COPY : null,
     mic.settingsWarning,
     mic.status === "denied" ? copyForMicStatus("denied") : null,
   ].filter((note): note is string => !!note);
-  const storageBlocker = !storageRequired
-    ? undefined
-    : guestStorageBlocker(sinkError, sink !== null);
   const micAction = (action: JoinMicAction) => {
     if (action === "allow") {
       meterRef.current.resume();
