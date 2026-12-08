@@ -306,23 +306,30 @@ function roomDock(
   if (phase.kind === "saved") {
     return { kind: "done", text: SAVED_DOCK_LINE, ...exit };
   }
-  if (phase.kind === "partly-saved") {
-    return {
-      kind: "done",
-      problem: true,
-      text: `Part of take ${phase.take} is missing. ${clockText(phase.keptSec)} of ${clockText(phase.takeSec)} is saved to the project. Let ${host} know.`,
-      ...exit,
-    };
-  }
-  if (phase.kind === "not-recorded") {
-    return {
-      kind: "done",
-      problem: true,
-      text: `Take ${phase.take} wasn't recorded on this device. Let ${host} know.`,
-      ...exit,
-    };
+  const lost = lostTakeDockLine(phase, host);
+  if (lost) {
+    return { kind: "done", text: lost, ...exit };
   }
   return { kind: "controls", ...exit };
+}
+
+/**
+ * The guest dock's line for a take that came up short, or null. The guest
+ * room speaks it through its own polite region, which is mounted before the
+ * line arrives; a region that mounts with its text is often not announced.
+ */
+export function lostTakeDockLine(
+  phase: RoomPhase,
+  hostName: string,
+): string | null {
+  const host = hostName || "the host";
+  if (phase.kind === "partly-saved") {
+    return `Part of take ${phase.take} is missing. ${clockText(phase.keptSec)} of ${clockText(phase.takeSec)} is saved to the project. Let ${host} know.`;
+  }
+  if (phase.kind === "not-recorded") {
+    return `Take ${phase.take} wasn't recorded on this device. Let ${host} know.`;
+  }
+  return null;
 }
 
 /** The producer link holds a handful of sockets; a count past this is not one the server sent. */

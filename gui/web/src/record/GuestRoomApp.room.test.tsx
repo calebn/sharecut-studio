@@ -657,9 +657,14 @@ describe("GuestRoomApp in the room", () => {
       },
     });
     render(<GuestRoomApp token="t" />);
+    // Shown in the dock, and spoken by the room's polite region.
+    const lines = screen.getAllByText(
+      "Take 2 wasn't recorded on this device. Let Hana know.",
+    );
+    expect(lines).toHaveLength(2);
     expect(
-      screen.getByText("Take 2 wasn't recorded on this device. Let Hana know."),
-    ).toBeInTheDocument();
+      lines.filter((line) => line.closest('[aria-live="polite"]')),
+    ).toHaveLength(1);
     expect(
       screen.getByRole("group", { name: /^Ava, you, Not recorded$/ }),
     ).toBeVisible();

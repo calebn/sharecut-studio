@@ -32,6 +32,14 @@ export type KeeperRecoveryActions = {
   downloaded: boolean;
 };
 
+/** No keeper to act on yet, as before the room has loaded. */
+export const IDLE_KEEPER_ACTIONS: KeeperRecoveryActions = {
+  busy: false,
+  error: null,
+  notice: null,
+  downloaded: false,
+};
+
 export function recoveryNotice(
   result: KeeperRecoveryResult,
   uploadAvailable = true,
