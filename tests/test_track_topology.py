@@ -28,7 +28,7 @@ def _put(dst: np.ndarray, src: np.ndarray, at: float, start: float, stop: float)
 
 @functools.cache
 def _voices() -> tuple[np.ndarray, np.ndarray, float]:
-    """Host and guest taking turns, and how much louder the host speaks than the guest."""
+    """Host and guest taking turns, and how much louder the host talks than the guest."""
     ref = load_mono_window(
         ALIGNED_DIR / "raw" / "reference.wav", start_sec=0.0, duration_sec=30.0, sample_rate=SR
     )
@@ -41,9 +41,17 @@ def _voices() -> tuple[np.ndarray, np.ndarray, float]:
     _put(guest, gst, 6.8, 8.0, 14.0)
     _put(host, ref, 13.0, 14.0, 20.0)
     _put(guest, gst, 19.3, 2.0, 8.0)
-    host_db = track_profile(host + _noise(1), SR).speech_db
-    guest_db = track_profile(guest + _noise(2), SR).speech_db
-    return host, guest, float(host_db - guest_db)
+    return host, guest, _active_level_db(host) - _active_level_db(guest)
+
+
+def _active_level_db(voice: np.ndarray) -> float:
+    """Mean power over the 20 ms frames within 30 dB of the loudest, like an active speech
+    level: a yardstick the classifier does not use, so the test cannot agree with itself."""
+    x = np.asarray(voice, dtype=np.float64)
+    frame = round(0.02 * SR)
+    power = np.mean(x[: x.size // frame * frame].reshape(-1, frame) ** 2, axis=1)
+    voiced = power[power >= power.max() * 1e-3]
+    return float(10.0 * np.log10(np.mean(voiced)))
 
 
 def _noise(seed: int) -> np.ndarray:
@@ -106,11 +114,12 @@ def test_each_topology_is_recognised(
     assert guest.track_id == "guest" and host.track_id == "host"
 
 
-def test_combined_recording_reads_near_the_owners_voice_and_bleed_well_under_it() -> None:
+def test_levels_read_against_the_tracks_own_voice() -> None:
     combined, _ = _classify(_scene("combined", 0.0))
     bleed, _ = _classify(_scene("bleed", -12.0))
     assert combined.peer_level_db is not None and bleed.peer_level_db is not None
-    assert combined.peer_level_db > bleed.peer_level_db + 8.0
+    assert combined.peer_level_db == pytest.approx(0.0, abs=2.0)
+    assert bleed.peer_level_db == pytest.approx(-12.0, abs=2.0)
     assert combined.lag_ms is not None and abs(combined.lag_ms - 60.0) <= 10.0
     # The call recording never drops the host: every host word is in it.
     assert combined.uncarried_frac <= 0.05
@@ -127,7 +136,43 @@ def test_recording_gain_moves_nothing(kind: str) -> None:
         assert moved.peer_level_db == pytest.approx(base.peer_level_db, abs=0.5)
 
 
-def test_a_silent_peer_is_unknown_not_independent() -> None:
+@pytest.mark.parametrize("level_db", [-24.0, -20.0, -15.0])
+def test_mutual_bleed_reads_as_bleed_both_ways(level_db: float) -> None:
+    """Two mics in one room each pick up the other; the peer's track holding the track's
+    own voice must not count as the peer talking."""
+    host, guest, host_over_guest = _voices()
+    tracks = {
+        "host": host + _noise(1) + _delayed(guest, 3.0, level_db + host_over_guest, SR),
+        "guest": guest + _noise(2) + _delayed(host, 4.0, level_db - host_over_guest, SR),
+    }
+    guest_dir, host_dir = _classify({k: v.astype(np.float32) for k, v in tracks.items()})
+    for d in (guest_dir, host_dir):
+        assert d.kind == "bleed", d
+        assert d.peer_level_db == pytest.approx(level_db, abs=3.0)
+
+
+@pytest.mark.parametrize(("level_db", "kind"), [(-12.0, "bleed"), (0.0, "contains_peer")])
+def test_the_louder_speakers_track_can_carry_the_quieter_one(level_db: float, kind: str) -> None:
+    host, guest, host_over_guest = _voices()
+    tracks = {
+        "host": host + _noise(1) + _delayed(guest, 60.0, level_db + host_over_guest, SR),
+        "guest": guest + _noise(2),
+    }
+    _, host_dir = _classify({k: v.astype(np.float32) for k, v in tracks.items()})
+    assert host_dir.kind == kind, host_dir
+    assert host_dir.peer_level_db == pytest.approx(level_db, abs=2.0)
+
+
+@pytest.mark.parametrize("silent", ["host", "guest"])
+def test_a_silent_track_is_unknown_not_independent(silent: str) -> None:
+    tracks = _scene("combined", 0.0)
+    tracks[silent] = np.zeros_like(tracks[silent])
+    for d in _classify(tracks):
+        assert d.kind == "unknown", d
+        assert d.peer_level_db is None
+
+
+def test_a_peer_with_only_room_noise_is_unknown() -> None:
     tracks = _scene("clean")
     tracks["host"] = _noise(1).astype(np.float32)
     guest, _ = _classify(tracks)
