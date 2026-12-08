@@ -97,7 +97,7 @@ function open(
 }
 
 beforeEach(() => {
-  vi.mocked(api.restoreAppliedEdit).mockReset().mockResolvedValue(undefined);
+  vi.mocked(api.restoreAppliedEdit).mockReset().mockResolvedValue(null);
 });
 
 afterEach(() => {

@@ -211,6 +211,20 @@ export function seamsOnTrack(
   return seams;
 }
 
+export function cutSeamsWithin(
+  project: ProjectView,
+  trackId: string,
+  startSec: number,
+  endSec: number,
+): CutSeam[] {
+  return seamsOnTrack(project, trackId).filter(
+    (seam): seam is CutSeam =>
+      seam.kind === "cut" &&
+      seam.joinSec > startSec + APPLIED_EDGE_EPS_SEC &&
+      seam.joinSec < endSec - APPLIED_EDGE_EPS_SEC,
+  );
+}
+
 export function seamById(project: ProjectView, id: string): Seam | null {
   const boundary = project.edit_boundaries?.find((row) => row.id === id);
   if (!boundary) return null;
@@ -221,7 +235,13 @@ export function seamById(project: ProjectView, id: string): Seam | null {
 }
 
 export function keepPlan(seam: CutSeam, audience: "host" | "guest"): KeepPlan {
-  const { records } = seam;
+  return keepPlanFor(seam.records, audience);
+}
+
+export function keepPlanFor(
+  records: readonly AppliedEditRecord[],
+  audience: "host" | "guest",
+): KeepPlan {
   if (
     records.length === 0 ||
     records.some((record) => record.restore.state === "history_only")
@@ -250,6 +270,60 @@ export function keepPlan(seam: CutSeam, audience: "host" | "guest"): KeepPlan {
     ids: ids as [string, ...string[]],
     trackCount: trackIds.size,
   };
+}
+
+export type SeamKeepPlan =
+  | (Extract<KeepPlan, { kind: "restore" }> & {
+      restored: CutSeam[];
+      skipped: CutSeam[];
+    })
+  | Extract<KeepPlan, { kind: "disabled" }>;
+
+function blockersIn(seam: CutSeam, ids: ReadonlySet<string>): boolean {
+  return seam.records.every(
+    (record) =>
+      record.restore.state !== "blocked" ||
+      (record.restore.blocked_by.length > 0 &&
+        record.restore.blocked_by.every((id) => ids.has(id))),
+  );
+}
+
+export function keepPlanForSeams(
+  seams: readonly CutSeam[],
+  audience: "host" | "guest",
+): SeamKeepPlan {
+  let keep = seams.filter(
+    (seam) =>
+      seam.records.length > 0 &&
+      !seam.records.some((record) => record.restore.state === "history_only"),
+  );
+  for (;;) {
+    const ids = new Set(keep.flatMap((seam) => seam.records.map((r) => r.id)));
+    const next = keep.filter((seam) => blockersIn(seam, ids));
+    if (next.length === keep.length) break;
+    keep = next;
+  }
+  if (keep.length > 0) {
+    const plan = keepPlanFor(
+      keep.flatMap((seam) => seam.records),
+      audience,
+    );
+    if (plan.kind === "restore") {
+      return {
+        ...plan,
+        restored: keep,
+        skipped: seams.filter((seam) => !keep.includes(seam)),
+      };
+    }
+    return plan;
+  }
+  const fallback = keepPlanFor(
+    seams.find((seam) => seam.records.length > 0)?.records ?? [],
+    audience,
+  );
+  return fallback.kind === "disabled"
+    ? fallback
+    : { kind: "disabled", reason: UNDO_IN_HISTORY, openHistory: true };
 }
 
 export function seamTitle(seam: Seam): string {

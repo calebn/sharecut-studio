@@ -7,9 +7,17 @@ import {
 } from "../api";
 import { refreshDocumentProject } from "../document/applyDocumentUpdate";
 import { appliedMuteRestorePlan } from "../edit/appliedMute";
+import { cutSeamsInWords } from "../edit/editSelection";
 import { appliedJoinLength } from "../edit/joinRender";
 import { rollJoinInterval } from "../edit/rollLimits";
-import { type CutSeam, keepPlan, type Seam, seamById } from "../edit/seam";
+import {
+  type CutSeam,
+  keepPlan,
+  keepPlanForSeams,
+  type Seam,
+  seamById,
+  seamsOnTrack,
+} from "../edit/seam";
 import {
   isTrackAutoEditRecord,
   trackAutoEditRestorePlan,
@@ -18,11 +26,17 @@ import { canApplyPass12 } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
 import { trackEditSave } from "../state/documentSendOrder";
 import { inspectorOpenFor } from "../state/selection";
-import type { JoinMode } from "../types/project";
+import type {
+  HistoryEntryId,
+  JoinMode,
+  ProjectView,
+  Selection,
+} from "../types/project";
 import { ApiError, errorMessage } from "../utils/apiError";
 import { appliedEditTitle, isMuteRecord } from "../utils/appliedRecords";
 import { joinModeOf } from "../utils/editMarkerRegistry";
 import { toastCopy } from "../utils/toastCatalog";
+import { trackWordTexts } from "../utils/transcript";
 import { playSpan } from "./playSpan";
 import type { ExecuteResult } from "./types";
 
@@ -222,6 +236,8 @@ type KeepPolicyState = Pick<
   "projectPath" | "guestMode" | "shareCapabilities" | "project" | "selection"
 >;
 
+let restoreInFlight = false;
+
 async function runRestoreIds(
   projectPath: string,
   projectEpoch: number,
@@ -229,8 +245,36 @@ async function runRestoreIds(
   toast: string,
   clearSelection = true,
 ): Promise<ExecuteResult> {
+  if (restoreInFlight) {
+    return { status: "disabled", reason: "Keeping is already in progress" };
+  }
+  restoreInFlight = true;
   try {
-    await trackEditSave(projectPath, restoreAppliedEdit(projectPath, ids));
+    return await sendRestoreIds(
+      projectPath,
+      projectEpoch,
+      ids,
+      toast,
+      clearSelection,
+    );
+  } finally {
+    restoreInFlight = false;
+  }
+}
+
+async function sendRestoreIds(
+  projectPath: string,
+  projectEpoch: number,
+  ids: readonly string[],
+  toast: string,
+  clearSelection: boolean,
+): Promise<ExecuteResult> {
+  let head: HistoryEntryId | null;
+  try {
+    head = await trackEditSave(
+      projectPath,
+      restoreAppliedEdit(projectPath, ids),
+    );
   } catch (error) {
     const reason = errorMessage(error);
     if (useDawStore.getState().projectEpoch === projectEpoch) {
@@ -242,7 +286,7 @@ async function runRestoreIds(
   const live = useDawStore.getState();
   if (live.projectEpoch === projectEpoch) {
     if (clearSelection) live.setSelection(null, null);
-    live.announceStatus(toast);
+    live.announceStatus(toast, { undo: head });
   }
   return { status: "ok" };
 }
@@ -317,6 +361,102 @@ export async function restoreSeam(seam: CutSeam): Promise<ExecuteResult> {
     plan.ids,
     toastCopy("edit.seamRestored", current.removedSec, plan.trackCount),
   );
+}
+
+export async function restoreCutWords(
+  selection: Extract<Selection, { kind: "transcriptRange" }>,
+): Promise<ExecuteResult> {
+  const store = useDawStore.getState();
+  const { projectPath, projectEpoch, project } = store;
+  if (
+    !project ||
+    !canApplyPass12(projectPath, store.guestMode, store.shareCapabilities)
+  ) {
+    return { status: "disabled", reason: EDITING_OFF_REASON };
+  }
+  const seams = cutSeamsInWords(selection, project).filter(
+    (seam) => seam.records.length > 0,
+  );
+  if (seams.length === 0) {
+    return { status: "disabled", reason: "Nothing was cut here" };
+  }
+  const audience = store.guestMode ? "guest" : "host";
+  const plan = keepPlanForSeams(seams, audience);
+  if (plan.kind === "disabled") {
+    return { status: "disabled", reason: plan.reason };
+  }
+  const recordIds = new Set<string>(plan.ids);
+  const words = new Set<string>();
+  for (const row of project.edit_boundaries ?? []) {
+    const holds = seamsOnTrack(project, row.track_id).some(
+      (seam) =>
+        seam.id === row.id &&
+        seam.kind === "cut" &&
+        seam.records.some((record) => recordIds.has(record.id)),
+    );
+    if (!holds) continue;
+    for (const word of row.cutaway_word_ids) {
+      words.add(`${word.track_id}:${word.source_id ?? ""}:${word.word_index}`);
+    }
+  }
+  const skipped = plan.skipped.reduce(
+    (sum, seam) =>
+      sum +
+      (project.edit_boundaries ?? [])
+        .filter((row) => row.id === seam.id)
+        .reduce((n, row) => n + row.cutaway_word_ids.length, 0),
+    0,
+  );
+  const result = await runRestoreIds(
+    projectPath,
+    projectEpoch,
+    plan.ids,
+    skipped > 0
+      ? toastCopy("edit.wordsKeptSome", words.size, skipped, audience)
+      : toastCopy("edit.wordsKept", words.size, plan.trackCount),
+    false,
+  );
+  if (result.status === "ok")
+    reselectAfterKeep(selection, project, projectEpoch);
+  return result;
+}
+
+function reselectAfterKeep(
+  selection: Extract<Selection, { kind: "transcriptRange" }>,
+  before: ProjectView,
+  projectEpoch: number,
+): void {
+  const live = useDawStore.getState();
+  if (live.projectEpoch !== projectEpoch || !live.project) return;
+  const sourceId = selection.sourceId ?? null;
+  const was = trackWordTexts(before, selection.trackId, sourceId);
+  const now = trackWordTexts(live.project, selection.trackId, sourceId);
+  const grew = now.size - was.size;
+  const lo = Math.min(selection.startWordIndex, selection.endWordIndex);
+  const hi = Math.max(selection.startWordIndex, selection.endWordIndex);
+  if (
+    grew < 0 ||
+    now.get(lo) !== was.get(lo) ||
+    now.get(hi + grew) !== was.get(hi)
+  ) {
+    return;
+  }
+  const reversed = selection.startWordIndex > selection.endWordIndex;
+  const next = {
+    ...selection,
+    startWordIndex: reversed ? hi + grew : lo,
+    endWordIndex: reversed ? lo : hi + grew,
+  };
+  const current = live.selection;
+  if (
+    current?.kind === "transcriptRange" &&
+    current.trackId === next.trackId &&
+    current.startWordIndex === next.startWordIndex &&
+    current.endWordIndex === next.endWordIndex
+  ) {
+    return;
+  }
+  live.setSelection(next);
 }
 
 export async function restoreAppliedMute(

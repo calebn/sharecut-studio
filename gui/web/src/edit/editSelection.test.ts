@@ -16,6 +16,7 @@ import {
   selectionSpan,
 } from "./editSelection";
 import { makeRangeTarget } from "./rangeSelection";
+import { GUEST_HISTORY_ONLY, UNDO_IN_HISTORY } from "./seam";
 
 const clips = [
   clipRow({
@@ -44,11 +45,24 @@ const clips = [
   }),
 ];
 
+const cutaway = (trackId: string, sourceId: string | null) => ({
+  track_id: trackId,
+  source_id: sourceId,
+  word_index: -2,
+  text: "um",
+  start: 4.2,
+  end: 5,
+});
+
 function project(overrides: Partial<ProjectView> = {}): ProjectView {
   return minimalProject({
     tracks: [sampleTrack({ id: "host", range_media_seal: "s" })],
     clips: { tracks: { host: clips }, clip_count: clips.length },
-    edit_boundaries: editBoundaries(clips),
+    edit_boundaries: editBoundaries(clips).map((boundary) =>
+      boundary.id === "eb:a:b"
+        ? { ...boundary, cutaway_word_ids: [cutaway("host", null)] }
+        : boundary,
+    ),
     transcript: {
       utterances: [
         {
@@ -75,7 +89,11 @@ const words = (start: number, end: number): Selection => ({
   startWordIndex: start,
   endWordIndex: end,
 });
-const ctx = { role: "host", clipboardHasAudio: false } as const;
+const ctx = {
+  role: "host",
+  clipboardHasAudio: false,
+  canApply: true,
+} as const;
 
 describe("selectionKind", () => {
   const range = makeRangeTarget(project(), [{ start: 1, end: 2 }], ["host"]);
@@ -180,6 +198,7 @@ describe("editFacts", () => {
     count: 0,
     span: null,
     holdsCut: false,
+    keep: null,
     hasGap: false,
     suggestedAction: null,
     pendingOffersCut: false,
@@ -191,41 +210,6 @@ describe("editFacts", () => {
     clipboardHasAudio: false,
     role: "host",
   };
-
-  it("tells words over an applied cut from the same words with none", () => {
-    const cut = project({
-      transcript: {
-        utterances: [
-          {
-            track_id: "host",
-            speaker: "Host",
-            start: 1,
-            end: 8,
-            text: "one two three",
-            words: [
-              { text: "one", start: 1, end: 2, word_index: 0 },
-              {
-                text: "two",
-                start: 2.5,
-                end: 3.5,
-                word_index: 1,
-                suppressed: true,
-              },
-              { text: "three", start: 7, end: 8, word_index: 2 },
-            ],
-          },
-        ],
-      },
-    });
-    expect(editFacts(words(0, 1), cut, ctx)).toEqual({
-      ...base,
-      kind: "words",
-      count: 2,
-      span: { start: 1, end: 3.5, trackIds: ["host"] },
-      holdsCut: true,
-    });
-    expect(editFacts(words(0, 1), project(), ctx).holdsCut).toBe(false);
-  });
 
   it("finds the gap between two clips in a range", () => {
     const p = project();
@@ -252,17 +236,22 @@ describe("editFacts", () => {
   });
 
   describe("holdsCut", () => {
-    const offsetClip = clipRow({
-      id: "x",
-      track_id: "host",
-      source_start: 0,
-      source_end: 20,
-      timeline_start: 10,
-      timeline_end: 30,
-    });
-    const offset = (records = [appliedEditRecord({ track_ids: ["host"] })]) =>
+    const removal = (overrides = {}) =>
+      appliedEditRecord({
+        id: "cut-1",
+        track_ids: ["host"],
+        source_start: 4,
+        source_end: 6,
+        timeline_start: 4,
+        timeline_end: 4,
+        restore: { state: "ready" },
+        ...overrides,
+      });
+    const offset = (
+      records: ReturnType<typeof appliedEditRecord>[] = [removal()],
+      wordOverrides: Record<string, unknown> = {},
+    ) =>
       project({
-        clips: { tracks: { host: [offsetClip] }, clip_count: 1 },
         transcript: {
           utterances: [
             {
@@ -275,12 +264,10 @@ describe("editFacts", () => {
                 { text: "one", start: 1, end: 2, word_index: 0 },
                 {
                   text: "two",
-                  start: 2,
-                  end: 3,
+                  start: 2.5,
+                  end: 3.5,
                   word_index: 1,
-                  suppressed: true,
-                  timeline_start: null,
-                  timeline_end: null,
+                  ...wordOverrides,
                 },
                 { text: "three", start: 7, end: 8, word_index: 2 },
               ],
@@ -290,23 +277,127 @@ describe("editFacts", () => {
         applied_edits: { count: records.length, records },
       });
 
-    it("is true for a cut word whose clip sits later on the timeline", () => {
-      const p = offset([
-        appliedEditRecord({
-          track_ids: ["host"],
-          timeline_start: 12,
-          timeline_end: 13,
-        }),
-      ]);
-      expect(editFacts(words(1, 1), p, ctx).holdsCut).toBe(true);
+    it("tells words across a cut join from the same words with none", () => {
+      expect(editFacts(words(1, 2), offset(), ctx)).toMatchObject({
+        kind: "words",
+        count: 2,
+        holdsCut: true,
+      });
+      expect(editFacts(words(0, 2), offset(), ctx).holdsCut).toBe(true);
+      expect(editFacts(words(1, 2), project(), ctx).holdsCut).toBe(false);
     });
 
-    it("is true for a cut word when no record is on file", () => {
-      expect(editFacts(words(0, 1), offset([]), ctx).holdsCut).toBe(true);
+    it("is false for words on one side of the join", () => {
+      expect(editFacts(words(0, 1), offset(), ctx).holdsCut).toBe(false);
+      expect(editFacts(words(2, 2), offset(), ctx).holdsCut).toBe(false);
+    });
+
+    it("is false for a join with no record on file", () => {
+      expect(editFacts(words(1, 2), offset([]), ctx).holdsCut).toBe(false);
+    });
+
+    it("is false for words that are only muted", () => {
+      const muted = offset([], { suppressed: true });
+      expect(editFacts(words(1, 1), muted, ctx).holdsCut).toBe(false);
+      expect(editFacts(words(0, 1), muted, ctx).holdsCut).toBe(false);
+    });
+
+    it("is false for ignored words", () => {
+      const ignored = offset([], { ignored: true });
+      expect(editFacts(words(0, 1), ignored, ctx).holdsCut).toBe(false);
+    });
+
+    it("offers a disabled Keep with the History reason when the cut can only be undone there", () => {
+      const historyOnly = offset([
+        removal({ restore: { state: "history_only" } }),
+      ]);
+      const host = editFacts(words(1, 2), historyOnly, ctx);
+      expect(host.holdsCut).toBe(true);
+      expect(host.keep).toEqual({ disabled: UNDO_IN_HISTORY });
+      const guest = editFacts(words(1, 2), historyOnly, {
+        ...ctx,
+        role: "editor",
+      });
+      expect(guest.keep).toEqual({ disabled: GUEST_HISTORY_ONLY });
+    });
+
+    it("offers a ready cut as a restore", () => {
+      expect(editFacts(words(1, 2), offset(), ctx).keep).toBe("restore");
+      expect(editFacts(words(2, 2), offset(), ctx).keep).toBeNull();
+    });
+
+    it("has no Keep for a pause cut that holds no words", () => {
+      const pause = project({
+        edit_boundaries: editBoundaries(clips),
+        applied_edits: { count: 1, records: [removal()] },
+      });
+      const facts = editFacts(words(1, 2), pause, ctx);
+      expect(facts.holdsCut).toBe(false);
+      expect(facts.keep).toBeNull();
+    });
+
+    it("has no Keep when the cut words belong to another source or track", () => {
+      const other = (trackId: string, sourceId: string | null) =>
+        project({
+          edit_boundaries: editBoundaries(clips).map((boundary) =>
+            boundary.id === "eb:a:b"
+              ? {
+                  ...boundary,
+                  cutaway_word_ids: [cutaway(trackId, sourceId)],
+                }
+              : boundary,
+          ),
+          applied_edits: { count: 1, records: [removal()] },
+        });
+      expect(editFacts(words(1, 2), other("host", "src-2"), ctx).holdsCut).toBe(
+        false,
+      );
+      expect(editFacts(words(1, 2), other("guest", null), ctx).holdsCut).toBe(
+        false,
+      );
+      expect(editFacts(words(1, 2), other("host", null), ctx).holdsCut).toBe(
+        true,
+      );
+    });
+
+    it("has no Keep for a link that cannot apply edits, even as an editor", () => {
+      const facts = editFacts(words(1, 2), offset(), {
+        ...ctx,
+        role: "editor",
+        canApply: false,
+      });
+      expect(facts.holdsCut).toBe(false);
+      expect(facts.keep).toBeNull();
+    });
+
+    it("gives the record's message for an editor link when another cut blocks the restore", () => {
+      const blocked = offset([
+        removal({
+          restore: {
+            state: "blocked",
+            code: "later_edit",
+            message: "Restore the later cut first.",
+            blocked_by: ["later"],
+          },
+        }),
+      ]);
+      expect(
+        editFacts(words(1, 2), blocked, { ...ctx, role: "editor" }).keep,
+      ).toEqual({ disabled: "Restore the later cut first." });
+    });
+
+    it("is true for an editor link and false for a read-only link", () => {
+      expect(
+        editFacts(words(1, 2), offset(), { ...ctx, role: "editor" }).holdsCut,
+      ).toBe(true);
+      expect(
+        editFacts(words(1, 2), offset(), { ...ctx, role: "readOnly" }).holdsCut,
+      ).toBe(false);
     });
 
     it("is false for live words", () => {
       expect(editFacts(words(2, 2), offset(), ctx).holdsCut).toBe(false);
+      expect(editFacts(words(0, 0), offset(), ctx).holdsCut).toBe(false);
     });
 
     it("ignores a mute that overlaps live words", () => {
@@ -429,7 +520,11 @@ describe("editFacts", () => {
 
   it("passes the role and clipboard through", () => {
     expect(
-      editFacts(null, project(), { role: "readOnly", clipboardHasAudio: true }),
+      editFacts(null, project(), {
+        role: "readOnly",
+        clipboardHasAudio: true,
+        canApply: false,
+      }),
     ).toEqual({ ...base, role: "readOnly", clipboardHasAudio: true });
   });
 });
