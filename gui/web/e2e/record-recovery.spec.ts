@@ -140,7 +140,7 @@ function recoveryBootstrapPayload(
     capabilities: ["recover"],
     episode: { name: "Recovery Episode" },
     build: { capture: false, monitor: false, upload: true },
-    takes: [{ take_index: 0, recording_ms: 65_000, stopped_wall_ms: 1000 }],
+    takes: [{ take_index: 0, recording_ms: 30_667, stopped_wall_ms: 1000 }],
     uploads: { session_id: "sess-rec-1", segments: [] },
     expires_at: "2026-12-11T00:00:00Z",
     ...overrides,
@@ -390,7 +390,13 @@ test.describe("guest post-session recovery UX", () => {
       route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: JSON.stringify(recoveryBootstrapPayload(token)),
+        body: JSON.stringify(
+          recoveryBootstrapPayload(token, {
+            takes: [
+              { take_index: 0, recording_ms: 500, stopped_wall_ms: 1000 },
+            ],
+          }),
+        ),
       }),
     );
 
