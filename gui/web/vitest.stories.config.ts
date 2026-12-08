@@ -6,7 +6,10 @@ const launchOptions = process.env.PW_CHROME
   ? { executablePath: process.env.PW_CHROME }
   : {};
 /** Needs `pointer: coarse` (a Safari viewport pan only exists on touch); it runs in the hasTouch instance only. */
-const TOUCH = ["src/**/*.hostPan.layout.browser.test.tsx"];
+const TOUCH = [
+  "src/**/*.hostPan.layout.browser.test.tsx",
+  "src/**/*.measureTouch.layout.browser.test.tsx",
+];
 
 export default defineConfig({
   plugins: [react()],
