@@ -30,6 +30,12 @@ class CompareError(TypedDict):
     error: str
 
 
+class VoicePreviewClip(TypedDict):
+    start_sec: float
+    end_sec: float
+    speakers: list[str]
+
+
 class AttributionSummary(TypedDict):
     dry_run: bool
     speakers: list[str]
@@ -39,3 +45,6 @@ class AttributionSummary(TypedDict):
     seconds_by_speaker: dict[str, float]
     crosstalk_sec: float
     low_confidence_sec: float
+    # Source seconds to play before splitting: one hand-over window for two voices, else
+    # a short clip of each voice (``engines/voice_preview.py``).
+    preview: list[VoicePreviewClip]
