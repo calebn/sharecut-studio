@@ -109,8 +109,18 @@ clip splice inside the window (`verdict`, `risk`, `invisibility`, `reasons`, `jo
 `fade_out_ms`, `fade_in_ms`, `gate_fill_active`, plus optional click/hires-click spikes,
 `level_jump_db`, `noise_floor_db`, and `floor_delta_db`; joins with a `speech_crosses_cut`
 hypothesis never report `pass`). Under `compare_edit_id`, `comparison.suggested.join_continuity`
-carries the proposed cut's splice QA. Guest share contexts strip `tracks[].acoustics` and
-omit `join_continuity`.
+carries the proposed cut's splice QA and the suggested side skips duplicate stem echo scans.
+Guest share contexts strip `tracks[].acoustics` and omit `join_continuity`.
+
+To audit multiple windows or edits in one call without repeating episode-level metadata,
+pass `windows=[{"start_sec": ..., "end_sec": ...}, {"edit_id": "...", "pad_sec": 0.5}]`
+(up to 20 entries) to `audition_context_tool` or call `PlayService.audition_context_batch`.
+Batch mode returns `schema: "audition_context_batch.v1"` with a top-level `verdict`
+(`"clean"`, `"needs_attention"`, or `"stale_blind"`), flattened `actionable_issues[]`
+(each tagged with `window_index`), episode-level `shared` metadata emitted once
+(`render_status`, `effects_by_track`, `limits`, and deduplicated `prosody_hints` referenced
+by `tracks[].prosody.hint_ref`), and compact `windows[]` entries. Batch mode cannot be
+combined with `fresh`, `compare_edit_id`, or `include_audio`.
 
 In host visual audition output, a word in `visuals[].events` starts at timeline
 second `t` and plot position `x`. When the marker has a positive played extent,

@@ -8,7 +8,11 @@ from pathlib import Path
 from typing import cast
 
 from podcast_mcp.config.defaults import EffectiveConfig
-from podcast_mcp.edits.audition_context import MAX_DSP_WINDOW_SEC, build_audition_context
+from podcast_mcp.edits.audition_context import (
+    MAX_DSP_WINDOW_SEC,
+    build_audition_context,
+    skip_echo_hypotheses,
+)
 from podcast_mcp.edits.pending_preview import apply_for_suggested, resolve_pending_preview
 from podcast_mcp.engines.play_audit import RenderDependencies
 from podcast_mcp.engines.prosody import ProsodyParams
@@ -156,9 +160,11 @@ def fresh_audition(
             current, track_ids, start, end, skew_warn_sec, prosody_params, defaults
         )
         if suggested is not None and compare_edit_id is not None:
-            after = _render_side(
-                suggested, track_ids, start, after_end, skew_warn_sec, prosody_params, defaults
-            )
+            # Comparison side discards hypotheses, so skip duplicate stem echo scans.
+            with skip_echo_hypotheses():
+                after = _render_side(
+                    suggested, track_ids, start, after_end, skew_warn_sec, prosody_params, defaults
+                )
             side: AuditionComparisonSide = {
                 "window": after["window"],
                 "tracks": after["tracks"],

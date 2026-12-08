@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import json
 import secrets
+from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 from podcast_mcp.config.defaults import mix_peak_ceiling_db
 from podcast_mcp.engines.ffmpeg import MIX_SEMANTICS_REV, FFmpegEngine
@@ -19,7 +20,11 @@ from podcast_mcp.util.project_state import (
 )
 
 from .play_cache import _with_workspace
-from .play_compose_results import AuditionContextReport, ProsodyOverlayReport
+from .play_compose_results import (
+    AuditionBatchReport,
+    AuditionContextReport,
+    ProsodyOverlayReport,
+)
 from .play_stems import _PlayStems
 from .play_support import PlayRequest, PlayResult, _compose_gain_db, _mix_cache_extra
 
@@ -74,6 +79,67 @@ class _PlayCompose(_PlayStems):
             )
         self._add_hold_reasons(ctx)
         return ctx
+
+    @_with_workspace
+    def audition_context_batch(
+        self,
+        *,
+        windows: Sequence[Mapping[str, Any] | tuple[float, float]] | None = None,
+        edit_ids: Sequence[str] | None = None,
+        pad_sec: float = 0.5,
+        skew_warn_sec: float | None = None,
+        detail: str = "summary",
+        include_dsp: bool = True,
+    ) -> AuditionBatchReport:
+        """Batch audition_context over multiple windows or edit_ids with shared metadata."""
+        from podcast_mcp.edits.audition_batch import build_audition_batch
+        from podcast_mcp.edits.audition_context import DEFAULT_SKEW_WARN_SEC
+        from podcast_mcp.services.pipeline import prosody_params_for
+
+        warn_sec = DEFAULT_SKEW_WARN_SEC if skew_warn_sec is None else skew_warn_sec
+        return cast(
+            AuditionBatchReport,
+            build_audition_batch(
+                self.project,
+                windows=windows,
+                edit_ids=edit_ids,
+                pad_sec=pad_sec,
+                skew_warn_sec=warn_sec,
+                detail=detail,
+                include_dsp=include_dsp,
+                prosody_params=prosody_params_for(self.ws.path),
+                post_process=self._add_hold_reasons_batch,
+                defaults=self._defaults,
+            ),
+        )
+
+    def _add_hold_reasons_batch(self, reports: Sequence[dict[str, Any]]) -> None:
+        """Run the pending-edit audio check once across all windows in a batch."""
+        from podcast_mcp.services.document.edit import EditService
+
+        pending_rows = [
+            row for rep in reports for row in ((rep.get("edits") or {}).get("pending") or ())
+        ]
+        if not pending_rows:
+            return
+        service = EditService(self.ws)
+        ids: list[str] = []
+        for row in pending_rows:
+            eid = str(row["id"])
+            if eid not in ids:
+                ids.append(eid)
+        for edit in service.list_decisions(applied=False, review_required=True):
+            if edit.id not in ids:
+                ids.append(edit.id)
+        reasons, checked = service.check_proposed(ids)
+        if not checked:
+            return
+        for row in pending_rows:
+            row["audio_check"] = (
+                {"status": "held", "reason": reasons[row["id"]]}
+                if row["id"] in reasons
+                else {"status": "clean"}
+            )
 
     def _add_hold_reasons(self, ctx: AuditionContextReport) -> None:
         """Give each pending edit in the window the audio check `edit held` runs (#3843).

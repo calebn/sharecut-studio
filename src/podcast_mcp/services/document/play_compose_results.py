@@ -513,6 +513,60 @@ class AuditionContextReport(TypedDict):
     join_continuity: NotRequired[list[AuditionJoinContinuityWire]]
 
 
+AuditionVerdict = Literal["clean", "needs_attention", "stale_blind"]
+
+
+class AuditionActionableIssueWire(TypedDict):
+    code: str
+    severity: str
+    tracks: list[str]
+    summary: str
+    tools: list[str]
+
+
+class AuditionBatchActionableIssueWire(AuditionActionableIssueWire):
+    window_index: int
+
+
+class AuditionBatchSharedWire(TypedDict):
+    render_status: AuditionRenderStatusWire
+    effects_by_track: dict[str, list[AuditionEffectWire]]
+    limits: list[AuditionLimit]
+    prosody_hints: dict[str, str]
+
+
+class AuditionBatchWindowWire(TypedDict):
+    index: int
+    edit_id: NotRequired[str]
+    window: TimelineWindowWire
+    verdict: AuditionVerdict
+    actionable_issues: list[AuditionActionableIssueWire]
+    tracks: list[dict[str, Any]]
+    word_timeline: AuditionWordTimelineWire
+    auxiliary_tracks: list[AuditionAuxiliaryTrackWire]
+    clip_skew: AuditionClipSkewWire
+    comments: list[AuditionCommentWire]
+    edits: AuditionEditsWire
+    hypotheses: list[dict[str, Any]]
+    suggested_listen: list[AuditionListenWire]
+    summary: str
+    prosody_notes: list[str]
+    speaker_roles: NotRequired[dict[str, AuditionSpeakerRoleWire]]
+    visuals: NotRequired[list[AuditionVisualWire]]
+    combined_waveform: NotRequired[CombinedWaveform]
+    join_continuity: NotRequired[list[AuditionJoinContinuityWire]]
+
+
+class AuditionBatchReport(TypedDict):
+    schema: Literal["audition_context_batch.v1"]
+    detail: AuditionDetail
+    window_count: int
+    verdict: AuditionVerdict
+    actionable_issues: list[AuditionBatchActionableIssueWire]
+    shared: AuditionBatchSharedWire
+    windows: list[AuditionBatchWindowWire]
+
+
 class ProsodyOverlayThirdWire(TypedDict):
     db: float
     spans: list[TimelineSpanWire]

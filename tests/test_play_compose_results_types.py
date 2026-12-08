@@ -157,6 +157,13 @@ _NOT_REQUIRED = {
         "dominant_track",
     },
     ProsodyF0Wire: {"p10_hz"},
+    results.AuditionBatchWindowWire: {
+        "edit_id",
+        "speaker_roles",
+        "visuals",
+        "combined_waveform",
+        "join_continuity",
+    },
 }
 
 
