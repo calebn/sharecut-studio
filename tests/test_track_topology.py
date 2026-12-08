@@ -174,6 +174,18 @@ def test_a_silent_track_is_unknown_not_independent(silent: str) -> None:
         assert d.peer_level_db is None
 
 
+@pytest.mark.parametrize("sec", [0.0, 0.01, 0.06, 0.1])
+def test_a_window_shorter_than_a_syllable_is_unknown(sec: float) -> None:
+    """Whole-track profiles with a tiny analysis window give unknown, never an error."""
+    tracks = _scene("combined", 0.0)
+    n = round(sec * SR)
+    guest, host = tracks["guest"], tracks["host"]
+    pair = classify_pair_topology(
+        guest[:n], host[:n], SR, track_profile(guest, SR), track_profile(host, SR)
+    )
+    assert [d.kind for d in pair] == ["unknown", "unknown"], pair
+
+
 def test_a_peer_with_only_room_noise_is_unknown() -> None:
     tracks = _scene("clean")
     tracks["host"] = _noise(1).astype(np.float32)

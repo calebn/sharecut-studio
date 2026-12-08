@@ -154,6 +154,8 @@ def _voice_level_db(frames_db: np.ndarray, profile: LevelProfile, solo: np.ndarr
 def _sustained(mask: np.ndarray) -> np.ndarray:
     """``mask`` with runs shorter than ``MIN_LEAD_RUN_SEC`` removed (a morphological opening)."""
     width = max(1, round(MIN_LEAD_RUN_SEC / FRAME_SEC))
+    if mask.size < width:
+        return np.zeros(mask.shape, dtype=bool)
     kernel = np.ones(width)
     core = np.convolve(mask.astype(np.float64), kernel, mode="same") >= width - 0.5
     return np.convolve(core.astype(np.float64), kernel, mode="same") > 0.5
@@ -225,7 +227,11 @@ def _read_direction(
     if own_words is None:
         lag_ms = coupling.lag_ms if coupling.coherent else None
     p_shift = shift_frames(p_db, lag_frames, fill=float(DIGITAL_SILENCE_DB))
-    peer_ref = _voice_level_db(p_shift, peer_profile, None)
+    words = None
+    if own_words is not None:
+        words = shift_frames(own_words, lag_frames, fill=0.0).astype(bool)
+    # Beside a copy of this track, the peer's voice is read on its own words alone.
+    peer_ref = _voice_level_db(p_shift, peer_profile, words)
     peer_rel = p_shift - peer_ref
     # The track's own voice is read where it clearly leads the peer, each against its own
     # voice: there the track's speaker talks, even while it bleeds into the peer.
@@ -238,8 +244,8 @@ def _read_direction(
         & (peer_rel >= -PEER_VOICE_UNDER_VOICE_DB)
         & ((t - track_ref) - peer_rel <= OWN_VOICE_DOMINANCE_DB)
     )
-    if own_words is not None:
-        peer_on &= shift_frames(own_words, lag_frames, fill=0.0).astype(bool)
+    if words is not None:
+        peer_on &= words
     voice_sec = float(np.count_nonzero(peer_on)) * FRAME_SEC
     if voice_sec < MIN_PEER_VOICE_SEC:
         return _Direction(lag_ms, None, 0.0, 0.0, voice_sec, coupling.coherent, lag_frames)
