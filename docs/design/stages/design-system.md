@@ -43,11 +43,26 @@ The rules behind every decision below:
   - Opening an in-stage page pushes one entry with `history.state = {sharecut:"deliver-page", output, from}`. The URL does not change, and never holds a project path, a token or a hash.
   - A popstate that carries the marker does exactly what the visible back control does.
   - If an open Sheet, popover or clip trim has its own dismissal (4.8a), back closes that first.
-  - Every other exit consumes the entry with `history.back()` and ignores the popstate that follows: the on-screen back, tapping the active tab, a stage or project switch, and close. There are no orphan entries.
+  - Every other exit consumes the hook's entries with `history.back()` (or `history.go(-n)` for two) and ignores the popstate that follows: the on-screen back, tapping the active tab, a stage or project switch, and close. There are no orphan entries.
+  - One history move at a time. While the hook waits for the popstate of its own `back()` or `go()`, that move is pending: the next popstate is ignored (matched by the pending count, never by timing or state contents), and a push asked for meanwhile waits until it lands. A layout switch never runs a back action, because its pop is a pending one.
+  - Orphan marker: on load or a page restore, a `history.state` that carries the marker with no page open in memory is replaced (`replaceState`, marker removed) and the list shows. That leaves one inert entry, which is safer than a pop during load.
+  - Every transition matches this table. `B` is the app's own entry, whatever stage shows. `P` is a page entry. Stage switches push nothing.
+
+    | Trigger | Before | After | The hook |
+    |---|---|---|---|
+    | Open a page (row, Shift+C, deep link, return to Deliver with a page) | `[… B]` | `[… B, P]` | `pushState` |
+    | "Edit chapters" on the feed page | `[… B, P]` | `[… B, P, P]` | `pushState` |
+    | System back on a page | `[… B, P]` | `[… B]` | Runs the back control's action (to the list, the feed page, or Edit after a deep link from Edit). No history call |
+    | Back control on a page | `[… B, P]` | `[… B]` | `history.back()`, pending |
+    | Tap the active Deliver tab, switch stage or project, close | `[… B, P]` or `[… B, P, P]` | `[… B]` | `history.go(-n)`, pending |
+    | Layout turns wide with a page open | `[… B, P]` | `[… B]` | `history.back()`, pending. The page becomes the open bench |
+    | Layout turns narrow with a bench open | `[… B]` | `[… B, P]` | `pushState` once nothing is pending. The bench becomes the open page |
+    | Load or restore with the marker and no page in memory | `[… P]` | `[… B]` | `replaceState` without the marker. The list shows |
+    | Wide bench switch | unchanged | unchanged | Nothing |
   - Back is never intercepted at the list, so nothing traps. The stack is at most two deep (the feed, then Chapters through "Edit chapters").
   - History follows the layout, not the device. Any frame in the list-to-page layout (container under 50rem, or `data-frame-short`) pushes page entries and uses the back label. Wide layouts use benches and the chip, and never touch history. If the layout switches to wide while a page is open, the page becomes the open bench and its entry is consumed.
   - An exit caused by the popstate itself never calls `history.back()`; the entry is already gone. So system back on "‹ Edit" switches to Edit once.
-  - The back label names the origin: "‹ Deliver", or "‹ Edit" after a deep link from Edit. A cold deep link (no origin stage) is labelled "‹ Deliver" and returns to the list. The second-level page (feed, then Chapters) is labelled "‹ Show notes and feed", the same as the desktop chip.
+  - The back label names the origin: "‹ Deliver", or "‹ Edit" after a deep link from Edit. A cold deep link (no origin stage) is labelled "‹ Deliver" and returns to the list. The second-level page (feed, then Chapters) is labelled "‹ Show notes and feed", the same as the desktop chip. The control's accessible name contains the label and starts with "Back to" ("Back to Deliver", "Back to Edit", "Back to Show notes and feed"), so it never shares a name with the Deliver or Edit tab.
   - The existing `replaceState` callers must keep `history.state`.
   - The native iPhone shell routes the edge swipe to `history.back()`.
 - **Deep links between stages** (each lands with the object selected):
@@ -56,7 +71,7 @@ The rules behind every decision below:
   - "Go to Record" on a recording band.
   - The Record verb on an Edit selection opens Record with the target set to Replace.
   - The Stage hand-off button (Mod+Enter).
-  - **Deliver deep links.** `deliver/<output>[/<item>]` opens Deliver on one output. SCR-DELIVER owns the ids, items, chip, fallbacks and Palette entries. On phone the page bar's back label names the origin ("‹ Edit").
+  - **Deliver deep links.** `deliver/<output>[/<item>]` opens Deliver on one output. SCR-DELIVER owns the ids, items, chip, fallbacks and Palette entries. In the wide layout the chip "‹ Back to Edit" returns to Edit with the selection and view as they were. In the page layout the page bar's back label names the origin ("‹ Edit", name "Back to Edit").
 - **Nothing locks.** Review with no items shows its empty Cover. Deliver with open items still exports. Edit with no audio shows Start tiles.
 - **Badges** (one glyph set, section 4.6), on the Stage bar segment or tab:
   - Record: a count of people waiting, a live red dot and take clock, "Paused", a saving ring, or an amber dot for an alert.
@@ -74,7 +89,7 @@ The rules behind every decision below:
 | Thing | Rule |
 |---|---|
 | Playhead | One per window, shared by every stage. Switching never moves it. Record has no playback, but the position is kept |
-| Selection | One selection model. The selected object travels: a suggestion selected in Review is selected in Edit, and a comment opened in Edit is the current item in Review. A selection the target stage can't show (a clip, in Deliver) is kept, not shown, and comes back when you return |
+| Selection | One selection model. The selected object travels: a suggestion selected in Review is selected in Edit, and a comment opened in Edit is the current item in Review. Deliver shows a selected chapter or social clip on its Chapters or Clips bench, and Edit shows it selected on return. A selection the target stage can't show (an audio clip or a word range, in Deliver) is kept, not shown, and comes back when you return |
 | Player bar | On every stage except Record. In Record, the Record dock takes its place (no playback while people are on mics). Takes are heard from the Takes rows |
 | Undo history | One stack for the project across all stages. Undo in Deliver can undo a cut made in Edit, and the toast says what it undid. Removing a Deliver chapter is a history step too (NEW; today it restores locally). Update link on a listen link is not in it: it is a session-level undo, like Stop sharing (SCR-DELIVER) |
 | Live take | Keeps recording on any stage. The Record badge shows the clock |
@@ -82,7 +97,7 @@ The rules behind every decision below:
 | Drafts | Composer drafts are kept per anchor. A Fix text field in progress commits when you leave |
 | Deliver open output | Per project and per device, in localStorage (`sharecut.deliverOutput:<projectPath>`), never for a share key, never in the document (NEW). The open order is in SCR-DELIVER, Memory |
 | Bench scroll and disclosures | Per output, in memory |
-| Skip for this episode | The episode document (NEW), so collaborators and agents see it. It is project data, unlike the open output |
+| Skip for this episode | The episode document's `deliver_skip` (NEW), written by `SetDeliverSkip`, so collaborators and agents see it. It is project data, unlike the open output. It applies only while the output is empty (SCR-DELIVER) |
 | Open sheets | Close on switch, since a sheet belongs to its surface. Sheets re-open from the selection |
 
 ### 1.5 Recording sessions (first versus later)
@@ -681,7 +696,7 @@ One rule, so the same job never has two labels. Escape, an outside tap and a pho
 | Saves as you go (sheets, the Inspector, popovers a person edits in) | **Done**, a labelled button at the trailing edge of the header. A desktop card or popover may also keep a Close X beside it; a phone sheet and the full-screen Inspector show Done alone | Same as Done. Nothing is lost, so there is never a confirm |
 | Needs confirming (Rename project, Delete clip, any Ask) | **Cancel** plus the verb ("Rename", "Delete clip"). To keep something that exists, the keep button ("Keep link") is the Cancel. No X | Same as Cancel |
 | Nothing is edited (hints, cards, read-only popovers, the Find bar) | A Close X named **Close**, or **Dismiss** for a hint or card | Same as the X. A hint also closes when its anchor is used |
-| An in-stage page on phone (Deliver output page) | The on-screen back ("‹ Deliver") | The system back pops the page, after closing any surface above it that has its own dismissal |
+| An in-stage page in the page layout, on any device (Deliver output page) | The on-screen back ("‹ Deliver", name "Back to Deliver") | The system back pops the page, after closing any surface above it that has its own dismissal |
 | A running job | **Cancel <the thing>** ("Cancel splitting"), never a bare Cancel. An icon-only control carries that name | n/a |
 
 Done is the default label. A descriptive word for the same job beats it ("Done trimming"). Never "Save", because nothing is saved on press. The speaker popover has Done and no Save.
@@ -748,7 +763,7 @@ Every place the specs disagreed or collided with each other or with themselves. 
 | L6 | Status cover (D) versus Room cover (R) versus Empty state (E); glyph 48 versus 64; phone text in the lower half versus at 30 % | One Cover. 48 px glyph. Text from 30 %, primary pinned in the thumb zone | Reads well and reaches well |
 | L7 | Loading: 4 s (E, R) versus 8 s (D) | 300 ms blank, then skeleton, then 4 s "Still loading…" with Retry | Two of the three specs agreed. Sooner honesty |
 | L8 | Toast 5 s (E) versus 6 s (D) versus 10 s (R, End room, End session) | 6 s, and 10 s for session-level undo | Enough to reach Undo. The long form only where the server's window applies |
-| L9 | Stop sharing as an inline confirm (D) versus End session as an undo toast (R) | Both undo toasts (10 s). The server keeps the token restorable for 10 s. Confirm in place only for Remove person from the room. The host header's End room asks first, in the app's confirm dialog, only because it also stops and saves a running take; its end is still an undo toast. ⋯ End session was later retired (#4660); the header End room carries its undo toast | Confirm only when Undo is impossible (rubric), or when the action first stops a running take |
+| L9 | Stop sharing as an inline confirm (D) versus End session as an undo toast (R) | Both undo toasts (10 s). The server keeps the token restorable for its window (`MAX_RESTORABLE_WINDOW`), and the toast reads the window the server returns. The design value is 10 s. Update link on a listen link follows the same rule (SCR-DELIVER). Confirm in place only for Remove person from the room. The host header's End room asks first, in the app's confirm dialog, only because it also stops and saves a running take; its end is still an undo toast. ⋯ End session was later retired (#4660); the header End room carries its undo toast | Confirm only when Undo is impossible (rubric), or when the action first stops a running take |
 | L10 | Home: a New sheet with Record and Import (R) versus Start tiles on Home (D) | Start tiles on Home. No New sheet. Name and folder default | One click fewer. D removed the create form |
 | L11 | Invites: header Invite (E), Review header Invite (D), Invite tiles (R), Deliver share card (E, D) | One Invite sheet of Link rows, from the header on every stage. The empty Person tile opens it at Record links. Deliver carries the Listen link as an output | One sharing object. D's Q4 is answered |
 | L12 | Commenter guest: Edit in suggest mode (E) versus Review only with "Suggest a cut" (D) | Review only. The Commenter's Cut verb makes a Suggestion. No separate "Suggest cut" verb | Same verb, result by role |
