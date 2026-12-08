@@ -12,6 +12,12 @@ vi.mock("../../services/offlineQueue/offlineStore", async (importOriginal) => ({
 
 import { clearRegisteredCommands } from "../../commands/execute";
 import { registerDawCommands } from "../../commands/register";
+import {
+  bench,
+  foot,
+  seedDeliverView,
+  showOutput,
+} from "../../stages/deliver/deliverWideFixture";
 import { PENDING } from "../../stages/deliver/feedFixture";
 import { useDawStore } from "../../state/dawStore";
 import { expectNoA11yViolations } from "../../test/a11y";
@@ -142,11 +148,28 @@ beforeEach(() => {
     spokenJobResultIds: [],
   });
   asHost();
+  seedDeliverView();
 });
 
 afterEach(() => {
   vi.unstubAllGlobals();
 });
+
+/** Presses the feed's Export episode, then shows the Episode file bench again. */
+async function exportFromFeed() {
+  await userEvent.click(await feedExport());
+  showOutput("episode");
+}
+
+function feedExport() {
+  showOutput("feed");
+  return screen.findByRole("button", { name: "Export episode" });
+}
+
+function episode() {
+  showOutput("episode");
+  return bench();
+}
 
 async function exportReady() {
   const button = await screen.findByRole("button", { name: "Export" });
@@ -155,6 +178,7 @@ async function exportReady() {
 }
 
 function choice(name: string | RegExp) {
+  showOutput("episode");
   return within(screen.getByRole("group", { name: "Loudness" })).getByRole(
     "button",
     { name },
@@ -277,9 +301,9 @@ describe("host export loudness", () => {
     await userEvent.click(choice(/^Broadcast/));
 
     expect(choice(/^Broadcast/)).toHaveAttribute("aria-pressed", "true");
-    expect.soft(screen.queryByText("Export is out of date")).toBeVisible();
+    expect.soft(episode().queryByText("Export is out of date")).toBeVisible();
     expect
-      .soft(screen.queryByText("Edited since export"))
+      .soft(episode().queryByText("Edited since export"))
       .not.toBeInTheDocument();
 
     await userEvent.click(choice("Project default"));
@@ -450,9 +474,7 @@ describe("host export loudness", () => {
     render(<Host />);
     await exportReady();
     await userEvent.click(choice(/^Broadcast/));
-    await userEvent.click(
-      await screen.findByRole("button", { name: "Export episode" }),
-    );
+    await exportFromFeed();
     await waitFor(() =>
       expect(server.exportRequests).toEqual([{ path: PATH, formats: [MP3] }]),
     );
@@ -483,9 +505,7 @@ describe("host export loudness", () => {
       render(<Host />);
       await exportReady();
       await userEvent.click(choice(/^Broadcast/));
-      await userEvent.click(
-        await screen.findByRole("button", { name: "Export episode" }),
-      );
+      await exportFromFeed();
 
       expect(await screen.findByText(detail, { exact: false })).toBeVisible();
       expect(server.exportRequests).toEqual([{ path: PATH, formats: [MP3] }]);
@@ -503,9 +523,7 @@ describe("host export loudness", () => {
       render(<Host />);
       await exportReady();
       await userEvent.click(choice(/^Broadcast/));
-      await userEvent.click(
-        await screen.findByRole("button", { name: "Export episode" }),
-      );
+      await exportFromFeed();
       try {
         await waitFor(() =>
           expect(server.exportRequests).toEqual([
@@ -539,9 +557,7 @@ describe("host export loudness", () => {
     try {
       await exportReady();
       await userEvent.click(choice(/^Broadcast/));
-      await userEvent.click(
-        await screen.findByRole("button", { name: "Export episode" }),
-      );
+      await exportFromFeed();
       await waitFor(() =>
         expect(server.exportRequests).toEqual([{ path: PATH, formats: [MP3] }]),
       );
@@ -557,7 +573,7 @@ describe("host export loudness", () => {
       expect(choice(/^Broadcast/)).toHaveAttribute("aria-pressed", "true");
       await act(async () => held.resolve());
       await waitFor(() => expect(server.watchers()).toBe(1));
-      expect(await screen.findByText("Exporting")).toBeVisible();
+      expect(await foot().findByText("Exporting")).toBeVisible();
       expect
         .soft(choice("Project default"))
         .toHaveAttribute("aria-pressed", "true");
@@ -575,7 +591,7 @@ describe("host export loudness", () => {
         screen.getByText("Measured −16.1 LUFS, true peak −1.6 dBTP."),
       ).toBeVisible();
       expect(
-        screen.queryByText("Export is out of date"),
+        episode().queryByText("Export is out of date"),
       ).not.toBeInTheDocument();
       expect(useDawStore.getState().jobFeedback.get("x1")).toEqual({
         kind: "ready",
@@ -601,13 +617,11 @@ describe("host export loudness", () => {
       await userEvent.click(button);
       const original = [{ path: PATH, formats: [MP3], target: "broadcast" }];
       await waitFor(() => expect(server.exportRequests).toEqual(original));
-      expect(screen.getByText("Exporting")).toBeVisible();
+      expect(foot().getByText("Exporting")).toBeVisible();
 
       await userEvent.click(choice(/^Streaming/));
       expect(choice(/^Streaming/)).toHaveAttribute("aria-pressed", "true");
-      const repair = await screen.findByRole("button", {
-        name: "Export episode",
-      });
+      const repair = await feedExport();
       expect(repair).toBeEnabled();
       await userEvent.click(repair);
 
@@ -648,10 +662,8 @@ describe("host export loudness", () => {
       });
       await exportReady();
       await userEvent.click(choice(/^Broadcast/));
-      await userEvent.click(
-        await screen.findByRole("button", { name: "Export episode" }),
-      );
-      expect(await screen.findByText("Needs noise reduction")).toBeVisible();
+      await exportFromFeed();
+      expect(await episode().findByText("Needs noise reduction")).toBeVisible();
       expect(choice(/^Broadcast/)).toHaveAttribute("aria-pressed", "true");
       if (input === "new choice" || input === "ABA")
         await userEvent.click(choice(/^Streaming/));
@@ -663,7 +675,7 @@ describe("host export loudness", () => {
       }
       if (input === "ABA") await userEvent.click(choice(/^Broadcast/));
       revisitDeliver();
-      await screen.findByText("Needs noise reduction");
+      await episode().findByText("Needs noise reduction");
       server.startAnswer = null;
       land("rnnoise");
       await waitFor(() => expect(server.watchers()).toBe(1));
@@ -684,7 +696,9 @@ describe("host export loudness", () => {
       if (input === "unchanged")
         expect(await screen.findByText("Exported")).toBeVisible();
       else
-        expect(await screen.findByText("Export is out of date")).toBeVisible();
+        expect(
+          await episode().findByText("Export is out of date"),
+        ).toBeVisible();
     },
   );
 
@@ -703,7 +717,7 @@ describe("host export loudness", () => {
     await screen.findByRole("button", { name: /^MP3/ });
     const missing = screen.getByRole("button", { name: "OPUS · unavailable" });
     expect(missing).toHaveAttribute("aria-pressed", "true");
-    const feed = screen.getByRole("button", { name: "Export episode" });
+    const feed = await feedExport();
     expect(feed).toBeDisabled();
     expect(feed).toHaveAttribute(
       "title",
@@ -711,8 +725,11 @@ describe("host export loudness", () => {
     );
     await userEvent.click(feed);
     expect(server.exportRequests).toEqual([]);
-    await userEvent.click(missing);
-    await userEvent.click(feed);
+    showOutput("episode");
+    await userEvent.click(
+      screen.getByRole("button", { name: "OPUS · unavailable" }),
+    );
+    await exportFromFeed();
     await waitFor(() => expect(server.watchers()).toBe(1));
     expect(server.exportRequests).toEqual([
       { path: PATH, formats: [{ ext: "flac", codec: "flac" }] },
@@ -729,7 +746,7 @@ describe("host export loudness", () => {
     ).toHaveAttribute("aria-pressed", "true");
     await startBroadcast();
     await act(async () => server.settle(EXPORT_MODEL_NEEDED));
-    expect(await screen.findByText("Needs noise reduction")).toBeVisible();
+    expect(await episode().findByText("Needs noise reduction")).toBeVisible();
     expect(server.exportRequests).toEqual([
       { path: PATH, formats: [MP3], target: "broadcast" },
     ]);
@@ -765,7 +782,7 @@ describe("host export loudness", () => {
     ).toBeVisible();
     expect(choice(/^Broadcast/)).toHaveAttribute("aria-pressed", "true");
     expect({
-      stale: screen.queryByText("Export is out of date")?.textContent,
+      stale: episode().queryByText("Export is out of date")?.textContent,
       current: screen.queryByText("Exported")?.textContent,
     }).toEqual({ stale: "Export is out of date", current: undefined });
     server.config = {
@@ -779,7 +796,7 @@ describe("host export loudness", () => {
       await screen.findByRole("button", { name: /MP3 · 128 kbps/ }),
     ).toHaveAttribute("aria-pressed", "true");
     expect(await screen.findByText("Exported")).toBeVisible();
-    expect(screen.queryByText("Export is out of date")).toBeNull();
+    expect(episode().queryByText("Export is out of date")).toBeNull();
     expect(screen.getByRole("link", { name: /^Download/ })).toHaveAttribute(
       "href",
       expect.stringContaining("opaque%3Aa%231"),
@@ -803,8 +820,8 @@ describe("host export loudness", () => {
     const outOfDate = () =>
       waitFor(() =>
         expect({
-          stale: screen.queryByText("Export is out of date")?.textContent,
-          edited: screen.queryByText("Edited since export")?.textContent,
+          stale: episode().queryByText("Export is out of date")?.textContent,
+          edited: episode().queryByText("Edited since export")?.textContent,
           current: screen.queryByText("Exported")?.textContent,
         }).toEqual({
           stale: "Export is out of date",
@@ -883,8 +900,10 @@ describe("host export loudness", () => {
         },
       }),
     );
-    expect(screen.getByText("Edited since export")).toBeVisible();
-    expect(screen.queryByText("Export is out of date")).not.toBeInTheDocument();
+    expect(episode().getByText("Edited since export")).toBeVisible();
+    expect(
+      episode().queryByText("Export is out of date"),
+    ).not.toBeInTheDocument();
     expect(screen.queryByText("Exported")).not.toBeInTheDocument();
     await canonicalLink();
     expect(server.exportRequests).toEqual([{ path: PATH, formats: [MP3] }]);
@@ -936,14 +955,18 @@ describe("host export loudness", () => {
     await expectCanonicalLink();
 
     await reload(7);
-    expect.soft(screen.queryByText("Export is out of date")).toBeVisible();
+    expect.soft(episode().queryByText("Export is out of date")).toBeVisible();
     expect.soft(screen.queryByText("Exported")).not.toBeInTheDocument();
-    expect(screen.queryByText("Edited since export")).not.toBeInTheDocument();
+    expect(
+      episode().queryByText("Edited since export"),
+    ).not.toBeInTheDocument();
     await expectCanonicalLink();
 
     await reload(11);
     expect(screen.getByText("Exported")).toBeVisible();
-    expect(screen.queryByText("Export is out of date")).not.toBeInTheDocument();
+    expect(
+      episode().queryByText("Export is out of date"),
+    ).not.toBeInTheDocument();
     await expectCanonicalLink();
     expect(server.exportRequests).toEqual([{ path: PATH, formats: [MP3] }]);
   });
@@ -993,8 +1016,8 @@ describe("host export loudness", () => {
       expect.soft(formatOrder()).toEqual(["MP3 · 192 kbps", "MP3 · 96 kbps"]);
       expect
         .soft({
-          stale: screen.queryByText("Export is out of date")?.textContent,
-          edited: screen.queryByText("Edited since export")?.textContent,
+          stale: episode().queryByText("Export is out of date")?.textContent,
+          edited: episode().queryByText("Edited since export")?.textContent,
           current: screen.queryByText("Exported")?.textContent,
         })
         .toEqual({
@@ -1014,7 +1037,7 @@ describe("host export loudness", () => {
       expect.soft(formatOrder()).toEqual(["MP3 · 96 kbps", "MP3 · 192 kbps"]);
       expect(screen.getByText("Exported")).toBeVisible();
       expect(
-        screen.queryByText("Export is out of date"),
+        episode().queryByText("Export is out of date"),
       ).not.toBeInTheDocument();
       expect(server.exportRequests).toHaveLength(1);
     },
@@ -1076,11 +1099,13 @@ describe("host export loudness", () => {
       expect(useDawStore.getState().project?.history.head_id).toBe("root");
       expect(choice(/^Broadcast/)).toHaveAttribute("aria-pressed", "true");
       await namedLinks();
-      expect(screen.queryByText("Edited since export")).not.toBeInTheDocument();
+      expect(
+        episode().queryByText("Edited since export"),
+      ).not.toBeInTheDocument();
       expect(server.exportRequests).toEqual([
         { path: PATH, formats: [MP3], target: "broadcast" },
       ]);
-      expect(screen.queryByText(expected)).toBeVisible();
+      expect(episode().queryByText(expected)).toBeVisible();
     },
   );
 
@@ -1153,7 +1178,7 @@ describe("host export loudness", () => {
     await startBroadcast();
     await finish({ ...BROADCAST_RESULT, edit_head_id: null });
 
-    expect(await screen.findByText("Export is out of date")).toBeVisible();
+    expect(await episode().findByText("Export is out of date")).toBeVisible();
     expect(screen.queryByText("Export failed")).not.toBeInTheDocument();
     expect(
       screen.getByText("Measured −23.1 LUFS, true peak −1.6 dBTP."),
@@ -1443,10 +1468,12 @@ describe("host export loudness", () => {
     await startBroadcast();
     await userEvent.click(choice(/^Streaming/));
     await finish({ ...BROADCAST_RESULT, edit_head_id: "root" });
-    expect(await screen.findByText("Export is out of date")).toBeVisible();
+    expect(await episode().findByText("Export is out of date")).toBeVisible();
     expect(screen.getByText("Exported 2 Broadcast audio files.")).toBeVisible();
     await userEvent.click(choice(/^Broadcast/));
-    expect(screen.queryByText("Export is out of date")).not.toBeInTheDocument();
+    expect(
+      episode().queryByText("Export is out of date"),
+    ).not.toBeInTheDocument();
     expect(screen.getByText("Exported 2 Broadcast audio files.")).toBeVisible();
   });
 
@@ -1479,7 +1506,7 @@ describe("host export loudness", () => {
     render(<Host />);
     await startBroadcast();
     await finish({ ...BROADCAST_RESULT, edit_head_id: "earlier-edit" });
-    expect(await screen.findByText("Export is out of date")).toBeVisible();
+    expect(await episode().findByText("Export is out of date")).toBeVisible();
     await userEvent.click(choice(/^Streaming/));
     expect(choice(/^Streaming/)).toHaveAttribute("aria-pressed", "true");
     const result = within(
@@ -1519,7 +1546,7 @@ describe("host export loudness", () => {
       await userEvent.click(await exportReady());
       await waitFor(() => expect(server.watchers()).toBe(1));
       await act(async () => oldStart.resolve());
-      expect(await screen.findByText("Exporting")).toBeVisible();
+      expect(await foot().findByText("Exporting")).toBeVisible();
       expect(server.exportRequests[1]).toEqual({ path: other, formats: [MP3] });
       await finish({ paths: ["episode.wav"] });
       expect(await screen.findByText("Exported")).toBeVisible();

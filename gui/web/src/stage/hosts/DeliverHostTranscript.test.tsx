@@ -22,6 +22,10 @@ import { clearRegisteredCommands, execute } from "../../commands/execute";
 import { registerDawCommands } from "../../commands/register";
 import type { BounceRequest } from "../../edit/exportRange";
 import { FeaturesContext } from "../../extensions/FeaturesContext";
+import {
+  seedDeliverView,
+  TRANSCRIPT_OPEN,
+} from "../../stages/deliver/deliverWideFixture";
 import { useDawStore } from "../../state/dawStore";
 import { first } from "../../test/at";
 import {
@@ -102,6 +106,7 @@ beforeEach(() => {
     folder: null,
     lastExportedAt: null,
   });
+  seedDeliverView();
 });
 
 afterEach(() => {
@@ -111,6 +116,7 @@ afterEach(() => {
 describe("Transcript on the Deliver stage", () => {
   it("previews the edited transcript and the palette command focuses Export", async () => {
     asHost(true);
+    seedDeliverView("episode", TRANSCRIPT_OPEN);
     render(<Host />);
     expect(await screen.findByText("Hello there.")).toBeVisible();
     act(() => {
@@ -124,8 +130,28 @@ describe("Transcript on the Deliver stage", () => {
     expect(useDawStore.getState().chrome.transcriptRequested).toBe(false);
   });
 
+  it("opens Episode file and its Transcript row for the palette command from another output", async () => {
+    asHost(true);
+    seedDeliverView("chapters");
+    render(<Host />);
+    await screen.findByRole("button", { name: /Add at playhead/ });
+    act(() => {
+      void execute("export.transcript", {}, { skipWhen: true });
+    });
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Export 2 files" }),
+      ).toHaveFocus(),
+    );
+    expect(useDawStore.getState().deliverView).toMatchObject({
+      open: "episode",
+      expanded: { transcript: true },
+    });
+  });
+
   it("sends a project without a transcript to Prepare", async () => {
     asHost(false);
+    seedDeliverView("episode", TRANSCRIPT_OPEN);
     render(<Host />);
     expect(await screen.findByText("Transcribe first")).toBeVisible();
     expect(api.exportTranscript).not.toHaveBeenCalled();
@@ -133,6 +159,7 @@ describe("Transcript on the Deliver stage", () => {
 
   it("clears a pending request when Deliver unmounts", async () => {
     asHost(true);
+    seedDeliverView("episode", TRANSCRIPT_OPEN);
     const view = render(<Host />);
     await screen.findByText("Hello there.");
     act(() => useDawStore.getState().setTranscriptRequested(true));
@@ -149,6 +176,7 @@ describe("Transcript on the Deliver stage", () => {
     });
     vi.mocked(api.exportTranscript).mockReturnValueOnce(preview);
     asHost(true);
+    seedDeliverView("episode", TRANSCRIPT_OPEN);
     render(<Host />);
     const note = await screen.findByText(
       "Available captions and transcript are included with every audio export. Choose more files in Transcript below.",
@@ -166,6 +194,7 @@ describe("Transcript on the Deliver stage", () => {
 
   it("keeps the qualified note and Prepare action when nothing is transcribed", async () => {
     asHost(false);
+    seedDeliverView("episode", TRANSCRIPT_OPEN);
     render(<Host />);
     await screen.findByText("Transcribe first");
     expect(
@@ -188,6 +217,7 @@ describe("Transcript on the Deliver stage", () => {
 
   it("lists the exported transcript files again when an audio export finishes", async () => {
     asHost(true);
+    seedDeliverView("episode", TRANSCRIPT_OPEN);
     render(<Host />);
     await screen.findByText("Hello there.");
     await waitFor(() => expect(api.listExportedFiles).toHaveBeenCalledTimes(1));
@@ -201,6 +231,7 @@ describe("Transcript on the Deliver stage", () => {
 
   it("blocks Transcript Export while an audio export runs", async () => {
     asHost(true);
+    seedDeliverView("episode", TRANSCRIPT_OPEN);
     render(<Host />);
     await screen.findByText("Hello there.");
     await userEvent.click(
@@ -216,6 +247,7 @@ describe("Transcript on the Deliver stage", () => {
   it("blocks Transcript Export while a bounce runs and leaves its files alone when it finishes", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     asHost(true);
+    seedDeliverView("episode", TRANSCRIPT_OPEN);
     render(<Host />);
     await screen.findByText("Hello there.");
     await waitFor(() => expect(api.listExportedFiles).toHaveBeenCalledTimes(1));

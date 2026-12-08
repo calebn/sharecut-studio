@@ -87,6 +87,7 @@ const meta: Meta<typeof RailDemo> = {
 export default meta;
 type Story = StoryObj<typeof RailDemo>;
 
+// Chromium puts a space before the row's visually hidden comma in its name.
 export const Rows: Story = {
   play: async ({ canvasElement }) => {
     const nav = within(canvasElement).getByRole("navigation", {
@@ -94,7 +95,7 @@ export const Rows: Story = {
     });
     await expect(within(nav).getAllByRole("listitem")).toHaveLength(5);
     await expect(
-      within(nav).getByRole("button", { name: /^Listen link,/ }),
+      within(nav).getByRole("button", { name: /^Listen link ?,/ }),
     ).toHaveAccessibleDescription(", suggested next");
   },
 };
@@ -103,7 +104,7 @@ export const Selected: Story = {
   args: { initial: "chapters" },
   play: async ({ canvasElement }) => {
     const row = within(canvasElement).getByRole("button", {
-      name: /^Chapters,/,
+      name: /^Chapters ?,/,
     });
     await expect(row).toHaveAttribute("aria-current", "true");
     await expect(row).toHaveAttribute("tabindex", "0");
@@ -117,17 +118,17 @@ export const Keyboard: Story = {
   args: { initial: "episode" },
   play: async ({ canvasElement }) => {
     const view = within(canvasElement);
-    view.getByRole("button", { name: /^Episode file,/ }).focus();
+    view.getByRole("button", { name: /^Episode file ?,/ }).focus();
     await userEvent.keyboard("{End}");
-    await expect(view.getByRole("button", { name: /^Clips,/ })).toHaveFocus();
+    await expect(view.getByRole("button", { name: /^Clips ?,/ })).toHaveFocus();
     await userEvent.keyboard("{ArrowUp}");
-    const feed = view.getByRole("button", { name: /^Show notes and feed,/ });
+    const feed = view.getByRole("button", { name: /^Show notes and feed ?,/ });
     await expect(feed).toHaveFocus();
     await userEvent.keyboard("{Enter}");
     await expect(feed).toHaveAttribute("aria-current", "true");
     await userEvent.keyboard("{Home}");
     await expect(
-      view.getByRole("button", { name: /^Episode file,/ }),
+      view.getByRole("button", { name: /^Episode file ?,/ }),
     ).toHaveFocus();
   },
 };

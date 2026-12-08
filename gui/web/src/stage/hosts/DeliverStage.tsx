@@ -24,6 +24,7 @@ import {
   exportBlocker,
   exportRequest,
 } from "../../stages/deliver/deliverLogic";
+import { listenFactsOf } from "../../stages/deliver/outputFacts";
 import { useDawStore } from "../../state/dawStore";
 import { StatusRow } from "../../system/StatusRow";
 import { lowConfidenceStops } from "../../transcript/lowConfidence";
@@ -68,7 +69,7 @@ import {
   sameChapters,
   sameClips,
 } from "./deliverModel";
-import { shareOptionsOf } from "./deliverShare";
+import { listenVerbOf, shareOptionsOf } from "./deliverShare";
 import { useExportFlow } from "./exportFlowContext";
 import { openFeedSource } from "./feedSource";
 import { HostBody } from "./HostBody";
@@ -186,6 +187,7 @@ function DeliverStageAdapter({ loadFailure }: DeliverStageProps) {
     offline.settling;
 
   const wantedSettings = useRef<number | null>(null);
+  const requestedElsewhere = useRef(exportRequested);
   useEffect(() => {
     wantedSettings.current = reloadExportSettings();
   }, [reloadExportSettings]);
@@ -261,6 +263,11 @@ function DeliverStageAdapter({ loadFailure }: DeliverStageProps) {
       files.currentLoad === "loading"
     )
       return;
+    const { deliverView, setDeliverView } = useDawStore.getState();
+    setDeliverView({
+      open: "episode",
+      expanded: { ...deliverView.expanded, transcript: true },
+    });
     setTranscriptRequested(false);
     setFocusTranscript(true);
   }, [
@@ -345,6 +352,11 @@ function DeliverStageAdapter({ loadFailure }: DeliverStageProps) {
     )
       return;
     setExportRequested(false);
+    if (requestedElsewhere.current) {
+      const { deliverView, setDeliverView } = useDawStore.getState();
+      setDeliverView({ open: "episode", rowFocus: deliverView.rowFocus + 1 });
+    }
+    requestedElsewhere.current = false;
     guardedStart(chosenFormats, currentRequest(exportFlow.loudness));
   }, [
     exportRequested,
@@ -611,7 +623,9 @@ function DeliverStageAdapter({ loadFailure }: DeliverStageProps) {
           getPlayheadSec={() => useDawStore.getState().playheadSec}
           words={clipWords}
           peaks={peaks}
-          layout={shell === "phone" ? "phone" : "desktop"}
+          layout={shell === "phone" ? "phone" : "wide"}
+          listenFacts={shareOffered ? listenFactsOf(shareOptions) : null}
+          onOutputVerb={listenVerbOf(shareOptions, shareFlow.reload)}
           showLink={shareOffered}
           showPlayer={false}
           onClipRestore={onClipRestore}
@@ -640,7 +654,7 @@ function DeliverStageAdapter({ loadFailure }: DeliverStageProps) {
 /**
  * The Deliver stage host: the Deliver stage on the open project, with chapter
  * and clip edits written back to the document, and the export run by the
- * flows in `DawApp`. The Listen link row sits in the right column; the header
- * Invite opens the sheet with every link. Host only.
+ * flows in `DawApp`. The Listen link row is one output of the rail; the
+ * header Invite opens the sheet with every link. Host only.
  */
 export const DeliverStage = memo(DeliverStageAdapter);

@@ -14,6 +14,7 @@ import {
   transcriptGrantOf,
 } from "../../document/shownTranscript";
 import { useTranscriptDetail } from "../../document/useTranscriptDetail";
+import { seedDeliverView } from "../../stages/deliver/deliverWideFixture";
 import { useDawStore } from "../../state/dawStore";
 import { deferred } from "../../test/deferred";
 import { fakeExportServer } from "../../test/fakeExportServer";
@@ -88,6 +89,7 @@ beforeEach(() => {
   useDawStore.getState().hydrate(path, project(false));
   useDawStore.setState({ stage: "deliver", guestMode: null });
   resetDocumentAuthority(path);
+  seedDeliverView();
 });
 afterEach(() => resetDocumentAuthority());
 

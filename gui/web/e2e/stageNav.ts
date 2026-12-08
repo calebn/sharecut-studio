@@ -307,8 +307,66 @@ export function deliverPage(page: Page): Locator {
   return page.getByRole("region", { name: "Deliver" });
 }
 
+/**
+ * The rail's row control for one Deliver output, named "title, state line".
+ * Chromium puts a space before the visually hidden comma.
+ */
+export function deliverRow(page: Page, title: string): Locator {
+  return page
+    .getByRole("navigation", { name: "Deliver outputs" })
+    .getByRole("button", { name: new RegExp(`^${title} ?,`) });
+}
+
+/** Opens one Deliver output from the rail. A phone shows every section already. */
+export async function openDeliverOutput(
+  page: Page,
+  title: string,
+): Promise<void> {
+  if (await isPhoneShell(page)) return;
+  const row = deliverRow(page, title);
+  await row.click();
+  await expect(row).toHaveAttribute("aria-current", "true");
+}
+
+/**
+ * Opens the rail's Readiness list as a person does. An open list closes
+ * first: one opened only because a check needs you closes when it clears.
+ */
+export async function showReadiness(page: Page): Promise<void> {
+  if (await isPhoneShell(page)) return;
+  const toggle = deliverPage(page).locator(".dv-readiness-toggle");
+  if ((await toggle.getAttribute("aria-expanded")) === "true")
+    await toggle.click();
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+}
+
+/** Expands a row of the Episode file bench: Transcript or Editable DAW session. */
+export async function expandEpisodeRow(
+  page: Page,
+  title: "Transcript" | "Editable DAW session",
+): Promise<void> {
+  if (await isPhoneShell(page)) return;
+  await openDeliverOutput(page, "Episode file");
+  const toggle = page
+    .getByRole("region", { name: "Output" })
+    .locator("button[aria-expanded]")
+    .filter({ hasText: title })
+    .first();
+  if ((await toggle.getAttribute("aria-expanded")) !== "true")
+    await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+}
+
+/** The open output's bench in the wide layout, or the whole phone page. */
+export function deliverBench(page: Page): Locator {
+  return page.locator(".dv-bench, .dv-page");
+}
+
+/** Presses the one Export, in the rail foot, with Episode file's bench open to show the job. */
 export async function startExport(page: Page): Promise<void> {
   await goToStage(page, "deliver");
+  await openDeliverOutput(page, "Episode file");
   await page.getByRole("button", { name: "Export", exact: true }).click();
 }
 

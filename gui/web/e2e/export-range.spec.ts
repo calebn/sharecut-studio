@@ -8,6 +8,7 @@ import { setRootFontSize } from "./rootFontSize";
 import { withShareableProject } from "./shareableProject";
 import {
   goToStage,
+  openDeliverOutput,
   openProject,
   openToolsIfFolded,
   selectRangeSec,
@@ -44,6 +45,7 @@ test("Export on a range writes a WAV in place and the toast offers Download", as
     await expect.poll(() => bouncedWavs(projectPath)).toHaveLength(1);
 
     await goToStage(page, "deliver");
+    await openDeliverOutput(page, "Episode file");
     const group = page
       .getByRole("heading", { name: "Exports of a selection" })
       .locator("..");

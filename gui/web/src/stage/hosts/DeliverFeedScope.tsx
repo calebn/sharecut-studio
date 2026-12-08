@@ -32,6 +32,7 @@ export function DeliverFeedScope({
     <DeliverStageBody
       key={bodyKey}
       {...body}
+      projectPath={projectPath}
       feed={projectPath ? { data, access: "host", ...bench } : undefined}
     />
   );

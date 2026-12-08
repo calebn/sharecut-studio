@@ -14,6 +14,11 @@ import { clearRegisteredCommands } from "../../commands/execute";
 import { registerDawCommands } from "../../commands/register";
 import { FeaturesContext } from "../../extensions/FeaturesContext";
 import { FEATURE_SHARE_UI_MENU } from "../../extensions/features";
+import {
+  bench,
+  seedDeliverView,
+  showOutput,
+} from "../../stages/deliver/deliverWideFixture";
 import { useDawStore } from "../../state/dawStore";
 import { at, first } from "../../test/at";
 import { deferred } from "../../test/deferred";
@@ -137,6 +142,7 @@ beforeEach(() => {
     .getState()
     .hydrate(PATH, minimalProject({ tracks: [sampleTrack()] }));
   useDawStore.setState({ stage: "deliver", guestMode: null });
+  seedDeliverView();
 });
 
 afterEach(() => {
@@ -192,7 +198,7 @@ describe("host export settings evidence", () => {
   it("marks a successful receipt out of date when the correlated host basis changes", async () => {
     await exportPodcast();
 
-    expect(await screen.findByText("Export is out of date")).toBeVisible();
+    expect(await bench().findByText("Export is out of date")).toBeVisible();
     expect(
       await screen.findByText("Exported 2 Podcast audio files."),
     ).toBeVisible();
@@ -207,7 +213,9 @@ describe("host export settings evidence", () => {
     expect(
       await screen.findByText("Exported 2 Podcast audio files."),
     ).toBeVisible();
-    expect(screen.queryByText("Export is out of date")).not.toBeInTheDocument();
+    expect(
+      bench().queryByText("Export is out of date"),
+    ).not.toBeInTheDocument();
     expect(
       screen.queryByText("Current export settings could not be checked."),
     ).not.toBeInTheDocument();
@@ -215,11 +223,19 @@ describe("host export settings evidence", () => {
   });
 });
 
+/** Whether the Listen link bench outlines Copy, as it does after a current export. */
+function listenHighlighted() {
+  showOutput("listen");
+  const lit = document.querySelector("[data-highlight]") !== null;
+  showOutput("episode");
+  return lit;
+}
+
 it("keeps explicitly added FLAC on a property-order-only catalog revisit", async () => {
   const applied = { ...SETTINGS_A, target: null };
   settingsResponse = applied;
   server.configAnswer = { status: 503, body: { detail: "offline" } };
-  const { container } = render(<Host />);
+  render(<Host />);
   await screen.findByText(/Export settings did not load: offline/);
   await userEvent.click(screen.getByRole("button", { name: "Export" }));
   await waitFor(() => expect(server.watchers()).toBe(1));
@@ -230,9 +246,7 @@ it("keeps explicitly added FLAC on a property-order-only catalog revisit", async
       result: { paths: ["/tmp/ep/export/ep.mp3"], applied_settings: applied },
     }),
   );
-  await waitFor(() =>
-    expect(container.querySelector("[data-highlight]")).toBeInTheDocument(),
-  );
+  await waitFor(() => expect(listenHighlighted()).toBe(true));
   expect(server.exportRequests).toEqual([{ path: PATH, formats: null }]);
 
   const revisit = () => {
@@ -241,15 +255,13 @@ it("keeps explicitly added FLAC on a property-order-only catalog revisit", async
   };
   server.configAnswer = null;
   revisit();
-  await waitFor(() =>
-    expect(container.querySelector("[data-highlight]")).toBeInTheDocument(),
-  );
+  await waitFor(() => expect(listenHighlighted()).toBe(true));
   expect(screen.getByRole("button", { name: /^MP3/ })).toHaveAttribute(
     "aria-pressed",
     "true",
   );
   await userEvent.click(screen.getByRole("button", { name: /^FLAC/ }));
-  expect(await screen.findByText("Export is out of date")).toBeVisible();
+  expect(await bench().findByText("Export is out of date")).toBeVisible();
 
   server.config = {
     config: {
@@ -267,10 +279,8 @@ it("keeps explicitly added FLAC on a property-order-only catalog revisit", async
   expect
     .soft(screen.getByRole("button", { name: /^FLAC/ }))
     .toHaveAttribute("aria-pressed", "true");
-  expect.soft(screen.queryByText("Export is out of date")).toBeVisible();
-  expect
-    .soft(container.querySelector("[data-highlight]"))
-    .not.toBeInTheDocument();
+  expect.soft(bench().queryByText("Export is out of date")).toBeVisible();
+  expect.soft(listenHighlighted()).toBe(false);
   expect(server.settingsRequests.map(({ body }) => body)).toEqual([
     { path: PATH, formats: null },
     { path: PATH, formats: null },
@@ -293,7 +303,7 @@ it("ignores a pending settings reply after leaving and revisiting the same recei
       ticket: "mp3-ticket",
     },
   ];
-  const { container } = render(<Host />);
+  render(<Host />);
   const button = await screen.findByRole("button", { name: "Export" });
   await waitFor(() => expect(button).toBeEnabled());
   await userEvent.click(button);
@@ -310,7 +320,7 @@ it("ignores a pending settings reply after leaving and revisiting the same recei
     }),
   );
   expect(server.settingsRequests.map(({ body }) => body)).toEqual([request]);
-  expect(container.querySelector("[data-highlight]")).not.toBeInTheDocument();
+  expect(listenHighlighted()).toBe(false);
   const expectDetails = async () => {
     expect(screen.getByText("Exported 1 file to export/")).toBeVisible();
     expect(
@@ -349,7 +359,7 @@ it("ignores a pending settings reply after leaving and revisiting the same recei
   expect(
     screen.getByText("Current export settings could not be checked."),
   ).toBeVisible();
-  expect(container.querySelector("[data-highlight]")).not.toBeInTheDocument();
+  expect(listenHighlighted()).toBe(false);
   await expectDetails();
   expect(useDawStore.getState().statusAnnouncementSeq).toBe(announcement);
   expect(server.exportRequests).toEqual([request]);
@@ -379,7 +389,7 @@ describe("successful files with uncertain settings", () => {
   it("labels cached mastering settings as a preview when the producer used newer defaults", async () => {
     const applied = { ...SETTINGS_B, target: null };
     settingsResponse = applied;
-    const { container } = render(<Host />);
+    render(<Host />);
     const button = await screen.findByRole("button", { name: "Export" });
     await waitFor(() => expect(button).toBeEnabled());
     await userEvent.click(button);
@@ -404,7 +414,7 @@ describe("successful files with uncertain settings", () => {
     expect(server.settingsRequests.map(({ body }) => body)).toEqual([
       { path: PATH, formats: [MP3] },
     ]);
-    expect(container.querySelector("[data-highlight]")).toBeInTheDocument();
+    expect(listenHighlighted()).toBe(true);
 
     const announcement = useDawStore.getState().statusAnnouncementSeq;
     const config = deferred();
@@ -415,14 +425,14 @@ describe("successful files with uncertain settings", () => {
     expect(
       await screen.findByText("Current export settings could not be checked."),
     ).toBeVisible();
-    expect(container.querySelector("[data-highlight]")).not.toBeInTheDocument();
+    expect(listenHighlighted()).toBe(false);
     expect(screen.getByText("Exported 1 file to export/")).toBeVisible();
     expect(server.settingsRequests).toHaveLength(1);
 
     server.holdConfig = null;
     await act(async () => config.resolve());
     expect(server.settingsRequests).toHaveLength(2);
-    expect(container.querySelector("[data-highlight]")).toBeInTheDocument();
+    expect(listenHighlighted()).toBe(true);
     expect(useDawStore.getState().statusAnnouncementSeq).toBe(announcement);
     expect(server.exportRequests).toEqual([{ path: PATH, formats: [MP3] }]);
   });

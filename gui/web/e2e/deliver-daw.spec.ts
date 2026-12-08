@@ -7,7 +7,12 @@ import { expectSurfaceAxeClean } from "./axe";
 import { registerE2eCleanupWorkspace } from "./cleanupManifest";
 import { e2eProjectPath, repoRoot } from "./env";
 import { withShareableProject } from "./shareableProject";
-import { goToStage, openProject, openProjectDialog } from "./stageNav";
+import {
+  expandEpisodeRow,
+  goToStage,
+  openProject,
+  openProjectDialog,
+} from "./stageNav";
 
 const python = process.env.CI
   ? "python"
@@ -46,6 +51,7 @@ for (const viewport of [
       async (projectPath) => {
         await openProject(page, projectPath);
         await goToStage(page, "deliver");
+        await expandEpisodeRow(page, "Editable DAW session");
         const saved = fs.readFileSync(projectPath);
         const section = page.getByRole("region", {
           name: "Editable DAW session",

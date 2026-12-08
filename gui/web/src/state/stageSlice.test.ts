@@ -456,6 +456,7 @@ describe("stageSlice", () => {
       expanded: { transcript: true, daw: false },
       readinessOpen: false,
       benchFocus: 2,
+      rowFocus: 0,
     };
     st().openStage("deliver");
     st().openStage("edit");
@@ -470,6 +471,7 @@ describe("stageSlice", () => {
       expanded: { transcript: false, daw: false },
       readinessOpen: null,
       benchFocus: 0,
+      rowFocus: 0,
     });
     expect(Object.keys(localStorage)).not.toContainEqual(
       expect.stringContaining("deliverOutput"),

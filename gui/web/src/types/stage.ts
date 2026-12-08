@@ -56,4 +56,6 @@ export type DeliverView = {
   readinessOpen: boolean | null;
   /** Bumped to ask the wide layout to focus the bench heading. */
   benchFocus: number;
+  /** Bumped to ask the wide layout to focus the open output's row. */
+  rowFocus: number;
 };

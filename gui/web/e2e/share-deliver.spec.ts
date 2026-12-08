@@ -8,6 +8,7 @@ import { createReviewShare } from "./shareNavigation";
 import {
   deliverPage,
   goToStage,
+  openDeliverOutput,
   openProject,
   openProjectDialog,
 } from "./stageNav";
@@ -39,6 +40,7 @@ async function openInvite(
 async function openListen(page: Page, projectPath: string): Promise<Locator> {
   await openProject(page, projectPath);
   await goToStage(page, "deliver");
+  await openDeliverOutput(page, "Listen link");
   const region = deliverPage(page).getByRole("region", {
     name: "Listen link",
   });
@@ -507,7 +509,7 @@ test.describe("Listen link on Deliver", () => {
     });
   });
 
-  test("Export is the only primary button, and the Listen link sits in the right column", async ({
+  test("Export is the only primary button, and the Listen link has its own bench", async ({
     page,
   }) => {
     await withShareableProject(async (projectPath) => {

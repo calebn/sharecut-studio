@@ -40,6 +40,10 @@ import {
 } from "../../extensions/features";
 import { FeedbackToast } from "../../feedback/FeedbackToast";
 import { useRecordHostStore } from "../../record/hostStore";
+import {
+  seedDeliverView,
+  showOutput,
+} from "../../stages/deliver/deliverWideFixture";
 import { ONLINE_SHARING_GUIDE_URL } from "../../stages/deliver/tunnelStatusCopy";
 import { useDawStore } from "../../state/dawStore";
 import { expectNoA11yViolations } from "../../test/a11y";
@@ -178,6 +182,7 @@ beforeEach(() => {
     composer: { ...useDawStore.getState().composer, surface: "none" },
   });
   asHost();
+  seedDeliverView();
 });
 
 afterEach(() => {
@@ -186,6 +191,7 @@ afterEach(() => {
 
 describe("Listen link on the Deliver stage", () => {
   it("shows a ready row with no Share section, no Create button and nothing else about sharing", async () => {
+    seedDeliverView("listen");
     const { container } = render(<Host />);
     expect(screen.getByRole("heading", { name: "Listen link" })).toBeVisible();
     expect(screen.queryByRole("heading", { name: "Share" })).toBeNull();
@@ -201,6 +207,7 @@ describe("Listen link on the Deliver stage", () => {
   });
 
   it("makes a Viewer link frozen on the version current when first copied on first Copy, and copies it", async () => {
+    seedDeliverView("listen");
     const writeText = installClipboard();
     render(<Host />);
     const copy = listen().getByRole("button", { name: "Copy listen link" });
@@ -228,6 +235,7 @@ describe("Listen link on the Deliver stage", () => {
   });
 
   it("adds the not-set-up note under the row, read once by a polite region, and keeps the created-and-copied line", async () => {
+    seedDeliverView("listen");
     server.shareWarnings = [{ code: "online_sharing_not_set_up" }];
     installClipboard();
     render(<Host />);
@@ -249,6 +257,7 @@ describe("Listen link on the Deliver stage", () => {
   });
 
   it("leaves the note to the Invite sheet while it is open, so it is read once", async () => {
+    seedDeliverView("listen");
     server.shareWarnings = [{ code: "online_sharing_not_set_up" }];
     installClipboard();
     render(<Host />);
@@ -270,6 +279,7 @@ describe("Listen link on the Deliver stage", () => {
   });
 
   it("shows no note under the row when the link has no warning", async () => {
+    seedDeliverView("listen");
     installClipboard();
     const { container } = render(<Host />);
     const copy = listen().getByRole("button", { name: "Copy listen link" });
@@ -284,6 +294,7 @@ describe("Listen link on the Deliver stage", () => {
   });
 
   it("shows no storage note under a Listen link the server warns about", async () => {
+    seedDeliverView("listen");
     server.shareWarnings = [{ code: "object_store_cors" }];
     installClipboard();
     const { container } = render(<Host />);
@@ -299,6 +310,7 @@ describe("Listen link on the Deliver stage", () => {
   });
 
   it("copies the link that exists instead of making another", async () => {
+    seedDeliverView("listen");
     server.shares = [
       hostShareRow({
         token: "listen-1",
@@ -321,7 +333,31 @@ describe("Listen link on the Deliver stage", () => {
     ).toHaveAttribute("aria-pressed", "true");
   });
 
+  it("copies the link that exists from the rail's Copy link, with Episode file open", async () => {
+    server.shares = [
+      hostShareRow({
+        token: "listen-1",
+        url: "http://127.0.0.1:8765/r/listen-1",
+        docs_role: "viewer",
+        follow_latest: false,
+        review_version_label: "Rough cut",
+      }),
+    ];
+    const writeText = installClipboard();
+    render(<Host />);
+    const verb = await screen.findByRole("button", {
+      name: "Copy link to the episode",
+    });
+    await waitFor(() => expect(verb).toBeEnabled());
+    await userEvent.click(verb);
+    expect(writeText).toHaveBeenCalledWith("http://127.0.0.1:8765/r/listen-1");
+    expect(server.shareRequests).toEqual([]);
+    expect(verb).toHaveFocus();
+    expect(useDawStore.getState().deliverView.open).toBe("episode");
+  });
+
   it("waits for the list before it can make a link, so it never makes a second", async () => {
+    seedDeliverView("listen");
     render(<Host />);
     const copy = listen().getByRole("button", { name: "Copy listen link" });
     expect(copy).toBeDisabled();
@@ -329,6 +365,7 @@ describe("Listen link on the Deliver stage", () => {
   });
 
   it("stops the listen link at once and offers Undo, with no confirm first", async () => {
+    seedDeliverView("listen");
     stubVisibleToast();
     server.shares = [
       hostShareRow({
@@ -362,6 +399,7 @@ describe("Listen link on the Deliver stage", () => {
   });
 
   it("offers Refresh mix as the row itself when the mix is stale, then makes the link once it is back", async () => {
+    seedDeliverView("listen");
     server.shareAnswer = { status: 409, code: "stale_mix", body: "stale" };
     render(<Host />);
     const copy = listen().getByRole("button", { name: "Copy listen link" });
@@ -400,6 +438,7 @@ describe("Listen link on the Deliver stage", () => {
   });
 
   it("lists again each time Deliver is shown, and for a reopened project", async () => {
+    seedDeliverView("listen");
     render(<Host />);
     await waitFor(() => expect(server.shareListRequests).toBe(1));
     act(() => useDawStore.setState({ stage: "edit" }));
@@ -425,6 +464,7 @@ describe("Listen link on the Deliver stage", () => {
       }),
     ];
     act(() => asHost(OTHER));
+    showOutput("listen");
     expect(
       await screen.findByTitle("http://127.0.0.1:8765/r/other-project-link"),
     ).toBeVisible();
@@ -1088,6 +1128,7 @@ describe("online sharing", () => {
   });
 
   it("marks a link only this network reaches with a slashed globe and a popover, and a public one with a filled globe", async () => {
+    seedDeliverView("listen");
     server.shares = [
       hostShareRow({
         token: "listen-1",
@@ -1104,7 +1145,7 @@ describe("online sharing", () => {
     await userEvent.click(glyph);
     expect(glyph).toHaveAttribute("aria-expanded", "true");
     expect(
-      screen.getByText(/Only people on this network can open it/),
+      listen().getByText(/Only people on this network can open it/),
     ).toBeVisible();
     await userEvent.keyboard("{Escape}");
     expect(glyph).toHaveAttribute("aria-expanded", "false");
