@@ -502,7 +502,10 @@ The app toast (`feedback/FeedbackToast`) has one message, optional guarded Undo
 scrolling body as the fields. The pinned header stays outside that scroller.
 The compact half and full detents keep the same outer height with or without
 feedback. Dismiss removes the card without changing the detent height or lane
-room.
+room. In a compact toast (region 14 rem or
+narrower) the message and Dismiss stay inside a 25svh cap: the message keeps at
+least one line and Dismiss is at least 44 px, growing toward the touch minimum
+only as far as the cap allows.
 
 On the phone, floating feedback clears the visible Edit dock and the full
 **Inspect** target above it. When the Inspector takes over the Edit actions,
