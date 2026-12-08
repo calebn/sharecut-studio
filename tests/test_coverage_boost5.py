@@ -575,10 +575,9 @@ def test_review_cli_error_paths(minimal_project):
 def test_cli_context_progress_reset():
     from podcast_mcp.cli import context as ctx
 
-    ctx.reset_progress()
     assert ctx.get_progress() is not None
-    ctx.configure(progress=False)
-    ctx.reset_progress()
+    with ctx.cli_session(progress=False) as session:
+        assert ctx.get_progress() is session
     assert ctx.get_progress() is not None
 
 

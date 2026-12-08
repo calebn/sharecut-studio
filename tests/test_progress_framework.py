@@ -37,20 +37,17 @@ from podcast_mcp.util.tool_refusal import guest_failure_detail
 
 @pytest.fixture(autouse=True)
 def _clean_progress_state():
-    from podcast_mcp.cli import context as cli_context
     from podcast_mcp.util import progress as progress_mod
 
     clear_wrapped_ids()
     clear_compliance_log()
     progress_mod.clear_progress_sinks()
-    cli_context.reset_progress()
     task_mod._reporter_var.set(None)
     compliance_mod.compliance_var.set(None)
     yield
     clear_wrapped_ids()
     clear_compliance_log()
     progress_mod.clear_progress_sinks()
-    cli_context.reset_progress()
     task_mod._reporter_var.set(None)
     compliance_mod.compliance_var.set(None)
 
@@ -712,22 +709,19 @@ def test_json_progress_contract_omits_unknown_total(capsys):
 
 
 def test_json_progress_never_leaks_to_stdout(capsys):
-    from podcast_mcp.cli.context import configure, reset_progress
+    from podcast_mcp.cli.context import cli_session
     from podcast_mcp.util.progress import progress_task
 
-    configure(progress=True, json_progress=True)
-    try:
+    with cli_session(progress=True, json_progress=True):
         with progress_task("op", "Op", total=2) as p:
             p.set_phase("a", "Phase A")
             p.advance(1, message="one")
-        out = capsys.readouterr()
-        assert out.out == ""
-        events = [json.loads(line) for line in out.err.splitlines() if line.strip()]
-        assert events
-        assert all("kind" in e and "task_id" in e and "elapsed_sec" in e for e in events)
-        assert any(e.get("message") == "Phase A" or e.get("phase") == "a" for e in events)
-    finally:
-        reset_progress()
+    out = capsys.readouterr()
+    assert out.out == ""
+    events = [json.loads(line) for line in out.err.splitlines() if line.strip()]
+    assert events
+    assert all("kind" in e and "task_id" in e and "elapsed_sec" in e for e in events)
+    assert any(e.get("message") == "Phase A" or e.get("phase") == "a" for e in events)
 
 
 def test_cli_json_progress_reporter_does_not_outlive_invocation():
@@ -815,18 +809,36 @@ def test_raise_if_cancel_requested():
         raise_if_cancel_requested(lambda: True, "Bounce cancelled")
 
 
-def test_configure_in_a_copied_context_replaces_a_binding_left_in_the_main_one():
+def test_a_copied_context_session_leaves_the_parent_session_bound_and_open(monkeypatch):
     import contextvars
 
     from podcast_mcp.cli import context as cli_context
 
-    cli_context.configure(progress=False)
-    stale = cli_context.get_progress()
+    closed: list[object] = []
 
-    def run_in_copy():
-        cli_context.configure(progress=False)
-        return cli_context.get_progress(), current_progress()
+    class Closable(NullProgress):
+        def close(self) -> None:
+            closed.append(self)
 
-    fresh, bound = contextvars.copy_context().run(run_in_copy)
-    assert fresh is not stale
-    assert bound is fresh
+    def make(**_kwargs):
+        return Closable()
+
+    monkeypatch.setattr(cli_context, "make_progress_reporter", make)
+    outer = RecordingProgress()
+
+    with bind_progress(outer):
+        with cli_context.cli_session(progress=False) as a:
+
+            def run_in_copy():
+                with cli_context.cli_session(progress=False) as b:
+                    return b, cli_context.get_progress(), current_progress()
+
+            b, got, bound = contextvars.copy_context().run(run_in_copy)
+            assert b is not a
+            assert got is b
+            assert bound is b
+            assert closed == [b]
+            assert current_progress() is a
+            assert cli_context.get_progress() is a
+        assert current_progress() is outer
+        assert closed == [b, a]

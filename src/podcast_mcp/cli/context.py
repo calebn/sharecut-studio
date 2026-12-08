@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from contextlib import AbstractContextManager, suppress
+from collections.abc import Iterator
+from contextlib import contextmanager
 from contextvars import ContextVar
 
 from podcast_mcp.util.progress import (
@@ -15,34 +16,24 @@ from podcast_mcp.util.progress import (
 # its own thread (#1733), and one command's reporter must not replace another's.
 _reporter: ContextVar[ProgressReporter | None] = ContextVar("cli_reporter", default=None)
 _prompts_allowed: ContextVar[bool] = ContextVar("cli_prompts_allowed", default=True)
-_bind_cm: ContextVar[AbstractContextManager[object] | None] = ContextVar(
-    "cli_progress_binding", default=None
-)
 
 
-def _unbind_and_close() -> None:
-    binding = _bind_cm.get()
-    if binding is not None:
-        with suppress(ValueError):
-            binding.__exit__(None, None, None)
-        _bind_cm.set(None)
-    reporter = _reporter.get()
-    if reporter is not None and hasattr(reporter, "close"):
-        reporter.close()
-
-
-def configure(
+@contextmanager
+def cli_session(
     *, progress: bool | None = None, json_progress: bool = False, no_input: bool = False
-) -> None:
-    _prompts_allowed.set(not (no_input or json_progress))
+) -> Iterator[ProgressReporter]:
     enabled = default_progress_enabled() if progress is None else progress
-    _unbind_and_close()
     reporter = make_progress_reporter(enabled=enabled, json_mode=json_progress)
-    _reporter.set(reporter)
-    # Keep contextvar aligned with the CLI reporter.
-    binding = bind_progress(reporter)
-    binding.__enter__()
-    _bind_cm.set(binding)
+    prompts = _prompts_allowed.set(not (no_input or json_progress))
+    own = _reporter.set(reporter)
+    try:
+        with bind_progress(reporter):
+            yield reporter
+    finally:
+        _reporter.reset(own)
+        _prompts_allowed.reset(prompts)
+        if hasattr(reporter, "close"):
+            reporter.close()
 
 
 def prompts_allowed() -> bool:
@@ -52,14 +43,4 @@ def prompts_allowed() -> bool:
 
 def get_progress() -> ProgressReporter:
     reporter = _reporter.get()
-    if reporter is None:
-        configure()
-        reporter = _reporter.get()
-    assert reporter is not None
-    return reporter
-
-
-def reset_progress() -> None:
-    _unbind_and_close()
-    _reporter.set(NullProgress())
-    _prompts_allowed.set(True)
+    return NullProgress() if reporter is None else reporter
