@@ -9,7 +9,12 @@ import { FeedChecks } from "./FeedChecks";
 type Case = {
   name: string;
   chapters: { at: number; title: string }[];
-  findings: { severity: Finding["severity"]; message: string }[];
+  findings: {
+    severity: Finding["severity"];
+    platform: Finding["platform"];
+    message: string;
+    at: number;
+  }[];
 };
 
 const GOLDEN = JSON.parse(
@@ -25,7 +30,7 @@ function findingsOf(c: Case): Finding[] {
   return c.findings.map((f) => ({
     key: "item.chapters",
     severity: f.severity,
-    platform: f.severity === "info" ? "Apple" : null,
+    platform: f.platform,
     message: f.message,
     fix: null,
   }));
@@ -78,13 +83,59 @@ describe("FeedChecks chapter findings", () => {
     expect(screen.queryAllByRole("button", { hidden: true })).toHaveLength(0);
   });
 
-  it.each(WITH_FINDINGS)("$name prints the clock of a chapter", (c) => {
-    for (const finding of c.findings) {
-      const clock = /\d+(?::\d\d)+/.exec(finding.message)?.[0];
+  it.each(WITH_FINDINGS)("$name prints the clock of its group", (c) => {
+    for (const row of c.findings) {
+      const clock = /\d+(?::\d{2})+/.exec(row.message)?.[0];
       if (!clock) continue;
-      expect(c.chapters.map((chapter) => chapterClock(chapter.at))).toContain(
-        clock,
-      );
+      expect(clock).toBe(chapterClock(row.at));
     }
+  });
+
+  it("shows the fix button and no Edit chapters when the finding has a fix", () => {
+    const onOpenSource = vi.fn();
+    render(
+      <FeedChecks
+        findings={[
+          {
+            key: "item.chapters",
+            severity: "warn",
+            platform: null,
+            message: "A chapter at 5:12 has no title",
+            fix: { kind: "command", command: "export_episode" },
+          },
+        ]}
+        summary="1 to fix"
+        onFix={vi.fn()}
+        onOpenSource={onOpenSource}
+      />,
+    );
+    expect(
+      screen.getByRole("button", { name: /^Export episode/, hidden: true }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /^Edit chapters/, hidden: true }),
+    ).toBeNull();
+  });
+
+  it("offers no Edit chapters on a fix-less finding for another key", () => {
+    render(
+      <FeedChecks
+        findings={[
+          {
+            key: "item.title",
+            severity: "info",
+            platform: "Spotify",
+            message: "Spotify shows only the first 100 characters of a title.",
+            fix: null,
+          },
+        ]}
+        summary="All clear"
+        onFix={vi.fn()}
+        onOpenSource={vi.fn()}
+      />,
+    );
+    expect(
+      screen.queryByRole("button", { name: /^Edit chapters/, hidden: true }),
+    ).toBeNull();
   });
 });

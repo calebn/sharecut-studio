@@ -9,6 +9,8 @@ import type { FeedView, WriteRequest } from "../../types/feedView";
 import { FeedSection } from "./FeedSection";
 import {
   AGENT_PIN,
+  CHAPTER_ONE,
+  CHAPTER_ONLY,
   CHECKS,
   CHOOSE_SHOW,
   DRIFTED,
@@ -1141,5 +1143,87 @@ describe("what the feed file still needs", () => {
     act(() => reload({ ...current, findings: READY.findings }));
     expect(screen.queryByRole("button", { name: /^Write/ })).toBeNull();
     expect(announce).not.toHaveBeenCalled();
+  });
+});
+
+describe("chapter trouble leads the strip", () => {
+  const strip = () => {
+    const node = document.querySelector<HTMLElement>(".fd-strip");
+    if (!node) throw new Error("no strip");
+    return within(node);
+  };
+
+  it("counts both warnings and names the first one", () => {
+    setup(CHAPTER_ONLY);
+    expect(strip().getByText("2 things left")).toBeInTheDocument();
+    expect(
+      strip().getByText("A chapter at 5:12 has no title"),
+    ).toBeInTheDocument();
+  });
+
+  it("offers Edit chapters on the strip and opens the Chapters list once", async () => {
+    const { user, onOpenSource } = setup(CHAPTER_ONLY);
+    await user.click(strip().getByRole("button", { name: "Edit chapters" }));
+    expect(onOpenSource).toHaveBeenCalledTimes(1);
+    expect(onOpenSource).toHaveBeenCalledWith("chapters");
+  });
+
+  it("says 1 thing left for a single untitled chapter", () => {
+    setup(CHAPTER_ONE);
+    expect(strip().getByText("1 thing left")).toBeInTheDocument();
+  });
+
+  it("gives a viewer no button on the strip", () => {
+    setup(CHAPTER_ONLY, { access: "viewer" });
+    expect(strip().queryByRole("button")).toBeNull();
+  });
+
+  it("lets a blocker lead with its own fix", () => {
+    setup({
+      ...CHAPTER_ONLY,
+      findings: [
+        ...CHAPTER_ONLY.findings,
+        {
+          key: "item.enclosure.length",
+          severity: "blocker",
+          platform: "RSS",
+          message: "The feed needs an export to measure the file.",
+          fix: { kind: "command", command: "export_episode" },
+        },
+      ],
+    });
+    expect(
+      strip().getByText("The feed needs an export to measure the file."),
+    ).toBeInTheDocument();
+    expect(
+      strip().getByRole("button", { name: "Export episode" }),
+    ).toBeInTheDocument();
+    expect(strip().queryByRole("button", { name: "Edit chapters" })).toBeNull();
+  });
+
+  it("keys listing rows apart when two chapters share an exact time", () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const view: FeedView = {
+      ...READY,
+      sections: {
+        ...READY.sections,
+        chapters: {
+          value: [
+            { at: 600.1, title: "A" },
+            { at: 600.1, title: "B" },
+          ],
+          source: { kind: "derived", rule: "2 chapters" },
+        },
+      },
+    };
+    setup(view);
+    expect(screen.getByText("A")).toBeInTheDocument();
+    expect(screen.getByText("B")).toBeInTheDocument();
+    expect(screen.getAllByText("10:00")).toHaveLength(2);
+    const keyWarnings = error.mock.calls.filter((call) =>
+      /same key/.test(String(call[0])),
+    );
+    expect(keyWarnings).toHaveLength(0);
+    error.mockRestore();
   });
 });

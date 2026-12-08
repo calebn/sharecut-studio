@@ -34,6 +34,7 @@ import {
   type FeedAccess,
   FILE_LINE_STATE,
   feedBlockers,
+  findingSource,
   fixBlock,
   fixLabel,
   fixShownInPlace,
@@ -258,6 +259,7 @@ export function FeedSection({
   const tone = readinessTone(ready);
   const first = ready.kind === "ready" ? null : ready.first;
   const firstFix = first?.fix ?? null;
+  const firstSource = first ? findingSource(first) : null;
   const action = isFeedReadOnly(access)
     ? undefined
     : ready.kind === "check"
@@ -265,15 +267,20 @@ export function FeedSection({
         ready.first.key === KEY.notes
         ? { label: "Review", onAction: reviewNotes }
         : undefined
-      : firstFix &&
-          !fixBlock(access, firstFix) &&
-          !fixShownInPlace(firstFix, view)
-        ? {
-            label: fixLabel(firstFix),
-            onAction: () => runFix(firstFix),
-            disabledReason: blockOf(firstFix) ?? undefined,
-          }
-        : undefined;
+      : firstFix
+        ? !fixBlock(access, firstFix) && !fixShownInPlace(firstFix, view)
+          ? {
+              label: fixLabel(firstFix),
+              onAction: () => runFix(firstFix),
+              disabledReason: blockOf(firstFix) ?? undefined,
+            }
+          : undefined
+        : firstSource
+          ? {
+              label: "Edit chapters",
+              onAction: () => onOpenSource(firstSource),
+            }
+          : undefined;
   return (
     <DeliverSection
       title="Podcast listing"
