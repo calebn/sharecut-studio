@@ -257,15 +257,23 @@ def _readable_wav(path: Path) -> bool:
 
 
 def _cut_off_wav(path: Path) -> bool:
-    """Whether ``path`` is an empty ``.wav`` or a WAV whose header ends before its data."""
-    if path.suffix.lower() != ".wav":
-        return False
+    """Whether ``path`` ends before any audio: under 12 bytes (nothing decodes that), or a
+    RIFF/RF64 WAVE whose chunks run out before a complete ``data`` chunk header. Read from the
+    file's structure: ``wave`` raises EOFError or ``wave.Error`` depending on where it ends."""
     try:
-        with open_wav(path):
-            return False
-    except EOFError:
-        return True
-    except (OSError, wave.Error):
+        with path.open("rb") as fh:
+            head = fh.read(12)
+            if len(head) < 12:
+                return True
+            if head[:4] not in (b"RIFF", b"RF64") or head[8:12] != b"WAVE":
+                return False
+            while len(chunk := fh.read(8)) == 8:
+                if chunk[:4] == b"data":
+                    return False
+                size = int.from_bytes(chunk[4:8], "little")
+                fh.seek(size + (size & 1), 1)
+            return True
+    except OSError:
         return False
 
 
