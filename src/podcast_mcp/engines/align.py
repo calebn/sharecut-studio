@@ -39,6 +39,17 @@ PEAK_LOBE_SEC = 0.010
 # unrelated speech reach 0.14. The lab clips only fit 2 to 4 s windows, where the ranges
 # overlap: bleed scored 11.2 to 18.3 and one unrelated pair of 96 reached 11.9.
 ACOUSTIC_MIN_PEAK_Z = 10.0
+# The wide cross-speaker search clips each track at this many robust standard deviations
+# (from the median absolute sample) before correlating. Unclipped, one click or bump that
+# lands in both tracks carries the whole peak: unrelated real speech peaked at z 25 to 66 on
+# 30 to 90 s windows (scripts/benchmark_cross_speaker_offsets.py, #5589).
+ROBUST_CLIP_SIGMA = 2.0
+# A cross-speaker lag is used only when its clipped peak stands this far above the other
+# lags, over at least this much audio. Of 1,440 unrelated pairs of real speech correlated
+# over 45 to 90 s (+/-180 s search) none reached 9 (highest 8.8). Shorter windows have
+# heavier tails: 6 of 900 pairs reached it at 30 s (highest 13.2), 22 of 600 at 20 s.
+CROSS_SPEAKER_MIN_PEAK_Z = 9.0
+CROSS_SPEAKER_MIN_WINDOW_SEC = 45.0
 
 
 @dataclass
@@ -50,6 +61,8 @@ class AlignmentResult:
     # How far the peak stands above the other lags, in their standard deviations.
     # Chance peaks between unrelated speech reach 0.05 to 0.14 raw; this tells them apart.
     peak_z: float | None = None
+    # Seconds of audio the two windows had in common (the shorter one).
+    window_sec: float | None = None
 
 
 def lag_peak_z(corr: np.ndarray, peak_idx: int, center_idx: int, *, lobe: int, n: int) -> float:
@@ -432,6 +445,19 @@ def load_mono_window(
     return samples
 
 
+def _standardize(x: np.ndarray, clip_sigma: float | None) -> np.ndarray:
+    """Zero mean, unit spread; with ``clip_sigma``, samples past that many robust standard
+    deviations (median absolute sample / 0.6745) are clipped first, so a lone transient
+    cannot outweigh the speech around it."""
+    x = x - np.mean(x)
+    if clip_sigma is not None:
+        robust = float(np.median(np.abs(x))) / 0.6745
+        if robust > 0.0:
+            x = np.clip(x, -clip_sigma * robust, clip_sigma * robust)
+            x = x - np.mean(x)
+    return x / (float(np.std(x)) or 1.0)
+
+
 def estimate_offset_from_arrays(
     ref: np.ndarray,
     src: np.ndarray,
@@ -440,16 +466,13 @@ def estimate_offset_from_arrays(
     sample_rate: int,
     reference: Path,
     source: Path,
+    clip_sigma: float | None = None,
 ) -> AlignmentResult:
     n = min(len(ref), len(src))
     if n < sample_rate:
         raise AudioWindowUnavailableError("analysis window too short for correlation")
-    ref = ref[:n] - np.mean(ref[:n])
-    src = src[:n] - np.mean(src[:n])
-    ref_std = float(np.std(ref)) or 1.0
-    src_std = float(np.std(src)) or 1.0
-    ref = ref / ref_std
-    src = src / src_std
+    ref = _standardize(ref[:n], clip_sigma)
+    src = _standardize(src[:n], clip_sigma)
 
     max_lag_samples = int(max_lag_sec * sample_rate)
     corr_window, center_idx = _xcorr_lag_window(ref, src, max_lag_samples)
@@ -471,6 +494,7 @@ def estimate_offset_from_arrays(
         offset_sec=offset_sec,
         correlation_peak=peak,
         peak_z=peak_z,
+        window_sec=n / sample_rate,
     )
 
 
@@ -485,12 +509,14 @@ def estimate_offset_sec(
     analysis_duration_sec: float = 90.0,
     sample_rate: int = 8000,
     ffmpeg: str | None = None,
+    clip_sigma: float | None = None,
 ) -> AlignmentResult:
     """
     Estimate how many seconds to delay ``source`` so it aligns with ``reference``.
 
     Positive offset means ``source`` content starts later than ``reference``; apply that delay
-    to ``source`` when mixing (FFmpeg ``adelay``).
+    to ``source`` when mixing (FFmpeg ``adelay``). ``clip_sigma`` clips both windows before
+    correlating (``_standardize``).
     """
     ref_start = reference_start_sec if reference_start_sec is not None else analysis_start_sec
     src_start = source_start_sec if source_start_sec is not None else analysis_start_sec
@@ -515,7 +541,17 @@ def estimate_offset_sec(
         sample_rate=sample_rate,
         reference=reference,
         source=source,
+        clip_sigma=clip_sigma,
     )
+
+
+def cross_speaker_confirmed(result: AlignmentResult) -> bool:
+    """Whether a cross-speaker lag stands far enough above its other lags, over enough audio,
+    to be used."""
+    z, window = result.peak_z, result.window_sec
+    if z is None or window is None or window < CROSS_SPEAKER_MIN_WINDOW_SEC:
+        return False
+    return z >= CROSS_SPEAKER_MIN_PEAK_Z  # NaN fails the comparison
 
 
 def cross_speaker_offsets(
@@ -524,7 +560,6 @@ def cross_speaker_offsets(
     analysis_start_sec: float,
     analysis_duration_sec: float = 60.0,
     max_lag_sec: float = 180.0,
-    min_correlation_peak: float = 0.05,
     session_starts_in_file: dict[str, float] | None = None,
 ) -> dict[str, AlignmentResult]:
     """
@@ -532,6 +567,7 @@ def cross_speaker_offsets(
     (callers order the list so the session reference speaker comes first).
 
     Returns per-speaker AlignmentResult; subtract offset_sec from extract when trimming.
+    A lag that ``cross_speaker_confirmed`` rejects comes back as offset 0 with its scores.
     """
     if not speaker_paths:
         return {}
@@ -561,6 +597,7 @@ def cross_speaker_offsets(
                 source_start_sec=src_file_start,
                 analysis_duration_sec=analysis_duration_sec,
                 max_lag_sec=max_lag_sec,
+                clip_sigma=ROBUST_CLIP_SIGMA,
             )
         except AudioWindowUnavailableError as exc:
             # Analysis window past EOF (short recording): no usable correlation.
@@ -571,13 +608,15 @@ def cross_speaker_offsets(
                 offset_sec=0.0,
                 correlation_peak=0.0,
             )
-        if result.correlation_peak < min_correlation_peak:
+        if cross_speaker_confirmed(result):
+            out[name] = result
+        else:
             out[name] = AlignmentResult(
                 reference=reference,
                 source=paths[0],
                 offset_sec=0.0,
                 correlation_peak=result.correlation_peak,
+                peak_z=result.peak_z,
+                window_sec=result.window_sec,
             )
-        else:
-            out[name] = result
     return out

@@ -7,6 +7,7 @@ from typing import Any, Literal
 
 from podcast_mcp.engines.align import (
     AlignmentResult,
+    cross_speaker_confirmed,
     cross_speaker_offsets,
 )
 from podcast_mcp.engines.alignment_audit import (
@@ -70,17 +71,16 @@ def _resolve_cross_speaker_offsets(
     session_starts: dict[str, float],
     session_analysis_start: float,
     analysis_duration_sec: float,
-    min_cross_speaker_peak: float,
     align_mode: AlignMode,
     transcript_path: Path | None,
-) -> tuple[dict[str, float], dict[str, str], dict[str, float], dict[str, float]]:
+) -> tuple[dict[str, float], dict[str, str], dict[str, float], dict[str, AlignmentResult]]:
     ref_name = manifest.reference_speaker_name()
     ordered = sorted((g for g in groups if g[1]), key=lambda g: g[0] != ref_name)
     names = [name for name, _paths in ordered]
     offsets: dict[str, float] = {names[0]: 0.0} if names else {}
     methods: dict[str, str] = {names[0]: "reference"} if names else {}
     overlaps: dict[str, float] = {}
-    correlation_peaks: dict[str, float] = {names[0]: 1.0} if names else {}
+    audio_scores: dict[str, AlignmentResult] = {}
 
     manual = {
         g.name: g.session_offset_sec for g in manifest.speakers if g.session_offset_sec is not None
@@ -105,7 +105,6 @@ def _resolve_cross_speaker_offsets(
             cross_groups,
             analysis_start_sec=session_analysis_start,
             analysis_duration_sec=analysis_duration_sec,
-            min_correlation_peak=min_cross_speaker_peak,
             session_starts_in_file=session_starts,
         )
 
@@ -122,15 +121,15 @@ def _resolve_cross_speaker_offsets(
             continue
         ar = audio_results.get(name)
         if ar is not None:
-            correlation_peaks[name] = ar.correlation_peak
-            if ar.correlation_peak >= min_cross_speaker_peak:
+            audio_scores[name] = ar
+            if cross_speaker_confirmed(ar):
                 offsets[name] = ar.offset_sec
                 methods[name] = "audio"
             else:
                 offsets[name] = 0.0
                 methods[name] = "audio_rejected"
 
-    return offsets, methods, overlaps, correlation_peaks
+    return offsets, methods, overlaps, audio_scores
 
 
 def _resolve_session_starts(
@@ -159,7 +158,6 @@ def consolidate_speakers(
     analysis_duration_sec: float = 90.0,
     extract_start_sec: float | None = None,
     extract_duration_sec: float | None = None,
-    min_cross_speaker_peak: float = 0.05,
     align_mode: AlignMode = "auto",
     transcript_path: Path | None = None,
 ) -> ConsolidateResult:
@@ -174,13 +172,12 @@ def consolidate_speakers(
         extract_start_sec if extract_start_sec is not None else analysis_start_sec
     )
     session_starts = _resolve_session_starts(groups, manifest)
-    cross_offsets, align_methods, overlap_sec, _corr_peaks = _resolve_cross_speaker_offsets(
+    cross_offsets, align_methods, overlap_sec, _audio_scores = _resolve_cross_speaker_offsets(
         groups,
         manifest,
         session_starts=session_starts,
         session_analysis_start=session_analysis_start,
         analysis_duration_sec=analysis_duration_sec,
-        min_cross_speaker_peak=min_cross_speaker_peak,
         align_mode=align_mode,
         transcript_path=transcript_path,
     )
@@ -271,13 +268,12 @@ def alignment_report(
 ) -> list[dict[str, Any]]:
     groups = list(manifest.resolve_sources(audio_dir))
     session_starts = _resolve_session_starts(groups, manifest)
-    offsets, methods, overlaps, corr_peaks = _resolve_cross_speaker_offsets(
+    offsets, methods, overlaps, audio_scores = _resolve_cross_speaker_offsets(
         groups,
         manifest,
         session_starts=session_starts,
         session_analysis_start=analysis_start_sec,
         analysis_duration_sec=analysis_duration_sec,
-        min_cross_speaker_peak=0.05,
         align_mode=align_mode,
         transcript_path=transcript_path,
     )
@@ -308,8 +304,13 @@ def alignment_report(
         }
         if name in overlaps:
             row["transcript_overlap_sec"] = round(overlaps[name], 4)
-        if name in corr_peaks:
-            row["correlation_peak"] = round(corr_peaks[name], 4)
+        score = audio_scores.get(name)
+        if score is not None:
+            row["correlation_peak"] = round(score.correlation_peak, 4)
+            if score.peak_z is not None:
+                row["peak_z"] = round(score.peak_z, 2)
+            if score.window_sec is not None:
+                row["correlation_window_sec"] = round(score.window_sec, 2)
         if len(paths) > 1:
             row["ignored_sources"] = [str(p) for p in paths[1:]]
         rows.append(row)
@@ -334,9 +335,10 @@ def alignment_report(
             for row in rows:
                 if row["speaker"] == name:
                     row["vad_overlap_sec"] = round(vad_overlap, 4)
+                    score = audio_scores.get(name)
                     row["confidence"] = _alignment_confidence(
                         methods.get(name, ""),
-                        corr_peaks.get(name),
+                        score.peak_z if score is not None else None,
                         vad_overlap,
                         analysis_duration_sec,
                     )
@@ -347,9 +349,13 @@ def alignment_report(
     return rows
 
 
+# An audio lag scoring under this (but over the gate) is close to the unrelated-speech range.
+CLEAR_AUDIO_PEAK_Z = 12.0
+
+
 def _alignment_confidence(
     method: str,
-    correlation_peak: float | None,
+    peak_z: float | None,
     vad_overlap_sec: float,
     window_sec: float,
 ) -> str:
@@ -360,7 +366,7 @@ def _alignment_confidence(
     overlap_ratio = vad_overlap_sec / max(window_sec, 1.0)
     if overlap_ratio > 0.35:
         return "low"
-    if method == "audio" and correlation_peak is not None and correlation_peak < 0.08:
+    if method == "audio" and peak_z is not None and not peak_z >= CLEAR_AUDIO_PEAK_Z:
         return "medium"
     if overlap_ratio < 0.15:
         return "high"

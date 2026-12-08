@@ -128,6 +128,8 @@ def test_consolidate_audio_rejected_weak_peak(sample_wav: Path, tmp_path: Path) 
         source=audio_dir / "guest.wav",
         offset_sec=0.5,
         correlation_peak=0.01,
+        peak_z=3.0,
+        window_sec=90.0,
     )
     with patch(
         "podcast_mcp.ingest.consolidate.cross_speaker_offsets",
@@ -139,7 +141,6 @@ def test_consolidate_audio_rejected_weak_peak(sample_wav: Path, tmp_path: Path) 
             tmp_path / "raw",
             analysis_start_sec=0.0,
             analysis_duration_sec=1.5,
-            min_cross_speaker_peak=0.05,
             align_mode="audio",
         )
     assert result.cross_speaker_offsets["Guest"] == 0.0
@@ -209,24 +210,25 @@ def test_alignment_report_confidence_branches(
 
 
 @pytest.mark.parametrize(
-    "method,peak,overlap,expected",
+    "method,peak_z,overlap,expected",
     [
         ("manual", None, 0.0, "high"),
         ("anchor", None, 0.0, "high"),
-        ("audio_rejected", 0.1, 0.0, "low"),
-        ("audio", 0.05, 50.0, "low"),
-        ("audio", 0.05, 10.0, "medium"),
-        ("audio", 0.2, 5.0, "high"),
-        ("audio", 0.2, 20.0, "medium"),
+        ("audio_rejected", 3.0, 0.0, "low"),
+        ("audio", 10.0, 50.0, "low"),
+        ("audio", 10.0, 10.0, "medium"),
+        ("audio", float("nan"), 10.0, "medium"),
+        ("audio", 20.0, 5.0, "high"),
+        ("audio", 20.0, 20.0, "medium"),
     ],
 )
 def test_alignment_confidence_helper(
     method: str,
-    peak: float | None,
+    peak_z: float | None,
     overlap: float,
     expected: str,
 ) -> None:
-    assert _alignment_confidence(method, peak, overlap, 90.0) == expected
+    assert _alignment_confidence(method, peak_z, overlap, 90.0) == expected
 
 
 def test_probe_durations_and_list_audio_files(
@@ -335,6 +337,8 @@ def test_alignment_report_includes_correlation_peak(
         source=audio_dir / "guest.wav",
         offset_sec=0.2,
         correlation_peak=0.12,
+        peak_z=15.0,
+        window_sec=90.0,
     )
     with (
         patch(
@@ -359,6 +363,8 @@ def test_alignment_report_includes_correlation_peak(
         )
     guest_row = next(r for r in rows if r["speaker"] == "Guest")
     assert guest_row["correlation_peak"] == 0.12
+    assert guest_row["peak_z"] == 15.0
+    assert guest_row["correlation_window_sec"] == 90.0
     assert guest_row["content_align_sec"] == -0.2
     assert guest_row["session_offset_sec"] == -0.2
     assert guest_row["extract_trim_start_sec"] == 0.2
@@ -481,6 +487,8 @@ def test_consolidate_audio_extract_uses_session_clock_offset(
         source=audio_dir / "guest.wav",
         offset_sec=0.5,
         correlation_peak=0.9,
+        peak_z=40.0,
+        window_sec=90.0,
     )
     with patch(
         "podcast_mcp.ingest.consolidate.cross_speaker_offsets",
