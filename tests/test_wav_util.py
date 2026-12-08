@@ -13,6 +13,7 @@ from podcast_mcp.util.wav import (
     MAX_PCM_WAV_DATA_BYTES,
     PCM_SUBFORMAT_GUID,
     WAV_HEADER_BYTES,
+    cut_off_audio,
     open_wav,
     pcm_wav_header,
 )
@@ -317,3 +318,38 @@ def test_rendered_wav_admission_rejects_invalid_structure(tmp_path: Path, defect
     path = tmp_path / "broken.wav"
     path.write_bytes(complete)
     assert wav.rendered_wav_is_complete(path) is False
+
+
+def _wav_24_bit_stereo(frames: int) -> bytes:
+    fmt = struct.pack("<HHIIHH", 1, 2, 8000, 8000 * 6, 6, 24)
+    data = b"\x01" * (6 * frames)
+    body = b"WAVE" + b"fmt " + struct.pack("<I", 16) + fmt + b"data" + struct.pack("<I", len(data))
+    return b"RIFF" + struct.pack("<I", len(body) + len(data)) + body + data
+
+
+@pytest.mark.parametrize(
+    ("cut", "expected"),
+    [(0, True), (11, True), (20, True), (43, True), (44, True), (49, True), (50, False)],
+)
+def test_cut_off_audio_needs_one_whole_frame(tmp_path: Path, cut: int, expected: bool) -> None:
+    """A 24-bit stereo frame is 6 bytes: a file cut inside it holds no audio."""
+    path = tmp_path / "cut.wav"
+    path.write_bytes(_wav_24_bit_stereo(100)[:cut])
+    assert cut_off_audio(path) is expected
+
+
+def test_cut_off_audio_walks_past_an_odd_chunk_and_leaves_other_files_alone(
+    tmp_path: Path,
+) -> None:
+    whole = _wav_24_bit_stereo(10)
+    padded = tmp_path / "padded.wav"
+    list_chunk = b"LIST" + struct.pack("<I", 3) + b"abc\x00"  # odd size, with its pad byte
+    padded.write_bytes(whole[:12] + list_chunk + whole[12:])
+    float_wav = tmp_path / "float.wav"  # wave refuses it; ffmpeg decodes it
+    float_wav.write_bytes(whole.replace(struct.pack("<HH", 1, 2), struct.pack("<HH", 3, 2), 1))
+    not_wav = tmp_path / "clip.m4a"
+    not_wav.write_bytes(b"\x00" * 64)
+    assert not cut_off_audio(padded)
+    assert not cut_off_audio(float_wav)
+    assert not cut_off_audio(not_wav)
+    assert cut_off_audio(tmp_path / "missing.wav") is False
