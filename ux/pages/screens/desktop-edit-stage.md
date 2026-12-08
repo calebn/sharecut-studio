@@ -64,7 +64,7 @@ Insert segment: the host's Action bar has **Insert segment** with only the playh
 
 If Script focus hides the View button while its popover has keyboard focus, the popover closes and focus returns to **Find in transcript**. While the words load, focus goes to the Script pane. When Find appears, it takes focus if the reader has left focus on the pane without pressing another key or clicking. An episode with no transcript leaves focus on the pane.
 
-When another session cuts transcript words, Find keeps the highlight on the same match if those words survive. If the current match is gone, Find shows the remaining count. Choose the next or previous match before using **Replace**.
+When another session cuts transcript words, Find keeps the highlight on the same match if those words survive. If the current match is gone, Find shows the remaining count. Choose the next or previous match before using **Replace**. When keyboard focus reaches the current match, the usual outer focus ring is visible instead of its match outline; its match tint stays, and its match outline returns when focus leaves.
 
 A word that crosses a cut edge and still has audio appears once as timed Script text. The cut preview skips its duplicate. If the preview has no words left to show, the Seam pill stays available with **Show cut text** on or off.
 

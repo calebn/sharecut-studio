@@ -6619,7 +6619,7 @@ button.sys-script-speaker {
   background: var(--color-warning-subtle);
 }
 
-.sys-script-word[data-found="current"] {
+.sys-script-word[data-found="current"]:not(:focus-visible) {
   outline: var(--selection-outline-width) solid var(--color-warning-underline);
   outline-offset: calc(var(--space-0) * -0.5);
 }
