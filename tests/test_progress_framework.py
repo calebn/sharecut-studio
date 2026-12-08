@@ -813,3 +813,20 @@ def test_raise_if_cancel_requested():
     raise_if_cancel_requested(lambda: False, "x")
     with pytest.raises(CancelledProgress, match="Bounce cancelled"):
         raise_if_cancel_requested(lambda: True, "Bounce cancelled")
+
+
+def test_configure_in_a_copied_context_replaces_a_binding_left_in_the_main_one():
+    import contextvars
+
+    from podcast_mcp.cli import context as cli_context
+
+    cli_context.configure(progress=False)
+    stale = cli_context.get_progress()
+
+    def run_in_copy():
+        cli_context.configure(progress=False)
+        return cli_context.get_progress(), current_progress()
+
+    fresh, bound = contextvars.copy_context().run(run_in_copy)
+    assert fresh is not stale
+    assert bound is fresh
