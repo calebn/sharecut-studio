@@ -298,9 +298,8 @@ def test_each_thread_configures_its_own_progress_reporter() -> None:
     seen: dict[str, object] = {}
 
     def run(name: str, *, progress: bool) -> None:
-        cli_context.configure(progress=progress)
-        seen[name] = cli_context.get_progress()
-        cli_context.reset_progress()
+        with cli_context.cli_session(progress=progress):
+            seen[name] = cli_context.get_progress()
 
     first = threading.Thread(target=run, args=("a",), kwargs={"progress": False})
     second = threading.Thread(target=run, args=("b",), kwargs={"progress": False})

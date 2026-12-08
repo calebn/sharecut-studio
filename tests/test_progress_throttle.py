@@ -21,19 +21,15 @@ from podcast_mcp.util.progress import task as task_mod
 
 @pytest.fixture(autouse=True)
 def _clean_progress_state():
-    from podcast_mcp.cli import context as cli_context
-
     clear_wrapped_ids()
     clear_compliance_log()
     progress_mod.clear_progress_sinks()
-    cli_context.reset_progress()
     task_mod._reporter_var.set(None)
     compliance_mod.compliance_var.set(None)
     yield
     clear_wrapped_ids()
     clear_compliance_log()
     progress_mod.clear_progress_sinks()
-    cli_context.reset_progress()
     task_mod._reporter_var.set(None)
     compliance_mod.compliance_var.set(None)
 
