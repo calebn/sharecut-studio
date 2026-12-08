@@ -232,7 +232,8 @@ def read_wav_mono_window(
                 out_rate=out_rate,
                 antialias=antialias,
             )
-    except (OSError, wave.Error):
+    except (OSError, wave.Error, RuntimeError):
+        # RuntimeError: a chunk before ``data`` claims more than the RIFF chunk holds.
         return np.zeros(0, dtype=np.float64), 0
 
 
@@ -252,7 +253,7 @@ def _readable_wav(path: Path) -> bool:
     try:
         with open_wav(path) as wf:
             return _wav_window_readable(wf)
-    except (OSError, wave.Error, EOFError):
+    except (OSError, wave.Error, EOFError, RuntimeError):
         return False
 
 
