@@ -376,65 +376,73 @@ test.describe("Cut", () => {
   });
 });
 
+async function selectAroundCutWords(page: Page, bar: (page: Page) => Locator) {
+  await page.request.post("/api/transcript/refine/waive", {
+    data: { path: projectPath, reason: "e2e keep on words" },
+  });
+  const suggested = await page.request.post(
+    `/api/document/command?path=${encodeURIComponent(projectPath)}`,
+    {
+      data: {
+        type: "SuggestPendingEdit",
+        payload: {
+          track_id: "reference",
+          start: 2.79,
+          end: 4.04,
+          reason: "filler:um",
+        },
+        client_id: "e2e-keep-suggest",
+        role: "viewer",
+        client_seq: 1,
+      },
+    },
+  );
+  expect(suggested.ok()).toBe(true);
+  const id = (await suggested.json()).command.payload.result.id as string;
+  await postDocumentCommand(
+    page,
+    "e2e-keep-approve",
+    "ApproveEdits",
+    { ids: [id] },
+    projectPath,
+  );
+  await openEdit(page);
+  await openPanel(page, "transcript");
+  const showCut = page.getByRole("button", {
+    name: "Show cut text",
+    exact: true,
+  });
+  if ((await showCut.getAttribute("aria-pressed")) !== "true")
+    await showCut.click();
+  const struck = page.locator(
+    '.sys-script-body .sys-script-word[data-state="cut"]',
+  );
+  await expect(struck).toHaveCount(3);
+  const live = page.locator(
+    '.sys-script-body .sys-script-word[data-word-key^="reference:"]:not([data-state="cut"])',
+  );
+  const firstText = ((await live.nth(1).textContent()) ?? "").trim();
+  const lastText = ((await live.nth(2).textContent()) ?? "").trim();
+  await live.nth(1).click();
+  await live.nth(2).click({ modifiers: ["Shift"] });
+  const keep = bar(page).getByRole("button", {
+    name: "Keep",
+    exact: true,
+  });
+  await expect(keep).toBeVisible();
+  return { keep, struck, firstText, lastText };
+}
+
 test.describe("Keep on words", () => {
   test.use({ viewport: { width: 1280, height: 800 } });
 
   test("Keep across a join brings cut words back and Undo cuts them again", async ({
     page,
   }) => {
-    await page.request.post("/api/transcript/refine/waive", {
-      data: { path: projectPath, reason: "e2e keep on words" },
-    });
-    const suggested = await page.request.post(
-      `/api/document/command?path=${encodeURIComponent(projectPath)}`,
-      {
-        data: {
-          type: "SuggestPendingEdit",
-          payload: {
-            track_id: "reference",
-            start: 2.79,
-            end: 4.04,
-            reason: "filler:um",
-          },
-          client_id: "e2e-keep-suggest",
-          role: "viewer",
-          client_seq: 1,
-        },
-      },
-    );
-    expect(suggested.ok()).toBe(true);
-    const id = (await suggested.json()).command.payload.result.id as string;
-    await postDocumentCommand(
+    const { keep, struck, firstText, lastText } = await selectAroundCutWords(
       page,
-      "e2e-keep-approve",
-      "ApproveEdits",
-      { ids: [id] },
-      projectPath,
+      selectionBar,
     );
-    await openEdit(page);
-    await openPanel(page, "transcript");
-    const showCut = page.getByRole("button", {
-      name: "Show cut text",
-      exact: true,
-    });
-    if ((await showCut.getAttribute("aria-pressed")) !== "true")
-      await showCut.click();
-    const struck = page.locator(
-      '.sys-script-body .sys-script-word[data-state="cut"]',
-    );
-    await expect(struck).toHaveCount(3);
-    const live = page.locator(
-      '.sys-script-body .sys-script-word[data-word-key^="reference:"]:not([data-state="cut"])',
-    );
-    const firstText = ((await live.nth(1).textContent()) ?? "").trim();
-    const lastText = ((await live.nth(2).textContent()) ?? "").trim();
-    await live.nth(1).click();
-    await live.nth(2).click({ modifiers: ["Shift"] });
-    const keep = selectionBar(page).getByRole("button", {
-      name: "Keep",
-      exact: true,
-    });
-    await expect(keep).toBeVisible();
     const sent = watchCommands(page);
     await keep.click();
     await expect(struck).toHaveCount(0);
@@ -451,6 +459,30 @@ test.describe("Keep on words", () => {
     await expect(toast).toBeVisible();
     await toast.getByRole("button", { name: "Undo", exact: true }).click();
     await expect(struck).toHaveCount(3);
+  });
+
+  test("focus stays on the bar after Keep and a second Enter splits nothing", async ({
+    page,
+  }) => {
+    const { keep, struck } = await selectAroundCutWords(page, selectionBar);
+    const sent = watchCommands(page);
+    await keep.focus();
+    await page.keyboard.press("Enter");
+    await expect(struck).toHaveCount(0);
+    await expect(selectionBar(page)).toBeVisible();
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () =>
+            document.activeElement
+              ?.closest('[role="group"]')
+              ?.getAttribute("aria-label") ?? document.activeElement?.tagName,
+        ),
+      )
+      .toBe("Selection actions");
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(400);
+    expect(sent.map((command) => command.type)).toEqual(["RestoreAppliedEdit"]);
   });
 
   test("a bar Cut on words shows Keep disabled with the History reason", async ({
@@ -1260,3 +1292,30 @@ for (const { width, touch, short } of [
     }
   });
 }
+
+test.describe("Keep on words at 320 px", () => {
+  test.use({ viewport: { width: 320, height: 640 }, hasTouch: true });
+
+  test("focus stays on the dock after Keep and Enter splits nothing", async ({
+    page,
+  }) => {
+    const { keep, struck } = await selectAroundCutWords(page, dockBar);
+    const sent = watchCommands(page);
+    await keep.focus();
+    await page.keyboard.press("Enter");
+    await expect(struck).toHaveCount(0);
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () =>
+            document.activeElement
+              ?.closest('[role="group"]')
+              ?.getAttribute("aria-label") ?? document.activeElement?.tagName,
+        ),
+      )
+      .toBe("Edit actions");
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(400);
+    expect(sent.map((command) => command.type)).toEqual(["RestoreAppliedEdit"]);
+  });
+});
