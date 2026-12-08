@@ -13,6 +13,7 @@ import {
 import type { FeedSummary } from "./feedLogic";
 import type { ListenFacts, OutputFacts } from "./outputLogic";
 import { reachOf, type ShareOptions, shareRowsOf } from "./shareLogic";
+import type { ExportedFilesLoad } from "./useExportedFiles";
 
 export function listenFactsOf(
   options: ShareOptions | null,
@@ -86,7 +87,7 @@ export function outputFactsOf({
   whole,
   exportBlocker,
   files,
-  filesLoading,
+  filesLoad,
   nowMs,
   chapters,
   clips,
@@ -98,7 +99,7 @@ export function outputFactsOf({
   whole: Pick<OutputFacts, "exportState" | "request" | "staleContext">;
   exportBlocker?: string;
   files?: DeliverFiles;
-  filesLoading: boolean;
+  filesLoad: ExportedFilesLoad;
   nowMs: number;
   chapters: number;
   clips: readonly Clip[];
@@ -111,7 +112,7 @@ export function outputFactsOf({
     ...whole,
     ...(exportBlocker === undefined ? {} : { exportBlocker }),
     ...(files === undefined ? {} : { files }),
-    filesLoading,
+    filesLoad,
     nowMs,
     chapters,
     clips: {

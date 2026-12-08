@@ -33,6 +33,7 @@ import {
 } from "./deliverLogic";
 import { ExportButton } from "./ExportButton";
 import { ExportedFiles } from "./ExportedFiles";
+import { scrollportOf } from "./scrollportOf";
 
 type Props = {
   settings: EpisodeSettings;
@@ -114,14 +115,13 @@ export function EpisodeFile({
       block.scrollIntoView?.({ block: "center" });
       return;
     }
-    const scrollport = block.closest(".dv-page, .dv-bench");
+    const scrollport = scrollportOf(block);
     if (!scrollport) return;
-    const viewport = scrollport.getBoundingClientRect();
     const bounds = block.getBoundingClientRect();
-    if (bounds.top < viewport.top) {
-      scrollport.scrollTop += bounds.top - viewport.top;
-    } else if (bounds.bottom > viewport.bottom) {
-      scrollport.scrollTop += bounds.bottom - viewport.bottom;
+    if (bounds.top < scrollport.top) {
+      scrollport.node.scrollTop += bounds.top - scrollport.top;
+    } else if (bounds.bottom > scrollport.bottom) {
+      scrollport.node.scrollTop += bounds.bottom - scrollport.bottom;
     }
   }, [running, dock, foot]);
   const asking = exportState.phase === "needs-model";

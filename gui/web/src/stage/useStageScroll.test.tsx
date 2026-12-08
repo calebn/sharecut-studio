@@ -87,4 +87,17 @@ describe("useStageScroll", () => {
     expect(view?.scrollLeft).toBe(90);
     expect(view?.userZoomed).toBe(true);
   });
+
+  it("sets the offset to 0 when the key changes on the same node with nothing saved", () => {
+    useDawStore.getState().setPanelScroll("edit", "a", 300);
+    function Keyed({ name }: { name: string }) {
+      const ref = useStageScroll("edit", name);
+      return <div ref={ref} data-testid="wrapper" />;
+    }
+    const { getByTestId, rerender } = render(<Keyed name="a" />);
+    const node = scroller(getByTestId("wrapper"));
+    node.scrollTop = 300;
+    rerender(<Keyed name="b" />);
+    expect(node.scrollTop).toBe(0);
+  });
 });

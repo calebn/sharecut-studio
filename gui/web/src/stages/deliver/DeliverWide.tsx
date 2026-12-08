@@ -1,6 +1,7 @@
 import {
   type KeyboardEvent,
   type ReactNode,
+  useCallback,
   useId,
   useLayoutEffect,
   useMemo,
@@ -10,6 +11,7 @@ import { useStageScroll } from "../../stage/useStageScroll";
 import { useDawStore } from "../../state/dawStore";
 import { Skeleton } from "../../system/Skeleton";
 import type { OutputId } from "../../types/stage";
+import { useResizeObserver } from "../../ui/useResizeObserver";
 import { type BenchHeading, DeliverBenchHeading } from "./deliverBenchHeading";
 
 type Props = {
@@ -64,6 +66,24 @@ export function DeliverWide({
     heading.current.focus();
   });
   const benchScroll = useStageScroll("deliver", `bench:${open}`, ".dv-bench");
+  const wide = useRef<HTMLElement | null>(null);
+  const wideRef = useCallback(
+    (node: HTMLElement | null) => {
+      wide.current = node;
+      benchScroll(node);
+    },
+    [benchScroll],
+  );
+  useResizeObserver(
+    () => wide.current?.querySelector(".dv-rail-foot"),
+    ([entry]) => {
+      if (!entry) return;
+      wide.current?.style.setProperty(
+        "--dv-foot-block-size",
+        `${entry.target.getBoundingClientRect().height}px`,
+      );
+    },
+  );
   const railScroll = useStageScroll("deliver", "rail", ".dv-rail-list");
   const headingValue = useMemo<BenchHeading>(
     () => ({ level: 2, ref: heading, title: benchTitle }),
@@ -100,7 +120,7 @@ export function DeliverWide({
   };
   return (
     <section
-      ref={benchScroll}
+      ref={wideRef}
       className="dv-wide"
       aria-labelledby={titleId}
       aria-busy={busy || undefined}

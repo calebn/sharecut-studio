@@ -1925,6 +1925,7 @@ describe("timers that depend on the host's settings", () => {
   it("keeps the double-export guard through re-renders until the host answers", async () => {
     const { all } = setup({ open: "chapters" });
     pressExport();
+    showOutput("chapters");
     await userEvent.click(
       screen.getByRole("button", { name: "Remove The old mill" }),
     );
@@ -4611,6 +4612,7 @@ describe("clip trim handles in the stage", () => {
     "%s %s %j moves 10 ms or 100 ms, with and without words",
     async (edge, key, init, kind, expected) => {
       for (const extra of [{ words: WORDS, peaks: PEAKS }, {}]) {
+        seedDeliverView("clips", SHOWN);
         const { all, unmount } = setup(extra);
         await userEvent.click(
           screen.getByRole("button", {

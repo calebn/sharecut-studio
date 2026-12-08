@@ -13,6 +13,7 @@ import {
 } from "./deliverLogic";
 import type { FeedSummary, FeedSummaryKind } from "./feedLogic";
 import { formatLastExportAge, lastExportSummaryOf } from "./lastExport";
+import type { ExportedFilesLoad } from "./useExportedFiles";
 
 export const OUTPUT_TITLE: Readonly<Record<OutputId, string>> = {
   episode: "Episode file",
@@ -71,7 +72,7 @@ export type OutputFacts = {
   staleContext: { namedFiles: boolean; loudnessChoice?: LoudnessId | null };
   exportBlocker?: string;
   files?: DeliverFiles;
-  filesLoading: boolean;
+  filesLoad: ExportedFilesLoad;
   nowMs: number;
   chapters: number;
   clips: { total: number; approved: number; finding: boolean };
@@ -115,7 +116,10 @@ function changedDetail(causes: readonly string[]): string {
 }
 
 function persistedEpisode(facts: OutputFacts): RowBody {
-  if (facts.filesLoading) return body("queued", LOADING_STATUS.episode, "wait");
+  if (facts.filesLoad === "loading")
+    return body("queued", LOADING_STATUS.episode, "wait");
+  if (facts.filesLoad === "error")
+    return body("failed", "Exported files could not be loaded", "wait");
   const summary = lastExportSummaryOf(facts.files, facts.nowMs);
   if (!summary || !facts.files?.lastExportedAt)
     return body("queued", "Never exported", "act");

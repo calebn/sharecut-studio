@@ -187,7 +187,6 @@ function DeliverStageAdapter({ loadFailure }: DeliverStageProps) {
     offline.settling;
 
   const wantedSettings = useRef<number | null>(null);
-  const requestedElsewhere = useRef(exportRequested);
   useEffect(() => {
     wantedSettings.current = reloadExportSettings();
   }, [reloadExportSettings]);
@@ -340,6 +339,11 @@ function DeliverStageAdapter({ loadFailure }: DeliverStageProps) {
     };
   }, []);
   useEffect(() => {
+    const { chrome, deliverView, setDeliverView } = useDawStore.getState();
+    if (chrome.exportRequested)
+      setDeliverView({ open: "episode", rowFocus: deliverView.rowFocus + 1 });
+  }, []);
+  useEffect(() => {
     if (exportRequested && (unsaved || offline.pending > 0))
       setExportRequested(false);
   }, [exportRequested, unsaved, offline.pending, setExportRequested]);
@@ -352,11 +356,7 @@ function DeliverStageAdapter({ loadFailure }: DeliverStageProps) {
     )
       return;
     setExportRequested(false);
-    if (requestedElsewhere.current) {
-      const { deliverView, setDeliverView } = useDawStore.getState();
-      setDeliverView({ open: "episode", rowFocus: deliverView.rowFocus + 1 });
-    }
-    requestedElsewhere.current = false;
+    useDawStore.getState().setDeliverView({ open: "episode" });
     guardedStart(chosenFormats, currentRequest(exportFlow.loudness));
   }, [
     exportRequested,
@@ -619,6 +619,7 @@ function DeliverStageAdapter({ loadFailure }: DeliverStageProps) {
               : undefined
           }
           files={files}
+          filesLoad={files.currentLoad}
           namedFiles={namedFiles}
           getPlayheadSec={() => useDawStore.getState().playheadSec}
           words={clipWords}

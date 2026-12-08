@@ -1,4 +1,4 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { deliverChapterAdd } from "../../commands/deliverChapterAdd";
@@ -263,5 +263,42 @@ describe("Deliver wide layout", () => {
     update({ exportState: DONE });
     const foot = screen.getByRole("region", { name: "Export" });
     expect(foot.contains(document.activeElement)).toBe(true);
+  });
+
+  it("opens each bench at its own scroll offset", async () => {
+    renderWide();
+    const body = document.querySelector<HTMLElement>(
+      ".dv-bench",
+    ) as HTMLElement;
+    let top = 0;
+    Object.defineProperty(body, "scrollTop", {
+      configurable: true,
+      get: () => top,
+      set: (v: number) => {
+        top = v;
+      },
+    });
+    top = 240;
+    fireEvent.scroll(body);
+    await userEvent.click(row(/^Chapters,/));
+    expect(benchTitle()).toHaveTextContent("Chapters");
+    expect(top).toBe(0);
+    await userEvent.click(row(/^Episode file,/));
+    expect(benchTitle()).toHaveTextContent("Episode file");
+    expect(top).toBe(240);
+  });
+
+  it("opens Episode from the foot Export without a stored pick or a focus move", async () => {
+    resetDeliverView({ open: "chapters" });
+    const { props } = renderWide();
+    const exportButton = within(
+      screen.getByRole("region", { name: "Export" }),
+    ).getByRole("button", { name: /^Export$/ });
+    await userEvent.click(exportButton);
+    expect(props.onExport).toHaveBeenCalledOnce();
+    expect(useDawStore.getState().deliverView.open).toBe("episode");
+    expect(benchTitle()).toHaveTextContent("Episode file");
+    expect(exportButton).toHaveFocus();
+    expect(readDeliverOutput(WIDE_PATH)).toBeNull();
   });
 });
