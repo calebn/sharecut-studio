@@ -7,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
-from podcast_mcp.engines.align import AudioWindowUnavailableError, load_mono_window
+from podcast_mcp.engines.align import AudioWindowUnavailableError, cut_off_audio, load_mono_window
 from podcast_mcp.engines.audio import At, MixAudio, SourceAudio
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.session_clock import file_time_for_session
@@ -100,6 +100,10 @@ def _block_rms(
         )
     except AudioWindowUnavailableError:
         return {}
+    except Exception:
+        if cut_off_audio(path):  # empty, or a WAV cut off before its audio: no speech
+            return {}
+        raise
     if not window.size:
         return dict.fromkeys(block)
     out: dict[int, float | None] = {}
