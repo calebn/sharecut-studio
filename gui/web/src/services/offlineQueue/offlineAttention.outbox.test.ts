@@ -4,8 +4,10 @@ import { appendOutbox } from "../../state/outboxStore";
 import { stubIndexedDb } from "../../test/fakeIndexedDb";
 import { offlineConflict } from "../../test/fixtures";
 import {
+  queuedCommandIdsOf,
   refreshOfflineAttention,
   useOfflineAttention,
+  useOfflineAttentionSelect,
 } from "./offlineAttention";
 
 const rows = new Map<string, unknown>();
@@ -59,4 +61,17 @@ it("keeps a guest retry out of conflicts only while its command is queued", asyn
   await act(async () => refreshOfflineAttention("share:tok"));
   expect(result.current.pending).toBe(0);
   expect(result.current.conflicts).toEqual([retry, refused]);
+});
+
+it("gives a host's queued command ids to a selector, which the host's own field leaves out", async () => {
+  rows.set("host-queue:/host/path", [
+    offlineConflict({ command: { command_id: "h1" } }).command,
+    offlineConflict({ command: { command_id: "h2" } }).command,
+  ]);
+  const { result } = renderHook(() =>
+    useOfflineAttentionSelect("/host/path", (_, ids) => ids.join(",")),
+  );
+  await vi.waitFor(() => expect(result.current).toBe("h1,h2"));
+  expect(queuedCommandIdsOf("/host/path")).toEqual(["h1", "h2"]);
+  await act(async () => {});
 });

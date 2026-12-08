@@ -213,7 +213,22 @@ export const TOAST_COPY = {
     return `${done}. ${note ? `${note}. ` : ""}${undo}`;
   },
   "range.roomToneQueued": "Room tone fill queued. Reconnect to send it.",
-  "range.suggestionQueued": "Range suggestion queued. Reconnect to send it.",
+  "range.kept": (
+    verb: "cut" | "mute",
+    subject: string,
+    suggestion: boolean,
+    cause: "device" | "host" | null,
+  ) => {
+    const ending =
+      cause === "device"
+        ? "sends when you're back online."
+        : cause === "host"
+          ? "sends when the host is back."
+          : "will be sent again.";
+    return suggestion
+      ? `Couldn't send your suggestion to ${verb} ${subject} yet. It's kept and ${ending}`
+      : `Couldn't ${verb} ${subject} yet. Your ${verb} is kept and ${ending}`;
+  },
   "range.suggestionSent": "Range suggestion sent for host review",
   "record.changeTrackFailed": (reason: string) =>
     `Could not change the track: ${reason}`,

@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { useWaitingWords } from "../../../commands/waitingRangeEdits";
 import { useDawStore } from "../../../state/dawStore";
 import {
   NO_BOUNDARIES,
@@ -22,8 +23,34 @@ export function useScriptModel(): ScriptHostModel {
   const pending = useDawStore((s) => s.project?.pending_edits) ?? NO_PENDING;
   const tracks = useDawStore((s) => s.project?.tracks) ?? NO_TRACKS;
 
-  return useMemo(
+  const projectPath = useDawStore((s) => s.projectPath);
+  const projectEpoch = useDawStore((s) => s.projectEpoch);
+  const waiting = useWaitingWords(projectPath, projectEpoch);
+
+  const host = useMemo(
     () => scriptModelForInputs({ utterances, boundaries, pending, tracks }),
     [utterances, boundaries, pending, tracks],
   );
+
+  return useMemo(() => {
+    if (waiting.size === 0) return host;
+    const turns = host.model.turns.map((turn) =>
+      turn.words.some((word) => word.key && waiting.has(word.key))
+        ? {
+            ...turn,
+            words: turn.words.map((word) => {
+              const mark = word.key ? waiting.get(word.key) : undefined;
+              return mark
+                ? {
+                    ...word,
+                    waiting: mark.verb,
+                    ...(mark.suggestion ? { waitingSuggestion: true } : {}),
+                  }
+                : word;
+            }),
+          }
+        : turn,
+    );
+    return { ...host, model: { ...host.model, turns } };
+  }, [host, waiting]);
 }

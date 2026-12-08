@@ -324,3 +324,22 @@ describe("settlingBars", () => {
     expect(settlingBars([])).toEqual([]);
   });
 });
+
+describe("wordLabel waiting to send", () => {
+  it("adds the verb and the waiting note", () => {
+    const word = { index: 0, text: "glimpse" };
+    const off = { selected: false };
+    expect(wordLabel({ ...word, waiting: "cut" }, off)).toBe(
+      "glimpse (cut, waiting to send)",
+    );
+    expect(wordLabel({ ...word, waiting: "mute" }, off)).toBe(
+      "glimpse (muted, waiting to send)",
+    );
+    expect(
+      wordLabel({ ...word, waiting: "cut", waitingSuggestion: true }, off),
+    ).toBe("glimpse (suggested cut, waiting to send)");
+    expect(
+      wordLabel({ ...word, waiting: "mute", waitingSuggestion: true }, off),
+    ).toBe("glimpse (suggested mute, waiting to send)");
+  });
+});

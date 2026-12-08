@@ -1,6 +1,7 @@
 import {
   type CutToast,
   registerCutToastBuilder,
+  registerSelectedWords,
 } from "../../../commands/cutToastHost";
 import { findMatches } from "../../../stages/edit/findMatches";
 import { useDawStore } from "../../../state/dawStore";
@@ -87,16 +88,12 @@ function cutAllAction(
   return action;
 }
 
-function buildCutToast(
-  project: ProjectView,
+function selectedWords(
+  { model, texts }: ScriptHostModel,
   selection: TranscriptRange,
-  target: ExactRangeTarget,
-  epoch: number,
-): CutToast | null {
-  const hostModel = scriptModelFor(project);
-  const { model, texts } = hostModel;
-  const cutKeys = new Set<string>();
-  const cutTexts: string[] = [];
+): { words: string; keys: string[] } | null {
+  const keys: string[] = [];
+  const parts: string[] = [];
   for (let at = selection.startWordIndex; at <= selection.endWordIndex; at++) {
     const ref = {
       trackId: selection.trackId,
@@ -105,12 +102,25 @@ function buildCutToast(
     };
     const index = model.indexOf(ref);
     if (index === undefined) continue;
-    cutKeys.add(wordKey(ref));
+    keys.push(wordKey(ref));
     const text = texts[index];
-    if (text !== undefined) cutTexts.push(text);
+    if (text !== undefined) parts.push(text);
   }
-  const words = cutTexts.join(" ");
-  if (words === "") return null;
+  const words = parts.join(" ");
+  return words === "" ? null : { words, keys };
+}
+
+function buildCutToast(
+  project: ProjectView,
+  selection: TranscriptRange,
+  target: ExactRangeTarget,
+  epoch: number,
+): CutToast | null {
+  const hostModel = scriptModelFor(project);
+  const picked = selectedWords(hostModel, selection);
+  if (picked === null) return null;
+  const words = picked.words;
+  const cutKeys = new Set<string>(picked.keys);
   const previous = useDawStore.getState().afterCut;
   const base = project.history?.head_id ?? null;
   if (
@@ -138,4 +148,10 @@ function buildCutToast(
 
 export function registerCutToast(): void {
   registerCutToastBuilder(buildCutToast);
+  registerSelectedWords((project, selection) => {
+    const picked = selectedWords(scriptModelFor(project), selection);
+    return picked
+      ? { text: shortWords(picked.words), keys: picked.keys }
+      : null;
+  });
 }

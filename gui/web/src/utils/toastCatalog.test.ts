@@ -4,6 +4,45 @@ import { SRC_ROOT, srcRelative, walkTsFiles } from "../test/sourceFiles";
 import { isStoryOrTestFile } from "../test/storyGovernance";
 import { TOAST_COPY, toastCopy } from "./toastCatalog";
 
+describe("range.kept", () => {
+  const kept = (
+    verb: "cut" | "mute",
+    subject: string,
+    suggestion: boolean,
+    cause: "device" | "host" | null,
+  ) => toastCopy("range.kept", verb, subject, suggestion, cause);
+
+  it("pins the copy per verb, suggestion and cause", () => {
+    expect(kept("cut", '"glimpse"', false, null)).toBe(
+      'Couldn\'t cut "glimpse" yet. Your cut is kept and will be sent again.',
+    );
+    expect(kept("cut", '"glimpse"', false, "device")).toBe(
+      "Couldn't cut \"glimpse\" yet. Your cut is kept and sends when you're back online.",
+    );
+    expect(kept("mute", "this clip", false, null)).toBe(
+      "Couldn't mute this clip yet. Your mute is kept and will be sent again.",
+    );
+    expect(kept("cut", "this range", false, "device")).toBe(
+      "Couldn't cut this range yet. Your cut is kept and sends when you're back online.",
+    );
+    expect(kept("cut", '"glimpse"', true, "host")).toBe(
+      "Couldn't send your suggestion to cut \"glimpse\" yet. It's kept and sends when the host is back.",
+    );
+    expect(kept("mute", '"glimpse"', true, null)).toBe(
+      "Couldn't send your suggestion to mute \"glimpse\" yet. It's kept and will be sent again.",
+    );
+  });
+
+  it("never says queued, pending or reconnect", () => {
+    for (const verb of ["cut", "mute"] as const)
+      for (const suggestion of [false, true])
+        for (const cause of [null, "device", "host"] as const)
+          expect(kept(verb, "this range", suggestion, cause)).not.toMatch(
+            /queued|Reconnect|pending/i,
+          );
+  });
+});
+
 describe("toastCatalog", () => {
   it("resolves static copy entries verbatim", () => {
     expect(toastCopy("feedback.undoExpired")).toBe("Too late to undo.");

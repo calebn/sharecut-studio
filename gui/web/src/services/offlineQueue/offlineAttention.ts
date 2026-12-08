@@ -57,6 +57,8 @@ type Source = {
   listeners: Set<() => void>;
   generation: number;
   queuedCommandIds?: readonly string[];
+  queueIds?: readonly string[];
+  reread?: boolean;
   stop: () => void;
 };
 
@@ -83,7 +85,8 @@ async function read(projectPath: string) {
     pending,
     waitingPosts: kept.length,
     conflicts,
-    queuedCommandIds,
+    queuedCommandIds: token ? queuedCommandIds : undefined,
+    queueIds: queuedCommandIds,
   };
 }
 
@@ -191,7 +194,10 @@ function set(source: Source, patch: Partial<AttentionSnapshot>): void {
 /** A poll keeps a failed dismissal showing; a Retry (`manual`) reads it fresh. */
 function refresh(projectPath: string, source: Source, manual = false): void {
   const { status } = source.snapshot;
-  if (status === "dismissing") return;
+  if (status === "dismissing") {
+    if (manual) source.reread = true;
+    return;
+  }
   const keepFailure = status === "dismiss-failed" && !manual;
   const reading = ++source.generation;
   if (!keepFailure)
@@ -202,23 +208,26 @@ function refresh(projectPath: string, source: Source, manual = false): void {
           : "checking",
     });
   read(projectPath)
-    .then(({ pending, waitingPosts, conflicts, queuedCommandIds }) => {
-      if (reading !== source.generation) return;
-      if (shareTokenFromKey(projectPath)) reportStorageOk("queue", "read");
-      source.queuedCommandIds = queuedCommandIds;
-      set(source, {
-        pending,
-        waitingPosts,
-        conflicts: withVolatileOutcomes(
-          projectPath,
-          conflicts,
-          queuedCommandIds,
-        ),
-        status: keepFailure ? "dismiss-failed" : "ready",
-        loaded: true,
-        settling: documentActivityBusy(projectPath),
-      });
-    })
+    .then(
+      ({ pending, waitingPosts, conflicts, queuedCommandIds, queueIds }) => {
+        if (reading !== source.generation) return;
+        if (shareTokenFromKey(projectPath)) reportStorageOk("queue", "read");
+        source.queuedCommandIds = queuedCommandIds;
+        source.queueIds = queueIds;
+        set(source, {
+          pending,
+          waitingPosts,
+          conflicts: withVolatileOutcomes(
+            projectPath,
+            conflicts,
+            queuedCommandIds,
+          ),
+          status: keepFailure ? "dismiss-failed" : "ready",
+          loaded: true,
+          settling: documentActivityBusy(projectPath),
+        });
+      },
+    )
     .catch((error: unknown) => {
       if (reading !== source.generation) return;
       // A guest whose database is refused has no saved edits to lose: say it as a device fact.
@@ -292,6 +301,31 @@ function subscribe(projectPath: string, listener: () => void): () => void {
       sources.delete(projectPath);
     }
   };
+}
+
+const NO_IDS: readonly string[] = [];
+
+export function queuedCommandIdsOf(projectPath: string): readonly string[] {
+  return sources.get(projectPath)?.queueIds ?? NO_IDS;
+}
+
+export function attentionNow(projectPath: string): AttentionSnapshot {
+  return sources.get(projectPath)?.snapshot ?? INITIAL;
+}
+
+export function useOfflineAttentionSelect<T extends string | number | boolean>(
+  projectPath: string | null,
+  select: (snapshot: AttentionSnapshot, queueIds: readonly string[]) => T,
+): T {
+  const follow = useCallback(
+    (listener: () => void) =>
+      projectPath ? subscribe(projectPath, listener) : () => undefined,
+    [projectPath],
+  );
+  return useSyncExternalStore(follow, () => {
+    const source = projectPath ? sources.get(projectPath) : undefined;
+    return select(source?.snapshot ?? INITIAL, source?.queueIds ?? NO_IDS);
+  });
 }
 
 export function queuedCommandCount(projectPath: string): number {
@@ -401,6 +435,10 @@ export async function dismissOneConflict(
             ? "ready"
             : status,
       });
+      if (status !== "dismissing" && (status === "checking" || source.reread)) {
+        source.reread = false;
+        refresh(projectPath, source);
+      }
     }
     return true;
   } catch {
@@ -437,7 +475,11 @@ export function dismissAllConflicts(projectPath: string): void {
           ),
           status: "ready",
         });
-        if (source.snapshot.settling && !documentActivityBusy(projectPath)) {
+        if (
+          source.reread ||
+          (source.snapshot.settling && !documentActivityBusy(projectPath))
+        ) {
+          source.reread = false;
           refresh(projectPath, source);
         }
       }
@@ -445,24 +487,34 @@ export function dismissAllConflicts(projectPath: string): void {
     .catch(() => {
       if (clearing !== source.generation) return;
       const reading = ++source.generation;
+      source.reread = false;
       set(source, { status: "dismiss-failed" });
       read(projectPath)
-        .then(({ pending, waitingPosts, conflicts, queuedCommandIds }) => {
-          if (reading !== source.generation) return;
-          source.queuedCommandIds = queuedCommandIds;
-          set(source, {
+        .then(
+          ({
             pending,
             waitingPosts,
-            conflicts: withVolatileOutcomes(
-              projectPath,
-              conflicts,
-              queuedCommandIds,
-            ),
-            status: "dismiss-failed",
-            loaded: true,
-            settling: documentActivityBusy(projectPath),
-          });
-        })
+            conflicts,
+            queuedCommandIds,
+            queueIds,
+          }) => {
+            if (reading !== source.generation) return;
+            source.queuedCommandIds = queuedCommandIds;
+            source.queueIds = queueIds;
+            set(source, {
+              pending,
+              waitingPosts,
+              conflicts: withVolatileOutcomes(
+                projectPath,
+                conflicts,
+                queuedCommandIds,
+              ),
+              status: "dismiss-failed",
+              loaded: true,
+              settling: documentActivityBusy(projectPath),
+            });
+          },
+        )
         .catch(() => {
           if (reading === source.generation) {
             set(source, {

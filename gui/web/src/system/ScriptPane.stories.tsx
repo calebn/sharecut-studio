@@ -493,6 +493,32 @@ export const JustRestored: Story = {
   },
 };
 
+export const WaitingToSend: Story = {
+  ...live,
+  args: {
+    turns: patchWords(SCRIPT_TURNS, {
+      ...spanPatch(12, 12, { waiting: "cut" }),
+      ...spanPatch(14, 14, { waiting: "mute" }),
+      ...spanPatch(16, 16, { waiting: "cut", waitingSuggestion: true }),
+    }),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const cut = canvas.getByRole("button", {
+      name: /\(cut, waiting to send\)$/,
+    });
+    await expect(cut).toHaveAttribute("data-waiting", "cut");
+    const muted = canvas.getByRole("button", {
+      name: /\(muted, waiting to send\)$/,
+    });
+    await expect(muted).toHaveAttribute("data-waiting", "mute");
+    const suggested = canvas.getByRole("button", {
+      name: /\(suggested cut, waiting to send\)$/,
+    });
+    await expect(suggested).toHaveAttribute("data-suggestion", "");
+  },
+};
+
 export const MutedWords: Story = {
   ...live,
   args: {

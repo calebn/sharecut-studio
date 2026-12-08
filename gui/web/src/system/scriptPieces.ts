@@ -31,6 +31,8 @@ export type ScriptWord = {
   locked?: boolean;
   /** Just brought back: a static highlight that clears on the next action. */
   restored?: boolean;
+  waiting?: "cut" | "mute";
+  waitingSuggestion?: boolean;
   /** Where another person's cursor or selection finds this word (a `data-presence-anchor` id). */
   anchor?: string;
 };
@@ -357,9 +359,30 @@ export function wordLabel(
     word.lowConfidence ? "unsure" : null,
     word.hallucination ? SUSPECT_HALLUCINATION_NOTE : null,
     word.restored ? "restored" : null,
+    waitingNote(word),
     state.found === "current" ? "current match" : null,
     state.found === "match" ? "match" : null,
     state.selected ? "selected" : null,
   ].filter((note) => note !== null);
   return notes.length > 0 ? `${word.text} (${notes.join(", ")})` : undefined;
+}
+
+export function wordFlagAttributes(word: ScriptWord) {
+  return {
+    "data-unsure": word.lowConfidence ? "" : undefined,
+    "data-hallucination": word.hallucination ? "" : undefined,
+    "data-locked": word.locked ? "" : undefined,
+    "data-restored": word.restored ? "" : undefined,
+    "data-waiting": word.waiting,
+    "data-suggestion": word.waitingSuggestion ? "" : undefined,
+  };
+}
+
+function waitingNote(word: ScriptWord): string | null {
+  if (!word.waiting) return null;
+  if (word.waitingSuggestion)
+    return `suggested ${word.waiting}, waiting to send`;
+  return word.waiting === "cut"
+    ? "cut, waiting to send"
+    : "muted, waiting to send";
 }

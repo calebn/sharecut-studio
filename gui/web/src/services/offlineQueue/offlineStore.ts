@@ -227,7 +227,6 @@ export type DismissalResult = OfflineAttentionData;
 async function readOfflineAttention(
   queueKeyValue: string,
   conflictKeyValue: string,
-  includeQueuedIds = false,
 ): Promise<OfflineAttentionData> {
   const db = await openDb();
   try {
@@ -243,9 +242,7 @@ async function readOfflineAttention(
         resolve({
           pending: queue.length,
           conflicts,
-          ...(includeQueuedIds
-            ? { queuedCommandIds: queue.map((row) => row.command_id) }
-            : {}),
+          queuedCommandIds: queue.map((row) => row.command_id),
         });
       };
       queueRequest.onsuccess = () => {
@@ -897,11 +894,11 @@ export async function loadGuestAttention(
   const queue = queueKey(token);
   const conflicts = conflictKey(token);
   try {
-    return await readOfflineAttention(queue, conflicts, true);
+    return await readOfflineAttention(queue, conflicts);
   } catch (error) {
     if (!(error instanceof DOMException) || error.name !== "InvalidStateError")
       throw error;
-    return readOfflineAttention(queue, conflicts, true);
+    return readOfflineAttention(queue, conflicts);
   }
 }
 
