@@ -20,6 +20,9 @@ from podcast_mcp.mcp.tools.bleed import (
 from podcast_mcp.mcp.tools.bleed import (
     set_track_debleed_tool as set_track_debleed_tool,
 )
+from podcast_mcp.mcp.tools.bleed import (
+    track_topology_tool as track_topology_tool,
+)
 from podcast_mcp.util.progress import install_mcp_progress
 
 mcp = MCPServer("podcast-mcp", version=__version__)

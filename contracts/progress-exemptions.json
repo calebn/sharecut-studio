@@ -87,6 +87,13 @@
       "date": "2026-12-07"
     },
     {
+      "id": "bleed.topology",
+      "kind": "minimal",
+      "reason": "Single-call read-only track topology report; start/end wrap only (no phases required)",
+      "approved_by": "issue:5693",
+      "date": "2026-12-08"
+    },
+    {
       "id": "comment.add",
       "kind": "minimal",
       "reason": "Instant read/CRUD/status/gate; start/end wrap only (no phases required)",
@@ -162,6 +169,13 @@
       "reason": "Single-call read-only acoustic bleed diagnostic; start/end wrap only (no phases required)",
       "approved_by": "issue:5630",
       "date": "2026-12-07"
+    },
+    {
+      "id": "track_topology_tool",
+      "kind": "minimal",
+      "reason": "Single-call read-only track topology report; start/end wrap only (no phases required)",
+      "approved_by": "issue:5693",
+      "date": "2026-12-08"
     },
     {
       "id": "doctor",

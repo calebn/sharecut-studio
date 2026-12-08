@@ -2880,11 +2880,13 @@
           "set_track_debleed_tool",
           "inspect_clip_bleed_tool",
           "restore_clip_bleed_tool",
-          "diagnose_bleed_tool"
+          "diagnose_bleed_tool",
+          "track_topology_tool"
         ],
         "cli": [
           "podcast edit",
-          "podcast bleed diagnose"
+          "podcast bleed diagnose",
+          "podcast bleed topology"
         ],
         "skill": "podcast-audio-cleanup"
       },

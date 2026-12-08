@@ -257,6 +257,10 @@ if TYPE_CHECKING:
         DuplicateSegmentResult,
         PasteSegmentResult,
     )
+    from podcast_mcp.services.document.track_topology import (
+        TrackTopologyReport,
+        TrackTopologyService,
+    )
     from podcast_mcp.services.document.transcript import (
         ExportBusyError,
         TranscriptEmptyError,
@@ -430,6 +434,8 @@ __all__ = [
     "SuppressBleedPreview",
     "SuppressLowAudibilityResult",
     "TimelineService",
+    "TrackTopologyReport",
+    "TrackTopologyService",
     "TranscriptEmptyError",
     "TranscriptReplacementMatch",
     "TranscriptReplacementPreview",
@@ -501,6 +507,8 @@ _MODULE_BY_NAME = {
     "BleedDiagnoseService": "bleed_diagnose",
     "BleedPairDiagnosisWire": "bleed_diagnose",
     "ResidualBleedWindowWire": "bleed_diagnose",
+    "TrackTopologyReport": "track_topology",
+    "TrackTopologyService": "track_topology",
     "MAX_TRIAGE_AUDIO_CLIPS": "review_triage",
     "ReviewTriageService": "review_triage",
     "AudioDiagnosticsReport": "analysis_report_results",

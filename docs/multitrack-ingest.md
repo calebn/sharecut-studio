@@ -466,7 +466,18 @@ Once one track contains its peer, the other side is read again on only the peer'
 
 Known limits: a combined recording whose level control drifts by 5 dB or more, or carries the peer more than about 8 dB over the owner's voice, stops tracking. Two mics bleeding into each other louder than about -10 dB both ways, or one loud bleed direction, can hide the other direction; a combined track beside a mic with the remote voice only about 10 dB down can read as a `duplicate`. When both people send the call's mix, either side can read as the container and the other `unknown`. A copy with long dropouts reads as a clean mic beside the full copy. Bleed in the mic beside a combined track can read up to about 4 dB louder than it is. Faint codec bleed (-24 dB and under) and short reverberant bleed often read `independent`.
 
-Still open on #5693: the Prepare → Analyze card with Replace solo file / Extract automatically, CLI/MCP `analyze` output, and Case 4 (a multi-speaker track with no reference peer).
+### Topology report (`track_topology_tool`, `podcast bleed topology`)
+
+`TrackTopologyService` runs the classifier on raw timeline audio (8 kHz, no stems needed, nothing changed) over every pair of dialogue tracks that hold audio, and lists each pair both ways in `pairs` (schema `track_topology.v1`). Without an end time it reads at most the first 30 minutes and says so (`window.truncated`). Clean mics and bleed stop there: de-bleed handles them. A track that contains its peer, and each duplicate pair, also becomes a `finding` with a plain message and the ways to fix it, recommended first:
+
+| Finding | Actions |
+| --- | --- |
+| `combined_call_recording` | **Replace with solo file** (`track_set_media_tool`), or **Extract automatically using** the peer (`debleed_tracks_tool`; de-bleed already takes a combined copy about 30 dB down outside crosstalk, and some of the peer's voice can remain where both talk at once) |
+| `duplicate` | **Replace with solo files**, or **Mute** one copy (`track_set_mute_tool`) |
+
+Each finding carries a timeline preview of its track (`engines/topology_preview.py`): the ten seconds holding the most of whichever voice talks less, given at least 2 s of each, the earliest of equal spots, started in a pause up to 1 s earlier when one keeps nearly as much (within 0.5 s). The peer's speaker talks where the clean peer track sits 12 dB over its room (shifted by the reported lag), and the track's own speaker where the track does while the peer is quiet (100 ms margin each side); runs under 100 ms do not count. When no ten seconds hold both, two five-second clips stand in, one per voice (`peer`, then `own`), each left out with under 1 s of its voice. A duplicate's preview is the ten seconds with the most talking.
+
+Still open on #5693: the Prepare → Analyze card that shows these findings with its Replace / Extract buttons, and Case 4 (a multi-speaker track with no reference peer).
 
 ## Assigning speakers
 

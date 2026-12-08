@@ -8,7 +8,7 @@ from pathlib import Path
 import typer
 
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.document import BleedDiagnoseService
+from podcast_mcp.services.document import BleedDiagnoseService, TrackTopologyService
 
 bleed_app = typer.Typer(help="Acoustic bleed verification and diagnostics.")
 
@@ -56,3 +56,39 @@ def bleed_diagnose_cmd(
             f"preservation={pair['own_speech_preservation_score']:.2f} "
             f"causes={causes_str}"
         )
+
+
+@bleed_app.command("topology")
+def bleed_topology_cmd(
+    project: Path = typer.Argument(..., help="Path to episode project file or folder."),
+    start: float | None = typer.Option(None, "--start", help="Window start (timeline seconds)."),
+    end: float | None = typer.Option(None, "--end", help="Window end (timeline seconds)."),
+    json_output: bool = typer.Option(False, "--json", help="Emit structured JSON report."),
+) -> None:
+    """Find combined call recordings and duplicate copies among the dialogue tracks."""
+    ws = ProjectWorkspace.open(project)
+    report = TrackTopologyService(ws).report(start=start, end=end)
+    if json_output:
+        typer.echo(json.dumps(report, indent=2))
+        return
+    win = report["window"]
+    note = " (first part only)" if win["truncated"] else ""
+    typer.echo(f"Track topology [{win['start']:.2f}s .. {win['end']:.2f}s]{note}:")
+    if not report["pairs"]:
+        typer.echo("  No dialogue track pairs to check.")
+        return
+    for pair in report["pairs"]:
+        level = pair["peer_level_db"]
+        level_str = f" peer at {level:+.1f}dB" if level is not None else ""
+        typer.echo(f"  {pair['track_id']} vs {pair['peer_id']}: {pair['kind']}{level_str}")
+    if not report["findings"]:
+        typer.echo("Nothing to fix: de-bleed handles these tracks on its own.")
+        return
+    for finding in report["findings"]:
+        typer.echo(finding["message"])
+        for action in finding["actions"]:
+            mark = " (recommended)" if action["recommended"] else ""
+            typer.echo(f"  - {action['label']}{mark}")
+        clips = ", ".join(f"{c['start']:.1f}-{c['end']:.1f}s" for c in finding["preview"]["clips"])
+        if clips:
+            typer.echo(f"  Listen: {finding['preview']['track_id']} at {clips}")
