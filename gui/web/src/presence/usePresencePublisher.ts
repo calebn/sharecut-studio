@@ -18,6 +18,13 @@ import { createPresenceThrottle, type PresenceSend } from "./publisher";
 type PresenceThrottle = ReturnType<typeof createPresenceThrottle>;
 
 const KEEPALIVE_MS = 10_000;
+const PRESENCE_MIN_RATE = 0.5;
+const PRESENCE_MAX_RATE = 4;
+
+export function presenceRate(rate: number): number | null {
+  if (!Number.isFinite(rate) || rate <= 0) return null;
+  return Math.min(PRESENCE_MAX_RATE, Math.max(PRESENCE_MIN_RATE, rate));
+}
 
 /** Store fields the `ui` frame is built from. */
 const UI_KEYS = [
@@ -114,16 +121,21 @@ export function usePresencePublisher(
       if (s.followingClientId) {
         return;
       }
+      const rate = presenceRate(s.playbackRate);
+      const live =
+        s.isPlaying && !seek
+          ? (playbackPositionSec() ?? s.playheadSec)
+          : s.playheadSec;
       push(
         {
-          transport: {
-            playing: s.isPlaying,
-            playhead_sec:
-              s.isPlaying && !seek
-                ? (playbackPositionSec() ?? s.playheadSec)
-                : s.playheadSec,
-            rate: s.playbackRate,
-          },
+          transport:
+            rate === null
+              ? {
+                  playing: false,
+                  playhead_sec: live,
+                  rate: presenceRate(s.chosenPlaybackRate) ?? 1,
+                }
+              : { playing: s.isPlaying, playhead_sec: live, rate },
         },
         immediate,
       );

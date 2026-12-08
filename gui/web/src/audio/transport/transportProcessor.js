@@ -332,6 +332,7 @@ export class SignedRateCore {
   seek(frame) {
     if (!Number.isFinite(frame)) throw new RangeError("seek frame not finite");
     const f = this._clamp(frame);
+    this._pendingEdge = null;
     if (this.state === "parked") this.state = "stopped";
     if (!sounding(this.state)) this._setCursor(this.cur, f, this.cur.rate);
     else if (this._fadeLeft > 0) this._pendingSeek = f;
@@ -567,7 +568,7 @@ export class SignedRateCore {
     const rep = this._report;
     rep.starved.length = 0;
     rep.evicted.length = 0;
-    rep.edge = this._pendingEdge;
+    rep.edge = this.state === "parked" ? this._pendingEdge : null;
     this._pendingEdge = null;
     for (const k of this._dropped) rep.evicted.push(k);
     this._dropped.length = 0;

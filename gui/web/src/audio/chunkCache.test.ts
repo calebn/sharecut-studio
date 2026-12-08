@@ -158,7 +158,7 @@ const freshLink = () => {
 
 /** A fetch that answers each URL with its own bytes, and can hold an answer. */
 function stubFetch(hold?: Promise<void>) {
-  const spy = vi.fn(async (input: RequestInfo | URL) => {
+  const spy = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
     await hold;
     const url = urlOf(input);
     return new Response(new Uint8Array([url.length, 7, 7]));
@@ -600,5 +600,123 @@ describe("the audio a link's guest keeps", () => {
       keys: 0,
       has: 0,
     });
+  });
+});
+
+describe("a chunk fetch that can be abandoned and watched", () => {
+  const chunked = (parts: number[][]) =>
+    new Response(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          for (const part of parts) controller.enqueue(new Uint8Array(part));
+          controller.close();
+        },
+      }),
+    );
+
+  it("hands the signal to the request on both paths", async () => {
+    const controller = new AbortController();
+    for (const withCache of [false, true]) {
+      const m = await load();
+      vi.stubGlobal("caches", withCache ? fakeCaches().storage : undefined);
+      const fetchSpy = stubFetch();
+      await m.cachedFetchArrayBuffer(`share:${freshLink()}`, ref(0, "/x/0"), {
+        signal: controller.signal,
+      });
+      const init = fetchSpy.mock.calls[0]?.[1] as RequestInit | undefined;
+      expect(init?.signal).toBe(controller.signal);
+    }
+  });
+
+  it("reports progress once per body chunk and joins the chunks in order", async () => {
+    for (const withCache of [false, true]) {
+      const m = await load();
+      vi.stubGlobal("caches", withCache ? fakeCaches().storage : undefined);
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => chunked([[1, 2], [3], [4, 5, 6]])),
+      );
+      const progress = vi.fn();
+      const bytes = await m.cachedFetchArrayBuffer(
+        `share:${freshLink()}`,
+        ref(0, "/x/0"),
+        { onProgress: progress },
+      );
+      expect([...new Uint8Array(bytes)]).toEqual([1, 2, 3, 4, 5, 6]);
+      expect(progress).toHaveBeenCalledTimes(withCache ? 4 : 3);
+    }
+  });
+
+  it("does not tee the body when nothing will be cached", async () => {
+    const m = await load();
+    vi.stubGlobal("caches", undefined);
+    stubFetch();
+    const clone = vi.spyOn(Response.prototype, "clone");
+    await m.cachedFetchArrayBuffer(`share:${freshLink()}`, ref(0, "/x/0"));
+    expect(clone).not.toHaveBeenCalled();
+    clone.mockRestore();
+  });
+
+  it("reports progress again before a slow cache write so the write is not a stall", async () => {
+    const m = await load();
+    const fc = fakeCaches();
+    let release: () => void = () => {};
+    fc.faults.put = () =>
+      new Promise<void>((resolve) => {
+        release = resolve;
+      });
+    vi.stubGlobal("caches", fc.storage);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => chunked([[1, 2], [3]])),
+    );
+    const progress = vi.fn();
+    const pending = m.cachedFetchArrayBuffer(
+      `share:${freshLink()}`,
+      ref(0, "/x/0"),
+      { onProgress: progress },
+    );
+    await vi.waitFor(() => expect(fc.calls.put).toBe(1));
+    expect(progress).toHaveBeenCalledTimes(3);
+    release();
+    await pending;
+  });
+
+  it("reports progress once for a cache hit", async () => {
+    const m = await load();
+    vi.stubGlobal("caches", fakeCaches().storage);
+    stubFetch();
+    const key = `share:${freshLink()}`;
+    await m.cachedFetchArrayBuffer(key, ref(0, "/x/0"));
+    const progress = vi.fn();
+    await m.cachedFetchArrayBuffer(key, ref(0, "/x/0"), {
+      onProgress: progress,
+    });
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(progress).toHaveBeenCalledOnce();
+  });
+
+  it("rejects with the abort when the signal fires during the request", async () => {
+    const m = await load();
+    vi.stubGlobal("caches", undefined);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        (_url: RequestInfo | URL, init?: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () =>
+              reject(new DOMException("aborted", "AbortError")),
+            );
+          }),
+      ),
+    );
+    const controller = new AbortController();
+    const pending = m.cachedFetchArrayBuffer(
+      `share:${freshLink()}`,
+      ref(0, "/x/0"),
+      { signal: controller.signal },
+    );
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
   });
 });

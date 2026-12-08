@@ -85,7 +85,7 @@ export class SignedRateTransport {
   private readonly events: TransportEvents;
   private readonly clock: TransportClockModel;
   private readonly sampleRate: number;
-  private seq = 0;
+  private lastSeq = 0;
   private inert = false;
   private disposed = false;
   private hasFailed = false;
@@ -152,6 +152,10 @@ export class SignedRateTransport {
     return this.requestedRate;
   }
 
+  get seq(): number {
+    return this.lastSeq;
+  }
+
   get failed(): boolean {
     return this.hasFailed;
   }
@@ -169,7 +173,7 @@ export class SignedRateTransport {
     });
     const ids = tracks.map((t) => t.id);
     this.trackIds = ids;
-    const seq = ++this.seq;
+    const seq = ++this.lastSeq;
     this.layouts.push({ seq, ids });
     if (this.layouts.length > 16) this.layouts.shift();
     this.post({ type: "layout", seq, layout: { tracks } });
@@ -184,7 +188,7 @@ export class SignedRateTransport {
     const transfer: ArrayBuffer[] = [];
     const own = channels.map((c) => owned(c, transfer));
     const window = { segmentId, startFrame, channels: own };
-    this.post({ type: "load", seq: ++this.seq, window }, transfer);
+    this.post({ type: "load", seq: ++this.lastSeq, window }, transfer);
   }
 
   setGains(byTrackId: Readonly<Record<string, number>>, master = 1): void {
@@ -192,7 +196,7 @@ export class SignedRateTransport {
     check([...gains, master].every(Number.isFinite), "gains");
     this.gainById = { ...byTrackId };
     if (this.inert) return;
-    this.post({ type: "gains", seq: ++this.seq, gains, master });
+    this.post({ type: "gains", seq: ++this.lastSeq, gains, master });
   }
 
   setBounds(startSec: number, endSec: number): void {
@@ -201,14 +205,14 @@ export class SignedRateTransport {
     const startFrame = secToFrame(startSec, this.sampleRate);
     const endFrame = secToFrame(endSec, this.sampleRate);
     this.clock.setBounds(startFrame, endFrame);
-    this.post({ type: "bounds", seq: ++this.seq, startFrame, endFrame });
+    this.post({ type: "bounds", seq: ++this.lastSeq, startFrame, endFrame });
   }
 
   seek(sec: number): void {
     const frame = secToFrame(sec, this.sampleRate);
     check(Number.isFinite(frame), "seek");
     if (this.inert) return;
-    const seq = ++this.seq;
+    const seq = ++this.lastSeq;
     this.clock.noteCommand(seq, "seek", frame);
     this.post({ type: "seek", seq, frame });
   }
@@ -219,14 +223,14 @@ export class SignedRateTransport {
     if (this.inert) return;
     const r = Math.min(MAX_ABS_RATE, Math.max(-MAX_ABS_RATE, rate));
     this.requestedRate = r;
-    const seq = ++this.seq;
+    const seq = ++this.lastSeq;
     this.clock.noteCommand(seq, "rate", r);
     this.post({ type: "rate", seq, rate: r });
   }
 
   play(opts?: { prime?: boolean }): void {
     if (this.inert) return;
-    const seq = ++this.seq;
+    const seq = ++this.lastSeq;
     this.clock.noteCommand(seq, "play");
     const prime = opts?.prime;
     this.post(
@@ -238,7 +242,7 @@ export class SignedRateTransport {
 
   pause(): void {
     if (this.inert) return;
-    const seq = ++this.seq;
+    const seq = ++this.lastSeq;
     this.clock.noteCommand(seq, "pause");
     this.post({ type: "pause", seq });
   }

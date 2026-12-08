@@ -159,21 +159,31 @@ function place(
   const { envelope } = slice;
   const shiftSec = envelope.timelineStartSec - envelope.sourceStartSec;
   const shift = Math.round(shiftSec * sampleRate);
-  const when = slice.whenTimelineSec;
-  const startFrame = Math.round((when - shiftSec) * sampleRate) + shift;
-  const endFrame =
-    Math.round((when + slice.durationSec - shiftSec) * sampleRate) + shift;
-  const fileStart = chunkFileStartSec(
-    slice.chunk.index,
-    descriptor.chunk_sec,
-    descriptor.overlap_ms,
+  const pcmStartFrame =
+    Math.round(
+      chunkFileStartSec(
+        slice.chunk.index,
+        descriptor.chunk_sec,
+        descriptor.overlap_ms,
+      ) * sampleRate,
+    ) + shift;
+  const seam = (sourceSec: number) =>
+    Math.round(sourceSec * sampleRate) + shift;
+  const startFrame = Math.max(
+    pcmStartFrame,
+    slice.firstOfClip
+      ? Math.round(envelope.timelineStartSec * sampleRate)
+      : seam(slice.sourceStartSec),
   );
+  const endFrame = slice.lastOfClip
+    ? Math.round(envelope.timelineEndSec * sampleRate)
+    : seam(slice.sourceEndSec);
   return {
     slice,
     chunkKey: chunkRefKey(slice.chunk),
     startFrame,
     endFrame,
-    pcmStartFrame: Math.round(fileStart * sampleRate) + shift,
+    pcmStartFrame,
   };
 }
 
@@ -201,7 +211,7 @@ export function buildProxyLayout(
     input.playUntilSec,
     input.clipsByTrack,
   );
-  const endFrame = Math.round(bounds.endSec * sampleRate);
+  const episodeEndFrame = Math.round(bounds.episodeEndSec * sampleRate);
   const segments = new Map<string, Segment[]>(
     input.tracks.map((track) => [track.id, []]),
   );
@@ -225,7 +235,7 @@ export function buildProxyLayout(
     seen.set(base, ordinal + 1);
     const key = JSON.stringify([...tuple, ordinal]);
     live.add(key);
-    if (placed.startFrame >= endFrame) continue;
+    if (placed.startFrame >= episodeEndFrame) continue;
     const id = ids.idFor(key);
     const env = compileEnvelope(
       slice.envelope,

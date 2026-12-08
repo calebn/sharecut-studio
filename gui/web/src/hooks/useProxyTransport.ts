@@ -27,6 +27,7 @@ import {
   projectProxyBasis,
   proxyBasisKey,
 } from "../audio/proxyMath";
+import { TransportUnavailableError } from "../audio/transport/transportNode";
 import { recoverDocument } from "../document/applyDocumentUpdate";
 import {
   loadCommandQueue,
@@ -50,10 +51,13 @@ import { audioContextCtor } from "../utils/audio";
 import {
   RECONNECT_FOR_SAVED_AUDIO,
   SHARED_AUDIO_UNAVAILABLE,
+  transportUnavailableMessage,
 } from "../utils/audioErrorLabel";
 import { sortedVolumePoints } from "../utils/envelopes";
 import { isSavedCopyFresh } from "../utils/savedCopyAge";
 import { toastCopy } from "../utils/toastCatalog";
+
+function noop(): void {}
 
 /** An audition stops where it was asked to, or at the episode end if that comes first. */
 function finishAudition(atSec: number): void {
@@ -64,7 +68,7 @@ function finishAudition(atSec: number): void {
 }
 
 /**
- * Guest proxy transport: Web Audio clip scheduler over FX source-clock chunks.
+ * Guest proxy transport: the signed-rate transport worklet over FX source-clock chunks.
  * Returns true while the proxy owns timeline playback. Owned source previews
  * yield playback to HTMLAudio without discarding the ready proxy engine.
  */
@@ -109,12 +113,18 @@ export function useProxyTransport(): boolean {
     manifest: ProxyManifest;
   } | null>(null);
   const [refresh, setRefresh] = useState(0);
+  const [engineRetry, setEngineRetry] = useState(0);
   const engineRef = useRef<ProxyEngine | null>(null);
   const requestGeneration = useRef(0);
   const recoveredRefs = useRef(new Set<string>());
   const pendingManifest = useRef<ProxyManifest | null>(null);
   const acceptedKeyRef = useRef<string | null>(null);
   const ownedErrorRef = useRef<string | null>(null);
+  const engineFaultRef = useRef<{ retryable: boolean } | null>(null);
+  const engineScopeRef = useRef("");
+  const ctxRef = useRef<{ scope: string; ctx: AudioContext } | null>(null);
+  const lastAcceptedRef = useRef<ProxyManifest | null>(null);
+  const prevEngineRetryRef = useRef(0);
   const rafRef = useRef<number | null>(null);
   const appliedSeekRevision = useRef(playheadSeekRevision);
   const playheadSecRef = useRef(playheadSec);
@@ -167,6 +177,15 @@ export function useProxyTransport(): boolean {
         state.projectEpoch !== projectEpoch
       )
         return;
+      if (error instanceof TransportUnavailableError) {
+        engineFaultRef.current = {
+          retryable:
+            error.reason !== "unsupported" &&
+            error.reason !== "node-construct-failed",
+        };
+        block(new Error(transportUnavailableMessage(error), { cause: error }));
+        return;
+      }
       const code = error instanceof ApiError ? error.code : null;
       block(
         ref && code === NETWORK_ERROR_CODE
@@ -183,21 +202,28 @@ export function useProxyTransport(): boolean {
     },
   );
 
-  const handleEnded = useEffectEvent((endSec: number) => {
-    const state = useDawStore.getState();
-    if (
-      state.projectPath !== projectPath ||
-      state.projectEpoch !== projectEpoch ||
-      state.sourcePreview ||
-      !state.isPlaying
-    )
-      return;
-    if (state.playUntilSec != null) {
-      finishAudition(Math.min(state.playUntilSec, endSec));
-      return;
-    }
-    pauseFromSystem(endSec);
-  });
+  const handleEnded = useEffectEvent(
+    (endSec: number, edge: "start" | "end") => {
+      const state = useDawStore.getState();
+      if (
+        state.projectPath !== projectPath ||
+        state.projectEpoch !== projectEpoch ||
+        state.sourcePreview ||
+        !state.isPlaying
+      )
+        return;
+      if (edge === "start") {
+        if (state.playUntilSec != null) finishAudition(0);
+        else pauseFromSystem(0);
+        return;
+      }
+      if (state.playUntilSec != null) {
+        finishAudition(Math.min(state.playUntilSec, endSec));
+        return;
+      }
+      pauseFromSystem(endSec);
+    },
+  );
 
   const handleSinkStopped = useEffectEvent(() => {
     if (engineRef.current) pauseFromSystem(engineRef.current.pause());
@@ -234,7 +260,16 @@ export function useProxyTransport(): boolean {
   // so a second Play would show Pause over a frozen playhead. Each Play after a block asks
   // for a fresh acceptance; if that fails again, block() stops playback with the error.
   const retryBlockedProxy = useEffectEvent((): void => {
-    if (!ownsTimeline || active || ownedErrorRef.current === null) return;
+    if (!ownsTimeline) return;
+    if (isPlaying) void ctxRef.current?.ctx.resume().catch(noop);
+    if (engineFaultRef.current?.retryable) {
+      acceptedKeyRef.current = null;
+      setAccepted(null);
+      setEngineRetry((value) => value + 1);
+      setRefresh((value) => value + 1);
+      return;
+    }
+    if (active || ownedErrorRef.current === null) return;
     if (!engineRef.current) {
       useDawStore.getState().setIsPlaying(false);
       return;
@@ -263,19 +298,40 @@ export function useProxyTransport(): boolean {
   useEffect(() => {
     if (!projectPath || !isShareProjectKey(projectPath) || frozenReview) return;
     let disposed = false;
+    const scope = `${projectPath}|${projectEpoch}`;
+    const retrying = engineScopeRef.current === scope;
+    engineScopeRef.current = scope;
     acceptedKeyRef.current = null;
-    ownedErrorRef.current = null;
+    if (!retrying) ownedErrorRef.current = null;
+    engineFaultRef.current = null;
     recoveredRefs.current.clear();
     pendingManifest.current = null;
+    const rebuilt = prevEngineRetryRef.current !== engineRetry;
+    prevEngineRetryRef.current = engineRetry;
+    if (!retrying) lastAcceptedRef.current = null;
+    else if (rebuilt) pendingManifest.current = lastAcceptedRef.current;
     try {
       const Ctx = audioContextCtor();
       if (!Ctx) throw new Error("Web Audio unavailable");
+      const held = ctxRef.current;
+      let ctx: AudioContext;
+      if (held && held.scope === scope && held.ctx.state !== "closed") {
+        ctx = held.ctx;
+      } else {
+        held?.ctx.close().catch(noop);
+        ctx = new Ctx();
+        ctxRef.current = { scope, ctx };
+      }
       engineRef.current = new ProxyEngine(
-        new Ctx(),
-        (ref) => cachedFetchArrayBuffer(projectPath, ref),
+        ctx,
+        (ref, io) =>
+          cachedFetchArrayBuffer(projectPath, ref, {
+            signal: io.signal,
+            onProgress: io.progress,
+          }),
         {
           onFailure: (error, ref) => handleFailure(error, ref),
-          onEnded: (endSec) => handleEnded(endSec),
+          onEnded: (endSec, edge) => handleEnded(endSec, edge),
           onSinkStopped: () => handleSinkStopped(),
           onSystemPlay: () => handleSystemPlay(),
           onPitchStretchAvailability: (available) =>
@@ -301,7 +357,16 @@ export function useProxyTransport(): boolean {
       engineRef.current = null;
       pendingManifest.current = null;
     };
-  }, [projectPath, projectEpoch, frozenReview]);
+  }, [projectPath, projectEpoch, frozenReview, engineRetry]);
+
+  useEffect(
+    () => () => {
+      const held = ctxRef.current;
+      ctxRef.current = null;
+      held?.ctx.close().catch(noop);
+    },
+    [projectPath, projectEpoch, frozenReview],
+  );
 
   useEffect(() => {
     const project = useDawStore.getState().project;
@@ -391,6 +456,7 @@ export function useProxyTransport(): boolean {
         )
           throw new Error("Invalid proxy output track.");
         pendingManifest.current = null;
+        lastAcceptedRef.current = manifest;
         acceptedKeyRef.current = basisKey;
         setAccepted({
           path: projectPath,
@@ -398,10 +464,12 @@ export function useProxyTransport(): boolean {
           key: basisKey,
           manifest,
         });
-        const state = useDawStore.getState();
-        if (state.audioError === ownedErrorRef.current)
-          state.setAudioError(null);
-        ownedErrorRef.current = null;
+        if (engineFaultRef.current === null) {
+          const state = useDawStore.getState();
+          if (state.audioError === ownedErrorRef.current)
+            state.setAudioError(null);
+          ownedErrorRef.current = null;
+        }
         const token = shareTokenFromKey(projectPath);
         if (token && !cachedFallback) {
           void mergeOfflineSnapshot(

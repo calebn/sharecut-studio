@@ -6,7 +6,7 @@ import { useDawStore } from "../state/dawStore";
 import { last } from "../test/at";
 import { minimalProject, sessionRoster } from "../test/fixtures";
 import { setPresenceCursor, setPresenceCursorSink } from "./followSync";
-import { usePresencePublisher } from "./usePresencePublisher";
+import { presenceRate, usePresencePublisher } from "./usePresencePublisher";
 
 function lastUi(sent: Record<string, unknown>[]): Record<string, unknown> {
   const frames = sent.filter((f) => (f.meta as { ui?: unknown }).ui != null);
@@ -423,5 +423,59 @@ describe("usePresencePublisher", () => {
       unmount();
       release();
     }
+  });
+
+  it("clamps the published rate to 0.5 to 4 and refuses the rest", () => {
+    expect(presenceRate(5)).toBe(4);
+    expect(presenceRate(0.25)).toBe(0.5);
+    expect(presenceRate(1.5)).toBe(1.5);
+    expect(presenceRate(0)).toBeNull();
+    expect(presenceRate(-1)).toBeNull();
+    expect(presenceRate(Number.NaN)).toBeNull();
+  });
+
+  it.each([-1, 0])(
+    "publishes a hold at the live position while the rate is %s",
+    (rate) => {
+      const release = bindPlaybackClock(() => 7.5);
+      useDawStore.setState({
+        followingClientId: null,
+        isPlaying: true,
+        playheadSec: 7,
+        playbackRate: rate,
+        chosenPlaybackRate: 2,
+      });
+      const sent: Record<string, unknown>[] = [];
+      const { unmount } = renderHook(() =>
+        usePresencePublisher((f) => sent.push(f), "Host"),
+      );
+      try {
+        const transports = sent.flatMap((f) => {
+          const t = (f.meta as { transport?: unknown }).transport;
+          return t ? [t as Record<string, unknown>] : [];
+        });
+        expect(transports.length).toBeGreaterThan(0);
+        for (const t of transports)
+          expect(t).toEqual({ playing: false, playhead_sec: 7.5, rate: 2 });
+      } finally {
+        unmount();
+        release();
+      }
+    },
+  );
+
+  it("publishes the playing state again when the rate snaps back", () => {
+    useDawStore.setState({
+      followingClientId: null,
+      isPlaying: true,
+      playheadSec: 4,
+      playbackRate: -1,
+      chosenPlaybackRate: 1,
+    });
+    const sent: Record<string, unknown>[] = [];
+    renderHook(() => usePresencePublisher((f) => sent.push(f), "Host"));
+    act(() => useDawStore.setState({ playbackRate: 1 }));
+    const meta = last(sent).meta as { transport: unknown };
+    expect(meta.transport).toMatchObject({ playing: true, rate: 1 });
   });
 });
