@@ -257,7 +257,7 @@ def _readable_wav(path: Path) -> bool:
         return False
 
 
-def _cut_off_wav(path: Path) -> bool:
+def cut_off_audio(path: Path) -> bool:
     """Whether ``path`` ends before any audio: under 12 bytes (nothing decodes that), or a
     RIFF/RF64 WAVE whose chunks run out before a complete ``data`` chunk header. Read from the
     file's structure: ``wave`` raises EOFError or ``wave.Error`` depending on where it ends."""
@@ -532,7 +532,7 @@ def load_whole_mono_window(
         if want > 0 and _readable_wav(path):
             # A WAV that ends before the window starts: a short recording, not a decode job.
             raise AudioWindowUnavailableError(f"{path.name} ends before the analysis window")
-        if want > 0 and _cut_off_wav(path):
+        if want > 0 and cut_off_audio(path):
             # No audio to decode; the extract's probe reports the file.
             raise AudioWindowUnavailableError(f"{path.name} is cut off before its audio")
         return load_mono_window(

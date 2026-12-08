@@ -474,9 +474,9 @@ def test_a_wav_with_a_complete_header_is_not_cut_off(tmp_path: Path) -> None:
     whole, float_wav = tmp_path / "whole.wav", tmp_path / "float.wav"
     _noise_wav(whole, np.zeros(10))
     float_wav.write_bytes(whole.read_bytes().replace(b"\x01\x00\x01\x00", b"\x03\x00\x01\x00", 1))
-    assert not align._cut_off_wav(whole)
-    assert not align._cut_off_wav(float_wav)  # wave refuses it; ffmpeg decodes it
-    assert align._cut_off_wav(Path(str(whole) + ".missing")) is False
+    assert not align.cut_off_audio(whole)
+    assert not align.cut_off_audio(float_wav)  # wave refuses it; ffmpeg decodes it
+    assert align.cut_off_audio(Path(str(whole) + ".missing")) is False
 
 
 def test_consolidate_two_speaker_manifest(sample_wav: Path, tmp_path: Path) -> None:

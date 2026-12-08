@@ -576,3 +576,19 @@ def test_alignment_report_labels_manifest_reference(tmp_path: Path, sample_wav: 
     assert by_name["Guest"]["align_method"] == "reference"
     assert by_name["Guest"]["content_align_sec"] == 0.0
     assert by_name["Ref"]["align_method"] != "reference"
+
+
+@pytest.mark.parametrize("cut", [0, 20, 40])
+def test_alignment_report_rows_a_guest_whose_wav_is_empty_or_cut_off(
+    sample_wav: Path, tmp_path: Path, cut: int
+) -> None:
+    """An empty or cut-off guest WAV has no speech to overlap: the report still lists it."""
+    audio_dir, manifest = _two_speaker_manifest(tmp_path, sample_wav)
+    guest = audio_dir / "guest.wav"
+    guest.write_bytes(guest.read_bytes()[:cut])
+    rows = alignment_report(
+        manifest, audio_dir, analysis_start_sec=0.0, analysis_duration_sec=1.5, align_mode="audio"
+    )
+    guest_row = next(r for r in rows if r["speaker"] == "Guest")
+    assert guest_row["align_method"] == "audio_rejected"
+    assert guest_row["vad_overlap_sec"] == 0.0
