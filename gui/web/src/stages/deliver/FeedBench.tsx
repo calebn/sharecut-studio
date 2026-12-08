@@ -7,13 +7,11 @@ export type FeedBenchProps = {
   data: FeedData;
   access: FeedAccess;
   onOpenSource: (owner: SourceOwner) => void;
-  /** The files the export folder holds; the feed file shows in the listing. */
   files?: DeliverFiles;
   filesRunning?: boolean;
   exportBlockedReason?: string;
 };
 
-/** The Podcast listing for feed data loaded above it, so the listing outlives a remount of what shows it. */
 export function FeedBench({
   data,
   access,

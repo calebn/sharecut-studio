@@ -12,12 +12,6 @@ type Props = {
   onVerb: (id: OutputVerbId) => void;
 };
 
-/**
- * The five outputs as a roving list in a `nav`. Each row is a row control that
- * opens its output and at most one verb beside it; only the open row's two
- * controls are tab stops. Next is a pill the name leaves out and the
- * description adds.
- */
 export function DeliverRail({ rows, next, open, onOpen, onVerb }: Props) {
   const nextNote = useId();
   return (

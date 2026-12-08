@@ -73,12 +73,9 @@ export type StatusRowProps = StatusRowBase & {
 
 export type OpenedBy = "keyboard" | "pointer";
 
-/** A row whose text is a button that opens what the row names; its action stays a sibling. */
 export type StatusRowControlProps = StatusRowBase & {
   onOpen: (by: OpenedBy) => void;
-  /** The row whose output is open: `aria-current` and the one tab stop. */
   current?: boolean;
-  /** Shown beside the text and hidden from the name; say it through `describedBy`. */
   pill?: ReactNode;
   describedBy?: string;
   children?: never;

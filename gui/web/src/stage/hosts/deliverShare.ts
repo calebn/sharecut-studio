@@ -44,7 +44,6 @@ export function shareOptionsOf(
   };
 }
 
-/** The Deliver rail's Listen link verbs, as the Listen link row does them. */
 export function listenVerbOf(options: ShareOptions, reload: () => void) {
   return (id: OutputVerbId) => {
     switch (id) {

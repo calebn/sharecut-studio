@@ -317,7 +317,6 @@ export function deliverRow(page: Page, title: string): Locator {
     .getByRole("button", { name: new RegExp(`^${title} ?,`) });
 }
 
-/** Opens one Deliver output from the rail. A phone shows every section already. */
 export async function openDeliverOutput(
   page: Page,
   title: string,
@@ -328,10 +327,6 @@ export async function openDeliverOutput(
   await expect(row).toHaveAttribute("aria-current", "true");
 }
 
-/**
- * Opens the rail's Readiness list as a person does. An open list closes
- * first: one opened only because a check needs you closes when it clears.
- */
 export async function showReadiness(page: Page): Promise<void> {
   if (await isPhoneShell(page)) return;
   const toggle = deliverPage(page).locator(".dv-readiness-toggle");
@@ -341,7 +336,6 @@ export async function showReadiness(page: Page): Promise<void> {
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
 }
 
-/** Expands a row of the Episode file bench: Transcript or Editable DAW session. */
 export async function expandEpisodeRow(
   page: Page,
   title: "Transcript" | "Editable DAW session",
@@ -358,12 +352,10 @@ export async function expandEpisodeRow(
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
 }
 
-/** The open output's bench in the wide layout, or the whole phone page. */
 export function deliverBench(page: Page): Locator {
   return page.locator(".dv-bench, .dv-page");
 }
 
-/** Presses the one Export, in the rail foot, with Episode file's bench open to show the job. */
 export async function startExport(page: Page): Promise<void> {
   await goToStage(page, "deliver");
   await openDeliverOutput(page, "Episode file");

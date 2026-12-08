@@ -13,12 +13,6 @@ const controlsIn = (root: HTMLElement | null) => [
   ...(root?.querySelectorAll<HTMLElement>(ROW_CONTROL) ?? []),
 ];
 
-/**
- * Roving tabindex over the row controls of a list: ↑ ↓ Home End move between
- * them, skipping each row's verb. Focus leaving the list, or `openKey`
- * changing, hands the one tab stop back to the current row (the first row
- * while none is current).
- */
 export function useRovingRows(
   root: RefObject<HTMLElement | null>,
   openKey: unknown,

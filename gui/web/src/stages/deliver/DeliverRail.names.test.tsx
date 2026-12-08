@@ -25,7 +25,6 @@ const STATES: readonly [string, ExportState][] = [
   ["confirming", { phase: "confirming" }],
 ];
 
-/** The button's text name; the role query below checks it against the real name. */
 function textName(button: HTMLElement): string {
   const label = button.getAttribute("aria-label");
   if (label) return label;

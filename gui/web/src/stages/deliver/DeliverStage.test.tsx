@@ -59,7 +59,6 @@ vi.mock("../../utils/platform", () => ({
   isApplePlatform: () => platform.apple,
 }));
 
-/** What the old page always showed: Readiness open and the Transcript row expanded. */
 const SHOWN = { ...TRANSCRIPT_OPEN, readinessOpen: true };
 
 beforeEach(() => {
@@ -92,7 +91,6 @@ function handlers() {
 /** The stage's props plus the plain fields the host's Listen link row is built from. */
 type Harness = DeliverStageProps & {
   link?: ListenFixture;
-  /** The output the wide layout opens on; Episode file when absent. */
   open?: OutputId;
   onCopyLink?: () => void;
   onRefreshMix?: () => void;
@@ -269,7 +267,6 @@ const setScrub = async (name: string | RegExp, text: string) => {
   await userEvent.keyboard(`{Control>}a{/Control}${text}{Enter}`);
 };
 
-/** Whether the rail's Episode file row says the export no longer matches. */
 const editedSinceExport = () =>
   (outputRow("episode").textContent ?? "").includes("Edited since export");
 

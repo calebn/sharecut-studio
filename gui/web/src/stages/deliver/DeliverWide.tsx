@@ -14,13 +14,9 @@ import { type BenchHeading, DeliverBenchHeading } from "./deliverBenchHeading";
 
 type Props = {
   open: OutputId | null;
-  /** The Readiness header, above the outputs. */
   readiness: ReactNode;
-  /** The outputs' nav. */
   rail: ReactNode;
-  /** The Export foot, pinned under the rail. */
   foot: ReactNode;
-  /** The open output's sections; its first section's heading is the bench title. */
   bench: ReactNode;
   benchTitle?: string;
   busy?: boolean;
@@ -40,12 +36,6 @@ const rowOf = (el: Element | null | undefined, open: OutputId | null) =>
 const isRtl = (el: Element) =>
   el.closest("[dir]")?.getAttribute("dir") === "rtl";
 
-/**
- * Deliver's wide layout: a rail (Readiness, the outputs, the Export foot) and
- * the bench of the one open output. A person's keyboard open moves focus to
- * the bench title; ← or Esc there goes back to the output's row, and Esc
- * elsewhere in the bench goes to the title.
- */
 export function DeliverWide({
   open,
   readiness,

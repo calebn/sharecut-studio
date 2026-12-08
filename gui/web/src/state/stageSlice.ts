@@ -100,7 +100,6 @@ export interface StageSliceState {
    */
   recordScript: RecordScript | null;
   pendingEditWordReveal: EditWordReveal | null;
-  /** Deliver's open output, disclosures and focus request; a project switch resets it. */
   deliverView: DeliverView;
   /**
    * Switch stage, or deep-link into one with `options`. In one write it saves

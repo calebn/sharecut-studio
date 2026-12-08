@@ -8,20 +8,13 @@ import { LastExportRow } from "./LastExportRow";
 type Props = {
   episode: Omit<ComponentProps<typeof EpisodeFile>, "foot" | "children">;
   lastExport: ComponentProps<typeof LastExportRow> | null;
-  /** The Transcript section, behind its row. */
   transcript: ReactNode;
-  /** The Editable DAW session section, behind its row. */
   dawSession: ReactNode;
 };
 
 const hasKind = (files: DeliverFiles | undefined, kind: string) =>
   Boolean(files?.files.some((file) => file.kind === kind));
 
-/**
- * The Episode file bench: the export settings and cause lines (Export itself
- * is in the rail foot), Last export, and Transcript and the DAW session as
- * rows that expand in place. Which rows are open is kept for the project.
- */
 export function EpisodeBench({
   episode,
   lastExport,

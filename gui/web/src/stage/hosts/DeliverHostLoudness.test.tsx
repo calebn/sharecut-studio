@@ -155,7 +155,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** Presses the feed's Export episode, then shows the Episode file bench again. */
 async function exportFromFeed() {
   await userEvent.click(await feedExport());
   showOutput("episode");

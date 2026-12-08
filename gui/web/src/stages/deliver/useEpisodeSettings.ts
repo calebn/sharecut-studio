@@ -1,11 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { EpisodeSettings, ExportOptions } from "./deliverLogic";
 
-/**
- * The episode's export settings, following the host's chosen formats.
- * `partRevision` moves on each range change and on unmount, so a Part export
- * started earlier can tell it no longer owns the draft.
- */
 export function useEpisodeSettings(
   initialSettings: EpisodeSettings,
   exportOptions: ExportOptions | undefined,

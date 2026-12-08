@@ -93,7 +93,6 @@ export type ReadinessFacts = {
 
 export type ReadinessFix = {
   label: string;
-  /** The accessible name, when the label alone does not name the check. */
   name?: string;
   stage: StageId;
   target?: string;

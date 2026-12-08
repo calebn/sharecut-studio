@@ -22,7 +22,6 @@ export const OUTPUT_TITLE: Readonly<Record<OutputId, string>> = {
   clips: "Clips",
 };
 
-/** For Next: "act" marks the row, "wait" holds Next until it settles. */
 export type Attention = "act" | "wait" | "none";
 
 export type OutputVerbId =
@@ -323,7 +322,6 @@ const NEXT_ORDER: readonly OutputId[] = OUTPUT_IDS.filter(
   (id) => id !== "chapters",
 );
 
-/** First match in rail order: a row that acts is Next, a row that waits holds Next back. */
 export function nextOutput(rows: readonly OutputRow[]): OutputId | null {
   const byId = new Map(rows.map((row) => [row.id, row]));
   for (const id of NEXT_ORDER) {

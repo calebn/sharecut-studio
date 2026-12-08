@@ -223,7 +223,6 @@ describe("host export settings evidence", () => {
   });
 });
 
-/** Whether the Listen link bench outlines Copy, as it does after a current export. */
 function listenHighlighted() {
   showOutput("listen");
   const lit = document.querySelector("[data-highlight]") !== null;

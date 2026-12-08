@@ -6,24 +6,15 @@ import { toastCopy } from "../../utils/toastCatalog";
 import { outputFactsOf, resolveOpen, wholeEpisodeFacts } from "./outputFacts";
 import { nextOutput, outputRows } from "./outputLogic";
 
-/** Rows still loading may hold the default open this long, as "Still loading…" waits elsewhere. */
 const STILL_LOADING_MS = 4000;
 
 type Input = {
-  /** Off outside the wide layout, so nothing is latched or stored there. */
   enabled: boolean;
-  /** Where the person's pick is kept; share keys are refused by the helper. */
   projectPath?: string | null;
   whole: Parameters<typeof wholeEpisodeFacts>[0];
   facts: Omit<Parameters<typeof outputFactsOf>[0], "whole">;
 };
 
-/**
- * The rail's rows, Next, and the open output. The first default (the stored
- * pick, else Next once rows settle, else Episode file) is latched into the
- * store, so a later Next never moves the bench; only a person's pick is
- * written to this device.
- */
 export function useDeliverOutputs({
   enabled,
   projectPath,
@@ -72,7 +63,6 @@ export function useDeliverOutputs({
   return { rows, next, open, openOutput };
 }
 
-/** The rail's Copy notes: copies in place and says so once. */
 export async function copyShowNotes(notesHtml: string): Promise<void> {
   const { announceStatus } = useDawStore.getState();
   try {

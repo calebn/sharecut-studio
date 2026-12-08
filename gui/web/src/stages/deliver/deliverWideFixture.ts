@@ -21,17 +21,12 @@ export const WIDE_PATH = "/projects/field-notes.sharecut";
 
 const INITIAL_VIEW = useDawStore.getState().deliverView;
 
-/** Puts Deliver's view state back as a fresh project has it. */
 export function resetDeliverView(
   patch: Partial<typeof INITIAL_VIEW> = {},
 ): void {
   useDawStore.setState({ deliverView: { ...INITIAL_VIEW, ...patch } });
 }
 
-/**
- * Opens one output in the wide layout before a render, as a person's pick
- * does. Call it after `hydrate`, which resets the view for a new path.
- */
 export function seedDeliverView(
   open: OutputId = "episode",
   patch: Partial<typeof INITIAL_VIEW> = {},
@@ -39,12 +34,10 @@ export function seedDeliverView(
   resetDeliverView({ open, openedBy: "person", ...patch });
 }
 
-/** The Episode file bench with its Transcript row expanded. */
 export const TRANSCRIPT_OPEN = {
   expanded: { transcript: true, daw: false },
 } as const;
 
-/** Shows one output's bench mid-test, as a person's pick does. */
 export function showOutput(id: OutputId): void {
   if (useDawStore.getState().deliverView.open === id) return;
   act(() =>
@@ -52,15 +45,12 @@ export function showOutput(id: OutputId): void {
   );
 }
 
-/** Queries inside the open output's bench. */
 export const bench = () =>
   within(screen.getByRole("region", { name: "Output" }));
 
-/** Queries inside the rail's Export foot. */
 export const foot = () =>
   within(screen.getByRole("region", { name: "Export" }));
 
-/** The rail's row control of one output, to open it as a person does. */
 export function outputRow(id: OutputId): HTMLElement {
   const row = document.querySelector<HTMLElement>(
     `[data-output-row="${id}"] [data-row-control]`,
@@ -81,7 +71,6 @@ export function feedDataOf(view: FeedView | null = READY): FeedData {
   };
 }
 
-/** The body in the wide layout with every output present. */
 export function wideProps(
   extra: Partial<DeliverStageProps> = {},
 ): DeliverStageProps {
