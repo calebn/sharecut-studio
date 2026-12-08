@@ -2489,7 +2489,7 @@ def _guest_prosody(prosody: Mapping[str, Any]) -> Mapping[str, Any]:
 def _guest_tracks(tracks: list[dict[str, Any]]) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for track in tracks:
-        row = dict(track)
+        row = {k: v for k, v in track.items() if k != "acoustics"}
         if isinstance(row.get("prosody"), dict):
             row["prosody"] = _guest_prosody(row["prosody"])
         out.append(row)

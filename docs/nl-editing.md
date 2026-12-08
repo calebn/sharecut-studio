@@ -94,7 +94,21 @@ words). Optional keys are omitted when absent or false to keep payloads compact:
 unaffected by suppressed bleed copies), ASR uncertainty fields (`confidence`,
 `segment_avg_logprob`, `segment_no_speech_prob`, `suspect_hallucination`, `overlong`), and
 suppressed-bleed fields (`suppressed: true`, `suppressed_reason` from `audibility_status` or
-`"suppressed"`, and `dominant_track` naming the owning speaker's track).
+`"suppressed"`, and `dominant_track` naming the owning speaker's track when suppressed or
+tagged as bleed).
+
+When DSP runs for a dialogue lane, host `audition_context_tool` and `podcast play context`
+expose the already-computed compact acoustic summary on `tracks[].acoustics` at every
+`detail` level (`summary`, `full`, `visual`) without requiring PNGs: `rms_level_db`,
+`peak_level_db`, `crest_factor`, `dynamic_range_db`, `hum_detected`, optional `hum_db` and
+`hum_prominence_db`, and calibrated `level_profile` (`speech_db`, `room_db`,
+`audibility_floor_db`, `floor_margin_db`). Host `full` and `visual` reports also add a
+text-native quantized dBFS contour (`tracks[].acoustics.energy_contour`: `step_sec`,
+`start_sec`, integer `levels_db` buckets) and top-level `join_continuity[]` metrics for any
+clip splice inside the window (`verdict`, `risk`, `invisibility`, `reasons`, `join_in_mode`,
+`fade_out_ms`, `fade_in_ms`, `gate_fill_active`, plus optional click/hires-click spikes,
+`level_jump_db`, `noise_floor_db`, and `floor_delta_db`). Guest share contexts strip
+`tracks[].acoustics` and omit `join_continuity`.
 
 In host visual audition output, a word in `visuals[].events` starts at timeline
 second `t` and plot position `x`. When the marker has a positive played extent,

@@ -6,7 +6,6 @@ from collections.abc import Iterator, Mapping, Sequence
 from heapq import nsmallest
 from typing import Any, NamedTuple
 
-from podcast_mcp.engines.ranges import SPAN_EPS_S
 from podcast_mcp.engines.session_timeline import (
     SessionTimeline,
     TimelineSourceSpan,
@@ -127,7 +126,7 @@ def _word_timeline_entry(
     if word.suppressed:
         entry["suppressed"] = True
         entry["suppressed_reason"] = word.audibility_status or "suppressed"
-    if word.dominant_track:
+    if word.dominant_track and (word.suppressed or word.audibility_status == "bleed"):
         entry["dominant_track"] = word.dominant_track
     return entry
 
@@ -160,9 +159,9 @@ def build_word_timeline(
         gap_before_sec: float | None = None
         if not placed.word.suppressed:
             if prev_audible_end is not None:
-                gap = placed.start - prev_audible_end
-                if gap > SPAN_EPS_S:
-                    gap_before_sec = round(gap, 4)
+                rounded_gap = round(placed.start - prev_audible_end, 4)
+                if rounded_gap > 0.0:
+                    gap_before_sec = rounded_gap
             prev_audible_end = (
                 max(prev_audible_end, placed.end) if prev_audible_end is not None else placed.end
             )

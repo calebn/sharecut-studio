@@ -338,3 +338,51 @@ def test_word_timeline_included_in_fresh_compare_suggested_side(
     ]
     assert current_texts == ["keep", "um", "next"]
     assert suggested_texts == ["keep", "next"]
+
+
+def test_word_timeline_omits_sub_50us_gap_and_stale_dominant_track_on_kept_word(
+    minimal_project, sample_wav, tmp_workspace
+) -> None:
+    project = _seed_two_speaker_project(minimal_project, sample_wav, tmp_workspace)
+    project.transcripts = [
+        Transcript(
+            track_id="host",
+            words=[
+                TranscriptWord(text="one", start=0.5, end=1.0),
+                # Sub-50 us gap rounds to 0.0 at 4 decimals -> must omit gap_before_sec.
+                TranscriptWord(text="two", start=1.00001, end=1.4),
+                # Manually kept word with stale dominant_track -> must omit dominant_track.
+                TranscriptWord(
+                    text="kept",
+                    start=1.6,
+                    end=1.9,
+                    suppressed=False,
+                    audibility_status="audible",
+                    audibility_locked=True,
+                    dominant_track="guest",
+                ),
+                # Unsuppressed bleed-tagged word keeps dominant_track for visibility.
+                TranscriptWord(
+                    text="flagged",
+                    start=2.1,
+                    end=2.4,
+                    suppressed=False,
+                    audibility_status="bleed",
+                    dominant_track="guest",
+                ),
+            ],
+        ),
+        Transcript(track_id="guest", words=[]),
+    ]
+    report = build_audition_context(
+        project,
+        0.0,
+        3.0,
+        detail="summary",
+        include_dsp=False,
+        defaults=load_defaults(),
+    )
+    entries = report["word_timeline"]["entries"]
+    assert "gap_before_sec" not in entries[1]
+    assert "dominant_track" not in entries[2]
+    assert entries[3]["dominant_track"] == "guest"
