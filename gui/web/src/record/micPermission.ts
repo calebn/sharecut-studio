@@ -27,6 +27,8 @@ export const MIC_PROMPT_SLOW_MS = 10_000;
 export const MIC_SAVED_DEVICE_MISSING_COPY =
   "Your saved microphone isn't available, so the default input is in use.";
 export const MIC_LOST_COPY = "Microphone disconnected.";
+export const MIC_REACQUIRE_TIMEOUT_COPY =
+  "The microphone didn't respond. Close other apps using it, then try again.";
 export const MIC_DESKTOP_PROMPTING_COPY =
   "Waiting for the operating system microphone permission prompt…";
 export const MIC_LINUX_DESKTOP_PROMPTING_COPY =

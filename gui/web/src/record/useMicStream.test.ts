@@ -3,7 +3,8 @@ import { StrictMode, useLayoutEffect } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { deferred } from "../test/deferred";
 import { keeperAudioConstraints } from "./keeper/constraints";
-import { useMicStream } from "./useMicStream";
+import { MIC_REACQUIRE_TIMEOUT_COPY } from "./micPermission";
+import { REACQUIRE_TIMEOUT_MS, useMicStream } from "./useMicStream";
 
 describe("useMicStream", () => {
   afterEach(() => {
@@ -1145,13 +1146,24 @@ describe("bounded re-acquire after the track ends", () => {
     };
   }
 
-  async function mount(gum: ReturnType<typeof vi.fn>, deviceId = "") {
+  async function mount(
+    gum: ReturnType<typeof vi.fn>,
+    deviceId = "",
+    micPermission?: PermissionState,
+  ) {
     vi.useFakeTimers();
     vi.stubGlobal("navigator", {
       mediaDevices: {
         getUserMedia: gum,
         enumerateDevices: vi.fn(async () => []),
       },
+      ...(micPermission
+        ? {
+            permissions: {
+              query: vi.fn(async () => ({ state: micPermission })),
+            },
+          }
+        : {}),
     });
     const hook = renderHook(() => useMicStream(true, deviceId));
     await act(async () => {
@@ -1252,6 +1264,89 @@ describe("bounded re-acquire after the track ends", () => {
     expect(result.current.stream).toBeNull();
     await advance(5000);
     expect(gum).toHaveBeenCalledTimes(2);
+  });
+
+  it("reports lost when the re-acquire has not settled in 10 s, and Retry asks again", async () => {
+    const first = microphone();
+    const late = microphone();
+    const third = microphone();
+    const hung = deferred<MediaStream>();
+    const gum = vi
+      .fn()
+      .mockResolvedValueOnce(first.stream)
+      .mockReturnValueOnce(hung.promise)
+      .mockResolvedValueOnce(third.stream);
+    const { result } = await mount(gum, "", "granted");
+    act(() => first.end());
+    await advance(500);
+    await advance(REACQUIRE_TIMEOUT_MS - 1);
+    expect(result.current.lost).toBe(false);
+    expect(result.current.pending).toBe(true);
+    await advance(1);
+    expect(result.current.lost).toBe(true);
+    expect(result.current.errorName).toBe("TimeoutError");
+    expect(result.current.error).toBe(MIC_REACQUIRE_TIMEOUT_COPY);
+    expect(result.current.pending).toBe(false);
+    act(() => result.current.retry());
+    await advance(0);
+    expect(gum).toHaveBeenCalledTimes(3);
+    expect(result.current.stream).toBe(third.stream);
+    expect(result.current.lost).toBe(false);
+    await act(async () => hung.resolve(late.stream));
+    expect(late.track.stop).toHaveBeenCalledOnce();
+    expect(result.current.stream).toBe(third.stream);
+  });
+
+  it("times out a Retry after a loss that hangs too, so the next Retry still asks", async () => {
+    const first = microphone();
+    const fourth = microphone();
+    const gum = vi
+      .fn()
+      .mockResolvedValueOnce(first.stream)
+      .mockReturnValueOnce(deferred<MediaStream>().promise)
+      .mockReturnValueOnce(deferred<MediaStream>().promise)
+      .mockResolvedValueOnce(fourth.stream);
+    const { result } = await mount(gum, "", "granted");
+    act(() => first.end());
+    await advance(500);
+    await advance(REACQUIRE_TIMEOUT_MS);
+    expect(result.current.lost).toBe(true);
+    act(() => result.current.retry());
+    await advance(REACQUIRE_TIMEOUT_MS);
+    expect(gum).toHaveBeenCalledTimes(3);
+    expect(result.current.lost).toBe(true);
+    expect(result.current.errorName).toBe("TimeoutError");
+    act(() => result.current.retry());
+    await advance(0);
+    expect(gum).toHaveBeenCalledTimes(4);
+    expect(result.current.stream).toBe(fourth.stream);
+    expect(result.current.lost).toBe(false);
+  });
+
+  it("never times out a re-acquire while the browser may still show the permission prompt", async () => {
+    for (const permission of ["prompt", undefined] as const) {
+      const first = microphone();
+      const gum = vi
+        .fn()
+        .mockResolvedValueOnce(first.stream)
+        .mockReturnValueOnce(deferred<MediaStream>().promise);
+      const { result, unmount } = await mount(gum, "", permission);
+      act(() => first.end());
+      await advance(500);
+      await advance(REACQUIRE_TIMEOUT_MS * 6);
+      expect(result.current.pending).toBe(true);
+      expect(result.current.lost).toBe(false);
+      unmount();
+    }
+  });
+
+  it("never times out a first request, which may be waiting on the permission prompt", async () => {
+    const hung = deferred<MediaStream>();
+    const gum = vi.fn().mockReturnValueOnce(hung.promise);
+    const { result } = await mount(gum, "", "granted");
+    await advance(REACQUIRE_TIMEOUT_MS * 6);
+    expect(result.current.pending).toBe(true);
+    expect(result.current.error).toBeNull();
   });
 
   it("reports lost when the new track is already ended or muted", async () => {

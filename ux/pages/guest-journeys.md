@@ -365,7 +365,10 @@ flowchart TD
    If the microphone ends involuntarily, your full-quality recording closes its
    current segment and the alert "Your mic stopped." offers **Reconnect mic**. The room
    clock follows the shared take while the alert shows; a failed retry keeps it
-   and a live stream clears it.
+   and a live stream clears it. If bringing the mic back hangs while the browser
+   already allows it, the attempt gives up after 10 seconds with "The microphone
+   didn't respond. Close other apps using it, then try again.", so **Reconnect
+   mic** asks again instead of doing nothing.
    Revoking browser mic permission also shows the alert,
    even if the stream hook clears its loss flag.
    Stop clears the mic-loss alert but keeps recovery for an incomplete
