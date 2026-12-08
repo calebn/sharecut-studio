@@ -6,7 +6,11 @@ import {
   keeperSettingsMatch,
 } from "./keeper/constraints";
 import { logMicEvent } from "./micDiagnostics";
-import { selectedMicMissing } from "./micPermission";
+import {
+  MIC_REACQUIRE_TIMEOUT_COPY,
+  microphonePermissionsQuery,
+  selectedMicMissing,
+} from "./micPermission";
 
 export type MicStreamState = {
   stream: MediaStream | null;
@@ -28,9 +32,60 @@ export type MicStreamState = {
 
 const REACQUIRE_DELAY_MS = 500;
 const REACQUIRE_REFILL_MS = 30_000;
+/**
+ * Bringing a lost mic back (the silent re-acquire, or Retry after a loss)
+ * while the browser reports the mic as granted cannot be waiting on a prompt.
+ * A request like that which has not settled by now counts as failed, which
+ * keeps the alert and lets Retry ask again.
+ */
+export const REACQUIRE_TIMEOUT_MS = 10_000;
+
+/** True only when the browser reports the mic as granted; unknown is false. */
+async function micGranted(): Promise<boolean> {
+  try {
+    const status = await microphonePermissionsQuery()?.query({
+      name: "microphone",
+    });
+    return status?.state === "granted";
+  } catch {
+    return false;
+  }
+}
 
 function stopTracks(stream: MediaStream | null): void {
   stream?.getTracks().forEach((t) => t.stop());
+}
+
+/** Rejects with a TimeoutError after `ms`; a stream that arrives later is stopped. */
+function settleWithin(
+  request: Promise<MediaStream>,
+  ms: number,
+): Promise<MediaStream> {
+  return new Promise((resolve, reject) => {
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      const err = new Error(MIC_REACQUIRE_TIMEOUT_COPY);
+      err.name = "TimeoutError";
+      reject(err);
+    }, ms);
+    request.then(
+      (stream) => {
+        clearTimeout(timer);
+        if (timedOut) {
+          stopTracks(stream);
+        } else {
+          resolve(stream);
+        }
+      },
+      (err: unknown) => {
+        clearTimeout(timer);
+        if (!timedOut) {
+          reject(err);
+        }
+      },
+    );
+  });
 }
 
 /** True when `deviceId` is the saved id that already fell back to the default input. */
@@ -142,8 +197,20 @@ export function useMicStream(
       void refreshDevices();
     };
     mediaDevices?.addEventListener?.("devicechange", onDeviceChange);
+    const recovering = reacquiring || lostRef.current;
+    let bounded = false;
+    const open = (deviceToOpen?: string) => {
+      const request = navigator.mediaDevices.getUserMedia(
+        keeperAudioConstraints(deviceToOpen),
+      );
+      return bounded ? settleWithin(request, REACQUIRE_TIMEOUT_MS) : request;
+    };
     const start = async () => {
       try {
+        bounded = recovering && (await micGranted());
+        if (cancelled) {
+          return;
+        }
         let next: MediaStream;
         // A latched id goes straight to the default only when a fresh, non-empty
         // enumeration still lacks it; a failed or empty list is unknown, so try the id.
@@ -161,9 +228,7 @@ export function useMicStream(
         const requested = knownMissing ? "" : deviceId;
         let usedDefault = knownMissing;
         try {
-          next = await navigator.mediaDevices.getUserMedia(
-            keeperAudioConstraints(requested),
-          );
+          next = await open(requested);
         } catch (err) {
           const name = err instanceof Error ? err.name : "";
           if (cancelled) {
@@ -173,9 +238,7 @@ export function useMicStream(
             throw err;
           }
           usedDefault = true;
-          next = await navigator.mediaDevices.getUserMedia(
-            keeperAudioConstraints(),
-          );
+          next = await open();
         }
         if (cancelled) {
           next.getTracks().forEach((t) => t.stop());

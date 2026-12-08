@@ -907,8 +907,16 @@ When a guest's or producer's last socket closes, the server holds that person's 
 An involuntary microphone loss is distinct from an intentional track stop: the
 browser `ended` event freezes the current keeper segment and clears the live
 stream. `useMicStream` first tries one silent re-acquire 500 ms after `ended` with the same
-constraints; a second `ended` inside 30 s, any refusal, or a new track that is muted or
-already ended raises the alert, and a user retry refills the single try. Keeper and room tone
+constraints; a second `ended` inside 30 s, any refusal, a new track that is muted or
+already ended, or a re-acquire that has not settled in 10 s raises the alert, and a user
+retry refills the single try. The 10 s bound (`REACQUIRE_TIMEOUT_MS`) applies to the silent
+re-acquire and to a Retry after a loss, and only while the Permissions API reports the
+microphone as `granted`, so no prompt can be waiting on the person; a timed-out request
+reads "The microphone didn't respond. Close other apps using it, then try again." and a
+stream that arrives after it is stopped. A first request, or any request while the
+permission reads `prompt` or cannot be read (Firefox without a remembered decision, Safari
+after its per-page grant lapses), is never timed out; the join sheet's slow-prompt hint
+covers the first one. Keeper and room tone
 share one audio context per stream (`subscribeMicPcm`); a context the browser closes is
 dropped from the share, so the next subscriber opens a fresh one, and **Check mic** on
 a closed context reopens the keeper's tap. `window.__SHARECUT_MIC_LOG`
