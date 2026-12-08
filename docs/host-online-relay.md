@@ -861,8 +861,11 @@ Guests with `play`+`view` prefer **FX source-clock proxy chunks** (64 kbps mono 
    with `"mode": "original"` for the raw recordings: it bypasses the processing chain, the
    transcript gate and bleed restore but keeps the edit (the client schedules the same clips; a
    clip from another source binds through `occurrences`). Its chunks, cached under
-   `artifacts/proxy-original/{track_id}/{hash}/` and addressed by the recording's bytes, are
-   served by `/api/proxy/original/{track_id}/{hash}/{i}?path=` with the same gate, caching and errors.
+   `artifacts/proxy-original/{hash}/` and addressed by the recording's bytes (one copy however many
+   lanes play it), are
+   served by `/api/proxy/original/{track_id}/{hash}/{i}?path=` with the same gate, caching and errors;
+   a current hash whose chunks were swept or damaged also answers `proxy_generation_unavailable`,
+   so the client refetches and the manifest rebuilds them.
 
 The host probes the first signed track chunk for the public guest origin. A blocked bucket
 adds `object_store_cors` metadata and replaces signed track URLs with authenticated share URLs
