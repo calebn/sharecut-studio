@@ -157,9 +157,14 @@ for (const { cell, theme, reducedMotion } of withAppearance(CELLS)) {
       await expect(section).toContainText("Unreadable kit");
       await expect(section).toContainText("old-kit-77de0000");
       await expect(section).toContainText("Can't be read");
+      // Every readable kit (healthy or not) has More, since it offers Edit kit
+      // (docs/segments.md § Edit kit); only the damaged row has none.
       await expect(
         section.getByRole("button", { name: /^More actions for/ }),
-      ).toHaveCount(1);
+      ).toHaveCount(3);
+      await expect(
+        list.getByRole("listitem").last().getByRole("button"),
+      ).toHaveCount(0);
       await section.scrollIntoViewIfNeeded();
       await expectTouchTargets(section);
       for (const item of await list.getByRole("listitem").all()) {
