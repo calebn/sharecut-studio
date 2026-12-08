@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import wave
+from dataclasses import replace
 from itertools import permutations
 from pathlib import Path
 
@@ -165,7 +166,8 @@ def test_binomial_tail_matches_known_values() -> None:
 
 
 def test_log_binomial_tail_ranks_tails_that_underflow() -> None:
-    from podcast_mcp.engines.bleed_echo import binomial_tail, log_binomial_tail
+    from podcast_mcp.engines.bleed_echo import binomial_tail
+    from podcast_mcp.engines.bleed_echo_lag import log_binomial_tail
 
     assert log_binomial_tail(0, 10, 0.3) == 0.0
     assert log_binomial_tail(11, 10, 0.3) == -np.inf
@@ -854,14 +856,23 @@ def test_periodic_harmonic_burst_locks_to_zero_lag_over_300ms_window() -> None:
 
 def test_drift_fit_reports_the_lag_where_the_echo_has_copies():
     """An echo over the first 100 s of 600 s is read at its own middle, not the span's."""
-    from podcast_mcp.engines.bleed_echo import _consistent
+    from podcast_mcp.engines.bleed_echo_lag import consistent_copies
 
     rng = np.random.default_rng(3)
     frame_sec = 0.1
     echo = [(i, 20.0 + 0.08 * (i * frame_sec - 50.0), 0.6) for i in range(1000)]
     noise = [(i, float(rng.uniform(-200.0, 200.0)), 0.3) for i in range(1000, 6000, 5)]
-    fit = _consistent(echo + noise, EchoConfig(), frame_sec=frame_sec, drift=True)
+    fit = consistent_copies(echo + noise, EchoConfig(), frame_sec=frame_sec, drift=True)
     assert fit.mid_sec == pytest.approx(50.0, abs=1.0)
     assert fit.slope_ms_per_sec == pytest.approx(0.08, abs=0.002)
     lag = np.median([lag - fit.trend_ms(idx * frame_sec) for idx, lag, _ in fit.rows])
     assert lag == pytest.approx(20.0, abs=0.5)
+
+
+def test_lag_phrase_names_where_a_drifting_lag_holds() -> None:
+    base = EchoPairProfile("a", "b", 0.0, 600.0, 10, 10, 10, 32.0, -20.0, (), 0, None, None)
+    assert base.lag_phrase() == "+32.0 ms lag"
+    drifting = replace(base, drift_ppm=80.04, lag_at_sec=252.4)
+    assert drifting.lag_phrase() == "+32.0 ms lag (at 252s, drifting +80 ppm)"
+    assert replace(base, drift_ppm=0.004, lag_at_sec=252.4).lag_phrase() == "+32.0 ms lag"
+    assert replace(base, lag_ms=None).lag_phrase() == "an unresolved lag"
