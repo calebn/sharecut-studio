@@ -82,7 +82,7 @@ def test_codec_crosstalk_keeps_the_guests_words() -> None:
     assert float(np.mean(changes)) >= -3.5, changes
     assert sum(c < -6.0 for c in changes) <= 2, changes
     # The host's turn alone is still cleaned as before.
-    assert _host_turn_drop_db(tracks, out) >= 18.0
+    assert _host_turn_drop_db(tracks, out) >= 25.0
 
 
 def test_linear_crosstalk_keeps_the_guests_words_and_host_cleanup() -> None:
