@@ -7,8 +7,9 @@ Chunks share the Edited geometry and encoder and sit on the recording's own cloc
 
 Each artifact is content-addressed by the recording's bytes and the encoder's identity, so
 editing the chain or the transcript keeps it and replacing the media moves it. It lives under
-``artifacts/proxy-original/<track_id>/<hash>/`` beside a ``descriptor.json`` that is written last;
-nothing is recorded in the project file and nothing goes to object storage.
+``artifacts/proxy-original/<hash>/`` beside a ``descriptor.json`` that is written last, so a
+recording moved to another lane, or an undo, reuses it; nothing is recorded in the project file
+and nothing goes to object storage.
 """
 
 from __future__ import annotations
@@ -38,6 +39,7 @@ from podcast_mcp.services.media.proxy_variants import (
     _sync_directory,
     project_basis,
 )
+from podcast_mcp.util import host_platform
 from podcast_mcp.util.atomic_json import write_json_atomic
 from podcast_mcp.util.batch_scope import frozen_state, unscoped
 from podcast_mcp.util.coded_error import CodedError, CodedKeyError, CodedValueError
@@ -64,7 +66,8 @@ class OriginalProxyManifest(ProxyManifest):
 
 
 # sha256 of a recording or binary, keyed by its path and stat stamp: a chunk read must not
-# hash a long recording again just to learn whether its hash is still current.
+# hash a long recording again just to learn whether its hash is still current. POSIX only:
+# Windows reports creation time as ctime, so an overwrite keeping size and mtime looks unchanged.
 _DIGESTS: dict[tuple[str, FileStamp], str] = {}
 _DIGESTS_LIMIT = 256
 _DIGESTS_LOCK = threading.Lock()
@@ -81,13 +84,16 @@ def _damaged() -> CodedValueError:
 def _file_digest(path: Path) -> str:
     stamp = file_stamp(path)
     key = str(path), stamp
+    reuse = host_platform.current().is_posix
     with _DIGESTS_LOCK:
-        cached = _DIGESTS.get(key)
+        cached = _DIGESTS.get(key) if reuse else None
     if cached is not None:
         return cached
     digest = sha256_file(path)
     if file_stamp(path) != stamp:
         raise _inputs_changed()
+    if not reuse:
+        return digest
     with _DIGESTS_LOCK:
         if len(_DIGESTS) >= _DIGESTS_LIMIT:
             _DIGESTS.clear()
@@ -194,7 +200,6 @@ class _Want:
 
 @dataclass(frozen=True)
 class OriginalArtifact:
-    track_id: str
     hash: str
     chunk_sec: float
     overlap_ms: int
@@ -226,21 +231,21 @@ def _original_root(project: EpisodeProject) -> Path:
     return root
 
 
-def original_directory(project: EpisodeProject, track_id: str, hash_: str) -> Path:
-    """``artifacts/proxy-original/<track_id>/<hash>``, refusing unsafe names and symlinks."""
-    if not _SAFE_ID.fullmatch(track_id) or not _CONTENT_HASH.fullmatch(hash_):
+def original_directory(project: EpisodeProject, hash_: str) -> Path:
+    """``artifacts/proxy-original/<hash>``, refusing unsafe names and symlinks."""
+    if not _CONTENT_HASH.fullmatch(hash_):
         raise _not_found()
     root = _original_root(project)
     try:
-        directory = resolve_within(root, f"{track_id}/{hash_}")
+        directory = resolve_within(root, hash_)
     except ValueError:
         raise _not_found() from None
-    if (root / track_id).is_symlink() or (root / track_id / hash_).is_symlink():
+    if (root / hash_).is_symlink():
         raise _not_found()
     return directory
 
 
-def _load(directory: Path, track_id: str, hash_: str) -> OriginalArtifact | None:
+def _load(directory: Path, hash_: str) -> OriginalArtifact | None:
     """The descriptor of a complete directory, or None when it is missing or does not fit."""
     try:
         descriptor = directory / _DESCRIPTOR
@@ -276,7 +281,6 @@ def _load(directory: Path, track_id: str, hash_: str) -> OriginalArtifact | None
     ):
         return None
     return OriginalArtifact(
-        track_id,
         hash_,
         proxy_media.CHUNK_SEC,
         proxy_media.OVERLAP_MS,
@@ -358,9 +362,9 @@ def _encode(engine: FFmpegEngine, wav: Path, directory: Path) -> tuple[float, li
 def _build(
     project: EpisodeProject, engine: FFmpegEngine, want: _Want, temporary: Path
 ) -> OriginalArtifact:
-    destination = original_directory(project, want.track_id, want.hash)
+    destination = original_directory(project, want.hash)
     destination.parent.mkdir(parents=True, exist_ok=True)
-    original_directory(project, want.track_id, want.hash)
+    original_directory(project, want.hash)
     private = Path(tempfile.mkdtemp(prefix=_BUILD_PREFIX, dir=destination.parent))
     try:
         stamp = file_stamp(want.path)
@@ -373,7 +377,6 @@ def _build(
         if file_stamp(want.path) != stamp:
             raise _inputs_changed()
         artifact = OriginalArtifact(
-            want.track_id,
             want.hash,
             proxy_media.CHUNK_SEC,
             proxy_media.OVERLAP_MS,
@@ -388,7 +391,7 @@ def _build(
         try:
             os.rename(private, destination)
         except OSError:
-            if _load(destination, want.track_id, want.hash) != artifact:
+            if _load(destination, want.hash) != artifact:
                 raise
         _sync_directory(destination.parent)
         return artifact
@@ -399,9 +402,9 @@ def _build(
 def _ensure_artifact(
     project: EpisodeProject, engine: FFmpegEngine, want: _Want, temporary: Path
 ) -> OriginalArtifact:
-    directory = original_directory(project, want.track_id, want.hash)
+    directory = original_directory(project, want.hash)
     if directory.exists():
-        artifact = _load(directory, want.track_id, want.hash)
+        artifact = _load(directory, want.hash)
         if (
             artifact is not None
             and artifact.recording_sha256 == want.recording_sha256
@@ -443,27 +446,20 @@ def _plan(project: EpisodeProject, identity: dict[str, Any]) -> _Plan:
     )
 
 
-def _sweep(project: EpisodeProject, keep: set[tuple[str, str]]) -> None:
+def _sweep(project: EpisodeProject, keep: set[str]) -> None:
     """Remove every original directory this manifest does not use, and leftover builds."""
     try:
         root = _original_root(project)
-        contexts = sorted(root.iterdir()) if root.is_dir() else []
+        candidates = sorted(root.iterdir()) if root.is_dir() else []
     except (OSError, CodedError):
         return
-    for context in contexts:
+    for candidate in candidates:
         try:
-            if context.is_symlink() or not context.is_dir() or not _SAFE_ID.fullmatch(context.name):
+            if candidate.is_symlink() or not candidate.is_dir():
                 continue
-            for candidate in sorted(context.iterdir()):
-                if candidate.is_symlink() or not candidate.is_dir():
-                    continue
-                stale = _CONTENT_HASH.fullmatch(candidate.name) and (
-                    (context.name, candidate.name) not in keep
-                )
-                if stale or candidate.name.startswith((_BUILD_PREFIX, _EVICTED_PREFIX)):
-                    _discard(candidate)
-            if not any(context.iterdir()):
-                context.rmdir()
+            stale = _CONTENT_HASH.fullmatch(candidate.name) and candidate.name not in keep
+            if stale or candidate.name.startswith((_BUILD_PREFIX, _EVICTED_PREFIX)):
+                _discard(candidate)
         except OSError:
             continue
 
@@ -485,18 +481,16 @@ def original_proxy_manifest(
             for want in [*plan.tracks.values(), *plan.recordings.values()]:
                 if want.hash not in built:
                     built[want.hash] = _ensure_artifact(snapshot, engine, want, Path(temporary))
-        _sweep(snapshot, {(a.track_id, a.hash) for a in built.values()})
+        _sweep(snapshot, set(built))
 
-    def descriptor(artifact: OriginalArtifact) -> ProxyDescriptor:
+    def descriptor(artifact: OriginalArtifact, track_id: str) -> ProxyDescriptor:
         return {
             "hash": artifact.hash,
             "chunk_sec": artifact.chunk_sec,
             "overlap_ms": artifact.overlap_ms,
             "chunk_count": artifact.chunk_count,
             "duration_sec": artifact.duration_sec,
-            "urls": [
-                chunk_url(artifact.track_id, artifact.hash, i) for i in range(artifact.chunk_count)
-            ],
+            "urls": [chunk_url(track_id, artifact.hash, i) for i in range(artifact.chunk_count)],
         }
 
     identity = {
@@ -509,8 +503,10 @@ def original_proxy_manifest(
         "mode": "original",
         "revision": _digest(identity),
         "project_basis": basis.model_dump(mode="json"),
-        "tracks": {tid: descriptor(built[want.hash]) for tid, want in plan.tracks.items()},
-        "artifacts": {w.hash: descriptor(built[w.hash]) for w in plan.recordings.values()},
+        "tracks": {tid: descriptor(built[want.hash], tid) for tid, want in plan.tracks.items()},
+        "artifacts": {
+            w.hash: descriptor(built[w.hash], w.track_id) for w in plan.recordings.values()
+        },
         "occurrences": {
             cid: {"artifactId": w.hash, "outputTrackId": w.track_id, "bakesMutes": False}
             for cid, w in plan.recordings.items()
@@ -522,7 +518,10 @@ def _current_hashes(project: EpisodeProject, engine: FFmpegEngine, track_id: str
     """Every Original hash ``track_id`` reads now: its own media and the recordings on its lane."""
     _, recordings = _select(project)
     keys = [(track_id, None), *{key for key in recordings.values() if key[0] == track_id}]
-    identity = _engine_identity(engine)
+    try:
+        identity = _engine_identity(engine)
+    except (CodedError, OSError):
+        return set()
     hashes = set()
     for tid, source_id in keys:
         try:
@@ -544,15 +543,20 @@ def original_proxy_chunk_path(
         if current.track_by_id(track_id) is None:
             raise _not_found()
         snapshot = current.model_copy(deep=True)
+    # A hash the track no longer reads, or whose chunks were swept or damaged, is a
+    # generation the client must refetch the manifest for; the manifest rebuilds it.
+    unavailable = CodedKeyError(
+        "Proxy generation is no longer available", code="proxy_generation_unavailable"
+    )
     if proxy_hash not in _current_hashes(snapshot, FFmpegEngine(), track_id):
-        raise CodedKeyError(
-            "Proxy generation is no longer available", code="proxy_generation_unavailable"
-        )
-    directory = original_directory(snapshot, track_id, proxy_hash)
-    artifact = _load(directory, track_id, proxy_hash)
-    if artifact is None or chunk_idx >= artifact.chunk_count:
+        raise unavailable
+    directory = original_directory(snapshot, proxy_hash)
+    artifact = _load(directory, proxy_hash)
+    if artifact is None:
+        raise unavailable
+    if chunk_idx >= artifact.chunk_count:
         raise _not_found()
     chunk = directory / f"{chunk_idx:05d}.mp3"
     if not _chunk_intact(chunk, artifact.chunk_sha256[chunk_idx]):
-        raise _not_found()
+        raise unavailable
     return chunk

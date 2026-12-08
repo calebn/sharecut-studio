@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import re
+import shutil
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -21,6 +23,7 @@ from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import ReviewService, ShareService
 from podcast_mcp.services.media import proxy_media as pm
+from podcast_mcp.services.media import proxy_original as po
 from podcast_mcp.services.media import proxy_variants as pv
 from podcast_mcp.util.hashing import sha256_file
 
@@ -109,7 +112,7 @@ def test_original_manifest_points_at_original_chunks_that_play(client, project):
     part = client.get(url, headers={"Range": "bytes=0-3"})
     assert part.status_code == 206
     assert part.content == chunk.content[:4]
-    directory = _root(project) / "host" / entry["hash"]
+    directory = _root(project) / entry["hash"]
     assert sorted(p.name for p in directory.iterdir()) == ["00000.mp3", "descriptor.json"]
 
 
@@ -135,7 +138,7 @@ def test_replacing_the_media_moves_the_original_hash_and_retires_the_old_one(
     assert stale.status_code == 404
     assert stale.headers[CODE] == "proxy_generation_unavailable"
     # Only the current recording's directory is kept.
-    assert sorted(p.name for p in (_root(project) / "host").iterdir()) == [new["hash"]]
+    assert sorted(p.name for p in _root(project).iterdir()) == [new["hash"]]
 
 
 def test_another_source_binds_through_occurrences_and_restored_clips_play_the_lane(
@@ -187,7 +190,7 @@ def test_another_source_binds_through_occurrences_and_restored_clips_play_the_la
 
 def test_the_edited_sweep_leaves_current_originals_alone(client, project):
     original = _manifest(client, project)["tracks"]["host"]
-    directory = _root(project) / "host" / original["hash"]
+    directory = _root(project) / original["hash"]
     for frequency in (100, 200, 300):
         _rechain(project, frequency)
         _manifest(client, project, mode="edited")
@@ -197,7 +200,7 @@ def test_the_edited_sweep_leaves_current_originals_alone(client, project):
 
 
 def test_a_leftover_build_and_a_stale_directory_are_removed(client, project):
-    root = _root(project) / "host"
+    root = _root(project)
     root.mkdir(parents=True)
     stale = root / ("e" * 64)
     stale.mkdir()
@@ -251,14 +254,59 @@ def test_a_hash_the_track_does_not_read_is_unavailable(client, project):
     assert res.headers[CODE] == "proxy_generation_unavailable"
 
 
-def test_a_tampered_chunk_is_refused_and_the_next_manifest_rebuilds_it(client, project):
+@pytest.mark.parametrize("damage", ["tamper", "sweep"])
+def test_a_damaged_or_swept_current_hash_asks_for_a_refetch_that_rebuilds_it(
+    client, project, damage
+):
     entry = _manifest(client, project)["tracks"]["host"]
-    chunk = _root(project) / "host" / entry["hash"] / "00000.mp3"
-    good = chunk.read_bytes()
-    chunk.write_bytes(b"tampered")
+    directory = _root(project) / entry["hash"]
+    good = (directory / "00000.mp3").read_bytes()
+    if damage == "tamper":
+        (directory / "00000.mp3").write_bytes(b"tampered")
+    else:
+        shutil.rmtree(directory)
     res = client.get(entry["urls"][0])
+    # The hash is still current, so the client refetches the manifest, which rebuilds it.
     assert res.status_code == 404
-    assert res.headers[CODE] == "proxy_not_found"
+    assert res.headers[CODE] == "proxy_generation_unavailable"
     again = _manifest(client, project)["tracks"]["host"]
     assert again["hash"] == entry["hash"]
     assert client.get(again["urls"][0]).content == good
+
+
+def test_a_recording_on_two_lanes_shares_one_directory(client, project):
+    ws = ProjectWorkspace.open(project)
+    with write_grant(WriteGrantKind.DISPATCHER), ws.transaction():
+        host = ws.project.track_by_id("host")
+        ws.project.tracks.append(
+            Track(id="guest", label="Guest", role=TrackRole.DIALOGUE, media=host.media.model_copy())
+        )
+        ws.save()
+    tracks = _manifest(client, project)["tracks"]
+    assert tracks["host"]["hash"] == tracks["guest"]["hash"]
+    assert [p.name for p in _root(project).iterdir()] == [tracks["host"]["hash"]]
+    for tid in ("host", "guest"):
+        assert tracks[tid]["urls"][0].startswith(f"/api/proxy/original/{tid}/")
+        assert client.get(tracks[tid]["urls"][0]).status_code == 200
+
+
+def test_the_digest_cache_is_skipped_off_posix(project, monkeypatch):
+    recording = ProjectWorkspace.open(project).project.workspace_path() / "raw" / "host.wav"
+    calls = []
+    real = po.sha256_file
+
+    def counted(path):
+        calls.append(path)
+        return real(path)
+
+    monkeypatch.setattr(po, "sha256_file", counted)
+    po._DIGESTS.clear()
+    for posix, expected in ((True, 1), (False, 3)):
+        monkeypatch.setattr(
+            po.host_platform, "current", lambda posix=posix: SimpleNamespace(is_posix=posix)
+        )
+        calls.clear()
+        po._DIGESTS.clear()
+        for _ in range(3):
+            po._file_digest(recording)
+        assert len(calls) == expected
