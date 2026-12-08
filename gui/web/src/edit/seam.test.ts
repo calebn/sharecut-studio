@@ -422,6 +422,24 @@ describe("keepPlanForSeams", () => {
     expect(plan.skipped).toHaveLength(1);
   });
 
+  it("skips a blocked seam that names no blocker and keeps the ready one", () => {
+    const stuck = removal("ready", 4, 6.4, {
+      restore: {
+        state: "blocked",
+        code: "overlap",
+        message: "Nothing to undo first",
+        blocked_by: [],
+      },
+    });
+    const plan = keepPlanForSeams(
+      seamsOf([stuck, removal("ok", 10, 12)]),
+      "host",
+    );
+    expect(plan).toMatchObject({ kind: "restore", ids: ["ok"] });
+    if (plan.kind !== "restore") throw new Error("expected restore");
+    expect(plan.skipped).toHaveLength(1);
+  });
+
   it("drops a seam whose blocker was itself skipped", () => {
     const blocked = removal("ready", 4, 6.4, {
       restore: {

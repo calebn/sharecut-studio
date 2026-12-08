@@ -144,6 +144,43 @@ describe("usePendingRecordTarget", () => {
     expect(useDawStore.getState().statusAnnouncement).toBe(text);
   });
 
+  const staleScript = {
+    fromSec: 1,
+    toSec: 2,
+    trackIds: [TRACK],
+    text: "…old line…",
+  };
+
+  it("drops a stale script when the words moved", () => {
+    const project = loadProject(0);
+    useDawStore.getState().setRecordScript(staleScript);
+    useDawStore.getState().setPendingRecordTarget({
+      ...replaceTargetOf({ start: 20, end: 30, trackIds: [TRACK] }, "…a line…"),
+      source_map: sourceMapOf(project, 20, 30, [TRACK]),
+    });
+    loadProject(5);
+    renderHook(() => usePendingRecordTarget(room(), vi.fn()));
+    expect(useDawStore.getState().recordScript).toBeNull();
+  });
+
+  it("drops a stale script when the room cannot take the target", () => {
+    loadProject(0);
+    useDawStore.getState().setRecordScript(staleScript);
+    useDawStore.getState().setPendingRecordTarget({ kind: "end" });
+    renderHook(() =>
+      usePendingRecordTarget(room({ state: "recording" }), vi.fn()),
+    );
+    expect(useDawStore.getState().recordScript).toBeNull();
+  });
+
+  it("drops a stale script when the target has no words to read", () => {
+    loadProject(0);
+    useDawStore.getState().setRecordScript(staleScript);
+    useDawStore.getState().setPendingRecordTarget({ kind: "end" });
+    renderHook(() => usePendingRecordTarget(room(), vi.fn()));
+    expect(useDawStore.getState().recordScript).toBeNull();
+  });
+
   it("waits while the room is busy", () => {
     loadProject(0);
     const send = vi.fn();
