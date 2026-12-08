@@ -21,7 +21,7 @@ if TYPE_CHECKING:
         TranscriptWord,
     )
 
-SUPPORTED_PROJECT_VERSION = "2.13"
+SUPPORTED_PROJECT_VERSION = "2.14"
 
 Step = Callable[[dict[str, Any]], None]
 
@@ -108,6 +108,10 @@ def _replace_legacy_bleed_with_precompression_debleed(data: dict[str, Any]) -> N
     strip_legacy_bleed_fields(data)
 
 
+def _add_saved_snapshots(data: dict[str, Any]) -> None:
+    del data
+
+
 # One entry per released format: the version it moves to, and the edit that moves a document
 # there. Shared by `podcast episode upgrade` and the in-memory migration in `load_project`.
 STEPS: dict[str, tuple[str, Step]] = {
@@ -124,6 +128,7 @@ STEPS: dict[str, tuple[str, Step]] = {
     "2.10": ("2.11", _add_edit_triage_metadata),
     "2.11": ("2.12", _add_chapter_anchor_audio),
     "2.12": ("2.13", _replace_legacy_bleed_with_precompression_debleed),
+    "2.13": ("2.14", _add_saved_snapshots),
 }
 
 

@@ -115,8 +115,8 @@ def test_episode_create_and_track_add(tmp_path, sample_wav):
     assert isinstance(status, dict)
     listed = json.loads(mcp_server.history_list(path))
     assert "entries" in listed
-    recorded = json.loads(mcp_server.history_record(path, label="session-test"))
-    assert "id_label" in recorded
+    saved = json.loads(mcp_server.history_snapshot_save_tool(path, name="session-test"))
+    assert saved["name"] == "session-test"
     exported = json.loads(mcp_server.export_transcript(path, dry_run=True))
     assert exported["turns"] == 0
     diff = json.loads(mcp_server.history_diff_tool(path))

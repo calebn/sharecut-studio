@@ -16,8 +16,11 @@ DocumentCommandType = Literal[
     "AddAction",
     "UndoHistory",
     "RedoHistory",
-    "GotoHistory",
-    "RecordHistory",
+    "RestoreHistory",
+    "SaveSnapshot",
+    "RenameSnapshot",
+    "DeleteSnapshot",
+    "UndeleteSnapshot",
     "ApproveEdits",
     "RejectEdits",
     "ApplySuggestedActions",
@@ -151,10 +154,6 @@ class ListDelta(TypedDict):
     splices: list[SpliceOp]
     updates: list[dict[str, Any]]
     row_encoding: NotRequired[Literal["predecessor-spans"]]
-
-
-class RecordHistoryResult(TypedDict):
-    id_label: str
 
 
 class ProposeSocialClipsResult(TypedDict):

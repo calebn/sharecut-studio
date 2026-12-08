@@ -4,16 +4,15 @@ import {
 } from "../document/applyDocumentUpdate";
 import {
   activateDocumentScope,
-  type DocumentScope,
   isCurrentDocumentScope,
 } from "../document/authorityState";
 import {
   type DocumentCommandOptions,
-  type HistoryCommandType,
   submitLiveHistoryCommand,
   submitQueuedDocumentCommand,
 } from "../services/commandQueue";
 import { useDawStore } from "../state/dawStore";
+import { HISTORY_PREVIEW_REASON } from "../state/historyPreviewSlice";
 import {
   DocumentCommand,
   type DocumentCommandType,
@@ -31,7 +30,6 @@ import type { EditMode, TrimEdge } from "../utils/clipEdgePreview";
 import { documentClientId, newCommandId } from "../utils/documentClient";
 import { type ClipFadeCurves, clipEdgeCurve } from "../utils/fadeCurves";
 import { type HeldCut, type ReviewOutcome } from "../utils/pendingReviewPass";
-import { toastCopy } from "../utils/toastCatalog";
 import { postHostDocumentCommand } from "./documentTransport";
 import { apiFetch, HOST_KEY } from "./http";
 import { loadDocumentState } from "./project";
@@ -49,58 +47,14 @@ export async function submitDocumentCommand(
   payload: Record<string, unknown> = {},
   opts?: DocumentCommandOptions,
 ): Promise<Record<string, unknown>> {
-  return submitQueuedDocumentCommand(projectPath, type, payload, opts);
-}
-
-export type HistoryMoveOptions = {
-  rerender?: boolean;
-  scope: DocumentScope;
-  /**
-   * The head the caller saw (`history.head_id`, `root` before any entry).
-   * Required: the server refuses (`history_stale`) once it is not the head.
-   */
-  expectedHeadId: HistoryEntryId;
-};
-
-async function moveHistoryHead(
-  type: HistoryCommandType,
-  projectPath: string,
-  opts: HistoryMoveOptions,
-): Promise<HistoryEntryId | null> {
-  const result = await submitLiveHistoryCommand(
-    projectPath,
-    type,
-    {
-      rerender: opts.rerender ?? false,
-      expected_head_id: opts.expectedHeadId,
-    },
-    opts.scope,
-  );
-  if (result.guest_step === true) {
-    const msg = toastCopy(
-      type === DocumentCommand.UndoHistory
-        ? "api.undidGuestChange"
-        : "api.redidGuestChange",
-    );
-    useDawStore.getState().announceStatus(msg);
+  if (
+    !opts?.replaying &&
+    useDawStore.getState().historyPreview != null &&
+    useDawStore.getState().projectPath === projectPath
+  ) {
+    throw new ApiError(HISTORY_PREVIEW_REASON, "history_previewing", 409);
   }
-  return replyHistoryHead(result);
-}
-
-/** Undo while the captured document opening remains current. */
-export function undoHistory(
-  projectPath: string,
-  opts: HistoryMoveOptions,
-): Promise<HistoryEntryId | null> {
-  return moveHistoryHead(DocumentCommand.UndoHistory, projectPath, opts);
-}
-
-/** Redo while the captured document opening remains current. */
-export function redoHistory(
-  projectPath: string,
-  opts: HistoryMoveOptions,
-): Promise<HistoryEntryId | null> {
-  return moveHistoryHead(DocumentCommand.RedoHistory, projectPath, opts);
+  return submitQueuedDocumentCommand(projectPath, type, payload, opts);
 }
 
 /**
@@ -1294,3 +1248,7 @@ export async function reorderTrackCommand(
     index,
   });
 }
+
+export type HistoryCommandType = Parameters<typeof submitLiveHistoryCommand>[1];
+
+export { submitLiveHistoryCommand };

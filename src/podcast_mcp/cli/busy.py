@@ -25,7 +25,7 @@ because nothing in this codebase raises them as a domain condition:
 While a Studio serves the project a command names, ``try_hand_off`` runs it there instead
 (#1733, ``cli/handoff.py``): Studio is then the only writer, so no lock is contended.
 
-A command with its own narrower ``try/except`` (``undo``, ``redo``, ``history goto`` for
+A command with its own narrower ``try/except`` (``undo``, ``redo``, ``history restore`` for
 move-advice text; ``transcript context set`` for a busy context lock) is also
 unaffected — its except clause runs first and this group never sees the exception.
 """

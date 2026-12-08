@@ -76,7 +76,7 @@ Map tools onto interaction **shapes**. Shared inspector chrome; specialized body
 | **D. Content text** | word/phrase correct, suppress flags | `transcripts.per_track[].words[]` | Edit toggle → select word → inspector (correct / suppress) |
 | **E. Automation curves** | volume envelopes | `mix.automation_envelopes[]` | Envelope drag on the Volume envelope layer + selected-point inspector |
 | **F. Markers / review** | chapters, social clips, comments | `editorial.chapters`, `social`, `review.comments` | Comments + chapter/social CRUD via document commands |
-| **G. History** | undo / redo / goto | `history/` snapshots | History Undo/Redo; diff viewer |
+| **G. History** | undo / redo / go back / snapshots | `history/` snapshots, `history/saved/` | History Undo/Redo, Go back to this, Save a snapshot; diff viewer |
 
 Tool registration: `mcp/tools/` (`edits`, `timeline`, `transcript`, `pipeline`, `history`, `comments`, `review`). Domain: `edits/`, `services/document/edit.py`, and related services.
 

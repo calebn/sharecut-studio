@@ -117,7 +117,7 @@ def test_typeddict_required_and_optional_keys() -> None:
     assert DocumentFileWire.__optional_keys__ == frozenset()
 
     assert DocumentHistoryWire.__required_keys__ == frozenset(
-        {"cursor", "head_id", "edit_head_id", "can_undo", "can_redo", "groups"}
+        {"cursor", "head_id", "edit_head_id", "can_undo", "can_redo", "groups", "snapshots"}
     )
     assert DocumentHistoryWire.__optional_keys__ == frozenset()
 

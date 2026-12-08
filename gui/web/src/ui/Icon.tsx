@@ -28,7 +28,8 @@ export type IconName =
   | "snap"
   | "warning"
   | "ripple"
-  | "flatline";
+  | "flatline"
+  | "bookmark";
 
 type Props = {
   name: IconName;
@@ -41,6 +42,7 @@ type Props = {
 const FILLED = { fill: "currentColor" } as const;
 
 const PATHS: Record<IconName, ReactElement> = {
+  bookmark: <path d="M6 3.5h8v13l-4-3-4 3Z" />,
   search: (
     <>
       <circle cx="8.5" cy="8.5" r="5" />

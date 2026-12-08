@@ -441,12 +441,12 @@ def test_undoing_an_audible_edit_invalidates_the_capture(saved_capture, save_aud
 
     workspace, engine, _ = saved_capture
     with write_grant(WriteGrantKind.DISPATCHER):
-        HistoryService(workspace).record("baseline")
+        workspace.record_snapshot("baseline", force=True)
     save_audible_edit(workspace.path, "clip_move")
     edited = ProjectWorkspace.open(workspace.path)
     history = HistoryService(edited)
     with write_grant(WriteGrantKind.DISPATCHER):
-        history.record("moved")
+        edited.record_snapshot("moved")
     captured = _capture(edited.project, engine)
 
     with write_grant(WriteGrantKind.DISPATCHER):

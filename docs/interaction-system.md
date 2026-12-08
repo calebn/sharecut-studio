@@ -37,7 +37,9 @@ input  →  target  →  command  →  mutation  →  feedback
 3. **Command** is the one place an action is defined. Buttons, menu items,
    Commands and shortcuts rows, keys, gestures and status chips all call the same command.
 4. **Mutation** goes through the document command path and History. One user
-   gesture is one undoable step.
+   gesture is one undoable step. While History previews an earlier point, every
+   `mutates` command is disabled with one reason, and Undo and Redo wait for Go
+   back to this or Return to now.
 5. **Feedback** says what happened, in one channel, with Undo beside it when
    the step can be undone, and leaves with the surface that raised it.
 

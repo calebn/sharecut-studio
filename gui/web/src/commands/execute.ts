@@ -1,15 +1,28 @@
 import { isProgrammaticUi } from "../presence/followSync";
 import { useDawStore } from "../state/dawStore";
+import { HISTORY_PREVIEW_REASON } from "../state/historyPreviewSlice";
 import { COMMANDS } from "./catalog";
 import {
   buildCommandContext,
   type CommandContext,
   evaluateWhen,
 } from "./context";
-import type { CommandHandler, ExecuteResult } from "./types";
+import type { CommandDef, CommandHandler, ExecuteResult } from "./types";
 import { cancelUserStageSwitch, markUserStageSwitch } from "./userStageSwitch";
 
 const handlers = new Map<string, CommandHandler>();
+
+const PREVIEW_BLOCKED: ReadonlySet<string> = new Set([
+  "history.undo",
+  "history.redo",
+]);
+
+export function historyPreviewBlocks(def: CommandDef): boolean {
+  return (
+    useDawStore.getState().historyPreview != null &&
+    (def.mutates === true || PREVIEW_BLOCKED.has(def.id))
+  );
+}
 
 export function registerCommand(id: string, handler: CommandHandler): void {
   handlers.set(id, handler);
@@ -39,6 +52,9 @@ export async function execute(
   const handler = handlers.get(id);
   if (!handler) {
     return { status: "unknown" };
+  }
+  if (historyPreviewBlocks(def)) {
+    return { status: "disabled", reason: HISTORY_PREVIEW_REASON };
   }
   const ctx = options?.ctx ?? buildCommandContext();
   if (!options?.skipWhen) {

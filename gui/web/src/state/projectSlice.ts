@@ -8,6 +8,10 @@ import { anchoredPlayheadAfterProject } from "../utils/playheadAnchor";
 import { waveformViewState } from "../utils/waveformViewPref";
 import { sessionSecOf } from "../utils/zoom";
 import { afterCutAfterProject } from "./afterCutSlice";
+import {
+  historyPreviewProjectInitial,
+  previewProjectPatch,
+} from "./historyPreviewSlice";
 import { mixRefreshProjectInitial } from "./mixRefreshSlice";
 import {
   effectiveChosen,
@@ -89,9 +93,14 @@ export const createProjectSlice: StateCreator<
     shareAuthor: null as string | null,
     frozenReview: false,
     reviewPeaks: [] as readonly number[],
-    projectEditBasis: () => get().project,
+    projectEditBasis: () => get().historyPreviewLive ?? get().project,
     setProject: (project) => {
       set((state) => {
+        if (state.historyPreviewLive !== null) {
+          return state.historyPreviewLive === project
+            ? state
+            : previewProjectPatch(state, project);
+        }
         if (state.project === project) return state;
         const afterCut = afterCutAfterProject(state, project);
         const anchored =
@@ -200,6 +209,7 @@ export const createProjectSlice: StateCreator<
               ...chapterFollowPatch(prev, initialProject),
               ...transcriptSelectionFollowPatch(prev, initialProject),
               ...appliedMuteFollowPatch(prev, initialProject),
+              ...previewProjectPatch(prev, initialProject),
             }
           : {
               ...presenceProjectInitial(),
@@ -210,6 +220,7 @@ export const createProjectSlice: StateCreator<
               ...transportProjectInitial(),
               ...uiProjectInitial(),
               ...mixRefreshProjectInitial(),
+              ...historyPreviewProjectInitial(),
               ...stageProjectInitial(guestMode),
               ...NO_SELECTION,
               chrome: {

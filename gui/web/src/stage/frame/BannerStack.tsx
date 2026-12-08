@@ -1,4 +1,6 @@
+import { useDawStore } from "../../state/dawStore";
 import { FrameAlertSlot } from "./FrameAlerts";
+import { HistoryPreviewBanner } from "./HistoryPreviewBanner";
 import { JobModelBanner } from "./JobModelBanner";
 import { KitOfferNotice } from "./KitOfferNotice";
 import { OfflineAttentionAnnouncer } from "./OfflineAttentionAnnouncer";
@@ -6,9 +8,11 @@ import { SegmentDriftNotice } from "./SegmentDriftNotice";
 
 /** The notices under the header, in one fixed order; the alert slot comes first. */
 export function BannerStack({ guestShare = false }: { guestShare?: boolean }) {
+  const historyOpen = useDawStore((s) => s.openSheet === "history");
   return (
     <>
       <FrameAlertSlot />
+      {guestShare || historyOpen ? null : <HistoryPreviewBanner />}
       <OfflineAttentionAnnouncer />
       <JobModelBanner guestShare={guestShare} />
       <KitOfferNotice guestShare={guestShare} />

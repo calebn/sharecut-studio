@@ -92,7 +92,6 @@ export {
   pasteSegment,
   previewDucking,
   proposeSocialClips,
-  redoHistory,
   rejectEdits,
   removeTrackCommand,
   renameProjectCommand,
@@ -122,7 +121,6 @@ export {
   splitAtTime,
   submitDocumentCommand,
   trimClipEdge,
-  undoHistory,
   updatePendingEdit,
   updateSocialClip,
   updateSocialClipDetails,
@@ -156,6 +154,21 @@ export {
   startExportJob,
 } from "./api/exportJobs";
 export { loadFeed, sendFeedEdit, sendFeedWrite } from "./api/feed";
+export type {
+  HistoryPreview,
+  HistoryTarget,
+  SavedSnapshotReply,
+} from "./api/history";
+export {
+  deleteSnapshot,
+  historyTargetWire,
+  loadHistoryPreview,
+  redoHistory,
+  renameSnapshot,
+  saveSnapshot,
+  undeleteSnapshot,
+  undoHistory,
+} from "./api/history";
 export type { HostMcpActivity } from "./api/hostMcp";
 export { fetchHostMcpActivity } from "./api/hostMcp";
 export {

@@ -451,7 +451,7 @@ def test_new_project_has_empty_history_object(tmp_path):
     assert proj.history == ProjectHistory()
     assert proj.history.is_empty()
     dumped = proj.model_dump(mode="json", by_alias=True)
-    assert dumped["history"] == {"cursor": -1, "entries": []}
+    assert dumped["history"] == {"cursor": -1, "entries": [], "snapshots": []}
 
 
 def test_legacy_null_history_loads_as_empty(minimal_project):
@@ -462,7 +462,7 @@ def test_legacy_null_history_loads_as_empty(minimal_project):
     assert proj.history == ProjectHistory()
     save_project(proj, minimal_project)
     saved = json.loads(minimal_project.read_text(encoding="utf-8"))
-    assert saved["history"] == {"cursor": -1, "entries": []}
+    assert saved["history"] == {"cursor": -1, "entries": [], "snapshots": []}
 
 
 def test_store_load_prefers_index_over_empty_history(minimal_project):

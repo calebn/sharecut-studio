@@ -27,6 +27,7 @@ ROUTES = [
     ("GET", "/api/project/prosody"),
     ("GET", "/api/audio"),
     ("GET", "/api/history/diff"),
+    ("GET", "/api/history/preview"),
 ]
 
 

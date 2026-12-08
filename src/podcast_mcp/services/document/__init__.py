@@ -113,13 +113,17 @@ if TYPE_CHECKING:
         build_golden_ear,
         score_golden_ear,
     )
-    from podcast_mcp.services.document.history import HISTORY_RERENDER_ERRORS, HistoryService
+    from podcast_mcp.services.document.history import (
+        HISTORY_RERENDER_ERRORS,
+        HistoryService,
+    )
     from podcast_mcp.services.document.history_results import (
         EmptyHistoryDiffResult,
         HistoryDiffResult,
         HistoryListResult,
         HistoryMoveRerenderedResult,
         HistoryMoveResult,
+        HistoryPreviewResult,
         PopulatedHistoryDiffResult,
     )
     from podcast_mcp.services.document.inaudible_snap_results import (
@@ -363,6 +367,7 @@ __all__ = [
     "HistoryListResult",
     "HistoryMoveRerenderedResult",
     "HistoryMoveResult",
+    "HistoryPreviewResult",
     "HistoryService",
     "InaudibleCutPreview",
     "InsertGapResult",
@@ -598,6 +603,7 @@ _MODULE_BY_NAME = {
     "HistoryListResult": "history_results",
     "HistoryMoveRerenderedResult": "history_results",
     "HistoryMoveResult": "history_results",
+    "HistoryPreviewResult": "history_results",
     "PopulatedHistoryDiffResult": "history_results",
     "InaudibleCutPreview": "inaudible_snap_results",
     "WaveformSnapWindow": "inaudible_snap_results",

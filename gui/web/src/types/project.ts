@@ -376,6 +376,18 @@ export interface HistoryGroup {
   id?: string;
 }
 
+export interface SavedSnapshotView {
+  id: string;
+  name: string;
+  created_at: string;
+  author: string | null;
+  entry_id: HistoryEntryId;
+}
+
+export type HistoryTarget =
+  | { entryId: HistoryEntryId; snapshotId?: undefined }
+  | { snapshotId: string; entryId?: undefined };
+
 export interface TranscriptTimingTarget {
   track_id: string;
   source_id: string | null;
@@ -585,6 +597,7 @@ export interface ProjectView
     groups: HistoryGroup[];
     /** Every saved step, oldest first; the toast reads Undo from the head's place in it. */
     entries?: HistoryEntryView[];
+    snapshots?: SavedSnapshotView[];
   };
   transcript: { utterances: CombinedUtterance[] } | null;
 }

@@ -32,6 +32,11 @@ export const HISTORY_REFUSAL_CODES: ReadonlySet<string | null> = new Set([
   "nothing_to_redo",
   "nothing_of_yours_to_undo",
   "nothing_of_yours_to_redo",
+  "history_job_running",
+  "history_already_here",
+  "snapshot_not_found",
+  "snapshot_name_taken",
+  "snapshot_name_invalid",
 ]);
 
 const MODEL_NEEDED_CODE = "model_needed";

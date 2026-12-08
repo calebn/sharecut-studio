@@ -50,7 +50,8 @@ preview/save regression.
 - Interactive edits: two snapshots per action (`before …` / `after …`).
 - `history_list` returns flat `entries` plus grouped `groups` for mutation pairs.
 - `history_diff_tool` / `podcast history diff` — structured clip/decision/mix delta between indices.
-- `history_goto_tool` / `podcast history goto` — jump cursor without stepping undo/redo.
+- `history_restore_tool` / `podcast history restore` — go back to a step or a saved snapshot as one new undoable step (Studio: press a History row, then **Go back to this**). Render the preview afterwards; there is no `rerender` option.
+- `history_snapshot_save_tool` / `podcast history snapshot save` — name the current state; snapshots add no step and survive tail cuts.
 - Pipeline steps record one snapshot per changed editable state (`after {step}`). Progress alone adds no History row. The shared comparison ignores `render_last_completed_step`; snapshots still store that cursor for undo and redo.
 - Studio Undo and Redo use the [project-opening history policy](history.md#decision-history-intents-belong-to-a-project-opening). They require a connection and supported browser ownership, never replay, and wait behind active history moves across tabs.
 - **ShareCut Studio History tab:** Undo / Redo buttons call document commands `UndoHistory` / `RedoHistory` → `HistoryService` (same as MCP/CLI). Applied snapshots carry `history.groups` so the list stays current after targeted TRACKS/COMMENTS patches. With `rerender: true`, a failed render or a merge clash after the move is saved answers **409** (`conflict: true`; a WS `Error`) with the message that says to re-render the preview instead of repeating the move.

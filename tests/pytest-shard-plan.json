@@ -453,6 +453,7 @@
     "tests/test_history_expected_head.py": 6.741,
     "tests/test_history_guest_flags.py": 9.766,
     "tests/test_history_ownership.py": 10.704,
+    "tests/test_history_restore.py": 1.9,
     "tests/test_history_result_contract.py": 2.331,
     "tests/test_history_session.py": 1.392,
     "tests/test_history_stale.py": 0.048,

@@ -268,6 +268,22 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
     label: "Redo",
     tooltip: "Redo",
   },
+  "daw.history.preview": {
+    label: "View this point",
+    tooltip: "View an earlier point without changing the project",
+  },
+  "daw.history.goBack": {
+    label: "Go back to this",
+    tooltip: "Go back to the point you are viewing; one Undo returns",
+  },
+  "daw.history.returnToNow": {
+    label: "Return to now",
+    tooltip: "Stop viewing the earlier point",
+  },
+  "daw.history.saveSnapshot": {
+    label: "Save a snapshot…",
+    tooltip: "Name this point so you can go back to it later",
+  },
   "daw.ui.toggleCommandPalette": {
     label: "Commands and shortcuts",
     tooltip: "Commands and shortcuts",
@@ -713,6 +729,10 @@ export const GUI_SURFACE_TO_CAPABILITY: Record<string, string> = {
   "transcript.findReplace": "daw.transcript.findReplace",
   "transcript.wordbar": "daw.transcript.adjustTiming",
   "phoneEditorPlayer.redo": "daw.history.redo",
+  "historyPanel.rows": "daw.history.preview",
+  "commandPalette.snapshots": "daw.history.preview",
+  historyPreviewBanner: "daw.history.returnToNow",
+  "historyPanel.saveSnapshot": "daw.history.saveSnapshot",
   "home.help": "daw.ui.toggleCommandPalette",
   deliverShare: "daw.render.refreshMix",
   inviteSheet: "daw.share.manage",

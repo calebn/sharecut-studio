@@ -10,7 +10,7 @@ import { COMMANDS } from "./catalog";
 import { buildCommandContext, evaluateWhen } from "./context";
 import { clearRegisteredCommands, execute } from "./execute";
 import { _resetHistoryMovesForTests } from "./history";
-import { historyAvailability } from "./historyAvailability";
+import { HOST_ONLY_GO_BACK, historyAvailability } from "./historyAvailability";
 import { registerDawCommands } from "./register";
 
 vi.mock("../api", async (importOriginal) => ({
@@ -119,10 +119,15 @@ describe("historyAvailability", () => {
     "answers $undo.ok/$redo.ok for $role with flags $flags",
     ({ role, flags, undo, redo }) => {
       enter(role, flags[0], flags[1]);
-      expect(historyAvailability(useDawStore.getState())).toEqual({
+      const available = historyAvailability(useDawStore.getState());
+      expect({ undo: available.undo, redo: available.redo }).toEqual({
         undo,
         redo,
       });
+      expect(available.restore).toEqual(
+        role === "host" ? { ok: true } : no(HOST_ONLY_GO_BACK),
+      );
+      expect(available.saveSnapshot).toEqual(available.restore);
     },
   );
 

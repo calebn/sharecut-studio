@@ -68,12 +68,6 @@
     },
     {
       "module": "services/document/history.py",
-      "primitive": "ws.record_snapshot",
-      "count": 1,
-      "reason": "Service handler body that runs inside the dispatcher and through legacy callers"
-    },
-    {
-      "module": "services/document/history.py",
       "primitive": "ws.save",
       "count": 1,
       "reason": "Service handler body that runs inside the dispatcher and through legacy callers"

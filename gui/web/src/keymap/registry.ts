@@ -13,7 +13,9 @@
 
 import type { ContextPredicateId } from "../commands/types";
 import { isApplePlatform } from "../utils/platform";
+import { HISTORY_KEYMAP_COMMANDS } from "./registryHistory";
 import { getKeymapOverride } from "./remaps";
+import { SHARED_KEY_ORDER } from "./sharedKeyOrder";
 import { hasCommandModifier } from "./typing";
 
 /** Keymap categories in display order (in-app palette tabs and generated cheatsheets); `KeymapCategory` and `keymapByCategory()` derive from it. */
@@ -352,28 +354,7 @@ export const KEYMAP_COMMANDS: readonly KeymapCommand[] = [
     when: "always",
     notes: "Also Mod+ArrowRight (laptops without End)",
   },
-  {
-    id: "history.undo",
-    category: "history",
-    label: "Undo",
-    keys: ["Z"],
-    bareKey: false,
-    requireMod: true,
-    requireShift: false,
-    when: "canUndo",
-    notes: "Mod+Z",
-  },
-  {
-    id: "history.redo",
-    category: "history",
-    label: "Redo",
-    keys: ["Z"],
-    bareKey: false,
-    requireMod: true,
-    requireShift: true,
-    when: "canRedo",
-    notes: "Mod+Shift+Z",
-  },
+  ...HISTORY_KEYMAP_COMMANDS,
   {
     id: "edit.copy",
     category: "edit",
@@ -886,77 +867,7 @@ export const KEYMAP_COMMANDS: readonly KeymapCommand[] = [
   },
 ] as const;
 
-/**
- * A key more than one row binds with compatible modifiers. The listener runs
- * the matches in `order` and stops at the first whose when-clause passes, so
- * the order is the rule, declared here and locked by `sharedKeys.test.ts`: a
- * new row on one of these keys, or a new shared key, fails that test until it
- * is placed.
- */
-export type SharedKeyOrder = {
-  /** The key as the rows write it, with `Mod+` or `Alt+` when they need one. */
-  key: string;
-  /** Command ids, first to try first. */
-  order: readonly string[];
-  /** Why this order, in one sentence. */
-  why: string;
-};
-
-export const SHARED_KEY_ORDER: readonly SharedKeyOrder[] = [
-  {
-    key: "Escape",
-    order: ["edit.clearSelection", "presence.unfollow", "feedback.dismiss"],
-    why: "the innermost thing ends first (design-system element 14): the Inspector, then the selection, then Follow, then the newest message; with nothing selected the first row's when-clause fails and Esc stops following, and with nothing followed it dismisses the message",
-  },
-  {
-    key: "ArrowLeft",
-    order: [
-      "edit.setClipFade",
-      "edit.trimClipEdge",
-      "navigation.nudgePlayheadBack",
-    ],
-    why: "a focused clip handle takes the arrow before the playhead nudge does",
-  },
-  {
-    key: "ArrowRight",
-    order: [
-      "edit.setClipFade",
-      "edit.trimClipEdge",
-      "navigation.nudgePlayheadForward",
-    ],
-    why: "a focused clip handle takes the arrow before the playhead nudge does",
-  },
-  {
-    key: "Backspace",
-    order: ["track.remove", "edit.delete"],
-    why: "the inspector track is removed before a clip is deleted",
-  },
-  {
-    key: "Delete",
-    order: ["track.remove", "edit.delete"],
-    why: "the inspector track is removed before a clip is deleted",
-  },
-  {
-    key: "M",
-    order: ["room.mute", "edit.mute"],
-    why: "while a room is open M mutes your mic; its when-clause fails otherwise and M mutes on the timeline",
-  },
-  {
-    key: "R",
-    order: ["room.take", "room.stop"],
-    why: "with no take open R starts one; with a take open the first row's when-clause fails and holding R stops it",
-  },
-  {
-    key: "A",
-    order: ["edit.hearBefore", "transport.hearOriginal"],
-    why: "with a suggestion selected A hears it as it is now; with none the first row's when-clause fails and holding A plays the original",
-  },
-  {
-    key: "C",
-    order: ["record.marker", "comment.draftAt"],
-    why: "while the Record stage is active C drops a marker; its when-clause fails otherwise and C comments",
-  },
-];
+export { SHARED_KEY_ORDER, type SharedKeyOrder } from "./sharedKeyOrder";
 
 const SHARED_KEY_RANK: ReadonlyMap<string, number> = new Map(
   SHARED_KEY_ORDER.flatMap(({ order }) => order.map((id, i) => [id, i])),

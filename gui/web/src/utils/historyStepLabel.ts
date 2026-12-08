@@ -198,6 +198,10 @@ export function historyStep(
       return shown(`Added ${trackRef()}`);
     case "remove_track":
       return shown(`Removed ${trackRef()}`);
+    case "restore_history":
+      return shown(
+        `Went back to ${text(params.to_title) ?? "an earlier point"}`,
+      );
     case "edit_selected_range":
       return shown(
         rangeLabel(

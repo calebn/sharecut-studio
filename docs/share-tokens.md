@@ -706,7 +706,7 @@ does not hold in `EDIT_COMMANDS` are the comment commands (`AddComment`,
 `UpdateComment`, `ResolveComment`, `DeleteComment`, `AddReply`, `SetActionDone`,
 `AddAction`), which follow the comment capabilities, and any command named in
 `HOST_ONLY_DOCUMENT_COMMANDS` in `services/document_sync/capabilities.py`. That
-set holds `ProposeSocialClips` (rerunning clip proposals recomputes the candidate list under the project lock, so it is the host's), `ApproveSocialClips` and `UpdateSocialClipDetails` (retitling and approving clips decides what exports, so it is the host's; an Editor can still add, trim and remove clips) and `SetRecordSessionName` (naming a record session is the host's) and `AcceptSessionSuggestion`, `SkipSessionSuggestion` and `SelectSessionTake` (deciding a staged record session is the host's; the `session_suggestions` field of the project payload is host only and is stripped from every guest view), and `GotoHistory` and `RecordHistory` (jumping to arbitrary history indices or recording manual checkpoints belongs to the host's history log; guests undo and redo only their own edits). A test fails when a new command type is in none of the Editor,
+set holds `ProposeSocialClips` (rerunning clip proposals recomputes the candidate list under the project lock, so it is the host's), `ApproveSocialClips` and `UpdateSocialClipDetails` (retitling and approving clips decides what exports, so it is the host's; an Editor can still add, trim and remove clips) and `SetRecordSessionName` (naming a record session is the host's) and `AcceptSessionSuggestion`, `SkipSessionSuggestion` and `SelectSessionTake` (deciding a staged record session is the host's; the `session_suggestions` field of the project payload is host only and is stripped from every guest view), and `RestoreHistory`, `SaveSnapshot`, `RenameSnapshot`, `DeleteSnapshot` and `UndeleteSnapshot` (going back rewinds everyone's steps, and snapshots belong to the host's history log; guests undo and redo only their own edits). A test fails when a new command type is in none of the Editor,
 Commenter, comment or host-only sets, so a new command cannot ship unclassified.
 Commenter and Viewer commands are unchanged.
 
@@ -1080,7 +1080,7 @@ deferred to `#2684`.
 7. Raw stems and rendering outside the project: waveform PCM and a custom
    export folder.
 8. Deleting an episode. Renaming a project is allowed.
-9. Full History diff (`GET /api/history/diff`, `history_diff_tool`), history index jumps (`GotoHistory`), and manual history checkpoints (`RecordHistory`). Editors can
+9. Full History diff (`GET /api/history/diff`, `history_diff_tool`), going back to an earlier point (`RestoreHistory`), and named snapshots (`SaveSnapshot`, `RenameSnapshot`, `DeleteSnapshot`, `UndeleteSnapshot`). Editors can
    undo and redo their own edits (`UndoHistory` / `RedoHistory`), while full
    project history navigation, checkpoints, and diffs stay host-only.
 10. Rendered seam A/B audition (`POST /api/boundary/audition`,

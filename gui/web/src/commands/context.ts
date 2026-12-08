@@ -32,6 +32,7 @@ import { stageRoleOf, stagesForRole } from "../state/stageRoutes";
 import type { DawStore, ShellBreakpoint } from "../state/types";
 import type { Selection } from "../types/project";
 import type { StageId } from "../types/stage";
+import { withoutHistoryPreviewGate } from "../utils/historyPreviewGate";
 import { splitSpeakersBlocker } from "../utils/speakerSplit";
 import { afterCutPick } from "./afterCutHost";
 import {
@@ -99,6 +100,7 @@ export type CommandContext = {
   segmentSaveAvailability: () => ReturnType<typeof segmentSelectionOf>;
   following: boolean;
   toastShown: boolean;
+  historyPreviewing: boolean;
   recordStageActive: boolean;
   /** none only when the host socket is up and attached with no room; unknown allows. */
   recordRoom: RecordRoomStatus;
@@ -180,7 +182,7 @@ export function buildCommandContext(
           (track) => track.id === selection.trackId,
         ) ?? -1)
       : -1;
-  return {
+  return withoutHistoryPreviewGate(() => ({
     stage: s.stage,
     focusedFadeHandle: focusedClipHandleKind() === "fade",
     focusedTrimHandle: focusedClipHandleKind() === "trim",
@@ -248,10 +250,11 @@ export function buildCommandContext(
     segmentSaveAvailability: () => segmentSelectionOf(s.project, selection),
     following: s.followingClientId != null,
     toastShown: s.feedbackToast !== null,
+    historyPreviewing: s.historyPreview != null,
     recordStageActive: s.stage === "record",
     recordRoom: recordRoomStatus(useRecordHostStore.getState()),
     roomKeys: roomKeys(),
-  };
+  }));
 }
 
 function evaluateTrackInspectorSelection(
@@ -511,6 +514,10 @@ export function evaluateWhen(
       return ctx.following
         ? { ok: true }
         : { ok: false, reason: "Not following" };
+    case "historyPreviewing":
+      return ctx.historyPreviewing
+        ? { ok: true }
+        : { ok: false, reason: "Press a step in History to view it first" };
     case "toastShown":
       return ctx.toastShown
         ? { ok: true }
@@ -629,6 +636,8 @@ export function gateNeverRuns(
     case "playbackSpeedAvailable":
     case "toastShown":
       return false;
+    case "historyPreviewing":
+      return !ctx.canManageProjects;
     default: {
       const unclassified: never = when;
       return unclassified;

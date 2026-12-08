@@ -1243,6 +1243,20 @@ export interface HealthResponse {
   ok: true;
 }
 
+export interface HistoryPreviewViewResponse {
+  entry_id: string | null;
+  snapshot_id: string | null;
+  label: string;
+  operation: string | null;
+  params: Record<string, unknown>;
+  created_at: string;
+  summary: Array<string>;
+  cleared_undone: number;
+  comments_removed: number;
+  already_here: boolean;
+  view: ProjectView;
+}
+
 export interface HostMcpActivityResponse {
   mounted: boolean;
   last_request_at: string | null;
@@ -3412,6 +3426,7 @@ export interface ApiRouteResponses {
   readonly "GET /api/history/diff":
     | EmptyHistoryDiffResult
     | PopulatedHistoryDiffResult;
+  readonly "GET /api/history/preview": HistoryPreviewViewResponse;
   readonly "GET /api/host-mcp/activity": HostMcpActivityResponse;
   readonly "GET /api/kits": Array<
     KitSummaryRowResponse | DamagedKitRowResponse

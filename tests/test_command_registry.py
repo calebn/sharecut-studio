@@ -48,8 +48,11 @@ SNAPSHOT: dict[str, tuple[str, str, str]] = {
     "AddAction": ("AddActionPayload", "comments.add_action", "comment"),
     "UndoHistory": ("UndoHistoryPayload", "history.undo_history", "editor"),
     "RedoHistory": ("RedoHistoryPayload", "history.redo_history", "editor"),
-    "GotoHistory": ("GotoHistoryPayload", "history.goto_history", "host"),
-    "RecordHistory": ("RecordHistoryPayload", "history.record_history", "host"),
+    "RestoreHistory": ("RestoreHistoryPayload", "history.restore_history", "host"),
+    "SaveSnapshot": ("SaveSnapshotPayload", "history.save_snapshot", "host"),
+    "RenameSnapshot": ("RenameSnapshotPayload", "history.rename_snapshot", "host"),
+    "DeleteSnapshot": ("DeleteSnapshotPayload", "history.delete_snapshot", "host"),
+    "UndeleteSnapshot": ("UndeleteSnapshotPayload", "history.undelete_snapshot", "host"),
     "ApproveEdits": ("ApproveEditsPayload", "edits.approve_edits", "editor"),
     "RejectEdits": ("RejectEditsPayload", "edits.reject_edits", "editor"),
     "ApplySuggestedActions": (
@@ -268,7 +271,7 @@ def _access(command_type: str) -> str:
 
 def test_snapshot_covers_every_command_type() -> None:
     assert set(SNAPSHOT) == set(get_args(DocumentCommandType))
-    assert len(SNAPSHOT) == 104
+    assert len(SNAPSHOT) == 107
 
 
 @pytest.mark.parametrize("command_type", sorted(SNAPSHOT))
@@ -455,8 +458,6 @@ AUDITED_TWINS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "ShortenWordGaps": (("shorten_gaps_tool",), ("podcast edit shorten-gaps",)),
     "FadeJoins": (("fade_joins_tool",), ("podcast edit fade-joins",)),
     "CrossfadeJoins": (("crossfade_joins_tool",), ("podcast edit crossfade-joins",)),
-    "GotoHistory": (("history_goto_tool", GENERIC_MCP), ("podcast history goto", GENERIC_CLI)),
-    "RecordHistory": (("history_record", GENERIC_MCP), ("podcast history record", GENERIC_CLI)),
     "SetJoinMode": (("set_join_mode_tool",), ("podcast doc submit",)),
     "InsertGap": (("insert_gap_tool",), ("podcast edit insert-gap",)),
     "MoveByText": (("move_by_text_tool",), ("podcast edit move",)),
@@ -481,6 +482,30 @@ def test_a_segment_insert_is_sent_by_the_web_client_and_keeps_its_agent_twins() 
     assert spec.gui is GUI_SENT
     assert spec.mcp == named("segment_insert_tool")
     assert spec.cli == named("podcast segment insert")
+
+
+@pytest.mark.parametrize(
+    ("command_type", "tool", "cli"),
+    [
+        ("RestoreHistory", "history_restore_tool", "podcast history restore"),
+        ("SaveSnapshot", "history_snapshot_save_tool", "podcast history snapshot save"),
+        ("RenameSnapshot", "history_snapshot_rename_tool", "podcast history snapshot rename"),
+        ("DeleteSnapshot", "history_snapshot_delete_tool", "podcast history snapshot delete"),
+        (
+            "UndeleteSnapshot",
+            "history_snapshot_undelete_tool",
+            "podcast history snapshot undelete",
+        ),
+    ],
+)
+def test_go_back_and_snapshots_are_sent_by_the_history_panel_and_keep_their_agent_twins(
+    command_type: str, tool: str, cli: str
+) -> None:
+    spec = COMMANDS[command_type]
+    assert spec.gui is GUI_SENT
+    assert spec.mcp == named(tool, GENERIC_MCP)
+    assert spec.cli == named(cli, GENERIC_CLI)
+    assert spec.host_only_reason
 
 
 def test_a_comment_delete_is_sent_by_the_bar_and_keeps_its_agent_twins() -> None:

@@ -17,14 +17,19 @@ description: >-
 ## CLI
 
 ```bash
-podcast history list --project episode.sharecut
-podcast history goto --project episode.sharecut --index N
+podcast history list --project episode.sharecut          # entry ids and saved snapshots
+podcast history restore --project episode.sharecut --step ENTRY_ID
+podcast history restore --project episode.sharecut --snapshot "Before risky change"
 podcast undo --project episode.sharecut --rerender
 podcast redo --project episode.sharecut
-podcast history record --project episode.sharecut --label "before risky change"
+podcast history snapshot save --project episode.sharecut --name "Before risky change"
+podcast history snapshot rename --project episode.sharecut --snapshot "Before risky change" --name "Rough cut"
+podcast history snapshot delete --project episode.sharecut --snapshot "Rough cut"
 ```
 
-`goto` / undo / redo stale only the stems the move changed (content-addressed hashes, #424); `play processed:*` segment-renders a stale track (fast A/B), and unchanged tracks keep playing their stem. Pass `rerender=true` / `--rerender` only when you need full stems or premix.
+Going back (`restore`) is one new step: one `podcast undo` returns to the moment before, and the steps in between stay in History. Steps already undone are cleared. It refuses with `history_job_running` during a pipeline run and `history_already_here` when nothing would change. It has no `--rerender`: run `podcast render-preview` afterwards when you need to hear it. Snapshots are named bookmarks of the current state: they add no step, survive later edits, and names are unique ignoring case.
+
+Go back, undo and redo stale only the stems the move changed (content-addressed hashes, #424); `play processed:*` segment-renders a stale track (fast A/B), and unchanged tracks keep playing their stem. Pass `rerender=true` / `--rerender` only when you need full stems or premix.
 
 ## After undo
 
@@ -38,7 +43,9 @@ podcast pipeline run --project episode.sharecut --from assemble_timeline
 
 ## MCP
 
-- `history_list`, `history_record`, `history_goto_tool`, `history_undo`, `history_redo` (`rerender=true` optional; stales only the stems the move changed)
+- `history_list`, `history_undo`, `history_redo` (`rerender=true` optional; stales only the stems the move changed)
+- `history_restore_tool` (exactly one of `entry_id`, `snapshot_id` or `snapshot_name`; optional `expected_head_id`): go back as one undoable step, then call the render preview tool yourself
+- `history_snapshot_save_tool`, `history_snapshot_rename_tool`, `history_snapshot_delete_tool`, `history_snapshot_undelete_tool`: named snapshots (host only)
 - To undo only the change you inspected, pass `expected_head_id` (the `head_id` from `history_status_tool`) to `history_undo` / `history_redo`, or `--expected-head` to `podcast undo` / `redo`. If someone else's edit landed since, the call refuses with `error_code` `history_stale` and nothing moves; re-check `history_status_tool` before retrying. Without it, the tool undoes whatever is latest, which is allowed on purpose for agents and scripts. A history with no entry yet reports `head_id` `root`. The document-plane `UndoHistory` / `RedoHistory` commands (GUI, guests) always require `expected_head_id`.
 
 See [docs/history.md](../../docs/history.md).

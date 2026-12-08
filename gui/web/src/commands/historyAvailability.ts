@@ -1,6 +1,7 @@
 import { hasDocumentDrafts } from "../document/pendingDrafts";
 import { canApplyPass12 } from "../shareMode";
 import { documentActivityBusy } from "../state/documentSendOrder";
+import { HISTORY_PREVIEW_REASON } from "../state/historyPreviewSlice";
 import type { DawStore } from "../state/types";
 
 export type HistoryMoveAvailability =
@@ -10,7 +11,12 @@ export type HistoryMoveAvailability =
 export type HistoryAvailability = {
   undo: HistoryMoveAvailability;
   redo: HistoryMoveAvailability;
+  restore: HistoryMoveAvailability;
+  saveSnapshot: HistoryMoveAvailability;
 };
+
+export const HOST_ONLY_GO_BACK =
+  "Only the host can go back to an earlier point or save a snapshot.";
 
 const NEEDS_EDITOR = {
   undo: "Undo needs Editor access",
@@ -39,10 +45,16 @@ export function historyRoleRefusal(
     : NEEDS_EDITOR[action];
 }
 
+export function historyRestoreRefusal(s: HistoryState): string | null {
+  if (s.guestMode != null) return HOST_ONLY_GO_BACK;
+  return s.project ? null : "Open a project first.";
+}
+
 type HistoryState = Pick<
   DawStore,
   "project" | "projectPath" | "guestMode" | "shareCapabilities"
->;
+> &
+  Partial<Pick<DawStore, "historyPreview">>;
 
 /**
  * The one answer to "can this tab Undo or Redo right now". The keys, palette
@@ -51,10 +63,19 @@ type HistoryState = Pick<
  * step by the time the press runs.
  */
 export function historyAvailability(s: HistoryState): HistoryAvailability {
+  const hostOnly = historyRestoreRefusal(s);
+  const restore: HistoryMoveAvailability =
+    hostOnly === null ? { ok: true } : { ok: false, reason: hostOnly };
+  if (s.historyPreview != null) {
+    const viewing = { ok: false, reason: HISTORY_PREVIEW_REASON } as const;
+    return { undo: viewing, redo: viewing, restore, saveSnapshot: restore };
+  }
   if (historyRoleRefusal(s, "undo") !== null) {
     return {
       undo: { ok: false, reason: NEEDS_EDITOR.undo },
       redo: { ok: false, reason: NEEDS_EDITOR.redo },
+      restore,
+      saveSnapshot: restore,
     };
   }
   const words = s.guestMode != null ? NOTHING.guest : NOTHING.host;
@@ -64,5 +85,7 @@ export function historyAvailability(s: HistoryState): HistoryAvailability {
   return {
     undo: canUndo ? { ok: true } : { ok: false, reason: words.undo },
     redo: canRedo ? { ok: true } : { ok: false, reason: words.redo },
+    restore,
+    saveSnapshot: restore,
   };
 }

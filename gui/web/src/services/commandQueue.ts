@@ -57,6 +57,11 @@ import { raiseEditStakes } from "../utils/editStakes";
 import { raceTimeout } from "../utils/raceTimeout";
 import { postWithExpectedFile } from "./commandQueueOutdated";
 import {
+  type HistoryCommandType,
+  isHistoryCommand,
+} from "./historyCommandType";
+
+import {
   clearVolatileOutcome,
   recordVolatileOutcome,
   volatileOutcomeFor,
@@ -98,16 +103,6 @@ export type DocumentCommandOptions = CommandSettings &
   );
 type ResolvedCommandOptions = CommandSettings &
   CommandIdentity & { replaying: boolean };
-
-export type HistoryCommandType =
-  | typeof DocumentCommand.UndoHistory
-  | typeof DocumentCommand.RedoHistory;
-
-export function isHistoryCommand(type: string): type is HistoryCommandType {
-  return (
-    type === DocumentCommand.UndoHistory || type === DocumentCommand.RedoHistory
-  );
-}
 
 function commandOutcome(
   command: QueuedCommand,

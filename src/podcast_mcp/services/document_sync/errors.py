@@ -73,8 +73,11 @@ CODED_PAYLOAD_TYPES = frozenset(
         "ReorderTrack",
         "ApproveSocialClips",
         "RejectSocialClips",
-        "GotoHistory",
-        "RecordHistory",
+        "RestoreHistory",
+        "SaveSnapshot",
+        "RenameSnapshot",
+        "DeleteSnapshot",
+        "UndeleteSnapshot",
     }
 )
 

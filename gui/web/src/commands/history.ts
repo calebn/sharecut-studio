@@ -23,6 +23,8 @@ import {
 import { toastCopy } from "../utils/toastCatalog";
 import { execute, registerCommand } from "./execute";
 import { historyRoleRefusal } from "./historyAvailability";
+import { knownHead } from "./historyHead";
+import { registerHistoryRestoreCommands } from "./historyRestore";
 import { restoreConsumedRange } from "./rangeUndo";
 import { flushPendingMix } from "./trackMix";
 import type { ExecuteResult } from "./types";
@@ -49,15 +51,6 @@ const moves: {
     landed: Promise<HistoryEntryId | null>;
   } | null;
 } = { tail: null };
-
-function knownHead(projectPath: string): HistoryEntryId | null {
-  const shown = useDawStore.getState().project?.history.head_id ?? null;
-  const scope = documentScope();
-  const observation =
-    scope.path === projectPath ? ownCommandHead(scope, shown) : null;
-  if (observation) return observation.head;
-  return shown;
-}
 
 /**
  * Undo or redo, guarded by the history head the person saw. A toast passes its
@@ -189,6 +182,7 @@ export function _resetHistoryMovesForTests(): void {
 }
 
 export function registerHistoryCommands(): void {
+  registerHistoryRestoreCommands();
   registerCommand("history.undo", (args, ctx) =>
     moveHistory("undo", ctx.projectPath, args),
   );

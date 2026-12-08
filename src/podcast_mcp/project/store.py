@@ -26,7 +26,12 @@ from podcast_mcp.models import (
     save_project,
 )
 from podcast_mcp.models.episode import project_not_found
-from podcast_mcp.models.history import HistoryEntry, ProjectHistory, ProjectStateSnapshot
+from podcast_mcp.models.history import (
+    HistoryEntry,
+    ProjectHistory,
+    ProjectStateSnapshot,
+    SavedSnapshot,
+)
 from podcast_mcp.models.project_format import (
     serialize_normalized_snapshot_chunks,
     snapshot_editable_state,
@@ -145,6 +150,28 @@ def history_snapshots_dir(index_path: Path) -> Path:
 def history_snapshot_path(index_path: Path, entry_id: str) -> Path:
     """Snapshot file of history entry ``entry_id`` (``snapshots/<id>.json``)."""
     return history_snapshots_dir(index_path) / f"{entry_id}.json"
+
+
+def history_saved_dir(index_path: Path) -> Path:
+    return index_path.parent / "saved"
+
+
+def saved_snapshot_path(index_path: Path, snapshot_id: str) -> Path:
+    return history_saved_dir(index_path) / f"{snapshot_id}.json"
+
+
+def read_saved_snapshot(project: EpisodeProject, saved: SavedSnapshot) -> ProjectStateSnapshot:
+    if _GENERATED_SNAPSHOT_ID.fullmatch(saved.id) is None:
+        raise ValueError(f"unsafe saved snapshot id {saved.id!r}")
+    path = saved_snapshot_path(history_index_path(project), saved.id)
+    return _load_history_snapshot_validated(path, saved.snapshot_file)
+
+
+def remove_saved_snapshot(project: EpisodeProject, snapshot_id: str) -> None:
+    if _GENERATED_SNAPSHOT_ID.fullmatch(snapshot_id) is None:
+        log.warning("Skipping unsafe saved snapshot id %r", snapshot_id)
+        return
+    saved_snapshot_path(history_index_path(project), snapshot_id).unlink(missing_ok=True)
 
 
 def snapshot_from_project(project: EpisodeProject) -> ProjectStateSnapshot:

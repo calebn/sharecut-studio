@@ -275,6 +275,16 @@ def test_without_a_viewer_the_sanitizer_drops_the_owners_and_sets_no_flag():
     }
 
 
+def test_a_guest_never_sees_the_hosts_snapshots():
+    saved = {"id": "abc123", "name": "Before the cuts", "entry_id": "e1"}
+    event = {"snapshot": {"server_seq": 5, "history": {"head_id": "e1", "snapshots": [saved]}}}
+
+    out = sanitize_guest_document_event(event, viewer="share:x")
+
+    assert "snapshots" not in out["snapshot"]["history"]
+    assert "Before the cuts" not in json.dumps(out)
+
+
 def test_a_resync_frame_gets_no_flags():
     out = sanitize_guest_document_event(
         {

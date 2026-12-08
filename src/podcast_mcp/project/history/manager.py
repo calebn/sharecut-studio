@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
 from podcast_mcp.models.episode import EpisodeProject
@@ -10,17 +11,22 @@ from podcast_mcp.models.history import (
     HistoryNavigation,
     ProjectHistory,
     ProjectStateSnapshot,
+    SavedSnapshot,
     StepOwners,
 )
 from podcast_mcp.models.project_format import apply_editable_snapshot, write_json_chunks_atomic
 from podcast_mcp.project.history.author import current_history_author
 from podcast_mcp.project.store import (
+    HISTORY_ENTRY_LIMIT,
     ProjectStore,
     cache_written_history_snapshot,
     history_index_path,
     history_snapshot_matches,
     history_snapshot_path,
     read_history_snapshot,
+    read_saved_snapshot,
+    remove_saved_snapshot,
+    saved_snapshot_path,
     snapshot_from_project,
     snapshot_json_chunks,
     snapshots_equal,
@@ -53,6 +59,12 @@ def write_snapshot(project: EpisodeProject, snapshot: ProjectStateSnapshot, entr
 
 
 HISTORY_STALE_CODE = "history_stale"
+RESTORE_OPERATION = "restore_history"
+START_TITLE = "the start of the episode"
+SNAPSHOT_NAME_MAX = 80
+SNAPSHOT_UNDELETE_WINDOW = timedelta(minutes=10)
+
+HistoryAction = Literal["undo", "redo", "go back"]
 
 
 class StaleHistoryError(CodedError, ValueError):
@@ -60,8 +72,8 @@ class StaleHistoryError(CodedError, ValueError):
 
     code = HISTORY_STALE_CODE
 
-    def __init__(self, action: Literal["undo", "redo"]) -> None:
-        done = {"undo": "undone", "redo": "redone"}[action]
+    def __init__(self, action: HistoryAction) -> None:
+        done = {"undo": "undone", "redo": "redone", "go back": "changed"}[action]
         super().__init__(
             f"Did not {action}: the project changed after this {action} was requested, "
             f"so nothing was {done}. Review the latest change, then {action} again "
@@ -69,14 +81,55 @@ class StaleHistoryError(CodedError, ValueError):
         )
 
 
-def _require_head(
-    history: ProjectHistory, action: Literal["undo", "redo"], expected_head_id: str | None
+@dataclass(frozen=True)
+class HistoryTarget:
+    snapshot: ProjectStateSnapshot
+    label: str
+    operation: str | None
+    params: dict[str, Any]
+    created_at: str
+    entry_id: str | None = None
+    saved: SavedSnapshot | None = None
+
+
+def snapshot_name(name: str) -> str:
+    trimmed = " ".join(name.split())
+    if not trimmed or len(trimmed) > SNAPSHOT_NAME_MAX:
+        raise CodedValueError(
+            f"A snapshot name needs 1 to {SNAPSHOT_NAME_MAX} characters.",
+            code="snapshot_name_invalid",
+        )
+    return trimmed
+
+
+def _live_snapshots(history: ProjectHistory) -> list[SavedSnapshot]:
+    return [saved for saved in history.snapshots if saved.deleted_at is None]
+
+
+def _require_unique_name(history: ProjectHistory, name: str, *, keep: str | None = None) -> None:
+    folded = name.casefold()
+    if any(s.name.casefold() == folded and s.id != keep for s in _live_snapshots(history)):
+        raise CodedValueError(
+            f'A snapshot is already named "{name}". Choose another name.',
+            code="snapshot_name_taken",
+        )
+
+
+def require_head(
+    history: ProjectHistory, action: HistoryAction, expected_head_id: str | None
 ) -> None:
     """Refuse unless the head is ``expected_head_id``. ``None`` means the caller asked for
     an unguarded move (MCP/CLI "undo the latest"); a caller that saw an empty history sends
     ``HISTORY_ROOT_ID``, which is checked like any entry id."""
     if expected_head_id is not None and history.head_id() != expected_head_id:
         raise StaleHistoryError(action)
+
+
+def require_edit_head(
+    history: ProjectHistory, action: HistoryAction, expected_head_id: str | None
+) -> None:
+    if not _behind_render_only(history, expected_head_id):
+        require_head(history, action, expected_head_id)
 
 
 def _behind_render_only(history: ProjectHistory, expected_head_id: str | None) -> bool:
@@ -247,8 +300,7 @@ class HistoryManager:
         self, project: EpisodeProject, expected_head_id: str | None, guest: str | None
     ) -> HistoryStatus:
         history = self._load_index(project)
-        if not _behind_render_only(history, expected_head_id):
-            _require_head(history, "undo", expected_head_id)
+        require_edit_head(history, "undo", expected_head_id)
         origin = self._navigation(project, history).undo_origin
         if origin is None:
             raise CodedValueError("Nothing to undo", code="nothing_to_undo")
@@ -269,7 +321,7 @@ class HistoryManager:
         self, project: EpisodeProject, expected_head_id: str | None, guest: str | None
     ) -> HistoryStatus:
         history = self._load_index(project)
-        _require_head(history, "redo", expected_head_id)
+        require_head(history, "redo", expected_head_id)
         navigation = self._navigation(project, history)
         if navigation.redo_index is None:
             raise CodedValueError("Nothing to redo", code="nothing_to_redo")
@@ -347,3 +399,157 @@ class HistoryManager:
 
     def list_entries(self, project: EpisodeProject) -> list[HistoryEntry]:
         return list(self._load_index(project).entries)
+
+    def list_snapshots(self, project: EpisodeProject) -> list[SavedSnapshot]:
+        return _live_snapshots(self._load_index(project))
+
+    def find_snapshot(self, project: EpisodeProject, snapshot_id: str) -> SavedSnapshot:
+        for saved in self._load_index(project).snapshots:
+            if saved.id == snapshot_id:
+                return saved
+        raise CodedValueError("That snapshot is gone.", code="snapshot_not_found")
+
+    def snapshot_named(self, project: EpisodeProject, name: str) -> SavedSnapshot:
+        folded = " ".join(name.split()).casefold()
+        for saved in _live_snapshots(self._load_index(project)):
+            if saved.name.casefold() == folded:
+                return saved
+        raise CodedValueError(f'No snapshot is named "{name}".', code="snapshot_not_found")
+
+    def target(
+        self, project: EpisodeProject, *, entry_id: str | None, snapshot_id: str | None
+    ) -> HistoryTarget:
+        if snapshot_id is not None:
+            saved = self._live(project, snapshot_id)
+            try:
+                snapshot = read_saved_snapshot(project, saved)
+            except (OSError, ValueError) as exc:
+                raise CodedValueError(
+                    f'The file of snapshot "{saved.name}" is missing or unreadable.',
+                    code="snapshot_not_found",
+                ) from exc
+            return HistoryTarget(
+                snapshot=snapshot,
+                label=saved.name,
+                operation=None,
+                params={},
+                created_at=saved.created_at,
+                saved=saved,
+            )
+        entries = self._load_index(project).entries
+        for index, entry in enumerate(entries):
+            if entry.id == entry_id:
+                try:
+                    snapshot = self._read_snapshot(project, entry)
+                except (OSError, ValueError) as exc:
+                    raise CodedValueError(
+                        "That step's saved state is missing or unreadable.",
+                        code="history_entry_not_found",
+                    ) from exc
+                return HistoryTarget(
+                    snapshot=snapshot,
+                    label=_target_label(entries, index),
+                    operation=entry.operation,
+                    params=dict(entry.params or {}),
+                    created_at=entry.created_at,
+                    entry_id=entry.id,
+                )
+        raise CodedValueError("That step is no longer in History.", code="history_entry_not_found")
+
+    def undone_steps(self, project: EpisodeProject) -> int:
+        history = self._load_index(project)
+        return sum(
+            1
+            for entry in history.entries[history.cursor + 1 :]
+            if entry.operation != "render_preview" and not entry.label.startswith("before ")
+        )
+
+    def save_snapshot(
+        self,
+        project: EpisodeProject,
+        name: str,
+        snapshot: ProjectStateSnapshot,
+        entry_id: str | None = None,
+    ) -> tuple[SavedSnapshot, list[str]]:
+        with project_commit_lock(project):
+            history = self._load_index(project)
+            clean = snapshot_name(name)
+            expired = self._purge_deleted(history)
+            _require_unique_name(history, clean)
+            snapshot_id = uuid.uuid4().hex[:12]
+            path = saved_snapshot_path(history_index_path(project), snapshot_id)
+            write_json_chunks_atomic(path, snapshot_json_chunks(snapshot), creation_mode=0o666)
+            saved = SavedSnapshot(
+                id=snapshot_id,
+                name=clean,
+                author=current_history_author(),
+                entry_id=entry_id or history.head_id(),
+                snapshot_file=path.relative_to(project.workspace_path()).as_posix(),
+            )
+            history.snapshots.append(saved)
+            project.history = history
+            self._save_index(project)
+            return saved, expired
+
+    def remove_saved_files(self, project: EpisodeProject, snapshot_ids: list[str]) -> None:
+        for gone in snapshot_ids:
+            remove_saved_snapshot(project, gone)
+
+    def rename_snapshot(
+        self, project: EpisodeProject, snapshot_id: str, name: str
+    ) -> SavedSnapshot:
+        with project_commit_lock(project):
+            history = self._load_index(project)
+            clean = snapshot_name(name)
+            saved = self._live(project, snapshot_id)
+            _require_unique_name(history, clean, keep=saved.id)
+            saved.name = clean
+            self._save_index(project)
+            return saved
+
+    def delete_snapshot(self, project: EpisodeProject, snapshot_id: str) -> SavedSnapshot:
+        with project_commit_lock(project):
+            saved = self._live(project, snapshot_id)
+            saved.deleted_at = datetime.now(UTC).isoformat()
+            self._save_index(project)
+            return saved
+
+    def undelete_snapshot(self, project: EpisodeProject, snapshot_id: str) -> SavedSnapshot:
+        with project_commit_lock(project):
+            history = self._load_index(project)
+            saved = self.find_snapshot(project, snapshot_id)
+            if saved.deleted_at is not None:
+                if _expired(saved.deleted_at):
+                    raise CodedValueError("That snapshot is gone.", code="snapshot_not_found")
+                _require_unique_name(history, saved.name, keep=saved.id)
+                saved.deleted_at = None
+                self._save_index(project)
+            return saved
+
+    def _live(self, project: EpisodeProject, snapshot_id: str) -> SavedSnapshot:
+        saved = self.find_snapshot(project, snapshot_id)
+        if saved.deleted_at is not None:
+            raise CodedValueError("That snapshot is gone.", code="snapshot_not_found")
+        return saved
+
+    def _purge_deleted(self, history: ProjectHistory) -> list[str]:
+        expired = [
+            saved.id
+            for saved in history.snapshots
+            if saved.deleted_at is not None and _expired(saved.deleted_at)
+        ]
+        history.snapshots = [saved for saved in history.snapshots if saved.id not in expired]
+        return expired
+
+
+def _expired(deleted_at: str) -> bool:
+    return datetime.fromisoformat(deleted_at) < datetime.now(UTC) - SNAPSHOT_UNDELETE_WINDOW
+
+
+def _target_label(entries: list[HistoryEntry], index: int) -> str:
+    label = entries[index].label
+    if not label.startswith("before "):
+        return label.removeprefix("after ")
+    if index == 0 and len(entries) < HISTORY_ENTRY_LIMIT:
+        return START_TITLE
+    return label

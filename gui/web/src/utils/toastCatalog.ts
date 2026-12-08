@@ -127,6 +127,21 @@ export const TOAST_COPY = {
     `Undid ${undone} of ${total}. Can't undo the rest: the project changed since.`,
   "feedback.undoStale":
     "Can't undo: the project changed since. Nothing was undone.",
+  "history.backToNow": "Back to now.",
+  "history.goBackOffline": "Go back needs a connection. Nothing changed.",
+  "history.goBackStale":
+    "Can't go back: the project changed since. Nothing changed.",
+  "history.previewLeft": "That point left History. Back to now.",
+  "history.snapshotAlreadySaved": (name: string) =>
+    `This point is already saved as "${name}".`,
+  "history.snapshotBack": (name: string) => `Snapshot "${name}" is back.`,
+  "history.snapshotDeleted": (name: string) => `Deleted snapshot "${name}".`,
+  "history.snapshotRemoved": (name: string) => `Removed snapshot "${name}".`,
+  "history.snapshotOffline": "Snapshots need a connection. Nothing changed.",
+  "history.snapshotSaved": (name: string) => `Snapshot "${name}" saved.`,
+  "history.viewing": (label: string, age: string) =>
+    age ? `Viewing ${label}, ${age}.` : `Viewing ${label}.`,
+  "history.wentBack": (label: string) => `Went back to "${label}".`,
   "host.guestLinkCopied": "Guest link copied",
   "host.landedClips": (count: number) =>
     `Landed ${count} clip(s) on the timeline`,

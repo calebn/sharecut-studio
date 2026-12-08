@@ -497,6 +497,28 @@ def _undone_effect(rig: Rig, t: Target) -> None:
     rig.host("UndoHistory", {"expected_head_id": rig.head()})
 
 
+def _go_back_payload(rig: Rig, t: Target) -> dict[str, Any]:
+    rig.ws.reload()
+    return {
+        "target": {"entry_id": rig.ws.project.history.entries[0].id},
+        "expected_head_id": rig.head(),
+    }
+
+
+def _save_snapshot(rig: Rig, t: Target) -> None:
+    rig.host("SaveSnapshot", {"name": "Checkpoint"})
+
+
+def _deleted_snapshot(rig: Rig, t: Target) -> None:
+    _save_snapshot(rig, t)
+    rig.host("DeleteSnapshot", {"snapshot_id": _snapshot_id(rig)})
+
+
+def _snapshot_id(rig: Rig) -> str:
+    rig.ws.reload()
+    return rig.ws.project.history.snapshots[0].id
+
+
 def _pending(rig: Rig) -> list[str]:
     rig.ws.reload()
     return [d.id for d in rig.ws.project.editorial.edit_decisions if not d.applied]
@@ -751,7 +773,6 @@ CASES: dict[str, Case] = {
     "ExtractRoomToneBed": Case(lambda r, t: {"track_id": t.track}, roles=DIALOGUE),
     "FadeJoins": Case(lambda r, t: {"track_id": t.track}),
     "FillRoomTone": Case(lambda r, t: {"track_id": t.track}, _gap),
-    "GotoHistory": Case(lambda r, t: {"index": 0}, _add_effect),
     "ImportMediaBatch": Case(_import_media_batch_payload),
     "InsertGap": _once(lambda r, t: {"at_time": 1.0, "duration_sec": 0.5}),
     "InsertSegment": _once(lambda r, t: {"segment_id": _segment(r), "at": "start"}),
@@ -788,8 +809,14 @@ CASES: dict[str, Case] = {
     "ProposeSocialClips": _once(lambda r, t: {}),
     "ProposeTighten": _once(lambda r, t: {}),
     "ReconcileTranscript": Case(lambda r, t: {"track_id": t.track}, roles=DIALOGUE),
-    "RecordHistory": _once(lambda r, t: {"label": "checkpoint"}),
     "RedoHistory": Case(lambda r, t: {"expected_head_id": r.head()}, _undone_effect),
+    "RestoreHistory": Case(_go_back_payload, _add_effect),
+    "SaveSnapshot": _once(lambda r, t: {"name": "Checkpoint"}),
+    "RenameSnapshot": _once(
+        lambda r, t: {"snapshot_id": _snapshot_id(r), "name": "Renamed"}, _save_snapshot
+    ),
+    "DeleteSnapshot": _once(lambda r, t: {"snapshot_id": _snapshot_id(r)}, _save_snapshot),
+    "UndeleteSnapshot": _once(lambda r, t: {"snapshot_id": _snapshot_id(r)}, _deleted_snapshot),
     "RejectEdits": Case(lambda r, t: {"ids": _pending(r)}, _stage_cut, roles=STAGED_CUT_ROLES),
     "RejectSocialClips": _once(lambda r, t: {"ids": [_first_social_clip(r)]}, _add_social_clip),
     "RemoveEffect": Case(lambda r, t: _effect(t), _add_effect),
@@ -1007,6 +1034,7 @@ PLACEMENT = (
 )
 METADATA = "review, chapter, social, feed or naming metadata; no audio input"
 WORD_TEXT = "word text and confidence only; the gate reads neither"
+SNAPSHOT_ONLY = "bookmarks a point in history only; no audio input"
 PENDING = "stages or reviews edit decisions; nothing plays until one is applied"
 CANNOT_MOVE_AUDIO: dict[str, Cannot] = {
     **dict.fromkeys(
@@ -1107,7 +1135,10 @@ CANNOT_MOVE_AUDIO: dict[str, Cannot] = {
     "ApplyDucking": Cannot("the player applies volume envelopes over the artifacts", NON_DIALOGUE),
     "AddTrack": Cannot("a new track has no media and no clips, so no artifact reads it"),
     "CorrectTranscriptWord": Cannot(WORD_TEXT),
-    "RecordHistory": Cannot("records a history checkpoint only; no audio input"),
+    "SaveSnapshot": Cannot(SNAPSHOT_ONLY),
+    "RenameSnapshot": Cannot(SNAPSHOT_ONLY),
+    "DeleteSnapshot": Cannot(SNAPSHOT_ONLY),
+    "UndeleteSnapshot": Cannot(SNAPSHOT_ONLY),
     "ReorderTrack": Cannot("track order is no artifact's input"),
     "SetEnvelope": Cannot("the player applies volume envelopes over the artifacts"),
     "SetJoinFadeLimit": Cannot("caps only fades the automatic join writers pick later"),

@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from mcp.server import MCPServer
 
 from podcast_mcp.mcp.serialize import to_json
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import HistoryService
 from podcast_mcp.services.document_sync import submit_host_history_command
+from podcast_mcp.util.coded_error import CodedValueError
 
 
 def _history_move_payload(rerender: bool, expected_head_id: str | None) -> dict[str, object]:
@@ -52,7 +55,7 @@ def history_redo(
 
 
 def history_list(project_path: str) -> str:
-    """List the project's history entries (index, label, mutation type)."""
+    """List the project's history entries (index, label, mutation type) and saved snapshots."""
     ws = ProjectWorkspace.open(project_path)
     return to_json(HistoryService(ws).list_entries().model_dump())
 
@@ -61,17 +64,6 @@ def history_status_tool(project_path: str) -> str:
     """Report history cursor, total, undo/redo availability, and current label."""
     ws = ProjectWorkspace.open(project_path)
     return to_json(HistoryService(ws).status().model_dump())
-
-
-def history_goto_tool(project_path: str, index: int, rerender: bool = False) -> str:
-    """Jump the project state to a history index."""
-    return to_json(
-        submit_host_history_command(
-            project_path,
-            "GotoHistory",
-            {"index": index, "rerender": rerender},
-        )
-    )
 
 
 def history_diff_tool(
@@ -84,15 +76,93 @@ def history_diff_tool(
     return to_json(HistoryService(ws).diff(from_index=from_index, to_index=to_index).model_dump())
 
 
-def history_record(project_path: str, label: str = "manual") -> str:
-    """Record a named history checkpoint for the current project state."""
+def _restore_payload(
+    project_path: str,
+    entry_id: str | None,
+    snapshot_id: str | None,
+    snapshot_name: str | None,
+    expected_head_id: str | None,
+) -> dict[str, object]:
+    if sum(value is not None for value in (entry_id, snapshot_id, snapshot_name)) != 1:
+        raise CodedValueError(
+            "Pass exactly one target: entry_id, snapshot_id or snapshot_name.",
+            code="history_restore_target_required",
+        )
+    if snapshot_name is not None:
+        ws = ProjectWorkspace.open(project_path)
+        snapshot_id = HistoryService(ws).snapshot_id_named(snapshot_name)
+    target = {"snapshot_id": snapshot_id} if snapshot_id is not None else {"entry_id": entry_id}
+    payload: dict[str, object] = {"target": target}
+    if expected_head_id is not None:
+        payload["expected_head_id"] = expected_head_id
+    return payload
+
+
+def history_restore_tool(
+    project_path: str,
+    entry_id: str | None = None,
+    snapshot_id: str | None = None,
+    snapshot_name: str | None = None,
+    expected_head_id: str | None = None,
+) -> str:
     return to_json(
         submit_host_history_command(
             project_path,
-            "RecordHistory",
-            {"label": label},
+            "RestoreHistory",
+            _restore_payload(project_path, entry_id, snapshot_id, snapshot_name, expected_head_id),
+            unguarded=expected_head_id is None,
         )
     )
+
+
+def history_snapshot_save_tool(project_path: str, name: str, entry_id: str | None = None) -> str:
+    payload: dict[str, object] = {"name": name}
+    if entry_id is not None:
+        payload["entry_id"] = entry_id
+    return to_json(submit_host_history_command(project_path, "SaveSnapshot", payload))
+
+
+def history_snapshot_rename_tool(project_path: str, snapshot_id: str, name: str) -> str:
+    return to_json(
+        submit_host_history_command(
+            project_path, "RenameSnapshot", {"snapshot_id": snapshot_id, "name": name}
+        )
+    )
+
+
+def history_snapshot_delete_tool(project_path: str, snapshot_id: str) -> str:
+    return to_json(
+        submit_host_history_command(project_path, "DeleteSnapshot", {"snapshot_id": snapshot_id})
+    )
+
+
+def history_snapshot_undelete_tool(project_path: str, snapshot_id: str) -> str:
+    return to_json(
+        submit_host_history_command(project_path, "UndeleteSnapshot", {"snapshot_id": snapshot_id})
+    )
+
+
+_DESCRIPTIONS = {
+    "history_restore_tool": (
+        "Go back to an earlier point: a history entry (entry_id from history_list groups) or a "
+        "saved snapshot (snapshot_id or snapshot_name). Adds one new undoable step, so "
+        "history_undo returns to the moment before; steps already undone are cleared. Pass "
+        "expected_head_id (history_status_tool head_id) to refuse with history_stale if "
+        "another edit landed. Refuses history_job_running during a pipeline run or export, "
+        "history_restore_target_required unless exactly one target is given, and "
+        "history_already_here when nothing would change. Re-render the preview afterwards."
+    ),
+    "history_snapshot_save_tool": (
+        "Save the current state (or entry_id's state) as a named snapshot. Snapshots are "
+        "bookmarks: they add no step, survive pruning and undo, and names are unique ignoring "
+        "case (snapshot_name_taken)."
+    ),
+    "history_snapshot_rename_tool": "Rename a saved snapshot (history_list snapshots).",
+    "history_snapshot_delete_tool": (
+        "Delete a saved snapshot. history_snapshot_undelete_tool brings it back for ten minutes."
+    ),
+    "history_snapshot_undelete_tool": "Bring back a snapshot deleted in the last ten minutes.",
+}
 
 
 def register(mcp: MCPServer) -> None:
@@ -102,8 +172,15 @@ def register(mcp: MCPServer) -> None:
         history_redo,
         history_list,
         history_status_tool,
-        history_goto_tool,
         history_diff_tool,
-        history_record,
     ):
         mcp.tool()(fn)
+    described: tuple[Callable[..., str], ...] = (
+        history_restore_tool,
+        history_snapshot_save_tool,
+        history_snapshot_rename_tool,
+        history_snapshot_delete_tool,
+        history_snapshot_undelete_tool,
+    )
+    for tool in described:
+        mcp.tool(description=_DESCRIPTIONS[tool.__name__])(tool)

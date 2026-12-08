@@ -157,6 +157,7 @@ export function CommandPalette({
     const duration = project?.timeline_duration_sec ?? Number.NaN;
     entries = paletteEntries(buildCommandContext(), {
       chapters: project?.chapters ?? [],
+      snapshots: project?.history.snapshots ?? [],
       projects,
       projectPath,
       people: others.map((c) => ({

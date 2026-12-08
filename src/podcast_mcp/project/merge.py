@@ -272,7 +272,56 @@ def _merge_history(
         )
         ids = [e["id"] for e in entries]
         cursor = ids.index(chosen) if chosen in ids else len(entries) - 1
-    return {**ours, "entries": entries, "cursor": cursor}
+    return {
+        **ours,
+        "entries": entries,
+        "cursor": cursor,
+        "snapshots": _merge_snapshots(base, ours, theirs),
+    }
+
+
+def _merge_snapshots(
+    base: dict[str, Any], ours: dict[str, Any], theirs: dict[str, Any]
+) -> list[dict[str, Any]]:
+    def by_id(side: dict[str, Any]) -> dict[str, dict[str, Any]]:
+        return {saved["id"]: saved for saved in side.get("snapshots") or []}
+
+    base_rows, our_rows, their_rows = by_id(base), by_id(ours), by_id(theirs)
+    merged: list[dict[str, Any]] = []
+    for snapshot_id in dict.fromkeys([*our_rows, *their_rows]):
+        if snapshot_id in base_rows and (
+            snapshot_id not in our_rows or snapshot_id not in their_rows
+        ):
+            continue
+        mine, other = our_rows.get(snapshot_id), their_rows.get(snapshot_id)
+        base_row = base_rows.get(snapshot_id)
+        if base_row is not None and mine is not None and other is not None:
+            merged.append(
+                {
+                    key: mine.get(key) if mine.get(key) != base_row.get(key) else other.get(key)
+                    for key in dict.fromkeys([*mine, *other])
+                }
+            )
+            continue
+        chosen = mine if mine is not None else other
+        if chosen is not None:
+            merged.append(dict(chosen))
+    return _unique_snapshot_names(merged)
+
+
+def _unique_snapshot_names(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    used: set[str] = set()
+    for row in rows:
+        if row.get("deleted_at") is not None:
+            continue
+        name = str(row.get("name", ""))
+        candidate, n = name, 2
+        while candidate.casefold() in used:
+            candidate, n = f"{name} {n}", n + 1
+        used.add(candidate.casefold())
+        if candidate != name:
+            row["name"] = candidate
+    return rows
 
 
 def adopt_project_state(target: EpisodeProject, source: EpisodeProject) -> None:

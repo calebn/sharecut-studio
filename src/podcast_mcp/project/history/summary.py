@@ -60,6 +60,8 @@ def format_history_group_title(
         return f"Added Session {int(params['session_number'])}"
     if operation == "remap_session_track" and params.get("title"):
         return str(params["title"])
+    if operation == "restore_history" and params.get("to_title"):
+        return f"Went back to {params['to_title']}"
     op = _human_op(operation, label)
     bits: list[str] = [op]
 

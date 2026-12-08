@@ -262,7 +262,7 @@ def play_ab_tool(
 ) -> str:
     """Extract the same range at two history indices, then play A→gap→B once.
 
-    Prefer this over history_goto → play → goto → play for before/after probes.
+    Prefer this over history_restore_tool → play → undo → play for before/after probes.
     Leaves the history cursor on ``after_index``. Default gap is 0.4s.
     """
     ws = ProjectWorkspace.open(project_path)

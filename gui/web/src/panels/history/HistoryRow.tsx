@@ -1,0 +1,86 @@
+import type { HistoryGroup } from "../../types/project";
+import { Icon } from "../../ui";
+import { relativeTime } from "../../utils/relativeTime";
+
+const TIME_TITLE = new Intl.DateTimeFormat(undefined, {
+  dateStyle: "full",
+  timeStyle: "medium",
+});
+
+export type HistoryRowModel = {
+  group: HistoryGroup;
+  index: number;
+  key: string;
+  label: string;
+  root: boolean;
+  undone: boolean;
+};
+
+export function HistoryRow({
+  row,
+  selected,
+  here,
+  marked,
+  onFocus,
+  onBlur,
+  onPress,
+}: {
+  row: HistoryRowModel;
+  selected: boolean;
+  here: boolean;
+  marked: boolean;
+  onFocus: () => void;
+  onBlur: () => void;
+  onPress: () => void;
+}) {
+  const { group: g, index: i } = row;
+  const rowClass = `history-row clickable${selected ? " selected" : ""}${row.undone ? " history-row--undone" : ""}`;
+  const at = g.created_at ? new Date(g.created_at) : null;
+  const age = at ? relativeTime(g.created_at ?? null, new Date()) : "";
+  const rowBody = (
+    <>
+      <span className="history-kind" aria-hidden="true">
+        {g.kind === "mutation" ? "⟳" : "•"}
+      </span>
+      <span className="history-title">
+        <span className="history-label">{row.label}</span>
+        {row.undone ? <span className="history-tag">Undone</span> : null}
+        {here ? (
+          <span className="history-tag history-here">You are here</span>
+        ) : null}
+        {marked ? (
+          <Icon
+            name="bookmark"
+            size={12}
+            className="history-marker"
+            title="Saved as a snapshot"
+          />
+        ) : null}
+      </span>
+      {age && at ? (
+        <time
+          className="history-when"
+          dateTime={at.toISOString()}
+          title={TIME_TITLE.format(at)}
+        >
+          {age}
+        </time>
+      ) : null}
+    </>
+  );
+  return (
+    <button
+      data-history-index={i >= 0 ? i : undefined}
+      data-history-key={row.key}
+      onFocus={onFocus}
+      onBlur={onBlur}
+      type="button"
+      className={rowClass}
+      aria-current={here ? "step" : undefined}
+      aria-pressed={here ? undefined : selected}
+      onClick={onPress}
+    >
+      {rowBody}
+    </button>
+  );
+}

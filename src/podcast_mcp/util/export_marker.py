@@ -53,13 +53,28 @@ def export_marker(project: EpisodeProject) -> Iterator[None]:
     The marker is only a sign for others: when it cannot be made, the export still runs and
     only goes unseen by other processes.
     """
-    folder = export_markers_dir(project.workspace_path().resolve())
+    with _held_marker(export_markers_dir(project.workspace_path().resolve()), "export"):
+        yield
+
+
+@contextmanager
+def merge_base_marker(project: EpisodeProject) -> Iterator[None]:
+    with _held_marker(merge_base_markers_dir(project.workspace_path().resolve()), "merge base"):
+        yield
+
+
+def merge_base_markers_dir(workspace: Path) -> Path:
+    return workspace_artifacts_dir(workspace) / "merging"
+
+
+@contextmanager
+def _held_marker(folder: Path, kind: str) -> Iterator[None]:
     marker = folder / f"{os.getpid()}-{uuid.uuid4().hex}.lock"
     try:
         lock = exclusive_file_lock(marker)
         lock.acquire(timeout=EXPORT_MARKER_ACQUIRE_SEC)
     except (OSError, Timeout):
-        log.warning("could not mark the export of %s for other processes", folder.parent.parent)
+        log.warning("could not mark the %s of %s for other processes", kind, folder.parent.parent)
         yield
         return
     try:
@@ -109,8 +124,16 @@ def export_in_progress(workspace: Path) -> bool:
 
     Markers left by a killed export are swept here once they are old.
     """
+    return _any_marker_held(export_markers_dir(workspace.resolve()))
+
+
+def merge_base_in_progress(workspace: Path) -> bool:
+    return _any_marker_held(merge_base_markers_dir(workspace.resolve()))
+
+
+def _any_marker_held(folder: Path) -> bool:
     try:
-        markers = sorted(export_markers_dir(workspace.resolve()).glob("*.lock"))
+        markers = sorted(folder.glob("*.lock"))
     except OSError:
         return False
     now = time.time()
