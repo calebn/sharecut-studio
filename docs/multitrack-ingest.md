@@ -445,6 +445,21 @@ Waveform PNGs under `artifacts/alignment/` (`showwavespic` via ffmpeg) show whet
   equal-duration stems and manifest-pinned offsets are locked at their placement
   (`hold` / `manual`); `align.realign` (or `pipeline run --realign`) re-scores them.
 
+## Track topology (combined call recordings)
+
+Four kinds of track pair look alike at import and need different handling. `engines/track_topology.py` (`classify_pair_topology`) tells them apart from levels alone, so a codec copy with a scrambled phase still counts:
+
+| Kind | What it is | Handling |
+| --- | --- | --- |
+| `independent` | Isolated mics | Nothing to do |
+| `bleed` | The peer leaks in well under the track's own voice | De-bleed removes it automatically |
+| `contains_peer` | The track carries every word of the peer about as loud as its own voice, as a call's combined recording does beside a clean local mic | Not bleed: swap in the solo file, or extract with the peer track |
+| `duplicate` | Both tracks carry both voices (an accidental mixdown copy) | Keep one |
+
+Over the frames where the peer talks, the track's frame level is compared with the peer's at the de-bleed coupling lag. A level that stays within 4 dB of a constant offset on 60% of those frames means the track carries the peer. The offset turns the peer's voice level into the peer's level inside this track, read against the track's own voice where it talks alone (both as the 90th percentile of voiced 20 ms frames). At -9 dB or louder, and with the peer never talking while the track sits at its room floor (10% slack for dropouts), the track contains its peer; quieter, it is bleed. Two voices at the same loudness can read a few dB apart, so the boundary sits between bleed at -12 dB (reads about -16) and a combined recording at 0 dB (reads about -4). Every level is relative to the track's own `LevelProfile`, so recording gain (J1, -12/-24 dB) moves nothing. A peer with under 3 s of voice gives `unknown`.
+
+Still open on #5693: the Prepare → Analyze card with Replace solo file / Extract automatically, CLI/MCP `analyze` output, and Case 4 (a multi-speaker track with no reference peer).
+
 ## Assigning speakers
 
 The tool does not guess speaker names. List **one speaker per person** in `ingest.yaml`: normally one file, or several takes of one mic as that speaker's `sources`. Omit intro/outro/SFX from `speakers`.
