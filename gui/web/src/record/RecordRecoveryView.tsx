@@ -4,6 +4,7 @@ import type { SystemIconName } from "../system/icons";
 import { SystemIcon } from "../system/SystemIcon";
 import { BrandSymbol, Button } from "../ui";
 import type { RecordRecoveryBootstrap } from "./recordBootstrap";
+import { shortfallSentence, type TakeShortfall } from "./recoveryShortfall";
 import {
   type RecoveryPhase,
   type UseRecoveryUploadOptions,
@@ -159,6 +160,21 @@ function phaseBody(
   }
 }
 
+const SHORT_HEADING = "Part of your recording is missing";
+
+/**
+ * The saved page when the host holds every file but a take still lacks audio:
+ * never "Saved to project", which would read as the whole take.
+ */
+function shortCopy(shortfalls: readonly TakeShortfall[]) {
+  return {
+    heading: SHORT_HEADING,
+    statusLine: "Everything the host received is saved to the project",
+    body: `${shortfalls.map(shortfallSentence).join(" ")} Let the host know. You can close this tab.`,
+    glyph: "triangle-alert" as const,
+  };
+}
+
 export type RecordRecoveryViewProps = {
   bootstrap: RecordRecoveryBootstrap;
   token: string;
@@ -177,6 +193,7 @@ export function RecordRecoveryView({
   const recovery = useRecoveryUpload(bootstrap, token, uploadOptions);
   const {
     phase,
+    shortfalls,
     sentBytes,
     totalBytes,
     etaSeconds,
@@ -193,7 +210,9 @@ export function RecordRecoveryView({
 
   const headingId = useId();
   const titleRef = useRef<HTMLHeadingElement>(null);
-  const heading = phaseHeading(phase);
+  const short =
+    phase === "saved" && shortfalls.length > 0 ? shortCopy(shortfalls) : null;
+  const heading = short?.heading ?? phaseHeading(phase);
   const episodeName = bootstrap.episode.name.trim();
 
   useDocumentTitle(`${heading} | ${episodeName || "ShareCut Studio"}`);
@@ -229,8 +248,10 @@ export function RecordRecoveryView({
   const showLocalSave =
     hasLocalCopy && phase !== "saved" && phase !== "no-takes";
   const hasPrimaryAction = showPause || showResume || showRetry;
-  const statusLine = statusLineText(phase, sentBytes, totalBytes, etaSeconds);
-  const announcement = phaseAnnouncementText(phase);
+  const statusLine =
+    short?.statusLine ??
+    statusLineText(phase, sentBytes, totalBytes, etaSeconds);
+  const announcement = short?.heading ?? phaseAnnouncementText(phase);
 
   return (
     <main className="sys-recovery" aria-labelledby={headingId}>
@@ -238,7 +259,7 @@ export function RecordRecoveryView({
         <BrandSymbol className="sys-cover-mark" />
         <div className="sys-recovery-body">
           <span className="sys-cover-glyph" aria-hidden="true">
-            <SystemIcon name={phaseGlyph(phase)} size={48} />
+            <SystemIcon name={short?.glyph ?? phaseGlyph(phase)} size={48} />
           </span>
           {episodeName ? (
             <p className="sys-recovery-episode">{episodeName}</p>
@@ -268,7 +289,7 @@ export function RecordRecoveryView({
             ) : null}
           </div>
           <p className="sys-cover-text">
-            {phaseBody(phase, hasLocalCopy, errorDetail)}
+            {short?.body ?? phaseBody(phase, hasLocalCopy, errorDetail)}
           </p>
           {downloadError ? (
             <p className="sys-recovery-feedback sys-tone-danger" role="alert">
