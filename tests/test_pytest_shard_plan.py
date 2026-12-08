@@ -35,7 +35,7 @@ def plan_problems(text: str) -> list[str]:
     except ValueError as error:
         return [str(error)]
     problems: list[str] = []
-    if text != json.dumps({"durations": durations}, indent=2, sort_keys=True) + "\n":
+    if text != render(durations):
         problems.append("plan is not in canonical sorted form")
     problems += [
         f"non-positive seconds: {name}" for name in sorted(durations) if durations[name] <= 0
