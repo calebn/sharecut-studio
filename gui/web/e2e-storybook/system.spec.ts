@@ -3229,6 +3229,12 @@ test("System/TrackHeader default form keeps the whole signed level inside its fi
   }
 });
 
+// Under a coarse pointer the header is two rows (name over Mute, Solo and the
+// level, each 44 px; docs/gui-viewer.md, Track headers) and a touch lane is 104 px
+// (`COMPACT_LANE_HEIGHT`). A lane under 6rem gets the one-row form instead; that
+// is pinned against the real timeline in e2e/track-header-names.spec.ts.
+const TOUCH_LANE_HEIGHT = 104;
+
 test("Stages/Edit/Tracks header controls are 44 px, hit-testable all over, and real touches mute and solo under a coarse pointer", async ({
   browser,
 }) => {
@@ -3243,7 +3249,7 @@ test("Stages/Edit/Tracks header controls are 44 px, hit-testable all over, and r
   const headers = await page
     .locator(".sys-track")
     .evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height));
-  expect(headers.every((height) => height <= 72)).toBe(true);
+  expect(headers.every((height) => height <= TOUCH_LANE_HEIGHT)).toBe(true);
   for (const target of [mute, solo, name]) {
     const box = await target.boundingBox();
     expect(box?.height).toBeGreaterThanOrEqual(44);
@@ -3312,7 +3318,7 @@ test("System/TrackHeader controls hidden by their opacity cannot be hit, and a d
   ).toEqual([false, true]);
 });
 
-test("System/TrackHeader the phone select button is a 44 px target and a coarse header fits the shortest lane", async ({
+test("System/TrackHeader the phone select button is a 44 px target and a coarse header's two rows fit the 104 px touch lane", async ({
   browser,
 }) => {
   const phone = await coarsePage(browser, "system-trackheader--phone");
@@ -3329,7 +3335,7 @@ test("System/TrackHeader the phone select button is a 44 px target and a coarse 
     const { context, page } = await coarsePage(browser, id);
     const header = await page.locator(".sys-track").boundingBox();
     expect(header?.width).toBe(expected);
-    expect(header?.height).toBeLessThanOrEqual(72);
+    expect(header?.height).toBeLessThanOrEqual(TOUCH_LANE_HEIGHT);
     for (const name of ["Mute Maya Okafor", "Solo Maya Okafor"]) {
       const box = await page.getByRole("button", { name }).boundingBox();
       expect([box?.width, box?.height]).toEqual([44, 44]);
