@@ -5,8 +5,10 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
+from podcast_mcp.gui.routes import host_proxy
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import MediaAsset, ProcessingChain, ProcessingEffect, Track, TrackRole
+from podcast_mcp.models.episode import ProjectUnreadableError
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import ReviewService, ShareService
@@ -121,7 +123,7 @@ def test_a_hash_from_an_edit_the_project_moved_past_is_refused(client, project):
         _rechain(project, frequency)
         assert _manifest(client, project).status_code == 200
     res = client.get(stale)
-    assert res.status_code == 409
+    assert res.status_code == 404  # as the guest route answers it
     assert res.headers[CODE] == "proxy_generation_unavailable"
 
 
@@ -136,6 +138,17 @@ def test_unknown_chunks_are_coded_404(client, project, track, hash_, index):
     )
     assert res.status_code == 404
     assert res.headers[CODE] == "proxy_not_found"
+
+
+def test_errors_the_app_handles_keep_their_own_answer(client, project, monkeypatch):
+    def unreadable(_ws):
+        raise ProjectUnreadableError("The project file is damaged and could not be read.")
+
+    monkeypatch.setattr(host_proxy, "ensure_proxy_manifest", unreadable)
+    res = _manifest(client, project)
+    assert res.status_code == 500
+    assert res.headers[CODE] == "project_unreadable"
+    assert res.headers["cache-control"] == "no-store"
 
 
 def test_original_mode_is_not_offered_yet(client, project):
