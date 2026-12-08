@@ -175,6 +175,49 @@ class AuditionEffectWire(TypedDict):
     params: dict[str, Any]
 
 
+class AuditionLevelProfileWire(TypedDict):
+    speech_db: float | None
+    room_db: float | None
+    audibility_floor_db: float | None
+    floor_margin_db: float | None
+
+
+class AuditionEnergyContourWire(TypedDict):
+    step_sec: float
+    start_sec: float
+    levels_db: list[int | None]
+
+
+class AuditionTrackAcousticsWire(TypedDict):
+    rms_level_db: float | None
+    peak_level_db: float | None
+    crest_factor: float | None
+    dynamic_range_db: float | None
+    hum_detected: bool
+    hum_db: NotRequired[float | None]
+    hum_prominence_db: NotRequired[float | None]
+    level_profile: NotRequired[AuditionLevelProfileWire]
+    energy_contour: NotRequired[AuditionEnergyContourWire]
+
+
+class AuditionJoinContinuityWire(TypedDict):
+    track_id: str
+    join_sec: float
+    verdict: Literal["pass", "review", "fail"]
+    risk: float
+    invisibility: float
+    reasons: list[str]
+    join_in_mode: str
+    fade_out_ms: float
+    fade_in_ms: float
+    gate_fill_active: bool
+    click_spike_over_rms: NotRequired[float]
+    click_hires_spike_over_rms: NotRequired[float]
+    level_jump_db: NotRequired[float]
+    noise_floor_db: NotRequired[float]
+    floor_delta_db: NotRequired[float]
+
+
 class AuditionTrackWire(TypedDict):
     track_id: str
     kind: Literal["transcript_caption"]
@@ -188,6 +231,7 @@ class AuditionTrackWire(TypedDict):
     word_aligner: str | None
     prosody: ProsodyWindow
     speech_activity: NotRequired[SpeechActivity]
+    acoustics: NotRequired[AuditionTrackAcousticsWire]
 
 
 class AuditionPlacementWire(TypedDict):
@@ -465,6 +509,7 @@ class AuditionContextReport(TypedDict):
     visuals: NotRequired[list[AuditionVisualWire]]
     combined_waveform: NotRequired[CombinedWaveform]
     comparison: NotRequired[AuditionComparison]
+    join_continuity: NotRequired[list[AuditionJoinContinuityWire]]
 
 
 class ProsodyOverlayThirdWire(TypedDict):

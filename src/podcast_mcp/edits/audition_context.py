@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from typing_extensions import TypedDict
 
 from podcast_mcp.config.defaults import EffectiveConfig
+from podcast_mcp.edits.audition_acoustics import attach_audition_acoustics
 from podcast_mcp.edits.audition_cut_edges import CutEdgeEvidence, CutTarget, pending_cut_target
 from podcast_mcp.edits.audition_speaker_roles import speaker_roles_for_window
 from podcast_mcp.edits.audition_timeline import (
@@ -709,6 +710,9 @@ def build_audition_context(
         out["visuals"] = visuals
     if combined_waveform is not None:
         out["combined_waveform"] = combined_waveform
+    attach_audition_acoustics(
+        out, project, st, dsp, activity, include_dsp=include_dsp, defaults=defaults
+    )
     return out
 
 
