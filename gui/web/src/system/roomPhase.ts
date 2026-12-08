@@ -34,9 +34,11 @@ export type RoomPhase =
       keptSec: number;
       takeSec: number;
       missingSec: number;
+      /** Every take that came up short, one-based in order, when more than one did. */
+      shortTakes?: readonly number[];
     }
   /** Nothing of this guest's take reached the project. `take` is one-based. */
-  | { kind: "not-recorded"; take: number }
+  | { kind: "not-recorded"; take: number; shortTakes?: readonly number[] }
   | { kind: "recording-ended" }
   /** This page's room socket dropped on a live take. Recording goes on. */
   | { kind: "reconnecting"; paused: false; clockSec: number }
@@ -143,9 +145,15 @@ export function roomPillRendering(
         hint: phase.problems,
       };
     case "partly-saved":
-      return { state: "needs-you", text: "Part missing" };
+      return {
+        state: "needs-you",
+        text: phase.shortTakes ? "Parts missing" : "Part missing",
+      };
     case "not-recorded":
-      return { state: "failed", text: "Not recorded" };
+      return {
+        state: "failed",
+        text: phase.shortTakes ? "Parts missing" : "Not recorded",
+      };
     case "recording-ended":
       return { state: "not-yet", text: RECORDING_ENDED_LABEL };
     case "reconnecting":
@@ -158,4 +166,12 @@ export function roomPillRendering(
             : `${clockText(phase.clockSec)} · Reconnecting…`,
       };
   }
+}
+
+/** "1", "1 and 3", "1, 2 and 4": one-based take numbers for a sentence. */
+export function takeNumbersText(takes: readonly number[]): string {
+  if (takes.length < 2) {
+    return takes.join("");
+  }
+  return `${takes.slice(0, -1).join(", ")} and ${takes.at(-1)}`;
 }

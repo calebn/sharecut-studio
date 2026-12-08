@@ -496,7 +496,9 @@ flowchart TD
    consent roster. A guest can save a full-quality recording only for a take
    whose roster includes them. Time between a guest's Not now and their next
    Join recording in the same take is theirs, not missing audio, so it never
-   makes a take read as partly saved. The host should wait for
+   makes a take read as partly saved. When more than one take came up short,
+   the dock, tab title and pill say so for all of them, naming the takes in
+   the dock line, not only the worst one. The host should wait for
    "Saved to project" before removal when those parts matter.
    Removal during REC stops microphone capture and saving, then shows the Cover
    "Your recording didn't finish saving" for the full-quality recording kept on this

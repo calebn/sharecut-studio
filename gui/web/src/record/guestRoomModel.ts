@@ -18,7 +18,7 @@ import { hostRoomPhase } from "./hostRoomPhase";
 import type { TakeClipping } from "./keeper/clipRegions";
 import type { MicPermissionStatus } from "./micPermission";
 import type { BootFailure } from "./recordBootstrap";
-import { shortfallSentence } from "./recoveryShortfall";
+import { shortfallSentence, type TakeShortfall } from "./recoveryShortfall";
 import {
   type RoomAlertActions,
   type RoomAlertSource,
@@ -229,6 +229,15 @@ export function guestTakes(
   return takes;
 }
 
+/** Every short take's number, when the outcome carries more than one. */
+function shortTakesOf(outcome: { shortfalls?: readonly TakeShortfall[] }): {
+  shortTakes?: number[];
+} {
+  return outcome.shortfalls && outcome.shortfalls.length > 1
+    ? { shortTakes: outcome.shortfalls.map((entry) => entry.take) }
+    : {};
+}
+
 export function guestRoomPhase(
   snapshot: RecordSnapshot | null,
   options: {
@@ -265,9 +274,14 @@ export function guestRoomPhase(
           keptSec: outcome.keptSec,
           takeSec: outcome.takeSec,
           missingSec: outcome.missingSec,
+          ...shortTakesOf(outcome),
         };
       case "not-recorded":
-        return { kind: "not-recorded", take: outcome.take };
+        return {
+          kind: "not-recorded",
+          take: outcome.take,
+          ...shortTakesOf(outcome),
+        };
       case "failed":
         return { kind: "saving", savedPeople: 0, totalPeople: 1, failed: true };
       case "saving":
