@@ -59,6 +59,7 @@ _PROTECTED_PREFIXES = (
     "/api/clips",
     "/api/tunnel",
     "/api/import",
+    "/api/proxy",
 )
 
 # Share guests reach these through a tunnel, with their own origins; their credential is the

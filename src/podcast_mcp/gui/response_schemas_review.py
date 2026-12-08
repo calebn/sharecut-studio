@@ -269,6 +269,19 @@ class GuestProxyManifestResponse(BaseModel):
     object_store_cors: GuestProxyCorsBlockedResponse | None = None
 
 
+class HostProxyManifestResponse(BaseModel):
+    """Wire payload for ``GET /api/proxy/manifest``: the share manifest's shape, read by the host.
+
+    Chunk URLs point at ``GET /api/proxy/{track_id}/{hash}/{idx}`` on this server.
+    """
+
+    revision: str
+    project_basis: ProxyProjectBasis
+    tracks: dict[str, GuestProxyDescriptorResponse]
+    artifacts: dict[str, GuestProxyDescriptorResponse]
+    occurrences: dict[str, GuestProxyOccurrenceResponse]
+
+
 class GuestHistoryStateResponse(BaseModel):
     """Sanitized document history state for a guest viewer."""
 
@@ -506,6 +519,7 @@ __all__ = [
     "GuestTranscriptExportFileResponse",
     "GuestTranscriptExportResponse",
     "GuestTranscriptVocabularyResponse",
+    "HostProxyManifestResponse",
     "MediaUploadCancelResponse",
     "MediaUploadResponse",
     "ProjectProjectionPatchResponse",

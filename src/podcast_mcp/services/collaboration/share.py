@@ -2083,21 +2083,21 @@ def share_proxy_manifest(token: str, *, loopback_page: bool = False) -> Mapping[
                 signed = presigned_proxy_urls(project, tid, expires_at=row.get("expires_at"))
                 if signed is not None:
                     urls[tid] = signed
-    out: dict[str, Any] = dict(proxy_manifest_payload(generation, token, legacy_urls=urls))
+
+    def chunk_url(tid: str, proxy_hash: str, index: int) -> str:
+        return f"/api/review/{token}/daw/proxy/{tid}/{proxy_hash}/{index}"
+
+    out: dict[str, Any] = dict(proxy_manifest_payload(generation, chunk_url, legacy_urls=urls))
     store_tracks = {
         tid: (generation.tracks[tid].hash, generation.tracks[tid].chunk_count) for tid in urls
     }
     blocked = None if loopback_page else _object_store_cors_blocked(out["tracks"], store_tracks)
     if loopback_page or blocked is not None:
         for tid, (proxy_hash, count) in store_tracks.items():
-            out["tracks"][tid]["urls"] = _local_proxy_urls(token, tid, proxy_hash, count)
+            out["tracks"][tid]["urls"] = [chunk_url(tid, proxy_hash, i) for i in range(count)]
     if blocked is not None:
         out["object_store_cors"] = {"status": "blocked", "origin": blocked.origin}
     return out
-
-
-def _local_proxy_urls(token: str, track_id: str, proxy_hash: str, count: int) -> list[str]:
-    return [f"/api/review/{token}/daw/proxy/{track_id}/{proxy_hash}/{i}" for i in range(count)]
 
 
 def _object_store_cors_blocked(

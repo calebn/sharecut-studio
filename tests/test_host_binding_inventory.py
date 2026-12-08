@@ -40,6 +40,7 @@ NEW_PREFIXES = (
     "/api/clips",
     "/api/tunnel",
     "/api/import",
+    "/api/proxy",
 )
 
 FIX = "add the prefix to _PROTECTED_PREFIXES or add an EXEMPT reason"

@@ -208,7 +208,9 @@ def test_arnndn_padding_keeps_window_and_guest_chunk_extents(minimal_project: Pa
 
     with write_grant(WriteGrantKind.DISPATCHER):
         generation = proxy_variants.ensure_proxy_manifest(ws)
-    descriptor = proxy_variants.proxy_manifest_payload(generation, "fixture")["tracks"][track.id]
+    descriptor = proxy_variants.proxy_manifest_payload(
+        generation, lambda tid, proxy_hash, i: f"/{tid}/{proxy_hash}/{i}"
+    )["tracks"][track.id]
     assert descriptor["duration_sec"] == padded_frames / rate
     assert descriptor["chunk_count"] == len(descriptor["urls"]) == 2
     last_index = descriptor["chunk_count"] - 1

@@ -40,6 +40,7 @@ from podcast_mcp.gui.routes import (
     handoff,
     host,
     host_mcp_activity,
+    host_proxy,
     host_session,
     import_inbox,
     kit_import,
@@ -383,11 +384,8 @@ def create_app(
     app.add_middleware(SecurityHeadersMiddleware)
 
     # Core FOSS routes only - share/auth/remote MCP come from extensions.
-    app.include_router(project.router)
-    app.include_router(boundary.router)
-    app.include_router(waveform.router)
-    app.include_router(session.router)
-    app.include_router(host.router)
+    for core in (project, boundary, waveform, session, host):
+        app.include_router(core.router)
     if loopback_is_trusted:
         app.include_router(handoff.router)
     else:
@@ -409,6 +407,7 @@ def create_app(
     app.include_router(import_inbox.router, dependencies=[Depends(host_gate)])
     app.include_router(comments.router)
     app.include_router(media.router, dependencies=[Depends(host_gate)])
+    app.include_router(host_proxy.router)
 
     registry = load_extensions()
     apply_gui_extensions(app, registry)
