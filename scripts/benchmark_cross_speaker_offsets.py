@@ -25,7 +25,8 @@ digital silence (a gated track also drops the bleed while its own speaker is sil
   ``CROSS_SPEAKER_EXTRA_WINDOWS`` later ones and uses a lag two of them confirm alike. Null
   pairs are unrelated, half with the other side silent until 180 s; every extra window is
   another chance to take a wrong lag. Late joiners are silent until 180 s, then carry the
-  reference's bleed 20 to 300 ms or 1.25 s late. Long tracks reuse their speech stretches.
+  reference's bleed at -30 dB, 20 to 300 ms or 1.25 s late. Long tracks reuse their speech
+  stretches.
 - Lab: the lab's same-take microphone pairs (25 s, Zoom-locked, so the true lag is a room
   delay under 0.3 s). Most of these mics are gated and share nothing; their 25 s is under
   the engine's live-audio floor, so it takes none of them.
@@ -249,12 +250,13 @@ def bleed_cell(
 
 
 def _windows(a: np.ndarray, b: np.ndarray) -> Callable[[int], AlignmentResult | None]:
-    """The k-th 90 s window from 60 s on, as the engine reads two files; None past the end."""
+    """The k-th 90 s window from 60 s on, as the engine reads two files: cut short at the end,
+    None when under a second of it is left."""
     n = int(LONG_WINDOW_SEC * SR)
 
     def window(k: int) -> AlignmentResult | None:
         start = int((LONG_START_SEC + k * LONG_WINDOW_SEC) * SR)
-        if start + n > min(a.size, b.size):
+        if start + SR > min(a.size, b.size):
             return None
         result = estimate_offset_from_arrays(
             a[start : start + n],
@@ -348,13 +350,15 @@ def long_recordings(trials: int, null_trials: int, seed: int) -> dict[str, Any]:
         )
     }
     for pauses, gated in (("floor", False), ("gated", True)):
-        report[pauses] = {
-            "null": long_null_cell(ref, other, null_trials, seed, gated=gated),
-            "late_joiner": {
+        cells: dict[str, Any] = {}
+        if null_trials:
+            cells["null"] = long_null_cell(ref, other, null_trials, seed, gated=gated)
+        if trials:
+            cells["late_joiner"] = {
                 label: long_bleed_cell(ref, other, lag, trials, seed, gated=gated)
                 for label, lag in (("20-300ms", None), ("1250ms", 1.25))
-            },
-        }
+            }
+        report[pauses] = cells
     return report
 
 
