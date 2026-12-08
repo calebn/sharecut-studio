@@ -46,8 +46,8 @@
   }
 
   .sys-save-btn {
-    min-inline-size: var(--touch-min);
-    min-block-size: var(--touch-min);
+    min-inline-size: var(--touch-fixed);
+    min-block-size: var(--touch-fixed);
   }
 }
 

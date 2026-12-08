@@ -417,11 +417,12 @@ the level fill over a muted row retains at least 4.5:1 contrast in both themes.
 
 ### Save-state light
 
-`--save-dot-size` (the painted dot), `--save-dot-stroke` (ring and hollow
-outline) and `--save-dot-box` (the layout box) size the save-state light. Its
-44 pt target is the box plus an `::after` that reaches `--touch-min`, so the
-dot adds no row height. Colours are `--color-success`, `--color-warning`,
-`--color-danger` and `--color-text-secondary`; shape carries the state too.
+The save-state light is a `.sys-save-btn` with a 0.75rem glyph (1rem for the
+Failed, Offline, Unreachable, Unkept and Away glyphs). It is at least 1.5rem
+with a fine pointer. On a phone shell and on any coarse pointer it is at least
+`--touch-fixed` (44 CSS px at every text size), so it adds no header row.
+Colours are `--color-success`, `--color-warning`, `--color-danger` and
+`--color-text-secondary`; shape carries the state too.
 
 ### Fixed touch target
 
@@ -432,7 +433,8 @@ rule: `--touch-min` (2.75rem) grows with text size, so it would reach 88 px at
 the Snap magnet (on touch only; with a mouse it is `--control-height`, and both
 are capped by the corner cell's px `--corner-snap-max`) and the corner Clear
 solo chip, which stay inside the 48 px corner cell, and the Player pill's x
-(Stop following, Clear solo), whose hit area must stay inside the screen.
+(Stop following, Clear solo), whose hit area must stay inside the screen. The
+header save light is another (44 px, so it adds no row at any text size).
 
 ### Stage layout tokens
 

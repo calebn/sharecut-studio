@@ -55,6 +55,12 @@ async function render(
   const width_ = (selector: string) =>
     host?.querySelector<HTMLElement>(selector)?.getBoundingClientRect().width ??
     0;
+  const top_ = (selector: string) =>
+    host?.querySelector<HTMLElement>(selector)?.getBoundingClientRect().top ??
+    Number.NaN;
+  const bottom_ = (selector: string) =>
+    host?.querySelector<HTMLElement>(selector)?.getBoundingClientRect()
+      .bottom ?? Number.NaN;
   const header = host.querySelector<HTMLElement>(".sys-app-header-host");
   return {
     words: width_(".sys-save-text"),
@@ -62,6 +68,9 @@ async function render(
     history: width_(".sys-header-history"),
     redo: width_(".sys-header-history > :last-child"),
     light: width_(".sys-save-btn"),
+    lightTop: top_(".sys-save-btn"),
+    menuTop: top_(".sys-header-menu"),
+    menuBottom: bottom_(".sys-header-menu"),
     isShort: host.querySelector(".sys-header-short") !== null,
     scrolls: header ? header.scrollWidth > header.clientWidth : true,
   };
@@ -159,5 +168,23 @@ describe("a failed save in the phone header", () => {
         expect(box.scrolls).toBe(false);
       });
     }
+  }
+
+  for (const state of ["failed", "saved"] as const) {
+    it(`keeps the light on the Project button's row at 320px and 48px text while ${state}`, async () => {
+      const box = await render(320, 48, { save: { state } });
+      expect(box.lightTop).toBeGreaterThanOrEqual(box.menuTop - 1);
+      expect(box.lightTop).toBeLessThan(box.menuBottom);
+    });
+  }
+
+  for (const [width, rootPx] of [
+    [360, 20],
+    [320, 24],
+  ] as const) {
+    it(`keeps the Project name at 120px at ${width}px and ${rootPx}px text while saved`, async () => {
+      const box = await render(width, rootPx, { save: { state: "saved" } });
+      expect(box.title).toBeGreaterThanOrEqual(120);
+    });
   }
 });
