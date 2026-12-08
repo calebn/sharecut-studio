@@ -1,5 +1,3 @@
-"""What a range edit records beside its history entry: where it was and what was said there."""
-
 from __future__ import annotations
 
 import logging
