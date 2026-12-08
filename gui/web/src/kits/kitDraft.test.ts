@@ -43,6 +43,22 @@ describe("draftReducer", () => {
     ]);
   });
 
+  it("keeps pinned versions with their entries through moves and removes", () => {
+    const draft = run(
+      add("a"),
+      add("a"),
+      add("a"),
+      { type: "setVersion", uid: 2, version: 2 },
+      { type: "setVersion", uid: 3, version: 3 },
+      { type: "move", uid: 2, by: -1 },
+      { type: "remove", uid: 1 },
+      { type: "setVersion", uid: 3, version: undefined },
+    );
+    expect(draft.entries.map(({ uid, version }) => [uid, version])).toEqual([
+      [2, 2],
+      [3, undefined],
+    ]);
+  });
   it("holds at most 32 entries", () => {
     const full = run(
       ...Array.from({ length: MAX_ENTRIES + 3 }, (_, i) => add(`s${i}`)),

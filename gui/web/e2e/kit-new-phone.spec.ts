@@ -187,6 +187,50 @@ for (const { cell, theme, reducedMotion } of withAppearance(CELLS)) {
       await expectNoHorizontalScroll(page);
     });
 
+    test("pins one entry to a saved version while another follows Latest", async ({
+      page,
+    }) => {
+      const segments = SEGMENTS.map((row) =>
+        row.id === "acme-read-21bc0000"
+          ? { ...row, version: 3, versions: [1, 2, 3] }
+          : row,
+      );
+      const { mock, dialog } = await openEditor(page, { segments });
+      await dialog.getByRole("button", { name: "Add Acme sponsor read" }).tap();
+      await dialog.getByRole("button", { name: "Add Acme sponsor read" }).tap();
+      const firstPin = dialog.getByRole("combobox", {
+        name: "Version for Acme sponsor read, entry 1",
+      });
+      const secondPin = dialog.getByRole("combobox", {
+        name: "Version for Acme sponsor read, entry 2",
+      });
+      await expect(firstPin).toHaveValue("");
+      await expect(secondPin).toHaveValue("");
+      await firstPin.selectOption("1");
+      await expect(secondPin).toHaveValue("");
+      await firstPin.scrollIntoViewIfNeeded();
+      expect(
+        (await firstPin.boundingBox())?.height ?? 0,
+      ).toBeGreaterThanOrEqual(43);
+      await expectNoHorizontalScroll(page);
+      await expectSurfaceAxeClean(page, "[role=dialog]");
+      await shot(page, cell.name, theme, "kit-version-pin");
+      await dialog.getByLabel("Name").fill("Pinned sponsor");
+      const save = dialog.getByRole("button", { name: "Save kit" });
+      await expect(save).toBeEnabled();
+      await save.tap();
+      await expect(dialog).toHaveCount(0);
+      expect(mock.saves).toEqual([
+        {
+          name: "Pinned sponsor",
+          entries: [
+            { segment_id: "acme-read-21bc0000", at: "end", version: 1 },
+            { segment_id: "acme-read-21bc0000", at: "end" },
+          ],
+        },
+      ]);
+    });
+
     test("warns when a Start entry follows another Start entry", async ({
       page,
     }) => {

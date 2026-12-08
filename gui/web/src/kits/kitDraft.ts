@@ -10,6 +10,7 @@ export type DraftEntry = {
   uid: number;
   segmentId: string;
   at: KitAt;
+  version?: number;
 };
 
 export type KitDraft = {
@@ -22,6 +23,7 @@ export type DraftAction =
   | { type: "remove"; uid: number }
   | { type: "move"; uid: number; by: -1 | 1 }
   | { type: "setAt"; uid: number; at: KitAt }
+  | { type: "setVersion"; uid: number; version: number | undefined }
   | { type: "reset" };
 
 export const EMPTY_DRAFT: KitDraft = { entries: [], nextUid: 1 };
@@ -62,6 +64,15 @@ export function draftReducer(draft: KitDraft, action: DraftAction): KitDraft {
         ...draft,
         entries: draft.entries.map((entry) =>
           entry.uid === action.uid ? { ...entry, at: action.at } : entry,
+        ),
+      };
+    case "setVersion":
+      return {
+        ...draft,
+        entries: draft.entries.map((entry) =>
+          entry.uid === action.uid
+            ? { ...entry, version: action.version }
+            : entry,
         ),
       };
     case "move": {

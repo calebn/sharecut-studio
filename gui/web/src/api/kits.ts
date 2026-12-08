@@ -138,7 +138,7 @@ export async function loadKits(signal?: AbortSignal): Promise<KitListRow[]> {
   return (await res.json()) as KitListRow[];
 }
 
-/** One segment of a kit being saved. A version is left out so the entry follows the newest. */
+/** One segment of a kit being saved. Omit the version to follow the latest. */
 export type KitSaveEntry = Omit<GeneratedSaveEntry, "at"> & {
   at: "start" | "end" | number;
 };
